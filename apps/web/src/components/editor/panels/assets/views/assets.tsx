@@ -5,7 +5,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import Image from "next/image";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import { ImportProgress, MediaDragOverlay } from "@/components/editor/panels/assets/drag-overlay";
 import { FromUrlDialog } from "@/components/editor/panels/assets/from-url-dialog";
@@ -129,7 +129,9 @@ export function MediaView() {
 			onFilesSelected: processFiles,
 		});
 
-	const handleRemove = ({
+	const projectId = activeProject.metadata.id;
+	// Stable, so the items of the list are not drawn again while an import reports progress.
+	const handleRemove = useCallback(({
 		event,
 		ids,
 	}: {
@@ -139,10 +141,10 @@ export function MediaView() {
 		event.stopPropagation();
 
 		invokeAction("remove-media-assets", {
-			projectId: activeProject.metadata.id,
+			projectId,
 			assetIds: ids,
 		});
-	};
+	}, [projectId]);
 
 	const handleSort = ({ key }: { key: MediaSortKey }) => {
 		if (mediaSortBy === key) {
@@ -355,20 +357,20 @@ function MediaItemWithContextMenu({
 	);
 }
 
-function MediaItemList({
+type RemoveMedia = ({ event, ids }: { event: React.MouseEvent; ids: string[] }) => void;
+
+/**
+ * Memoized, like each of its items: an import's progress, a new file or a new sort order draws only
+ * what changed instead of every item of a large bin again.
+ */
+const MediaItemList = memo(function MediaItemList({
 	items,
 	mode,
 	onRemove,
 }: {
 	items: MediaAsset[];
 	mode: MediaViewMode;
-	onRemove: ({
-		event,
-		ids,
-	}: {
-		event: React.MouseEvent;
-		ids: string[];
-	}) => void;
+	onRemove: RemoveMedia;
 }) {
 	const isGrid = mode === "grid";
 
@@ -380,25 +382,35 @@ function MediaItemList({
 			}
 		>
 			{items.map((item) => (
-				<MediaItemWithContextMenu item={item} onRemove={onRemove} key={item.id}>
-					<SelectableItem className={cn(!isGrid && "w-full")} id={item.id}>
-						<MediaAssetDraggable
-							item={item}
-							preview={
-								<MediaPreview
-									item={item}
-									variant={isGrid ? "grid" : "compact"}
-								/>
-							}
-							variant={isGrid ? "card" : "compact"}
-							isRounded={isGrid ? false : undefined}
-						/>
-					</SelectableItem>
-				</MediaItemWithContextMenu>
+				<MediaListItem item={item} isGrid={isGrid} onRemove={onRemove} key={item.id} />
 			))}
 		</div>
 	);
-}
+});
+
+const MediaListItem = memo(function MediaListItem({ item, isGrid, onRemove }: {
+	item: MediaAsset;
+	isGrid: boolean;
+	onRemove: RemoveMedia;
+}) {
+	return (
+		<MediaItemWithContextMenu item={item} onRemove={onRemove}>
+			<SelectableItem className={cn(!isGrid && "w-full")} id={item.id}>
+				<MediaAssetDraggable
+					item={item}
+					preview={
+						<MediaPreview
+							item={item}
+							variant={isGrid ? "grid" : "compact"}
+						/>
+					}
+					variant={isGrid ? "card" : "compact"}
+					isRounded={isGrid ? false : undefined}
+				/>
+			</SelectableItem>
+		</MediaItemWithContextMenu>
+	);
+});
 
 function formatDuration({ duration }: { duration: number }) {
 	const min = Math.floor(duration / 60);
