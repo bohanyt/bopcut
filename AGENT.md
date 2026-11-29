@@ -414,6 +414,15 @@ A preset is a setting of the clip (the params `animation.in`, `animation.inDurat
  "boxes":[{"x":0.05, "y":0.38, "w":0.6, "h":0.05, "at":1}, {"x":0.05, "y":0.55, "w":0.5, "h":0.1, "at":4}]}
 ```
 
+## Freeze frames
+
+`{op:"freeze", match:<a video clip>, at, duration?}` holds the clip's frame at `at` (root timeline seconds, put on the nearest frame, inside the clip) for `duration` seconds (default 2, at most 60, whole frames), like **Freeze frame** in the editor's toolbar. The clip is split at `at`, a still of that frame (read from the clip's own media, after its trims and speed, and saved as image media named `<clip> freeze <seconds>s.png`) holds there, and the rest of the clip plays after it. The still keeps the clip's look at that moment (transform, opacity, effects and masks, with keyframed values fixed there) but has no sound and no in or out animation.
+- What starts at or after `at` on the clip's track moves right by `duration`. With ripple editing on in the editor, every track does; with it off, other tracks (voice, captions) stay, so plan a matching gap or `cut` if they must stay in sync.
+- The still's agentId is `<agentId>~freeze` and the part after it `<agentId>~after` (at the clip's first frame there is no part before, and the clip itself plays after the still).
+- The frame is read before the timeline changes, like an asset: if it cannot be read, nothing in the draft is applied. If the clip changed meanwhile so that `at` no longer shows that frame, the op fails (resend).
+- A locked clip is refused (`locked:`); with `basedOn`, a clip the user changed since the snapshot is left alone.
+- The result has `at`, `duration`, `sourceTime` (the moment of the file frozen), `element` (the still) and `after`.
+
 ## Exports for agents
 
 Write `export-request.json` to get a finished video file without a browser download: `{rev:"export-1", name?, format?:"mp4"|"webm", quality?:"low"|"medium"|"high"|"very_high", fps?, includeAudio?, projectId?, allowMissing?, size?, bitrate?, preview?}`.

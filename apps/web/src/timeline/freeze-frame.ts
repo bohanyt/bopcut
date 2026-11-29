@@ -63,7 +63,7 @@ export function freezeFrameTracks({ tracks, trackId, elementId, at, duration, me
 	mediaId: string;
 	newId: () => string;
 	ripple?: boolean;
-}): { tracks: SceneTracks; stillId: string } | null {
+}): { tracks: SceneTracks; stillId: string; afterId: string } | null {
 	const clip = findVideoClip(tracks, trackId, elementId);
 	if (!clip || at < clip.startTime || at >= clip.startTime + clip.duration || duration <= 0) return null;
 	const split = at > clip.startTime ? splitElementAt({ element: clip, splitTime: at, rightId: newId() }) : null;
@@ -100,5 +100,7 @@ export function freezeFrameTracks({ tracks, trackId, elementId, at, duration, me
 	return {
 		tracks: { ...tracks, main: move(tracks.main), overlay: tracks.overlay.map(move), audio: tracks.audio.map(move) },
 		stillId,
+		/** The part of the clip that plays after the still (the clip itself when frozen at its start). */
+		afterId: right.id,
 	};
 }

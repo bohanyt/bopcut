@@ -6,6 +6,9 @@ import { draftHistory, isForOtherProject, nextSnapshotTime, snapshotHistory } fr
 import { changesResult, keepAnswerState } from "./changes";
 import { markAnswered, wasAnswered } from "./answered";
 import { evidenceImage } from "./evidence";
+import { freezePoint, freezeStill } from "./freeze";
+import { readFrameImage } from "@/timeline/freeze-frame-action";
+import { stillFileName } from "@/timeline/freeze-frame";
 import { defaultExportName, parseExportRequest } from "./export";
 import { type ExportResult, exportOutputSize } from "@/export";
 import type { MediaLoadFailure } from "@/media/types";
@@ -26,7 +29,7 @@ import { type AgentElement, type LoadedMedia, assetKey, existingAgentMedia, load
 import { walkAgentElements } from "./compound-content";
 import { type Draft, type DraftOp, computeAgentDraft } from "./draft";
 import { AgentDraftCommand } from "./draft-command";
-import { getReachableScenes, getRootScene, selectionInScene } from "./scene-graph";
+import { getReachableScenes, getRootScene, resolveMatch, selectionInScene } from "./scene-graph";
 import { s, buildAllEditItems, buildEditItems, buildSceneSnapshot } from "./snapshot";
 import { boundSelectionPayload, NO_SELECTION } from "./selection-payload";
 import { mediaIdsInScenes } from "@/core/managers/media-manager";
@@ -616,6 +619,7 @@ function elementsOf(op: DraftOp): AgentElement[] {
 	if (op?.op === "compound") return [...walkAgentElements([...(op.main ?? []), ...(op.overlay ?? []).flatMap((t) => t.elements ?? []), ...(op.audio ?? []), ...(op.elements ?? [])])];
 	// The screenshot loads like an add's asset; its highlighters are graphics and need nothing loaded.
 	if (op?.op === "evidence") return [evidenceImage(op)];
+	// The frozen frame is read from the clip's own media (below), not loaded as an asset.
 	return [];
 }
 
@@ -767,6 +771,31 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 				} catch (error) {
 					failures[i] = `words not stored: ${errorText(error)}`;
 				}
+			}
+			continue;
+		}
+		if (op.op === "freeze") {
+			// The frame at `at` is read and imported (staged) like an asset. A match or moment that does not
+			// work is left to the op itself, which then fails alone (unless the draft is atomic).
+			const found = resolveMatch(editor.scenes.getScenes(), rootBefore, op.match);
+			const clip = "hit" in found && found.hit.sceneId === rootBefore && found.hit.element.type === "video" ? found.hit.element : null;
+			let point: ReturnType<typeof freezePoint> | null = null;
+			try {
+				if (clip) point = freezePoint({ op, clip, fps: project.settings.fps });
+			} catch {}
+			if (!clip || !point) continue;
+			try {
+				const source = editor.media.getAssets().find(({ id }) => id === clip.mediaId);
+				if (!source?.file) throw new Error("the clip's media is not loaded");
+				const png = await readFrameImage({ file: source.file, time: point.sourceSeconds });
+				const name = stillFileName(clip.name, point.sourceSeconds);
+				const imported = await editor.media.importFile({ session: importSession, file: new File([png], name, { type: "image/png" }), ratchetFps: false, stagedIds: staged });
+				if (!imported) throw new Error("the frame could not be saved");
+				const still = freezeStill(op);
+				still.sourceSeconds = point.sourceSeconds;
+				media.set(still, { id: imported.id, type: "image", width: imported.width, height: imported.height });
+			} catch (error) {
+				failures[i] = `freeze: ${errorText(error)}`;
 			}
 			continue;
 		}
