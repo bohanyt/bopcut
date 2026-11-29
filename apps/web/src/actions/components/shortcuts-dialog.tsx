@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
-import { useCallback, useEffect, useState } from "react";
+import { type RefObject, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
 	type KeyboardShortcut,
@@ -21,8 +21,11 @@ import {
 export function ShortcutsDialog({
 	isOpen,
 	onOpenChange,
+	returnFocusTo,
 }: {
 	isOpen: boolean;
+	/** Where keyboard focus goes when the dialog closes. */
+	returnFocusTo?: RefObject<HTMLElement | null>;
 	onOpenChange: (open: boolean) => void;
 }) {
 	const { t } = useI18n();
@@ -129,7 +132,13 @@ export function ShortcutsDialog({
 				onOpenChange(open);
 			}}
 		>
-			<DialogContent className="flex max-h-[80vh] max-w-2xl flex-col p-0">
+			<DialogContent
+				className="flex max-h-[80vh] max-w-2xl flex-col p-0"
+				onCloseAutoFocus={(event) => {
+					event.preventDefault();
+					returnFocusTo?.current?.focus();
+				}}
+			>
 				<DialogHeader>
 					<DialogTitle>{t("shortcuts.title")}</DialogTitle>
 				</DialogHeader>

@@ -87,6 +87,8 @@ export function ProjectDropdown() {
 	// The project list is fetched while the menu is open and the exit saves, not after the project
 	// closes: "Exiting project..." then lasts only as long as showing the list.
 	const prefetchHome = () => router.prefetch("/");
+	// The menu item that opened a dialog is gone when it closes: focus goes back to the menu button.
+	const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
 	const handleExit = async () => {
 		if (isExiting) return;
@@ -148,7 +150,7 @@ export function ProjectDropdown() {
 		<>
 			<DropdownMenu onOpenChange={(open) => { if (open) prefetchHome(); }}>
 				<DropdownMenuTrigger asChild>
-					<Button variant="ghost" size="icon" className="p-1 rounded-sm size-8 shrink-0" aria-label={t("projects.menu")}>
+					<Button ref={menuTriggerRef} variant="ghost" size="icon" className="p-1 rounded-sm size-8 shrink-0" aria-label={t("projects.menu")}>
 						<Image
 							src={DEFAULT_LOGO_URL}
 							alt=""
@@ -201,6 +203,7 @@ export function ProjectDropdown() {
 			/>
 			<ShortcutsDialog
 				isOpen={openDialog === "shortcuts"}
+				returnFocusTo={menuTriggerRef}
 				onOpenChange={(isOpen) => setOpenDialog(isOpen ? "shortcuts" : null)}
 			/>
 		</>
@@ -257,6 +260,12 @@ export function EditableProjectName() {
 
 	const handleKeyDown = (event: React.KeyboardEvent) => {
 		if (event.nativeEvent.isComposing) return;
+		// From the keyboard, Enter, Space or F2 on the name starts renaming, as a click does.
+		if (!isEditing && (event.key === "Enter" || event.key === " " || event.key === "F2")) {
+			event.preventDefault();
+			startEditing();
+			return;
+		}
 		if (event.key === "Enter") {
 			event.preventDefault();
 			inputRef.current?.blur();

@@ -45,6 +45,10 @@ export const SelectableItem = forwardRef<HTMLDivElement, SelectableItemProps>(
 			handleItemClick,
 			handleItemMouseDown,
 			registerItem,
+			tabStopId,
+			setActiveId,
+			handleItemNavigation,
+			clearSelection,
 		} = useSelectionContext();
 		const isItemSelected = isSelected(id);
 		const isItemHighlighted = highlightedId === id;
@@ -73,7 +77,10 @@ export const SelectableItem = forwardRef<HTMLDivElement, SelectableItemProps>(
 				{...{ [SELECTABLE_ITEM_ATTRIBUTE]: "true" }}
 				role="option"
 				aria-selected={isItemSelected}
-				tabIndex={tabIndex ?? 0}
+				tabIndex={tabIndex ?? (tabStopId === id ? 0 : -1)}
+				onFocus={(event) => {
+					if (event.target === event.currentTarget) setActiveId(id);
+				}}
 				onClick={(event) => {
 					onClick?.(event);
 					if (event.defaultPrevented) {
@@ -93,6 +100,16 @@ export const SelectableItem = forwardRef<HTMLDivElement, SelectableItemProps>(
 				onKeyDown={(event) => {
 					onKeyDown?.(event);
 					if (event.defaultPrevented || event.target !== event.currentTarget) {
+						return;
+					}
+
+					if (handleItemNavigation({ event, id })) {
+						return;
+					}
+
+					if (event.key === "Escape") {
+						event.preventDefault();
+						clearSelection();
 						return;
 					}
 
