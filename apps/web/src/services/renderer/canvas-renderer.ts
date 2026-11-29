@@ -78,6 +78,18 @@ export class CanvasRenderer {
 		}
 	}
 
+	/**
+	 * Renders at another scale from the next frame on (preview quality, a resized panel). The renderer and
+	 * its decoded video stay: frames are sized when they are drawn. True when the output size changes.
+	 */
+	setRenderScale(scale: number): boolean {
+		if (!Number.isFinite(scale) || scale <= 0 || scale === this.requestedScale) return false;
+		const before = this.target;
+		this.requestedScale = scale;
+		this.target = this.getRenderTarget(getRendererLimits().maxSurfaceDimension);
+		return this.target.width !== before.width || this.target.height !== before.height;
+	}
+
 	get renderScale() { return this.target.scale; }
 	get outputWidth() { return this.target.width; }
 	get outputHeight() { return this.target.height; }

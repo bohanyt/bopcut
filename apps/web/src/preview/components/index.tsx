@@ -243,14 +243,25 @@ function PreviewCanvas({
 
 	const outputScale = fitRenderToViewport ? Math.min(qualityScale, settledScale) : qualityScale;
 	const sessionSignal = editor.project.getSessionSignal();
+	// The scale the renderer is made with; later changes go through setRenderScale below.
+	const outputScaleRef = useRef(outputScale);
+	outputScaleRef.current = outputScale;
 	const renderer = useMemo(() => {
 		return new CanvasRenderer({
 			width: nativeWidth,
 			height: nativeHeight,
 			fps: activeProject.settings.fps,
-			renderScale: outputScale,
+			renderScale: outputScaleRef.current,
 		});
-	}, [nativeWidth, nativeHeight, activeProject.settings.fps, outputScale]);
+	}, [nativeWidth, nativeHeight, activeProject.settings.fps]);
+
+	// A new preview quality or panel size keeps the renderer and its decoded video: only the output
+	// size changes, and the frame on screen is drawn again at it.
+	useEffect(() => {
+		if (!renderer.setRenderScale(outputScale)) return;
+		lastFrameRef.current = -1;
+		schedulerRef.current?.request();
+	}, [renderer, outputScale]);
 
 	// Each renderer owns its output so snapshots and exports cannot resize the preview.
 	useEffect(() => {
