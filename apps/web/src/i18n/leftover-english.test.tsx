@@ -72,10 +72,11 @@ test("the Text card's + button adds the text the card shows, in Indonesian", asy
 
 	const add = dom.document.querySelector(`button[aria-label="${id("sounds.addToTimeline")}"]`) as unknown as HTMLElement;
 	await act(async () => { add.click(); });
-	const texts = editor.scenes.getActiveScene().tracks.overlay
-		.flatMap((track) => track.elements)
-		.filter((element) => element.type === "text");
-	expect(texts.map((element) => element.type === "text" && element.params.content)).toContain("Teks bawaan");
+	const contents = editor.scenes.getActiveScene().tracks.overlay
+		.flatMap((track): readonly { type: string; params: Record<string, unknown> }[] => track.elements)
+		.filter((element) => element.type === "text")
+		.map((element) => element.params.content);
+	expect(contents).toContain("Teks bawaan");
 });
 
 test("download and cookie errors are shown in Indonesian", () => {
