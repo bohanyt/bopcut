@@ -18,6 +18,11 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["nothing was downloaded (a live stream that is still running, or an unsupported link)", "retrieval.noDownload"],
 	["the link gave an empty file", "retrieval.emptyFile"],
 	["SVG images are not supported; use a PNG or JPEG of it", "retrieval.svg"],
+	["HEIC/HEIF photos are not supported; use a JPEG or PNG of it", "retrieval.heif"],
+	["yt-dlp failed while using the private cookie copy", "retrieval.cookieCopyFailed"],
+	["yt-dlp failed to initialize private cookies; check its configuration and version", "retrieval.cookieInitFailed"],
+	["The check was cancelled.", "accounts.checkCancelled"],
+	["yt-dlp did not read any cookies from this browser.", "accounts.noCookiesRead"],
 	["the fetched file could not be read", "retrieval.unreadable"],
 	["the saved file could not be read", "sounds.unreadable"],
 	["Failed to load sounds", "sounds.loadFailed"],
@@ -123,8 +128,16 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^Ignored (\d+) non-dialogue ASS event\(s\)\.$/.exec(detail))) {
 		return t("captions.assEventsSkipped", { count: match[1] });
 	}
-	if ((match = /^(.+) was not found\. Install it or set ([A-Z0-9_]+)\.$/.exec(detail))) {
-		return t("retrieval.toolMissing", { tool: match[1], setting: match[2] });
+	if ((match = /^(.+) was not found\. Install it or set ([A-Z0-9_]+)(?: \(for example (.+)\))?\.$/.exec(detail))) {
+		return match[3]
+			? t("retrieval.toolMissingExample", { tool: match[1], setting: match[2], example: match[3] })
+			: t("retrieval.toolMissing", { tool: match[1], setting: match[2] });
+	}
+	if ((match = /^(yt-dlp|ffmpeg) failed: (.+)$/.exec(detail))) {
+		return t("retrieval.toolFailed", { tool: match[1], detail: match[2] });
+	}
+	if ((match = /^yt-dlp did not read the cookies within (\d+) s\.$/.exec(detail))) {
+		return t("accounts.checkTimeout", { seconds: match[1] });
 	}
 	if ((match = /^Could not download the link: (.+)$/i.exec(detail))) {
 		return t("retrieval.downloadFailed", { detail: localizeErrorDetail(match[1], t) });

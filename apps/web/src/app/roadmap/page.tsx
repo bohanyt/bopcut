@@ -1,3 +1,4 @@
+import { pageMetadata } from "@/app/metadata";
 import type { StaticMessageKey, createTranslator } from "@/i18n/translate";
 import { getServerI18n } from "@/i18n/server";
 import type { Metadata } from "next";
@@ -88,10 +89,10 @@ const metadata: Metadata = {
 
 export async function generateMetadata(): Promise<Metadata> {
 	const { t } = await getServerI18n();
-	return {
-		...metadata,
+	return pageMetadata(metadata, {
 		title: t("site.pageTitle", { title: t("header.roadmap") }),
-	};
+		description: t("roadmap.description", { date: t("roadmap.date") }),
+	});
 }
 
 export default async function RoadmapPage() {

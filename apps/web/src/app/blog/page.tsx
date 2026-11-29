@@ -1,3 +1,4 @@
+import { pageMetadata } from "@/app/metadata";
 import { getServerI18n } from "@/i18n/server";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -20,11 +21,10 @@ const metadata: Metadata = {
 
 export async function generateMetadata(): Promise<Metadata> {
 	const { t } = await getServerI18n();
-	return {
-		...metadata,
+	return pageMetadata(metadata, {
 		title: t("site.pageTitle", { title: t("header.blog") }),
 		description: t("blog.description"),
-	};
+	});
 }
 
 export default async function BlogPage() {

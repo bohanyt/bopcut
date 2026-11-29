@@ -2,7 +2,7 @@ import { useI18n } from "@/i18n/provider";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import { useEditor } from "@/editor/use-editor";
-import { DEFAULTS, DEFAULT_TEXT_CONTENT } from "@/timeline/defaults";
+import { DEFAULTS } from "@/timeline/defaults";
 import { buildTextElement } from "@/timeline/element-utils";
 import type { MediaTime } from "@/wasm";
 
@@ -16,7 +16,8 @@ export function TextView() {
 		if (!activeScene) return;
 
 		const element = buildTextElement({
-			raw: DEFAULTS.text.element,
+			// The text the card shows, in the UI's language.
+			raw: { ...DEFAULTS.text.element, params: { ...DEFAULTS.text.element.params, content: defaultTextLabel } },
 			startTime: currentTime,
 		});
 
