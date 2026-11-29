@@ -450,6 +450,7 @@ Write `export-request.json` to get a finished video file without a browser downl
 - `bun apps/web/scripts/assets.ts ban --project-id ID --media-id M --reason TEXT [--start S] [--end E]`: seconds of the file; without `--start`/`--end` the whole file. `unban ... --index N` (as listed, from 1) or `--all` removes them.
 - `bun apps/web/scripts/assets.ts list --projects ID1,ID2,... [--unused | --used] [--tag TAG] [--json]`: one row per file in the parts' bins, with how often each part uses it and its facts. `--unused` shows what is not used in any part yet, for picking fresh footage instead of repeating a clip in another part.
 - `bun apps/web/scripts/assets.ts check --projects ID1,ID2,... [--json]` lists every clip that plays a banned span (any overlap, after its trim and speed) and exits with 1 when there is one: run it before exporting a series.
+- Drafts check the same facts: an op that makes a clip play a banned span (an `add`, a `replace`, a compound's contents, or a `set` that trims or speeds a clip into one) fails with an error that starts with `banned:` and gives the reason; the draft's other ops still apply unless it is `atomic`. A clip that already plays a banned span is not refused for an unrelated change. Pass `force:true` on the op only when the person agreed to show it.
 - All commands take `--url` (default `BOPENCUT_URL` or `http://127.0.0.1:3000`); they read the projects through the editor's server and need no open tab. A file is recognised by its size and its first and last megabyte.
 
 ## Changes for agents

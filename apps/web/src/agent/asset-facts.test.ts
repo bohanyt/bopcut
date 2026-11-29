@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type StoredElement, assetRows, bannedHits, changeFacts, emptyFacts, formatRows, mediaUses, parseFacts } from "./asset-facts";
-import { fingerprintBytes, parseAssetsArgs } from "../../scripts/assets";
+import { parseAssetsArgs } from "../../scripts/assets";
+import { fingerprintBytes } from "./asset-fingerprint";
 
 const TPS = 120000;
 const clip = (id: string, mediaId: string, start: number, duration: number, trimStart: number, extra: Record<string, unknown> = {}) =>

@@ -6,6 +6,7 @@ import { draftHistory, isForOtherProject, nextSnapshotTime, snapshotHistory } fr
 import { changesResult, keepAnswerState } from "./changes";
 import { markAnswered, wasAnswered } from "./answered";
 import { evidenceImage } from "./evidence";
+import type { BannedMedia } from "./asset-facts-server";
 import { freezePoint, freezeStill } from "./freeze";
 import { readFrameImage } from "@/timeline/freeze-frame-action";
 import { stillFileName } from "@/timeline/freeze-frame";
@@ -643,6 +644,16 @@ export function applyDraft(draft: Draft, { session = currentSession(), rootScene
 
 const usedMediaIds = mediaIdsInScenes;
 
+/** The project's media with banned spans, or null when the server could not say (the draft then goes on unchecked). */
+async function loadBannedMedia(projectId: string): Promise<BannedMedia | null> {
+	try {
+		const response = await fetch(`/api/agent/banned?projectId=${encodeURIComponent(projectId)}`, { cache: "no-store", signal: AbortSignal.timeout(REQUEST_WAIT_MS) });
+		if (response.ok) return (await response.json()) as BannedMedia;
+	} catch {}
+	console.warn("Banned spans could not be read; the draft is not checked against them.");
+	return null;
+}
+
 /** The project session a draft was queued in: its project id and the project manager's session. */
 export type DraftSession = { projectId: string; session: number };
 
@@ -850,6 +861,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			words ? `; the words of ${words} ${words === 1 ? "media file" : "media files"} could not be put back` : "",
 		].join("");
 	};
+	// Media whose files have banned spans (asset facts), read once the draft's own imports are stored.
+	const bannedMedia = await loadBannedMedia(projectId);
 	// The user started dragging while assets loaded: committing now would cancel the drag, so the draft
 	// waits for the release (at most a minute).
 	if (timelineBusy() && !(await whenPreviewEnds({ timeoutMs: 60000 }))) {
@@ -898,6 +911,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		canvas: project.settings.canvasSize, fps: project.settings.fps, ripple: editor.command.isRippleEnabled, base,
 		// Also the words of media this draft imports (a later set can cut by them).
 		wordsOf: ((project) => (id: string) => loadedWords.get(id) ?? project(id))(mediaWords()),
+		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
 	});
 	// The open scene stays open unless the draft removed the compound being edited: then the root opens.
 	const openAfter = getReachableScenes(outcome.scenes, root.id).some((scene) => scene.id === openScene.id) ? openScene.id : root.id;
