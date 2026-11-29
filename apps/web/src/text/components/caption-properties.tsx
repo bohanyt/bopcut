@@ -32,6 +32,7 @@ export function CaptionProperties({
 	const { t } = useI18n();
 	const editor = useEditor();
 	const timingsId = useId();
+	const takenId = useId();
 	const [presets, setPresets] = useState<TextStylePreset[]>([]);
 	const [name, setName] = useState("");
 	const [chosen, setChosen] = useState("");
@@ -111,20 +112,28 @@ export function CaptionProperties({
 	return (
 		<div className="space-y-3 border-b p-4">
 			<div className="text-sm font-medium">{t("text.presets")}</div>
-			<div className="flex gap-2">
+			{/* A form: Enter in the name field saves too. */}
+			<form
+				className="flex gap-2"
+				onSubmit={(event) => {
+					event.preventDefault();
+					if (!busy && name.trim()) void save();
+				}}
+			>
 				<Input
 					aria-label={t("text.presetName")}
+					aria-describedby={replaced ? takenId : undefined}
 					value={name}
 					onChange={(event) => setName(event.target.value)}
 					placeholder={t("text.presetName")}
 				/>
-				<Button size="sm" disabled={busy || !name.trim()} onClick={save}>
+				<Button type="submit" size="sm" disabled={busy || !name.trim()}>
 					{replaced ? t("text.replacePreset") : t("common.save")}
 				</Button>
-			</div>
-			{replaced && (
-				<p className="text-muted-foreground text-xs">{t("text.presetNameTaken", { name: replaced.name })}</p>
-			)}
+			</form>
+			<p id={takenId} role="status" className="text-muted-foreground text-xs empty:hidden">
+				{replaced ? t("text.presetNameTaken", { name: replaced.name }) : null}
+			</p>
 			{/* In a narrow panel the button moves under the select instead of cutting its text off. */}
 			<div className="flex flex-wrap gap-2">
 				<select
@@ -152,7 +161,7 @@ export function CaptionProperties({
 								? t("text.approximateTimings")
 								: t("text.timedWords") })}
 						</p>
-						<div className="flex flex-wrap gap-1" aria-label={t("text.emphasisWords")}>
+						<div className="flex flex-wrap gap-1" role="group" aria-label={t("text.emphasisWords")}>
 							{element.caption.words.map((word, index) => (
 								<Button
 									key={index}
@@ -174,6 +183,7 @@ export function CaptionProperties({
 									}
 								>
 									{word.text}
+									<span className="sr-only">{`, ${t("text.wordTiming", { start: word.start.toFixed(2), end: word.end.toFixed(2) })}`}</span>
 								</Button>
 							))}
 						</div>

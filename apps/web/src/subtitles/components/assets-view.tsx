@@ -315,6 +315,8 @@ export function Captions() {
 				type="file"
 				accept=".srt,.ass"
 				className="hidden"
+				tabIndex={-1}
+				aria-label={t("captions.subtitleFile")}
 				onChange={(event) => void handleFileChange({ event })}
 			/>
 			<Section

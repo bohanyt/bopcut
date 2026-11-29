@@ -11,6 +11,8 @@ const Progress = React.forwardRef<
 >(({ className, value, ...props }, ref) => (
 	<ProgressPrimitive.Root
 		ref={ref}
+		// Without the value screen readers hear a bar that never moves.
+		value={value}
 		className={cn(
 			"bg-accent relative h-2 w-full overflow-hidden rounded-full",
 			className,
