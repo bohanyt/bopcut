@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "./agent";
 
-test("--help prints the usage and exits 0; an unknown command still fails", () => {
+test("no command or --help prints the usage and exits 0; an unknown command still fails", () => {
 	const run = (...args: string[]) => {
 		const result = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "agent.ts"), ...args], { stdout: "pipe", stderr: "pipe" });
 		return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
 	};
-	for (const args of [["--help"], ["-h"], ["help"], ["view", "--help"]]) {
+	for (const args of [[], ["--help"], ["-h"], ["help"], ["view", "--help"]]) {
 		const { code, out } = run(...args);
 		expect({ args, code }).toEqual({ args, code: 0 });
 		expect(out).toStartWith("Use: bun run agent <status|");
