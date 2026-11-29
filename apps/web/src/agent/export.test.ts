@@ -391,6 +391,26 @@ describe("saving an export", () => {
 			expect(contents.sort()).toEqual(["a", "b"]);
 		}));
 
+	test("a full disk says so, with the space left, and leaves no partial file", () =>
+		inTempDir(async (dir, fs) => {
+			const full = () => Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+			let sent = false;
+			const failing = new ReadableStream<Uint8Array>({
+				pull(controller) {
+					if (!sent) { sent = true; controller.enqueue(new TextEncoder().encode("part")); }
+					else controller.error(full());
+				},
+			});
+			const saved = await saveExport({ dir, name: "final", format: "mp4", body: failing });
+			expect(saved).toMatchObject({ status: 507 });
+			expect("error" in saved && saved.error).toStartWith("The disk the exports folder is on is full");
+			expect(await fs.readdir(dir)).toEqual([]);
+			// Full while the finished file gets its name.
+			const publishing = await saveExport({ dir, name: "final", format: "mp4", body: body("one"), beforePublish: async () => { throw full(); } });
+			expect(publishing).toMatchObject({ status: 507 });
+			expect(await fs.readdir(dir)).toEqual([]);
+		}));
+
 	test("refuses a body over the limit and leaves nothing behind", () =>
 		inTempDir(async (dir, fs) => {
 			expect(await saveExport({ dir, name: "big", format: "mp4", body: body("too long"), maxBytes: 3 })).toMatchObject({ status: 413 });
