@@ -1,6 +1,17 @@
 import type { Metadata } from "next";
 import { SITE_INFO, SITE_URL } from "@/site/brand";
 
+/** A page's title and description, also in its link previews, so they follow the UI's language. */
+export function pageMetadata(base: Metadata, { title, description }: { title: string; description: string }): Metadata {
+	return {
+		...base,
+		title,
+		description,
+		openGraph: { ...base.openGraph, title, description },
+		twitter: { ...base.twitter, title, description },
+	};
+}
+
 export const baseMetaData: Metadata = {
 	metadataBase: new URL(SITE_URL),
 	title: SITE_INFO.title,

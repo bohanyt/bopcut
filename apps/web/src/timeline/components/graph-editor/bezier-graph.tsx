@@ -112,8 +112,9 @@ export function BezierGraph({
 	onChangeEnd?: (value: NormalizedCubicBezier) => void;
 	onCancel?: () => void;
 }) {
-	const { t } = useI18n();
+	const { t, locale } = useI18n();
 	const { timeline } = useEditor();
+	const formatNumber = (value: number) => value.toLocaleString(locale);
 	const svgRef = useRef<SVGSVGElement>(null);
 	const [activeHandle, setActiveHandle] = useState<BezierHandle | null>(null);
 	const isShiftPressedRef = useShiftKey();
@@ -293,7 +294,7 @@ export function BezierGraph({
 							aria-valuemin={Y_CLAMP_MIN}
 							aria-valuemax={Y_CLAMP_MAX}
 							aria-valuenow={y}
-							aria-valuetext={`x ${roundStep(x)}, y ${roundStep(y)}`}
+							aria-valuetext={t("graph.handleValue", { x: formatNumber(roundStep(x)), y: formatNumber(roundStep(y)) })}
 							className={cn("cursor-grab outline-none", activeHandle === handle && "cursor-grabbing")}
 							onPointerDown={onHandlePointerDown({ handle })}
 							onKeyDown={onHandleKeyDown({ handle })}

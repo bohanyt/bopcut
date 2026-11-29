@@ -1,3 +1,4 @@
+import { pageMetadata } from "@/app/metadata";
 import { getServerI18n } from "@/i18n/server";
 import type { Metadata } from "next";
 import { BasePage } from "@/app/base-page";
@@ -40,11 +41,10 @@ const metadata: Metadata = {
 
 export async function generateMetadata(): Promise<Metadata> {
 	const { t } = await getServerI18n();
-	return {
-		...metadata,
+	return pageMetadata(metadata, {
 		title: t("site.pageTitle", { title: t("footer.changelog") }),
 		description: t("changelog.description"),
-	};
+	});
 }
 
 export default async function ChangelogPage() {
