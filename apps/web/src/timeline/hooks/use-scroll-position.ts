@@ -1,8 +1,53 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 
 interface UseScrollPositionReturn {
 	scrollLeft: number;
 	viewportWidth: number;
+}
+
+interface SharedScroll {
+	state: UseScrollPositionReturn;
+	listeners: Set<() => void>;
+	stop: () => void;
+}
+
+const NO_SCROLL: UseScrollPositionReturn = { scrollLeft: 0, viewportWidth: 0 };
+
+/**
+ * One scroll listener, one resize observer and one animation frame per scroller, however many
+ * components read it: they all hear a frame's position together, so React commits it once.
+ */
+const shared = new WeakMap<HTMLElement, SharedScroll>();
+
+function acquire(element: HTMLElement): SharedScroll {
+	const existing = shared.get(element);
+	if (existing) return existing;
+	let frame: number | null = null;
+	const entry: SharedScroll = {
+		state: { scrollLeft: element.scrollLeft, viewportWidth: element.clientWidth },
+		listeners: new Set(),
+		stop: () => {
+			element.removeEventListener("scroll", schedule);
+			observer.disconnect();
+			if (frame !== null) cancelAnimationFrame(frame);
+			shared.delete(element);
+		},
+	};
+	const read = () => {
+		frame = null;
+		const { scrollLeft, clientWidth: viewportWidth } = element;
+		if (scrollLeft === entry.state.scrollLeft && viewportWidth === entry.state.viewportWidth) return;
+		entry.state = { scrollLeft, viewportWidth };
+		for (const listener of entry.listeners) listener();
+	};
+	function schedule() {
+		frame ??= requestAnimationFrame(read);
+	}
+	const observer = new ResizeObserver(schedule);
+	element.addEventListener("scroll", schedule, { passive: true });
+	observer.observe(element);
+	shared.set(element, entry);
+	return entry;
 }
 
 export function useScrollPosition({
@@ -10,43 +55,20 @@ export function useScrollPosition({
 }: {
 	scrollRef: React.RefObject<HTMLElement | null>;
 }): UseScrollPositionReturn {
-	const [scrollLeft, setScrollLeft] = useState(0);
-	const [viewportWidth, setViewportWidth] = useState(0);
-	const rafIdRef = useRef<number | null>(null);
+	const [state, setState] = useState(NO_SCROLL);
 
 	useEffect(() => {
 		const scrollElement = scrollRef.current;
 		if (!scrollElement) return;
-
-		const updatePosition = () => {
-			if (rafIdRef.current !== null) {
-				cancelAnimationFrame(rafIdRef.current);
-			}
-
-			rafIdRef.current = requestAnimationFrame(() => {
-				setScrollLeft(scrollElement.scrollLeft);
-				setViewportWidth(scrollElement.clientWidth);
-				rafIdRef.current = null;
-			});
-		};
-
-		const resizeObserver = new ResizeObserver(() => {
-			updatePosition();
-		});
-
-		updatePosition();
-
-		scrollElement.addEventListener("scroll", updatePosition, { passive: true });
-		resizeObserver.observe(scrollElement);
-
+		const entry = acquire(scrollElement);
+		const update = () => setState(entry.state);
+		entry.listeners.add(update);
+		update();
 		return () => {
-			scrollElement.removeEventListener("scroll", updatePosition);
-			resizeObserver.disconnect();
-			if (rafIdRef.current !== null) {
-				cancelAnimationFrame(rafIdRef.current);
-			}
+			entry.listeners.delete(update);
+			if (entry.listeners.size === 0) entry.stop();
 		};
 	}, [scrollRef]);
 
-	return { scrollLeft, viewportWidth };
+	return state;
 }

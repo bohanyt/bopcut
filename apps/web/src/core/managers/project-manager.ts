@@ -396,6 +396,8 @@ export class ProjectManager {
 					signal: controller.signal,
 					onProgress: ({ progress }) => {
 						if (this.exportTarget !== target) return;
+						// The panel shows whole percents: the editor hears one change per percent, not one per encoded frame.
+						if (Math.floor(progress * 100) === Math.floor(this.exportState.progress * 100)) return;
 						this.exportState = { ...this.exportState, progress };
 						this.notify();
 					},
