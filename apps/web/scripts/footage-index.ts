@@ -71,7 +71,7 @@ export function probeListing(stderr: string): { duration: number; video: boolean
 	};
 }
 
-type Decode = "noref" | "nokey";
+export type Decode = "noref" | "nokey";
 type StoredSignals = Omit<FootageSignals, "words"> & { video: boolean; decode: Decode };
 
 async function readSignals(ffmpeg: string[], file: string, decode: Decode, hwaccel?: string): Promise<StoredSignals> {
@@ -91,6 +91,25 @@ async function readSignals(ffmpeg: string[], file: string, decode: Decode, hwacc
 	return { duration: listing.duration, video: listing.video, decode, scenes: listing.video ? parseSceneScores(result.err) : [], loudness: listing.audio ? parseMomentaryLoudness(result.err) : null };
 }
 
+/**
+ * The recording's signals: from the index kept for its content, or read now (one ffmpeg pass over
+ * `input`, a path or an http URL) and kept. An index read from every reference frame also serves a
+ * keyframes-only request, not the other way round.
+ */
+export async function indexSignals({ ffmpeg, input, name, fingerprint, workspace, decode, hwaccel, fresh = false }: {
+	ffmpeg: string[]; input: string; name: string; fingerprint: string; workspace: string; decode: Decode; hwaccel?: string; fresh?: boolean;
+}): Promise<{ signals: StoredSignals; reused: boolean }> {
+	const dir = path.join(workspace, "footage-index");
+	const cacheFile = path.join(dir, `${fingerprint.replace(/[^a-z0-9]/gi, "-")}.json`);
+	const cached = fresh ? null : await fs.readFile(cacheFile, "utf8").then((text) => JSON.parse(text)).catch(() => null) as
+		({ version: number } & StoredSignals) | null;
+	if (cached?.version === INDEX_VERSION && (cached.decode === decode || cached.decode === "noref")) return { signals: cached, reused: true };
+	const signals = await readSignals(ffmpeg, input, decode, hwaccel);
+	await fs.mkdir(dir, { recursive: true });
+	await fs.writeFile(cacheFile, JSON.stringify({ version: INDEX_VERSION, file: name, fingerprint, ...signals }));
+	return { signals, reused: false };
+}
+
 async function main() {
 	const options = parseIndexArgs(process.argv.slice(2));
 	const webDir = path.resolve(import.meta.dir, "..");
@@ -102,17 +121,8 @@ async function main() {
 	const ffmpeg = commandFromSetting(process.env.BOPENCUT_FFMPEG, "ffmpeg");
 	const fingerprint = await fingerprintFile(file);
 	const dir = path.join(workspace, "footage-index");
-	const cacheFile = path.join(dir, `${fingerprint.replace(/[^a-z0-9]/gi, "-")}.json`);
-	const cached = options.fresh ? null : await fs.readFile(cacheFile, "utf8").then((text) => JSON.parse(text)).catch(() => null) as
-		({ version: number } & StoredSignals) | null;
-	// An index read from every reference frame also serves a keyframes-only request, not the other way round.
-	const reused = cached?.version === INDEX_VERSION && (cached.decode === options.decode || cached.decode === "noref");
 	const started = performance.now();
-	const signals = reused ? cached : await readSignals(ffmpeg, file, options.decode, options.hwaccel);
-	if (!reused) {
-		await fs.mkdir(dir, { recursive: true });
-		await fs.writeFile(cacheFile, JSON.stringify({ version: INDEX_VERSION, file: path.basename(file), fingerprint, ...signals }));
-	}
+	const { signals, reused } = await indexSignals({ ffmpeg, input: file, name: path.basename(file), fingerprint, workspace, decode: options.decode, hwaccel: options.hwaccel, fresh: options.fresh });
 	let words = null;
 	if (options.words) {
 		words = parseSourceWords(JSON.parse(await fs.readFile(path.isAbsolute(options.words) ? options.words : path.resolve(root, options.words), "utf8")));

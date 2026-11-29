@@ -69,7 +69,7 @@ export function parseAssetsArgs(argv: string[]) {
 }
 
 /** The timeline's ticks per second, from the WASM package (its browser entry needs a bundler, so it is loaded by hand). */
-async function ticksPerSecond(): Promise<number> {
+export async function ticksPerSecond(): Promise<number> {
 	const entry = import.meta.resolve("opencut-wasm");
 	const glue = await import(new URL("./opencut_wasm_bg.js", entry).href);
 	const module = new WebAssembly.Module(readFileSync(new URL("./opencut_wasm_bg.wasm", entry)));
@@ -79,7 +79,7 @@ async function ticksPerSecond(): Promise<number> {
 	return Number(glue.TICKS_PER_SECOND());
 }
 
-type Metadata = { id: string; name: string; type: string; size?: number; staged?: boolean };
+export type Metadata = { id: string; name: string; type: string; size?: number; staged?: boolean };
 
 async function bytes(url: string, range?: string): Promise<Uint8Array> {
 	const response = await fetch(url, range ? { headers: { range } } : {});
@@ -87,7 +87,7 @@ async function bytes(url: string, range?: string): Promise<Uint8Array> {
 	return new Uint8Array(await response.arrayBuffer());
 }
 
-async function fingerprint(origin: string, projectId: string, media: Metadata): Promise<string> {
+export async function fingerprint(origin: string, projectId: string, media: Metadata): Promise<string> {
 	const url = `${origin}/api/storage/projects/${projectId}/media/${media.id}`;
 	const size = media.size ?? 0;
 	if (size <= 2 * EDGE) {
@@ -99,7 +99,7 @@ async function fingerprint(origin: string, projectId: string, media: Metadata): 
 	return fingerprintBytes(size, head.subarray(0, EDGE), tail.length > EDGE ? tail.subarray(tail.length - EDGE) : tail);
 }
 
-async function readProject(origin: string, projectId: string) {
+export async function readProject(origin: string, projectId: string) {
 	const project = await fetch(`${origin}/api/storage/projects/${projectId}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) as (StoredProject & { metadata?: { name?: string } }) | null;
 	if (!project) throw new Error(`Project ${projectId} was not found at ${origin}.`);
 	const manifest = await fetch(`${origin}/api/storage/projects/${projectId}/media`).then((r) => (r.ok ? r.json() : null)).catch(() => null) as Metadata[] | null;
