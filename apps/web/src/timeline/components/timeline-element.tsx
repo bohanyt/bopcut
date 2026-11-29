@@ -117,7 +117,7 @@ import { usePropertiesStore } from "@/components/editor/panels/properties/stores
 import { useTimelineStore } from "@/timeline/timeline-store";
 import { KEYFRAME_LANE_HEIGHT_PX } from "./layout";
 import {
-	getExpandedRows,
+	getElementExpandedRows,
 	getExpansionHeight,
 	type ExpandedRow,
 } from "./expanded-layout";
@@ -498,8 +498,8 @@ function TimelineElementKeyframes({
 
 	const expandedRows = useMemo(
 		() =>
-			isExpanded ? getExpandedRows({ animations }) : [],
-		[isExpanded, animations],
+			isExpanded ? getElementExpandedRows({ element }) : [],
+		[isExpanded, element],
 	);
 
 	const {
