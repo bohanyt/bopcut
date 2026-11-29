@@ -435,7 +435,9 @@ test("Discard closes recovery without downloading a file, so a new recording can
 
 test("a take recorded with the Script panel open is named by the lines on screen", async () => {
 	const { useScriptPanel, scriptLineInView } = await import("./script-store");
-	const { manager, start, importFile } = harness();
+	const { editor, manager, start, importFile } = harness();
+	// The second take starts where the first one plays: no playback in this test.
+	spyOn(editor.playback, "play").mockImplementation(() => {});
 	try {
 		useScriptPanel.setState({ open: true, currentCode: "A03" });
 		expect(scriptLineInView()).toBe("A03");
