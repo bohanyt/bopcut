@@ -89,6 +89,11 @@ export function getExpandedRows({
 	return rows;
 }
 
+/** The keyframe lanes of one clip, each named like its property in the Properties panel. */
+export function getElementExpandedRows({ element }: { element: TimelineElement }): ExpandedRow[] {
+	return getExpandedRows({ animations: element.animations }).map(({ propertyPath }) => getExpandedRow(element, propertyPath));
+}
+
 export function getExpansionHeight({ rows }: { rows: ExpandedRow[] }): number {
 	return rows.length * KEYFRAME_LANE_HEIGHT_PX;
 }
