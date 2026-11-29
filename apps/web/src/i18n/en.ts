@@ -792,6 +792,7 @@ export const en = {
 	"timeline.openCompound": "Open compound clip",
 	"timeline.pasteElements": "Paste elements",
 	"timeline.playhead": "Timeline playhead",
+	"timeline.playheadAt": "{seconds} s",
 	"timeline.recoverAudio": "Recover audio",
 	"timeline.removeBookmark": "Remove bookmark",
 	"timeline.replaceMedia": "Replace media",

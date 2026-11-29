@@ -794,6 +794,7 @@ export const id = {
 	"timeline.openCompound": "Buka klip gabungan",
 	"timeline.pasteElements": "Tempel elemen",
 	"timeline.playhead": "Playhead timeline",
+	"timeline.playheadAt": "{seconds} dtk",
 	"timeline.recoverAudio": "Pulihkan audio",
 	"timeline.removeBookmark": "Hapus penanda",
 	"timeline.replaceMedia": "Ganti media",

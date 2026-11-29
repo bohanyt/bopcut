@@ -18,6 +18,7 @@ import {
 	ZERO_MEDIA_TIME,
 } from "@/wasm";
 import { useEditor } from "@/editor/use-editor";
+import { playheadAriaValue } from "@/timeline/controllers/playhead-controller";
 import { TIMELINE_SCROLLBAR_SIZE_PX } from "./layout";
 import { TIMELINE_LAYERS } from "./layers";
 
@@ -98,8 +99,9 @@ export function TimelinePlayhead({
 			role="slider"
 			aria-label={t("timeline.playhead")}
 			aria-valuemin={0}
-			aria-valuemax={duration}
-			aria-valuenow={currentTime}
+			aria-valuemax={Number(playheadAriaValue(duration))}
+			aria-valuenow={Number(playheadAriaValue(currentTime))}
+			aria-valuetext={t("timeline.playheadAt", { seconds: playheadAriaValue(currentTime) })}
 			tabIndex={0}
 			className="pointer-events-none absolute"
 			style={{
