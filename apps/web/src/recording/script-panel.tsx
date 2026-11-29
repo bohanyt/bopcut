@@ -2,18 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { create } from "zustand";
 import { ChevronDown, ChevronUp, Minus, Pause, Play, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { scriptLines, type ScriptLine } from "@/agent/script-lines";
 import { cn } from "@/utils/ui";
+import { useScriptPanel } from "./script-store";
 
-/** Whether the Script panel is open, the line being read and how it scrolls; kept across projects. */
-export const useScriptPanel = create<{ open: boolean; current: number; speed: number; size: number }>(() => ({
-	open: false, current: 0, speed: 40, size: 28,
-}));
+export { useScriptPanel };
 
 /** How often an open panel asks for a changed script (ms): the server answers 304 when nothing changed. */
 export const SCRIPT_REFRESH_MS = 1000;
@@ -84,6 +81,11 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 	const list = useRef<HTMLOListElement>(null);
 	const line = Math.min(current, Math.max(0, lines.length - 1));
 	const go = useCallback((index: number) => useScriptPanel.setState({ current: Math.max(0, Math.min(lines.length - 1, index)) }), [lines.length]);
+
+	// The code of the line on screen names a take recorded now (see voice-over.ts).
+	useEffect(() => {
+		useScriptPanel.setState({ currentCode: lines[line]?.code ?? null });
+	}, [line, lines]);
 
 	// The line being read stays in the middle while the person steps through the script.
 	useEffect(() => {

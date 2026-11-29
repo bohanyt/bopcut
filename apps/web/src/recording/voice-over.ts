@@ -12,10 +12,29 @@ import { toast } from "sonner";
 import { Microphone, microphoneError, type MicrophoneInput, type OpenMicrophone } from "./microphone";
 import { findUneditedTake, PlaceTakeCommand, placeTake, type PlacedTake, type TakeAsset } from "./take-placement";
 import { alignedStartFrame, trimPcmStart, wavParts } from "./wav";
+import { scriptLineInView, takeNameWithLines } from "./script-store";
 
 type Preferences = { deviceId: string; muteProject: boolean; noiseSuppression: boolean };
 type Scope = MediaImportSession & { sceneId: string };
 type Session = { scope: Scope; startTime: MediaTime; takes: TakeAsset[]; anchors: PlacedTake[] };
+/**
+ * The lowest take number no media name uses, in any language: `Voice 3`, `Voice 3.wav` and
+ * `Voice 3 · A03–A05` all take 3.
+ */
+export function nextTakeNumber(names: string[], templates: string[]): number {
+	const patterns = templates.map((template) => {
+		const [before, after = ""] = template.split("{number}").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+		return new RegExp(`^${before}(\\d+)${after}(?:\\.wav)?(?: · .*)?$`, "iu");
+	});
+	const taken = new Set(names.flatMap((name) => patterns.flatMap((pattern) => {
+		const match = pattern.exec(name.trim());
+		return match ? [Number(match[1])] : [];
+	})));
+	let number = 1;
+	while (taken.has(number)) number++;
+	return number;
+}
+
 type PendingTake = { session: Session; file: File; duration: MediaTime; silent: boolean; name: string; asset?: TakeAsset; saving?: Promise<void> };
 type Phase = "idle" | "setup" | "count-in" | "starting" | "recording" | "saving" | "review" | "recovery";
 type ErrorKey = ReturnType<typeof microphoneError>;
@@ -66,6 +85,8 @@ export class VoiceOver {
 	private session: Session | null = null;
 	private trimFrames = 0;
 	private pending: PendingTake | null = null;
+	/** The script line on screen when the take started (Script panel open). */
+	private scriptFrom: string | null = null;
 	private finishing: Promise<void> | null = null;
 	private preferredTracks = new Map<string, string>();
 	private unsubscribers: (() => void)[];
@@ -348,11 +369,14 @@ export class VoiceOver {
 				playbackTime: cueTime, sampleRate: mic.sampleRate, inputLatency: mic.inputLatency,
 				outputLatency: audible ? mic.outputLatency : 0,
 			}) - firstFrame);
+			// The script line on screen when recording starts, and when it stops, name the take.
+			this.scriptFrom = scriptLineInView();
 			this.update({ phase: "recording", startedAt: performance.now() });
 		});
 	}
 
 	private async finished(mic: MicrophoneInput, session: Session, trimFrames: number) {
+		const scriptTo = scriptLineInView();
 		const closing = mic.stop();
 		if (this.isCurrent(session.scope) && this.editor.playback.getIsPlaying()) this.editor.playback.pause();
 		this.unmute();
@@ -368,7 +392,8 @@ export class VoiceOver {
 			this.leaveCapture();
 			return;
 		}
-		const name = this.nextName();
+		const name = takeNameWithLines(this.nextName(), this.scriptFrom, scriptTo);
+		this.scriptFrom = null;
 		const file = new File(wavParts(chunks, mic.sampleRate), `${name}.wav`, { type: "audio/wav" });
 		const silent = !chunks.some((chunk) => chunk.some((sample) => Math.abs(sample) > 2));
 		const pending = { session, file, duration, silent, name };
@@ -462,11 +487,8 @@ export class VoiceOver {
 	}
 
 	private nextName(): string {
-		const assets = this.editor.media.getAssets();
-		const names = new Set(assets.flatMap(({ name }) => [name.toLowerCase(), name.replace(/\.wav$/i, "").toLowerCase()]));
 		const t = getBrowserTranslator();
-		let number = 1;
-		while ([en, id].some((dictionary) => names.has(dictionary["recording.assetName"].replace("{number}", String(number)).toLowerCase()))) number++;
+		const number = nextTakeNumber(this.editor.media.getAssets().map(({ name }) => name), [en, id].map((dictionary) => dictionary["recording.assetName"]));
 		return t("recording.assetName", { number });
 	}
 

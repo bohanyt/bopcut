@@ -83,6 +83,8 @@ test("arrow keys and the line buttons move through the script", async () => {
 	await act(async () => { panel.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }) as never); });
 	await act(async () => { panel.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }) as never); });
 	expect(current()).toBe("A03Three.");
+	// A take recorded now is named by this line.
+	expect(useScriptPanel.getState().currentCode).toBe("A03");
 	// No line past the end.
 	await act(async () => { panel.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }) as never); });
 	expect(current()).toBe("A03Three.");

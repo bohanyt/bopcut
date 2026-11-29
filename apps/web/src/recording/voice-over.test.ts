@@ -432,3 +432,40 @@ test("Discard closes recovery without downloading a file, so a new recording can
 		else Reflect.deleteProperty(globalThis, "document");
 	}
 });
+
+test("a take recorded with the Script panel open is named by the lines on screen", async () => {
+	const { useScriptPanel, scriptLineInView } = await import("./script-store");
+	const { editor, manager, start, importFile } = harness();
+	// The second take starts where the first one plays: no playback in this test.
+	spyOn(editor.playback, "play").mockImplementation(() => {});
+	try {
+		useScriptPanel.setState({ open: true, currentCode: "A03" });
+		expect(scriptLineInView()).toBe("A03");
+		await start();
+		// The person reads on while recording; the take ends on A05.
+		useScriptPanel.setState({ currentCode: "A05" });
+		await manager.stop();
+		expect(importFile.mock.calls[0][0].name).toBe("Voice 1 · A03–A05");
+		manager.done();
+		// A panel that is closed names nothing, and the next number skips a named take.
+		useScriptPanel.setState({ open: false, currentCode: "A06" });
+		expect(scriptLineInView()).toBeNull();
+		await start();
+		await manager.stop();
+		expect(importFile.mock.calls[1][0].name).toBe("Voice 2");
+	} finally {
+		useScriptPanel.setState({ open: false, currentCode: null });
+		manager.dispose();
+	}
+});
+
+test("take numbers skip names with lines and file extensions, in either language", async () => {
+	const { nextTakeNumber } = await import("./voice-over");
+	const { takeNameWithLines } = await import("./script-store");
+	const templates = ["Voice {number}", "Rekaman {number}"];
+	expect(nextTakeNumber(["Voice 1", "Voice 2 · A03–A05", "Rekaman 3.wav", "Voiceover 4", "music"], templates)).toBe(4);
+	expect(nextTakeNumber(["Voice 2"], templates)).toBe(1);
+	expect(takeNameWithLines("Voice 3", "A03", "A03")).toBe("Voice 3 · A03");
+	expect(takeNameWithLines("Voice 3", null, "B01")).toBe("Voice 3 · B01");
+	expect(takeNameWithLines("Voice 3", null, null)).toBe("Voice 3");
+});
