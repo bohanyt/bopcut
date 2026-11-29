@@ -17,6 +17,7 @@ import { cn } from "@/utils/ui";
 import { EmptyView } from "./empty-view";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { MultiVolumeControl } from "./components/multi-volume";
+import { isLockedElement } from "@/timeline/lock";
 
 export function PropertiesPanel() {
 	const editor = useEditor();
@@ -100,7 +101,21 @@ export function PropertiesPanel() {
 				</div>
 			</TooltipProvider>
 			<ScrollArea className="flex-1 scrollbar-hidden">
-				{activeTab.content({ trackId: track.id })}
+				{isLockedElement(track, element) ? (
+					<>
+						<div role="note" data-locked-properties className="flex items-center justify-between gap-2 border-b px-3 py-2 text-sm">
+							<span>{t(track.locked ? "properties.trackLocked" : "properties.locked")}</span>
+							<Button size="sm" variant="outline" onClick={() => {
+								if (track.locked) editor.timeline.toggleTrackLock({ trackId: track.id });
+								else editor.timeline.setElementsLocked({ elements: [{ trackId: track.id, elementId: element.id }], locked: false });
+							}}>
+								{t(track.locked ? "timeline.unlockTrack" : "timeline.unlock")}
+							</Button>
+						</div>
+						{/* Shown as they are, but not editable until it is unlocked. */}
+						<div inert className="opacity-60">{activeTab.content({ trackId: track.id })}</div>
+					</>
+				) : activeTab.content({ trackId: track.id })}
 			</ScrollArea>
 		</div>
 	);

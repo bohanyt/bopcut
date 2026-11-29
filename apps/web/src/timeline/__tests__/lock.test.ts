@@ -83,6 +83,15 @@ describe("locked clips", () => {
 		const resize = await Bun.file(new URL("../hooks/use-timeline-resize.ts", import.meta.url)).text();
 		expect(resize).toContain("if (isLockedElement(args.track, args.element))");
 		const manager = await Bun.file(new URL("../../core/managers/timeline-manager.ts", import.meta.url)).text();
+		// Previewed edits (preview handles, keyframe lanes, property scrubs) skip locked clips too.
+		for (const method of ["previewElements", "previewElementUpdates"]) {
+			const body = manager.slice(manager.indexOf(`	${method}({`), manager.indexOf(`	${method}({`) + 700);
+			expect(body).toContain("this.withoutLockedUpdates(updates)");
+		}
+		// The properties of a locked clip are shown but not editable, with a way to unlock.
+		const properties = await Bun.file(new URL("../../components/editor/panels/properties/index.tsx", import.meta.url)).text();
+		expect(properties).toContain("data-locked-properties");
+		expect(properties).toContain("<div inert className=\"opacity-60\">");
 		for (const method of ["splitElements", "deleteElements", "moveElements"]) {
 			const body = manager.slice(manager.indexOf(`\t${method}({`), manager.indexOf(`\t${method}({`) + 900);
 			expect(body).toContain("this.withoutLocked(");

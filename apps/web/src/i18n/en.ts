@@ -587,6 +587,8 @@ export const en = {
 	"params.x": "X",
 	"params.y": "Y",
 
+	"properties.locked": "This clip is locked. Unlock it to change its properties.",
+	"properties.trackLocked": "This clip's track is locked. Unlock the track to change its properties.",
 	"properties.addEffectsHint": "Add effects to this layer from the Assets panel.",
 	"properties.addMask": "Add mask",
 	"properties.addStroke": "Add stroke",
