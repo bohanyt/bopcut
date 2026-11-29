@@ -29,6 +29,7 @@ import { type WordRef, cutAtWords, cutWarnings, snapCutsToWords, sourceEnd } fro
 import { cutRange, cutRangeBookmarks } from "@/timeline/range-cut";
 import { evidenceImage, planEvidence, type EvidenceOp } from "./evidence";
 import { freezePoint, freezeStill, type FreezeOp } from "./freeze";
+import { type BannedSpan, bannedHits } from "./asset-facts";
 import { freezeFrameTracks } from "@/timeline/freeze-frame";
 import { isLockedElement, lockedClipError, lockedElementIds } from "@/timeline/lock";
 import { type AgentAnimateSide, animateAgentElement, animateParams, parseAgentAnimate, readAnimationPresets } from "./animate";
@@ -149,7 +150,7 @@ function keyframeTargets(el: any, k: AgentKeyframe): { propertyPath: string; val
 	return [{ propertyPath: k.path, value: k.value }];
 }
 
-export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf }: {
+export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, bannedOf }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	/** The picture size of a project media file, if known. */
 	sizeOf?: (mediaId: string) => { width: number; height: number } | undefined;
@@ -159,6 +160,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	/** Spoken words of a project media file, if known. */
 	wordsOf?: (mediaId: string) => SourceWord[] | undefined;
 	onConflict?: ConflictPolicy;
+	/** Spans of a project media file that must not be shown (asset facts): an op that makes a clip play one fails, unless `force`. */
+	bannedOf?: (mediaId: string) => { name: string; banned: BannedSpan[] } | undefined;
 }): { scenes: TScene[]; results: any[]; touched: Touched[]; applied: boolean; words: Map<string, SourceWord[]> } {
 	let list = scenes;
 	// Words set by `words` ops of this draft (the bridge stores them once it commits).
@@ -166,6 +169,40 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	const wordsFor = (mediaId: unknown) => (typeof mediaId === "string" ? draftWords.get(mediaId) ?? wordsOf?.(mediaId) : undefined);
 	const elementIn = (sceneId: string, elementId: string) =>
 		orderedTracks(sceneOf(sceneId).tracks).flatMap((track): TimelineElement[] => track.elements).find((e) => e.id === elementId);
+	/**
+	 * The banned spans that clips this op touched play now but did not play before it (a clip already
+	 * playing one is not refused for an unrelated change), as an error message, or null.
+	 */
+	const bannedPlacement = (before: TScene[], refs: Touched[]): string | null => {
+		if (!bannedOf) return null;
+		const span = (element: TimelineElement) => {
+			const { trimStart = 0, duration, retime } = element as { trimStart?: number; duration: number; retime?: { rate?: number } };
+			const rate = typeof retime?.rate === "number" && retime.rate > 0 ? retime.rate : 1;
+			return { start: trimStart / TICKS_PER_SECOND, end: (trimStart + duration * rate) / TICKS_PER_SECOND };
+		};
+		const earlier = (sceneId: string, elementId: string) => {
+			const scene = before.find(({ id }) => id === sceneId);
+			return scene ? orderedTracks(scene.tracks).flatMap((track): TimelineElement[] => track.elements).find((e) => e.id === elementId) : undefined;
+		};
+		// The clips the op touched, and every clip in a scene it created (the contents of a new compound clip).
+		const created = list.filter((scene) => !before.some(({ id }) => id === scene.id))
+			.flatMap((scene) => orderedTracks(scene.tracks).flatMap((track) => track.elements.map((element) => ({ sceneId: scene.id, elementId: element.id }))));
+		for (const { sceneId, elementId } of [...refs, ...created]) {
+			const element = elementIn(sceneId, elementId) as (TimelineElement & { mediaId?: unknown }) | undefined;
+			if (!element || typeof element.mediaId !== "string") continue;
+			const facts = bannedOf(element.mediaId);
+			if (!facts?.banned.length) continue;
+			const now = span(element);
+			const was = earlier(sceneId, elementId);
+			const already = new Set(was && (was as { mediaId?: unknown }).mediaId === element.mediaId ? bannedHits(span(was), facts.banned) : []);
+			const hits = bannedHits(now, facts.banned).filter((hit) => !already.has(hit));
+			if (!hits.length) continue;
+			const bounds = (hit: BannedSpan) => hit.start === undefined && hit.end === undefined ? "the whole file" : `${hit.start ?? 0}–${hit.end ?? "end"} s`;
+			const r = (seconds: number) => Math.round(seconds * 1000) / 1000;
+			return `banned: ${element.agentId ?? element.name} would play ${r(now.start)}–${r(now.end)} s of ${facts.name}, where ${hits.map((hit) => `${bounds(hit)} must not be shown (${hit.reason})`).join("; ")}; use another part of the file, or force:true when the person agreed`;
+		}
+		return null;
+	};
 	const checkCut = (cut: unknown) => {
 		if (cut !== undefined && cut !== "words") throw new Error('cut must be "words"');
 		return cut === "words";
@@ -976,6 +1013,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		operation = { keep: (op?.onConflict ?? onConflict) === "keep" };
 		try {
 			run(op, result);
+			if ((op as { force?: unknown })?.force !== true) {
+				const banned = bannedPlacement(saved.list, touched.slice(saved.touched));
+				if (banned) throw new Error(banned);
+			}
 			if (list !== saved.list && operation.keep) {
 				const relocation = protectedCompoundRelocation(saved.list, list);
 				if (relocation) {

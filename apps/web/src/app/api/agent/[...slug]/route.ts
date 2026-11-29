@@ -21,6 +21,7 @@ import { renderPresence, renderRequest, renderWorker } from "@/agent/render-serv
 import { bundleResponse, markBundleImported, readInbox } from "@/agent/inbox";
 import { handleAccounts } from "@/accounts/server";
 import { handleScriptGet, handleScriptPut } from "@/agent/script-server";
+import { bannedMediaOf } from "@/agent/asset-facts-server";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
@@ -48,6 +49,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 		// The project's script for the Script panel: scripts/<projectId>.txt.
 		if (slug[0] === "script" && slug.length === 1) return await handleScriptGet(req, WORKSPACE);
 		// The bundle not imported yet and the draft no editor answered yet, for the home page.
+		// Media of a project with banned spans (asset-facts.json), so a draft can refuse to place them.
+		if (slug[0] === "banned" && slug.length === 1) {
+			const projectId = new URL(req.url).searchParams.get("projectId") ?? "";
+			if (!/^[a-zA-Z0-9_-]{1,128}$/.test(projectId)) return Response.json({ error: "projectId" }, { status: 400 });
+			return Response.json(await bannedMediaOf({ workspace: WORKSPACE, projectId }), { headers: { "Cache-Control": "no-store" } });
+		}
 		if (slug[0] === "inbox") return Response.json(await readInbox(WORKSPACE), { headers: { "Cache-Control": "no-store" } });
 		if (slug[0] === "file") {
 			const full = inside(new URL(req.url).searchParams.get("p") ?? "");

@@ -7,18 +7,16 @@
 // bun apps/web/scripts/assets.ts ban   --project-id ID --media-id M --reason TEXT [--start S] [--end E]
 // bun apps/web/scripts/assets.ts unban --project-id ID --media-id M (--index N | --all)
 //   [--url http://127.0.0.1:3000]
-import { createHash } from "node:crypto";
 import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { loadEnvLocal } from "./retrieval-cli";
+import { FINGERPRINT_EDGE as EDGE, fingerprintBytes } from "../src/agent/asset-fingerprint";
 import { type BinMedia, type FactsChange, type MediaUse, type StoredProject, assetRows, changeFacts, formatRows, mediaUses, parseFacts } from "../src/agent/asset-facts";
 
 const ID = /^[a-zA-Z0-9_-]{1,128}$/;
 const COMMANDS = ["list", "check", "tag", "ban", "unban"] as const;
 type Command = (typeof COMMANDS)[number];
-/** Bytes read from each end of a file for its fingerprint. */
-const EDGE = 1024 * 1024;
 
 const list = (value: unknown) => (typeof value === "string" ? value.split(",").map((item) => item.trim()).filter(Boolean) : []);
 const seconds = (value: unknown, flag: string) => {
@@ -68,15 +66,6 @@ export function parseAssetsArgs(argv: string[]) {
 		}
 	}
 	return { ...base, projectId, mediaId, change };
-}
-
-/** The file's fingerprint: its size and the first and last megabyte, hashed (the whole file when small). */
-export function fingerprintBytes(size: number, head: Uint8Array, tail: Uint8Array): string {
-	const hash = createHash("sha256");
-	hash.update(String(size));
-	hash.update(head);
-	hash.update(tail);
-	return `fp:${hash.digest("hex").slice(0, 24)}`;
 }
 
 /** The timeline's ticks per second, from the WASM package (its browser entry needs a bundler, so it is loaded by hand). */
