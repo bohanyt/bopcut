@@ -145,19 +145,31 @@ export function measureTextLayout({
 	if (text.caption) {
 		const tokens = captionTokens(text.content);
 		const extraSpace = text.caption.wordSpacing * resolvedLayout.scaledFontSize;
+		// Each distinct word is measured once per layout (wrapping and placing both need it): long captions
+		// repeat words, and every keystroke lays them out again. Not kept across layouts, since a font that
+		// finishes loading changes the widths.
+		const widthOf = new Map<string, number>();
+		const measure = (word: string) => {
+			let width = widthOf.get(word);
+			if (width === undefined) {
+				width = ctx.measureText(word).width;
+				widthOf.set(word, width);
+			}
+			return width;
+		};
 		const wrapped = wrapCaptionWords(
 			text.content,
 			text.caption.maxWidth,
 			text.caption.noOrphan,
-			(word) => ctx.measureText(word).width,
+			measure,
 			extraSpace,
 		);
 		lines = wrapped.map((line) => line.map((index) => tokens[index]).join(" "));
 		wordRuns = [];
 		lineWidths = [];
-		const gap = ctx.measureText(" ").width + extraSpace;
+		const gap = measure(" ") + extraSpace;
 		wrapped.forEach((line, row) => {
-			const widths = line.map((index) => ctx.measureText(tokens[index]).width);
+			const widths = line.map((index) => measure(tokens[index]));
 			const width =
 				widths.reduce((sum, value) => sum + value, 0) +
 				Math.max(0, line.length - 1) * gap;
