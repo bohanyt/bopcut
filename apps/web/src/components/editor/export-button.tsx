@@ -2,7 +2,7 @@
 
 import { useI18n } from "@/i18n/provider";
 import { getExportErrorMessage } from "@/i18n/export-messages";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TransitionTopIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -220,6 +220,7 @@ function ExportPopover({
 										</SectionHeader>
 										<SectionContent>
 											<RadioGroup
+												aria-label={t("export.format")}
 												value={format}
 												onValueChange={(value) => {
 													if (isExportFormat(value)) {
@@ -249,6 +250,7 @@ function ExportPopover({
 										</SectionHeader>
 										<SectionContent>
 											<RadioGroup
+												aria-label={t("export.quality")}
 												value={quality}
 												onValueChange={(value) => {
 													if (isExportQuality(value)) {
@@ -346,7 +348,7 @@ function ExportPopover({
 	);
 }
 
-function ExportError({
+export function ExportError({
 	result,
 	isRetrying,
 	onRetry,
@@ -361,6 +363,9 @@ function ExportError({
 }) {
 	const { t } = useI18n();
 	const [copied, setCopied] = useState(false);
+	// The Export or Cancel button that had focus is gone: focus goes to Retry, inside the popover.
+	const retryRef = useRef<HTMLButtonElement>(null);
+	useEffect(() => { retryRef.current?.focus(); }, []);
 	const error = result.error || t("export.unknownError");
 	const missingMedia = result.missingMedia ?? [];
 
@@ -372,7 +377,7 @@ function ExportError({
 
 	return (
 		<div className="space-y-4 p-3">
-			<div className="flex flex-col gap-1.5">
+			<div role="alert" className="flex flex-col gap-1.5">
 				<p className="text-destructive text-sm font-medium">{t("export.failed")}</p>
 				<p className="text-muted-foreground break-words text-xs">{getExportErrorMessage(result, t)}</p>
 				{missingMedia.length > 0 && (
@@ -393,6 +398,7 @@ function ExportError({
 					{t("export.copy")}
 				</Button>
 				<Button
+					ref={retryRef}
 					variant="outline"
 					size="sm"
 					className="h-8 flex-1 text-xs"

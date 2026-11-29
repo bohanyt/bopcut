@@ -1,5 +1,5 @@
 import { useI18n } from "@/i18n/provider";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useId, useState } from "react";
 import { cn } from "@/utils/ui";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowDownIcon } from "@hugeicons/core-free-icons";
@@ -13,6 +13,8 @@ interface SectionContext {
 	isOpen: boolean;
 	toggle: () => void;
 	collapsible: boolean;
+	/** The content's id, which the header toggle controls. */
+	contentId?: string;
 }
 
 const SectionCtx = createContext<SectionContext | null>(null);
@@ -42,6 +44,7 @@ export function Section({
 }: SectionProps) {
 	const cached = sectionKey ? sectionExpandedCache.get(sectionKey) : undefined;
 	const [isOpen, setIsOpen] = useState(cached ?? defaultOpen);
+	const contentId = useId();
 
 	useEffect(() => {
 		if (!sectionKey) return;
@@ -66,7 +69,7 @@ export function Section({
 	};
 
 	return (
-		<SectionCtx.Provider value={{ isOpen, toggle, collapsible }}>
+		<SectionCtx.Provider value={{ isOpen, toggle, collapsible, contentId }}>
 			<div
 				className={cn(
 					"flex flex-col",
@@ -122,9 +125,12 @@ export function SectionHeader({
 			<div className="flex items-center">
 				{trailing}
 				{isCollapsible && (
+					// The header itself is the toggle for keyboards and screen readers; the chevron is for the pointer.
 					<Button
 						variant="ghost"
 						size="icon"
+						tabIndex={-1}
+						aria-hidden
 						aria-label={t(isOpen ? "common.collapseSection" : "common.expandSection")}
 						onClick={handleClick}
 					>
@@ -138,6 +144,8 @@ export function SectionHeader({
 		<button
 			type="button"
 			className="min-w-0 flex-1 flex items-center gap-2 h-full cursor-pointer text-left"
+			aria-expanded={isCollapsible ? isOpen : undefined}
+			aria-controls={isCollapsible ? ctx?.contentId : undefined}
 			onClick={handleClick}
 		>
 			{leading}
@@ -245,6 +253,9 @@ export function SectionContent({
 	if (isCollapsible) {
 		return (
 			<div
+				id={ctx?.contentId}
+				// Closed, its fields are out of the tab order and hidden from screen readers too.
+				inert={!isOpen}
 				className={cn(
 					"grid transition-[grid-template-rows] duration-100 ease-out",
 					isOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]",

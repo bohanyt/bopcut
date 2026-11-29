@@ -10,7 +10,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { useReducer, useRef, useState } from "react";
+import { useId, useReducer, useRef, useState } from "react";
 import { extractTimelineAudio } from "@/media/mediabunny";
 import { useEditor } from "@/editor/use-editor";
 import { TRANSCRIPTION_DIAGNOSTICS_SCOPE, TRANSCRIPTION_NO_AUDIO } from "@/transcription/diagnostics";
@@ -99,6 +99,7 @@ export function Captions() {
 	const [selectedLanguage, setSelectedLanguage] =
 		useState<TranscriptionLanguage>("auto");
 	const [processing, dispatch] = useReducer(processingReducer, IDLE_STATE);
+	const diagnosticsId = useId();
 	const containerRef = useRef<HTMLDivElement>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const editor = useEditor();
@@ -261,6 +262,12 @@ export function Captions() {
 
 	const error = processing.status === "idle" ? processing.error : null;
 	const warnings = processing.status === "idle" ? processing.warnings : [];
+	const diagnosticMessages = activeDiagnostics.map((diagnostic) => diagnostic.id === TRANSCRIPTION_NO_AUDIO
+		? t("captions.noAudio")
+		: diagnostic.message);
+	const processingLabel = processing.status === "idle" ? ""
+		: typeof processing.step === "string" ? t(processing.step)
+		: t("captions.loadingModel", { progress: processing.step.modelProgress });
 	const localizeMessage = (message: PanelMessage) => {
 		if (typeof message !== "string") return message(t);
 		const localized = localizeTranscriptionPanelError(message, t);
@@ -351,19 +358,21 @@ export function Captions() {
 						className="mt-auto w-full"
 						onClick={handleGenerateTranscript}
 						disabled={isProcessing || activeDiagnostics.length > 0}
+						aria-describedby={!isProcessing && activeDiagnostics.length > 0 ? diagnosticsId : undefined}
 					>
 						{isProcessing && <Spinner className="mr-1" />}
-						{!isProcessing ? t("captions.generateTranscript")
-							: typeof processing.step === "string" ? t(processing.step)
-							: t("captions.loadingModel", { progress: processing.step.modelProgress })}
+						{!isProcessing ? t("captions.generateTranscript") : processingLabel}
 					</Button>
+					{/* Why Generate is unavailable, and each step while it runs, for screen readers. */}
+					<p id={diagnosticsId} className="sr-only">{diagnosticMessages.join(" ")}</p>
+					<p role="status" className="sr-only">{isProcessing ? processingLabel : ""}</p>
 					{error && (
-						<div className="bg-destructive/10 border-destructive/20 rounded-md border p-3">
+						<div role="alert" className="bg-destructive/10 border-destructive/20 rounded-md border p-3">
 							<p className="text-destructive text-sm">{localizeMessage(error)}</p>
 						</div>
 					)}
 					{warnings.length > 0 && (
-						<div className="rounded-md border border-amber-500/20 bg-amber-500/10 p-3">
+						<div role="status" className="rounded-md border border-amber-500/20 bg-amber-500/10 p-3">
 							<ul className="space-y-1 text-sm text-amber-700">
 								{warnings.map(localizeMessage).map((warning) => (
 									<li key={warning}>{warning}</li>
