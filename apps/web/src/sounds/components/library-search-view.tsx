@@ -120,6 +120,9 @@ function LibrarySearchView({ config }: { config: LibraryConfig }) {
 		const key = resultKey(result);
 		const session = editor.media.startImport();
 		if (!session || adding.has(key)) return;
+		// Where and when the + was pressed: the download can outlast a switch to another scene or a seek.
+		const sceneId = editor.scenes.getActiveSceneOrNull()?.id;
+		const startTime = editor.playback.getCurrentTime();
 		setAdding((pending) => new Set(pending).add(key));
 		try {
 			const saved = (await post({ kind: "get", source: result.source, ref: result.ref, name: result.name, pageUrl: result.pageUrl }, session.signal)) as Saved;
@@ -132,12 +135,17 @@ function LibrarySearchView({ config }: { config: LibraryConfig }) {
 			const asset = await editor.media.importFile({ session, file: new File([blob], `${saved.name}.${ext}`, { type: blob.type }) });
 			if (session.signal.aborted || !asset) return;
 			if (!editor.media.getAssets().some(({ id }) => id === asset.id)) return;
+			if (editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
+				// Not on the scene opened meanwhile, nor on the one left: it waits in Media.
+				toast(t("sounds.sceneChanged", { name: saved.name }));
+				return;
+			}
 			const element = buildElementFromMedia({
 				mediaId: asset.id,
 				mediaType: asset.type,
 				name: saved.name,
 				duration: asset.duration != null ? mediaTimeFromSeconds({ seconds: asset.duration }) : DEFAULT_NEW_ELEMENT_DURATION,
-				startTime: editor.playback.getCurrentTime(),
+				startTime,
 				buffer: new AudioBuffer({ length: 1, sampleRate: 44100 }),
 			});
 			const insert = new InsertElementCommand({ element, placement: { mode: "auto", trackType: "audio" } });

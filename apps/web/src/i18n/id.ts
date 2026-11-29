@@ -1220,6 +1220,7 @@ export const id = {
 	"agentToast.historyScenesGone": "{action} draf agen gagal karena {count} scene yang diubah sudah tidak ada",
 	"timeline.sceneDeleteFailed": "Scene gagal dihapus",
 	"sounds.added": "{name} ditambahkan",
+	"sounds.sceneChanged": "Scene lain dibuka saat {name} diunduh. Suaranya ada di Media, tidak di timeline.",
 	"graph.handleStart": "Pegangan kurva di awal (tombol panah menggesernya)",
 	"graph.handleEnd": "Pegangan kurva di akhir (tombol panah menggesernya)",
 	"timeline.keyframeAt": "Keyframe {property} di {time} dtk",
