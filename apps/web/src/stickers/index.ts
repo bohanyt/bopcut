@@ -236,6 +236,36 @@ export async function browseCategory({
 	return provider.browse({ options: {} });
 }
 
+/** The All tab's Recent row, built from the ids alone: no provider is asked. */
+function recentSection({ recentStickers, limit }: { recentStickers: string[]; limit: number }): StickerBrowseResult["sections"][number] | null {
+	const recentItems = recentStickers
+		.map((stickerId) => toRecentStickerItem({ stickerId }))
+		.filter((item): item is StickerItem => item !== null);
+	if (recentItems.length === 0) return null;
+	return {
+		id: "recent",
+		titleKey: "stickers.recent",
+		items: recentItems.slice(0, limit),
+		hasMore: recentItems.length > limit,
+		layout: "row",
+	};
+}
+
+/** The All tab with its Recent row redone for new recent ids; the providers' rows stay as they are. */
+export function withRecentStickers({
+	browse,
+	recentStickers,
+	limit = DEFAULT_BROWSE_LIMIT,
+}: {
+	browse: StickerBrowseResult;
+	recentStickers: string[];
+	limit?: number;
+}): StickerBrowseResult {
+	const recent = recentSection({ recentStickers, limit });
+	const others = browse.sections.filter((section) => section.id !== "recent");
+	return { ...browse, sections: recent ? [recent, ...others] : others };
+}
+
 export async function browseAll({
 	recentStickers,
 	limit = DEFAULT_BROWSE_LIMIT,
@@ -246,19 +276,8 @@ export async function browseAll({
 	registerDefaultStickerProviders({});
 
 	const sections: StickerBrowseResult["sections"] = [];
-	const recentItems = recentStickers
-		.map((stickerId) => toRecentStickerItem({ stickerId }))
-		.filter((item): item is StickerItem => item !== null);
-
-	if (recentItems.length > 0) {
-		sections.push({
-			id: "recent",
-			titleKey: "stickers.recent",
-			items: recentItems.slice(0, limit),
-			hasMore: recentItems.length > limit,
-			layout: "row",
-		});
-	}
+	const recent = recentSection({ recentStickers, limit });
+	if (recent) sections.push(recent);
 
 	const settledResults = await Promise.allSettled(
 		stickersRegistry.getAll().map(async (provider) => {

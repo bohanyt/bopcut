@@ -5,6 +5,7 @@ import {
 	browseCategory,
 	searchAll,
 	searchStickers as searchStickersFromProviders,
+	withRecentStickers,
 } from "@/stickers";
 import type { StickerBrowseResult, StickerSearchResult } from "@/stickers";
 import { STICKER_CATEGORIES } from "@/stickers/categories";
@@ -86,7 +87,15 @@ interface StickersStore {
 
 export const useStickersStore = create<StickersStore>()(
 	persist(
-		(set, get) => ({
+		(set, get) => {
+		// A sticker added or the Recent row cleared changes only that row: the providers' rows are not fetched again.
+		const refreshRecentRow = () => {
+			const { viewMode, selectedCategory, browseContent, recentStickers } = get();
+			if (viewMode !== "browse" || selectedCategory !== "all") return;
+			if (browseContent) set({ browseContent: withRecentStickers({ browse: browseContent, recentStickers }) });
+			else void get().browseStickers();
+		};
+		return {
 			searchQuery: "",
 			selectedCategory: "all",
 			viewMode: "browse",
@@ -202,19 +211,15 @@ export const useStickersStore = create<StickersStore>()(
 				};
 			});
 
-			if (get().viewMode === "browse" && get().selectedCategory === "all") {
-				void get().browseStickers();
-			}
+			refreshRecentRow();
 		},
 
 			clearRecentStickers: () => {
 				set({ recentStickers: [] });
-
-				if (get().viewMode === "browse" && get().selectedCategory === "all") {
-					void get().browseStickers();
-				}
+				refreshRecentRow();
 			},
-		}),
+		};
+		},
 		{
 			name: "stickers-settings",
 			version: 1,

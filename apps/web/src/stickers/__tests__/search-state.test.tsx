@@ -107,3 +107,22 @@ test("typing a word runs one search, after a short pause", async () => {
 	await act(async () => { await new Promise((resolve) => setTimeout(resolve, STICKER_SEARCH_DELAY_MS + 50)); });
 	expect(searches).toEqual(["arrow"]);
 });
+
+test("adding a sticker from the All tab redoes only the Recent row, without asking the providers again", async () => {
+	let requests = 0;
+	answer = async () => { requests++; throw new Error("offline"); };
+	const providerRow = { id: "icons", titleKey: "stickers.icons", items: [], hasMore: true, layout: "row" } as never;
+	useStickersStore.setState({ selectedCategory: "all", viewMode: "browse", recentStickers: [], browseContent: { sections: [providerRow] } });
+	useStickersStore.getState().addToRecentStickers({ stickerId: "icons:lucide:arrow-up" });
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	expect(requests).toBe(0);
+	const rows = useStickersStore.getState().browseContent?.sections ?? [];
+	expect(rows.map(({ id }) => id)).toEqual(["recent", "icons"]);
+	expect(rows[0].items.map(({ id }) => id)).toEqual(["icons:lucide:arrow-up"]);
+	expect(rows[1]).toBe(providerRow);
+
+	useStickersStore.getState().clearRecentStickers();
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	expect(requests).toBe(0);
+	expect((useStickersStore.getState().browseContent?.sections ?? []).map(({ id }) => id)).toEqual(["icons"]);
+});
