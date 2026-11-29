@@ -55,9 +55,9 @@ async function mount(node: ReactNode) {
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
 	await act(async () => { root?.render(<LocaleProvider initialLocale="en">{node}</LocaleProvider>); });
 }
-const press = (target: Element, key: string, init: { shiftKey?: boolean; ctrlKey?: boolean } = {}) =>
+const press = (target: unknown, key: string, init: { shiftKey?: boolean; ctrlKey?: boolean } = {}) =>
 	act(async () => {
-		target.dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }) as unknown as Event);
+		(target as HTMLElement).dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }) as unknown as Event);
 	});
 
 test("a media list is one tab stop, and the arrow keys move and select within it", async () => {
