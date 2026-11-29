@@ -28,6 +28,8 @@ import { parseSourceWords, type SourceWord } from "@/media/words";
 import { type WordRef, cutAtWords, cutWarnings, snapCutsToWords, sourceEnd } from "@/timeline/word-cuts";
 import { cutRange, cutRangeBookmarks } from "@/timeline/range-cut";
 import { evidenceImage, planEvidence, type EvidenceOp } from "./evidence";
+import { freezePoint, freezeStill, type FreezeOp } from "./freeze";
+import { freezeFrameTracks } from "@/timeline/freeze-frame";
 import { isLockedElement, lockedClipError, lockedElementIds } from "@/timeline/lock";
 import { type AgentAnimateSide, animateAgentElement, animateParams, parseAgentAnimate, readAnimationPresets } from "./animate";
 import { PRESET_PARAM, checkPresetParams, presetLayerAt, readPresetSettings } from "@/animation/presets";
@@ -60,6 +62,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 	| { op: "cut"; start: number; end: number }
 	/** A screenshot zoomed to each box in turn, with a highlighter stroke across it (see agent/evidence). */
 	| EvidenceOp
+	/** A video clip holds the frame at `at` for `duration` seconds (see agent/freeze). */
+	| FreezeOp
 	/**
 	 * A transition into the matched clip from the clip before it on its track, made of editable parts:
 	 * `flash`/`dip` a full-canvas colour that fades in and out over the cut; `crossfade` the end of the
@@ -732,6 +736,42 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				result.shifted = cut.shifted.length;
 				if (lockedShifted) result.lockedShifted = lockedShifted;
 				addresses(result, "kept", cut.kept.map((element) => ({ sceneId: rootSceneId, elementId: element.id })));
+				return;
+			}
+			case "freeze": {
+				const hit = find(op.match);
+				if (hit.sceneId !== rootSceneId) throw new Error("freeze works on the root timeline");
+				if (hit.element.type !== "video") throw new Error("freeze needs a video clip");
+				const clip = hit.element;
+				const point = freezePoint({ op, clip, fps });
+				const still = freezeStill(op);
+				const loaded = mediaFor(still);
+				if (!loaded || loaded.type !== "image" || still.sourceSeconds === undefined) throw new Error("freeze: the frame was not read");
+				// The frame was read before the timeline was read again: the clip must still show it there.
+				if (Math.abs(still.sourceSeconds - point.sourceSeconds) * fps.numerator / fps.denominator > 0.5) {
+					throw new Error("freeze: the clip changed while its frame was read; resend");
+				}
+				// Splitting rewrites the clip's span, fades and keyframes: a clip the user changed is left alone.
+				assertNotStale({ base, now, sceneId: rootSceneId, element: clip, fields: "all", scenes: list });
+				const frozen = editTracks(rootSceneId, (tracks) => {
+					const out = freezeFrameTracks({
+						tracks, trackId: hit.track.id, elementId: clip.id, at: point.at, duration: point.duration, mediaId: loaded.id, newId: generateUUID, ripple,
+					});
+					if (!out) throw new Error("freeze: the clip could not be split there");
+					// Later ops can tell the parts apart: the still and the part after get their own agentIds.
+					const ids = new Map<string, string>(clip.agentId ? [[out.stillId, `${clip.agentId}~freeze`], ...(out.afterId !== clip.id ? [[out.afterId, `${clip.agentId}~after`] as [string, string]] : [])] : []);
+					const named = <T extends { elements: TimelineElement[] }>(track: T): T => ({ ...track, elements: track.elements.map((element) => ids.has(element.id) ? { ...element, agentId: ids.get(element.id) } : element) });
+					tracks.main = named(out.tracks.main);
+					tracks.overlay = out.tracks.overlay.map(named);
+					tracks.audio = out.tracks.audio.map(named);
+					return out;
+				}, { noRipple: true });
+				touched.push({ sceneId: rootSceneId, elementId: frozen.stillId });
+				result.at = point.at / TICKS_PER_SECOND;
+				result.duration = point.duration / TICKS_PER_SECOND;
+				result.sourceTime = Math.round(point.sourceSeconds * 1000) / 1000;
+				address(result, "element", rootSceneId, frozen.stillId);
+				address(result, "after", rootSceneId, frozen.afterId);
 				return;
 			}
 			case "evidence": {
