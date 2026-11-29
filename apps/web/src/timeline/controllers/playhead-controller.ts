@@ -25,6 +25,11 @@ import {
 import { BASE_TIMELINE_PIXELS_PER_SECOND } from "@/timeline/scale";
 import type { Bookmark, SceneTracks } from "@/timeline";
 
+/** The playhead slider's value for screen readers: seconds to the hundredth, not internal ticks. */
+export function playheadAriaValue(time: number): string {
+	return String(Math.round((time / TICKS_PER_SECOND) * 100) / 100);
+}
+
 // --- Session ---
 
 interface ScrubSession {
@@ -191,7 +196,7 @@ export class PlayheadController {
 		const offset = getCenteredLineLeft({ centerPixel }) - resolvedScrollLeft;
 		const transform = `translateX(${offset}px)`;
 		if (playheadEl.style.transform !== transform) playheadEl.style.transform = transform;
-		const value = String(time);
+		const value = playheadAriaValue(time);
 		if (playheadEl.getAttribute("aria-valuenow") !== value) {
 			playheadEl.setAttribute("aria-valuenow", value);
 		}

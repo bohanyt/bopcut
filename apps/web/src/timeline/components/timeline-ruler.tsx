@@ -116,13 +116,9 @@ export function TimelineRuler({
 	return (
 		<ContextMenu>
 			<ContextMenuTrigger asChild>
+				{/* A pointer surface: the playhead slider is the keyboard's way to move in time. */}
 				<div
-					role="slider"
-					tabIndex={0}
-					aria-label={t("timeline.ruler")}
-					aria-valuemin={0}
-					aria-valuemax={effectiveDurationSeconds}
-					aria-valuenow={0}
+					role="presentation"
 					className="relative flex-1 overflow-x-visible"
 					style={{ height: TIMELINE_RULER_HEIGHT_PX }}
 					onWheel={handleWheel}
@@ -137,7 +133,6 @@ export function TimelineRuler({
 					onContextMenu={(event) => {
 						menuTime.current = timeAtClientX({ clientX: event.clientX, element: event.currentTarget, zoomLevel });
 					}}
-					onKeyDown={() => {}}
 				>
 					<div
 						role="none"

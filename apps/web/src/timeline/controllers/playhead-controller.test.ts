@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { Bookmark, SceneTracks } from "@/timeline";
 import { mediaTimeFromSeconds, type MediaTime } from "@/wasm";
-import { PlayheadController } from "./playhead-controller";
+import { PlayheadController, playheadAriaValue } from "./playhead-controller";
 
 const time = (seconds: number) => mediaTimeFromSeconds({ seconds });
 let cleanup: (() => void) | undefined;
@@ -154,7 +154,7 @@ test("scrub seeks once per frame and flushes the last position before saving", (
 	scrub.release(150);
 	scrub.frame();
 	expect(scrub.seek).toEqual([time(0), time(2), time(3)]);
-	expect(scrub.drawnAtSeek).toEqual(scrub.seek.map(String));
+	expect(scrub.drawnAtSeek).toEqual(scrub.seek.map(playheadAriaValue));
 	expect(scrub.saved).toEqual([time(3)]);
 	expect(scrub.scrubbing).toEqual([true, false]);
 });
@@ -237,7 +237,7 @@ test("playback draws the live time during a scrub without centering the viewport
 	scrub.play();
 	scrub.controller.handlePlaybackUpdate(time(9), true);
 	scrub.controller.handleScroll(time(9));
-	expect(scrub.lineTime()).toBe(String(time(9)));
+	expect(scrub.lineTime()).toBe(playheadAriaValue(time(9)));
 	expect(scrub.rulerViewport.scrollLeft).toBe(0);
 	scrub.controller.handlePlaybackUpdate(time(9), false);
 	expect(scrub.rulerViewport.scrollLeft).toBeGreaterThan(0);
