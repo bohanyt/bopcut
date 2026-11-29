@@ -24,6 +24,11 @@ interface SelectionContextValue {
 		id: string;
 	}) => void;
 	registerItem: (id: string, element: HTMLElement | null) => void;
+	/** The item Tab stops on. */
+	tabStopId: string | null;
+	setActiveId: (id: string) => void;
+	/** Moves to another item for an arrow, Home or End key; false when the key is not one of them. */
+	handleItemNavigation: ({ event, id }: { event: React.KeyboardEvent<HTMLDivElement>; id: string }) => boolean;
 }
 
 export const SelectionContext = createContext<SelectionContextValue | null>(null);
