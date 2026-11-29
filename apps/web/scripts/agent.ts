@@ -17,9 +17,9 @@ type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
 
-/** `--help` or `-h` anywhere, or `help` as the command: the usage is the answer, not an error. */
+/** No command, `--help` or `-h` anywhere, or `help` as the command: the usage is the answer, not an error. */
 export function helpText(args: string[]): string | null {
-	if (args[0] !== "help" && !args.some((arg) => arg === "--help" || arg === "-h")) return null;
+	if (args.length > 0 && args[0] !== "help" && !args.some((arg) => arg === "--help" || arg === "-h")) return null;
 	return `${args[0] === "transcript" ? transcriptUsage : usage}\n`;
 }
 
