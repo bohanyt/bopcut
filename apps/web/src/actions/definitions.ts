@@ -99,6 +99,10 @@ export const ACTIONS = {
 		description: en["shortcuts.action.split-right"],
 		category: "editing",
 	},
+	"freeze-frame": {
+		description: en["shortcuts.action.freeze-frame"],
+		category: "editing",
+	},
 	"delete-selected": {
 		description: en["shortcuts.action.delete-selected"],
 		category: "editing",

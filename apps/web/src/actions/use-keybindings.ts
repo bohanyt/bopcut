@@ -6,7 +6,7 @@ import { hasSelectableText, isKeyForFocusedControl, isTypableDOMElement } from "
 
 /** Edits that run once per key press: a held key's repeats would repeat the edit. */
 const ONE_SHOT_ACTIONS: ReadonlySet<string> = new Set([
-	"record-voice-over", "split", "split-selected", "split-left", "split-right", "delete-selected",
+	"record-voice-over", "split", "split-selected", "split-left", "split-right", "freeze-frame", "delete-selected",
 	"duplicate-selected", "paste-copied", "paste-attributes", "cut-selected", "shuttle-forward", "shuttle-backward", "create-compound", "break-apart-compound",
 ]);
 
