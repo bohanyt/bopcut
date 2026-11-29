@@ -1,7 +1,7 @@
 import type { EditorCore } from "@/core";
 import { editorActivity } from "@/agent/review-activity-client";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
-import { type ExportOptions, type ExportResult, exportOutputSize } from "@/export";
+import { type ExportOptions, type ExportResult, exportOutputSize, exportSizeIssue } from "@/export";
 import { getExportFailure } from "@/export/failure";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { buildScene, collectVisibleMedia } from "@/services/renderer/scene-builder";
@@ -15,7 +15,7 @@ import { isElementMuted } from "@/timeline/audio-state";
 import type { TCanvasSize } from "@/project/types";
 import { lastFrameMediaTime } from "@/wasm";
 import { holdMediaUrls } from "@/media/url-release";
-import { describeCanvasSizeIssue, getCanvasSizeIssue, rendererDevice } from "@/services/renderer/renderer-device";
+import { describeCanvasSizeIssue, getCanvasSizeIssue, getRendererLimits, rendererDevice } from "@/services/renderer/renderer-device";
 import { verifyVideoFile } from "@/media/video-probe";
 import { waitWithAbort } from "@/utils/abort";
 
@@ -194,6 +194,15 @@ export class RendererManager {
 		const sizeIssue = getCanvasSizeIssue(canvasSize);
 		if (sizeIssue) return { success: false, error: describeCanvasSizeIssue(sizeIssue), issue: sizeIssue };
 		const output = exportOutputSize({ canvas: canvasSize, size });
+		// A size above the canvas is drawn at that size, so the device must hold it, or it would be drawn smaller.
+		const overLimit = exportSizeIssue(output, getRendererLimits().maxSurfaceDimension);
+		if (overLimit?.kind === "sizeOverLimit") {
+			return {
+				success: false,
+				issue: overLimit,
+				error: `A ${overLimit.width} × ${overLimit.height} export exceeds this graphics device’s limit of ${overLimit.max} pixels per side. Choose a smaller size.`,
+			};
+		}
 		if (format === "mp4" && (output.width % 2 !== 0 || output.height % 2 !== 0)) {
 			return {
 				success: false,
@@ -270,7 +279,7 @@ export class RendererManager {
 		onStage?: (stage: string) => void;
 		signal: AbortSignal;
 	}): Promise<ExportResult> {
-		const { format, quality, fps, includeAudio, sceneId, allowMissing, size } = options;
+		const { format, quality, fps, includeAudio, sceneId, allowMissing, size, bitrate } = options;
 		const mediaFailure = new AbortController();
 		const signal = AbortSignal.any([callerSignal, mediaFailure.signal, rendererDevice.signal]);
 		let audioBlocks: ReturnType<typeof mixTimelineAudio> | undefined;
@@ -393,6 +402,7 @@ export class RendererManager {
 				fps: exportFps,
 				format,
 				quality,
+				bitrate,
 				audio: firstAudioBlock && audioBlocks ? { first: firstAudioBlock, blocks: audioBlocks } : undefined,
 				onMediaFailure: (id, error) => {
 					const name = assetsById.get(id)?.name ?? id;
