@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -19,6 +19,7 @@ const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { TooltipProvider } = await import("@/components/ui/tooltip");
 const { HomePage } = await import("./home-page");
+const { useProjectsStore } = await import("./projects-store");
 
 const dom = new Window({ url: "http://127.0.0.1:3000/" });
 const globals = {
@@ -258,4 +259,82 @@ test("projects show their mode, and the list can show one mode", async () => {
 	expect(text()).not.toContain("Stream clip");
 	await act(async () => { ([...filter.querySelectorAll("button")].find((node) => node.textContent === "All") as unknown as HTMLElement).click(); });
 	expect(text()).toContain("Stream clip");
+});
+
+describe("the projects list when nothing shows", () => {
+	afterEach(() => {
+		const store = useProjectsStore.getState();
+		store.setModeFilter({ modeFilter: "all" });
+		store.setShowArchived({ showArchived: false });
+		store.setViewMode({ viewMode: "grid" });
+	});
+
+	test("with every project archived, it says so and opens the archive", async () => {
+		inbox = { bundle: null, draft: null };
+		const archivedList = [{ ...project, id: "old", name: "Old cut", duration: 0 }];
+		await show("http://127.0.0.1:3000/", (editor) => {
+			spyOn(editor.project, "getSavedProjects").mockReturnValue(archivedList as never);
+			spyOn(editor.project, "getArchivedCount").mockReturnValue(1);
+			spyOn(editor.project, "getFilteredAndSortedProjects").mockImplementation(({ archived }: { archived?: boolean }) =>
+				(archived ? archivedList : []) as never);
+		});
+		expect(text()).toContain("All your projects are archived");
+		expect(text()).not.toContain("Clear search");
+		await act(async () => { button("Show archived projects")!.click(); });
+		expect(text()).toContain("Old cut");
+	});
+
+	test("with a mode chosen that no shown project has, it offers every mode again", async () => {
+		inbox = { bundle: null, draft: null };
+		const clip = { ...project, id: "clip", name: "Stream clip", duration: 0, mode: "editing" as const };
+		const story = { ...project, id: "story", name: "Explainer", duration: 0, mode: "creating" as const };
+		const lists = { all: [clip], editing: [clip], creating: [], generating: [] };
+		await show("http://127.0.0.1:3000/", (editor) => {
+			spyOn(editor.project, "getSavedProjects").mockReturnValue([clip, story] as never);
+			spyOn(editor.project, "getFilteredAndSortedProjects").mockImplementation(({ mode = "all" }: { mode?: "all" | "editing" | "creating" | "generating" }) =>
+				lists[mode] as never);
+		});
+		const filter = dom.document.querySelector("[role='group'][aria-label='Show projects by mode']")!;
+		await act(async () => { ([...filter.querySelectorAll("button")].find((node) => node.textContent === "Creating") as unknown as HTMLElement).click(); });
+		expect(text()).toContain("No projects in this mode");
+		await act(async () => { button("Show all modes")!.click(); });
+		expect(text()).toContain("Stream clip");
+	});
+
+	test("while loading in list view, the placeholder is rows, not cards", async () => {
+		inbox = { bundle: null, draft: null };
+		useProjectsStore.getState().setViewMode({ viewMode: "list" });
+		await show("http://127.0.0.1:3000/", (editor) => {
+			spyOn(editor.project, "getIsLoading").mockReturnValue(true);
+		});
+		expect(dom.document.querySelector("[data-skeleton='list']")).not.toBeNull();
+		expect(dom.document.querySelector("[data-skeleton='grid']")).toBeNull();
+	});
+});
+
+test("Enter on the sort direction button leaves it to the button's click, so it turns once", async () => {
+	inbox = { bundle: null, draft: null };
+	await show("http://127.0.0.1:3000/");
+	const before = useProjectsStore.getState().sortOrder;
+	const sort = dom.document.querySelector("button[aria-label^='Sort ']") as unknown as HTMLElement;
+	await act(async () => {
+		sort.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }) as unknown as Event);
+	});
+	expect(useProjectsStore.getState().sortOrder).toBe(before);
+	await act(async () => { sort.click(); });
+	expect(useProjectsStore.getState().sortOrder).not.toBe(before);
+	await act(async () => { sort.click(); });
+});
+
+test("Enter on a project's menu button opens its menu", async () => {
+	inbox = { bundle: null, draft: null };
+	await show("http://127.0.0.1:3000/", (editor) => {
+		spyOn(editor.project, "getFilteredAndSortedProjects").mockReturnValue([{ ...project, duration: 0 }] as never);
+	});
+	const menu = dom.document.querySelector("button[aria-label='Project menu']") as unknown as HTMLElement;
+	expect(menu.className).toContain("focus-visible:opacity-100");
+	await act(async () => {
+		menu.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }) as unknown as Event);
+	});
+	expect(menu.getAttribute("aria-expanded")).toBe("true");
 });

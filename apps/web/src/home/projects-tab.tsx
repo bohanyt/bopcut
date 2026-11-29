@@ -101,7 +101,7 @@ export function ProjectsTab() {
 			<ProjectsToolbar projectIds={projectsToDisplay.map((p) => p.id)} />
 			<main className="mx-auto px-4 pt-2 pb-6 flex flex-col gap-4">
 				{isLoading || !isInitialized ? (
-					<ProjectsSkeleton />
+					<ProjectsSkeleton viewMode={viewMode} />
 				) : listError && projectsToDisplay.length === 0 ? (
 					<ProjectListError detail={listError} />
 				) : projectsToDisplay.length === 0 ? (
@@ -228,13 +228,6 @@ export function ProjectsToolbar({ projectIds }: { projectIds: string[] }) {
 							sortOrder: sortOrder === "asc" ? "desc" : "asc",
 						})
 					}
-					onKeyDown={(event) => {
-						if (event.key === "Enter" || event.key === " ") {
-							setSortOrder({
-								sortOrder: sortOrder === "asc" ? "desc" : "asc",
-							});
-						}
-					}}
 					aria-label={t(sortOrder === "asc" ? "projects.sortAsc" : "projects.sortDesc")}
 				>
 					<HugeiconsIcon
@@ -789,7 +782,7 @@ function ProjectItem({
 									className={`absolute z-10 size-5 top-3 left-3 ${
 										isSelected || isDropdownOpen
 											? "opacity-100"
-											: "opacity-0 group-hover:opacity-100"
+											: "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
 									}`}
 								/>
 
@@ -972,7 +965,7 @@ function ProjectMenu({
 		if (event.key !== "Enter" && event.key !== " ") {
 			return;
 		}
-		event.preventDefault();
+		// Not to the card, which would open the project; the menu still opens.
 		event.stopPropagation();
 	};
 
@@ -1015,7 +1008,7 @@ function ProjectMenu({
 					variant="background"
 					className={
 						isGrid
-							? `absolute z-10 top-3 right-3 ${isOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`
+							? `absolute z-10 top-3 right-3 ${isOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"}`
 							: "!bg-transparent !shadow-none"
 					}
 					size="icon"
@@ -1069,14 +1062,29 @@ function ProjectMenu({
 	);
 }
 
-function ProjectsSkeleton() {
+function ProjectsSkeleton({ viewMode }: { viewMode: "grid" | "list" }) {
 	const skeletonIds = Array.from(
 		{ length: 24 },
 		(_, index) => `skeleton-${index}`,
 	);
 
+	// Rows like the list it stands in for, so nothing jumps when the projects come.
+	if (viewMode === "list") {
+		return (
+			<div className="flex flex-col gap-1" data-skeleton="list">
+				{skeletonIds.slice(0, 12).map((skeletonId) => (
+					<div key={skeletonId} className="flex items-center gap-4 px-2 py-2">
+						<Skeleton className="bg-muted/50 aspect-video h-10 shrink-0 rounded-sm" />
+						<Skeleton className="bg-muted/50 h-4 w-1/3" />
+						<Skeleton className="bg-muted/50 ml-auto h-4 w-24" />
+					</div>
+				))}
+			</div>
+		);
+	}
+
 	return (
-		<div className="px-4 xs:grid-cols-2 grid grid-cols-1 gap-6 sm:grid-cols-3 lg:grid-cols-4">
+		<div className="px-4 xs:grid-cols-2 grid grid-cols-1 gap-6 sm:grid-cols-3 lg:grid-cols-4" data-skeleton="grid">
 			{skeletonIds.map((skeletonId) => (
 				<Card
 					key={skeletonId}
@@ -1118,12 +1126,29 @@ function ProjectListError({ detail }: { detail: string }) {
 
 function EmptyState() {
 	const { t } = useI18n();
-	const { searchQuery, setSearchQuery } = useProjectsStore();
+	const { searchQuery, setSearchQuery, modeFilter, setModeFilter, setShowArchived } = useProjectsStore();
 	const router = useRouter();
 	const editor = useEditor();
 	const savedProjects = editor.project.getSavedProjects();
 
 	const { start: handleCreateProject, dialog: createDialog } = useCreateProject();
+
+	// Projects exist but none shows: say why, with the button that brings them back.
+	if (savedProjects.length > 0 && !searchQuery.trim()) {
+		const byMode = modeFilter !== "all";
+		return (
+			<div className="flex flex-col items-center justify-center gap-5 py-16 text-center">
+				<h3 className="text-lg font-medium">{t(byMode ? "projects.noModeResults" : "projects.allArchived")}</h3>
+				<Button
+					onClick={() => (byMode ? setModeFilter({ modeFilter: "all" }) : setShowArchived({ showArchived: true }))}
+					variant="outline"
+					size="lg"
+				>
+					{t(byMode ? "projects.showAllModes" : "projects.showArchivedProjects")}
+				</Button>
+			</div>
+		);
+	}
 
 	if (savedProjects.length > 0) {
 		return (
