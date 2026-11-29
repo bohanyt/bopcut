@@ -698,6 +698,7 @@ export const en = {
 	"stickers.flags": "Flags",
 	"stickers.icons": "Icons",
 	"stickers.noResults": "No stickers found for \"{query}\"",
+	"stickers.searchFailed": "The sticker search failed. Check your connection and try again.",
 	"stickers.noStickers": "No stickers available yet.",
 	"stickers.recent": "Recently used",
 	"stickers.resultsMany": "{count} results",

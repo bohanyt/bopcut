@@ -209,6 +209,10 @@ export async function searchAll({
 		});
 	}
 
+	// Nothing found because the providers could not be asked is a failure, not "no stickers".
+	const failure = settledResults.find((settled) => settled.status === "rejected");
+	if (sections.length === 0 && failure) throw failure.reason;
+
 	return { sections };
 }
 

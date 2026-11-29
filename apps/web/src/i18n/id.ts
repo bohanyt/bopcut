@@ -700,6 +700,7 @@ export const id = {
 	"stickers.flags": "Bendera",
 	"stickers.icons": "Ikon",
 	"stickers.noResults": "Tidak ada stiker untuk “{query}”",
+	"stickers.searchFailed": "Pencarian stiker gagal. Periksa koneksi lalu coba lagi.",
 	"stickers.noStickers": "Belum ada stiker.",
 	"stickers.recent": "Baru digunakan",
 	"stickers.resultsMany": "{count} hasil",

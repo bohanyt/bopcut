@@ -5,7 +5,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { useI18n } from "@/i18n/provider";
 import Image from "next/image";
 import type { CSSProperties } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,7 @@ import type {
 	StickerCategory,
 	StickerItem as StickerData,
 } from "@/stickers";
-import { useStickersStore } from "@/stickers/stickers-store";
+import { STICKER_SEARCH_DELAY_MS, useStickersStore } from "@/stickers/stickers-store";
 import { cn } from "@/utils/ui";
 import {
 	HappyIcon,
@@ -48,6 +48,8 @@ export function StickersView() {
 		setSelectedCategory,
 		viewMode,
 	} = useStickersStore();
+	const searchTimer = useRef<number | undefined>(undefined);
+	useEffect(() => () => window.clearTimeout(searchTimer.current), []);
 
 	useEffect(() => {
 		if (viewMode === "browse" && !browseContent) {
@@ -64,11 +66,19 @@ export function StickersView() {
 					placeholder={t("stickers.search")}
 					value={searchQuery}
 					onChange={(e) => {
-						setSearchQuery({ query: e.target.value });
-						void searchStickers({ query: e.target.value });
+						const query = e.target.value;
+						setSearchQuery({ query });
+						window.clearTimeout(searchTimer.current);
+						// An emptied field shows the browse view at once; typing waits for a pause.
+						if (!query.trim()) {
+							void searchStickers({ query });
+							return;
+						}
+						searchTimer.current = window.setTimeout(() => void searchStickers({ query }), STICKER_SEARCH_DELAY_MS);
 					}}
 					showClearIcon
 					onClear={() => {
+						window.clearTimeout(searchTimer.current);
 						setSearchQuery({ query: "" });
 						void searchStickers({ query: "" });
 					}}
@@ -185,8 +195,10 @@ function StickersContentView() {
 		clearRecentStickers,
 		isBrowsing,
 		isSearching,
+		searchFailed,
 		searchQuery,
 		searchResults,
+		searchStickers,
 		selectedCategory,
 		setSelectedCategory,
 		viewMode,
@@ -197,6 +209,15 @@ function StickersContentView() {
 			return (
 				<div className="flex items-center justify-center py-8">
 					<Spinner className="text-muted-foreground size-6" />
+				</div>
+			);
+		}
+
+		if (searchFailed) {
+			return (
+				<div role="alert" className="flex flex-col items-center gap-3 p-4 text-center">
+					<p className="text-muted-foreground text-sm">{t("stickers.searchFailed")}</p>
+					<Button variant="outline" size="sm" onClick={() => void searchStickers({ query: searchQuery })}>{t("common.retry")}</Button>
 				</div>
 			);
 		}
