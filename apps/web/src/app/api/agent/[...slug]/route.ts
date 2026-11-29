@@ -20,6 +20,7 @@ import { inside as resolveInsideRoot } from "@/agent/inside";
 import { renderPresence, renderRequest, renderWorker } from "@/agent/render-server";
 import { bundleResponse, markBundleImported, readInbox } from "@/agent/inbox";
 import { handleAccounts } from "@/accounts/server";
+import { handleScriptGet, handleScriptPut } from "@/agent/script-server";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
@@ -44,6 +45,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], FILES_ROOT);
 	try {
 		if (slug[0] === "bundle") return await bundleResponse(WORKSPACE);
+		// The project's script for the Script panel: scripts/<projectId>.txt.
+		if (slug[0] === "script" && slug.length === 1) return await handleScriptGet(req, WORKSPACE);
 		// The bundle not imported yet and the draft no editor answered yet, for the home page.
 		if (slug[0] === "inbox") return Response.json(await readInbox(WORKSPACE), { headers: { "Cache-Control": "no-store" } });
 		if (slug[0] === "file") {
@@ -79,6 +82,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 		return new URL(req.url).searchParams.has("action") ? renderWorker(req, WORKSPACE) : handleCli(req, "render", WORKSPACE);
 	}
 	if (slug[0] === "cli" && slug.length === 2) return handleCli(req, slug[1], WORKSPACE);
+	if (slug[0] === "script" && slug.length === 1) return handleScriptPut(req, WORKSPACE);
 	if (slug[0] === "frame") {
 		const form = await req.formData();
 		const rev = form.get("rev"); const time = form.get("time"); const image = form.get("image"); const variant = form.get("variant");

@@ -27,6 +27,7 @@ import { rendererDevice } from "@/services/renderer/renderer-device";
 import { modelGraphics, retryModelGraphics } from "@/model3d/render";
 import { ChangelogNotification } from "@/changelog/components/changelog-notification";
 import { TightenPausesHost } from "@/editing/components/tighten-pauses-dialog";
+import { ScriptPanelHost } from "@/recording/script-panel";
 import { SplitLayoutHost } from "@/reframe/components/split-layout-dialog";
 import {
 	createPreviewOverlayControl,
@@ -60,6 +61,7 @@ export default function Editor() {
 					<ChangelogNotification />
 					<SplitLayoutHost />
 					<TightenPausesHost />
+					<ScriptPanelHost />
 				</div>
 			</EditorProvider>
 	);

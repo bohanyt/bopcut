@@ -1,0 +1,72 @@
+import { describe, expect, test } from "bun:test";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { scriptLines } from "./script-lines";
+import { handleScriptGet, handleScriptPut, MAX_SCRIPT_BYTES, scriptFile } from "./script-server";
+
+const url = (projectId: string) => `http://127.0.0.1:3000/api/agent/script?projectId=${projectId}`;
+
+describe("script lines", () => {
+	test("coded lines when the script has codes, headings and notes left out", () => {
+		expect(scriptLines("# Part 1\r\nA01. Hello there.\nnote to self\nA02: Second line\nb3a) third\n")).toEqual([
+			{ code: "A01", text: "Hello there." },
+			{ code: "A02", text: "Second line" },
+			{ code: "B3A", text: "third" },
+		]);
+	});
+
+	test("a plain text gives one line per non-empty line", () => {
+		expect(scriptLines("First sentence.\n\n  Second one.  \n")).toEqual([
+			{ code: null, text: "First sentence." },
+			{ code: null, text: "Second one." },
+		]);
+	});
+});
+
+describe("the script in the agent workspace", () => {
+	test("read with an ETag, written from the panel, and unchanged answers are empty", async () => {
+		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "script-test-"));
+		try {
+			const none = await handleScriptGet(new Request(url("p1")), workspace);
+			expect(none.status).toBe(200);
+			expect(await none.json()).toEqual({ text: null });
+			const saved = await handleScriptPut(new Request(url("p1"), { method: "POST", body: "A01. Halo." }), workspace);
+			expect(saved.status).toBe(200);
+			expect(await fs.readFile(scriptFile(workspace, "p1"), "utf8")).toBe("A01. Halo.");
+			const first = await handleScriptGet(new Request(url("p1")), workspace);
+			const etag = first.headers.get("etag")!;
+			expect(await first.json()).toEqual({ text: "A01. Halo." });
+			expect(saved.headers.get("etag")).toBe(etag);
+			expect((await handleScriptGet(new Request(url("p1"), { headers: { "If-None-Match": etag } }), workspace)).status).toBe(304);
+			// An agent changes the file: the next read has the new text.
+			await fs.writeFile(scriptFile(workspace, "p1"), "A01. Halo semua.");
+			const changed = await handleScriptGet(new Request(url("p1"), { headers: { "If-None-Match": etag } }), workspace);
+			expect(changed.status).toBe(200);
+			expect(await changed.json()).toEqual({ text: "A01. Halo semua." });
+		} finally {
+			await fs.rm(workspace, { recursive: true, force: true });
+		}
+	});
+
+	test("refuses a bad project id and a script that is too long", async () => {
+		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "script-test-"));
+		try {
+			expect((await handleScriptGet(new Request(url("../etc")), workspace)).status).toBe(400);
+			expect((await handleScriptPut(new Request(url("a/b"), { method: "POST", body: "x" }), workspace)).status).toBe(400);
+			const long = await handleScriptPut(new Request(url("p1"), { method: "POST", body: "x".repeat(MAX_SCRIPT_BYTES + 1) }), workspace);
+			expect(long.status).toBe(413);
+			expect(await fs.readdir(workspace)).toEqual([]);
+		} finally {
+			await fs.rm(workspace, { recursive: true, force: true });
+		}
+	});
+
+	test("the agent API serves it, and saving needs the editor's own origin", async () => {
+		const route = await Bun.file(new URL("../app/api/agent/[...slug]/route.ts", import.meta.url)).text();
+		expect(route).toContain('if (slug[0] === "script" && slug.length === 1) return await handleScriptGet(req, WORKSPACE);');
+		// POST checks the origin before any handler runs.
+		const post = route.slice(route.indexOf("export async function POST"));
+		expect(post.indexOf("foreignOrigin(req)")).toBeLessThan(post.indexOf('slug[0] === "script"'));
+	});
+});
