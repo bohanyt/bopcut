@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { VoiceOver } from "./voice-over";
+import { useScriptPanel } from "./script-panel";
 
 export function VoiceOverControl() {
 	const { t } = useI18n();
@@ -18,6 +19,7 @@ export function VoiceOverControl() {
 	const label = t("shortcuts.action.record-voice-over");
 	const capturing = voiceOver.isCapturing();
 	const open = phase === "setup";
+	const scriptOpen = useScriptPanel((panel) => panel.open);
 
 	useEffect(() => () => voiceOver.closeSetup(), [voiceOver]);
 
@@ -68,6 +70,10 @@ export function VoiceOverControl() {
 						</select>
 					</label>
 					<LevelMeter voiceOver={voiceOver} />
+					<Button variant="outline" size="sm" aria-pressed={scriptOpen} data-script-toggle
+						onClick={() => useScriptPanel.setState({ open: !scriptOpen })}>
+						{t(scriptOpen ? "script.hide" : "script.show")}
+					</Button>
 					<label className="flex items-center gap-2 text-sm">
 						<input type="checkbox" checked={preferences.muteProject}
 							onChange={(event) => voiceOver.changePreferences({ muteProject: event.target.checked })} />

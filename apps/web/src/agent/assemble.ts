@@ -3,6 +3,7 @@
  * to back, a caption per line from the words spoken in it, and the line's visual on the main track
  * (or a labelled placeholder where the plan has none yet). The result is ordinary draft ops.
  */
+import { SCRIPT_LINE_CODE } from "./script-lines";
 
 /** A script line: its code (`A01`) and its text. */
 export type ScriptLine = { code: string; text: string };
@@ -38,7 +39,7 @@ export type AssembleOptions = {
 	tracks?: { voice?: string; captions?: string; visuals?: string; placeholders?: string };
 };
 
-const CODE = /^\s*([A-Za-z]{1,4}\d{1,4}[a-z]?)\s*[.:)]\s+(.+?)\s*$/;
+const CODE = SCRIPT_LINE_CODE;
 
 /** The lines of a script file: `A01. Text of the line`, one per line; other lines are left out. */
 export function parseScript(text: string): ScriptLine[] {
