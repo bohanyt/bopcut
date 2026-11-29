@@ -727,7 +727,8 @@ function TrackLabelsPanel({
 											{canTrackHaveAudio(track) && (
 												<TrackToggleIcon
 													isOff={track.muted}
-													label={t(track.muted ? "timeline.unmuteTrack" : "timeline.muteTrack")}
+													label={t("timeline.muteTrack")}
+													title={t(track.muted ? "timeline.unmuteTrack" : "timeline.muteTrack")}
 													icons={{
 														on: VolumeHighIcon,
 														off: VolumeOffIcon,
@@ -742,7 +743,8 @@ function TrackLabelsPanel({
 											{canTrackBeHidden(track) && (
 												<TrackToggleIcon
 													isOff={track.hidden}
-													label={t(track.hidden ? "timeline.showTrack" : "timeline.hideTrack")}
+													label={t("timeline.hideTrack")}
+													title={t(track.hidden ? "timeline.showTrack" : "timeline.hideTrack")}
 													icons={{
 														on: ViewIcon,
 														off: ViewOffSlashIcon,
@@ -1001,6 +1003,7 @@ export function TrackToggleIcon({
 	isOff,
 	icons,
 	label,
+	title,
 	onClick,
 }: {
 	isOff: boolean;
@@ -1008,7 +1011,10 @@ export function TrackToggleIcon({
 		on: IconSvgElement;
 		off: IconSvgElement;
 	};
+	/** What the toggle does when pressed (Mute track); the name stays the same in both states. */
 	label: string;
+	/** The tooltip: what a click does now (Unmute track). */
+	title: string;
 	onClick: () => void;
 }) {
 	// A real button: named for screen readers, reachable by keyboard, and a hit area larger than the icon.
@@ -1016,7 +1022,8 @@ export function TrackToggleIcon({
 		<button
 			type="button"
 			aria-label={label}
-			title={label}
+			aria-pressed={isOff}
+			title={title}
 			className="relative flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm outline-none before:absolute before:-inset-1 before:content-[''] focus-visible:ring-2 focus-visible:ring-ring"
 			onClick={onClick}
 		>

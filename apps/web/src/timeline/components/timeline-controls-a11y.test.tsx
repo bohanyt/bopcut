@@ -24,11 +24,16 @@ afterAll(() => {
 	else Reflect.deleteProperty(globalThis, "localStorage");
 });
 
-test("track mute and hide toggles are named buttons", () => {
+test("track mute and hide toggles are named buttons that say whether they are on", () => {
 	const html = renderToStaticMarkup(
-		<TrackToggleIcon isOff label="Unmute track" icons={{ on: VolumeHighIcon, off: VolumeOffIcon }} onClick={() => {}} />,
+		<TrackToggleIcon isOff label="Mute track" title="Unmute track" icons={{ on: VolumeHighIcon, off: VolumeOffIcon }} onClick={() => {}} />,
 	);
-	expect(html).toStartWith('<button type="button" aria-label="Unmute track" title="Unmute track"');
+	// One name in both states; the pressed state says whether the track is muted.
+	expect(html).toStartWith('<button type="button" aria-label="Mute track" aria-pressed="true" title="Unmute track"');
+	const on = renderToStaticMarkup(
+		<TrackToggleIcon isOff={false} label="Mute track" title="Mute track" icons={{ on: VolumeHighIcon, off: VolumeOffIcon }} onClick={() => {}} />,
+	);
+	expect(on).toContain('aria-pressed="false"');
 	expect(html).toContain("before:-inset-1");
 });
 

@@ -71,6 +71,7 @@ const BlurPreview = memo(
 				onClick={onSelect}
 				type="button"
 				aria-label={t("settings.selectBlur", { level: blur.label })}
+				aria-pressed={isSelected}
 			>
 				<canvas
 					ref={canvasRef}
@@ -127,6 +128,7 @@ const BackgroundPreviews = memo(
 						onClick={() => onSelect(bg)}
 						type="button"
 						aria-label={t("settings.selectBackground", { color: bg })}
+						aria-pressed={isColorBackground && bg.toLowerCase() === currentBackgroundColor.toLowerCase()}
 					/>
 				)),
 			[

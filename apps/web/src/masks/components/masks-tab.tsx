@@ -364,6 +364,7 @@ function MaskItem({
 							variant="ghost"
 							size="icon"
 							aria-label={t("properties.invertMask", { name: t(definition.nameKey) })}
+							aria-pressed={Boolean(mask.params.inverted)}
 							onClick={() =>
 								editor.timeline.toggleMaskInverted({
 									trackId,

@@ -162,7 +162,7 @@ const SORT_LABELS = {
 	duration: "projects.duration",
 } as const satisfies Record<TProjectSortKey, MessageKey>;
 
-function ProjectsToolbar({ projectIds }: { projectIds: string[] }) {
+export function ProjectsToolbar({ projectIds }: { projectIds: string[] }) {
 	const { t } = useI18n();
 	const {
 		selectedProjectIds,
@@ -173,6 +173,7 @@ function ProjectsToolbar({ projectIds }: { projectIds: string[] }) {
 		clearSelectedProjects,
 		viewMode,
 		setViewMode,
+		isHydrated,
 	} = useProjectsStore();
 
 	const selectedProjectCount = selectedProjectIds.length;
@@ -254,6 +255,7 @@ function ProjectsToolbar({ projectIds }: { projectIds: string[] }) {
 							variant="text"
 							onClick={() => setViewMode({ viewMode: mode })}
 							aria-label={t(label)}
+							aria-pressed={isHydrated && viewMode === mode}
 						>
 							<HugeiconsIcon
 								icon={icon}

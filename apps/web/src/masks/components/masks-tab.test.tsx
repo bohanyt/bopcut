@@ -178,3 +178,11 @@ test("a box mask can be locked to the canvas where it is, and unlocked where it 
 	await act(async () => { editor.command.undo(); });
 	expect((masks()[0].params as { canvasLocked?: boolean }).canvasLocked).toBe(true);
 });
+
+test("the invert button says whether the mask is inverted", async () => {
+	await show("rectangle", (mask) => mask);
+	const invert = () => dom.document.querySelector("button[aria-label='Toggle Rectangle mask inversion']") as unknown as HTMLButtonElement;
+	expect(invert().getAttribute("aria-pressed")).toBe("false");
+	await act(async () => { invert().click(); });
+	expect(invert().getAttribute("aria-pressed")).toBe("true");
+});

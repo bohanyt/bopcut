@@ -714,7 +714,7 @@ function MediaActions({
 	);
 }
 
-function SortMenuItem({
+export function SortMenuItem({
 	label,
 	sortKey,
 	currentSortBy,
@@ -727,12 +727,19 @@ function SortMenuItem({
 	currentSortOrder: MediaSortOrder;
 	onSort: ({ key }: { key: MediaSortKey }) => void;
 }) {
+	const { t } = useI18n();
 	const isActive = currentSortBy === sortKey;
 	const arrow = isActive ? (currentSortOrder === "asc" ? "↑" : "↓") : "";
 
+	// One of the keys is chosen; screen readers hear which, and in which order.
 	return (
-		<DropdownMenuItem onClick={() => onSort({ key: sortKey })}>
-			{label} {arrow}
+		<DropdownMenuItem
+			role="menuitemradio"
+			aria-checked={isActive}
+			aria-label={isActive ? t("assets.sortBy", { label, order: t(currentSortOrder === "asc" ? "assets.ascending" : "assets.descending") }) : label}
+			onClick={() => onSort({ key: sortKey })}
+		>
+			{label} <span aria-hidden>{arrow}</span>
 		</DropdownMenuItem>
 	);
 }
