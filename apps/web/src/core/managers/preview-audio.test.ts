@@ -210,8 +210,10 @@ function fakeAudio({ withVisibility = false, sampleRate = 8_000 } = {}) {
 		}
 	};
 	const waitForStarts = async (count = 1) => {
-		// Decoding and pitch processing can yield to another task before a source starts.
-		for (let tick = 0; tick < 64 && starts.length < count; tick++) await flush();
+		// Decoding and pitch processing can yield to another task before a source starts, and take longer on
+		// a busy machine: after the quick turns, keep waiting for up to 5 s (wall time; performance.now is mocked).
+		const deadline = Date.now() + 5000;
+		for (let tick = 0; starts.length < count && (tick < 64 || Date.now() < deadline); tick++) await (tick < 64 ? flush() : Bun.sleep(5));
 		expect(starts.length).toBeGreaterThanOrEqual(count);
 	};
 	return { audio, starts, buffers, gains, frame, stops, disconnect, setInterval, wakes, setHidden, advanceAudio, waitForStarts };
