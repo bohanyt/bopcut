@@ -95,6 +95,10 @@ export const ACTIONS = {
 		description: en["shortcuts.action.split-left"],
 		category: "editing",
 	},
+	"split-left-close": {
+		description: en["shortcuts.action.split-left-close"],
+		category: "editing",
+	},
 	"split-right": {
 		description: en["shortcuts.action.split-right"],
 		category: "editing",
@@ -249,6 +253,8 @@ const ACTION_DEFAULT_SHORTCUTS = [
 	["split", ["s"]],
 	["split-selected", ["w"]],
 	["split-left", ["q"]],
+	// Q, then the rest moves back to close the hole: tidying a take without ripple editing.
+	["split-left-close", ["shift+q"]],
 	["split-right", ["e"]],
 	["delete-selected", ["backspace", "delete"]],
 	["copy-selected", ["ctrl+c"]],

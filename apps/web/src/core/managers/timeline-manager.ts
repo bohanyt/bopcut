@@ -278,11 +278,14 @@ export class TimelineManager {
 		elements,
 		splitTime,
 		retainSide = "both",
+		closeGap = false,
 		selected,
 	}: {
 		elements: { trackId: string; elementId: string }[];
 		splitTime: MediaTime;
 		retainSide?: "both" | "left" | "right";
+		/** With `retainSide: "right"`: the rest moves back to where the clip started, closing the hole. */
+		closeGap?: boolean;
 		/** Stays selected, as the right part where it was split. By default all right parts are selected. */
 		selected?: ElementRef[];
 	}): { trackId: string; elementId: string }[] {
@@ -292,6 +295,7 @@ export class TimelineManager {
 			elements,
 			splitTime,
 			retainSide,
+			closeGap,
 			selected,
 		});
 		this.editor.command.execute({ command });

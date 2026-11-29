@@ -314,6 +314,27 @@ export function useEditorActions() {
 		undefined,
 	);
 
+	// Q, then the rest moves back to where the clip started: the hole closes without ripple editing,
+	// and nothing else moves. The playhead goes to the join, so playing on checks it.
+	useActionHandler(
+		"split-left-close",
+		() => {
+			if (selectedElements.length === 0) return;
+
+			const rightSideElements = editor.timeline.splitElements({
+				elements: selectedElements,
+				splitTime: editor.playback.getCurrentTime(),
+				retainSide: "right",
+				closeGap: true,
+			});
+			const first = rightSideElements.length > 0
+				? editor.timeline.getElementsWithTracks({ elements: [rightSideElements[0]] })[0]
+				: undefined;
+			if (first) editor.playback.seek({ time: first.element.startTime });
+		},
+		undefined,
+	);
+
 	useActionHandler(
 		"freeze-frame",
 		() => {

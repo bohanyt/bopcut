@@ -293,6 +293,7 @@ export const id = {
 	"shortcuts.action.select-left-on-selected-tracks": "Pilih di kiri dan di bawah playhead, hanya di track klip terpilih",
 	"shortcuts.action.split": "Belah semua elemen di playhead",
 	"shortcuts.action.split-left": "Belah elemen terpilih dan hapus bagian kiri",
+	"shortcuts.action.split-left-close": "Belah elemen terpilih, hapus bagian kiri dan rapatkan celahnya",
 	"shortcuts.action.freeze-frame": "Bekukan frame di playhead",
 	"shortcuts.action.split-right": "Belah elemen terpilih dan hapus bagian kanan",
 	"shortcuts.action.split-selected": "Belah elemen terpilih di playhead",
