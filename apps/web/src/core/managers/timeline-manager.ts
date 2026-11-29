@@ -211,6 +211,20 @@ export class TimelineManager {
 	 * The references without locked clips; when some were locked, the person is told once. Edits from the
 	 * timeline (drag, trim, split, delete) go through this.
 	 */
+	/** Previewed edits (preview handles, keyframe lanes, property scrubs) skip locked clips; told once per gesture. */
+	private lockedPreviewNotified = false;
+	private withoutLockedUpdates<T extends ElementRef>(updates: readonly T[]): T[] {
+		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+		if (!tracks) return [...updates];
+		const locked = lockedRefs(tracks, updates);
+		if (!locked.length) return [...updates];
+		if (!this.lockedPreviewNotified) {
+			this.lockedPreviewNotified = true;
+			toast.info(getBrowserTranslator()("timeline.lockedClips", { count: locked.length }));
+		}
+		return updates.filter((update) => !locked.some((item) => item.trackId === update.trackId && item.elementId === update.elementId));
+	}
+
 	private withoutLocked<T extends ElementRef>(refs: readonly T[]): T[] {
 		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
 		if (!tracks) return [...refs];
@@ -845,6 +859,8 @@ export class TimelineManager {
 	previewElementUpdates({ updates }: { updates: readonly ElementUpdate[] }): void {
 		const beforeTracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
 		if (!beforeTracks) return;
+		updates = this.withoutLockedUpdates(updates);
+		if (!updates.length) return;
 		const afterTracks = applyElementUpdates({
 			tracks: beforeTracks,
 			updates,
@@ -889,6 +905,7 @@ export class TimelineManager {
 	}): void {
 		const committedTracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
 		if (!committedTracks) return;
+		updates = this.withoutLockedUpdates(updates);
 
 		let changedOverlayCount = 0;
 		for (const { elementId, updates: elementUpdates } of updates) {
@@ -924,6 +941,7 @@ export class TimelineManager {
 	}
 
 	commitPreview(): void {
+		this.lockedPreviewNotified = false;
 		if (this.previewOverlay.size === 0) return;
 		const committedTracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
 		if (!committedTracks) {
@@ -948,6 +966,7 @@ export class TimelineManager {
 	}
 
 	discardPreview({ notify = true }: { notify?: boolean } = {}): void {
+		this.lockedPreviewNotified = false;
 		if (this.previewOverlay.size === 0) return;
 		this.previewOverlay.clear();
 		this.previewTracks = null;
