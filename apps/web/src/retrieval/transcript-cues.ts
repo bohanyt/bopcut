@@ -83,6 +83,13 @@ function vttCues(data: string, counts: Counts): Cue[] {
 	});
 }
 
+/** A WebVTT file's cues, and how many were dropped as empty or badly timed (for subtitle import). */
+export function parseVttCues(data: string): { cues: Cue[]; skipped: number } {
+	const counts: Counts = { empty: 0, invalid: 0, untimed: 0 };
+	const cues = vttCues(data, counts);
+	return { cues, skipped: counts.empty + counts.invalid };
+}
+
 export function parseCaptions(data: string, format: "json3" | "vtt", auto: boolean, duration?: number) {
 	const counts: Counts = { empty: 0, invalid: 0, untimed: 0 };
 	const cues = format === "json3" ? jsonCues(data, auto, counts) : vttCues(data, counts);

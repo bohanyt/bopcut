@@ -373,7 +373,7 @@ export const id = {
 	"captions.generateTranscript": "Buat transkrip",
 	"captions.generating": "Membuat caption...",
 	"captions.importing": "Mengimpor subtitle...",
-	"captions.subtitleFile": "File subtitle (.srt, .ass)",
+	"captions.subtitleFile": "File subtitle (.srt, .ass, .vtt)",
 	"captions.importWarning": "{count} entri subtitle diimpor dan {skipped} entri tidak valid dilewati.",
 	"captions.lang.de": "Jerman",
 	"captions.lang.en": "Inggris",
