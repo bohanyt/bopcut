@@ -91,6 +91,12 @@ Dense inspection covers source spans up to six seconds or three short windows in
   - A line without a voice take is left out and listed under `missing`.
 - **Output:** the draft is written to `AGENT_WORKSPACE/assemble/<name>.draft.json` (`--name`, default the script's name). The answer is `{file, lines, voiced, placeholders, missing, duration, ops}`. `--submit --project-id ID` also sends the draft through the editor's `submit_draft` and adds its answer as `submitted`.
 
+**Checklist before recording.** `bun apps/web/scripts/checklist.ts (--project-id ID | --script PATH) [--plan plan.json] [--voices voice] [--confirm A01,A02] [--name NAME] [--json] [--url ...]` turns the coded lines of a script (with `--project-id`, `scripts/<projectId>.md` or `.txt` in the agent workspace) and its `assemble` plan into a checklist, before anything is placed on a timeline:
+- **Voice:** recorded when `voice/<CODE>.*` exists (as for `assemble`), the plan's `voice` file exists, or, with `--project-id`, a take recorded in the editor covers the line (takes are named `Voice 3 · A03` or `Voice 3 · A03–A05`); otherwise `RECORD`.
+- **Visual:** `have` when the plan's `asset` file is under `AGENT_FILES_ROOT` or its `mediaId` is in the project; `MISSING` when it is not, with the plan's `source` (add it to a plan visual: who or what supplies it, such as "record a 20 s gameplay capture" or "screenshot the project page"); `optional` for a visual marked `optional: true` and for `alternatives:[visual, ...]`; `no visual planned` when the plan has none.
+- **Confirming:** `--confirm A01,A02` ticks those items. A confirmed item stays ticked while its line is unchanged (case and spacing do not count). When a confirmed line changes, it is unticked and flagged for review until it is confirmed again.
+- It writes `checklists/<name>.md` (one item per line, for the person) and `checklists/<name>.json` (the confirmations) in the agent workspace, and prints the checklist and a summary: `voiceMissing`, `visualMissing`, `noVisual`, `optional`, `review`, `confirmed`.
+
 Start with a transcript to find the relevant words or a pause. Use a range picture to check the cuts, titles, and sound around it. Use the file protocol below for drafts, changes, historical frames, and comparisons.
 
 ## MCP server
