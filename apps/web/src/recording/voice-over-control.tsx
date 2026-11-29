@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { VoiceOver } from "./voice-over";
-import { useScriptPanel } from "./script-panel";
+import { useScriptPanel } from "./script-store";
 
 export function VoiceOverControl() {
 	const { t } = useI18n();
