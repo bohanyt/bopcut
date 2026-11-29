@@ -156,6 +156,20 @@ export async function handleExportFile(req: Request, workspace: string, job?: {
 
 export type SavedExport = { file: string; bytes: number } | { error: string; status: number };
 
+const DISK_FULL = new Set(["ENOSPC", "EDQUOT"]);
+
+/** What a full disk means for the person: how much space is left where exports go, when it can be told. */
+async function diskFullError(dir: string): Promise<{ error: string; status: number }> {
+	let free = "";
+	try {
+		const stats = await fs.statfs(dir);
+		free = ` (${Math.floor((Number(stats.bavail) * Number(stats.bsize)) / 1024 / 1024)} MB free)`;
+	} catch {
+		// The message stands without the number.
+	}
+	return { error: `The disk the exports folder is on is full${free}. Free some space, then export again.`, status: 507 };
+}
+
 async function writeExportBody(temp: string, body: ReadableStream<Uint8Array>, maxBytes: number, signal?: AbortSignal, onUpload?: (bytes: number) => void) {
 	const reader = body.getReader();
 	// Cancel the pending web read directly when the render lease ends.
@@ -216,6 +230,7 @@ export async function saveExport({ dir, name, format, body, maxBytes = MAX_EXPOR
 			bytes = await writeExportBody(temp, body, maxBytes, signal, onUpload);
 		} catch (error) {
 			if (error instanceof TooLarge) return { error: `Export larger than ${maxBytes} bytes`, status: 413 };
+			if (DISK_FULL.has((error as NodeJS.ErrnoException).code ?? "")) return await diskFullError(dir);
 			throw error;
 		}
 		let hardLinks = true;
@@ -245,6 +260,7 @@ export async function saveExport({ dir, name, format, body, maxBytes = MAX_EXPOR
 				const code = (error as NodeJS.ErrnoException).code ?? "";
 				if (code === "EEXIST") n++;
 				else if (hardLinks && NO_HARD_LINKS.has(code)) hardLinks = false;
+				else if (DISK_FULL.has(code)) return await diskFullError(dir);
 				else throw error;
 			}
 		}
