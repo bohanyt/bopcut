@@ -50,6 +50,10 @@ export function loadStickerSource({
 	})();
 
 	stickerSourceCache.set(stickerId, promise);
+	// A failed load (offline for a moment) is tried again on a later frame instead of staying failed.
+	void promise.catch(() => {
+		if (stickerSourceCache.get(stickerId) === promise) stickerSourceCache.delete(stickerId);
+	});
 	return promise;
 }
 
