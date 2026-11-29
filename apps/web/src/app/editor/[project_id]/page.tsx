@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { rendererDevice } from "@/services/renderer/renderer-device";
 import { modelGraphics, retryModelGraphics } from "@/model3d/render";
 import { ChangelogNotification } from "@/changelog/components/changelog-notification";
+import { TightenPausesHost } from "@/editing/components/tighten-pauses-dialog";
 import { SplitLayoutHost } from "@/reframe/components/split-layout-dialog";
 import {
 	createPreviewOverlayControl,
@@ -58,6 +59,7 @@ export default function Editor() {
 					<MigrationDialog />
 					<ChangelogNotification />
 					<SplitLayoutHost />
+					<TightenPausesHost />
 				</div>
 			</EditorProvider>
 	);
