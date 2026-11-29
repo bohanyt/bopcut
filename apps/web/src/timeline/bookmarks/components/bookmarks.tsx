@@ -1,6 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
+import { noteOutdatedReasons, type NoteOutdatedReason } from "@/timeline/bookmarks/outdated";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { EditorCore } from "@/core";
 import { useEditor } from "@/editor/use-editor";
@@ -44,6 +45,12 @@ const BOOKMARK_MARKER_HEIGHT_PX = 15;
 const BOOKMARK_HALF_WIDTH_PX = BOOKMARK_MARKER_WIDTH_PX / 2;
 const BOOKMARK_MARKER_CLIP_PATH =
 	"polygon(50% 100%, 12% 72%, 12% 10%, 88% 10%, 88% 72%)";
+
+const OUTDATED_TEXT = {
+	elementsGone: "bookmark.outdatedElementsGone",
+	newerMedia: "bookmark.outdatedNewerMedia",
+	emptySpan: "bookmark.outdatedEmptySpan",
+} as const satisfies Record<NoteOutdatedReason, string>;
 
 function seekToBookmarkTime({
 	editor,
@@ -179,6 +186,14 @@ function TimelineBookmark({
 		};
 	}, [editor, hovered, isPopoverOpen, bookmark]);
 
+	// A note written about clips that changed since: shown faded, and the popover says why.
+	const outdated = useEditor((e) => {
+		const scene = e.scenes.getActiveSceneOrNull();
+		if (!scene) return "";
+		const assets = e.media.getAssets();
+		return noteOutdatedReasons({ bookmark, tracks: scene.tracks, mediaTime: (id) => assets.find((asset) => asset.id === id)?.file?.lastModified }).join(",");
+	});
+
 	const isDragging = dragState.isDragging && dragState.bookmark === bookmark;
 
 	const displayTime = isDragging ? dragState.currentTime : bookmark.time;
@@ -233,13 +248,15 @@ function TimelineBookmark({
 				<button
 					aria-haspopup="dialog"
 					className="absolute top-0 h-full min-w-0.5 border-0 bg-transparent p-0 before:absolute before:inset-y-0 before:-inset-x-2.5 before:content-['']"
+					aria-label={`${t(bookmark.author === "agent" ? "bookmark.agentNote" : "bookmark.bookmarkAt", {
+						time: formatNumberForDisplay({ value: mediaTimeToSeconds({ time }), fractionDigits: 1 }),
+					})}${outdated ? `, ${t("bookmark.outdatedLabel")}` : ""}`}
+					data-outdated={outdated || undefined}
 					style={{
 						left: `${bookmarkLeft}px`,
 						width: `${bookmarkWidth}px`,
+						...(outdated ? { opacity: 0.55 } : {}),
 					}}
-					aria-label={t(bookmark.author === "agent" ? "bookmark.agentNote" : "bookmark.bookmarkAt", {
-						time: formatNumberForDisplay({ value: mediaTimeToSeconds({ time }), fractionDigits: 1 }),
-					})}
 					type="button"
 					onPointerEnter={() => setHovered(true)}
 					onPointerLeave={() => setHovered(false)}
@@ -347,6 +364,7 @@ function TimelineBookmark({
 					onPopoverClose={() => setIsPopoverOpen(false)}
 					onAssignId={onAssignId}
 					noteRef={noteRef}
+					outdated={outdated}
 				/>
 			</PopoverContent>
 		</Popover>
@@ -360,6 +378,7 @@ function BookmarkPopoverContent({
 	onPopoverClose,
 	onAssignId,
 	noteRef,
+	outdated,
 }: {
 	bookmark: Bookmark;
 	time: MediaTime;
@@ -367,6 +386,8 @@ function BookmarkPopoverContent({
 	onPopoverClose: () => void;
 	onAssignId: (id: string) => void;
 	noteRef: React.RefObject<HTMLInputElement | null>;
+	/** Why the note may be outdated, comma-separated; empty when it is not. */
+	outdated: string;
 }) {
 	const { t } = useI18n();
 	const fieldId = useId();
@@ -508,6 +529,12 @@ function BookmarkPopoverContent({
 					/>
 				</div>
 			</div>
+			{outdated && (
+				<p role="note" className="text-muted-foreground text-xs" data-outdated-reasons={outdated}>
+					{t("bookmark.outdated")}{" "}
+					{outdated.split(",").map((reason) => t(OUTDATED_TEXT[reason as NoteOutdatedReason])).join(" ")}
+				</p>
+			)}
 			{bookmark.replies?.map((reply) => <div key={reply.id} className="text-xs"><strong>{t("bookmark.author", { author: t(reply.author === "agent" ? "bookmark.agent" : "bookmark.user") })}</strong> {reply.text}</div>)}
 			{bookmark.note && <Button type="button" variant="outline" size="sm" onClick={() => editor.scenes.updateBookmark({ time, bookmark, updates: { resolved: !bookmark.resolved } })}>{bookmark.resolved ? t("bookmark.reopen") : t("bookmark.resolve")}</Button>}
 			{bookmark.author === "agent" && <span className="text-xs">{t("bookmark.agent")}</span>}

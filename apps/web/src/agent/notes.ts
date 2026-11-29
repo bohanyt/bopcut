@@ -10,6 +10,7 @@ import { getElementLocalTime } from "@/animation";
 import { resolveOpacityAtTime } from "@/animation/values";
 import { presetLayerAt, readPresetSettings } from "@/animation/presets";
 import { readOpacityFromParams } from "@/rendering";
+import { noteOutdatedReasons } from "@/timeline/bookmarks/outdated";
 
 export function validNote(text: unknown, start: unknown, end: unknown): boolean {
 	return typeof text === "string" && !!text.trim() && typeof start === "number" && Number.isFinite(start) && start >= 0 && (end === undefined || (typeof end === "number" && Number.isFinite(end) && end >= start));
@@ -81,14 +82,17 @@ function rectanglesOverlap(a: ElementBounds, b: Omit<ElementBounds, "rotation">)
 }
 
 export function snapshotNotes(root: TScene, scenes: TScene[], canvas: { width: number; height: number }, media: MediaAsset[]) {
+	const mediaTime = (id: string) => media.find((asset) => asset.id === id)?.file?.lastModified;
 	return getReachableScenes(scenes, root.id).flatMap((scene) =>
 		scene.bookmarks.filter((b) => b.note?.trim()).map((b) => {
 			const elements = b.box ? elementsInNoteBox(b.box, b.time, scene.tracks, canvas, media) : undefined;
+			const outdated = noteOutdatedReasons({ bookmark: b, tracks: scene.tracks, mediaTime });
 			return {
 				id: noteId(b), text: b.note, start: b.time / TICKS_PER_SECOND,
 				...(b.duration ? { end: (b.time + b.duration) / TICKS_PER_SECOND } : {}),
 				elementIds: b.elementIds ?? [], replies: b.replies ?? [], author: b.author ?? "user",
 				resolved: b.resolved ?? false, createdAt: b.createdAt ?? null,
+				...(outdated.length && { outdated }),
 				...((b.box || scene.id !== root.id) && { sceneId: scene.id }),
 				...(b.box && { box: b.box, elements }),
 			};

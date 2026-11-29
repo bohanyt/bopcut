@@ -374,6 +374,11 @@ export const id = {
 	"assets.unknown": "Tidak diketahui",
 	"assets.video": "Video",
 
+	"bookmark.outdated": "Mungkin usang:",
+	"bookmark.outdatedElementsGone": "klip yang ditunjuk sudah dihapus atau diganti.",
+	"bookmark.outdatedEmptySpan": "di sini sudah tidak ada yang diputar.",
+	"bookmark.outdatedLabel": "mungkin usang",
+	"bookmark.outdatedNewerMedia": "ada rekaman yang lebih baru di bawahnya.",
 	"bookmark.addNote": "Tambahkan catatan...",
 	"bookmark.agentCheckNote": "Tolong cek bagian ini.",
 	"bookmark.pointArea": "Tunjuk area gambar",
