@@ -20,6 +20,9 @@ import {
 	type TextStylePreset,
 } from "../presets";
 
+/** Emphasis buttons shown before "Show all": about a minute of speech. */
+export const EMPHASIS_WORDS_SHOWN = 150;
+
 export function CaptionProperties({
 	element,
 	trackId,
@@ -37,6 +40,7 @@ export function CaptionProperties({
 	const [name, setName] = useState("");
 	const [chosen, setChosen] = useState("");
 	const [busy, setBusy] = useState(false);
+	const [allWords, setAllWords] = useState(false);
 	const report = (error: unknown) =>
 		toast.error(localizeErrorDetail(error instanceof Error ? error.message : String(error), t));
 	useEffect(() => {
@@ -162,7 +166,8 @@ export function CaptionProperties({
 								: t("text.timedWords") })}
 						</p>
 						<div className="flex flex-wrap gap-1" role="group" aria-label={t("text.emphasisWords")}>
-							{element.caption.words.map((word, index) => (
+							{/* A long transcript shows its first words until asked: one button per word, hundreds of them, is slow to mount and to scroll past. */}
+							{(allWords ? element.caption.words : element.caption.words.slice(0, EMPHASIS_WORDS_SHOWN)).map((word, index) => (
 								<Button
 									key={index}
 									size="sm"
@@ -186,6 +191,11 @@ export function CaptionProperties({
 									<span className="sr-only">{`, ${t("text.wordTiming", { start: word.start.toFixed(2), end: word.end.toFixed(2) })}`}</span>
 								</Button>
 							))}
+							{!allWords && element.caption.words.length > EMPHASIS_WORDS_SHOWN && (
+								<Button size="sm" variant="outline" onClick={() => setAllWords(true)}>
+									{t("text.showAllWords", { count: element.caption.words.length })}
+								</Button>
+							)}
 						</div>
 					</>
 				) : (

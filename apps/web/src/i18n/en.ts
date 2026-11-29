@@ -715,6 +715,7 @@ export const en = {
 	"text.default": "Default text",
 	"text.edit": "Edit text",
 	"text.emphasisWords": "Emphasis words",
+	"text.showAllWords": "Show all {count} words",
 	"text.fontPreviewFailed": "Failed to load font previews.",
 	"text.loadingFonts": "Loading fonts...",
 	"text.noFonts": "No fonts found.",

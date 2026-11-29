@@ -717,6 +717,7 @@ export const id = {
 	"text.default": "Teks bawaan",
 	"text.edit": "Edit teks",
 	"text.emphasisWords": "Kata yang disorot",
+	"text.showAllWords": "Tampilkan semua {count} kata",
 	"text.fontPreviewFailed": "Gagal memuat preview font.",
 	"text.loadingFonts": "Memuat font...",
 	"text.noFonts": "Font tidak ditemukan.",
