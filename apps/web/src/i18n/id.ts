@@ -281,6 +281,7 @@ export const id = {
 	"recording.done": "Selesai",
 	"recording.retry": "Coba lagi",
 	"recording.saveWav": "Simpan WAV",
+	"recording.discard": "Buang",
 	"recording.permissionDenied": "Akses mikrofon ditolak. Izinkan akses di browser dan periksa pengaturan privasi mikrofon di sistem.",
 	"recording.noMicrophone": "Mikrofon tidak ditemukan. Hubungkan mikrofon dan coba lagi.",
 	"recording.microphoneBusy": "Mikrofon tidak bisa dibuka. Tutup aplikasi lain yang menggunakannya dan coba lagi.",

@@ -279,6 +279,7 @@ export const en = {
 	"recording.done": "Done",
 	"recording.retry": "Retry",
 	"recording.saveWav": "Save WAV",
+	"recording.discard": "Discard",
 	"recording.permissionDenied": "Microphone access was denied. Allow it in your browser and check your system microphone privacy settings.",
 	"recording.noMicrophone": "No microphone found. Connect one and try again.",
 	"recording.microphoneBusy": "Could not open the microphone. Close any other app using it and try again.",

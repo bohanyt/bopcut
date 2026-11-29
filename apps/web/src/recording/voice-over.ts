@@ -231,15 +231,26 @@ export class VoiceOver {
 		if (this.state.phase !== "recovery" || !pending) return;
 		const { file } = pending;
 		downloadBlob({ blob: file, filename: file.name });
+		this.leaveRecovery(pending);
+	};
+
+	/** Closes the recovery panel without a file: for a silent take, or one the person does not want. */
+	discard = (): void => {
+		const pending = this.pending;
+		if (this.state.phase !== "recovery" || !pending) return;
+		this.leaveRecovery(pending);
+	};
+
+	private leaveRecovery(pending: PendingTake): void {
 		this.pending = null;
 		toast.dismiss(recoveryToast);
 		this.leaveCapture();
-		// The take left as a file: a write that is still running or landed late must not stay in the bin.
+		// The take left as a file or was dropped: a write that is still running or landed late must not stay in the bin.
 		void (pending.saving ?? Promise.resolve()).catch(() => {}).then(() => {
 			if (!pending.asset || this.disposed) return;
 			this.editor.media.discardUnusedAsset({ projectId: pending.session.scope.projectId, id: pending.asset.mediaId });
 		});
-	};
+	}
 
 	dispose(): void {
 		this.disposed = true;

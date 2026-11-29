@@ -409,3 +409,26 @@ test("natural playback end leaves the recording open, while a scope change canno
 		expect(editor.playback.getOutputVolume()).toBe(1);
 	} finally { manager.dispose(); }
 });
+
+test("Discard closes recovery without downloading a file, so a new recording can start", async () => {
+	const { manager, start } = harness({ samples: new Int16Array(8) });
+	const click = mock(() => {});
+	const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+	Object.defineProperty(globalThis, "document", { value: { createElement: () => ({ click }), body: { appendChild() {}, removeChild() {} } }, configurable: true });
+	try {
+		await start();
+		await manager.stop();
+		// A silent take cannot be retried: before, Save WAV was the only way out.
+		expect(manager.getSnapshot().phase).toBe("recovery");
+		expect(manager.canRetry()).toBe(false);
+		manager.discard();
+		expect(click).not.toHaveBeenCalled();
+		expect(manager.getSnapshot().phase).toBe("idle");
+		manager.toggle();
+		expect(manager.getSnapshot().phase).toBe("setup");
+	} finally {
+		manager.dispose();
+		if (previous) Object.defineProperty(globalThis, "document", previous);
+		else Reflect.deleteProperty(globalThis, "document");
+	}
+});

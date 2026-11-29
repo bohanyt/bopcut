@@ -21,6 +21,22 @@ export function VoiceOverControl() {
 
 	useEffect(() => () => voiceOver.closeSetup(), [voiceOver]);
 
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const panelRef = useRef<HTMLDivElement>(null);
+	const lastPhase = useRef(phase);
+	// Takes and recovery ask for a choice: focus goes to the panel, which sits at the end of the page,
+	// and back to the mic button once it closes, instead of to the top of the page.
+	useEffect(() => {
+		const previous = lastPhase.current;
+		lastPhase.current = phase;
+		if (phase === "review" || phase === "recovery") {
+			panelRef.current?.querySelector<HTMLElement>("[data-voice-over-primary]")?.focus();
+		} else if (phase === "idle" && (previous === "review" || previous === "recovery")) {
+			const active = document.activeElement;
+			if (!active || active === document.body) triggerRef.current?.focus();
+		}
+	}, [phase]);
+
 	return (
 		<>
 			<Popover open={open} onOpenChange={(next) => {
@@ -28,7 +44,7 @@ export function VoiceOverControl() {
 				else voiceOver.closeSetup();
 			}}>
 				<PopoverTrigger asChild>
-					<Button variant={open ? "secondary" : "text"} size="icon" aria-label={label} title={label}
+					<Button ref={triggerRef} variant={open ? "secondary" : "text"} size="icon" aria-label={label} title={label}
 						className={capturing ? "text-red-500" : undefined}
 						disabled={phase === "saving" || phase === "recovery"}>
 						<Mic />
@@ -76,8 +92,15 @@ export function VoiceOverControl() {
 				</PopoverContent>
 			</Popover>
 			{phase !== "idle" && !open && createPortal(
-				<div className="bg-popover text-popover-foreground fixed right-4 bottom-4 z-40 grid w-72 max-w-[calc(100vw-2rem)] gap-2.5 rounded-md border p-3 shadow-lg"
-					role="region" aria-label={label}>
+				<div ref={panelRef} className="bg-popover text-popover-foreground fixed right-4 bottom-4 z-40 grid w-72 max-w-[calc(100vw-2rem)] gap-2.5 rounded-md border p-3 shadow-lg"
+					role="region" aria-label={label}
+					onKeyDown={(event) => {
+						// Escape in review keeps the take and closes, like Done.
+						if (event.key === "Escape" && phase === "review") {
+							event.preventDefault();
+							voiceOver.done();
+						}
+					}}>
 					{capturing && phase !== "recording" && (
 						<div className="flex items-center justify-between gap-3">
 							<span role="status" className="text-sm font-medium">
@@ -115,7 +138,7 @@ export function VoiceOverControl() {
 							</div>
 							<div className="flex justify-end gap-2">
 								<Button size="sm" variant="outline" onClick={() => voiceOver.retake()}>{t("recording.retake")}</Button>
-								<Button size="sm" onClick={() => voiceOver.done()}>{t("recording.done")}</Button>
+								<Button size="sm" data-voice-over-primary onClick={() => voiceOver.done()}>{t("recording.done")}</Button>
 							</div>
 						</>
 					)}
@@ -126,7 +149,8 @@ export function VoiceOverControl() {
 								{voiceOver.canRetry() && (
 									<Button size="sm" variant="outline" onClick={() => voiceOver.retryTake()}>{t("recording.retry")}</Button>
 								)}
-								<Button size="sm" onClick={voiceOver.saveWav}>{t("recording.saveWav")}</Button>
+								<Button size="sm" variant="ghost" onClick={voiceOver.discard}>{t("recording.discard")}</Button>
+								<Button size="sm" data-voice-over-primary onClick={voiceOver.saveWav}>{t("recording.saveWav")}</Button>
 							</div>
 						</>
 					)}
