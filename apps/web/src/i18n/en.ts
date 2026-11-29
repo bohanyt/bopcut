@@ -392,6 +392,11 @@ export const en = {
 	"assets.unknown": "Unknown",
 	"assets.video": "Video",
 
+	"bookmark.outdated": "May be outdated:",
+	"bookmark.outdatedElementsGone": "the clip it points to was removed or replaced.",
+	"bookmark.outdatedEmptySpan": "nothing plays here any more.",
+	"bookmark.outdatedLabel": "may be outdated",
+	"bookmark.outdatedNewerMedia": "a newer recording plays under it.",
 	"bookmark.addNote": "Add a note...",
 	"bookmark.agentCheckNote": "Please check this part.",
 	"bookmark.pointArea": "Point at an area",
