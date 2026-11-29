@@ -1218,6 +1218,7 @@ export const en = {
 	"agentToast.historyScenesGone": "Cannot {action} the agent draft: {count} scenes it changed no longer exist",
 	"timeline.sceneDeleteFailed": "Failed to delete scene",
 	"sounds.added": "Added {name}",
+	"sounds.sceneChanged": "Another scene was opened while {name} downloaded. It is in Media, not on the timeline.",
 	"graph.handleStart": "Curve handle at the start (arrow keys move it)",
 	"graph.handleEnd": "Curve handle at the end (arrow keys move it)",
 	"timeline.keyframeAt": "{property} keyframe at {time} s",
