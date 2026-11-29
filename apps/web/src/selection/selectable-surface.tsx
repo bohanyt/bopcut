@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SelectionBox } from "@/selection/selection-box";
 import { SelectionContext } from "@/selection/context";
 import { SELECTABLE_ITEM_ATTRIBUTE } from "@/selection/attributes";
@@ -38,6 +38,12 @@ export function SelectableSurface({
 	const [activeId, setActiveId] = useState<string | null>(null);
 	const containerRef = useRef<HTMLDivElement>(null);
 	const itemElementsRef = useRef<Map<string, HTMLElement>>(new Map());
+	// Read by the item handlers when they run, so a new item or a new order does not change the
+	// context: memoized items are then not drawn again (a large media bin, while files import).
+	const orderedIdsRef = useRef(orderedIds);
+	useLayoutEffect(() => {
+		orderedIdsRef.current = orderedIds;
+	}, [orderedIds]);
 
 	const registerItem = useCallback(
 		(id: string, element: HTMLElement | null) => {
@@ -107,6 +113,7 @@ export function SelectableSurface({
 				| React.KeyboardEvent<HTMLDivElement>;
 			id: string;
 		}) => {
+			const orderedIds = orderedIdsRef.current;
 			setSelectionState((state) => {
 				const isToggleSelection = event.ctrlKey || event.metaKey;
 
@@ -132,7 +139,7 @@ export function SelectableSurface({
 				});
 			});
 		},
-		[orderedIds],
+		[],
 	);
 
 	const selectUnselectedItem = useCallback((id: string) => {
@@ -251,6 +258,7 @@ export function SelectableSurface({
 	/** Arrow keys, Home and End move to another item; Shift extends the selection, Ctrl only moves. */
 	const handleItemNavigation = useCallback(
 		({ event, id }: { event: React.KeyboardEvent<HTMLDivElement>; id: string }) => {
+			const orderedIds = orderedIdsRef.current;
 			const index = orderedIds.indexOf(id);
 			if (index < 0) return false;
 			const last = orderedIds.length - 1;
@@ -272,7 +280,7 @@ export function SelectableSurface({
 			);
 			return true;
 		},
-		[getItemElement, orderedIds],
+		[getItemElement],
 	);
 
 	const contextValue = useMemo(() => {
