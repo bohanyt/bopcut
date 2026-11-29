@@ -7,6 +7,8 @@ import {
 	Delete02Icon,
 	MagicWand05Icon,
 	MusicNote03Icon,
+	SquareLock02Icon,
+	SquareUnlock02Icon,
 	TaskAdd02Icon,
 	TextIcon,
 	ViewIcon,
@@ -756,6 +758,13 @@ function TrackLabelsPanel({
 													}
 												/>
 											)}
+											<TrackToggleIcon
+												isOff={!!track.locked}
+												label={t("timeline.lockTrack")}
+												title={t(track.locked ? "timeline.unlockTrack" : "timeline.lockTrack")}
+												icons={{ on: SquareUnlock02Icon, off: SquareLock02Icon }}
+												onClick={() => editor.timeline.toggleTrackLock({ trackId: track.id })}
+											/>
 											<TrackIcon track={track} />
 										</div>
 										{expandedRows.length > 0 && (

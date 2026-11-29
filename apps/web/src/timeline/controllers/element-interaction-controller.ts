@@ -18,6 +18,7 @@ import {
 	TICKS_PER_SECOND,
 	ZERO_MEDIA_TIME,
 } from "@/wasm";
+import { lockedRefs } from "@/timeline/lock";
 import { TIMELINE_DRAG_THRESHOLD_PX } from "@/timeline/components/interaction";
 import type { FrameRate } from "opencut-wasm";
 import { computeDropTarget } from "@/timeline/components/drop-target";
@@ -75,6 +76,8 @@ export interface PlaybackReader {
 export interface TimelineOps {
 	moveElements: (args: Pick<GroupMoveResult, "moves" | "createTracks">) => void;
 	beginPreviewGesture: TimelineManager["beginPreviewGesture"];
+	/** A drag was refused because these many of its clips are locked. */
+	onLocked?: (count: number) => void;
 }
 
 export interface SnapConfig {
@@ -340,6 +343,8 @@ export class ElementInteractionController {
 
 	/** The view last handed out: the same object while what it shows is the same, so readers can skip a render. */
 	private lastView: { drag: DragProgress; view: Extract<ElementDragView, { kind: "dragging" }> } | null = null;
+	/** The press whose drag was refused for locked clips: told once, not on every move. */
+	private lockedPress: MousedownSnapshot | null = null;
 	/** The moving clips' tracks and offsets, which stay the same for a drag. */
 	private lastMembers: { group: MoveGroup; sourceTrackIds: Set<string>; memberTimeOffsets: Map<string, MediaTime> } | null = null;
 
@@ -680,6 +685,13 @@ export class ElementInteractionController {
 			tracks: this.deps.scene.getTracks(),
 		});
 		if (!moveGroup) return;
+		// Locked clips stay put: the press still selects, but nothing drags.
+		const locked = lockedRefs(this.deps.scene.getTracks(), moveGroup.members);
+		if (locked.length) {
+			if (this.lockedPress !== mousedown) this.deps.timeline.onLocked?.(locked.length);
+			this.lockedPress = mousedown;
+			return;
+		}
 
 		const zoomLevel = this.deps.viewport.getZoomLevel();
 		const frameSnappedTime = frameSnappedMouseTime({

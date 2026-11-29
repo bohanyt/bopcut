@@ -27,6 +27,7 @@ import { reconcileCaptionEdit } from "@/text/caption";
 import { parseSourceWords, type SourceWord } from "@/media/words";
 import { type WordRef, cutAtWords, cutWarnings, snapCutsToWords, sourceEnd } from "@/timeline/word-cuts";
 import { cutRange, cutRangeBookmarks } from "@/timeline/range-cut";
+import { isLockedElement, lockedClipError, lockedElementIds } from "@/timeline/lock";
 import { type AgentAnimateSide, animateAgentElement, animateParams, parseAgentAnimate, readAnimationPresets } from "./animate";
 import { PRESET_PARAM, checkPresetParams, presetLayerAt, readPresetSettings } from "@/animation/presets";
 
@@ -250,9 +251,11 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		replace({ ...scene, tracks: next, updatedAt: new Date() });
 		return out;
 	};
+	// Every op that finds a clip changes it: a locked clip (or one on a locked track) is refused.
 	const find = (match: unknown): ElementHit => {
 		const resolved = resolveMatch(list, rootSceneId, match);
 		if ("error" in resolved) throw new Error(resolved.error);
+		if (isLockedElement(resolved.hit.track as { locked?: boolean }, resolved.hit.element)) throw lockedClipError(resolved.hit.element);
 		return resolved.hit;
 	};
 	// Addresses are resolved once the draft is complete, against the final scenes (paths computed once).
@@ -287,6 +290,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			if ("error" in target) throw new Error(target.error);
 			sceneId = target.sceneId;
 		}
+		const lockedTrack = orderedTracks(sceneOf(sceneId).tracks).find((t) => (t.id === track.id || t.name === track.name) && (t as { locked?: boolean }).locked);
+		if (lockedTrack) throw new Error(`locked: track ${lockedTrack.name} is locked in the editor; ask the person to unlock it`);
 		const cutWords = checkCut(element.cut);
 		const content = element.compound;
 		if (content) refuseNestedCut([...(content.main ?? []), ...(content.overlay ?? []).flatMap((t) => t.elements ?? []), ...(content.audio ?? []), ...(content.elements ?? [])]);
@@ -698,8 +703,14 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				const start = Math.round(Math.ceil(secs(op.start) / frameTicks - 1e-9) * frameTicks) as MediaTime;
 				const end = Math.round(Math.floor(secs(op.end) / frameTicks + 1e-9) * frameTicks) as MediaTime;
 				if (end <= start) throw new Error("cut: the range is shorter than a frame");
+				let lockedShifted = 0;
 				const cut = editTracks(rootSceneId, (tracks) => {
 					const out = cutRange({ tracks, start, end, newId: generateUUID });
+					// A locked clip may move up with the timeline, but is never cut away or trimmed.
+					const locked = lockedElementIds(tracks);
+					const touchedLocked = [...out.removed, ...out.trimmed].find(({ id }) => locked.has(id));
+					if (touchedLocked) throw lockedClipError(touchedLocked);
+					lockedShifted = out.shifted.filter(({ id }) => locked.has(id)).length;
 					// What the user changed since basedOn is never cut away or trimmed by an older draft.
 					for (const element of out.removed) assertNotStale({ base, now, sceneId: rootSceneId, element, fields: "all", scenes: list });
 					// Trimming rewrites fades, keyframes and timing: a clip the user changed in any way is left alone.
@@ -716,6 +727,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				result.removed = cut.removed.length;
 				result.trimmed = cut.trimmed.length;
 				result.shifted = cut.shifted.length;
+				if (lockedShifted) result.lockedShifted = lockedShifted;
 				addresses(result, "kept", cut.kept.map((element) => ({ sceneId: rootSceneId, elementId: element.id })));
 				return;
 			}

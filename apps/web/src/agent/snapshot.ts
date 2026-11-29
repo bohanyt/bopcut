@@ -33,6 +33,7 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 			effectType: x.effectType ?? null, graphic: x.definitionId ? { definitionId: x.definitionId } : null, icon: x.definitionId === "icon" ? { name: e.params.iconName, color: e.params.color } : null, groupId: e.groupId ?? null, params: e.params, hasKeyframes: !!e.animations && Object.keys(e.animations).length > 0,
 			sceneId, path: own[0]?.path ?? null,
 			...(e.agentId && e.humanFields?.length ? { humanFields: e.humanFields } : {}),
+			...(e.locked ? { locked: true } : {}),
 			...(e.type === "text" && e.caption ? { caption: { text: e.params.content, ...e.caption } } : {}),
 			...cutWarningsOf(e),
 			// Where it shows in the root timeline, once per path to its scene; [] = trimmed out by an enclosing clip.
@@ -54,6 +55,7 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 	}
 	const lane = (track: TimelineTrack, group: string, index: number, sceneId: string) => ({
 		group, index, id: track.id, name: track.name, type: track.type, hidden: "hidden" in track ? track.hidden ?? false : false, muted: "muted" in track ? track.muted ?? false : false,
+		...(track.locked ? { locked: true } : {}),
 		elements: track.elements.map((e: TimelineElement) => element(e, sceneId)),
 	});
 	const lanes = (scene: TScene) => [

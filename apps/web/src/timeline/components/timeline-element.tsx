@@ -103,6 +103,8 @@ import {
 	AiSearchIcon,
 	LayoutTwoRowIcon,
 	FaceIdIcon,
+	SquareLock02Icon,
+	SquareUnlock02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { uppercase } from "@/utils/string";
@@ -273,7 +275,7 @@ export function getDisplayShortcut({ action }: { action: TAction }) {
 	});
 }
 
-type ClipTrack = Pick<TimelineTrack, "id" | "type">;
+type ClipTrack = Pick<TimelineTrack, "id" | "type" | "locked">;
 
 interface TimelineElementProps {
 	element: TimelineElementType;
@@ -376,6 +378,17 @@ export const TimelineElement = memo(function TimelineElement({
 					?
 				</span>
 			)}
+			{element.locked || track.locked ? (
+				<span
+					className="pointer-events-none absolute right-1 top-1 z-10 text-[10px] leading-none"
+					data-locked
+					title={t("timeline.locked")}
+					aria-label={t("timeline.locked")}
+					role="img"
+				>
+					<HugeiconsIcon icon={SquareLock02Icon} className="size-3 text-white drop-shadow" />
+				</span>
+			) : null}
 			{isSelected && element.humanFields?.length ? (
 				<span
 					className="pointer-events-none absolute right-1 bottom-1 z-10 size-1.5 rounded-full bg-primary"
@@ -738,6 +751,18 @@ function TimelineElementMenu({
 					</ContextMenuItem>
 				</>
 			)}
+			<ContextMenuItem
+				icon={<HugeiconsIcon icon={element.locked ? SquareUnlock02Icon : SquareLock02Icon} />}
+				data-lock-toggle
+				onClick={(event: React.MouseEvent) => {
+					event.stopPropagation();
+					// The selected clips when this one is among them, else this one; all take this clip's new state.
+					const elements = isCurrentElementSelected ? selectedElements : [{ trackId: track.id, elementId: element.id }];
+					editor.timeline.setElementsLocked({ elements, locked: !element.locked });
+				}}
+			>
+				{t(element.locked ? "timeline.unlock" : "timeline.lock")}
+			</ContextMenuItem>
 			{element.humanFields?.length ? (
 				<ContextMenuItem onClick={(event) => {
 					event.stopPropagation();
