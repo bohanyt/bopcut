@@ -1,3 +1,4 @@
+import { agentKeyframeValue } from "./keyframe-value";
 import type { ParamValues } from "@/params";
 import type { TextElement } from "@/timeline";
 import { buildTextElement } from "@/timeline/element-utils";
@@ -162,7 +163,8 @@ export function buildAgentCaption({
 				elementId: element.id,
 				propertyPath,
 				time: key.time,
-				value: key.value,
+				interpolation: key.interpolation,
+				value: agentKeyframeValue({ params: element.params as Record<string, unknown>, propertyPath, keyframe: key }),
 			});
 		}
 	}

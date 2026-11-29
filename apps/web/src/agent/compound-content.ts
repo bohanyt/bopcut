@@ -1,6 +1,7 @@
 // Compound clips built from agent definitions (draft `compound` op, `add` with `element.compound`,
 // bundle elements with `compound`). The nested scene's tracks are built like a draft `add`, so
 // every part stays a normal, editable element; times inside are relative to the clip's content.
+import { agentKeyframeValue } from "./keyframe-value";
 import { animateAgentElement } from "./animate";
 import type { CompoundElement, SceneTracks, TScene, TimelineElement, TimelineTrack } from "@/timeline";
 import { calculateTotalDuration, updateElementInSceneTracks } from "@/timeline";
@@ -132,7 +133,7 @@ export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; h
 	} as CompoundElement;
 	for (const k of e.keyframes ?? []) {
 		const paths = k.path === "scale" ? ["transform.scaleX", "transform.scaleY"] : [k.path];
-		for (const propertyPath of paths) ctx.keyframes.push({ sceneId: hostSceneId, trackId: "", elementId: element.id, propertyPath, time: k.time, interpolation: k.interpolation, value: k.value });
+		for (const propertyPath of paths) ctx.keyframes.push({ sceneId: hostSceneId, trackId: "", elementId: element.id, propertyPath, time: k.time, interpolation: k.interpolation, value: agentKeyframeValue({ params: element.params as Record<string, unknown>, propertyPath, keyframe: k }) });
 	}
 	return e.animate === undefined ? element : animateAgentElement(element, e.animate);
 }
