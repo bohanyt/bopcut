@@ -3,6 +3,18 @@
 
 let holds = 0;
 const pending = new Set<string>();
+const revokedListeners = new Set<(url: string) => void>();
+
+/** Calls `listener` with each media URL as it is revoked, so caches keyed by URL can drop what they decoded from it. */
+export function onMediaUrlRevoked(listener: (url: string) => void): () => void {
+	revokedListeners.add(listener);
+	return () => revokedListeners.delete(listener);
+}
+
+function revoke(url: string): void {
+	URL.revokeObjectURL(url);
+	for (const listener of revokedListeners) listener(url);
+}
 
 /** Keeps every media URL usable until the returned release is called (once per export). */
 export function holdMediaUrls(): () => void {
@@ -13,8 +25,9 @@ export function holdMediaUrls(): () => void {
 		released = true;
 		holds--;
 		if (holds > 0) return;
-		for (const url of pending) URL.revokeObjectURL(url);
+		const urls = [...pending];
 		pending.clear();
+		for (const url of urls) revoke(url);
 	};
 }
 
@@ -22,7 +35,7 @@ export function holdMediaUrls(): () => void {
 export function revokeMediaUrl(url: string): void {
 	if (!url.startsWith("blob:")) return;
 	if (holds > 0) pending.add(url);
-	else URL.revokeObjectURL(url);
+	else revoke(url);
 }
 
 export function releaseMediaAssetUrls({ url, thumbnailUrl }: { url?: string; thumbnailUrl?: string }): void {
