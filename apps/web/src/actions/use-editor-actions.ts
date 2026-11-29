@@ -37,6 +37,7 @@ import { elementsBesidePlayhead } from "@/timeline/beside-playhead";
 import { toast } from "sonner";
 import { nextShuttleRate, shuttleLabel } from "./shuttle";
 import { planPasteAttributes } from "@/clipboard/paste-attributes";
+import { freezeFrameAtPlayhead } from "@/timeline/freeze-frame-action";
 
 export function useEditorActions() {
 	const editor = useEditor();
@@ -309,6 +310,18 @@ export function useEditorActions() {
 					editor.playback.seek({ time: firstRightElement.element.startTime });
 				}
 			}
+		},
+		undefined,
+	);
+
+	useActionHandler(
+		"freeze-frame",
+		() => {
+			void freezeFrameAtPlayhead(editor).then((outcome) => {
+				const t = getBrowserTranslator();
+				if (outcome === "noClip") toast.info(t("timeline.freezeNoClip"));
+				else if (outcome === "failed") toast.error(t("timeline.freezeFailed"));
+			});
 		},
 		undefined,
 	);

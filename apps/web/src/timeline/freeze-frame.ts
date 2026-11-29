@@ -1,0 +1,98 @@
+// Freeze frame: a video clip is split at a time and a still of that frame is held there for a while,
+// as an image clip that looks the same as the frame (pure).
+import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
+import { withoutPresetSide } from "@/animation/presets";
+import type { AnimationPath } from "@/animation/types";
+import type { ImageElement, SceneTracks, TimelineElement, VideoElement } from "@/timeline";
+import { splitElementAt } from "@/timeline/split";
+import type { MediaTime } from "@/wasm";
+
+/** How long a freeze frame holds when nothing else is asked (seconds). */
+export const DEFAULT_FREEZE_SECONDS = 2;
+
+/** Params of a video that only concern its sound: a still has none. */
+const SOUND_PARAMS = ["volume", "fadeIn", "fadeOut", "muted"];
+
+type ClipTrack = { id: string; elements: TimelineElement[] };
+
+function tracksOf(tracks: SceneTracks): ClipTrack[] {
+	return [tracks.main, ...tracks.overlay, ...tracks.audio] as ClipTrack[];
+}
+
+/** The video clip and its track, or null. */
+export function findVideoClip(tracks: SceneTracks, trackId: string, elementId: string): VideoElement | null {
+	const track = tracksOf(tracks).find(({ id }) => id === trackId);
+	const element = track?.elements.find(({ id }) => id === elementId);
+	return element?.type === "video" ? element : null;
+}
+
+/**
+ * The still's params: the clip's, with every keyframed value fixed at the frozen moment (the start of
+ * `from`, whose keyframes begin there), no sound and no in or out animation.
+ */
+function stillParams(from: VideoElement): ImageElement["params"] {
+	let params: ImageElement["params"] = { ...from.params };
+	for (const path of Object.keys(from.animations ?? {}) as AnimationPath[]) {
+		if (!(path in params)) continue;
+		params[path] = resolveAnimationPathValueAtTime({ animations: from.animations, propertyPath: path, localTime: 0, fallbackValue: params[path] });
+	}
+	for (const key of SOUND_PARAMS) delete params[key];
+	params = withoutPresetSide(withoutPresetSide(params, "in"), "out");
+	return params;
+}
+
+/**
+ * The tracks with a freeze frame at `at` (timeline time, inside the clip, or at its start): the part
+ * before stays, a still of the frame at `at` holds for `duration`, then the rest of the clip plays. What
+ * starts at or after `at` on the clip's track moves right by `duration`; with `ripple`, on every track.
+ * Null when `at` is not inside the clip.
+ */
+export function freezeFrameTracks({ tracks, trackId, elementId, at, duration, mediaId, newId, ripple = false }: {
+	tracks: SceneTracks;
+	trackId: string;
+	elementId: string;
+	at: MediaTime;
+	duration: MediaTime;
+	/** The still's image media. */
+	mediaId: string;
+	newId: () => string;
+	ripple?: boolean;
+}): { tracks: SceneTracks; stillId: string } | null {
+	const clip = findVideoClip(tracks, trackId, elementId);
+	if (!clip || at < clip.startTime || at >= clip.startTime + clip.duration || duration <= 0) return null;
+	const split = at > clip.startTime ? splitElementAt({ element: clip, splitTime: at, rightId: newId() }) : null;
+	if (at > clip.startTime && !split) return null;
+	const left = split?.left as VideoElement | undefined;
+	const right = (split?.right ?? clip) as VideoElement;
+	const stillId = newId();
+	const still: ImageElement = {
+		id: stillId,
+		type: "image",
+		mediaId,
+		name: `${clip.name} (freeze)`,
+		startTime: at,
+		duration,
+		trimStart: 0 as MediaTime,
+		trimEnd: 0 as MediaTime,
+		params: stillParams(right),
+		...(clip.hidden ? { hidden: true } : {}),
+		...(clip.effects?.length ? { effects: structuredClone(clip.effects) } : {}),
+		...(clip.masks?.length ? { masks: structuredClone(clip.masks) } : {}),
+	};
+	const later = (element: TimelineElement) => ({ ...element, startTime: (element.startTime + duration) as MediaTime });
+	const move = <T extends ClipTrack>(track: T): T => {
+		if (track.id === trackId) {
+			const elements = track.elements.flatMap((element): TimelineElement[] => {
+				if (element.id !== clip.id) return element.startTime >= at ? [later(element)] : [element];
+				return [...(left ? [left] : []), still, later(right)];
+			});
+			return { ...track, elements };
+		}
+		if (!ripple) return track;
+		return { ...track, elements: track.elements.map((element) => element.startTime >= at ? later(element) : element) };
+	};
+	return {
+		tracks: { ...tracks, main: move(tracks.main), overlay: tracks.overlay.map(move), audio: tracks.audio.map(move) },
+		stillId,
+	};
+}

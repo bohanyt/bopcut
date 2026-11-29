@@ -206,8 +206,7 @@ function ToolbarLeftSection() {
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={SnowIcon} />}
 					tooltip={t("timeline.freezeFrame")}
-					disabled={true}
-					onClick={({ event: _event }) => {}}
+					onClick={({ event }) => handleAction({ action: "freeze-frame", event })}
 				/>
 
 				<ToolbarButton
