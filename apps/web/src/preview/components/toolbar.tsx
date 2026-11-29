@@ -161,6 +161,13 @@ function QualitySelect() {
 	);
 }
 
+/** The zoom menu's percents: the presets, plus the current one when wheel zoom left it between them. */
+export function zoomMenuPercents({ zoomPercent, isAtFit }: { zoomPercent: number; isAtFit: boolean }): number[] {
+	const presets: number[] = [...PREVIEW_ZOOM_PRESETS];
+	if (isAtFit || presets.includes(zoomPercent)) return presets;
+	return [...presets, zoomPercent].sort((a, b) => a - b);
+}
+
 function ZoomSelect() {
 	const { t } = useI18n();
 	const { isAtFit, zoomPercent, fitToScreen, setViewportPercent } =
@@ -185,7 +192,8 @@ function ZoomSelect() {
 			<SelectContent>
 				<SelectItem value="fit">{t("preview.fit")}</SelectItem>
 				<SelectSeparator />
-				{PREVIEW_ZOOM_PRESETS.map((preset) => (
+				{/* The value in use is always one of the items, so the menu shows which is chosen. */}
+				{zoomMenuPercents({ zoomPercent, isAtFit }).map((preset) => (
 					<SelectItem key={preset} value={String(preset)}>
 						{preset}%
 					</SelectItem>
