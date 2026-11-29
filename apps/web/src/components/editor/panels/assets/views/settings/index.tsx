@@ -379,6 +379,7 @@ function AspectRatioItem({
 				!isSelected && "border border-transparent opacity-75!",
 				className,
 			)}
+			aria-pressed={isSelected}
 			onClick={onClick}
 		>
 			<div className="w-full flex justify-between items-center h-8">

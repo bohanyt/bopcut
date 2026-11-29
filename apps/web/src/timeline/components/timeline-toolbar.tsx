@@ -285,7 +285,7 @@ function SceneSelector() {
 	);
 }
 
-function ToolbarRightSection({
+export function ToolbarRightSection({
 	zoomLevel,
 	minZoom,
 	onZoomChange,
@@ -308,6 +308,7 @@ function ToolbarRightSection({
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={MagnetIcon} />}
 					isActive={snappingEnabled}
+					pressed={snappingEnabled}
 					tooltip={t("timeline.snapping")}
 					onClick={() => toggleSnapping()}
 				/>
@@ -315,6 +316,7 @@ function ToolbarRightSection({
 				<ToolbarButton
 					icon={<OcRippleIcon size={24} className="scale-110" />}
 					isActive={rippleEditingEnabled}
+					pressed={rippleEditingEnabled}
 					tooltip={t("timeline.ripple")}
 					onClick={() => toggleRippleEditing()}
 				/>
@@ -361,6 +363,7 @@ function ToolbarButton({
 	onClick,
 	disabled,
 	isActive,
+	pressed,
 	buttonWrapper,
 }: {
 	icon: React.ReactNode;
@@ -368,6 +371,8 @@ function ToolbarButton({
 	onClick?: ({ event }: { event: React.MouseEvent }) => void;
 	disabled?: boolean;
 	isActive?: boolean;
+	/** An on/off toggle whose name stays the same: its state for screen readers. */
+	pressed?: boolean;
 	buttonWrapper?: (button: React.ReactElement) => React.ReactElement;
 }) {
 	const button = (
@@ -376,6 +381,7 @@ function ToolbarButton({
 			size="icon"
 			disabled={disabled}
 			aria-label={tooltip}
+			aria-pressed={pressed}
 			onClick={onClick ? (event) => onClick({ event }) : undefined}
 			className={cn(
 				"rounded-sm",
