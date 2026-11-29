@@ -7,7 +7,7 @@ import { frameRateToFloat } from "@/fps/utils";
 import { getSourceTimeAtClipTime } from "@/retime";
 import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
-import { DEFAULT_FREEZE_SECONDS, findVideoClip, freezeFrameTracks } from "./freeze-frame";
+import { DEFAULT_FREEZE_SECONDS, findVideoClip, freezeFrameTracks, stillFileName } from "./freeze-frame";
 
 /** The frame a video shows at `time` (seconds of the file), at its full size, as a PNG. */
 export async function readFrameImage({ file, time }: { file: Blob; time: number }): Promise<Blob> {
@@ -51,7 +51,7 @@ export async function freezeFrameAtPlayhead(editor: EditorCore, { seconds = DEFA
 		const clipSeconds = (at - clip.startTime) / TICKS_PER_SECOND;
 		const sourceSeconds = (clip.trimStart + getSourceTimeAtClipTime({ clipTime: clipSeconds * TICKS_PER_SECOND, retime: clip.retime })) / TICKS_PER_SECOND;
 		const png = await readFrameImage({ file: asset.file, time: sourceSeconds });
-		const name = `${clip.name.replace(/\s+\((left|right|freeze)\)$/u, "")} freeze ${sourceSeconds.toFixed(2)}s.png`;
+		const name = stillFileName(clip.name, sourceSeconds);
 		const still = await editor.media.importFile({ session, file: new File([png], name, { type: "image/png" }), ratchetFps: false });
 		if (!still) return "failed";
 		// The timeline as it is now: it may have changed while the frame was read.

@@ -4,7 +4,7 @@ import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
-const { freezeFrameTracks } = await import("@/timeline/freeze-frame");
+const { freezeFrameTracks, stillFileName } = await import("@/timeline/freeze-frame");
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
 const s = (ticks: number) => Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000;
@@ -84,6 +84,13 @@ describe("freeze frame", () => {
 		expect(still.effects).toEqual(clip.effects);
 		expect(still.effects).not.toBe(clip.effects);
 		expect(still.masks).toEqual(clip.masks);
+	});
+
+	test("the still is named after the clip, without the parts splits add", () => {
+		expect(stillFileName("A02 · gta6-066 (left) (left) (right)", 0.314)).toBe("A02 · gta6-066 freeze 0.31s.png");
+		expect(stillFileName("intro.mp4", 12)).toBe("intro.mp4 freeze 12.00s.png");
+		const result = freezeFrameTracks({ tracks: tracks([video("A", 0, 4, { name: "shot (left) (left)" })]), trackId: "t-main", elementId: "A", at: T(1), duration: T(1), mediaId: "m", newId })!;
+		expect(result.tracks.main.elements.find((e) => e.type === "image")?.name).toBe("shot (freeze)");
 	});
 
 	test("the toolbar button and an action without a default key run it", async () => {
