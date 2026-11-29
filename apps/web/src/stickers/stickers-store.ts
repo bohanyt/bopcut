@@ -15,6 +15,11 @@ import { parseStickerId } from "@/stickers/sticker-id";
 
 const MAX_RECENT_STICKERS = 50;
 let browseRequestVersion = 0;
+// A slower earlier search must not replace the results of the latest one.
+let searchRequestVersion = 0;
+
+/** How long typing pauses before a search runs: one provider round-trip per word, not per letter. */
+export const STICKER_SEARCH_DELAY_MS = 300;
 
 function isValidStickerId(value: unknown): value is string {
 	if (typeof value !== "string") {
@@ -67,6 +72,8 @@ interface StickersStore {
 	browseContent: StickerBrowseResult | null;
 	recentStickers: string[];
 	isSearching: boolean;
+	/** The latest search failed: its results are unknown, not empty. */
+	searchFailed: boolean;
 	isBrowsing: boolean;
 
 	setSearchQuery: ({ query }: { query: string }) => void;
@@ -89,6 +96,7 @@ export const useStickersStore = create<StickersStore>()(
 			recentStickers: [],
 
 			isSearching: false,
+			searchFailed: false,
 			isBrowsing: false,
 
 			setSearchQuery: ({ query }) => set({ searchQuery: query }),
@@ -110,8 +118,9 @@ export const useStickersStore = create<StickersStore>()(
 
 			searchStickers: async ({ query }: { query: string }) => {
 				const trimmedQuery = query.trim();
+				const version = ++searchRequestVersion;
 				if (!trimmedQuery) {
-					set({ searchResults: null, viewMode: "browse" });
+					set({ searchResults: null, searchFailed: false, isSearching: false, viewMode: "browse" });
 					await get().browseStickers();
 					return;
 				}
@@ -120,10 +129,11 @@ export const useStickersStore = create<StickersStore>()(
 				const selectedCategory =
 					category in STICKER_CATEGORIES ? category : "all";
 
-				set({ isSearching: true, viewMode: "search" });
+				set({ isSearching: true, searchFailed: false, viewMode: "search" });
 				try {
 					if (selectedCategory === "all") {
 						const browseContent = await searchAll({ query: trimmedQuery });
+						if (version !== searchRequestVersion) return;
 						set({ browseContent, searchResults: null });
 					} else {
 						const results = await searchStickersFromProviders({
@@ -131,13 +141,16 @@ export const useStickersStore = create<StickersStore>()(
 							category: selectedCategory,
 							limit: 100,
 						});
+						if (version !== searchRequestVersion) return;
 						set({ searchResults: results });
 					}
 				} catch (error) {
+					if (version !== searchRequestVersion) return;
 					console.error("Search failed:", error);
-					set({ searchResults: null });
+					// The All tab keeps its sections in browseContent: they are not this search's results.
+					set({ searchResults: null, searchFailed: true });
 				} finally {
-					set({ isSearching: false });
+					if (version === searchRequestVersion) set({ isSearching: false });
 				}
 			},
 
