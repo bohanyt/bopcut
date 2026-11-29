@@ -6,7 +6,8 @@ import { formatStorageBytes } from "@/services/storage/quota";
 import { storageService } from "@/services/storage/service";
 import type { MediaAsset } from "@/media/types";
 import { readAudioDuration, readVideoFile } from "./mediabunny";
-import { renderThumbnailDataUrl } from "./thumbnail";
+import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
+import { waitWithAbort } from "@/utils/abort";
 import { releaseMediaAssetUrls } from "./url-release";
 
 export interface ProcessedMediaAsset extends Omit<MediaAsset, "id"> {}
@@ -30,13 +31,8 @@ const getStorageLimitDescription = ({
 	});
 };
 
-export async function generateImageThumbnail({
-	url,
-	signal,
-}: {
-	url: string;
-	signal: AbortSignal;
-}): Promise<{ thumbnailUrl: string; width: number; height: number }> {
+/** Loads an image element: its natural size follows the photo's orientation. */
+function loadImage(url: string, signal: AbortSignal): Promise<HTMLImageElement> {
 	signal.throwIfAborted();
 	return new Promise((resolve, reject) => {
 		const image = new window.Image();
@@ -44,43 +40,80 @@ export async function generateImageThumbnail({
 			signal.removeEventListener("abort", abort);
 			image.onload = null;
 			image.onerror = null;
-			image.removeAttribute("src");
 		};
 		const abort = () => {
 			cleanup();
+			image.removeAttribute("src");
 			reject(signal.reason);
 		};
 		signal.addEventListener("abort", abort, { once: true });
 		image.onload = () => {
-			try {
-				const thumbnailUrl = renderThumbnailDataUrl({
-					width: image.naturalWidth,
-					height: image.naturalHeight,
-					draw: ({ context, width, height }) => {
-						context.drawImage(image, 0, 0, width, height);
-					},
-				});
-				resolve({
-					thumbnailUrl,
-					width: image.naturalWidth,
-					height: image.naturalHeight,
-				});
-			} catch (error) {
-				reject(
-					error instanceof Error ? error : new Error("Could not render image"),
-				);
-			} finally {
-				cleanup();
-			}
+			cleanup();
+			resolve(image);
 		};
-
 		image.onerror = () => {
 			cleanup();
+			image.removeAttribute("src");
 			reject(new Error("Could not load image"));
 		};
-
 		image.src = url;
 	});
+}
+
+/**
+ * Decodes a photo straight at thumbnail size, off the main thread: drawing the image element instead
+ * decodes every pixel of it on the main thread (about 0.2 s for a 108-megapixel photo, 0.45 s for a
+ * large PNG). Null when the browser cannot (an SVG, or no createImageBitmap): the element is drawn then.
+ */
+async function decodeAtThumbnailSize(file: Blob, size: { width: number; height: number }, signal: AbortSignal): Promise<ImageBitmap | null> {
+	if (typeof createImageBitmap !== "function") return null;
+	const target = thumbnailSize(size);
+	const decoding = createImageBitmap(file, {
+		resizeWidth: target.width, resizeHeight: target.height, resizeQuality: "high", imageOrientation: "from-image",
+	});
+	try {
+		return await waitWithAbort(decoding, signal);
+	} catch {
+		// A decode that finishes after an abort is not used: release its pixels.
+		void decoding.then((bitmap) => bitmap.close(), () => {});
+		signal.throwIfAborted();
+		return null;
+	}
+}
+
+export async function generateImageThumbnail({
+	url,
+	file,
+	signal,
+}: {
+	url: string;
+	/** The image's file: lets the browser decode it at thumbnail size. */
+	file?: Blob;
+	signal: AbortSignal;
+}): Promise<{ thumbnailUrl: string; width: number; height: number }> {
+	const image = await loadImage(url, signal);
+	try {
+		const width = image.naturalWidth;
+		const height = image.naturalHeight;
+		const bitmap = file ? await decodeAtThumbnailSize(file, { width, height }, signal) : null;
+		try {
+			const thumbnailUrl = renderThumbnailDataUrl({
+				width,
+				height,
+				draw: ({ context, width, height }) => {
+					context.drawImage(bitmap ?? image, 0, 0, width, height);
+				},
+			});
+			return { thumbnailUrl, width, height };
+		} finally {
+			bitmap?.close();
+		}
+	} catch (error) {
+		signal.throwIfAborted();
+		throw error instanceof Error ? error : new Error("Could not render image");
+	} finally {
+		image.removeAttribute("src");
+	}
 }
 
 export async function processMediaFile({
@@ -150,7 +183,7 @@ export async function processMediaFile({
 			thumbnailUrl = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" fill="#30343b"/><path d="M64 22 100 42v42L64 106 28 84V42Z M28 42l36 21 36-21M64 63v43" fill="none" stroke="#b7c5d5" stroke-width="4"/></svg>')}`;
 		} else if (fileType === "image") {
 			url = URL.createObjectURL(file);
-			const result = await generateImageThumbnail({ url, signal });
+			const result = await generateImageThumbnail({ url, file, signal });
 			thumbnailUrl = result.thumbnailUrl;
 			width = result.width;
 			height = result.height;

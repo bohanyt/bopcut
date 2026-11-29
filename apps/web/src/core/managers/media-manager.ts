@@ -91,7 +91,7 @@ export class MediaManager {
 				} else {
 					const url = URL.createObjectURL(asset.file);
 					try {
-						thumbnail = (await generateImageThumbnail({ url, signal })).thumbnailUrl;
+						thumbnail = (await generateImageThumbnail({ url, file: asset.file, signal })).thumbnailUrl;
 					} finally {
 						URL.revokeObjectURL(url);
 					}
