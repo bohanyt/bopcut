@@ -84,6 +84,14 @@ export function FromUrlDialog({
 	return (
 		<Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
 			<DialogContent>
+				{/* A form: Enter in any field adds the section. */}
+				<form
+					className="contents"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (!busy && url.trim()) void submit();
+					}}
+				>
 				<DialogHeader>
 					<DialogTitle>{t("assets.addFromLink")}</DialogTitle>
 					<DialogDescription>
@@ -109,17 +117,18 @@ export function FromUrlDialog({
 						<Checkbox id="from-url-audio" checked={audioOnly} onCheckedChange={(v) => setAudioOnly(v === true)} disabled={busy} />
 						<Label htmlFor="from-url-audio">{t("assets.soundOnly")}</Label>
 					</div>
-					{error && <p className="text-destructive text-sm">{localizeErrorDetail(error, t)}</p>}
-					{busy && <p className="text-muted-foreground text-sm">{t("assets.fetchingSection")}</p>}
+					{error && <p role="alert" className="text-destructive text-sm">{localizeErrorDetail(error, t)}</p>}
+					<p role="status" className="text-muted-foreground text-sm empty:hidden">{busy ? t("assets.fetchingSection") : null}</p>
 				</DialogBody>
 				<DialogFooter>
-					<Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+					<Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
 						{t("common.cancel")}
 					</Button>
-					<Button onClick={submit} disabled={busy || !url.trim()}>
+					<Button type="submit" disabled={busy || !url.trim()}>
 						{busy ? t("assets.fetching") : t("common.add")}
 					</Button>
 				</DialogFooter>
+				</form>
 			</DialogContent>
 		</Dialog>
 	);

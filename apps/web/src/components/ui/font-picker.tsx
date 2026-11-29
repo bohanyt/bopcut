@@ -20,13 +20,6 @@ import { ChevronDown, Search } from "lucide-react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { TextIcon } from "@hugeicons/core-free-icons";
 
-const FONT_TABS = [
-	{ key: "all", labelKey: "text.allFonts", searchKey: "text.searchAllFonts" },
-	{ key: "my-fonts", labelKey: "text.myFonts", searchKey: "text.searchMyFonts" },
-	{ key: "favorites", labelKey: "text.favoriteFonts", searchKey: "text.searchFavoriteFonts" },
-] as const;
-
-type FontTab = (typeof FONT_TABS)[number]["key"];
 
 const ROW_HEIGHT = 40;
 const PREVIEW_SCALE = 0.8;
@@ -62,7 +55,6 @@ export function FontPicker({
 	const { t } = useI18n();
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
-	const [activeTab, setActiveTab] = useState<FontTab>("all");
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	const { atlas, status, fontNames, retry: handleRetry } = useFontAtlas({ open });
 
@@ -104,12 +96,9 @@ export function FontPicker({
 	useEffect(() => {
 		if (!open) {
 			setSearch("");
-			setActiveTab("all");
 		}
 	}, [open]);
 	useEffect(() => () => pendingChoice.current?.abort(), []);
-
-	const activeFontTab = FONT_TABS.find((tab) => tab.key === activeTab) ?? FONT_TABS[0];
 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -143,41 +132,25 @@ export function FontPicker({
 					event.stopPropagation();
 				}}
 			>
-				<div className="relative px-3 py-1.5">
+				<div className="relative border-b px-3 py-1.5">
 					<Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 shrink-0 opacity-50" />
 					<Input
 						ref={searchInputRef}
-						placeholder={t(activeFontTab.searchKey)}
+						aria-label={t("text.searchAllFonts")}
+						placeholder={t("text.searchAllFonts")}
 						value={search}
 						onChange={(event) => setSearch(event.target.value)}
 						size="xs"
 						className="w-full pl-5 bg-transparent border-none! shadow-none!"
 					/>
 				</div>
-				<div className="flex border-b px-3">
-					{FONT_TABS.map((tab) => (
-						<button
-							key={tab.key}
-							type="button"
-							className={cn(
-								"px-3 py-1.5 text-xs border-b-2 -mb-px",
-								activeTab === tab.key
-									? "border-foreground text-foreground"
-									: "border-transparent text-muted-foreground hover:text-foreground",
-							)}
-							onClick={() => setActiveTab(tab.key)}
-						>
-							{t(tab.labelKey)}
-						</button>
-					))}
-				</div>
 				{status === "loading" && (
-					<div className="py-8 text-center text-sm text-muted-foreground">
+					<div role="status" className="py-8 text-center text-sm text-muted-foreground">
 						{t("text.loadingFonts")}
 					</div>
 				)}
 				{status === "error" && (
-					<div className="flex flex-col items-center gap-3 py-8 px-4">
+					<div role="alert" className="flex flex-col items-center gap-3 py-8 px-4">
 						<p className="text-sm text-muted-foreground text-center">
 							{t("text.fontPreviewFailed")}
 						</p>
@@ -189,7 +162,7 @@ export function FontPicker({
 				{status === "idle" &&
 					fontNames.length > 0 &&
 					filteredFonts.length === 0 && (
-						<div className="py-6 text-center text-sm text-muted-foreground">
+						<div role="status" className="py-6 text-center text-sm text-muted-foreground">
 							{t("text.noFonts")}
 						</div>
 					)}
