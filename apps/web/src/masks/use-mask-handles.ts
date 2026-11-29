@@ -7,6 +7,7 @@ import { useShiftKey } from "@/hooks/use-shift-key";
 import { getMaskDefinition } from "@/masks";
 import { appendPointToFreeformPathMask } from "@/masks/freeform/definition";
 import { isCanvasLocked, maskInElementSpace, paramsLockedToCanvas } from "@/masks/canvas-lock";
+import { canvasToFrame, elementFrame, handleToCanvas, overlayToCanvas, uprightBounds } from "@/masks/element-frame";
 import type { RectangleMaskParams } from "@/masks/types";
 import {
 	getVisibleElementsWithBounds,
@@ -154,7 +155,11 @@ export function useMaskHandles({
 						masks[0];
 					// Handles work in the element's space: a canvas-locked box is shown there and stored back in canvas fractions.
 					const mask = maskInElementSpace({ mask: storedMask, frame: entry.bounds, canvas: canvasSize });
-					return { ...entry, element, mask, storedMask };
+					// A box mask turns and flips with its clip: its handles are worked out upright, then mapped like the render.
+					const sizeMode = getMaskDefinition(mask.type).features.sizeMode;
+					const frame = elementFrame(entry.bounds);
+					const inFrame = (sizeMode === "width-height" || sizeMode === "height-only") && !frame.upright;
+					return { ...entry, element, mask, storedMask, frame: inFrame ? frame : null, handleBounds: inFrame ? uprightBounds(entry.bounds) : entry.bounds };
 				})()
 			: null;
 
@@ -164,13 +169,17 @@ export function useMaskHandles({
 					const def = getMaskDefinition(selectedWithMask.mask.type);
 					const { x: scaleX, y: scaleY } = viewport.getDisplayScale();
 					const displayScale = (scaleX + scaleY) / 2;
-					return def.interaction.getInteraction({
+					const result = def.interaction.getInteraction({
 						params: selectedWithMask.mask.params,
-						bounds: selectedWithMask.bounds,
+						bounds: selectedWithMask.handleBounds,
 						displayScale,
 						scaleX,
 						scaleY,
 					});
+					const { frame } = selectedWithMask;
+					return frame
+						? { handles: result.handles.map((handle) => handleToCanvas(frame, handle)), overlays: result.overlays.map((overlay) => overlayToCanvas(frame, overlay)) }
+						: result;
 				})()
 			: { handles: [], overlays: [] };
 
@@ -529,8 +538,12 @@ export function useMaskHandles({
 			});
 			if (!pos) return;
 
-			const deltaX = pos.x - drag.startCanvasX;
-			const deltaY = pos.y - drag.startCanvasY;
+			// On a turned or flipped clip the drag is measured in the clip's upright frame, like its handles.
+			const { frame } = selectedWithMask;
+			const start = frame ? canvasToFrame(frame, { x: drag.startCanvasX, y: drag.startCanvasY }) : { x: drag.startCanvasX, y: drag.startCanvasY };
+			const current = frame ? canvasToFrame(frame, pos) : pos;
+			const deltaX = current.x - start.x;
+			const deltaY = current.y - start.y;
 			const def = getMaskDefinition(selectedWithMask.mask.type);
 
 			const rawParams = def.computeParamUpdate({
@@ -538,9 +551,9 @@ export function useMaskHandles({
 				startParams: drag.startParams,
 				deltaX,
 				deltaY,
-				startCanvasX: drag.startCanvasX,
-				startCanvasY: drag.startCanvasY,
-				bounds: selectedWithMask.bounds,
+				startCanvasX: start.x,
+				startCanvasY: start.y,
+				bounds: selectedWithMask.handleBounds,
 				canvasSize,
 			});
 			const proposedParams = { ...drag.startParams, ...rawParams };
@@ -548,7 +561,8 @@ export function useMaskHandles({
 			const snapThreshold = viewport.screenPixelsToLogicalThreshold({
 				screenPixels: SNAP_THRESHOLD_SCREEN_PIXELS,
 			});
-			const { params: nextParams, activeLines } = isShiftHeldRef.current
+			// Snapping lines are along the canvas; on a turned or flipped clip they would pull along the wrong axes.
+			const { params: nextParams, activeLines } = isShiftHeldRef.current || frame
 				? { params: proposedParams, activeLines: [] as SnapLine[] }
 				: (def.interaction.snap?.({
 						handleId: drag.handleId,
