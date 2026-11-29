@@ -423,6 +423,15 @@ A preset is a setting of the clip (the params `animation.in`, `animation.inDurat
 - A locked clip is refused (`locked:`); with `basedOn`, a clip the user changed since the snapshot is left alone.
 - The result has `at`, `duration`, `sourceTime` (the moment of the file frozen), `element` (the still) and `after`.
 
+## Finding moments in long footage
+
+A payoff often has no words: a reaction, a jump, a crash, a cut to something unexpected. A transcript-only pass misses it. `bun apps/web/scripts/footage-index.ts --file PATH` (a path, or one under `AGENT_FILES_ROOT`) reads cheap signals in one ffmpeg pass and lists the windows worth a closer look, best first:
+- **Signals:** scene changes, moments much louder than the 20 s before them, and, with `--words WORDS.json` (a list of `{text, start, end}` in seconds of the file), reaction words (`--keywords a,b` to set your own) and bursts of fast speech. A cut with no words around it, or with quiet sound when there are no words, is marked `silent-visual`.
+- **Windows:** signals within `--gap` seconds (default 6) form one window, from `--pre` seconds before the first (default 4, the setup) to `--post` after the last (default 3, the payoff), at most `--max` seconds (default 45). Several kinds of signal together rank higher. Each window lists its signals with their times, so you can say why it surfaced.
+- **Closer look:** `--sheets` writes a four-frame contact sheet per window (`footage-index/<fingerprint>/window-N.jpg` in the agent workspace) for a vision check. Look at the shortlisted windows only, then fetch exact frames or ranges for the ones you keep. Report how many windows you inspected.
+- **Speed:** the signals are kept per file content in `footage-index/` in the agent workspace: a second run with other options reads nothing again (`reusedIndex: true`; `--fresh` reads again). Decoding skips frames no other frame refers to, which finds the same cuts in about half the time; `--hwaccel cuda` decodes on the GPU, and `--keyframes` is a quick, coarse pass that misses cuts between keyframes. An audio-only file gives loudness (and word) signals only.
+- Stdout ends with a JSON summary: `duration`, `windowsFound`, `coverage` (the share of the recording the listed windows cover) and `sheetsWritten`; `--json` prints everything as one object, `--top N` sets how many windows (default 12).
+
 ## Exports for agents
 
 Write `export-request.json` to get a finished video file without a browser download: `{rev:"export-1", name?, format?:"mp4"|"webm", quality?:"low"|"medium"|"high"|"very_high", fps?, includeAudio?, projectId?, allowMissing?, size?, bitrate?, preview?}`.
