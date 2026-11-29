@@ -9,8 +9,22 @@ import { atomicWrite } from "@/services/storage/server/files";
 export const MAX_SCRIPT_BYTES = 256 * 1024;
 const PROJECT_ID = /^[a-zA-Z0-9-]{1,128}$/;
 
-/** Where a project's script lives in the agent workspace. */
-export const scriptFile = (workspace: string, projectId: string) => path.join(workspace, "scripts", `${projectId}.txt`);
+/** Where a project's script lives in the agent workspace: `scripts/<projectId>.txt` (or `.md`). */
+export const scriptFile = (workspace: string, projectId: string, extension: ".txt" | ".md" = ".txt") => path.join(workspace, "scripts", `${projectId}${extension}`);
+
+/** The project's script file that exists: the `.txt`, else the `.md` the playbook writes; null when neither does. */
+async function existingScript(workspace: string, projectId: string): Promise<string | null> {
+	for (const extension of [".txt", ".md"] as const) {
+		const file = scriptFile(workspace, projectId, extension);
+		try {
+			await fs.access(file);
+			return file;
+		} catch {
+			// try the next
+		}
+	}
+	return null;
+}
 
 const tag = (text: string | null) => `"${createHash("sha1").update(text === null ? "\0none" : `t${text}`).digest("hex").slice(0, 20)}"`;
 
@@ -25,7 +39,8 @@ export async function handleScriptGet(req: Request, workspace: string): Promise<
 	if (!projectId) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
 	let text: string | null = null;
 	try {
-		text = await fs.readFile(scriptFile(workspace, projectId), "utf8");
+		const file = await existingScript(workspace, projectId);
+		text = file ? await fs.readFile(file, "utf8") : null;
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") return Response.json({ error: "The script could not be read" }, { status: 500 });
 	}
@@ -41,7 +56,8 @@ export async function handleScriptPut(req: Request, workspace: string): Promise<
 	if (!projectId) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
 	const text = await readTextLimited(req, MAX_SCRIPT_BYTES);
 	if (text === null) return Response.json({ error: "The script is too long" }, { status: 413 });
-	const file = scriptFile(workspace, projectId);
+	// The file that already holds the script keeps it (an agent's `.md`); a new script is a `.txt`.
+	const file = (await existingScript(workspace, projectId)) ?? scriptFile(workspace, projectId);
 	await fs.mkdir(path.dirname(file), { recursive: true });
 	await atomicWrite(file, text);
 	return Response.json({ ok: true }, { headers: { ETag: tag(text) } });

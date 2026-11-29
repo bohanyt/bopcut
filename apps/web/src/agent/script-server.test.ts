@@ -49,6 +49,20 @@ describe("the script in the agent workspace", () => {
 		}
 	});
 
+	test("an agent's .md script is shown too, and saving keeps it in that file", async () => {
+		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "script-test-"));
+		try {
+			await fs.mkdir(path.join(workspace, "scripts"), { recursive: true });
+			await fs.writeFile(scriptFile(workspace, "p2", ".md"), "# Video\nA01. Dari markdown.");
+			expect(await (await handleScriptGet(new Request(url("p2")), workspace)).json()).toEqual({ text: "# Video\nA01. Dari markdown." });
+			await handleScriptPut(new Request(url("p2"), { method: "POST", body: "A01. Diubah di panel." }), workspace);
+			expect(await fs.readFile(scriptFile(workspace, "p2", ".md"), "utf8")).toBe("A01. Diubah di panel.");
+			expect(await fs.readdir(path.join(workspace, "scripts"))).toEqual(["p2.md"]);
+		} finally {
+			await fs.rm(workspace, { recursive: true, force: true });
+		}
+	});
+
 	test("refuses a bad project id and a script that is too long", async () => {
 		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "script-test-"));
 		try {
