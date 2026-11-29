@@ -419,6 +419,8 @@ Write `export-request.json` to get a finished video file without a browser downl
 - With `projectId`, only that project answers; another project leaves the request alone.
 - Encoding uses the browser's video encoder (hardware when the browser offers it). The browser holds the full file in memory before uploading. The browser export buffer is capped at 4 GiB and may run out of memory earlier. The server accepts uploads up to 8 GiB. Use a real directory for `exports/`.
 
+**A series as one video.** For a video made of several projects (parts kept small so long timelines stay responsive), run `bun apps/web/scripts/series.ts --projects ID1,ID2,... --name NAME` with the export options (`--quality`, `--size`, `--bitrate`, `--fps`, `--url`, `--timeout`). It exports each part in order through `agent export` (the same render queue, so the editor tab can stay closed), then joins them with ffmpeg without encoding again into `exports/NAME.mp4`. It needs `BOPENCUT_FFMPEG` or `ffmpeg` on the PATH. Stdout is one JSON object with `file`, `duration`, the `parts` (each with its project, file, `start`, `duration` and integrated `loudness` in LUFS), `loudnessSpread` (over about 2 LU the volume jumps between parts: fix the quieter part's levels before publishing), `seams` (black frames found within half a second of each join), and `chapters`, one `m:ss Name` line per part from the project names, ready for a YouTube description. `chapterWarnings` lists parts shorter than YouTube's 10 s chapter minimum. Without ffmpeg the parts are still exported and the answer has `status: "parts-only"`.
+
 ## Changes for agents
 
 Write `changes-request.json` to learn what changed, as values:
