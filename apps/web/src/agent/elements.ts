@@ -1,4 +1,5 @@
 // Agent elements (bundle/draft) -> native OpenCut timeline elements.
+import { agentKeyframeValue } from "./keyframe-value";
 import { checkPresetParams } from "@/animation/presets";
 import { animateAgentElement } from "./animate";
 import { EditorCore } from "@/core";
@@ -237,7 +238,7 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 		Object.assign(el.params, e.params ?? {});
 		for (const k of e.keyframes ?? []) {
 			const paths = k.path === "scale" ? ["transform.scaleX", "transform.scaleY"] : [k.path];
-			for (const propertyPath of paths) keyframes.push({ trackId, elementId: el.id, propertyPath, time: k.time, interpolation: k.interpolation, value: k.value });
+			for (const propertyPath of paths) keyframes.push({ trackId, elementId: el.id, propertyPath, time: k.time, interpolation: k.interpolation, value: agentKeyframeValue({ params: el.params, propertyPath, keyframe: k }) });
 		}
 		return el;
 	}
@@ -256,7 +257,7 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 		Object.assign(el.params, e.params ?? {});
 		for (const k of e.keyframes ?? []) {
 			const paths = k.path === "scale" ? ["transform.scaleX", "transform.scaleY"] : [definition.params.some((p) => p.key === k.path) ? `params.${k.path}` : k.path];
-			for (const propertyPath of paths) keyframes.push({ trackId, elementId: el.id, propertyPath, time: k.time, interpolation: k.interpolation, value: k.path === "scale" ? Number(k.value) * (el.params[propertyPath] as number) : k.value });
+			for (const propertyPath of paths) keyframes.push({ trackId, elementId: el.id, propertyPath, time: k.time, interpolation: k.interpolation, value: agentKeyframeValue({ params: el.params, propertyPath, keyframe: k }) });
 		}
 		return el;
 	}
@@ -275,17 +276,16 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	}
 	// A video's own sound is off unless asked for: clips usually bring their sound as separate audio elements.
 	if (media.type === "video") el.isSourceAudioEnabled = e.sourceAudio === true;
-	let base = 1;
 	if (e.size && media.width && media.height) {
 		const contain = Math.min(canvas.width / media.width, canvas.height / media.height);
-		base = e.size[0] / (media.width * contain);
+		const base = e.size[0] / (media.width * contain);
 		el.params["transform.scaleX"] = base;
 		el.params["transform.scaleY"] = base;
 	}
 	for (const [k, v] of Object.entries(e.params ?? {})) el.params[k] = v;
 	for (const k of e.keyframes ?? []) {
 		const paths = k.path === "scale" ? ["transform.scaleX", "transform.scaleY"] : [k.path];
-		for (const propertyPath of paths) keyframes.push({ trackId, elementId: el.id, propertyPath, time: k.time, interpolation: k.interpolation, value: k.path === "scale" ? Number(k.value) * base : k.value });
+		for (const propertyPath of paths) keyframes.push({ trackId, elementId: el.id, propertyPath, time: k.time, interpolation: k.interpolation, value: agentKeyframeValue({ params: el.params, propertyPath, keyframe: k }) });
 	}
 	return el;
 }
