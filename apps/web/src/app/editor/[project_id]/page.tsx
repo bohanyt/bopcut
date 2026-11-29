@@ -171,6 +171,7 @@ function EditorLayout() {
 }
 
 function EditorWorkArea({ centerPreview }: { centerPreview?: ReactNode }) {
+	const { t } = useI18n();
 	const { panels, rightPanels, setPanels, setRightPanel } = usePanelStore.getState();
 	const isClassic = centerPreview != null;
 	const timelineSize = isClassic ? panels.timeline : rightPanels.timeline;
@@ -213,7 +214,7 @@ function EditorWorkArea({ centerPreview }: { centerPreview?: ReactNode }) {
 						<AssetsPanel />
 					</ResizablePanel>
 
-					<ResizableHandle withHandle />
+					<ResizableHandle withHandle aria-label={t("editor.resizeAssets")} />
 
 					{isClassic && (
 						<>
@@ -224,7 +225,7 @@ function EditorWorkArea({ centerPreview }: { centerPreview?: ReactNode }) {
 							>
 								{centerPreview}
 							</ResizablePanel>
-							<ResizableHandle withHandle />
+							<ResizableHandle withHandle aria-label={t("editor.resizeProperties")} />
 						</>
 					)}
 
@@ -239,7 +240,7 @@ function EditorWorkArea({ centerPreview }: { centerPreview?: ReactNode }) {
 				</ResizablePanelGroup>
 			</ResizablePanel>
 
-			<ResizableHandle withHandle />
+			<ResizableHandle withHandle aria-label={t("editor.resizeTimeline")} />
 
 			<ResizablePanel
 				defaultSize={timelineSize}

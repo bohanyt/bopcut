@@ -181,6 +181,7 @@ function ExportPopover({
 
 	return (
 		<PopoverContent
+			aria-label={t(isExporting ? "export.exporting" : "export.project")}
 			className="bg-background flex w-80 max-w-[calc(100vw-1rem)] flex-col p-0"
 			onInteractOutside={(event) => {
 				// Switching languages leaves export controls and in-flight work open.
@@ -325,7 +326,7 @@ function ExportPopover({
 										</p>
 										<p className="text-muted-foreground text-sm">100%</p>
 									</div>
-									<Progress value={progress * 100} className="w-full" />
+									<Progress value={progress * 100} aria-label={t("export.exporting")} className="w-full" />
 									<p className="text-muted-foreground text-xs">{t("export.keepsRunning")}</p>
 								</div>
 

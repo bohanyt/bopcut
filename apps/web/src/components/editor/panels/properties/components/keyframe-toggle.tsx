@@ -19,6 +19,7 @@ export function KeyframeToggle({
 			variant="text"
 			aria-pressed={isActive}
 			disabled={isDisabled}
+			aria-label={title}
 			title={title}
 			onClick={onToggle}
 			className="[&>svg]:size-3.5 mb-0.5"

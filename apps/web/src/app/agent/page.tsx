@@ -11,7 +11,7 @@ export default function AgentImport() {
 	const { t } = useI18n();
 	const { run, status, errorDetail, busy } = useBundleImport();
 	return (
-		<div className="bg-background flex h-screen w-screen flex-col items-center justify-center gap-4">
+		<main className="bg-background flex h-screen w-screen flex-col items-center justify-center gap-4">
 			<h1 className="text-2xl font-semibold">{t("agentImport.title")}</h1>
 			<p className="text-muted-foreground max-w-md text-center text-sm">
 				{t("agentImport.intro")}
@@ -20,14 +20,15 @@ export default function AgentImport() {
 				{busy ? t("agentImport.busy") : t("agentImport.action")}
 			</button>
 			<p className="text-muted-foreground text-sm" role="status">
-				{errorDetail === null ? status : t("agentImport.failed")}
+				{errorDetail === null ? status : null}
 			</p>
+			{/* A failure is announced with its reason, which is shown, not folded away. */}
 			{errorDetail !== null && (
-				<details className="text-muted-foreground max-w-md break-words text-sm">
-					<summary className="cursor-pointer">{t("common.errorDetails")}</summary>
+				<div role="alert" className="text-muted-foreground max-w-md break-words text-center text-sm">
+					<p>{t("agentImport.failed")}</p>
 					<p>{localizeErrorDetail(errorDetail, t)}</p>
-				</details>
+				</div>
 			)}
-		</div>
+		</main>
 	);
 }

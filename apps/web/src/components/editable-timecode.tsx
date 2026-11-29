@@ -127,6 +127,8 @@ export function EditableTimecode({
 				onChange={handleInputChange}
 				onKeyDown={handleKeyDown}
 				onBlur={handleBlur}
+				aria-label={t("preview.timeInput")}
+				aria-invalid={hasError}
 				className={cn(
 					"-mx-1 border border-transparent bg-transparent px-1 font-mono text-xs outline-none",
 					"focus:bg-background focus:border-primary focus:rounded",

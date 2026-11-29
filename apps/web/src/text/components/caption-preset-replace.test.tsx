@@ -88,3 +88,37 @@ test("saving under a taken preset name says it replaces it, and Undo writes the 
 	await act(async () => options.action.onClick());
 	expect(saved.at(-1)).toEqual({ name: "Judul", fontSize: 30 });
 });
+
+test("Enter in the preset name saves, and the replace warning is announced and tied to the field", async () => {
+	const base = text("title", 0, 4) as TextElement;
+	const old = createTextPreset("Judul", base);
+	const saved: string[] = [];
+	globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+		if (init?.method === "POST") {
+			const preset = JSON.parse(String(init.body));
+			saved.push(preset.name);
+			return Response.json(preset);
+		}
+		return Response.json([old]);
+	}) as unknown as typeof fetch;
+	spyOn(EditorCore.getInstance().playback, "getCurrentTime").mockReturnValue(0 as never);
+
+	await act(async () => root.render(<CaptionProperties element={base} trackId="overlay" presetsOnly />));
+	const input = dom.document.querySelector("input[aria-label='Preset name']") as unknown as HTMLInputElement;
+	const type = async (value: string) => act(async () => {
+		Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+		input.dispatchEvent(new dom.Event("input", { bubbles: true }) as unknown as Event);
+	});
+	await type("Judul");
+	const warning = dom.document.getElementById(input.getAttribute("aria-describedby") ?? "");
+	expect(warning?.getAttribute("role")).toBe("status");
+	expect(warning?.textContent).toContain("A preset named “Judul” exists.");
+
+	await type("Baru");
+	expect(input.getAttribute("aria-describedby")).toBeNull();
+	// Enter in a text field submits its form.
+	const form = input.closest("form") as unknown as HTMLFormElement;
+	expect(form).not.toBeNull();
+	await act(async () => { form.dispatchEvent(new dom.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event); });
+	expect(saved).toEqual(["Baru"]);
+});

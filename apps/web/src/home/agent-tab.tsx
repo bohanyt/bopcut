@@ -75,13 +75,13 @@ function BundleCard({ bundle }: { bundle: InboxBundle }) {
 						</>
 					)}
 					<p className="text-muted-foreground text-sm" role="status">
-						{errorDetail === null ? status : t("agentImport.failed")}
+						{errorDetail === null ? status : null}
 					</p>
 					{errorDetail !== null && (
-						<details className="text-muted-foreground break-words text-sm">
-							<summary className="cursor-pointer">{t("common.errorDetails")}</summary>
+						<div role="alert" className="text-muted-foreground break-words text-sm">
+							<p>{t("agentImport.failed")}</p>
 							<p>{localizeErrorDetail(errorDetail, t)}</p>
-						</details>
+						</div>
 					)}
 				</div>
 				{!("error" in bundle) && (

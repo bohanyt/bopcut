@@ -21,6 +21,19 @@ export function TabBar() {
 	const [showTopFade, setShowTopFade] = useState(false);
 	const [showBottomFade, setShowBottomFade] = useState(false);
 	const scrollRef = useRef<HTMLDivElement>(null);
+	// Arrow keys, Home and End move between the tabs and open the one they land on.
+	const onTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+		const index = TAB_KEYS.indexOf(activeTab);
+		const next = event.key === "ArrowDown" ? (index + 1) % TAB_KEYS.length
+			: event.key === "ArrowUp" ? (index - 1 + TAB_KEYS.length) % TAB_KEYS.length
+			: event.key === "Home" ? 0
+			: event.key === "End" ? TAB_KEYS.length - 1
+			: -1;
+		if (next < 0) return;
+		event.preventDefault();
+		setActiveTab(TAB_KEYS[next]);
+		scrollRef.current?.querySelectorAll<HTMLElement>("[role='tab']")[next]?.focus();
+	};
 
 	const checkScrollPosition = useCallback(() => {
 		const element = scrollRef.current;
@@ -51,6 +64,10 @@ export function TabBar() {
 		<div className="relative flex">
 			<div
 				ref={scrollRef}
+				role="tablist"
+				aria-orientation="vertical"
+				aria-label={t("assets.tabs")}
+				onKeyDown={onTabKeyDown}
 				className="scrollbar-hidden relative flex size-full p-1 flex-col items-center justify-start gap-0.5 overflow-y-auto"
 			>
 				{TAB_KEYS.map((tabKey) => {
@@ -62,6 +79,9 @@ export function TabBar() {
 								<Button
 									variant={activeTab === tabKey ? "secondary" : "ghost"}
 									size="icon"
+									role="tab"
+									aria-selected={activeTab === tabKey}
+									tabIndex={activeTab === tabKey ? 0 : -1}
 									aria-label={label}
 									className={cn(
 										"shrink-0",

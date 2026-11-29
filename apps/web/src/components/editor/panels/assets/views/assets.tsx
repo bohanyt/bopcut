@@ -7,7 +7,7 @@ import type { StaticMessageKey } from "@/i18n/translate";
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
-import { MediaDragOverlay } from "@/components/editor/panels/assets/drag-overlay";
+import { ImportProgress, MediaDragOverlay } from "@/components/editor/panels/assets/drag-overlay";
 import { FromUrlDialog } from "@/components/editor/panels/assets/from-url-dialog";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
 import { Button } from "@/components/ui/button";
@@ -229,6 +229,9 @@ export function MediaView() {
 						onClick={openFilePicker}
 					/>
 				) : (
+					<>
+					{/* The rest of a batch keeps its progress once the first files are in the bin. */}
+					{isProcessing && <ImportProgress progress={progress} className="px-2 pb-2" />}
 					<SelectableSurface
 						ariaLabel={t("shortcuts.category.assets")}
 						orderedIds={orderedMediaIds}
@@ -242,6 +245,7 @@ export function MediaView() {
 							onRemove={handleRemove}
 						/>
 					</SelectableSurface>
+					</>
 				)}
 			</PanelView>
 		</>
