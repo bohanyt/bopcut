@@ -1,4 +1,8 @@
 import { patchEditsHumanField, recordHumanTrackEdit } from "@/timeline/human-fields";
+import { lockedRefs } from "@/timeline/lock";
+import { getBrowserTranslator } from "@/i18n/browser";
+import { toast } from "sonner";
+import { ToggleTrackLockCommand } from "@/commands/timeline/track/toggle-track-lock";
 import type { EditorCore } from "@/core";
 import { registerCanceller } from "@/editor/cancel-interaction";
 import { reconcileCaptionEdit } from "@/text/caption";
@@ -203,6 +207,19 @@ export class TimelineManager {
 		this.previewTrackChanges(tracks, next);
 	}
 
+	/**
+	 * The references without locked clips; when some were locked, the person is told once. Edits from the
+	 * timeline (drag, trim, split, delete) go through this.
+	 */
+	private withoutLocked<T extends ElementRef>(refs: readonly T[]): T[] {
+		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+		if (!tracks) return [...refs];
+		const locked = lockedRefs(tracks, refs);
+		if (!locked.length) return [...refs];
+		toast.info(getBrowserTranslator()("timeline.lockedClips", { count: locked.length }));
+		return refs.filter((ref) => !locked.some((item) => item.trackId === ref.trackId && item.elementId === ref.elementId));
+	}
+
 	moveElements({
 		moves,
 		createTracks,
@@ -210,6 +227,8 @@ export class TimelineManager {
 		moves: PlannedElementMove[];
 		createTracks?: PlannedTrackCreation[];
 	}): void {
+		const movable = this.withoutLocked(moves.map((move) => ({ ...move, trackId: move.sourceTrackId })));
+		if (movable.length !== moves.length) moves = moves.filter((move) => movable.some((ref) => ref.elementId === move.elementId && ref.trackId === move.sourceTrackId));
 		if (moves.length === 0) {
 			return;
 		}
@@ -231,6 +250,16 @@ export class TimelineManager {
 		this.editor.command.execute({ command });
 	}
 
+	toggleTrackLock({ trackId }: { trackId: string }): void {
+		this.editor.command.execute({ command: new ToggleTrackLockCommand(trackId) });
+	}
+
+	/** Locks the clips (or unlocks them, with `locked: false`) as one Undo step. */
+	setElementsLocked({ elements, locked }: { elements: readonly ElementRef[]; locked: boolean }): void {
+		if (!elements.length) return;
+		this.updateElements({ updates: elements.map((ref) => ({ ...ref, patch: { locked: locked || undefined } })) });
+	}
+
 	splitElements({
 		elements,
 		splitTime,
@@ -243,6 +272,8 @@ export class TimelineManager {
 		/** Stays selected, as the right part where it was split. By default all right parts are selected. */
 		selected?: ElementRef[];
 	}): { trackId: string; elementId: string }[] {
+		elements = this.withoutLocked(elements);
+		if (!elements.length) return [];
 		const command = new SplitElementsCommand({
 			elements,
 			splitTime,
@@ -338,6 +369,8 @@ export class TimelineManager {
 	}: {
 		elements: { trackId: string; elementId: string }[];
 	}): void {
+		elements = this.withoutLocked(elements);
+		if (!elements.length) return;
 		const command = new DeleteElementsCommand({ elements });
 		this.editor.command.execute({ command });
 	}

@@ -1,3 +1,5 @@
+import { toast } from "sonner";
+import { getBrowserTranslator } from "@/i18n/browser";
 import { useCallback, useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
@@ -63,6 +65,7 @@ export function useElementInteraction({
 		timeline: {
 			moveElements: (args) => editor.timeline.moveElements(args),
 			beginPreviewGesture: editor.timeline.beginPreviewGesture,
+			onLocked: (count) => toast.info(getBrowserTranslator()("timeline.lockedClips", { count })),
 		},
 		snap: {
 			isEnabled: () => snappingEnabled,

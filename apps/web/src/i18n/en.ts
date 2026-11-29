@@ -797,6 +797,12 @@ export const en = {
 	"text.shadowY": "Shadow Y (px)",
 	"text.wordSpacing": "Extra word spacing (em)",
 
+	"timeline.lock": "Lock",
+	"timeline.lockTrack": "Lock track",
+	"timeline.locked": "Locked",
+	"timeline.lockedClips": "{count} locked clips stay as they are. Unlock them first.",
+	"timeline.unlock": "Unlock",
+	"timeline.unlockTrack": "Unlock track",
 	"timeline.addBookmark": "Add bookmark",
 	"timeline.backToParent": "Back to parent (Esc)",
 	"timeline.bgColor": "BG Color",

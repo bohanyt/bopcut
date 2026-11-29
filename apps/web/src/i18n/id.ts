@@ -799,6 +799,12 @@ export const id = {
 	"text.shadowY": "Bayangan Y (px)",
 	"text.wordSpacing": "Jarak tambahan antarkata (em)",
 
+	"timeline.lock": "Kunci",
+	"timeline.lockTrack": "Kunci track",
+	"timeline.locked": "Terkunci",
+	"timeline.lockedClips": "{count} klip terkunci tetap seperti semula. Buka kuncinya dulu.",
+	"timeline.unlock": "Buka kunci",
+	"timeline.unlockTrack": "Buka kunci track",
 	"timeline.addBookmark": "Tambah penanda",
 	"timeline.backToParent": "Kembali ke induk (Esc)",
 	"timeline.bgColor": "Warna latar",

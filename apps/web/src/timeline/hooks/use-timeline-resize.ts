@@ -1,3 +1,6 @@
+import { toast } from "sonner";
+import { getBrowserTranslator } from "@/i18n/browser";
+import { isLockedElement } from "@/timeline/lock";
 import { useCallback, useEffect, useReducer, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
@@ -56,6 +59,10 @@ export function useTimelineResize({
 		useState<readonly ElementRef[]>(NO_RESIZE_PINS);
 	const handleResizeStart = useCallback<ResizeController["onResizeStart"]>(
 		(args) => {
+			if (isLockedElement(args.track, args.element)) {
+				toast.info(getBrowserTranslator()("timeline.lockedClips", { count: 1 }));
+				return;
+			}
 			controller.onResizeStart(args);
 			if (!controller.isResizing) return;
 			const { track, element } = args;

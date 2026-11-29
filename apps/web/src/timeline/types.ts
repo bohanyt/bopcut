@@ -48,6 +48,8 @@ export interface CompoundOrigin {
 export type TrackType = "video" | "text" | "audio" | "graphic" | "effect";
 
 interface BaseTrack {
+	/** Locked: its clips are not moved, trimmed, split, deleted or changed by drafts until it is unlocked. */
+	locked?: boolean;
 	id: string;
 	name: string;
 }
@@ -127,6 +129,8 @@ interface BaseTimelineElement {
 	agentId?: string;
 	humanFields?: string[];
 	groupId?: string;
+	/** Locked: not moved, trimmed, split, deleted or changed by drafts until it is unlocked. */
+	locked?: boolean;
 	name: string;
 	duration: MediaTime;
 	startTime: MediaTime;
