@@ -567,7 +567,7 @@ function buildMaskArtifacts({
 	);
 	const elementScaleX = logicalWidth > 0 ? elementSize.width / logicalWidth : maskScale;
 	const elementScaleY = logicalHeight > 0 ? elementSize.height / logicalHeight : maskScale;
-	const maskContentHash = `mask:${mask.type}:${JSON.stringify(mask.params)}:${transformHash(transform)}:${canvasWidth}x${canvasHeight}:body=${body.kind}:fastPath=${usesOpaqueFastPath}`;
+	const maskContentHash = `mask:${mask.type}:${maskParamsKey(mask.params)}:${transformHash(transform)}:${canvasWidth}x${canvasHeight}:body=${body.kind}:fastPath=${usesOpaqueFastPath}`;
 	const drawMask: TextureCanvasDrawFn = (ctx) => {
 		const { canvas: elementMaskCanvas, context: elementMaskCtx } =
 			createCanvasSurface(elementSize);
@@ -630,7 +630,7 @@ function buildMaskArtifacts({
 	let strokeLayer: FrameItemDescriptor | null = null;
 	if (hasStroke && stroke) {
 		const strokeTextureId = `${path}:mask-stroke`;
-		const strokeContentHash = `stroke:${mask.type}:${JSON.stringify(mask.params)}:${transformHash(transform)}:${canvasWidth}x${canvasHeight}:stroke=${stroke.kind}`;
+		const strokeContentHash = `stroke:${mask.type}:${maskParamsKey(mask.params)}:${transformHash(transform)}:${canvasWidth}x${canvasHeight}:stroke=${stroke.kind}`;
 		const drawStroke: TextureCanvasDrawFn = (ctx) => {
 			const { canvas: strokeCanvas, context: strokeCtx } = createCanvasSurface(elementSize);
 
@@ -713,6 +713,26 @@ function drawTransformedCanvas({
 	}
 	ctx.drawImage(source, x, y, transform.width, transform.height);
 	ctx.restore();
+}
+
+const pathIds = new WeakMap<object, number>();
+let nextPathId = 0;
+
+/**
+ * Mask params as part of a texture's content hash, built every frame. A freeform path (often thousands
+ * of points) stands in by an id per path array instead of being serialized each time: editing a path
+ * makes a new array, so a changed path always gets a new id (and an equal path in a new array only
+ * draws its texture once more).
+ */
+export function maskParamsKey(params: object): string {
+	const { path, ...rest } = params as { path?: unknown };
+	if (!Array.isArray(path)) return JSON.stringify(params);
+	let id = pathIds.get(path);
+	if (id === undefined) {
+		id = ++nextPathId;
+		pathIds.set(path, id);
+	}
+	return `${JSON.stringify(rest)}|path#${id}:${path.length}`;
 }
 
 function transformHash(transform: QuadTransformDescriptor): string {
