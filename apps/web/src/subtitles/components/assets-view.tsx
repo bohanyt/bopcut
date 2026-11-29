@@ -313,7 +313,7 @@ export function Captions() {
 			<input
 				ref={fileInputRef}
 				type="file"
-				accept=".srt,.ass"
+				accept=".srt,.ass,.vtt"
 				className="hidden"
 				tabIndex={-1}
 				aria-label={t("captions.subtitleFile")}
