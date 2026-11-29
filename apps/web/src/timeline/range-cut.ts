@@ -20,15 +20,19 @@ export type RangeCut = {
  * Cuts [start, end) out of the tracks. A clip across a boundary is split there (the same split as the
  * editor's), a part inside the range is dropped, and everything after `end` moves `end - start`
  * earlier. A clip that starts inside the range and goes on keeps its id; a clip across the whole range
- * keeps its id on the part before and gives `newId()` to the part after.
+ * keeps its id on the part before and gives `newId()` to the part after. With `trackIds`, only those
+ * tracks are cut; the others stay as they are.
  */
-export function cutRange({ tracks, start, end, newId }: { tracks: SceneTracks; start: MediaTime; end: MediaTime; newId: () => string }): RangeCut {
+export function cutRange({ tracks, start, end, newId, trackIds }: {
+	tracks: SceneTracks; start: MediaTime; end: MediaTime; newId: () => string; trackIds?: ReadonlySet<string>;
+}): RangeCut {
 	const length = (end - start) as MediaTime;
 	const removed: TimelineElement[] = [];
 	const trimmed: TimelineElement[] = [];
 	const kept: TimelineElement[] = [];
 	const shifted: TimelineElement[] = [];
-	const cutTrack = <T extends { elements: TimelineElement[] }>(track: T): T => {
+	const cutTrack = <T extends { id: string; elements: TimelineElement[] }>(track: T): T => {
+		if (trackIds && !trackIds.has(track.id)) return track;
 		const elements = track.elements.flatMap((element): TimelineElement[] => {
 			const elementEnd = element.startTime + element.duration;
 			if (elementEnd <= start) return [element];

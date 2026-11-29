@@ -109,6 +109,7 @@ import { uppercase } from "@/utils/string";
 import { useMemo, type ComponentProps, type ReactNode } from "react";
 import { requestAgentCheck } from "@/timeline/bookmarks/agent-check";
 import { useSplitLayoutRequest } from "@/reframe/components/split-layout-dialog";
+import { useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
 import { useFacePick } from "@/reframe/components/face-pick";
 import { canFollowFace } from "@/reframe/apply-face-follow";
 import type { SelectedKeyframeRef, ElementKeyframe } from "@/animation/types";
@@ -682,6 +683,21 @@ function TimelineElementMenu({
 							? "timeline.recoverAudio"
 							: "timeline.extractAudio",
 					)}
+				</ContextMenuItem>
+			)}
+			{element.type === "audio" && (
+				<ContextMenuItem
+					icon={<HugeiconsIcon icon={ScissorIcon} />}
+					onClick={(event: React.MouseEvent) => {
+						event.stopPropagation();
+						// The selected audio clips when this one is among them, else this one.
+						const takes = isCurrentElementSelected ? editor.timeline.getElementsWithTracks({ elements: selectedElements })
+							.filter(({ element: selected }) => selected.type === "audio")
+							.map(({ track: owner, element: selected }) => ({ trackId: owner.id, elementId: selected.id })) : [];
+						useTightenPausesRequest.setState({ takes: takes.length ? takes : [{ trackId: track.id, elementId: element.id }] });
+					}}
+				>
+					{t("pauses.menu")}
 				</ContextMenuItem>
 			)}
 			{canElementBeHidden(element) && (
