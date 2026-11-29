@@ -7,6 +7,12 @@ import type { ImageElement, SceneTracks, TimelineElement, VideoElement } from "@
 import { splitElementAt } from "@/timeline/split";
 import type { MediaTime } from "@/wasm";
 
+/** The still's file name: the clip's name without the parts that splits add, and the moment frozen. */
+export function stillFileName(clipName: string, sourceSeconds: number): string {
+	const base = clipName.replace(/(?:\s+\((?:left|right|freeze)\))+$/u, "").trim() || "Clip";
+	return `${base} freeze ${sourceSeconds.toFixed(2)}s.png`;
+}
+
 /** How long a freeze frame holds when nothing else is asked (seconds). */
 export const DEFAULT_FREEZE_SECONDS = 2;
 
@@ -69,7 +75,7 @@ export function freezeFrameTracks({ tracks, trackId, elementId, at, duration, me
 		id: stillId,
 		type: "image",
 		mediaId,
-		name: `${clip.name} (freeze)`,
+		name: `${clip.name.replace(/(?:\s+\((?:left|right|freeze)\))+$/u, "")} (freeze)`,
 		startTime: at,
 		duration,
 		trimStart: 0 as MediaTime,

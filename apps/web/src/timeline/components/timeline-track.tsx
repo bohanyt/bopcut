@@ -77,9 +77,11 @@ export const TimelineTrackContent = memo(function TimelineTrackContent({
 	const editor = useEditor();
 	const trackId = track.id;
 	const trackType = track.type;
+	// A locked track's clips show the lock and refuse a resize: the lock goes with the track's id and type.
+	const trackLocked = !!track.locked;
 	const clipTrack = useMemo(
-		() => ({ id: trackId, type: trackType }),
-		[trackId, trackType],
+		() => ({ id: trackId, type: trackType, ...(trackLocked ? { locked: true } : {}) }),
+		[trackId, trackType, trackLocked],
 	);
 	const trackRef = useCommittedRef(track);
 	const [focusedId, setFocusedId] = useState<string | null>(null);

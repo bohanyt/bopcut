@@ -75,6 +75,9 @@ describe("locked clips", () => {
 		const clip = await Bun.file(new URL("../components/timeline-element.tsx", import.meta.url)).text();
 		expect(clip).toContain("editor.timeline.setElementsLocked({ elements, locked: !element.locked })");
 		expect(clip).toContain("data-locked");
+		// The clip gets its track's lock: without it a locked track's clips showed no lock and could be resized.
+		const track = await Bun.file(new URL("../components/timeline-track.tsx", import.meta.url)).text();
+		expect(track).toContain("...(trackLocked ? { locked: true } : {})");
 		const drag = await Bun.file(new URL("../controllers/element-interaction-controller.ts", import.meta.url)).text();
 		expect(drag).toContain("lockedRefs(this.deps.scene.getTracks(), moveGroup.members)");
 		const resize = await Bun.file(new URL("../hooks/use-timeline-resize.ts", import.meta.url)).text();
