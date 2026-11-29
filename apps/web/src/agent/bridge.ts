@@ -5,6 +5,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { draftHistory, isForOtherProject, nextSnapshotTime, snapshotHistory } from "./history";
 import { changesResult, keepAnswerState } from "./changes";
 import { markAnswered, wasAnswered } from "./answered";
+import { evidenceImage } from "./evidence";
 import { defaultExportName, parseExportRequest } from "./export";
 import { type ExportResult, exportOutputSize } from "@/export";
 import type { MediaLoadFailure } from "@/media/types";
@@ -613,6 +614,8 @@ function elementsOf(op: DraftOp): AgentElement[] {
 	if (op?.op === "add") return op.element ? [...walkAgentElements([op.element])] : [];
 	if (op?.op === "replace") return op.element && typeof op.element === "object" ? [...walkAgentElements([op.element as AgentElement])] : [];
 	if (op?.op === "compound") return [...walkAgentElements([...(op.main ?? []), ...(op.overlay ?? []).flatMap((t) => t.elements ?? []), ...(op.audio ?? []), ...(op.elements ?? [])])];
+	// The screenshot loads like an add's asset; its highlighters are graphics and need nothing loaded.
+	if (op?.op === "evidence") return [evidenceImage(op)];
 	return [];
 }
 

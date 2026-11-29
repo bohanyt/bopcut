@@ -399,6 +399,21 @@ A preset is a setting of the clip (the params `animation.in`, `animation.inDurat
 - `typewriter` is for text: the letters appear in reading order (right-to-left text from its right edge); a line mixing both directions appears whole once typed; underlines appear with the whole text. The text param `typewriter` (0 to 1, keyframable) does the same by hand.
 - The op's result has `animate:{in, out}` (each `{type, duration}` or null). With `basedOn`, the op is stale when the user changed a side it sets since the snapshot.
 
+## Evidence shots (a screenshot with highlights)
+
+`{op:"evidence", agent_id?, name?, image | mediaId, start, duration, boxes:[{x, y, w, h, at, hold?}], track?, style?}` shows a screenshot and points at parts of it. The image is shown full (fitted to the canvas, as an image clip is by default), then zooms to each box in turn at its `at`, and a highlighter mark is drawn across the box once the zoom arrives. Everything it makes is ordinary and editable, and the whole op is one Undo.
+- `image` is a file (as `asset` on `add`: a path under `AGENT_FILES_ROOT` or a section); `mediaId` reuses an image already in the project. It must be an image.
+- `start` and `duration` are root timeline seconds. Boxes are fractions of the image from its top left (`x`, `y`, `w`, `h`, inside the image); `at` is seconds from `start`. At most 24 boxes.
+- The zoom makes a box fill `style.fill` of the canvas (0.2 to 1, default 0.7), at most `style.maxZoom` (default 4), and moves it to the centre, but only as far as the zoomed image still covers the canvas: a box near an edge stays off centre, and no empty edge shows. Each move holds until the box's `at` and takes `style.move` seconds (default 0.6, eased). The image clip gets `scale` and `transform.positionX/Y` keyframes; it goes on `track` (default a track named "Evidence").
+- Each box's highlighter is a see-through rectangle exactly over the box (`style.color` default `#ffe14d`, `style.opacity` 0.5, multiply blend so the text stays readable) on the track `style.highlightTrack` (default "Highlights"). It is drawn left to right in `style.draw` seconds (default 0.35; `transform.scaleX` and `transform.positionX` keyframes) and stays until the next box's `at`, or for `hold` seconds. Its agentId is `<agent_id>-mark-<n>`.
+- `style.zoom:false` keeps the image still and only highlights the boxes; `style.highlight:false` only zooms.
+- Find the boxes with `get_frames` or by reading the screenshot itself first; a box that misses the text is marked exactly where it was asked for.
+- The result has the image clip (`element`) and the highlighters (`highlights`).
+```json
+{"op":"evidence", "agent_id":"release", "name":"Release note", "image":"shots/release.png", "start":12, "duration":7,
+ "boxes":[{"x":0.05, "y":0.38, "w":0.6, "h":0.05, "at":1}, {"x":0.05, "y":0.55, "w":0.5, "h":0.1, "at":4}]}
+```
+
 ## Exports for agents
 
 Write `export-request.json` to get a finished video file without a browser download: `{rev:"export-1", name?, format?:"mp4"|"webm", quality?:"low"|"medium"|"high"|"very_high", fps?, includeAudio?, projectId?, allowMissing?, size?, bitrate?, preview?}`.

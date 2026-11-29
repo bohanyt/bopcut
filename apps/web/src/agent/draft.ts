@@ -27,6 +27,7 @@ import { reconcileCaptionEdit } from "@/text/caption";
 import { parseSourceWords, type SourceWord } from "@/media/words";
 import { type WordRef, cutAtWords, cutWarnings, snapCutsToWords, sourceEnd } from "@/timeline/word-cuts";
 import { cutRange, cutRangeBookmarks } from "@/timeline/range-cut";
+import { evidenceImage, planEvidence, type EvidenceOp } from "./evidence";
 import { isLockedElement, lockedClipError, lockedElementIds } from "@/timeline/lock";
 import { type AgentAnimateSide, animateAgentElement, animateParams, parseAgentAnimate, readAnimationPresets } from "./animate";
 import { PRESET_PARAM, checkPresetParams, presetLayerAt, readPresetSettings } from "@/animation/presets";
@@ -57,6 +58,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 	| { op: "words"; mediaId: string; words: SourceWord[] }
 	/** Cuts [start, end) (root timeline seconds) out of every track; everything after moves up. */
 	| { op: "cut"; start: number; end: number }
+	/** A screenshot zoomed to each box in turn, with a highlighter stroke across it (see agent/evidence). */
+	| EvidenceOp
 	/**
 	 * A transition into the matched clip from the clip before it on its track, made of editable parts:
 	 * `flash`/`dip` a full-canvas colour that fades in and out over the cut; `crossfade` the end of the
@@ -729,6 +732,23 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				result.shifted = cut.shifted.length;
 				if (lockedShifted) result.lockedShifted = lockedShifted;
 				addresses(result, "kept", cut.kept.map((element) => ({ sceneId: rootSceneId, elementId: element.id })));
+				return;
+			}
+			case "evidence": {
+				const image = evidenceImage(op);
+				const loaded = mediaFor(image);
+				if (!loaded || loaded.type !== "image") throw new Error("evidence needs an image (a screenshot or still)");
+				const plan = planEvidence({ op, media: loaded, canvas });
+				image.keyframes = plan.keyframes;
+				result.agentId = op.agent_id;
+				add(op.track ?? { name: "Evidence" }, image, result);
+				const highlights: unknown[] = [];
+				result.highlights = highlights;
+				for (const { track, element } of plan.highlights) {
+					const placed: any = {};
+					add(track, element, placed);
+					finish.push(() => { highlights.push(placed.element); });
+				}
 				return;
 			}
 			case "words": {
