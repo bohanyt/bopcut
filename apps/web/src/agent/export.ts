@@ -1,6 +1,6 @@
 // Exports for agents: `export-request.json` asks the open editor to export the timeline into the
 // workspace's `exports/` folder; progress and the result go to `export-result.json`.
-import { EXPORT_FORMAT_VALUES, EXPORT_QUALITY_VALUES, EXPORT_SIZE_MAX, EXPORT_SIZE_MIN, type ExportFormat, type ExportQuality } from "@/export";
+import { EXPORT_BITRATE_MAX, EXPORT_BITRATE_MIN, EXPORT_FORMAT_VALUES, EXPORT_QUALITY_VALUES, EXPORT_SIZE_MAX, EXPORT_SIZE_MIN, type ExportFormat, type ExportQuality } from "@/export";
 import { DEFAULT_EXPORT_OPTIONS } from "@/export/defaults";
 
 export type ExportRequest = {
@@ -15,8 +15,10 @@ export type ExportRequest = {
 	includeAudio: boolean;
 	/** Export even if stored media could not be loaded (they would be missing from the video). */
 	allowMissing: boolean;
-	/** The video's shorter side in pixels, below the canvas's (unset: the canvas size). */
+	/** The video's shorter side in pixels, below or above the canvas's (unset: the canvas size). */
 	size?: number;
+	/** The video bitrate in Mbps (unset: from the quality). */
+	bitrate?: number;
 };
 
 /** What `preview` means: a 540-pixel shorter side at low quality, unless they are given. */
@@ -41,6 +43,10 @@ export function parseExportRequest(value: unknown): ExportRequest | string | nul
 	if (size !== undefined && (typeof size !== "number" || !Number.isInteger(size) || size < EXPORT_SIZE_MIN || size > EXPORT_SIZE_MAX)) {
 		return `size must be a whole number of pixels from ${EXPORT_SIZE_MIN} to ${EXPORT_SIZE_MAX}`;
 	}
+	const { bitrate } = raw;
+	if (bitrate !== undefined && (typeof bitrate !== "number" || !Number.isFinite(bitrate) || bitrate < EXPORT_BITRATE_MIN || bitrate > EXPORT_BITRATE_MAX)) {
+		return `bitrate must be ${EXPORT_BITRATE_MIN} to ${EXPORT_BITRATE_MAX} Mbps`;
+	}
 	return {
 		rev: raw.rev,
 		...(typeof raw.projectId === "string" ? { projectId: raw.projectId } : {}),
@@ -51,6 +57,7 @@ export function parseExportRequest(value: unknown): ExportRequest | string | nul
 		includeAudio: raw.includeAudio !== false,
 		allowMissing: raw.allowMissing === true,
 		...(size !== undefined ? { size } : {}),
+		...(typeof bitrate === "number" ? { bitrate } : {}),
 	};
 }
 

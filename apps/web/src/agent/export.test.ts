@@ -13,7 +13,7 @@ import * as videoProbe from "@/media/video-probe";
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { defaultExportName, parseExportRequest, safeName } = await import("./export");
-const { exportOutputSize } = await import("@/export");
+const { exportOutputSize, exportSizeIssue, exportVideoBitrate } = await import("@/export");
 const { CLAIM_MS, handleExportFile, handleExportResult, readTextLimited, saveExport, writeExportResult } = await import("./export-server");
 const { holdMediaUrls, revokeMediaUrl } = await import("@/media/url-release");
 const { EditorCore } = await import("@/core");
@@ -295,9 +295,42 @@ describe("export requests", () => {
 		const portrait = exportOutputSize({ canvas: { width: 1080, height: 1350 }, size: 540 });
 		expect([portrait.width % 2, portrait.height % 2]).toEqual([0, 0]);
 		expect(Math.abs(portrait.width / portrait.height - 1080 / 1350)).toBeLessThan(0.005);
-		// No larger than the canvas, and unset means the canvas.
-		expect(exportOutputSize({ canvas: { width: 1280, height: 720 }, size: 1080 })).toEqual({ width: 1280, height: 720, scale: 1 });
+		// Unset, or the canvas's own shorter side, means the canvas.
 		expect(exportOutputSize({ canvas: { width: 1280, height: 720 } })).toEqual({ width: 1280, height: 720, scale: 1 });
+		expect(exportOutputSize({ canvas: { width: 1280, height: 720 }, size: 720 })).toEqual({ width: 1280, height: 720, scale: 1 });
+	});
+
+	test("a size above the canvas draws the same layout larger", () => {
+		expect(exportOutputSize({ canvas: { width: 1920, height: 1080 }, size: 1440 })).toEqual({ width: 2560, height: 1440, scale: 4 / 3 });
+		expect(exportOutputSize({ canvas: { width: 1280, height: 720 }, size: 1080 })).toEqual({ width: 1920, height: 1080, scale: 1.5 });
+		expect(exportOutputSize({ canvas: { width: 1080, height: 1920 }, size: 2160 })).toEqual({ width: 2160, height: 3840, scale: 2 });
+		// Too large for the device: refused, never drawn smaller than asked.
+		const big = exportOutputSize({ canvas: { width: 1920, height: 1080 }, size: 4320 });
+		expect(exportSizeIssue(big, 4096)).toEqual({ kind: "sizeOverLimit", width: 7680, height: 4320, max: 4096 });
+		expect(exportSizeIssue(exportOutputSize({ canvas: { width: 1920, height: 1080 }, size: 2160 }), 4096)).toBeUndefined();
+		// A smaller copy never trips it, and an unknown limit is not guessed.
+		expect(exportSizeIssue(exportOutputSize({ canvas: { width: 8000, height: 4500 }, size: 540 }), 4096)).toBeUndefined();
+		expect(exportSizeIssue(big, undefined)).toBeUndefined();
+		expect(parseExportRequest({ rev: "u1", size: 1440 })).toMatchObject({ size: 1440 });
+	});
+
+	test("presets follow the video size and the frame rate; the encoder holds the rate constant", () => {
+		const at = (quality: "low" | "high" | "very_high", width: number, height: number, fps: number, codec: "avc" | "vp9" = "avc", bitrate?: number) =>
+			exportVideoBitrate({ quality, codec, width, height, fps, bitrate });
+		expect(at("very_high", 1920, 1080, 30)).toEqual({ bitrate: 12_000_000, mode: "constant" });
+		expect(at("high", 1920, 1080, 30)).toEqual({ bitrate: 6_000_000, mode: "constant" });
+		// 60 fps gets as many bits per frame as 30; 24 and 25 fps are not cut below the 30 fps rate.
+		expect(at("very_high", 1920, 1080, 60).bitrate).toBe(24_000_000);
+		expect(at("very_high", 1920, 1080, 24).bitrate).toBe(12_000_000);
+		expect(at("very_high", 2560, 1440, 30).bitrate).toBeGreaterThan(20_000_000);
+		expect(at("very_high", 1920, 1080, 30, "vp9").bitrate).toBe(7_200_000);
+		expect(at("low", 1920, 1080, 60, "avc", 24)).toEqual({ bitrate: 24_000_000, mode: "constant" });
+	});
+
+	test("a bitrate in Mbps: checked, and passed on", () => {
+		expect(parseExportRequest({ rev: "b1", bitrate: 24 })).toMatchObject({ bitrate: 24 });
+		expect(parseExportRequest({ rev: "b2" })).not.toHaveProperty("bitrate");
+		for (const bitrate of [0.1, 500, "24", Number.NaN]) expect(parseExportRequest({ rev: "b3", bitrate })).toContain("bitrate");
 	});
 
 	test("the exporter draws at the scale it is given", async () => {
@@ -305,6 +338,13 @@ describe("export requests", () => {
 			const exporter = new SceneExporter({ width: 1080, height: 1920, renderScale: 0.5, fps: { numerator: 30, denominator: 1 }, format: "mp4", quality: "low" });
 			const renderer = (exporter as unknown as { renderer: { outputWidth: number; outputHeight: number } }).renderer;
 			expect([renderer.outputWidth, renderer.outputHeight]).toEqual([540, 960]);
+			// Larger than the canvas, with the bitrate for the size it draws and its frame rate.
+			const sharper = new SceneExporter({ width: 1920, height: 1080, renderScale: 4 / 3, fps: { numerator: 60, denominator: 1 }, format: "mp4", quality: "very_high" });
+			const drawn = (sharper as unknown as { renderer: { outputWidth: number; outputHeight: number } }).renderer;
+			expect([drawn.outputWidth, drawn.outputHeight]).toEqual([2560, 1440]);
+			expect(sharper.videoBitrate()).toEqual(exportVideoBitrate({ quality: "very_high", codec: "avc", width: 2560, height: 1440, fps: 60 }));
+			const held = new SceneExporter({ width: 1920, height: 1080, fps: { numerator: 30, denominator: 1 }, format: "mp4", quality: "high", bitrate: 18 });
+			expect(held.videoBitrate()).toEqual({ bitrate: 18_000_000, mode: "constant" });
 		});
 	});
 

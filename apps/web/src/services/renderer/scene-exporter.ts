@@ -16,7 +16,7 @@ import type { FrameRate } from "opencut-wasm";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { frameRateToFloat } from "@/fps/utils";
 import type { RootNode } from "./nodes/root-node";
-import type { ExportFormat, ExportQuality } from "@/export";
+import { exportVideoBitrate, type ExportFormat, type ExportQuality } from "@/export";
 import { CanvasRenderer } from "./canvas-renderer";
 import { waitWithAbort } from "@/utils/abort";
 
@@ -28,6 +28,8 @@ type ExportParams = {
 	fps: FrameRate;
 	format: ExportFormat;
 	quality: ExportQuality;
+	/** The video bitrate in Mbps (unset: from the quality). */
+	bitrate?: number;
 	audio?: { first: AudioBuffer; blocks: AsyncGenerator<AudioBuffer, void, unknown> };
 	onMediaFailure?: (mediaId: string, error: unknown) => void;
 };
@@ -53,6 +55,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 	private renderer: CanvasRenderer;
 	private format: ExportFormat;
 	private quality: ExportQuality;
+	private bitrate: number | undefined;
 	private audio: ExportParams["audio"];
 
 	constructor({
@@ -62,6 +65,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		fps,
 		format,
 		quality,
+		bitrate,
 		audio,
 		onMediaFailure,
 	}: ExportParams) {
@@ -79,7 +83,16 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 
 		this.format = format;
 		this.quality = quality;
+		this.bitrate = bitrate;
 		this.audio = audio;
+	}
+
+	/** The video bitrate the encoder is given, for the video size this exporter draws. */
+	videoBitrate() {
+		return exportVideoBitrate({
+			quality: this.quality, codec: this.format === "webm" ? "vp9" : "avc", bitrate: this.bitrate,
+			width: this.renderer.outputWidth, height: this.renderer.outputHeight, fps: frameRateToFloat(this.renderer.fps),
+		});
 	}
 
 	async export({
@@ -115,10 +128,9 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		};
 		signal?.addEventListener("abort", cancelOutput, { once: true });
 		try {
-			const videoSource = new CanvasSource(this.renderer.getOutputCanvas(), {
-				codec: this.format === "webm" ? "vp9" : "avc",
-				bitrate: qualityMap[this.quality],
-			});
+			const codec = this.format === "webm" ? "vp9" : "avc";
+			const video = this.videoBitrate();
+			const videoSource = new CanvasSource(this.renderer.getOutputCanvas(), { codec, bitrate: video.bitrate, bitrateMode: video.mode });
 
 			// WebM writes a default duration for its blocks. MP4 can time a shorter last sample;
 			// omitting the fixed-rate metadata lets it use a finer timescale for that sample.

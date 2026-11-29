@@ -13,6 +13,8 @@ export function getExportErrorMessage(result: ExportResult, t: ReturnType<typeof
 			return getCanvasIssueMessage(issue, t);
 		case "evenDimensions":
 			return t("export.evenDimensions", { width: issue.width, height: issue.height });
+		case "sizeOverLimit":
+			return t("export.sizeOverLimit", { width: issue.width, height: issue.height, max: issue.max });
 		default:
 			return t(`export.${issue.kind}`);
 	}

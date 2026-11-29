@@ -20,6 +20,7 @@ import {
 	getExportMimeType,
 	getExportFileExtension,
 	downloadBuffer,
+	exportResolutionChoices,
 	type ExportResult,
 } from "@/export";
 import { Check, Copy, Download, RotateCcw } from "lucide-react";
@@ -123,6 +124,10 @@ function ExportPopover({
 	const [shouldIncludeAudio, setShouldIncludeAudio] = useState<boolean>(
 		DEFAULT_EXPORT_OPTIONS.includeAudio ?? true,
 	);
+	// The video's shorter side; unset exports at the canvas size.
+	const [size, setSize] = useState<number | undefined>(undefined);
+	const canvas = activeProject?.settings.canvasSize;
+	const resolutions = canvas ? exportResolutionChoices(canvas) : [];
 	const [isRetrying, setIsRetrying] = useState(false);
 
 	const handleExport = async ({
@@ -145,6 +150,7 @@ function ExportPopover({
 				fps: activeProject.settings.fps,
 				includeAudio: shouldIncludeAudio,
 				allowMissing,
+				...(size ? { size } : {}),
 			},
 		});
 
@@ -279,6 +285,36 @@ function ExportPopover({
 											</RadioGroup>
 										</SectionContent>
 									</Section>
+
+									{canvas && resolutions.length > 0 && (
+										<Section collapsible defaultOpen={false}>
+											<SectionHeader>
+												<SectionTitle>{t("export.resolution")}</SectionTitle>
+											</SectionHeader>
+											<SectionContent>
+												<RadioGroup
+													aria-label={t("export.resolution")}
+													value={size ? String(size) : "project"}
+													onValueChange={(value) => setSize(value === "project" ? undefined : Number(value))}
+												>
+													<div className="flex items-center space-x-2">
+														<RadioGroupItem value="project" id="resolution-project" />
+														<Label htmlFor="resolution-project">
+															{t("export.resolutionProject", { width: canvas.width, height: canvas.height })}
+														</Label>
+													</div>
+													{resolutions.map(({ size: choice, label, width, height }) => (
+														<div key={choice} className="flex items-center space-x-2">
+															<RadioGroupItem value={String(choice)} id={`resolution-${choice}`} />
+															<Label htmlFor={`resolution-${choice}`}>
+																{t("export.resolutionLarger", { label, width, height })}
+															</Label>
+														</div>
+													))}
+												</RadioGroup>
+											</SectionContent>
+										</Section>
+									)}
 
 									<Section collapsible defaultOpen={false}>
 										<SectionHeader>
