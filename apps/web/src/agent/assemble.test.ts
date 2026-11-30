@@ -127,7 +127,7 @@ test("lines that are spans of one long take read its words and length once, and 
 		opens.mockRestore();
 	}
 	const draft = JSON.parse(await fs.readFile(path.join(root, "assemble", "take.draft.json"), "utf8"));
-	type Op = { element: { agent_id: string; trimStart?: number; duration: number; asset?: { words?: unknown[] }; caption?: { text: string; words?: { text: string; start: number }[] } } };
+	type Op = { element: { agent_id: string; trimStart?: number; duration: number; asset?: { words?: unknown[] }; caption?: { text: string; words?: { text: string; start: number; end: number }[] } } };
 	const element = (id: string) => (draft.ops as Op[]).find((op) => op.element.agent_id === id)!.element;
 	// The take's words go with its first reference only; each line keeps its trim and its caption words.
 	expect(["vo-A01", "vo-A02", "vo-A03", "vo-A04"].map((id) => element(id).asset?.words?.length ?? 0)).toEqual([7, 0, 0, 0]);
