@@ -47,11 +47,14 @@ import {
 	Redo02Icon,
 	ArrowLeftDoubleIcon,
 	AudioWave01Icon,
+	Note01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { OcRippleIcon } from "@/components/icons";
 import { GraphEditorPopover } from "./graph-editor/popover";
-import { PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { NotesList, useSceneBookmarks } from "@/timeline/bookmarks/components/notes-list";
+import { noteBookmarks } from "@/timeline/bookmarks/open-notes";
 import { useGraphEditorController } from "./graph-editor/use-controller";
 import { ScriptToggle, VoiceOverControl } from "@/recording/voice-over-control";
 import { useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
@@ -256,6 +259,8 @@ function ToolbarLeftSection() {
 					/>
 				</Tooltip>
 
+				<NotesButton />
+
 				<GraphEditorPopover
 					open={graphEditor.open}
 					onOpenChange={graphEditor.onOpenChange}
@@ -382,6 +387,26 @@ export function ToolbarRightSection({
 	);
 }
 
+/** The scene's open notes, one click away when the person comes back from their AI app. */
+function NotesButton() {
+	const { t } = useI18n();
+	const bookmarks = useSceneBookmarks();
+	const open = noteBookmarks(bookmarks).length;
+	return (
+		<Popover>
+			<ToolbarButton
+				icon={<HugeiconsIcon icon={Note01Icon} />}
+				tooltip={open ? t("notes.openCount", { count: open }) : t("notes.title")}
+				badge={open}
+				buttonWrapper={(button) => <PopoverTrigger asChild>{button}</PopoverTrigger>}
+			/>
+			<PopoverContent align="start" className="w-80 p-3">
+				<NotesList />
+			</PopoverContent>
+		</Popover>
+	);
+}
+
 function ToolbarButton({
 	icon,
 	tooltip,
@@ -389,6 +414,7 @@ function ToolbarButton({
 	disabled,
 	isActive,
 	pressed,
+	badge,
 	buttonWrapper,
 }: {
 	icon: React.ReactNode;
@@ -398,6 +424,8 @@ function ToolbarButton({
 	isActive?: boolean;
 	/** An on/off toggle whose name stays the same: its state for screen readers. */
 	pressed?: boolean;
+	/** A count in the corner (left out at 0); the tooltip says it in words. */
+	badge?: number;
 	buttonWrapper?: (button: React.ReactElement) => React.ReactElement;
 }) {
 	const button = (
@@ -410,10 +438,16 @@ function ToolbarButton({
 			onClick={onClick ? (event) => onClick({ event }) : undefined}
 			className={cn(
 				"rounded-sm",
+				badge ? "relative" : "",
 				disabled ? "cursor-not-allowed opacity-50" : "",
 			)}
 		>
 			{icon}
+			{badge ? (
+				<span aria-hidden="true" data-badge className="bg-primary text-primary-foreground absolute -top-0.5 -right-0.5 min-w-3.5 rounded-full px-0.5 text-center text-[9px] leading-3.5 font-semibold">
+					{badge > 99 ? "99+" : badge}
+				</span>
+			) : null}
 		</Button>
 	);
 	const trigger = disabled ? (

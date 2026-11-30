@@ -22,29 +22,36 @@ export const AI_APPS: AppSetup[] = [
 	{ id: "any", nameKey: "connectAi.anyApp", where: "connectAi.anyWhere", code: (url) => url },
 ];
 
-export function CopyBlock({ text, multiline = false, wrap = false }: { text: string; multiline?: boolean; wrap?: boolean }) {
+/** A button that copies `text` and says "Copied" for a moment. */
+export function CopyButton({ text, label, className }: { text: string; label?: string; className?: string }) {
 	const { t } = useI18n();
 	const [copied, setCopied] = useState(false);
 	// The "Copied" label goes back after a moment, but never on a closed dialog.
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	useEffect(() => () => clearTimeout(timer.current), []);
 	return (
+		<Button
+			variant="outline"
+			size="sm"
+			className={cn("h-7 shrink-0", className)}
+			onClick={() => {
+				void navigator.clipboard.writeText(text).then(() => {
+					setCopied(true);
+					clearTimeout(timer.current);
+					timer.current = setTimeout(() => setCopied(false), 1500);
+				}, () => {});
+			}}
+		>
+			{copied ? t("setup.copied") : label ?? t("setup.copy")}
+		</Button>
+	);
+}
+
+export function CopyBlock({ text, multiline = false, wrap = false }: { text: string; multiline?: boolean; wrap?: boolean }) {
+	return (
 		<div className="flex items-start gap-2">
 			<pre className={cn("bg-muted min-w-0 flex-1 overflow-x-auto rounded px-2 py-1.5 font-mono text-xs", wrap ? "whitespace-pre-wrap break-words" : multiline ? "whitespace-pre" : "whitespace-nowrap")}>{text}</pre>
-			<Button
-				variant="outline"
-				size="sm"
-				className="h-7 shrink-0"
-				onClick={() => {
-					void navigator.clipboard.writeText(text).then(() => {
-						setCopied(true);
-						clearTimeout(timer.current);
-						timer.current = setTimeout(() => setCopied(false), 1500);
-					}, () => {});
-				}}
-			>
-				{copied ? t("setup.copied") : t("setup.copy")}
-			</Button>
+			<CopyButton text={text} />
 		</div>
 	);
 }
@@ -54,6 +61,12 @@ export function startPrompt(project: { id: string; name: string } | null): strin
 	return project
 		? `Use the bopcut MCP server. Work on the project "${project.name}" (id ${project.id}): call get_brief first and follow it.`
 		: "Use the bopcut MCP server: list the projects, then call get_brief for the one we work on and follow it.";
+}
+
+/** The prompt that hands the person's open notes to the AI app: do what each asks, and answer it. */
+export function notesPrompt(project: { id: string; name: string }, open: number): string {
+	return `Use the bopcut MCP server. On the project "${project.name}" (id ${project.id}), call get_notes and work through the ${open} open note${open === 1 ? "" : "s"}: ` +
+		"make the change each one asks for in a draft, and answer each with a reply-note op.";
 }
 
 /** How to connect an AI app to this editor over MCP: one tab per app, and the prompt to start with. */

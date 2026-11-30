@@ -1,0 +1,193 @@
+import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { Window } from "happy-dom";
+import { act } from "react";
+import type { Root } from "react-dom/client";
+import { fixture } from "@/timeline/__tests__/compound-fixtures";
+import type { Bookmark } from "@/timeline/types";
+import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
+
+mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
+mock.module("@/services/renderer/gpu-renderer", () => ({
+	gpuRenderer: {},
+	initializeGpuRenderer: async () => {},
+	isGpuAvailable: () => false,
+}));
+const { EditorCore } = await import("@/core");
+const { LocaleProvider } = await import("@/i18n/provider");
+const { notesPrompt, startPrompt } = await import("@/agent/components/connect-ai");
+const { activityKey } = await import("@/agent/components/ai-indicator");
+const { mcpOutcome, noteMcpCall, noteMcpClient, projectActivity, resetMcpPresence } = await import("@/agent/mcp-presence");
+const { noteBookmarks, openPersonNotes } = await import("@/timeline/bookmarks/open-notes");
+const { NotesList } = await import("@/timeline/bookmarks/components/notes-list");
+const { BriefView } = await import("./components/brief-view");
+
+const at = (seconds: number) => mediaTimeFromSeconds({ seconds });
+const BOOKMARKS: Bookmark[] = [
+	{ id: "n3", time: at(9), note: "Cut this pause", author: "user" },
+	{ id: "n1", time: at(2), note: "Louder here", author: "user", replies: [{ id: "r1", text: "Raised it 3 dB", author: "agent", createdAt: "" }] },
+	{ id: "n2", time: at(5), note: "Please check this part.", author: "agent" },
+	{ id: "n4", time: at(7), note: "Done one", author: "user", resolved: true },
+	{ id: "b5", time: at(11) },
+];
+
+describe("the handoff to the AI app", () => {
+	test("open notes are the noted, unresolved bookmarks by time; the notes prompt counts the person's own", () => {
+		expect(noteBookmarks(BOOKMARKS).map((bookmark) => bookmark.id)).toEqual(["n1", "n2", "n3"]);
+		expect(noteBookmarks(BOOKMARKS, { resolved: true }).map((bookmark) => bookmark.id)).toEqual(["n1", "n2", "n4", "n3"]);
+		expect(openPersonNotes(BOOKMARKS)).toBe(2);
+		const prompt = notesPrompt({ id: "p1", name: "Part 3" }, 2);
+		expect(prompt).toContain('"Part 3" (id p1), call get_notes and work through the 2 open notes');
+		expect(prompt).toContain("reply-note");
+		expect(notesPrompt({ id: "p1", name: "Part 3" }, 1)).toContain("the 1 open note:");
+	});
+
+	test("a change says it applied only when its answer confirmed it", () => {
+		const answer = (value: unknown) => ({ content: [], structuredContent: value });
+		expect(mcpOutcome("submit_draft", answer({ answered: true, applied: true }))).toBe("applied");
+		expect(mcpOutcome("get_draft_result", answer({ answered: true, applied: false }))).toBe("notApplied");
+		expect(mcpOutcome("submit_draft", answer({ answered: false, waiting: true }))).toBeUndefined();
+		expect(mcpOutcome("apply_ops", answer({ seq: 4, applied: 2, refused: [] }))).toBe("applied");
+		expect(mcpOutcome("apply_ops", answer({ seq: 4, applied: 0, refused: [{}] }))).toBe("notApplied");
+		expect(mcpOutcome("read_timeline", answer({ answered: true, applied: true }))).toBeUndefined();
+		expect(mcpOutcome("submit_draft", { content: [{ type: "text", text: "No such project." }], isError: true })).toBeUndefined();
+
+		resetMcpPresence();
+		noteMcpClient({ name: "agent-app" });
+		noteMcpCall("submit_draft", "p1", 1000);
+		expect(projectActivity("p1")).toEqual({ client: { name: "agent-app" }, tool: "submit_draft", at: 1000 });
+		noteMcpCall("submit_draft", "p1", 2000, "applied");
+		expect(projectActivity("p1")?.outcome).toBe("applied");
+		resetMcpPresence();
+
+		expect(activityKey({ tool: "submit_draft" })).toBe("aiTool.draftSent");
+		expect(activityKey({ tool: "submit_draft", outcome: "applied" })).toBe("aiTool.draftApplied");
+		expect(activityKey({ tool: "get_draft_result", outcome: "notApplied" })).toBe("aiTool.draftNotApplied");
+		expect(activityKey({ tool: "apply_ops" })).toBe("aiTool.editing");
+		expect(activityKey({ tool: "apply_ops", outcome: "applied" })).toBe("aiTool.opsApplied");
+		expect(activityKey({ tool: "some_new_tool" })).toBeNull();
+	});
+});
+
+const dom = new Window({ url: "http://localhost:3000/" });
+const copied: string[] = [];
+Object.defineProperty(dom.navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { copied.push(text); } } });
+const globals = {
+	window: dom,
+	document: dom.document,
+	navigator: dom.navigator,
+	Node: dom.Node,
+	HTMLElement: dom.HTMLElement,
+	HTMLInputElement: dom.HTMLInputElement,
+	HTMLTextAreaElement: dom.HTMLTextAreaElement,
+	IS_REACT_ACT_ENVIRONMENT: true,
+};
+const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+let root: Root | null = null;
+
+beforeAll(() => {
+	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+});
+afterAll(async () => {
+	await dom.close();
+	for (const [key, descriptor] of originals) {
+		if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+		else delete (globalThis as Record<string, unknown>)[key];
+	}
+});
+afterEach(async () => {
+	if (root) await act(async () => { root?.unmount(); });
+	root = null;
+	dom.document.body.innerHTML = "";
+	copied.length = 0;
+	EditorCore.reset();
+});
+
+/** An editor with the fixture's scenes and these bookmarks on the main scene. */
+function openProject(bookmarks: Bookmark[]) {
+	EditorCore.reset();
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const scenes = fixture().map((scene) => (scene.id === "main" ? { ...scene, bookmarks } : scene));
+	editor.project.setActiveProject({
+		project: {
+			metadata: { id: "p1", name: "Part 3", createdAt: new Date(0), updatedAt: new Date(0) },
+			scenes,
+			currentSceneId: "main",
+			settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } },
+		} as never,
+	});
+	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
+	return editor;
+}
+
+async function render(node: React.ReactNode) {
+	const { createRoot } = await import("react-dom/client");
+	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	await act(async () => { root?.render(<LocaleProvider initialLocale="en">{node}</LocaleProvider>); });
+}
+const buttons = () => [...dom.document.querySelectorAll("button")] as unknown as HTMLButtonElement[];
+const button = (text: string) => buttons().find((entry) => entry.textContent === text);
+
+describe("the notes list", () => {
+	test("lists the open notes by time with the latest reply; jump seeks, Resolve takes one off", async () => {
+		const editor = openProject(BOOKMARKS);
+		await render(<NotesList />);
+		const items = () => [...dom.document.querySelectorAll("[data-note-time]")].map((item) => item.getAttribute("data-note-time"));
+		expect(items()).toEqual(["2", "5", "9"]);
+		const first = dom.document.querySelector("[data-note-time]")!;
+		expect(first.textContent).toContain("Louder here");
+		expect(first.textContent).toContain("AI: Raised it 3 dB");
+
+		await act(async () => { (dom.document.querySelector('[aria-label="Go to the note at 0:09"]') as unknown as HTMLButtonElement).click(); });
+		expect(mediaTimeToSeconds({ time: editor.playback.getCurrentTime() })).toBeCloseTo(9, 3);
+
+		await act(async () => { (first.querySelector("button:last-child") as unknown as HTMLButtonElement).click(); });
+		expect(items()).toEqual(["5", "9"]);
+		expect(editor.scenes.getActiveScene().bookmarks.find((bookmark) => bookmark.id === "n1")?.resolved).toBe(true);
+
+		// The resolved ones come back with the switch.
+		await act(async () => { (dom.document.querySelector("[data-notes-resolved]") as unknown as HTMLButtonElement).click(); });
+		expect(items()).toEqual(["2", "5", "7", "9"]);
+	});
+
+	test("says so when there are none", async () => {
+		openProject([]);
+		await render(<NotesList />);
+		expect(dom.document.body.textContent).toContain("No open notes.");
+	});
+});
+
+describe("the Brief", () => {
+	test("copies the start prompt, and the notes prompt while the person has open notes; the remark waits behind + remark", async () => {
+		openProject(BOOKMARKS);
+		const brief = { goal: "A 30 s teaser", sources: [], updatedAt: "2026-11-30T00:00:00.000Z" };
+		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json(brief)) as never);
+		try {
+			await render(<BriefView />);
+			await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+			await act(async () => { button("Copy prompt for AI")!.click(); });
+			await act(async () => { button("Copy notes prompt (2)")!.click(); });
+			expect(copied).toEqual([startPrompt({ id: "p1", name: "Part 3" }), notesPrompt({ id: "p1", name: "Part 3" }, 2)]);
+
+			expect(dom.document.querySelector('[aria-label="Remark"]')).toBeNull();
+			const add = button("Add source")!;
+			expect(add.parentElement?.querySelector("input")).not.toBeNull();
+			await act(async () => { button("+ remark")!.click(); });
+			expect(dom.document.querySelector('[aria-label="Remark"]')).not.toBeNull();
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
+
+	test("offers no notes prompt without open notes of the person", async () => {
+		openProject(BOOKMARKS.filter((bookmark) => bookmark.author === "agent"));
+		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ goal: "", sources: [], updatedAt: "" })) as never);
+		try {
+			await render(<BriefView />);
+			expect(button("Copy prompt for AI")).toBeDefined();
+			expect(buttons().some((entry) => entry.textContent?.startsWith("Copy notes prompt"))).toBe(false);
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
+});
