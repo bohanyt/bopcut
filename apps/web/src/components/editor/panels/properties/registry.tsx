@@ -1,4 +1,5 @@
 import type { StaticMessageKey } from "@/i18n/translate";
+import { TightenPausesSection } from "@/editing/components/tighten-pauses-dialog";
 import type { ReactNode } from "react";
 import type {
 	EffectElement,
@@ -159,12 +160,15 @@ function buildAudioTab({
 		labelKey: "common.audio",
 		icon: <HugeiconsIcon icon={MusicNote03Icon} size={16} />,
 		content: ({ trackId }) => (
-			<ElementParamsTab
-				element={element}
-				trackId={trackId}
-				paramKeys={AUDIO_PARAM_KEYS}
-				sectionKey="audio"
-			/>
+			<>
+				<ElementParamsTab
+					element={element}
+					trackId={trackId}
+					paramKeys={AUDIO_PARAM_KEYS}
+					sectionKey="audio"
+				/>
+				{element.type === "audio" && <TightenPausesSection take={{ trackId, elementId: element.id }} />}
+			</>
 		),
 	};
 }

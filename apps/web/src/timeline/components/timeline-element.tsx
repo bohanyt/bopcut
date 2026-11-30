@@ -111,7 +111,8 @@ import { uppercase } from "@/utils/string";
 import { useMemo, type ComponentProps, type ReactNode } from "react";
 import { requestAgentCheck } from "@/timeline/bookmarks/agent-check";
 import { useSplitLayoutRequest } from "@/reframe/components/split-layout-dialog";
-import { useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
+import { useTightenPausesPreview, useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
+import { type TakeWordsStatus, useTakeWordsStatus } from "@/recording/take-words";
 import { useFacePick } from "@/reframe/components/face-pick";
 import { canFollowFace } from "@/reframe/apply-face-follow";
 import type { SelectedKeyframeRef, ElementKeyframe } from "@/animation/types";
@@ -1379,10 +1380,18 @@ function AudioElementContent({
 			}),
 		[element],
 	);
+	const previewCuts = useTightenPausesPreview((state) => state.cuts);
+	const cuts = useMemo(() => previewCuts.filter((cut) => cut.elementId === element.id), [previewCuts, element.id]);
+	const wordsStatus = useTakeWordsStatus((state) => (element.sourceType === "upload" ? state[element.mediaId] : undefined));
+	const words = mediaAsset?.words;
 	if (audioBuffer || audioUrl || sourceFile) {
 		return (
 			<div className="group/audio relative size-full">
-				<MediaElementHeader name={mediaLabel} hasFade={false} />
+				<MediaElementHeader
+					name={mediaLabel}
+					hasFade={false}
+					leading={<WordsMark hasWords={!!words?.length} status={wordsStatus} />}
+				/>
 				<div className="absolute inset-x-0 top-5 bottom-0 overflow-hidden">
 					<AudioWaveform
 						sourceKey={sourceKey}
@@ -1396,9 +1405,23 @@ function AudioElementContent({
 						retime={element.retime}
 						sourceStartSec={element.trimStart / TICKS_PER_SECOND}
 						color={TIMELINE_TRACK_THEME.audio.waveformColor}
+						words={words}
 					/>
 					<AudioVolumeLine element={element} trackId={trackId} />
 				</div>
+				{/* What the open Tighten pauses dialog would cut from this take. */}
+				{cuts.map((cut) => (
+					<div
+						key={`${cut.start}-${cut.end}`}
+						data-pause-cut
+						aria-hidden="true"
+						className="pointer-events-none absolute inset-y-0 border-x border-red-400/90 bg-red-500/40"
+						style={{
+							left: ((cut.start - element.startTime) / TICKS_PER_SECOND) * pixelsPerSecond,
+							width: ((cut.end - cut.start) / TICKS_PER_SECOND) * pixelsPerSecond,
+						}}
+					/>
+				))}
 			</div>
 		);
 	}
@@ -1535,6 +1558,31 @@ function VideoWaveformStrip({ element, mediaAsset }: { element: VideoElement; me
 				color={TIMELINE_TRACK_THEME.audio.waveformColor}
 			/>
 		</div>
+	);
+}
+
+/**
+ * Whether a take's words are known: ready (resizing snaps to them, the waveform marks them when
+ * zoomed in), still being fetched, or failed. Nothing for audio that never asked for words.
+ */
+export function WordsMark({ hasWords, status }: { hasWords: boolean; status?: TakeWordsStatus }) {
+	const { t } = useI18n();
+	const shown = hasWords ? "ready" : status;
+	if (!shown) return null;
+	const label = t(shown === "ready" ? "timeline.wordsReady" : shown === "transcribing" ? "timeline.wordsTranscribing" : "timeline.wordsFailed");
+	return (
+		<span
+			role="img"
+			aria-label={label}
+			title={label}
+			data-words={shown}
+			className={cn(
+				"mt-0.5 block size-1.5 rounded-full",
+				shown === "ready" && "bg-emerald-400",
+				shown === "transcribing" && "animate-pulse bg-white/80",
+				shown === "failed" && "bg-amber-400",
+			)}
+		/>
 	);
 }
 

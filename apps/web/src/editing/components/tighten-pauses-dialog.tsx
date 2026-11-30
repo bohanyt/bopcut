@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Slider } from "@/components/ui/slider";
+import { Section, SectionContent } from "@/components/section";
 import { TracksSnapshotCommand } from "@/commands/timeline/tracks-snapshot";
 import type { EditorCore } from "@/core";
 import { useEditor } from "@/editor/use-editor";
@@ -21,6 +23,7 @@ import {
 	DEFAULT_PAUSE_OPTIONS,
 	findAudioClip,
 	planTightenPauses,
+	type PauseCut,
 	type PauseOptions,
 	type PausePlan,
 	type PauseTake,
@@ -28,6 +31,23 @@ import {
 
 /** The audio takes whose pauses are being tightened, or null. */
 export const useTightenPausesRequest = create<{ takes: ElementRef[] | null }>(() => ({ takes: null }));
+
+/** The cuts the open Tighten pauses dialog would make, shaded on the takes in the timeline. */
+export const useTightenPausesPreview = create<{ cuts: PauseCut[] }>(() => ({ cuts: [] }));
+
+/** Tighten pauses for one audio clip, from its Audio properties tab. */
+export function TightenPausesSection({ take }: { take: ElementRef }) {
+	const { t } = useI18n();
+	return (
+		<Section sectionKey="tighten-pauses" className="border-t">
+			<SectionContent className="pt-4">
+				<Button variant="outline" size="sm" className="w-full" onClick={() => useTightenPausesRequest.setState({ takes: [take] })}>
+					{t("pauses.menu")}
+				</Button>
+			</SectionContent>
+		</Section>
+	);
+}
 
 /** Reads the waveform of each take: the same summary the timeline draws, so it is usually cached. */
 async function readTakes(editor: EditorCore, takes: ElementRef[]): Promise<PauseTake[]> {
@@ -62,6 +82,37 @@ export function TightenPausesHost() {
 }
 
 const toNumber = (text: string) => (text.trim() === "" ? null : Number(text));
+/** The slider's reach for the pause level; the field takes -90 to -5. */
+const LEVEL_SLIDER = { min: -70, max: -10 };
+
+/** A number with a slider beside its field: drag for a feel, type for an exact value. */
+function SliderField({ id, label, min, max, step, value, shown, placeholder, onChange }: {
+	id: string; label: string; min: number; max: number; step: number;
+	/** The field's text; empty for an automatic value. */
+	value: string;
+	/** Where the thumb sits: the number, or the automatic value when the field is empty. */
+	shown: number;
+	placeholder?: string;
+	onChange: (text: string) => void;
+}) {
+	const decimals = step < 0.1 ? 2 : step < 1 ? 1 : 0;
+	return (
+		<div className="flex flex-col gap-1.5">
+			<Label htmlFor={id}>{label}</Label>
+			<div className="flex items-center gap-3">
+				<Slider
+					aria-label={label}
+					min={min}
+					max={max}
+					step={step}
+					value={[Math.max(min, Math.min(max, Number.isFinite(shown) ? shown : min))]}
+					onValueChange={([next]) => onChange(next.toFixed(decimals))}
+				/>
+				<Input id={id} className="w-20 shrink-0" type="number" inputMode="decimal" step={step} placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} />
+			</div>
+		</div>
+	);
+}
 
 function TightenPausesDialog({ takes, onClose }: { takes: ElementRef[]; onClose: () => void }) {
 	const { t } = useI18n();
@@ -93,6 +144,13 @@ function TightenPausesDialog({ takes, onClose }: { takes: ElementRef[]; onClose:
 		return planTightenPauses({ tracks: editor.scenes.getActiveScene().tracks, takes: read, fps: frameRateToFloat(project.settings.fps), options });
 	}, [editor, read, options]);
 
+	// The cuts show on the takes behind the dialog while it is open.
+	useEffect(() => {
+		useTightenPausesPreview.setState({ cuts: plan?.cuts ?? [] });
+	}, [plan]);
+	useEffect(() => () => useTightenPausesPreview.setState({ cuts: [] }), []);
+	const autoLevel = plan ? Object.values(plan.levels)[0] : undefined;
+
 	const nameOf = (elementId: string) => {
 		const element = editor.timeline.getElementsWithTracks({ elements: takes.filter((take) => take.elementId === elementId) })[0]?.element;
 		return element?.name ?? elementId;
@@ -113,7 +171,8 @@ function TightenPausesDialog({ takes, onClose }: { takes: ElementRef[]; onClose:
 
 	return (
 		<Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-			<DialogContent className="sm:max-w-md">
+			{/* Clear and high on the screen: the timeline below shows what would be cut. */}
+			<DialogContent className="top-[34%] sm:max-w-md" overlayClassName="bg-transparent backdrop-blur-none">
 				<DialogHeader>
 					<DialogTitle>{t("pauses.title")}</DialogTitle>
 					<DialogDescription>{t("pauses.description")}</DialogDescription>
@@ -127,14 +186,25 @@ function TightenPausesDialog({ takes, onClose }: { takes: ElementRef[]; onClose:
 					}}
 				>
 				<DialogBody className="gap-3">
-						<div className="grid grid-cols-[1fr_6rem] items-center gap-x-3 gap-y-2">
-							<Label htmlFor="pauses-min">{t("pauses.minPause")}</Label>
-							<Input id="pauses-min" type="number" inputMode="decimal" step="0.05" min="0.1" max="5" value={minPause} onChange={(event) => setMinPause(event.target.value)} />
-							<Label htmlFor="pauses-keep">{t("pauses.keep")}</Label>
-							<Input id="pauses-keep" type="number" inputMode="decimal" step="0.01" min="0" max="1" value={keep} onChange={(event) => setKeep(event.target.value)} />
-							<Label htmlFor="pauses-level">{t("pauses.level")}</Label>
-							<Input id="pauses-level" type="number" inputMode="decimal" step="1" min="-90" max="-5" placeholder={t("pauses.levelAuto")} value={level} onChange={(event) => setLevel(event.target.value)} />
+						<SliderField id="pauses-min" label={t("pauses.minPause")} min={0.1} max={2} step={0.05} value={minPause} shown={Number(minPause)} onChange={setMinPause} />
+						<SliderField id="pauses-keep" label={t("pauses.keep")} min={0} max={0.5} step={0.01} value={keep} shown={Number(keep)} onChange={setKeep} />
+						<div className="flex flex-col gap-1.5">
+							<SliderField
+								id="pauses-level"
+								label={t("pauses.level")}
+								min={LEVEL_SLIDER.min}
+								max={LEVEL_SLIDER.max}
+								step={1}
+								value={level}
+								shown={level.trim() === "" ? (autoLevel ?? -40) : Number(level)}
+								placeholder={t("pauses.levelAuto")}
+								onChange={setLevel}
+							/>
+							{level.trim() !== "" && (
+								<Button type="button" variant="link" size="sm" className="self-start text-xs" onClick={() => setLevel("")}>{t("pauses.levelUseAuto")}</Button>
+							)}
 						</div>
+						<p className="text-muted-foreground text-xs">{t("pauses.previewHint")}</p>
 						<p role="status" className="text-muted-foreground text-sm">
 							{failed ? t("pauses.failed")
 								: !read ? t("pauses.reading")

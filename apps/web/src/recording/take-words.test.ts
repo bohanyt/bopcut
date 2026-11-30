@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { SourceWord } from "@/media/words";
-import { requestTakeWords, resetTakeWords, type TakeWordsEditor } from "./take-words";
+import { requestTakeWords, resetTakeWords, type TakeWordsEditor, useTakeWordsStatus } from "./take-words";
 
 function editorWith(projectId: string | null) {
 	const assets: { id: string; words?: SourceWord[] }[] = [{ id: "take1" }, { id: "take2" }];
@@ -73,5 +73,24 @@ describe("words for a saved take", () => {
 		const { editor: other } = editorWith("p2");
 		await requestTakeWords(other, { projectId: "p2", mediaId: "take2", name: "Voice 2" }, { fetchImpl: failing.fetchImpl, store: async () => {}, warn: (detail) => warnings.push(detail) });
 		expect(warnings).toEqual(["The speech-to-text service answered 401"]);
+	});
+
+	test("the take shows whether its words are coming or failed; words that came clear the mark", async () => {
+		const { editor } = editorWith("p1");
+		const { fetchImpl, posts } = server();
+		const pending = requestTakeWords(editor, { projectId: "p1", mediaId: "take1", name: "Voice 1" }, { fetchImpl, store: async () => {} });
+		while (!posts.length) await new Promise((resolve) => setTimeout(resolve, 1));
+		expect(useTakeWordsStatus.getState()).toEqual({ take1: "transcribing" });
+		await pending;
+		expect(useTakeWordsStatus.getState()).toEqual({});
+
+		const failing = server({ fail: true });
+		await requestTakeWords(editor, { projectId: "p1", mediaId: "take2", name: "Voice 2" }, { fetchImpl: failing.fetchImpl, store: async () => {}, warn: () => {} });
+		expect(useTakeWordsStatus.getState()).toEqual({ take2: "failed" });
+
+		resetTakeWords();
+		const off = server({ available: false });
+		await requestTakeWords(editor, { projectId: "p1", mediaId: "take2", name: "Voice 2" }, { fetchImpl: off.fetchImpl, store: async () => {} });
+		expect(useTakeWordsStatus.getState()).toEqual({});
 	});
 });
