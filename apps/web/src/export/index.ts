@@ -133,6 +133,15 @@ export function exportResolutionChoices(canvas: { width: number; height: number 
 	});
 }
 
+/**
+ * The larger size the person chose, while the canvas still offers it. After the canvas grows past it,
+ * the export is at the canvas size again (undefined), instead of quietly smaller than the canvas.
+ */
+export function offeredExportSize(canvas: { width: number; height: number } | undefined, size: number | undefined) {
+	if (!canvas || size === undefined) return undefined;
+	return exportResolutionChoices(canvas).some((choice) => choice.size === size) ? size : undefined;
+}
+
 /** The issue with drawing an export of `output` where surfaces hold `max` pixels per side: only a size above the canvas can exceed it. */
 export function exportSizeIssue(output: { width: number; height: number; scale: number }, max: number | undefined): ExportIssue | undefined {
 	if (output.scale > 1 && max !== undefined && Math.max(output.width, output.height) > max) {

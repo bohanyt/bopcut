@@ -13,7 +13,7 @@ import * as videoProbe from "@/media/video-probe";
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { defaultExportName, parseExportRequest, safeName } = await import("./export");
-const { exportOutputSize, exportSizeIssue, exportVideoBitrate, videoBitrateReport } = await import("@/export");
+const { exportOutputSize, exportSizeIssue, exportVideoBitrate, offeredExportSize, videoBitrateReport } = await import("@/export");
 const { CLAIM_MS, handleExportFile, handleExportResult, readTextLimited, saveExport, writeExportResult } = await import("./export-server");
 const { holdMediaUrls, revokeMediaUrl } = await import("@/media/url-release");
 const { EditorCore } = await import("@/core");
@@ -325,6 +325,19 @@ describe("export requests", () => {
 		expect(at("very_high", 2560, 1440, 30).bitrate).toBeGreaterThan(20_000_000);
 		expect(at("very_high", 1920, 1080, 30, "vp9").bitrate).toBe(7_200_000);
 		expect(at("low", 1920, 1080, 60, "avc", 24)).toEqual({ bitrate: 24_000_000, mode: "constant" });
+	});
+
+	test("a larger size chosen before the canvas grew past it is dropped, not used to shrink the export", () => {
+		const hd = { width: 1920, height: 1080 };
+		expect(offeredExportSize(hd, 1440)).toBe(1440);
+		expect(offeredExportSize(hd, undefined)).toBeUndefined();
+		// The canvas grew to 4K: 1440 would be smaller than the canvas, and the choice is no longer shown.
+		expect(offeredExportSize({ width: 3840, height: 2160 }, 1440)).toBeUndefined();
+		expect(exportOutputSize({ canvas: { width: 3840, height: 2160 }, size: offeredExportSize({ width: 3840, height: 2160 }, 1440) })).toMatchObject({ width: 3840, height: 2160, scale: 1 });
+		// To 1440p: only 4K is offered, so 1080 is dropped and 4K stays.
+		expect(offeredExportSize({ width: 2560, height: 1440 }, 1080)).toBeUndefined();
+		expect(offeredExportSize({ width: 2560, height: 1440 }, 2160)).toBe(2160);
+		expect(offeredExportSize(undefined, 1440)).toBeUndefined();
 	});
 
 	test("the bitrate used is reported against the one given; below it, the export says why", () => {

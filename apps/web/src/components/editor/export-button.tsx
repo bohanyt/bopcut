@@ -21,6 +21,7 @@ import {
 	getExportFileExtension,
 	downloadBuffer,
 	exportResolutionChoices,
+	offeredExportSize,
 	type ExportResult,
 } from "@/export";
 import { Check, Copy, Download, RotateCcw } from "lucide-react";
@@ -125,9 +126,11 @@ function ExportPopover({
 		DEFAULT_EXPORT_OPTIONS.includeAudio ?? true,
 	);
 	// The video's shorter side; unset exports at the canvas size.
-	const [size, setSize] = useState<number | undefined>(undefined);
+	const [chosenSize, setSize] = useState<number | undefined>(undefined);
 	const canvas = activeProject?.settings.canvasSize;
 	const resolutions = canvas ? exportResolutionChoices(canvas) : [];
+	// A size chosen before the canvas grew past it no longer applies (the popover stays mounted).
+	const size = offeredExportSize(canvas, chosenSize);
 	const [isRetrying, setIsRetrying] = useState(false);
 
 	const handleExport = async ({
