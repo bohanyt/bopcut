@@ -220,7 +220,7 @@ export const id = {
 	"script.autoScroll": "Gulir otomatis",
 	"script.close": "Tutup naskah",
 	"script.edit": "Ubah",
-	"script.empty": "Proyek ini belum punya naskah. Tempel di sini, atau minta agen menulis {file} di workspace agen. Baris seperti “A01. Teks” dapat kodenya.",
+	"script.empty": "Proyek ini belum punya naskah. Tulis apa yang mau kamu buat di Brief, lalu minta AI kamu menulis naskahnya ({file} di workspace agen), atau tempel di sini. Baris seperti “A01. Teks” dapat kodenya.",
 	"script.failed": "Naskah tidak bisa dibaca.",
 	"script.faster": "Lebih cepat",
 	"script.hide": "Sembunyikan naskah",

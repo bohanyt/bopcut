@@ -218,7 +218,7 @@ export const en = {
 	"script.autoScroll": "Scroll by itself",
 	"script.close": "Close the script",
 	"script.edit": "Edit",
-	"script.empty": "No script for this project yet. Paste it here, or have an agent write {file} in the agent workspace. Lines like “A01. Text” get their codes.",
+	"script.empty": "No script for this project yet. Write what you want to make in the Brief, then ask your AI to write the script ({file} in the agent workspace), or paste it here. Lines like “A01. Text” get their codes.",
 	"script.failed": "The script could not be read.",
 	"script.faster": "Faster",
 	"script.hide": "Hide the script",

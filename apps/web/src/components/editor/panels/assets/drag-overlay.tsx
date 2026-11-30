@@ -1,6 +1,7 @@
 import { useI18n } from "@/i18n/provider";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { UploadIcon } from "@hugeicons/core-free-icons";
+import { Link01Icon, UploadIcon } from "@hugeicons/core-free-icons";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/ui";
 
 interface MediaDragOverlayProps {
@@ -8,6 +9,8 @@ interface MediaDragOverlayProps {
 	isProcessing?: boolean;
 	progress?: number;
 	onClick?: () => void;
+	/** Also offers to bring media in from a link (an empty bin: recordings or links come first). */
+	onFromUrl?: () => void;
 }
 
 export function MediaDragOverlay({
@@ -15,6 +18,7 @@ export function MediaDragOverlay({
 	isProcessing = false,
 	progress = 0,
 	onClick,
+	onFromUrl,
 }: MediaDragOverlayProps) {
 	const { t } = useI18n();
 	if (!isVisible) return null;
@@ -47,9 +51,9 @@ export function MediaDragOverlay({
 		);
 	}
 
-	return (
+	const drop = (
 		<button
-			className={cn(className, "hover:bg-foreground/10")}
+			className={cn(className, "hover:bg-foreground/10", onFromUrl && "w-full")}
 			type="button"
 			disabled={!onClick}
 			onClick={(event) => handleClick({ event })}
@@ -59,6 +63,16 @@ export function MediaDragOverlay({
 				<p className="text-muted-foreground max-w-sm text-xs">{t("assets.dragFiles")}</p>
 			</div>
 		</button>
+	);
+	if (!onFromUrl) return drop;
+	return (
+		<div className="flex flex-col items-center gap-3">
+			{drop}
+			<Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={onFromUrl}>
+				<HugeiconsIcon icon={Link01Icon} className="size-4" />
+				{t("assets.addFromLink")}
+			</Button>
+		</div>
 	);
 }
 

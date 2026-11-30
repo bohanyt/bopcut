@@ -107,6 +107,15 @@ test("an import in progress is a named progress bar with its percent, not a butt
 	expect(en(<MediaDragOverlay isVisible onClick={() => {}} />)).toContain("<button");
 });
 
+test("an empty bin also offers a link, as its own button next to the drop area", () => {
+	expect(en(<MediaDragOverlay isVisible onClick={() => {}} />)).not.toContain("Add from a link");
+	const html = en(<MediaDragOverlay isVisible onClick={() => {}} onFromUrl={() => {}} />);
+	expect(html.match(/<button/g)).toHaveLength(2);
+	expect(html).toContain("Add from a link");
+	// While files import, only the progress shows.
+	expect(en(<MediaDragOverlay isVisible isProcessing progress={10} onFromUrl={() => {}} />)).not.toContain("Add from a link");
+});
+
 test("progress bars report how far they are", () => {
 	const html = en(<Progress value={42} aria-label="Exporting" />);
 	expect(html).toContain('aria-valuenow="42"');
