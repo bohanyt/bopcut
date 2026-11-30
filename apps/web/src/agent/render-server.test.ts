@@ -491,6 +491,59 @@ test("a hidden claim without a watch reports a registration timeout and releases
 	}
 });
 
+test("a render page that fails while its code loads fails the job at once with its error", async () => {
+	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-page-error-"));
+	const controller = new AbortController();
+	const watchdog = setTimeout(() => controller.abort(), 2000);
+	try {
+		const options = { grace: 0, seen: 0, profileRoot: workspace };
+		const response = await startRender(begin(controller.signal), workspace, async () => "project", options);
+		const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+		await reader.read();
+		const { launch } = JSON.parse((await reader.read()).value!);
+		const key = new URL(launch).pathname.split("/").at(-1);
+		const pageError = (forKey: string, error: unknown) => renderWorker(new Request(`${url}?key=${forKey}&action=page-error`, {
+			method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ error }),
+		}), workspace);
+		// Only the page that was launched for this job can fail it.
+		expect((await pageError("another-key", "x")).status).toBe(404);
+		expect((await pageError(key!, "Cannot access 'TracksSnapshotCommand' before initialization")).ok).toBe(true);
+		const terminal = JSON.parse((await reader.read()).value!);
+		expect(terminal.result).toMatchObject({
+			status: "error", tab: "hidden",
+			error: "The hidden browser could not start the render page: Cannot access 'TracksSnapshotCommand' before initialization. Open the editor once and retry.",
+		});
+		expect(await reader.read()).toMatchObject({ done: true });
+		const next = await startRender(begin(), workspace, async () => "project", options);
+		expect(next.ok).toBe(true);
+		await next.body!.cancel();
+	} finally {
+		clearTimeout(watchdog);
+		controller.abort();
+		await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
+	}
+});
+
+test("after a page claims its job, a load-error report from it is not taken: the page reports failures itself", async () => {
+	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-page-error-late-"));
+	const controller = new AbortController();
+	try {
+		const options = { grace: 0, seen: 0, watchRegistration: 5000, profileRoot: workspace };
+		const response = await startRender(begin(controller.signal), workspace, async () => "project", options);
+		const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+		await reader.read();
+		const { launch } = JSON.parse((await reader.read()).value!);
+		const key = new URL(launch).pathname.split("/").at(-1);
+		expect((await renderWorker(new Request(`${url}?key=${key}`), workspace)).ok).toBe(true);
+		const late = await renderWorker(new Request(`${url}?key=${key}&action=page-error`, { method: "POST", body: JSON.stringify({ error: "x" }) }), workspace);
+		expect(late.status).not.toBe(200);
+		await reader.cancel();
+	} finally {
+		controller.abort();
+		await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
+	}
+});
+
 test("recovery rolls back a promoted file only when it is owned and uncommitted", async () => {
 	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-recovery-"));
 	try {

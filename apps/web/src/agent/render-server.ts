@@ -342,6 +342,25 @@ export async function renderWorker(req: Request, workspace: string) {
 			else if (job.owner === "hidden") job.watchRegistered();
 		});
 	}
+	// The hidden page failed before it asked for its job (an error while its code loaded): fail the
+	// job with that error now, instead of waiting until the render times out.
+	if (req.method === "POST" && url.searchParams.get("action") === "page-error") {
+		if (!job.offered || job.owner || job.finishing || url.searchParams.get("key") !== job.launchKey) return json(null, { status: 404 });
+		const text = await requestBody(req, AbortSignal.any([req.signal, AbortSignal.timeout(5000)])).text().catch(() => "");
+		let message = "";
+		try {
+			const parsed = JSON.parse(text) as { error?: unknown };
+			if (typeof parsed?.error === "string") message = parsed.error.slice(0, 2000);
+		} catch {
+			// No readable message: the generic one below.
+		}
+		job.finishing = true;
+		const error = `The hidden browser could not start the render page: ${message || "an error stopped its code from loading"}. Open the editor once and retry.`;
+		await job.finish({ rev: job.rev, projectId: job.projectId, error, ...(job.kind === "frames" ? { files: [] } : {
+			status: "error", tab: "hidden", updatedAt: new Date().toISOString(),
+		}) }, job.signal);
+		return json({ ok: true });
+	}
 	if (req.method === "GET") {
 		if (!job.offered || job.owner || url.searchParams.get("key") !== job.launchKey) return json(null, { status: 404 });
 		job.owner = "hidden";

@@ -4,7 +4,7 @@ import type { RootNode } from "@/services/renderer/nodes/root-node";
 import { type ExportOptions, type ExportResult, exportOutputSize, exportSizeIssue } from "@/export";
 import { getExportFailure } from "@/export/failure";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
-import { buildScene, collectVisibleMedia } from "@/services/renderer/scene-builder";
+import { buildScene, collectVisibleMedia, pictureSpans } from "@/services/renderer/scene-builder";
 import { collectAudibleCandidates } from "@/media/audio";
 import { mixTimelineAudio } from "@/media/audio-mixdown";
 import type { MediaLoadFailure, MediaType } from "@/media/types";
@@ -394,6 +394,7 @@ export class RendererManager {
 			});
 
 			const { SceneExporter } = await waitWithAbort(import("@/services/renderer/scene-exporter"), signal);
+			const shown = pictureSpans({ tracks, scenes, duration });
 			signal.throwIfAborted();
 			const exporter = new SceneExporter({
 				width: canvasSize.width,
@@ -409,6 +410,8 @@ export class RendererManager {
 					failures.set(id, { id, name, error: error instanceof Error ? error.message : String(error), unreadable: true });
 					if (allowMissing !== true) mediaFailure.abort();
 				},
+				// Frames that come out black where a clip shows stop the export instead of being saved.
+				pictureCheck: { pictureAt: (time) => shown.some(([from, to]) => time >= from && time < to) },
 			});
 
 			exporter.on("progress", (progress, frame) => {
