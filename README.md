@@ -1,5 +1,7 @@
 [Read in English](README.en.md)
 
+<p align="center"><img src="apps/web/public/open-graph/default.jpg" alt="bopcut" width="600"></p>
+
 # bopcut — satu timeline untuk kamu dan agenmu
 
 **bopcut** adalah editor video web tempat **kamu dan agen mengedit timeline yang sama**. Agen membaca sumbermu dan menyusun draf video yang kamu minta; kamu menggeser, memotong, dan menata di UI seperti CapCut; lalu agen merapikan bagian yang kamu tunjuk. Semua perubahan agen bisa di-Undo, dan editanmu tidak tertimpa.
