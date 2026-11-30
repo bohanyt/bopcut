@@ -7,24 +7,27 @@ import type { TScene, TimelineElement, TimelineTrack } from "@/timeline/types";
 
 export type TrackGroup = "overlay" | "main" | "audio";
 
+// `index` on an add puts the item at that position (else at the end); on a remove it says where the
+// item was, so the inverse puts it back there.
 export type SceneOp =
-	| { op: "scene.add"; scene: TScene }
-	| { op: "scene.remove"; sceneId: string; scene: TScene }
+	| { op: "scene.add"; scene: TScene; index?: number }
+	| { op: "scene.remove"; sceneId: string; scene: TScene; index?: number }
 	| { op: "scene.set"; sceneId: string; field: string; from: unknown; to: unknown }
 	| { op: "scenes.order"; from: string[]; to: string[] };
 
 export type TrackOp =
-	| { op: "track.add"; sceneId: string; group: TrackGroup; track: TimelineTrack }
-	| { op: "track.remove"; sceneId: string; group: TrackGroup; trackId: string; track: TimelineTrack }
+	| { op: "track.add"; sceneId: string; group: TrackGroup; track: TimelineTrack; index?: number }
+	| { op: "track.remove"; sceneId: string; group: TrackGroup; trackId: string; track: TimelineTrack; index?: number }
 	| { op: "track.set"; sceneId: string; trackId: string; field: string; from: unknown; to: unknown }
 	| { op: "tracks.order"; sceneId: string; group: TrackGroup; from: string[]; to: string[] };
 
 export type ElementOp =
-	| { op: "element.add"; sceneId: string; trackId: string; element: TimelineElement }
-	| { op: "element.remove"; sceneId: string; trackId: string; elementId: string; element: TimelineElement }
+	| { op: "element.add"; sceneId: string; trackId: string; element: TimelineElement; index?: number }
+	| { op: "element.remove"; sceneId: string; trackId: string; elementId: string; element: TimelineElement; index?: number }
 	/** `field` is a key of the element, or `params.<key>` for one of its params. */
 	| { op: "element.set"; sceneId: string; trackId: string; elementId: string; field: string; from: unknown; to: unknown }
-	| { op: "element.move"; sceneId: string; elementId: string; fromTrackId: string; toTrackId: string }
+	/** `fromIndex`: where it was in its old track; `index`: where it goes in the new one (else the end). */
+	| { op: "element.move"; sceneId: string; elementId: string; fromTrackId: string; toTrackId: string; fromIndex?: number; index?: number }
 	| { op: "elements.order"; sceneId: string; trackId: string; from: string[]; to: string[] };
 
 export type TimelineOp = SceneOp | TrackOp | ElementOp;
@@ -126,9 +129,16 @@ function diffScene(before: TScene, after: TScene): TimelineOp[] {
 	for (const { track } of afterTracks.values()) if (kept(track.id)) for (const element of track.elements) keptHome.set(element.id, track.id);
 	const beforeElement = new Map<string, { trackId: string; element: TimelineElement }>();
 	for (const { track } of beforeTracks.values()) for (const element of track.elements) beforeElement.set(element.id, { trackId: track.id, element });
-	// The element order of each kept track as the ops leave it, followed in the order the ops are emitted.
+	// The element order of every track as the ops leave it, followed in the order the ops are emitted
+	// (positions recorded on removes and moves let the inverse put items back where they were).
 	const order = new Map<string, string[]>();
-	for (const { track } of beforeTracks.values()) if (kept(track.id)) order.set(track.id, track.elements.map((element) => element.id));
+	for (const { track } of beforeTracks.values()) order.set(track.id, track.elements.map((element) => element.id));
+	const takeOut = (trackId: string, id: string) => {
+		const ids = order.get(trackId)!;
+		const index = ids.indexOf(id);
+		ids.splice(index, 1);
+		return index;
+	};
 
 	// 1. New tracks, with their elements (an element moved into a new track leaves its old one below).
 	for (const { group, track } of afterTracks.values()) if (!kept(track.id)) ops.push({ op: "track.add", sceneId, group, track });
@@ -139,12 +149,13 @@ function diffScene(before: TScene, after: TScene): TimelineOp[] {
 		for (const element of track.elements) {
 			const home = keptHome.get(element.id);
 			if (home === track.id) continue;
-			if (kept(track.id)) order.set(track.id, order.get(track.id)!.filter((id) => id !== element.id));
 			if (home !== undefined) {
-				ops.push({ op: "element.move", sceneId, elementId: element.id, fromTrackId: track.id, toTrackId: home });
+				const fromIndex = takeOut(track.id, element.id);
+				ops.push({ op: "element.move", sceneId, elementId: element.id, fromTrackId: track.id, toTrackId: home, fromIndex });
 				order.get(home)!.push(element.id);
 			} else if (kept(track.id)) {
-				ops.push({ op: "element.remove", sceneId, trackId: track.id, elementId: element.id, element });
+				const index = takeOut(track.id, element.id);
+				ops.push({ op: "element.remove", sceneId, trackId: track.id, elementId: element.id, element, index });
 			}
 		}
 	}
@@ -166,11 +177,19 @@ function diffScene(before: TScene, after: TScene): TimelineOp[] {
 		if (!sameOrder(ids, wanted)) ops.push({ op: "elements.order", sceneId, trackId: track.id, from: [...ids], to: wanted });
 	}
 
-	// 4. Tracks that go away, with what is left in them.
+	// 4. Tracks that go away, with what is left in them, and where they were in their group.
+	const groupOrder = {
+		overlay: [...before.tracks.overlay.map((track) => track.id), ...after.tracks.overlay.map((track) => track.id).filter((id) => !kept(id))],
+		audio: [...before.tracks.audio.map((track) => track.id), ...after.tracks.audio.map((track) => track.id).filter((id) => !kept(id))],
+		main: [before.tracks.main.id],
+	};
 	for (const { group, track } of beforeTracks.values()) {
 		if (kept(track.id)) continue;
 		const left = track.elements.filter((element) => !keptHome.has(element.id));
-		ops.push({ op: "track.remove", sceneId, group, trackId: track.id, track: left.length === track.elements.length ? track : { ...track, elements: left } as TimelineTrack });
+		const ids = groupOrder[group];
+		const index = ids.indexOf(track.id);
+		ids.splice(index, 1);
+		ops.push({ op: "track.remove", sceneId, group, trackId: track.id, track: left.length === track.elements.length ? track : { ...track, elements: left } as TimelineTrack, index });
 	}
 
 	// 5. Track settings and order.
@@ -197,8 +216,14 @@ export function diffScenes(before: TScene[], after: TScene[]): TimelineOp[] {
 		const prev = old.get(scene.id);
 		if (prev) ops.push(...diffScene(prev, scene));
 	}
-	for (const scene of before) if (!next.has(scene.id)) ops.push({ op: "scene.remove", sceneId: scene.id, scene });
-	const ids = [...before.filter((scene) => next.has(scene.id)).map((scene) => scene.id), ...after.filter((scene) => !old.has(scene.id)).map((scene) => scene.id)];
+	const current = [...before.map((scene) => scene.id), ...after.filter((scene) => !old.has(scene.id)).map((scene) => scene.id)];
+	for (const scene of before) {
+		if (next.has(scene.id)) continue;
+		const index = current.indexOf(scene.id);
+		current.splice(index, 1);
+		ops.push({ op: "scene.remove", sceneId: scene.id, scene, index });
+	}
+	const ids = current;
 	const wanted = after.map((scene) => scene.id);
 	if (!sameOrder(ids, wanted)) ops.push({ op: "scenes.order", from: ids, to: wanted });
 	return ops;
@@ -206,6 +231,14 @@ export function diffScenes(before: TScene[], after: TScene[]): TimelineOp[] {
 
 // ---------------------------------------------------------------------------------------------
 // Apply
+
+/** A copy of `items` with `item` at `index` (the end when there is no index, or it is past the end). */
+function insertAt<T>(items: readonly T[], item: T, index?: number): T[] {
+	if (index === undefined || index >= items.length) return [...items, item];
+	const next = [...items];
+	next.splice(Math.max(0, index), 0, item);
+	return next;
+}
 
 /** Puts `ids` in the order of `wanted`; ids `wanted` does not know keep their place at the end. */
 function reorder<T extends { id: string }>(items: T[], wanted: string[]): T[] {
@@ -264,7 +297,7 @@ export function applyOps(scenes: TScene[], ops: TimelineOp[], { check = true }: 
 	for (const op of ops) {
 		if (op.op === "scene.add") {
 			if (sceneIndex(op.scene.id) >= 0) { conflict(op, "scene exists"); continue; }
-			result = [...result, op.scene];
+			result = insertAt(result, op.scene, op.index);
 			continue;
 		}
 		if (op.op === "scenes.order") {
@@ -288,7 +321,7 @@ export function applyOps(scenes: TScene[], ops: TimelineOp[], { check = true }: 
 			case "track.add": {
 				if (findTrack(scene, op.track.id)) { conflict(op, "track exists"); break; }
 				if (op.group === "main") { conflict(op, "the main track is not added"); break; }
-				updateScene(sceneId, (entry) => setGroup(entry, op.group, [...groupTracks(entry, op.group), op.track]));
+				updateScene(sceneId, (entry) => setGroup(entry, op.group, insertAt(groupTracks(entry, op.group), op.track, op.index)));
 				break;
 			}
 			case "track.remove": {
@@ -313,7 +346,7 @@ export function applyOps(scenes: TScene[], ops: TimelineOp[], { check = true }: 
 				const found = findTrack(scene, op.trackId);
 				if (!found) { conflict(op, "no such track"); break; }
 				if (found.track.elements.some((element) => element.id === op.element.id)) { conflict(op, "element exists"); break; }
-				updateScene(sceneId, (entry) => replaceTrack(entry, op.trackId, (track) => withElements(track, [...track.elements, op.element])));
+				updateScene(sceneId, (entry) => replaceTrack(entry, op.trackId, (track) => withElements(track, insertAt<TimelineElement>(track.elements, op.element, op.index))));
 				break;
 			}
 			case "element.remove": {
@@ -346,7 +379,7 @@ export function applyOps(scenes: TScene[], ops: TimelineOp[], { check = true }: 
 				if (to.track.elements.some((entry) => entry.id === op.elementId)) { conflict(op, "element exists"); break; }
 				updateScene(sceneId, (entry) => replaceTrack(
 					replaceTrack(entry, op.fromTrackId, (track) => withElements(track, track.elements.filter((item) => item.id !== op.elementId))),
-					op.toTrackId, (track) => withElements(track, [...track.elements, element])));
+					op.toTrackId, (track) => withElements(track, insertAt<TimelineElement>(track.elements, element, op.index))));
 				break;
 			}
 			case "elements.order": {
@@ -388,3 +421,27 @@ export const decodeOps = (text: string): TimelineOp[] => decodeSyncJson<Timeline
 
 /** Ops that only touch what stays in memory (decoded audio): not sent. */
 export const isSyncedOp = (op: TimelineOp): boolean => !(op.op === "element.set" && op.field === "buffer");
+
+// ---------------------------------------------------------------------------------------------
+// Inverse
+
+/** The ops that take back `ops` (in reverse order): applied after them, they give the timeline before. */
+export function invertOps(ops: TimelineOp[]): TimelineOp[] {
+	return [...ops].reverse().map((op): TimelineOp => {
+		switch (op.op) {
+			case "scene.add": return { op: "scene.remove", sceneId: op.scene.id, scene: op.scene };
+			case "scene.remove": return { op: "scene.add", scene: op.scene, index: op.index };
+			case "scene.set": return { ...op, from: op.to, to: op.from };
+			case "scenes.order": return { op: "scenes.order", from: op.to, to: op.from };
+			case "track.add": return { op: "track.remove", sceneId: op.sceneId, group: op.group, trackId: op.track.id, track: op.track };
+			case "track.remove": return { op: "track.add", sceneId: op.sceneId, group: op.group, track: op.track, index: op.index };
+			case "track.set": return { ...op, from: op.to, to: op.from };
+			case "tracks.order": return { ...op, from: op.to, to: op.from };
+			case "element.add": return { op: "element.remove", sceneId: op.sceneId, trackId: op.trackId, elementId: op.element.id, element: op.element };
+			case "element.remove": return { op: "element.add", sceneId: op.sceneId, trackId: op.trackId, element: op.element, index: op.index };
+			case "element.set": return { ...op, from: op.to, to: op.from };
+			case "element.move": return { op: "element.move", sceneId: op.sceneId, elementId: op.elementId, fromTrackId: op.toTrackId, toTrackId: op.fromTrackId, ...(op.fromIndex !== undefined && { index: op.fromIndex }), ...(op.index !== undefined && { fromIndex: op.index }) };
+			case "elements.order": return { ...op, from: op.to, to: op.from };
+		}
+	});
+}

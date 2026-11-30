@@ -21,7 +21,10 @@ export function useProjectSync(): void {
 		void startProjectSync(projectId, {
 			getScenes: () => editor.scenes.getScenes(),
 			setScenes: (scenes) => {
-				if (open()) withoutEditLog(() => editor.scenes.setScenes({ scenes }));
+				if (!open()) return;
+				withoutEditLog(() => editor.scenes.setScenes({ scenes }));
+				// Undo now takes back only this tab's own changes.
+				editor.command.noteExternalChange();
 			},
 			isBusy: () => editor.timeline.isPreviewActive() || isTimelineGestureActive(),
 			reload: async () => {
