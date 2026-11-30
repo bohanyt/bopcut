@@ -6,6 +6,7 @@ import {
 } from "@/retime";
 import type { ElementRef, RetimeConfig, SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import { isRetimableElement } from "@/timeline";
+import { isSeparatedAudioOf, isSourceAudioSeparated } from "@/timeline/audio-separation";
 import {
 	findTrackInSceneTracks,
 	updateElementInSceneTracks,
@@ -96,7 +97,7 @@ export function applyElementRetime({
 		shiftBy = Math.max(delta, end + delta - nextStart);
 	}
 
-	return updateTrackInSceneTracks({
+	const updated = updateTrackInSceneTracks({
 		tracks,
 		trackId,
 		update: <TTrack extends TimelineTrack>(current: TTrack): TTrack => {
@@ -113,6 +114,63 @@ export function applyElementRetime({
 			} as TTrack;
 		},
 	});
+	// A video whose sound was extracted: its separated audio keeps playing what the picture shows.
+	return element.type === "video" && next.type === "video" && isSourceAudioSeparated({ element })
+		? followSeparatedAudio({ tracks: updated, video: element, next, rippleEnabled, boundaryIdPrefix, fps })
+		: updated;
+}
+
+/**
+ * Gives the separated audio of `video` (the clips Extract audio made, still in sync: see
+ * isSeparatedAudioOf) the video's new speed: each piece starts where its source moment now plays in
+ * the picture and lasts as long as its sound at that speed. A piece that grows into the next clip on
+ * its track pushes the later clips back with ripple, and refuses the change (null) without it.
+ */
+function followSeparatedAudio({ tracks, video, next, rippleEnabled, boundaryIdPrefix, fps }: {
+	tracks: SceneTracks;
+	video: TimelineElement & { type: "video" };
+	next: TimelineElement & { type: "video" };
+	rippleEnabled: boolean;
+	boundaryIdPrefix: string;
+	fps?: FrameRate;
+}): SceneTracks | null {
+	let result = tracks;
+	for (const track of tracks.audio) {
+		const pieces = track.elements.filter((candidate) => isSeparatedAudioOf({ audio: candidate, video }));
+		for (const piece of pieces) {
+			const current = findTrackInSceneTracks({ tracks: result, trackId: track.id });
+			const audio = current?.elements.find((candidate) => candidate.id === piece.id);
+			if (!current || !audio || audio.type !== "audio") continue;
+			const retimed = applyElementUpdate({
+				element: audio,
+				patch: { retime: next.retime },
+				context: { tracks: result, trackId: track.id, boundaryIdPrefix: `${boundaryIdPrefix}:audio:${audio.id}`, fps },
+			});
+			const startTime = mediaTime({ ticks: Math.round(next.startTime + getTimelineDurationForSourceSpan({
+				sourceSpan: audio.trimStart - video.trimStart, retime: next.retime,
+			})) });
+			const moved = { ...retimed, startTime } as TimelineElement;
+			const oldEnd = audio.startTime + audio.duration;
+			const newEnd = moved.startTime + moved.duration;
+			const others = current.elements.filter((candidate) => candidate.id !== audio.id);
+			const overlaps = (candidate: TimelineElement, start: number, end: number) => candidate.startTime < end && candidate.startTime + candidate.duration > start;
+			// Only a clip it newly runs into: one it already overlapped is no new problem.
+			const blocked = others.some((candidate) => overlaps(candidate, moved.startTime, newEnd) && !overlaps(candidate, audio.startTime, oldEnd));
+			if (blocked && !rippleEnabled) return null;
+			const elements = rippleEnabled && newEnd !== oldEnd
+				? rippleShiftElements<TimelineElement>({ elements: others, afterTime: oldEnd, shiftAmount: oldEnd - newEnd })
+				: others;
+			result = updateTrackInSceneTracks({
+				tracks: result,
+				trackId: track.id,
+				update: <TTrack extends TimelineTrack>(currentTrack: TTrack): TTrack => ({
+					...currentTrack,
+					elements: [...elements, moved].sort((a, b) => a.startTime - b.startTime),
+				} as TTrack),
+			});
+		}
+	}
+	return result;
 }
 
 export interface ElementUpdateContext {
