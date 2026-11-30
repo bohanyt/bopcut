@@ -485,7 +485,7 @@ function BookmarkPopoverContent({
 								variant="text"
 								size="text"
 								aria-label={t("bookmark.resetColor")}
-								className="absolute top-1/2 right-1 -translate-y-1/2 mr-1"
+								className="absolute pointer-coarse:absolute top-1/2 right-1 -translate-y-1/2 mr-1"
 								onClick={() =>
 									editor.scenes.updateBookmark({
 										time,

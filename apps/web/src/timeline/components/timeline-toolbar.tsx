@@ -78,7 +78,7 @@ export function TimelineToolbar({
 
 	return (
 		<ScrollArea className="scrollbar-hidden">
-			<div className="flex h-10 items-center justify-between border-b px-2 py-1">
+			<div className="flex h-10 pointer-coarse:h-12 items-center justify-between border-b px-2 py-1">
 				<ToolbarLeftSection />
 
 				<SceneSelector />
