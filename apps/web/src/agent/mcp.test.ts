@@ -69,7 +69,7 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	expect((await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name));
 	expect(MCP_TOOLS.find(({ name }) => name === "make_voice")?.annotations.destructiveHint).toBe(true);
 	options = closedEditor;
-	const writers = ["submit_draft", "export_video", "get_frames", "apply_ops", "cancel_job"];
+	const writers = ["add_to_brief", "submit_draft", "export_video", "get_frames", "apply_ops", "cancel_job"];
 	for (const tool of tools) {
 		expect(tool).toMatchObject({ inputSchema: { type: "object" }, annotations: { readOnlyHint: !writers.includes(tool.name) } });
 	}
@@ -239,4 +239,22 @@ test("without a stub, the server asks its own agent routes whether the project i
 	} finally {
 		server.stop(true);
 	}
+});
+
+test("an AI adds sources and questions to the Brief, and reads them back with get_brief", async () => {
+	const added = await call("add_to_brief", { projectId: "demo", sources: [
+		{ kind: "link", value: "https://example.com/talk", note: "the part from 12:30" },
+		{ kind: "note", value: "Should the video end on the price?" },
+	] });
+	expect(added.isError).toBeFalsy();
+	expect(added.structuredContent).toMatchObject({ sources: 2 });
+	const brief = (await call("get_brief", { projectId: "demo" })).structuredContent;
+	expect(brief).toMatchObject({ project: { id: "demo", mode: "editing" }, goal: null, sources: [
+		{ kind: "link", value: "https://example.com/talk", note: "the part from 12:30", by: "agent" },
+		{ kind: "note", value: "Should the video end on the price?", by: "agent" },
+	] });
+	expect(brief.ask).toBeDefined();
+	expect(await call("add_to_brief", { projectId: "missing", sources: [{ kind: "note", value: "x" }] })).toMatchObject({ isError: true, content: [{ text: "No such project." }] });
+	expect(await call("add_to_brief", { projectId: "demo", sources: [] })).toMatchObject({ isError: true });
+	await fs.rm(path.join(workspace, "briefs"), { recursive: true, force: true });
 });

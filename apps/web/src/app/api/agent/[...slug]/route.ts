@@ -25,6 +25,7 @@ import { bannedMediaOf } from "@/agent/asset-facts-server";
 import { handleWords } from "@/transcription/hosted-words-server";
 import { handleSetup } from "@/setup/setup-server";
 import { mcpPresence, projectActivity } from "@/agent/mcp-presence";
+import { handleBriefGet, handleBriefPost } from "@/brief/brief-route";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
@@ -49,6 +50,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], FILES_ROOT);
 	// What bopcut needs on this computer and whether it is there (the home page's Setup checklist).
 	if (slug[0] === "setup" && slug.length === 1) return handleSetup(req);
+	// A project's Brief (what to make, and its sources), for the editor's Brief tab.
+	if (slug[0] === "brief" && slug.length === 1) return handleBriefGet(req, WORKSPACE);
 	// The AI app connected over MCP and, for a project, what it did last (the editor's indicator).
 	if (slug[0] === "presence" && slug.length === 1) {
 		const projectId = new URL(req.url).searchParams.get("projectId") ?? "";
@@ -102,6 +105,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	}
 	if (slug[0] === "cli" && slug.length === 2) return handleCli(req, slug[1], WORKSPACE);
 	if (slug[0] === "script" && slug.length === 1) return handleScriptPut(req, WORKSPACE);
+	// The person's save from the Brief tab: {goal, sources, base}, merged with the agent's additions since base.
+	if (slug[0] === "brief" && slug.length === 1) return handleBriefPost(req, WORKSPACE);
 	// Word timings of a stored take or recording, from the speech-to-text service.
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
 	if (slug[0] === "frame") {

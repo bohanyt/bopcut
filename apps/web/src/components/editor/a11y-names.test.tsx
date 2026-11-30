@@ -67,7 +67,8 @@ afterEach(async () => {
 });
 
 test("the asset categories are a vertical tab list the arrow keys move through", async () => {
-	useAssetsPanelStore.getState().setActiveTab("media");
+	// The Brief comes first: what the person wants to make, before the media for it.
+	useAssetsPanelStore.getState().setActiveTab("brief");
 	await mount(<TabBar />);
 	const list = dom.document.querySelector("[role='tablist']") as unknown as HTMLElement;
 	expect(list.getAttribute("aria-orientation")).toBe("vertical");
@@ -80,7 +81,7 @@ test("the asset categories are a vertical tab list the arrow keys move through",
 	await act(async () => {
 		tabs()[0].dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }) as unknown as Event);
 	});
-	expect(useAssetsPanelStore.getState().activeTab).toBe("sounds");
+	expect(useAssetsPanelStore.getState().activeTab).toBe("media");
 	expect(tabs()[1].getAttribute("aria-selected")).toBe("true");
 	expect(dom.document.activeElement as unknown).toBe(tabs()[1]);
 	await act(async () => {

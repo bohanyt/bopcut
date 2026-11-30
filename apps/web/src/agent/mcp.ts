@@ -15,6 +15,7 @@ import { MAX_VOICE_TEXT } from "./voice";
 import { applyTimelineOps, MAX_MCP_OPS, readChanges, readTimeline } from "./mcp-ops";
 import { noteMcpCall, noteMcpClient } from "./mcp-presence";
 import { projectBrief } from "./brief-server";
+import { addAgentSources } from "@/brief/brief-store-server";
 
 /**
  * A Model Context Protocol server over Streamable HTTP, stateless with JSON answers (no event
@@ -61,6 +62,15 @@ export const MCP_TOOLS = [
 		description: "Call this first for a project: what the person wants to make and its sources (links, files, documents, notes), the project's pipeline (editing, creating, generating), the script, how many notes are open, the person's preferences, and the next step for the pipeline. The editor shows the person that you are working on the project.",
 		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
 		annotations: readOnly,
+	},
+	{
+		name: "add_to_brief", title: "Add to the brief",
+		description: "Adds sources you found, or questions for the person, to the project's Brief. They show in the editor's Brief tab as yours. Each source: {kind: link | document | note, value, note?}; put a question in a note.",
+		inputSchema: { type: "object", properties: {
+			projectId,
+			sources: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", properties: { kind: { type: "string", enum: ["link", "document", "note"] }, value: { type: "string" }, note: { type: "string" } }, required: ["kind", "value"] } },
+		}, required: ["projectId", "sources"], additionalProperties: false },
+		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 	},
 	{
 		name: "get_status", title: "Project status",
@@ -319,6 +329,13 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 	const { workspace, signal } = context;
 	switch (name) {
 		case "list_projects": return listProjects();
+		case "add_to_brief": {
+			const id = requireProject(args);
+			if (!Array.isArray(args.sources) || !args.sources.length || args.sources.length > 50) return failure("Pass sources: 1 to 50 of {kind, value, note?}.");
+			if (!await readProjectSummary(id).catch(() => null)) return failure("No such project.");
+			const brief = await addAgentSources(workspace, id, args.sources);
+			return structured({ value: { sources: brief.sources.length, updatedAt: brief.updatedAt } });
+		}
 		case "get_brief": {
 			const brief = await projectBrief({ workspace, projectId: requireProject(args) });
 			return brief ? structured({ value: brief }) : failure("No such project.");

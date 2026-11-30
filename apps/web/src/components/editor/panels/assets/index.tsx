@@ -18,12 +18,14 @@ const StickersView = deferPanel(() => import("@/stickers/components/assets-view"
 const EffectsView = deferPanel(() => import("@/effects/components/assets-view").then((m) => m.EffectsView));
 const Captions = deferPanel(() => import("@/subtitles/components/assets-view").then((m) => m.Captions));
 const SettingsView = deferPanel(() => import("./views/settings").then((m) => m.SettingsView));
+const BriefView = deferPanel(() => import("@/brief/components/brief-view").then((m) => m.BriefView));
 
 export function AssetsPanel() {
 	const { t } = useI18n();
 	const { activeTab } = useAssetsPanelStore();
 
 	const viewFactories: Record<Tab, () => React.ReactNode> = {
+		brief: () => <BriefView />,
 		media: () => <MediaView />,
 		sounds: () => <SoundsView />,
 		text: () => <TextView />,
