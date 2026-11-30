@@ -10,6 +10,8 @@ import {
 	type SourceWaveformSummary,
 } from "@/media/waveform-summary";
 import type { RetimeConfig } from "@/timeline";
+import type { SourceWord } from "@/media/words";
+import { getClipTimeAtSourceTime, getSourceTimeAtClipTime } from "@/retime/resolve";
 import { getBarFractionFromOutputAmplitude } from "@/timeline/audio-display";
 import { waveformCache } from "@/services/waveform-cache/service";
 import { findScrollParent } from "@/utils/browser";
@@ -20,6 +22,61 @@ const BAR_GAP = 1;
 const BAR_STEP = BAR_WIDTH + BAR_GAP;
 const WAVEFORM_BURN_COLOR = "rgba(255, 110, 20, 0.9)";
 export const WAVEFORM_GAIN_SAMPLE_COUNT = 200;
+
+/** From this zoom on, a take's words are marked on its waveform: a tick at each word's start, and its text where it fits. */
+export const WORD_MARKS_MIN_PIXELS_PER_SECOND = 80;
+const WORD_TICK_COLOR = "rgba(255, 255, 255, 0.5)";
+const WORD_LABEL_COLOR = "rgba(255, 255, 255, 0.9)";
+const WORD_LABEL_PX = 10;
+const WORD_LABEL_PAD_PX = 3;
+
+export type WordMark = { text: string; x: number; nextX: number };
+
+/** Index of the first word that starts at or after `time` (the words are sorted by start). */
+function firstWordFrom(words: SourceWord[], time: number): number {
+	let lo = 0;
+	let hi = words.length;
+	while (lo < hi) {
+		const mid = (lo + hi) >> 1;
+		if (words[mid].start < time) lo = mid + 1;
+		else hi = mid;
+	}
+	return lo;
+}
+
+/**
+ * The word starts a clip shows between two x positions (px from the clip's left edge): each word's
+ * text, its x, and the x where the next word starts (or the clip ends), which bounds its label.
+ */
+export function visibleWordMarks({ words, fromPx, toPx, pixelsPerSecond, sourceStartSec, clipDurationSec, retime }: {
+	words: SourceWord[]; fromPx: number; toPx: number; pixelsPerSecond: number;
+	sourceStartSec: number; clipDurationSec: number; retime?: RetimeConfig;
+}): WordMark[] {
+	if (!words.length || pixelsPerSecond <= 0 || toPx <= fromPx) return [];
+	const clipEndPx = clipDurationSec * pixelsPerSecond;
+	const xOf = (sourceTime: number) => getClipTimeAtSourceTime({ sourceTime: sourceTime - sourceStartSec, retime }) * pixelsPerSecond;
+	const sourceAt = (px: number) => sourceStartSec + getSourceTimeAtClipTime({ clipTime: Math.max(0, px) / pixelsPerSecond, retime });
+	const marks: WordMark[] = [];
+	for (let i = firstWordFrom(words, Math.max(sourceStartSec, sourceAt(fromPx))); i < words.length; i++) {
+		const x = xOf(words[i].start);
+		if (x > toPx || x > clipEndPx) break;
+		const nextX = i + 1 < words.length ? Math.min(clipEndPx, xOf(words[i + 1].start)) : clipEndPx;
+		marks.push({ text: words[i].text.trim(), x, nextX });
+	}
+	return marks;
+}
+
+// Word lists are replaced, never changed in place: one id per list keeps the redraw check cheap.
+const wordListIds = new WeakMap<SourceWord[], number>();
+let nextWordListId = 1;
+function wordListId(words: SourceWord[]): number {
+	let id = wordListIds.get(words);
+	if (id === undefined) {
+		id = nextWordListId++;
+		wordListIds.set(words, id);
+	}
+	return id;
+}
 
 function sampleGainAtClipTime({
 	samples,
@@ -55,6 +112,8 @@ interface AudioWaveformProps {
 	color?: string;
 	burnColor?: string;
 	className?: string;
+	/** The spoken words of the source (source seconds): marked on the waveform when zoomed in. */
+	words?: SourceWord[];
 }
 
 export function AudioWaveform({
@@ -71,6 +130,7 @@ export function AudioWaveform({
 	color = TIMELINE_AUDIO_WAVEFORM_COLOR,
 	burnColor = WAVEFORM_BURN_COLOR,
 	className = "",
+	words,
 }: AudioWaveformProps) {
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 	const containerRef = useRef<HTMLDivElement>(null);
@@ -83,6 +143,7 @@ export function AudioWaveform({
 		sourceStartSec,
 		color,
 		burnColor,
+		words,
 	});
 	const scrollParentRef = useRef<HTMLElement | null>(null);
 	const heightRef = useRef<number>(0);
@@ -155,7 +216,9 @@ export function AudioWaveform({
 			sourceStartSec: sourceStartSecValue,
 			color: colorValue,
 			burnColor: burnColorValue,
+			words: wordsValue,
 		} = waveformConfigRef.current;
+		const markedWords = wordsValue?.length && pixelsPerSecondValue >= WORD_MARKS_MIN_PIXELS_PER_SECOND ? wordsValue : null;
 		const dpr = window.devicePixelRatio || 1;
 		const canvasW = Math.max(1, Math.ceil(visibleWidth * dpr));
 		const canvasH = Math.max(1, Math.round(height * dpr));
@@ -180,6 +243,7 @@ export function AudioWaveform({
 			gainSamples: gainSamplesValue ?? null,
 			color: colorValue,
 			burnColor: burnColorValue,
+			words: markedWords ? wordListId(markedWords) : null,
 		});
 		if (lastRenderSignatureRef.current === renderSignature) {
 			return;
@@ -273,6 +337,34 @@ export function AudioWaveform({
 				);
 			}
 		}
+
+		if (markedWords) {
+			const marks = visibleWordMarks({
+				words: markedWords,
+				fromPx: clipLeft,
+				toPx: clipRight,
+				pixelsPerSecond: pixelsPerSecondValue,
+				sourceStartSec: sourceStartSecValue,
+				clipDurationSec: clipDurationSecValue,
+				retime: retimeValue,
+			});
+			const tickWidth = Math.max(1, Math.round(backingScaleX));
+			ctx.font = `500 ${Math.round(WORD_LABEL_PX * backingScaleY)}px ui-sans-serif, system-ui, sans-serif`;
+			ctx.textBaseline = "top";
+			ctx.shadowColor = "rgba(0, 0, 0, 0.8)";
+			for (const mark of marks) {
+				const x = Math.round((mark.x - clipLeft) * backingScaleX);
+				ctx.shadowBlur = 0;
+				ctx.fillStyle = WORD_TICK_COLOR;
+				ctx.fillRect(x, 0, tickWidth, canvasH);
+				const room = (mark.nextX - mark.x - WORD_LABEL_PAD_PX * 2) * backingScaleX;
+				if (!mark.text || room <= 0 || ctx.measureText(mark.text).width > room) continue;
+				ctx.shadowBlur = 2 * backingScaleX;
+				ctx.fillStyle = WORD_LABEL_COLOR;
+				ctx.fillText(mark.text, x + WORD_LABEL_PAD_PX * backingScaleX, Math.round(backingScaleY));
+			}
+			ctx.shadowBlur = 0;
+		}
 	}, [clearCanvas, waveformConfigRef]);
 
 	useEffect(() => {
@@ -319,6 +411,7 @@ export function AudioWaveform({
 		sourceStartSec,
 		color,
 		burnColor,
+		words,
 	]);
 
 	useEffect(() => {

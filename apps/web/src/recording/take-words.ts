@@ -2,6 +2,7 @@
 // (which holds the speech-to-text key). With words, resizing a take snaps to word edges, a cut inside
 // a word warns, and the agent's transcript tools can read the take.
 import { toast } from "sonner";
+import { create } from "zustand";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { parseSourceWords, type SourceWord } from "@/media/words";
@@ -21,6 +22,18 @@ type Deps = {
 	store?: (args: { projectId: string; id: string; words: SourceWord[] }) => Promise<void>;
 	warn?: (detail: string) => void;
 };
+
+/** A take whose words are being fetched, or could not be. A take with words has them on its media. */
+export type TakeWordsStatus = "transcribing" | "failed";
+/** The word status of takes by media id, for the mark on a take's clip. */
+export const useTakeWordsStatus = create<Record<string, TakeWordsStatus>>(() => ({}));
+
+function setStatus(mediaId: string, status: TakeWordsStatus | null) {
+	useTakeWordsStatus.setState((current) => {
+		const { [mediaId]: _, ...rest } = current;
+		return status ? { ...rest, [mediaId]: status } : rest;
+	}, true);
+}
 
 let available: Promise<boolean> | null = null;
 let queue: Promise<unknown> = Promise.resolve();
@@ -50,6 +63,7 @@ export function requestTakeWords(editor: TakeWordsEditor, take: { projectId: str
 	const run = queue.catch(() => {}).then(() => fetchTakeWords(editor, take, deps));
 	queue = run;
 	return run.catch((error) => {
+		setStatus(take.mediaId, "failed");
 		console.error("Take words failed:", error);
 	});
 }
@@ -59,17 +73,20 @@ async function fetchTakeWords(editor: TakeWordsEditor, { projectId, mediaId, nam
 	if (!(await isAvailable(fetchImpl))) return;
 	const open = () => editor.project.getActiveOrNull()?.metadata.id === projectId;
 	if (open() && editor.media.getAssets().find((asset) => asset.id === mediaId)?.words?.length) return;
+	setStatus(mediaId, "transcribing");
 	const response = await fetchImpl("/api/agent/words", {
 		method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId, mediaId, name }),
 	});
 	const body = await response.json().catch(() => null) as { words?: unknown; error?: unknown } | null;
 	const words = response.ok ? parseSourceWords(body?.words) : null;
 	if (!words) {
+		setStatus(mediaId, "failed");
 		(deps.warn ?? warnOnce)(typeof body?.error === "string" ? body.error : `HTTP ${response.status}`);
 		return;
 	}
 	await (deps.store ?? ((args) => storageService.setMediaWords(args)))({ projectId, id: mediaId, words });
 	if (open() && editor.media.getAssets().some((asset) => asset.id === mediaId)) editor.media.setMediaWords({ id: mediaId, words });
+	setStatus(mediaId, null);
 }
 
 /** For tests: forget the answer about the service and any queued take. */
@@ -77,4 +94,5 @@ export function resetTakeWords() {
 	available = null;
 	queue = Promise.resolve();
 	warned = false;
+	useTakeWordsStatus.setState({}, true);
 }

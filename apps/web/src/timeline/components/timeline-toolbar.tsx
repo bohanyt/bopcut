@@ -45,6 +45,8 @@ import {
 	Unlink02Icon,
 	Undo02Icon,
 	Redo02Icon,
+	ArrowLeftDoubleIcon,
+	AudioWave01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { OcRippleIcon } from "@/components/icons";
@@ -52,6 +54,7 @@ import { GraphEditorPopover } from "./graph-editor/popover";
 import { PopoverTrigger } from "@/components/ui/popover";
 import { useGraphEditorController } from "./graph-editor/use-controller";
 import { ScriptToggle, VoiceOverControl } from "@/recording/voice-over-control";
+import { useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
 
 export function TimelineToolbar({
 	zoomLevel,
@@ -126,6 +129,11 @@ function ToolbarLeftSection() {
 			element: selectedElement.element,
 		});
 
+	// The selected audio clips (takes), for Tighten pauses.
+	const selectedTakes = editor.timeline.getElementsWithTracks({ elements: selectedElements })
+		.filter(({ element }) => element.type === "audio")
+		.map(({ track, element }) => ({ trackId: track.id, elementId: element.id }));
+
 	const canUndo = useEditor((e) => e.command.canUndo());
 	const canRedo = useEditor((e) => e.command.canRedo());
 
@@ -181,6 +189,23 @@ function ToolbarLeftSection() {
 					onClick={({ event }) =>
 						handleAction({ action: "split-right", event })
 					}
+				/>
+
+				<ToolbarButton
+					icon={<HugeiconsIcon icon={ArrowLeftDoubleIcon} />}
+					tooltip={t("timeline.splitLeftClose")}
+					disabled={selectedElements.length === 0}
+					onClick={({ event }) => handleAction({ action: "split-left-close", event })}
+				/>
+
+				<ToolbarButton
+					icon={<HugeiconsIcon icon={AudioWave01Icon} />}
+					tooltip={t("pauses.menu")}
+					disabled={selectedTakes.length === 0}
+					onClick={({ event }) => {
+						event.stopPropagation();
+						useTightenPausesRequest.setState({ takes: selectedTakes });
+					}}
 				/>
 
 				<ToolbarButton
