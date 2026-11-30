@@ -30,6 +30,10 @@ import { isPreviewQuality } from "@/preview/quality";
 import { formatMediaTimecode, type MediaTime } from "@/wasm";
 import { TIMELINE_COMPOUND_THEME } from "@/timeline/components/theme";
 
+/** On touch screens, controls of at least 36 px (32 px is the floor); a mouse keeps the compact look. */
+export const TOUCH_TARGET = "pointer-coarse:size-9";
+const TOUCH_SELECT = "pointer-coarse:h-9";
+
 export function PreviewToolbar({
 	compact,
 	onToggleFullscreen,
@@ -67,7 +71,7 @@ export function PreviewToolbar({
 						)}
 					</Button>
 				</GridPopover> */}
-				<Button variant="text" onClick={onToggleFullscreen} aria-label={t("preview.fullscreen")}>
+				<Button variant="text" className={TOUCH_TARGET} onClick={onToggleFullscreen} aria-label={t("preview.fullscreen")}>
 					<HugeiconsIcon icon={FullScreenIcon} />
 				</Button>
 			</div>
@@ -149,7 +153,7 @@ function QualitySelect() {
 				if (isPreviewQuality(value)) setQuality(value);
 			}}
 		>
-			<SelectTrigger aria-label={t("preview.quality")}>
+			<SelectTrigger className={TOUCH_SELECT} aria-label={t("preview.quality")}>
 				{labels[quality]}
 			</SelectTrigger>
 			<SelectContent>
@@ -188,7 +192,7 @@ function ZoomSelect() {
 			value={isAtFit ? "fit" : String(zoomPercent)}
 			onValueChange={onValueChange}
 		>
-			<SelectTrigger className="tabular-nums" aria-label={t("preview.zoom")}>{displayLabel}</SelectTrigger>
+			<SelectTrigger className={`tabular-nums ${TOUCH_SELECT}`} aria-label={t("preview.zoom")}>{displayLabel}</SelectTrigger>
 			<SelectContent>
 				<SelectItem value="fit">{t("preview.fit")}</SelectItem>
 				<SelectSeparator />
@@ -211,6 +215,7 @@ function PlayPauseButton() {
 		<Button
 			variant="text"
 			size="icon"
+			className={TOUCH_TARGET}
 			aria-label={t(isPlaying ? "preview.pause" : "preview.play")}
 			onClick={() => invokeAction("toggle-play")}
 		>
