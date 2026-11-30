@@ -132,6 +132,7 @@ export const en = {
 	"pauses.keep": "Keep next to speech (s)",
 	"pauses.level": "Pause level (dB)",
 	"pauses.previewHint": "The shaded spans on the timeline are what would be cut.",
+	"pauses.fillers": "Also cut filler sounds (eh, umm) from the words",
 	"pauses.levelUseAuto": "Use the automatic level",
 	"pauses.levelAuto": "Auto",
 	"pauses.menu": "Tighten pauses",

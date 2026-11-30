@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -60,7 +61,8 @@ async function readTakes(editor: EditorCore, takes: ElementRef[]): Promise<Pause
 		const summary = await waveformCache.getSourceSummary(element.sourceType === "upload"
 			? { sourceKey: buildWaveformSourceKey({ kind: "media", id: element.mediaId }), sourceFile: asset?.file, audioUrl: asset?.url }
 			: { sourceKey: buildWaveformSourceKey({ kind: "library", id: element.sourceUrl }), audioBuffer: element.buffer, audioUrl: element.sourceUrl });
-		return { ...take, summary };
+		// The take's words, when it has them: its filler sounds can go with the pauses.
+		return { ...take, summary, ...(asset?.words?.length && { words: asset.words }) };
 	}));
 	return read.filter((take): take is PauseTake => take !== null);
 }
@@ -122,6 +124,8 @@ function TightenPausesDialog({ takes, onClose }: { takes: ElementRef[]; onClose:
 	const [minPause, setMinPause] = useState(String(DEFAULT_PAUSE_OPTIONS.minPause));
 	const [keep, setKeep] = useState(String(DEFAULT_PAUSE_OPTIONS.keep));
 	const [level, setLevel] = useState("");
+	const [fillers, setFillers] = useState(DEFAULT_PAUSE_OPTIONS.fillers ?? true);
+	const hasWords = !!read?.some((take) => take.words?.length);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -134,8 +138,8 @@ function TightenPausesDialog({ takes, onClose }: { takes: ElementRef[]; onClose:
 		if (values.minPause === null || !(values.minPause >= 0.1 && values.minPause <= 5)) return null;
 		if (values.keep === null || !(values.keep >= 0 && values.keep <= 1) || values.keep * 2 > values.minPause) return null;
 		if (values.silence !== null && !(values.silence >= -90 && values.silence <= -5)) return null;
-		return { minPause: values.minPause, keep: values.keep, silence: values.silence };
-	}, [minPause, keep, level]);
+		return { minPause: values.minPause, keep: values.keep, silence: values.silence, fillers };
+	}, [minPause, keep, level, fillers]);
 
 	const plan = useMemo(() => {
 		if (!read || !options) return null;
@@ -204,6 +208,12 @@ function TightenPausesDialog({ takes, onClose }: { takes: ElementRef[]; onClose:
 								<Button type="button" variant="link" size="sm" className="self-start text-xs" onClick={() => setLevel("")}>{t("pauses.levelUseAuto")}</Button>
 							)}
 						</div>
+						{hasWords && (
+							<div className="flex items-center gap-2">
+								<Checkbox id="pauses-fillers" checked={fillers} onCheckedChange={(checked) => setFillers(checked === true)} />
+								<Label htmlFor="pauses-fillers" className="text-sm font-normal">{t("pauses.fillers")}</Label>
+							</div>
+						)}
 						<p className="text-muted-foreground text-xs">{t("pauses.previewHint")}</p>
 						<p role="status" className="text-muted-foreground text-sm">
 							{failed ? t("pauses.failed")

@@ -2,6 +2,8 @@
 // stretch longer than a pause is shortened to `keep` on each side of the sound, and the rest of the take
 // (and what follows it on its own track) moves up. Other tracks stay where they are (pure).
 import type { SourceWaveformSummary } from "@/media/waveform-summary";
+import type { SourceWord } from "@/media/words";
+import { isFiller } from "@/agent/silence-plan";
 import type { AudioElement, ElementRef, SceneTracks } from "@/timeline";
 import { cutRange } from "@/timeline/range-cut";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
@@ -13,9 +15,11 @@ export type PauseOptions = {
 	keep: number;
 	/** Quieter than this (dBFS) counts as a pause; null: set from each take's own noise and speech levels. */
 	silence: number | null;
+	/** With a take's words: filler sounds (eh, umm) count as pause and are cut whole, at any length. */
+	fillers?: boolean;
 };
 
-export const DEFAULT_PAUSE_OPTIONS: PauseOptions = { minPause: 0.4, keep: 0.12, silence: null };
+export const DEFAULT_PAUSE_OPTIONS: PauseOptions = { minPause: 0.4, keep: 0.12, silence: null, fillers: true };
 
 /** The length of one level window (seconds). */
 export const LEVEL_WINDOW = 0.02;
@@ -63,10 +67,14 @@ export function autoSilenceLevel(levels: Float32Array): number | null {
  * beyond the stretch, so only `keep` before the first sound and after the last stays. A take with no
  * sound loses nothing.
  */
-export function findPauses({ levels, from, to, silence, minPause, keep }: {
+export function findPauses({ levels, from, to, silence, minPause, keep, fillers = [] }: {
 	levels: Float32Array; from: number; to: number; silence: number; minPause: number; keep: number;
+	/** Filler sounds (source seconds): they count as pause, and a pause holding one is cut at any length, the filler whole. */
+	fillers?: readonly { start: number; end: number }[];
 }): { start: number; end: number }[] {
 	const quiet = Array.from(levels, (level) => level < silence);
+	const window = (seconds: number) => Math.min(quiet.length, Math.max(0, Math.floor((seconds - from) / LEVEL_WINDOW + 1e-6)));
+	for (const filler of fillers) quiet.fill(true, window(filler.start), Math.max(window(filler.start), Math.ceil((filler.end - from) / LEVEL_WINDOW - 1e-6)));
 	// A blip of sound inside a pause stays part of the pause.
 	const blip = Math.max(1, Math.round(BLIP / LEVEL_WINDOW));
 	for (let i = 0; i < quiet.length;) {
@@ -84,17 +92,23 @@ export function findPauses({ levels, from, to, silence, minPause, keep }: {
 		while (j < quiet.length && quiet[j]) j++;
 		const runStart = from + i * LEVEL_WINDOW;
 		const runEnd = Math.min(to, from + j * LEVEL_WINDOW);
-		if (runEnd - runStart >= minPause) {
-			const start = i === 0 ? from : runStart + keep;
-			const end = j === quiet.length ? to : runEnd - keep;
-			if (end - start >= MIN_CUT) spans.push({ start, end });
+		const held = fillers.filter((filler) => filler.end > runStart && filler.start < runEnd);
+		if (runEnd - runStart >= minPause || held.length) {
+			let start = i === 0 ? from : runStart + keep;
+			let end = j === quiet.length ? to : runEnd - keep;
+			// The filler itself goes whole, also when the words around it leave less than `keep`.
+			if (held.length) {
+				start = Math.min(start, Math.max(runStart, Math.min(...held.map((filler) => filler.start))));
+				end = Math.max(end, Math.min(runEnd, Math.max(...held.map((filler) => filler.end))));
+			}
+			if (end - start >= MIN_CUT) spans.push({ start, end: Math.min(end, to) });
 		}
 		i = j;
 	}
 	return spans;
 }
 
-export type PauseTake = ElementRef & { summary: LevelSource };
+export type PauseTake = ElementRef & { summary: LevelSource; words?: readonly SourceWord[] };
 export type PauseCut = { trackId: string; elementId: string; start: MediaTime; end: MediaTime };
 export type PausePlan = {
 	/** Timeline ranges to cut, the latest first, so each cut leaves the earlier ones where they are. */
@@ -132,7 +146,10 @@ export function planTightenPauses({ tracks, takes, fps, options = DEFAULT_PAUSE_
 		const silence = options.silence ?? autoSilenceLevel(windows);
 		if (silence === null || !windows.some((level) => level >= silence)) { skipped.push({ elementId: take.elementId, reason: "noSound" }); continue; }
 		levels[take.elementId] = silence;
-		const spans = findPauses({ levels: windows, from, to, silence, minPause: options.minPause, keep: options.keep });
+		const fillers = options.fillers && take.words
+			? take.words.filter((word) => word.end > from && word.start < to && isFiller(word.text))
+			: [];
+		const spans = findPauses({ levels: windows, from, to, silence, minPause: options.minPause, keep: options.keep, fillers });
 		const toTimeline = (seconds: number) => element.startTime + (seconds * TICKS_PER_SECOND - element.trimStart);
 		const clipEnd = element.startTime + element.duration;
 		for (const span of spans) {
