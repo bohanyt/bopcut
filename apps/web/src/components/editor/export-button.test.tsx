@@ -13,7 +13,8 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 // Loaded before the globals below: some modules choose their code by the presence of a document.
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
-const { ExportButton } = await import("./export-button");
+const { ExportButton, exportSettingsSummary } = await import("./export-button");
+const { createTranslator } = await import("@/i18n/translate");
 
 const dom = new Window();
 const globals = {
@@ -102,5 +103,31 @@ describe("closing the Export panel", () => {
 		await openThenClose();
 		expect([cancelled, cleared]).toEqual([0, 1]);
 		expect(trigger().textContent).not.toContain("%");
+	});
+});
+
+describe("the Export panel's summary", () => {
+	const portrait = { width: 1080, height: 1920 };
+	const fps = { numerator: 30, denominator: 1 };
+	test("says the size, frame rate, format, quality and audio that will be written", () => {
+		const summary = exportSettingsSummary(createTranslator("en"), { canvas: portrait, fps, format: "mp4", quality: "high", includeAudio: true });
+		expect(summary).toMatchObject({ size: "1080×1920", fps: "30", format: "MP4", quality: "High", audio: "On" });
+		expect(summary.line).toBe("1080×1920 · 30 fps · MP4 · High · audio");
+	});
+
+	test("a larger size, an NTSC rate, WebM without audio, and in Indonesian", () => {
+		const summary = exportSettingsSummary(createTranslator("id"), {
+			canvas: { width: 720, height: 1280 }, size: 1080, fps: { numerator: 30000, denominator: 1001 }, format: "webm", quality: "very_high", includeAudio: false,
+		});
+		expect(summary.line).toBe("1080×1920 · 29.97 fps · WebM · Sangat tinggi · tanpa audio");
+		expect(summary.audio).toBe("Mati");
+	});
+
+	test("each section shows its value on its header, and the line sits above Export", async () => {
+		const source = await Bun.file(new URL("./export-button.tsx", import.meta.url)).text();
+		for (const title of ["export.format", "export.quality", "export.resolution", "export.audio"]) {
+			expect(source).toContain(`<TitleWithValue title={t("${title}")}`);
+		}
+		expect(source.indexOf("data-export-summary")).toBeLessThan(source.lastIndexOf('{t("export.action")}'));
 	});
 });

@@ -1578,7 +1578,10 @@ describe("the export poller", () => {
 					expect(editor.project.getExportState().progress).toBe(0);
 					await pollExport();
 					expect(log.posts.map((post) => post.status)).toEqual(["error"]);
-					expect(await log.result()).toMatchObject({ status: "error", error: result.error });
+					// The error says the size it would have written.
+					const refused = await log.result();
+					expect(refused).toMatchObject({ status: "error", error: result.error, width: 1081 });
+					expect(refused.height).toBe(editor.project.getActive().settings.canvasSize.height);
 					expect(log.uploads).toBe(0);
 					expect(encode).not.toHaveBeenCalled();
 					server.request = { rev: "e2", format: "webm", includeAudio: false };
