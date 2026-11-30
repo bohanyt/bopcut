@@ -33,6 +33,7 @@ import { previewQualityScale } from "@/preview/quality";
 import { createPreviewFrameScheduler } from "@/preview/frame-scheduler";
 import { createScrubSettle } from "@/preview/scrub-settle";
 import { PreviewToolbar } from "./toolbar";
+import { isNarrowPreview } from "@/preview/toolbar-layout";
 import { BookmarkAreaLayer } from "./bookmark-area";
 import { FacePickLayer } from "@/reframe/components/face-pick";
 import { useBookmarkArea } from "@/timeline/bookmarks/area-state";
@@ -560,7 +561,7 @@ function PreviewCanvas({
 				</div>
 				<div ref={setAreaFormHost} className={areaEditing ? "min-h-14 shrink-0 px-2 pt-1" : undefined} />
 				<PreviewToolbar
-					compact={fitRenderToViewport}
+					compact={fitRenderToViewport || isNarrowPreview(viewportSize.width)}
 					onToggleFullscreen={onToggleFullscreen}
 				/>
 			</div>
