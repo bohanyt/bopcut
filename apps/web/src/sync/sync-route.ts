@@ -8,6 +8,7 @@ import { isForeignOrigin } from "@/agent/origin";
 import { decodeSyncJson, encodeSyncJson, type TimelineOp } from "./ops";
 import { eventsAfter, listen, liveSyncEnabled, postOps, syncHead, type SyncEvent } from "./op-log-server";
 import { onProjectActivity } from "@/agent/mcp-presence";
+import { addWakeTab } from "@/agent/wake-server";
 
 const PROJECT_ID = /^[\w-]{1,128}$/;
 const TAB = /^[\w-]{1,64}$/;
@@ -18,14 +19,15 @@ const HEARTBEAT_MS = 20_000;
 const json = (body: unknown, status = 200) =>
 	new Response(encodeSyncJson(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
-export async function handleSync(req: Request, slug: string[]): Promise<Response> {
+/** `workspace`: the agent workspace, so this stream also wakes its tab for agent work (see wake-server.ts). */
+export async function handleSync(req: Request, slug: string[], workspace?: string): Promise<Response> {
 	const [projectId, action] = slug;
 	if (!projectId || !PROJECT_ID.test(projectId) || slug.length !== 2) return json({ error: "Not found" }, 404);
 	if (req.method === "GET" && action === "head") {
 		const seq = await syncHead(projectId);
 		return seq === null ? json({ error: "No such project" }, 404) : json({ seq, enabled: liveSyncEnabled() });
 	}
-	if (req.method === "GET" && action === "events") return events(req, projectId);
+	if (req.method === "GET" && action === "events") return events(req, projectId, workspace);
 	if (req.method === "POST" && action === "ops") {
 		if (isForeignOrigin(req)) return json({ error: "Requests must come from the editor itself" }, 403);
 		const text = await req.text();
@@ -46,7 +48,7 @@ export async function handleSync(req: Request, slug: string[]): Promise<Response
 	return json({ error: "Not found" }, 404);
 }
 
-function events(req: Request, projectId: string): Response {
+function events(req: Request, projectId: string, workspace?: string): Response {
 	const after = Number(new URL(req.url).searchParams.get("after") ?? "0");
 	const encoder = new TextEncoder();
 	let stop = () => {};
@@ -73,8 +75,14 @@ function events(req: Request, projectId: string): Response {
 					sendEvent(event);
 				}
 			});
+			// A first line at once: the tab knows the stream is open (its wake-ups ride on it) before any event.
+			send(": open\n\n");
 			const heartbeat = setInterval(() => send(": ping\n\n"), HEARTBEAT_MS);
 			// An AI app working on this project: the editor's indicator shows it at once.
+			// The tab's wake-ups for agent work come on this stream too: one long-lived connection per tab.
+			const offWake = workspace
+				? addWakeTab(workspace, { projectId, wake: (kind) => send(`event: wake\ndata: ${JSON.stringify({ kind })}\n\n`) })
+				: () => {};
 			const offPresence = onProjectActivity((id, activity) => {
 				if (id === projectId) send(`event: presence\ndata: ${JSON.stringify(activity)}\n\n`);
 			});
@@ -83,6 +91,7 @@ function events(req: Request, projectId: string): Response {
 				closed = true;
 				clearInterval(heartbeat);
 				offPresence();
+				offWake();
 				unlisten();
 				try { controller.close(); } catch { /* already closed */ }
 			};
