@@ -23,7 +23,7 @@ export function BookmarkAreaButton() {
 	const editing = useBookmarkArea((state) => state.editing !== null);
 	useSyncExternalStore(editor.voiceOver.subscribe, editor.voiceOver.getSnapshot, editor.voiceOver.getServerSnapshot);
 	return (
-		<Button variant="text" disabled={editor.voiceOver.isCapturing()} aria-pressed={editing} aria-label={t("bookmark.pointArea")} title={t("bookmark.pointArea")}
+		<Button variant="text" className="pointer-coarse:size-9" disabled={editor.voiceOver.isCapturing()} aria-pressed={editing} aria-label={t("bookmark.pointArea")} title={t("bookmark.pointArea")}
 			onClick={() => editing ? useBookmarkArea.setState({ editing: null }) : startBookmarkArea(editor, editor.playback.getCurrentTime())}>
 			<ScanLine />
 		</Button>

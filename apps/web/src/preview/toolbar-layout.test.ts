@@ -9,3 +9,13 @@ test("a narrow preview gets the wrapping toolbar, a wide one keeps three columns
 	const toolbar = await Bun.file(new URL("./components/toolbar.tsx", import.meta.url)).text();
 	expect(toolbar).toContain('"ml-auto justify-self-end flex flex-wrap items-center justify-end gap-2.5"');
 });
+
+test("on touch screens the preview toolbar's controls are at least 32 px; a mouse keeps the compact look", async () => {
+	const toolbar = await Bun.file(new URL("./components/toolbar.tsx", import.meta.url)).text();
+	const area = await Bun.file(new URL("./components/bookmark-area.tsx", import.meta.url)).text();
+	expect(toolbar).toContain('export const TOUCH_TARGET = "pointer-coarse:size-9";');
+	// Fullscreen, play/pause, and both menus.
+	expect(toolbar.match(/className=\{TOUCH_TARGET\}/g)).toHaveLength(2);
+	expect(toolbar.match(/TOUCH_SELECT/g)).toHaveLength(3);
+	expect(area).toContain('className="pointer-coarse:size-9"');
+});
