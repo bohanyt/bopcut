@@ -154,3 +154,56 @@ describe("the sync route", () => {
 		await reader.cancel().catch(() => {});
 	});
 });
+
+describe("a tab's save merged with other tabs' changes", () => {
+	const project = async () => JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8")) as SerializedProject;
+	/** A tab's whole-project save: the stored project with its own timeline. */
+	const saveFrom = async (edit: (scenes: TScene[]) => void, base = fixture()) => {
+		const current = await project();
+		const scenes = structuredClone(base);
+		edit(scenes);
+		return { current, value: { ...current, scenes: scenesToStored(scenes) } as SerializedProject };
+	};
+	const bg = (scenes: TScene[]) => scenes[0].tracks.main.elements[0] as unknown as { startTime: number; name: string };
+
+	test("changes from the same base by two tabs both stay; the second tab gets the first one's change back", async () => {
+		const { mergeSaveLocked } = await import("./op-log-server");
+		const a = await saveFrom((scenes) => { bg(scenes).startTime = t(2); });
+		const first = await mergeSaveLocked(ID, { base: 0, tab: "a", ...a });
+		expect(first).toMatchObject({ seq: 1, refused: [], missed: [], wrote: true });
+		const b = await saveFrom((scenes) => { bg(scenes).name = "Intro"; });
+		const second = await mergeSaveLocked(ID, { base: 0, tab: "b", ...b });
+		expect(second).toMatchObject({ seq: 2, refused: [], wrote: true });
+		expect("missed" in second && second.missed.map((event) => event.seq)).toEqual([1]);
+		const stored = await storedScenes();
+		expect([bgStart(stored), stored[0].tracks.main.elements[0].name]).toEqual([t(2), "Intro"]);
+	});
+
+	test("the same field from an old base is refused with the stored value", async () => {
+		const { mergeSaveLocked } = await import("./op-log-server");
+		await mergeSaveLocked(ID, { base: 0, tab: "a", ...(await saveFrom((scenes) => { bg(scenes).startTime = t(2); })) });
+		const late = await mergeSaveLocked(ID, { base: 0, tab: "b", ...(await saveFrom((scenes) => { bg(scenes).startTime = t(5); })) });
+		expect(late).toMatchObject({ seq: 1, wrote: false, refused: [{ reason: "element startTime changed", current: t(2), op: { field: "startTime", to: t(5) } }] });
+		expect(bgStart(await storedScenes())).toBe(t(2));
+	});
+
+	test("a save with nothing new writes nothing; a settings change writes without a reset", async () => {
+		const { mergeSaveLocked } = await import("./op-log-server");
+		const same = await saveFrom(() => {});
+		expect(await mergeSaveLocked(ID, { base: 0, tab: "a", ...same })).toMatchObject({ seq: 0, wrote: false });
+		const current = await project();
+		const settings = { ...current, settings: { ...current.settings, fps: { numerator: 25, denominator: 1 } } } as SerializedProject;
+		expect(await mergeSaveLocked(ID, { base: 0, tab: "a", value: settings, current })).toMatchObject({ seq: 0, wrote: true });
+		expect((await project()).settings.fps.numerator).toBe(25);
+		const heard: SyncEvent[] = [];
+		const stop = listen(ID, (event) => heard.push(event));
+		expect(await syncHead(ID)).toBe(0);
+		stop();
+		expect(heard).toEqual([]);
+	});
+
+	test("a base the server no longer knows asks the tab to reload", async () => {
+		const { mergeSaveLocked } = await import("./op-log-server");
+		expect(await mergeSaveLocked(ID, { base: 7, tab: "a", ...(await saveFrom(() => {})) })).toMatchObject({ reload: true });
+	});
+});

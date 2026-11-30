@@ -1,4 +1,5 @@
 import { recordMediaFileVersion } from "./media-file-version";
+import { syncSaveHook } from "@/sync/save-hook";
 import type { SerializedProject, MediaAssetData, ProjectNavigation, ProjectSummary } from "./types";
 
 const base = "/api/storage/projects";
@@ -152,13 +153,16 @@ export class DiskAdapter {
 			await this.get(key);
 			expected = this.revisions.get(key) ?? "new";
 		}
+		// With live sync the server merges the save with other tabs' changes instead of refusing it.
+		const sync = syncSaveHook()?.headers(key) ?? null;
 		const write = (version: string) =>
 			fetch(projectUrl(key), {
 				method: "PUT",
-				headers: { "Content-Type": "application/json", "If-Match": version },
+				headers: { "Content-Type": "application/json", "If-Match": version, ...sync },
 				body: JSON.stringify(value),
 			}).catch(serverAway);
 		const response = await write(expected);
+		if (response.status === 409 && sync && response.headers.get("x-sync-reload")) syncSaveHook()?.reload(key);
 		if (response.status === 409) {
 			const diskRevision = response.headers.get("etag");
 			if (!diskRevision && !(await this.get(key))) throw new Error("The project was deleted; not saved");
@@ -168,6 +172,7 @@ export class DiskAdapter {
 		const revision = response.headers.get("etag") ?? "new";
 		this.revisions.set(key, revision);
 		if (saveRevision) saveRevision.value = revision;
+		if (sync) syncSaveHook()?.saved(key, await response.text());
 	}
 	async migrate(value: SerializedProject): Promise<boolean> {
 		const response = await checked(

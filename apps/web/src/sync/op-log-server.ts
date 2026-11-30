@@ -10,7 +10,7 @@ import { projectFile, writeProject } from "@/services/storage/server/projects";
 import type { SerializedProject } from "@/services/storage/types";
 import type { TScene } from "@/timeline/types";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
-import { applyOps, decodeSyncJson, encodeSyncJson, isSyncedOp, type TimelineOp } from "./ops";
+import { applyOps, decodeSyncJson, diffScenes, encodeSyncJson, isSyncedOp, sameValue, type TimelineOp } from "./ops";
 import { scenesFromStored, scenesToStored } from "./stored-scenes";
 
 /** One accepted batch, or a reset (the project file was replaced, so earlier ops no longer apply). */
@@ -21,14 +21,33 @@ export type SyncEvent =
 /** A refused op of a batch: its index, why, and the stored value it would have replaced. */
 export type RefusedOp = { index: number; reason: string; current?: unknown };
 
-/** `logged`: events in the log file, so it is trimmed without reading it on every append. */
-type State = { seq: number; revision: string; scenes: TScene[]; logged: number };
+/**
+ * `logged`: events in the log file, so it is trimmed without reading it on every append. `history`:
+ * the timeline after each recent number (objects are shared between them), the base a tab's save is
+ * merged from.
+ */
+type State = { seq: number; revision: string; scenes: TScene[]; logged: number; history: Map<number, TScene[]>; recent: SyncEvent[] };
 
 /** At most this many events are kept; a tab behind the oldest one reloads the project. */
 export const MAX_LOG_EVENTS = 2000;
+/** Timelines kept for merging saves; a tab further behind gets a conflict instead. */
+const MAX_HISTORY = 100;
 
-const states = new Map<string, State>();
-const listeners = new Map<string, Set<(event: SyncEvent) => void>>();
+/** Live sync between tabs is on (BOPENCUT_LIVE_SYNC=1): tabs then save through the merge below. */
+export const liveSyncEnabled = (env: Record<string, string | undefined> = process.env) => env.BOPENCUT_LIVE_SYNC === "1";
+
+function remember(state: State) {
+	state.history.set(state.seq, state.scenes);
+	while (state.history.size > MAX_HISTORY) state.history.delete(state.history.keys().next().value as number);
+}
+
+// One per server process: route handlers can each get their own copy of this module (the storage
+// route merges saves, the sync route streams events), and they must share the projects' state.
+const shared = ((globalThis as { __bopcutSync?: { states: Map<string, State>; listeners: Map<string, Set<(event: SyncEvent) => void>> } }).__bopcutSync ??= {
+	states: new Map(),
+	listeners: new Map(),
+});
+const { states, listeners } = shared;
 
 const logFile = (id: string) => path.join(projectDir(id), "ops.jsonl");
 const headFile = (id: string) => path.join(projectDir(id), "ops-head.json");
@@ -59,14 +78,16 @@ async function appendEvent(id: string, state: State, event: SyncEvent): Promise<
 		await fs.writeFile(logFile(id), kept.map(line).join(""));
 		state.logged = kept.length;
 	}
+	state.recent.push(event);
+	if (state.recent.length > MAX_HISTORY) state.recent.shift();
 	for (const listener of listeners.get(id) ?? []) listener(event);
 }
 
 const now = () => new Date().toISOString();
 
 /** The stored project and its sync state; a project file replaced since the last op starts a reset. Under the lock. */
-async function load(id: string): Promise<{ project: SerializedProject; state: State } | null> {
-	const project: SerializedProject | null = await readJson(projectFile(id));
+async function load(id: string, read?: SerializedProject | null): Promise<{ project: SerializedProject; state: State } | null> {
+	const project: SerializedProject | null = read === undefined ? await readJson(projectFile(id)) : read;
 	if (!project) {
 		states.delete(id);
 		return null;
@@ -75,7 +96,7 @@ async function load(id: string): Promise<{ project: SerializedProject; state: St
 	let state = states.get(id);
 	if (!state) {
 		const events = await readLog(id);
-		state = { seq: events.at(-1)?.seq ?? 0, revision: stored, scenes: scenesFromStored(project.scenes), logged: events.length };
+		state = { seq: events.at(-1)?.seq ?? 0, revision: stored, scenes: scenesFromStored(project.scenes), logged: events.length, history: new Map(), recent: events.slice(-MAX_HISTORY) };
 		states.set(id, state);
 		// Logged ops that no longer lead to this file (a whole-project save came after them): a reset.
 		if (events.length && (await readJson(headFile(id)))?.revision !== stored) {
@@ -83,14 +104,88 @@ async function load(id: string): Promise<{ project: SerializedProject; state: St
 			await appendEvent(id, state, { seq: state.seq, at: now(), reset: true });
 			await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: stored }));
 		}
+		remember(state);
 	} else if (state.revision !== stored) {
 		state.seq += 1;
 		state.revision = stored;
 		state.scenes = scenesFromStored(project.scenes);
+		state.history = new Map();
+		remember(state);
 		await appendEvent(id, state, { seq: state.seq, at: now(), reset: true });
 		await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: stored }));
 	}
 	return { project, state };
+}
+
+/** Applies ops one by one to the stored timeline: the ones that still fit, and the refused ones. */
+function applyEach(scenes: TScene[], ops: TimelineOp[]): { scenes: TScene[]; accepted: TimelineOp[]; refused: RefusedOp[] } {
+	const accepted: TimelineOp[] = [];
+	const refused: RefusedOp[] = [];
+	ops.forEach((op, index) => {
+		if (!isSyncedOp(op)) return;
+		const result = applyOps(scenes, [op]);
+		if (result.conflicts.length) {
+			refused.push({ index, reason: result.conflicts[0].reason, current: currentValue(scenes, op) });
+			return;
+		}
+		scenes = result.scenes;
+		accepted.push(op);
+	});
+	return { scenes, accepted, refused };
+}
+
+/** Writes the accepted ops' result, numbers them and tells the listeners. Under the lock. */
+async function commit(id: string, state: State, value: SerializedProject, current: SerializedProject, scenes: TScene[], tab: string, accepted: TimelineOp[]) {
+	state.revision = await writeProject(id, {
+		...value,
+		scenes: scenesToStored(scenes),
+		metadata: { ...value.metadata, duration: getProjectDurationFromScenes({ scenes }), updatedAt: now() },
+	}, current);
+	state.scenes = scenes;
+	state.seq += 1;
+	remember(state);
+	await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: state.revision }));
+	await appendEvent(id, state, { seq: state.seq, at: now(), tab, ops: accepted });
+}
+
+export type MergedSave =
+	| { revision: string; seq: number; refused: (RefusedOp & { op: TimelineOp })[]; missed: SyncEvent[]; wrote: boolean }
+	| { reload: true; revision: string | null };
+
+/**
+ * A tab's whole-project save, made from the timeline after event `base`: its timeline changes are the
+ * diff from that timeline, applied to the stored one with the usual checks, so changes other tabs made
+ * meanwhile stay. Other fields of the project (settings, name) are taken from the save. When the base
+ * is no longer known (too old, or before a reset) the tab reloads. The caller holds the project lock.
+ */
+export async function mergeSaveLocked(id: string, { base, tab, value, current }: {
+	base: number; tab: string; value: SerializedProject; current: SerializedProject | null;
+}): Promise<MergedSave> {
+	const loaded = await load(id, current);
+	if (!loaded) return { reload: true, revision: null };
+	const { project, state } = loaded;
+	const from = state.history.get(base);
+	if (!from) return { reload: true, revision: state.revision };
+	const ops = diffScenes(from, scenesFromStored(value.scenes));
+	const { scenes, accepted, refused } = applyEach(state.scenes, ops);
+	const withRefused = refused.map((entry) => ({ ...entry, op: ops[entry.index] }));
+	const fields = (entry: SerializedProject) => {
+		const { scenes: _scenes, metadata, ...rest } = entry;
+		const { updatedAt: _updated, duration: _duration, thumbnail: _thumbnail, ...meta } = metadata ?? ({} as SerializedProject["metadata"]);
+		return { ...rest, metadata: meta };
+	};
+	const fieldsChanged = !sameValue(fields(value), fields(project));
+	// Other tabs' events the save was not based on: the tab applies them with the answer, so it can count
+	// this save's number at once (its next save then does not come from before its own changes).
+	const missed = () => state.recent.filter((event) => event.seq > base && !("tab" in event && event.tab === tab));
+	if (!accepted.length && !fieldsChanged) return { revision: state.revision, seq: state.seq, refused: withRefused, missed: missed(), wrote: false };
+	if (accepted.length) {
+		await commit(id, state, value, project, scenes, tab, accepted);
+	} else {
+		state.revision = await writeProject(id, { ...value, scenes: project.scenes, metadata: { ...value.metadata, duration: project.metadata.duration } }, project);
+		await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: state.revision }));
+	}
+	return { revision: state.revision, seq: state.seq, refused: withRefused, missed: missed(), wrote: true };
 }
 
 /** The number of the last event of the project (0 when it has none), for a tab that opens it. */
@@ -107,30 +202,9 @@ export async function postOps(id: string, { tab, ops }: { tab: string; ops: Time
 		const loaded = await load(id);
 		if (!loaded) return null;
 		const { project, state } = loaded;
-		const refused: RefusedOp[] = [];
-		const accepted: TimelineOp[] = [];
-		let scenes = state.scenes;
-		ops.forEach((op, index) => {
-			if (!isSyncedOp(op)) return;
-			const result = applyOps(scenes, [op]);
-			if (result.conflicts.length) {
-				refused.push({ index, reason: result.conflicts[0].reason, current: currentValue(scenes, op) });
-				return;
-			}
-			scenes = result.scenes;
-			accepted.push(op);
-		});
+		const { scenes, accepted, refused } = applyEach(state.scenes, ops);
 		if (!accepted.length) return { seq: state.seq, refused };
-		const value: SerializedProject = {
-			...project,
-			scenes: scenesToStored(scenes),
-			metadata: { ...project.metadata, duration: getProjectDurationFromScenes({ scenes }), updatedAt: now() },
-		};
-		state.revision = await writeProject(id, value, project);
-		state.scenes = scenes;
-		state.seq += 1;
-		await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: state.revision }));
-		await appendEvent(id, state, { seq: state.seq, at: now(), tab, ops: accepted });
+		await commit(id, state, project, project, scenes, tab, accepted);
 		return { seq: state.seq, refused };
 	});
 }

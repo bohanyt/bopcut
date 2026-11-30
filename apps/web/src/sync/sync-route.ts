@@ -1,11 +1,12 @@
 // HTTP side of live sync (see op-log-server.ts), for the editor on the same machine:
-// GET  /api/sync/<projectId>/head             {seq}: the number of the project's last event
+// GET  /api/sync/<projectId>/head             {seq, enabled}: the number of the project's last event, and
+//                                             whether tabs sync (BOPENCUT_LIVE_SYNC=1)
 // GET  /api/sync/<projectId>/events?after=N   server-sent events: the events after N, then each new one
 //                                             (`event: reload` when the log no longer reaches back to N)
 // POST /api/sync/<projectId>/ops              {tab, ops} -> {seq, refused}
 import { isForeignOrigin } from "@/agent/origin";
 import { decodeSyncJson, encodeSyncJson, type TimelineOp } from "./ops";
-import { eventsAfter, listen, postOps, syncHead, type SyncEvent } from "./op-log-server";
+import { eventsAfter, listen, liveSyncEnabled, postOps, syncHead, type SyncEvent } from "./op-log-server";
 
 const PROJECT_ID = /^[\w-]{1,128}$/;
 const TAB = /^[\w-]{1,64}$/;
@@ -21,7 +22,7 @@ export async function handleSync(req: Request, slug: string[]): Promise<Response
 	if (!projectId || !PROJECT_ID.test(projectId) || slug.length !== 2) return json({ error: "Not found" }, 404);
 	if (req.method === "GET" && action === "head") {
 		const seq = await syncHead(projectId);
-		return seq === null ? json({ error: "No such project" }, 404) : json({ seq });
+		return seq === null ? json({ error: "No such project" }, 404) : json({ seq, enabled: liveSyncEnabled() });
 	}
 	if (req.method === "GET" && action === "events") return events(req, projectId);
 	if (req.method === "POST" && action === "ops") {
