@@ -20,7 +20,6 @@ import { useRouter } from "next/navigation";
 import { FaGithub } from "react-icons/fa6";
 import { ExportButton } from "./export-button";
 import { AiIndicator } from "@/agent/components/ai-indicator";
-import { FeedbackPopover } from "@/feedback/components/feedback-popover";
 import { ThemeToggle } from "../theme-toggle";
 import { DEFAULT_LOGO_URL } from "@/site/brand";
 import { SOCIAL_LINKS } from "@/site/social";
@@ -44,7 +43,6 @@ export function EditorHeader() {
 			<nav className="flex shrink-0 items-center gap-1 sm:gap-2">
 				<AiIndicator />
 				<PreviewLayoutToggle />
-				<FeedbackPopover />
 				<ExportButton />
 				<LanguageSwitch />
 				<ThemeToggle />
@@ -60,18 +58,19 @@ function PreviewLayoutToggle() {
 	const isExportRunning = useEditor((editor) => editor.renderer.isExportRunning());
 	const isPreviewRight = layout === "preview-right";
 
+	// A layout changed now and then: an icon button with its name as a tooltip, not a wide text button.
 	return (
 		<Button
-			variant={isPreviewRight ? "secondary" : "outline"}
-			size="sm"
+			variant={isPreviewRight ? "secondary" : "ghost"}
+			size="icon"
+			className="size-8"
 			aria-pressed={isPreviewRight}
 			aria-label={t("editor.previewRight")}
 			disabled={isExportRunning}
-			title={isExportRunning ? t("editor.changeLayoutAfterExport") : undefined}
+			title={isExportRunning ? t("editor.changeLayoutAfterExport") : t("editor.previewRight")}
 			onClick={() => setLayout(isPreviewRight ? "classic" : "preview-right")}
 		>
-			<PanelRight className="sm:hidden" />
-			<span className="hidden sm:inline">{t("editor.previewRight")}</span>
+			<PanelRight />
 		</Button>
 	);
 }
