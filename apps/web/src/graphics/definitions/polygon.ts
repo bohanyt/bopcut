@@ -41,6 +41,7 @@ const POLYGON_PARAMS: ParamDefinition<keyof PolygonParams & string>[] = [
 		step: 1,
 		shortLabel: "W",
 		group: "stroke",
+		slider: { max: 32, curve: "quadratic" },
 	},
 	STROKE_ALIGN_PARAM,
 	{
@@ -62,6 +63,7 @@ const POLYGON_PARAMS: ParamDefinition<keyof PolygonParams & string>[] = [
 		max: 50,
 		step: 1,
 		shortLabel: "R",
+		slider: {},
 	},
 ];
 

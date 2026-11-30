@@ -136,6 +136,7 @@ const visualElementParams: ElementParamDefinition[] = [
 		min: -360,
 		max: 360,
 		step: 1,
+		slider: { min: -180, max: 180, detent: 0 },
 	},
 	{
 		key: "shake.intensity",
@@ -145,6 +146,7 @@ const visualElementParams: ElementParamDefinition[] = [
 		min: 0,
 		max: 400,
 		step: 0.5,
+		slider: { max: 60, curve: "quadratic" },
 	},
 	{
 		key: "shake.frequency",
@@ -155,6 +157,7 @@ const visualElementParams: ElementParamDefinition[] = [
 		max: 60,
 		step: 0.1,
 		keyframable: false,
+		slider: { min: 0.5, max: 30, curve: "quadratic" },
 	},
 	{
 		key: "shake.rotation",
@@ -165,6 +168,7 @@ const visualElementParams: ElementParamDefinition[] = [
 		max: 45,
 		step: 0.1,
 		keyframable: false,
+		slider: { max: 15, curve: "quadratic" },
 	},
 	{
 		key: "shake.seed",
@@ -184,6 +188,7 @@ const visualElementParams: ElementParamDefinition[] = [
 		min: 0,
 		max: 1,
 		step: 0.01,
+		slider: {},
 	},
 	{
 		key: "blendMode",
@@ -199,10 +204,10 @@ export const model3dParams: ElementParamDefinition[] = [
 	{ key: "rotationX", labelKey: "params.rotationX", type: "number", default: 0, min: -3600, max: 3600, step: 1 },
 	{ key: "rotationY", labelKey: "params.rotationY", type: "number", default: 0, min: -3600, max: 3600, step: 1 },
 	{ key: "rotationZ", labelKey: "params.rotationZ", type: "number", default: 0, min: -3600, max: 3600, step: 1 },
-	{ key: "modelScale", labelKey: "params.modelScale", type: "number", default: 1, min: 0.01, max: 10, step: 0.01 },
+	{ key: "modelScale", labelKey: "params.modelScale", type: "number", default: 1, min: 0.01, max: 10, step: 0.01, slider: { min: 0.1, max: 5, detent: 1, curve: "quadratic" } },
 	{ key: "cameraDistance", labelKey: "params.cameraDistance", type: "number", default: 3.5, min: 0.1, max: 50, step: 0.1 },
-	{ key: "cameraFov", labelKey: "params.cameraFov", type: "number", default: 45, min: 5, max: 150, step: 1 },
-	{ key: "lightIntensity", labelKey: "params.lightIntensity", type: "number", default: 2, min: 0, max: 10, step: 0.1 },
+	{ key: "cameraFov", labelKey: "params.cameraFov", type: "number", default: 45, min: 5, max: 150, step: 1, slider: { min: 15, max: 120, detent: 45 } },
+	{ key: "lightIntensity", labelKey: "params.lightIntensity", type: "number", default: 2, min: 0, max: 10, step: 0.1, slider: { detent: 2 } },
 	{ key: "lightX", labelKey: "params.lightX", type: "number", default: 3, min: -20, max: 20, step: 0.1 },
 	{ key: "lightY", labelKey: "params.lightY", type: "number", default: 4, min: -20, max: 20, step: 0.1 },
 	{ key: "lightZ", labelKey: "params.lightZ", type: "number", default: 5, min: -20, max: 20, step: 0.1 },
@@ -356,6 +361,7 @@ const textElementParams: ElementParamDefinition[] = [
 		min: 0,
 		max: 1,
 		step: 0.01,
+		slider: {},
 	},
 	{
 		key: "background.enabled",

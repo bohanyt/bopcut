@@ -40,6 +40,8 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { NumberField } from "@/components/ui/number-field";
+import { ParamSlider } from "@/components/editor/panels/properties/components/property-param-field";
+import { scrubPerPixel } from "@/params/slider-scale";
 import {
 	Select,
 	SelectContent,
@@ -877,14 +879,18 @@ function MaskNumberField({
 		onCommit,
 		onInvalid: () => timeline.discardPreview(),
 	});
+	// The value under a dragged slider thumb: the number beside it follows the drag.
+	const [sliding, setSliding] = useState<number | null>(null);
+	const name = label ?? t(param.labelKey);
+	const format = (next: number) => formatNumberForDisplay({ value: next, maxFractionDigits });
 
-	return (
+	const field = (
 		<NumberField
-			className={className}
+			className={param.slider ? undefined : className}
 			icon={icon}
-			aria-label={label ?? t(param.labelKey)}
-			value={draft.displayValue}
-			dragSensitivity="slow"
+			aria-label={name}
+			value={sliding !== null ? format(sliding) : draft.displayValue}
+			dragSensitivity={scrubPerPixel({ min, max, step })}
 			onFocus={draft.onFocus}
 			onChange={draft.onChange}
 			onBlur={draft.onBlur}
@@ -893,6 +899,28 @@ function MaskNumberField({
 			onScrubEnd={onCommit}
 			beginScrubGesture={timeline.beginPreviewGesture}
 		/>
+	);
+	if (!param.slider || max === undefined) return field;
+	const sliderMax = param.slider.max !== undefined ? Math.min(param.slider.max, max) : max;
+	return (
+		<div className={cn("flex items-center gap-2", className)}>
+			<ParamSlider
+				label={name}
+				scale={{ min: Math.max(min, param.slider.min ?? min), max: sliderMax, curve: param.slider.curve ?? "linear" }}
+				step={step}
+				value={displayValue}
+				detent={param.slider.detent}
+				format={format}
+				onSliding={setSliding}
+				onSlide={previewFromDisplay}
+				onCommit={onCommit}
+				onReset={() => {
+					onPreview(param.default);
+					onCommit();
+				}}
+			/>
+			<div className="w-24 shrink-0">{field}</div>
+		</div>
 	);
 }
 

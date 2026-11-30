@@ -61,6 +61,7 @@ export const textStyleParams: ParamDefinition[] = [
 		min: 0,
 		max: 1000,
 		step: 1,
+		slider: { max: 50, curve: "quadratic" },
 	},
 	{
 		key: "shadow.opacity",
@@ -70,6 +71,7 @@ export const textStyleParams: ParamDefinition[] = [
 		min: 0,
 		max: 1,
 		step: 0.01,
+		slider: {},
 	},
 	{
 		key: "caption.maxWidth",
@@ -123,6 +125,7 @@ export const textStyleParams: ParamDefinition[] = [
 		min: 1,
 		max: 3,
 		step: 0.01,
+		slider: { max: 2, detent: 1 },
 	},
 	{
 		key: "caption.reveal",
@@ -139,6 +142,7 @@ export const textStyleParams: ParamDefinition[] = [
 		min: 0,
 		max: 2,
 		step: 0.01,
+		slider: { max: 0.5 },
 	},
 	{
 		key: "caption.revealPop",
@@ -148,6 +152,7 @@ export const textStyleParams: ParamDefinition[] = [
 		min: 0.2,
 		max: 3,
 		step: 0.01,
+		slider: { min: 0.5, max: 2, detent: 1 },
 	},
 ];
 

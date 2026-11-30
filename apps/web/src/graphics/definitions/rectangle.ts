@@ -35,6 +35,7 @@ const RECTANGLE_PARAMS: ParamDefinition<keyof RectangleParams & string>[] = [
 		step: 1,
 		shortLabel: "W",
 		group: "stroke",
+		slider: { max: 32, curve: "quadratic" },
 	},
 	STROKE_ALIGN_PARAM,
 	{
@@ -46,6 +47,7 @@ const RECTANGLE_PARAMS: ParamDefinition<keyof RectangleParams & string>[] = [
 		max: 50,
 		step: 1,
 		shortLabel: "R",
+		slider: {},
 	},
 ];
 

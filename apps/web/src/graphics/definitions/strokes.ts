@@ -18,6 +18,7 @@ const common: ParamDefinition[] = [
 		max: 64,
 		step: 1,
 		group: "stroke",
+		slider: { max: 32, curve: "quadratic" },
 	},
 	{
 		key: "lineCap",
@@ -38,6 +39,7 @@ const common: ParamDefinition[] = [
 		min: 0,
 		max: 100,
 		step: 1,
+		slider: {},
 	},
 	{
 		key: "drawProgress",
@@ -48,6 +50,7 @@ const common: ParamDefinition[] = [
 		max: 1,
 		step: 0.01,
 		keyframable: true,
+		slider: {},
 	},
 ];
 

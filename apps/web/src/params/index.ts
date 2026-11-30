@@ -198,10 +198,12 @@ export interface NumberParamDefinition<TKey extends string = string>
 	/** How much one pixel of dragging the scrub handle changes the shown value (default 0.5). */
 	scrubPerPixel?: number;
 	/**
-	 * A slider under the field: `detent` is a value the thumb settles on when dragged near it, and
-	 * `halfOfClip` limits the slider to half the clip's length (fades).
+	 * A slider beside the field. `min`/`max` are the slider's comfortable range (typing still allows the
+	 * setting's whole range); `curve: "quadratic"` gives the low end most of the travel; `detent` is a
+	 * value the thumb settles on near it (marked on the track); `halfOfClip` limits it to half the
+	 * clip's length (fades).
 	 */
-	slider?: { detent?: number; halfOfClip?: boolean };
+	slider?: { min?: number; max?: number; detent?: number; halfOfClip?: boolean; curve?: "linear" | "quadratic" };
 }
 
 export interface BooleanParamDefinition<TKey extends string = string>

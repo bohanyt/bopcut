@@ -36,6 +36,7 @@ const STAR_PARAMS: ParamDefinition<keyof StarParams & string>[] = [
 		step: 1,
 		shortLabel: "W",
 		group: "stroke",
+		slider: { max: 32, curve: "quadratic" },
 	},
 	STROKE_ALIGN_PARAM,
 	{
@@ -57,6 +58,7 @@ const STAR_PARAMS: ParamDefinition<keyof StarParams & string>[] = [
 		max: 99,
 		step: 1,
 		shortLabel: "D",
+		slider: {},
 	},
 ];
 

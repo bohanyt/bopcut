@@ -34,6 +34,7 @@ const ELLIPSE_PARAMS: ParamDefinition<keyof EllipseParams & string>[] = [
 		step: 1,
 		shortLabel: "W",
 		group: "stroke",
+		slider: { max: 32, curve: "quadratic" },
 	},
 	STROKE_ALIGN_PARAM,
 ];

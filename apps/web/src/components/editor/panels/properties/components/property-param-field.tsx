@@ -28,6 +28,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { usePropertyDraft } from "../hooks/use-property-draft";
+import { fromSliderPosition, scrubPerPixel, settleOnDetent, SLIDER_POSITIONS, toSliderPosition, type SliderScale } from "@/params/slider-scale";
 import { KeyframeToggle } from "./keyframe-toggle";
 import { Textarea } from "@/components/ui/textarea";
 import { useEditor } from "@/editor/use-editor";
@@ -262,6 +263,8 @@ function NumberParamField({
 	const { timeline } = useEditor();
 	const { min, step, displayMultiplier = 1 } = param;
 	const slider = param.slider;
+	// The value under a dragged slider thumb: the number beside it follows the drag.
+	const [sliding, setSliding] = useState<number | null>(null);
 	// A fade is at most half the clip, whether it is typed, dragged or slid.
 	const max = slider?.halfOfClip && clipSeconds
 		? Math.max(min + step, Math.min(param.max ?? Infinity, (clipSeconds / 2) * displayMultiplier))
@@ -302,13 +305,12 @@ function NumberParamField({
 		onCommit();
 	};
 
-	const sliderMax = max;
 	const field = (
 		<NumberField
 			icon={param.shortLabel}
 			aria-label={label}
-			value={draft.displayValue}
-			dragSensitivity={param.scrubPerPixel ?? "slow"}
+			value={sliding !== null ? formatNumberForDisplay({ value: sliding, maxFractionDigits }) : draft.displayValue}
+			dragSensitivity={param.scrubPerPixel ?? scrubPerPixel({ min, max, step })}
 			isDefault={value === param.default}
 			onFocus={draft.onFocus}
 			onChange={draft.onChange}
@@ -320,68 +322,97 @@ function NumberParamField({
 			onReset={handleReset}
 		/>
 	);
+	const sliderMax = slider?.max !== undefined ? (max !== undefined ? Math.min(slider.max, max) : slider.max) : max;
 	if (!slider || sliderMax === undefined) return field;
+	// Slider and number share one row: the slider adds no height to the panel.
 	return (
-		<div className="flex flex-col gap-2">
-			{field}
+		<div className="flex items-center gap-2">
 			<ParamSlider
 				label={label}
-				min={min}
-				max={sliderMax}
+				scale={{ min: Math.max(min, slider.min ?? min), max: sliderMax, curve: slider.curve ?? "linear" }}
 				step={step}
 				value={displayValue}
 				detent={slider.detent}
+				format={(next) => formatNumberForDisplay({ value: next, maxFractionDigits })}
+				onSliding={setSliding}
 				onSlide={previewFromDisplay}
 				onCommit={onCommit}
 				onReset={handleReset}
 			/>
+			<div className="w-24 shrink-0">{field}</div>
 		</div>
 	);
 }
 
 /**
- * A slider for a number: one drag is one preview committed on release (one Undo step); near the
- * detent it settles on it, and a double-click resets the value.
+ * A slider for a number: one drag is one preview committed on release (one Undo step), and Escape
+ * during a drag drops it. Near the detent (marked on the track) it settles on it; a double-click
+ * resets the value. A linear slider works in the value's own units; a curved one in positions.
  */
-function ParamSlider({ label, min, max, step, value, detent, onSlide, onCommit, onReset }: {
-	label: string; min: number; max: number; step: number; value: number; detent?: number;
+export function ParamSlider({ label, scale, step, value, detent, format, onSliding, onSlide, onCommit, onReset }: {
+	label: string; scale: SliderScale; step: number; value: number; detent?: number;
+	format: (value: number) => string;
+	onSliding: (value: number | null) => void;
 	onSlide: (value: number) => void; onCommit: () => void; onReset: () => void;
 }) {
 	const { timeline } = useEditor();
 	const gesture = useRef<PreviewGesture | null>(null);
 	// The panel shows the saved value while a drag previews: the slider keeps its own until release,
 	// so it moves under the pointer and reports the change on release.
-	const [sliding, setSliding] = useState<number | null>(null);
-	const settle = (next: number) => (detent !== undefined && Math.abs(next - detent) <= (max - min) * 0.02 ? detent : next);
+	const [sliding, setSlidingValue] = useState<number | null>(null);
+	const setSliding = (next: number | null) => {
+		setSlidingValue(next);
+		onSliding(next);
+	};
+	const curved = scale.curve !== "linear";
+	const shown = sliding ?? value;
+	const toSlider = (next: number) => curved ? toSliderPosition(next, scale) : Math.max(scale.min, Math.min(scale.max, next));
+	const fromSlider = (position: number) => curved ? fromSliderPosition(position, scale) : position;
 	const end = () => {
 		gesture.current?.finish();
 		gesture.current = null;
 		setSliding(null);
 	};
+	const detentAt = detent !== undefined && detent > scale.min && detent < scale.max
+		? (curved ? toSliderPosition(detent, scale) / SLIDER_POSITIONS : (detent - scale.min) / (scale.max - scale.min)) * 100
+		: null;
 	return (
-		<Slider
-			aria-label={label}
-			min={min}
-			max={max}
-			step={step}
-			value={[Math.max(min, Math.min(max, sliding ?? value))]}
-			onPointerDown={() => {
-				gesture.current?.finish();
-				gesture.current = timeline.beginPreviewGesture(() => {
-					gesture.current = null;
-					setSliding(null);
-				});
+		<div
+			className="relative min-w-0 flex-1"
+			onKeyDown={(event) => {
+				if (event.key !== "Escape" || !gesture.current) return;
+				event.stopPropagation();
+				gesture.current.cancel();
 			}}
-			onValueChange={([next]) => {
-				const settled = settle(next);
-				setSliding(settled);
-				onSlide(settled);
-			}}
-			onValueCommit={() => {
-				onCommit();
-				end();
-			}}
-			onDoubleClick={onReset}
-		/>
+		>
+			{detentAt !== null && (
+				<span aria-hidden="true" className="bg-muted-foreground/60 pointer-events-none absolute top-1/2 h-2.5 w-px -translate-y-1/2" style={{ left: `${detentAt}%` }} />
+			)}
+			<Slider
+				aria-label={label}
+				min={curved ? 0 : scale.min}
+				max={curved ? SLIDER_POSITIONS : scale.max}
+				step={curved ? 1 : step}
+				value={[toSlider(shown)]}
+				valueText={curved ? format(shown) : undefined}
+				onPointerDown={() => {
+					gesture.current?.finish();
+					gesture.current = timeline.beginPreviewGesture(() => {
+						gesture.current = null;
+						setSliding(null);
+					});
+				}}
+				onValueChange={([next]) => {
+					const settled = settleOnDetent(fromSlider(next), detent, scale);
+					setSliding(settled);
+					onSlide(settled);
+				}}
+				onValueCommit={() => {
+					onCommit();
+					end();
+				}}
+				onDoubleClick={onReset}
+			/>
+		</div>
 	);
 }
