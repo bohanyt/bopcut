@@ -8,6 +8,7 @@ import { useFocusLock } from "@/hooks/use-focus-lock";
 import { Button } from "@/components/ui/button";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowTurnBackwardIcon } from "@hugeicons/core-free-icons";
+import { ChevronsLeftRight } from "lucide-react";
 import { startPointerScrub } from "./pointer-scrub";
 import { finishFocusedField } from "@/utils/browser";
 
@@ -171,7 +172,9 @@ function NumberField({
 		allowSelector: "input, textarea, [contenteditable]",
 	});
 
-	const canScrub = Boolean(icon && onScrub);
+	// A field that can be scrubbed always shows a handle: its short label, or a plain arrows mark.
+	const handle = icon ?? (onScrub ? <ChevronsLeftRight /> : null);
+	const canScrub = Boolean(handle && onScrub);
 	useLayoutEffect(() => () => cancelScrub.current?.(), [
 		canScrub,
 		disabled,
@@ -259,7 +262,7 @@ function NumberField({
 				className,
 			)}
 		>
-			{icon &&
+			{handle &&
 				(canScrub ? (
 					<button
 						type="button"
@@ -269,17 +272,17 @@ function NumberField({
 						onMouseDown={(event) => event.preventDefault()}
 						onPointerDown={handleIconPointerDown}
 					>
-						{icon}
+						{handle}
 					</button>
 				) : (
 					<span className="text-muted-foreground [&_svg]:size-3.5! shrink-0 select-none pl-2.5 text-sm leading-none">
-						{icon}
+						{handle}
 					</span>
 				))}
 			<span
 				className={cn(
 					"relative flex flex-1 min-w-0 items-center",
-					icon ? "px-1.5" : "pl-2.5",
+					handle ? "px-1.5" : "pl-2.5",
 					onReset ? "pr-0" : "pr-2.5",
 				)}
 			>
