@@ -9,6 +9,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import { ImportProgress, MediaDragOverlay } from "@/components/editor/panels/assets/drag-overlay";
 import { FromUrlDialog } from "@/components/editor/panels/assets/from-url-dialog";
+import { WebImageSearch } from "@/media/web-image-search";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -223,6 +224,7 @@ export function MediaView() {
 				contentClassName="h-full"
 				{...dragProps}
 			>
+				<WebImageSearch />
 				{isDragOver || filteredMediaItems.length === 0 ? (
 					<MediaDragOverlay
 						isVisible={true}
