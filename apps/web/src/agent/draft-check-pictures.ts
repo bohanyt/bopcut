@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { getEffectiveRateAt } from "@/retime/resolve";
 import { runBackgroundProcess, withToolScratch } from "@/retrieval/process";
@@ -25,6 +25,12 @@ export type PictureFinding = {
 	frames?: number; seconds?: number; uses?: number;
 };
 type Finding = { finding: PictureFinding; images: Uint8Array[] };
+type Source = { file: string; key: string; size: number; mtimeMs: number };
+/**
+ * Shots decoded at once: each FFmpeg runs on one thread, so a few run side by side on half the cores
+ * (at most four, so a laptop stays usable and memory stays small).
+ */
+export const PICTURE_WORKERS = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
 export type PictureReport = {
 	findings: PictureFinding[]; settings: PictureOptions; shots: number; sampled: number; skipped: number;
 	limited: number; incompleteWindows: number; omittedEvents: number; evidenceOmitted: number; timedOut: boolean;
@@ -66,7 +72,8 @@ async function mediaFingerprint(file: string, signal: AbortSignal) {
 async function decodeWindow(file: string, start: number, length: number, temp: string, root: string,
 	signal: AbortSignal, still: boolean) {
 	const [exe, ...defaults] = toolsFromEnv().ffmpeg;
-	const raw = path.join(temp, "sample.rgb");
+	// Its own file: several windows decode at once.
+	const raw = path.join(temp, `sample-${randomUUID()}.rgb`);
 	const args = [...defaults, "-hide_banner", "-nostdin", "-v", "error", "-y", "-threads", "1",
 		"-protocol_whitelist", "file", "-format_whitelist", allowedFormats,
 		...(still ? [] : ["-ss", String(start), "-t", String(length)]), "-i", file,
@@ -87,6 +94,7 @@ async function decodeWindow(file: string, start: number, length: number, temp: s
 	const timeBase = rows.find(row => row.startsWith("#tb 0:"))?.match(/(\d+)\/(\d+)/);
 	const unit = timeBase ? Number(timeBase[1]) / Number(timeBase[2]) : 0;
 	const bytes = await fs.readFile(raw);
+	await fs.rm(raw, { force: true });
 	const stamps = rows.filter(row => /^0,/.test(row)).map(row => row.split(","));
 	if (!unit || bytes.length !== stamps.length * pictureBytes) return { frames: [], capped: false };
 	const frames = stamps.map(([, , pts], index): PictureFrame => ({
@@ -244,54 +252,103 @@ export async function inspectDraftPictures({ root, scenes, media, directory, fro
 	const sampled: SampledShot[] = [];
 	const missing = (shot: Shot) => findings.push({ finding: { kind: "missing-picture-media", from: shot.clip.from,
 		to: shot.clip.to, clips: [shot.clip] }, images: [] });
-	const files = new Map<string, { file: string; key: string; size: number; mtimeMs: number } | undefined>();
-	const cache = new Map<string, Scan>();
+	// One fingerprint per source and one decode per source range, shared by the shots that need them.
+	const sources = new Map<string, Promise<Source | undefined>>();
+	const inputs = new Map<string, string>();
+	/** Finished reads by content and range: identical files share them. */
+	const done = new Map<string, Scan>();
+	/** Reads in flight, by file and range: a read of another file's copy is never waited on. */
+	const reading = new Map<string, Promise<Scan>>();
+	const sourceOf = (id: string) => {
+		let found = sources.get(id);
+		if (!found) {
+			const pending: Promise<Source | undefined> = (async () => {
+				const asset = assets.get(id);
+				const input = (asset && await mediaFile(directory, asset)) ?? undefined;
+				if (!input) return undefined;
+				inputs.set(id, input);
+				return { file: input, ...await mediaFingerprint(input, scanSignal) };
+			})();
+			found = pending;
+			sources.set(id, pending);
+			pending.catch(() => { if (sources.get(id) === pending) sources.delete(id); });
+		}
+		return found;
+	};
+	type Result = Scan | "missing" | undefined;
+	const limit = Math.min(shots.length, options.limit);
+	const results: Result[] = new Array(limit);
 	await withToolScratch(signal, path.dirname(directory), async (temp) => {
-		for (const shot of shots.slice(0, options.limit)) {
-			if (scanSignal.aborted) break;
+		const inspect = async (shot: Shot, retried = false): Promise<Result> => {
 			const id = shot.clip.mediaId;
-			let input = files.get(id)?.file;
-			try {
-				if (!files.has(id)) {
-					const asset = assets.get(id);
-					input = (asset && await mediaFile(directory, asset)) ?? undefined;
-					files.set(id, input ? { file: input, ...await mediaFingerprint(input, scanSignal) } : undefined);
-				}
-				const source = files.get(id);
-				if (!source) { missing(shot); continue; }
-				const key = JSON.stringify([source.key, shot.still, shot.still ? 0 : shot.from, shot.still ? 0 : shot.to, shot.rate]);
-				const scan = cache.get(key) ?? await scanShot(shot, source.file, temp, path.dirname(directory), options, scanSignal);
-				const after = await fs.stat(source.file);
-				if (after.size !== source.size || after.mtimeMs !== source.mtimeMs) {
-					// The file changed while it was read: later shots fingerprint and decode it again.
-					files.delete(id);
-					continue;
-				}
-				cache.set(key, scan);
-				if (scan.incomplete) report.incompleteWindows++;
-				report.omittedEvents += scan.omittedEvents;
-				if (scan.samples.length === sampleFractions.length) {
-					sampled.push({ shot, scan, features: scan.samples.map(pictureFeature) });
-				}
-				for (const event of scan.events) {
-					const from = rounded(shot.clip.from + (event.from - shot.from) / shot.rate);
-					const to = rounded(shot.clip.from + (event.to - shot.from) / shot.rate);
-					findings.push({ finding: { kind: event.kind, from, to, clips: [shot.clip], frames: event.frames,
-						rms: rounded(event.distance), seconds: rounded(to - from) }, images: [event.frame.rgb] });
-				}
-			} catch (error) {
-				if (scanSignal.aborted) break;
-				if (error instanceof MissingFfmpeg) {
-					report.missingFfmpeg = true;
-					break;
-				}
-				if (input && await fs.stat(input).then(() => false, isMissing)) {
-					files.set(id, undefined);
-					missing(shot);
+			const fingerprint = sourceOf(id);
+			const source = await fingerprint;
+			if (!source) return "missing";
+			const key = JSON.stringify([source.key, shot.still, shot.still ? 0 : shot.from, shot.still ? 0 : shot.to, shot.rate]);
+			const cached = done.get(key);
+			if (cached) return cached;
+			const readKey = JSON.stringify([source.file, key]);
+			let scanning = reading.get(readKey);
+			if (!scanning) {
+				const pending = scanShot(shot, source.file, temp, path.dirname(directory), options, scanSignal);
+				scanning = pending;
+				reading.set(readKey, pending);
+				const forget = () => { if (reading.get(readKey) === pending) reading.delete(readKey); };
+				pending.then(forget, forget);
+			}
+			const scan = await scanning;
+			const after = await fs.stat(source.file);
+			if (after.size !== source.size || after.mtimeMs !== source.mtimeMs) {
+				// The file changed while it was read: forget that fingerprint, and read the new file once.
+				if (sources.get(id) === fingerprint) sources.delete(id);
+				return retried ? undefined : inspect(shot, true);
+			}
+			done.set(key, scan);
+			return scan;
+		};
+		let next = 0;
+		let stopped = false;
+		const worker = async () => {
+			while (!stopped && !scanSignal.aborted) {
+				const index = next++;
+				if (index >= limit) return;
+				const shot = shots[index];
+				try {
+					results[index] = await inspect(shot);
+				} catch (error) {
+					if (scanSignal.aborted) return;
+					if (error instanceof MissingFfmpeg) {
+						report.missingFfmpeg = true;
+						stopped = true;
+						return;
+					}
+					const input = inputs.get(shot.clip.mediaId);
+					if (input && await fs.stat(input).then(() => false, isMissing)) {
+						sources.set(shot.clip.mediaId, Promise.resolve(undefined));
+						results[index] = "missing";
+					}
 				}
 			}
-		}
+		};
+		await Promise.all(Array.from({ length: Math.min(PICTURE_WORKERS, limit) }, worker));
 	});
+	// In shot order, as when the shots were read one after another.
+	for (const [index, result] of results.entries()) {
+		const shot = shots[index];
+		if (result === "missing") { missing(shot); continue; }
+		if (!result) continue;
+		if (result.incomplete) report.incompleteWindows++;
+		report.omittedEvents += result.omittedEvents;
+		if (result.samples.length === sampleFractions.length) {
+			sampled.push({ shot, scan: result, features: result.samples.map(pictureFeature) });
+		}
+		for (const event of result.events) {
+			const from = rounded(shot.clip.from + (event.from - shot.from) / shot.rate);
+			const to = rounded(shot.clip.from + (event.to - shot.from) / shot.rate);
+			findings.push({ finding: { kind: event.kind, from, to, clips: [shot.clip], frames: event.frames,
+				rms: rounded(event.distance), seconds: rounded(to - from) }, images: [event.frame.rgb] });
+		}
+	}
 	signal.throwIfAborted();
 	report.timedOut = timeout.aborted;
 	report.sampled = sampled.length;
