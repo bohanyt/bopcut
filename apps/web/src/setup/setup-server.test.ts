@@ -33,12 +33,12 @@ describe("the Setup checklist's checks", () => {
 	});
 
 	test("an AI app that talked over MCP shows as connected, with what it did last per project", async () => {
-		noteMcpClient({ name: "claude-code", title: "Claude Code", version: "2.1" }, 1000);
+		noteMcpClient({ name: "agent-app", title: "Agent App", version: "2.1" }, 1000);
 		noteMcpCall("read_timeline", "p1", 4000);
 		noteMcpCall("list_projects", undefined, 5000);
 		const status = await setupStatus({ env: {}, run: run({}) });
-		expect(status.ai).toMatchObject({ connected: true, client: { name: "Claude Code", version: "2.1" }, lastAt: 5000 });
-		expect(projectActivity("p1")).toEqual({ client: { name: "Claude Code", version: "2.1" }, tool: "read_timeline", at: 4000 });
+		expect(status.ai).toMatchObject({ connected: true, client: { name: "Agent App", version: "2.1" }, lastAt: 5000 });
+		expect(projectActivity("p1")).toEqual({ client: { name: "Agent App", version: "2.1" }, tool: "read_timeline", at: 4000 });
 		expect(projectActivity("p2")).toBeNull();
 	});
 

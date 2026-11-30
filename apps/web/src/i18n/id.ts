@@ -936,7 +936,7 @@ export const id = {
 	"setup.ai": "AI kamu",
 	"setup.aiConnected": "{client} terhubung, terakhir terdengar {ago}.",
 	"setup.aiUnnamed": "Aplikasi AI",
-	"setup.aiMissing": "Belum terhubung. Tambahkan editor ini sebagai server MCP di aplikasi AI kamu (Claude Code, Codex, Cursor, Antigravity, Gemini CLI, T3 Code, …).",
+	"setup.aiMissing": "Belum terhubung. Tambahkan editor ini sebagai server MCP di aplikasi AI kamu: agen command line, editor kode dengan AI, atau aplikasi apa pun yang bisa MCP.",
 	"setup.aiAddress": "Alamat MCP:",
 	"setup.words": "Kata untuk take",
 	"setup.wordsOn": "Aktif: take yang direkam dapat timing per kata di latar belakang.",

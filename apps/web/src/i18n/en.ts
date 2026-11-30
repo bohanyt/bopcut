@@ -934,7 +934,7 @@ export const en = {
 	"setup.ai": "Your AI",
 	"setup.aiConnected": "{client} is connected, last heard {ago}.",
 	"setup.aiUnnamed": "An AI app",
-	"setup.aiMissing": "Not connected yet. Add this editor as an MCP server in your AI app (Claude Code, Codex, Cursor, Antigravity, Gemini CLI, T3 Code, …).",
+	"setup.aiMissing": "Not connected yet. Add this editor as an MCP server in your AI app: a command-line agent, an AI code editor, or any app that speaks MCP.",
 	"setup.aiAddress": "MCP address:",
 	"setup.words": "Words for takes",
 	"setup.wordsOn": "On: recorded takes get word timings in the background.",
