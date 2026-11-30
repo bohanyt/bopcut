@@ -12,7 +12,7 @@ import { type Brief, type BriefSource, type SourceKind, afterSave, emptyBrief, n
 const KIND_LABELS: Record<SourceKind, StaticMessageKey> = {
 	link: "brief.kindLink", file: "brief.kindFile", document: "brief.kindDocument", note: "brief.kindNote",
 };
-const ADDABLE: SourceKind[] = ["link", "document", "note"];
+const ADDABLE: SourceKind[] = ["link", "file", "document", "note"];
 const SAVE_DELAY_MS = 800;
 
 /**
@@ -22,6 +22,7 @@ const SAVE_DELAY_MS = 800;
 export function BriefView() {
 	const { t } = useI18n();
 	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
+	const media = useEditor((e) => e.media.getAssets());
 	const [brief, setBrief] = useState<Brief>(emptyBrief);
 	const [loaded, setLoaded] = useState(false);
 	const [status, setStatus] = useState<"idle" | "saving" | "saved" | "failed">("idle");
@@ -106,6 +107,11 @@ export function BriefView() {
 		};
 	}, [save]);
 
+	const chooseKind = (next: SourceKind) => {
+		setKind(next);
+		setValue("");
+	};
+
 	const add = () => {
 		if (!value.trim()) return;
 		const source: BriefSource = { id: newSourceId(), kind, value: value.trim(), ...(note.trim() && { note: note.trim() }), by: "person", addedAt: "" };
@@ -160,14 +166,30 @@ export function BriefView() {
 					))}
 				</ul>
 				<div className="flex flex-col gap-2 rounded border p-2">
-					<div className="flex gap-1" role="radiogroup" aria-label={t("brief.addKind")}>
+					<div className="flex flex-wrap gap-1" role="radiogroup" aria-label={t("brief.addKind")}>
 						{ADDABLE.map((entry) => (
-							<Button key={entry} type="button" role="radio" aria-checked={kind === entry} variant={kind === entry ? "secondary" : "ghost"} size="sm" className="h-7" onClick={() => setKind(entry)}>
+							<Button key={entry} type="button" role="radio" aria-checked={kind === entry} variant={kind === entry ? "secondary" : "ghost"} size="sm" className="h-7" onClick={() => chooseKind(entry)}>
 								{t(KIND_LABELS[entry])}
 							</Button>
 						))}
 					</div>
-					{kind === "document"
+					{kind === "file"
+						? media.length === 0
+							? <p className="text-muted-foreground text-sm">{t("brief.noMedia")}</p>
+							: (
+								<select
+									aria-label={t("brief.kindFile")}
+									className="bg-background h-8 rounded border px-2 text-sm"
+									value={value}
+									onChange={(event) => setValue(event.target.value)}
+								>
+									<option value="">{t("brief.chooseFile")}</option>
+									{media.filter((asset, index, all) => all.findIndex((other) => other.name === asset.name) === index).map((asset) => (
+										<option key={asset.id} value={asset.name}>{asset.name}</option>
+									))}
+								</select>
+							)
+						: kind === "document"
 						? <Textarea value={value} rows={4} placeholder={t("brief.documentPlaceholder")} onChange={(event) => setValue(event.target.value)} aria-label={t("brief.kindDocument")} />
 						: <Input value={value} placeholder={kind === "link" ? "https://…" : t("brief.notePlaceholder")} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") add(); }} aria-label={t(KIND_LABELS[kind])} />}
 					<Input value={note} placeholder={t("brief.remarkPlaceholder")} onChange={(event) => setNote(event.target.value)} aria-label={t("brief.remark")} />

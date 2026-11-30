@@ -65,10 +65,10 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "add_to_brief", title: "Add to the brief",
-		description: "Adds sources you found, or questions for the person, to the project's Brief. They show in the editor's Brief tab as yours. Each source: {kind: link | document | note, value, note?}; put a question in a note.",
+		description: "Adds sources you found, or questions for the person, to the project's Brief. They show in the editor's Brief tab as yours. Each source: {kind: link | file | document | note, value, note?}: a file is a media name in the project or a path; put a question in a note.",
 		inputSchema: { type: "object", properties: {
 			projectId,
-			sources: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", properties: { kind: { type: "string", enum: ["link", "document", "note"] }, value: { type: "string" }, note: { type: "string" } }, required: ["kind", "value"] } },
+			sources: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", properties: { kind: { type: "string", enum: ["link", "file", "document", "note"] }, value: { type: "string" }, note: { type: "string" } }, required: ["kind", "value"] } },
 		}, required: ["projectId", "sources"], additionalProperties: false },
 		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 	},

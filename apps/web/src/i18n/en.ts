@@ -933,6 +933,8 @@ export const en = {
 	"brief.notePlaceholder": "Something your AI should know or use",
 	"brief.remark": "Remark",
 	"brief.remarkPlaceholder": "Remark (optional), for example: only 12:30–14:00",
+	"brief.chooseFile": "Choose a file from this project's media",
+	"brief.noMedia": "This project has no media yet: import files in Media first.",
 	"brief.add": "Add source",
 	"connectAi.intro": "Your AI app works on the video through this editor's MCP server. Add it once, then ask your AI to work on a project.",
 	"connectAi.apps": "AI apps",

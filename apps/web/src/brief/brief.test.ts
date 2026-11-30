@@ -68,7 +68,7 @@ describe("the Brief on disk", () => {
 		const stale = await savePersonBrief(workspace, "p1", { goal: "Part 3, ninety seconds", sources: first.sources, base: first.updatedAt });
 		expect(stale.goal).toBe("Part 3, ninety seconds");
 		expect(stale.sources.map((entry) => entry.id)).toEqual(["s1", agentSource.id]);
-		expect(stale.sources[0].addedAt).toBe(first.updatedAt);
+		expect(stale.sources[0].addedAt).toBe(first.updatedAt as string);
 
 		// Once the tab has seen it, removing it removes it; the agent's badge stays on what is kept.
 		const removed = await savePersonBrief(workspace, "p1", { goal: stale.goal, sources: [stale.sources[1]], base: stale.updatedAt });
