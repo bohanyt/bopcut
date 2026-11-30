@@ -723,11 +723,16 @@ function TrackLabelsPanel({
 										}}
 									>
 										<div
-											className="flex shrink-0 items-center justify-end gap-2 px-3"
+											className="flex shrink-0 items-center gap-1.5 px-2"
 											style={{ height: `${baseHeight}px` }}
 										>
+											<TrackName
+												name={track.name}
+												onRename={(name) => editor.timeline.renameTrack({ trackId: track.id, name })}
+											/>
 											{canTrackHaveAudio(track) && (
 												<TrackToggleIcon
+													quietWhenOn
 													isOff={track.muted}
 													label={t("timeline.muteTrack")}
 													title={t(track.muted ? "timeline.unmuteTrack" : "timeline.muteTrack")}
@@ -744,6 +749,7 @@ function TrackLabelsPanel({
 											)}
 											{canTrackBeHidden(track) && (
 												<TrackToggleIcon
+													quietWhenOn
 													isOff={track.hidden}
 													label={t("timeline.hideTrack")}
 													title={t(track.hidden ? "timeline.showTrack" : "timeline.hideTrack")}
@@ -759,6 +765,7 @@ function TrackLabelsPanel({
 												/>
 											)}
 											<TrackToggleIcon
+												quietWhenOn
 												isOff={!!track.locked}
 												label={t("timeline.lockTrack")}
 												title={t(track.locked ? "timeline.unlockTrack" : "timeline.lockTrack")}
@@ -1008,13 +1015,64 @@ function TrackIcon({ track }: { track: TimelineTrack }) {
 	return <>{TRACK_ICONS[track.type]}</>;
 }
 
+/**
+ * A track's name in the track header: double-click (or Enter) to rename it, as one Undo step.
+ * Escape keeps the old name; an empty name is not taken.
+ */
+export function TrackName({ name, onRename }: { name: string; onRename: (name: string) => void }) {
+	const { t } = useI18n();
+	const [editing, setEditing] = useState<string | null>(null);
+	if (editing !== null) {
+		const finish = (keep: boolean) => {
+			if (keep && editing.trim() && editing.trim() !== name) onRename(editing);
+			setEditing(null);
+		};
+		return (
+			<input
+				autoFocus
+				aria-label={t("timeline.trackName")}
+				className="bg-background border-input min-w-0 flex-1 rounded-sm border px-1 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
+				value={editing}
+				maxLength={60}
+				onChange={(event) => setEditing(event.target.value)}
+				onKeyDown={(event) => {
+					event.stopPropagation();
+					if (event.key === "Enter") finish(true);
+					else if (event.key === "Escape") finish(false);
+				}}
+				onBlur={() => finish(true)}
+			/>
+		);
+	}
+	return (
+		<button
+			type="button"
+			title={`${name} · ${t("timeline.renameTrackHint")}`}
+			aria-label={t("timeline.renameTrack", { name })}
+			className="text-muted-foreground hover:text-foreground min-w-0 flex-1 truncate rounded-sm text-left text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
+			onDoubleClick={() => setEditing(name)}
+			onKeyDown={(event) => {
+				if (event.key === "Enter" || event.key === "F2") {
+					event.preventDefault();
+					setEditing(name);
+				}
+			}}
+		>
+			{name}
+		</button>
+	);
+}
+
 export function TrackToggleIcon({
 	isOff,
 	icons,
 	label,
 	title,
 	onClick,
+	quietWhenOn = false,
 }: {
+	/** Shown only on hover or keyboard focus of the track row while on; always shown while off (muted, hidden, locked). */
+	quietWhenOn?: boolean;
 	isOff: boolean;
 	icons: {
 		on: IconSvgElement;
@@ -1033,7 +1091,10 @@ export function TrackToggleIcon({
 			aria-label={label}
 			aria-pressed={isOff}
 			title={title}
-			className="relative flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm outline-none before:absolute before:-inset-1 before:content-[''] focus-visible:ring-2 focus-visible:ring-ring"
+			className={cn(
+				"relative flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm outline-none before:absolute before:-inset-1 before:content-[''] focus-visible:ring-2 focus-visible:ring-ring",
+				quietWhenOn && !isOff && "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100",
+			)}
 			onClick={onClick}
 		>
 			<HugeiconsIcon

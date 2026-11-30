@@ -3,6 +3,7 @@ import { lockedRefs } from "@/timeline/lock";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { toast } from "sonner";
 import { ToggleTrackLockCommand } from "@/commands/timeline/track/toggle-track-lock";
+import { RenameTrackCommand } from "@/commands/timeline/track/rename-track";
 import type { EditorCore } from "@/core";
 import { registerCanceller } from "@/editor/cancel-interaction";
 import { reconcileCaptionEdit } from "@/text/caption";
@@ -266,6 +267,11 @@ export class TimelineManager {
 
 	toggleTrackLock({ trackId }: { trackId: string }): void {
 		this.editor.command.execute({ command: new ToggleTrackLockCommand(trackId) });
+	}
+
+	/** Renames a track as one Undo step; an empty or unchanged name changes nothing. */
+	renameTrack({ trackId, name }: { trackId: string; name: string }): void {
+		this.editor.command.execute({ command: new RenameTrackCommand(trackId, name) });
 	}
 
 	/** Locks the clips (or unlocks them, with `locked: false`) as one Undo step. */

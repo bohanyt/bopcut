@@ -31,13 +31,7 @@ export function AssetsPanel() {
 		text: () => <TextView />,
 		stickers: () => <StickersView />,
 		effects: () => <EffectsView />,
-		transitions: () => (
-			<div className="text-muted-foreground p-4">{t("assets.transitionsComing")}</div>
-		),
 		captions: () => <Captions />,
-		adjustment: () => (
-			<div className="text-muted-foreground p-4">{t("assets.adjustmentComing")}</div>
-		),
 		settings: () => <SettingsView />,
 	};
 
