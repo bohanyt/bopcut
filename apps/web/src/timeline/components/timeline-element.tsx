@@ -306,6 +306,9 @@ interface TimelineElementProps {
 	isDropTarget?: boolean;
 }
 
+/** A clip narrower than this has no room for its keyframe-lanes button (the menu and U still work). */
+const KEYFRAME_TOGGLE_MIN_WIDTH_PX = 28;
+
 export const TimelineElement = memo(function TimelineElement({
 	element,
 	displayElement,
@@ -323,6 +326,7 @@ export const TimelineElement = memo(function TimelineElement({
 	isDropTarget = false,
 }: TimelineElementProps) {
 	const { t } = useI18n();
+	const toggleElementExpanded = useTimelineStore((s) => s.toggleElementExpanded);
 	// The note a check request opens keeps the focus when the menu closes.
 	const askedAgent = useRef(false);
 	const displayedStartTime = draggedStartTime ?? displayElement.startTime;
@@ -380,6 +384,31 @@ export const TimelineElement = memo(function TimelineElement({
 					?
 				</span>
 			)}
+			{elementKeyframes.length > 0 && elementWidth >= KEYFRAME_TOGGLE_MIN_WIDTH_PX ? (
+				// The keyframe lanes for touch and keyboard too (the menu needs a right click, U a selection).
+				<button
+					type="button"
+					data-keyframe-lanes={isExpanded ? "open" : "closed"}
+					aria-expanded={isExpanded}
+					aria-label={t(isExpanded ? "timeline.collapseKeyframes" : "timeline.expandKeyframes")}
+					title={t(isExpanded ? "timeline.collapseKeyframes" : "timeline.expandKeyframes")}
+					className={cn(
+						"absolute top-0.5 z-20 flex size-4 items-center justify-center rounded-sm bg-black/40 text-white hover:bg-black/60",
+						"focus-visible:ring-primary focus-visible:ring-1 focus-visible:outline-none pointer-coarse:size-8",
+						isExpanded && "bg-primary/80 hover:bg-primary",
+						element.groupId || element.locked || track.locked ? "right-5" : "right-1",
+					)}
+					// Pressing it never starts a clip drag or a box selection.
+					onPointerDown={(event) => event.stopPropagation()}
+					onMouseDown={(event) => event.stopPropagation()}
+					onClick={(event) => {
+						event.stopPropagation();
+						toggleElementExpanded(element.id);
+					}}
+				>
+					<HugeiconsIcon icon={KeyframeIcon} className="size-2.5" />
+				</button>
+			) : null}
 			{element.locked || track.locked ? (
 				<span
 					className="pointer-events-none absolute right-1 top-1 z-10 text-[10px] leading-none"
