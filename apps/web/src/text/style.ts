@@ -109,6 +109,7 @@ export const textStyleParams: ParamDefinition[] = [
 		labelKey: "text.activeColor",
 		type: "color",
 		default: "#ffff00",
+		dependencies: [{ param: "caption.activeEnabled", equals: true }],
 	},
 	{
 		key: "caption.activeEnabled",
@@ -126,6 +127,7 @@ export const textStyleParams: ParamDefinition[] = [
 		max: 3,
 		step: 0.01,
 		slider: { max: 2, detent: 1 },
+		dependencies: [{ param: "caption.activeEnabled", equals: true }],
 	},
 	{
 		key: "caption.reveal",
@@ -143,6 +145,7 @@ export const textStyleParams: ParamDefinition[] = [
 		max: 2,
 		step: 0.01,
 		slider: { max: 0.5 },
+		dependencies: [{ param: "caption.reveal", equals: true }],
 	},
 	{
 		key: "caption.revealPop",
@@ -153,6 +156,7 @@ export const textStyleParams: ParamDefinition[] = [
 		max: 3,
 		step: 0.01,
 		slider: { min: 0.5, max: 2, detent: 1 },
+		dependencies: [{ param: "caption.reveal", equals: true }],
 	},
 ];
 

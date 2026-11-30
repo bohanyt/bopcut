@@ -7,6 +7,7 @@ import { useEffect, useId, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Section, SectionContent, SectionHeader, SectionTitle } from "@/components/section";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import type { TextElement } from "@/timeline";
@@ -27,10 +28,16 @@ export function CaptionProperties({
 	element,
 	trackId,
 	presetsOnly = false,
+	part,
 }: {
 	element: TextElement;
 	trackId: string;
 	presetsOnly?: boolean;
+	/**
+	 * In the Text tab: "words" (timed words, right under the text) or "presets" (a folding section at
+	 * the end). Without it, presets and words together, as for several selected clips.
+	 */
+	part?: "words" | "presets";
 }) {
 	const { t } = useI18n();
 	const editor = useEditor();
@@ -113,9 +120,8 @@ export function CaptionProperties({
 		editor.timeline.updateElements({ updates });
 		toast.success(t("text.styleApplied", { count: updates.length }));
 	};
-	return (
-		<div className="space-y-3 border-b p-4">
-			<div className="text-sm font-medium">{t("text.presets")}</div>
+	const presetForm = (
+		<>
 			{/* A form: Enter in the name field saves too. */}
 			<form
 				className="flex gap-2"
@@ -157,8 +163,9 @@ export function CaptionProperties({
 					{t("text.applySelected")}
 				</Button>
 			</div>
-			{!presetsOnly &&
-				(element.caption ? (
+		</>
+	);
+	const words = (element.caption ? (
 					<>
 						<p className="text-muted-foreground text-xs">
 							{t("text.timingHint", { timings: element.caption.approximate
@@ -221,7 +228,25 @@ export function CaptionProperties({
 							}
 						/>
 					</div>
-				))}
+				));
+	if (part === "presets") {
+		return (
+			<Section sectionKey={`${element.id}:text-presets`} collapsible defaultOpen={false} className="border-t">
+				<SectionHeader>
+					<SectionTitle>{t("text.presets")}</SectionTitle>
+				</SectionHeader>
+				<SectionContent>
+					<div className="space-y-3">{presetForm}</div>
+				</SectionContent>
+			</Section>
+		);
+	}
+	if (part === "words") return <div className="space-y-3 border-b px-4 pb-4">{words}</div>;
+	return (
+		<div className="space-y-3 border-b p-4">
+			<div className="text-sm font-medium">{t("text.presets")}</div>
+			{presetForm}
+			{!presetsOnly && words}
 		</div>
 	);
 }
