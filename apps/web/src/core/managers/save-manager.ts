@@ -6,6 +6,8 @@ import { ProjectSaveConflict, SERVER_AWAY, type ProjectSaveRevision } from "@/se
 import { isTimelineGestureActive, subscribeTimelineGestures } from "@/timeline/gesture-state";
 import { toast } from "sonner";
 import { createElement } from "react";
+import { syncSaveHook } from "@/sync/save-hook";
+import { useOpenTabs } from "@/agent/open-tabs";
 
 type SaveManagerOptions = {
 	debounceMs?: number;
@@ -387,6 +389,18 @@ export class SaveSession {
 	}
 }
 
+/** The save delay while live sync shares this project with another open tab: they see the change sooner. */
+export const SHARED_SAVE_DELAY_MS = 250;
+
+/**
+ * How long autosave waits after an edit. Saves are what live sync hands to the other tabs, so while
+ * another tab has the project open (and the project syncs) they go out sooner; alone, edits are
+ * batched for the usual delay, so a single tab writes no more often than before.
+ */
+export function saveDelay({ base, syncing, tabs }: { base: number; syncing: boolean; tabs: number }): number {
+	return syncing && tabs > 1 ? Math.min(base, SHARED_SAVE_DELAY_MS) : base;
+}
+
 /**
  * Autosave. Every opened project gets its own SaveSession (see there); the manager routes edits to the
  * session of the project in the editor and keeps closed sessions until their last changes are on disk.
@@ -422,7 +436,11 @@ export class SaveManager {
 		this.retryDelaysMs = retryDelaysMs;
 		this.outageDelayMs = outageDelayMs;
 		this.host = {
-			debounceMs: () => this.debounceMs,
+			debounceMs: () => {
+				const projectId = this.editor.project.getActiveOrNull()?.metadata.id;
+				const syncing = !!projectId && syncSaveHook()?.headers(projectId) != null;
+				return saveDelay({ base: this.debounceMs, syncing, tabs: useOpenTabs.getState().count });
+			},
 			retryDelaysMs: () => this.retryDelaysMs,
 			outageDelayMs: () => this.outageDelayMs,
 			isRunning: () => this.running,
