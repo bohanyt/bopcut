@@ -3,7 +3,7 @@
 //                                             whether tabs sync (BOPENCUT_LIVE_SYNC=1)
 // GET  /api/sync/<projectId>/events?after=N   server-sent events: the events after N, then each new one
 //                                             (`event: reload` when the log no longer reaches back to N)
-// POST /api/sync/<projectId>/ops              {tab, ops} -> {seq, refused}
+// POST /api/sync/<projectId>/ops              {tab, ops, actor?: "agent", force?} -> {seq, refused}
 import { isForeignOrigin } from "@/agent/origin";
 import { decodeSyncJson, encodeSyncJson, type TimelineOp } from "./ops";
 import { eventsAfter, listen, liveSyncEnabled, postOps, syncHead, type SyncEvent } from "./op-log-server";
@@ -38,7 +38,8 @@ export async function handleSync(req: Request, slug: string[]): Promise<Response
 		if (typeof body?.tab !== "string" || !TAB.test(body.tab) || !Array.isArray(body.ops) || body.ops.some((op) => typeof (op as { op?: unknown })?.op !== "string")) {
 			return json({ error: "Invalid ops" }, 400);
 		}
-		const result = await postOps(projectId, { tab: body.tab, ops: body.ops as TimelineOp[] });
+		const actor = (body as { actor?: unknown }).actor === "agent" ? "agent" : "person";
+		const result = await postOps(projectId, { tab: body.tab, ops: body.ops as TimelineOp[], actor, force: (body as { force?: unknown }).force === true });
 		return result ? json(result) : json({ error: "No such project" }, 404);
 	}
 	return json({ error: "Not found" }, 404);

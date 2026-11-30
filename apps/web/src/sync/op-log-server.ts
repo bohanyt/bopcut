@@ -118,11 +118,16 @@ async function load(id: string, read?: SerializedProject | null): Promise<{ proj
 }
 
 /** Applies ops one by one to the stored timeline: the ones that still fit, and the refused ones. */
-function applyEach(scenes: TScene[], ops: TimelineOp[]): { scenes: TScene[]; accepted: TimelineOp[]; refused: RefusedOp[] } {
+function applyEach(scenes: TScene[], ops: TimelineOp[], guard?: (scenes: TScene[], op: TimelineOp) => string | null): { scenes: TScene[]; accepted: TimelineOp[]; refused: RefusedOp[] } {
 	const accepted: TimelineOp[] = [];
 	const refused: RefusedOp[] = [];
 	ops.forEach((op, index) => {
 		if (!isSyncedOp(op)) return;
+		const blocked = guard?.(scenes, op);
+		if (blocked) {
+			refused.push({ index, reason: blocked, current: currentValue(scenes, op) });
+			return;
+		}
 		const result = applyOps(scenes, [op]);
 		if (result.conflicts.length) {
 			refused.push({ index, reason: result.conflicts[0].reason, current: currentValue(scenes, op) });
@@ -197,16 +202,51 @@ export async function syncHead(id: string): Promise<number | null> {
  * Applies a tab's ops to the stored timeline. The accepted ones are written to the project file,
  * logged under the next number, and sent to every listener of the project (the sender included).
  */
-export async function postOps(id: string, { tab, ops }: { tab: string; ops: TimelineOp[] }): Promise<{ seq: number; refused: RefusedOp[] } | null> {
+export async function postOps(id: string, { tab, ops, actor = "person", force = false }: {
+	tab: string;
+	ops: TimelineOp[];
+	/** An agent's ops keep the person's edits: see `agentGuard`. */
+	actor?: "person" | "agent";
+	force?: boolean;
+}): Promise<{ seq: number; refused: RefusedOp[] } | null> {
 	return withProjectLock(id, async () => {
 		const loaded = await load(id);
 		if (!loaded) return null;
 		const { project, state } = loaded;
-		const { scenes, accepted, refused } = applyEach(state.scenes, ops);
+		const { scenes, accepted, refused } = applyEach(state.scenes, ops, actor === "agent" && !force ? agentGuard : undefined);
 		if (!accepted.length) return { seq: state.seq, refused };
 		await commit(id, state, project, project, scenes, tab, accepted);
 		return { seq: state.seq, refused };
 	});
+}
+
+/** The human-edit mark (`humanFields`) an element field belongs to. */
+function humanPathOf(field: string): string | null {
+	if (field === "startTime") return "start";
+	if (field === "duration" || field === "trimStart" || field === "retime" || field === "caption") return field;
+	if (field.startsWith("params.")) return field;
+	if (field === "animations") return "keyframes.";
+	return null;
+}
+
+/**
+ * As agent drafts do: on an element an agent made, a field the person changed (its `humanFields`) is
+ * theirs, and so is the track it sits on once they moved it. Elements the person made carry no marks.
+ */
+function agentGuard(scenes: TScene[], op: TimelineOp): string | null {
+	if (op.op !== "element.set" && op.op !== "element.move" && op.op !== "element.remove") return null;
+	const scene = scenes.find((entry) => entry.id === op.sceneId);
+	const trackId = op.op === "element.move" ? op.fromTrackId : op.trackId;
+	const track = scene && [...scene.tracks.overlay, scene.tracks.main, ...scene.tracks.audio].find((entry) => entry.id === trackId);
+	const element = track?.elements.find((entry) => entry.id === op.elementId);
+	if (!element?.agentId || !element.humanFields?.length) return null;
+	const marks = element.humanFields;
+	if (op.op === "element.move") return marks.includes("track") ? "the person moved this clip to its track; force:true when they agreed" : null;
+	if (op.op === "element.remove") return "the person changed this clip; force:true when they agreed";
+	const path = humanPathOf(op.field);
+	if (!path) return null;
+	const taken = path.endsWith(".") ? marks.some((mark) => mark.startsWith(path)) : marks.includes(path);
+	return taken ? `the person changed ${path.endsWith(".") ? "its keyframes" : path}; force:true when they agreed` : null;
 }
 
 /** What a refused `set` would have replaced, so the tab can show the stored value again. */
@@ -221,6 +261,14 @@ function currentValue(scenes: TScene[], op: TimelineOp): unknown {
 	const element = (track.elements as unknown as Record<string, unknown>[]).find((entry) => entry.id === op.elementId);
 	if (!element) return undefined;
 	return op.field.startsWith("params.") ? (element.params as Record<string, unknown> | undefined)?.[op.field.slice(7)] : element[op.field];
+}
+
+/** The stored timeline and the number of its last event, for an agent that writes ops based on it. */
+export async function syncSnapshot(id: string): Promise<{ seq: number; scenes: TScene[] } | null> {
+	return withProjectLock(id, async () => {
+		const loaded = await load(id);
+		return loaded ? { seq: loaded.state.seq, scenes: loaded.state.scenes } : null;
+	});
 }
 
 /** Events after `after`; null when the log no longer reaches back that far (the tab reloads instead). */
