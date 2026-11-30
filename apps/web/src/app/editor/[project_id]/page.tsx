@@ -17,7 +17,7 @@ import { EditorHeader } from "@/components/editor/editor-header";
 import { EditorProvider } from "@/components/providers/editor-provider";
 import { MigrationDialog } from "@/project/components/migration-dialog";
 import { rememberPlayhead } from "@/project/playhead-memory";
-import { usePanelStore } from "@/editor/panel-store";
+import { EDITING_TIMELINE_SIZE, usePanelStore } from "@/editor/panel-store";
 import { usePasteMedia } from "@/media/use-paste-media";
 import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { installAgentBridge } from "@/agent/bridge";
@@ -180,16 +180,23 @@ function EditorLayout() {
 
 function EditorWorkArea({ centerPreview }: { centerPreview?: ReactNode }) {
 	const { t } = useI18n();
-	const { panels, rightPanels, setPanels, setRightPanel } = usePanelStore.getState();
+	const { panels, rightPanels, editingTimeline, setPanels, setRightPanel, setEditingTimeline } = usePanelStore.getState();
 	const isClassic = centerPreview != null;
-	const timelineSize = isClassic ? panels.timeline : rightPanels.timeline;
+	// Editing projects keep their own (taller) timeline: other pipelines' layouts stay as they are.
+	const editing = useEditor((e) => e.project.getActiveOrNull()?.metadata.mode === "editing");
+	const layoutKey = isClassic ? "classic" : "right";
+	const timelineSize = editing
+		? editingTimeline[layoutKey] ?? EDITING_TIMELINE_SIZE
+		: isClassic ? panels.timeline : rightPanels.timeline;
 
 	return (
 		<ResizablePanelGroup
 			direction="vertical"
 			className="size-full gap-[0.18rem]"
 			onLayout={([mainContent, timeline]) => {
-				if (isClassic) {
+				if (editing) {
+					setEditingTimeline({ layout: layoutKey, size: timeline });
+				} else if (isClassic) {
 					setPanels({ mainContent, timeline });
 				} else {
 					setRightPanel({ panel: "timeline", size: timeline });
@@ -197,7 +204,7 @@ function EditorWorkArea({ centerPreview }: { centerPreview?: ReactNode }) {
 			}}
 		>
 			<ResizablePanel
-				defaultSize={isClassic ? panels.mainContent : 100 - timelineSize}
+				defaultSize={isClassic && !editing ? panels.mainContent : 100 - timelineSize}
 				minSize={30}
 				maxSize={isClassic ? 85 : 75}
 				className="min-h-0"

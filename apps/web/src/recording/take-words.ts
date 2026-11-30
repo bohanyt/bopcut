@@ -40,6 +40,10 @@ let queue: Promise<unknown> = Promise.resolve();
 let warned = false;
 
 /** Asked once per page: whether the server has a speech-to-text service set up. */
+export function wordsServiceAvailable(fetchImpl: typeof fetch = fetch): Promise<boolean> {
+	return isAvailable(fetchImpl);
+}
+
 function isAvailable(fetchImpl: typeof fetch): Promise<boolean> {
 	available ??= fetchImpl("/api/agent/words", { cache: "no-store" })
 		.then((response) => response.json())

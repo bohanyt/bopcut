@@ -1,0 +1,104 @@
+"use client";
+
+// Words for media the person brought in (recorded takes get theirs by themselves): a "Get words" item
+// on audio and video in the bin, and a hint for long recordings without words. Nothing is transcribed
+// unless the person asks.
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { useEditor } from "@/editor/use-editor";
+import { getBrowserTranslator } from "@/i18n/browser";
+import { useI18n } from "@/i18n/provider";
+import type { MediaAsset } from "@/media/types";
+import { requestTakeWords, type TakeWordsEditor, type TakeWordsStatus, useTakeWordsStatus, wordsServiceAvailable } from "@/recording/take-words";
+
+/** A recording this long without words gets the hint. */
+export const LONG_RECORDING_SECONDS = 5 * 60;
+const DISMISSED_KEY = "words-hint-dismissed";
+
+type WordsCandidate = Pick<MediaAsset, "id" | "name" | "type" | "words" | "hasAudio" | "duration">;
+
+/** Audio, or video with sound, that has no words and is not getting them now. */
+export function canGetWords(asset: WordsCandidate, status: TakeWordsStatus | undefined): boolean {
+	if (asset.type !== "audio" && !(asset.type === "video" && asset.hasAudio !== false)) return false;
+	return !asset.words?.length && status !== "transcribing";
+}
+
+/** The long recordings the hint is about. */
+export function longWithoutWords<T extends WordsCandidate>(assets: readonly T[], status: Record<string, TakeWordsStatus>): T[] {
+	return assets.filter((asset) => canGetWords(asset, status[asset.id]) && (asset.duration ?? 0) >= LONG_RECORDING_SECONDS);
+}
+
+/** Whether the speech-to-text service is set up on the editor's server (asked once per page). */
+export function useWordsAvailable(): boolean {
+	const [available, setAvailable] = useState(false);
+	useEffect(() => {
+		let alive = true;
+		void wordsServiceAvailable().then((value) => { if (alive) setAvailable(value); });
+		return () => { alive = false; };
+	}, []);
+	return available;
+}
+
+/** Asks for the words of each asset, one after another; says when each is ready. */
+export function getMediaWords(editor: TakeWordsEditor, assets: readonly Pick<MediaAsset, "id" | "name">[]) {
+	const projectId = editor.project.getActiveOrNull()?.metadata.id;
+	if (!projectId) return;
+	for (const asset of assets) {
+		void requestTakeWords(editor, { projectId, mediaId: asset.id, name: asset.name }).then(() => {
+			const done = editor.project.getActiveOrNull()?.metadata.id === projectId
+				&& editor.media.getAssets().find((entry) => entry.id === asset.id)?.words?.length;
+			if (done) toast.success(getBrowserTranslator()("assets.wordsReady", { name: asset.name }));
+		});
+	}
+}
+
+function readDismissed(): string[] {
+	try {
+		const value = JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? "[]");
+		return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+	} catch {
+		return [];
+	}
+}
+
+function dismiss(projectId: string) {
+	try {
+		localStorage.setItem(DISMISSED_KEY, JSON.stringify([...readDismissed().filter((id) => id !== projectId), projectId].slice(-200)));
+	} catch {
+		// Not kept: it shows again next time.
+	}
+}
+
+/** In the Media tab: long recordings without words, and what words give. Dismissed once per project. */
+export function WordsHint() {
+	const { t } = useI18n();
+	const editor = useEditor();
+	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
+	const assets = useEditor((e) => e.media.getAssets());
+	const status = useTakeWordsStatus();
+	const available = useWordsAvailable();
+	const [dismissed, setDismissed] = useState(() => (projectId ? readDismissed().includes(projectId) : false));
+	const long = longWithoutWords(assets, status);
+	if (!projectId || dismissed || long.length === 0) return null;
+	return (
+		<div role="note" data-words-hint className="bg-muted/50 mb-2 flex flex-col gap-1.5 rounded-md border p-2.5 text-xs">
+			<p className="font-medium">{long.length === 1 ? t("wordsHint.one", { name: long[0].name }) : t("wordsHint.many", { count: long.length })}</p>
+			<p className="text-muted-foreground">{t("wordsHint.why")} {available ? "" : t("wordsHint.setup")}</p>
+			<div className="flex flex-wrap gap-1.5">
+				{available ? (
+					<Button type="button" size="sm" className="h-7 text-xs" onClick={() => getMediaWords(editor, long)}>
+						{long.length === 1 ? t("assets.getWords") : t("assets.getWordsCount", { count: long.length })}
+					</Button>
+				) : (
+					<Button asChild size="sm" variant="outline" className="h-7 text-xs">
+						<a href="/?tab=accounts" target="_blank" rel="noreferrer">{t("wordsHint.openSetup")}</a>
+					</Button>
+				)}
+				<Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { dismiss(projectId); setDismissed(true); }}>
+					{t("wordsHint.dismiss")}
+				</Button>
+			</div>
+		</div>
+	);
+}
