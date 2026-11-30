@@ -1,12 +1,17 @@
 import type { TrackType } from "@/timeline";
 
+// Thin rows as in other editors, so a project with many layers fits on screen. Audio stays taller
+// for its waveform; a video clip with sound draws its waveform in a strip at the bottom of its row.
 export const TIMELINE_TRACK_HEIGHTS_PX: Record<TrackType, number> = {
-	video: 65,
+	video: 44,
 	text: 25,
 	audio: 50,
 	graphic: 25,
 	effect: 25,
 } as const;
+
+/** Height of the waveform strip at the bottom of a video clip that has sound. */
+export const VIDEO_WAVEFORM_STRIP_PX = 14;
 
 export const KEYFRAME_LANE_HEIGHT_PX = 20;
 export const KEYFRAME_DIAMOND_SIZE_PX = 14;
