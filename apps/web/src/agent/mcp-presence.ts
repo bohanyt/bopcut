@@ -6,8 +6,8 @@ export type McpClient = { name: string; version?: string };
 export type McpOutcome = "applied" | "notApplied";
 export type McpActivity = { client: McpClient | null; tool: string; at: number; outcome?: McpOutcome };
 
-/** The tools whose answer can confirm a change: a draft the editor answered, or timeline ops. */
-const CHANGE_TOOLS = new Set(["submit_draft", "get_draft_result", "apply_ops"]);
+/** The tools whose answer can confirm a change: a draft the editor answered, timeline ops, the script. */
+const CHANGE_TOOLS = new Set(["submit_draft", "get_draft_result", "apply_ops", "set_script"]);
 
 /**
  * Whether a change tool's answer confirms the change. A draft counts only once the editor answered it
@@ -17,6 +17,7 @@ export function mcpOutcome(tool: string, result: unknown): McpOutcome | undefine
 	if (!CHANGE_TOOLS.has(tool) || !result || typeof result !== "object") return undefined;
 	const value = (result as { structuredContent?: unknown }).structuredContent as Record<string, unknown> | undefined;
 	if (!value || typeof value !== "object") return undefined;
+	if (tool === "set_script") return typeof value.lines === "number" ? "applied" : undefined;
 	if (tool === "apply_ops") return typeof value.applied === "number" ? (value.applied > 0 ? "applied" : "notApplied") : undefined;
 	return value.answered === true ? (value.applied === true ? "applied" : "notApplied") : undefined;
 }

@@ -69,12 +69,12 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	expect((await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name));
 	expect(MCP_TOOLS.find(({ name }) => name === "make_voice")?.annotations.destructiveHint).toBe(true);
 	options = closedEditor;
-	const writers = ["add_to_brief", "submit_draft", "export_video", "get_frames", "apply_ops", "cancel_job"];
+	const writers = ["add_to_brief", "set_script", "submit_draft", "export_video", "get_frames", "apply_ops", "cancel_job"];
 	for (const tool of tools) {
 		expect(tool).toMatchObject({ inputSchema: { type: "object" }, annotations: { readOnlyHint: !writers.includes(tool.name) } });
 	}
 	const destructive = tools.filter(({ annotations }: { annotations: { destructiveHint: boolean } }) => annotations.destructiveHint);
-	expect(destructive.map(({ name }: { name: string }) => name)).toEqual(["submit_draft", "apply_ops", "cancel_job"]);
+	expect(destructive.map(({ name }: { name: string }) => name)).toEqual(["set_script", "submit_draft", "apply_ops", "cancel_job"]);
 	const notified = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
 	expect(notified.status).toBe(202);
 	const batch = await (await post([{ jsonrpc: "2.0", id: "a", method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }])).json();

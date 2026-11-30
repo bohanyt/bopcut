@@ -62,15 +62,24 @@ export async function handleScriptGet(req: Request, workspace: string): Promise<
 	return Response.json({ text }, { headers });
 }
 
+/**
+ * Saves `text` as the project's script: the file that already holds it keeps it (an agent's `.md`);
+ * a new script is a `.txt`. Shared by the Script panel and MCP `set_script`.
+ */
+export async function writeProjectScript(workspace: string, projectId: string, text: string): Promise<{ file: string; updatedAt: string }> {
+	if (!PROJECT_ID.test(projectId)) throw new Error("Pass a valid projectId");
+	const file = (await existingScript(workspace, projectId)) ?? scriptFile(workspace, projectId);
+	await fs.mkdir(path.dirname(file), { recursive: true });
+	await atomicWrite(file, text);
+	return { file, updatedAt: (await fs.stat(file)).mtime.toISOString() };
+}
+
 /** Saves the request body (plain text) as the project's script. The caller has checked the origin. */
 export async function handleScriptPut(req: Request, workspace: string): Promise<Response> {
 	const projectId = projectIdOf(req);
 	if (!projectId) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
 	const text = await readTextLimited(req, MAX_SCRIPT_BYTES);
 	if (text === null) return Response.json({ error: "The script is too long" }, { status: 413 });
-	// The file that already holds the script keeps it (an agent's `.md`); a new script is a `.txt`.
-	const file = (await existingScript(workspace, projectId)) ?? scriptFile(workspace, projectId);
-	await fs.mkdir(path.dirname(file), { recursive: true });
-	await atomicWrite(file, text);
+	await writeProjectScript(workspace, projectId, text);
 	return Response.json({ ok: true }, { headers: { ETag: tag(text) } });
 }

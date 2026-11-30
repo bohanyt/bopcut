@@ -16,6 +16,8 @@ import { applyTimelineOps, MAX_MCP_OPS, readChanges, readTimeline } from "./mcp-
 import { mcpOutcome, noteMcpCall, noteMcpClient } from "./mcp-presence";
 import { projectBrief } from "./brief-server";
 import { addAgentSources } from "@/brief/brief-store-server";
+import { MAX_SCRIPT_BYTES, readProjectScript, writeProjectScript } from "./script-server";
+import { scriptLines } from "./script-lines";
 
 /**
  * A Model Context Protocol server over Streamable HTTP, stateless with JSON answers (no event
@@ -71,6 +73,22 @@ export const MCP_TOOLS = [
 			sources: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", properties: { kind: { type: "string", enum: ["link", "file", "document", "note"] }, value: { type: "string" }, note: { type: "string" } }, required: ["kind", "value"] } },
 		}, required: ["projectId", "sources"], additionalProperties: false },
 		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+	},
+	{
+		name: "get_script", title: "Read the script",
+		description: "The project's whole script (get_brief shortens a long one) and its lines, each with its code (A01) when the script uses codes. text is null when the project has no script yet.",
+		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
+		annotations: readOnly,
+	},
+	{
+		name: "set_script", title: "Write the script",
+		description: "Replaces the project's script with text: coded lines like A01. Text, one per line (headings and notes between them are left out of the lines), or plain lines. " +
+			"The editor's Script panel shows it, as the person's teleprompter while they record. Show the person the script and ask for an OK before you build on it. Answers how many lines it has.",
+		inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "text"], properties: {
+			projectId,
+			text: { type: "string", minLength: 1, description: `The whole script, at most ${MAX_SCRIPT_BYTES / 1024} KB.` },
+		} },
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
 	},
 	{
 		name: "get_status", title: "Project status",
@@ -339,6 +357,22 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "get_brief": {
 			const brief = await projectBrief({ workspace, projectId: requireProject(args) });
 			return brief ? structured({ value: brief }) : failure("No such project.");
+		}
+		case "get_script": {
+			const id = requireProject(args);
+			if (!await readProjectSummary(id).catch(() => null)) return failure("No such project.");
+			const text = await readProjectScript(workspace, id);
+			return structured({ value: { text, lines: text === null ? [] : scriptLines(text) } });
+		}
+		case "set_script": {
+			const id = requireProject(args);
+			const { text } = args;
+			if (typeof text !== "string" || !text.trim()) return failure("Pass text: the whole script.");
+			if (Buffer.byteLength(text, "utf8") > MAX_SCRIPT_BYTES) return failure(`The script is too long: at most ${MAX_SCRIPT_BYTES / 1024} KB.`);
+			if (!await readProjectSummary(id).catch(() => null)) return failure("No such project.");
+			const { updatedAt } = await writeProjectScript(workspace, id, text);
+			const lines = scriptLines(text);
+			return structured({ value: { lines: lines.length, coded: lines.filter((line) => line.code).length, updatedAt } });
 		}
 		case "get_status": return cli("status", { projectId: requireProject(args) }, workspace, signal);
 		case "get_notes": return cli("notes", { projectId: requireProject(args) }, workspace, signal);

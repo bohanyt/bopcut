@@ -96,3 +96,55 @@ describe("connecting an AI app", () => {
 		resetMcpPresence();
 	});
 });
+
+describe("the script over MCP", () => {
+	const { handleMcp } = require("./mcp") as typeof import("./mcp");
+	const call = async (name: string, args: Record<string, unknown>) => {
+		const response = await handleMcp(new Request("http://127.0.0.1:3000/api/mcp", {
+			method: "POST", headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+		}), workspace());
+		return (await response.json()).result as { structuredContent?: Record<string, unknown>; isError?: boolean; content: { text: string }[] };
+	};
+
+	test("set_script writes the file the Script panel reads, and get_script reads it back whole", async () => {
+		const { readProjectScript } = await import("./script-server");
+		resetMcpPresence();
+		const pushed: string[] = [];
+		const stop = onProjectActivity((projectId, activity) => pushed.push(`${projectId}:${activity.tool}:${activity.outcome ?? "-"}`));
+		const text = "# Part 3\nA01. Opening line.\nA02. Second line.\n\nB01. Outro.";
+		const written = await call("set_script", { projectId: "p2", text });
+		stop();
+		expect(written.isError).toBeUndefined();
+		expect(written.structuredContent).toMatchObject({ lines: 3, coded: 3 });
+		expect(Date.parse(String(written.structuredContent?.updatedAt))).toBeGreaterThan(0);
+		expect(await readProjectScript(workspace(), "p2")).toBe(text);
+		// The open editor hears it once the file is there, to read the script again.
+		expect(pushed).toEqual(["p2:set_script:-", "p2:set_script:applied"]);
+		resetMcpPresence();
+
+		const read = await call("get_script", { projectId: "p2" });
+		expect(read.structuredContent).toEqual({
+			text,
+			lines: [{ code: "A01", text: "Opening line." }, { code: "A02", text: "Second line." }, { code: "B01", text: "Outro." }],
+		});
+		// A script the agent kept as .md stays in that file.
+		await call("set_script", { projectId: "p1", text: "A01. New one." });
+		expect(await Bun.file(path.join(workspace(), "scripts", "p1.md")).text()).toBe("A01. New one.");
+		expect(await Bun.file(path.join(workspace(), "scripts", "p1.txt")).exists()).toBe(false);
+		await writeFile(path.join(workspace(), "scripts", "p1.md"), "A01. Line one.\nA02. Line two.");
+	});
+
+	test("refuses an empty or too long script, and an unknown project", async () => {
+		expect((await call("set_script", { projectId: "p2", text: "  " })).isError).toBe(true);
+		expect((await call("set_script", { projectId: "p2", text: "x".repeat(256 * 1024 + 1) })).isError).toBe(true);
+		expect((await call("set_script", { projectId: "missing", text: "A01. Hi." })).content[0].text).toBe("No such project.");
+		expect((await call("get_script", { projectId: "missing" })).content[0].text).toBe("No such project.");
+		expect(await Bun.file(path.join(workspace(), "scripts", "missing.txt")).exists()).toBe(false);
+	});
+
+	test("the Creating step says to write it with set_script", async () => {
+		const brief = await projectBrief({ workspace: workspace(), projectId: "p1", env: {} });
+		expect(String(brief?.next)).toContain("with set_script");
+	});
+});
