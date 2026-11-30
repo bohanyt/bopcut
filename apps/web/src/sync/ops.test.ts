@@ -2,7 +2,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { TProject } from "@/project/types";
 import type { TScene, TimelineElement, TimelineTrack } from "@/timeline/types";
 import { audio, fixture, getHost, rect, t, text, video } from "@/timeline/__tests__/compound-fixtures";
-import { applyOps, decodeOps, diffScenes, encodeOps, sameValue, type TimelineOp } from "./ops";
+import { applyOps, decodeOps, diffScenes, encodeOps, invertOps, sameValue, type TimelineOp } from "./ops";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -38,6 +38,10 @@ function roundTrip(before: TScene[], after: TScene[]): TimelineOp[] {
 	const sent = applyOps(before, decodeOps(encodeOps(ops)));
 	expect(sent.conflicts).toEqual([]);
 	expect(sameValue(sent.scenes, after)).toBe(true);
+	// And back: the inverse ops take the edit back exactly.
+	const back = applyOps(after, invertOps(ops));
+	expect(back.conflicts).toEqual([]);
+	expect(sameValue(back.scenes, before)).toBe(true);
 	return ops;
 }
 
@@ -156,6 +160,10 @@ describe("timeline ops on random edits", () => {
 			const { scenes: applied, conflicts } = applyOps(scenes, ops);
 			if (conflicts.length || !sameValue(applied, after)) {
 				throw new Error(`step ${step}: ${JSON.stringify({ conflicts, ops }).slice(0, 2000)}`);
+			}
+			const back = applyOps(after, invertOps(ops));
+			if (back.conflicts.length || !sameValue(back.scenes, scenes)) {
+				throw new Error(`step ${step} inverse: ${JSON.stringify({ conflicts: back.conflicts, ops }).slice(0, 2000)}`);
 			}
 			scenes = after;
 		}

@@ -4,7 +4,8 @@ import type { EditorCore } from "@/core";
 import type { Command, CommandResult } from "@/commands";
 import type { EditorSelectionSnapshot } from "@/selection/editor-selection";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
-import type { SceneTracks } from "@/timeline/types";
+import type { SceneTracks, TScene } from "@/timeline/types";
+import { applyOps, diffScenes, invertOps } from "@/sync/ops";
 import type { DerivedSceneChange } from "./scenes-manager";
 import { toast } from "sonner";
 
@@ -19,10 +20,18 @@ interface CommandHistoryEntry {
 	derived: DerivedSceneChange[];
 	previousSelection: EditorSelectionSnapshot;
 	selectionOverride?: EditorSelectionSnapshot;
+	/**
+	 * The timeline right before and after this step, and how many changes from other tabs had come in
+	 * then (live sync). Once more have come in, undo and redo take back or redo only this step's own
+	 * changes, as small ops checked against the timeline as it is now, instead of restoring whole tracks.
+	 */
+	own?: { before: TScene[]; after: TScene[]; external: number };
 }
 
 export class CommandManager {
 	public isRippleEnabled = false;
+	/** Changes from other tabs taken in (live sync); see `own` on history entries. */
+	private external = 0;
 	private history: CommandHistoryEntry[] = [];
 	private redoStack: CommandHistoryEntry[] = [];
 	private reactors: Array<() => void> = [];
@@ -63,6 +72,7 @@ export class CommandManager {
 				? (this.editor.scenes.getActiveSceneOrNull()?.tracks ?? null)
 				: null;
 		const previousSelection = this.getSelectionSnapshot();
+		const scenesBefore = this.editor.scenes.getScenes();
 		this.editor.scenes.beginDerivedLog();
 		let result: CommandResult | undefined;
 		try {
@@ -90,6 +100,7 @@ export class CommandManager {
 			derived,
 			previousSelection,
 			selectionOverride,
+			own: { before: scenesBefore, after: this.editor.scenes.getScenes(), external: this.external },
 		});
 		this.redoStack = [];
 		return result;
@@ -113,8 +124,35 @@ export class CommandManager {
 		this.reactors.push(reactor);
 	}
 
+	/** Another tab's change was put on the timeline: later undo and redo use the steps' own changes. */
+	noteExternalChange(): void {
+		this.external++;
+	}
+
+	/**
+	 * Takes back (or redoes) only a step's own changes, when other tabs changed the timeline after it.
+	 * A change someone else changed since stays as they left it, and the person is told.
+	 */
+	private stepByOps(entry: CommandHistoryEntry, direction: "undo" | "redo"): boolean {
+		const own = entry.own;
+		if (!own || own.external === this.external) return false;
+		const forward = diffScenes(own.before, own.after);
+		const { scenes, conflicts } = applyOps(this.editor.scenes.getScenes(), direction === "undo" ? invertOps(forward) : forward);
+		this.editor.scenes.setScenes({ scenes });
+		if (conflicts.length) toast.info(getBrowserTranslator()(direction === "undo" ? "sync.undoPartial" : "sync.redoPartial"));
+		return true;
+	}
+
 	undo(): void {
 		const entry = this.history.at(-1);
+		if (entry && entry.projectSession === this.editor.project.getSession() && entry.own && entry.own.external !== this.external) {
+			this.cancelPreview();
+			this.history.pop();
+			this.stepByOps(entry, "undo");
+			// From now on this step only ever moves its own changes.
+			this.redoStack.push({ ...entry, own: { ...entry.own, external: -1 } });
+			return;
+		}
 		if (!entry || !this.showSceneOf({ entry, direction: "undo" })) return;
 		this.cancelPreview();
 		this.history.pop();
@@ -137,6 +175,13 @@ export class CommandManager {
 
 	redo(): void {
 		const entry = this.redoStack.at(-1);
+		if (entry && entry.projectSession === this.editor.project.getSession() && entry.own && entry.own.external !== this.external) {
+			this.cancelPreview();
+			this.redoStack.pop();
+			this.stepByOps(entry, "redo");
+			this.history.push({ ...entry, own: { ...entry.own, external: -1 } });
+			return;
+		}
 		if (!entry || !this.showSceneOf({ entry, direction: "redo" })) return;
 		this.cancelPreview();
 		this.redoStack.pop();
