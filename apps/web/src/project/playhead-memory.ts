@@ -6,7 +6,11 @@ import type { EditorCore } from "@/core";
  */
 export function rememberPlayhead(editor: EditorCore): () => void {
 	const { playheadTime } = editor.project.getTimelineViewState();
-	if (playheadTime !== undefined) editor.playback.seek({ time: playheadTime });
+	if (playheadTime !== undefined) {
+		editor.playback.seek({ time: playheadTime });
+		// The timeline, when it is already laid out, shows it (only scrolls if it is out of view).
+		editor.playback.revealPlayhead();
+	}
 
 	const session = editor.project.getSession();
 	const remember = () => {
