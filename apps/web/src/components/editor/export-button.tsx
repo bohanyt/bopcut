@@ -20,10 +20,12 @@ import {
 	getExportMimeType,
 	getExportFileExtension,
 	downloadBuffer,
+	exportOutputSize,
 	exportResolutionChoices,
 	offeredExportSize,
 	type ExportResult,
 } from "@/export";
+import type { StaticMessageKey } from "@/i18n/translate";
 import { Check, Copy, Download, RotateCcw } from "lucide-react";
 import {
 	EXPORT_FORMAT_VALUES,
@@ -39,6 +41,47 @@ import {
 } from "@/components/section";
 import { useEditor } from "@/editor/use-editor";
 import { DEFAULT_EXPORT_OPTIONS } from "@/export/defaults";
+
+const FORMAT_NAMES: Record<ExportFormat, string> = { mp4: "MP4", webm: "WebM" };
+const QUALITY_NAMES: Record<ExportQuality, StaticMessageKey> = {
+	low: "export.qualityLow", medium: "export.qualityMedium", high: "export.qualityHigh", very_high: "export.qualityVeryHigh",
+};
+
+/** What an export will write, each part as shown on its section and in the summary line. */
+export function exportSettingsSummary(
+	t: ReturnType<typeof useI18n>["t"],
+	{ canvas, size, fps, format, quality, includeAudio }: {
+		canvas: { width: number; height: number };
+		size?: number;
+		fps: { numerator: number; denominator: number };
+		format: ExportFormat;
+		quality: ExportQuality;
+		includeAudio: boolean;
+	},
+) {
+	const output = exportOutputSize({ canvas, size });
+	const parts = {
+		size: `${output.width}×${output.height}`,
+		fps: `${Math.round((fps.numerator / fps.denominator) * 100) / 100}`,
+		format: FORMAT_NAMES[format],
+		quality: t(QUALITY_NAMES[quality]),
+		audio: t(includeAudio ? "export.audioOn" : "export.audioOff"),
+	};
+	return {
+		...parts,
+		line: t("export.summary", { ...parts, audio: t(includeAudio ? "export.summaryAudio" : "export.summaryNoAudio") }),
+	};
+}
+
+/** A section title with the setting's current value at its end, so it reads without opening it. */
+function TitleWithValue({ title, value }: { title: string; value: string }) {
+	return (
+		<>
+			<SectionTitle>{title}</SectionTitle>
+			<span data-export-value className="text-muted-foreground ml-auto truncate pl-2 text-xs">{value}</span>
+		</>
+	);
+}
 
 function isExportFormat(value: string): value is ExportFormat {
 	return EXPORT_FORMAT_VALUES.some((formatValue) => formatValue === value);
@@ -132,6 +175,9 @@ function ExportPopover({
 	// A size chosen before the canvas grew past it no longer applies (the popover stays mounted).
 	const size = offeredExportSize(canvas, chosenSize);
 	const [isRetrying, setIsRetrying] = useState(false);
+	const summary = canvas && activeProject
+		? exportSettingsSummary(t, { canvas, size, fps: activeProject.settings.fps, format, quality, includeAudio: shouldIncludeAudio })
+		: null;
 
 	const handleExport = async ({
 		allowMissing = false,
@@ -225,7 +271,7 @@ function ExportPopover({
 										showTopBorder={false}
 									>
 										<SectionHeader>
-											<SectionTitle>{t("export.format")}</SectionTitle>
+											<TitleWithValue title={t("export.format")} value={FORMAT_NAMES[format]} />
 										</SectionHeader>
 										<SectionContent>
 											<RadioGroup
@@ -255,7 +301,7 @@ function ExportPopover({
 
 									<Section collapsible defaultOpen={false}>
 										<SectionHeader>
-											<SectionTitle>{t("export.quality")}</SectionTitle>
+											<TitleWithValue title={t("export.quality")} value={t(QUALITY_NAMES[quality])} />
 										</SectionHeader>
 										<SectionContent>
 											<RadioGroup
@@ -292,7 +338,7 @@ function ExportPopover({
 									{canvas && resolutions.length > 0 && (
 										<Section collapsible defaultOpen={false}>
 											<SectionHeader>
-												<SectionTitle>{t("export.resolution")}</SectionTitle>
+												<TitleWithValue title={t("export.resolution")} value={summary?.size ?? ""} />
 											</SectionHeader>
 											<SectionContent>
 												<RadioGroup
@@ -321,7 +367,7 @@ function ExportPopover({
 
 									<Section collapsible defaultOpen={false}>
 										<SectionHeader>
-											<SectionTitle>{t("export.audio")}</SectionTitle>
+											<TitleWithValue title={t("export.audio")} value={t(shouldIncludeAudio ? "export.audioOn" : "export.audioOff")} />
 										</SectionHeader>
 										<SectionContent>
 											<div className="flex items-center space-x-2">
@@ -341,6 +387,8 @@ function ExportPopover({
 								</div>
 
 								<div className="flex flex-col gap-2 p-3 pt-0">
+									{/* Exactly what will be written, also when there is no other size to choose. */}
+									{summary && <p data-export-summary className="text-muted-foreground text-center font-mono text-xs">{summary.line}</p>}
 									{otherExportRunning && (
 										<p className="text-muted-foreground text-xs">
 											{t("export.otherRunning")}

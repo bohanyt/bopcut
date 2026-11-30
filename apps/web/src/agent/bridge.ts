@@ -406,17 +406,21 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	const request = parseExportRequest(raw);
 	if (typeof request === "string") return await answer({ status: "error", ...(!jobSignal && { preflight: true }), error: request });
 	if (!request) return;
+	// The size the export writes, also in an error: what was asked for, resolved against the canvas.
+	const requested = exportOutputSize({ canvas: before.project.settings.canvasSize, size: request.size });
+	const answerSize = { width: requested.width, height: requested.height };
 	const reportFailure = ({ cancelled, error, missingMedia }: ExportResult, preflight = false) => {
 		if (missingMedia?.length) {
 			return answer({
 				status: "error",
+				...answerSize,
 				...(preflight && !jobSignal && { preflight: true }),
 				error: `${error} Restore the missing sources, pass this result's missingMedia to window.agent.retryMissingMedia() to reload stored files, then use a new rev. To export without them, send allowMissing:true with a new rev.`,
 				missingMedia,
 			});
 		}
 		const detail = cancelled ? "cancelled: the project was closed during the export" : error ?? "export failed";
-		return answer({ status: "error", ...(preflight && !jobSignal && { preflight: true }), error: editor.renderOnly && /graphics|encod|codec|webcodecs/i.test(detail) ? `${detail} Open the project in the editor once and retry.` : detail });
+		return answer({ status: "error", ...answerSize, ...(preflight && !jobSignal && { preflight: true }), error: editor.renderOnly && /graphics|encod|codec|webcodecs/i.test(detail) ? `${detail} Open the project in the editor once and retry.` : detail });
 	};
 	// The same size the export uses: a scaled MP4 of an odd canvas has even sides, and a size above
 	// the canvas must fit the device before the export is claimed.
