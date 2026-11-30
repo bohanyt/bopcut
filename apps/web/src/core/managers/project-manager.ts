@@ -22,6 +22,7 @@ import { buildNewProject } from "@/project/create";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
 import { buildScene } from "@/services/renderer/scene-builder";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
+import { holdMediaUrls } from "@/media/url-release";
 import { loadFonts } from "@/fonts/google-fonts";
 import { DEFAULTS } from "@/timeline/defaults";
 import { getElementFontFamilies } from "@/timeline/element-utils";
@@ -29,6 +30,9 @@ import type { TScene } from "@/timeline/types";
 import { frameRateToFloat, getRaisedProjectFpsForImportedMedia } from "@/fps/utils";
 import type { MediaAsset } from "@/media/types";
 import { mediaIdsInScenes } from "./media-manager";
+
+/** How long a thumbnail drawn after Exit may take before it is given up. */
+const THUMBNAIL_AFTER_CLOSE_MS = 30_000;
 
 export interface MigrationState {
 	isMigrating: boolean;
@@ -78,7 +82,8 @@ export class ProjectManager {
 	};
 	private exportController: AbortController | null = null;
 	private exportTarget: { session: number; sceneId?: string } | null = null;
-	private thumbnailGeneration = 0;
+	/** Per project: a newer thumbnail of the same project wins, another project's does not cancel it. */
+	private thumbnailGenerations = new Map<string, number>();
 	private thumbnailUploads = new Map<string, Promise<void>>();
 
 	private fontScenes: TScene[] | null = null;
@@ -805,12 +810,11 @@ export class ProjectManager {
 		if (take) await take;
 		if (!this.active) return;
 		this.storePlayhead();
-
-		try {
-			await this.updateThumbnailFromTimeline({ backgroundUpload: true });
-		} catch (error) {
+		// The card's thumbnail is drawn while the project list opens: Exit does not wait for a fresh
+		// renderer to decode the first frame (about 0.4 s on a real project).
+		void this.updateThumbnailFromTimeline({ afterClose: true }).catch((error) => {
 			console.error("Failed to generate project thumbnail on exit:", error);
-		}
+		});
 	}
 
 	/** Hides projects from the list, or brings them back; nothing of the projects themselves changes. */
@@ -1071,12 +1075,19 @@ export class ProjectManager {
 		return true;
 	}
 
-	private async updateThumbnailFromTimeline({ backgroundUpload = false } = {}): Promise<boolean> {
+	/**
+	 * Draws the first frame as the project's thumbnail. `afterClose`: the project may close while it
+	 * draws (Exit): the scene is taken now, its media URLs are held until the frame is drawn, and the
+	 * thumbnail is saved in the background for the project it was taken from.
+	 */
+	private async updateThumbnailFromTimeline({ afterClose = false } = {}): Promise<boolean> {
 		const activeScene = this.editor.scenes.getActiveSceneOrNull();
 		if (!this.active || !activeScene || typeof document === "undefined") return false;
-		const id = this.active.metadata.id;
-		const generation = ++this.thumbnailGeneration;
-		const signal = this.getSessionSignal();
+		const taken = this.active.metadata;
+		const id = taken.id;
+		const generation = (this.thumbnailGenerations.get(id) ?? 0) + 1;
+		this.thumbnailGenerations.set(id, generation);
+		const signal = afterClose ? AbortSignal.timeout(THUMBNAIL_AFTER_CLOSE_MS) : this.getSessionSignal();
 		const { tracks } = activeScene;
 		const mediaAssets = this.editor.media.getAssets();
 		const duration = this.editor.timeline.getTotalDuration();
@@ -1099,6 +1110,8 @@ export class ProjectManager {
 			renderScale: Math.min(1, 480 / Math.max(canvasSize.width, canvasSize.height)),
 			exactFrames: true,
 		});
+		// Closing the project revokes its media URLs: an image on the first frame must still load.
+		const releaseUrls = afterClose ? holdMediaUrls() : undefined;
 		try {
 			await renderer.render({ node: scene, time: 0, signal });
 		} catch (error) {
@@ -1106,14 +1119,15 @@ export class ProjectManager {
 			throw error;
 		} finally {
 			renderer.videoCache.clear();
+			releaseUrls?.();
 		}
 		const thumbnail = await new Promise<Blob | null>((resolve) =>
 			renderer.getOutputCanvas().toBlob(resolve, "image/webp", 0.78),
 		);
-		const metadata = this.active?.metadata;
-		if (!thumbnail || metadata?.id !== id || signal.aborted || generation !== this.thumbnailGeneration) return false;
+		const metadata = afterClose ? taken : this.active?.metadata;
+		if (!thumbnail || metadata?.id !== id || signal.aborted || generation !== this.thumbnailGenerations.get(id)) return false;
 		const upload = this.publishThumbnail(metadata, thumbnail);
-		if (backgroundUpload) {
+		if (afterClose) {
 			void upload.catch((error) => console.error("Failed to save project thumbnail on exit:", error));
 		} else {
 			await upload;
