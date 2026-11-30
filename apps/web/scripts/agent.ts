@@ -12,7 +12,7 @@ import { captionLanguage, getTranscript, type TranscriptRequest } from "../src/r
 import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "voice", "silence-plan", "assemble"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "voice", "silence-plan", "clean-takes", "assemble"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
@@ -57,6 +57,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 				"keep-lead": { type: "boolean" }, tail: { type: "boolean" }, "ignore-media": { type: "string" },
 				// The answer is always JSON; the flag is accepted like on the commands that also print text.
 				json: { type: "boolean" } }),
+			...(command === "clean-takes" && { gap: { type: "string" }, track: { type: "string" }, media: { type: "string" }, "no-captions": { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "narration-plan" && { clip: { type: "string" }, "new-media": { type: "string" },
 				json: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, all: { type: "boolean" } }),
 			...(command === "export" && { name: { type: "string" }, format: { type: "string" }, quality: { type: "string" }, fps: { type: "string" },
@@ -169,6 +170,14 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	if (command === "silence-plan" && !projectId) {
 		throw new Error("Use silence-plan --project-id ID [--min-gap SECONDS] [--pad SECONDS] [--keep-fillers] [--keep-lead] [--tail] [--ignore-media NAME,...].");
 	}
+	if (command === "clean-takes" && !projectId) {
+		throw new Error("Use clean-takes --project-id ID [--gap SECONDS] [--track NAME] [--media NAME,...] [--no-captions].");
+	}
+	const cleanTakes = command === "clean-takes" ? {
+		...(typeof values.gap === "string" && { gap: values.gap }),
+		...(typeof values.track === "string" && { track: values.track }),
+		...(values["no-captions"] === true && { captions: "0" }),
+	} : undefined;
 	const silence = command === "silence-plan" ? {
 		...(typeof values["min-gap"] === "string" && { minGap: values["min-gap"] }),
 		...(typeof values.pad === "string" && { pad: values.pad }),
@@ -208,7 +217,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		request = parseFrameInput({ times, elements, noteId: values.note, sceneId: values["scene-id"], width: values.width === undefined ? undefined : Number(values.width), allowMissing });
 	}
 	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "voice">, projectId, timeoutMs, origin: url.origin,
-		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }) };
+		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(cleanTakes && { silence: cleanTakes }) }; // both are query parameters
 }
 
 async function transcriptCommand(request: TranscriptRequest, timeoutMs: number) {

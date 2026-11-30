@@ -7,6 +7,7 @@ import { isCliRenderRunning, isProjectOpen, startRender } from "./render-server"
 import { reserveEditorActivity, reserveReview } from "./review-activity";
 import { readSilencePlan, readTranscriptView } from "./transcript-view-server";
 import { DEFAULT_SILENCE_OPTIONS } from "./silence-plan";
+import { readCleanTakesPlan } from "./clean-takes-server";
 
 type Snapshot = { projectId?: string; notes?: unknown; syncedAt?: string };
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
@@ -87,6 +88,24 @@ export async function handleCli(req: Request, action: string, workspace: string)
 				}, req.signal));
 			} catch (error) {
 				return json({ error: error instanceof Error ? error.message : "Could not plan the silence cuts." }, 400);
+			}
+		}
+		if (action === "clean-takes" && req.method === "GET") {
+			const usage = "Use clean-takes --project-id ID [--gap SECONDS] [--track NAME] [--media NAME,...] [--no-captions].";
+			const gapText = url.searchParams.get("gap");
+			const gap = gapText === null ? undefined : gapText.trim() ? Number(gapText) : NaN;
+			const track = url.searchParams.get("track") ?? undefined;
+			const media = (url.searchParams.get("media") ?? "").split(",").map((name) => name.trim()).filter(Boolean);
+			if (!requested || (gap !== undefined && !(gap >= 0 && gap <= 10)) || (track !== undefined && (!track.trim() || track.length > 80)) || media.length > 50) {
+				return json({ error: usage }, 400);
+			}
+			try {
+				return json(await readCleanTakesPlan(requested, workspace, {
+					...(gap !== undefined && { gap }), ...(track && { track: track.trim() }), ...(media.length && { media }),
+					noCaptions: url.searchParams.get("captions") === "0",
+				}, req.signal));
+			} catch (error) {
+				return json({ error: error instanceof Error ? error.message : "Could not plan the clean takes." }, 400);
 			}
 		}
 		if (action === "narration-plan" && req.method === "GET") {

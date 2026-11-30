@@ -88,6 +88,13 @@ test("silence-plan needs a project and passes its options to the server", () => 
 	expect(() => parseArgs(["silence-plan"])).toThrow("Use silence-plan --project-id ID");
 });
 
+test("clean-takes needs a project and passes its options to the server", () => {
+	expect(parseArgs(["clean-takes", "--project-id", "p", "--gap", "0.5", "--track", "VO clean", "--media", "Voice 1,Voice 2", "--no-captions"])).toMatchObject({
+		command: "clean-takes", projectId: "p", media: "Voice 1,Voice 2", silence: { gap: "0.5", track: "VO clean", captions: "0" },
+	});
+	expect(() => parseArgs(["clean-takes"])).toThrow("Use clean-takes --project-id ID");
+});
+
 test("the CLI rejects deferred commands, unexpected options, and remote addresses", () => {
 	expect(() => parseArgs(["draft"])).toThrow("status|selection|notes");
 	expect(() => parseArgs(["prefs"])).toThrow("status|selection|notes");

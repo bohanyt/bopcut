@@ -23,6 +23,7 @@ bun run agent frames --times 0,1,2 --width 960
 bun run agent transcript-view --project-id ID --timeline
 bun run agent narration-plan --project-id ID --clip CLIP_ID --new-media MEDIA_ID --json
 bun run agent silence-plan --project-id ID --ignore-media "Music bed"
+bun run agent clean-takes --project-id ID
 bun run agent view --project-id ID --from 12 --to 32 --rows 8
 bun run agent view --file media/take.mp4 --from 8 --to 16
 bun run agent review --project-id ID --file exports/out.mp4
@@ -50,6 +51,22 @@ Times are seconds in the original video. A range returns overlapping cues with t
 **Read saved words with `transcript-view`.** Start the local server and pass the project ID. The editor can stay closed. The default `--timeline` reads the saved root timeline, including audible clips inside compounds. Use `--media NAME` for the entire source, where NAME is an exact media name or ID. The command writes plain text to stdout. Clip entries show their timeline and source edges. Repeated media use an `@` reference, and sources with identical names show their IDs. Each phrase row shows timeline seconds, source seconds, the gap since the preceding known words, and its clip number. Pauses of at least 0.5 seconds split phrases. Long runs split at word boundaries after at most 25 words or about 12 seconds. The timeline follows trims, speed, and mute settings. A gap means no known words in that interval. Stored words are required, and sources without words are marked. Output stays under 20 KB and identifies where omitted entries begin if it reaches the cap. Older supported projects are migrated in memory.
 
 **Plan dead-air and filler cuts with `silence-plan`.** Start the local server and pass the project ID. The editor can stay closed. It reads the saved root timeline and the words stored with its media, mapped as in `transcript-view`. It proposes a cut for every pause of at least `--min-gap` seconds (default 0.4) and keeps `--pad` seconds (default 0.08) next to each word. A pause that holds a filler sound (eh, ehm, um, uh, hmm, erm, ahm and their longer spellings) is cut at any length, and a filler closer to a word than the pad is cut up to that word's edge, so none of it stays; `--keep-fillers` turns that off. The silence before the first word is cut unless you pass `--keep-lead`, and the silence after the last word only with `--tail`, because endings often hold music or an end card. A clip that plays sound without stored words blocks cuts over its time, so untranscribed speech is never cut. Such clips are listed under `unchecked` and the blocked pauses under `skipped`. Pass `--ignore-media NAME,...` (media names or IDs) for sound that may be cut through, such as a music bed. Cuts land on whole frames. The JSON has `cuts` (each with `kind` lead, gap, filler or tail, its `seconds`, and the words `after` and `before` it), `removed`, and `ops`: `cut` ops ordered from the last to the first, so they can go into one draft as they are and apply as one Undo step. Check a few cuts with `view` first, and add `basedOn` to the draft.
+
+**One clean line per script line with `clean-takes`.** For narration read in takes (lines said again when they went wrong, restarts inside a sentence). Start the local server and pass the project ID. The editor can stay closed. It needs:
+- the project's script (`scripts/<projectId>.md` or `.txt`, or `set_script`);
+- words on the takes: the voice-over recorder gets them by itself, and imported recordings get them with **Get words** in the media bin.
+
+How it works:
+- **Which audio:** it reads the audio clips on the saved root timeline as they are cut now. A part the person removed never comes back. `--media NAME,...` limits it to some recordings.
+- **Readings:** for each coded line it finds the line's readings in those words. The match tolerates fillers, small slips and suffixes such as -nya. When a line is begun again, the later start is taken.
+- **The pick:** the last complete reading (85 % of the line's words or more), else the most complete one (`partial`).
+- **Repeats:** a word group said twice in a row inside it ("doesn't have, doesn't have an Xbox") is cut to its last reading, unless the script says it twice too.
+- **Sound check:** ffmpeg checks the picked spans for sound that no word covers, which is often a cut-off restart the recogniser dropped.
+- **What it returns:**
+  - `lineDetails` per line: `status` clean, partial or missing; `takes`; `said`; `missing`; `repeats`; `unworded`; and `spans` with media and source seconds.
+  - `check`: the lines to listen to and why.
+  - `ops`: draft ops that lay the lines back to back on a new `Narration` track (`--track`, `--gap` seconds between lines, default 0.3), each piece pointing at its recording by `mediaId`, with captions of the words said (`--no-captions` leaves them out).
+- **Where it goes:** the plan is also written to `clean-takes/<projectId>.json`. Send the ops with `submit_draft`: one Undo step, and the takes are not changed.
 
 **Preview a narration replacement with `narration-plan`.** Start the local server. The editor can stay closed. Pass one unretimed, uploaded audio clip's ID in the saved root scene and a different audio asset's media ID. Both recordings need saved transcripts of at most 5,000 words, with positive, non-overlapping intervals. The old clip may be trimmed between words. The plan places the entire replacement at the old start. It reads the saved project and two media records without writing files. Use `--timeout SECONDS` to limit the request.
 
@@ -112,6 +129,7 @@ The editor server also answers the Model Context Protocol at `http://127.0.0.1:3
 - `get_status`, `get_notes`, `get_selection`: as the CLI commands of the same name.
 - `read_transcript`: as `transcript-view`, with `media` for one source.
 - `plan_silence_cuts`: as `silence-plan`, with `minGap`, `pad`, `keepFillers`, `keepLead`, `tail` and `ignoreMedia` (a list).
+- `plan_clean_takes`: as `clean-takes`, with `gap`, `track`, `media` (a list) and `noCaptions`.
 - `submit_draft`: changes a project. Pass `projectId` and the draft's `ops`, with `label`, `basedOn`, `atomic` and `onConflict` as in `draft.json` (see the file protocol below). The server writes `draft.json` with a new `rev` and the `projectId`, and the open editor applies it as one Undo step. The tool waits up to 15 s for the result. A draft in `draft.json` that had not applied yet is moved to `drafts-applied/superseded-*.json` and named in `replacedDraft`.
 - `get_draft_result`: the editor's result for a `rev`: `applied`, `message`, and the whole `draft-result.json` entry with `saved` and the result per op. It waits up to `waitSeconds` (default 15, at most 50) while the project is open.
 - `export_video`: as `export`, with `name`, `format`, `quality`, `fps` and `allowMissing`. As for the CLI, an open editor tab of the project renders it, or else a hidden browser that the server starts. When the video is done within about 20 s, the answer has its absolute `path`; otherwise it has a `jobId`.

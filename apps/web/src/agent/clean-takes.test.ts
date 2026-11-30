@@ -1,0 +1,151 @@
+import { describe, expect, test } from "bun:test";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { SourceWord } from "@/media/words";
+import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
+import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
+import { handleCli } from "./cli-api";
+import { DEFAULT_CLEAN_TAKES_OPTIONS, planCleanTakes, unwordedSpeech } from "./clean-takes";
+import { mapPhrases, type TranscriptClip } from "./packed-transcript";
+import { scriptLines } from "./script-lines";
+
+/** Words from "text@start" pairs, each 0.3 s long. */
+function said(...parts: string[]): SourceWord[] {
+	return parts.flatMap((part) => {
+		const [text, at] = part.split("@");
+		const start = Number(at);
+		return text.split(" ").map((word, index) => ({ text: word, start: start + index * 0.4, end: start + index * 0.4 + 0.3 }));
+	});
+}
+
+/** A clip on the timeline that keeps `sourceStart..sourceEnd` of its media, at `start`. */
+function clip(id: string, mediaId: string, words: SourceWord[], { start, sourceStart, sourceEnd }: { start: number; sourceStart: number; sourceEnd: number }): TranscriptClip {
+	const end = start + sourceEnd - sourceStart;
+	return { id, name: id, media: `${mediaId}.wav`, mediaId, start, end, sourceStart, sourceEnd, known: true, phrases: mapPhrases(words, start, end, sourceStart, 1, false) };
+}
+
+const script = scriptLines([
+	"A01. Kamu pengen main game ini?",
+	"A02. Ternyata ada caranya.",
+	"A03. Tapi belum ada buktinya.",
+	"A04. Baris ini tidak direkam.",
+	"A05. It doesn't have an Xbox.",
+	"A06. No, no, that is wrong.",
+].join("\n"));
+
+// Take 1: A01 begun twice (the first stops early), a filler, A02 with "ada" said twice, then A05 with a restart.
+const take1 = said("kamu pengen main@0", "eh@1.5", "kamu pengen main game ini@3", "ternyata ada ada caranya@7", "it doesn't have@12", "doesn't have an Xbox@13.5", "no no that is wrong@17");
+// Take 2: the person already cut its start (a first A03 at 2 s) out of the clip; the clip keeps 10..20 s.
+const take2 = said("tapi belum ada buktinya@2", "tapi belum ada bukti@12");
+const clips = [
+	clip("c1", "m1", take1, { start: 0, sourceStart: 0, sourceEnd: 20 }),
+	clip("c2", "m2", take2, { start: 20, sourceStart: 10, sourceEnd: 20 }),
+];
+
+describe("clean takes", () => {
+	const plan = planCleanTakes({ lines: script, clips });
+	const line = (code: string) => plan.lines.find((entry) => entry.code === code)!;
+
+	test("picks the last complete reading of each line, and says which lines have none", () => {
+		expect(plan.lines.map(({ code, status, takes }) => [code, status, takes])).toEqual([
+			["A01", "clean", 2], ["A02", "clean", 1], ["A03", "clean", 1], ["A04", "missing", 0], ["A05", "clean", 1], ["A06", "clean", 1],
+		]);
+		expect(line("A01").said).toBe("kamu pengen main game ini");
+		// Lead and tail never reach into the neighbouring words.
+		expect(line("A01").spans).toEqual([{ clip: "c1", mediaId: "m1", media: "m1.wav", sourceStart: 2.92, sourceEnd: 5.05 }]);
+	});
+
+	test("a word said twice in a row is cut to its last reading, in two spans; the script's own repeat stays", () => {
+		expect(line("A02")).toMatchObject({ said: "ternyata caranya".replace(" ", " ada "), repeats: ["ada"] });
+		expect(line("A02").spans).toHaveLength(2);
+		expect(line("A05")).toMatchObject({ said: "it doesn't have an Xbox", repeats: ["doesn't have"] });
+		expect(line("A05").spans.map(({ sourceStart }) => sourceStart)).toEqual([11.92, 13.42]);
+		expect(line("A06")).not.toHaveProperty("repeats");
+		expect(line("A06").said).toBe("no no that is wrong");
+	});
+
+	test("never brings back what the person cut out, and matches a suffix-less word", () => {
+		expect(line("A03")).toMatchObject({ said: "tapi belum ada bukti", spans: [{ clip: "c2", mediaId: "m2" }] });
+		expect(line("A03").spans[0].sourceStart).toBeGreaterThanOrEqual(10);
+		expect(line("A03")).not.toHaveProperty("missing");
+	});
+
+	test("a reading that misses words is partial and names them", () => {
+		const partial = planCleanTakes({ lines: scriptLines("B01. Satu dua tiga empat lima enam."), clips: [clip("c3", "m3", said("satu dua tiga empat@0"), { start: 0, sourceStart: 0, sourceEnd: 5 })] });
+		expect(partial.lines[0]).toMatchObject({ status: "partial", missing: ["lima", "enam"] });
+	});
+
+	test("the draft lays the lines back to back on a new track, with captions of the words said", () => {
+		const adds = plan.ops.filter((op) => (op.track as { name: string }).name === DEFAULT_CLEAN_TAKES_OPTIONS.track).map((op) => op.element as Record<string, number | string>);
+		expect(adds.map((element) => element.agent_id)).toEqual(["clean-A01", "clean-A02-1", "clean-A02-2", "clean-A03", "clean-A05-1", "clean-A05-2", "clean-A06"]);
+		// Each piece starts where the one before ends; lines are 0.3 s apart.
+		expect(adds[0]).toMatchObject({ start: 0, duration: 2.13, trimStart: 2.92, mediaId: "m1" });
+		expect(adds[1].start).toBe(2.43);
+		expect(adds[2].start).toBe(round(2.43 + Number(adds[1].duration)));
+		const caption = plan.ops.find((op) => (op.element as { agent_id: string }).agent_id === "clean-cap-A02")!.element as { start: number; caption: { text: string; words: { text: string; start: number }[] } };
+		expect(caption.start).toBe(2.43);
+		expect(caption.caption.text).toBe("ternyata ada caranya");
+		expect(caption.caption.words.map(({ start }) => start)).toEqual(caption.caption.words.map(({ start }) => start).sort((a, b) => a - b));
+		expect(plan.duration).toBeGreaterThan(0);
+	});
+});
+
+const round = (value: number) => Math.round(value * 1000) / 1000;
+
+describe("sound no word covers", () => {
+	test("is what is neither a pause nor a word (a little wider), in pieces long enough to hear", () => {
+		const words = [{ start: 1, end: 1.5 }, { start: 2.5, end: 3 }];
+		// Sound from 0.5 to 3.2 with a pause 1.6..1.9: 1.9..2.42 has no word over it (a cut-off "ex—").
+		expect(unwordedSpeech({ start: 0.5, end: 3.2 }, [[0, 0.5], [1.6, 1.9], [3.2, 9]], words)).toEqual([
+			{ at: 0.5, seconds: 0.42 }, { at: 1.9, seconds: 0.52 },
+		]);
+		expect(unwordedSpeech({ start: 0.9, end: 3.1 }, [[0, 0.95], [1.55, 2.45], [3.05, 9]], words)).toEqual([]);
+	});
+});
+
+describe("clean-takes on a saved project", () => {
+	test("reads the script and the takes' words, writes the plan and answers ops and lines to check", async () => {
+		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "clean-takes-"));
+		const data = process.env.BOPENCUT_DATA;
+		process.env.BOPENCUT_DATA = workspace;
+		const call = (query: Record<string, string>) => handleCli(new Request(
+			`http://127.0.0.1:3100/api/agent/cli/clean-takes?${new URLSearchParams(query)}`), "clean-takes", workspace);
+		try {
+			const project = path.join(workspace, "projects", "demo");
+			const metadata = path.join(project, "media", "_metadata");
+			await fs.mkdir(metadata, { recursive: true });
+			const [root] = fixture();
+			root.tracks.main.elements = [];
+			root.tracks.overlay = [];
+			const { params: _params, ...take } = audio("voice", 0, 10);
+			const tracks = { ...root.tracks, audio: [{ ...root.tracks.audio[0], elements: [take] }] };
+			await fs.writeFile(path.join(project, "project.json"), JSON.stringify({ version: CURRENT_PROJECT_VERSION,
+				metadata: { id: "demo", name: "Saved fixture" }, scenes: [{ ...root, tracks }], currentSceneId: root.id }));
+			await fs.writeFile(path.join(metadata, "media-voice.json"), JSON.stringify({ name: "Voice 1", type: "audio", duration: 10,
+				words: said("halo semua@0.5", "halo semua selamat datang@2", "ini baris kedua@5") }));
+			expect((await (await call({ projectId: "demo" })).json()).error).toContain("no script yet");
+			await fs.mkdir(path.join(workspace, "scripts"), { recursive: true });
+			await fs.writeFile(path.join(workspace, "scripts", "demo.md"), "# Part 1\nA01. Halo semua, selamat datang.\nA02. Ini baris kedua.\nA03. Baris yang belum direkam.");
+
+			const result = await (await call({ projectId: "demo", gap: "0.5" })).json();
+			expect(result).toMatchObject({ projectId: "demo", file: "clean-takes/demo.json", lines: 3, clean: 2, partial: 0, missing: ["A03"] });
+			expect(result.check).toEqual([{ code: "A03", reasons: ["no reading found"] }]);
+			expect(result.lineDetails[0]).toMatchObject({ code: "A01", takes: 2, said: "halo semua selamat datang", spans: [{ mediaId: "media-voice", media: "Voice 1" }] });
+			const adds = result.ops.filter((op: { track: { name: string } }) => op.track.name === "Narration").map((op: { element: unknown }) => op.element);
+			expect(adds).toMatchObject([{ agent_id: "clean-A01", mediaId: "media-voice", start: 0 }, { agent_id: "clean-A02", mediaId: "media-voice" }]);
+			expect(adds[1].start).toBe(Math.round((adds[0].duration + 0.5) * 1000) / 1000);
+			const stored = JSON.parse(await fs.readFile(path.join(workspace, "clean-takes", "demo.json"), "utf8"));
+			expect(stored.ops).toEqual(result.ops);
+			// Without captions, and refused options.
+			const plain = await (await call({ projectId: "demo", captions: "0", track: "VO clean" })).json();
+			expect(plain.ops.every((op: { track: { name: string } }) => op.track.name === "VO clean")).toBe(true);
+			expect((await call({ projectId: "demo", gap: "-1" })).status).toBe(400);
+			expect((await call({})).status).toBe(400);
+		} finally {
+			if (data === undefined) delete process.env.BOPENCUT_DATA;
+			else process.env.BOPENCUT_DATA = data;
+			await fs.rm(workspace, { recursive: true, force: true });
+		}
+	});
+});
