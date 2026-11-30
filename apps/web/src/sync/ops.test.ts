@@ -1,0 +1,174 @@
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import type { TProject } from "@/project/types";
+import type { TScene, TimelineElement, TimelineTrack } from "@/timeline/types";
+import { audio, fixture, getHost, rect, t, text, video } from "@/timeline/__tests__/compound-fixtures";
+import { applyOps, decodeOps, diffScenes, encodeOps, sameValue, type TimelineOp } from "./ops";
+
+mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
+mock.module("@/services/renderer/gpu-renderer", () => ({
+	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
+}));
+const { EditorCore } = await import("@/core");
+
+function setup() {
+	EditorCore.reset();
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const scenes: TScene[] = fixture();
+	getHost(scenes).tracks.audio.push({ id: "t-vo", name: "Voice", type: "audio", muted: false, elements: [audio("take1", 0, 4), audio("take2", 4, 6)] });
+	editor.project.setActiveProject({
+		project: {
+			metadata: { id: "p", name: "p", createdAt: new Date(0), updatedAt: new Date(0) },
+			scenes, currentSceneId: "main",
+			settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } },
+		} as unknown as TProject,
+	});
+	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
+	return editor;
+}
+type Editor = ReturnType<typeof setup>;
+
+/** Diff, apply to `before`, and expect exactly `after`, with no conflict. */
+function roundTrip(before: TScene[], after: TScene[]): TimelineOp[] {
+	const ops = diffScenes(before, after);
+	const { scenes, conflicts } = applyOps(before, ops);
+	expect(conflicts).toEqual([]);
+	expect(sameValue(scenes, after)).toBe(true);
+	// Through JSON as well: the ops are what would be sent to the server and to other tabs.
+	const sent = applyOps(before, decodeOps(encodeOps(ops)));
+	expect(sent.conflicts).toEqual([]);
+	expect(sameValue(sent.scenes, after)).toBe(true);
+	return ops;
+}
+
+const VO = { trackId: "t-vo", elementId: "take2" };
+const EDITS: [string, (editor: Editor) => void][] = [
+	["split a take", (editor) => editor.timeline.splitElements({ elements: [VO], splitTime: t(6) })],
+	["split, remove left and close the gap", (editor) => editor.timeline.splitElements({ elements: [VO], splitTime: t(6), retainSide: "right", closeGap: true })],
+	["delete clips on two tracks", (editor) => editor.timeline.deleteElements({ elements: [VO, { trackId: "t-text", elementId: "title" }] })],
+	["change a param and the timing", (editor) => editor.timeline.updateElements({ updates: [{ ...VO, patch: { startTime: t(5), params: { ...(editor.timeline.getTrackById({ trackId: "t-vo" })!.elements[1] as TimelineElement).params, volume: -6 } } }] })],
+	["move a clip to another track", (editor) => editor.timeline.moveElements({ moves: [{ sourceTrackId: "t-vo", targetTrackId: "t-music", elementId: "take1", newStartTime: t(20) }] })],
+	["add and remove tracks", (editor) => { editor.timeline.addTrack({ type: "text", index: 0 }); editor.timeline.removeTrack({ trackId: "t-gfx" }); }],
+	["mute, hide and lock tracks", (editor) => { editor.timeline.toggleTrackMute({ trackId: "t-music" }); editor.timeline.toggleTrackVisibility({ trackId: "t-text" }); editor.timeline.toggleTrackLock({ trackId: "t-vo" }); }],
+	["duplicate clips", (editor) => { editor.timeline.duplicateElements({ elements: [VO, { trackId: "t-main", elementId: "bg" }] }); }],
+	["insert a clip", (editor) => editor.timeline.insertElement({ element: { ...text("new-title", 0, 2), id: "new-title" } as never, placement: { mode: "auto" } as never })],
+	["group into a compound clip and ungroup it", (editor) => {
+		const { compound } = editor.timeline.createCompound({ elements: [{ trackId: "t-text", elementId: "title" }, { trackId: "t-gfx", elementId: "box" }] });
+		editor.timeline.ungroupCompound(compound);
+	}],
+	["group into a compound clip", (editor) => { editor.timeline.createCompound({ elements: [{ trackId: "t-text", elementId: "title" }, VO] }); }],
+	["add keyframes", (editor) => editor.timeline.upsertKeyframes({ keyframes: [
+		{ ...VO, propertyPath: "volume" as never, time: t(0), value: 0 as never },
+		{ ...VO, propertyPath: "volume" as never, time: t(1), value: -12 as never },
+	] })],
+];
+
+afterEach(() => EditorCore.reset());
+
+describe("timeline ops", () => {
+	for (const [name, edit] of EDITS) {
+		test(`round trip: ${name}`, () => {
+			const editor = setup();
+			const before = editor.scenes.getScenes();
+			edit(editor);
+			const after = editor.scenes.getScenes();
+			expect(sameValue(before, after)).toBe(false);
+			roundTrip(before, after);
+			// Undo is an edit too: the same ops vocabulary carries it back.
+			editor.command.undo();
+			if (name.includes("and ungroup")) editor.command.undo();
+			roundTrip(after, editor.scenes.getScenes());
+		});
+	}
+
+	test("a change is small: one field of one clip", () => {
+		const editor = setup();
+		const before = editor.scenes.getScenes();
+		editor.timeline.updateElements({ updates: [{ ...VO, patch: { startTime: t(5) } }] });
+		const ops = roundTrip(before, editor.scenes.getScenes());
+		expect(ops.filter((op) => op.op.startsWith("element"))).toEqual([
+			{ op: "element.set", sceneId: "main", trackId: "t-vo", elementId: "take2", field: "startTime", from: t(4), to: t(5) },
+		]);
+	});
+
+	test("edits of different fields of the same clip merge; the same field conflicts", () => {
+		const editor = setup();
+		const base = editor.scenes.getScenes();
+		const take = editor.timeline.getTrackById({ trackId: "t-vo" })!.elements[1] as TimelineElement;
+		// Tab A moves the take, tab B changes its volume, tab C moves it somewhere else; all from the same base.
+		const a = diffScenes(base, applyOps(base, [{ op: "element.set", sceneId: "main", trackId: "t-vo", elementId: "take2", field: "startTime", from: t(4), to: t(5) }]).scenes);
+		const b = diffScenes(base, applyOps(base, [{ op: "element.set", sceneId: "main", trackId: "t-vo", elementId: "take2", field: "params.volume", from: take.params.volume, to: -6 }]).scenes);
+		const c = diffScenes(base, applyOps(base, [{ op: "element.set", sceneId: "main", trackId: "t-vo", elementId: "take2", field: "startTime", from: t(4), to: t(9) }]).scenes);
+		const merged = applyOps(applyOps(base, a).scenes, b);
+		expect(merged.conflicts).toEqual([]);
+		const result = getHost(merged.scenes).tracks.audio.find((track) => track.id === "t-vo")!.elements[1] as TimelineElement;
+		expect([result.startTime, result.params.volume]).toEqual([t(5), -6]);
+		const late = applyOps(merged.scenes, c);
+		expect(late.conflicts.map(({ reason }) => reason)).toEqual(["element startTime changed"]);
+		// A change to a clip someone deleted meanwhile is a conflict, not a resurrection.
+		const deleted = applyOps(base, [{ op: "element.remove", sceneId: "main", trackId: "t-vo", elementId: "take2", element: take }]).scenes;
+		expect(applyOps(deleted, b).conflicts.map(({ reason }) => reason)).toEqual(["no such element"]);
+	});
+});
+
+describe("timeline ops on random edits", () => {
+	// A small seeded generator, so a failure can be replayed.
+	function random(seed: number) {
+		return () => {
+			seed = (seed * 1664525 + 1013904223) % 4294967296;
+			return seed / 4294967296;
+		};
+	}
+
+	function mutate(scenes: TScene[], next: () => number, step: number): TScene[] {
+		const result = structuredClone(scenes);
+		const scene = result[Math.floor(next() * result.length)];
+		const tracks: TimelineTrack[] = [...scene.tracks.overlay, scene.tracks.main, ...scene.tracks.audio];
+		const track = tracks[Math.floor(next() * tracks.length)];
+		const pick = Math.floor(next() * 9);
+		const element = track.elements[Math.floor(next() * track.elements.length)];
+		if (pick === 0 && element) (element as { startTime: number }).startTime += t(1);
+		else if (pick === 1 && element) element.params = { ...element.params, [`p${step % 3}`]: step };
+		else if (pick === 2 && element) track.elements = track.elements.filter((item) => item !== element) as never;
+		else if (pick === 3) (track.elements as TimelineElement[]).push(rect(`new-${step}`, step % 10, 1) as TimelineElement);
+		else if (pick === 4 && element) {
+			const other = tracks[Math.floor(next() * tracks.length)];
+			if (other !== track && other.type === track.type) {
+				track.elements = track.elements.filter((item) => item !== element) as never;
+				(other.elements as TimelineElement[]).unshift(element);
+			}
+		} else if (pick === 5) scene.tracks.overlay.push({ id: `track-${step}`, name: "New", type: "graphic", hidden: false, elements: [rect(`in-${step}`, 0, 1)] } as never);
+		else if (pick === 6 && scene.tracks.overlay.length > 1) scene.tracks.overlay.splice(Math.floor(next() * scene.tracks.overlay.length), 1);
+		else if (pick === 7) scene.tracks.overlay.reverse();
+		else if (pick === 8) track.elements.reverse();
+		if (next() < 0.1) scene.bookmarks = [...scene.bookmarks, { time: t(step % 20) }];
+		if (next() < 0.05) result.push({ ...structuredClone(scene), id: `scene-${step}`, isMain: false });
+		return result;
+	}
+
+	test("diff then apply gives exactly the edited timeline, 300 times", () => {
+		const next = random(7);
+		let scenes: TScene[] = fixture();
+		getHost(scenes).tracks.main.elements.push(video("v2", 10, 5));
+		for (let step = 0; step < 300; step++) {
+			const after = mutate(scenes, next, step);
+			const ops = diffScenes(scenes, after);
+			const { scenes: applied, conflicts } = applyOps(scenes, ops);
+			if (conflicts.length || !sameValue(applied, after)) {
+				throw new Error(`step ${step}: ${JSON.stringify({ conflicts, ops }).slice(0, 2000)}`);
+			}
+			scenes = after;
+		}
+	});
+});
+
+test("sent ops keep scene times as Dates and text that looks like a date as text", () => {
+	const ops: TimelineOp[] = [
+		{ op: "scene.set", sceneId: "main", field: "updatedAt", from: new Date(0), to: new Date(1000) },
+		{ op: "scene.set", sceneId: "main", field: "bookmarks", from: [], to: [{ time: t(1), createdAt: "2026-11-30T00:00:00.000Z" }] },
+	];
+	const back = decodeOps(encodeOps(ops));
+	expect(back[0]).toEqual(ops[0]);
+	expect((back[0] as { to: unknown }).to).toBeInstanceOf(Date);
+	expect(((back[1] as { to: { createdAt: unknown }[] }).to)[0].createdAt).toBe("2026-11-30T00:00:00.000Z");
+});
