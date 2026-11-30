@@ -123,6 +123,7 @@ AGENT_WORKSPACE=/path/to/workspace      # Default: <repo>/workspace
 AGENT_FILES_ROOT=/path/to/asset-root    # Default: AGENT_WORKSPACE
 BOPENCUT_TTS="/path/to/tts-command"     # Optional, for `agent voice`
 GROQ_API_KEY=...                        # Optional, word timings for recorded takes (or BOPENCUT_GROQ_KEY_FILE)
+BOPENCUT_LIVE_SYNC=1                    # Experimental: tabs of one project show each other's changes live
 ```
 `BOPENCUT_DATA` is the parent of the `projects/` directory. Open and switch projects from the home page (`/`). `BOPENCUT_DATA` is read on each request; restart the server after changing `AGENT_WORKSPACE` or `AGENT_FILES_ROOT`. Keep private data outside the repository.
 
@@ -371,6 +372,14 @@ A media file can carry its spoken words (from a transcript), in seconds of the f
 - Every op result lists `cutWarnings:[{elementId, edge:"start"|"end", at, word}]` for a video or audio clip it touched whose cut still falls inside a word (`at` in source seconds). The sync snapshot lists `cutWarnings:[{edge, at, word}]` on each such clip (no `elementId`: it is the clip's), also for cuts the user made.
 - A cut within 20 ms of a word's edge does not count (word timings are not that exact).
 - In the editor, resizing a clip whose media have words also snaps its edge to word edges (starts on the left, ends on the right), placed at whole frames from the edge (where a resize can land) and rounded outwards, so the snapped edge never lands inside the word; a mark that would land inside another word is left out.
+
+## Live sync between tabs (experimental)
+
+With `BOPENCUT_LIVE_SYNC=1`, every editor tab of a project shows the other tabs' timeline changes about a second after they are saved. Each tab's save says which event it was based on, and the server merges it. Changes to different clips, or to different fields of one clip, all stay; when two tabs change the same field, the first save wins and the other tab shows that value. A whole-project save from elsewhere (a tab without sync, a bundle import) makes every tab load the timeline again.
+
+- Ops (`src/sync/ops.ts`) are small changes that carry the value they replace, for example `element.set startTime from 12.4 to 13.0`. The server keeps them per project, numbered, in `projects/<id>/ops.jsonl`.
+- `GET /api/sync/<projectId>/head` answers `{seq, enabled}`. `GET /api/sync/<projectId>/events?after=N` streams the events after N as server-sent events. `POST /api/sync/<projectId>/ops` with `{tab, ops}` applies ops and answers `{seq, refused}`; a refused op comes with the stored value it would have replaced.
+- **Not yet:** Undo in one tab can take back a change another tab made after it, because an Undo step restores the whole track. Undo of your own changes only is the next step (#798).
 
 ## Words for recorded takes
 

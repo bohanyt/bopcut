@@ -184,6 +184,11 @@ function editSnapshot(): EditSnapshot | null {
 	return { projectId: project.metadata.id, items: buildAllEditItems({ scenes: editor.scenes.getScenes(), mediaName: mediaNames() }) };
 }
 let editLogger: ReturnType<typeof createEditLogger> | undefined;
+/** Runs a change that is not this person's edit (another tab's, taken in by live sync): not logged as theirs. */
+export function withoutEditLog(action: () => void): void {
+	if (editLogger) editLogger.agent(action);
+	else action();
+}
 /** Recent snapshots sent to the agent (by syncedAt), for drafts that say what they were based on. */
 export { snapshotHistory };
 let installed = false;

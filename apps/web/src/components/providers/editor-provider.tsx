@@ -13,6 +13,7 @@ import { useKeybindingsStore } from "@/actions/keybindings-store";
 import { useTimelineStore } from "@/timeline/timeline-store";
 import { useEditorActions } from "@/actions/use-editor-actions";
 import { rendererDevice } from "@/services/renderer/renderer-device";
+import { useProjectSync } from "@/sync/use-project-sync";
 
 interface EditorProviderProps {
 	projectId: string;
@@ -131,6 +132,8 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 
 function EditorRuntimeBindings() {
 	const editor = useEditor();
+	// Other tabs' changes to this project, live (when the server syncs).
+	useProjectSync();
 	const thumbnailSession = useEditor((e) => e.project.getIsLoading() ? null : e.project.getSession());
 	const graphics = useSyncExternalStore(rendererDevice.subscribe, rendererDevice.getSnapshot, rendererDevice.getSnapshot);
 	const rippleEditingEnabled = useTimelineStore(

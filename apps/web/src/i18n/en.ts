@@ -291,6 +291,7 @@ export const en = {
 	"shortcuts.action.select-left-on-selected-tracks": "Select left of and under the playhead on the selected clips' tracks only",
 	"shortcuts.action.split": "Split all elements at playhead",
 	"shortcuts.action.split-left": "Split selected elements and remove left",
+	"sync.reloaded": "The timeline was replaced in another tab and was loaded again",
 	"recording.wordsFailed": "Could not get the words of the take",
 	"shortcuts.action.split-left-close": "Split selected elements, remove left and close the gap",
 	"shortcuts.action.freeze-frame": "Freeze the frame at the playhead",

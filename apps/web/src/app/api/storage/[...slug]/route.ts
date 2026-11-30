@@ -35,6 +35,8 @@ import {
 	storeMissingMediaThumbnail,
 } from "@/services/storage/server/media-thumbnails";
 import type { MediaAssetData } from "@/services/storage/types";
+import { liveSyncEnabled, mergeSaveLocked } from "@/sync/op-log-server";
+import { encodeSyncJson } from "@/sync/ops";
 import {
 	forgetArchivedProject,
 	readArchivedProjectIds,
@@ -151,6 +153,20 @@ async function handle(
 					const expected = req.headers.get("if-match");
 					if (!migrating && !current && expected === "new" && (await readJson(marker(id)))?.deleted)
 						return new Response(null, { status: 404 });
+					// A tab with live sync saves "based on event N": merged with what other tabs changed since.
+					const syncBase = req.headers.get("x-sync-base");
+					const syncTab = req.headers.get("x-sync-tab");
+					if (!migrating && current && syncBase !== null && /^\d{1,12}$/.test(syncBase) && syncTab && /^[\w-]{1,64}$/.test(syncTab) && liveSyncEnabled()) {
+						const merged = await mergeSaveLocked(id, { base: Number(syncBase), tab: syncTab, value, current });
+						if ("reload" in merged)
+							return Response.json({ error: "Project changed" }, {
+								status: 409,
+								headers: { "x-sync-reload": "1", ...(merged.revision && { ETag: merged.revision }) },
+							});
+						return new Response(encodeSyncJson({ skipped: false, sync: { seq: merged.seq, refused: merged.refused, missed: merged.missed } }), {
+							headers: { "Content-Type": "application/json", ETag: merged.revision },
+						});
+					}
 					const currentRevision = current ? revision(current) : "new";
 					if (!migrating && expected !== currentRevision)
 						return Response.json({ error: "Project changed" }, {
