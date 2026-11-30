@@ -942,6 +942,8 @@ export const id = {
 	"preview.fitToScreen": "Paskan ke layar",
 	"preview.fullScreenMenu": "Layar penuh",
 	"preview.saveSnapshot": "Simpan cuplikan",
+	"preview.handTool": "Alat tangan: seret untuk menggeser",
+	"preview.more": "Aksi preview lainnya",
 	"preview.copySnapshot": "Salin cuplikan",
 	"guides.title": "Panduan",
 	"guides.addLine": "Tambah garis panduan",

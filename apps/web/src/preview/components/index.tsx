@@ -563,6 +563,8 @@ function PreviewCanvas({
 				<PreviewToolbar
 					compact={fitRenderToViewport || isNarrowPreview(viewportSize.width)}
 					onToggleFullscreen={onToggleFullscreen}
+					overlayControls={overlayControls}
+					onOverlayVisibilityChange={onOverlayVisibilityChange}
 				/>
 			</div>
 		</PreviewViewportProvider>
