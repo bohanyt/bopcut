@@ -488,6 +488,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 			format: request.format, quality: request.quality, width: output.width, height: output.height,
 			sceneId: root.id, includeAudio: request.includeAudio,
 			fps: fps.numerator / fps.denominator, duration: Math.round(duration * 1000) / 1000, seconds: Math.round((Date.now() - started) / 100) / 10,
+			...(result.video && { video: result.video }),
 		};
 		try {
 			const query = new URLSearchParams({ ...identity, name, format: request.format, result: JSON.stringify(done) });

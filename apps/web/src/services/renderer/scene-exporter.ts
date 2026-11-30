@@ -16,7 +16,7 @@ import type { FrameRate } from "opencut-wasm";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { frameRateToFloat } from "@/fps/utils";
 import type { RootNode } from "./nodes/root-node";
-import { exportVideoBitrate, type ExportFormat, type ExportQuality } from "@/export";
+import { exportVideoBitrate, videoBitrateReport, type ExportFormat, type ExportQuality, type VideoBitrateReport } from "@/export";
 import { CanvasRenderer } from "./canvas-renderer";
 import { waitWithAbort } from "@/utils/abort";
 
@@ -56,6 +56,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 	private format: ExportFormat;
 	private quality: ExportQuality;
 	private bitrate: number | undefined;
+	private lastVideo: VideoBitrateReport | null = null;
 	private audio: ExportParams["audio"];
 
 	constructor({
@@ -85,6 +86,11 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		this.quality = quality;
 		this.bitrate = bitrate;
 		this.audio = audio;
+	}
+
+	/** The video bitrate the last finished export was given and used. */
+	videoReport(): VideoBitrateReport | null {
+		return this.lastVideo;
 	}
 
 	/** The video bitrate the encoder is given, for the video size this exporter draws. */
@@ -130,7 +136,13 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		try {
 			const codec = this.format === "webm" ? "vp9" : "avc";
 			const video = this.videoBitrate();
-			const videoSource = new CanvasSource(this.renderer.getOutputCanvas(), { codec, bitrate: video.bitrate, bitrateMode: video.mode });
+			let videoBytes = 0;
+			const videoSource = new CanvasSource(this.renderer.getOutputCanvas(), {
+				codec, bitrate: video.bitrate, bitrateMode: video.mode,
+				onEncodedPacket: (packet) => {
+					videoBytes += packet.byteLength;
+				},
+			});
 
 			// WebM writes a default duration for its blocks. MP4 can time a shorter last sample;
 			// omitting the fixed-rate metadata lets it use a finer timescale for that sample.
@@ -210,6 +222,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 				this.emit("error", new Error("Failed to export video"));
 				return null;
 			}
+			this.lastVideo = videoBitrateReport({ requestedMbps: this.bitrate, targetBps: video.bitrate, encodedBytes: videoBytes, seconds: duration });
 
 			this.emit("complete", buffer);
 			return buffer;

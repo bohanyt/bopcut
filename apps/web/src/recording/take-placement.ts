@@ -1,5 +1,5 @@
 import { TracksSnapshotCommand } from "@/commands/timeline/tracks-snapshot";
-import type { SceneTracks, UploadAudioElement } from "@/timeline";
+import type { ElementRef, SceneTracks, UploadAudioElement } from "@/timeline";
 import { buildUploadAudioElement } from "@/timeline/element-utils";
 import { applyPlacement, resolveTrackPlacement } from "@/timeline/placement";
 import { canPlaceTimeSpansOnTrack } from "@/timeline/placement/overlap";
@@ -59,6 +59,12 @@ export function placeTake({
 	} : null;
 }
 
-export class PlaceTakeCommand extends TracksSnapshotCommand {
-	override readonly ripples = false;
+/**
+ * The command that places a take: the tracks before and after, with no ripple. A function rather than
+ * a subclass: this module is loaded while the editor core is (through the voice-over), and a class that
+ * extends TracksSnapshotCommand at load time fails when tracks-snapshot.ts started that load (the
+ * hidden render page did, and stopped with "Cannot access 'TracksSnapshotCommand' before initialization").
+ */
+export function placeTakeCommand({ before, after, selectedElements }: { before: SceneTracks; after: SceneTracks; selectedElements?: ElementRef[] }) {
+	return new TracksSnapshotCommand({ before, after, selectedElements, ripples: false });
 }

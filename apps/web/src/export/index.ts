@@ -62,6 +62,37 @@ export function exportVideoBitrate({ quality, codec, width, height, fps, bitrate
 	return { bitrate: Math.ceil(bits / 1000) * 1000, mode: "constant" };
 }
 
+/** What the encoder did with the video bitrate (Mbps): asked for, given, and used. */
+export interface VideoBitrateReport {
+	requestedMbps?: number;
+	targetMbps: number;
+	measuredMbps: number;
+	note?: string;
+}
+
+/** Below this share of the target, the export says the encoder needed fewer bits. */
+const UNDERSHOOT = 0.85;
+const mbps = (bitsPerSecond: number) => Math.round(bitsPerSecond / 10_000) / 100;
+
+/**
+ * The video bitrate an export used, against the one it was given. The bitrate is a ceiling: encoders
+ * spend fewer bits on a picture that needs fewer (flat graphics, little motion), where the quality is
+ * already near lossless, and the full rate on detailed footage. So a low rate is reported, not an error.
+ */
+export function videoBitrateReport({ requestedMbps, targetBps, encodedBytes, seconds }: {
+	requestedMbps?: number; targetBps: number; encodedBytes: number; seconds: number;
+}): VideoBitrateReport {
+	const measured = seconds > 0 ? (encodedBytes * 8) / seconds : 0;
+	return {
+		...(requestedMbps !== undefined && { requestedMbps }),
+		targetMbps: mbps(targetBps),
+		measuredMbps: mbps(measured),
+		...(measured < targetBps * UNDERSHOOT && {
+			note: "The encoder needed fewer bits than allowed: the picture is simple enough at this quality. A higher bitrate adds no detail, and re-encoding to a fixed bitrate only makes the file larger.",
+		}),
+	};
+}
+
 /**
  * The video size of an export: the canvas, or the canvas scaled (down or up) so its shorter side is
  * `size`, with both sides kept even where a scale allows it (MP4 needs even sides). `scale` is what the
@@ -122,6 +153,8 @@ export interface ExportResult {
 	issue?: ExportIssue;
 	missingMedia?: MediaLoadFailure[];
 	cancelled?: boolean;
+	/** The video bitrate the encoder was given and used, for a finished export. */
+	video?: VideoBitrateReport;
 }
 
 export interface ExportState {
