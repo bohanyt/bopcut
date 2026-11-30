@@ -747,6 +747,39 @@ describe("navigation and thumbnails", () => {
 		expect(disk.viewWrites).toHaveLength(2);
 	});
 
+	test("Exit does not wait for the thumbnail: it is drawn and saved after the project closes", async () => {
+		const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+		const encode = mock((callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })));
+		Object.defineProperty(globalThis, "document", {
+			configurable: true,
+			value: { createElement: () => ({ width: 0, height: 0, toBlob: encode }) },
+		});
+		const rendering = gate();
+		const render = spyOn(CanvasRenderer.prototype, "renderToCanvas").mockImplementation(() => rendering.promise);
+		const saving = mock(async () => "/api/storage/projects/left/thumbnail?v=exit");
+		const stored = project("left", new Date(0));
+		memoryDisk([stored]);
+		stub({ saveProjectThumbnail: saving });
+		try {
+			const editor = await load(stored);
+			const exiting = editor.project.prepareExit();
+			// The first frame is still being drawn, and Exit is already done.
+			expect(await Promise.race([exiting.then(() => true), wait(100).then(() => false)])).toBe(true);
+			expect(render).toHaveBeenCalled();
+			editor.project.closeProject();
+			expect(editor.project.getActiveOrNull()).toBeNull();
+			rendering.open();
+			await until(() => saving.mock.calls.length > 0);
+			expect(saving).toHaveBeenCalledWith({ id: "left", thumbnail: expect.any(Blob) });
+			await until(() => editor.project.getSavedProjects().find((entry) => entry.id === "left")?.thumbnail === "/api/storage/projects/left/thumbnail?v=exit");
+		} finally {
+			rendering.open();
+			render.mockRestore();
+			if (originalDocument) Object.defineProperty(globalThis, "document", originalDocument);
+			else Reflect.deleteProperty(globalThis, "document");
+		}
+	});
+
 	test("opening a 4K project completes before the mounted editor renders its compact thumbnail", async () => {
 		const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 		const encode = mock((callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })));
