@@ -13,6 +13,7 @@ import { Microphone, microphoneError, type MicrophoneInput, type OpenMicrophone 
 import { findUneditedTake, PlaceTakeCommand, placeTake, type PlacedTake, type TakeAsset } from "./take-placement";
 import { alignedStartFrame, trimPcmStart, wavParts } from "./wav";
 import { scriptLineInView, takeNameWithLines } from "./script-store";
+import { requestTakeWords } from "./take-words";
 
 type Preferences = { deviceId: string; muteProject: boolean; noiseSuppression: boolean };
 type Scope = MediaImportSession & { sceneId: string };
@@ -433,6 +434,8 @@ export class VoiceOver {
 			if (this.disposed) return;
 			if (!this.isCurrent(session.scope)) return this.recover("recording.takeInMemory");
 			this.insert(session, pending.asset);
+			// Its words come in the background when the server has a speech-to-text service.
+			void requestTakeWords(this.editor, { projectId: session.scope.projectId, mediaId: pending.asset.mediaId, name: pending.asset.name });
 			session.takes.push(pending.asset);
 			this.pending = null;
 			this.captureScope = null;

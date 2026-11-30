@@ -1,0 +1,154 @@
+// Word timings for a stored media file from a hosted speech-to-text service with an OpenAI-style
+// transcription endpoint (Groq's Whisper by default). Server only: the key never reaches the browser,
+// and the audio is sent to that service.
+//
+// GROQ_API_KEY, or BOPENCUT_GROQ_KEY_FILE (a file holding the key)   turns it on
+// BOPENCUT_WORDS_MODEL      default whisper-large-v3
+// BOPENCUT_WORDS_LANGUAGE   e.g. `id`; unset lets the service detect the language
+// BOPENCUT_WORDS_ENDPOINT   default https://api.groq.com/openai/v1/audio/transcriptions
+import { execFile } from "node:child_process";
+import { readFileSync, promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import type { SourceWord } from "@/media/words";
+import { toolsFromEnv } from "@/retrieval/server";
+import { storedMediaFile } from "@/services/storage/server/files";
+import { readProjectScript } from "@/agent/script-server";
+import { parseHostedWords, parseSilences, refineWordEdges, takeScriptPrompt, type Silence } from "./hosted-words";
+
+export type HostedWordsConfig = { key: string; model: string; language?: string; endpoint: string };
+
+const DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions";
+/** The service takes files up to 25 MB; mono 16 kHz at 48 kbit/s is about 21 MB an hour. */
+export const MAX_UPLOAD_BYTES = 24 * 1024 * 1024;
+const REQUEST_TIMEOUT_MS = 180_000;
+const MAX_ATTEMPTS = 3;
+
+/** The service's settings, or null when no key is set up. The key is read on each use, never logged. */
+export function hostedWordsConfig(env: Record<string, string | undefined> = process.env): HostedWordsConfig | null {
+	let key = env.GROQ_API_KEY?.trim();
+	if (!key && env.BOPENCUT_GROQ_KEY_FILE?.trim()) {
+		try {
+			key = readFileSync(env.BOPENCUT_GROQ_KEY_FILE.trim(), "utf8").trim();
+		} catch {
+			key = undefined;
+		}
+	}
+	if (!key) return null;
+	const language = env.BOPENCUT_WORDS_LANGUAGE?.trim();
+	return {
+		key,
+		model: env.BOPENCUT_WORDS_MODEL?.trim() || "whisper-large-v3",
+		...(language && { language }),
+		endpoint: env.BOPENCUT_WORDS_ENDPOINT?.trim() || DEFAULT_ENDPOINT,
+	};
+}
+
+export type SpeechEncoder = (file: string, signal: AbortSignal) => Promise<{ audio: Uint8Array<ArrayBuffer>; silences: Silence[] }>;
+
+/**
+ * The file's sound as mono 16 kHz MP3 (what the recogniser listens at), small enough to upload, and
+ * its pauses (quieter than -40 dB for 0.18 s), found in the same pass.
+ */
+export function ffmpegSpeechEncoder(env: Record<string, string | undefined> = process.env): SpeechEncoder {
+	const tools = toolsFromEnv(env);
+	return async (file, signal) => {
+		const out = path.join(os.tmpdir(), `bopcut-words-${randomUUID()}.mp3`);
+		try {
+			const log = await new Promise<string>((resolve, reject) => {
+				execFile(tools.ffmpeg[0], [...tools.ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "info", "-y", "-i", file, "-vn",
+					"-af", "silencedetect=noise=-40dB:d=0.18", "-ac", "1", "-ar", "16000", "-b:a", "48k", out],
+				{ windowsHide: true, signal, maxBuffer: 16 * 1024 * 1024 }, (error, _stdout, stderr) => {
+					if (!error) return resolve(String(stderr));
+					const code = (error as NodeJS.ErrnoException).code;
+					reject(new Error(code === "ENOENT" ? "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." : `ffmpeg failed: ${String(stderr).trim().split(/\r?\n/).slice(-2).join(" ")}`));
+				});
+			});
+			return { audio: new Uint8Array(await fs.readFile(out)), silences: parseSilences(log) };
+		} finally {
+			await fs.rm(out, { force: true }).catch(() => {});
+		}
+	};
+}
+
+const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+	const timer = setTimeout(resolve, ms);
+	signal.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+});
+
+/** Sends the audio and returns its words; a busy service (429) is asked again after the wait it names. */
+export async function requestHostedWords({ config, audio, prompt, fetchImpl = fetch, signal }: {
+	config: HostedWordsConfig;
+	audio: Uint8Array<ArrayBuffer>;
+	prompt?: string;
+	fetchImpl?: typeof fetch;
+	signal: AbortSignal;
+}): Promise<SourceWord[]> {
+	if (audio.byteLength > MAX_UPLOAD_BYTES) throw new Error("The recording is too long to transcribe in one request (about an hour at most).");
+	for (let attempt = 1; ; attempt++) {
+		const form = new FormData();
+		form.append("file", new Blob([audio], { type: "audio/mpeg" }), "audio.mp3");
+		form.append("model", config.model);
+		form.append("response_format", "verbose_json");
+		form.append("temperature", "0");
+		form.append("timestamp_granularities[]", "word");
+		if (config.language) form.append("language", config.language);
+		if (prompt) form.append("prompt", prompt);
+		const response = await fetchImpl(config.endpoint, {
+			method: "POST", headers: { Authorization: `Bearer ${config.key}` }, body: form, signal,
+		});
+		if (response.status === 429 && attempt < MAX_ATTEMPTS) {
+			await response.body?.cancel();
+			const wait = Number(response.headers.get("retry-after"));
+			await sleep(Math.min(30, Number.isFinite(wait) && wait > 0 ? wait : 5) * 1000, signal);
+			continue;
+		}
+		const body = await response.json().catch(() => null) as { error?: { message?: unknown } } | null;
+		if (!response.ok) {
+			const message = typeof body?.error?.message === "string" ? body.error.message.slice(0, 200) : "";
+			throw new Error(`The speech-to-text service answered ${response.status}${message ? `: ${message}` : ""}`);
+		}
+		const words = parseHostedWords(body);
+		if (!words) throw new Error("The speech-to-text service sent no word timings.");
+		return words;
+	}
+}
+
+const ID = /^[\w-]{1,128}$/;
+/** One transcription at a time: takes come one after another, and the service limits bursts. */
+let running: Promise<unknown> = Promise.resolve();
+
+/**
+ * GET: `{available}`, whether a service is set up. POST `{projectId, mediaId, name?}`: `{words, model}`
+ * for that stored media, with the project's script lines the take's name covers as the prompt.
+ */
+export async function handleWords(req: Request, { workspace, env = process.env, encode = ffmpegSpeechEncoder(env), fetchImpl = fetch }: {
+	workspace: string;
+	env?: Record<string, string | undefined>;
+	encode?: SpeechEncoder;
+	fetchImpl?: typeof fetch;
+}): Promise<Response> {
+	const config = hostedWordsConfig(env);
+	if (req.method === "GET") return Response.json({ available: config !== null }, { headers: { "Cache-Control": "no-store" } });
+	if (!config) return Response.json({ error: "Speech-to-text is not set up: set GROQ_API_KEY or BOPENCUT_GROQ_KEY_FILE." }, { status: 409 });
+	const body = await req.json().catch(() => null) as { projectId?: unknown; mediaId?: unknown; name?: unknown } | null;
+	const projectId = typeof body?.projectId === "string" && ID.test(body.projectId) ? body.projectId : null;
+	const mediaId = typeof body?.mediaId === "string" && ID.test(body.mediaId) ? body.mediaId : null;
+	if (!projectId || !mediaId) return Response.json({ error: "projectId and mediaId are needed" }, { status: 400 });
+	const name = typeof body?.name === "string" ? body.name.slice(0, 200) : "";
+	const stored = await storedMediaFile(projectId, mediaId);
+	if (!stored) return Response.json({ error: "The media is not stored" }, { status: 404 });
+	const signal = AbortSignal.any([req.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+	const turn = running.catch(() => {}).then(async () => {
+		const prompt = takeScriptPrompt(name, await readProjectScript(workspace, projectId));
+		const { audio, silences } = await encode(stored.file, signal);
+		return refineWordEdges(await requestHostedWords({ config, audio, prompt, fetchImpl, signal }), silences);
+	});
+	running = turn;
+	try {
+		return Response.json({ words: await turn, model: config.model }, { headers: { "Cache-Control": "no-store" } });
+	} catch (error) {
+		return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: signal.aborted ? 504 : 502 });
+	}
+}

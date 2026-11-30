@@ -309,20 +309,25 @@ async function readMetadataCached(file: string): Promise<MediaLocation | null> {
 	return meta;
 }
 
+/** The stored file of a project's media, with its type; null when the media is not stored. */
+export async function storedMediaFile(id: string, mediaId: string): Promise<{ file: string; fileType: string | undefined } | null> {
+	const dir = path.join(projectDir(id), "media");
+	const meta = await readMetadataCached(
+		path.join(dir, "_metadata", `${safeId(mediaId)}.json`),
+	);
+	if (!meta || !new RegExp(`^${mediaId}\\.[a-z0-9]{1,10}$`).test(meta.diskFile)) return null;
+	return { file: path.join(dir, meta.diskFile), fileType: meta.fileType };
+}
+
 export async function mediaResponse(
 	id: string,
 	mediaId: string,
 	range: string | null,
 	signal?: AbortSignal,
 ): Promise<Response> {
-	const dir = path.join(projectDir(id), "media");
-	const meta = await readMetadataCached(
-		path.join(dir, "_metadata", `${safeId(mediaId)}.json`),
-	);
-	if (!meta || !new RegExp(`^${mediaId}\\.[a-z0-9]{1,10}$`).test(meta.diskFile))
-		return new Response(null, { status: 404 });
-	const file = path.join(dir, meta.diskFile);
-	return streamMediaFile(file, meta.fileType, range, signal);
+	const stored = await storedMediaFile(id, mediaId);
+	if (!stored) return new Response(null, { status: 404 });
+	return streamMediaFile(stored.file, stored.fileType, range, signal);
 }
 
 const mediaChunkBytes = 512 * 1024;
