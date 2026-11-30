@@ -10,7 +10,7 @@ import { isTimelineGestureActive } from "@/timeline/gesture-state";
 import { downloadBlob } from "@/utils/browser";
 import { toast } from "sonner";
 import { Microphone, microphoneError, type MicrophoneInput, type OpenMicrophone } from "./microphone";
-import { findUneditedTake, PlaceTakeCommand, placeTake, type PlacedTake, type TakeAsset } from "./take-placement";
+import { findUneditedTake, placeTake, placeTakeCommand, type PlacedTake, type TakeAsset } from "./take-placement";
 import { alignedStartFrame, trimPcmStart, wavParts } from "./wav";
 import { scriptLineInView, takeNameWithLines } from "./script-store";
 import { requestTakeWords } from "./take-words";
@@ -460,7 +460,7 @@ export class VoiceOver {
 		});
 		if (!placement) throw new Error("Could not place take");
 		const { trackId, element } = placement.anchor;
-		this.editor.command.execute({ command: new PlaceTakeCommand({
+		this.editor.command.execute({ command: placeTakeCommand({
 			before, after: placement.tracks,
 			selectedElements: [{ trackId, elementId: element.id }],
 		}) });

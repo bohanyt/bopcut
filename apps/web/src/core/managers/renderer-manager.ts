@@ -425,7 +425,8 @@ export class RendererManager {
 				return { success: false, error: "Export failed to produce buffer", issue: { kind: "noBuffer" } };
 			}
 
-			return { success: true, buffer };
+			const video = exporter.videoReport();
+			return { success: true, buffer, ...(video && { video }) };
 		} catch (error) {
 			if (callerSignal.aborted) return { success: false, cancelled: true };
 			if (mediaFailure.signal.aborted) return unavailableMedia([...failures.values()]);

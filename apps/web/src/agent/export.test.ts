@@ -13,7 +13,7 @@ import * as videoProbe from "@/media/video-probe";
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { defaultExportName, parseExportRequest, safeName } = await import("./export");
-const { exportOutputSize, exportSizeIssue, exportVideoBitrate } = await import("@/export");
+const { exportOutputSize, exportSizeIssue, exportVideoBitrate, videoBitrateReport } = await import("@/export");
 const { CLAIM_MS, handleExportFile, handleExportResult, readTextLimited, saveExport, writeExportResult } = await import("./export-server");
 const { holdMediaUrls, revokeMediaUrl } = await import("@/media/url-release");
 const { EditorCore } = await import("@/core");
@@ -327,6 +327,16 @@ describe("export requests", () => {
 		expect(at("low", 1920, 1080, 60, "avc", 24)).toEqual({ bitrate: 24_000_000, mode: "constant" });
 	});
 
+	test("the bitrate used is reported against the one given; below it, the export says why", () => {
+		// 56 s at 24 Mbps requested; the encoder used 4.58 Mbps on flat graphics.
+		const flat = videoBitrateReport({ requestedMbps: 24, targetBps: 24_000_000, encodedBytes: (4_580_000 * 56) / 8, seconds: 56 });
+		expect(flat).toMatchObject({ requestedMbps: 24, targetMbps: 24, measuredMbps: 4.58 });
+		expect(flat.note).toContain("needed fewer bits");
+		// Detailed footage fills it; a preset has no requested rate.
+		expect(videoBitrateReport({ targetBps: 12_000_000, encodedBytes: (11_900_000 * 10) / 8, seconds: 10 })).toEqual({ targetMbps: 12, measuredMbps: 11.9 });
+		expect(videoBitrateReport({ targetBps: 6_000_000, encodedBytes: 100, seconds: 0 })).toMatchObject({ measuredMbps: 0 });
+	});
+
 	test("a bitrate in Mbps: checked, and passed on", () => {
 		expect(parseExportRequest({ rev: "b1", bitrate: 24 })).toMatchObject({ bitrate: 24 });
 		expect(parseExportRequest({ rev: "b2" })).not.toHaveProperty("bitrate");
@@ -549,14 +559,15 @@ describe("the result file", () => {
 
 	test("the video and its final answer are written in one request; a finished request is not saved again", () =>
 		inTemp(async (workspace, fs, path) => {
-			const query = (rev: string) => new URLSearchParams({ rev, projectId: "p", tab: "a", name: "final", format: "mp4", result: JSON.stringify({ width: 1080, status: "exporting", file: "x" }) });
+			const video = { requestedMbps: 24, targetMbps: 24, measuredMbps: 4.58 };
+			const query = (rev: string) => new URLSearchParams({ rev, projectId: "p", tab: "a", name: "final", format: "mp4", result: JSON.stringify({ width: 1080, status: "exporting", file: "x", video }) });
 			const post = (rev: string) => new Request(`http://x/api/agent/export-file?${query(rev)}`, { method: "POST", body: "video" });
 			expect((await handleExportFile(post("e1"), workspace)).status).toBe(409);
 			await writeExportResult({ workspace, result: { rev: "e1", projectId: "p", tab: "a", status: "exporting" } });
 			const first = await handleExportFile(post("e1"), workspace);
 			expect(first.status).toBe(200);
 			expect(await first.json()).toEqual({ file: "exports/final.mp4", bytes: 5 });
-			expect(JSON.parse(await fs.readFile(path.join(workspace, "export-result.json"), "utf8"))).toMatchObject({ rev: "e1", projectId: "p", tab: "a", status: "done", file: "exports/final.mp4", bytes: 5, width: 1080 });
+			expect(JSON.parse(await fs.readFile(path.join(workspace, "export-result.json"), "utf8"))).toMatchObject({ rev: "e1", projectId: "p", tab: "a", status: "done", file: "exports/final.mp4", bytes: 5, width: 1080, video });
 			const again = await handleExportFile(post("e1"), workspace);
 			expect(again.status).toBe(409);
 			expect(await again.json()).toMatchObject({ answered: true });

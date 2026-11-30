@@ -13,7 +13,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
 const { EditorCore } = await import("@/core");
-const { PlaceTakeCommand, placeTake } = await import("./take-placement");
+const { placeTake, placeTakeCommand } = await import("./take-placement");
 const { VoiceOver } = await import("./voice-over");
 
 const asset = (number: number, duration = 1) => ({
@@ -62,7 +62,7 @@ test("insert, retake and take swap each undo in one step with ripple enabled", (
 	const startTime = t(2);
 	const first = placeTake({ tracks: original, take: asset(1), startTime, candidates: [] })!;
 	const apply = (before: typeof original, after: typeof original) =>
-		editor.command.execute({ command: new PlaceTakeCommand({ before, after }) });
+		editor.command.execute({ command: placeTakeCommand({ before, after }) });
 	apply(original, first.tracks);
 	expect(first.anchor.trackId).not.toBe("t-music");
 	expect(first.anchor.element.startTime).toBe(startTime);
