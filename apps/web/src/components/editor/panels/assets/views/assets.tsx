@@ -229,6 +229,7 @@ export function MediaView() {
 						isProcessing={isProcessing}
 						progress={progress}
 						onClick={openFilePicker}
+						onFromUrl={isDragOver ? undefined : () => setFromUrlOpen(true)}
 					/>
 				) : (
 					<>
