@@ -122,6 +122,7 @@ BOPENCUT_DATA=/path/to/data-folder      # Default: <repo>/workspace
 AGENT_WORKSPACE=/path/to/workspace      # Default: <repo>/workspace
 AGENT_FILES_ROOT=/path/to/asset-root    # Default: AGENT_WORKSPACE
 BOPENCUT_TTS="/path/to/tts-command"     # Optional, for `agent voice`
+GROQ_API_KEY=...                        # Optional, word timings for recorded takes (or BOPENCUT_GROQ_KEY_FILE)
 ```
 `BOPENCUT_DATA` is the parent of the `projects/` directory. Open and switch projects from the home page (`/`). `BOPENCUT_DATA` is read on each request; restart the server after changing `AGENT_WORKSPACE` or `AGENT_FILES_ROOT`. Keep private data outside the repository.
 
@@ -370,6 +371,15 @@ A media file can carry its spoken words (from a transcript), in seconds of the f
 - Every op result lists `cutWarnings:[{elementId, edge:"start"|"end", at, word}]` for a video or audio clip it touched whose cut still falls inside a word (`at` in source seconds). The sync snapshot lists `cutWarnings:[{edge, at, word}]` on each such clip (no `elementId`: it is the clip's), also for cuts the user made.
 - A cut within 20 ms of a word's edge does not count (word timings are not that exact).
 - In the editor, resizing a clip whose media have words also snaps its edge to word edges (starts on the left, ends on the right), placed at whole frames from the edge (where a resize can land) and rounded outwards, so the snapped edge never lands inside the word; a mark that would land inside another word is left out.
+
+## Words for recorded takes
+
+When the server has a speech-to-text key, every take saved by the editor's voice-over recorder gets its words in the background, one take at a time, and they are stored with the take's media like the words of `voice`. With them, resizing a take snaps to word edges, a split inside a word warns, and `transcript-view`, `silence-plan` and the narration tools read the take.
+
+- **Settings** (server only, in `apps/web/.env.local`): `GROQ_API_KEY`, or `BOPENCUT_GROQ_KEY_FILE` with the path of a file that holds the key. `BOPENCUT_WORDS_LANGUAGE` (for example `id`) fixes the language; unset, the service detects it. `BOPENCUT_WORDS_MODEL` defaults to `whisper-large-v3`, and `BOPENCUT_WORDS_ENDPOINT` to Groq's OpenAI-style transcription endpoint. The key never reaches the browser. The take's audio, as mono 16 kHz MP3, is sent to that service.
+- **Prompt:** the project's script lines that the take's name covers (`Voice 3 · A03–A05`, plus the next line), or the start of the script, so names and terms come out spelled as written.
+- **Word edges:** the recogniser often stretches a word over the pause after it. Pauses found by ffmpeg in the same pass (quieter than -40 dB for 0.18 s) move such ends back to where the voice stops, and early starts forward to where it starts again.
+- **API:** `GET /api/agent/words` answers `{available}`. `POST /api/agent/words` with `{projectId, mediaId, name?}` answers `{words, model}` for that stored media, in seconds of its source file, or `{error}` (409 without a key, 404 for media that is not stored). It does not store the words; the editor stores them for the take's project.
 
 ## Voice-over cuts stay extendable
 

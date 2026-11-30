@@ -26,6 +26,18 @@ async function existingScript(workspace: string, projectId: string): Promise<str
 	return null;
 }
 
+/** The project's script text, or null when it has none (or it is too large to be a script). */
+export async function readProjectScript(workspace: string, projectId: string): Promise<string | null> {
+	const file = await existingScript(workspace, projectId);
+	if (!file) return null;
+	try {
+		const stat = await fs.stat(file);
+		return stat.size > MAX_SCRIPT_BYTES ? null : await fs.readFile(file, "utf8");
+	} catch {
+		return null;
+	}
+}
+
 const tag = (text: string | null) => `"${createHash("sha1").update(text === null ? "\0none" : `t${text}`).digest("hex").slice(0, 20)}"`;
 
 function projectIdOf(req: Request): string | null {
