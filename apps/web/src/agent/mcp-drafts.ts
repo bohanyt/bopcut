@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { atomicWrite, projectDir, readJson } from "@/services/storage/server/files";
 import type { HiddenEditorState } from "./hidden-editor";
 import { fileInside } from "./inside";
+import { wakeTabs } from "./wake-server";
 
 /**
  * Draft tools of the MCP server. They use the file protocol of AGENT.md: the draft goes to draft.json,
@@ -93,6 +94,8 @@ export async function submitDraft(args: Args, projectId: string, context: DraftC
 	const replaced = await setAsidePending(context.workspace);
 	await atomicWrite(path.join(context.workspace, "draft.json"),
 		JSON.stringify({ schema: "opencut-agent-draft-1", rev, projectId, ...fields }), context.signal);
+	// The open tab applies it now (the workspace watch would also tell it, a moment later).
+	wakeTabs("draft", projectId);
 	return draftStatus({ rev, projectId, waitMs: context.waitMs, replaced }, context);
 }
 

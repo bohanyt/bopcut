@@ -11,6 +11,7 @@ import { renderTimeoutMessage, waitingForGraphics, waitingForRender } from "./re
 import { isRenderAdapterStage, renderGpuWorkaround } from "./render-gpu";
 import { isForeignOrigin } from "./origin";
 import { profileDirectory, recordOutput, recoverRenderJobs, removeRenderJob, renderJobDir, rollbackOutput } from "./render-output";
+import { hasWakeStream, wakeTabs } from "./wake-server";
 
 type Kind = "export" | "frames" | "view";
 const json = Response.json;
@@ -61,8 +62,12 @@ function release() {
 const requestBody = (req: Request, signal: AbortSignal) =>
 	new Response(req.body?.pipeThrough(new TransformStream(), { signal }), { headers: req.headers });
 
-/** Whether an editor tab of the project asked for agent requests in the last few seconds (it asks every 2 s). */
-export const isProjectOpen = (projectId: string) => Date.now() - (presence.get(projectId) ?? -Infinity) < presenceMs;
+/**
+ * Whether an editor tab of the project is open: it holds its wake stream open, or asked for agent
+ * requests in the last few seconds (a tab without the stream asks every 2 s).
+ */
+export const isProjectOpen = (projectId: string) =>
+	hasWakeStream(projectId) || Date.now() - (presence.get(projectId) ?? -Infinity) < presenceMs;
 
 export function renderPresence(req: Request) {
 	const job = active;
@@ -305,8 +310,10 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 			start(output) {
 				stream = output;
 				job.reportStage(waitingForRender);
-				const recentlySeen = Date.now() - (presence.get(projectId) ?? 0) < presenceMs;
+				const recentlySeen = isProjectOpen(projectId);
 				handoff = setTimeout(() => void offer(), kind === "view" ? 0 : recentlySeen ? seen : grace);
+				// An open tab of the project takes it at once instead of on its next read.
+				if (kind !== "view") wakeTabs(kind, projectId);
 				req.signal.addEventListener("abort", close, { once: true });
 				if (req.signal.aborted) close();
 			},

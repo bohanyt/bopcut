@@ -12,6 +12,7 @@ import { MUSIC_LIBRARY, handleMusic } from "@/sounds/music-server";
 import { handleDuck } from "@/sounds/duck-server";
 import { MAX_SELECTION_BYTES, parseSelectionPayload } from "@/agent/selection-payload";
 import { consumeAppliedDraft } from "@/agent/draft-store";
+import { handleWake } from "@/agent/wake-server";
 import { isForeignOrigin } from "@/agent/origin";
 import { atomicWrite } from "@/services/storage/server/files";
 import { handleExportFile, handleExportResult, readTextLimited } from "@/agent/export-server";
@@ -57,6 +58,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 		const projectId = new URL(req.url).searchParams.get("projectId") ?? "";
 		return Response.json({ ai: mcpPresence(), project: /^[\w-]{1,128}$/.test(projectId) ? projectActivity(projectId) : null }, { headers: { "Cache-Control": "no-store" } });
 	}
+	// An editor tab's wake-up stream: work for it (drafts, renders, change requests) and its presence.
+	if (slug[0] === "wake" && slug.length === 1) return handleWake(req, WORKSPACE);
 	// Whether word timings for takes can be fetched (a speech-to-text service is set up).
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
 	try {

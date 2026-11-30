@@ -36,6 +36,8 @@ let busy = false;
 let refusedMissing: string | null = null;
 type PendingCancellation = { rev: string; projectId: string; key: string; send: RenderFetch };
 let pendingCancellation: PendingCancellation | null = null;
+/** A frame request is being answered, or a cancellation waits to be posted: keep reading every 2 s. */
+export const isFramesWorkPending = () => busy || pendingCancellation !== null;
 
 function postFramesResult({ rev, projectId, send }: { rev: string; projectId: string; send: RenderFetch }, body: Record<string, unknown>) {
 	return send("/api/agent/frames-result", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rev, projectId, ...body }) });
