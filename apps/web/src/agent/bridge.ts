@@ -418,9 +418,11 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		const detail = cancelled ? "cancelled: the project was closed during the export" : error ?? "export failed";
 		return answer({ status: "error", ...(preflight && !jobSignal && { preflight: true }), error: editor.renderOnly && /graphics|encod|codec|webcodecs/i.test(detail) ? `${detail} Open the project in the editor once and retry.` : detail });
 	};
+	// The same size the export uses: a scaled MP4 of an odd canvas has even sides, and a size above
+	// the canvas must fit the device before the export is claimed.
 	const preflight = editor.renderer.checkExport({
 		format: request.format, allowMissing: request.allowMissing, includeAudio: request.includeAudio, scene: before.root,
-		scenes: editor.scenes.getScenes(), canvasSize: before.project.settings.canvasSize,
+		scenes: editor.scenes.getScenes(), canvasSize: before.project.settings.canvasSize, size: request.size,
 	});
 	if (preflight) return await reportFailure(preflight, true);
 	// The request is taken first (another tab may be exporting it, or it may be answered already, for example

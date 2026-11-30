@@ -1549,6 +1549,12 @@ describe("the export poller", () => {
 					server.request = { rev: "e2", format: "webm", includeAudio: false };
 					await pollExport();
 					expect(await log.result()).toMatchObject({ status: "done", format: "webm", width: 1081 });
+					// A scaled MP4 of the odd canvas has even sides: the agent's preflight checks that size, not the canvas.
+					server.request = { rev: "e3", format: "mp4", includeAudio: false, preview: true } as typeof server.request;
+					await pollExport();
+					const scaled = await log.result();
+					expect(scaled).toMatchObject({ status: "done", format: "mp4" });
+					expect([scaled.width % 2, scaled.height % 2]).toEqual([0, 0]);
 				});
 			} finally {
 				encode.mockRestore();
