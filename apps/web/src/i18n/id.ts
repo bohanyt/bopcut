@@ -905,6 +905,8 @@ export const id = {
 	"timeline.wordsReady": "Kata siap",
 	"timeline.wordsFailed": "Kata tidak bisa diambil",
 	"timeline.splitLeftClose": "Potong kiri dan rapatkan celah",
+	"timeline.showPlayhead": "Tampilkan playhead",
+	"timeline.showSelection": "Tampilkan pilihan",
 	"timeline.splitRight": "Bagi dan hapus bagian kanan",
 	"timeline.switchScenes": "Beralih antar-scene dalam proyek",
 	"timeline.unmute": "Aktifkan suara",

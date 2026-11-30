@@ -44,6 +44,7 @@ import { useBoxSelect } from "@/selection/hooks/use-box-select";
 import { SnapIndicator } from "./snap-indicator";
 import { sameSnapPoint, type SnapPoint } from "@/timeline/snapping";
 import type { TimelineTrack } from "@/timeline";
+import { OffscreenJumps } from "./offscreen-jumps";
 import {
 	TIMELINE_SCROLLBAR_SIZE_PX,
 	TIMELINE_CONTENT_TOP_PADDING_PX,
@@ -627,6 +628,14 @@ export function Timeline() {
 							/>
 						</div>
 					</ScrollArea>
+
+					<OffscreenJumps
+						tracksScrollRef={tracksScrollRef}
+						zoomLevel={zoomLevel}
+						tracks={tracks}
+						getTrackExpansionHeight={getTrackExpansionHeight}
+						selectedElements={selectedElements}
+					/>
 
 					<TimelinePlayhead
 						zoomLevel={zoomLevel}

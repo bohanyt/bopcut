@@ -18,6 +18,8 @@ export interface ZoomConfig {
 		scrollLeft: number;
 		playheadTime: MediaTime;
 	}) => void;
+	/** After the saved scroll is back: the playhead may be out of that view. */
+	onScrollRestored?: () => void;
 }
 
 export interface ZoomConfigRef {
@@ -232,6 +234,7 @@ export class ZoomController {
 			}
 			this.hasRestoredScroll = true;
 			this.preZoomScrollLeft = initialScrollLeft;
+			this.config.onScrollRestored?.();
 		};
 
 		if (scrollElement.scrollWidth > 0) {

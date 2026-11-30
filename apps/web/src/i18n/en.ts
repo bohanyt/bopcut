@@ -903,6 +903,8 @@ export const en = {
 	"timeline.wordsReady": "Words ready",
 	"timeline.wordsFailed": "Could not get the words",
 	"timeline.splitLeftClose": "Trim left and close the gap",
+	"timeline.showPlayhead": "Show playhead",
+	"timeline.showSelection": "Show selection",
 	"timeline.splitRight": "Split right",
 	"timeline.switchScenes": "Switch between scenes in your project",
 	"timeline.unmute": "Unmute",

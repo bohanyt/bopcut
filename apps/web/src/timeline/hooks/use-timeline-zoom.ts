@@ -45,6 +45,9 @@ export function useTimelineZoom({
 		getTracksScrollEl: () => tracksScrollRef.current,
 		getRulerScrollEl: () => rulerScrollRef.current,
 		getCurrentPlayheadTime: () => editor.playback.getCurrentTime(),
+		// The restored view and the restored playhead can disagree: the playhead wins (only if out of view).
+		// A frame later: the scroll comes back in a layout effect, before the playhead's listener is there.
+		onScrollRestored: () => requestAnimationFrame(() => editor.playback.revealPlayhead()),
 		setTimelineViewState: ({ zoomLevel, scrollLeft, playheadTime }) =>
 			editor.project.setTimelineViewState({
 				viewState: {
