@@ -25,7 +25,7 @@ async function readText(file: string): Promise<string | null> {
 
 const NEXT: Record<string, string> = {
 	editing: "Editing: footage comes first. Bring in the sources (fetch only the sections you need from links), find the moments (footage-index for long recordings), then cut on the timeline with submit_draft or apply_ops, and tidy pauses and fillers.",
-	creating: "Creating: a script comes first. Write it from the goal and sources in scripts/<projectId>.md (coded lines like A01. Text), show it to the person for an OK, then draft the visuals on the timeline. The person records the narration in the editor's Script panel.",
+	creating: "Creating: a script comes first. Write it from the goal and sources with set_script (coded lines like A01. Text; it shows in the editor's Script panel), show it to the person for an OK, then draft the visuals on the timeline. The person records the narration in the Script panel.",
 	generating: "Generating is not available yet: tell the person, and help with the goal and the script.",
 	none: "The project has no pipeline yet: ask the person what they want to make (Editing starts from footage, Creating from a script).",
 };

@@ -19,6 +19,8 @@ const TOOL_LABELS: Record<string, MessageKey> = {
 	read_changes: "aiTool.timeline",
 	read_transcript: "aiTool.transcript",
 	get_notes: "aiTool.notes",
+	get_script: "aiTool.scriptRead",
+	set_script: "aiTool.script",
 	submit_draft: "aiTool.draftSent",
 	get_draft_result: "aiTool.draftChecking",
 	apply_ops: "aiTool.editing",
@@ -32,6 +34,7 @@ const TOOL_LABELS: Record<string, MessageKey> = {
  * (a draft the editor answered, ops that went in); null for a tool without a label (its name shows).
  */
 export function activityKey(activity: Pick<AiActivity, "tool" | "outcome">): MessageKey | null {
+	if (activity.tool === "set_script" && activity.outcome === "applied") return "aiTool.scriptSaved";
 	if (activity.outcome) {
 		const ops = activity.tool === "apply_ops";
 		if (activity.outcome === "applied") return ops ? "aiTool.opsApplied" : "aiTool.draftApplied";

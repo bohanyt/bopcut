@@ -65,6 +65,9 @@ describe("the handoff to the AI app", () => {
 		expect(activityKey({ tool: "apply_ops" })).toBe("aiTool.editing");
 		expect(activityKey({ tool: "apply_ops", outcome: "applied" })).toBe("aiTool.opsApplied");
 		expect(activityKey({ tool: "some_new_tool" })).toBeNull();
+		expect(activityKey({ tool: "set_script" })).toBe("aiTool.script");
+		expect(activityKey({ tool: "set_script", outcome: "applied" })).toBe("aiTool.scriptSaved");
+		expect(mcpOutcome("set_script", answer({ lines: 3, coded: 3, updatedAt: "" }))).toBe("applied");
 	});
 });
 

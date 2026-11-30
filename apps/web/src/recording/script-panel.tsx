@@ -8,6 +8,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { scriptLines, type ScriptLine } from "@/agent/script-lines";
 import { startPrompt } from "@/agent/components/connect-ai";
+import { AI_PRESENCE_EVENT, type AiActivity } from "@/agent/use-ai-presence";
 import { ScriptRecordControls } from "./voice-over-control";
 import { cn } from "@/utils/ui";
 import { useScriptPanel } from "./script-store";
@@ -18,8 +19,9 @@ const scriptUrl = (projectId: string) => `/api/agent/script?projectId=${encodeUR
 
 /**
  * The project's script while `enabled`: read when the panel opens, when the window gets focus again
- * (the person comes back from their AI app, which may have rewritten it) and on `refresh`. No timer:
- * an open panel asks nothing while nobody switches windows. Unchanged answers are empty (ETag).
+ * (the person comes back from their AI app, which may have rewritten it), when live sync says the AI
+ * saved it (MCP set_script), and on `refresh`. No timer: an open panel asks nothing while nobody
+ * switches windows. Unchanged answers are empty (ETag).
  */
 export function useProjectScript(projectId: string | null, enabled: boolean) {
 	const [state, setState] = useState<{ text: string | null; loaded: boolean; failed: boolean }>({ text: null, loaded: false, failed: false });
@@ -53,14 +55,21 @@ export function useProjectScript(projectId: string | null, enabled: boolean) {
 		reader.current = read;
 		const onFocus = () => void read();
 		const onVisible = () => { if (document.visibilityState === "visible") void read(); };
+		// Pushed after the script is written, so the editor beside the AI app shows it at once.
+		const onAiSaved = (event: Event) => {
+			const detail = (event as CustomEvent<{ projectId: string; activity: AiActivity }>).detail;
+			if (detail?.projectId === projectId && detail.activity?.tool === "set_script" && detail.activity.outcome === "applied") void read();
+		};
 		void read();
 		window.addEventListener("focus", onFocus);
 		document.addEventListener("visibilitychange", onVisible);
+		window.addEventListener(AI_PRESENCE_EVENT, onAiSaved);
 		return () => {
 			controller.abort();
 			reader.current = null;
 			window.removeEventListener("focus", onFocus);
 			document.removeEventListener("visibilitychange", onVisible);
+			window.removeEventListener(AI_PRESENCE_EVENT, onAiSaved);
 		};
 	}, [projectId, enabled]);
 	const refresh = useCallback(async () => { await reader.current?.(); }, []);
