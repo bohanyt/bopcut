@@ -5,7 +5,7 @@
 // editor and their AI app); with live sync on, the server also pushes each tool call as it happens.
 import { useEffect, useState } from "react";
 
-export type AiActivity = { client: { name: string; version?: string } | null; tool: string; at: number };
+export type AiActivity = { client: { name: string; version?: string } | null; tool: string; at: number; outcome?: "applied" | "notApplied" };
 export type AiPresence = { ai: { client: { name: string; version?: string } | null; lastAt: number } | null; project: AiActivity | null };
 
 /** Window event the live sync stream raises for an AI tool call on the open project. */

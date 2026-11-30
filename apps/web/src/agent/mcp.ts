@@ -13,7 +13,7 @@ import { isForeignOrigin } from "./origin";
 import { MAX_FRAMES } from "./render-input";
 import { MAX_VOICE_TEXT } from "./voice";
 import { applyTimelineOps, MAX_MCP_OPS, readChanges, readTimeline } from "./mcp-ops";
-import { noteMcpCall, noteMcpClient } from "./mcp-presence";
+import { mcpOutcome, noteMcpCall, noteMcpClient } from "./mcp-presence";
 import { projectBrief } from "./brief-server";
 import { addAgentSources } from "@/brief/brief-store-server";
 
@@ -413,7 +413,11 @@ async function answer(message: JsonRpcMessage, context: ToolContext) {
 			if (typeof name !== "string") return rpcError(id, -32602, "Pass the tool name.");
 			noteMcpCall(name, args.projectId);
 			try {
-				return { jsonrpc: "2.0", id, result: await callTool(name, args, context) };
+				const result = await callTool(name, args, context);
+				// A confirmed change shows in the editor's indicator as applied (or not), not only as a call.
+				const outcome = mcpOutcome(name, result);
+				if (outcome) noteMcpCall(name, args.projectId, Date.now(), outcome);
+				return { jsonrpc: "2.0", id, result };
 			} catch (error) {
 				if (error instanceof UnknownTool) return rpcError(id, -32602, `Unknown tool: ${name}`);
 				return { jsonrpc: "2.0", id, result: failure(error instanceof Error ? error.message : String(error)) };

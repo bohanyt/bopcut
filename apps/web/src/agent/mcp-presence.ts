@@ -2,7 +2,24 @@
 // the editor's indicator. Kept once per server process (route handlers can load their own copy of a
 // module) and in memory only: it says who is around now, not a history.
 export type McpClient = { name: string; version?: string };
-export type McpActivity = { client: McpClient | null; tool: string; at: number };
+/** What a change tool's answer said: the editor applied it, or refused it. Unset while unknown. */
+export type McpOutcome = "applied" | "notApplied";
+export type McpActivity = { client: McpClient | null; tool: string; at: number; outcome?: McpOutcome };
+
+/** The tools whose answer can confirm a change: a draft the editor answered, or timeline ops. */
+const CHANGE_TOOLS = new Set(["submit_draft", "get_draft_result", "apply_ops"]);
+
+/**
+ * Whether a change tool's answer confirms the change. A draft counts only once the editor answered it
+ * (a draft still waiting says nothing); timeline ops count when at least one went in.
+ */
+export function mcpOutcome(tool: string, result: unknown): McpOutcome | undefined {
+	if (!CHANGE_TOOLS.has(tool) || !result || typeof result !== "object") return undefined;
+	const value = (result as { structuredContent?: unknown }).structuredContent as Record<string, unknown> | undefined;
+	if (!value || typeof value !== "object") return undefined;
+	if (tool === "apply_ops") return typeof value.applied === "number" ? (value.applied > 0 ? "applied" : "notApplied") : undefined;
+	return value.answered === true ? (value.applied === true ? "applied" : "notApplied") : undefined;
+}
 
 type Presence = {
 	client: McpClient | null; connectedAt: number | null; lastAt: number | null; projects: Map<string, McpActivity>;
@@ -30,11 +47,11 @@ export function noteMcpClient(clientInfo: unknown, now = Date.now()): void {
 	presence.lastAt = now;
 }
 
-/** A tool call, on a project when it names one. */
-export function noteMcpCall(tool: string, projectId: unknown, now = Date.now()): void {
+/** A tool call, on a project when it names one; again with its outcome once a change is confirmed. */
+export function noteMcpCall(tool: string, projectId: unknown, now = Date.now(), outcome?: McpOutcome): void {
 	presence.lastAt = now;
 	if (typeof projectId === "string" && /^[\w-]{1,128}$/.test(projectId)) {
-		const activity = { client: presence.client, tool, at: now };
+		const activity: McpActivity = { client: presence.client, tool, at: now, ...(outcome && { outcome }) };
 		presence.projects.set(projectId, activity);
 		if (presence.projects.size > 200) presence.projects.delete(presence.projects.keys().next().value as string);
 		for (const listener of presence.listeners) listener(projectId, activity);

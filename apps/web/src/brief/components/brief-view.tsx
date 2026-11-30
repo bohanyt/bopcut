@@ -1,12 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
+import { CopyButton, notesPrompt, startPrompt } from "@/agent/components/connect-ai";
 import { useEditor } from "@/editor/use-editor";
+import { useSceneBookmarks } from "@/timeline/bookmarks/components/notes-list";
+import { openPersonNotes } from "@/timeline/bookmarks/open-notes";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
+import { cn } from "@/utils/ui";
 import { type Brief, type BriefSource, type SourceKind, afterSave, emptyBrief, newSourceId } from "../brief";
 
 const KIND_LABELS: Record<SourceKind, StaticMessageKey> = {
@@ -22,6 +26,10 @@ const SAVE_DELAY_MS = 800;
 export function BriefView() {
 	const { t } = useI18n();
 	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
+	const projectName = useEditor((e) => e.project.getActiveOrNull()?.metadata.name ?? "");
+	const bookmarks = useSceneBookmarks();
+	const openNotes = useMemo(() => openPersonNotes(bookmarks), [bookmarks]);
+	const [showRemark, setShowRemark] = useState(false);
 	const media = useEditor((e) => e.media.getAssets());
 	const [brief, setBrief] = useState<Brief>(emptyBrief);
 	const [loaded, setLoaded] = useState(false);
@@ -125,6 +133,7 @@ export function BriefView() {
 		change({ ...brief, sources: [...brief.sources, source] });
 		setValue("");
 		setNote("");
+		setShowRemark(false);
 	};
 
 	if (!projectId) return null;
@@ -132,17 +141,24 @@ export function BriefView() {
 		<div className="flex h-full flex-col gap-4 overflow-y-auto p-4">
 			<div className="flex flex-col gap-1">
 				<label htmlFor="brief-goal" className="text-sm font-medium">{t("brief.goal")}</label>
+				{/* Four rows, growing with the text (up to a point) so the sources stay in view. */}
 				<Textarea
 					id="brief-goal"
 					value={brief.goal}
 					placeholder={t("brief.goalPlaceholder")}
-					rows={6}
+					rows={4}
+					className="field-sizing-content max-h-72 min-h-24"
 					disabled={!loaded}
 					onChange={(event) => change({ ...brief, goal: event.target.value })}
 				/>
 				<p role="status" className="text-muted-foreground text-xs">
 					{status === "saving" ? t("brief.saving") : status === "saved" ? t("brief.saved") : status === "failed" ? t("brief.saveFailed") : t("brief.readByAi")}
 				</p>
+				{/* The handoff: paste this into the AI app (the Brief is saved when the window loses focus). */}
+				<div className="flex flex-wrap gap-1.5 pt-1">
+					<CopyButton text={startPrompt({ id: projectId, name: projectName })} label={t("brief.copyPrompt")} />
+					{openNotes > 0 && <CopyButton text={notesPrompt({ id: projectId, name: projectName }, openNotes)} label={t("brief.copyNotesPrompt", { count: openNotes })} />}
+				</div>
 			</div>
 			<div className="flex flex-col gap-2">
 				<h3 className="text-sm font-medium">{t("brief.sources")}</h3>
@@ -180,27 +196,34 @@ export function BriefView() {
 							</Button>
 						))}
 					</div>
-					{kind === "file"
-						? media.length === 0
-							? <p className="text-muted-foreground text-sm">{t("brief.noMedia")}</p>
-							: (
-								<select
-									aria-label={t("brief.kindFile")}
-									className="bg-background h-8 rounded border px-2 text-sm"
-									value={value}
-									onChange={(event) => setValue(event.target.value)}
-								>
-									<option value="">{t("brief.chooseFile")}</option>
-									{media.filter((asset, index, all) => all.findIndex((other) => other.name === asset.name) === index).map((asset) => (
-										<option key={asset.id} value={asset.name}>{asset.name}</option>
-									))}
-								</select>
-							)
-						: kind === "document"
-						? <Textarea value={value} rows={4} placeholder={t("brief.documentPlaceholder")} onChange={(event) => setValue(event.target.value)} aria-label={t("brief.kindDocument")} />
-						: <Input value={value} placeholder={kind === "link" ? "https://…" : t("brief.notePlaceholder")} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") add(); }} aria-label={t(KIND_LABELS[kind])} />}
-					<Input value={note} placeholder={t("brief.remarkPlaceholder")} onChange={(event) => setNote(event.target.value)} aria-label={t("brief.remark")} />
-					<Button type="button" size="sm" className="h-8 self-start" disabled={!value.trim()} onClick={add}>{t("brief.add")}</Button>
+					{/* The value and Add on one row; a remark only when asked for. */}
+					<div className={cn("flex gap-2", kind === "document" ? "items-end" : "items-center")}>
+						<div className="min-w-0 flex-1">
+							{kind === "file"
+								? media.length === 0
+									? <p className="text-muted-foreground text-sm">{t("brief.noMedia")}</p>
+									: (
+										<select
+											aria-label={t("brief.kindFile")}
+											className="bg-background h-8 w-full rounded border px-2 text-sm"
+											value={value}
+											onChange={(event) => setValue(event.target.value)}
+										>
+											<option value="">{t("brief.chooseFile")}</option>
+											{media.filter((asset, index, all) => all.findIndex((other) => other.name === asset.name) === index).map((asset) => (
+												<option key={asset.id} value={asset.name}>{asset.name}</option>
+											))}
+										</select>
+									)
+								: kind === "document"
+								? <Textarea value={value} rows={3} placeholder={t("brief.documentPlaceholder")} onChange={(event) => setValue(event.target.value)} aria-label={t("brief.kindDocument")} />
+								: <Input value={value} placeholder={kind === "link" ? "https://…" : t("brief.notePlaceholder")} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") add(); }} aria-label={t(KIND_LABELS[kind])} />}
+						</div>
+						<Button type="button" size="sm" className="h-8 shrink-0" disabled={!value.trim()} onClick={add}>{t("brief.add")}</Button>
+					</div>
+					{showRemark || note
+						? <Input value={note} autoFocus={showRemark && !note} placeholder={t("brief.remarkPlaceholder")} onChange={(event) => setNote(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") add(); }} aria-label={t("brief.remark")} />
+						: <Button type="button" variant="link" size="sm" className="text-muted-foreground h-6 self-start px-0 text-xs" onClick={() => setShowRemark(true)}>{t("brief.addRemark")}</Button>}
 				</div>
 			</div>
 		</div>
