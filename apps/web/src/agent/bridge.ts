@@ -24,6 +24,7 @@ import { parseSourceWords, type SourceWord } from "@/media/words";
 import { toast } from "sonner";
 import { isFramesWorkPending, pollFrames } from "./frames";
 import { startAgentWake } from "./wake-client";
+import { isSyncStreamOpen } from "@/sync/sync-client";
 import { snapshotNotes } from "./notes";
 import { loadIcon } from "@/stickers/providers/iconify";
 import { createEditLogger, type EditSnapshot } from "./edit-log";
@@ -303,6 +304,7 @@ export function installAgentBridge() {
 		},
 		projectId: () => editor.project.getActiveOrNull()?.metadata.id ?? null,
 		onProjectChange: (listener) => editor.project.subscribe(listener),
+		syncOpen: isSyncStreamOpen,
 		busy: () => !agentReadiness().ready || exporting || changesBusy || applying || unposted !== null || unpostedDrafts.length > 0 || isFramesWorkPending(),
 	});
 }

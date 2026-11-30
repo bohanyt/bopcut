@@ -32,6 +32,11 @@ export type SyncSession = {
 
 const newTab = () => globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 24);
 
+/** Projects whose live-sync stream is open in this tab (it also carries the tab's wake-ups). */
+const openStreams = new Set<string>();
+/** Whether this tab's live-sync stream for the project is open now. */
+export const isSyncStreamOpen = (projectId: string) => openStreams.has(projectId);
+
 /**
  * Starts syncing the open project, or does nothing when the server does not sync. The returned
  * session stops it; only one project syncs at a time.
@@ -43,7 +48,11 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 }: { fetchImpl?: typeof fetch; openEvents?: (url: string) => EventSourceLike; retryMs?: number } = {}): Promise<SyncSession | null> {
 	const head = await fetchImpl(`/api/sync/${encodeURIComponent(projectId)}/head`, { cache: "no-store" })
 		.then((response) => (response.ok ? response.json() : null), () => null) as { seq?: number; enabled?: boolean } | null;
-	if (!head?.enabled || typeof head.seq !== "number") return null;
+	if (!head?.enabled || typeof head.seq !== "number") {
+		// No live sync for this project: the tab holds its own wake-up stream instead (agent/wake-client.ts).
+		if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("bopcut:sync-stream", { detail: { projectId, open: false, synced: false } }));
+		return null;
+	}
 
 	let stopped = false;
 	let reloading: Promise<void> | null = null;
@@ -99,6 +108,22 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 		drain();
 	};
 	source.addEventListener("reload", () => void reload());
+	// Wake-ups for agent work ride on this stream (see agent/wake-client.ts), so the tab holds one stream.
+	const announce = (open: boolean) => {
+		if (open) openStreams.add(projectId);
+		else openStreams.delete(projectId);
+		if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("bopcut:sync-stream", { detail: { projectId, open } }));
+	};
+	source.addEventListener("open", () => announce(true));
+	source.addEventListener("error", () => announce(false));
+	source.addEventListener("wake", (event) => {
+		if (typeof window === "undefined" || !event.data) return;
+		try {
+			window.dispatchEvent(new CustomEvent("bopcut:wake", { detail: { projectId, kind: (JSON.parse(event.data) as { kind?: unknown }).kind } }));
+		} catch {
+			// A malformed event is left out.
+		}
+	});
 	// An AI app working on this project (MCP): the editor's indicator shows it at once.
 	source.addEventListener("presence", (event) => {
 		if (typeof window === "undefined" || !event.data) return;
@@ -147,6 +172,7 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 		if (stopped) return;
 		stopped = true;
 		source.close();
+		announce(false);
 		setSyncSaveHook(null);
 	};
 	return session;

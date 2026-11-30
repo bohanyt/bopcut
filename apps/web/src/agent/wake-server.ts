@@ -38,6 +38,19 @@ export function wakeTabs(kind: WakeKind, projectId?: string): void {
 	for (const tab of state.tabs) if (!projectId || tab.projectId === projectId) tab.wake(kind);
 }
 
+/**
+ * Adds a tab that hears wakes: its own wake stream, or the live-sync stream it already holds (one
+ * long-lived connection per tab: a browser keeps only six per server). Returns the removal.
+ */
+export function addWakeTab(workspace: string, tab: Tab): () => void {
+	state.tabs.add(tab);
+	startWatching(workspace);
+	return () => {
+		state.tabs.delete(tab);
+		if (!state.tabs.size) stopWatching();
+	};
+}
+
 /** Whether a tab of the project holds its wake stream open. */
 export function hasWakeStream(projectId: string): boolean {
 	for (const tab of state.tabs) if (tab.projectId === projectId) return true;
@@ -85,7 +98,7 @@ export function handleWake(req: Request, workspace: string, { pingMs = PING_MS }
 	const projectId = new URL(req.url).searchParams.get("projectId") ?? "";
 	if (!/^[\w-]{1,128}$/.test(projectId)) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
 	const encoder = new TextEncoder();
-	let tab: Tab | undefined;
+	let remove: (() => void) | undefined;
 	let ping: ReturnType<typeof setInterval> | undefined;
 	let closed = false;
 	let output: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -93,8 +106,7 @@ export function handleWake(req: Request, workspace: string, { pingMs = PING_MS }
 		if (closed) return;
 		closed = true;
 		clearInterval(ping);
-		if (tab) state.tabs.delete(tab);
-		if (!state.tabs.size) stopWatching();
+		remove?.();
 		try { output?.close(); } catch { /* already closed */ }
 	};
 	const send = (text: string) => {
@@ -108,9 +120,7 @@ export function handleWake(req: Request, workspace: string, { pingMs = PING_MS }
 	const stream = new ReadableStream<Uint8Array>({
 		start(controller) {
 			output = controller;
-			tab = { projectId, wake: (kind) => send(`event: wake\ndata: ${JSON.stringify({ kind })}\n\n`) };
-			state.tabs.add(tab);
-			startWatching(workspace);
+			remove = addWakeTab(workspace, { projectId, wake: (kind) => send(`event: wake\ndata: ${JSON.stringify({ kind })}\n\n`) });
 			// A dropped stream comes back on its own after a few seconds.
 			send("retry: 3000\n\n");
 			ping = setInterval(() => send(": ping\n\n"), pingMs);

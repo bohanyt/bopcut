@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { isProjectOpen } from "./render-server";
-import { POLL_MS, SAFETY_MS, startAgentWake, type WakeKind } from "./wake-client";
+import { POLL_MS, SAFETY_MS, startAgentWake, SYNC_GRACE_MS, type WakeKind } from "./wake-client";
 import { handleWake, hasWakeStream, resetWake, wakeTabs, workspaceFileChanged } from "./wake-server";
 
 afterEach(() => resetWake());
@@ -86,6 +86,33 @@ describe("the server's wake stream", () => {
 		}
 	});
 
+	test("the live-sync stream of a tab also wakes it, and counts as its presence", async () => {
+		const workspace = await mkdtemp(path.join(os.tmpdir(), "wake-sync-"));
+		try {
+			const { handleSync } = await import("@/sync/sync-route");
+			const controller = new AbortController();
+			const response = await handleSync(new Request("http://127.0.0.1:3000/api/sync/p9/events?after=0", { signal: controller.signal }), ["p9", "events"], workspace);
+			const reader = response.body!.getReader();
+			let text = "";
+			const reading = (async () => {
+				for (;;) {
+					const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
+					if (done) return;
+					text += new TextDecoder().decode(value);
+				}
+			})();
+			expect(await until(() => hasWakeStream("p9"))).toBe(true);
+			wakeTabs("frames", "p9");
+			expect(await until(() => text.includes("event: wake"))).toBe(true);
+			expect(text).toContain('data: {"kind":"frames"}');
+			controller.abort();
+			await reading;
+			expect(await until(() => !hasWakeStream("p9"))).toBe(true);
+		} finally {
+			await rm(workspace, { recursive: true, force: true });
+		}
+	});
+
 	test("refuses another site and a bad project id", () => {
 		expect(handleWake(new Request("http://127.0.0.1:3000/api/agent/wake?projectId=p1", { headers: { "sec-fetch-site": "cross-site" } }), os.tmpdir()).status).toBe(403);
 		expect(handleWake(new Request("http://127.0.0.1:3000/api/agent/wake?projectId=../x"), os.tmpdir()).status).toBe(400);
@@ -112,7 +139,7 @@ class FakeSource {
 	wake(kind: string) { for (const listener of this.listeners) listener(new MessageEvent("wake", { data: JSON.stringify({ kind }) })); }
 }
 
-function harness({ busy = (): boolean => false }: { busy?: () => boolean } = {}) {
+function harness({ busy = (): boolean => false, liveSync = "off" }: { busy?: () => boolean; liveSync?: "off" | "unknown" } = {}) {
 	FakeSource.last = null;
 	FakeSource.opened = [];
 	const reads: WakeKind[] = [];
@@ -133,18 +160,24 @@ function harness({ busy = (): boolean => false }: { busy?: () => boolean } = {})
 		target: target as never,
 		doc: { addEventListener: () => {}, removeEventListener: () => {}, visibilityState: "visible" } as never,
 	});
+	/** What the sync client says once it knows the project does not sync. */
+	const syncOff = (id: string) => target.dispatchEvent(new CustomEvent("bopcut:sync-stream", { detail: { projectId: id, open: false, synced: false } }));
+	if (liveSync === "off") syncOff("p1");
 	/** Lets `ms` pass, firing each 2 s tick on the way; returns how many full reads happened. */
 	const pass = (ms: number) => {
 		const before = reads.filter((kind) => kind === "draft").length;
 		for (let left = ms; left >= POLL_MS; left -= POLL_MS) {
-			const timer = timers.shift()!;
-			expect(timer.ms).toBe(POLL_MS);
+			const at = timers.findIndex((timer) => timer.ms === POLL_MS);
+			const [timer] = timers.splice(at, 1);
 			clock += POLL_MS;
 			timer.fn();
 		}
 		return reads.filter((kind) => kind === "draft").length - before;
 	};
-	return { reads, timers, stop, target, pass, setProject: (id: string | null) => { project = id; projectListener(); } };
+	return {
+		reads, timers, stop, target, pass, syncOff,
+		setProject: (id: string | null) => { project = id; projectListener(); if (id && liveSync === "off") syncOff(id); },
+	};
 }
 
 const ALL: WakeKind[] = ["draft", "frames", "changes", "export"];
@@ -198,6 +231,49 @@ describe("when the editor reads for agent work", () => {
 		h.target.dispatchEvent(new Event("focus"));
 		expect(h.reads).toEqual(ALL);
 		h.stop();
+	});
+
+	test("while the project's live-sync stream is open, its wake-ups come on it and no own stream is held", () => {
+		const h = harness();
+		const own = FakeSource.last!;
+		own.open();
+		h.reads.length = 0;
+		h.target.dispatchEvent(new CustomEvent("bopcut:sync-stream", { detail: { projectId: "p1", open: true } }));
+		// One long-lived stream per tab: the own one closes, and anything written meanwhile is read once.
+		expect(own.closed).toBe(true);
+		expect(h.reads).toEqual(ALL);
+		h.reads.length = 0;
+		h.target.dispatchEvent(new CustomEvent("bopcut:wake", { detail: { projectId: "p1", kind: "draft" } }));
+		h.target.dispatchEvent(new CustomEvent("bopcut:wake", { detail: { projectId: "p2", kind: "export" } }));
+		expect(h.reads).toEqual(["draft"]);
+		// It counts as connected: only the safety read.
+		expect(h.pass(14_000)).toBe(0);
+		// The sync stream breaks: it may come back, so a grace first, then the own stream.
+		h.target.dispatchEvent(new CustomEvent("bopcut:sync-stream", { detail: { projectId: "p1", open: false } }));
+		expect(FakeSource.opened).toHaveLength(1);
+		h.timers.find((timer) => timer.ms === SYNC_GRACE_MS)!.fn();
+		expect(FakeSource.opened).toHaveLength(2);
+		expect(FakeSource.last!.closed).toBe(false);
+		h.stop();
+	});
+
+	test("a newly open project waits a moment for its live-sync stream before holding a stream of its own", () => {
+		const h = harness({ liveSync: "unknown" });
+		expect(FakeSource.opened).toEqual([]);
+		expect(h.timers.map(({ ms }) => ms).sort((a, b) => a - b)).toEqual([POLL_MS, SYNC_GRACE_MS]);
+		// The 2 s reads go on meanwhile.
+		expect(h.pass(2000)).toBe(1);
+		// No live sync came: after the grace, its own stream.
+		h.timers.find((timer) => timer.ms === SYNC_GRACE_MS)!.fn();
+		expect(FakeSource.last!.url).toBe("/api/agent/wake?projectId=p1");
+		h.stop();
+
+		const synced = harness({ liveSync: "unknown" });
+		synced.target.dispatchEvent(new CustomEvent("bopcut:sync-stream", { detail: { projectId: "p1", open: true } }));
+		// The sync stream came within the grace: no own stream, ever.
+		expect(synced.timers.some((timer) => timer.ms === SYNC_GRACE_MS)).toBe(false);
+		expect(FakeSource.opened).toEqual([]);
+		synced.stop();
 	});
 
 	test("the bridge reads through it instead of its own timers", async () => {

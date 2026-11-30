@@ -8,6 +8,8 @@ export type WakeKind = "draft" | "frames" | "changes" | "export";
 export const POLL_MS = 2000;
 /** Reads while the stream is up and nothing is in flight: a missed wake waits at most this long. */
 export const SAFETY_MS = 15_000;
+/** How long a newly open project waits for its live-sync stream before holding a wake stream of its own. */
+export const SYNC_GRACE_MS = 2500;
 
 type EventSourceLike = {
 	onopen: ((event: Event) => void) | null;
@@ -29,6 +31,8 @@ export type WakeOptions = {
 	 * 2 s tick, when the reads the last tick started have long finished.
 	 */
 	busy: () => boolean;
+	/** Whether the project's live-sync stream is open now (it may have opened before this started). */
+	syncOpen?: (projectId: string) => boolean;
 	now?: () => number;
 	EventSourceImpl?: (new (url: string) => EventSourceLike) | null;
 	setTimer?: (fn: () => void, ms: number) => unknown;
@@ -43,7 +47,7 @@ const OPEN = 1;
 /** Starts reading for agent work; returns the stop. */
 export function startAgentWake(options: WakeOptions): () => void {
 	const {
-		read, projectId, onProjectChange, busy, now = Date.now,
+		read, projectId, onProjectChange, busy, syncOpen, now = Date.now,
 		EventSourceImpl = typeof EventSource === "undefined" ? null : EventSource,
 		setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
 		target = typeof window === "undefined" ? undefined : window,
@@ -51,16 +55,23 @@ export function startAgentWake(options: WakeOptions): () => void {
 	} = options;
 	let source: EventSourceLike | null = null;
 	let sourceProject: string | null = null;
+	/** The project whose live-sync stream is open: it carries the wake-ups, and no own stream is needed. */
+	let syncProject: string | null = null;
+	/** Projects whose live sync is known to be off (no stream will carry their wake-ups). */
+	const unsynced = new Set<string>();
+	/** The project whose grace for a live-sync stream is running, and its timer. */
+	let grace: { id: string; timer: unknown } | null = null;
 	let timer: unknown;
 	let stopped = false;
 	let lastRead = -Infinity;
 
-	const connected = () => source !== null && source.readyState === OPEN;
+	const viaSync = () => syncProject !== null && syncProject === projectId();
+	const connected = () => viaSync() || (source !== null && source.readyState === OPEN);
 	const readNow = (kinds: WakeKind[] = KINDS) => {
 		for (const kind of kinds) read[kind]();
 		if (kinds === KINDS) lastRead = now();
 	};
-	/** Every 2 s: reads when the stream is down, work is in flight, or the safety read is due. */
+	/** Every 2 s: reads when no stream is up, work is in flight, or the safety read is due. */
 	const tick = () => {
 		if (!connected() || busy() || now() - lastRead >= SAFETY_MS) readNow();
 		schedule();
@@ -69,43 +80,91 @@ export function startAgentWake(options: WakeOptions): () => void {
 		clearTimer(timer);
 		if (!stopped) timer = setTimer(tick, POLL_MS);
 	};
+	const wakeFor = (kind: unknown) => {
+		if (typeof kind === "string" && (KINDS as string[]).includes(kind)) readNow([kind as WakeKind]);
+	};
 
-	/** Opens the stream of the open project; false when it was open already. */
+	/**
+	 * Holds the project's own wake stream, unless its live-sync stream carries the wake-ups: a browser
+	 * keeps six connections per server for all its tabs, so a tab holds one long-lived stream, not two.
+	 */
 	const connect = () => {
 		const id = projectId();
-		if (id === sourceProject) return false;
+		if (id && syncOpen?.(id)) syncProject = id;
+		const want = id && !viaSync() && EventSourceImpl ? id : null;
+		if (want === sourceProject) return;
+		// A project just opened: its live-sync stream, if it syncs, comes in a moment and carries the
+		// wake-ups. Until then (or once it is known not to sync) the 2 s reads go on.
+		if (want && !unsynced.has(want)) {
+			if (grace?.id !== want) {
+				if (grace) clearTimer(grace.timer);
+				grace = { id: want, timer: setTimer(() => { unsynced.add(want); grace = null; connect(); }, SYNC_GRACE_MS) };
+			}
+			source?.close();
+			source = null;
+			sourceProject = null;
+			return;
+		}
 		source?.close();
 		source = null;
-		sourceProject = id;
-		if (!id || !EventSourceImpl) return true;
-		const next = new EventSourceImpl(`/api/agent/wake?projectId=${encodeURIComponent(id)}`);
+		sourceProject = want;
+		if (!want || !EventSourceImpl) return;
+		const next = new EventSourceImpl(`/api/agent/wake?projectId=${encodeURIComponent(want)}`);
 		source = next;
 		// Anything written while the stream was down is read once it is up.
 		next.onopen = () => readNow();
 		next.addEventListener("wake", (event) => {
-			let kind: unknown;
 			try {
-				kind = (JSON.parse(String(event.data)) as { kind?: unknown })?.kind;
+				wakeFor((JSON.parse(String(event.data)) as { kind?: unknown })?.kind);
 			} catch {
-				return;
+				// A malformed event is left out.
 			}
-			if (typeof kind === "string" && (KINDS as string[]).includes(kind)) readNow([kind as WakeKind]);
 		});
-		return true;
+	};
+
+	/** The live-sync stream opened or closed (sync/sync-client.ts). */
+	const onSyncStream = (event: Event) => {
+		const detail = (event as CustomEvent<{ projectId?: unknown; open?: unknown; synced?: unknown }>).detail;
+		if (typeof detail?.projectId !== "string") return;
+		if (grace?.id === detail.projectId) {
+			clearTimer(grace.timer);
+			grace = null;
+		}
+		if (detail.open === true) {
+			syncProject = detail.projectId;
+			unsynced.delete(detail.projectId);
+		} else {
+			if (syncProject === detail.projectId) syncProject = null;
+			// Only the server's "no live sync" means no stream will come; a stream that stopped or broke
+			// may come back (a new session, a reconnect), so the grace starts again.
+			if (detail.synced === false) unsynced.add(detail.projectId);
+		}
+		connect();
+		if (detail.open === true && viaSync()) readNow();
+	};
+	/** A wake-up that came on the live-sync stream. */
+	const onSyncWake = (event: Event) => {
+		const detail = (event as CustomEvent<{ projectId?: unknown; kind?: unknown }>).detail;
+		if (detail?.projectId === projectId()) wakeFor(detail.kind);
 	};
 
 	const onFocus = () => readNow();
 	const onVisible = () => { if (doc?.visibilityState === "visible") readNow(); };
 	const offProject = onProjectChange(connect);
 	target?.addEventListener("focus", onFocus);
+	target?.addEventListener("bopcut:sync-stream", onSyncStream);
+	target?.addEventListener("bopcut:wake", onSyncWake);
 	doc?.addEventListener("visibilitychange", onVisible);
 	connect();
 	schedule();
 	return () => {
 		stopped = true;
 		clearTimer(timer);
+		if (grace) clearTimer(grace.timer);
 		offProject();
 		target?.removeEventListener("focus", onFocus);
+		target?.removeEventListener("bopcut:sync-stream", onSyncStream);
+		target?.removeEventListener("bopcut:wake", onSyncWake);
 		doc?.removeEventListener("visibilitychange", onVisible);
 		source?.close();
 		source = null;
