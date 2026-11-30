@@ -1,0 +1,87 @@
+import { afterEach, expect, mock, test } from "bun:test";
+import type { TProject } from "@/project/types";
+import type { AudioElement, VideoElement } from "@/timeline";
+import { buildSeparatedAudioElement } from "@/timeline/audio-separation";
+import { audio, fixture, getHost, t, video } from "./compound-fixtures";
+
+mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
+mock.module("@/services/renderer/gpu-renderer", () => ({
+	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
+}));
+const { EditorCore } = await import("@/core");
+
+afterEach(() => EditorCore.reset());
+
+/** A 4 s video whose sound was extracted to the audio track, and a music clip after it on that track. */
+function setup({ musicAt = 6, split = false }: { musicAt?: number; split?: boolean } = {}) {
+	EditorCore.reset();
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const scenes = fixture();
+	const clip = { ...video("clip", 0, 4), isSourceAudioEnabled: false } as VideoElement;
+	const separated = { ...buildSeparatedAudioElement({ sourceElement: clip }), id: "clip-audio" } as AudioElement;
+	const pieces: AudioElement[] = split
+		? [{ ...separated, id: "clip-audio-a", duration: t(1) } as AudioElement, { ...separated, id: "clip-audio-b", startTime: t(1), trimStart: t(1), duration: t(3) } as AudioElement]
+		: [separated];
+	const host = getHost(scenes);
+	host.tracks.main.elements = [clip];
+	host.tracks.audio = [{ id: "t-voice", name: "Audio", type: "audio", muted: false, elements: [...pieces, audio("music", musicAt, 2)] }];
+	editor.project.setActiveProject({
+		project: {
+			metadata: { id: "p", name: "p", createdAt: new Date(0), updatedAt: new Date(0) },
+			scenes, currentSceneId: "main",
+			settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } },
+		} as unknown as TProject,
+	});
+	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
+	const element = (id: string) => [...editor.scenes.getActiveScene().tracks.audio[0].elements, ...editor.scenes.getActiveScene().tracks.main.elements]
+		.find((candidate) => candidate.id === id)!;
+	return { editor, element };
+}
+
+const seconds = (ticks: number) => Math.round((ticks / t(1)) * 1000) / 1000;
+
+test("the extracted sound follows the video's new speed, and Undo puts both back", () => {
+	const { editor, element } = setup();
+	editor.timeline.updateElementRetime({ trackId: "t-main", elementId: "clip", retime: { rate: 2 } });
+	expect(seconds(element("clip").duration)).toBe(2);
+	expect(element("clip-audio")).toMatchObject({ retime: { rate: 2 } });
+	expect(seconds(element("clip-audio").duration)).toBe(2);
+	expect(seconds(element("clip-audio").startTime)).toBe(0);
+	expect(seconds(element("music").startTime)).toBe(6);
+
+	editor.command.undo();
+	expect(seconds(element("clip").duration)).toBe(4);
+	expect(seconds(element("clip-audio").duration)).toBe(4);
+	expect((element("clip-audio") as AudioElement).retime).toBeUndefined();
+});
+
+test("pieces of it after a split keep their place in the picture", () => {
+	const { editor, element } = setup({ split: true });
+	editor.timeline.updateElementRetime({ trackId: "t-main", elementId: "clip", retime: { rate: 2 } });
+	expect([seconds(element("clip-audio-a").startTime), seconds(element("clip-audio-a").duration)]).toEqual([0, 0.5]);
+	expect([seconds(element("clip-audio-b").startTime), seconds(element("clip-audio-b").duration)]).toEqual([0.5, 1.5]);
+});
+
+test("slower sound that would run into the next clip: pushed back with ripple, refused without it", () => {
+	const blocked = setup({ musicAt: 5 });
+	expect(blocked.editor.timeline.updateElementRetime({ trackId: "t-main", elementId: "clip", retime: { rate: 0.5 } })).toBe("overlap");
+	expect(seconds(blocked.element("clip").duration)).toBe(4);
+	expect(seconds(blocked.element("clip-audio").duration)).toBe(4);
+
+	const rippled = setup({ musicAt: 5 });
+	rippled.editor.command.isRippleEnabled = true;
+	rippled.editor.timeline.updateElementRetime({ trackId: "t-main", elementId: "clip", retime: { rate: 0.5 } });
+	expect(seconds(rippled.element("clip").duration)).toBe(8);
+	expect(seconds(rippled.element("clip-audio").duration)).toBe(8);
+	expect(seconds(rippled.element("music").startTime)).toBe(9);
+});
+
+test("a video with its own sound, or an audio clip moved away from it, is left alone", () => {
+	const { editor, element } = setup();
+	// Moved: no longer in sync with the picture, so not its separated sound any more.
+	editor.timeline.updateElements({ updates: [{ trackId: "t-voice", elementId: "clip-audio", patch: { startTime: t(0.5) } }] });
+	editor.timeline.updateElementRetime({ trackId: "t-main", elementId: "clip", retime: { rate: 2 } });
+	expect((element("clip-audio") as AudioElement).retime).toBeUndefined();
+	expect(seconds(element("clip-audio").duration)).toBe(4);
+});
