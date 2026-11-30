@@ -15,3 +15,10 @@ export const SITE_INFO = {
 };
 
 export const DEFAULT_LOGO_URL = "/logos/bopcut/logo.jpg";
+
+/** bopcut's public pages (what it is, privacy, terms), on the owner's site. */
+export const PUBLIC_SITE = {
+	home: "https://artiberarti.com/bopcut/",
+	privacy: "https://artiberarti.com/bopcut/privacy",
+	terms: "https://artiberarti.com/bopcut/terms",
+};

@@ -2,10 +2,9 @@
 
 import { useI18n } from "@/i18n/provider";
 import Link from "next/link";
-import { RiDiscordFill, RiTwitterXLine } from "react-icons/ri";
 import { FaGithub } from "react-icons/fa6";
 import Image from "next/image";
-import { DEFAULT_LOGO_URL } from "@/site/brand";
+import { DEFAULT_LOGO_URL, PUBLIC_SITE } from "@/site/brand";
 import { SOCIAL_LINKS } from "@/site/social";
 import type { StaticMessageKey } from "@/i18n/translate";
 
@@ -20,17 +19,14 @@ type CategoryLinks = Record<Category, FooterLink[]>;
 
 const links: CategoryLinks = {
 	resources: [
-		{ label: "header.roadmap", href: "/roadmap" },
 		{ label: "footer.changelog", href: "/changelog" },
-		{ label: "header.blog", href: "/blog" },
-		{ label: "footer.privacy", href: "/privacy" },
-		{ label: "footer.terms", href: "/terms" },
+		{ label: "footer.privacy", href: PUBLIC_SITE.privacy },
+		{ label: "footer.terms", href: PUBLIC_SITE.terms },
 	],
 	company: [
-		{ label: "header.contributors", href: "/contributors" },
-		{ label: "header.sponsors", href: "/sponsors" },
 		{ label: "footer.brand", href: "/brand" },
-		{ label: "footer.about", href: `${SOCIAL_LINKS.github}/blob/main/README.md` },
+		{ label: "footer.about", href: PUBLIC_SITE.home },
+		{ label: "footer.source", href: SOCIAL_LINKS.github },
 	],
 };
 
@@ -63,22 +59,6 @@ export function Footer() {
 								rel="noopener noreferrer"
 							>
 								<FaGithub className="size-5" />
-							</Link>
-							<Link
-								href={SOCIAL_LINKS.x}
-								className="text-muted-foreground hover:text-foreground transition-colors"
-								target="_blank"
-								rel="noopener noreferrer"
-							>
-								<RiTwitterXLine className="size-5" />
-							</Link>
-							<Link
-								href={SOCIAL_LINKS.discord}
-								className="text-muted-foreground hover:text-foreground transition-colors"
-								target="_blank"
-								rel="noopener noreferrer"
-							>
-								<RiDiscordFill className="size-5" />
 							</Link>
 						</div>
 					</div>

@@ -17,7 +17,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@/utils/ui";
-import { DEFAULT_LOGO_URL } from "@/site/brand";
+import { DEFAULT_LOGO_URL, PUBLIC_SITE } from "@/site/brand";
 import { SOCIAL_LINKS } from "@/site/social";
 import {
 	ContextMenu,
@@ -32,22 +32,8 @@ export function Header() {
 	const closeMenu = () => setIsMenuOpen(false);
 
 	const links = [
-		{
-			label: t("header.roadmap"),
-			href: "/roadmap",
-		},
-		{
-			label: t("header.contributors"),
-			href: "/contributors",
-		},
-		{
-			label: t("header.sponsors"),
-			href: "/sponsors",
-		},
-		{
-			label: t("header.blog"),
-			href: "/blog",
-		},
+		{ label: t("footer.about"), href: PUBLIC_SITE.home },
+		{ label: t("footer.changelog"), href: "/changelog" },
 	];
 
 	return (
@@ -114,9 +100,9 @@ export function Header() {
 					</div>
 					<div className="hidden items-center gap-3 md:flex">
 						<Link href={SOCIAL_LINKS.github}>
-							<Button className="bg-background text-sm" variant="outline">
+							<Button className="bg-background text-sm" variant="outline" aria-label="GitHub">
 								<HugeiconsIcon icon={GithubIcon} className="size-4" />
-								40k+
+								GitHub
 							</Button>
 						</Link>
 						<Link href="/">
