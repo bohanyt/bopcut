@@ -135,6 +135,24 @@ export const MCP_TOOLS = [
 		annotations: readOnly,
 	},
 	{
+		name: "plan_clean_takes", title: "Plan clean takes",
+		description: "One clean piece of speech per script line from the project's narration takes (the audio clips with words on the saved timeline, as they are cut now). " +
+			"Finds each line's readings, picks the last complete one, cuts a word group said twice in a row to its last reading, and checks the audio for sound no word covers (often a cut-off restart). " +
+			"Answers the lines to check by ear and draft ops that lay the clean lines back to back on a new track with captions of the words said; send them with submit_draft. The takes are not changed. " +
+			"Needs the project's script (set_script) and words on the takes. The plan is also written to clean-takes/<projectId>.json in the workspace.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["projectId"],
+			properties: {
+				projectId,
+				gap: { type: "number", minimum: 0, maximum: 10, description: "Seconds between lines on the new track (default 0.3)." },
+				track: { type: "string", maxLength: 80, description: "Name of the new track (default Narration)." },
+				media: { type: "array", items: { type: "string" }, maxItems: 50, description: "Only clips of these media names or IDs are takes (default every audio clip with words)." },
+				noCaptions: { type: "boolean", description: "Leave out the captions." },
+			},
+		},
+		annotations: writesFiles,
+	},
+	{
 		name: "submit_draft", title: "Send a draft",
 		description: "Changes a project: the editor applies the ops in order as one Undo step and selects what changed. " +
 			"The ops are those of draft.json in the bopcut agent guide (AGENT.md), such as set, delete, add, cut, animate and note; " +
@@ -403,6 +421,19 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 				query.ignore = args.ignoreMedia.join(",");
 			}
 			return cli("silence-plan", query, workspace, signal);
+		}
+		case "plan_clean_takes": {
+			const query: Record<string, string> = { projectId: requireProject(args) };
+			if (args.gap !== undefined) query.gap = String(args.gap);
+			if (args.track !== undefined) query.track = String(args.track);
+			if (args.media !== undefined) {
+				if (!Array.isArray(args.media) || args.media.some((entry) => typeof entry !== "string" || entry.includes(","))) {
+					throw new Error("Pass media as a list of media names or IDs without commas.");
+				}
+				query.media = args.media.join(",");
+			}
+			if (args.noCaptions === true) query.captions = "0";
+			return cli("clean-takes", query, workspace, signal);
 		}
 		case "submit_draft": return structured(await submitDraft(args, requireProject(args), context));
 		case "get_draft_result": return structured(await draftResult(args, requireProject(args), context));

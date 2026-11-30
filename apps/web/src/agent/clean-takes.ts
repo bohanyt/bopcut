@@ -1,0 +1,297 @@
+// Clean takes: from narration takes (the person reads the script, repeats lines that went wrong, and
+// restarts inside sentences), one clean piece of speech per script line. Pure: the server reads the
+// timeline's words and the script, and checks the audio for speech the words missed.
+//
+// For each coded script line, its takes are found in the words of the takes' kept spans (what the
+// person cut out never comes back): a match that tolerates fillers, small paraphrases and suffixes,
+// and prefers the later restart when a line is begun again. The last complete take of each line is
+// picked; a word group said twice in a row inside it is cut to its last reading. The result is draft
+// ops that lay the picked spans back to back on a new narration track, with captions of the words as
+// spoken, plus a list of what to check by ear.
+import type { ScriptLine } from "./script-lines";
+import type { TranscriptClip } from "./packed-transcript";
+import { narrationToken } from "./narration-alignment";
+import { isFiller } from "./silence-plan";
+
+export type CleanTakesOptions = {
+	/** Seconds between lines on the new track. */
+	gap: number;
+	/** Seconds kept before a line's first word and after its last (never into a neighbouring word). */
+	lead: number;
+	tail: number;
+	/** Share of a line's words a take must have to count as complete. */
+	complete: number;
+	/** The track the clean lines go on, and the captions track (empty: no captions). */
+	track: string;
+	captionsTrack: string;
+};
+
+export const DEFAULT_CLEAN_TAKES_OPTIONS: CleanTakesOptions = { gap: 0.3, lead: 0.08, tail: 0.15, complete: 0.85, track: "Narration", captionsTrack: "Captions" };
+
+/** A spoken word of a take, in timeline order. */
+type Spoken = { text: string; token: string; clip: number; start: number; end: number; sourceStart: number; sourceEnd: number };
+/** A kept piece of one clip's source. */
+export type CleanSpan = { clip: string; mediaId: string; media: string; sourceStart: number; sourceEnd: number };
+export type CleanLine = {
+	code: string;
+	text: string;
+	/** clean: a complete take; partial: the best take misses words; missing: no take found. */
+	status: "clean" | "partial" | "missing";
+	/** How many readings of the line were found (more than one: the earlier ones are left out). */
+	takes: number;
+	/** What the picked take says. */
+	said?: string;
+	/** Script words the picked take does not say. */
+	missing?: string[];
+	/** Words said twice in a row inside the take, cut to the last reading. */
+	repeats?: string[];
+	spans: CleanSpan[];
+	/** Root-timeline seconds of the picked take in the takes as they are now. */
+	at?: number;
+	/** Sound inside the picked spans that no word covers (source seconds): often a cut-off restart. */
+	unworded?: { media: string; at: number; seconds: number }[];
+};
+
+/** At most this many words and lines are planned in one go. */
+export const MAX_CLEAN_TAKES_WORDS = 20_000;
+export const MAX_CLEAN_TAKES_LINES = 400;
+
+const round = (value: number) => Math.round(value * 1000) / 1000;
+/** Suffixes that do not change what a line says (Indonesian particles and possessive). */
+const SUFFIXES = ["nya", "lah", "kah", "pun", "tah"];
+
+function sameWord(a: string, b: string): boolean {
+	if (a === b) return true;
+	const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+	if (short.length >= 3 && SUFFIXES.some((suffix) => long === short + suffix)) return true;
+	// A small slip in a long word ("organisation"/"organization") is the same word.
+	if (short.length >= 6 && long.length - short.length <= 1) {
+		let edits = 0;
+		for (let i = 0, j = 0; i < short.length || j < long.length;) {
+			if (short[i] === long[j]) { i++; j++; continue; }
+			if (++edits > 1) return false;
+			if (short.length === long.length) { i++; j++; } else j++;
+		}
+		return true;
+	}
+	return false;
+}
+
+/** The words of a line or of speech, compared by: lower case, numbers as digits, fillers dropped. */
+const tokens = (text: string) => text.split(/\s+/).filter((word) => !isFiller(word)).map(narrationToken).filter(Boolean);
+
+type Take = { from: number; to: number; matched: number[]; score: number };
+
+/**
+ * The best reading of `line` in `words[lo..hi)`: the line aligned whole against a stretch of speech
+ * (match +2, a missing or extra word -1). Among equal scores the later end, and on the way back the
+ * extra word before the unsaid one, so a line begun again is taken from its last start.
+ */
+function bestTake(line: string[], words: Spoken[], lo: number, hi: number): Take | null {
+	const m = line.length, n = hi - lo;
+	if (!m || n <= 0) return null;
+	const width = n + 1;
+	const score = new Float64Array((m + 1) * width);
+	const move = new Uint8Array((m + 1) * width); // 1 diagonal, 2 up (script word not said), 3 left (extra word)
+	for (let i = 1; i <= m; i++) {
+		score[i * width] = -i;
+		move[i * width] = 2;
+		for (let j = 1; j <= n; j++) {
+			const diagonal = score[(i - 1) * width + j - 1] + (sameWord(line[i - 1], words[lo + j - 1].token) ? 2 : -1);
+			const up = score[(i - 1) * width + j] - 1;
+			const left = score[i * width + j - 1] - 1;
+			let best = diagonal, how = 1;
+			if (left > best) { best = left; how = 3; }
+			if (up > best) { best = up; how = 2; }
+			score[i * width + j] = best;
+			move[i * width + j] = how;
+		}
+	}
+	let end = 0;
+	for (let j = 1; j <= n; j++) if (score[m * width + j] >= score[m * width + end]) end = j;
+	const matched: number[] = [];
+	for (let i = m, k = end; i > 0 && k > 0;) {
+		const how = move[i * width + k];
+		if (how === 1) {
+			if (sameWord(line[i - 1], words[lo + k - 1].token)) matched.push(lo + k - 1);
+			i--; k--;
+		} else if (how === 2) i--;
+		else k--;
+	}
+	if (!matched.length) return null;
+	matched.reverse();
+	return { from: matched[0], to: matched.at(-1)!, matched, score: score[m * width + end] };
+}
+
+/** Every reading of `line`: the best one, then the best ones before and after it, and so on. */
+function findTakes(line: string[], words: Spoken[], minMatched: number): Take[] {
+	const takes: Take[] = [];
+	const search = (lo: number, hi: number, depth: number) => {
+		if (hi - lo < minMatched || depth > 64) return;
+		const take = bestTake(line, words, lo, hi);
+		if (!take || take.matched.length < minMatched) return;
+		takes.push(take);
+		search(lo, take.from, depth + 1);
+		search(take.to + 1, hi, depth + 1);
+	};
+	search(0, words.length, 0);
+	return takes.sort((a, b) => a.from - b.from);
+}
+
+/** Whether `script` says the tokens `run` in a row itself ("no, no"): then saying it twice is no mistake. */
+function scriptSays(script: string[], run: string[]): boolean {
+	for (let at = 0; at + run.length <= script.length; at++) {
+		if (run.every((token, index) => sameWord(token, script[at + index]))) return true;
+	}
+	return false;
+}
+
+/**
+ * Inside a take, a word group said twice in a row ("doesn't have, doesn't have an Xbox"): the first
+ * reading is cut, unless the script says it twice too. Returns the words kept and the repeats cut.
+ */
+function dropRepeats(words: Spoken[], from: number, to: number, script: string[]): { kept: number[]; repeats: string[] } {
+	const kept: number[] = [];
+	const repeats: string[] = [];
+	for (let i = from; i <= to; i++) kept.push(i);
+	for (let changed = true; changed;) {
+		changed = false;
+		for (let size = 4; size >= 1 && !changed; size--) {
+			for (let at = 0; at + 2 * size <= kept.length; at++) {
+				const first = kept.slice(at, at + size), second = kept.slice(at + size, at + 2 * size);
+				if (first.every((word, index) => sameWord(words[word].token, words[second[index]].token)) &&
+					!scriptSays(script, [...first, ...second].map((word) => words[word].token))) {
+					repeats.push(first.map((word) => words[word].text).join(" "));
+					kept.splice(at, size);
+					changed = true;
+					break;
+				}
+			}
+		}
+	}
+	return { kept, repeats };
+}
+
+/** The picked words as source spans, a new span where words were cut out or the clip changes. */
+function spansOf(words: Spoken[], kept: number[], clips: TranscriptClip[], { lead, tail }: CleanTakesOptions): CleanSpan[] {
+	const spans: CleanSpan[] = [];
+	let open: { clip: number; first: number; last: number } | null = null;
+	const close = () => {
+		if (!open) return;
+		const clip = clips[open.clip];
+		const first = words[open.first], last = words[open.last];
+		// Never into the word before or after in the same clip: at most halfway to it.
+		const before = open.first > 0 && words[open.first - 1].clip === open.clip ? words[open.first - 1].sourceEnd : clip.sourceStart;
+		const after = open.last + 1 < words.length && words[open.last + 1].clip === open.clip ? words[open.last + 1].sourceStart : clip.sourceEnd;
+		const start = Math.max(clip.sourceStart, first.sourceStart - lead, (before + first.sourceStart) / 2);
+		const end = Math.min(clip.sourceEnd, last.sourceEnd + tail, (last.sourceEnd + after) / 2);
+		spans.push({ clip: clip.id, mediaId: clip.mediaId!, media: clip.media, sourceStart: round(Math.min(start, first.sourceStart)), sourceEnd: round(Math.max(end, last.sourceEnd)) });
+		open = null;
+	};
+	for (const index of kept) {
+		const word = words[index];
+		if (open && open.clip === word.clip && open.last === index - 1) open.last = index;
+		else {
+			close();
+			open = { clip: word.clip, first: index, last: index };
+		}
+	}
+	close();
+	return spans;
+}
+
+/**
+ * The clean-take plan for `lines` (the script's coded lines) over `clips` (the timeline's audio clips
+ * with words, as the transcript reads them: kept spans only).
+ */
+export function planCleanTakes({ lines, clips, options = DEFAULT_CLEAN_TAKES_OPTIONS }: {
+	lines: ScriptLine[];
+	clips: TranscriptClip[];
+	options?: CleanTakesOptions;
+}) {
+	if (lines.length > MAX_CLEAN_TAKES_LINES) throw new Error(`The script has more than ${MAX_CLEAN_TAKES_LINES} lines: plan it in parts.`);
+	const usable = clips.filter((clip) => clip.known && clip.mediaId);
+	const words: Spoken[] = usable.flatMap((clip, index) => clip.phrases.flatMap((phrase) => {
+		const token = isFiller(phrase.text) ? "" : narrationToken(phrase.text);
+		return token ? [{ text: phrase.text, token, clip: index, start: phrase.start, end: phrase.end, sourceStart: phrase.sourceStart, sourceEnd: phrase.sourceEnd }] : [];
+	}));
+	if (words.length > MAX_CLEAN_TAKES_WORDS) throw new Error(`The takes hold more than ${MAX_CLEAN_TAKES_WORDS} words: plan fewer at a time (--media).`);
+	const result: CleanLine[] = [];
+	for (const line of lines) {
+		const code = line.code ?? String(result.length + 1);
+		const script = tokens(line.text);
+		const takes = findTakes(script, words, Math.max(1, Math.ceil(script.length * 0.5)));
+		if (!takes.length) {
+			result.push({ code, text: line.text, status: "missing", takes: 0, spans: [] });
+			continue;
+		}
+		const complete = takes.filter((take) => take.matched.length >= Math.ceil(script.length * options.complete));
+		const take = complete.at(-1) ?? [...takes].sort((a, b) => b.matched.length - a.matched.length || b.from - a.from)[0];
+		const { kept, repeats } = dropRepeats(words, take.from, take.to, script);
+		const saidTokens = new Set(take.matched.map((index) => words[index].token));
+		const missing = line.text.split(/\s+/).filter((word) => {
+			const token = narrationToken(word);
+			return token && !isFiller(word) && ![...saidTokens].some((said) => sameWord(token, said));
+		}).map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""));
+		result.push({
+			code, text: line.text, status: complete.length ? "clean" : "partial", takes: takes.length,
+			said: kept.map((index) => words[index].text).join(" "),
+			...(missing.length && { missing }),
+			...(repeats.length && { repeats }),
+			spans: spansOf(words, kept, usable, options),
+			at: round(words[take.from].start),
+		});
+	}
+	return { lines: result, ...draftOps(result, words, usable, options) };
+}
+
+/** Draft ops: each line's spans back to back on the narration track, with captions of the words said. */
+function draftOps(lines: CleanLine[], words: Spoken[], clips: TranscriptClip[], options: CleanTakesOptions) {
+	const ops: Record<string, unknown>[] = [];
+	const byClip = new Map(clips.map((clip, index) => [clip.id, index]));
+	let time = 0;
+	for (const line of lines) {
+		if (!line.spans.length) continue;
+		const start = time;
+		const caption: { text: string; start: number; end: number }[] = [];
+		line.spans.forEach((span, index) => {
+			const duration = round(span.sourceEnd - span.sourceStart);
+			ops.push({ op: "add", track: { name: options.track, type: "audio" }, element: {
+				agent_id: line.spans.length > 1 ? `clean-${line.code}-${index + 1}` : `clean-${line.code}`,
+				name: line.code, start: round(time), duration, trimStart: span.sourceStart, mediaId: span.mediaId,
+			} });
+			const clip = byClip.get(span.clip);
+			for (const word of words) {
+				if (word.clip !== clip || word.sourceStart < span.sourceStart - 1e-6 || word.sourceEnd > span.sourceEnd + 1e-6) continue;
+				caption.push({ text: word.text, start: round(time - start + word.sourceStart - span.sourceStart), end: round(time - start + word.sourceEnd - span.sourceStart) });
+			}
+			time += duration;
+		});
+		if (options.captionsTrack && caption.length) {
+			ops.push({ op: "add", track: { name: options.captionsTrack }, element: {
+				agent_id: `clean-cap-${line.code}`, name: line.code, start: round(start), duration: round(time - start),
+				caption: { text: caption.map((word) => word.text).join(" "), words: caption },
+			} });
+		}
+		time += options.gap;
+	}
+	return { ops, duration: round(Math.max(0, time - options.gap)) };
+}
+
+/**
+ * Sound inside `span` (source seconds) that no word covers: what is outside every pause and outside
+ * every word (a little wider, recognisers' edges are loose), in pieces of at least `min` seconds.
+ * Cut-off restarts ("ex—") are often dropped by speech recognition and show up here.
+ */
+export function unwordedSpeech(span: { start: number; end: number }, pauses: readonly [number, number][], words: readonly { start: number; end: number }[], min = 0.15) {
+	let pieces = [{ start: span.start, end: span.end }];
+	const remove = (from: number, to: number) => {
+		pieces = pieces.flatMap((piece) => to <= piece.start || from >= piece.end ? [piece] : [
+			...(from > piece.start ? [{ start: piece.start, end: from }] : []),
+			...(to < piece.end ? [{ start: to, end: piece.end }] : []),
+		]);
+	};
+	for (const [from, to] of pauses) remove(from, to);
+	for (const word of words) remove(word.start - 0.08, word.end + 0.08);
+	return pieces.filter((piece) => piece.end - piece.start >= min).map((piece) => ({ at: round(piece.start), seconds: round(piece.end - piece.start) }));
+}
