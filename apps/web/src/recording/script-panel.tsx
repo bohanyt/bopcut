@@ -8,6 +8,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { scriptLines, type ScriptLine } from "@/agent/script-lines";
 import { startPrompt } from "@/agent/components/connect-ai";
+import { ScriptRecordControls } from "./voice-over-control";
 import { cn } from "@/utils/ui";
 import { useScriptPanel } from "./script-store";
 
@@ -186,6 +187,7 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 				</h2>
 				{lines.length > 0 && editing === null && (
 					<>
+						<ScriptRecordControls onNext={() => { setScrolling(false); go(line + 1); }} />
 						<Button size="icon" variant="text" aria-label={t("script.previous")} title={t("script.previous")} onClick={() => { setScrolling(false); go(line - 1); }}><ChevronUp /></Button>
 						<Button size="icon" variant="text" aria-label={t("script.next")} title={t("script.next")} onClick={() => { setScrolling(false); go(line + 1); }}><ChevronDown /></Button>
 						<Button size="icon" variant="text" aria-label={t("script.autoScroll")} title={t("script.autoScroll")} aria-pressed={scrolling} onClick={() => setScrolling((value) => !value)}>
