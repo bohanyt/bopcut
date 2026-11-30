@@ -44,7 +44,8 @@ export function hasWakeStream(projectId: string): boolean {
 	return false;
 }
 
-function fileChanged(name: string | null) {
+/** A file in the workspace changed: a request file wakes the tabs, once per kind after a short pause. Exported for tests. */
+export function workspaceFileChanged(name: string | null) {
 	const kind = name ? REQUEST_FILES[path.basename(name)] : undefined;
 	if (!kind) return;
 	state.pending.add(kind);
@@ -61,7 +62,7 @@ function startWatching(workspace: string) {
 	if (state.watcher && state.watched === workspace) return;
 	stopWatching();
 	try {
-		state.watcher = watch(workspace, (_event, name) => fileChanged(name ? String(name) : null));
+		state.watcher = watch(workspace, (_event, name) => workspaceFileChanged(name ? String(name) : null));
 		state.watched = workspace;
 		// A watch that breaks (the folder was removed) leaves the tabs' slower safety reads.
 		state.watcher.on("error", () => stopWatching());

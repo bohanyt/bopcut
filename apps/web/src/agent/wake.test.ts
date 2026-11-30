@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { isProjectOpen } from "./render-server";
 import { POLL_MS, SAFETY_MS, startAgentWake, type WakeKind } from "./wake-client";
-import { handleWake, hasWakeStream, resetWake, wakeTabs } from "./wake-server";
+import { handleWake, hasWakeStream, resetWake, wakeTabs, workspaceFileChanged } from "./wake-server";
 
 afterEach(() => resetWake());
 
@@ -55,7 +55,18 @@ describe("the server's wake stream", () => {
 		}
 	});
 
-	test("an agent writing a request file in the workspace wakes the tabs, once per burst; other files do not", async () => {
+	test("a request file wakes the tabs once per kind and burst; other files do not", async () => {
+		const tab = openStream("p1", os.tmpdir());
+		for (const name of ["selection.json", "draft.json", "draft.json", "sub/changes-request.json", "export-request.json.tmp", null]) workspaceFileChanged(name);
+		expect(await until(() => tab.woken.length >= 2)).toBe(true);
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		expect(tab.woken.sort()).toEqual(["changes", "draft"]);
+		await tab.close();
+	});
+
+	// The server runs on Node; Bun's watcher on the Linux CI runner did not report the write. A missed
+	// event costs at most the tabs' 15 s safety read.
+	test.skipIf(process.platform === "linux")("an agent writing a request file in the workspace wakes the tabs (a real watch)", async () => {
 		const workspace = await mkdtemp(path.join(os.tmpdir(), "wake-"));
 		try {
 			const tab = openStream("p1", workspace);
