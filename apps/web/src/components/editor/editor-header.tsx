@@ -19,6 +19,7 @@ import { DeleteProjectDialog } from "@/project/components/delete-project-dialog"
 import { useRouter } from "next/navigation";
 import { FaDiscord } from "react-icons/fa6";
 import { ExportButton } from "./export-button";
+import { AiIndicator } from "@/agent/components/ai-indicator";
 import { FeedbackPopover } from "@/feedback/components/feedback-popover";
 import { ThemeToggle } from "../theme-toggle";
 import { DEFAULT_LOGO_URL } from "@/site/brand";
@@ -41,6 +42,7 @@ export function EditorHeader() {
 				<EditableProjectName />
 			</div>
 			<nav className="flex shrink-0 items-center gap-1 sm:gap-2">
+				<AiIndicator />
 				<PreviewLayoutToggle />
 				<FeedbackPopover />
 				<ExportButton />

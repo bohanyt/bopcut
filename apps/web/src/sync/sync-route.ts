@@ -7,6 +7,7 @@
 import { isForeignOrigin } from "@/agent/origin";
 import { decodeSyncJson, encodeSyncJson, type TimelineOp } from "./ops";
 import { eventsAfter, listen, liveSyncEnabled, postOps, syncHead, type SyncEvent } from "./op-log-server";
+import { onProjectActivity } from "@/agent/mcp-presence";
 
 const PROJECT_ID = /^[\w-]{1,128}$/;
 const TAB = /^[\w-]{1,64}$/;
@@ -73,10 +74,15 @@ function events(req: Request, projectId: string): Response {
 				}
 			});
 			const heartbeat = setInterval(() => send(": ping\n\n"), HEARTBEAT_MS);
+			// An AI app working on this project: the editor's indicator shows it at once.
+			const offPresence = onProjectActivity((id, activity) => {
+				if (id === projectId) send(`event: presence\ndata: ${JSON.stringify(activity)}\n\n`);
+			});
 			stop = () => {
 				if (closed) return;
 				closed = true;
 				clearInterval(heartbeat);
+				offPresence();
 				unlisten();
 				try { controller.close(); } catch { /* already closed */ }
 			};

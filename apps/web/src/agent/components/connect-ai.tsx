@@ -1,0 +1,89 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { useI18n } from "@/i18n/provider";
+import type { StaticMessageKey as MessageKey } from "@/i18n/translate";
+import { cn } from "@/utils/ui";
+
+/** One way to add the editor's MCP server to an AI app; `code` gets the MCP address. */
+type AppSetup = { id: string; name?: string; nameKey?: MessageKey; where: MessageKey; code?: (url: string) => string; note?: MessageKey };
+
+const json = (value: unknown) => JSON.stringify(value, null, 2);
+
+// Checked against each app's MCP docs: they say where the server goes and which key holds the address.
+export const AI_APPS: AppSetup[] = [
+	{ id: "codex", name: "Codex", where: "connectAi.codexWhere", code: (url) => `codex mcp add bopcut --url ${url}`, note: "connectAi.codexNote" },
+	{ id: "cursor", name: "Cursor", where: "connectAi.cursorWhere", code: (url) => json({ mcpServers: { bopcut: { url } } }) },
+	{ id: "antigravity", name: "Antigravity", where: "connectAi.antigravityWhere", code: (url) => json({ mcpServers: { bopcut: { serverUrl: url } } }) },
+	{ id: "gemini", name: "Gemini CLI", where: "connectAi.geminiWhere", code: (url) => json({ mcpServers: { bopcut: { httpUrl: url } } }), note: "connectAi.geminiNote" },
+	{ id: "t3", name: "T3 Code", where: "connectAi.t3Where" },
+	{ id: "cli", nameKey: "connectAi.otherCli", where: "connectAi.cliWhere", code: (url) => `<agent> mcp add --scope user --transport http bopcut ${url}`, note: "connectAi.cliNote" },
+	{ id: "any", nameKey: "connectAi.anyApp", where: "connectAi.anyWhere", code: (url) => url },
+];
+
+export function CopyBlock({ text, multiline = false, wrap = false }: { text: string; multiline?: boolean; wrap?: boolean }) {
+	const { t } = useI18n();
+	const [copied, setCopied] = useState(false);
+	return (
+		<div className="flex items-start gap-2">
+			<pre className={cn("bg-muted min-w-0 flex-1 overflow-x-auto rounded px-2 py-1.5 font-mono text-xs", wrap ? "whitespace-pre-wrap break-words" : multiline ? "whitespace-pre" : "whitespace-nowrap")}>{text}</pre>
+			<Button
+				variant="outline"
+				size="sm"
+				className="h-7 shrink-0"
+				onClick={() => {
+					void navigator.clipboard.writeText(text).then(() => {
+						setCopied(true);
+						setTimeout(() => setCopied(false), 1500);
+					}, () => {});
+				}}
+			>
+				{copied ? t("setup.copied") : t("setup.copy")}
+			</Button>
+		</div>
+	);
+}
+
+/** The prompt to paste into the AI app once it is connected: which project, and to start with the brief. */
+export function startPrompt(project: { id: string; name: string } | null): string {
+	return project
+		? `Use the bopcut MCP server. Work on the project "${project.name}" (id ${project.id}): call get_brief first and follow it.`
+		: "Use the bopcut MCP server: list the projects, then call get_brief for the one we work on and follow it.";
+}
+
+/** How to connect an AI app to this editor over MCP: one tab per app, and the prompt to start with. */
+export function ConnectAi({ address, project = null }: { address: string; project?: { id: string; name: string } | null }) {
+	const { t } = useI18n();
+	const [selected, setSelected] = useState(AI_APPS[0].id);
+	const app = AI_APPS.find((entry) => entry.id === selected) ?? AI_APPS[0];
+	const code = app.code?.(address);
+	return (
+		<div className="flex min-w-0 flex-col gap-3">
+			<p className="text-muted-foreground text-sm">{t("connectAi.intro")}</p>
+			<div role="tablist" aria-label={t("connectAi.apps")} className="flex flex-wrap gap-1">
+				{AI_APPS.map((entry) => (
+					<button
+						key={entry.id}
+						type="button"
+						role="tab"
+						aria-selected={entry.id === selected}
+						onClick={() => setSelected(entry.id)}
+						className={cn("rounded px-2 py-1 text-xs", entry.id === selected ? "bg-primary text-primary-foreground" : "bg-muted hover:bg-muted/70")}
+					>
+						{entry.name ?? t(entry.nameKey!)}
+					</button>
+				))}
+			</div>
+			<div role="tabpanel" className="flex flex-col gap-2">
+				<p className="text-sm">{t(app.where)}</p>
+				{code && <CopyBlock text={code} multiline={code.includes("\n")} />}
+				{app.note && <p className="text-muted-foreground text-xs">{t(app.note)}</p>}
+			</div>
+			<div className="flex flex-col gap-1 border-t pt-3">
+				<p className="text-sm font-medium">{t("connectAi.promptTitle")}</p>
+				<CopyBlock text={startPrompt(project)} wrap />
+			</div>
+		</div>
+	);
+}

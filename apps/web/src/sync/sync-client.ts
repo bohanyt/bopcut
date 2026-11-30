@@ -20,7 +20,7 @@ export type SyncEditor = {
 type SyncEvent = { seq: number; tab?: string; ops?: TimelineOp[]; reset?: true };
 type Refused = { index: number; reason: string; current?: unknown; op: TimelineOp };
 
-type EventSourceLike = { onmessage: ((event: { data: string }) => void) | null; addEventListener(type: string, listener: () => void): void; close(): void };
+type EventSourceLike = { onmessage: ((event: { data: string }) => void) | null; addEventListener(type: string, listener: (event: { data?: string }) => void): void; close(): void };
 
 export type SyncSession = {
 	projectId: string;
@@ -99,6 +99,15 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 		drain();
 	};
 	source.addEventListener("reload", () => void reload());
+	// An AI app working on this project (MCP): the editor's indicator shows it at once.
+	source.addEventListener("presence", (event) => {
+		if (typeof window === "undefined" || !event.data) return;
+		try {
+			window.dispatchEvent(new CustomEvent("bopcut:ai-presence", { detail: { projectId, activity: JSON.parse(event.data) } }));
+		} catch {
+			// A malformed event is left out.
+		}
+	});
 
 	setSyncSaveHook({
 		headers: (id) => (id === projectId && !stopped ? { "x-sync-base": String(session.seq), "x-sync-tab": session.tab } : null),
