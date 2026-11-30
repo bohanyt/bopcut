@@ -105,6 +105,41 @@ describe("export frame timing", () => {
 			}
 		}));
 
+	test("frames that turn black where a picture should show stop the export with the time it began", () =>
+		withCanvas(async () => {
+			let rendered = 0;
+			const render = spyOn(CanvasRenderer.prototype, "render").mockImplementation(async ({ time }) => {
+				rendered = time;
+			});
+			const start = spyOn(Output.prototype, "start").mockResolvedValue(undefined);
+			const close = spyOn(CanvasSource.prototype, "close").mockImplementation(() => {});
+			const finalize = spyOn(Output.prototype, "finalize").mockResolvedValue(undefined);
+			const cancel = spyOn(Output.prototype, "cancel").mockResolvedValue(undefined);
+			const add = spyOn(CanvasSource.prototype, "add").mockResolvedValue(undefined);
+			// The graphics device stops drawing at 2 s: every frame after it is black.
+			const sample = () => Uint8ClampedArray.from(rendered >= T(2) ? [0, 0, 0, 255] : [200, 120, 40, 255]);
+			const run = (pictureAt: (time: number) => boolean) => new SceneExporter({
+				width: 16, height: 16, fps: { numerator: 30, denominator: 1 }, format: "mp4", quality: "high", pictureCheck: { pictureAt, sample },
+			}).export({ rootNode: new RootNode({ duration: T(20) }) });
+			try {
+				const stopped = await run(() => true).then(() => null, (error: unknown) => error);
+				expect(stopped).toBeInstanceOf(Error);
+				expect((stopped as Error).message).toContain("black from 2.00 s");
+				// It stopped about three seconds in, not at the end of the 20 s.
+				expect(rendered).toBeLessThan(T(6));
+				// Black where nothing should show (a gap) is left alone.
+				rendered = 0;
+				expect(await run((time) => time < T(2))).toBeNull();
+			} finally {
+				add.mockRestore();
+				cancel.mockRestore();
+				finalize.mockRestore();
+				close.mockRestore();
+				start.mockRestore();
+				render.mockRestore();
+			}
+		}));
+
 	test("a one-hour fractional-rate export rounds each render time independently", () =>
 		withCanvas(async () => {
 			let count = 0;

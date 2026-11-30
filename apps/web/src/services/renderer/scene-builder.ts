@@ -92,6 +92,45 @@ export function collectVisibleMedia({ tracks, scenes, duration }: {
 	return media;
 }
 
+/**
+ * When a picture should show: the spans (root ticks, [from, to)) where a video, image, sticker or
+ * text clip is on a visible track, compounds included. Effects and shapes are left out: they can be
+ * black on purpose.
+ */
+export function pictureSpans({ tracks, scenes, duration }: {
+	tracks: SceneTracks;
+	scenes: TScene[];
+	duration: number;
+}): Array<[number, number]> {
+	const byId = new Map(scenes.map((scene) => [scene.id, scene]));
+	const spans: Array<[number, number]> = [];
+	const stack = new Set<string>();
+
+	// `shift` turns root time into this level's time.
+	function visit(tracks: SceneTracks, start: number, end: number, shift: number) {
+		for (const track of getVisualTracksBottomToTop(tracks)) {
+			for (const element of getVisibleElements(track)) {
+				const from = Math.max(start, element.startTime);
+				const to = Math.min(end, element.startTime + element.duration);
+				if (from >= to) continue;
+				if (element.type === "video" || element.type === "image" || element.type === "sticker" || element.type === "text") {
+					spans.push([from - shift, to - shift]);
+				} else if (element.type === "compound") {
+					const nested = byId.get(element.sceneId);
+					if (!nested || stack.has(nested.id)) continue;
+					const offset = element.trimStart - element.startTime;
+					stack.add(nested.id);
+					visit(nested.tracks, from + offset, to + offset, shift + offset);
+					stack.delete(nested.id);
+				}
+			}
+		}
+	}
+
+	visit(tracks, 0, duration, 0);
+	return spans;
+}
+
 function buildCompoundNode({
 	element,
 	context,

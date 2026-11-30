@@ -18,6 +18,7 @@ import { frameRateToFloat } from "@/fps/utils";
 import type { RootNode } from "./nodes/root-node";
 import { exportVideoBitrate, videoBitrateReport, type ExportFormat, type ExportQuality, type VideoBitrateReport } from "@/export";
 import { CanvasRenderer } from "./canvas-renderer";
+import { SAMPLE_HEIGHT, SAMPLE_WIDTH, UnexpectedBlackFrames, isBlackFrame, sampleEvery, watchBlackRuns } from "@/export/black-frames";
 import { waitWithAbort } from "@/utils/abort";
 
 type ExportParams = {
@@ -32,7 +33,32 @@ type ExportParams = {
 	bitrate?: number;
 	audio?: { first: AudioBuffer; blocks: AsyncGenerator<AudioBuffer, void, unknown> };
 	onMediaFailure?: (mediaId: string, error: unknown) => void;
+	/**
+	 * Stops the export when frames come out black where a picture should show (see black-frames.ts).
+	 * `sample` reads a tiny copy of the rendered canvas (tests pass their own).
+	 */
+	pictureCheck?: {
+		pictureAt: (timeTicks: number) => boolean;
+		sample?: (canvas: HTMLCanvasElement) => ArrayLike<number> | null;
+	};
 };
+
+let probe: HTMLCanvasElement | OffscreenCanvas | null = null;
+
+/** The pixels of a tiny copy of the canvas, or null where it cannot be read. */
+function sampleCanvas(canvas: HTMLCanvasElement): ArrayLike<number> | null {
+	try {
+		probe ??= typeof OffscreenCanvas !== "undefined"
+			? new OffscreenCanvas(SAMPLE_WIDTH, SAMPLE_HEIGHT)
+			: Object.assign(document.createElement("canvas"), { width: SAMPLE_WIDTH, height: SAMPLE_HEIGHT });
+		const context = probe.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+		if (!context) return null;
+		context.drawImage(canvas, 0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+		return context.getImageData(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT).data;
+	} catch {
+		return null;
+	}
+}
 
 const qualityMap = {
 	low: QUALITY_LOW,
@@ -58,6 +84,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 	private bitrate: number | undefined;
 	private lastVideo: VideoBitrateReport | null = null;
 	private audio: ExportParams["audio"];
+	private pictureCheck: ExportParams["pictureCheck"];
 
 	constructor({
 		width,
@@ -69,6 +96,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		bitrate,
 		audio,
 		onMediaFailure,
+		pictureCheck,
 	}: ExportParams) {
 		super();
 		this.renderer = new CanvasRenderer({
@@ -86,6 +114,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		this.quality = quality;
 		this.bitrate = bitrate;
 		this.audio = audio;
+		this.pictureCheck = pictureCheck;
 	}
 
 	/** The video bitrate the last finished export was given and used. */
@@ -179,6 +208,8 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			};
 			if (audioSource && this.audio) await addAudioBlock(this.audio.first);
 
+			const blackRuns = this.pictureCheck ? watchBlackRuns() : null;
+			const checkEvery = sampleEvery(fpsFloat);
 			for (let i = 0; i < frameCount; i++) {
 				const timeTicks = Math.min(rootNode.duration - 1, Math.round((i * frameTicksNumerator) / fps.numerator));
 				const timeSeconds = (i * fps.denominator) / fps.numerator;
@@ -199,6 +230,11 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 				signal?.throwIfAborted();
 				await this.renderer.render({ node: rootNode, time: timeTicks, signal });
 				signal?.throwIfAborted();
+				if (blackRuns && i % checkEvery === 0) {
+					const pixels = (this.pictureCheck?.sample ?? sampleCanvas)(this.renderer.getOutputCanvas());
+					const run = pixels && blackRuns(timeSeconds, isBlackFrame(pixels), this.pictureCheck!.pictureAt(timeTicks));
+					if (run) throw new UnexpectedBlackFrames(run.from);
+				}
 				await waitWithAbort(videoSource.add(timeSeconds, sampleDuration), signal);
 
 				this.emit("progress", i / frameCount, i + 1);
