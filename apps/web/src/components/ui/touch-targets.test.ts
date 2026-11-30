@@ -17,6 +17,7 @@ test("on touch screens the shared controls reach 36 px or take touches around th
 	expect(await read("./number-field.tsx")).toContain("h-7 pointer-coarse:h-9");
 	expect(await read("./switch.tsx")).toContain("pointer-coarse:after:-inset-2");
 	expect(await read("./checkbox.tsx")).toContain("pointer-coarse:after:-inset-2.5");
+	expect(await read("./radio-group.tsx")).toContain("pointer-coarse:after:-inset-2.5");
 	expect(await read("./split-button.tsx")).toContain("h-7 pointer-coarse:h-9");
 	// The containers that hold them make room, and a text button placed absolute stays absolute.
 	expect(await read("../../timeline/components/timeline-toolbar.tsx")).toContain("h-10 pointer-coarse:h-12");
