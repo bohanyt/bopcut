@@ -23,6 +23,7 @@ import { handleAccounts } from "@/accounts/server";
 import { handleScriptGet, handleScriptPut } from "@/agent/script-server";
 import { bannedMediaOf } from "@/agent/asset-facts-server";
 import { handleWords } from "@/transcription/hosted-words-server";
+import { handleSetup } from "@/setup/setup-server";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
@@ -45,6 +46,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "cli" && slug[1] === "render" && slug.length === 2) return renderWorker(req, WORKSPACE);
 	if (slug[0] === "cli" && slug.length === 2) return handleCli(req, slug[1], WORKSPACE);
 	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], FILES_ROOT);
+	// What bopcut needs on this computer and whether it is there (the home page's Setup checklist).
+	if (slug[0] === "setup" && slug.length === 1) return handleSetup(req);
 	// Whether word timings for takes can be fetched (a speech-to-text service is set up).
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
 	try {

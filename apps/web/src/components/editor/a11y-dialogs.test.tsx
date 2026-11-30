@@ -101,7 +101,7 @@ test("the Captions panel announces its errors, warnings and steps, and says why 
 test("the link dialog submits with Enter and announces its error and progress", async () => {
 	const dialog = await source("./panels/assets/from-url-dialog.tsx");
 	expect(dialog).toMatch(/<form[\s\S]*onSubmit=[\s\S]*<Button type="submit"/);
-	expect(dialog).toContain('<p role="alert"');
+	expect(dialog).toContain('<div role="alert"');
 	expect(dialog).toContain('<p role="status"');
 });
 

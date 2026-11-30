@@ -23,6 +23,9 @@ import { normalizeSectionRequest } from "@/retrieval/time";
 
 type Retrieved = { path: string; name: string; error?: string };
 
+/** Errors the Setup checklist helps with: yt-dlp or ffmpeg missing, or a site asking to sign in. */
+export const needsSetup = (error: string) => /yt-dlp|ffmpeg|cookie|sign in|log ?in|confirm you.re not a bot/i.test(error);
+
 /**
  * Adds a section of an online video (or only its sound) to the project. The server fetches just that
  * range with yt-dlp, so a few seconds of a long stream arrive without downloading the whole video.
@@ -117,7 +120,15 @@ export function FromUrlDialog({
 						<Checkbox id="from-url-audio" checked={audioOnly} onCheckedChange={(v) => setAudioOnly(v === true)} disabled={busy} />
 						<Label htmlFor="from-url-audio">{t("assets.soundOnly")}</Label>
 					</div>
-					{error && <p role="alert" className="text-destructive text-sm">{localizeErrorDetail(error, t)}</p>}
+					{error && (
+						<div role="alert" className="flex flex-col gap-1 text-sm">
+							<p className="text-destructive">{localizeErrorDetail(error, t)}</p>
+							{/* A missing tool or a site that wants a login: Setup says how to fix it. */}
+							{needsSetup(error) && (
+								<a href="/?tab=setup" target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">{t("setup.open")}</a>
+							)}
+						</div>
+					)}
 					<p role="status" className="text-muted-foreground text-sm empty:hidden">{busy ? t("assets.fetchingSection") : null}</p>
 				</DialogBody>
 				<DialogFooter>

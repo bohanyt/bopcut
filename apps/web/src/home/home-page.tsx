@@ -12,14 +12,25 @@ import { AccountsTab } from "./accounts-tab";
 import { AgentTab } from "./agent-tab";
 import { NewProjectButton, ProjectsSearchBar, ProjectsTab, ProjectsViewModes } from "./projects-tab";
 
-const TABS = ["projects", "agent", "accounts"] as const;
+const TABS = ["projects", "agent", "setup"] as const;
 export type HomeTab = (typeof TABS)[number];
+/** Remembered once the person carried on to the projects with Setup not complete. */
+export const SETUP_SKIPPED_KEY = "bopcut.setupSkipped";
 
-/** The tab a link asks for (`/?tab=agent`); Projects otherwise. */
+/** The tab a link asks for (`/?tab=agent`); Projects otherwise. The old `?tab=accounts` is Setup. */
 export const tabFromSearch = (search: string): HomeTab => {
 	const tab = new URLSearchParams(search).get("tab");
+	if (tab === "accounts") return "setup";
 	return TABS.find((name) => name === tab) ?? "projects";
 };
+
+function setupSkipped(): boolean {
+	try {
+		return localStorage.getItem(SETUP_SKIPPED_KEY) === "1";
+	} catch {
+		return false;
+	}
+}
 
 /** The agent's inbox, read when the page opens and when it is shown again (no polling). */
 function useInbox() {
@@ -53,7 +64,17 @@ export function HomePage() {
 	const [tab, setTab] = useState<HomeTab>("projects");
 	const { inbox, failed, refresh } = useInbox();
 
-	useEffect(() => setTab(tabFromSearch(window.location.search)), []);
+	useEffect(() => {
+		const asked = new URLSearchParams(window.location.search).has("tab");
+		setTab(tabFromSearch(window.location.search));
+		// Until what bopcut needs is there, the home page opens on Setup (unless the person skipped it).
+		if (asked || setupSkipped()) return;
+		void fetch("/api/agent/setup", { cache: "no-store" })
+			.then((response) => (response.ok ? response.json() : null))
+			.then((status: { ready?: boolean } | null) => {
+				if (status && status.ready === false) setTab((current) => (current === "projects" ? "setup" : current));
+			}, () => {});
+	}, []);
 	// Both tabs show projects: the agent's drafts are named after theirs.
 	useEffect(() => {
 		if (!editor.project.getIsInitialized()) void editor.project.loadAllProjects();
@@ -92,7 +113,7 @@ export function HomePage() {
 										</span>
 									)}
 								</TabsTrigger>
-								<TabsTrigger value="accounts" className="h-9 px-3">{t("home.accountsTab")}</TabsTrigger>
+								<TabsTrigger value="setup" className="h-9 px-3">{t("home.setupTab")}</TabsTrigger>
 							</TabsList>
 							{projects && <ProjectsViewModes />}
 						</div>
@@ -111,8 +132,18 @@ export function HomePage() {
 				<TabsContent forceMount value="agent" hidden={tab !== "agent"}>
 					<AgentTab inbox={inbox} failed={failed} onRetry={() => void refresh()} />
 				</TabsContent>
-				<TabsContent forceMount value="accounts" hidden={tab !== "accounts"}>
-					<AccountsTab active={tab === "accounts"} />
+				<TabsContent forceMount value="setup" hidden={tab !== "setup"}>
+					<AccountsTab
+						active={tab === "setup"}
+						onSkip={() => {
+							try {
+								localStorage.setItem(SETUP_SKIPPED_KEY, "1");
+							} catch {
+								// Private window: it asks again next time.
+							}
+							select("projects");
+						}}
+					/>
 				</TabsContent>
 			</Tabs>
 		</div>

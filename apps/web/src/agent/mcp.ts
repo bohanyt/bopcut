@@ -13,6 +13,7 @@ import { isForeignOrigin } from "./origin";
 import { MAX_FRAMES } from "./render-input";
 import { MAX_VOICE_TEXT } from "./voice";
 import { applyTimelineOps, MAX_MCP_OPS, readChanges, readTimeline } from "./mcp-ops";
+import { noteMcpCall, noteMcpClient } from "./mcp-presence";
 
 /**
  * A Model Context Protocol server over Streamable HTTP, stateless with JSON answers (no event
@@ -366,6 +367,7 @@ async function answer(message: JsonRpcMessage, context: ToolContext) {
 	const params = (message.params && typeof message.params === "object" ? message.params : {}) as Args;
 	switch (message.method) {
 		case "initialize": {
+			noteMcpClient(params.clientInfo);
 			const requested = typeof params.protocolVersion === "string" ? params.protocolVersion : "";
 			return { jsonrpc: "2.0", id, result: {
 				protocolVersion: SUPPORTED_VERSIONS.includes(requested) ? requested : SUPPORTED_VERSIONS[0],
@@ -380,6 +382,7 @@ async function answer(message: JsonRpcMessage, context: ToolContext) {
 			const name = params.name;
 			const args = (params.arguments && typeof params.arguments === "object" ? params.arguments : {}) as Args;
 			if (typeof name !== "string") return rpcError(id, -32602, "Pass the tool name.");
+			noteMcpCall(name, args.projectId);
 			try {
 				return { jsonrpc: "2.0", id, result: await callTool(name, args, context) };
 			} catch (error) {
