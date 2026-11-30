@@ -10,7 +10,6 @@ import { ArrowRight } from "lucide-react";
 import Image from "next/image";
 import { ThemeToggle } from "./theme-toggle";
 import {
-	Copy01Icon,
 	Download01Icon,
 	GithubIcon,
 	LinkSquare02Icon,
@@ -61,7 +60,7 @@ export function Header() {
 								<Image
 									src={DEFAULT_LOGO_URL}
 									alt={t("header.logo")}
-									className="invert dark:invert-0"
+									className="rounded-md"
 									width={32}
 									height={32}
 								/>
@@ -69,25 +68,15 @@ export function Header() {
 						</ContextMenuTrigger>
 						<ContextMenuContent>
 							<ContextMenuItem
-								onClick={async () => {
-									const res = await fetch(DEFAULT_LOGO_URL);
-									const svg = await res.text();
-									await navigator.clipboard.writeText(svg);
-								}}
-							>
-								<HugeiconsIcon icon={Copy01Icon} />
-								{t("header.copySvg")}
-							</ContextMenuItem>
-							<ContextMenuItem
 								onClick={() => {
 									const a = document.createElement("a");
 									a.href = DEFAULT_LOGO_URL;
-									a.download = "opencut-logo.svg";
+									a.download = "bopcut-logo.jpg";
 									a.click();
 								}}
 							>
 								<HugeiconsIcon icon={Download01Icon} />
-								{t("header.downloadSvg")}
+								{t("header.downloadLogo")}
 							</ContextMenuItem>
 							<Link href="/brand">
 								<ContextMenuItem>

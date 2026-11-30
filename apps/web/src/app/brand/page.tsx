@@ -5,13 +5,10 @@ import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import type { CSSProperties } from "react";
 import Image from "next/image";
-import Link from "next/link";
-import { Check, Copy, Download } from "lucide-react";
-import { useState } from "react";
+import { Download } from "lucide-react";
 import { BasePage } from "@/app/base-page";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
 import { cn } from "@/utils/ui";
 
 function downloadAsset(src: string) {
@@ -20,12 +17,6 @@ function downloadAsset(src: string) {
 	a.href = src;
 	a.download = filename;
 	a.click();
-}
-
-async function copyAsset(src: string) {
-	const res = await fetch(src);
-	const text = await res.text();
-	await navigator.clipboard.writeText(text);
 }
 
 const ALL_ASSETS = () => ASSET_SECTIONS.flatMap((s) => s.assets);
@@ -50,61 +41,9 @@ interface AssetSection {
 const ASSET_SECTIONS: AssetSection[] = [
 	{
 		title: "brand.symbol",
-		description:
-			"brand.symbolDescription",
-		cols: "2",
-		assets: [
-			{
-				src: "/logos/opencut/symbol.svg",
-				theme: "dark",
-				label: "brand.symbol",
-				width: 400,
-				height: 400,
-			},
-			{
-				src: "/logos/opencut/symbol-light.svg",
-				theme: "light",
-				label: "brand.symbol",
-				width: 400,
-				height: 400,
-			},
-		],
-	},
-	{
-		title: "brand.lockup",
-		description:
-			"brand.lockupDescription",
-		cols: "2",
-		assets: [
-			{
-				src: "/logos/opencut/logo.svg",
-				theme: "dark",
-				label: "brand.logo",
-				width: 1809,
-				height: 400,
-			},
-			{
-				src: "/logos/opencut/logo-light.svg",
-				theme: "light",
-				label: "brand.logo",
-				width: 1809,
-				height: 400,
-			},
-			{
-				src: "/logos/opencut/text.svg",
-				theme: "dark",
-				label: "brand.wordmark",
-				width: 1760,
-				height: 400,
-			},
-			{
-				src: "/logos/opencut/text-light.svg",
-				theme: "light",
-				label: "brand.wordmark",
-				width: 1760,
-				height: 400,
-			},
-		],
+		description: "brand.symbolDescription",
+		cols: "1",
+		assets: [{ src: "/logos/bopcut/logo.jpg", theme: "dark", label: "brand.symbol", width: 240, height: 240 }],
 	},
 ];
 
@@ -114,22 +53,7 @@ export default function BrandPage() {
 		<BasePage
 			maxWidth="6xl"
 			title={t("footer.brand")}
-			description={
-				<>
-					{t("brand.intro")}{" "}
-					<Link
-						href="#guidelines"
-						className="underline underline-offset-4"
-						onClick={() =>
-							document
-								.getElementById("guidelines")
-								?.scrollIntoView({ behavior: "smooth" })
-						}
-					>
-						{t("brand.readGuidelines")}
-					</Link>
-				</>
-			}
+			description={t("brand.intro")}
 			action={
 				<Button
 					variant="outline"
@@ -171,40 +95,6 @@ export default function BrandPage() {
 				))}
 			</div>
 
-			<Separator />
-
-			<div id="guidelines" className="flex flex-col gap-8 text-sm">
-				<div className="flex flex-col gap-3">
-					<h2 className="font-semibold text-lg">{t("brand.usage")}</h2>
-					<p className="text-muted-foreground text-base leading-relaxed">
-						{t("brand.usageRules")}{" "}
-						<Link
-							href="mailto:brand@opencut.app"
-							className="underline underline-offset-4"
-						>
-							brand@opencut.app
-						</Link>
-						.
-					</p>
-				</div>
-
-				<div className="flex flex-col gap-3">
-					<h2 className="font-semibold text-lg">{t("brand.prohibited")}</h2>
-					<ul className="text-muted-foreground text-base flex flex-col gap-2 leading-relaxed">
-						{[
-							t("brand.productName"),
-							t("brand.endorsement"),
-							t("brand.marketing"),
-							t("brand.modify"),
-						].map((item) => (
-							<li key={item} className="flex gap-2">
-								<span className="mt-0.5 shrink-0">-</span>
-								<span>{item}</span>
-							</li>
-						))}
-					</ul>
-				</div>
-			</div>
 		</BasePage>
 	);
 }
@@ -228,14 +118,6 @@ const CHECKER_STYLES: Record<"dark" | "light", CSSProperties> = {
 
 function AssetCard({ variant }: { variant: AssetVariant }) {
 	const { t } = useI18n();
-	const [copied, setCopied] = useState(false);
-
-	async function handleCopy() {
-		await copyAsset(variant.src);
-		setCopied(true);
-		setTimeout(() => setCopied(false), 2000);
-	}
-
 	return (
 		<Card
 			className="group relative overflow-hidden"
@@ -249,7 +131,7 @@ function AssetCard({ variant }: { variant: AssetVariant }) {
 					alt={t(variant.label)}
 					width={variant.width}
 					height={variant.height}
-					className="max-h-16 w-auto select-none object-contain"
+					className="max-h-32 w-auto select-none rounded-xl object-contain"
 					draggable={false}
 					unoptimized
 				/>
@@ -257,12 +139,12 @@ function AssetCard({ variant }: { variant: AssetVariant }) {
 
 			<Button
 				variant="outline"
-				aria-label={t("header.copySvg")}
+				aria-label={t("header.downloadLogo")}
 				size="icon"
-				className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 size-9"
-				onClick={handleCopy}
+				className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 size-9"
+				onClick={() => downloadAsset(variant.src)}
 			>
-				{copied ? <Check /> : <Copy />}
+				<Download />
 			</Button>
 		</Card>
 	);

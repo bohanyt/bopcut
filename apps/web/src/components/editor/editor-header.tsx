@@ -158,7 +158,7 @@ export function ProjectDropdown() {
 							alt=""
 							width={32}
 							height={32}
-							className="invert dark:invert-0 size-5"
+							className="size-5 rounded-[3px]"
 						/>
 					</Button>
 				</DropdownMenuTrigger>
