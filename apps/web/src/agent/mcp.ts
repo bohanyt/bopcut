@@ -14,6 +14,7 @@ import { MAX_FRAMES } from "./render-input";
 import { MAX_VOICE_TEXT } from "./voice";
 import { applyTimelineOps, MAX_MCP_OPS, readChanges, readTimeline } from "./mcp-ops";
 import { noteMcpCall, noteMcpClient } from "./mcp-presence";
+import { projectBrief } from "./brief-server";
 
 /**
  * A Model Context Protocol server over Streamable HTTP, stateless with JSON answers (no event
@@ -22,7 +23,8 @@ import { noteMcpCall, noteMcpClient } from "./mcp-presence";
 
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const SERVER_INFO = { name: "bopcut", title: "bopcut video editor", version: "0.1.0" };
-const INSTRUCTIONS = "Tools for a local bopcut editor: list projects, then read a project's status, notes, " +
+const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work with get_brief: what the person wants to make, its sources, pipeline, script and preferences, and the next step. " +
+	"Then list projects, read a project's status, notes, " +
 	"selection and timeline transcript, and plan dead-air cuts. Times are seconds on the root timeline. " +
 	"Change a project with submit_draft: its ops apply in the open editor (or a hidden one when no tab is open) as one Undo step, which the person can undo. " +
 	"Put the snapshot's syncedAt from get_status in basedOn, so ops on clips the person changed since are refused. " +
@@ -52,6 +54,12 @@ export const MCP_TOOLS = [
 		name: "list_projects", title: "List projects",
 		description: "Projects saved in this editor, newest first, with their IDs, names and last change. A project's mode (editing, creating or generating) says what it is for; archived projects (hidden from the home page's list) have archived: true.",
 		inputSchema: { type: "object", properties: {}, additionalProperties: false },
+		annotations: readOnly,
+	},
+	{
+		name: "get_brief", title: "Read the brief",
+		description: "Call this first for a project: what the person wants to make and its sources (links, files, documents, notes), the project's pipeline (editing, creating, generating), the script, how many notes are open, the person's preferences, and the next step for the pipeline. The editor shows the person that you are working on the project.",
+		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
 		annotations: readOnly,
 	},
 	{
@@ -311,6 +319,10 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 	const { workspace, signal } = context;
 	switch (name) {
 		case "list_projects": return listProjects();
+		case "get_brief": {
+			const brief = await projectBrief({ workspace, projectId: requireProject(args) });
+			return brief ? structured({ value: brief }) : failure("No such project.");
+		}
 		case "get_status": return cli("status", { projectId: requireProject(args) }, workspace, signal);
 		case "get_notes": return cli("notes", { projectId: requireProject(args) }, workspace, signal);
 		case "get_selection":

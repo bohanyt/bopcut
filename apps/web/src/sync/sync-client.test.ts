@@ -19,7 +19,7 @@ function harness({ enabled = true, seq = 4 } = {}) {
 		reload: async () => { reloads.push(1); },
 	};
 	const listeners = new Map<string, () => void>();
-	const source = { onmessage: null as ((event: { data: string }) => void) | null, closed: false, addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), close() { this.closed = true; } };
+	const source = { onmessage: null as ((event: { data: string }) => void) | null, closed: false, addEventListener: (type: string, listener: (event: { data?: string }) => void) => { listeners.set(type, () => listener({})); }, close() { this.closed = true; } };
 	let opened = "";
 	const fetchImpl = (async () => Response.json({ seq, enabled })) as unknown as typeof fetch;
 	const push = (event: unknown) => source.onmessage?.({ data: encodeSyncJson(event) });

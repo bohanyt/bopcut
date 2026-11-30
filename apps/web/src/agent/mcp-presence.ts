@@ -4,11 +4,22 @@
 export type McpClient = { name: string; version?: string };
 export type McpActivity = { client: McpClient | null; tool: string; at: number };
 
-type Presence = { client: McpClient | null; connectedAt: number | null; lastAt: number | null; projects: Map<string, McpActivity> };
+type Presence = {
+	client: McpClient | null; connectedAt: number | null; lastAt: number | null; projects: Map<string, McpActivity>;
+	/** Called with each tool call on a project, so open editor tabs can show it at once. */
+	listeners: Set<(projectId: string, activity: McpActivity) => void>;
+};
 
 const presence: Presence = ((globalThis as { __bopcutMcpPresence?: Presence }).__bopcutMcpPresence ??= {
-	client: null, connectedAt: null, lastAt: null, projects: new Map(),
+	client: null, connectedAt: null, lastAt: null, projects: new Map(), listeners: new Set(),
 });
+presence.listeners ??= new Set();
+
+/** Calls `listener` with each AI tool call on a project, until the returned function is called. */
+export function onProjectActivity(listener: (projectId: string, activity: McpActivity) => void): () => void {
+	presence.listeners.add(listener);
+	return () => presence.listeners.delete(listener);
+}
 
 /** An app started an MCP session (`initialize`), with the name it gives itself. */
 export function noteMcpClient(clientInfo: unknown, now = Date.now()): void {
@@ -23,8 +34,10 @@ export function noteMcpClient(clientInfo: unknown, now = Date.now()): void {
 export function noteMcpCall(tool: string, projectId: unknown, now = Date.now()): void {
 	presence.lastAt = now;
 	if (typeof projectId === "string" && /^[\w-]{1,128}$/.test(projectId)) {
-		presence.projects.set(projectId, { client: presence.client, tool, at: now });
+		const activity = { client: presence.client, tool, at: now };
+		presence.projects.set(projectId, activity);
 		if (presence.projects.size > 200) presence.projects.delete(presence.projects.keys().next().value as string);
+		for (const listener of presence.listeners) listener(projectId, activity);
 	}
 }
 

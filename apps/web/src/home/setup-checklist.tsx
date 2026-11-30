@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useI18n } from "@/i18n/provider";
 import { cn } from "@/utils/ui";
+import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ConnectAi } from "@/agent/components/connect-ai";
 
 /** How to install a tool on this computer's system; the editor is restarted afterwards so it finds it. */
 const INSTALL: Record<"ffmpeg" | "ytdlp", Record<string, string>> = {
@@ -78,6 +80,7 @@ export function SetupChecklist({ status, onRecheck, checking, onSkip }: {
 	onSkip?: () => void;
 }) {
 	const { t, locale } = useI18n();
+	const [connecting, setConnecting] = useState(false);
 	const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
 	const tool = (key: "ffmpeg" | "ytdlp", name: string, env: string) => {
 		const check = status[key];
@@ -133,6 +136,7 @@ export function SetupChecklist({ status, onRecheck, checking, onSkip }: {
 								<Command text={status.ai.address} />
 							</>
 						)}
+						<Button variant="outline" size="sm" className="h-8 self-start" onClick={() => setConnecting(true)}>{t("setup.connectAi")}</Button>
 					</Row>
 					<Row
 						state={status.words.available ? "ok" : "optional"}
@@ -140,6 +144,16 @@ export function SetupChecklist({ status, onRecheck, checking, onSkip }: {
 						detail={status.words.available ? t("setup.wordsOn") : t("setup.wordsOff")}
 					/>
 				</ul>
+				<Dialog open={connecting} onOpenChange={setConnecting}>
+					<DialogContent className="max-w-xl">
+						<DialogHeader>
+							<DialogTitle>{t("setup.connectAi")}</DialogTitle>
+						</DialogHeader>
+						<DialogBody className="min-w-0">
+							<ConnectAi address={status.ai.address} />
+						</DialogBody>
+					</DialogContent>
+				</Dialog>
 			</CardContent>
 		</Card>
 	);

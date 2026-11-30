@@ -24,6 +24,7 @@ import { handleScriptGet, handleScriptPut } from "@/agent/script-server";
 import { bannedMediaOf } from "@/agent/asset-facts-server";
 import { handleWords } from "@/transcription/hosted-words-server";
 import { handleSetup } from "@/setup/setup-server";
+import { mcpPresence, projectActivity } from "@/agent/mcp-presence";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
@@ -48,6 +49,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], FILES_ROOT);
 	// What bopcut needs on this computer and whether it is there (the home page's Setup checklist).
 	if (slug[0] === "setup" && slug.length === 1) return handleSetup(req);
+	// The AI app connected over MCP and, for a project, what it did last (the editor's indicator).
+	if (slug[0] === "presence" && slug.length === 1) {
+		const projectId = new URL(req.url).searchParams.get("projectId") ?? "";
+		return Response.json({ ai: mcpPresence(), project: /^[\w-]{1,128}$/.test(projectId) ? projectActivity(projectId) : null }, { headers: { "Cache-Control": "no-store" } });
+	}
 	// Whether word timings for takes can be fetched (a speech-to-text service is set up).
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
 	try {
