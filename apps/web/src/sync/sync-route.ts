@@ -1,0 +1,106 @@
+// HTTP side of live sync (see op-log-server.ts), for the editor on the same machine:
+// GET  /api/sync/<projectId>/head             {seq}: the number of the project's last event
+// GET  /api/sync/<projectId>/events?after=N   server-sent events: the events after N, then each new one
+//                                             (`event: reload` when the log no longer reaches back to N)
+// POST /api/sync/<projectId>/ops              {tab, ops} -> {seq, refused}
+import { isForeignOrigin } from "@/agent/origin";
+import { decodeSyncJson, encodeSyncJson, type TimelineOp } from "./ops";
+import { eventsAfter, listen, postOps, syncHead, type SyncEvent } from "./op-log-server";
+
+const PROJECT_ID = /^[\w-]{1,128}$/;
+const TAB = /^[\w-]{1,64}$/;
+/** A batch is the ops of a few edits; anything larger is a whole-project change and is saved whole. */
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
+const HEARTBEAT_MS = 20_000;
+
+const json = (body: unknown, status = 200) =>
+	new Response(encodeSyncJson(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+
+export async function handleSync(req: Request, slug: string[]): Promise<Response> {
+	const [projectId, action] = slug;
+	if (!projectId || !PROJECT_ID.test(projectId) || slug.length !== 2) return json({ error: "Not found" }, 404);
+	if (req.method === "GET" && action === "head") {
+		const seq = await syncHead(projectId);
+		return seq === null ? json({ error: "No such project" }, 404) : json({ seq });
+	}
+	if (req.method === "GET" && action === "events") return events(req, projectId);
+	if (req.method === "POST" && action === "ops") {
+		if (isForeignOrigin(req)) return json({ error: "Requests must come from the editor itself" }, 403);
+		const text = await req.text();
+		if (text.length > MAX_BODY_BYTES) return json({ error: "Too many changes at once" }, 413);
+		let body: { tab?: unknown; ops?: unknown };
+		try {
+			body = decodeSyncJson(text);
+		} catch {
+			return json({ error: "Invalid ops" }, 400);
+		}
+		if (typeof body?.tab !== "string" || !TAB.test(body.tab) || !Array.isArray(body.ops) || body.ops.some((op) => typeof (op as { op?: unknown })?.op !== "string")) {
+			return json({ error: "Invalid ops" }, 400);
+		}
+		const result = await postOps(projectId, { tab: body.tab, ops: body.ops as TimelineOp[] });
+		return result ? json(result) : json({ error: "No such project" }, 404);
+	}
+	return json({ error: "Not found" }, 404);
+}
+
+function events(req: Request, projectId: string): Response {
+	const after = Number(new URL(req.url).searchParams.get("after") ?? "0");
+	const encoder = new TextEncoder();
+	let stop = () => {};
+	const stream = new ReadableStream<Uint8Array>({
+		async start(controller) {
+			let closed = false;
+			const send = (text: string) => {
+				if (closed) return;
+				try {
+					controller.enqueue(encoder.encode(text));
+				} catch {
+					closed = true;
+				}
+			};
+			const sendEvent = (event: SyncEvent) => send(`id: ${event.seq}\ndata: ${encodeSyncJson(event)}\n\n`);
+			// New events wait until the backlog is out, so none is lost or sent twice.
+			let last = Number.isFinite(after) && after >= 0 ? after : 0;
+			let backlogSent = false;
+			const waiting: SyncEvent[] = [];
+			const unlisten = listen(projectId, (event) => {
+				if (!backlogSent) return void waiting.push(event);
+				if (event.seq > last) {
+					last = event.seq;
+					sendEvent(event);
+				}
+			});
+			const heartbeat = setInterval(() => send(": ping\n\n"), HEARTBEAT_MS);
+			stop = () => {
+				if (closed) return;
+				closed = true;
+				clearInterval(heartbeat);
+				unlisten();
+				try { controller.close(); } catch { /* already closed */ }
+			};
+			req.signal.addEventListener("abort", stop, { once: true });
+			const backlog = await eventsAfter(projectId, last);
+			if (backlog === null) {
+				send("event: reload\ndata: {}\n\n");
+			} else {
+				for (const event of backlog) {
+					last = event.seq;
+					sendEvent(event);
+				}
+			}
+			backlogSent = true;
+			for (const event of waiting) {
+				if (event.seq > last) {
+					last = event.seq;
+					sendEvent(event);
+				}
+			}
+		},
+		cancel() {
+			stop();
+		},
+	});
+	return new Response(stream, {
+		headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive", "X-Accel-Buffering": "no" },
+	});
+}

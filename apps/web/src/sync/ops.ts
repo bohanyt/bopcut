@@ -362,19 +362,29 @@ export function applyOps(scenes: TScene[], ops: TimelineOp[], { check = true }: 
 
 // ---------------------------------------------------------------------------------------------
 // Sending ops: JSON, with Dates kept as Dates (scene times) and strings that look like dates left alone.
+// A library sound's decoded audio (`buffer`) stays in memory, as in a saved project.
 
-/** Ops as JSON text. */
-export function encodeOps(ops: TimelineOp[]): string {
-	return JSON.stringify(ops, function (this: Record<string, unknown>, key, value) {
+/** Any value holding ops (a request, an event) as JSON text. */
+export function encodeSyncJson(value: unknown): string {
+	return JSON.stringify(value, function (this: Record<string, unknown>, key, encoded) {
 		const raw = this[key];
-		return raw instanceof Date ? { $date: raw.toISOString() } : value;
+		if (raw instanceof Date) return { $date: raw.toISOString() };
+		if (key === "buffer" && raw !== null && typeof raw === "object" && !isPlainObject(raw) && !Array.isArray(raw)) return undefined;
+		return encoded;
 	});
 }
 
-/** Ops from `encodeOps` text. */
-export function decodeOps(text: string): TimelineOp[] {
+export function decodeSyncJson<T>(text: string): T {
 	return JSON.parse(text, (_key, value) => {
 		if (isPlainObject(value) && typeof value.$date === "string" && Object.keys(value).length === 1) return new Date(value.$date);
 		return value;
-	}) as TimelineOp[];
+	}) as T;
 }
+
+/** Ops as JSON text. */
+export const encodeOps = (ops: TimelineOp[]): string => encodeSyncJson(ops);
+/** Ops from `encodeOps` text. */
+export const decodeOps = (text: string): TimelineOp[] => decodeSyncJson<TimelineOp[]>(text);
+
+/** Ops that only touch what stays in memory (decoded audio): not sent. */
+export const isSyncedOp = (op: TimelineOp): boolean => !(op.op === "element.set" && op.field === "buffer");

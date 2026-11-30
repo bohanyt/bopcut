@@ -1,0 +1,156 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import type { SerializedProject } from "@/services/storage/types";
+import type { TScene } from "@/timeline/types";
+import { fixture, t } from "@/timeline/__tests__/compound-fixtures";
+import { writeProject } from "@/services/storage/server/projects";
+import { encodeSyncJson, sameValue, type TimelineOp } from "./ops";
+import { eventsAfter, listen, postOps, resetSyncStates, syncHead, type SyncEvent } from "./op-log-server";
+import { scenesFromStored, scenesToStored } from "./stored-scenes";
+import { handleSync } from "./sync-route";
+
+let data: string;
+const saved = process.env.BOPENCUT_DATA;
+const ID = "p1";
+const dir = () => path.join(data, "projects", ID);
+
+async function storeProject(scenes: TScene[]) {
+	await mkdir(dir(), { recursive: true });
+	const project = {
+		metadata: { id: ID, name: "p", duration: 0, createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString() },
+		scenes: scenesToStored(scenes),
+		currentSceneId: "main",
+		settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } },
+		version: 30,
+	} as unknown as SerializedProject;
+	await writeFile(path.join(dir(), "project.json"), JSON.stringify(project));
+	return project;
+}
+const storedScenes = async () => scenesFromStored((JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8")) as SerializedProject).scenes);
+const bgStart = (scenes: TScene[]) => scenes[0].tracks.main.elements[0].startTime;
+const moveBg = (from: number, to: number): TimelineOp => ({ op: "element.set", sceneId: "main", trackId: "t-main", elementId: "bg", field: "startTime", from, to });
+
+beforeAll(async () => {
+	data = await mkdtemp(path.join(os.tmpdir(), "sync-log-"));
+	process.env.BOPENCUT_DATA = data;
+});
+afterAll(async () => {
+	if (saved === undefined) delete process.env.BOPENCUT_DATA;
+	else process.env.BOPENCUT_DATA = saved;
+	await rm(data, { recursive: true, force: true });
+});
+beforeEach(async () => {
+	resetSyncStates();
+	await rm(dir(), { recursive: true, force: true });
+	await storeProject(fixture());
+});
+
+describe("the server's op log", () => {
+	test("stored scenes read back as the editor holds them", () => {
+		const scenes = fixture();
+		expect(sameValue(scenesFromStored(scenesToStored(scenes)), scenes)).toBe(true);
+	});
+
+	test("accepted ops are numbered, written to the project file and sent to listeners", async () => {
+		expect(await syncHead(ID)).toBe(0);
+		const heard: SyncEvent[] = [];
+		const stop = listen(ID, (event) => heard.push(event));
+		const result = await postOps(ID, { tab: "a", ops: [moveBg(0, t(2))] });
+		stop();
+		expect(result).toEqual({ seq: 1, refused: [] });
+		expect(bgStart(await storedScenes())).toBe(t(2));
+		const project = JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8")) as SerializedProject;
+		expect(project.metadata.duration).toBe(t(12));
+		expect(heard).toHaveLength(1);
+		expect(heard[0]).toMatchObject({ seq: 1, tab: "a", ops: [moveBg(0, t(2))] });
+		expect(await eventsAfter(ID, 0)).toHaveLength(1);
+		expect(await syncHead(ID)).toBe(1);
+	});
+
+	test("a stale op is refused with the stored value; the rest of its batch applies", async () => {
+		await postOps(ID, { tab: "a", ops: [moveBg(0, t(2))] });
+		// Tab B still thinks the clip starts at 0, and also renames it.
+		const result = await postOps(ID, { tab: "b", ops: [
+			moveBg(0, t(5)),
+			{ op: "element.set", sceneId: "main", trackId: "t-main", elementId: "bg", field: "name", from: "bg", to: "Intro" },
+		] });
+		expect(result).toEqual({ seq: 2, refused: [{ index: 0, reason: "element startTime changed", current: t(2) }] });
+		const scenes = await storedScenes();
+		expect([bgStart(scenes), scenes[0].tracks.main.elements[0].name]).toEqual([t(2), "Intro"]);
+		// Nothing left to apply: no new number.
+		expect(await postOps(ID, { tab: "b", ops: [moveBg(0, t(7))] })).toMatchObject({ seq: 2, refused: [{ index: 0 }] });
+	});
+
+	test("a whole-project save from elsewhere starts over with a reset", async () => {
+		await postOps(ID, { tab: "a", ops: [moveBg(0, t(2))] });
+		const heard: SyncEvent[] = [];
+		const stop = listen(ID, (event) => heard.push(event));
+		const current = JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8")) as SerializedProject;
+		const replaced = fixture();
+		replaced[0].tracks.main.elements[0] = { ...replaced[0].tracks.main.elements[0], startTime: t(9) } as never;
+		await writeProject(ID, { ...current, scenes: scenesToStored(replaced) }, current);
+		expect(await syncHead(ID)).toBe(2);
+		stop();
+		expect(heard).toEqual([expect.objectContaining({ seq: 2, reset: true })]);
+		// Ops now apply to the replaced timeline.
+		expect(await postOps(ID, { tab: "a", ops: [moveBg(t(9), t(10))] })).toEqual({ seq: 3, refused: [] });
+	});
+
+	test("the numbering survives a restart, and a file changed while the server was down resets it", async () => {
+		await postOps(ID, { tab: "a", ops: [moveBg(0, t(2))] });
+		resetSyncStates();
+		expect(await syncHead(ID)).toBe(1);
+		resetSyncStates();
+		await storeProject(fixture());
+		expect(await syncHead(ID)).toBe(2);
+		expect((await eventsAfter(ID, 1))?.[0]).toMatchObject({ seq: 2, reset: true });
+	});
+
+	test("a tab behind the oldest kept event is told to reload", async () => {
+		await writeFile(path.join(dir(), "ops.jsonl"), [10, 11].map((seq) => encodeSyncJson({ seq, at: "", tab: "x", ops: [] }) + "\n").join(""));
+		const project = JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8"));
+		const { revision } = await import("@/services/storage/server/files");
+		await writeFile(path.join(dir(), "ops-head.json"), JSON.stringify({ seq: 11, revision: revision(project) }));
+		expect(await syncHead(ID)).toBe(11);
+		expect(await eventsAfter(ID, 3)).toBeNull();
+		expect(await eventsAfter(ID, 10)).toHaveLength(1);
+	});
+});
+
+describe("the sync route", () => {
+	const req = (pathname: string, init?: RequestInit) => new Request(`http://127.0.0.1:3000${pathname}`, init);
+
+	test("checks the project, the sender and the body", async () => {
+		expect((await handleSync(req("/api/sync/p1/head"), [ID, "head"])).status).toBe(200);
+		expect((await handleSync(req("/api/sync/nope/head"), ["nope", "head"])).status).toBe(404);
+		expect((await handleSync(req("/api/sync/p1/ops", { method: "POST", body: "{" }), [ID, "ops"])).status).toBe(400);
+		expect((await handleSync(req("/api/sync/p1/ops", { method: "POST", body: JSON.stringify({ tab: "a", ops: [{}] }) }), [ID, "ops"])).status).toBe(400);
+		const foreign = req("/api/sync/p1/ops", { method: "POST", headers: { origin: "http://evil.test" }, body: encodeSyncJson({ tab: "a", ops: [] }) });
+		expect((await handleSync(foreign, [ID, "ops"])).status).toBe(403);
+		const ok = await handleSync(req("/api/sync/p1/ops", { method: "POST", body: encodeSyncJson({ tab: "a", ops: [moveBg(0, t(1))] }) }), [ID, "ops"]);
+		expect(await ok.json()).toEqual({ seq: 1, refused: [] });
+	});
+
+	test("events: the backlog after N, then each new event, with no gap", async () => {
+		await postOps(ID, { tab: "a", ops: [moveBg(0, t(1))] });
+		const abort = new AbortController();
+		const response = await handleSync(req("/api/sync/p1/events?after=0", { signal: abort.signal }), [ID, "events"]);
+		expect(response.headers.get("content-type")).toBe("text/event-stream");
+		const reader = response.body!.getReader();
+		const decoder = new TextDecoder();
+		let text = "";
+		const until = async (needle: string) => {
+			while (!text.includes(needle)) text += decoder.decode((await reader.read()).value);
+		};
+		await until("id: 1");
+		await postOps(ID, { tab: "b", ops: [moveBg(t(1), t(3))] });
+		await until("id: 2");
+		abort.abort();
+		const ids = [...text.matchAll(/^id: (\d+)$/gm)].map((match) => Number(match[1]));
+		expect(ids).toEqual([1, 2]);
+		expect(text).toContain('"tab":"b"');
+		await reader.cancel().catch(() => {});
+	});
+});

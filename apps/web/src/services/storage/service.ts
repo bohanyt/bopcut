@@ -1,9 +1,9 @@
-import { normalizeTrackHumanFields } from "@/timeline/human-fields";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { isProjectMode, type ProjectMode, type TProject, type TProjectMetadata } from "@/project/types";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
 import type { MediaAsset, MediaLoadFailure } from "@/media/types";
-import { normalizeBookmarkBox } from "@/timeline/bookmarks/area";
+import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
+export { normalizeBookmarks } from "@/sync/stored-scenes";
 import { mediaFileVersion, recordMediaFileVersion } from "./media-file-version";
 import { parseMediaThumbnailReference } from "./media-thumbnail-reference";
 import { IndexedDBAdapter } from "./indexeddb-adapter";
@@ -25,7 +25,6 @@ import type {
 import type { SavedSoundsData, SavedSound, SoundEffect } from "@/sounds/types";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { migrateProject } from "./project-migration";
-import type { Bookmark, SceneTracks } from "@/timeline";
 import { roundMediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 const browserMigrationKey = "bopencut:browser-storage-copied";
@@ -59,41 +58,6 @@ function deserializeSummary({ metadata, version }: ProjectSummary): TProjectMeta
 	const duration = metadata.duration ?? 0;
 	// Before version 23 metadata used seconds. Listing must work before that project is opened.
 	return deserializeMetadata(metadata, version < 23 ? duration * TICKS_PER_SECOND : duration);
-}
-
-export function normalizeBookmarks({ raw }: { raw: unknown }): Bookmark[] {
-	if (!Array.isArray(raw)) return [];
-	return raw
-		.map((item): Bookmark | null => {
-			if (typeof item === "number") {
-				return { time: roundMediaTime({ time: item }) };
-			}
-			const obj = item as Record<string, unknown>;
-			if (
-				typeof obj !== "object" ||
-				obj === null ||
-				typeof obj.time !== "number"
-			) {
-				return null;
-			}
-			const box = normalizeBookmarkBox(obj.box);
-			return {
-				time: roundMediaTime({ time: obj.time }),
-				...(box && { box }),
-				...(typeof obj.id === "string" && { id: obj.id }),
-				...((obj.author === "user" || obj.author === "agent") && { author: obj.author }),
-				...(typeof obj.resolved === "boolean" && { resolved: obj.resolved }),
-				...(typeof obj.createdAt === "string" && { createdAt: obj.createdAt }),
-				...(Array.isArray(obj.replies) && { replies: obj.replies.filter((r): r is NonNullable<Bookmark["replies"]>[number] => !!r && typeof r.id === "string" && typeof r.text === "string" && (r.author === "user" || r.author === "agent") && typeof r.createdAt === "string") }),
-				...(Array.isArray(obj.elementIds) && { elementIds: obj.elementIds.filter((id): id is string => typeof id === "string") }),
-				...(typeof obj.note === "string" && { note: obj.note }),
-				...(typeof obj.color === "string" && { color: obj.color }),
-				...(typeof obj.duration === "number" && {
-					duration: roundMediaTime({ time: obj.duration }),
-				}),
-			};
-		})
-		.filter((b): b is Bookmark => b !== null);
 }
 
 class StorageService {
@@ -200,19 +164,6 @@ class StorageService {
 		return isStorageQuotaExceededError({ error });
 	}
 
-	private stripAudioBuffers({ tracks }: { tracks: SceneTracks }): SceneTracks {
-		return {
-			...tracks,
-			audio: tracks.audio.map((track) => ({
-				...track,
-				elements: track.elements.map((element) => {
-					if (element.type !== "audio") return element;
-					const { buffer: _buffer, ...rest } = element;
-					return rest;
-				}),
-			})),
-		};
-	}
 
 	async saveProject({ project, includeView = false, saveRevision }: {
 		project: TProject;
@@ -222,17 +173,7 @@ class StorageService {
 		const duration =
 			project.metadata.duration ??
 			getProjectDurationFromScenes({ scenes: project.scenes });
-		const serializedScenes: SerializedScene[] = project.scenes.map((scene) => ({
-			id: scene.id,
-			name: scene.name,
-			isMain: scene.isMain,
-			...(scene.kind && { kind: scene.kind }),
-			...(scene.compoundOrigin && { compoundOrigin: scene.compoundOrigin }),
-			tracks: this.stripAudioBuffers({ tracks: scene.tracks }),
-			bookmarks: scene.bookmarks,
-			createdAt: scene.createdAt.toISOString(),
-			updatedAt: scene.updatedAt.toISOString(),
-		}));
+		const serializedScenes: SerializedScene[] = scenesToStored(project.scenes);
 
 		const serializedProject: SerializedProject = {
 			metadata: {
@@ -327,18 +268,7 @@ class StorageService {
 			version = readProjectVersion(serializedProject.version);
 		}
 
-		const scenes =
-			serializedProject.scenes?.map((scene) => ({
-				id: scene.id,
-				name: scene.name,
-				isMain: scene.isMain,
-				...(scene.kind && { kind: scene.kind }),
-				...(scene.compoundOrigin && { compoundOrigin: scene.compoundOrigin }),
-				tracks: normalizeTrackHumanFields(scene.tracks),
-				bookmarks: normalizeBookmarks({ raw: scene.bookmarks }),
-				createdAt: new Date(scene.createdAt),
-				updatedAt: new Date(scene.updatedAt),
-			})) ?? [];
+		const scenes = scenesFromStored(serializedProject.scenes);
 
 		const { metadata, navigation } = serializedProject;
 		const validNavigation = navigation && scenes.some((scene) => scene.id === navigation.currentSceneId);
