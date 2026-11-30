@@ -148,7 +148,7 @@ export function CaptionProperties({
 			<div className="flex flex-wrap gap-2">
 				<select
 					aria-label={t("text.preset")}
-					className="bg-background h-7 min-w-40 flex-1 rounded border px-2 text-sm"
+					className="bg-background h-7 pointer-coarse:h-9 min-w-40 flex-1 rounded border px-2 text-sm"
 					value={chosen}
 					onChange={(event) => setChosen(event.target.value)}
 				>
