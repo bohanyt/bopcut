@@ -12,6 +12,7 @@ import { openHiddenEditor } from "./hidden-editor";
 import { isForeignOrigin } from "./origin";
 import { MAX_FRAMES } from "./render-input";
 import { MAX_VOICE_TEXT } from "./voice";
+import { applyTimelineOps, MAX_MCP_OPS, readChanges, readTimeline } from "./mcp-ops";
 
 /**
  * A Model Context Protocol server over Streamable HTTP, stateless with JSON answers (no event
@@ -25,7 +26,9 @@ const INSTRUCTIONS = "Tools for a local bopcut editor: list projects, then read 
 	"Change a project with submit_draft: its ops apply in the open editor (or a hidden one when no tab is open) as one Undo step, which the person can undo. " +
 	"Put the snapshot's syncedAt from get_status in basedOn, so ops on clips the person changed since are refused. " +
 	"Look at the result with get_frames and export it with export_video; both run as jobs that get_job follows. " +
-	"make_voice, when the editor has a text-to-speech command, speaks narration for a draft.";
+	"make_voice, when the editor has a text-to-speech command, speaks narration for a draft. " +
+	"With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
+	"they reach every open tab at once, and read_changes says what changed since a seq.";
 
 type JsonRpcId = string | number | null;
 type JsonRpcMessage = { jsonrpc?: unknown; id?: JsonRpcId; method?: unknown; params?: unknown };
@@ -167,6 +170,33 @@ export const MCP_TOOLS = [
 			},
 		},
 		annotations: writesFiles,
+	},
+	{
+		name: "read_timeline", title: "Read the timeline",
+		description: "The stored timeline with the seq of its last change: scenes, tracks (with their group: overlay, main or audio) and elements with every field. Filter with sceneId, trackIds or elementIds. apply_ops ops need these ids and current values.",
+		inputSchema: { type: "object", properties: {
+			projectId,
+			sceneId: { type: "string" },
+			trackIds: { type: "array", items: { type: "string" } },
+			elementIds: { type: "array", items: { type: "string" } },
+		}, required: ["projectId"], additionalProperties: false },
+		annotations: readOnly,
+	},
+	{
+		name: "apply_ops", title: "Change the timeline",
+		description: "Applies small timeline ops to the stored project at once; every open editor tab shows them. Each op carries the value it replaces: element.set {sceneId, trackId, elementId, field (startTime, duration, trimStart, name, or params.<key>), from, to}, element.add {sceneId, trackId, element, index?}, element.remove {sceneId, trackId, elementId, element}, element.move {sceneId, elementId, fromTrackId, toTrackId}, track.set {sceneId, trackId, field, from, to}. An op whose from no longer matches is refused with the current value; so is a change to a field the person changed on a clip an agent made, unless force is true and the person agreed. Give new elements an agentId. Needs live sync on the server (BOPENCUT_LIVE_SYNC=1); otherwise use submit_draft.",
+		inputSchema: { type: "object", properties: {
+			projectId,
+			ops: { type: "array", maxItems: MAX_MCP_OPS, items: { type: "object" } },
+			force: { type: "boolean" },
+		}, required: ["projectId", "ops"], additionalProperties: false },
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+	},
+	{
+		name: "read_changes", title: "What changed",
+		description: "The timeline changes after a seq (from read_timeline or apply_ops), in order: each event has its seq, the tab or agent that made it, and its ops. reload: true means the seq is too old; read the timeline again.",
+		inputSchema: { type: "object", properties: { projectId, after: { type: "integer", minimum: 0 } }, required: ["projectId", "after"], additionalProperties: false },
+		annotations: readOnly,
 	},
 	{
 		name: "make_voice", title: "Make narration",
@@ -317,6 +347,9 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "get_job": return structured(await jobStatus(args, context));
 		case "cancel_job": return structured(await cancelJob(args, context));
 		case "make_voice": return structured(await makeVoice(args, context));
+		case "read_timeline": return structured(await readTimeline(args, requireProject(args)));
+		case "apply_ops": return structured(await applyTimelineOps(args, requireProject(args)));
+		case "read_changes": return structured(await readChanges(args, requireProject(args)));
 		default: throw new UnknownTool(name);
 	}
 }
