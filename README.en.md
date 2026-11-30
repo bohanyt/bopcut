@@ -1,5 +1,7 @@
 [Read in Indonesian](README.md)
 
+<p align="center"><img src="apps/web/public/open-graph/default.jpg" alt="bopcut" width="600"></p>
+
 # bopcut — one timeline for you and your agent
 
 **bopcut** is a web video editor where **you and an agent edit the same timeline**. The agent reads your sources and drafts the video you ask for. You move, trim, and arrange clips in an interface like CapCut, then ask the agent to refine the parts you point out. You can undo every agent change, and your edits are preserved.

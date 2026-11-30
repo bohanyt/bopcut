@@ -1,4 +1,8 @@
-export const SITE_URL = "https://opencut.app";
+/**
+ * Where this bopcut is reached, for canonical links, the sitemap and link previews:
+ * NEXT_PUBLIC_SITE_URL (also used by sign-in), or the editor on this computer.
+ */
+export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/+$/, "");
 
 export const SITE_INFO = {
 	title: "bopcut",
