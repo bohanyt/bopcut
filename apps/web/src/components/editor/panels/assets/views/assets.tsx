@@ -10,6 +10,8 @@ import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import { ImportProgress, MediaDragOverlay } from "@/components/editor/panels/assets/drag-overlay";
 import { FromUrlDialog } from "@/components/editor/panels/assets/from-url-dialog";
 import { WebImageSearch } from "@/media/web-image-search";
+import { canGetWords, getMediaWords, useWordsAvailable, WordsHint } from "@/media/media-words";
+import { useTakeWordsStatus } from "@/recording/take-words";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -224,6 +226,7 @@ export function MediaView() {
 				contentClassName="h-full"
 				{...dragProps}
 			>
+				<WordsHint />
 				<WebImageSearch />
 				{isDragOver || filteredMediaItems.length === 0 ? (
 					<MediaDragOverlay
@@ -347,6 +350,7 @@ function MediaItemWithContextMenu({
 		<ContextMenu>
 			<ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
 			<ContextMenuContent>
+				<GetWordsItem ids={idsToDelete} />
 				<ContextMenuItem
 					variant="destructive"
 					onClick={(event: React.MouseEvent<HTMLDivElement>) =>
@@ -357,6 +361,27 @@ function MediaItemWithContextMenu({
 				</ContextMenuItem>
 			</ContextMenuContent>
 		</ContextMenu>
+	);
+}
+
+/**
+ * "Get words" for the audio and video among `ids` that have none, when speech-to-text is set up: only
+ * on request, never by itself. Rendered while the menu is open.
+ */
+function GetWordsItem({ ids }: { ids: string[] }) {
+	const { t } = useI18n();
+	const editor = useEditor();
+	const assets = useEditor((e) => e.media.getAssets());
+	const status = useTakeWordsStatus();
+	const available = useWordsAvailable();
+	const chosen = assets.filter((asset) => ids.includes(asset.id));
+	const coming = chosen.filter((asset) => status[asset.id] === "transcribing");
+	const targets = chosen.filter((asset) => canGetWords(asset, status[asset.id]));
+	if (!available || (!targets.length && !coming.length)) return null;
+	return (
+		<ContextMenuItem data-get-words disabled={!targets.length} onClick={() => getMediaWords(editor, targets)}>
+			{!targets.length ? t("assets.gettingWords") : targets.length > 1 ? t("assets.getWordsCount", { count: targets.length }) : t("assets.getWords")}
+		</ContextMenuItem>
 	);
 }
 

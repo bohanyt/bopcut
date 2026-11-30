@@ -23,9 +23,16 @@ interface PanelState {
 	setPanel: (args: { panel: PanelId; size: number }) => void;
 	setPanels: (sizes: Partial<PanelSizes>) => void;
 	resetPanels: () => void;
+	/** Editing projects keep their own timeline height per layout; other projects share `panels`. */
+	editingTimeline: Partial<Record<LayoutKey, number>>;
+	setEditingTimeline: (args: { layout: LayoutKey; size: number }) => void;
 }
 
-type PanelPreferences = Pick<PanelState, "layout" | "panels" | "rightPanels">;
+type PanelPreferences = Pick<PanelState, "layout" | "panels" | "rightPanels" | "editingTimeline">;
+
+/** The timeline height of Editing projects the first time one opens: footage work needs room. */
+export const EDITING_TIMELINE_SIZE = 62;
+type LayoutKey = "classic" | "right";
 
 export const createPanelStore = (
 	getStorage: () => StateStorage = () => window.localStorage,
@@ -34,6 +41,9 @@ export const createPanelStore = (
 		(set) => ({
 			...PANEL_CONFIG,
 			layout: "classic",
+			editingTimeline: {},
+			setEditingTimeline: ({ layout, size }) =>
+				set((state) => ({ editingTimeline: { ...state.editingTimeline, [layout]: size } })),
 			setLayout: (layout) => set({ layout }),
 			setRightPanel: ({ panel, size }) =>
 				set((state) => ({
@@ -75,7 +85,7 @@ export const createPanelStore = (
 					| undefined
 					| null;
 
-				const defaults = { ...PANEL_CONFIG, layout: "classic" as const };
+				const defaults = { ...PANEL_CONFIG, layout: "classic" as const, editingTimeline: {} };
 				if (!state) return defaults;
 
 				if (state.panels && typeof state.panels === "object") {
@@ -109,6 +119,7 @@ export const createPanelStore = (
 				layout: state.layout,
 				panels: state.panels,
 				rightPanels: state.rightPanels,
+				editingTimeline: state.editingTimeline,
 			}),
 		},
 	),
