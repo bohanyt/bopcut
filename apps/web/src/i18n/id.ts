@@ -134,6 +134,7 @@ export const id = {
 	"pauses.keep": "Sisakan di dekat suara (dtk)",
 	"pauses.level": "Batas hening (dB)",
 	"pauses.previewHint": "Bagian yang diarsir di timeline adalah yang akan dipotong.",
+	"pauses.fillers": "Potong juga suara pengisi (eh, emm) dari kata",
 	"pauses.levelUseAuto": "Pakai level otomatis",
 	"pauses.levelAuto": "Otomatis",
 	"pauses.menu": "Rapatkan jeda",

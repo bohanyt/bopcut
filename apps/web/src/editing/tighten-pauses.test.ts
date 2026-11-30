@@ -67,6 +67,45 @@ describe("finding pauses from the audio level", () => {
 	});
 });
 
+describe("filler sounds, with a take's words", () => {
+	const round = (spans: { start: number; end: number }[]) => spans.map(({ start, end }) => [Math.round(start * 100) / 100, Math.round(end * 100) / 100]);
+	// "...kamu, eh, pengen...": an "eh" between two phrases, with only 0.1 s of quiet on each side.
+	const tight = summary(3, [[0.5, 1.5], [1.6, 1.9], [2.0, 3.0]]);
+
+	test("a filler is cut whole even where the quiet around it is shorter than a pause", () => {
+		const levels = windowLevels(tight, 0, 3);
+		const plain = findPauses({ levels, from: 0, to: 3, silence: -30, minPause: 0.4, keep: 0.12 });
+		expect(round(plain).some(([start, end]) => start < 1.9 && end > 1.6)).toBe(false);
+		const withFiller = findPauses({ levels, from: 0, to: 3, silence: -30, minPause: 0.4, keep: 0.12, fillers: [{ start: 1.6, end: 1.9 }] });
+		const cut = round(withFiller).find(([start, end]) => start < 1.9 && end > 1.6)!;
+		expect(cut[0]).toBeLessThanOrEqual(1.6);
+		expect(cut[1]).toBeGreaterThanOrEqual(1.9);
+		// The words around it keep every bit of their sound.
+		expect(cut[0]).toBeGreaterThanOrEqual(1.5);
+		expect(cut[1]).toBeLessThanOrEqual(2.0);
+	});
+
+	test("a filler inside a long pause joins it: one cut, with the usual edges next to the words", () => {
+		const spaced = summary(4, [[0.5, 1.5], [2.2, 2.5], [3.0, 4.0]]);
+		const spans = findPauses({ levels: windowLevels(spaced, 0, 4), from: 0, to: 4, silence: -30, minPause: 0.4, keep: 0.12, fillers: [{ start: 2.2, end: 2.5 }] });
+		expect(round(spans).filter(([start]) => start > 1 && start < 3)).toEqual([[1.64, 2.88]]);
+	});
+
+	test("the plan uses the take's filler words when asked, and only the fillers", () => {
+		const take = { trackId: "t-voice", elementId: "take", summary: tight,
+			words: [{ text: "kamu", start: 0.5, end: 1.5 }, { text: "eh,", start: 1.6, end: 1.9 }, { text: "pengen", start: 2.0, end: 3.0 }] };
+		const timeline = tracks([clip("take", 0, 3)]);
+		const withFillers = planTightenPauses({ tracks: timeline, takes: [take], fps: 30, options: { minPause: 0.4, keep: 0.12, silence: -30, fillers: true } });
+		const without = planTightenPauses({ tracks: timeline, takes: [take], fps: 30, options: { minPause: 0.4, keep: 0.12, silence: -30, fillers: false } });
+		const inner = (plan: typeof withFillers) => plan.cuts.filter((cut) => s(cut.start) > 1 && s(cut.end) < 2.1);
+		expect(inner(withFillers)).toHaveLength(1);
+		expect(inner(without)).toHaveLength(0);
+		// No words: as before.
+		expect(planTightenPauses({ tracks: timeline, takes: [{ ...take, words: undefined }], fps: 30, options: { minPause: 0.4, keep: 0.12, silence: -30, fillers: true } }).cuts)
+			.toEqual(without.cuts);
+	});
+});
+
 describe("tightening a take on the timeline", () => {
 	const plan = (voice: TimelineElement[], extra: Partial<Parameters<typeof planTightenPauses>[0]> = {}) => planTightenPauses({
 		tracks: tracks(voice), takes: voice.map(({ id }) => ({ trackId: "t-voice", elementId: id, summary: TAKE })), fps: 30,
