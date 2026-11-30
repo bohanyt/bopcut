@@ -469,3 +469,71 @@ test("take numbers skip names with lines and file extensions, in either language
 	expect(takeNameWithLines("Voice 3", null, "B01")).toBe("Voice 3 · B01");
 	expect(takeNameWithLines("Voice 3", null, null)).toBe("Voice 3");
 });
+
+test("from the Script panel: one press records once the mic is ready, a second press stops", async () => {
+	const { manager, importFile } = harness();
+	try {
+		manager.recordNow();
+		expect(manager.getSnapshot().phase).toBe("setup");
+		await new Promise<void>((resolve) => {
+			const off = manager.subscribe(() => {
+				if (manager.getSnapshot().phase !== "recording") return;
+				off();
+				resolve();
+			});
+		});
+		manager.recordNow();
+		await new Promise<void>((resolve) => {
+			const off = manager.subscribe(() => {
+				if (manager.getSnapshot().phase !== "review") return;
+				off();
+				resolve();
+			});
+		});
+		expect(importFile).toHaveBeenCalledTimes(1);
+		// In review the button waits for Keep or Retake: it starts nothing.
+		manager.recordNow();
+		expect(manager.getSnapshot().phase).toBe("review");
+	} finally { manager.dispose(); }
+});
+
+test("a count-in of 0 starts recording at once", async () => {
+	const { manager } = harness();
+	const phases: string[] = [];
+	const off = manager.subscribe(() => phases.push(manager.getSnapshot().phase));
+	try {
+		manager.openSetup();
+		await new Promise<void>((resolve) => {
+			const wait = manager.subscribe(() => {
+				if (!manager.getSnapshot().ready) return;
+				wait();
+				resolve();
+			});
+		});
+		manager.changePreferences({ countIn: 0 });
+		phases.length = 0;
+		manager.record();
+		expect(manager.getSnapshot().preferences.countIn).toBe(0);
+		expect(phases).not.toContain("count-in");
+		expect(phases[0]).toBe("starting");
+	} finally {
+		off();
+		manager.dispose();
+	}
+});
+
+test("Keep and next keeps the take and leaves the playhead at its end for the next line", async () => {
+	const { editor, manager, start } = harness();
+	try {
+		await start();
+		await manager.stop();
+		expect(manager.getSnapshot().phase).toBe("review");
+		const take = editor.scenes.getActiveScene().tracks.audio.flatMap((track) => track.elements)[0];
+		expect(manager.keepAndNext()).toBe(true);
+		expect(manager.getSnapshot().phase).toBe("idle");
+		expect(Number(editor.playback.getCurrentTime())).toBe(take.startTime + take.duration);
+		expect(editor.scenes.getActiveScene().tracks.audio.flatMap((track) => track.elements)).toHaveLength(1);
+		// Nothing to keep outside review.
+		expect(manager.keepAndNext()).toBe(false);
+	} finally { manager.dispose(); }
+});

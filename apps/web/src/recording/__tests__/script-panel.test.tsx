@@ -80,6 +80,8 @@ test("shows the project's lines large, with the line being read marked", async (
 	expect(lines()).toEqual(["A01Delapan hari setelah rilis.", "A02Siapa yang mulai?"]);
 	expect(current()).toBe("A01Delapan hari setelah rilis.");
 	expect(dom.document.body.textContent).toContain("A01 · 1 of 2");
+	// The line on screen can be recorded from here.
+	expect(dom.document.querySelector("[data-script-record]")?.textContent).toContain("Record");
 });
 
 test("arrow keys and the line buttons move through the script", async () => {

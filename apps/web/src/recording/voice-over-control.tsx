@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
-import type { VoiceOver } from "./voice-over";
+import { COUNT_IN_CHOICES, type CountIn, type VoiceOver } from "./voice-over";
 import { useScriptPanel } from "./script-store";
 
 export function VoiceOverControl() {
@@ -78,6 +78,18 @@ export function VoiceOverControl() {
 						<input type="checkbox" checked={preferences.muteProject}
 							onChange={(event) => voiceOver.changePreferences({ muteProject: event.target.checked })} />
 						{t("recording.muteProject")}
+					</label>
+					<label className="flex items-center justify-between gap-2 text-sm">
+						{t("recording.countInSetting")}
+						<select
+							className="bg-background h-7 rounded border px-2 text-sm"
+							value={preferences.countIn}
+							onChange={(event) => voiceOver.changePreferences({ countIn: Number(event.target.value) as CountIn })}
+						>
+							{COUNT_IN_CHOICES.map((seconds) => (
+								<option key={seconds} value={seconds}>{seconds === 0 ? t("recording.countInNone") : t("recording.countInSeconds", { seconds })}</option>
+							))}
+						</select>
 					</label>
 					<label className="flex items-center gap-2 text-sm">
 						<input type="checkbox" checked={preferences.noiseSuppression}
@@ -207,6 +219,52 @@ export function ScriptToggle() {
 			onClick={() => useScriptPanel.setState({ open: !open })}
 		>
 			<ScrollText />
+		</Button>
+	);
+}
+
+/**
+ * Recording from the Script panel: one press records the line on screen (the microphone opens by
+ * itself), a second press stops; after a take, Keep and next keeps it, moves the playhead to its end
+ * and calls `onNext` to show the next line. Retake records the line again.
+ */
+export function ScriptRecordControls({ onNext }: { onNext: () => void }) {
+	const { t } = useI18n();
+	const { voiceOver } = useEditor();
+	const state = useSyncExternalStore(voiceOver.subscribe, voiceOver.getSnapshot, voiceOver.getServerSnapshot);
+	const { phase } = state;
+	if (phase === "review") {
+		return (
+			<>
+				<Button size="sm" variant="text" onClick={() => voiceOver.retake()}>{t("recording.retake")}</Button>
+				<Button
+					size="sm"
+					data-script-keep-next
+					onClick={() => {
+						if (voiceOver.keepAndNext()) onNext();
+					}}
+				>
+					{t("recording.keepAndNext")}
+				</Button>
+			</>
+		);
+	}
+	if (phase === "saving") return <span role="status" className="text-muted-foreground px-1 text-xs">{t("recording.saving")}</span>;
+	const capturing = voiceOver.isCapturing();
+	return (
+		<Button
+			size="sm"
+			variant={capturing ? "destructive" : "text"}
+			className="gap-1.5"
+			data-script-record
+			aria-pressed={capturing}
+			disabled={phase === "recovery"}
+			onClick={() => voiceOver.recordNow()}
+		>
+			{capturing ? <Square className="size-3 fill-current" /> : <Circle className="size-3 fill-red-500 text-red-500" />}
+			{phase === "count-in" ? t("recording.countIn", { count: state.count })
+				: phase === "recording" ? t("recording.stop")
+				: t("recording.record")}
 		</Button>
 	);
 }

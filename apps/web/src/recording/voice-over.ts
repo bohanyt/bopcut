@@ -5,7 +5,8 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { en } from "@/i18n/en";
 import { id } from "@/i18n/id";
 import type { MediaTime } from "@/wasm";
-import { mediaTimeFromSeconds } from "@/wasm";
+import type { TimelineElement } from "@/timeline";
+import { addMediaTime, mediaTimeFromSeconds } from "@/wasm";
 import { isTimelineGestureActive } from "@/timeline/gesture-state";
 import { downloadBlob } from "@/utils/browser";
 import { toast } from "sonner";
@@ -15,7 +16,10 @@ import { alignedStartFrame, trimPcmStart, wavParts } from "./wav";
 import { scriptLineInView, takeNameWithLines } from "./script-store";
 import { requestTakeWords } from "./take-words";
 
-type Preferences = { deviceId: string; muteProject: boolean; noiseSuppression: boolean };
+/** Seconds counted before a take starts: 0 starts at once (recording line after line from the script). */
+export const COUNT_IN_CHOICES = [0, 1, 3] as const;
+export type CountIn = (typeof COUNT_IN_CHOICES)[number];
+type Preferences = { deviceId: string; muteProject: boolean; noiseSuppression: boolean; countIn: CountIn };
 type Scope = MediaImportSession & { sceneId: string };
 type Session = { scope: Scope; startTime: MediaTime; takes: TakeAsset[]; anchors: PlacedTake[] };
 /**
@@ -54,7 +58,7 @@ type Snapshot = {
 
 const key = "opencut-voice-over";
 const recoveryToast = "voice-over-recovery";
-const initialPreferences: Preferences = { deviceId: "", muteProject: true, noiseSuppression: false };
+const initialPreferences: Preferences = { deviceId: "", muteProject: true, noiseSuppression: false, countIn: 3 };
 const initialSnapshot: Snapshot = {
 	phase: "idle", preferences: initialPreferences, devices: [], ready: false, error: null,
 	count: 3, startedAt: 0, takes: [],
@@ -67,6 +71,7 @@ function readPreferences(): Preferences {
 			deviceId: typeof stored.deviceId === "string" ? stored.deviceId : "",
 			muteProject: stored.muteProject !== false,
 			noiseSuppression: stored.noiseSuppression === true,
+			countIn: (COUNT_IN_CHOICES as readonly number[]).includes(stored.countIn) ? stored.countIn : 3,
 		};
 	} catch {
 		return initialPreferences;
@@ -93,6 +98,8 @@ export class VoiceOver {
 	private unsubscribers: (() => void)[];
 	private guardAttached = false;
 	private disposed = false;
+	/** Record as soon as the microphone is ready (the Script panel's one-press Record). */
+	private autoRecord = false;
 
 	constructor(
 		private editor: EditorCore,
@@ -126,6 +133,46 @@ export class VoiceOver {
 		return ["count-in", "starting", "recording"].includes(this.state.phase);
 	}
 
+	/**
+	 * One press to record (the Script panel's button): opens the microphone if needed and starts as soon
+	 * as it is ready; a second press stops. In review it does nothing: the take is kept or retaken first.
+	 */
+	recordNow(): void {
+		if (this.isCapturing()) {
+			void this.stop();
+			return;
+		}
+		if (this.state.phase === "setup" && this.state.ready) {
+			this.record();
+			return;
+		}
+		if (this.state.phase === "idle") {
+			this.openSetup();
+			// openSetup may refuse (no project, a take still saving): then nothing starts later either.
+			this.autoRecord = (this.state as Snapshot).phase === "setup";
+		}
+	}
+
+	/**
+	 * Keeps the take under review and moves the playhead to its end, ready for the next line. False
+	 * when there is no take to keep.
+	 */
+	keepAndNext(): boolean {
+		const session = this.session;
+		if (this.state.phase !== "review" || !session) return false;
+		const placed = session.anchors[0];
+		const tracks = this.editor.scenes.getActiveScene().tracks;
+		const current = placed && [...tracks.overlay, tracks.main, ...tracks.audio]
+			.flatMap((track): TimelineElement[] => track.elements)
+			.find((element) => element.id === placed.element.id);
+		this.done();
+		if (current) {
+			this.editor.playback.seek({ time: addMediaTime({ a: current.startTime, b: current.duration }) });
+			this.editor.playback.revealPlayhead();
+		}
+		return true;
+	}
+
 	toggle(): void {
 		if (this.isCapturing()) void this.stop();
 		else if (this.state.phase === "setup") this.closeSetup();
@@ -144,6 +191,7 @@ export class VoiceOver {
 	}
 
 	closeSetup(): void {
+		this.autoRecord = false;
 		if (this.state.phase === "setup") this.leaveCapture();
 	}
 
@@ -177,7 +225,7 @@ export class VoiceOver {
 		this.editor.playback.pause();
 		this.editor.playback.seek({ time: this.session.startTime });
 		this.editor.playback.revealPlayhead();
-		this.update({ phase: "count-in", count: 3, ready: false, error: null });
+		this.update({ phase: "count-in", count: Math.max(1, this.state.preferences.countIn), ready: false, error: null });
 		void this.connect().then(() => {
 			if (this.state.phase === "count-in" && this.mic) this.beginCountIn();
 		});
@@ -306,8 +354,14 @@ export class VoiceOver {
 			this.update({ ready: true, devices: (devices ?? []).filter(({ kind }) => kind === "audioinput"),
 				preferences: { ...this.state.preferences, deviceId: options.deviceId && mic.deviceId === options.deviceId ? mic.deviceId : "" },
 			});
+			// Opened by the Script panel's Record: start now that the microphone is ready.
+			if (this.autoRecord && this.state.phase === "setup") {
+				this.autoRecord = false;
+				this.record();
+			}
 		} catch (error) {
 			if (signal.aborted) return;
+			this.autoRecord = false;
 			const message = microphoneError(error);
 			if (this.state.phase === "setup") this.update({ ready: false, error: message });
 			else {
@@ -319,7 +373,12 @@ export class VoiceOver {
 
 	private beginCountIn(): void {
 		if (this.editor.playback.getIsPlaying()) this.editor.playback.pause();
-		this.update({ phase: "count-in", count: 3 });
+		const count = this.state.preferences.countIn;
+		if (count === 0) {
+			this.startCapture();
+			return;
+		}
+		this.update({ phase: "count-in", count });
 		const tick = () => {
 			if (this.state.phase !== "count-in") return;
 			if (this.state.count === 1) this.startCapture();
