@@ -81,7 +81,11 @@ function events(req: Request, projectId: string, workspace?: string): Response {
 			// An AI app working on this project: the editor's indicator shows it at once.
 			// The tab's wake-ups for agent work come on this stream too: one long-lived connection per tab.
 			const offWake = workspace
-				? addWakeTab(workspace, { projectId, wake: (kind) => send(`event: wake\ndata: ${JSON.stringify({ kind })}\n\n`) })
+				? addWakeTab(workspace, {
+					projectId,
+					wake: (kind) => send(`event: wake\ndata: ${JSON.stringify({ kind })}\n\n`),
+					tabs: (count) => send(`event: tabs\ndata: ${JSON.stringify({ count })}\n\n`),
+				})
 				: () => {};
 			const offPresence = onProjectActivity((id, activity) => {
 				if (id === projectId) send(`event: presence\ndata: ${JSON.stringify(activity)}\n\n`);

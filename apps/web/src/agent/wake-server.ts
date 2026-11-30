@@ -20,7 +20,7 @@ const REQUEST_FILES: Record<string, WakeKind> = {
 const SETTLE_MS = 60;
 const PING_MS = 15_000;
 
-type Tab = { projectId: string; wake(kind: WakeKind): void };
+type Tab = { projectId: string; wake(kind: WakeKind): void; tabs?(count: number): void };
 type WakeState = {
 	tabs: Set<Tab>;
 	watcher: FSWatcher | null;
@@ -45,10 +45,18 @@ export function wakeTabs(kind: WakeKind, projectId?: string): void {
 export function addWakeTab(workspace: string, tab: Tab): () => void {
 	state.tabs.add(tab);
 	startWatching(workspace);
+	announceTabs(tab.projectId);
 	return () => {
 		state.tabs.delete(tab);
+		announceTabs(tab.projectId);
 		if (!state.tabs.size) stopWatching();
 	};
+}
+
+/** Tells every tab of the project how many tabs have it open (itself included): who else has it open. */
+function announceTabs(projectId: string) {
+	const tabs = [...state.tabs].filter((tab) => tab.projectId === projectId);
+	for (const tab of tabs) tab.tabs?.(tabs.length);
 }
 
 /** Whether a tab of the project holds its wake stream open. */
@@ -120,7 +128,11 @@ export function handleWake(req: Request, workspace: string, { pingMs = PING_MS }
 	const stream = new ReadableStream<Uint8Array>({
 		start(controller) {
 			output = controller;
-			remove = addWakeTab(workspace, { projectId, wake: (kind) => send(`event: wake\ndata: ${JSON.stringify({ kind })}\n\n`) });
+			remove = addWakeTab(workspace, {
+				projectId,
+				wake: (kind) => send(`event: wake\ndata: ${JSON.stringify({ kind })}\n\n`),
+				tabs: (count) => send(`event: tabs\ndata: ${JSON.stringify({ count })}\n\n`),
+			});
 			// A dropped stream comes back on its own after a few seconds.
 			send("retry: 3000\n\n");
 			ping = setInterval(() => send(": ping\n\n"), pingMs);

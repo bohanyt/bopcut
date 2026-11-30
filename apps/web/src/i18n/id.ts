@@ -1000,6 +1000,8 @@ export const id = {
 	"connectAi.anyApp": "Aplikasi MCP apa pun",
 	"connectAi.anyWhere": "Tambahkan server MCP Streamable HTTP bernama bopcut dengan alamat ini.",
 	"connectAi.promptTitle": "Lalu tempel ini ke AI kamu:",
+	"openTabs.label": "Terbuka di {count} tab",
+	"openTabs.detail": "Proyek ini juga terbuka di tab, jendela, atau perangkat lain.",
 	"aiIndicator.title": "AI kamu",
 	"aiIndicator.connect": "Hubungkan AI kamu",
 	"aiIndicator.connected": "{client} terhubung",
