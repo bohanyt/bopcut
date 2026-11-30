@@ -19,14 +19,13 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
 	TextFontIcon,
 	ArrowExpandIcon,
-	RainDropIcon,
 	MusicNote03Icon,
 	MagicWand05Icon,
 	DashboardSpeed02Icon,
 	Layers01Icon,
 	KeyframeAddIcon,
 } from "@hugeicons/core-free-icons";
-import { ElementParamsTab } from "./components/element-params-tab";
+import { ElementParamsTab, type ParamGroup } from "./components/element-params-tab";
 import { CompoundTab } from "./components/compound-tab";
 import { ClipEffectsTab, StandaloneEffectTab } from "@/effects/components/effects-tab";
 import { MasksTab } from "@/masks/components/masks-tab";
@@ -35,43 +34,70 @@ import { GraphicTab } from "@/graphics/components/graphic-tab";
 import { isModelFile } from "@/media/media-utils";
 import { model3dParams } from "@/params/registry";
 import { OcShapesIcon } from "@/components/icons";
-import { TEXT_STYLE_KEYS } from "@/text/style";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { AnimationTab } from "@/animation/components/animation-tab";
 
-const TRANSFORM_PARAM_KEYS = [
-	"transform.positionX",
-	"transform.positionY",
-	"transform.scaleX",
-	"transform.scaleY",
-	"transform.rotate",
-	"shake.intensity",
-	"shake.frequency",
-	"shake.rotation",
-	"shake.seed",
-] as const;
-
-const BLENDING_PARAM_KEYS = ["opacity", "blendMode"] as const;
+// Position and scale in pairs, rotate and opacity in view without scrolling; camera shake folds while off.
+export const TRANSFORM_GROUPS: ParamGroup[] = [
+	{
+		rows: [
+			["transform.positionX", "transform.positionY"],
+			["transform.scaleX", "transform.scaleY"],
+			"transform.rotate",
+			"opacity",
+			"blendMode",
+		],
+	},
+	{
+		titleKey: "properties.cameraShake",
+		rows: ["shake.intensity", "shake.frequency", "shake.rotation", "shake.seed"],
+		closedWhen: (values) => !values["shake.intensity"],
+	},
+];
 const AUDIO_PARAM_KEYS = ["volume", "fadeIn", "fadeOut", "muted"] as const;
-const TEXT_PARAM_KEYS = [
-	"content",
-	"fontFamily",
-	"fontSize",
-	"color",
-	"textAlign",
-	"fontWeight",
-	"fontStyle",
-	"textDecoration",
-	"letterSpacing",
-	"lineHeight",
-	"background.enabled",
-	"background.color",
-	"background.cornerRadius",
-	"background.paddingX",
-	"background.paddingY",
-	"background.offsetX",
-	"background.offsetY",
-] as const;
+const strokeWidths = (values: Record<string, unknown>) =>
+	["outer", "inner"].some((layer) => Number(values[`stroke.${layer}.width`] ?? 0) > 0 || Number(values[`stroke.${layer}.widthPx`] ?? 0) > 0);
+export const TEXT_GROUPS: ParamGroup[] = [
+	{
+		rows: [
+			"fontFamily",
+			["fontSize", "color"],
+			"textAlign",
+			["fontWeight", "fontStyle"],
+			"textDecoration",
+			["letterSpacing", "lineHeight"],
+		],
+	},
+	{
+		titleKey: "text.outline",
+		rows: [["stroke.outer.color", "stroke.outer.width"], "stroke.outer.widthPx", ["stroke.inner.color", "stroke.inner.width"], "stroke.inner.widthPx"],
+		closedWhen: (values) => !strokeWidths(values),
+	},
+	{
+		titleKey: "text.shadow",
+		rows: ["shadow.color", "shadow.opacity", ["shadow.offsetX", "shadow.offsetY"], "shadow.blur"],
+		closedWhen: (values) => !values["shadow.opacity"],
+	},
+	{
+		titleKey: "text.background",
+		rows: ["background.enabled", "background.color", "background.cornerRadius", ["background.paddingX", "background.paddingY"], ["background.offsetX", "background.offsetY"]],
+		closedWhen: (values) => !values["background.enabled"],
+	},
+	{
+		titleKey: "text.captionLook",
+		rows: [
+			"caption.maxWidth",
+			"caption.noOrphan",
+			"caption.wordSpacing",
+			"caption.highlightColor",
+			"caption.activeEnabled",
+			["caption.activeColor", "caption.activeScale"],
+			"caption.reveal",
+			["caption.revealFade", "caption.revealPop"],
+		],
+		closedWhen: (values) => !values["caption.activeEnabled"] && !values["caption.reveal"],
+	},
+];
 
 export type TabContentProps = {
 	trackId: string;
@@ -102,7 +128,7 @@ function buildTransformTab({
 			<ElementParamsTab
 				element={element}
 				trackId={trackId}
-				paramKeys={TRANSFORM_PARAM_KEYS}
+				groups={TRANSFORM_GROUPS}
 				sectionKey="transform"
 			/>
 		),
@@ -122,25 +148,6 @@ function buildAnimationTab({
 	};
 }
 
-function buildBlendingTab({
-	element,
-}: {
-	element: VisualElement | CompoundElement;
-}): PropertiesTabDef {
-	return {
-		id: "blending",
-		labelKey: "properties.blending",
-		icon: <HugeiconsIcon icon={RainDropIcon} size={16} />,
-		content: ({ trackId }) => (
-			<ElementParamsTab
-				element={element}
-				trackId={trackId}
-				paramKeys={BLENDING_PARAM_KEYS}
-				sectionKey="blending"
-			/>
-		),
-	};
-}
 
 function buildAudioTab({
 	element,
@@ -210,13 +217,10 @@ function buildTextTab({ element }: { element: TextElement }): PropertiesTabDef {
 		icon: <HugeiconsIcon icon={TextFontIcon} size={16} />,
 		content: ({ trackId }) => (
 			<>
-				<CaptionProperties element={element} trackId={trackId} />
-				<ElementParamsTab
-					element={element}
-					trackId={trackId}
-					paramKeys={[...TEXT_PARAM_KEYS, ...TEXT_STYLE_KEYS]}
-					sectionKey="text"
-				/>
+				<ElementParamsTab element={element} trackId={trackId} groups={[{ rows: ["content"] }]} sectionKey="text-content" />
+				<CaptionProperties element={element} trackId={trackId} part="words" />
+				<ElementParamsTab element={element} trackId={trackId} groups={TEXT_GROUPS} sectionKey="text" />
+				<CaptionProperties element={element} trackId={trackId} part="presets" />
 			</>
 		),
 	};
@@ -261,7 +265,6 @@ function getTextConfig({
 			buildTextTab({ element }),
 			buildTransformTab({ element }),
 			buildAnimationTab({ element }),
-			buildBlendingTab({ element }),
 		],
 	};
 }
@@ -281,7 +284,6 @@ function getVideoConfig({
 			buildAnimationTab({ element }),
 			...(showAudioTab ? [buildAudioTab({ element })] : []),
 			buildSpeedTab({ element }),
-			buildBlendingTab({ element }),
 			buildMasksTab({ element }),
 			buildClipEffectsTab({ element }),
 		],
@@ -302,7 +304,6 @@ function getImageConfig({
 			}] : []),
 			buildTransformTab({ element }),
 			buildAnimationTab({ element }),
-			buildBlendingTab({ element }),
 			buildMasksTab({ element }),
 			buildClipEffectsTab({ element }),
 		],
@@ -319,7 +320,6 @@ function getStickerConfig({
 		tabs: [
 			buildTransformTab({ element }),
 			buildAnimationTab({ element }),
-			buildBlendingTab({ element }),
 			buildClipEffectsTab({ element }),
 		],
 	};
@@ -336,7 +336,6 @@ function getGraphicConfig({
 			buildGraphicTab({ element }),
 			buildTransformTab({ element }),
 			buildAnimationTab({ element }),
-			buildBlendingTab({ element }),
 			buildMasksTab({ element }),
 			buildClipEffectsTab({ element }),
 		],
@@ -383,7 +382,6 @@ function getCompoundConfig({
 			buildTransformTab({ element }),
 			buildAnimationTab({ element }),
 			buildAudioTab({ element }),
-			buildBlendingTab({ element }),
 		],
 	};
 }

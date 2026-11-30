@@ -1,7 +1,9 @@
 "use client";
 
 import { hasKeyframesForPath, resolveAnimationPathValueAtTime } from "@/animation";
-import { Section, SectionContent, SectionFields } from "@/components/section";
+import { Section, SectionContent, SectionFields, SectionHeader, SectionTitle } from "@/components/section";
+import { useI18n } from "@/i18n/provider";
+import type { StaticMessageKey } from "@/i18n/translate";
 import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
 import { useKeyframedParamProperty } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
 import { PropertyParamField } from "@/components/editor/panels/properties/components/property-param-field";
@@ -15,40 +17,94 @@ import {
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 
+/** One setting, or two side by side (X and Y). */
+export type ParamRow = string | readonly [string, string];
+
+/**
+ * Settings shown together. A titled group is a section that can fold, folded by default while its
+ * feature is off (`closedWhen`), so a panel shows what applies first.
+ */
+export type ParamGroup = {
+	titleKey?: StaticMessageKey;
+	rows: readonly ParamRow[];
+	closedWhen?: (values: ParamValues) => boolean;
+};
+
 export function ElementParamsTab({
 	element,
 	trackId,
 	paramKeys,
+	groups,
 	sectionKey,
 }: {
 	element: TimelineElement;
 	trackId: string;
 	paramKeys?: readonly string[];
+	/** The settings in groups and rows; without it, `paramKeys` (or all) one per row. */
+	groups?: readonly ParamGroup[];
 	sectionKey: string;
 }) {
+	const { t } = useI18n();
+	const keys = groups ? groups.flatMap((group) => group.rows.flatMap((row) => (typeof row === "string" ? [row] : [...row]))) : paramKeys;
 	const params = getElementParams({ element }).filter(
-		(param) => !paramKeys || paramKeys.includes(param.key),
+		(param) => !keys || keys.includes(param.key),
 	);
 	const baseValues = buildValues({ element, params });
+	const shown = new Map(
+		params.filter((param) => isVisible({ param, values: baseValues })).map((param) => [param.key, param]),
+	);
+	const field = (param: ElementParamDefinition) => (
+		<ElementParamField
+			key={`${element.id}:${param.key}`}
+			element={element}
+			trackId={trackId}
+			param={param}
+			baseValue={baseValues[param.key] ?? param.default}
+		/>
+	);
+	const rows = (list: readonly ParamRow[]) => list.flatMap((row) => {
+		const present = (typeof row === "string" ? [row] : [...row]).flatMap((key) => {
+			const param = shown.get(key);
+			return param ? [param] : [];
+		});
+		if (present.length === 0) return [];
+		if (present.length === 1) return [field(present[0])];
+		return [<div key={present.map((param) => param.key).join("+")} className="grid grid-cols-2 gap-2">{present.map(field)}</div>];
+	});
 
+	if (!groups) {
+		return (
+			<Section sectionKey={`${element.id}:${sectionKey}`}>
+				<SectionContent className="pt-4">
+					<SectionFields>{[...shown.values()].map(field)}</SectionFields>
+				</SectionContent>
+			</Section>
+		);
+	}
 	return (
-		<Section sectionKey={`${element.id}:${sectionKey}`}>
-			<SectionContent className="pt-4">
-				<SectionFields>
-					{params
-						.filter((param) => isVisible({ param, values: baseValues }))
-						.map((param) => (
-							<ElementParamField
-								key={`${element.id}:${param.key}`}
-								element={element}
-								trackId={trackId}
-								param={param}
-								baseValue={baseValues[param.key] ?? param.default}
-							/>
-						))}
-				</SectionFields>
-			</SectionContent>
-		</Section>
+		<>
+			{groups.map((group, index) => {
+				const content = rows(group.rows);
+				if (content.length === 0) return null;
+				const key = `${element.id}:${sectionKey}:${group.titleKey ?? index}`;
+				return group.titleKey ? (
+					<Section key={key} sectionKey={key} collapsible defaultOpen={!group.closedWhen?.(baseValues)} className="border-t">
+						<SectionHeader>
+							<SectionTitle>{t(group.titleKey)}</SectionTitle>
+						</SectionHeader>
+						<SectionContent>
+							<SectionFields>{content}</SectionFields>
+						</SectionContent>
+					</Section>
+				) : (
+					<Section key={key} sectionKey={key}>
+						<SectionContent className="pt-4">
+							<SectionFields>{content}</SectionFields>
+						</SectionContent>
+					</Section>
+				);
+			})}
+		</>
 	);
 }
 

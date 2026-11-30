@@ -1,0 +1,121 @@
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { Window } from "happy-dom";
+import { act } from "react";
+import type { Root } from "react-dom/client";
+import { fixture } from "@/timeline/__tests__/compound-fixtures";
+import { TEXT_STYLE_KEYS } from "@/text/style";
+
+mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
+mock.module("@/services/renderer/gpu-renderer", () => ({
+	gpuRenderer: {},
+	initializeGpuRenderer: async () => {},
+	isGpuAvailable: () => false,
+}));
+const { EditorCore } = await import("@/core");
+const { useEditor } = await import("@/editor/use-editor");
+const { LocaleProvider } = await import("@/i18n/provider");
+const { TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = await import("./registry");
+
+const keysOf = (groups: typeof TEXT_GROUPS) => groups.flatMap((group) => group.rows.flatMap((row) => (typeof row === "string" ? [row] : [...row])));
+
+describe("grouped settings", () => {
+	test("the Text tab still offers every text setting, and Transform has opacity and blend mode", () => {
+		expect([...keysOf(TEXT_GROUPS), "content"].sort()).toEqual([...TEXT_STYLE_KEYS, "content"].sort());
+		expect(keysOf(TRANSFORM_GROUPS)).toEqual(expect.arrayContaining([
+			"transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "transform.rotate",
+			"opacity", "blendMode", "shake.intensity", "shake.frequency", "shake.rotation", "shake.seed",
+		]));
+	});
+});
+
+const dom = new Window();
+const globals = {
+	window: dom,
+	document: dom.document,
+	navigator: dom.navigator,
+	Node: dom.Node,
+	HTMLElement: dom.HTMLElement,
+	HTMLInputElement: dom.HTMLInputElement,
+	HTMLTextAreaElement: dom.HTMLTextAreaElement,
+	IS_REACT_ACT_ENVIRONMENT: true,
+};
+const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+let root: Root | null = null;
+
+function Tab({ trackId, elementId, tabId }: { trackId: string; elementId: string; tabId: string }) {
+	const editor = useEditor();
+	useEditor((e) => e.scenes.getActiveSceneOrNull());
+	const [selected] = editor.timeline.getElementsWithTracks({ elements: [{ trackId, elementId }] });
+	if (!selected) return null;
+	const config = getPropertiesConfig({ element: selected.element, mediaAssets: [] });
+	const tab = config?.tabs.find((entry) => entry.id === tabId);
+	return tab ? <>{tab.content({ trackId })}</> : null;
+}
+
+async function show(trackId: string, elementId: string, tabId: string) {
+	EditorCore.reset();
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const scenes = fixture();
+	editor.project.setActiveProject({
+		project: {
+			metadata: { id: "p", name: "p", createdAt: new Date(0), updatedAt: new Date(0) },
+			scenes,
+			currentSceneId: "main",
+			settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } },
+		} as never,
+	});
+	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
+	const { createRoot } = await import("react-dom/client");
+	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><Tab trackId={trackId} elementId={elementId} tabId={tabId} /></LocaleProvider>); });
+	return editor;
+}
+
+beforeAll(() => {
+	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+});
+afterAll(async () => {
+	await dom.close();
+	for (const [key, descriptor] of originals) {
+		if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+		else delete (globalThis as Record<string, unknown>)[key];
+	}
+});
+afterEach(async () => {
+	if (root) await act(async () => { root?.unmount(); });
+	root = null;
+	dom.document.body.innerHTML = "";
+	EditorCore.reset();
+});
+
+/** The fields one can reach: those in a folded section are inert until it opens. */
+const inputs = () => [...dom.document.querySelectorAll("input, textarea, [role=combobox], button[role=switch]")]
+	.filter((node) => !node.closest("[inert]"))
+	.map((node) => node.getAttribute("aria-label")).filter(Boolean);
+
+describe("a video clip's Transform tab", () => {
+	test("position and scale in pairs, rotate and opacity in view; shake folded while off; no Blending tab", async () => {
+		await show("t-main", "bg", "transform");
+		const pairs = [...dom.document.querySelectorAll(".grid.grid-cols-2")].map((row) => [...row.querySelectorAll("input")].map((input) => input.getAttribute("aria-label")));
+		expect(pairs).toEqual([["Position X", "Position Y"], ["Scale X", "Scale Y"]]);
+		expect(inputs()).toEqual(expect.arrayContaining(["Rotate", "Opacity"]));
+		// Camera shake has a header and starts folded: its fields are not on the page.
+		expect(dom.document.body.textContent).toContain("Camera shake");
+		expect(inputs().some((label) => String(label).startsWith("Shake"))).toBe(false);
+		const config = getPropertiesConfig({ element: EditorCore.getInstance().scenes.getActiveScene().tracks.main.elements[0], mediaAssets: [] });
+		expect(config?.tabs.map((tab) => tab.id)).not.toContain("blending");
+	});
+});
+
+describe("a text clip's Text tab", () => {
+	test("the text comes first, then typography; folded sections for outline, shadow, background, caption and presets", async () => {
+		await show("t-text", "title", "text");
+		const first = dom.document.querySelector("textarea, input");
+		expect(first?.tagName.toLowerCase()).toBe("textarea");
+		const text = dom.document.body.textContent ?? "";
+		for (const title of ["Outline", "Shadow", "Background", "Caption words and animation", "Text style presets"]) expect(text).toContain(title);
+		// The preset form is folded away until opened.
+		expect(dom.document.querySelector('input[aria-label="Preset name"]')?.closest("[inert]")).not.toBeNull();
+	});
+});
