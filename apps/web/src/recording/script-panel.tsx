@@ -1,33 +1,36 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { ChevronDown, ChevronUp, Minus, Pause, Play, Plus, X } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, Copy, Minus, Pause, Play, Plus, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { scriptLines, type ScriptLine } from "@/agent/script-lines";
+import { startPrompt } from "@/agent/components/connect-ai";
 import { cn } from "@/utils/ui";
 import { useScriptPanel } from "./script-store";
 
 export { useScriptPanel };
 
-/** How often an open panel asks for a changed script (ms): the server answers 304 when nothing changed. */
-export const SCRIPT_REFRESH_MS = 1000;
-
 const scriptUrl = (projectId: string) => `/api/agent/script?projectId=${encodeURIComponent(projectId)}`;
 
-/** The project's script while `enabled`, read again every second (cheap: unchanged answers are empty). */
+/**
+ * The project's script while `enabled`: read when the panel opens, when the window gets focus again
+ * (the person comes back from their AI app, which may have rewritten it) and on `refresh`. No timer:
+ * an open panel asks nothing while nobody switches windows. Unchanged answers are empty (ETag).
+ */
 export function useProjectScript(projectId: string | null, enabled: boolean) {
 	const [state, setState] = useState<{ text: string | null; loaded: boolean; failed: boolean }>({ text: null, loaded: false, failed: false });
 	const etag = useRef<string | null>(null);
+	const reader = useRef<(() => Promise<void>) | null>(null);
 	useEffect(() => {
 		etag.current = null;
 		setState({ text: null, loaded: false, failed: false });
 		if (!projectId || !enabled) return;
 		const controller = new AbortController();
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const read = async () => {
+		let reading: Promise<void> | null = null;
+		const read = () => reading ??= (async () => {
 			try {
 				const response = await fetch(scriptUrl(projectId), {
 					signal: controller.signal, cache: "no-store",
@@ -42,15 +45,24 @@ export function useProjectScript(projectId: string | null, enabled: boolean) {
 			} catch {
 				if (controller.signal.aborted) return;
 				setState((previous) => ({ ...previous, loaded: true, failed: true }));
+			} finally {
+				reading = null;
 			}
-			if (!controller.signal.aborted) timer = setTimeout(read, SCRIPT_REFRESH_MS);
-		};
+		})();
+		reader.current = read;
+		const onFocus = () => void read();
+		const onVisible = () => { if (document.visibilityState === "visible") void read(); };
 		void read();
+		window.addEventListener("focus", onFocus);
+		document.addEventListener("visibilitychange", onVisible);
 		return () => {
 			controller.abort();
-			clearTimeout(timer);
+			reader.current = null;
+			window.removeEventListener("focus", onFocus);
+			document.removeEventListener("visibilitychange", onVisible);
 		};
 	}, [projectId, enabled]);
+	const refresh = useCallback(async () => { await reader.current?.(); }, []);
 	const save = useCallback(async (text: string) => {
 		if (!projectId) return false;
 		const response = await fetch(scriptUrl(projectId), { method: "POST", headers: { "Content-Type": "text/plain; charset=utf-8" }, body: text }).catch(() => null);
@@ -59,20 +71,38 @@ export function useProjectScript(projectId: string | null, enabled: boolean) {
 		setState({ text, loaded: true, failed: false });
 		return true;
 	}, [projectId]);
-	return { ...state, save };
+	return { ...state, save, refresh };
 }
 
-/** The Script panel, shown over the editor while it is open. Mounted once in the editor. */
-export function ScriptPanelHost() {
+/**
+ * The preview, with the Script panel docked above it while it is open, so the person reads the line
+ * and sees the picture at once. The preview stays mounted when the panel opens or closes.
+ */
+export function PreviewWithScript({ preview }: { preview: ReactNode }) {
+	const { t } = useI18n();
 	const open = useScriptPanel((state) => state.open);
 	const projectId = useEditor((editor) => editor.project.getActiveOrNull()?.metadata.id ?? null);
-	if (!open || !projectId) return null;
-	return createPortal(<ScriptPanel projectId={projectId} />, document.body);
+	const shown = open && projectId !== null;
+	return (
+		<ResizablePanelGroup direction="vertical" className="size-full gap-[0.18rem]">
+			{shown && (
+				<ResizablePanel id="script" order={1} defaultSize={40} minSize={20} maxSize={70} className="min-h-0 min-w-0">
+					<ScriptPanel projectId={projectId} />
+				</ResizablePanel>
+			)}
+			{shown && <ResizableHandle withHandle aria-label={t("script.resize")} />}
+			<ResizablePanel id="preview" order={2} defaultSize={shown ? 60 : 100} minSize={30} className="min-h-0 min-w-0">
+				{preview}
+			</ResizablePanel>
+		</ResizablePanelGroup>
+	);
 }
 
 export function ScriptPanel({ projectId }: { projectId: string }) {
 	const { t } = useI18n();
-	const { text, loaded, failed, save } = useProjectScript(projectId, true);
+	const projectName = useEditor((editor) => editor.project.getActiveOrNull()?.metadata.name ?? "");
+	const { text, loaded, failed, save, refresh } = useProjectScript(projectId, true);
+	const [copied, setCopied] = useState(false);
 	const { current, speed, size } = useScriptPanel();
 	const lines = useMemo(() => (text ? scriptLines(text) : []), [text]);
 	const [editing, setEditing] = useState<string | null>(null);
@@ -87,10 +117,16 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 		useScriptPanel.setState({ currentCode: lines[line]?.code ?? null });
 	}, [line, lines]);
 
-	// The line being read stays in the middle while the person steps through the script.
+	// The line being read stays in the middle while the person steps through the script. Only the
+	// list scrolls (scrollIntoView would also scroll the docked panel and hide its header).
 	useEffect(() => {
 		if (scrolling) return;
-		list.current?.querySelector<HTMLElement>(`[data-line="${line}"]`)?.scrollIntoView?.({ block: "center" });
+		const element = list.current;
+		const item = element?.querySelector<HTMLElement>(`[data-line="${line}"]`);
+		if (!element || !item) return;
+		const box = element.getBoundingClientRect();
+		const at = item.getBoundingClientRect();
+		element.scrollTop += at.top - box.top - (element.clientHeight - at.height) / 2;
 	}, [line, scrolling, lines]);
 
 	// Scrolling by itself: the text moves up at `speed` pixels a second, and the line at the middle is the current one.
@@ -126,7 +162,7 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 			aria-label={t("script.title")}
 			tabIndex={-1}
 			data-script-panel
-			className="bg-popover text-popover-foreground fixed top-16 left-1/2 z-40 flex max-h-[45vh] w-[min(46rem,calc(100vw-2rem))] -translate-x-1/2 flex-col rounded-md border shadow-lg"
+			className="panel bg-background flex size-full min-h-0 flex-col overflow-hidden rounded-sm border"
 			onKeyDown={(event) => {
 				if (editing !== null || event.target instanceof HTMLTextAreaElement) return;
 				const moves: Record<string, number> = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 };
@@ -160,6 +196,7 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 						<Button size="sm" variant="text" onClick={() => setEditing(text ?? "")}>{t("script.edit")}</Button>
 					</>
 				)}
+				<Button size="icon" variant="text" aria-label={t("script.refresh")} title={t("script.refresh")} onClick={() => void refresh()}><RefreshCw /></Button>
 				<Button size="icon" variant="text" aria-label={t("script.close")} title={t("script.close")} onClick={close}><X /></Button>
 			</header>
 			{editing !== null || (loaded && !failed && !lines.length) ? (
@@ -172,7 +209,32 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 						if (saved) setEditing(null);
 					}}
 				>
-					{editing === null && <p className="text-muted-foreground text-sm">{t("script.empty", { file: `scripts/${projectId}.txt` })}</p>}
+					{editing === null && (
+						<div className="flex flex-col gap-2">
+							<p className="text-muted-foreground text-sm">{t("script.empty")}</p>
+							<div className="flex flex-wrap items-center gap-2">
+								<Button
+									type="button"
+									size="sm"
+									variant="outline"
+									className="gap-1.5"
+									onClick={() => {
+										void navigator.clipboard.writeText(startPrompt({ id: projectId, name: projectName })).then(() => {
+											setCopied(true);
+											setTimeout(() => setCopied(false), 1500);
+										}, () => {});
+									}}
+								>
+									<Copy className="size-3.5" />
+									{copied ? t("setup.copied") : t("script.copyRequest")}
+								</Button>
+							</div>
+							<details className="text-muted-foreground text-xs">
+								<summary className="cursor-pointer">{t("script.fileDetails")}</summary>
+								<p className="mt-1">{t("script.fileWhere", { file: `scripts/${projectId}.txt` })}</p>
+							</details>
+						</div>
+					)}
 					<textarea
 						aria-label={t("script.title")}
 						className="bg-background border-input min-h-40 flex-1 rounded-md border p-2 text-sm"
@@ -191,7 +253,9 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 				<>
 					<p role="status" className="sr-only">{!loaded ? t("script.loading") : failed ? t("script.failed") : ""}</p>
 					{failed && <p role="alert" className="text-destructive px-3 py-2 text-sm">{t("script.failed")}</p>}
-					<ol ref={list} className="min-h-0 flex-1 overflow-y-auto px-4 py-[18vh]" style={{ fontSize: size, lineHeight: 1.35 }}>
+					<ol ref={list} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4" style={{ fontSize: size, lineHeight: 1.35 }}>
+						{/* Room above the first line and below the last, so either can sit in the middle. */}
+						<li aria-hidden="true" className="h-[45%] shrink-0" />
 						{lines.map((entry: ScriptLine, index) => (
 							<li key={`${index}:${entry.code ?? ""}`} data-line={index} aria-current={index === line ? "true" : undefined}>
 								<button
@@ -204,6 +268,7 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 								</button>
 							</li>
 						))}
+						<li aria-hidden="true" className="h-[45%] shrink-0" />
 					</ol>
 				</>
 			)}

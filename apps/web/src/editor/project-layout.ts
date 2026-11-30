@@ -1,5 +1,6 @@
 // Where a project opens. The first time, where its pipeline starts: Editing on the media (an empty bin
-// offers to drop recordings or bring them from a link), Creating on the Brief with the Script panel open.
+// offers to drop recordings or bring them from a link), Creating on the Brief. The Script panel stays
+// closed until the person opens it (from the timeline toolbar), so a new project shows its preview.
 // After that, the left panel's tab and the Script panel as the person left them in that project, kept
 // in this browser. Written only when one of the two changes.
 import { useEffect } from "react";
@@ -14,7 +15,7 @@ type LayoutStorage = Pick<Storage, "getItem" | "setItem">;
 export const layoutKey = (projectId: string) => `bopcut.layout.${projectId}`;
 
 export function startLayout(mode: ProjectMode | null | undefined): ProjectLayout {
-	return mode === "creating" ? { tab: "brief", script: true } : { tab: "media", script: false };
+	return mode === "creating" ? { tab: "brief", script: false } : { tab: "media", script: false };
 }
 
 /** A stored layout, or null when there is none or it is not one (an old tab name, a broken value). */

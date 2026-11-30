@@ -28,7 +28,8 @@ afterEach(() => {
 describe("where a project opens", () => {
 	test("the first time, where its pipeline starts", () => {
 		expect(startLayout("editing")).toEqual({ tab: "media", script: false });
-		expect(startLayout("creating")).toEqual({ tab: "brief", script: true });
+		// The Script panel waits until the person opens it: a new project shows its preview.
+		expect(startLayout("creating")).toEqual({ tab: "brief", script: false });
 		expect(startLayout(null)).toEqual({ tab: "media", script: false });
 		expect(startLayout("generating")).toEqual({ tab: "media", script: false });
 	});
@@ -36,11 +37,14 @@ describe("where a project opens", () => {
 	test("then as the person left it, per project", () => {
 		const storage = memoryStorage();
 		let close = openProjectLayout("made", "creating", storage);
-		expect(now()).toEqual({ tab: "brief", script: true });
+		expect(now()).toEqual({ tab: "brief", script: false });
 		expect(storage.writes()).toBe(0);
+		// The person opens the Script panel there.
+		useScriptPanel.setState({ open: true });
+		expect(storage.writes()).toBe(1);
 		// Unrelated changes to the Script panel (the line being read) write nothing.
 		useScriptPanel.setState({ current: 3 });
-		expect(storage.writes()).toBe(0);
+		expect(storage.writes()).toBe(1);
 		useAssetsPanelStore.getState().setActiveTab("sounds");
 		close();
 
@@ -68,7 +72,7 @@ describe("where a project opens", () => {
 		const storage = memoryStorage();
 		storage.items.set(layoutKey("p"), "not json");
 		openProjectLayout("p", "creating", storage)();
-		expect(now()).toEqual({ tab: "brief", script: true });
+		expect(now()).toEqual({ tab: "brief", script: false });
 		const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
 		const close = openProjectLayout("q", "editing", broken);
 		expect(now()).toEqual({ tab: "media", script: false });

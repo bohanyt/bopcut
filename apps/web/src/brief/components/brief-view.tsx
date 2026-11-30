@@ -100,9 +100,16 @@ export function BriefView() {
 			clearTimeout(timer.current);
 			if (pending.current) void save(pending.current, true);
 		};
+		// Alt-tabbing to the AI app (the window loses focus) saves at once, so it reads the latest Brief.
+		const saveNow = () => {
+			clearTimeout(timer.current);
+			if (pending.current) void save(pending.current);
+		};
 		window.addEventListener("pagehide", flush);
+		window.addEventListener("blur", saveNow);
 		return () => {
 			window.removeEventListener("pagehide", flush);
+			window.removeEventListener("blur", saveNow);
 			flush();
 		};
 	}, [save]);
