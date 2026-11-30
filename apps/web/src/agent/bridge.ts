@@ -22,7 +22,8 @@ import { storageService } from "@/services/storage/service";
 import { rendererDevice } from "@/services/renderer/renderer-device";
 import { parseSourceWords, type SourceWord } from "@/media/words";
 import { toast } from "sonner";
-import { pollFrames } from "./frames";
+import { isFramesWorkPending, pollFrames } from "./frames";
+import { startAgentWake } from "./wake-client";
 import { snapshotNotes } from "./notes";
 import { loadIcon } from "@/stickers/providers/iconify";
 import { createEditLogger, type EditSnapshot } from "./edit-log";
@@ -289,14 +290,21 @@ export function installAgentBridge() {
 	});
 	(window as any).agent = { editor: agentEditor, snapshot: consoleSnapshot, selection: agentSelection, push, applyDraft, ready: agentReadiness, whenReady: whenAgentReady, retryMissingMedia };
 	push();
-	setInterval(pollDraft, 2000);
+	// Agent work is read when the server wakes this tab (and as a slow safety net); every 2 s only
+	// without the wake stream, or while work is in flight or the editor is not ready.
 	// Frames wait for media and saves too: otherwise a frame can miss content that is still loading.
-	// One timer for frame and change requests (two small reads of the workspace every 2 s).
-	setInterval(() => {
-		void pollFrames(agentReadiness);
-		void pollChanges();
-		void pollExport();
-	}, 2000);
+	// Only in a real page: a stand-in window (tests) reads nothing by itself.
+	if (typeof window.addEventListener === "function") startAgentWake({
+		read: {
+			draft: () => void pollDraft(),
+			frames: () => void pollFrames(agentReadiness),
+			changes: () => void pollChanges(),
+			export: () => void pollExport(),
+		},
+		projectId: () => editor.project.getActiveOrNull()?.metadata.id ?? null,
+		onProjectChange: (listener) => editor.project.subscribe(listener),
+		busy: () => !agentReadiness().ready || exporting || changesBusy || applying || unposted !== null || unpostedDrafts.length > 0 || isFramesWorkPending(),
+	});
 }
 
 export function retryMissingMedia(failures?: MediaLoadFailure[]): Promise<MediaLoadFailure[]> {

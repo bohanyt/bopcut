@@ -1,0 +1,197 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { isProjectOpen } from "./render-server";
+import { POLL_MS, SAFETY_MS, startAgentWake, type WakeKind } from "./wake-client";
+import { handleWake, hasWakeStream, resetWake, wakeTabs } from "./wake-server";
+
+afterEach(() => resetWake());
+
+/** Opens a tab's wake stream and collects the kinds it is woken for. */
+function openStream(projectId: string, workspace: string) {
+	const controller = new AbortController();
+	const response = handleWake(new Request(`http://127.0.0.1:3000/api/agent/wake?projectId=${projectId}`, { signal: controller.signal }), workspace);
+	const woken: string[] = [];
+	const reader = response.body!.getReader();
+	const decoder = new TextDecoder();
+	const reading = (async () => {
+		let text = "";
+		for (;;) {
+			const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
+			if (done) return;
+			text += decoder.decode(value);
+			for (const match of text.matchAll(/event: wake\ndata: (.+)\n\n/g)) woken.push(JSON.parse(match[1]).kind);
+			text = text.slice(text.lastIndexOf("\n\n") + 2);
+		}
+	})();
+	return { response, woken, close: () => { controller.abort(); return reading; } };
+}
+const until = async (check: () => boolean, ms = 2000) => {
+	const end = Date.now() + ms;
+	while (!check() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 10));
+	return check();
+};
+
+describe("the server's wake stream", () => {
+	test("a tab's open stream wakes it for its project's work and says the project is open", async () => {
+		const workspace = await mkdtemp(path.join(os.tmpdir(), "wake-"));
+		try {
+			const tab = openStream("p1", workspace);
+			expect(tab.response.headers.get("content-type")).toBe("text/event-stream");
+			expect(hasWakeStream("p1")).toBe(true);
+			expect(isProjectOpen("p1")).toBe(true);
+			expect(isProjectOpen("p2")).toBe(false);
+			wakeTabs("export", "p1");
+			wakeTabs("frames", "p2");
+			wakeTabs("draft");
+			expect(await until(() => tab.woken.length >= 2)).toBe(true);
+			expect(tab.woken).toEqual(["export", "draft"]);
+			await tab.close();
+			expect(hasWakeStream("p1")).toBe(false);
+			expect(isProjectOpen("p1")).toBe(false);
+		} finally {
+			await rm(workspace, { recursive: true, force: true });
+		}
+	});
+
+	test("an agent writing a request file in the workspace wakes the tabs, once per burst; other files do not", async () => {
+		const workspace = await mkdtemp(path.join(os.tmpdir(), "wake-"));
+		try {
+			const tab = openStream("p1", workspace);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			await writeFile(path.join(workspace, "selection.json"), "{}");
+			await writeFile(path.join(workspace, "draft.json"), JSON.stringify({ rev: "r1", projectId: "p1", ops: [] }));
+			await writeFile(path.join(workspace, "draft.json"), JSON.stringify({ rev: "r1", projectId: "p1", ops: [{}] }));
+			expect(await until(() => tab.woken.includes("draft"))).toBe(true);
+			await writeFile(path.join(workspace, "changes-request.json"), JSON.stringify({ rev: "c1" }));
+			expect(await until(() => tab.woken.includes("changes"))).toBe(true);
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			expect(tab.woken.filter((kind) => kind === "draft")).toHaveLength(1);
+			expect(tab.woken.every((kind) => kind === "draft" || kind === "changes")).toBe(true);
+			await tab.close();
+		} finally {
+			await rm(workspace, { recursive: true, force: true });
+		}
+	});
+
+	test("refuses another site and a bad project id", () => {
+		expect(handleWake(new Request("http://127.0.0.1:3000/api/agent/wake?projectId=p1", { headers: { "sec-fetch-site": "cross-site" } }), os.tmpdir()).status).toBe(403);
+		expect(handleWake(new Request("http://127.0.0.1:3000/api/agent/wake?projectId=../x"), os.tmpdir()).status).toBe(400);
+	});
+});
+
+/** A stand-in EventSource the test opens, wakes and breaks by hand. */
+class FakeSource {
+	static last: FakeSource | null = null;
+	static opened: string[] = [];
+	onopen: ((event: Event) => void) | null = null;
+	onerror: ((event: Event) => void) | null = null;
+	readyState = 0;
+	closed = false;
+	listeners: ((event: MessageEvent) => void)[] = [];
+	constructor(readonly url: string) {
+		FakeSource.last = this;
+		FakeSource.opened.push(url);
+	}
+	addEventListener(_type: string, listener: (event: MessageEvent) => void) { this.listeners.push(listener); }
+	close() { this.closed = true; this.readyState = 2; }
+	open() { this.readyState = 1; this.onopen?.(new Event("open")); }
+	fail() { this.readyState = 0; this.onerror?.(new Event("error")); }
+	wake(kind: string) { for (const listener of this.listeners) listener(new MessageEvent("wake", { data: JSON.stringify({ kind }) })); }
+}
+
+function harness({ busy = (): boolean => false }: { busy?: () => boolean } = {}) {
+	FakeSource.last = null;
+	FakeSource.opened = [];
+	const reads: WakeKind[] = [];
+	const timers: { fn: () => void; ms: number }[] = [];
+	let clock = 0;
+	let project: string | null = "p1";
+	let projectListener = () => {};
+	const target = new EventTarget();
+	const stop = startAgentWake({
+		read: { draft: () => reads.push("draft"), frames: () => reads.push("frames"), changes: () => reads.push("changes"), export: () => reads.push("export") },
+		projectId: () => project,
+		onProjectChange: (listener) => { projectListener = listener; return () => {}; },
+		busy,
+		now: () => clock,
+		EventSourceImpl: FakeSource as never,
+		setTimer: (fn, ms) => { const timer = { fn, ms }; timers.push(timer); return timer; },
+		clearTimer: (timer) => { const at = timers.indexOf(timer as never); if (at >= 0) timers.splice(at, 1); },
+		target: target as never,
+		doc: { addEventListener: () => {}, removeEventListener: () => {}, visibilityState: "visible" } as never,
+	});
+	/** Lets `ms` pass, firing each 2 s tick on the way; returns how many full reads happened. */
+	const pass = (ms: number) => {
+		const before = reads.filter((kind) => kind === "draft").length;
+		for (let left = ms; left >= POLL_MS; left -= POLL_MS) {
+			const timer = timers.shift()!;
+			expect(timer.ms).toBe(POLL_MS);
+			clock += POLL_MS;
+			timer.fn();
+		}
+		return reads.filter((kind) => kind === "draft").length - before;
+	};
+	return { reads, timers, stop, target, pass, setProject: (id: string | null) => { project = id; projectListener(); } };
+}
+
+const ALL: WakeKind[] = ["draft", "frames", "changes", "export"];
+
+describe("when the editor reads for agent work", () => {
+	test("every 2 s until the stream is up, then only when woken and every 15 s", () => {
+		const h = harness();
+		expect(FakeSource.last!.url).toBe("/api/agent/wake?projectId=p1");
+		expect(h.pass(6000)).toBe(3);
+		h.reads.length = 0;
+		// Up: anything written meanwhile is read once, then only the safety read.
+		FakeSource.last!.open();
+		expect(h.reads).toEqual(ALL);
+		h.reads.length = 0;
+		expect(h.pass(14_000)).toBe(0);
+		expect(h.pass(2000)).toBe(1);
+		h.reads.length = 0;
+		FakeSource.last!.wake("draft");
+		FakeSource.last!.wake("nonsense");
+		expect(h.reads).toEqual(["draft"]);
+		// Down: back to every 2 s until it is up again.
+		FakeSource.last!.fail();
+		expect(h.pass(4000)).toBe(2);
+		h.stop();
+		expect(FakeSource.last!.closed).toBe(true);
+		expect(h.timers).toEqual([]);
+	});
+
+	test("work in flight or an editor that is not ready keeps the 2 s pace", () => {
+		let busy = true;
+		const h = harness({ busy: () => busy });
+		FakeSource.last!.open();
+		expect(h.pass(6000)).toBe(3);
+		busy = false;
+		expect(h.pass(8000)).toBe(0);
+		h.stop();
+	});
+
+	test("another project gets its own stream; the same project's notifications change nothing; focus reads", () => {
+		const h = harness();
+		FakeSource.last!.open();
+		const first = FakeSource.last!;
+		h.setProject("p1");
+		expect(FakeSource.opened).toHaveLength(1);
+		h.setProject("p2");
+		expect(first.closed).toBe(true);
+		expect(FakeSource.last!.url).toBe("/api/agent/wake?projectId=p2");
+		h.setProject(null);
+		expect(FakeSource.last!.closed).toBe(true);
+		h.reads.length = 0;
+		h.target.dispatchEvent(new Event("focus"));
+		expect(h.reads).toEqual(ALL);
+		h.stop();
+	});
+
+	test("the bridge reads through it instead of its own timers", async () => {
+		const bridge = await Bun.file(new URL("./bridge.ts", import.meta.url)).text();
+		expect(bridge).toContain("startAgentWake({");
+		expect(bridge).not.toContain("setInterval(pollDraft, 2000)");
+	});
+});
