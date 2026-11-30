@@ -1,0 +1,201 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { useEditor } from "@/editor/use-editor";
+import { useI18n } from "@/i18n/provider";
+import type { StaticMessageKey } from "@/i18n/translate";
+import { type Brief, type BriefSource, type SourceKind, afterSave, emptyBrief, newSourceId } from "../brief";
+
+const KIND_LABELS: Record<SourceKind, StaticMessageKey> = {
+	link: "brief.kindLink", file: "brief.kindFile", document: "brief.kindDocument", note: "brief.kindNote",
+};
+const ADDABLE: SourceKind[] = ["link", "file", "document", "note"];
+const SAVE_DELAY_MS = 800;
+
+/**
+ * The project's Brief: what the person wants to make, and its sources. Saved a moment after each
+ * change; read again when the person comes back to the editor, so what their AI added shows up.
+ */
+export function BriefView() {
+	const { t } = useI18n();
+	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
+	const media = useEditor((e) => e.media.getAssets());
+	const [brief, setBrief] = useState<Brief>(emptyBrief);
+	const [loaded, setLoaded] = useState(false);
+	const [status, setStatus] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+	const [kind, setKind] = useState<SourceKind>("link");
+	const [value, setValue] = useState("");
+	const [note, setNote] = useState("");
+	/** The Brief as last stored (its updatedAt is the base of the next save). */
+	const stored = useRef<Brief>(emptyBrief());
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	/** Changes not saved yet: a reload from the server waits for them. */
+	const dirty = useRef(false);
+	/** Counts changes, so a save that comes back knows whether the person changed more meanwhile. */
+	const edits = useRef(0);
+	/** The Brief a pending save would send (sent at once when the tab closes). */
+	const pending = useRef<Brief | null>(null);
+
+	const load = useCallback(async () => {
+		if (!projectId || dirty.current) return;
+		const response = await fetch(`/api/agent/brief?projectId=${encodeURIComponent(projectId)}`, { cache: "no-store" }).catch(() => null);
+		const next = response?.ok ? (await response.json()) as Brief : null;
+		if (next && !dirty.current) {
+			stored.current = next;
+			setBrief(next);
+		}
+		setLoaded(true);
+	}, [projectId]);
+
+	useEffect(() => {
+		void load();
+		window.addEventListener("focus", load);
+		return () => window.removeEventListener("focus", load);
+	}, [load]);
+
+	const save = useCallback(async (next: Brief, closing = false) => {
+		if (!projectId) return;
+		pending.current = null;
+		const version = edits.current;
+		if (!closing) setStatus("saving");
+		try {
+			const response = await fetch(`/api/agent/brief?projectId=${encodeURIComponent(projectId)}`, {
+				method: "POST", headers: { "Content-Type": "application/json" }, keepalive: closing,
+				body: JSON.stringify({ goal: next.goal, sources: next.sources, base: stored.current.updatedAt }),
+			});
+			if (!response.ok) throw new Error(String(response.status));
+			const merged = (await response.json()) as Brief;
+			stored.current = merged;
+			if (closing) return;
+			if (edits.current === version) dirty.current = false;
+			// Typing that went on meanwhile stays; sources the agent added come in.
+			setBrief((current) => ({
+				...merged,
+				goal: current.goal === next.goal ? merged.goal : current.goal,
+				sources: afterSave(current.sources, next.sources, merged.sources),
+			}));
+			setStatus("saved");
+		} catch {
+			if (closing) return;
+			// Tried again with the next change, or when the tab closes.
+			pending.current ??= next;
+			setStatus("failed");
+		}
+	}, [projectId]);
+
+	const change = (next: Brief) => {
+		setBrief(next);
+		dirty.current = true;
+		edits.current += 1;
+		pending.current = next;
+		clearTimeout(timer.current);
+		timer.current = setTimeout(() => void save(next), SAVE_DELAY_MS);
+	};
+	// Leaving the tab or the page right after typing still saves it.
+	useEffect(() => {
+		const flush = () => {
+			clearTimeout(timer.current);
+			if (pending.current) void save(pending.current, true);
+		};
+		window.addEventListener("pagehide", flush);
+		return () => {
+			window.removeEventListener("pagehide", flush);
+			flush();
+		};
+	}, [save]);
+
+	const chooseKind = (next: SourceKind) => {
+		setKind(next);
+		setValue("");
+	};
+
+	const add = () => {
+		if (!value.trim()) return;
+		const source: BriefSource = { id: newSourceId(), kind, value: value.trim(), ...(note.trim() && { note: note.trim() }), by: "person", addedAt: "" };
+		change({ ...brief, sources: [...brief.sources, source] });
+		setValue("");
+		setNote("");
+	};
+
+	if (!projectId) return null;
+	return (
+		<div className="flex h-full flex-col gap-4 overflow-y-auto p-4">
+			<div className="flex flex-col gap-1">
+				<label htmlFor="brief-goal" className="text-sm font-medium">{t("brief.goal")}</label>
+				<Textarea
+					id="brief-goal"
+					value={brief.goal}
+					placeholder={t("brief.goalPlaceholder")}
+					rows={6}
+					disabled={!loaded}
+					onChange={(event) => change({ ...brief, goal: event.target.value })}
+				/>
+				<p role="status" className="text-muted-foreground text-xs">
+					{status === "saving" ? t("brief.saving") : status === "saved" ? t("brief.saved") : status === "failed" ? t("brief.saveFailed") : t("brief.readByAi")}
+				</p>
+			</div>
+			<div className="flex flex-col gap-2">
+				<h3 className="text-sm font-medium">{t("brief.sources")}</h3>
+				{brief.sources.length === 0 && <p className="text-muted-foreground text-sm">{t("brief.noSources")}</p>}
+				<ul className="flex flex-col gap-2" aria-label={t("brief.sources")}>
+					{brief.sources.map((source, index) => (
+						<li key={source.id || `new-${index}`} className="bg-muted/40 flex items-start gap-2 rounded border p-2 text-sm">
+							<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+								<p className="text-muted-foreground text-xs">
+									{t(KIND_LABELS[source.kind])}
+									{source.by === "agent" && <span className="bg-primary/15 text-primary ml-2 rounded px-1">{t("brief.byAgent")}</span>}
+								</p>
+								{source.kind === "link" && /^https?:\/\//.test(source.value)
+									? <a href={source.value} target="_blank" rel="noreferrer" className="text-primary truncate underline underline-offset-2">{source.value}</a>
+									: <p className="line-clamp-4 whitespace-pre-wrap break-words">{source.value}</p>}
+								{source.note && <p className="text-muted-foreground text-xs">{source.note}</p>}
+							</div>
+							<Button
+								variant="ghost"
+								size="sm"
+								className="h-7 shrink-0 px-2"
+								aria-label={t("brief.remove")}
+								onClick={() => change({ ...brief, sources: brief.sources.filter((_, i) => i !== index) })}
+							>
+								×
+							</Button>
+						</li>
+					))}
+				</ul>
+				<div className="flex flex-col gap-2 rounded border p-2">
+					<div className="flex flex-wrap gap-1" role="radiogroup" aria-label={t("brief.addKind")}>
+						{ADDABLE.map((entry) => (
+							<Button key={entry} type="button" role="radio" aria-checked={kind === entry} variant={kind === entry ? "secondary" : "ghost"} size="sm" className="h-7" onClick={() => chooseKind(entry)}>
+								{t(KIND_LABELS[entry])}
+							</Button>
+						))}
+					</div>
+					{kind === "file"
+						? media.length === 0
+							? <p className="text-muted-foreground text-sm">{t("brief.noMedia")}</p>
+							: (
+								<select
+									aria-label={t("brief.kindFile")}
+									className="bg-background h-8 rounded border px-2 text-sm"
+									value={value}
+									onChange={(event) => setValue(event.target.value)}
+								>
+									<option value="">{t("brief.chooseFile")}</option>
+									{media.filter((asset, index, all) => all.findIndex((other) => other.name === asset.name) === index).map((asset) => (
+										<option key={asset.id} value={asset.name}>{asset.name}</option>
+									))}
+								</select>
+							)
+						: kind === "document"
+						? <Textarea value={value} rows={4} placeholder={t("brief.documentPlaceholder")} onChange={(event) => setValue(event.target.value)} aria-label={t("brief.kindDocument")} />
+						: <Input value={value} placeholder={kind === "link" ? "https://…" : t("brief.notePlaceholder")} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") add(); }} aria-label={t(KIND_LABELS[kind])} />}
+					<Input value={note} placeholder={t("brief.remarkPlaceholder")} onChange={(event) => setNote(event.target.value)} aria-label={t("brief.remark")} />
+					<Button type="button" size="sm" className="h-8 self-start" disabled={!value.trim()} onClick={add}>{t("brief.add")}</Button>
+				</div>
+			</div>
+		</div>
+	);
+}

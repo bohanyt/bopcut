@@ -8,14 +8,12 @@ import { readJson } from "@/services/storage/server/files";
 import { projectFile, readProjectSummary } from "@/services/storage/server/projects";
 import type { SerializedProject } from "@/services/storage/types";
 import { readProjectScript } from "./script-server";
-
-export type BriefSource = { kind: "link" | "file" | "document" | "note"; value: string; note?: string; by?: "person" | "agent" };
-export type StoredBrief = { goal?: string; sources?: BriefSource[]; updatedAt?: string };
+import { readBrief } from "@/brief/brief-store-server";
 
 const MAX_TEXT = 12_000;
-export const briefFile = (workspace: string, projectId: string) => path.join(workspace, "briefs", `${projectId}.json`);
 
-const clip = (text: string) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n…` : text);
+const clip = (text: string) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}
+…` : text);
 
 async function readText(file: string): Promise<string | null> {
 	try {
@@ -23,20 +21,6 @@ async function readText(file: string): Promise<string | null> {
 	} catch {
 		return null;
 	}
-}
-
-/** The stored Brief, with only well-formed sources kept. */
-export async function readBrief(workspace: string, projectId: string): Promise<StoredBrief | null> {
-	const raw = await readJson(briefFile(workspace, projectId)).catch(() => null) as StoredBrief | null;
-	if (!raw || typeof raw !== "object") return null;
-	const kinds = new Set(["link", "file", "document", "note"]);
-	return {
-		...(typeof raw.goal === "string" && { goal: clip(raw.goal) }),
-		sources: (Array.isArray(raw.sources) ? raw.sources : [])
-			.filter((source) => source && kinds.has(source.kind) && typeof source.value === "string")
-			.slice(0, 200),
-		...(typeof raw.updatedAt === "string" && { updatedAt: raw.updatedAt }),
-	};
 }
 
 const NEXT: Record<string, string> = {
@@ -67,13 +51,13 @@ export async function projectBrief({ workspace, projectId, env = process.env }: 
 		.filter((entry): entry is { scope: string; text: string } => entry.text !== null);
 	return {
 		project: { id: projectId, name: summary.metadata.name, mode },
-		goal: brief?.goal ?? null,
-		sources: brief?.sources ?? [],
-		briefUpdatedAt: brief?.updatedAt ?? null,
+		goal: brief.goal ? clip(brief.goal) : null,
+		sources: brief.sources,
+		briefUpdatedAt: brief.updatedAt,
 		script: script === null ? null : { text: clip(script) },
 		openNotes,
 		preferences: prefs,
 		next: NEXT[mode ?? "none"] ?? NEXT.none,
-		...(!brief?.goal && { ask: "The person has not written what they want to make yet: ask them, or suggest they write it in the editor's Brief tab." }),
+		...(!brief.goal && { ask: "The person has not written what they want to make yet: ask them, or suggest they write it in the editor's Brief tab." }),
 	};
 }
