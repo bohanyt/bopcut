@@ -49,7 +49,7 @@ export function PreviewToolbar({
 				<CompoundSceneLabel />
 			</div>
 			<PlayPauseButton />
-			<div className="justify-self-end flex items-center gap-2.5">
+			<div className="ml-auto justify-self-end flex flex-wrap items-center justify-end gap-2.5">
 				<QualitySelect />
 				<ZoomSelect />
 				<BookmarkAreaButton />
