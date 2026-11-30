@@ -13,6 +13,7 @@ function openStream(projectId: string, workspace: string) {
 	const controller = new AbortController();
 	const response = handleWake(new Request(`http://127.0.0.1:3000/api/agent/wake?projectId=${projectId}`, { signal: controller.signal }), workspace);
 	const woken: string[] = [];
+	const tabs: number[] = [];
 	const reader = response.body!.getReader();
 	const decoder = new TextDecoder();
 	const reading = (async () => {
@@ -21,11 +22,14 @@ function openStream(projectId: string, workspace: string) {
 			const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
 			if (done) return;
 			text += decoder.decode(value);
-			for (const match of text.matchAll(/event: wake\ndata: (.+)\n\n/g)) woken.push(JSON.parse(match[1]).kind);
+			for (const match of text.matchAll(/event: (wake|tabs)\ndata: (.+)\n\n/g)) {
+				if (match[1] === "wake") woken.push(JSON.parse(match[2]).kind);
+				else tabs.push(JSON.parse(match[2]).count);
+			}
 			text = text.slice(text.lastIndexOf("\n\n") + 2);
 		}
 	})();
-	return { response, woken, close: () => { controller.abort(); return reading; } };
+	return { response, woken, tabs, close: () => { controller.abort(); return reading; } };
 }
 const until = async (check: () => boolean, ms = 2000) => {
 	const end = Date.now() + ms;
@@ -105,12 +109,27 @@ describe("the server's wake stream", () => {
 			wakeTabs("frames", "p9");
 			expect(await until(() => text.includes("event: wake"))).toBe(true);
 			expect(text).toContain('data: {"kind":"frames"}');
+			expect(text).toContain('event: tabs\ndata: {"count":1}');
 			controller.abort();
 			await reading;
 			expect(await until(() => !hasWakeStream("p9"))).toBe(true);
 		} finally {
 			await rm(workspace, { recursive: true, force: true });
 		}
+	});
+
+	test("each tab hears how many tabs have its project open, as tabs come and go", async () => {
+		const first = openStream("p1", os.tmpdir());
+		expect(await until(() => first.tabs.length >= 1)).toBe(true);
+		expect(first.tabs).toEqual([1]);
+		const second = openStream("p1", os.tmpdir());
+		const other = openStream("p2", os.tmpdir());
+		expect(await until(() => first.tabs.at(-1) === 2 && second.tabs.at(-1) === 2)).toBe(true);
+		expect(other.tabs).toEqual([1]);
+		await second.close();
+		expect(await until(() => first.tabs.at(-1) === 1)).toBe(true);
+		await first.close();
+		await other.close();
 	});
 
 	test("refuses another site and a bad project id", () => {
@@ -128,18 +147,23 @@ class FakeSource {
 	readyState = 0;
 	closed = false;
 	listeners: ((event: MessageEvent) => void)[] = [];
+	listenersByType = new Map<string, ((event: MessageEvent) => void)[]>();
 	constructor(readonly url: string) {
 		FakeSource.last = this;
 		FakeSource.opened.push(url);
 	}
-	addEventListener(_type: string, listener: (event: MessageEvent) => void) { this.listeners.push(listener); }
+	addEventListener(type: string, listener: (event: MessageEvent) => void) {
+		this.listeners.push(listener);
+		this.listenersByType.set(type, [...(this.listenersByType.get(type) ?? []), listener]);
+	}
 	close() { this.closed = true; this.readyState = 2; }
 	open() { this.readyState = 1; this.onopen?.(new Event("open")); }
 	fail() { this.readyState = 0; this.onerror?.(new Event("error")); }
-	wake(kind: string) { for (const listener of this.listeners) listener(new MessageEvent("wake", { data: JSON.stringify({ kind }) })); }
+	wake(kind: string) { for (const listener of this.listenersByType.get("wake") ?? []) listener(new MessageEvent("wake", { data: JSON.stringify({ kind }) })); }
+	tab(count: number) { for (const listener of this.listenersByType.get("tabs") ?? []) listener(new MessageEvent("tabs", { data: JSON.stringify({ count }) })); }
 }
 
-function harness({ busy = (): boolean => false, liveSync = "off" }: { busy?: () => boolean; liveSync?: "off" | "unknown" } = {}) {
+function harness({ busy = (): boolean => false, liveSync = "off", onTabs }: { busy?: () => boolean; liveSync?: "off" | "unknown"; onTabs?: (count: number) => void } = {}) {
 	FakeSource.last = null;
 	FakeSource.opened = [];
 	const reads: WakeKind[] = [];
@@ -153,6 +177,7 @@ function harness({ busy = (): boolean => false, liveSync = "off" }: { busy?: () 
 		projectId: () => project,
 		onProjectChange: (listener) => { projectListener = listener; return () => {}; },
 		busy,
+		onTabs,
 		now: () => clock,
 		EventSourceImpl: FakeSource as never,
 		setTimer: (fn, ms) => { const timer = { fn, ms }; timers.push(timer); return timer; },
@@ -274,6 +299,23 @@ describe("when the editor reads for agent work", () => {
 		expect(synced.timers.some((timer) => timer.ms === SYNC_GRACE_MS)).toBe(false);
 		expect(FakeSource.opened).toEqual([]);
 		synced.stop();
+	});
+
+	test("the server's tab count reaches the editor on either stream; a new project starts from this tab alone", () => {
+		const counts: number[] = [];
+		const h = harness({ onTabs: (count) => counts.push(count) });
+		FakeSource.last!.open();
+		FakeSource.last!.tab(3);
+		FakeSource.last!.tab(0);
+		expect(counts).toEqual([1, 3]);
+		// On the live-sync stream.
+		h.target.dispatchEvent(new CustomEvent("bopcut:sync-stream", { detail: { projectId: "p1", open: true } }));
+		h.target.dispatchEvent(new CustomEvent("bopcut:tabs", { detail: { projectId: "p1", count: 2 } }));
+		h.target.dispatchEvent(new CustomEvent("bopcut:tabs", { detail: { projectId: "p2", count: 5 } }));
+		expect(counts).toEqual([1, 3, 2]);
+		h.setProject("p2");
+		expect(counts.at(-1)).toBe(1);
+		h.stop();
 	});
 
 	test("the bridge reads through it instead of its own timers", async () => {

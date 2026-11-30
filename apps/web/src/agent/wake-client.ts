@@ -31,6 +31,8 @@ export type WakeOptions = {
 	 * 2 s tick, when the reads the last tick started have long finished.
 	 */
 	busy: () => boolean;
+	/** How many tabs have the open project open, this one included (sent by the server as it changes). */
+	onTabs?: (count: number) => void;
 	/** Whether the project's live-sync stream is open now (it may have opened before this started). */
 	syncOpen?: (projectId: string) => boolean;
 	now?: () => number;
@@ -47,7 +49,7 @@ const OPEN = 1;
 /** Starts reading for agent work; returns the stop. */
 export function startAgentWake(options: WakeOptions): () => void {
 	const {
-		read, projectId, onProjectChange, busy, syncOpen, now = Date.now,
+		read, projectId, onProjectChange, busy, syncOpen, onTabs, now = Date.now,
 		EventSourceImpl = typeof EventSource === "undefined" ? null : EventSource,
 		setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
 		target = typeof window === "undefined" ? undefined : window,
@@ -80,6 +82,10 @@ export function startAgentWake(options: WakeOptions): () => void {
 		clearTimer(timer);
 		if (!stopped) timer = setTimer(tick, POLL_MS);
 	};
+	const tabsFor = (count: unknown) => {
+		if (typeof count === "number" && Number.isInteger(count) && count >= 1) onTabs?.(count);
+	};
+	let tabsProject: string | null = null;
 	const wakeFor = (kind: unknown) => {
 		if (typeof kind === "string" && (KINDS as string[]).includes(kind)) readNow([kind as WakeKind]);
 	};
@@ -90,6 +96,11 @@ export function startAgentWake(options: WakeOptions): () => void {
 	 */
 	const connect = () => {
 		const id = projectId();
+		// Another project: only this tab is known to have it open until the server says otherwise.
+		if (id !== tabsProject) {
+			tabsProject = id;
+			onTabs?.(1);
+		}
 		if (id && syncOpen?.(id)) syncProject = id;
 		const want = id && !viaSync() && EventSourceImpl ? id : null;
 		if (want === sourceProject) return;
@@ -120,6 +131,13 @@ export function startAgentWake(options: WakeOptions): () => void {
 				// A malformed event is left out.
 			}
 		});
+		next.addEventListener("tabs", (event) => {
+			try {
+				tabsFor((JSON.parse(String(event.data)) as { count?: unknown })?.count);
+			} catch {
+				// A malformed event is left out.
+			}
+		});
 	};
 
 	/** The live-sync stream opened or closed (sync/sync-client.ts). */
@@ -142,6 +160,11 @@ export function startAgentWake(options: WakeOptions): () => void {
 		connect();
 		if (detail.open === true && viaSync()) readNow();
 	};
+	/** The tab count that came on the live-sync stream. */
+	const onSyncTabs = (event: Event) => {
+		const detail = (event as CustomEvent<{ projectId?: unknown; count?: unknown }>).detail;
+		if (detail?.projectId === projectId()) tabsFor(detail.count);
+	};
 	/** A wake-up that came on the live-sync stream. */
 	const onSyncWake = (event: Event) => {
 		const detail = (event as CustomEvent<{ projectId?: unknown; kind?: unknown }>).detail;
@@ -154,6 +177,7 @@ export function startAgentWake(options: WakeOptions): () => void {
 	target?.addEventListener("focus", onFocus);
 	target?.addEventListener("bopcut:sync-stream", onSyncStream);
 	target?.addEventListener("bopcut:wake", onSyncWake);
+	target?.addEventListener("bopcut:tabs", onSyncTabs);
 	doc?.addEventListener("visibilitychange", onVisible);
 	connect();
 	schedule();
@@ -165,6 +189,7 @@ export function startAgentWake(options: WakeOptions): () => void {
 		target?.removeEventListener("focus", onFocus);
 		target?.removeEventListener("bopcut:sync-stream", onSyncStream);
 		target?.removeEventListener("bopcut:wake", onSyncWake);
+		target?.removeEventListener("bopcut:tabs", onSyncTabs);
 		doc?.removeEventListener("visibilitychange", onVisible);
 		source?.close();
 		source = null;

@@ -116,6 +116,14 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 	};
 	source.addEventListener("open", () => announce(true));
 	source.addEventListener("error", () => announce(false));
+	source.addEventListener("tabs", (event) => {
+		if (typeof window === "undefined" || !event.data) return;
+		try {
+			window.dispatchEvent(new CustomEvent("bopcut:tabs", { detail: { projectId, count: (JSON.parse(event.data) as { count?: unknown }).count } }));
+		} catch {
+			// A malformed event is left out.
+		}
+	});
 	source.addEventListener("wake", (event) => {
 		if (typeof window === "undefined" || !event.data) return;
 		try {

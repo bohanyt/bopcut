@@ -998,6 +998,8 @@ export const en = {
 	"connectAi.anyApp": "Any MCP app",
 	"connectAi.anyWhere": "Add a Streamable HTTP MCP server named bopcut with this address.",
 	"connectAi.promptTitle": "Then paste this into your AI:",
+	"openTabs.label": "Open in {count} tabs",
+	"openTabs.detail": "This project is also open in another tab, window or device.",
 	"aiIndicator.title": "Your AI",
 	"aiIndicator.connect": "Connect your AI",
 	"aiIndicator.connected": "{client} connected",

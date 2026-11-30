@@ -30,7 +30,8 @@ import { CommandIcon, Logout05Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ShortcutsDialog } from "@/actions/components/shortcuts-dialog";
 import Image from "next/image";
-import { PanelRight } from "lucide-react";
+import { Copy, PanelRight } from "lucide-react";
+import { useOpenTabs } from "@/agent/open-tabs";
 import { cn } from "@/utils/ui";
 
 export function EditorHeader() {
@@ -41,6 +42,7 @@ export function EditorHeader() {
 				<EditableProjectName />
 			</div>
 			<nav className="flex shrink-0 items-center gap-1 sm:gap-2">
+				<OpenTabsNote />
 				<AiIndicator />
 				<PreviewLayoutToggle />
 				<ExportButton />
@@ -48,6 +50,23 @@ export function EditorHeader() {
 				<ThemeToggle />
 			</nav>
 		</header>
+	);
+}
+
+/** Shown while the project is open somewhere else too (another tab, window or device). */
+function OpenTabsNote() {
+	const { t } = useI18n();
+	const count = useOpenTabs((state) => state.count);
+	if (count <= 1) return null;
+	return (
+		<span
+			data-open-tabs={count}
+			title={t("openTabs.detail")}
+			className="text-muted-foreground hidden items-center gap-1 rounded-full border px-2 py-0.5 text-xs sm:inline-flex"
+		>
+			<Copy className="size-3" aria-hidden="true" />
+			{t("openTabs.label", { count })}
+		</span>
 	);
 }
 
