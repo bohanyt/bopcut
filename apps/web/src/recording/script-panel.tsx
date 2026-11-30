@@ -103,6 +103,8 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 	const projectName = useEditor((editor) => editor.project.getActiveOrNull()?.metadata.name ?? "");
 	const { text, loaded, failed, save, refresh } = useProjectScript(projectId, true);
 	const [copied, setCopied] = useState(false);
+	const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	useEffect(() => () => clearTimeout(copiedTimer.current), []);
 	const { current, speed, size } = useScriptPanel();
 	const lines = useMemo(() => (text ? scriptLines(text) : []), [text]);
 	const [editing, setEditing] = useState<string | null>(null);
@@ -221,7 +223,8 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 									onClick={() => {
 										void navigator.clipboard.writeText(startPrompt({ id: projectId, name: projectName })).then(() => {
 											setCopied(true);
-											setTimeout(() => setCopied(false), 1500);
+											clearTimeout(copiedTimer.current);
+											copiedTimer.current = setTimeout(() => setCopied(false), 1500);
 										}, () => {});
 									}}
 								>

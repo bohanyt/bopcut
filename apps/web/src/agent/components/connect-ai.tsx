@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey as MessageKey } from "@/i18n/translate";
@@ -25,6 +25,9 @@ export const AI_APPS: AppSetup[] = [
 export function CopyBlock({ text, multiline = false, wrap = false }: { text: string; multiline?: boolean; wrap?: boolean }) {
 	const { t } = useI18n();
 	const [copied, setCopied] = useState(false);
+	// The "Copied" label goes back after a moment, but never on a closed dialog.
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	useEffect(() => () => clearTimeout(timer.current), []);
 	return (
 		<div className="flex items-start gap-2">
 			<pre className={cn("bg-muted min-w-0 flex-1 overflow-x-auto rounded px-2 py-1.5 font-mono text-xs", wrap ? "whitespace-pre-wrap break-words" : multiline ? "whitespace-pre" : "whitespace-nowrap")}>{text}</pre>
@@ -35,7 +38,8 @@ export function CopyBlock({ text, multiline = false, wrap = false }: { text: str
 				onClick={() => {
 					void navigator.clipboard.writeText(text).then(() => {
 						setCopied(true);
-						setTimeout(() => setCopied(false), 1500);
+						clearTimeout(timer.current);
+						timer.current = setTimeout(() => setCopied(false), 1500);
 					}, () => {});
 				}}
 			>
