@@ -53,12 +53,12 @@ const extra = (index: number) => (index === 0 ? EXPANSION_PX : 0);
 
 test("the drop target counts a track's expanded keyframe lanes as part of its row", () => {
 	const ordered = [overlayTrack(), mainTrack()];
-	// Y = 100 is inside the expanded overlay row (base row plus its lanes), not on the main track.
+	// Below the overlay's base row but inside its lanes: still the overlay row, not the main track.
 	// X = 200 px (4 s) is past the overlay's clip, so the overlay track has room there.
 	const drop = computeDropTarget({
 		elementType: "video",
 		mouseX: 200,
-		mouseY: 100,
+		mouseY: getTrackHeight({ type: "video" }) + EXPANSION_PX - 5,
 		tracks: { overlay: [ordered[0]], main: ordered[1], audio: [] } as unknown as SceneTracks,
 		playheadTime: ZERO_MEDIA_TIME,
 		isExternalDrop: false,

@@ -118,7 +118,8 @@ import type { SelectedKeyframeRef, ElementKeyframe } from "@/animation/types";
 import { cn } from "@/utils/ui";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
 import { useTimelineStore } from "@/timeline/timeline-store";
-import { KEYFRAME_LANE_HEIGHT_PX } from "./layout";
+import { KEYFRAME_LANE_HEIGHT_PX, VIDEO_WAVEFORM_STRIP_PX } from "./layout";
+import { showsVideoWaveform } from "./video-waveform";
 import {
 	getElementExpandedRows,
 	getExpansionHeight,
@@ -1475,22 +1476,25 @@ function TiledMediaContent({
 		);
 	}
 
-	const trackHeight = getTrackHeight({ type: track.type });
-	const tileWidth = trackHeight * THUMBNAIL_ASPECT_RATIO;
+	const showWaveform = showsVideoWaveform({ element, media: mediaAsset });
+	const thumbnailHeight = getTrackHeight({ type: track.type }) - (showWaveform ? VIDEO_WAVEFORM_STRIP_PX : 0);
+	const tileWidth = thumbnailHeight * THUMBNAIL_ASPECT_RATIO;
 
 	return (
 		<div ref={ref} className="absolute inset-0">
 			<div
-				className="absolute inset-0"
+				className="absolute inset-x-0 top-0"
 				style={{
+					bottom: showWaveform ? VIDEO_WAVEFORM_STRIP_PX : 0,
 					backgroundColor: "var(--muted)",
 					backgroundImage: `url(${imageUrl})`,
 					backgroundRepeat: "repeat-x",
-					backgroundSize: `${tileWidth}px ${trackHeight}px`,
+					backgroundSize: `${tileWidth}px ${thumbnailHeight}px`,
 					backgroundPosition: "left center",
 					pointerEvents: "none",
 				}}
 			/>
+			{showWaveform && element.type === "video" && mediaAsset && <VideoWaveformStrip element={element} mediaAsset={mediaAsset} />}
 			<MediaElementHeader
 				name={mediaAsset?.name}
 				leading={
@@ -1499,6 +1503,36 @@ function TiledMediaContent({
 					) : null
 				}
 				hasFade={true}
+			/>
+		</div>
+	);
+}
+
+/** The sound of a video clip, as in the audio rows: dimmed while the clip is muted. */
+function VideoWaveformStrip({ element, mediaAsset }: { element: VideoElement; mediaAsset: MediaAsset }) {
+	const pixelsPerSecond = useContext(PixelsPerSecondContext);
+	const timelineLeft = useContext(ClipLeftContext);
+	const gainSamples = useMemo(
+		() => buildWaveformGainSamples({ element, count: WAVEFORM_GAIN_SAMPLE_COUNT }),
+		[element],
+	);
+	if (pixelsPerSecond === null) return null;
+	return (
+		<div
+			className={cn("pointer-events-none absolute inset-x-0 bottom-0 overflow-hidden bg-black/35", isElementMuted({ element }) && "opacity-40")}
+			style={{ height: VIDEO_WAVEFORM_STRIP_PX }}
+		>
+			<AudioWaveform
+				sourceKey={buildWaveformSourceKey({ kind: "media", id: element.mediaId })}
+				sourceFile={mediaAsset.file}
+				audioUrl={mediaAsset.url}
+				gainSamples={gainSamples}
+				pixelsPerSecond={pixelsPerSecond}
+				timelineLeft={timelineLeft}
+				clipDurationSec={element.duration / TICKS_PER_SECOND}
+				retime={element.retime}
+				sourceStartSec={element.trimStart / TICKS_PER_SECOND}
+				color={TIMELINE_TRACK_THEME.audio.waveformColor}
 			/>
 		</div>
 	);
