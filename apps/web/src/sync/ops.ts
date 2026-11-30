@@ -1,0 +1,380 @@
+// Small, serializable timeline changes: what every edit of the scenes is made of. A change carries the
+// value it replaces (`from`), so whoever applies it can tell a conflict (someone changed that value
+// meanwhile) from a change that merges. `diffScenes(before, after)` turns any edit into ops;
+// `applyOps(before, ops)` gives `after` back exactly. Edits, sync between tabs, the edit log and agent
+// tools can then share one vocabulary.
+import type { TScene, TimelineElement, TimelineTrack } from "@/timeline/types";
+
+export type TrackGroup = "overlay" | "main" | "audio";
+
+export type SceneOp =
+	| { op: "scene.add"; scene: TScene }
+	| { op: "scene.remove"; sceneId: string; scene: TScene }
+	| { op: "scene.set"; sceneId: string; field: string; from: unknown; to: unknown }
+	| { op: "scenes.order"; from: string[]; to: string[] };
+
+export type TrackOp =
+	| { op: "track.add"; sceneId: string; group: TrackGroup; track: TimelineTrack }
+	| { op: "track.remove"; sceneId: string; group: TrackGroup; trackId: string; track: TimelineTrack }
+	| { op: "track.set"; sceneId: string; trackId: string; field: string; from: unknown; to: unknown }
+	| { op: "tracks.order"; sceneId: string; group: TrackGroup; from: string[]; to: string[] };
+
+export type ElementOp =
+	| { op: "element.add"; sceneId: string; trackId: string; element: TimelineElement }
+	| { op: "element.remove"; sceneId: string; trackId: string; elementId: string; element: TimelineElement }
+	/** `field` is a key of the element, or `params.<key>` for one of its params. */
+	| { op: "element.set"; sceneId: string; trackId: string; elementId: string; field: string; from: unknown; to: unknown }
+	| { op: "element.move"; sceneId: string; elementId: string; fromTrackId: string; toTrackId: string }
+	| { op: "elements.order"; sceneId: string; trackId: string; from: string[]; to: string[] };
+
+export type TimelineOp = SceneOp | TrackOp | ElementOp;
+
+/** An op that could not apply as written: the value it replaces changed, or what it names is gone. */
+export type OpConflict = { op: TimelineOp; reason: string };
+
+// ---------------------------------------------------------------------------------------------
+// Equality of stored values: JSON-like data, Dates by time, anything else (an AudioBuffer) by identity.
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	if (value === null || typeof value !== "object") return false;
+	const proto = Object.getPrototypeOf(value);
+	return proto === Object.prototype || proto === null;
+}
+
+export function sameValue(a: unknown, b: unknown): boolean {
+	if (a === b) return true;
+	if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
+	if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, i) => sameValue(item, b[i]));
+	if (isPlainObject(a) && isPlainObject(b)) {
+		const keys = Object.keys(a).filter((key) => a[key] !== undefined);
+		const otherKeys = Object.keys(b).filter((key) => b[key] !== undefined);
+		return keys.length === otherKeys.length && keys.every((key) => sameValue(a[key], b[key]));
+	}
+	return typeof a === "number" && typeof b === "number" && Number.isNaN(a) && Number.isNaN(b);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Diff
+
+const groupTracks = (scene: TScene, group: TrackGroup): TimelineTrack[] =>
+	group === "main" ? [scene.tracks.main] : scene.tracks[group];
+const GROUPS: TrackGroup[] = ["overlay", "main", "audio"];
+
+function allTracks(scene: TScene): { group: TrackGroup; track: TimelineTrack }[] {
+	return GROUPS.flatMap((group) => groupTracks(scene, group).map((track) => ({ group, track })));
+}
+
+const keysOf = (...objects: object[]) => [...new Set(objects.flatMap((object) => Object.keys(object)))];
+
+function elementSets(sceneId: string, trackId: string, before: TimelineElement, after: TimelineElement): ElementOp[] {
+	if (before === after) return [];
+	const ops: ElementOp[] = [];
+	const from = before as unknown as Record<string, unknown>;
+	const to = after as unknown as Record<string, unknown>;
+	for (const key of keysOf(from, to)) {
+		if (key === "id") continue;
+		if (key === "params" && isPlainObject(from.params) && isPlainObject(to.params)) {
+			const fromParams = from.params;
+			const toParams = to.params;
+			if (fromParams === toParams) continue;
+			for (const param of keysOf(fromParams, toParams)) {
+				if (!sameValue(fromParams[param], toParams[param])) {
+					ops.push({ op: "element.set", sceneId, trackId, elementId: after.id, field: `params.${param}`, from: fromParams[param], to: toParams[param] });
+				}
+			}
+			continue;
+		}
+		if (!sameValue(from[key], to[key])) ops.push({ op: "element.set", sceneId, trackId, elementId: after.id, field: key, from: from[key], to: to[key] });
+	}
+	return ops;
+}
+
+function trackSets(sceneId: string, before: TimelineTrack, after: TimelineTrack): TrackOp[] {
+	const from = before as unknown as Record<string, unknown>;
+	const to = after as unknown as Record<string, unknown>;
+	return keysOf(from, to)
+		.filter((key) => key !== "id" && key !== "elements" && !sameValue(from[key], to[key]))
+		.map((key) => ({ op: "track.set", sceneId, trackId: after.id, field: key, from: from[key], to: to[key] }));
+}
+
+function sameOrder(a: string[], b: string[]) {
+	return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
+function sceneSets(before: TScene, after: TScene, skip: string[]): SceneOp[] {
+	const from = before as unknown as Record<string, unknown>;
+	const to = after as unknown as Record<string, unknown>;
+	return keysOf(from, to)
+		.filter((key) => key !== "id" && !skip.includes(key) && !sameValue(from[key], to[key]))
+		.map((key) => ({ op: "scene.set", sceneId: after.id, field: key, from: from[key], to: to[key] }));
+}
+
+/** Ops for one scene that exists before and after. */
+function diffScene(before: TScene, after: TScene): TimelineOp[] {
+	const sceneId = after.id;
+	if (before === after) return [];
+	const beforeTracks = new Map(allTracks(before).map((entry) => [entry.track.id, entry]));
+	const afterTracks = new Map(allTracks(after).map((entry) => [entry.track.id, entry]));
+	// A track that changes group, or a replaced main track, is rare: the scene's tracks are set whole.
+	const regrouped = [...afterTracks.values()].some(({ group, track }) => beforeTracks.has(track.id) && beforeTracks.get(track.id)!.group !== group);
+	if (regrouped || before.tracks.main.id !== after.tracks.main.id) return sceneSets(before, after, []);
+
+	const ops: TimelineOp[] = [];
+	const kept = (id: string) => beforeTracks.has(id) && afterTracks.has(id);
+	// Where each element is after, among kept tracks.
+	const keptHome = new Map<string, string>();
+	for (const { track } of afterTracks.values()) if (kept(track.id)) for (const element of track.elements) keptHome.set(element.id, track.id);
+	const beforeElement = new Map<string, { trackId: string; element: TimelineElement }>();
+	for (const { track } of beforeTracks.values()) for (const element of track.elements) beforeElement.set(element.id, { trackId: track.id, element });
+	// The element order of each kept track as the ops leave it, followed in the order the ops are emitted.
+	const order = new Map<string, string[]>();
+	for (const { track } of beforeTracks.values()) if (kept(track.id)) order.set(track.id, track.elements.map((element) => element.id));
+
+	// 1. New tracks, with their elements (an element moved into a new track leaves its old one below).
+	for (const { group, track } of afterTracks.values()) if (!kept(track.id)) ops.push({ op: "track.add", sceneId, group, track });
+
+	// 2. Elements that leave a track: moved to another kept track, or gone from the kept tracks
+	//    (deleted, or carried by a new track). A track that goes away drops what is left with itself.
+	for (const { track } of beforeTracks.values()) {
+		for (const element of track.elements) {
+			const home = keptHome.get(element.id);
+			if (home === track.id) continue;
+			if (kept(track.id)) order.set(track.id, order.get(track.id)!.filter((id) => id !== element.id));
+			if (home !== undefined) {
+				ops.push({ op: "element.move", sceneId, elementId: element.id, fromTrackId: track.id, toTrackId: home });
+				order.get(home)!.push(element.id);
+			} else if (kept(track.id)) {
+				ops.push({ op: "element.remove", sceneId, trackId: track.id, elementId: element.id, element });
+			}
+		}
+	}
+
+	// 3. Elements of kept tracks: changed fields, new elements, and the order.
+	for (const { track } of afterTracks.values()) {
+		if (!kept(track.id)) continue;
+		const ids = order.get(track.id)!;
+		for (const element of track.elements) {
+			const was = beforeElement.get(element.id);
+			if (was) {
+				ops.push(...elementSets(sceneId, track.id, was.element, element));
+				continue;
+			}
+			ops.push({ op: "element.add", sceneId, trackId: track.id, element });
+			ids.push(element.id);
+		}
+		const wanted = track.elements.map((element) => element.id);
+		if (!sameOrder(ids, wanted)) ops.push({ op: "elements.order", sceneId, trackId: track.id, from: [...ids], to: wanted });
+	}
+
+	// 4. Tracks that go away, with what is left in them.
+	for (const { group, track } of beforeTracks.values()) {
+		if (kept(track.id)) continue;
+		const left = track.elements.filter((element) => !keptHome.has(element.id));
+		ops.push({ op: "track.remove", sceneId, group, trackId: track.id, track: left.length === track.elements.length ? track : { ...track, elements: left } as TimelineTrack });
+	}
+
+	// 5. Track settings and order.
+	for (const { track } of afterTracks.values()) if (kept(track.id)) ops.push(...trackSets(sceneId, beforeTracks.get(track.id)!.track, track));
+	for (const group of ["overlay", "audio"] as const) {
+		const ids = [...before.tracks[group].map((track) => track.id).filter(kept), ...after.tracks[group].map((track) => track.id).filter((id) => !kept(id))];
+		const wanted = after.tracks[group].map((track) => track.id);
+		if (!sameOrder(ids, wanted)) ops.push({ op: "tracks.order", sceneId, group, from: ids, to: wanted });
+	}
+
+	// 6. Scene fields (name, bookmarks, ...).
+	ops.push(...sceneSets(before, after, ["tracks"]));
+	return ops;
+}
+
+/** The ops that turn `before` into `after`. */
+export function diffScenes(before: TScene[], after: TScene[]): TimelineOp[] {
+	if (before === after) return [];
+	const ops: TimelineOp[] = [];
+	const old = new Map(before.map((scene) => [scene.id, scene]));
+	const next = new Map(after.map((scene) => [scene.id, scene]));
+	for (const scene of after) if (!old.has(scene.id)) ops.push({ op: "scene.add", scene });
+	for (const scene of after) {
+		const prev = old.get(scene.id);
+		if (prev) ops.push(...diffScene(prev, scene));
+	}
+	for (const scene of before) if (!next.has(scene.id)) ops.push({ op: "scene.remove", sceneId: scene.id, scene });
+	const ids = [...before.filter((scene) => next.has(scene.id)).map((scene) => scene.id), ...after.filter((scene) => !old.has(scene.id)).map((scene) => scene.id)];
+	const wanted = after.map((scene) => scene.id);
+	if (!sameOrder(ids, wanted)) ops.push({ op: "scenes.order", from: ids, to: wanted });
+	return ops;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Apply
+
+/** Puts `ids` in the order of `wanted`; ids `wanted` does not know keep their place at the end. */
+function reorder<T extends { id: string }>(items: T[], wanted: string[]): T[] {
+	const byId = new Map(items.map((item) => [item.id, item]));
+	const known = wanted.filter((id) => byId.has(id)).map((id) => byId.get(id)!);
+	const rest = items.filter((item) => !wanted.includes(item.id));
+	return [...known, ...rest];
+}
+
+function setGroup(scene: TScene, group: TrackGroup, tracks: TimelineTrack[]): TScene {
+	if (group === "main") return { ...scene, tracks: { ...scene.tracks, main: tracks[0] as TScene["tracks"]["main"] } };
+	return { ...scene, tracks: { ...scene.tracks, [group]: tracks } } as TScene;
+}
+
+function findTrack(scene: TScene, trackId: string): { group: TrackGroup; index: number; track: TimelineTrack } | null {
+	for (const group of GROUPS) {
+		const tracks = groupTracks(scene, group);
+		const index = tracks.findIndex((track) => track.id === trackId);
+		if (index >= 0) return { group, index, track: tracks[index] };
+	}
+	return null;
+}
+
+function replaceTrack(scene: TScene, trackId: string, change: (track: TimelineTrack) => TimelineTrack): TScene {
+	const found = findTrack(scene, trackId)!;
+	const tracks = [...groupTracks(scene, found.group)];
+	tracks[found.index] = change(found.track);
+	return setGroup(scene, found.group, tracks);
+}
+
+function withElements(track: TimelineTrack, elements: TimelineElement[]): TimelineTrack {
+	return { ...track, elements } as TimelineTrack;
+}
+
+function setField(target: Record<string, unknown>, field: string, value: unknown): Record<string, unknown> {
+	const next = { ...target };
+	if (value === undefined) delete next[field];
+	else next[field] = value;
+	return next;
+}
+
+/**
+ * Applies ops in order. With `check` (the default), an op whose `from` no longer matches, or whose
+ * scene, track or element is missing (or already there, for an add), is skipped and reported.
+ */
+export function applyOps(scenes: TScene[], ops: TimelineOp[], { check = true }: { check?: boolean } = {}): { scenes: TScene[]; conflicts: OpConflict[] } {
+	let result = scenes;
+	const conflicts: OpConflict[] = [];
+	const conflict = (op: TimelineOp, reason: string) => conflicts.push({ op, reason });
+	const sceneIndex = (id: string) => result.findIndex((scene) => scene.id === id);
+	const updateScene = (id: string, change: (scene: TScene) => TScene) => {
+		const index = sceneIndex(id);
+		result = result.with(index, change(result[index]));
+	};
+
+	for (const op of ops) {
+		if (op.op === "scene.add") {
+			if (sceneIndex(op.scene.id) >= 0) { conflict(op, "scene exists"); continue; }
+			result = [...result, op.scene];
+			continue;
+		}
+		if (op.op === "scenes.order") {
+			result = reorder(result, op.to);
+			continue;
+		}
+		const sceneId = op.sceneId;
+		const index = sceneIndex(sceneId);
+		if (index < 0) { conflict(op, "no such scene"); continue; }
+		const scene = result[index];
+		switch (op.op) {
+			case "scene.remove":
+				result = result.filter((entry) => entry.id !== sceneId);
+				break;
+			case "scene.set": {
+				const current = (scene as unknown as Record<string, unknown>)[op.field];
+				if (check && !sameValue(current, op.from)) { conflict(op, `scene ${op.field} changed`); break; }
+				result = result.with(index, setField(scene as unknown as Record<string, unknown>, op.field, op.to) as unknown as TScene);
+				break;
+			}
+			case "track.add": {
+				if (findTrack(scene, op.track.id)) { conflict(op, "track exists"); break; }
+				if (op.group === "main") { conflict(op, "the main track is not added"); break; }
+				updateScene(sceneId, (entry) => setGroup(entry, op.group, [...groupTracks(entry, op.group), op.track]));
+				break;
+			}
+			case "track.remove": {
+				const found = findTrack(scene, op.trackId);
+				if (!found) { conflict(op, "no such track"); break; }
+				if (found.group === "main") { conflict(op, "the main track is not removed"); break; }
+				updateScene(sceneId, (entry) => setGroup(entry, found.group, groupTracks(entry, found.group).filter((track) => track.id !== op.trackId)));
+				break;
+			}
+			case "track.set": {
+				const found = findTrack(scene, op.trackId);
+				if (!found) { conflict(op, "no such track"); break; }
+				const current = (found.track as unknown as Record<string, unknown>)[op.field];
+				if (check && !sameValue(current, op.from)) { conflict(op, `track ${op.field} changed`); break; }
+				updateScene(sceneId, (entry) => replaceTrack(entry, op.trackId, (track) => setField(track as unknown as Record<string, unknown>, op.field, op.to) as unknown as TimelineTrack));
+				break;
+			}
+			case "tracks.order":
+				if (op.group !== "main") updateScene(sceneId, (entry) => setGroup(entry, op.group, reorder(groupTracks(entry, op.group), op.to)));
+				break;
+			case "element.add": {
+				const found = findTrack(scene, op.trackId);
+				if (!found) { conflict(op, "no such track"); break; }
+				if (found.track.elements.some((element) => element.id === op.element.id)) { conflict(op, "element exists"); break; }
+				updateScene(sceneId, (entry) => replaceTrack(entry, op.trackId, (track) => withElements(track, [...track.elements, op.element])));
+				break;
+			}
+			case "element.remove": {
+				const found = findTrack(scene, op.trackId);
+				if (!found?.track.elements.some((element) => element.id === op.elementId)) { conflict(op, "no such element"); break; }
+				updateScene(sceneId, (entry) => replaceTrack(entry, op.trackId, (track) => withElements(track, track.elements.filter((element) => element.id !== op.elementId))));
+				break;
+			}
+			case "element.set": {
+				const found = findTrack(scene, op.trackId);
+				const element = found?.track.elements.find((entry) => entry.id === op.elementId);
+				if (!element) { conflict(op, "no such element"); break; }
+				const record = element as unknown as Record<string, unknown>;
+				const isParam = op.field.startsWith("params.");
+				const params = (record.params ?? {}) as Record<string, unknown>;
+				const current = isParam ? params[op.field.slice(7)] : record[op.field];
+				if (check && !sameValue(current, op.from)) { conflict(op, `element ${op.field} changed`); break; }
+				const next = isParam
+					? { ...record, params: setField(params, op.field.slice(7), op.to) }
+					: setField(record, op.field, op.to);
+				updateScene(sceneId, (entry) => replaceTrack(entry, op.trackId, (track) =>
+					withElements(track, track.elements.map((item) => (item.id === op.elementId ? next as unknown as TimelineElement : item)))));
+				break;
+			}
+			case "element.move": {
+				const from = findTrack(scene, op.fromTrackId);
+				const to = findTrack(scene, op.toTrackId);
+				const element = from?.track.elements.find((entry) => entry.id === op.elementId);
+				if (!element || !to) { conflict(op, !element ? "no such element" : "no such track"); break; }
+				if (to.track.elements.some((entry) => entry.id === op.elementId)) { conflict(op, "element exists"); break; }
+				updateScene(sceneId, (entry) => replaceTrack(
+					replaceTrack(entry, op.fromTrackId, (track) => withElements(track, track.elements.filter((item) => item.id !== op.elementId))),
+					op.toTrackId, (track) => withElements(track, [...track.elements, element])));
+				break;
+			}
+			case "elements.order": {
+				const found = findTrack(scene, op.trackId);
+				if (!found) { conflict(op, "no such track"); break; }
+				updateScene(sceneId, (entry) => replaceTrack(entry, op.trackId, (track) => withElements(track, reorder<TimelineElement>(track.elements, op.to))));
+				break;
+			}
+		}
+	}
+	return { scenes: result, conflicts };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sending ops: JSON, with Dates kept as Dates (scene times) and strings that look like dates left alone.
+
+/** Ops as JSON text. */
+export function encodeOps(ops: TimelineOp[]): string {
+	return JSON.stringify(ops, function (this: Record<string, unknown>, key, value) {
+		const raw = this[key];
+		return raw instanceof Date ? { $date: raw.toISOString() } : value;
+	});
+}
+
+/** Ops from `encodeOps` text. */
+export function decodeOps(text: string): TimelineOp[] {
+	return JSON.parse(text, (_key, value) => {
+		if (isPlainObject(value) && typeof value.$date === "string" && Object.keys(value).length === 1) return new Date(value.$date);
+		return value;
+	}) as TimelineOp[];
+}
