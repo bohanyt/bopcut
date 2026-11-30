@@ -1,0 +1,180 @@
+// The server's side of live sync: per project, a numbered log of the timeline ops it accepted, the
+// project file kept as their result, and the tabs listening for new ones. Ops are checked against
+// the stored timeline (`applyOps`): one whose `from` value changed meanwhile is refused, the rest of
+// its batch still applies. A whole-project save from elsewhere (an older tab, a bundle import) starts
+// the numbering over with a reset, so listeners reload instead of applying ops to the wrong base.
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { projectDir, readJson, revision, withProjectLock } from "@/services/storage/server/files";
+import { projectFile, writeProject } from "@/services/storage/server/projects";
+import type { SerializedProject } from "@/services/storage/types";
+import type { TScene } from "@/timeline/types";
+import { getProjectDurationFromScenes } from "@/timeline/scenes";
+import { applyOps, decodeSyncJson, encodeSyncJson, isSyncedOp, type TimelineOp } from "./ops";
+import { scenesFromStored, scenesToStored } from "./stored-scenes";
+
+/** One accepted batch, or a reset (the project file was replaced, so earlier ops no longer apply). */
+export type SyncEvent =
+	| { seq: number; at: string; tab: string; ops: TimelineOp[] }
+	| { seq: number; at: string; reset: true };
+
+/** A refused op of a batch: its index, why, and the stored value it would have replaced. */
+export type RefusedOp = { index: number; reason: string; current?: unknown };
+
+/** `logged`: events in the log file, so it is trimmed without reading it on every append. */
+type State = { seq: number; revision: string; scenes: TScene[]; logged: number };
+
+/** At most this many events are kept; a tab behind the oldest one reloads the project. */
+export const MAX_LOG_EVENTS = 2000;
+
+const states = new Map<string, State>();
+const listeners = new Map<string, Set<(event: SyncEvent) => void>>();
+
+const logFile = (id: string) => path.join(projectDir(id), "ops.jsonl");
+const headFile = (id: string) => path.join(projectDir(id), "ops-head.json");
+
+async function readLog(id: string): Promise<SyncEvent[]> {
+	let text: string;
+	try {
+		text = await fs.readFile(logFile(id), "utf8");
+	} catch {
+		return [];
+	}
+	return text.split("\n").filter(Boolean).flatMap((line) => {
+		try {
+			return [decodeSyncJson<SyncEvent>(line)];
+		} catch {
+			return [];
+		}
+	});
+}
+
+const line = (event: SyncEvent) => `${encodeSyncJson(event)}\n`;
+
+async function appendEvent(id: string, state: State, event: SyncEvent): Promise<void> {
+	await fs.appendFile(logFile(id), line(event));
+	state.logged += 1;
+	if (state.logged > MAX_LOG_EVENTS * 1.5) {
+		const kept = (await readLog(id)).slice(-MAX_LOG_EVENTS);
+		await fs.writeFile(logFile(id), kept.map(line).join(""));
+		state.logged = kept.length;
+	}
+	for (const listener of listeners.get(id) ?? []) listener(event);
+}
+
+const now = () => new Date().toISOString();
+
+/** The stored project and its sync state; a project file replaced since the last op starts a reset. Under the lock. */
+async function load(id: string): Promise<{ project: SerializedProject; state: State } | null> {
+	const project: SerializedProject | null = await readJson(projectFile(id));
+	if (!project) {
+		states.delete(id);
+		return null;
+	}
+	const stored = revision(project);
+	let state = states.get(id);
+	if (!state) {
+		const events = await readLog(id);
+		state = { seq: events.at(-1)?.seq ?? 0, revision: stored, scenes: scenesFromStored(project.scenes), logged: events.length };
+		states.set(id, state);
+		// Logged ops that no longer lead to this file (a whole-project save came after them): a reset.
+		if (events.length && (await readJson(headFile(id)))?.revision !== stored) {
+			state.seq += 1;
+			await appendEvent(id, state, { seq: state.seq, at: now(), reset: true });
+			await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: stored }));
+		}
+	} else if (state.revision !== stored) {
+		state.seq += 1;
+		state.revision = stored;
+		state.scenes = scenesFromStored(project.scenes);
+		await appendEvent(id, state, { seq: state.seq, at: now(), reset: true });
+		await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: stored }));
+	}
+	return { project, state };
+}
+
+/** The number of the last event of the project (0 when it has none), for a tab that opens it. */
+export async function syncHead(id: string): Promise<number | null> {
+	return withProjectLock(id, async () => (await load(id))?.state.seq ?? null);
+}
+
+/**
+ * Applies a tab's ops to the stored timeline. The accepted ones are written to the project file,
+ * logged under the next number, and sent to every listener of the project (the sender included).
+ */
+export async function postOps(id: string, { tab, ops }: { tab: string; ops: TimelineOp[] }): Promise<{ seq: number; refused: RefusedOp[] } | null> {
+	return withProjectLock(id, async () => {
+		const loaded = await load(id);
+		if (!loaded) return null;
+		const { project, state } = loaded;
+		const refused: RefusedOp[] = [];
+		const accepted: TimelineOp[] = [];
+		let scenes = state.scenes;
+		ops.forEach((op, index) => {
+			if (!isSyncedOp(op)) return;
+			const result = applyOps(scenes, [op]);
+			if (result.conflicts.length) {
+				refused.push({ index, reason: result.conflicts[0].reason, current: currentValue(scenes, op) });
+				return;
+			}
+			scenes = result.scenes;
+			accepted.push(op);
+		});
+		if (!accepted.length) return { seq: state.seq, refused };
+		const value: SerializedProject = {
+			...project,
+			scenes: scenesToStored(scenes),
+			metadata: { ...project.metadata, duration: getProjectDurationFromScenes({ scenes }), updatedAt: now() },
+		};
+		state.revision = await writeProject(id, value, project);
+		state.scenes = scenes;
+		state.seq += 1;
+		await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: state.revision }));
+		await appendEvent(id, state, { seq: state.seq, at: now(), tab, ops: accepted });
+		return { seq: state.seq, refused };
+	});
+}
+
+/** What a refused `set` would have replaced, so the tab can show the stored value again. */
+function currentValue(scenes: TScene[], op: TimelineOp): unknown {
+	if (op.op !== "element.set" && op.op !== "track.set" && op.op !== "scene.set") return undefined;
+	const scene = scenes.find((entry) => entry.id === op.sceneId);
+	if (!scene) return undefined;
+	if (op.op === "scene.set") return (scene as unknown as Record<string, unknown>)[op.field];
+	const track = [...scene.tracks.overlay, scene.tracks.main, ...scene.tracks.audio].find((entry) => entry.id === op.trackId);
+	if (!track) return undefined;
+	if (op.op === "track.set") return (track as unknown as Record<string, unknown>)[op.field];
+	const element = (track.elements as unknown as Record<string, unknown>[]).find((entry) => entry.id === op.elementId);
+	if (!element) return undefined;
+	return op.field.startsWith("params.") ? (element.params as Record<string, unknown> | undefined)?.[op.field.slice(7)] : element[op.field];
+}
+
+/** Events after `after`; null when the log no longer reaches back that far (the tab reloads instead). */
+export async function eventsAfter(id: string, after: number): Promise<SyncEvent[] | null> {
+	return withProjectLock(id, async () => {
+		const loaded = await load(id);
+		if (!loaded) return null;
+		if (after >= loaded.state.seq) return [];
+		const events = await readLog(id);
+		const first = events[0]?.seq;
+		if (first === undefined || first > after + 1) return null;
+		return events.filter((event) => event.seq > after);
+	});
+}
+
+/** Calls `listener` with each new event of the project until the returned function is called. */
+export function listen(id: string, listener: (event: SyncEvent) => void): () => void {
+	let set = listeners.get(id);
+	if (!set) listeners.set(id, set = new Set());
+	set.add(listener);
+	return () => {
+		set.delete(listener);
+		if (!set.size) listeners.delete(id);
+	};
+}
+
+/** For tests: forget cached projects and listeners. */
+export function resetSyncStates() {
+	states.clear();
+	listeners.clear();
+}

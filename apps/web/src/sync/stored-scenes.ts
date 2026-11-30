@@ -1,0 +1,86 @@
+// Scenes as the editor holds them and as a project file stores them: Dates as ISO text, no decoded
+// audio buffers, and bookmarks and human-edit marks normalized on the way in. Shared by the storage
+// service (editor) and the server's op log, so both read and write the same shape.
+import { normalizeTrackHumanFields } from "@/timeline/human-fields";
+import { normalizeBookmarkBox } from "@/timeline/bookmarks/area";
+import type { Bookmark, SceneTracks, TScene } from "@/timeline";
+import type { SerializedScene } from "@/services/storage/types";
+import { roundMediaTime } from "@/wasm";
+
+export function normalizeBookmarks({ raw }: { raw: unknown }): Bookmark[] {
+	if (!Array.isArray(raw)) return [];
+	return raw
+		.map((item): Bookmark | null => {
+			if (typeof item === "number") {
+				return { time: roundMediaTime({ time: item }) };
+			}
+			const obj = item as Record<string, unknown>;
+			if (
+				typeof obj !== "object" ||
+				obj === null ||
+				typeof obj.time !== "number"
+			) {
+				return null;
+			}
+			const box = normalizeBookmarkBox(obj.box);
+			return {
+				time: roundMediaTime({ time: obj.time }),
+				...(box && { box }),
+				...(typeof obj.id === "string" && { id: obj.id }),
+				...((obj.author === "user" || obj.author === "agent") && { author: obj.author }),
+				...(typeof obj.resolved === "boolean" && { resolved: obj.resolved }),
+				...(typeof obj.createdAt === "string" && { createdAt: obj.createdAt }),
+				...(Array.isArray(obj.replies) && { replies: obj.replies.filter((r): r is NonNullable<Bookmark["replies"]>[number] => !!r && typeof r.id === "string" && typeof r.text === "string" && (r.author === "user" || r.author === "agent") && typeof r.createdAt === "string") }),
+				...(Array.isArray(obj.elementIds) && { elementIds: obj.elementIds.filter((id): id is string => typeof id === "string") }),
+				...(typeof obj.note === "string" && { note: obj.note }),
+				...(typeof obj.color === "string" && { color: obj.color }),
+				...(typeof obj.duration === "number" && {
+					duration: roundMediaTime({ time: obj.duration }),
+				}),
+			};
+		})
+		.filter((b): b is Bookmark => b !== null);
+}
+
+/** Library sounds keep their decoded audio in memory only. */
+export function stripAudioBuffers(tracks: SceneTracks): SceneTracks {
+	return {
+		...tracks,
+		audio: tracks.audio.map((track) => ({
+			...track,
+			elements: track.elements.map((element) => {
+				if (element.type !== "audio") return element;
+				const { buffer: _buffer, ...rest } = element;
+				return rest;
+			}),
+		})),
+	};
+}
+
+export function scenesFromStored(stored: SerializedScene[] | undefined): TScene[] {
+	return stored?.map((scene) => ({
+		id: scene.id,
+		name: scene.name,
+		isMain: scene.isMain,
+		...(scene.kind && { kind: scene.kind }),
+		...(scene.compoundOrigin && { compoundOrigin: scene.compoundOrigin }),
+		tracks: normalizeTrackHumanFields(scene.tracks),
+		bookmarks: normalizeBookmarks({ raw: scene.bookmarks }),
+		createdAt: new Date(scene.createdAt),
+		updatedAt: new Date(scene.updatedAt),
+	})) ?? [];
+}
+
+export function scenesToStored(scenes: TScene[]): SerializedScene[] {
+	return scenes.map((scene) => ({
+		id: scene.id,
+		name: scene.name,
+		isMain: scene.isMain,
+		...(scene.kind && { kind: scene.kind }),
+		...(scene.compoundOrigin && { compoundOrigin: scene.compoundOrigin }),
+		tracks: stripAudioBuffers(scene.tracks),
+		bookmarks: scene.bookmarks,
+		createdAt: scene.createdAt.toISOString(),
+		updatedAt: scene.updatedAt.toISOString(),
+	}));
+}
