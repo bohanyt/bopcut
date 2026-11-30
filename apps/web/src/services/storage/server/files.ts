@@ -139,7 +139,8 @@ async function removeRepairedThumbnail(projectId: string, mediaId: string) {
 }
 
 // One queue per project keeps revision checks and renames ordered.
-const locks = new Map<string, Promise<void>>();
+// One per server process, shared by every route handler (each can load its own copy of this module).
+const locks: Map<string, Promise<void>> = ((globalThis as { __bopcutProjectLocks?: Map<string, Promise<void>> }).__bopcutProjectLocks ??= new Map());
 export async function withProjectLock<T>(
 	id: string,
 	action: () => Promise<T>,

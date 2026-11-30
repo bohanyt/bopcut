@@ -41,8 +41,13 @@ function remember(state: State) {
 	while (state.history.size > MAX_HISTORY) state.history.delete(state.history.keys().next().value as number);
 }
 
-const states = new Map<string, State>();
-const listeners = new Map<string, Set<(event: SyncEvent) => void>>();
+// One per server process: route handlers can each get their own copy of this module (the storage
+// route merges saves, the sync route streams events), and they must share the projects' state.
+const shared = ((globalThis as { __bopcutSync?: { states: Map<string, State>; listeners: Map<string, Set<(event: SyncEvent) => void>> } }).__bopcutSync ??= {
+	states: new Map(),
+	listeners: new Map(),
+});
+const { states, listeners } = shared;
 
 const logFile = (id: string) => path.join(projectDir(id), "ops.jsonl");
 const headFile = (id: string) => path.join(projectDir(id), "ops-head.json");
