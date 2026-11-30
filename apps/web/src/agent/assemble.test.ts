@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -103,4 +103,35 @@ test("the command finds each line's take, writes a draft the editor applies, and
 
 test("a script or plan outside AGENT_FILES_ROOT is refused", async () => {
 	await expect(assembleCommand({ script: "../elsewhere.txt" }, root, root)).rejects.toThrow("AGENT_FILES_ROOT");
+});
+
+test("lines that are spans of one long take read its words and length once, and send its words once", async () => {
+	await fs.mkdir(path.join(root, "voice"));
+	await fs.writeFile(path.join(root, "naskah.txt"), "A01. Satu dua.\nA02. Tiga empat.\nA03. Lima enam.\nA04. Tujuh.");
+	await fs.writeFile(path.join(root, "voice", "take.wav"), wav(10));
+	const words = ["satu", "dua", "tiga", "empat", "lima", "enam", "tujuh"].map((text, i) => ({ text, start: i + 0.1, end: i + 0.6 }));
+	await fs.writeFile(path.join(root, "voice", "take.wav.words.json"), JSON.stringify(words));
+	const span = (start: number, end?: number) => ({ voice: { path: "voice/take.wav", start, ...(end !== undefined && { end }) } });
+	// Three spans give their end; the last runs to the end of the take, so its length is read once.
+	await fs.writeFile(path.join(root, "plan.json"), JSON.stringify({ A01: span(0, 2), A02: span(2, 4), A03: span(4, 6), A04: span(6) }));
+	const reads = spyOn(fs, "readFile");
+	const opens = spyOn(fs, "open");
+	try {
+		const summary = await assembleCommand({ script: "naskah.txt", plan: "plan.json", name: "take" }, root, root);
+		expect(summary).toMatchObject({ voiced: 4, missing: [] });
+		const named = (calls: unknown[][], end: string) => calls.filter(([file]) => String(file).endsWith(end)).length;
+		expect(named(reads.mock.calls, "take.wav.words.json")).toBe(1);
+		expect(named(opens.mock.calls, "take.wav")).toBe(1);
+	} finally {
+		reads.mockRestore();
+		opens.mockRestore();
+	}
+	const draft = JSON.parse(await fs.readFile(path.join(root, "assemble", "take.draft.json"), "utf8"));
+	type Op = { element: { agent_id: string; trimStart?: number; duration: number; asset?: { words?: unknown[] }; caption?: { text: string; words?: { text: string; start: number; end: number }[] } } };
+	const element = (id: string) => (draft.ops as Op[]).find((op) => op.element.agent_id === id)!.element;
+	// The take's words go with its first reference only; each line keeps its trim and its caption words.
+	expect(["vo-A01", "vo-A02", "vo-A03", "vo-A04"].map((id) => element(id).asset?.words?.length ?? 0)).toEqual([7, 0, 0, 0]);
+	expect(["vo-A01", "vo-A02", "vo-A03", "vo-A04"].map((id) => [element(id).trimStart, element(id).duration])).toEqual([[0, 2], [2, 2], [4, 2], [6, 4]]);
+	expect(element("cap-A02").caption).toEqual({ text: "tiga empat", words: [{ text: "tiga", start: 0.1, end: 0.6 }, { text: "empat", start: 1.1, end: 1.6 }] });
+	expect(element("cap-A04").caption?.text).toBe("tujuh");
 });

@@ -63,6 +63,14 @@ export async function assembleCommand(input: AssembleInput, filesRoot: string, w
 
 	const voices = new Map<string, LineVoice>();
 	const folder = input.voices ?? "voice";
+	// Many lines can be spans of one long take: each file's words and length are read once per run.
+	const wordsOf = new Map<string, Promise<VoiceWord[] | undefined>>();
+	const lengthOf = new Map<string, Promise<number | null>>();
+	const once = <T>(cache: Map<string, Promise<T>>, file: string, read: () => Promise<T>) => {
+		let value = cache.get(file);
+		if (!value) cache.set(file, value = read());
+		return value;
+	};
 	for (const { code } of lines) {
 		const given = plan[code]?.voice;
 		let file: string | null = null;
@@ -72,10 +80,10 @@ export async function assembleCommand(input: AssembleInput, filesRoot: string, w
 			if (file) break;
 		}
 		if (!file) continue;
-		const words = await readWords(file);
-		const whole = await fileDuration(file, words);
+		const words = await once(wordsOf, file, () => readWords(file));
 		const start = given?.start ?? 0;
-		const end = given?.end ?? whole;
+		// A span that gives its end needs no look at the file's length.
+		const end = given?.end ?? await once(lengthOf, file, () => fileDuration(file, words));
 		if (end === null || !(end > start)) continue;
 		voices.set(code, { path: relative(root, file), duration: end - start, start, words });
 	}

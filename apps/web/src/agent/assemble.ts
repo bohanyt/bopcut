@@ -89,6 +89,8 @@ export function assembleDraft({ lines, voices, plan = {}, options = {} }: {
 	const placed: { code: string; start: number; duration: number; visual: string }[] = [];
 	const missing: { code: string; reason: string }[] = [];
 	let time = options.start ?? 0;
+	/** Takes whose words went out already: the editor imports a file once, with the words of any reference. */
+	const sentWords = new Set<string>();
 	for (const [index, line] of lines.entries()) {
 		const voice = voices.get(line.code);
 		if (!voice || !(voice.duration > 0)) {
@@ -102,9 +104,11 @@ export function assembleDraft({ lines, voices, plan = {}, options = {} }: {
 			.filter((word) => word.end > trim && word.start < trim + duration && word.text.trim())
 			.map((word) => ({ text: word.text.trim(), start: round(Math.max(0, word.start - trim)), end: round(Math.min(duration, word.end - trim)) }))
 			.filter((word) => word.end > word.start);
+		const withWords = !!voice.words?.length && !sentWords.has(voice.path);
+		if (withWords) sentWords.add(voice.path);
 		ops.push({ op: "add", track: { name: names.voice, type: "audio" }, element: {
 			agent_id: `vo-${line.code}`, name: line.code, start, duration, trimStart: round(trim),
-			asset: { path: voice.path, type: "audio", name: line.code, ...(voice.words?.length && { words: voice.words }) },
+			asset: { path: voice.path, type: "audio", name: line.code, ...(withWords && { words: voice.words }) },
 		} });
 		// A caption of the words as spoken (their text must match the timings), else the script line.
 		const caption = spoken.length
