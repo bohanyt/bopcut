@@ -51,7 +51,7 @@ import { OcRippleIcon } from "@/components/icons";
 import { GraphEditorPopover } from "./graph-editor/popover";
 import { PopoverTrigger } from "@/components/ui/popover";
 import { useGraphEditorController } from "./graph-editor/use-controller";
-import { VoiceOverControl } from "@/recording/voice-over-control";
+import { ScriptToggle, VoiceOverControl } from "@/recording/voice-over-control";
 
 export function TimelineToolbar({
 	zoomLevel,
@@ -143,6 +143,7 @@ function ToolbarLeftSection() {
 	return (
 		<div className="flex items-center gap-1">
 			<VoiceOverControl />
+			<ScriptToggle />
 			<TooltipProvider delayDuration={500}>
 				{/* Visible buttons for touch screens, where there are no keyboard shortcuts. */}
 				<ToolbarButton

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { Circle, Mic, Square } from "lucide-react";
+import { Circle, Mic, ScrollText, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useEditor } from "@/editor/use-editor";
@@ -190,4 +190,23 @@ function Elapsed({ startedAt }: { startedAt: number }) {
 		return () => clearInterval(timer);
 	}, [startedAt]);
 	return <span ref={text} className="font-mono text-sm tabular-nums">00:00</span>;
+}
+
+/** The Script panel's toggle on the timeline toolbar, next to the microphone. */
+export function ScriptToggle() {
+	const { t } = useI18n();
+	const open = useScriptPanel((panel) => panel.open);
+	return (
+		<Button
+			variant={open ? "secondary" : "text"}
+			size="icon"
+			aria-pressed={open}
+			aria-label={t(open ? "script.hide" : "script.show")}
+			title={t(open ? "script.hide" : "script.show")}
+			data-script-toolbar-toggle
+			onClick={() => useScriptPanel.setState({ open: !open })}
+		>
+			<ScrollText />
+		</Button>
+	);
 }

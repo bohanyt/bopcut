@@ -8,7 +8,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
 const { LocaleProvider } = await import("@/i18n/provider");
-const { ScriptPanel, useScriptPanel, SCRIPT_REFRESH_MS } = await import("../script-panel");
+const { ScriptPanel, useScriptPanel } = await import("../script-panel");
 
 const dom = new Window();
 const globals = {
@@ -17,6 +17,7 @@ const globals = {
 	navigator: dom.navigator,
 	Node: dom.Node,
 	HTMLElement: dom.HTMLElement,
+	HTMLButtonElement: dom.HTMLButtonElement,
 	HTMLTextAreaElement: dom.HTMLTextAreaElement,
 	KeyboardEvent: dom.KeyboardEvent,
 	IS_REACT_ACT_ENVIRONMENT: true,
@@ -46,8 +47,10 @@ afterEach(async () => {
 /** The panel with the server answered in the test: the script text, then 304s until it changes. */
 async function show(script: { text: string | null }, saved: string[] = []) {
 	let version = 1;
+	const reads = { count: 0 };
 	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		const href = String(input);
+		if (init?.method !== "POST") reads.count++;
 		expect(href).toBe("/api/agent/script?projectId=p1");
 		if (init?.method === "POST") {
 			saved.push(String(init.body));
@@ -60,12 +63,14 @@ async function show(script: { text: string | null }, saved: string[] = []) {
 		return new Response(JSON.stringify({ text: script.text }), { headers: { ETag: `"v${version}"`, "Content-Type": "application/json" } });
 	}) as typeof fetch;
 	const bump = () => { version++; };
+	Object.defineProperty(dom.navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { copied.push(text); } } });
 	const { createRoot } = await import("react-dom/client");
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
 	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><ScriptPanel projectId="p1" /></LocaleProvider>); });
 	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-	return { bump };
+	return { bump, reads };
 }
+const copied: string[] = [];
 
 const lines = () => [...dom.document.querySelectorAll("[data-line]")].map((item) => item.textContent);
 const current = () => dom.document.querySelector('[aria-current="true"]')?.textContent;
@@ -92,20 +97,36 @@ test("arrow keys and the line buttons move through the script", async () => {
 	expect(current()).toBe("A01One.");
 });
 
-test("an agent's edit shows up on its own, without a reload", async () => {
+test("an open panel asks for nothing while idle; an agent's edit shows up on returning to the window", async () => {
 	const script = { text: "A01. Versi lama." as string | null };
-	const { bump } = await show(script);
+	const { bump, reads } = await show(script);
 	expect(lines()).toEqual(["A01Versi lama."]);
+	expect(reads.count).toBe(1);
 	script.text = "A01. Versi baru.";
 	bump();
-	await act(async () => { await new Promise((resolve) => setTimeout(resolve, SCRIPT_REFRESH_MS + 100)); });
+	// No timer: a second and a half later, nothing was asked.
+	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1500)); });
+	expect(reads.count).toBe(1);
+	expect(lines()).toEqual(["A01Versi lama."]);
+	// The person comes back from their AI app.
+	await act(async () => { dom.window.dispatchEvent(new dom.Event("focus") as never); });
+	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 	expect(lines()).toEqual(["A01Versi baru."]);
+	// The Refresh button reads it again too.
+	script.text = "A01. Versi ketiga.";
+	bump();
+	await act(async () => { (dom.document.querySelector('button[aria-label="Read the script again"]') as unknown as HTMLButtonElement).click(); });
+	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+	expect(lines()).toEqual(["A01Versi ketiga."]);
 });
 
 test("with no script yet, one can be pasted and saved", async () => {
 	const saved: string[] = [];
 	await show({ text: null }, saved);
-	expect(dom.document.body.textContent).toContain("scripts/p1.txt");
+	// Where the file is kept stays under details; the request for the AI is one click.
+	expect(dom.document.querySelector("details")?.textContent).toContain("scripts/p1.txt");
+	await act(async () => { [...dom.document.querySelectorAll("button")].find((button) => button.textContent?.includes("Copy request for AI"))?.click(); });
+	expect(copied.at(-1)).toContain("call get_brief first");
 	const area = dom.document.querySelector("textarea")!;
 	await act(async () => {
 		Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!.call(area, "A01. Baris pertama.");
@@ -117,9 +138,14 @@ test("with no script yet, one can be pasted and saved", async () => {
 	expect(lines()).toEqual(["A01Baris pertama."]);
 });
 
-test("the mic's setup offers it, and the editor mounts it", async () => {
+test("the toolbar and the mic's setup toggle it, and it docks above the preview", async () => {
 	const control = await Bun.file(new URL("../voice-over-control.tsx", import.meta.url)).text();
 	expect(control).toContain("useScriptPanel.setState({ open: !scriptOpen })");
+	const toolbar = await Bun.file(new URL("../../timeline/components/timeline-toolbar.tsx", import.meta.url)).text();
+	expect(toolbar).toContain("<ScriptToggle />");
 	const page = await Bun.file(new URL("../../app/editor/[project_id]/page.tsx", import.meta.url)).text();
-	expect(page).toContain("<ScriptPanelHost />");
+	expect(page).toContain("<PreviewWithScript");
+	// Not an overlay over the preview any more.
+	const panel = await Bun.file(new URL("../script-panel.tsx", import.meta.url)).text();
+	expect(panel).not.toContain("fixed top-16");
 });

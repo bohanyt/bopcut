@@ -27,7 +27,7 @@ import { rendererDevice } from "@/services/renderer/renderer-device";
 import { modelGraphics, retryModelGraphics } from "@/model3d/render";
 import { ChangelogNotification } from "@/changelog/components/changelog-notification";
 import { TightenPausesHost } from "@/editing/components/tighten-pauses-dialog";
-import { ScriptPanelHost } from "@/recording/script-panel";
+import { PreviewWithScript } from "@/recording/script-panel";
 import { SplitLayoutHost } from "@/reframe/components/split-layout-dialog";
 import {
 	createPreviewOverlayControl,
@@ -61,7 +61,6 @@ export default function Editor() {
 					<ChangelogNotification />
 					<SplitLayoutHost />
 					<TightenPausesHost />
-					<ScriptPanelHost />
 				</div>
 			</EditorProvider>
 	);
@@ -140,12 +139,17 @@ function EditorLayout() {
 		[overlaySource.definitions, overlays],
 	);
 
+	// The Script panel docks above the preview while it is open (both stay fully visible).
 	const preview = (
-		<PreviewPanel
-			fitRenderToViewport={isPreviewRight}
-			overlayControls={overlayControls}
-			overlayInstances={overlaySource.instances}
-			onOverlayVisibilityChange={setOverlayVisibility}
+		<PreviewWithScript
+			preview={
+				<PreviewPanel
+					fitRenderToViewport={isPreviewRight}
+					overlayControls={overlayControls}
+					overlayInstances={overlaySource.instances}
+					onOverlayVisibilityChange={setOverlayVisibility}
+				/>
+			}
 		/>
 	);
 
