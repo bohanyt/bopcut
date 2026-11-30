@@ -35,6 +35,7 @@ const globals = {
 	requestAnimationFrame: dom.requestAnimationFrame.bind(dom),
 	cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom),
 	getComputedStyle: dom.getComputedStyle.bind(dom),
+	localStorage: dom.localStorage,
 	IS_REACT_ACT_ENVIRONMENT: true,
 };
 const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
@@ -43,6 +44,16 @@ let root: Root | null = null;
 let inbox: Inbox = { bundle: null, draft: null };
 let accounts: AccountsStatus = { cookies: { browser: null, source: "none" } };
 let check: CookieCheck = { ok: false, error: "not set" };
+const readySetup = {
+	platform: "win32",
+	ffmpeg: { found: true, version: "7.1", command: "ffmpeg" },
+	ytdlp: { found: true, version: "2025.10.22", command: "yt-dlp" },
+	cookies: { browser: null, source: "none" },
+	ai: { connected: false, client: null, lastAt: null, address: "http://127.0.0.1:3000/api/mcp" },
+	words: { available: false },
+	ready: true,
+};
+let setupStatus: Record<string, unknown> = readySetup;
 const posts: { url: string; body: unknown }[] = [];
 
 beforeAll(() => {
@@ -56,6 +67,7 @@ beforeAll(() => {
 			return Response.json(accounts);
 		}
 		if (String(url) === "/api/agent/accounts/test") return Response.json(check);
+		if (String(url) === "/api/agent/setup") return Response.json(setupStatus);
 		throw new Error(`Unexpected fetch ${url}`);
 	}) as typeof fetch;
 });
@@ -165,6 +177,37 @@ test("a draft for a missing project or for no project has no link, and an empty 
 	await refresh({ bundle: null, draft: null });
 	expect(text()).toContain("Nothing new from the agent");
 	expect(tab(/From the agent/).getAttribute("aria-label")).toBeNull();
+});
+
+test("until what bopcut needs is there, the home page opens on Setup; skipping it is remembered", async () => {
+	dom.localStorage.clear();
+	setupStatus = { ...readySetup, ytdlp: { found: false, command: "yt-dlp", error: "not found" }, ready: false };
+	try {
+		await show("http://127.0.0.1:3000/");
+		await settle();
+		expect(tab(/^Setup$/).getAttribute("aria-selected")).toBe("true");
+		expect(text()).toContain("A few things are missing.");
+		expect(text()).toContain("winget install yt-dlp.yt-dlp");
+		expect(text()).toContain("http://127.0.0.1:3000/api/mcp");
+		await act(async () => { button("Skip for now")!.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as never); });
+		await settle();
+		expect(tab(/^Projects$/).getAttribute("aria-selected")).toBe("true");
+		expect(dom.localStorage.getItem("bopcut.setupSkipped")).toBe("1");
+		await act(async () => { root?.unmount(); });
+		await show("http://127.0.0.1:3000/");
+		expect(tab(/^Projects$/).getAttribute("aria-selected")).toBe("true");
+	} finally {
+		setupStatus = readySetup;
+		dom.localStorage.clear();
+	}
+});
+
+test("the old link to Accounts opens Setup; with everything there it says so", async () => {
+	await show("http://127.0.0.1:3000/?tab=accounts");
+	await settle();
+	expect(tab(/^Setup$/).getAttribute("aria-selected")).toBe("true");
+	expect(text()).toContain("Everything bopcut needs is on this computer.");
+	expect(text()).toContain("Found, version 7.1.");
 });
 
 test("the Accounts tab chooses the cookie browser and tests it", async () => {

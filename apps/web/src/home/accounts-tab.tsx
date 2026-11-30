@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { useI18n } from "@/i18n/provider";
+import type { SetupStatus } from "@/setup/setup-server";
+import { SetupChecklist } from "./setup-checklist";
 
 const BROWSER_NAMES: Record<CookieBrowser, string> = {
 	firefox: "Firefox", chrome: "Chrome", edge: "Edge", brave: "Brave", chromium: "Chromium",
@@ -24,14 +26,24 @@ async function request<T>(url: string, body?: unknown): Promise<T> {
 	return data as T;
 }
 
-/** Services bopencut uses, connected once instead of in `.env.local`. Read the first time the tab is shown. */
-export function AccountsTab({ active }: { active: boolean }) {
+/**
+ * Setup: what bopcut needs on this computer (a checklist), and the services it uses, connected once
+ * instead of in `.env.local`. Read the first time the tab is shown, and again on "Check again".
+ */
+export function AccountsTab({ active, onSkip }: { active: boolean; onSkip?: () => void }) {
 	const { t } = useI18n();
 	const [status, setStatus] = useState<AccountsStatus | null>(null);
+	const [setup, setSetup] = useState<SetupStatus | null>(null);
+	const [checking, setChecking] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
 	const [loaded, setLoaded] = useState(false);
+	const check = () => {
+		setChecking(true);
+		request<SetupStatus>("/api/agent/setup").then(setSetup, () => setSetup(null)).finally(() => setChecking(false));
+	};
 	const load = () => {
 		setLoaded(true);
+		check();
 		request<AccountsStatus>("/api/agent/accounts").then((next) => {
 			setStatus(next);
 			setFailed(null);
@@ -56,7 +68,8 @@ export function AccountsTab({ active }: { active: boolean }) {
 	if (!status) return <main className="text-muted-foreground mx-auto max-w-3xl px-4 py-16 text-center text-sm" role="status">{t("accounts.loading")}</main>;
 	return (
 		<main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 pt-4 pb-6 sm:px-8">
-			<CookieBrowserCard status={status} onChange={setStatus} />
+			{setup && <SetupChecklist status={setup} checking={checking} onRecheck={check} onSkip={onSkip} />}
+			<CookieBrowserCard status={status} onChange={(next) => { setStatus(next); check(); }} />
 		</main>
 	);
 }
