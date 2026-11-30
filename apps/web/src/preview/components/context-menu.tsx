@@ -18,6 +18,29 @@ import { changeGroup, groupShortcutAction } from "@/preview/group-actions";
 import { useKeybindingsStore } from "@/actions/keybindings-store";
 import { toast } from "sonner";
 
+/** Save or copy a snapshot of the preview, with a toast when it fails (the context menu and the toolbar's menu). */
+export function usePreviewSnapshotActions() {
+	const { t } = useI18n();
+	const editor = useEditor();
+	const copy = async () => {
+		const result = await editor.renderer.copySnapshot();
+		if (!result.success) {
+			toast.error(t("preview.copySnapshotFailed"), {
+				description: result.error ? localizeErrorDetail(result.error, t) : t("common.tryAgain"),
+			});
+		}
+	};
+	const save = async () => {
+		const result = await editor.renderer.saveSnapshot();
+		if (!result.success) {
+			toast.error(t("preview.saveSnapshotFailed"), {
+				description: result.error ? localizeErrorDetail(result.error, t) : t("common.tryAgain"),
+			});
+		}
+	};
+	return { copy, save };
+}
+
 export function PreviewContextMenu({
 	onToggleFullscreen,
 	container,
@@ -49,27 +72,7 @@ export function PreviewContextMenu({
 		return () => document.removeEventListener("keydown", onKeyDown);
 	}, [editor]);
 
-	const handleCopySnapshot = async () => {
-		const result = await editor.renderer.copySnapshot();
-
-		if (!result.success) {
-			toast.error(t("preview.copySnapshotFailed"), {
-				description: result.error ? localizeErrorDetail(result.error, t) : t("common.tryAgain"),
-			});
-			return;
-		}
-	};
-
-	const handleSaveSnapshot = async () => {
-		const result = await editor.renderer.saveSnapshot();
-
-		if (!result.success) {
-			toast.error(t("preview.saveSnapshotFailed"), {
-				description: result.error ? localizeErrorDetail(result.error, t) : t("common.tryAgain"),
-			});
-			return;
-		}
-	};
+	const { copy: handleCopySnapshot, save: handleSaveSnapshot } = usePreviewSnapshotActions();
 
 	return (
 		<ContextMenuContent className="min-w-56" container={container}>

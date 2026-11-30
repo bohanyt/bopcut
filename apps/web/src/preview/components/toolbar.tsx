@@ -29,18 +29,38 @@ import { usePreviewStore } from "@/preview/preview-store";
 import { isPreviewQuality } from "@/preview/quality";
 import { formatMediaTimecode, type MediaTime } from "@/wasm";
 import { TIMELINE_COMPOUND_THEME } from "@/timeline/components/theme";
+import { Hand, MoreHorizontal } from "lucide-react";
+import {
+	DropdownMenu,
+	DropdownMenuCheckboxItem,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import type { PreviewOverlayControl } from "@/preview/overlays";
+import { changeGroup } from "@/preview/group-actions";
+import { usePreviewSnapshotActions } from "./context-menu";
+import { cn } from "@/utils/ui";
 
 /** On touch screens, controls of at least 36 px (32 px is the floor); a mouse keeps the compact look. */
 export const TOUCH_TARGET = "pointer-coarse:size-9";
 const TOUCH_SELECT = "pointer-coarse:h-9";
 
+type OverlayProps = {
+	overlayControls?: PreviewOverlayControl[];
+	onOverlayVisibilityChange?: (params: { overlayId: string; isVisible: boolean }) => void;
+};
+
 export function PreviewToolbar({
 	compact,
 	onToggleFullscreen,
+	overlayControls = [],
+	onOverlayVisibilityChange,
 }: {
 	compact: boolean;
 	onToggleFullscreen: () => void;
-}) {
+} & OverlayProps) {
 	const { t } = useI18n();
 	return (
 		<div className={
@@ -56,7 +76,9 @@ export function PreviewToolbar({
 			<div className="ml-auto justify-self-end flex flex-wrap items-center justify-end gap-2.5">
 				<QualitySelect />
 				<ZoomSelect />
+				<HandToolToggle />
 				<BookmarkAreaButton />
+				<PreviewMoreMenu overlayControls={overlayControls} onOverlayVisibilityChange={onOverlayVisibilityChange} />
 				<Separator orientation="vertical" className="h-4" />
 				{/* v0.4.0 */}
 				{/* <GridPopover>
@@ -76,6 +98,61 @@ export function PreviewToolbar({
 				</Button>
 			</div>
 		</div>
+	);
+}
+
+/**
+ * While zoomed in: the hand tool, so a finger (or the main button) pans the picture. Without it,
+ * panning needs the middle button or the wheel, which touch screens do not have.
+ */
+function HandToolToggle() {
+	const { t } = useI18n();
+	const { canPan, handTool, setHandTool } = usePreviewViewport();
+	if (!canPan) return null;
+	return (
+		<Button
+			variant="text"
+			className={cn(TOUCH_TARGET, handTool && "text-primary")}
+			aria-pressed={handTool}
+			aria-label={t("preview.handTool")}
+			title={t("preview.handTool")}
+			onClick={() => setHandTool(!handTool)}
+		>
+			<Hand />
+		</Button>
+	);
+}
+
+/** What the preview's right-click menu has, for screens without a right click. */
+function PreviewMoreMenu({ overlayControls = [], onOverlayVisibilityChange }: OverlayProps) {
+	const { t } = useI18n();
+	const editor = useEditor();
+	const snapshots = usePreviewSnapshotActions();
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger asChild>
+				<Button variant="text" className={TOUCH_TARGET} aria-label={t("preview.more")} title={t("preview.more")}>
+					<MoreHorizontal />
+				</Button>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end" className="min-w-52">
+				<DropdownMenuItem onClick={() => changeGroup(editor, false)}>{t("preview.groupShortcut")}</DropdownMenuItem>
+				<DropdownMenuItem onClick={() => changeGroup(editor, true)}>{t("preview.ungroupShortcut")}</DropdownMenuItem>
+				<DropdownMenuSeparator />
+				<DropdownMenuItem onClick={() => void snapshots.save()}>{t("preview.saveSnapshot")}</DropdownMenuItem>
+				<DropdownMenuItem onClick={() => void snapshots.copy()}>{t("preview.copySnapshot")}</DropdownMenuItem>
+				{overlayControls.length > 0 && onOverlayVisibilityChange && <DropdownMenuSeparator />}
+				{onOverlayVisibilityChange && overlayControls.map((overlay) => (
+					<DropdownMenuCheckboxItem
+						key={overlay.id}
+						checked={overlay.isVisible}
+						onCheckedChange={(checked) => onOverlayVisibilityChange({ overlayId: overlay.id, isVisible: !!checked })}
+					>
+						{t(overlay.labelKey)}
+					</DropdownMenuCheckboxItem>
+				))}
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }
 

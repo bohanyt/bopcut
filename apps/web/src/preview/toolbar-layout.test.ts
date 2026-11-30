@@ -14,8 +14,9 @@ test("on touch screens the preview toolbar's controls are at least 32 px; a mous
 	const toolbar = await Bun.file(new URL("./components/toolbar.tsx", import.meta.url)).text();
 	const area = await Bun.file(new URL("./components/bookmark-area.tsx", import.meta.url)).text();
 	expect(toolbar).toContain('export const TOUCH_TARGET = "pointer-coarse:size-9";');
-	// Fullscreen, play/pause, and both menus.
-	expect(toolbar.match(/className=\{TOUCH_TARGET\}/g)).toHaveLength(2);
+	// Fullscreen, play/pause and the More menu, the hand tool, and both menus.
+	expect(toolbar.match(/className=\{TOUCH_TARGET\}/g)).toHaveLength(3);
+	expect(toolbar).toContain("className={cn(TOUCH_TARGET, handTool && \"text-primary\")}");
 	expect(toolbar.match(/TOUCH_SELECT/g)).toHaveLength(3);
 	expect(area).toContain('className="pointer-coarse:size-9"');
 });

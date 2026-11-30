@@ -940,6 +940,8 @@ export const en = {
 	"preview.fitToScreen": "Fit to screen",
 	"preview.fullScreenMenu": "Full screen",
 	"preview.saveSnapshot": "Save snapshot",
+	"preview.handTool": "Hand tool: drag to pan",
+	"preview.more": "More preview actions",
 	"preview.copySnapshot": "Copy snapshot",
 	"guides.title": "Guides",
 	"guides.addLine": "Add guide line",

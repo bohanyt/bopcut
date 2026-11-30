@@ -47,6 +47,9 @@ interface PreviewViewportContextValue {
 	fitToScreen: () => void;
 	getDisplayScale: () => { x: number; y: number };
 	handlePanPointerDown: ({ event }: { event: React.PointerEvent }) => boolean;
+	/** The hand tool: while zoomed in, a press of the main button (or one finger) pans instead of editing. */
+	handTool: boolean;
+	setHandTool: (on: boolean) => void;
 	handlePanPointerMove: ({ event }: { event: React.PointerEvent }) => boolean;
 	handlePanPointerUp: ({ event }: { event: React.PointerEvent }) => boolean;
 	positionToOverlay: ({
@@ -426,10 +429,17 @@ export function usePreviewViewportState({
 		[geometry],
 	);
 
+	const [handTool, setHandTool] = useState(false);
+	// Back at fit there is nothing to pan: the tool turns itself off.
+	useEffect(() => {
+		if (zoom <= 1) setHandTool(false);
+	}, [zoom]);
+
 	const handlePanPointerDown = useCallback(
 		({ event }: { event: React.PointerEvent }) => {
 			const target = viewportRef.current;
-			if (!target || event.button !== MIDDLE_MOUSE_BUTTON || zoom <= 1) {
+			const panButton = event.button === MIDDLE_MOUSE_BUTTON || (handTool && event.button === 0);
+			if (!target || !panButton || zoom <= 1) {
 				return false;
 			}
 
@@ -444,7 +454,7 @@ export function usePreviewViewportState({
 			)) setIsPanning(true);
 			return true;
 		},
-		[centerRef, pan, viewportRef, zoom],
+		[centerRef, handTool, pan, viewportRef, zoom],
 	);
 
 	const handlePanPointerMove = useCallback(
@@ -510,6 +520,8 @@ export function usePreviewViewportState({
 			handlePanPointerDown,
 			handlePanPointerMove,
 			handlePanPointerUp,
+			handTool,
+			setHandTool,
 			panByScreenDelta,
 			positionToOverlay: positionToOverlayWithViewport,
 			resetPan,
@@ -538,6 +550,7 @@ export function usePreviewViewportState({
 			handlePanPointerDown,
 			handlePanPointerMove,
 			handlePanPointerUp,
+			handTool,
 			panByScreenDelta,
 			positionToOverlayWithViewport,
 			resetPan,
