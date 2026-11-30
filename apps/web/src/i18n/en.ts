@@ -291,6 +291,7 @@ export const en = {
 	"shortcuts.action.select-left-on-selected-tracks": "Select left of and under the playhead on the selected clips' tracks only",
 	"shortcuts.action.split": "Split all elements at playhead",
 	"shortcuts.action.split-left": "Split selected elements and remove left",
+	"shortcuts.action.split-left-close": "Split selected elements, remove left and close the gap",
 	"shortcuts.action.freeze-frame": "Freeze the frame at the playhead",
 	"shortcuts.action.split-right": "Split selected elements and remove right",
 	"shortcuts.action.split-selected": "Split selected elements at playhead",

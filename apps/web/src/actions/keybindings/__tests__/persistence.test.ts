@@ -10,7 +10,8 @@ import {
 
 const ADDED_IN_15 = { "shift+]": "select-right-on-selected-tracks", "shift+[": "select-left-on-selected-tracks" };
 /** Keys later versions add to every saved set of shortcuts that has them free. */
-const ADDED_AFTER_14 = { ...ADDED_IN_15, "ctrl+shift+v": "paste-attributes" };
+const ADDED_AFTER_15 = { "ctrl+shift+v": "paste-attributes", "shift+q": "split-left-close" };
+const ADDED_AFTER_14 = { ...ADDED_IN_15, ...ADDED_AFTER_15 };
 const ADDED_AFTER_11 = { "ctrl+x": "cut-selected", "]": "select-right-of-playhead", "[": "select-left-of-playhead", a: "deselect-all", ...ADDED_AFTER_14 };
 
 describe("keybinding persistence", () => {
@@ -296,7 +297,20 @@ describe("the paste-attributes key of version 16", () => {
 	);
 
 	test("Ctrl+Shift+V pastes attributes unless the user put that key on another action", () => {
-		expect(migrate({ "ctrl+v": "paste-copied" })).toEqual({ "ctrl+v": "paste-copied", "ctrl+shift+v": "paste-attributes" });
-		expect(migrate({ "ctrl+shift+v": "redo" })).toEqual({ "ctrl+shift+v": "redo" });
+		expect(migrate({ "ctrl+v": "paste-copied" })).toEqual({ "ctrl+v": "paste-copied", ...ADDED_AFTER_15 });
+		expect(migrate({ "ctrl+shift+v": "redo" })).toEqual({ "ctrl+shift+v": "redo", "shift+q": "split-left-close" });
+	});
+});
+
+describe("the close-the-gap key of version 17", () => {
+	const migrate = (keybindings: Record<string, string>): Record<string, string> => Object.fromEntries(
+		decodePersistedKeybindingsState({
+			state: migratePersistedKeybindingsState({ state: { keybindings, isCustomized: true }, fromVersion: 16 }),
+		})?.keybindings ?? [],
+	);
+
+	test("Shift+Q splits, removes the left part and closes the gap, unless the user put that key on another action", () => {
+		expect(migrate({ q: "split-left" })).toEqual({ q: "split-left", "shift+q": "split-left-close" });
+		expect(migrate({ "shift+q": "undo" })).toEqual({ "shift+q": "undo" });
 	});
 });

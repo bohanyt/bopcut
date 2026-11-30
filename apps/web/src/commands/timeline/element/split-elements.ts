@@ -18,17 +18,24 @@ export class SplitElementsCommand extends Command {
 	private readonly elements: ElementRef[];
 	private readonly splitTime: MediaTime;
 	private readonly retainSide: "both" | "left" | "right";
+	private readonly closeGap: boolean;
 	private readonly selected?: ElementRef[];
 
 	constructor({
 		elements,
 		splitTime,
 		retainSide = "both",
+		closeGap = false,
 		selected,
 	}: {
 		elements: ElementRef[];
 		splitTime: MediaTime;
 		retainSide?: "both" | "left" | "right";
+		/**
+		 * With `retainSide: "right"`: the rest moves back to where the clip started, so the removed part
+		 * leaves no hole. Nothing else moves (with ripple editing on, the ripple moves what follows).
+		 */
+		closeGap?: boolean;
 		/** Stays selected, as the right part where it was split. By default all right parts are selected. */
 		selected?: ElementRef[];
 	}) {
@@ -36,6 +43,7 @@ export class SplitElementsCommand extends Command {
 		this.elements = elements;
 		this.splitTime = splitTime;
 		this.retainSide = retainSide;
+		this.closeGap = closeGap && retainSide === "right";
 		this.selected = selected;
 	}
 
@@ -93,6 +101,7 @@ export class SplitElementsCommand extends Command {
 					boundaryIdPrefix: rightId,
 				});
 				if (!parts) return [element];
+				if (this.closeGap) parts.right = { ...parts.right, startTime: element.startTime };
 				if (!editor.command.isAgent && element.agentId) {
 					for (const side of ["left", "right"] as const) {
 						const timing = changedHumanFields(element, parts[side]).filter((field) =>
