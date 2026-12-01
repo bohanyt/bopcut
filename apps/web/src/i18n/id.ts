@@ -882,7 +882,7 @@ export const id = {
 	"timeline.freezeFrame": "Bekukan frame: tahan frame di playhead",
 	"timeline.group": "Grup: {id}",
 	"timeline.hide": "Sembunyikan",
-	"timeline.hideTrack": "Sembunyikan trek",
+	"timeline.hideTrack": "Sembunyikan trek dan suaranya",
 	"timeline.leftResizeHandle": "Pegangan pengubah ukuran kiri",
 	"timeline.mute": "Bisukan",
 	"timeline.muteTrack": "Bisukan trek",

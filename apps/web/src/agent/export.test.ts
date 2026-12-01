@@ -1186,7 +1186,7 @@ describe("the export poller", () => {
 			}
 		}));
 
-	test("preflight checks enabled source audio even when its video track is hidden", () => {
+	test("preflight leaves out a hidden track's clips, their sound too (a hidden track is silent)", () => {
 		const editor = open("p", 2, { missing: true });
 		editor.save.stop();
 		const scenes = editor.scenes.getScenes();
@@ -1197,14 +1197,11 @@ describe("the export poller", () => {
 		track.elements = [video];
 		const request = { format: "mp4", scene, scenes, canvasSize: { width: 1080, height: 1920 } } as const;
 		expect(editor.renderer.checkExport({ ...request, includeAudio: false })).toBeNull();
+		expect(editor.renderer.checkExport({ ...request, includeAudio: true })).toBeNull();
+		track.hidden = false;
 		expect(editor.renderer.checkExport({ ...request, includeAudio: true })).toMatchObject({
 			missingMedia: [{ id: video.mediaId }],
 		});
-		track.muted = true;
-		expect(editor.renderer.checkExport({ ...request, includeAudio: true })).toBeNull();
-		track.muted = false;
-		video.isSourceAudioEnabled = false;
-		expect(editor.renderer.checkExport({ ...request, includeAudio: true })).toBeNull();
 	});
 
 	test("missing video marked silent in storage is excluded from audio preflight", async () => {

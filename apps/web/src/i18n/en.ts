@@ -880,7 +880,7 @@ export const en = {
 	"timeline.freezeFrame": "Freeze frame: hold the frame at the playhead",
 	"timeline.group": "Group: {id}",
 	"timeline.hide": "Hide",
-	"timeline.hideTrack": "Hide track",
+	"timeline.hideTrack": "Hide track and its sound",
 	"timeline.leftResizeHandle": "Left resize handle",
 	"timeline.mute": "Mute",
 	"timeline.muteTrack": "Mute track",

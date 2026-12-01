@@ -3,6 +3,7 @@ import { getEffectiveRateAt } from "@/retime/resolve";
 import { isSourceAudioEnabled } from "@/timeline/audio-separation";
 import { isElementMuted } from "@/timeline/audio-state";
 import { expandCompoundAudioTracks } from "@/timeline/compound";
+import { isTrackSilent } from "@/timeline/track-capabilities";
 import type { TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { orderedTracks } from "./scene-graph";
@@ -61,7 +62,7 @@ export function timelineTranscript(root: TScene, scenes: TScene[], media: readon
 	const words = new Map<string, SourceWord[]>();
 	const result: TranscriptClip[] = [];
 	for (const track of orderedTracks(expandCompoundAudioTracks({ tracks: root.tracks, scenes }))) {
-		if ("muted" in track && track.muted) continue;
+		if (isTrackSilent(track)) continue;
 		for (const element of track.elements) {
 			if ((element.type !== "video" && element.type !== "audio") || isElementMuted({ element })) continue;
 			const asset = "mediaId" in element ? assets.get(element.mediaId) : undefined;
