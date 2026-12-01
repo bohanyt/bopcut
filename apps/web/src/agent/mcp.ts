@@ -138,7 +138,7 @@ export const MCP_TOOLS = [
 		name: "plan_clean_takes", title: "Plan clean takes",
 		description: "One clean piece of speech per script line from the project's narration takes (the audio clips with words on the saved timeline, as they are cut now). " +
 			"Finds each line's readings, picks the last complete one, cuts a word group said twice in a row to its last reading, and checks the audio for sound no word covers (often a cut-off restart). " +
-			"Answers the lines to check by ear and draft ops that lay the clean lines back to back on a new track with captions of the words said; send them with submit_draft. The takes are not changed. " +
+			"Answers the lines to check by ear and draft ops that lay the clean lines back to back on a new track with captions of the words said, each line brought to a loudness target (-16 LUFS; the editor's master limiter catches the peaks) by its pieces' volume; send them with submit_draft. The takes are not changed. " +
 			"Needs the project's script (set_script) and words on the takes. The plan is also written to clean-takes/<projectId>.json in the workspace.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["projectId"],
@@ -148,6 +148,8 @@ export const MCP_TOOLS = [
 				track: { type: "string", maxLength: 80, description: "Name of the new track (default Narration)." },
 				media: { type: "array", items: { type: "string" }, maxItems: 50, description: "Only clips of these media names or IDs are takes (default every audio clip with words)." },
 				noCaptions: { type: "boolean", description: "Leave out the captions." },
+				loudness: { type: "number", minimum: -40, maximum: -5, description: "Integrated loudness (LUFS) each line is brought to (default -16)." },
+				keepLoudness: { type: "boolean", description: "Keep the takes' own levels: no volume on the clean pieces." },
 			},
 		},
 		annotations: writesFiles,
@@ -433,6 +435,8 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 				query.media = args.media.join(",");
 			}
 			if (args.noCaptions === true) query.captions = "0";
+			if (args.keepLoudness === true) query.loudness = "off";
+			else if (args.loudness !== undefined) query.loudness = String(args.loudness);
 			return cli("clean-takes", query, workspace, signal);
 		}
 		case "submit_draft": return structured(await submitDraft(args, requireProject(args), context));

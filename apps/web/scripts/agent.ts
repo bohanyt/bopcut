@@ -61,7 +61,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "read-timeline" && { "scene-id": { type: "string" }, "track-ids": { type: "string" }, "element-ids": { type: "string" }, json: { type: "boolean" } }),
 			...(command === "apply-ops" && { file: { type: "string" }, force: { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "read-changes" && { after: { type: "string" }, json: { type: "boolean" } }),
-			...(command === "clean-takes" && { gap: { type: "string" }, track: { type: "string" }, media: { type: "string" }, "no-captions": { type: "boolean" }, json: { type: "boolean" } }),
+			...(command === "clean-takes" && { gap: { type: "string" }, track: { type: "string" }, media: { type: "string" }, "no-captions": { type: "boolean" }, loudness: { type: "string" }, json: { type: "boolean" } }),
 			...(command === "narration-plan" && { clip: { type: "string" }, "new-media": { type: "string" },
 				json: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, all: { type: "boolean" } }),
 			...(command === "export" && { name: { type: "string" }, format: { type: "string" }, quality: { type: "string" }, fps: { type: "string" },
@@ -200,12 +200,13 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		post = { ops, force: values.force === true };
 	}
 	if (command === "clean-takes" && !projectId) {
-		throw new Error("Use clean-takes --project-id ID [--gap SECONDS] [--track NAME] [--media NAME,...] [--no-captions].");
+		throw new Error("Use clean-takes --project-id ID [--gap SECONDS] [--track NAME] [--media NAME,...] [--no-captions] [--loudness LUFS|off].");
 	}
 	const cleanTakes = command === "clean-takes" ? {
 		...(typeof values.gap === "string" && { gap: values.gap }),
 		...(typeof values.track === "string" && { track: values.track }),
 		...(values["no-captions"] === true && { captions: "0" }),
+		...(typeof values.loudness === "string" && { loudness: values.loudness }),
 	} : undefined;
 	const silence = command === "silence-plan" ? {
 		...(typeof values["min-gap"] === "string" && { minGap: values["min-gap"] }),

@@ -6,6 +6,7 @@ import type { SourceWord } from "@/media/words";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
 import { handleCli } from "./cli-api";
+import { CLEAN_TAKES_LOUDNESS, CLEAN_TAKES_PEAK, readCleanTakesPlan, type Scan } from "./clean-takes-server";
 import { DEFAULT_CLEAN_TAKES_OPTIONS, EDGE_FADE, planCleanTakes, SPLICE_FADE, unwordedSpeech } from "./clean-takes";
 import { mapPhrases, type TranscriptClip } from "./packed-transcript";
 import { scriptLines } from "./script-lines";
@@ -155,6 +156,70 @@ describe("clean-takes on a saved project", () => {
 			expect(plain.ops.filter((op: { op: string }) => op.op === "add").every((op: { track: { name: string } }) => op.track.name === "VO clean")).toBe(true);
 			expect((await call({ projectId: "demo", gap: "-1" })).status).toBe(400);
 			expect((await call({})).status).toBe(400);
+		} finally {
+			if (data === undefined) delete process.env.BOPENCUT_DATA;
+			else process.env.BOPENCUT_DATA = data;
+			await fs.rm(workspace, { recursive: true, force: true });
+		}
+	});
+
+	test("brings each line to the loudness target by its pieces' volume, held back by a peak, and lists the lines that sound different", async () => {
+		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "clean-takes-loud-"));
+		const data = process.env.BOPENCUT_DATA;
+		process.env.BOPENCUT_DATA = workspace;
+		try {
+			const project = path.join(workspace, "projects", "loud");
+			const metadata = path.join(project, "media", "_metadata");
+			await fs.mkdir(metadata, { recursive: true });
+			const [root] = fixture();
+			root.tracks.main.elements = [];
+			root.tracks.overlay = [];
+			const { params: _params, ...take } = audio("voice", 0, 10);
+			await fs.writeFile(path.join(project, "project.json"), JSON.stringify({ version: CURRENT_PROJECT_VERSION,
+				metadata: { id: "loud", name: "Saved fixture" }, scenes: [{ ...root, tracks: { ...root.tracks, audio: [{ ...root.tracks.audio[0], elements: [take] }] } }], currentSceneId: root.id }));
+			await fs.writeFile(path.join(project, "media", "media-voice.wav"), "");
+			await fs.writeFile(path.join(metadata, "media-voice.json"), JSON.stringify({ name: "Voice 1", type: "audio", duration: 10, diskFile: "media-voice.wav",
+				words: said("halo semua selamat datang@1", "ini baris kedua@6") }));
+			await fs.mkdir(path.join(workspace, "scripts"), { recursive: true });
+			await fs.writeFile(path.join(workspace, "scripts", "loud.md"), "A01. Halo semua, selamat datang.\nA02. Ini baris kedua.");
+			// The first line is read at -26 LUFS with -12 dBTP peaks; the second at -30 LUFS with a -4 dBTP pop
+			// (+14 dB would take the pop to +10 dBTP: 11 dB for the master limiter, which may take 4).
+			const log = { times: [] as number[], momentary: [] as number[], peaks: [] as number[] };
+			for (let i = 1; i <= 100; i++) {
+				log.times.push(i / 10);
+				log.momentary.push(i / 10 < 5 ? -26 : -30);
+				log.peaks.push(i / 10 < 5 ? -12 : -4);
+			}
+			const scans: boolean[] = [];
+			const scan: Scan = async (_file, { loudness }) => {
+				scans.push(loudness);
+				return { pauses: [], frames: loudness ? log : null };
+			};
+			const read = (request: Parameters<typeof readCleanTakesPlan>[2]) => readCleanTakesPlan("loud", workspace, request, AbortSignal.timeout(10_000), { scan });
+			const plan = await read({});
+			expect(plan.lineDetails.map((line) => line.loudness)).toEqual([{ integrated: -26, truePeak: -12, gain: 10 }, { integrated: -30, truePeak: -4, gain: 7 }]);
+			const volumes = plan.ops.filter((op) => op.op === "add" && (op.track as { name: string }).name === "Narration")
+				.map((op) => (op.element as { params: { volume?: number } }).params.volume);
+			expect(volumes).toEqual([10, 7]);
+			expect(plan.ops.filter((op) => (op.track as { name: string } | undefined)?.name === "Captions").every((op) => !(op.element as { params?: unknown }).params)).toBe(true);
+			expect(plan).toMatchObject({ loudness: { target: CLEAN_TAKES_LOUDNESS, maxPeak: CLEAN_TAKES_PEAK, lines: 2 } });
+			expect(plan.check).toEqual([{ code: "A02", reasons: ["a peak holds it at -23 LUFS, under the -16 target: its loudest peak would need over 4 dB of limiting (a pop or a knock?)"] }]);
+			// A quieter target: the gain goes down, and a line already there gets no volume.
+			const quieter = await read({ loudness: -30 });
+			expect(quieter.lineDetails.map((line) => line.loudness?.gain)).toEqual([-4, 0]);
+			expect(quieter.ops.flatMap((op) => (op.element as { params?: { volume?: number } }).params?.volume ?? [])).toEqual([-4]);
+			expect(quieter.check).toEqual([]);
+			// Off keeps the takes' levels, and the scan does not measure.
+			const kept = await read({ loudness: null });
+			expect(kept.lineDetails.every((line) => !line.loudness)).toBe(true);
+			expect(kept.ops.some((op) => (op.element as { params?: { volume?: number } }).params?.volume !== undefined)).toBe(false);
+			expect(kept).not.toHaveProperty("loudness");
+			expect(scans).toEqual([true, true, false]);
+			log.momentary.fill(-40);
+			log.peaks.fill(-30);
+			const quiet = await read({});
+			// A quiet take is listed: its background noise comes up with it, and a clip's volume reaches +20 dB at most.
+			expect(quiet.check.map((entry) => entry.reasons)).toEqual(Array(2).fill(["quiet take: +20 dB brings its background noise up too, and it still ends at -20 LUFS"]));
 		} finally {
 			if (data === undefined) delete process.env.BOPENCUT_DATA;
 			else process.env.BOPENCUT_DATA = data;
