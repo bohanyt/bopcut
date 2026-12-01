@@ -13,6 +13,7 @@ import type {
 import { DEFAULTS, DEFAULT_TEXT_CONTENT } from "@/timeline/defaults";
 import { textStyleParams } from "@/text/style";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "@/timeline/audio-constants";
+import { parsePartKey, partParamDefinition } from "@/model3d/parts";
 import {
 	CORNER_RADIUS_MAX,
 	CORNER_RADIUS_MIN,
@@ -543,9 +544,11 @@ export function getElementParam({
 	element: TimelineElement;
 	key: string;
 }): ElementParamDefinition | null {
-	return (
-		getElementParams({ element }).find((param) => param.key === key) ?? null
-	);
+	const found = getElementParams({ element }).find((param) => param.key === key);
+	if (found) return found;
+	// A part of a 3D model (shown by an image clip): `part.<node>.<channel>`.
+	const part = element.type === "image" ? parsePartKey(key) : null;
+	return part ? partParamDefinition(part.name, part.channel) : null;
 }
 
 export function readElementParamValue({

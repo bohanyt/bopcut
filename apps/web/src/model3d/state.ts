@@ -1,4 +1,5 @@
 import type { ParamValues } from "@/params";
+import { partOffsets } from "./parts";
 
 /**
  * Where a model sits. `fit`: centred on its bounding box and scaled to the frame, turned around its
@@ -35,6 +36,8 @@ export function model3dState(params: ParamValues) {
 		},
 		/** A same-color edge around the model, its full width in canvas pixels (0: none). */
 		softEdge: Math.max(0, value("modelSoftEdge", 0)),
+		/** Named nodes moved on their own (see parts). */
+		parts: partOffsets(params),
 		rotation: [radians(value("rotationX", 0)), radians(value("rotationY", 0)), radians(value("rotationZ", 0))] as const,
 		scale: Math.max(0.01, value("modelScale", 1)),
 		distance: Math.max(0.1, value("cameraDistance", 3.5)),
