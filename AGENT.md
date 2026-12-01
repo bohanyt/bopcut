@@ -602,6 +602,10 @@ A model's own glTF animations play with the clip: second 0 of the animation at t
 - **Order:** they apply on top of the file's own animation and pose. A clip that stops setting a part puts it back as stored.
 - **Node names** are the file's, as three.js reads them: spaces become `_`; `.`, `:`, `/`, `[` and `]` are dropped; a repeated name gets `_1`, `_2`.
 - **In the editor:** the 3D tab has a Parts section. Pick a part (parts that move are marked •), then use Move, Rotation and Scale.
+- **Posing in the preview:** the Parts section's **Pose in the preview** turns on pose mode for that clip.
+  - Clicking the model picks the part under the pointer. On a rigged mesh it picks the bone that moves that spot most.
+  - Dragging turns the part about its pivot: like a clock hand in the screen's plane, or with Shift like a trackball (a drag across the clip's height is half a turn).
+  - The drag writes the part's `rotationX/Y/Z`: as values, or as keyframes at the playhead when that channel already has keyframes. Each drag is one Undo step.
 
 ```json
 {"op":"add","track":{"name":"Chef","type":"video"},"element":{"agent_id":"chef","name":"Chef","asset":{"path":"models/chef.glb","type":"model","name":"Chef"},"start":3,"duration":4,
