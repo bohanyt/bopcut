@@ -30,6 +30,7 @@ import { cutRange, cutRangeBookmarks } from "@/timeline/range-cut";
 import { evidenceImage, planEvidence, type EvidenceOp } from "./evidence";
 import { freezePoint, freezeStill, type FreezeOp } from "./freeze";
 import { replacementOf, type ReplaceMediaOp } from "./replace-media-op";
+import { motionKeyframes, type MotionOp } from "./motions";
 import { isMediaClip, replaceMediaInScenes } from "@/timeline/replace-media";
 import { type BannedSpan, bannedHits } from "./asset-facts";
 import { freezeFrameTracks } from "@/timeline/freeze-frame";
@@ -55,6 +56,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 	| { op: "replace"; match: AgentMatch; element: Partial<AgentElement>; track?: AgentTrackRef }
 	/** Clips show a new file and keep their place, length, trim, keyframes and effects (see agent/replace-media-op). */
 	| ReplaceMediaOp
+	/** A ready-made motion of a character's parts, as keyframes on the clip (see agent/motions). */
+	| (Omit<MotionOp, "match"> & { match: AgentMatch })
 	| { op: "note"; text: string; start: number; end?: number; match?: AgentMatch[] }
 	| { op: "resolve-note"; id: string; sceneId?: string }
 	| { op: "delete-note"; id: string; sceneId?: string }
@@ -931,6 +934,15 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 							? merged : withHumanFields(merged, (merged.humanFields ?? []).filter((field) => field !== "track"));
 					}, { noRipple: true });
 				}
+				return;
+			}
+			case "motion": {
+				// The motion's keyframes go on the clip as a set op's would (merged with its other keys).
+				const { op: _op, match, ...motion } = op;
+				const keyframes = motionKeyframes(motion);
+				run({ op: "set", match, keyframes, keyframesMode: "merge" }, result);
+				result.motion = op.motion;
+				result.keyframes = keyframes.length;
 				return;
 			}
 			case "replace-media": {
