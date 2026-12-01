@@ -625,6 +625,8 @@ What goes into it:
 
 The defaults are a common flat look: `flatAmbient` 0.5, `flatDiffuse` 0.62, `flatGain` 1.06, `flatTint` `#1a0f42` (purple in the shade), `flatTintAmount` 0.55. Turning the model relights it, so put plain, unshaded base colors in the GLB (unlit materials are fine). Colors already shaded per face would be shaded twice. `"file"` (default) keeps the file's own materials and lights.
 
+**Pixel textures.** `modelTexture:"pixel"` samples every texture of the model at its nearest texel, with no blending and no mipmaps, so small pixel-art textures (a 16 × 16 block face, a 64 × 64 character skin) keep hard pixel edges at any size. `"smooth"` (default) keeps the file's own filtering. Blockbench exports blocky models with their pixel textures and pivots as GLB.
+
 **Soft edge.** `modelSoftEdge` (canvas pixels, full width, 0 = none) draws the model's picture a little larger in its own colors, as if every face were also stroked with its own color: the silhouette grows by half the width on every side and its corners round off.
 - It works on the rendered picture, so edges between faces inside the model do not change.
 - Where two faces meet at the silhouette, the edge takes one of their colors.

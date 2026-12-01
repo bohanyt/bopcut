@@ -5,6 +5,7 @@ import { model3dState, type Model3dState } from "./state";
 import { GraphicsDeviceError } from "@/services/renderer/device-lifecycle";
 import { applyShading, releaseShading } from "./flat-light";
 import { softenEdges } from "./soft-edge";
+import { applyTextureSampling } from "./pixel-textures";
 
 /**
  * A loaded model, ready for either placement. The file's scene (`root`) moves between the two: under
@@ -269,6 +270,7 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	const scene = new THREE.Scene();
 	const posed = poseModel(model, state, time);
 	applyShading(model.root, state);
+	applyTextureSampling(model.root, state.pixelTextures);
 	scene.add(posed);
 	const camera = modelCamera(state, width / height);
 	scene.add(new THREE.AmbientLight(0xffffff, 0.5));

@@ -27,6 +27,8 @@ export function model3dState(params: ParamValues) {
 		placement: (params.modelPlacement === "file" ? "file" : "fit") as Model3dPlacement,
 		animation: (params.modelAnimation === "still" ? "still" : "play") as Model3dAnimation,
 		shading: (params.modelShading === "flat" ? "flat" : "file") as Model3dShading,
+		/** Textures sampled at their nearest texel (crisp pixel art), or as the file filters them. */
+		pixelTextures: params.modelTexture === "pixel",
 		flat: {
 			ambient: Math.max(0, value("flatAmbient", 0.5)),
 			diffuse: Math.max(0, value("flatDiffuse", 0.62)),

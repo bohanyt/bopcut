@@ -225,6 +225,17 @@ export const model3dParams: ElementParamDefinition[] = [
 		],
 	},
 	{
+		key: "modelTexture",
+		labelKey: "params.modelTexture",
+		type: "select",
+		default: "smooth",
+		keyframable: false,
+		options: [
+			{ value: "smooth", labelKey: "params.modelTextureSmooth" },
+			{ value: "pixel", labelKey: "params.modelTexturePixel" },
+		],
+	},
+	{
 		key: "modelShading",
 		labelKey: "params.modelShading",
 		type: "select",
