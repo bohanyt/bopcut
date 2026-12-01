@@ -42,7 +42,7 @@ import {
 } from "./nodes/graphic-node";
 import { Model3dNode } from "./nodes/model3d-node";
 import { CompoundNode } from "./nodes/compound-node";
-import { renderModel3d } from "@/model3d/render";
+import { fileRenderSize, renderModel3d } from "@/model3d/render";
 import { model3dParams } from "@/params/registry";
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { ImageNode, loadImageSource } from "./nodes/image-node";
@@ -458,20 +458,25 @@ async function readMediaSource<T>(
 
 // Render 3D models at 1024 px to stay sharp when enlarged nearly fullscreen.
 const MODEL3D_SOURCE_SIZE = 1024;
+// A model placed as stored covers the canvas: at its size, up to this longest side.
+const MODEL3D_FILE_MAX_SIZE = 2048;
 
 async function resolveModel3dNode({ node, context }: { node: Model3dNode; context: ResolveContext }): Promise<ResolvedVisualSourceNodeState | null> {
-	const size = Math.max(1, Math.round(MODEL3D_SOURCE_SIZE * context.renderer.renderScale));
-	const visualState = resolveVisualState({ params: node.params, context, sourceWidth: size, sourceHeight: size });
+	const square = Math.max(1, Math.round(MODEL3D_SOURCE_SIZE * context.renderer.renderScale));
+	const { width, height } = node.params.params.modelPlacement === "file"
+		? fileRenderSize(context.renderer.width, context.renderer.height, MODEL3D_FILE_MAX_SIZE)
+		: { width: square, height: square };
+	const visualState = resolveVisualState({ params: node.params, context, sourceWidth: width, sourceHeight: height });
 	if (!visualState) return null;
 	const params = { ...node.params.params };
 	for (const definition of model3dParams) {
 		params[definition.key] = resolveAnimationPathValueAtTime({ animations: node.params.animations, propertyPath: definition.key, localTime: visualState.localTime, fallbackValue: params[definition.key] ?? definition.default });
 	}
 	const source = await waitWithAbort(
-		renderModel3d({ id: node.params.mediaId, file: node.params.file, params, size, signal: context.signal }),
+		renderModel3d({ id: node.params.mediaId, file: node.params.file, params, width, height, signal: context.signal }),
 		context.signal,
 	);
-	return { ...visualState, source, sourceWidth: size, sourceHeight: size };
+	return { ...visualState, source, sourceWidth: width, sourceHeight: height };
 }
 
 async function resolveImageNode({

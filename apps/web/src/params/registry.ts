@@ -201,6 +201,17 @@ const visualElementParams: ElementParamDefinition[] = [
 ];
 
 export const model3dParams: ElementParamDefinition[] = [
+	{
+		key: "modelPlacement",
+		labelKey: "params.modelPlacement",
+		type: "select",
+		default: "fit",
+		keyframable: false,
+		options: [
+			{ value: "fit", labelKey: "params.modelPlacementFit" },
+			{ value: "file", labelKey: "params.modelPlacementFile" },
+		],
+	},
 	{ key: "rotationX", labelKey: "params.rotationX", type: "number", default: 0, min: -3600, max: 3600, step: 1 },
 	{ key: "rotationY", labelKey: "params.rotationY", type: "number", default: 0, min: -3600, max: 3600, step: 1 },
 	{ key: "rotationZ", labelKey: "params.rotationZ", type: "number", default: 0, min: -3600, max: 3600, step: 1 },
