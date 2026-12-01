@@ -50,6 +50,8 @@ export type CleanLine = {
 	at?: number;
 	/** Sound inside the picked spans that no word covers (source seconds): often a cut-off restart. */
 	unworded?: { media: string; at: number; seconds: number }[];
+	/** The picked spans' loudness (LUFS) and true peak (dBTP), and the gain (dB) its pieces get to reach the target. */
+	loudness?: { integrated: number; truePeak: number | null; gain: number };
 };
 
 /** Fades (seconds) on each side of a splice inside a line, and at a line's outer edges (in its lead and tail). */
@@ -284,6 +286,17 @@ function draftOps(lines: CleanLine[], words: Spoken[], clips: TranscriptClip[], 
 		time += options.gap;
 	}
 	return { ops, duration: round(Math.max(0, time - options.gap)) };
+}
+
+/** Gives each line's pieces on the narration track its gain (`line.loudness.gain`, dB) as their volume. */
+export function applyLineGains(ops: Record<string, unknown>[], lines: readonly CleanLine[], track: string) {
+	const gains = new Map(lines.flatMap((line) => (line.loudness ? [[line.code, line.loudness.gain] as const] : [])));
+	for (const op of ops) {
+		const element = op.element as { name?: unknown; mediaId?: unknown; params?: Record<string, unknown> } | undefined;
+		if (op.op !== "add" || (op.track as { name?: unknown } | undefined)?.name !== track || !element || typeof element.mediaId !== "string") continue;
+		const gain = typeof element.name === "string" ? gains.get(element.name) : undefined;
+		if (gain) element.params = { ...element.params, volume: gain };
+	}
 }
 
 /**

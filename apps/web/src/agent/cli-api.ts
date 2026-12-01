@@ -109,18 +109,23 @@ export async function handleCli(req: Request, action: string, workspace: string)
 			return json(answer.value, answer.isError ? 400 : 200);
 		}
 		if (action === "clean-takes" && req.method === "GET") {
-			const usage = "Use clean-takes --project-id ID [--gap SECONDS] [--track NAME] [--media NAME,...] [--no-captions].";
+			const usage = "Use clean-takes --project-id ID [--gap SECONDS] [--track NAME] [--media NAME,...] [--no-captions] [--loudness LUFS|off].";
 			const gapText = url.searchParams.get("gap");
 			const gap = gapText === null ? undefined : gapText.trim() ? Number(gapText) : NaN;
 			const track = url.searchParams.get("track") ?? undefined;
 			const media = (url.searchParams.get("media") ?? "").split(",").map((name) => name.trim()).filter(Boolean);
-			if (!requested || (gap !== undefined && !(gap >= 0 && gap <= 10)) || (track !== undefined && (!track.trim() || track.length > 80)) || media.length > 50) {
+			// A loudness target in LUFS, or off to keep the takes' own levels.
+			const loudnessText = url.searchParams.get("loudness");
+			const loudness = loudnessText === null ? undefined : loudnessText.trim() === "off" ? null : loudnessText.trim() ? Number(loudnessText) : NaN;
+			if (!requested || (gap !== undefined && !(gap >= 0 && gap <= 10)) || (track !== undefined && (!track.trim() || track.length > 80)) || media.length > 50 ||
+				(typeof loudness === "number" && !(loudness >= -40 && loudness <= -5))) {
 				return json({ error: usage }, 400);
 			}
 			try {
 				return json(await readCleanTakesPlan(requested, workspace, {
 					...(gap !== undefined && { gap }), ...(track && { track: track.trim() }), ...(media.length && { media }),
 					noCaptions: url.searchParams.get("captions") === "0",
+					...(loudness !== undefined && { loudness }),
 				}, req.signal));
 			} catch (error) {
 				return json({ error: error instanceof Error ? error.message : "Could not plan the clean takes." }, 400);

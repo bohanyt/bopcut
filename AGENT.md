@@ -65,6 +65,7 @@ How it works:
 - **The pick:** the last complete reading (85 % of the line's words or more), else the most complete one (`partial`).
 - **Repeats:** a word group said twice in a row inside it ("doesn't have, doesn't have an Xbox") is cut to its last reading, unless the script says it twice too.
 - **Sound check:** ffmpeg checks the picked spans for sound that no word covers, which is often a cut-off restart the recogniser dropped.
+- **Loudness:** in the same pass it measures each line as it will be heard (all its pieces, ITU-R BS.1770 integrated loudness and true peak, a mono recording on both stereo channels as the editor plays it) and gives its pieces a `volume` that brings it to -16 LUFS (`--loudness LUFS`, `--loudness off` keeps the takes' levels). Speech peaks some 20 dB over its loudness, so the editor's master limiter (in the preview and the export) catches the peaks; a line whose loudest peak would need more than 4 dB of it stays under the target and is listed in `check` (a pop or a knock), as is a line that needs more than +12 dB (its background noise comes up too). `lineDetails[].loudness` has `integrated`, `truePeak` and `gain`.
 - **What it returns:**
   - `lineDetails` per line: `status` clean, partial or missing; `takes`; `said`; `missing`; `repeats`; `unworded`; and `spans` with media and source seconds.
   - `check`: the lines to listen to and why.
