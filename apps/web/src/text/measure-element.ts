@@ -145,6 +145,12 @@ export function measureTextElement({
 			propertyPath: "background.cornerRadius",
 			localTime,
 		}),
+		borderWidth: resolveNumberAtTime({
+			baseValue: bg.borderWidth ?? 0,
+			animations: element.animations,
+			propertyPath: "background.borderWidth",
+			localTime,
+		}),
 	};
 
 	const baseRect = getTextVisualRect({
@@ -360,6 +366,16 @@ export function buildTextBackgroundFromElement({
 			params: element.params,
 			key: "background.offsetY",
 			fallback: DEFAULTS.text.background.offsetY,
+		}),
+		borderColor: readStringParam({
+			params: element.params,
+			key: "background.borderColor",
+			fallback: DEFAULTS.text.background.borderColor,
+		}),
+		borderWidth: readNumberParam({
+			params: element.params,
+			key: "background.borderWidth",
+			fallback: DEFAULTS.text.background.borderWidth,
 		}),
 	};
 }

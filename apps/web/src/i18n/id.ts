@@ -545,6 +545,8 @@ export const id = {
 	"params.backgroundPaddingX": "Padding latar belakang X",
 	"params.backgroundPaddingY": "Padding latar belakang Y",
 	"params.backgroundRadius": "Radius latar belakang",
+	"params.backgroundBorderColor": "Warna bingkai",
+	"params.backgroundBorderWidth": "Tebal bingkai",
 	"params.blendMode": "Mode pencampuran",
 	"params.bold": "Tebal",
 	"params.butt": "Rata",

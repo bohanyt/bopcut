@@ -61,6 +61,8 @@ export interface ResolvedTextBackgroundLike {
 	offsetX: number;
 	offsetY: number;
 	cornerRadius: number;
+	borderColor?: string;
+	borderWidth?: number;
 }
 
 function quoteFontFamily({
@@ -233,10 +235,12 @@ export function drawMeasuredTextLayout({
 	ctx.fillStyle = textColor;
 	setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing });
 
+	const filled = !!backgroundColor && backgroundColor !== "transparent";
+	// The border is in canvas pixels, scaled with the text like the padding.
+	const borderWidth = Math.max(0, background?.borderWidth ?? 0) * layout.fontSizeRatio;
 	if (
 		background?.enabled &&
-		backgroundColor &&
-		backgroundColor !== "transparent" &&
+		(filled || borderWidth > 0) &&
 		layout.lines.length > 0
 	) {
 		const backgroundRect = getTextBackgroundRect({
@@ -244,7 +248,7 @@ export function drawMeasuredTextLayout({
 			block: layout.block,
 			background: {
 				...background,
-				color: backgroundColor,
+				color: filled ? backgroundColor : "transparent",
 			},
 			fontSizeRatio: layout.fontSizeRatio,
 		});
@@ -257,16 +261,33 @@ export function drawMeasuredTextLayout({
 				}) / 100;
 			const radius =
 				(Math.min(backgroundRect.width, backgroundRect.height) / 2) * p;
-			ctx.fillStyle = backgroundColor;
-			ctx.beginPath();
-			ctx.roundRect(
-				backgroundRect.left,
-				backgroundRect.top,
-				backgroundRect.width,
-				backgroundRect.height,
-				radius,
-			);
-			ctx.fill();
+			if (filled) {
+				ctx.fillStyle = backgroundColor;
+				ctx.beginPath();
+				ctx.roundRect(
+					backgroundRect.left,
+					backgroundRect.top,
+					backgroundRect.width,
+					backgroundRect.height,
+					radius,
+				);
+				ctx.fill();
+			}
+			if (borderWidth > 0) {
+				// Inside the box's edge, so the border never grows the box or its bounds.
+				const width = Math.min(borderWidth, backgroundRect.width / 2, backgroundRect.height / 2);
+				ctx.strokeStyle = background.borderColor ?? "#ffffff";
+				ctx.lineWidth = width;
+				ctx.beginPath();
+				ctx.roundRect(
+					backgroundRect.left + width / 2,
+					backgroundRect.top + width / 2,
+					Math.max(0, backgroundRect.width - width),
+					Math.max(0, backgroundRect.height - width),
+					Math.max(0, radius - width / 2),
+				);
+				ctx.stroke();
+			}
 			ctx.fillStyle = textColor;
 		}
 	}

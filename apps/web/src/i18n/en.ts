@@ -543,6 +543,8 @@ export const en = {
 	"params.backgroundPaddingX": "Background Padding X",
 	"params.backgroundPaddingY": "Background Padding Y",
 	"params.backgroundRadius": "Background Radius",
+	"params.backgroundBorderColor": "Border color",
+	"params.backgroundBorderWidth": "Border width",
 	"params.blendMode": "Blend Mode",
 	"params.bold": "Bold",
 	"params.butt": "Butt",
