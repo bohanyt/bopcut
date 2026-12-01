@@ -89,7 +89,8 @@ export function AiIndicator() {
 							aria-hidden="true"
 							className={cn("size-2 shrink-0 rounded-full", state === "working" ? "animate-pulse bg-green-500" : state === "connected" ? "bg-sky-500" : "bg-muted-foreground/40")}
 						/>
-						<span className="truncate text-xs">{label}</span>
+						{/* On a phone the dot says it (the label stays its name and the tooltip): the project name keeps its room. */}
+						<span className="truncate text-xs max-sm:sr-only">{label}</span>
 					</Button>
 				</TooltipTrigger>
 				<TooltipContent className="max-w-72">{detail}</TooltipContent>
