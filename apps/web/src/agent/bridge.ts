@@ -31,6 +31,7 @@ import { loadIcon } from "@/stickers/providers/iconify";
 import { createEditLogger, type EditSnapshot } from "./edit-log";
 import { type AgentElement, type LoadedMedia, assetKey } from "./elements";
 import { existingAgentMedia, loadAgentAsset } from "./asset-loading";
+import { assetFailureReport } from "./asset-failures";
 import { walkAgentElements } from "./compound-content";
 import { type Draft, type DraftOp, computeAgentDraft } from "./draft";
 import { AgentDraftCommand } from "./draft-command";
@@ -914,9 +915,11 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	}
 	if (failures.some(Boolean) || !root) {
 		const cleanup = await discard();
-		const count = failures.filter(Boolean).length;
-		const results = ops.map((op, i) => ({ op: op?.op, ...opLabel(op), ok: false, ...(failures[i] ? { error: failures[i] } : { skipped: true, error: "not applied: assets of another op failed to load" }) }));
-		const error = (root ? "assets failed to load; nothing was applied" : "no scene") + cleanupNote(cleanup);
+		// The ops whose assets failed come first in the error, so the cause is the first thing an agent reads.
+		const failedAssets = assetFailureReport(ops.map((op) => ({ op: op?.op, ...opLabel(op) })), failures);
+		const count = failedAssets.failed;
+		const results = failedAssets.results;
+		const error = (root ? failedAssets.error : "no scene") + cleanupNote(cleanup);
 		toast.error(getBrowserTranslator()("agentToast.notApplied", { name: draft.label ?? draft.rev }), {
 			description: [root ? getBrowserTranslator()("agentToast.assetsFailed", { count }) : getBrowserTranslator()("agentToast.noScene"), cleanup?.failed.length ? getBrowserTranslator()("agentToast.cleanupFailed") : null].filter(Boolean).join(" "),
 		});
