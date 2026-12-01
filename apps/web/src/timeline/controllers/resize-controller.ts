@@ -37,7 +37,7 @@ import type { ElementRef } from "@/timeline/types";
 import type { FrameRate } from "opencut-wasm";
 import type { SourceWord } from "@/media/words";
 import { wordEdgeTimes } from "@/timeline/word-cuts";
-import { listenForTimelineMouseDrag } from "./mouse-drag";
+import { listenForTimelineMouseDrag, touchPointerId } from "./mouse-drag";
 
 // --- Session ---
 
@@ -211,6 +211,7 @@ export class ResizeController {
 	}): void {
 		if (event.button !== 0) return;
 		event.stopPropagation();
+		// For a finger or pen this also keeps the browser from sending the mouse events of a tap.
 		event.preventDefault();
 		finishFocusedField(event.currentTarget);
 
@@ -246,15 +247,16 @@ export class ResizeController {
 			result: null,
 			wordPoints: new Map(members.map((member) => [member.elementId, this.wordSnapPoints(member, side, fps)])),
 		};
-		this.activate();
+		this.activate(touchPointerId(event as { pointerType?: string; pointerId?: number }));
 		this.notify();
 	}
 
-	private activate(): void {
+	private activate(pointerId?: number): void {
 		this.stopListening = listenForTimelineMouseDrag({
 			onMove: this.handleMouseMove,
 			onRelease: this.handleMouseUp,
 			onCancel: () => this.gestureOwner?.cancel(),
+			pointerId,
 		});
 	}
 

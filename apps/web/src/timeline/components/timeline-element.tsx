@@ -927,8 +927,10 @@ function ElementInner({
 					<button
 						type="button"
 						tabIndex={-1}
-						className="absolute inset-0 size-full flex flex-col"
+						// A selected clip follows a finger instead of panning the timeline.
+						className={cn("absolute inset-0 size-full flex flex-col", isSelected && "touch-none")}
 						onClick={(event) => onElementClick({ event, element })}
+						onPointerDown={(event) => onElementMouseDown({ event, element })}
 						onMouseDown={(event) => onElementMouseDown({ event, element })}
 						onDoubleClick={
 							isCompoundElement(element)
@@ -1020,9 +1022,11 @@ function ResizeHandle({
 		<button
 			type="button"
 			className={cn(
-				"absolute top-0 bottom-0 w-2",
-				isLeft ? "-left-1 cursor-w-resize" : "-right-1 cursor-e-resize",
+				// Wider for a finger, and it trims instead of panning the timeline.
+				"absolute top-0 bottom-0 w-2 touch-none pointer-coarse:w-5",
+				isLeft ? "-left-1 cursor-w-resize pointer-coarse:-left-2.5" : "-right-1 cursor-e-resize pointer-coarse:-right-2.5",
 			)}
+			onPointerDown={(event) => { if (event.pointerType !== "mouse") onResizeStart({ event, element, side }); }}
 			onMouseDown={(event) => onResizeStart({ event, element, side })}
 			onClick={(event) => event.stopPropagation()}
 			aria-label={t(

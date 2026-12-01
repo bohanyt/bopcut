@@ -62,8 +62,65 @@ function harness(initial: SceneTracks, selected: ElementRef[]) {
 		page.dispatchEvent(Object.assign(new Event("mouseup"), { button: 0, clientX: 100 + DRAG * 2, clientY: 100 }));
 	};
 	const move = (clientX: number, clientY: number) => page.dispatchEvent(Object.assign(new Event("mousemove"), { clientX, clientY }));
-	return { commits, mouseDown, dragAndUp, move, controller, idle: () => controller.view.kind === "idle" };
+	/** A pointer down on a clip (a finger by default); answers whether it was stopped. */
+	const pointerDown = (id: string, { pointerId = 7, pointerType = "touch" }: { pointerId?: number; pointerType?: string } = {}) => {
+		const el = tracks.main.elements.find((e) => e.id === id)!;
+		let stopped = false;
+		controller.onElementMouseDown({
+			event: {
+				pointerType, pointerId, button: 0, clientX: 100, clientY: 100, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false,
+				stopPropagation: () => { stopped = true; },
+				currentTarget: { ownerDocument: page, getBoundingClientRect: () => ({ left: 100, top: 100 }) },
+			} as unknown as ReactMouseEvent,
+			element: el, track: tracks.main,
+		});
+		return stopped;
+	};
+	const pointer = (type: "pointermove" | "pointerup" | "pointercancel", pointerId: number, clientX = 100) =>
+		page.dispatchEvent(Object.assign(new Event(type), { pointerId, button: 0, clientX, clientY: 100 }));
+	return { commits, mouseDown, dragAndUp, move, pointerDown, pointer, controller, deps, idle: () => controller.view.kind === "idle" };
 }
+
+test("a finger on a selected clip drags it; a second finger does not, and the press is not stopped (a long press opens the menu)", () => {
+	const h = harness(scene([video("a")]), [{ trackId: "main", elementId: "a" }]);
+	expect(h.pointerDown("a")).toBe(false);
+	h.pointer("pointermove", 9, 100 + DRAG * 3);
+	expect(h.idle()).toBe(true);
+	// Mouse events do not move a drag a finger started.
+	h.move(100 + DRAG * 3, 100);
+	expect(h.idle()).toBe(true);
+	h.pointer("pointermove", 7, 100 + DRAG);
+	expect(h.controller.view.kind).toBe("dragging");
+	h.pointer("pointerup", 9, 100 + DRAG * 2);
+	expect(h.commits.length).toBe(0);
+	h.pointer("pointerup", 7, 100 + DRAG * 2);
+	expect(h.commits.length).toBe(1); expect(h.idle()).toBe(true);
+});
+test("the browser taking the touch over cancels the drag", () => {
+	const h = harness(scene([video("a")]), [{ trackId: "main", elementId: "a" }]);
+	// As the timeline does: cancelling the gesture ends it.
+	h.deps.timeline.beginPreviewGesture = (onCancel) => ({ finish: () => {}, cancel: onCancel });
+	h.pointerDown("a");
+	h.pointer("pointermove", 7, 100 + DRAG);
+	expect(h.controller.view.kind).toBe("dragging");
+	h.pointer("pointercancel", 9);
+	expect(h.controller.view.kind).toBe("dragging");
+	h.pointer("pointercancel", 7);
+	expect(h.idle()).toBe(true);
+	h.pointer("pointerup", 7, 100 + DRAG * 2);
+	expect(h.commits.length).toBe(0);
+});
+test("a finger on a clip not selected starts nothing (it pans, a tap selects); the tap's mouse down is left out, a real mouse still drags", () => {
+	const h = harness(scene([video("a")]), []);
+	h.pointerDown("a");
+	expect(h.idle()).toBe(true);
+	h.mouseDown("a");
+	expect(h.idle()).toBe(true);
+	h.pointerDown("a", { pointerType: "mouse", pointerId: 1 });
+	expect(h.idle()).toBe(true);
+	h.mouseDown("a"); h.dragAndUp();
+	expect(h.commits.length).toBe(1); expect(h.idle()).toBe(true);
+});
 
 test("normal drag commits moveElements once", () => {
 	const h = harness(scene([video("a")]), [{ trackId: "main", elementId: "a" }]);
