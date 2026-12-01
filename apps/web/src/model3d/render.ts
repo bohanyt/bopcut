@@ -142,6 +142,21 @@ export async function modelPartNames(id: string, file: File): Promise<string[]> 
 	return [...(await loadModel(id, file)).parts.keys()];
 }
 
+/** A model already loaded for this file (for picking parts in the preview), or undefined. */
+export function cachedModel(id: string, file: File): PreparedModel | undefined {
+	const entry = models.get(id);
+	return entry?.file === file ? entry.model : undefined;
+}
+
+/** The camera a model is drawn with, for a picture of this shape (width / height). */
+export function modelCamera(state: Model3dState, aspect: number): THREE.PerspectiveCamera {
+	const camera = new THREE.PerspectiveCamera(state.fov, aspect, 0.01, 1000);
+	camera.position.set(0, 0, state.distance);
+	camera.lookAt(0, 0, 0);
+	camera.updateMatrixWorld();
+	return camera;
+}
+
 /**
  * Puts the model in the placement and pose of `state` at `time` (seconds into the clip), and answers the
  * object to add to the scene. The stored pose first, then the file's own animation at that time, then the
@@ -255,9 +270,7 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	const posed = poseModel(model, state, time);
 	applyShading(model.root, state);
 	scene.add(posed);
-	const camera = new THREE.PerspectiveCamera(state.fov, width / height, 0.01, 1000);
-	camera.position.set(0, 0, state.distance);
-	camera.lookAt(0, 0, 0);
+	const camera = modelCamera(state, width / height);
 	scene.add(new THREE.AmbientLight(0xffffff, 0.5));
 	const light = new THREE.DirectionalLight(0xffffff, state.intensity);
 	light.position.set(...state.light);

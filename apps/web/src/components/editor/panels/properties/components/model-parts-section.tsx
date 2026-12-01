@@ -3,6 +3,8 @@
 // The parts of a 3D model, each moved on its own: pick a part (a named node of the file), then move,
 // turn and scale it with the usual fields and keyframes (see model3d/parts).
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { usePoseStore } from "@/model3d/pose-store";
 import { Section, SectionContent, SectionFields, SectionHeader, SectionTitle } from "@/components/section";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -36,7 +38,19 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 		return () => { live = false; };
 	}, [mediaAsset.id, mediaAsset.file]);
 	const moved = movedParts(element);
-	const part = chosen && names?.includes(chosen) ? chosen : names?.find((name) => moved.has(name)) ?? names?.[0] ?? null;
+	const pose = usePoseStore();
+	const posing = pose.elementId === element.id;
+	// While posing, the part picked in the preview is the one shown here.
+	const picked = posing ? pose.part : chosen;
+	const part = picked && names?.includes(picked) ? picked : names?.find((name) => moved.has(name)) ?? names?.[0] ?? null;
+	const choose = (name: string) => {
+		setChosen(name);
+		if (posing) pose.setPart(name);
+	};
+	// Pose mode ends when this clip's settings close (another clip selected, another tab).
+	useEffect(() => () => {
+		if (usePoseStore.getState().elementId === element.id) usePoseStore.getState().stop();
+	}, [element.id]);
 
 	return (
 		<Section sectionKey={`${element.id}:model-parts`} collapsible defaultOpen={moved.size > 0} className="border-t">
@@ -52,7 +66,7 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 					<SectionFields>
 						<div className="flex flex-col gap-1.5" data-model-parts>
 							<Label>{t("properties.modelPart")}</Label>
-							<Select value={part} onValueChange={setChosen}>
+							<Select value={part} onValueChange={choose}>
 								<SelectTrigger className="w-full" aria-label={t("properties.modelPart")}>
 									<SelectValue />
 								</SelectTrigger>
@@ -64,6 +78,18 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 									))}
 								</SelectContent>
 							</Select>
+						</div>
+						<div className="flex flex-col gap-1.5">
+							<Button
+								data-model-pose
+								variant={posing ? "secondary" : "outline"}
+								size="sm"
+								aria-pressed={posing}
+								onClick={() => (posing ? pose.stop() : pose.start(element.id, part))}
+							>
+								{t(posing ? "properties.modelPoseStop" : "properties.modelPose")}
+							</Button>
+							{posing && <p className="text-muted-foreground text-xs">{t("properties.modelPoseHint")}</p>}
 						</div>
 						{PART_CHANNELS.map((channel) => {
 							const param = partParamDefinition(part, channel);

@@ -13,8 +13,11 @@ import {
 import {
 	getHitElements,
 	hitTest,
+	pointInRotatedRect,
 	resolvePreferredHit,
 } from "@/preview/hit-test";
+import { type PoseSession, poseGesturePatch, startPoseSession } from "@/preview/pose-gesture";
+import { usePoseStore } from "@/model3d/pose-store";
 import {
 	SNAP_THRESHOLD_SCREEN_PIXELS,
 	snapPosition,
@@ -72,10 +75,17 @@ interface DraggingGesture extends CapturedPointerState {
 	readonly elements: readonly DragElementSnapshot[];
 }
 
+/** Turning a part of a posed 3D model (see pose-gesture). */
+interface PosingGesture extends CapturedPointerState {
+	readonly kind: "posing";
+	readonly session: PoseSession;
+}
+
 type GestureSession =
 	| { readonly kind: "idle" }
 	| PendingGesture
-	| DraggingGesture;
+	| DraggingGesture
+	| PosingGesture;
 
 const IDLE_GESTURE: GestureSession = { kind: "idle" };
 
@@ -395,6 +405,8 @@ export class PreviewInteractionController {
 		});
 		if (!startPos) return;
 
+		if (this.beginPose({ currentTarget, pointerId, point: startPos })) return;
+
 		const hits = getHitElements({
 			canvasX: startPos.x,
 			canvasY: startPos.y,
@@ -431,6 +443,15 @@ export class PreviewInteractionController {
 		});
 		if (!currentPos) return;
 
+		if (this.gesture.kind === "posing") {
+			const { session } = this.gesture;
+			this.deps.timeline.previewElements(
+				[{ trackId: session.trackId, elementId: session.elementId, updates: poseGesturePatch(session, currentPos, { trackball: this.deps.input.isShiftHeld() }) }],
+				{ replace: true },
+			);
+			return;
+		}
+
 		if (this.gesture.kind === "pending") {
 			const pending = this.gesture;
 			if (
@@ -460,7 +481,7 @@ export class PreviewInteractionController {
 			this.cancel();
 			return;
 		}
-		if (this.gesture.kind === "dragging") {
+		if (this.gesture.kind === "dragging" || this.gesture.kind === "posing") {
 			this.finishGesture();
 			this.deps.timeline.commitPreview();
 			this.notify();
@@ -496,6 +517,31 @@ export class PreviewInteractionController {
 
 	private clearSnapLines(): void {
 		this.deps.preview.onSnapLinesChange?.([]);
+	}
+
+	/**
+	 * In pose mode, a press on the posed model clip starts turning the part under the pointer (or the part
+	 * already chosen). Answers whether it did; otherwise the press goes on as usual.
+	 */
+	private beginPose({ currentTarget, pointerId, point }: { currentTarget: EventTarget & Element; pointerId: number; point: Point }): boolean {
+		const pose = usePoseStore.getState();
+		if (!pose.elementId) return false;
+		const target = this.getVisibleElementsWithBounds().find(({ elementId }) => elementId === pose.elementId);
+		if (!target || !pointInRotatedRect({ px: point.x, py: point.y, ...target.bounds })) return false;
+		const mediaId = (target.element as { mediaId?: string }).mediaId;
+		const session = startPoseSession({
+			trackId: target.trackId, element: target.element, bounds: target.bounds, point,
+			timelineTime: this.deps.scene.getCurrentTime(),
+			mediaAsset: this.deps.scene.getMediaAssets().find(({ id }) => id === mediaId),
+			canvasSize: this.deps.scene.getCanvasSize(), fallbackPart: pose.part,
+		});
+		if (!session) return false;
+		if (session.part !== pose.part) pose.setPart(session.part);
+		const releasePointer = this.deps.viewport.pointerCapture.tryCapture({ currentTarget, pointerId }, () => this.cancel());
+		if (!releasePointer) return false;
+		this.startGesture();
+		this.gesture = { kind: "posing", pointerId, releasePointer, session };
+		return true;
 	}
 
 	private getVisibleElementsWithBounds(): ElementWithBounds[] {
