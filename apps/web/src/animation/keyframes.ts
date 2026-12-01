@@ -4,6 +4,7 @@ import type {
 	AnimationInterpolation,
 	AnimationPath,
 	DiscreteAnimationChannel,
+	NormalizedCubicBezier,
 	DiscreteAnimationKey,
 	ElementAnimations,
 	ScalarAnimationChannel,
@@ -43,6 +44,7 @@ import {
 	ZERO_MEDIA_TIME,
 } from "@/wasm";
 import { generateUUID } from "@/utils/id";
+import { getCurveHandlesForNormalizedCubicBezier } from "./curve-bridge";
 
 function isNearlySameTime({
 	leftTime,
@@ -768,6 +770,39 @@ export function updateScalarKeyframeCurve({
 			extrapolation: channel.extrapolation,
 		},
 	});
+}
+
+/**
+ * Gives the segment from the key at `time` to the next key the easing `curve` (x1, y1, x2, y2 as in
+ * CSS `cubic-bezier`; y may leave 0..1 for an overshoot), on every scalar channel of the path, as the
+ * graph editor sets a curve. A key without a next one, or a segment that does not change, stays as it is.
+ */
+export function setSegmentEasing({
+	animations,
+	propertyPath,
+	time,
+	curve,
+}: {
+	animations: ElementAnimations | undefined;
+	propertyPath: AnimationPath;
+	time: MediaTime;
+	curve: NormalizedCubicBezier;
+}): ElementAnimations | undefined {
+	let next = animations;
+	for (const [componentKey, channel] of getChannelDataEntries({ data: getChannelData({ animations, propertyPath }) })) {
+		if (!channel || !isScalarChannel(channel)) continue;
+		const index = channel.keys.findIndex((key) => key.time === time);
+		if (index < 0 || index + 1 >= channel.keys.length) continue;
+		const left = channel.keys[index];
+		const right = channel.keys[index + 1];
+		const handles = getCurveHandlesForNormalizedCubicBezier({ leftKey: left, rightKey: right, cubicBezier: curve });
+		if (!handles) continue;
+		const keys = [...channel.keys];
+		keys[index] = { ...left, segmentToNext: "bezier", rightHandle: handles.rightHandle };
+		keys[index + 1] = { ...right, leftHandle: handles.leftHandle };
+		next = setBindingComponentChannel({ animations: next, propertyPath, componentKey, channel: { keys, extrapolation: channel.extrapolation } });
+	}
+	return next;
 }
 
 function cloneChannelWithKeyIds({

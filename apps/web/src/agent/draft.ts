@@ -20,7 +20,7 @@ import type { FrameRate } from "opencut-wasm";
 import { generateUUID } from "@/utils/id";
 import { noteId, validNote } from "./notes";
 import { type AgentElement, type AgentKeyframe, type AgentTrackRef, type LoadedMedia, checkAgentDuration, checkAgentTrim, createAgentTrack, secs } from "./elements";
-import { type BuildContext, applyAgentKeyframes, cloneTracks, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
+import { type BuildContext, applyAgentKeyframes, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
 import { updateAgentCaption, type AgentCaption } from "./captions";
 import { reconcileCaptionEdit } from "@/text/caption";
@@ -510,6 +510,17 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 							for (const target of keyframeTargets(next, k)) {
 								try {
 									next = upsertAgentKeyframe(next, { ...target, time: k.time, interpolation: k.interpolation }, { strict: true });
+								} catch (error) {
+									throw new Error(`${message(error)} (${el.agentId ?? el.name})`);
+								}
+							}
+						}
+						// Easings once every key is in: each one shapes the curve to the next key of its path.
+						for (const k of op.keyframes) {
+							if (k.easing === undefined) continue;
+							for (const target of keyframeTargets(next, k)) {
+								try {
+									next = easeAgentKeyframe(next, { propertyPath: target.propertyPath, time: k.time, easing: k.easing });
 								} catch (error) {
 									throw new Error(`${message(error)} (${el.agentId ?? el.name})`);
 								}

@@ -18,6 +18,7 @@ export {
 	splitAnimationsAtTime,
 	updateScalarKeyframeCurve,
 	upsertPathKeyframe,
+	setSegmentEasing,
 } from "./keyframes";
 
 export {
