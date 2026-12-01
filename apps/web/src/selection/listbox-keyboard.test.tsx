@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { Window } from "happy-dom";
-import { act, memo, type ReactNode } from "react";
+import { Profiler, act, memo, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
 import { fixture } from "@/timeline/__tests__/compound-fixtures";
 
@@ -22,6 +22,7 @@ const globals = {
 	document: dom.document,
 	navigator: dom.navigator,
 	Node: dom.Node,
+	Element: dom.Element,
 	HTMLElement: dom.HTMLElement,
 	HTMLInputElement: dom.HTMLInputElement,
 	KeyboardEvent: dom.KeyboardEvent,
@@ -119,6 +120,43 @@ test("a new item in a large list draws only itself, and the keys use the new ord
 	expect(dom.document.activeElement as unknown).toBe(options()[40]);
 	await press(options()[40], "ArrowUp", { shiftKey: true });
 	expect(options().filter((option) => option.getAttribute("aria-selected") === "true").map((option) => option.textContent)).toEqual(["m39", "new"]);
+});
+
+test("a click draws again only the items whose state changed, and a new order draws none", async () => {
+	const renders = new Map<string, number>();
+	const counted = (id: string) => () => renders.set(id, (renders.get(id) ?? 0) + 1);
+	const Item = memo(function Item({ id }: { id: string }) {
+		return (
+			<Profiler id={id} onRender={counted(id)}>
+				<SelectableItem id={id}>{id}</SelectableItem>
+			</Profiler>
+		);
+	});
+	const List = ({ ids }: { ids: string[] }) => (
+		<SelectableSurface orderedIds={ids} ariaLabel="Assets">
+			{ids.map((id) => <Item key={id} id={id} />)}
+		</SelectableSurface>
+	);
+	const { createRoot } = await import("react-dom/client");
+	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	const show = (ids: string[]) => act(async () => { root?.render(<LocaleProvider initialLocale="en"><List ids={ids} /></LocaleProvider>); });
+	const many = Array.from({ length: 40 }, (_, i) => `m${i}`);
+	await show(many);
+	renders.clear();
+
+	// Selecting m5 moves the Tab stop from the first item to it: those two are drawn again, no other.
+	const options = () => [...dom.document.querySelectorAll("[role='option']")];
+	await act(async () => { (options()[5] as unknown as HTMLElement).click(); });
+	expect([...renders.keys()].sort()).toEqual(["m0", "m5"]);
+	expect(options()[5].getAttribute("aria-selected")).toBe("true");
+	expect(options()[5].getAttribute("tabindex")).toBe("0");
+
+	// A new order changes no item's state (the Tab stop stays on the selection's anchor).
+	renders.clear();
+	await show([...many].reverse());
+	expect([...renders.keys()]).toEqual([]);
+	expect(options()[34].textContent).toBe("m5");
+	expect(options()[34].getAttribute("tabindex")).toBe("0");
 });
 
 test("Enter, Space or F2 on the project name starts renaming", async () => {

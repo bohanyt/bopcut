@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
+import type { ItemStore } from "@/selection/item-store";
 
 interface SelectionContextValue {
 	selectedIds: string[];
@@ -32,6 +33,32 @@ interface SelectionContextValue {
 }
 
 export const SelectionContext = createContext<SelectionContextValue | null>(null);
+
+/**
+ * What a SelectableItem needs: handlers that never change and its own state through `store`, so the
+ * selection changing does not draw every item again (SelectionContext changes with every click).
+ */
+export type SelectionItemContextValue = Pick<
+	SelectionContextValue,
+	"clearSelection" | "handleItemClick" | "handleItemMouseDown" | "registerItem" | "setActiveId" | "handleItemNavigation"
+> & { store: ItemStore };
+
+export const SelectionItemContext = createContext<SelectionItemContextValue | null>(null);
+
+export function useSelectionItemContext() {
+	const context = useContext(SelectionItemContext);
+	if (!context) {
+		throw new Error("useSelectionItemContext must be used within SelectableSurface");
+	}
+	return context;
+}
+
+/** The items a windowed list keeps drawn even when scrolled away (the Tab stop, the highlighted item). */
+export function useSelectionPinnedIds(): string[] {
+	const { store } = useSelectionItemContext();
+	const pinned = useSyncExternalStore(store.subscribe, store.pinnedIds, store.pinnedIds);
+	return pinned ? pinned.split("\n") : [];
+}
 
 export function useSelectionContext() {
 	const context = useContext(SelectionContext);

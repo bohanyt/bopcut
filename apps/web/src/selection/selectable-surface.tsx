@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SelectionBox } from "@/selection/selection-box";
-import { SelectionContext } from "@/selection/context";
+import { SelectionContext, SelectionItemContext } from "@/selection/context";
+import { createItemStore } from "@/selection/item-store";
 import { SELECTABLE_ITEM_ATTRIBUTE } from "@/selection/attributes";
 import { resolveElementIntersections } from "@/selection/hit-testing";
 import {
@@ -45,10 +46,18 @@ export function SelectableSurface({
 		orderedIdsRef.current = orderedIds;
 	}, [orderedIds]);
 
+	// An item to focus or scroll to that a windowed list had not drawn yet: done once it registers.
+	const pendingRef = useRef<{ id: string; focus: boolean } | null>(null);
 	const registerItem = useCallback(
 		(id: string, element: HTMLElement | null) => {
 			if (element) {
 				itemElementsRef.current.set(id, element);
+				const pending = pendingRef.current;
+				if (pending?.id === id) {
+					pendingRef.current = null;
+					if (pending.focus) element.focus();
+					else element.scrollIntoView({ block: "center" });
+				}
 			} else {
 				itemElementsRef.current.delete(id);
 			}
@@ -236,14 +245,20 @@ export function SelectableSurface({
 		}
 
 		setHighlightedId(revealId);
-		getItemElement(revealId)?.scrollIntoView({ block: "center" });
+		const element = getItemElement(revealId);
+		if (element) element.scrollIntoView({ block: "center" });
+		else pendingRef.current = { id: revealId, focus: false };
 
 		const timer = setTimeout(() => {
 			setHighlightedId(null);
 			onRevealComplete?.();
 		}, 1500);
 
-		return () => clearTimeout(timer);
+		return () => {
+			clearTimeout(timer);
+			// Not scrolled to later, when the item is drawn long after.
+			if (pendingRef.current?.id === revealId && !pendingRef.current.focus) pendingRef.current = null;
+		};
 	}, [getItemElement, onRevealComplete, revealId]);
 
 	const isBoxSelecting = isSelecting;
@@ -271,7 +286,9 @@ export function SelectableSurface({
 			event.preventDefault();
 			const targetId = orderedIds[next];
 			setActiveId(targetId);
-			getItemElement(targetId)?.focus();
+			const target = getItemElement(targetId);
+			if (target) target.focus();
+			else pendingRef.current = { id: targetId, focus: true };
 			if (event.ctrlKey || event.metaKey) return true;
 			setSelectionState((state) =>
 				event.shiftKey
@@ -281,6 +298,25 @@ export function SelectableSurface({
 			return true;
 		},
 		[getItemElement],
+	);
+
+	// Items read their own state from the store: set here for this render, announced once it commits.
+	const [store] = useState(() => createItemStore({ selected: selectedIdSet, highlightedId, tabStopId }));
+	store.set({ selected: selectedIdSet, highlightedId, tabStopId });
+	useLayoutEffect(() => {
+		store.notify();
+	}, [store, selectedIdSet, highlightedId, tabStopId]);
+	const itemContextValue = useMemo(
+		() => ({
+			store,
+			clearSelection: clearSelectionState,
+			handleItemClick,
+			handleItemMouseDown,
+			registerItem,
+			setActiveId,
+			handleItemNavigation,
+		}),
+		[store, clearSelectionState, handleItemClick, handleItemMouseDown, registerItem, handleItemNavigation],
 	);
 
 	const contextValue = useMemo(() => {
@@ -314,9 +350,11 @@ export function SelectableSurface({
 
 	return (
 		<SelectionContext.Provider value={contextValue}>
+			<SelectionItemContext.Provider value={itemContextValue}>
 			<div
 				ref={containerRef}
-				className={cn("relative min-h-full", className)}
+				// While a box is drawn, the items let the pointer through (one class here, not on every item).
+				className={cn("relative min-h-full", isBoxSelecting && "[&_[data-selectable-item=true]]:pointer-events-none", className)}
 				role="listbox"
 				aria-label={ariaLabel}
 				aria-multiselectable="true"
@@ -329,6 +367,7 @@ export function SelectableSurface({
 				{children}
 				<SelectionBox bounds={selectionBox?.bounds ?? null} />
 			</div>
+			</SelectionItemContext.Provider>
 		</SelectionContext.Provider>
 	);
 }
