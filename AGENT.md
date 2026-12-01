@@ -634,6 +634,24 @@ The defaults are a common flat look: `flatAmbient` 0.5, `flatDiffuse` 0.62, `fla
 - **Look:** the skin is embedded with nearest sampling, so it stays crisp. Use it with `modelShading:"flat"` for a lit blocky look.
 - **Use your own skins,** not a game's built-in characters.
 
+**Ready-made motions.** `{op:"motion", match, motion, start?, duration?, intensity?, speed?, side?, parts?}` puts a motion of a character's parts on the clip as ordinary keyframes on `part.<node>.*`, merged with its other keys, so everything stays editable.
+- **Motions:**
+  - `wave`: an arm swings up and out and waves at the top. Right arm by default; `side:"left"` for the left.
+  - `nod`: the head nods.
+  - `walk`: legs swing against each other, arms against the legs, and the figure bobs.
+  - `jump`: a crouch, a spring up with the arms thrown up, the landing.
+  - `talk`: small head bobs and turns on a speaking rhythm, and a hand gesture.
+- **Timing:** `start` is in seconds into the clip (default 0). `duration` has a default per motion (wave, walk and talk 2 s; nod and jump 1 s). `intensity` (0–3) scales the moves, and `speed` (0.25–4) the tempo.
+- **At rest at both ends:** every motion starts and ends at rest, so motions in a row join cleanly.
+- **Part names:** the defaults are the blocky character's (`Character` for the whole figure, `Body`, `Head`, `ArmR`, `ArmL`, `LegR`, `LegL`). `parts:{head:"Kepala", armR:"Lengan_kanan", ...}` maps them onto another rig. The limbs are `character`, `body`, `head`, `armR`, `armL`, `legR` and `legL`.
+- **The result:** `motion` and the number of `keyframes` added.
+
+```json
+[{"op":"motion","match":{"agentId":"boc"},"motion":"wave","start":0.3,"duration":2},
+ {"op":"motion","match":{"agentId":"boc"},"motion":"talk","start":2.4,"duration":2},
+ {"op":"motion","match":{"agentId":"boc"},"motion":"jump","start":4.6}]
+```
+
 **Soft edge.** `modelSoftEdge` (canvas pixels, full width, 0 = none) draws the model's picture a little larger in its own colors, as if every face were also stroked with its own color: the silhouette grows by half the width on every side and its corners round off.
 - It works on the rendered picture, so edges between faces inside the model do not change.
 - Where two faces meet at the silhouette, the edge takes one of their colors.
