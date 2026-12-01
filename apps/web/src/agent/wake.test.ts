@@ -36,31 +36,32 @@ const until = async (check: () => boolean, ms = 2000) => {
 	while (!check() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 10));
 	return check();
 };
+/**
+ * A workspace folder that is not there: the server cannot watch it. Only the test of the real watch
+ * starts a watcher; the stream tests stalled CI runs at times on the Linux runner, where Bun's watcher is
+ * unreliable (the server itself runs on Node).
+ */
+const UNWATCHED = path.join(os.tmpdir(), `bopcut-wake-unwatched-${process.pid}`);
 
 describe("the server's wake stream", () => {
 	test("a tab's open stream wakes it for its project's work and says the project is open", async () => {
-		const workspace = await mkdtemp(path.join(os.tmpdir(), "wake-"));
-		try {
-			const tab = openStream("p1", workspace);
-			expect(tab.response.headers.get("content-type")).toBe("text/event-stream");
-			expect(hasWakeStream("p1")).toBe(true);
-			expect(isProjectOpen("p1")).toBe(true);
-			expect(isProjectOpen("p2")).toBe(false);
-			wakeTabs("export", "p1");
-			wakeTabs("frames", "p2");
-			wakeTabs("draft");
-			expect(await until(() => tab.woken.length >= 2)).toBe(true);
-			expect(tab.woken).toEqual(["export", "draft"]);
-			await tab.close();
-			expect(hasWakeStream("p1")).toBe(false);
-			expect(isProjectOpen("p1")).toBe(false);
-		} finally {
-			await rm(workspace, { recursive: true, force: true });
-		}
+		const tab = openStream("p1", UNWATCHED);
+		expect(tab.response.headers.get("content-type")).toBe("text/event-stream");
+		expect(hasWakeStream("p1")).toBe(true);
+		expect(isProjectOpen("p1")).toBe(true);
+		expect(isProjectOpen("p2")).toBe(false);
+		wakeTabs("export", "p1");
+		wakeTabs("frames", "p2");
+		wakeTabs("draft");
+		expect(await until(() => tab.woken.length >= 2)).toBe(true);
+		expect(tab.woken).toEqual(["export", "draft"]);
+		await tab.close();
+		expect(hasWakeStream("p1")).toBe(false);
+		expect(isProjectOpen("p1")).toBe(false);
 	});
 
 	test("a request file wakes the tabs once per kind and burst; other files do not", async () => {
-		const tab = openStream("p1", os.tmpdir());
+		const tab = openStream("p1", UNWATCHED);
 		for (const name of ["selection.json", "draft.json", "draft.json", "sub/changes-request.json", "export-request.json.tmp", null]) workspaceFileChanged(name);
 		expect(await until(() => tab.woken.length >= 2)).toBe(true);
 		await new Promise((resolve) => setTimeout(resolve, 150));
@@ -91,39 +92,34 @@ describe("the server's wake stream", () => {
 	});
 
 	test("the live-sync stream of a tab also wakes it, and counts as its presence", async () => {
-		const workspace = await mkdtemp(path.join(os.tmpdir(), "wake-sync-"));
-		try {
-			const { handleSync } = await import("@/sync/sync-route");
-			const controller = new AbortController();
-			const response = await handleSync(new Request("http://127.0.0.1:3000/api/sync/p9/events?after=0", { signal: controller.signal }), ["p9", "events"], workspace);
-			const reader = response.body!.getReader();
-			let text = "";
-			const reading = (async () => {
-				for (;;) {
-					const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
-					if (done) return;
-					text += new TextDecoder().decode(value);
-				}
-			})();
-			expect(await until(() => hasWakeStream("p9"))).toBe(true);
-			wakeTabs("frames", "p9");
-			expect(await until(() => text.includes("event: wake"))).toBe(true);
-			expect(text).toContain('data: {"kind":"frames"}');
-			expect(text).toContain('event: tabs\ndata: {"count":1}');
-			controller.abort();
-			await reading;
-			expect(await until(() => !hasWakeStream("p9"))).toBe(true);
-		} finally {
-			await rm(workspace, { recursive: true, force: true });
-		}
+		const { handleSync } = await import("@/sync/sync-route");
+		const controller = new AbortController();
+		const response = await handleSync(new Request("http://127.0.0.1:3000/api/sync/p9/events?after=0", { signal: controller.signal }), ["p9", "events"], UNWATCHED);
+		const reader = response.body!.getReader();
+		let text = "";
+		const reading = (async () => {
+			for (;;) {
+				const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
+				if (done) return;
+				text += new TextDecoder().decode(value);
+			}
+		})();
+		expect(await until(() => hasWakeStream("p9"))).toBe(true);
+		wakeTabs("frames", "p9");
+		expect(await until(() => text.includes("event: wake"))).toBe(true);
+		expect(text).toContain('data: {"kind":"frames"}');
+		expect(text).toContain('event: tabs\ndata: {"count":1}');
+		controller.abort();
+		await reading;
+		expect(await until(() => !hasWakeStream("p9"))).toBe(true);
 	});
 
 	test("each tab hears how many tabs have its project open, as tabs come and go", async () => {
-		const first = openStream("p1", os.tmpdir());
+		const first = openStream("p1", UNWATCHED);
 		expect(await until(() => first.tabs.length >= 1)).toBe(true);
 		expect(first.tabs).toEqual([1]);
-		const second = openStream("p1", os.tmpdir());
-		const other = openStream("p2", os.tmpdir());
+		const second = openStream("p1", UNWATCHED);
+		const other = openStream("p2", UNWATCHED);
 		expect(await until(() => first.tabs.at(-1) === 2 && second.tabs.at(-1) === 2)).toBe(true);
 		expect(other.tabs).toEqual([1]);
 		await second.close();
@@ -133,8 +129,8 @@ describe("the server's wake stream", () => {
 	});
 
 	test("refuses another site and a bad project id", () => {
-		expect(handleWake(new Request("http://127.0.0.1:3000/api/agent/wake?projectId=p1", { headers: { "sec-fetch-site": "cross-site" } }), os.tmpdir()).status).toBe(403);
-		expect(handleWake(new Request("http://127.0.0.1:3000/api/agent/wake?projectId=../x"), os.tmpdir()).status).toBe(400);
+		expect(handleWake(new Request("http://127.0.0.1:3000/api/agent/wake?projectId=p1", { headers: { "sec-fetch-site": "cross-site" } }), UNWATCHED).status).toBe(403);
+		expect(handleWake(new Request("http://127.0.0.1:3000/api/agent/wake?projectId=../x"), UNWATCHED).status).toBe(400);
 	});
 });
 
