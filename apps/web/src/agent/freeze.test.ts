@@ -78,7 +78,7 @@ describe("the freeze op", () => {
 	});
 
 	test("the bridge reads the frame from the clip's own media and stages it like an asset", async () => {
-		const bridge = await Bun.file(new URL("./bridge.ts", import.meta.url)).text();
+		const bridge = await Bun.file(new URL("./bridge-drafts.ts", import.meta.url)).text();
 		expect(bridge).toContain("readFrameImage({ file: source.file, time: point.sourceSeconds })");
 		expect(bridge).toContain("stagedIds: staged");
 	});
