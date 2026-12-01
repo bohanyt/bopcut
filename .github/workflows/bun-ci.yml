@@ -11,22 +11,52 @@ on:
   pull_request:
     branches: [main]
 
-jobs:
-  build:
-    # One OS is enough; a three-OS matrix wastes minutes if the repository becomes private (macOS counts 10x).
-    runs-on: ubuntu-latest
+env:
+  DATABASE_URL: "postgresql://opencut:opencut@localhost:5432/opencut"
+  BETTER_AUTH_SECRET: "supersecret"
+  NEXT_PUBLIC_SITE_URL: "http://localhost:3000"
+  UPSTASH_REDIS_REST_URL: "https://your-upstash-redis-url"
+  UPSTASH_REDIS_REST_TOKEN: "your-upstash-redis-token"
+  NEXT_PUBLIC_MARBLE_API_URL: "https://placeholder.example.com"
+  MARBLE_WORKSPACE_KEY: "placeholder"
+  FREESOUND_CLIENT_ID: "placeholder"
+  FREESOUND_API_KEY: "placeholder"
 
-    env:
-      DATABASE_URL: "postgresql://opencut:opencut@localhost:5432/opencut"
-      BETTER_AUTH_SECRET: "supersecret"
-      NEXT_PUBLIC_SITE_URL: "http://localhost:3000"
-      UPSTASH_REDIS_REST_URL: "https://your-upstash-redis-url"
-      UPSTASH_REDIS_REST_TOKEN: "your-upstash-redis-token"
-      NEXT_PUBLIC_MARBLE_API_URL: "https://placeholder.example.com"
-      MARBLE_WORKSPACE_KEY: "placeholder"
-      FREESOUND_CLIENT_ID: "placeholder"
-      FREESOUND_API_KEY: "placeholder"
-    
+# The build, the typecheck and the tests run side by side; `build` at the end is the check main requires.
+# One OS is enough; a three-OS matrix wastes minutes if the repository becomes private (macOS counts 10x).
+# Each job stops after 10 minutes: a stuck test fails the run instead of holding it for hours.
+jobs:
+  next-build:
+    name: next build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
+        with:
+          bun-version: 1.2.18
+
+      - name: Cache Bun modules
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-1.2.18-${{ hashFiles('bun.lock') }}
+
+      - name: Install dependencies
+        working-directory: apps/web
+        run: bun install
+
+      - name: Build
+        working-directory: apps/web
+        run: bun run build
+
+  typecheck:
+    name: hygiene and typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -61,15 +91,50 @@ jobs:
         working-directory: apps/web
         run: bun install
 
-      - name: Build
+      # tsc needs the content-collections modules a build would make; this makes only those.
+      - name: Generate content modules
         working-directory: apps/web
-        run: bun run build
+        run: bun scripts/generate-content.ts
 
-      # After the build: content-collections generates modules that tsc needs.
       - name: Typecheck
         working-directory: apps/web
         run: bunx tsc --noEmit -p .
 
+  test:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
+        with:
+          bun-version: 1.2.18
+
+      - name: Cache Bun modules
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-1.2.18-${{ hashFiles('bun.lock') }}
+
+      - name: Install dependencies
+        working-directory: apps/web
+        run: bun install
+
       - name: Run tests
         working-directory: apps/web
         run: bun test
+
+  # The required status check of main: it passes only when every job above passed.
+  build:
+    needs: [next-build, typecheck, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: All checks passed
+        run: |
+          echo "next build: ${{ needs.next-build.result }}, typecheck: ${{ needs.typecheck.result }}, tests: ${{ needs.test.result }}"
+          [ "${{ needs.next-build.result }}" = "success" ] && [ "${{ needs.typecheck.result }}" = "success" ] && [ "${{ needs.test.result }}" = "success" ]
