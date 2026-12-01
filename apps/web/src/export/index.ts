@@ -32,6 +32,11 @@ export interface ExportOptions {
 	size?: number;
 	/** The video bitrate in Mbps. Unset: from the quality, the video size and the frame rate. */
 	bitrate?: number;
+	/**
+	 * Integrated loudness to bring the audio to, in LUFS (-14 for YouTube and TikTok): the mix is measured
+	 * first (ITU BS.1770), then one gain goes on all of it, before the peak limiter. Unset: as mixed.
+	 */
+	loudness?: number;
 }
 
 /** The smallest and largest `size` an export accepts. */
@@ -164,6 +169,8 @@ export interface ExportResult {
 	cancelled?: boolean;
 	/** The video bitrate the encoder was given and used, for a finished export. */
 	video?: VideoBitrateReport;
+	/** With a loudness target: the mix's loudness before and after, and the gain it got. */
+	loudness?: import("@/media/loudness-meter").LoudnessReport;
 }
 
 export interface ExportState {

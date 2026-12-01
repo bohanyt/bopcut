@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { EXPORT_BITRATE_MAX, EXPORT_BITRATE_MIN, EXPORT_FORMAT_VALUES, EXPORT_QUALITY_VALUES, EXPORT_SIZE_MAX, EXPORT_SIZE_MIN } from "@/export";
+import { EXPORT_LOUDNESS_MAX, EXPORT_LOUDNESS_MIN } from "@/media/loudness-meter";
 import { dataRoot } from "@/services/storage/server/files";
 import { readProjectSummary } from "@/services/storage/server/projects";
 import { readArchivedProjectIds } from "@/services/storage/server/archive";
@@ -208,6 +209,7 @@ export const MCP_TOOLS = [
 				allowMissing: { type: "boolean", description: "Export even when media files are missing." },
 				size: { type: "integer", minimum: EXPORT_SIZE_MIN, maximum: EXPORT_SIZE_MAX, description: "The video's shorter side in pixels: smaller than the canvas for a quick copy, larger (for example 1440 or 2160) for a sharper upload with the same layout (default: the canvas size)." },
 				bitrate: { type: "number", minimum: EXPORT_BITRATE_MIN, maximum: EXPORT_BITRATE_MAX, description: "Video bitrate in Mbps (default: from quality, size and frame rate)." },
+				loudness: { type: "number", minimum: EXPORT_LOUDNESS_MIN, maximum: EXPORT_LOUDNESS_MAX, description: "Bring the audio to this integrated loudness in LUFS, for example -14 for YouTube and TikTok: measured first (ITU BS.1770), then one gain before the peak limiter. The result's loudness has before, gainDb and after (default: as mixed)." },
 				preview: { type: "boolean", description: "A quick review copy: size 540 and quality low, unless they are given." },
 			},
 		},

@@ -493,7 +493,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		try {
 			// The export takes the timeline as it is now and stops when the project closes.
 			result = await editor.renderer.exportProject({
-				options: { format: request.format, quality: request.quality, fps, includeAudio: request.includeAudio, allowMissing: request.allowMissing, sceneId: root.id, size: request.size, bitrate: request.bitrate },
+				options: { format: request.format, quality: request.quality, fps, includeAudio: request.includeAudio, allowMissing: request.allowMissing, sceneId: root.id, size: request.size, bitrate: request.bitrate, loudness: request.loudness },
 				onProgress: ({ progress: value, frame }) => progress(value, frame),
 				onStage: reportStage,
 				signal,
@@ -513,6 +513,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 			sceneId: root.id, includeAudio: request.includeAudio,
 			fps: fps.numerator / fps.denominator, duration: Math.round(duration * 1000) / 1000, seconds: Math.round((Date.now() - started) / 100) / 10,
 			...(result.video && { video: result.video }),
+			...(result.loudness && { loudness: result.loudness }),
 		};
 		try {
 			const query = new URLSearchParams({ ...identity, name, format: request.format, result: JSON.stringify(done) });

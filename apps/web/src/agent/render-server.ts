@@ -404,7 +404,7 @@ async function publish(job: Job, req: Request, url: URL, workspace: string, sign
 				stage === "loading media" || stage === waitingForGraphics || isRenderAdapterStage(stage)
 			);
 			const valid = typeof stage === "string" && (job.kind === "export"
-				? stage === "mixing audio" || stage === "starting encoding" || stage === "finalizing video" || /^checking video \d{1,12}\/\d{1,12}$/.test(stage)
+				? stage === "measuring loudness" || stage === "mixing audio" || stage === "starting encoding" || stage === "finalizing video" || /^checking video \d{1,12}\/\d{1,12}$/.test(stage)
 				: /^rendering frame \d{1,3}\/\d{1,3}$/.test(stage) || (job.kind === "view" && stage === "mixing range audio"));
 			if (startup || valid) reportStage(stage);
 			return json({ ok: true });

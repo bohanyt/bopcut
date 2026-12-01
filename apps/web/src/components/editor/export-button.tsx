@@ -41,6 +41,7 @@ import {
 } from "@/components/section";
 import { useEditor } from "@/editor/use-editor";
 import { DEFAULT_EXPORT_OPTIONS } from "@/export/defaults";
+import { toast } from "sonner";
 
 const FORMAT_NAMES: Record<ExportFormat, string> = { mp4: "MP4", webm: "WebM" };
 const QUALITY_NAMES: Record<ExportQuality, StaticMessageKey> = {
@@ -170,6 +171,8 @@ function ExportPopover({
 	);
 	// The video's shorter side; unset exports at the canvas size.
 	const [chosenSize, setSize] = useState<number | undefined>(undefined);
+	// Integrated loudness (LUFS) to bring the audio to; unset keeps the mix as it is.
+	const [loudness, setLoudness] = useState<number | undefined>(undefined);
 	const canvas = activeProject?.settings.canvasSize;
 	const resolutions = canvas ? exportResolutionChoices(canvas) : [];
 	// A size chosen before the canvas grew past it no longer applies (the popover stays mounted).
@@ -200,6 +203,7 @@ function ExportPopover({
 				includeAudio: shouldIncludeAudio,
 				allowMissing,
 				...(size ? { size } : {}),
+				...(shouldIncludeAudio && loudness !== undefined ? { loudness } : {}),
 			},
 		});
 
@@ -209,6 +213,10 @@ function ExportPopover({
 		}
 
 		if (result.success && result.buffer) {
+			if (result.loudness) {
+				const { before, after, target } = result.loudness;
+				toast.success(t("export.loudnessDone", { target, before: before ?? "-", after: after ?? "-" }));
+			}
 			downloadBuffer({
 				buffer: result.buffer,
 				filename: `${activeProject.metadata.name}${getExportFileExtension({ format })}`,
@@ -367,7 +375,7 @@ function ExportPopover({
 
 									<Section collapsible defaultOpen={false}>
 										<SectionHeader>
-											<TitleWithValue title={t("export.audio")} value={t(shouldIncludeAudio ? "export.audioOn" : "export.audioOff")} />
+											<TitleWithValue title={t("export.audio")} value={shouldIncludeAudio && loudness !== undefined ? t("export.audioLoudness", { target: loudness }) : t(shouldIncludeAudio ? "export.audioOn" : "export.audioOff")} />
 										</SectionHeader>
 										<SectionContent>
 											<div className="flex items-center space-x-2">
@@ -382,6 +390,21 @@ function ExportPopover({
 													{t("export.includeAudio")}
 												</Label>
 											</div>
+											<RadioGroup
+												aria-label={t("export.loudness")}
+												className="mt-3"
+												disabled={!shouldIncludeAudio}
+												value={loudness === undefined ? "mix" : String(loudness)}
+												onValueChange={(value) => setLoudness(value === "mix" ? undefined : Number(value))}
+											>
+												<p className="text-muted-foreground text-xs">{t("export.loudness")}</p>
+												{([["mix", t("export.loudnessMix")], ["-14", t("export.loudness14")], ["-16", t("export.loudness16")]] as const).map(([value, label]) => (
+													<div key={value} className="flex items-center space-x-2">
+														<RadioGroupItem value={value} id={`loudness-${value}`} />
+														<Label htmlFor={`loudness-${value}`}>{label}</Label>
+													</div>
+												))}
+											</RadioGroup>
 										</SectionContent>
 									</Section>
 								</div>

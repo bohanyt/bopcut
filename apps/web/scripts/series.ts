@@ -2,7 +2,7 @@
 // then joined with ffmpeg without encoding again, with the loudness of each part, a check for black
 // frames at the seams, and YouTube chapters from the projects' names.
 //
-// bun apps/web/scripts/series.ts --projects ID1,ID2,... [--name NAME] [--quality Q] [--size N] [--bitrate MBPS]
+// bun apps/web/scripts/series.ts --projects ID1,ID2,... [--name NAME] [--quality Q] [--size N] [--bitrate MBPS] [--loudness LUFS]
 //   [--fps N] [--url http://127.0.0.1:3000] [--timeout SECONDS]
 import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -19,7 +19,7 @@ export function parseSeriesArgs(argv: string[]) {
 		args: argv, allowPositionals: false,
 		options: {
 			projects: { type: "string" }, name: { type: "string" }, quality: { type: "string" }, size: { type: "string" },
-			bitrate: { type: "string" }, fps: { type: "string" }, url: { type: "string" }, timeout: { type: "string" },
+			bitrate: { type: "string" }, loudness: { type: "string" }, fps: { type: "string" }, url: { type: "string" }, timeout: { type: "string" },
 		},
 	});
 	const projects = (values.projects ?? "").split(",").map((id) => id.trim()).filter(Boolean);
@@ -27,7 +27,7 @@ export function parseSeriesArgs(argv: string[]) {
 	const bad = projects.find((id) => !PROJECT_ID.test(id));
 	if (bad) throw new Error(`Not a project ID: ${bad}`);
 	if (new Set(projects).size !== projects.length) throw new Error("A project appears twice in --projects.");
-	const forward = (["quality", "size", "bitrate", "fps", "timeout"] as const).flatMap((flag) => values[flag] === undefined ? [] : [`--${flag}`, String(values[flag])]);
+	const forward = (["quality", "size", "bitrate", "loudness", "fps", "timeout"] as const).flatMap((flag) => values[flag] === undefined ? [] : [`--${flag}`, String(values[flag])]);
 	return { projects, name: values.name ?? "series", url: values.url, forward };
 }
 

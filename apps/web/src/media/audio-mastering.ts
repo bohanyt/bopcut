@@ -35,8 +35,8 @@ export function createAudioMasteringChain({
 }
 
 
-/** A linked peak limiter with continuous gain across encoded blocks. */
-export function createBlockMastering(sampleRate: number) {
+/** A linked peak limiter with continuous gain across encoded blocks; samples stay within `ceiling` (linear). */
+export function createBlockMastering(sampleRate: number, ceiling = MASTER_OUTPUT_HEADROOM) {
 	const recovery = 1 - Math.exp(-1 / (sampleRate * MASTER_LIMITER_RELEASE_SECONDS));
 	let gain = 1;
 	const process = async (buffer: AudioBuffer, signal?: AbortSignal): Promise<void> => {
@@ -47,8 +47,8 @@ export function createBlockMastering(sampleRate: number) {
 			signal?.throwIfAborted();
 			for (let index = offset; index < Math.min(offset + 4096, buffer.length); index++) {
 				const peak = Math.max(Math.abs(left[index]), Math.abs(right[index]));
-				const ceiling = peak > MASTER_OUTPUT_HEADROOM ? MASTER_OUTPUT_HEADROOM / peak : 1;
-				gain = Math.min(ceiling, gain + (1 - gain) * recovery);
+				const most = peak > ceiling ? ceiling / peak : 1;
+				gain = Math.min(most, gain + (1 - gain) * recovery);
 				left[index] *= gain;
 				right[index] *= gain;
 			}

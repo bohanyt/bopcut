@@ -6,7 +6,23 @@ import { getExportFailure } from "@/export/failure";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { buildScene, collectVisibleMedia, pictureSpans } from "@/services/renderer/scene-builder";
 import { collectAudibleCandidates } from "@/media/audio";
-import { mixTimelineAudio } from "@/media/audio-mixdown";
+import { EXPORT_SAMPLE_RATE, mixTimelineAudio } from "@/media/audio-mixdown";
+import { type LoudnessReport, createLoudnessMeter, measureLoudnessGain } from "@/media/loudness-meter";
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+/**
+ * The limiter's ceiling with a loudness target: -1.5 dBFS, so the encoded audio, whose peaks between
+ * samples come out higher, stays near -1 dBTP even after the gain (without a target the mix keeps its usual ceiling).
+ */
+const LOUDNESS_PEAK_CEILING = 10 ** (-1.5 / 20);
+
+/** The blocks as they are, each also measured (the encoded mix, after the gain and the limiter). */
+async function* metered(blocks: AsyncGenerator<AudioBuffer, void, unknown>, meter: ReturnType<typeof createLoudnessMeter>): AsyncGenerator<AudioBuffer, void, unknown> {
+	for await (const block of blocks) {
+		meter.add([block.getChannelData(0), block.getChannelData(1)]);
+		yield block;
+	}
+}
 import type { MediaLoadFailure, MediaType } from "@/media/types";
 import { formatTimecode } from "opencut-wasm";
 import { downloadBlob } from "@/utils/browser";
@@ -279,7 +295,7 @@ export class RendererManager {
 		onStage?: (stage: string) => void;
 		signal: AbortSignal;
 	}): Promise<ExportResult> {
-		const { format, quality, fps, includeAudio, sceneId, allowMissing, size, bitrate } = options;
+		const { format, quality, fps, includeAudio, sceneId, allowMissing, size, bitrate, loudness } = options;
 		const mediaFailure = new AbortController();
 		const signal = AbortSignal.any([callerSignal, mediaFailure.signal, rendererDevice.signal]);
 		let audioBlocks: ReturnType<typeof mixTimelineAudio> | undefined;
@@ -365,18 +381,32 @@ export class RendererManager {
 			const exportAssets = failures.size ? mediaAssets.filter(({ id }) => !failures.has(id)) : mediaAssets;
 
 			let firstAudioBlock: AudioBuffer | undefined;
+			let loudnessReport: LoudnessReport | undefined;
+			let afterMeter: ReturnType<typeof createLoudnessMeter> | undefined;
 			if (includeAudio) {
+				const onFailure = (failure: MediaLoadFailure) => {
+					failures.set(failure.id, failure);
+					if (allowMissing !== true) mediaFailure.abort();
+					signal.throwIfAborted();
+				};
+				let gain = 1;
+				if (loudness !== undefined) {
+					// Passes over the whole mix choose one gain for the encoded pass (see measureLoudnessGain).
+					onStage?.("measuring loudness");
+					const { before, gainDb } = await measureLoudnessGain({
+						target: loudness, sampleRate: EXPORT_SAMPLE_RATE,
+						mix: (options) => mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, onFailure, ceiling: LOUDNESS_PEAK_CEILING, ...options }),
+						signal,
+					});
+					gain = 10 ** (gainDb / 20);
+					afterMeter = createLoudnessMeter(EXPORT_SAMPLE_RATE);
+					loudnessReport = { target: loudness, before: Number.isFinite(before) ? round2(before) : null, gainDb: round2(gainDb), after: null };
+				}
 				onStage?.("mixing audio");
 				onProgress?.({ progress: 0.05 });
 				signal.throwIfAborted();
-				audioBlocks = mixTimelineAudio({
-					tracks, mediaAssets: exportAssets, duration, scenes, signal,
-					onFailure: (failure) => {
-						failures.set(failure.id, failure);
-						if (allowMissing !== true) mediaFailure.abort();
-						signal.throwIfAborted();
-					},
-				});
+				const mixed = mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, gain, onFailure, ...(loudness !== undefined ? { ceiling: LOUDNESS_PEAK_CEILING } : {}) });
+				audioBlocks = afterMeter ? metered(mixed, afterMeter) : mixed;
 				const first = await audioBlocks.next();
 				if (!first.done) firstAudioBlock = first.value;
 			}
@@ -429,7 +459,11 @@ export class RendererManager {
 			}
 
 			const video = exporter.videoReport();
-			return { success: true, buffer, ...(video && { video }) };
+			if (loudnessReport && afterMeter) {
+				const after = afterMeter.integrated();
+				loudnessReport.after = Number.isFinite(after) ? round2(after) : null;
+			}
+			return { success: true, buffer, ...(video && { video }), ...(loudnessReport && { loudness: loudnessReport }) };
 		} catch (error) {
 			if (callerSignal.aborted) return { success: false, cancelled: true };
 			if (mediaFailure.signal.aborted) return unavailableMedia([...failures.values()]);
