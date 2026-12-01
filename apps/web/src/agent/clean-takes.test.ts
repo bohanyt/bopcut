@@ -6,8 +6,8 @@ import type { SourceWord } from "@/media/words";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
 import { handleCli } from "./cli-api";
-import { CLEAN_TAKES_LOUDNESS, CLEAN_TAKES_PEAK, readCleanTakesPlan, type Scan } from "./clean-takes-server";
-import { DEFAULT_CLEAN_TAKES_OPTIONS, EDGE_FADE, planCleanTakes, SPLICE_FADE, unwordedSpeech } from "./clean-takes";
+import { CLEAN_TAKES_LOUDNESS, CLEAN_TAKES_PEAK, readCleanTakesPlan, renderVerifyAudio, type Scan, type VerifyWords } from "./clean-takes-server";
+import { type CleanLine, DEFAULT_CLEAN_TAKES_OPTIONS, EDGE_FADE, planCleanTakes, SPLICE_FADE, unwordedSpeech, VERIFY_GAP, verifyLayout, verifyLine } from "./clean-takes";
 import { mapPhrases, type TranscriptClip } from "./packed-transcript";
 import { scriptLines } from "./script-lines";
 
@@ -98,6 +98,53 @@ describe("clean takes", () => {
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
+describe("hearing the clean lines again", () => {
+	const heard = (text: string) => text.split(" ").map((word) => ({ text: word }));
+
+	test("against what the plan keeps: a word group heard twice, words heard on top, fillers, kept words not heard", () => {
+		expect(verifyLine("ternyata ada caranya", heard("ternyata ada ada caranya"))).toEqual({ said: "ternyata ada ada caranya", repeats: ["ada"] });
+		// A cut-off restart the first words missed, and a comment after the line.
+		expect(verifyLine("it doesn't have an Xbox", heard("it doesn it doesn't have an Xbox"))).toMatchObject({ extra: ["it", "doesn"] });
+		expect(verifyLine("tapi belum ada buktinya", heard("tapi belum ada buktinya oke ulang"))).toMatchObject({ extra: ["oke", "ulang"] });
+		expect(verifyLine("ini baris kedua", heard("eh ini baris kedua"))).toEqual({ said: "eh ini baris kedua", fillers: ["eh"] });
+		// A kept word cut off at a splice is not heard.
+		expect(verifyLine("satu dua tiga empat", heard("satu tiga empat"))).toEqual({ said: "satu tiga empat", missing: ["dua"] });
+		// The plan's own repeat, suffixes and punctuation are no mistakes; nothing heard misses every word.
+		expect(verifyLine("no no that is wrong", heard("No, no, that is wrong."))).toEqual({ said: "No, no, that is wrong." });
+		expect(verifyLine("lihat rumah itu", heard("lihat rumahnya itu"))).toEqual({ said: "lihat rumahnya itu" });
+		expect(verifyLine("satu dua", [])).toEqual({ said: "", missing: ["satu", "dua"] });
+	});
+
+	test("a kept word heard as another word is told apart from a word heard on top (how the recogniser spells it)", () => {
+		// What the narrator added to the script stays kept; a loanword spelled another way is a difference, not a leftover.
+		expect(verifyLine("delapan hari kemudian, tanggal 27, satu proyek fans udah dicap", heard("8 hari kemudian, tanggal 27, satu project fans udah dicapai.")))
+			.toEqual({ said: "8 hari kemudian, tanggal 27, satu project fans udah dicapai.", differ: [{ kept: "proyek", heard: "project" }, { kept: "dicap", heard: "dicapai" }] });
+	});
+
+	test("lays the lines with pieces back to back, a gap apart", () => {
+		const line = (code: string, ...lengths: number[]): CleanLine => ({ code, text: code, status: "clean", takes: 1,
+			spans: lengths.map((length) => ({ clip: "c", mediaId: "m", media: "m", sourceStart: 1, sourceEnd: 1 + length })) });
+		const layout = verifyLayout([line("A01", 1.5), { ...line("A02"), status: "missing", takes: 0 }, line("A03", 0.5, 0.75)]);
+		expect(layout.map(({ line: { code }, start, end }) => [code, start, end])).toEqual([["A01", 0, 1.5], ["A03", 1.5 + VERIFY_GAP, 2.75 + VERIFY_GAP]]);
+	});
+
+	const ffmpeg = Bun.which("ffmpeg");
+	test.skipIf(!ffmpeg)("renders the pieces one after another with the gaps, at the recogniser's rate", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "clean-verify-"));
+		try {
+			const file = path.join(dir, "take.wav");
+			expect(Bun.spawnSync([ffmpeg!, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=300:d=3:sample_rate=44100", "-ac", "2", file]).exitCode).toBe(0);
+			const audio = await renderVerifyAudio([[{ file, start: 0.5, end: 1.5 }], [{ file, start: 1, end: 1.5 }, { file, start: 2, end: 2.5 }]], AbortSignal.timeout(30_000), [ffmpeg!]);
+			const mp3 = path.join(dir, "verify.mp3");
+			await fs.writeFile(mp3, audio);
+			const pcm = Bun.spawnSync([ffmpeg!, "-hide_banner", "-loglevel", "error", "-i", mp3, "-f", "s16le", "-ac", "1", "-ar", "16000", "-"]).stdout;
+			expect(Math.abs(pcm.length / 2 / 16000 - (1 + VERIFY_GAP + 1))).toBeLessThan(0.1);
+		} finally {
+			await fs.rm(dir, { recursive: true, force: true });
+		}
+	});
+});
+
 describe("sound no word covers", () => {
 	test("is what is neither a pause nor a word (a little wider), in pieces long enough to hear", () => {
 		const words = [{ start: 1, end: 1.5 }, { start: 2.5, end: 3 }];
@@ -156,6 +203,59 @@ describe("clean-takes on a saved project", () => {
 			expect(plain.ops.filter((op: { op: string }) => op.op === "add").every((op: { track: { name: string } }) => op.track.name === "VO clean")).toBe(true);
 			expect((await call({ projectId: "demo", gap: "-1" })).status).toBe(400);
 			expect((await call({})).status).toBe(400);
+		} finally {
+			if (data === undefined) delete process.env.BOPENCUT_DATA;
+			else process.env.BOPENCUT_DATA = data;
+			await fs.rm(workspace, { recursive: true, force: true });
+		}
+	});
+
+	test("verified: lists what speech-to-text heard wrong in the lines as they will play", async () => {
+		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "clean-takes-verify-"));
+		const data = process.env.BOPENCUT_DATA;
+		process.env.BOPENCUT_DATA = workspace;
+		try {
+			const project = path.join(workspace, "projects", "heard");
+			const metadata = path.join(project, "media", "_metadata");
+			await fs.mkdir(metadata, { recursive: true });
+			const [root] = fixture();
+			root.tracks.main.elements = [];
+			root.tracks.overlay = [];
+			const { params: _params, ...take } = audio("voice", 0, 10);
+			await fs.writeFile(path.join(project, "project.json"), JSON.stringify({ version: CURRENT_PROJECT_VERSION,
+				metadata: { id: "heard", name: "Saved fixture" }, scenes: [{ ...root, tracks: { ...root.tracks, audio: [{ ...root.tracks.audio[0], elements: [take] }] } }], currentSceneId: root.id }));
+			await fs.writeFile(path.join(project, "media", "media-voice.wav"), "");
+			await fs.writeFile(path.join(metadata, "media-voice.json"), JSON.stringify({ name: "Voice 1", type: "audio", duration: 10, diskFile: "media-voice.wav",
+				words: said("halo semua selamat datang@1", "ini baris kedua@6") }));
+			await fs.mkdir(path.join(workspace, "scripts"), { recursive: true });
+			await fs.writeFile(path.join(workspace, "scripts", "heard.md"), "A01. Halo semua, selamat datang.\nA02. Ini baris kedua.");
+			// Speech-to-text hears a word twice in the first line, and a filler and a comment in the second.
+			const asked: { file: string; start: number; end: number }[][][] = [];
+			const verifyWords: VerifyWords = async (lines) => {
+				asked.push(lines);
+				const second = lines[0].reduce((sum, piece) => sum + piece.end - piece.start, 0) + VERIFY_GAP;
+				const at = (offset: number, text: string) => text.split(" ").map((word, index) => ({ text: word, start: offset + index * 0.3, end: offset + index * 0.3 + 0.25 }));
+				return { words: [...at(0.05, "halo semua semua selamat datang"), ...at(second, "eh ini baris kedua oke")], model: "test-model" };
+			};
+			const read = (verify: boolean) => readCleanTakesPlan("heard", workspace, { verify, loudness: null }, AbortSignal.timeout(10_000), { scan: null, verifyWords });
+			const plan = await read(true);
+			expect(asked).toHaveLength(1);
+			expect(asked[0].map((pieces) => pieces.map(({ file, start, end }) => [path.basename(file), start, end]))).toEqual(
+				plan.lineDetails.map((line) => line.spans.map((span) => ["media-voice.wav", span.sourceStart, span.sourceEnd])));
+			expect(plan.lineDetails.map((line) => line.heard)).toEqual([
+				{ said: "halo semua semua selamat datang", repeats: ["semua"] },
+				{ said: "eh ini baris kedua oke", extra: ["oke"], fillers: ["eh"] },
+			]);
+			expect(plan).toMatchObject({ verified: { model: "test-model", lines: 2 } });
+			expect(plan.check).toEqual([
+				{ code: "A01", reasons: ["heard twice: semua"] },
+				{ code: "A02", reasons: ["heard words the plan does not keep: oke (a leftover or a comment?)", "heard a filler: eh"] },
+			]);
+			// Not asked: nothing is sent.
+			const plain = await read(false);
+			expect(asked).toHaveLength(1);
+			expect(plain.lineDetails.every((line) => !line.heard)).toBe(true);
+			expect(plain).not.toHaveProperty("verified");
 		} finally {
 			if (data === undefined) delete process.env.BOPENCUT_DATA;
 			else process.env.BOPENCUT_DATA = data;
