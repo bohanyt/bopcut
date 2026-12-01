@@ -1,0 +1,58 @@
+// Note ops: notes on the root timeline, and replies, resolving and deleting.
+import type { DraftContext, OpOf } from "./context";
+import { secs } from "../elements";
+import { noteId, validNote } from "../notes";
+import { assertNoteNotStale } from "../stale";
+import { getFrameTime } from "@/timeline/bookmarks/utils";
+import { generateUUID } from "@/utils/id";
+import { roundMediaTime } from "@/wasm";
+
+export function noteOp(ctx: DraftContext, op: OpOf<"note">, result: any): void {
+	const { fps, find, bookmarksOfRoot, setRootBookmarks } = ctx;
+	if (!validNote(op.text, op.start, op.end) || (op.match !== undefined && !Array.isArray(op.match))) throw new Error("invalid note");
+	const bookmarks = bookmarksOfRoot();
+	const time = getFrameTime({ time: secs(op.start), fps });
+	if (bookmarks.some((b) => b.time === time)) throw new Error("bookmark already exists at this time");
+	const hits = (op.match ?? []).map(find);
+	const id = generateUUID();
+	bookmarks.push({ id, time, note: op.text, duration: op.end === undefined ? undefined : roundMediaTime({ time: Math.max(0, secs(op.end) - time) }), elementIds: hits.map((hit) => hit.element.id), author: "agent", resolved: false, createdAt: new Date().toISOString() });
+	setRootBookmarks(bookmarks);
+	result.id = id;
+}
+
+export function replyNoteOp(ctx: DraftContext, op: OpOf<"reply-note">, result: any): void {
+	const { base, now, replace, findNote } = ctx;
+	const { scene, index } = findNote(op);
+	const bookmarks = [...scene.bookmarks];
+	result.id = op.id;
+	if (typeof op.text !== "string" || !op.text.trim()) throw new Error("invalid note or reply");
+	assertNoteNotStale({ base, now, sceneId: scene.id, noteId: op.id });
+	const reply = { id: generateUUID(), text: op.text, author: "agent" as const, createdAt: new Date().toISOString() };
+	bookmarks[index] = { ...bookmarks[index], replies: [...(bookmarks[index].replies ?? []), reply] };
+	replace({ ...scene, bookmarks });
+	result.replyId = reply.id;
+}
+
+export function resolveNoteOp(ctx: DraftContext, op: OpOf<"resolve-note">, result: any): void {
+	const { base, now, replace, findNote } = ctx;
+	const { scene, index } = findNote(op);
+	const bookmarks = [...scene.bookmarks];
+	result.id = op.id;
+	// Not a note the user reopened (or changed) since basedOn.
+	assertNoteNotStale({ base, now, sceneId: scene.id, noteId: op.id });
+	bookmarks[index] = { ...bookmarks[index], resolved: true };
+	replace({ ...scene, bookmarks });
+}
+
+export function deleteNoteOp(ctx: DraftContext, op: OpOf<"delete-note">, result: any): void {
+	const { base, now, replace, findNote } = ctx;
+	const { scene, index } = findNote(op);
+	const note = scene.bookmarks[index];
+	result.id = op.id;
+	// Only a note the agent wrote and the person has not answered: the person's notes and replies stay.
+	if (note.author !== "agent" || note.replies?.some((reply) => reply.author !== "agent")) {
+		throw new Error("only a note the agent wrote, without the person's replies, can be deleted");
+	}
+	assertNoteNotStale({ base, now, sceneId: scene.id, noteId: op.id });
+	replace({ ...scene, bookmarks: scene.bookmarks.filter((_, i) => i !== index) });
+}

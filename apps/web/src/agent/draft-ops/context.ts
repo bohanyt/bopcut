@@ -1,0 +1,51 @@
+// What an op handler of a draft reads and changes: computeAgentDraft (agent/draft) builds one context
+// per draft and passes it to the handlers in this folder. Everything an op changes goes through it,
+// so a failed op is still undone by restoring the scene list, touched and finish lists.
+import type { FrameRate } from "opencut-wasm";
+import type { SourceWord } from "@/media/words";
+import type { Bookmark, SceneTracks, TScene } from "@/timeline";
+import type { DraftOp, DraftTrackRef, Touched } from "../draft";
+import type { AgentElement, LoadedMedia } from "../elements";
+import type { ElementHit } from "../scene-graph";
+import type { ElementRecord } from "../stale";
+
+/** The draft op with this `op` name. */
+export type OpOf<K extends DraftOp["op"]> = Extract<DraftOp, { op: K }>;
+
+export type DraftContext = {
+	readonly rootSceneId: string;
+	readonly canvas: { width: number; height: number };
+	readonly fps: FrameRate;
+	readonly ripple: boolean;
+	/** Element state at the draft's `basedOn` snapshot, and the timeline before the draft: for stale checks. */
+	readonly base: ReadonlyMap<string, ElementRecord> | undefined;
+	readonly now: ReadonlyMap<string, ElementRecord> | undefined;
+	readonly mediaFor: (e: AgentElement) => LoadedMedia | undefined;
+	readonly sizeOf: ((mediaId: string) => { width: number; height: number } | undefined) | undefined;
+	/** The scenes as the draft has changed them so far. */
+	list: TScene[];
+	/** The current op keeps what the person changed (`onConflict: "keep"`). */
+	readonly keep: boolean;
+	/** Elements the draft changed, for the selection and the checks after each op. */
+	readonly touched: Touched[];
+	/** Run once the draft is complete (result addresses against the final scenes). */
+	readonly finish: (() => void)[];
+	/** Words set by `words` ops of this draft. */
+	readonly draftWords: Map<string, SourceWord[]>;
+	readonly sceneOf: (sceneId: string) => TScene;
+	readonly replace: (scene: TScene) => void;
+	/** Edits one scene's tracks; plain edits ripple like a timeline edit when ripple editing is on. */
+	readonly editTracks: <T>(sceneId: string, edit: (tracks: SceneTracks) => T, options?: { noRipple?: boolean }) => T;
+	/** The element a match names; a locked clip (or one on a locked track) is refused. */
+	readonly find: (match: unknown) => ElementHit;
+	readonly address: (result: any, key: string, sceneId: string, elementId: string) => void;
+	readonly addresses: (result: any, key: string, refs: Touched[]) => void;
+	readonly bookmarksOfRoot: () => Bookmark[];
+	readonly setRootBookmarks: (bookmarks: Bookmark[]) => void;
+	readonly findNote: (note: { id: string; sceneId?: string }) => { scene: TScene; index: number };
+	readonly add: (track: DraftTrackRef | undefined, element: AgentElement, result: any) => void;
+	/** Spoken words of a project media file: from this draft's `words` ops, else as stored. */
+	readonly wordsFor: (mediaId: unknown) => SourceWord[] | undefined;
+	/** Runs another op as part of this one (a motion runs as a `set`). */
+	readonly run: (op: DraftOp, result: any) => void;
+};
