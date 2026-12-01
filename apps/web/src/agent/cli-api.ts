@@ -8,6 +8,7 @@ import { reserveEditorActivity, reserveReview } from "./review-activity";
 import { readSilencePlan, readTranscriptView } from "./transcript-view-server";
 import { DEFAULT_SILENCE_OPTIONS } from "./silence-plan";
 import { readCleanTakesPlan } from "./clean-takes-server";
+import { applyTimelineOps, readChanges, readTimeline } from "./mcp-ops";
 
 type Snapshot = { projectId?: string; notes?: unknown; syncedAt?: string };
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
@@ -89,6 +90,23 @@ export async function handleCli(req: Request, action: string, workspace: string)
 			} catch (error) {
 				return json({ error: error instanceof Error ? error.message : "Could not plan the silence cuts." }, 400);
 			}
+		}
+		// The timeline's small ops, as MCP read_timeline, apply_ops and read_changes (see mcp-ops.ts).
+		if (action === "read-timeline" || action === "read-changes" || action === "apply-ops") {
+			if (!requested) return json({ error: `Pass --project-id for ${action}.` }, 400);
+			const list = (key: string) => {
+				const value = url.searchParams.get(key);
+				return value === null ? undefined : value.split(",").map((id) => id.trim()).filter(Boolean);
+			};
+			const answer = action === "read-timeline" && req.method === "GET"
+				? await readTimeline({ sceneId: url.searchParams.get("sceneId") ?? undefined, trackIds: list("trackIds"), elementIds: list("elementIds") }, requested)
+				: action === "read-changes" && req.method === "GET"
+				? await readChanges({ after: Number(url.searchParams.get("after") ?? NaN) }, requested)
+				: action === "apply-ops" && req.method === "POST"
+				? await applyTimelineOps(await req.json().catch(() => ({})) as Record<string, unknown>, requested)
+				: null;
+			if (!answer) return json({ error: `Use ${action === "apply-ops" ? "POST" : "GET"} for ${action}.` }, 405);
+			return json(answer.value, answer.isError ? 400 : 200);
 		}
 		if (action === "clean-takes" && req.method === "GET") {
 			const usage = "Use clean-takes --project-id ID [--gap SECONDS] [--track NAME] [--media NAME,...] [--no-captions].";

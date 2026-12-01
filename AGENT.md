@@ -24,6 +24,9 @@ bun run agent transcript-view --project-id ID --timeline
 bun run agent narration-plan --project-id ID --clip CLIP_ID --new-media MEDIA_ID --json
 bun run agent silence-plan --project-id ID --ignore-media "Music bed"
 bun run agent clean-takes --project-id ID
+bun run agent read-timeline --project-id ID --element-ids ID,ID
+bun run agent apply-ops --project-id ID --file ops.json
+bun run agent read-changes --project-id ID --after SEQ
 bun run agent view --project-id ID --from 12 --to 32 --rows 8
 bun run agent view --file media/take.mp4 --from 8 --to 16
 bun run agent review --project-id ID --file exports/out.mp4
@@ -405,7 +408,11 @@ With `BOPENCUT_LIVE_SYNC=1`, every editor tab of a project shows the other tabs'
 
 - Ops (`src/sync/ops.ts`) are small changes that carry the value they replace, for example `element.set startTime from 12.4 to 13.0`. The server keeps them per project, numbered, in `projects/<id>/ops.jsonl`.
 - `GET /api/sync/<projectId>/head` answers `{seq, enabled}`. `GET /api/sync/<projectId>/events?after=N` streams the events after N as server-sent events. `POST /api/sync/<projectId>/ops` with `{tab, ops, actor?: "agent", force?}` applies ops and answers `{seq, refused}`; a refused op comes with the stored value it would have replaced. With `actor: "agent"`, the person's edits on agent-made clips are kept as in drafts.
-- Agents can use the same ops over MCP: `read_timeline`, `apply_ops` and `read_changes`.
+- Agents can use the same ops over MCP (`read_timeline`, `apply_ops` and `read_changes`) or the CLI:
+  - `bun run agent read-timeline --project-id ID [--scene-id ID] [--track-ids A,B] [--element-ids A,B]`;
+  - `bun run agent apply-ops --project-id ID --file ops.json [--force]` (a JSON list of ops, or `{ops}`);
+  - `bun run agent read-changes --project-id ID --after SEQ`.
+  - The answers are the same as over MCP.
 - **Undo takes back your own changes only.** Once another tab's change has come in, Undo and Redo apply just that step's own ops (`invertOps`), checked against the timeline as it is now. A change another tab made to the same field since stays, and the editor says so. Without changes from other tabs, Undo works as before.
 
 ## Words for recorded takes
