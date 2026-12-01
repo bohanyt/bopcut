@@ -1,0 +1,106 @@
+// Replacing the file a clip shows (or plays) and keeping the clip: its place, length, trim, speed,
+// keyframes, effects and settings stay; only the source changes, and the trim moves only when the new
+// file is too short for it.
+import { getSourceSpanAtClipTime, getTimelineDurationForSourceSpan } from "@/retime";
+import type { FrameRate } from "opencut-wasm";
+import { type MediaTime, TICKS_PER_SECOND, mediaTime, mediaTimeFromSeconds, roundFrameTicks, roundMediaTime } from "@/wasm";
+import { isLockedElement } from "./lock";
+import type { ImageElement, SceneTracks, TScene, TimelineElement, TimelineTrack, UploadAudioElement, VideoElement } from "./types";
+
+export type MediaClip = VideoElement | ImageElement | UploadAudioElement;
+/** The new file: its id, kind (`model` for a 3D model, shown by image clips) and length in seconds. */
+export type ReplacementMedia = { id: string; type: "video" | "image" | "audio" | "model"; duration?: number };
+
+/** How the clip had to change to fit the new file. */
+export type ReplaceFit = "kept" | "moved-trim" | "shortened";
+
+/** Why a clip cannot show this media, or null when it can: video clips need a video, audio clips sound (audio or video), image clips a picture or model. */
+export function replaceMediaMismatch(element: MediaClip, media: Pick<ReplacementMedia, "type">): string | null {
+	if (element.type === "video") return media.type === "video" ? null : `a video clip needs a video file, not ${media.type === "model" ? "a 3D model" : `an ${media.type}`}`;
+	if (element.type === "audio") return media.type === "audio" || media.type === "video" ? null : `an audio clip needs an audio or video file, not ${media.type === "model" ? "a 3D model" : `an ${media.type}`}`;
+	return media.type === "image" || media.type === "model" ? null : `an image clip needs an image or 3D model file, not a${media.type === "audio" ? "n" : ""} ${media.type}`;
+}
+
+/** The longest frame-aligned length not past `ticks`. */
+function floorToFrame(ticks: number, fps?: FrameRate): number {
+	if (!fps) return Math.floor(ticks);
+	const rounded = roundFrameTicks({ ticks, fps });
+	if (rounded <= ticks) return rounded;
+	const frame = (TICKS_PER_SECOND * fps.denominator) / fps.numerator;
+	return Math.max(0, roundFrameTicks({ ticks: rounded - frame, fps }));
+}
+
+/**
+ * The clip showing `media` instead of its file. The same part of the source plays when the new file is
+ * long enough; else the trim moves back so the clip keeps its length; a file shorter than the clip
+ * shortens it (its start stays). Images and models have no length: only the file changes.
+ */
+export function replaceClipMedia<T extends MediaClip>(element: T, media: ReplacementMedia, { fps }: { fps?: FrameRate } = {}): { element: T; fit: ReplaceFit } {
+	const mismatch = replaceMediaMismatch(element, media);
+	if (mismatch) throw new Error(mismatch);
+	if (element.type === "image" || typeof media.duration !== "number" || !(media.duration > 0)) {
+		return { element: { ...element, mediaId: media.id }, fit: "kept" };
+	}
+	const retime = (element as VideoElement | UploadAudioElement).retime;
+	const source = mediaTimeFromSeconds({ seconds: media.duration });
+	// The part of the source the clip plays now, in source ticks.
+	const span = element.sourceDuration !== undefined
+		? Math.max(0, element.sourceDuration - element.trimStart - element.trimEnd)
+		: getSourceSpanAtClipTime({ clipTime: element.duration, retime });
+	const next = { ...element, mediaId: media.id, sourceDuration: source } as T;
+	if (element.trimStart + span <= source) {
+		return { element: { ...next, trimEnd: mediaTime({ ticks: Math.round(source - element.trimStart - span) }) }, fit: "kept" };
+	}
+	if (span <= source) {
+		return { element: { ...next, trimStart: mediaTime({ ticks: Math.round(source - span) }), trimEnd: mediaTime({ ticks: 0 }) }, fit: "moved-trim" };
+	}
+	const duration = floorToFrame(getTimelineDurationForSourceSpan({ sourceSpan: source, retime }), fps);
+	const trimEnd = Math.max(0, Math.round(source - getSourceSpanAtClipTime({ clipTime: duration, retime })));
+	return {
+		element: { ...next, trimStart: mediaTime({ ticks: 0 }), trimEnd: mediaTime({ ticks: trimEnd }), duration: roundMediaTime({ time: duration }) as MediaTime },
+		fit: "shortened",
+	};
+}
+
+/** Whether a clip shows a file of the project (and so can have it replaced). */
+export function isMediaClip(element: TimelineElement): element is MediaClip {
+	return (element.type === "video" || element.type === "image" || (element.type === "audio" && element.sourceType === "upload")) && typeof (element as { mediaId?: unknown }).mediaId === "string";
+}
+
+/** What a replacement changed: the clips now showing the new file (and how each fit), and the locked ones left as they were. */
+export type ReplaceMediaOutcome = { replaced: { sceneId: string; elementId: string; fit: ReplaceFit }[]; locked: number };
+
+/**
+ * Every clip showing `fromId`, in every scene (compound content included), or only `clips`, shows
+ * `media` instead: each keeps its place, length, trim, keyframes and effects (see replaceClipMedia).
+ * Locked clips stay as they are. Pure: the editor's command below applies it.
+ */
+export function replaceMediaInScenes({ scenes, fromId, media, clips, fps }: {
+	scenes: readonly TScene[]; fromId: string; media: ReplacementMedia; clips?: readonly string[]; fps?: FrameRate;
+}): { scenes: TScene[]; outcome: ReplaceMediaOutcome } {
+	const only = clips ? new Set(clips) : null;
+	const outcome: ReplaceMediaOutcome = { replaced: [], locked: 0 };
+	const next = scenes.map((scene) => {
+		let changed = false;
+		const swap = <T extends TimelineTrack>(track: T): T => {
+			let touched = false;
+			const elements = track.elements.map((element) => {
+				if (!isMediaClip(element) || element.mediaId !== fromId || (only && !only.has(element.id))) return element;
+				if (isLockedElement(track as { locked?: boolean }, element)) {
+					outcome.locked++;
+					return element;
+				}
+				const { element: swapped, fit } = replaceClipMedia(element, media, { fps });
+				outcome.replaced.push({ sceneId: scene.id, elementId: element.id, fit });
+				touched = true;
+				return swapped;
+			});
+			if (!touched) return track;
+			changed = true;
+			return { ...track, elements } as T;
+		};
+		const tracks: SceneTracks = { main: swap(scene.tracks.main), overlay: scene.tracks.overlay.map(swap), audio: scene.tracks.audio.map(swap) };
+		return changed ? { ...scene, tracks, updatedAt: new Date() } : scene;
+	});
+	return { scenes: next, outcome };
+}

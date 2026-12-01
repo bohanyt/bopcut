@@ -6,6 +6,7 @@ import { draftHistory, isForOtherProject, nextSnapshotTime, snapshotHistory } fr
 import { changesResult, keepAnswerState } from "./changes";
 import { markAnswered, wasAnswered } from "./answered";
 import { evidenceImage } from "./evidence";
+import { replacementOf } from "./replace-media-op";
 import type { BannedMedia } from "./asset-facts-server";
 import { freezePoint, freezeStill } from "./freeze";
 import { readFrameImage } from "@/timeline/freeze-frame-action";
@@ -649,6 +650,8 @@ function elementsOf(op: DraftOp): AgentElement[] {
 	if (op?.op === "compound") return [...walkAgentElements([...(op.main ?? []), ...(op.overlay ?? []).flatMap((t) => t.elements ?? []), ...(op.audio ?? []), ...(op.elements ?? [])])];
 	// The screenshot loads like an add's asset; its highlighters are graphics and need nothing loaded.
 	if (op?.op === "evidence") return [evidenceImage(op)];
+	// The new file of a replace-media loads like an add's asset (or is a file of the project).
+	if (op?.op === "replace-media") return [replacementOf(op)];
 	// The frozen frame is read from the clip's own media (below), not loaded as an asset.
 	return [];
 }

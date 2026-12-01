@@ -29,6 +29,8 @@ import { type WordRef, cutAtWords, cutWarnings, snapCutsToWords, sourceEnd } fro
 import { cutRange, cutRangeBookmarks } from "@/timeline/range-cut";
 import { evidenceImage, planEvidence, type EvidenceOp } from "./evidence";
 import { freezePoint, freezeStill, type FreezeOp } from "./freeze";
+import { replacementOf, type ReplaceMediaOp } from "./replace-media-op";
+import { isMediaClip, replaceMediaInScenes } from "@/timeline/replace-media";
 import { type BannedSpan, bannedHits } from "./asset-facts";
 import { freezeFrameTracks } from "@/timeline/freeze-frame";
 import { isLockedElement, lockedClipError, lockedElementIds } from "@/timeline/lock";
@@ -51,6 +53,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 	| { op: "delete"; match: AgentMatch }
 	/** Deletes the matched element and puts `element` in its place, as one op (all or nothing). */
 	| { op: "replace"; match: AgentMatch; element: Partial<AgentElement>; track?: AgentTrackRef }
+	/** Clips show a new file and keep their place, length, trim, keyframes and effects (see agent/replace-media-op). */
+	| ReplaceMediaOp
 	| { op: "note"; text: string; start: number; end?: number; match?: AgentMatch[] }
 	| { op: "resolve-note"; id: string; sceneId?: string }
 	| { op: "delete-note"; id: string; sceneId?: string }
@@ -927,6 +931,41 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 							? merged : withHumanFields(merged, (merged.humanFields ?? []).filter((field) => field !== "track"));
 					}, { noRipple: true });
 				}
+				return;
+			}
+			case "replace-media": {
+				const byMedia = op.mediaId !== undefined;
+				if (byMedia === (op.match !== undefined)) throw new Error("replace-media needs mediaId (every clip showing that file) or match (one clip), not both");
+				const loaded = mediaFor(replacementOf(op));
+				if (!loaded) throw new Error("replace-media: the new file did not load");
+				let fromId: string;
+				let clips: string[] | undefined;
+				if (byMedia) {
+					if (typeof op.mediaId !== "string") throw new Error("replace-media: mediaId must be a string");
+					fromId = op.mediaId;
+				} else {
+					const hit = find(op.match);
+					if (!isMediaClip(hit.element)) throw new Error(`replace-media: ${hit.element.agentId ?? hit.element.name} shows no file of the project`);
+					fromId = hit.element.mediaId;
+					clips = [hit.element.id];
+				}
+				if (fromId === loaded.id) throw new Error("replace-media: the clips already show this file");
+				const reachable = new Set(getReachableScenes(list, rootSceneId).map((scene) => scene.id));
+				const { scenes: next, outcome } = replaceMediaInScenes({
+					scenes: list.filter((scene) => reachable.has(scene.id)), fromId, clips, fps,
+					media: { id: loaded.id, type: loaded.type, duration: loaded.duration },
+				});
+				// Every op that finds a clip changes it: with a locked one among them, none changes.
+				if (outcome.locked) throw new Error(`locked: ${outcome.locked} ${outcome.locked === 1 ? "clip showing this file is" : "clips showing this file are"} locked in the editor; ask the person to unlock ${outcome.locked === 1 ? "it" : "them"}, or replace the others one by one with match`);
+				if (!outcome.replaced.length) throw new Error(`no clip shows media ${fromId}`);
+				for (const scene of next) if (scene !== sceneOf(scene.id)) replace(scene);
+				const refs = outcome.replaced.map(({ sceneId, elementId }) => ({ sceneId, elementId }));
+				touched.push(...refs);
+				result.mediaId = loaded.id;
+				result.from = fromId;
+				addresses(result, "elements", refs);
+				// Per element: kept (the same part plays), moved-trim (the trim moved back), shortened (the file is shorter than the clip).
+				result.fits = outcome.replaced.map(({ fit }) => fit);
 				return;
 			}
 			case "delete": {
