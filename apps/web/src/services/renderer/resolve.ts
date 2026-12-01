@@ -44,6 +44,7 @@ import { Model3dNode } from "./nodes/model3d-node";
 import { CompoundNode } from "./nodes/compound-node";
 import { fileRenderSize, renderModel3d } from "@/model3d/render";
 import { model3dParams } from "@/params/registry";
+import { parsePartKey, partParamDefinition } from "@/model3d/parts";
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { ImageNode, loadImageSource } from "./nodes/image-node";
 import { getRendererLimits } from "./renderer-device";
@@ -471,6 +472,13 @@ async function resolveModel3dNode({ node, context }: { node: Model3dNode; contex
 	const params = { ...node.params.params };
 	for (const definition of model3dParams) {
 		params[definition.key] = resolveAnimationPathValueAtTime({ animations: node.params.animations, propertyPath: definition.key, localTime: visualState.localTime, fallbackValue: params[definition.key] ?? definition.default });
+	}
+	// Parts moved on their own (`part.<node>.<channel>`), set on the clip or only keyframed.
+	for (const key of new Set([...Object.keys(params), ...Object.keys(node.params.animations ?? {})])) {
+		const part = parsePartKey(key);
+		if (!part) continue;
+		const definition = partParamDefinition(part.name, part.channel);
+		params[key] = resolveAnimationPathValueAtTime({ animations: node.params.animations, propertyPath: key, localTime: visualState.localTime, fallbackValue: params[key] ?? definition.default });
 	}
 	const source = await waitWithAbort(
 		renderModel3d({

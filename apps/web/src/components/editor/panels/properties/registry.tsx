@@ -34,6 +34,7 @@ import { SpeedTab } from "@/speed/components/speed-tab";
 import { GraphicTab } from "@/graphics/components/graphic-tab";
 import { isModelFile } from "@/media/media-utils";
 import { model3dParams } from "@/params/registry";
+import { ModelPartsSection } from "./components/model-parts-section";
 import { OcShapesIcon } from "@/components/icons";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { AnimationTab } from "@/animation/components/animation-tab";
@@ -304,7 +305,12 @@ function getImageConfig({
 		tabs: [
 			...(mediaAsset && isModelFile(mediaAsset.file) ? [{
 				id: "model3d", labelKey: "properties.model" as const, icon: <OcShapesIcon size={16} />,
-				content: ({ trackId }: TabContentProps) => <ElementParamsTab element={element} trackId={trackId} paramKeys={model3dParams.map((p) => p.key)} sectionKey="model3d" />,
+				content: ({ trackId }: TabContentProps) => (
+					<>
+						<ElementParamsTab element={element} trackId={trackId} paramKeys={model3dParams.map((p) => p.key)} sectionKey="model3d" />
+						<ModelPartsSection element={element} trackId={trackId} mediaAsset={mediaAsset} />
+					</>
+				),
 			}] : []),
 			buildTransformTab({ element }),
 			buildAnimationTab({ element }),

@@ -19,6 +19,10 @@ export type PreparedModel = {
 	fileNode: { node: THREE.Object3D; quaternion: THREE.Quaternion; scale: THREE.Vector3 };
 	/** The file's own animations, each played once and held on its last frame; null when it has none. */
 	mixer: THREE.AnimationMixer | null;
+	/** Every named node and its pose as stored, for parts moved on their own (see parts). */
+	parts: Map<string, { node: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }>;
+	/** Nodes the last pose moved as parts, put back as stored before the next one. */
+	moved: Set<string>;
 };
 type CachedModel = { file: File; promise: Promise<PreparedModel>; model?: PreparedModel };
 const models = new Map<string, CachedModel>();
@@ -124,7 +128,18 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 		action.clampWhenFinished = true;
 		action.play();
 	}
-	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, mixer };
+	const parts: PreparedModel["parts"] = new Map();
+	root.traverse((object) => {
+		if (object !== root && object.name && !parts.has(object.name)) {
+			parts.set(object.name, { node: object, position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone() });
+		}
+	});
+	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, mixer, parts, moved: new Set() };
+}
+
+/** The names of a model's parts (its named nodes), in the file's order. */
+export async function modelPartNames(id: string, file: File): Promise<string[]> {
+	return [...(await loadModel(id, file)).parts.keys()];
 }
 
 /**
@@ -134,10 +149,28 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
  */
 export function poseModel(model: PreparedModel, state: Model3dState, time = 0): THREE.Object3D {
 	const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(...state.rotation));
+	// Parts the last pose moved go back as stored; the file's animation then sets the nodes it animates.
+	for (const name of model.moved) {
+		const part = model.parts.get(name);
+		if (!part) continue;
+		part.node.position.copy(part.position);
+		part.node.quaternion.copy(part.quaternion);
+		part.node.scale.copy(part.scale);
+	}
+	model.moved.clear();
 	const { node, quaternion, scale } = model.fileNode;
 	node.quaternion.copy(quaternion);
 	node.scale.copy(scale);
 	model.mixer?.setTime(state.animation === "play" ? Math.max(0, time) : 0);
+	// Parts move on top of the animation: an offset in the parent's space, a turn about the node's own axes, a scale.
+	for (const [name, offset] of state.parts) {
+		const part = model.parts.get(name);
+		if (!part) continue;
+		part.node.position.add(new THREE.Vector3(...offset.position));
+		part.node.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...offset.rotation)));
+		part.node.scale.multiplyScalar(offset.scale);
+		model.moved.add(name);
+	}
 	if (state.placement === "file") {
 		model.asFile.add(model.root);
 		node.quaternion.multiply(turn);

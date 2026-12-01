@@ -576,7 +576,23 @@ Assets with `type:"model"` accept GLB or glTF with embedded resources. On an ele
 - `"fit"` (default): centred on its bounding box and scaled to fill a square in the middle, turning around its middle.
 - `"file"`: as stored in the file, with its own units, position and origin, drawn over the whole canvas. Models placed this way with the same `cameraDistance` and `cameraFov` line up as in the scene they came from. `rotationX/Y/Z` and `modelScale` turn and scale the file's single top node around that node's own origin (with several top nodes, around the scene's origin). Export each object of a scene as its own GLB, its top node at the object's place and its origin at the object's pivot, so every object is its own clip that can be moved, turned and keyframed.
 
-A model's own glTF animations play with the clip: second 0 of the animation at the clip's start, each animation once, holding its last frame. `modelAnimation: "still"` holds the first frame instead. The params apply on top of the animation, so an animated object can still be turned and scaled. Bake moving parts (a character's arms, a shaking lock) into the GLB's animation.
+A model's own glTF animations play with the clip: second 0 of the animation at the clip's start, each animation once, holding its last frame. `modelAnimation: "still"` holds the first frame instead. The params apply on top of the animation, so an animated object can still be turned and scaled. Bake moving parts (a character's arms, a shaking lock) into the GLB's animation, or move them on the clip as parts (below).
+
+**Parts.** Every named node of the file (a character's arm, a lock's shackle, a fan's blades) can be moved on its own with clip params `part.<node>.<channel>`. They take keyframes like any other param.
+- **Channels:**
+  - `positionX/Y/Z`: an offset in the node's parent space, in the file's units;
+  - `rotationX/Y/Z`: degrees, about the node's own axes and its origin, so put each part's origin at its pivot, such as a shoulder or a hinge;
+  - `scale`: default 1.
+- **Order:** they apply on top of the file's own animation and pose. A clip that stops setting a part puts it back as stored.
+- **Node names** are the file's, as three.js reads them: spaces become `_`; `.`, `:`, `/`, `[` and `]` are dropped; a repeated name gets `_1`, `_2`.
+- **In the editor:** the 3D tab has a Parts section. Pick a part (parts that move are marked •), then use Move, Rotation and Scale.
+
+```json
+{"op":"add","track":{"name":"Chef","type":"video"},"element":{"agent_id":"chef","name":"Chef","asset":{"path":"models/chef.glb","type":"model","name":"Chef"},"start":3,"duration":4,
+  "model3d":{"params":{"modelPlacement":"file"}},
+  "keyframes":[{"path":"part.ArmL.rotationZ","time":0,"value":0},{"path":"part.ArmL.rotationZ","time":0.4,"value":35,"easing":"out-back"},
+               {"path":"part.Head.rotationY","time":0,"value":-15},{"path":"part.Head.rotationY","time":1,"value":15,"easing":"ease-in-out"}]}}
+```
 
 **Flat light (a flat motion-graphics look).** `modelShading:"flat"` gives each face one color from a single light. It is computed in sRGB like a 2D painter, with no tone mapping and no physically based lighting:
 - `lum = flatAmbient + flatDiffuse × max(0, n·l)`;

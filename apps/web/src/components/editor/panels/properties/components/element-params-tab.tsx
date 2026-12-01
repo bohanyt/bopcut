@@ -108,7 +108,7 @@ export function ElementParamsTab({
 	);
 }
 
-function ElementParamField({
+export function ElementParamField({
 	element,
 	trackId,
 	param,
