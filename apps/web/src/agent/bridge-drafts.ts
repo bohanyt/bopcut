@@ -1,0 +1,498 @@
+// Agent drafts: reads `draft.json`, loads its assets, applies it as one Undo step and reports the result.
+import { getDraftRejectionDescription, localizeErrorDetail } from "@/i18n/error-details";
+import { getBrowserTranslator } from "@/i18n/browser";
+import { draftHistory, snapshotHistory } from "./history";
+import { markAnswered, wasAnswered } from "./answered";
+import { evidenceImage } from "./evidence";
+import { replacementOf } from "./replace-media-op";
+import type { BannedMedia } from "./asset-facts-server";
+import { freezePoint, freezeStill } from "./freeze";
+import { readFrameImage } from "@/timeline/freeze-frame-action";
+import { stillFileName } from "@/timeline/freeze-frame";
+import { EditorCore } from "@/core";
+import { storageService } from "@/services/storage/service";
+import { type SourceWord, parseSourceWords } from "@/media/words";
+import { toast } from "sonner";
+import { loadIcon } from "@/stickers/providers/iconify";
+import { type AgentElement, type LoadedMedia, assetKey } from "./elements";
+import { existingAgentMedia, loadAgentAsset } from "./asset-loading";
+import { assetFailureReport } from "./asset-failures";
+import { walkAgentElements } from "./compound-content";
+import { type Draft, type DraftOp, computeAgentDraft } from "./draft";
+import { AgentDraftCommand } from "./draft-command";
+import { getReachableScenes, resolveMatch, selectionInScene } from "./scene-graph";
+import { mediaIdsInScenes } from "@/core/managers/media-manager";
+import type { SaveSession } from "@/core/managers/save-manager";
+import type { TProject } from "@/project/types";
+import { loadTextPresets } from "@/text/presets";
+import { resolveCaptionPreset } from "./captions";
+import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, mediaWords, stateMeta, timelineBusy, whenPreviewEnds, withoutEditLog } from "./bridge-core";
+
+// An agent draft is a list of per-item operations, protecting human edits (see AGENT.md and draft.ts).
+// Times are in seconds; inside a compound clip they are relative to its content. The whole draft is one Undo step.
+/** Draft results that did not reach the server (it was restarting): posted again before the next draft is read. */
+const unpostedDrafts: Record<string, unknown>[] = [];
+
+async function postDraftResult(body: Record<string, unknown>): Promise<boolean> {
+	return fetch("/api/agent/applied", {
+		method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+	}).then(() => true, () => false);
+}
+
+let applying = false;
+async function reportDraft(body: Record<string, unknown>): Promise<void> {
+	if (!(await postDraftResult(body)) && applying) unpostedDrafts.push(body);
+}
+
+/** Picks up draft.json for the open project (every 2 s; exported for tests). */
+export async function pollDraft() {
+	if (applying) return;
+	if (unpostedDrafts.length) {
+		applying = true;
+		try {
+			while (unpostedDrafts.length && (await postDraftResult(unpostedDrafts[0]))) unpostedDrafts.shift();
+		} finally {
+			applying = false;
+		}
+		if (unpostedDrafts.length) return;
+	}
+	const editor = EditorCore.getInstance();
+	const project = editor.project.getActiveOrNull();
+	if (!project) return;
+	if (timelineBusy()) return; // a human is dragging: wait until release
+	if (!agentReadiness().ready) return; // media still loading or a save pending: the draft waits
+	// The session is taken before the fetch: a project opened while draft.json is read is not the
+	// one this poll was for, and the draft is left for the next poll (not marked seen, not refused).
+	const session = currentSession();
+	const rootSceneId = agentRootScene()?.id ?? null;
+	let draft: Draft | null = null;
+	try {
+		draft = await (await fetch("/api/agent/draft", { cache: "no-store" })).json();
+	} catch {
+		return;
+	}
+	if (!draft?.rev || (draft.projectId && draft.projectId !== project.metadata.id)) return;
+	if (draftSessionError({ draft, queued: session, now: currentSession() })) return;
+	// A root switch can also make the editor unready. Refuse this draft before a later poll can retarget it.
+	if (rootSceneId === (agentRootScene()?.id ?? null) && !agentReadiness().ready) return;
+	const key = `agent-draft-${project.metadata.id}`;
+	// Another poll that ran meanwhile applied a draft, or could not post its result: this one was read before that.
+	if (applying || unpostedDrafts.length || wasAnswered(key, draft.rev)) return;
+	markAnswered(key, draft.rev);
+	applying = true;
+	try {
+		await applyDraft(draft, { session, rootSceneId });
+	} finally {
+		applying = false;
+	}
+}
+
+// Drafts run one at a time, whoever calls applyDraft (the poller or the console).
+let draftQueue: Promise<void> = Promise.resolve();
+
+/** Elements an op builds (with compound content), whose icons and assets load before the timeline changes. */
+function elementsOf(op: DraftOp): AgentElement[] {
+	if (op?.op === "add") return op.element ? [...walkAgentElements([op.element])] : [];
+	if (op?.op === "replace") return op.element && typeof op.element === "object" ? [...walkAgentElements([op.element as AgentElement])] : [];
+	if (op?.op === "compound") return [...walkAgentElements([...(op.main ?? []), ...(op.overlay ?? []).flatMap((t) => t.elements ?? []), ...(op.audio ?? []), ...(op.elements ?? [])])];
+	// The screenshot loads like an add's asset; its highlighters are graphics and need nothing loaded.
+	if (op?.op === "evidence") return [evidenceImage(op)];
+	// The new file of a replace-media loads like an add's asset (or is a file of the project).
+	if (op?.op === "replace-media") return [replacementOf(op)];
+	// The frozen frame is read from the clip's own media (below), not loaded as an asset.
+	return [];
+}
+
+const opLabel = (op: DraftOp) => (op?.op === "add" ? { name: op.element?.name } : { agentId: (op as { agent_id?: string })?.agent_id });
+
+/**
+ * Applies a draft as one Undo step; drafts run one after another. Every icon and asset (and every
+ * `mediaId`) is loaded before the timeline changes, and imported assets stay private (staged) until
+ * the draft commits: if anything fails, nothing is applied, the staged imports are deleted (nothing
+ * can be using them), and every failure is reported, including files that could not be removed.
+ * Once applied, the project is saved before the result is written, so `draft-result.json` with
+ * `saved: true` means the change is in project.json on disk.
+ */
+export function applyDraft(draft: Draft, { session = currentSession(), rootSceneId = agentRootScene()?.id ?? null }: { session?: DraftSession | null; rootSceneId?: string | null } = {}): Promise<void> {
+	// A queued draft keeps its project session and root.
+	const run = draftQueue.then(() => applyDraftNow(draft, session, rootSceneId));
+	draftQueue = run.catch(() => {});
+	return run;
+}
+
+const usedMediaIds = mediaIdsInScenes;
+
+/** The project's media with banned spans, or null when the server could not say (the draft then goes on unchecked). */
+async function loadBannedMedia(projectId: string): Promise<BannedMedia | null> {
+	try {
+		const response = await fetch(`/api/agent/banned?projectId=${encodeURIComponent(projectId)}`, { cache: "no-store", signal: AbortSignal.timeout(REQUEST_WAIT_MS) });
+		if (response.ok) return (await response.json()) as BannedMedia;
+	} catch {}
+	console.warn("Banned spans could not be read; the draft is not checked against them.");
+	return null;
+}
+
+/** The project session a draft was queued in: its project id and the project manager's session. */
+export type DraftSession = { projectId: string; session: number };
+
+/** The project session open now, or null. */
+function currentSession(): DraftSession | null {
+	const editor = EditorCore.getInstance();
+	const projectId = editor.project.getActiveOrNull()?.metadata.id;
+	return projectId ? { projectId, session: editor.project.getSession() } : null;
+}
+
+/** Why a draft cannot run in the session open now, or null when it can. */
+export function draftSessionError({ draft, queued, now }: { draft: Pick<Draft, "projectId">; queued: DraftSession | null; now: DraftSession | null }): string | null {
+	if (!queued) return "no project was open when the draft was queued";
+	if (!now || now.projectId !== queued.projectId || now.session !== queued.session) return "another project was opened before the draft ran; nothing was applied";
+	if (draft.projectId !== undefined && draft.projectId !== null && draft.projectId !== queued.projectId) return `the draft is for project ${String(draft.projectId)}, not the open one; nothing was applied`;
+	return null;
+}
+
+async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSceneId: string | null) {
+	const editor = EditorCore.getInstance();
+	const project = editor.project.getActiveOrNull();
+	const active = editor.scenes.getActiveSceneOrNull();
+	const refused = draftSessionError({ draft, queued: session, now: currentSession() });
+	if (refused) {
+		const projectId = session?.projectId ?? project?.metadata.id;
+		const ops: DraftOp[] = Array.isArray(draft?.ops) ? draft.ops : [];
+		toast.error(getBrowserTranslator()("agentToast.notApplied", { name: draft.label ?? draft.rev }), {
+			description: localizeErrorDetail(refused, getBrowserTranslator()),
+		});
+		await reportDraft({ rev: draft.rev, label: draft.label, appliedAt: new Date().toISOString(), projectId, ok: false, applied: false, error: refused, results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
+		return;
+	}
+	const rootBefore = agentRootScene()?.id;
+	if (!project || !active || !rootBefore) return;
+	const projectId = project.metadata.id;
+	const importSession = { projectId, signal: editor.project.getSessionSignal() };
+	const ops: DraftOp[] = Array.isArray(draft?.ops) ? structuredClone(draft.ops) : [];
+	const report = (body: Record<string, unknown>) =>
+		reportDraft({ rev: draft.rev, label: draft.label, appliedAt: new Date().toISOString(), projectId, ...body });
+
+	// A draft's base must describe the target timeline before anything is imported.
+	const snapshot = typeof draft.basedOn === "string" ? snapshotHistory.state(draft.basedOn) : null;
+	const base = typeof draft.basedOn === "string" ? snapshotHistory.get(draft.basedOn) : undefined;
+	if (draft.basedOn !== undefined && (!snapshot || !base || snapshot.projectId !== projectId || snapshot.rootSceneId !== rootBefore)) {
+		const error = typeof draft.basedOn !== "string"
+			? "basedOn must be the syncedAt string of a snapshot"
+			: !snapshot || !base
+				? "basedOn is unknown (the editor reloaded or the snapshot is too old); re-read the snapshot and resend"
+				: "basedOn belongs to a different project or root scene; re-read the snapshot and resend";
+		const results = ops.map((op) => ({ op: op?.op, ...opLabel(op), ...(op && "match" in op && op.match !== undefined ? { match: op.match } : {}), ok: false, stale: true, error }));
+		toast.error(getBrowserTranslator()("agentToast.notApplied", { name: draft.label ?? draft.rev }), {
+			description: localizeErrorDetail(error, getBrowserTranslator()),
+		});
+		await report({ sceneId: rootBefore, ok: false, applied: false, stale: true, error, results });
+		return;
+	}
+	if (rootBefore !== rootSceneId) {
+		const error = "another scene was opened before the draft ran; nothing was applied, resend";
+		await report({ sceneId: rootBefore, ok: false, applied: false, error, results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
+		return;
+	}
+
+	// Load icons and assets first (async), then change the timeline at once.
+	const media = new Map<AgentElement, LoadedMedia>();
+	const byPath = new Map<string, Promise<LoadedMedia>>();
+	let presets: ReturnType<typeof loadTextPresets> | undefined;
+	// Every import attempted, recorded before anything is written (also those whose save failed).
+	const staged: string[] = [];
+	const failures: (string | undefined)[] = [];
+	// Element trees are walked once, before anything is imported: a malformed tree (e.g. a null element
+	// inside a compound) fails its op instead of throwing after assets were staged.
+	const opElements = ops.map((op): AgentElement[] | Error => {
+		try {
+			return elementsOf(op);
+		} catch (error) {
+			return error instanceof Error ? error : new Error(String(error));
+		}
+	});
+	const elementsOfOp = (i: number): AgentElement[] => {
+		const elements = opElements[i];
+		return elements instanceof Error ? [] : elements;
+	};
+	// A file used several times is imported once: words given on any of its references go with it.
+	const wordsByAsset = new Map<string, unknown>();
+	for (const walked of opElements) {
+		if (walked instanceof Error) continue;
+		for (const e of walked) {
+			if (e?.asset && typeof e.asset !== "string" && e.asset.words !== undefined && !wordsByAsset.has(assetKey(e.asset))) wordsByAsset.set(assetKey(e.asset), e.asset.words);
+		}
+	}
+	// `words` ops are stored before the timeline changes (then a draft never reports words it could not
+	// store); a draft that does not apply puts the previous words back.
+	const previousWords = new Map<string, SourceWord[] | undefined>();
+	/** Puts back the words of every media whose words this draft stored; what could not be put back. */
+	const restoreWords = async () => {
+		const failed: { id: string; error: string }[] = [];
+		for (const [id, words] of previousWords) {
+			try {
+				await storageService.setMediaWords({ projectId, id, words });
+			} catch (error) {
+				failed.push({ id: `words:${id}`, error: errorText(error) });
+			}
+		}
+		return failed;
+	};
+	for (const [i, op] of ops.entries()) {
+		// The media of another project is not what the next ops are about (the draft is refused below).
+		if (draftSessionError({ draft, queued: session, now: currentSession() })) break;
+		const errors: string[] = [];
+		const walked = opElements[i];
+		if (walked instanceof Error) {
+			failures[i] = `invalid elements: ${walked.message}`;
+			continue;
+		}
+		if (op.op === "words") {
+			const target = editor.media.getAssets().find((asset) => asset.id === op.mediaId);
+			const words = parseSourceWords(op.words);
+			if (!target) failures[i] = `media not in project: ${String(op.mediaId)}`;
+			else if (!words) failures[i] = "words must be a list of {text, start, end} in seconds";
+			else {
+				const before = previousWords.has(target.id) ? previousWords.get(target.id) : target.words;
+				try {
+					await storageService.setMediaWords({ projectId, id: target.id, words });
+					// Only words that were stored are put back.
+					if (!previousWords.has(target.id)) previousWords.set(target.id, before);
+				} catch (error) {
+					failures[i] = `words not stored: ${errorText(error)}`;
+				}
+			}
+			continue;
+		}
+		if (op.op === "freeze") {
+			// The frame at `at` is read and imported (staged) like an asset. A match or moment that does not
+			// work is left to the op itself, which then fails alone (unless the draft is atomic).
+			const found = resolveMatch(editor.scenes.getScenes(), rootBefore, op.match);
+			const clip = "hit" in found && found.hit.sceneId === rootBefore && found.hit.element.type === "video" ? found.hit.element : null;
+			let point: ReturnType<typeof freezePoint> | null = null;
+			try {
+				if (clip) point = freezePoint({ op, clip, fps: project.settings.fps });
+			} catch {}
+			if (!clip || !point) continue;
+			try {
+				const source = editor.media.getAssets().find(({ id }) => id === clip.mediaId);
+				if (!source?.file) throw new Error("the clip's media is not loaded");
+				const png = await readFrameImage({ file: source.file, time: point.sourceSeconds });
+				const name = stillFileName(clip.name, point.sourceSeconds);
+				const imported = await editor.media.importFile({ session: importSession, file: new File([png], name, { type: "image/png" }), ratchetFps: false, stagedIds: staged });
+				if (!imported) throw new Error("the frame could not be saved");
+				const still = freezeStill(op);
+				still.sourceSeconds = point.sourceSeconds;
+				media.set(still, { id: imported.id, type: "image", width: imported.width, height: imported.height });
+			} catch (error) {
+				failures[i] = `freeze: ${errorText(error)}`;
+			}
+			continue;
+		}
+		if (op.op === "set" && op.caption?.preset) {
+			try {
+				op.caption = resolveCaptionPreset(op.caption, await (presets ??= loadTextPresets()));
+			} catch (error) {
+				errors.push(`caption: ${errorText(error)}`);
+			}
+		}
+		for (const e of walked) {
+			if (!e || typeof e !== "object") {
+				errors.push("an element is not an object");
+				continue;
+			}
+			try {
+				if (e.caption?.preset) e.caption = resolveCaptionPreset(e.caption, await (presets ??= loadTextPresets()));
+				if (e.icon) e.icon = { ...e.icon, svg: await loadIcon(e.icon.name) };
+				if (e.mediaId !== undefined) {
+					if (typeof e.mediaId !== "string") throw new Error("mediaId must be a string");
+					media.set(e, existingAgentMedia(e));
+				} else if (e.asset && typeof e.asset !== "string") {
+					const asset = e.asset;
+					const key = assetKey(asset);
+					const withWords = wordsByAsset.has(key) ? { ...asset, words: wordsByAsset.get(key) as SourceWord[] } : asset;
+					if (!byPath.has(key)) byPath.set(key, loadAgentAsset({ session: importSession, asset: withWords, stagedIds: staged }));
+					media.set(e, await byPath.get(key)!);
+				}
+			} catch (error) {
+				errors.push(`${e.agent_id ?? e.name}: ${errorText(error)}`);
+			}
+		}
+		if (errors.length) failures[i] = errors.join("; ");
+	}
+	/**
+	 * Removes staged imports (all, or those `keep` does not need) and reports what could not be removed.
+	 * Without `keep` the draft does not apply: stored words are put back too.
+	 */
+	const discard = async (keep?: Set<string>) => {
+		const wordsFailed = keep ? [] : await restoreWords();
+		const drop = staged.filter((id) => !keep?.has(id));
+		if (drop.length === 0 && wordsFailed.length === 0) return null;
+		const cleanup = drop.length ? await editor.media.discardStagedMediaAssets({ ids: drop }) : { removed: [], failed: [] };
+		// Words that could not be put back count as not rolled back, like files that could not be removed.
+		return { ...cleanup, failed: [...cleanup.failed, ...wordsFailed] };
+	};
+	const cleanupNote = (cleanup: Awaited<ReturnType<typeof discard>>) => {
+		const files = cleanup?.failed.filter((entry) => !entry.id.startsWith("words:")).length ?? 0;
+		const words = (cleanup?.failed.length ?? 0) - files;
+		return [
+			files ? `; ${files} imported ${files === 1 ? "file" : "files"} could not be removed from storage` : "",
+			words ? `; the words of ${words} ${words === 1 ? "media file" : "media files"} could not be put back` : "",
+		].join("");
+	};
+	// Media whose files have banned spans (asset facts), read once the draft's own imports are stored.
+	const bannedMedia = await loadBannedMedia(projectId);
+	// The user started dragging while assets loaded: committing now would cancel the drag, so the draft
+	// waits for the release (at most a minute).
+	if (timelineBusy() && !(await whenPreviewEnds({ timeoutMs: 60000 }))) {
+		const cleanup = await discard();
+		await report({ ok: false, applied: false, error: "the user kept dragging on the timeline; nothing was applied, resend" + cleanupNote(cleanup), rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
+		return;
+	}
+	// Loading (for example a slow URL section) took a while. If another project is open now, its timeline
+	// is not the one this draft was made for, and the staged imports belong to the first project: stop here.
+	if (draftSessionError({ draft, queued: session, now: currentSession() })) {
+		const cleanup = await discard();
+		await report({ ok: false, applied: false, error: "another project was opened while the draft's assets were loading; nothing was applied" + cleanupNote(cleanup), rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
+		return;
+	}
+	const root = agentRootScene();
+	// Another root scene was opened while the draft loaded or waited: its ops were meant for the first one.
+	if (root && root.id !== rootBefore) {
+		const cleanup = await discard();
+		await report({ ok: false, applied: false, error: "another scene was opened before the draft applied; nothing was applied, resend" + cleanupNote(cleanup), rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
+		return;
+	}
+	if (failures.some(Boolean) || !root) {
+		const cleanup = await discard();
+		// The ops whose assets failed come first in the error, so the cause is the first thing an agent reads.
+		const failedAssets = assetFailureReport(ops.map((op) => ({ op: op?.op, ...opLabel(op) })), failures);
+		const count = failedAssets.failed;
+		const results = failedAssets.results;
+		const error = (root ? failedAssets.error : "no scene") + cleanupNote(cleanup);
+		toast.error(getBrowserTranslator()("agentToast.notApplied", { name: draft.label ?? draft.rev }), {
+			description: [root ? getBrowserTranslator()("agentToast.assetsFailed", { count }) : getBrowserTranslator()("agentToast.noScene"), cleanup?.failed.length ? getBrowserTranslator()("agentToast.cleanupFailed") : null].filter(Boolean).join(" "),
+		});
+		await report({ ...(root ? { sceneId: root.id } : {}), ok: false, applied: false, error, rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results });
+		return;
+	}
+
+
+	const loadedWords = new Map<string, SourceWord[]>();
+	for (const loaded of media.values()) if (loaded.words) loadedWords.set(loaded.id, loaded.words);
+	// Read the scenes after loading: the human may have edited meanwhile.
+	const before = editor.scenes.getScenes();
+	const openScene = editor.scenes.getActiveScene();
+	const outcome = computeAgentDraft({
+		scenes: before, rootSceneId: root.id, ops, mediaFor: (e) => media.get(e), atomic: draft.atomic === true, onConflict: draft.onConflict,
+		sizeOf: (mediaId) => {
+			const asset = editor.media.getAssets().find(({ id }) => id === mediaId);
+			return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
+		},
+		canvas: project.settings.canvasSize, fps: project.settings.fps, ripple: editor.command.isRippleEnabled, base,
+		// Also the words of media this draft imports (a later set can cut by them).
+		wordsOf: ((project) => (id: string) => loadedWords.get(id) ?? project(id))(mediaWords()),
+		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
+	});
+	// The open scene stays open unless the draft removed the compound being edited: then the root opens.
+	const openAfter = getReachableScenes(outcome.scenes, root.id).some((scene) => scene.id === openScene.id) ? openScene.id : root.id;
+	// Select changed or added items so they are visible on the timeline (inside history, so redo selects them again).
+	const selection = selectionInScene(outcome.scenes, openAfter, outcome.touched);
+	let error: string | null = outcome.applied ? null : "an op of this atomic draft failed; nothing was applied";
+	// Every op failed (for example all were stale): nothing changed, so nothing is applied or saved.
+	const stale = outcome.results.some((result) => result?.stale === true);
+	if (!error && outcome.results.length > 0 && !outcome.results.some((result) => result?.ok)) {
+		error = stale ? "every op was stale; nothing was applied (re-read the snapshot and resend)" : "no op could be applied; nothing was applied";
+	}
+	// Media reused by `mediaId` must still be in the project (the human may have deleted it while assets loaded).
+	const present = new Set(editor.media.getAssets().map((asset) => asset.id));
+	const gone = [...media.entries()].filter(([e, loaded]) => e.mediaId !== undefined && !present.has(loaded.id)).map(([e]) => e.mediaId);
+	if (!error && gone.length) error = `media no longer in the project: ${gone.join(", ")}; nothing was applied`;
+	// Staged imports the result uses; the others (only used by failed ops) are removed.
+	const used = usedMediaIds(outcome.scenes);
+	const publish = staged.filter((id) => used.has(id));
+	let saveSession: SaveSession | null = null;
+	let revision = 0;
+	let written: Promise<TProject | null> = Promise.resolve(null);
+	if (!error) {
+		try {
+			const command = new AgentDraftCommand({ before, after: outcome.scenes, selection, openBefore: openScene.id, openAfter, wrap: withoutEditLog });
+			// Published in the same task as the commit (no await in between), so nothing else can
+			// pick them up first, and the timeline never shows clips without their media.
+			editor.media.publishStagedMediaAssets({ ids: publish });
+			try {
+				if (command.getChangedSceneIds().length) editor.command.asAgent(() => editor.command.execute({ command }));
+				// What the draft changed, for changes and before/after frames (`{draft: rev}`).
+				draftHistory.record(draft.rev, { ...stateMeta(root.id), scenes: before }, { ...stateMeta(root.id), scenes: editor.scenes.getScenes() });
+			} catch (e) {
+				editor.media.unpublishMediaAssets({ projectId, ids: publish });
+				throw e;
+			}
+			// Same task as the commit: the open session is the draft's project (checked above), and the
+			// revision counts the commit even when saving cannot start yet.
+			const current = editor.save.getCurrent();
+			saveSession = current?.projectId === projectId && current.session === session?.session ? current : null;
+			revision = saveSession?.markDirty({ force: true }) ?? 0;
+			// Waited for from here: a write that lands while the cleanup below runs still counts.
+			if (saveSession) written = saveSession.whenSaved(revision);
+		} catch (e) {
+			error = errorText(e);
+		}
+	}
+	if (error) {
+		const cleanup = await discard();
+		const t = getBrowserTranslator();
+		const description = getDraftRejectionDescription({ error, stale, cleanupFailed: Boolean(cleanup?.failed.length) }, t);
+		toast.error(t("agentToast.notApplied", { name: draft.label ?? draft.rev }), { description });
+		await report({ sceneId: root.id, ok: false, applied: false, ...(stale ? { stale: true } : {}), error: error + cleanupNote(cleanup), rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results: outcome.results });
+		return;
+	}
+	// Words the draft set (already stored) are the media's words in the editor from now on.
+	for (const [mediaId, words] of outcome.words) editor.media.setMediaWords({ id: mediaId, words });
+	const cleanup = await discard(new Set(publish));
+
+	// Report where `url` and `sfx` assets were saved and their sources (for credits and reuse as `path`).
+	for (const [i, op] of ops.entries()) {
+		const retrieved = elementsOfOp(i).flatMap((e) => media.get(e)?.retrieved ?? []);
+		const sfx = elementsOfOp(i).flatMap((e) => media.get(e)?.sfx ?? []);
+		const music = elementsOfOp(i).flatMap((e) => media.get(e)?.music ?? []);
+		if (outcome.results[i] && (retrieved.length || sfx.length || music.length)) {
+			outcome.results[i] = { ...outcome.results[i], ...(retrieved.length ? { retrieved } : {}), ...(sfx.length ? { sfx } : {}), ...(music.length ? { music } : {}) };
+		}
+	}
+
+	// The result is written once the change is on disk: a write of the draft's own project (its save
+	// session) that contains the commit. A session is per opened project, so a project opened meanwhile
+	// can neither make this look saved nor take its write.
+	if (!saveSession) {
+		await report({ sceneId: root.id, applied: true, saved: false, saveError: "no save session for the project", ...(cleanup ? { cleanup } : {}), results: outcome.results });
+		return;
+	}
+	const ownSession: SaveSession = saveSession;
+	// Promoted once a write that contains the commit is on disk, also if that is a later retry: before
+	// that, another tab loading the project would see media its saved timeline does not use yet.
+	// Only imports the written timeline uses: one undone before the write stays staged.
+	const promotion = written.then(async (project) => {
+		if (!project || publish.length === 0) return;
+		const inUse = usedMediaIds(project.scenes ?? []);
+		const ids = publish.filter((id) => inUse.has(id));
+		if (ids.length === 0) return;
+		const promoteError = await editor.media.promotePublishedMediaAssets({ projectId, ids });
+		if (promoteError) console.warn("Staged media not promoted (they still load because the timeline uses them):", promoteError);
+	});
+	const saved = await ownSession.settle(revision);
+	if (saved) await promotion;
+	const failed = outcome.results.filter((r) => !r?.ok).length;
+	const description = failed
+		? getBrowserTranslator()("agentToast.partialSummary", { count: outcome.results.length - failed, failed })
+		: getBrowserTranslator()("agentToast.appliedSummary", { count: outcome.results.length });
+	const saveError = saved ? null : (ownSession.lastError ?? (!editor.save.isRunning() ? "saving is off" : ownSession.isLoading() ? "the project is still loading" : editor.save.getCurrent() === ownSession ? "save did not finish" : "save did not finish; it is retried in the background"));
+	if (!saved) toast.error(getBrowserTranslator()("agentToast.notSaved", { name: draft.label ?? draft.rev }), { description: saveError ? localizeErrorDetail(saveError, getBrowserTranslator()) : undefined });
+	else if (failed) toast.warning(getBrowserTranslator()("agentToast.partlyApplied", { name: draft.label ?? draft.rev }), { description });
+	else toast(getBrowserTranslator()("agentToast.applied", { name: draft.label ?? draft.rev }), { description });
+	await report({ sceneId: root.id, applied: true, saved, savedAt: ownSession.savedAt?.toISOString() ?? null, ...(saved ? {} : { saveError }), ...(cleanup ? { cleanup } : {}), results: outcome.results });
+}
+
+/** A draft is being applied, or results wait to be posted. */
+export function isDraftWorkPending(): boolean {
+	return applying || unpostedDrafts.length > 0;
+}
