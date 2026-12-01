@@ -9,14 +9,14 @@ import { buildDefaultScene } from "@/timeline/scenes";
 import { getNextCompoundName, sceneHasVisualContent } from "@/timeline/compound";
 import { resolveAnimationTarget } from "@/timeline/animation-targets";
 import { buildDefaultParamValues, getBuiltInElementParams } from "@/params/registry";
-import { upsertPathKeyframe } from "@/animation";
+import { setSegmentEasing, upsertPathKeyframe } from "@/animation";
 import { type MediaTime, maxMediaTime, minMediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import { generateUUID } from "@/utils/id";
 import { findTrackByName } from "./track-names";
 import { orderedTracks } from "./scene-graph";
 import {
 	type AgentCompoundContent, type AgentElement, type AgentTrackRef, type AgentTrackType, type LoadedMedia, type PendingKeyframe,
-	buildAgentElement, checkAgentDuration, createAgentTrack, inferTrackType, secs,
+	agentEasingCurve, buildAgentElement, checkAgentDuration, createAgentTrack, inferTrackType, secs,
 } from "./elements";
 
 export type BuildContext = {
@@ -133,7 +133,7 @@ export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; h
 	} as CompoundElement;
 	for (const k of e.keyframes ?? []) {
 		const paths = k.path === "scale" ? ["transform.scaleX", "transform.scaleY"] : [k.path];
-		for (const propertyPath of paths) ctx.keyframes.push({ sceneId: hostSceneId, trackId: "", elementId: element.id, propertyPath, time: k.time, interpolation: k.interpolation, value: agentKeyframeValue({ params: element.params as Record<string, unknown>, propertyPath, keyframe: k }) });
+		for (const propertyPath of paths) ctx.keyframes.push({ sceneId: hostSceneId, trackId: "", elementId: element.id, propertyPath, time: k.time, interpolation: k.interpolation, easing: k.easing, value: agentKeyframeValue({ params: element.params as Record<string, unknown>, propertyPath, keyframe: k }) });
 	}
 	return e.animate === undefined ? element : animateAgentElement(element, e.animate);
 }
@@ -145,16 +145,24 @@ export function applyAgentKeyframes({ scenes, keyframes, defaultSceneId }: { sce
 		const own = keyframes.filter((k) => (k.sceneId ?? defaultSceneId) === scene.id);
 		if (own.length === 0) return scene;
 		let tracks = scene.tracks;
-		for (const k of own) {
+		const update = (k: PendingKeyframe, change: (element: TimelineElement) => TimelineElement) => {
 			const track = orderedTracks(tracks).find((t) => t.elements.some((element) => element.id === k.elementId));
-			if (!track) continue;
-			tracks = updateElementInSceneTracks({
-				tracks, trackId: track.id, elementId: k.elementId,
-				update: (element) => upsertAgentKeyframe(element, k),
-			});
-		}
+			if (track) tracks = updateElementInSceneTracks({ tracks, trackId: track.id, elementId: k.elementId, update: change });
+		};
+		for (const k of own) update(k, (element) => upsertAgentKeyframe(element, k));
+		// Easings once every key is in: each one shapes the curve to the next key of its path.
+		for (const k of own) if (k.easing !== undefined) update(k, (element) => easeAgentKeyframe(element, k));
 		return { ...scene, tracks };
 	});
+}
+
+/** The easing of a keyframe (`k.easing`) on the curve from it to the next key of its path. Throws for an invalid one. */
+export function easeAgentKeyframe<T extends TimelineElement>(element: T, k: Pick<PendingKeyframe, "propertyPath" | "time" | "easing">): T {
+	const curve = agentEasingCurve(k.easing);
+	if (!curve) return element;
+	const time = maxMediaTime({ a: ZERO_MEDIA_TIME, b: minMediaTime({ a: secs(k.time), b: element.duration }) });
+	const animations = setSegmentEasing({ animations: element.animations, propertyPath: k.propertyPath, time, curve });
+	return animations === element.animations ? element : { ...element, animations };
 }
 
 /**
