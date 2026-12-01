@@ -272,6 +272,20 @@ describe("editing on top of the user's edits (basedOn)", () => {
 		expect(run(withNote(false), [{ op: "resolve-note", id: "n1" }], fieldsMapOf(withNote(false))).results[0]).toMatchObject({ ok: true });
 	});
 
+	test("delete-note removes only the agent's own note the person has not answered or changed", () => {
+		const withNotes = (text = "Clean takes · A01: splice, listen here") => [{ ...scenesWith([])[0], bookmarks: [
+			{ id: "mine", time: 0, note: text, author: "agent" },
+			{ id: "answered", time: 30, note: "Clean takes · A02: heard twice: ada", author: "agent", replies: [{ id: "r", text: "fine as is", author: "user", createdAt: "" }] },
+			{ id: "theirs", time: 60, note: "fix the logo", author: "user" },
+		] }] as unknown as TScene[];
+		const out = run(withNotes(), [{ op: "delete-note", id: "mine" }, { op: "delete-note", id: "answered" }, { op: "delete-note", id: "theirs" }], fieldsMapOf(withNotes()));
+		expect(out.results.map((result) => result.ok)).toEqual([true, false, false]);
+		expect(out.scenes[0].bookmarks.map((bookmark) => bookmark.id)).toEqual(["answered", "theirs"]);
+		// Changed by the person since the snapshot: it stays.
+		const edited = run(withNotes("Clean takes · A01: splice, listen here (checked)"), [{ op: "delete-note", id: "mine" }], fieldsMapOf(withNotes()));
+		expect(edited.results[0]).toMatchObject({ ok: false, stale: true, fields: ["note"] });
+	});
+
 	test("replies and resolutions find compound notes by their owning scene and reject stale edits", () => {
 		const root = scenesWith([])[0];
 		const note = { id: "shared", time: T(0), note: "Check the logo" };

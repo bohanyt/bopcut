@@ -8,12 +8,15 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { frameRateToFloat } from "@/fps/utils";
 import { parseSourceWords, type SourceWord } from "@/media/words";
 import { toolsFromEnv } from "@/retrieval/server";
 import { atomicWrite, storedMediaFile } from "@/services/storage/server/files";
 import { parseSilences } from "@/transcription/hosted-words";
 import { hostedWordsConfig, requestHostedWords } from "@/transcription/hosted-words-server";
-import { applyLineGains, type CleanLine, type CleanTakesOptions, DEFAULT_CLEAN_TAKES_OPTIONS, planCleanTakes, splitUnheard, unwordedSpeech, VERIFY_CONTEXT, VERIFY_GAP, verifyLayout, verifyLine } from "./clean-takes";
+import { TICKS_PER_SECOND } from "@/wasm";
+import { applyLineGains, type CleanLine, type CleanTakesOptions, DEFAULT_CLEAN_TAKES_OPTIONS, type LinePlacement, planCleanTakes, splitUnheard, unwordedSpeech, VERIFY_CONTEXT, VERIFY_GAP, verifyLayout, verifyLine } from "./clean-takes";
+import { noteId } from "./notes";
 import { timelineTranscript } from "./packed-transcript";
 import { scriptLines } from "./script-lines";
 import { readProjectScript } from "./script-server";
@@ -149,7 +152,34 @@ export type CleanTakesRequest = Partial<Pick<CleanTakesOptions, "gap" | "track">
 	loudness?: number | null;
 	/** Have speech-to-text hear the clean lines again as they will play, and list what it heard wrong. */
 	verify?: boolean;
+	/** No timeline notes for the lines to check and the splices. */
+	noNotes?: boolean;
 };
+
+/** The text every clean-takes note starts with: a plan made again finds the last one's notes by it. */
+export const CLEAN_TAKES_NOTE = "Clean takes · ";
+
+/**
+ * Timeline notes for the person to listen through: one over each line to check (on its pieces, with the
+ * reasons) and one at each splice. A frame that keeps a note already (one note per frame) gets none.
+ */
+export function cleanTakesNotes(placements: readonly LinePlacement[], check: readonly { code: string; reasons: string[] }[],
+	{ fps, taken }: { fps: number; taken: readonly number[] }) {
+	const reasons = new Map(check.map((entry) => [entry.code, entry.reasons]));
+	const frames = new Set(taken.map((seconds) => Math.round(seconds * fps)));
+	const free = (seconds: number) => {
+		const frame = Math.round(seconds * fps);
+		if ([frame - 1, frame, frame + 1].some((each) => frames.has(each))) return false;
+		frames.add(frame);
+		return true;
+	};
+	return placements.flatMap((line) => [
+		...(reasons.has(line.code) && free(line.start) ? [{ op: "note", text: `${CLEAN_TAKES_NOTE}${line.code}: ${reasons.get(line.code)!.join("; ")}`,
+			start: line.start, end: line.end, match: line.agentIds.map((agentId) => ({ agentId })) }] : []),
+		...line.splices.flatMap((at, index) => free(at) ? [{ op: "note", start: at,
+			text: `${CLEAN_TAKES_NOTE}${line.code}: splice${line.splices.length > 1 ? ` ${index + 1} of ${line.splices.length}` : ""}, listen here` }] : []),
+	]);
+}
 
 /** Why a line does not reach the loudness target, or comes up so far that its noise does too. */
 function loudnessReasons(loudness: CleanLine["loudness"], target: number | null): string[] {
@@ -186,7 +216,7 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 	if (script === null) throw new Error("The project has no script yet: write it with set_script or paste it in the Script panel.");
 	const lines = scriptLines(script);
 	if (!lines.length) throw new Error("The script has no lines.");
-	const { root, scenes, media } = await readReviewableProject(projectId, signal);
+	const { project, root, scenes, media } = await readReviewableProject(projectId, signal);
 	if (!root) throw new Error("No timeline was saved for this project.");
 	const chosen = request.media?.length ? new Set(request.media) : null;
 	const audio = new Map(media.filter((asset) => asset.type === "audio" && (!chosen || chosen.has(asset.id) || chosen.has(asset.name))).map((asset) => [asset.id, asset]));
@@ -296,6 +326,22 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 		];
 		return reasons.length ? [{ code: line.code, reasons }] : [];
 	});
+	// Notes to listen through, in place of the last plan's (the agent's own, when the person has not answered them).
+	let notes = 0;
+	if (!request.noNotes) {
+		const bookmarks = root.bookmarks ?? [];
+		const ours = (bookmark: (typeof bookmarks)[number]) => bookmark.author === "agent" && bookmark.note?.startsWith(CLEAN_TAKES_NOTE) &&
+			!bookmark.replies?.some((reply) => reply.author !== "agent");
+		const rate: unknown = project.settings?.fps;
+		const fps = typeof rate === "number" && rate > 0 ? rate
+			: rate && typeof rate === "object" && "numerator" in rate && "denominator" in rate && typeof rate.numerator === "number" &&
+				typeof rate.denominator === "number" && rate.numerator > 0 && rate.denominator > 0
+				? frameRateToFloat({ numerator: rate.numerator, denominator: rate.denominator }) : 30;
+		const added = cleanTakesNotes(plan.placements, check, { fps, taken: bookmarks.filter((bookmark) => !ours(bookmark)).map((bookmark) => bookmark.time / TICKS_PER_SECOND) });
+		plan.ops.unshift(...bookmarks.filter(ours).map((bookmark) => ({ op: "delete-note", id: noteId(bookmark) })));
+		plan.ops.push(...added);
+		notes = added.length;
+	}
 	const file = path.join(workspace, "clean-takes", `${projectId}.json`);
 	const summary = {
 		lines: plan.lines.length,
@@ -310,8 +356,9 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 		...(scan && { soundChecked: checked }),
 		...(scan && target !== null && { loudness: { target, maxPeak: CLEAN_TAKES_PEAK, lines: plan.lines.filter((line) => line.loudness).length } }),
 		...(verified && { verified }),
+		...(!request.noNotes && { notes }),
 		lineDetails: plan.lines, ops: plan.ops,
-		next: "Check the listed lines by ear, then send ops with submit_draft (one Undo). The takes stay as they are; the clean lines go on their own track, each brought to the loudness target by its pieces' volume.",
+		next: "Check the listed lines by ear, then send ops with submit_draft (one Undo). The takes stay as they are; the clean lines go on their own track, each brought to the loudness target by its pieces' volume, with a timeline note over each line to check and at each splice.",
 	};
 	await atomicWrite(file, JSON.stringify(result, null, 1), signal);
 	return result;

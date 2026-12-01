@@ -53,6 +53,7 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 	| { op: "replace"; match: AgentMatch; element: Partial<AgentElement>; track?: AgentTrackRef }
 	| { op: "note"; text: string; start: number; end?: number; match?: AgentMatch[] }
 	| { op: "resolve-note"; id: string; sceneId?: string }
+	| { op: "delete-note"; id: string; sceneId?: string }
 	| { op: "reply-note"; id: string; sceneId?: string; text: string }
 	| { op: "add"; track: DraftTrackRef; element: AgentElement }
 	| { op: "group"; agent_id?: string; name?: string; match: AgentMatch[] }
@@ -998,6 +999,18 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				assertNoteNotStale({ base, now, sceneId: scene.id, noteId: op.id });
 				bookmarks[index] = { ...bookmarks[index], resolved: true };
 				replace({ ...scene, bookmarks });
+				return;
+			}
+			case "delete-note": {
+				const { scene, index } = findNote(op);
+				const note = scene.bookmarks[index];
+				result.id = op.id;
+				// Only a note the agent wrote and the person has not answered: the person's notes and replies stay.
+				if (note.author !== "agent" || note.replies?.some((reply) => reply.author !== "agent")) {
+					throw new Error("only a note the agent wrote, without the person's replies, can be deleted");
+				}
+				assertNoteNotStale({ base, now, sceneId: scene.id, noteId: op.id });
+				replace({ ...scene, bookmarks: scene.bookmarks.filter((_, i) => i !== index) });
 				return;
 			}
 			default:
