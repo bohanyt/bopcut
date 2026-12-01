@@ -16,6 +16,7 @@ export const ANIMATION_PROPERTY_PATHS = [
 	"background.offsetX",
 	"background.offsetY",
 	"background.cornerRadius",
+	"background.borderWidth",
 	"shake.intensity",
 	"typewriter",
 ] as const;

@@ -636,6 +636,31 @@ For a bundle, put the same `element` objects in `overlay:[{name:"Captions",type:
 
 Preview quality can be selected in the toolbar: Full, ½ (default), or ¼. The choice is stored in the browser and does not reduce export or agent frame quality.
 
+### Quote cards (native, editable)
+
+A quote card is a rounded box with a frame, a small source label, and two or three bold lines in different colors. Build it from native text so the person can edit it. Never draw it as a PNG.
+
+- **The card:** one text element.
+  - Make it a `caption`, so words can take a second color (word times must not overlap, but without `caption.reveal` or active highlighting they change nothing on screen): words with `highlight:true` take `caption.highlightColor`, and the rest take `color`.
+  - Line width: `caption.maxWidth`.
+  - Bold: `fontWeight:"bold"`.
+- **The box:** set these params on the same element.
+  - `background.enabled:true`, `background.color` (the fill, or `transparent` for a frame only);
+  - `background.cornerRadius` (0 to 100, % of the shorter side);
+  - `background.paddingX` and `background.paddingY`;
+  - `background.borderColor` and `background.borderWidth` (canvas pixels, drawn inside the box's edge; 0 for none).
+- **How it fits:** the box sizes itself around the text, so it grows and shrinks when the person edits the words.
+- **The label:** a second, small text element just above the box's top edge, in the same `group` as the card, so they move together.
+- **A third color:** put that line in its own text element under the first, without a box, inside the same group.
+
+```json
+{"op":"add","track":{"name":"Cards","type":"text"},"element":{"agent_id":"quote-1","name":"Quote","group":"quote-1","start":12,"duration":4,
+  "caption":{"text":"Harga naik 30% dalam setahun","words":[{"text":"Harga","start":0,"end":0.8},{"text":"naik","start":0.8,"end":1.6},{"text":"30%","start":1.6,"end":2.4,"highlight":true},{"text":"dalam","start":2.4,"end":3.2},{"text":"setahun","start":3.2,"end":4}]},
+  "params":{"fontSize":7,"fontWeight":"bold","color":"#ffffff","caption.highlightColor":"#ffd400","caption.maxWidth":800,
+    "background.enabled":true,"background.color":"#101828","background.cornerRadius":12,"background.paddingX":48,"background.paddingY":40,
+    "background.borderColor":"#ffd400","background.borderWidth":6}}}
+```
+
 ## Compound clips
 A compound clip is an element `{type:"compound", sceneId, startTime, duration, trimStart, trimEnd, sourceDuration, params}` that points at a nested scene with `kind:"compound"` (hidden from the scene picker; regular scenes have no `kind`). The nested scene's tracks render as one layer: nested time = `t - startTime + trimStart`. `params` are the video ones: `transform.*`, `opacity`, and `blendMode` act on the whole group; `volume` (dB) and `muted` act on all nested audio (audio clips and video source audio). Nested gains add up exactly; only the final gain is clamped. Compound `volume` is a single gain for now: it cannot be keyframed (`keyframable: false`) until automation is composed into the nested mix. A compound on the main track keeps the blurred background, taken from its nested main-track media.
 

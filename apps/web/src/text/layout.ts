@@ -102,10 +102,10 @@ function isTextBackgroundVisible({
 }: {
 	background: TextBackground;
 }): boolean {
-	return (
-		background.enabled &&
-		Boolean(background.color) &&
-		background.color !== "transparent"
+	// A box with only a border (a transparent fill) is visible too.
+	return background.enabled && (
+		(Boolean(background.color) && background.color !== "transparent") ||
+		(background.borderWidth ?? 0) > 0
 	);
 }
 

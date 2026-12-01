@@ -282,6 +282,8 @@ export const TEXT_STYLE_KEYS = [
 	"background.paddingY",
 	"background.offsetX",
 	"background.offsetY",
+	"background.borderColor",
+	"background.borderWidth",
 	...textStyleParams.map((param) => param.key),
 ];
 

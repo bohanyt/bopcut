@@ -428,6 +428,23 @@ const textElementParams: ElementParamDefinition[] = [
 		dependencies: [{ param: "background.enabled", equals: true }],
 	},
 	{
+		key: "background.borderColor",
+		labelKey: "params.backgroundBorderColor",
+		type: "color",
+		default: DEFAULTS.text.background.borderColor,
+		dependencies: [{ param: "background.enabled", equals: true }],
+	},
+	{
+		key: "background.borderWidth",
+		labelKey: "params.backgroundBorderWidth",
+		type: "number",
+		default: DEFAULTS.text.background.borderWidth,
+		min: 0,
+		max: 400,
+		step: 1,
+		dependencies: [{ param: "background.enabled", equals: true }],
+	},
+	{
 		key: "background.offsetX",
 		labelKey: "params.backgroundOffsetX",
 		type: "number",

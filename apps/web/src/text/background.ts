@@ -9,4 +9,7 @@ export interface TextBackground {
 	paddingY?: number;
 	offsetX?: number;
 	offsetY?: number;
+	/** A border inside the box's edge (a quote card's frame): its color, and its width in canvas pixels (0: none). */
+	borderColor?: string;
+	borderWidth?: number;
 }
