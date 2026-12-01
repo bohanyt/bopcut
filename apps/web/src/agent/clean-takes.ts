@@ -52,6 +52,23 @@ export type CleanLine = {
 	unworded?: { media: string; at: number; seconds: number }[];
 	/** The picked spans' loudness (LUFS) and true peak (dBTP), and the gain (dB) its pieces get to reach the target. */
 	loudness?: { integrated: number; truePeak: number | null; gain: number };
+	/** What speech-to-text heard in the line as it will play (when the plan was verified). */
+	heard?: HeardLine;
+};
+
+/**
+ * What speech-to-text heard in a clean line, against what the plan keeps of it (`said`): a word group
+ * heard twice in a row, words heard on top of it (a leftover fragment or a comment), fillers, kept
+ * words not heard (cut off at a splice?), and kept words heard as another word (often only how the
+ * recogniser spells it).
+ */
+export type HeardLine = {
+	said: string;
+	repeats?: string[];
+	extra?: string[];
+	fillers?: string[];
+	missing?: string[];
+	differ?: { kept: string; heard: string }[];
 };
 
 /** Fades (seconds) on each side of a splice inside a line, and at a line's outer edges (in its lead and tail). */
@@ -85,8 +102,32 @@ function sameWord(a: string, b: string): boolean {
 
 /** The words of a line or of speech, compared by: lower case, numbers as digits, fillers dropped. */
 const tokens = (text: string) => text.split(/\s+/).filter((word) => !isFiller(word)).map(narrationToken).filter(Boolean);
+/** A word without the punctuation around it. */
+const bare = (word: string) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 
-type Take = { from: number; to: number; matched: number[]; score: number };
+/** The script words of `text` that none of the `said` tokens matches (fillers aside). */
+function unsaid(text: string, said: Iterable<string>): string[] {
+	const heard = [...new Set(said)];
+	return text.split(/\s+/).filter((word) => {
+		const token = narrationToken(word);
+		return token && !isFiller(word) && !heard.some((each) => sameWord(token, each));
+	}).map(bare);
+}
+
+/** The words of speech as the aligner reads them (fillers left out). */
+function spokenWords(heard: readonly { text: string }[]): Spoken[] {
+	return heard.flatMap((word, index) => {
+		const token = isFiller(word.text) ? "" : narrationToken(word.text);
+		return token ? [{ text: word.text, token, clip: 0, start: index, end: index, sourceStart: index, sourceEnd: index }] : [];
+	});
+}
+
+/**
+ * A reading of a line: the words it spans, the words that match the line's, and on the way through
+ * the words said in place of a line word (`swapped`: line index, word index) and the line words not
+ * said (`unsaid`, line indexes).
+ */
+type Take = { from: number; to: number; matched: number[]; swapped: [number, number][]; unsaid: number[]; score: number };
 
 /**
  * The best reading of `line` in `words[lo..hi)`: the line aligned whole against a stretch of speech
@@ -116,17 +157,22 @@ function bestTake(line: string[], words: Spoken[], lo: number, hi: number): Take
 	let end = 0;
 	for (let j = 1; j <= n; j++) if (score[m * width + j] >= score[m * width + end]) end = j;
 	const matched: number[] = [];
-	for (let i = m, k = end; i > 0 && k > 0;) {
+	const swapped: [number, number][] = [];
+	const unsaid: number[] = [];
+	let i = m;
+	for (let k = end; i > 0 && k > 0;) {
 		const how = move[i * width + k];
 		if (how === 1) {
 			if (sameWord(line[i - 1], words[lo + k - 1].token)) matched.push(lo + k - 1);
+			else swapped.push([i - 1, lo + k - 1]);
 			i--; k--;
-		} else if (how === 2) i--;
+		} else if (how === 2) unsaid.push(--i);
 		else k--;
 	}
+	while (i > 0) unsaid.push(--i);
 	if (!matched.length) return null;
 	matched.reverse();
-	return { from: matched[0], to: matched.at(-1)!, matched, score: score[m * width + end] };
+	return { from: matched[0], to: matched.at(-1)!, matched, swapped: swapped.reverse(), unsaid: unsaid.reverse(), score: score[m * width + end] };
 }
 
 /** Every reading of `line`: the best one, then the best ones before and after it, and so on. */
@@ -234,11 +280,7 @@ export function planCleanTakes({ lines, clips, options = DEFAULT_CLEAN_TAKES_OPT
 		const complete = takes.filter((take) => take.matched.length >= Math.ceil(script.length * options.complete));
 		const take = complete.at(-1) ?? [...takes].sort((a, b) => b.matched.length - a.matched.length || b.from - a.from)[0];
 		const { kept, repeats } = dropRepeats(words, take.from, take.to, script);
-		const saidTokens = new Set(take.matched.map((index) => words[index].token));
-		const missing = line.text.split(/\s+/).filter((word) => {
-			const token = narrationToken(word);
-			return token && !isFiller(word) && ![...saidTokens].some((said) => sameWord(token, said));
-		}).map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""));
+		const missing = unsaid(line.text, take.matched.map((index) => words[index].token));
 		result.push({
 			code, text: line.text, status: complete.length ? "clean" : "partial", takes: takes.length,
 			said: kept.map((index) => words[index].text).join(" "),
@@ -286,6 +328,44 @@ function draftOps(lines: CleanLine[], words: Spoken[], clips: TranscriptClip[], 
 		time += options.gap;
 	}
 	return { ops, duration: round(Math.max(0, time - options.gap)) };
+}
+
+/** Seconds of silence between lines in the audio that speech-to-text hears again to verify a plan. */
+export const VERIFY_GAP = 1;
+
+/** Where each line with spans sits in the verification audio: its spans back to back, VERIFY_GAP between lines. */
+export function verifyLayout(lines: readonly CleanLine[]): { line: CleanLine; start: number; end: number }[] {
+	let time = 0;
+	return lines.filter((line) => line.spans.length).map((line) => {
+		const start = time;
+		const duration = line.spans.reduce((sum, span) => sum + span.sourceEnd - span.sourceStart, 0);
+		time += duration + VERIFY_GAP;
+		return { line, start: round(start), end: round(start + duration) };
+	});
+}
+
+/**
+ * What speech-to-text heard in a clean line (its words, in order), against what the plan keeps of the
+ * line (`kept`, its `said`). The script was already compared when the take was picked; here only what
+ * the cut itself got wrong counts.
+ */
+export function verifyLine(kept: string, heard: readonly { text: string }[]): HeardLine {
+	const keptWords = kept.split(/\s+/).filter((word) => !isFiller(word) && narrationToken(word));
+	const reference = keptWords.map(narrationToken);
+	const words = spokenWords(heard);
+	const { kept: left, repeats } = words.length ? dropRepeats(words, 0, words.length - 1, reference) : { kept: [], repeats: [] };
+	const said = left.map((index) => words[index]);
+	const take = bestTake(reference, said, 0, said.length);
+	const aligned = new Set([...(take?.matched ?? []), ...(take?.swapped.map(([, word]) => word) ?? [])]);
+	const extra = said.filter((_, index) => !aligned.has(index)).map((word) => bare(word.text));
+	const fillers = heard.filter((word) => isFiller(word.text)).map((word) => bare(word.text));
+	const missing = (take ? take.unsaid : reference.map((_, index) => index)).map((index) => bare(keptWords[index]));
+	const differ = (take?.swapped ?? []).map(([index, word]) => ({ kept: bare(keptWords[index]), heard: bare(said[word].text) }));
+	return {
+		said: heard.map((word) => word.text).join(" "),
+		...(repeats.length && { repeats }), ...(extra.length && { extra }), ...(fillers.length && { fillers }),
+		...(missing.length && { missing }), ...(differ.length && { differ }),
+	};
 }
 
 /** Gives each line's pieces on the narration track its gain (`line.loudness.gain`, dB) as their volume. */

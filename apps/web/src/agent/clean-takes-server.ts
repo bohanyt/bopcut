@@ -2,14 +2,18 @@
 // takes against its script, from the saved timeline. Also checks the picked spans' audio for speech
 // the words missed (ffmpeg's silencedetect) and brings each line to a loudness target (ebur128, in the
 // same pass), writes the plan to the workspace, and answers with the draft ops and the lines to check
-// by ear.
-import { spawn } from "node:child_process";
+// by ear. Asked to verify, it has speech-to-text hear the clean lines again as they will play.
+import { execFile, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { parseSourceWords } from "@/media/words";
+import { parseSourceWords, type SourceWord } from "@/media/words";
 import { toolsFromEnv } from "@/retrieval/server";
 import { atomicWrite, storedMediaFile } from "@/services/storage/server/files";
 import { parseSilences } from "@/transcription/hosted-words";
-import { applyLineGains, type CleanLine, type CleanTakesOptions, DEFAULT_CLEAN_TAKES_OPTIONS, planCleanTakes, unwordedSpeech } from "./clean-takes";
+import { hostedWordsConfig, requestHostedWords } from "@/transcription/hosted-words-server";
+import { applyLineGains, type CleanLine, type CleanTakesOptions, DEFAULT_CLEAN_TAKES_OPTIONS, planCleanTakes, unwordedSpeech, VERIFY_GAP, verifyLayout, verifyLine } from "./clean-takes";
 import { timelineTranscript } from "./packed-transcript";
 import { scriptLines } from "./script-lines";
 import { readProjectScript } from "./script-server";
@@ -66,6 +70,76 @@ export const ffmpegScan: Scan = (file, { loudness }, signal) => {
 	});
 };
 
+/** A piece of a stored recording (source seconds). */
+export type VerifyPiece = { file: string; start: number; end: number };
+/**
+ * Speech-to-text of the clean lines (each a list of pieces) as they will play, back to back with
+ * VERIFY_GAP between lines: the words in that audio's time, and the model that heard them.
+ */
+export type VerifyWords = (lines: VerifyPiece[][], signal: AbortSignal) => Promise<{ words: SourceWord[]; model: string }>;
+
+/** At most this many pieces are rendered and heard in one request (the ffmpeg command stays short). */
+const VERIFY_BATCH_PIECES = 40;
+const roundTime = (value: number) => Math.round(value * 1000) / 1000;
+
+/** The lines' pieces one after another, VERIFY_GAP of silence between lines, as mono 16 kHz MP3 (what the recogniser listens at). */
+export async function renderVerifyAudio(lines: VerifyPiece[][], signal: AbortSignal, ffmpeg = toolsFromEnv().ffmpeg): Promise<Uint8Array<ArrayBuffer>> {
+	const args = [...ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "error", "-y"];
+	const filters: string[] = [];
+	const parts: string[] = [];
+	const format = "aresample=16000,aformat=sample_fmts=s16:channel_layouts=mono";
+	let input = 0;
+	lines.forEach((pieces, index) => {
+		if (index > 0) {
+			filters.push(`aevalsrc=0:c=mono:s=16000:d=${VERIFY_GAP},${format}[g${index}]`);
+			parts.push(`[g${index}]`);
+		}
+		for (const piece of pieces) {
+			args.push("-ss", String(piece.start), "-t", String(roundTime(piece.end - piece.start)), "-i", piece.file);
+			filters.push(`[${input}:a]${format}[a${input}]`);
+			parts.push(`[a${input}]`);
+			input++;
+		}
+	});
+	filters.push(`${parts.join("")}concat=n=${parts.length}:v=0:a=1[out]`);
+	const out = path.join(os.tmpdir(), `bopcut-verify-${randomUUID()}.mp3`);
+	args.push("-filter_complex", filters.join(";"), "-map", "[out]", "-ac", "1", "-ar", "16000", "-b:a", "48k", out);
+	try {
+		await new Promise<void>((resolve, reject) => {
+			execFile(ffmpeg[0], args, { windowsHide: true, signal, maxBuffer: 4 * 1024 * 1024 }, (error, _stdout, stderr) => {
+				if (!error) return resolve();
+				const code = (error as NodeJS.ErrnoException).code;
+				reject(new Error(code === "ENOENT" ? "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." : `ffmpeg failed: ${String(stderr).trim().split(/\r?\n/).slice(-1)[0]}`));
+			});
+		});
+		return new Uint8Array(await fs.readFile(out));
+	} finally {
+		await fs.rm(out, { force: true }).catch(() => {});
+	}
+}
+
+/** The hosted speech-to-text service (GROQ_API_KEY or BOPENCUT_GROQ_KEY_FILE), a batch of lines per request, with no script prompt to lean on. */
+export function hostedVerifyWords(env: Record<string, string | undefined> = process.env): VerifyWords {
+	return async (lines, signal) => {
+		const config = hostedWordsConfig(env);
+		if (!config) throw new Error("Verifying needs speech-to-text: set GROQ_API_KEY or BOPENCUT_GROQ_KEY_FILE.");
+		const ffmpeg = toolsFromEnv(env).ffmpeg;
+		const words: SourceWord[] = [];
+		let offset = 0;
+		for (let first = 0; first < lines.length;) {
+			const batch: VerifyPiece[][] = [];
+			for (let pieces = 0; first < lines.length && (!batch.length || pieces + lines[first].length <= VERIFY_BATCH_PIECES); first++) {
+				batch.push(lines[first]);
+				pieces += lines[first].length;
+			}
+			const heard = await requestHostedWords({ config, audio: await renderVerifyAudio(batch, signal, ffmpeg), signal });
+			words.push(...heard.map((word) => ({ ...word, start: roundTime(word.start + offset), end: roundTime(word.end + offset) })));
+			offset += batch.reduce((sum, pieces) => sum + pieces.reduce((total, piece) => total + piece.end - piece.start, 0) + VERIFY_GAP, 0);
+		}
+		return { words, model: config.model };
+	};
+}
+
 export type CleanTakesRequest = Partial<Pick<CleanTakesOptions, "gap" | "track">> & {
 	/** Only clips of these media (names or IDs) are takes; default every audio clip with words. */
 	media?: string[];
@@ -73,6 +147,8 @@ export type CleanTakesRequest = Partial<Pick<CleanTakesOptions, "gap" | "track">
 	noCaptions?: boolean;
 	/** The integrated loudness (LUFS) each line is brought to (default CLEAN_TAKES_LOUDNESS); null keeps the takes' own levels. */
 	loudness?: number | null;
+	/** Have speech-to-text hear the clean lines again as they will play, and list what it heard wrong. */
+	verify?: boolean;
 };
 
 /** Why a line does not reach the loudness target, or comes up so far that its noise does too. */
@@ -88,8 +164,23 @@ function loudnessReasons(loudness: CleanLine["loudness"], target: number | null)
 	return [];
 }
 
+/**
+ * What speech-to-text heard wrong in a verified line. A kept word heard as another word is left out:
+ * it is most often only how the recogniser spells it (`heard.differ` has them).
+ */
+function heardReasons(line: CleanLine): string[] {
+	const heard = line.heard;
+	if (!heard) return [];
+	return [
+		...(heard.repeats?.length ? [`heard twice: ${heard.repeats.join("; ")}`] : []),
+		...(heard.extra?.length ? [`heard words the plan does not keep: ${heard.extra.join(" ")} (a leftover or a comment?)`] : []),
+		...(heard.fillers?.length ? [`heard a filler: ${heard.fillers.join(" ")}`] : []),
+		...(heard.missing?.length ? [`not heard: ${heard.missing.join(" ")} (cut off at a splice?)`] : []),
+	];
+}
+
 export async function readCleanTakesPlan(projectId: string, workspace: string, request: CleanTakesRequest, signal: AbortSignal,
-	{ scan = ffmpegScan }: { scan?: Scan | null } = {}) {
+	{ scan = ffmpegScan, verifyWords = hostedVerifyWords() }: { scan?: Scan | null; verifyWords?: VerifyWords } = {}) {
 	const script = await readProjectScript(workspace, projectId);
 	if (script === null) throw new Error("The project has no script yet: write it with set_script or paste it in the Script panel.");
 	const lines = scriptLines(script);
@@ -146,6 +237,29 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 		applyLineGains(plan.ops, plan.lines, options.track);
 	}
 
+	// Heard again as it will play: each line's words are the ones heard inside its place in the audio.
+	let verified: { model: string; lines: number } | undefined;
+	if (request.verify) {
+		const layout = verifyLayout(plan.lines);
+		const files = new Map<string, string>();
+		for (const { line } of layout) {
+			for (const span of line.spans) {
+				if (files.has(span.mediaId)) continue;
+				const stored = await storedMediaFile(projectId, span.mediaId);
+				if (!stored) throw new Error(`The recording ${span.media} is not stored, so the plan cannot be heard again.`);
+				files.set(span.mediaId, stored.file);
+			}
+		}
+		const { words, model } = await verifyWords(layout.map(({ line }) => line.spans.map((span) => ({ file: files.get(span.mediaId)!, start: span.sourceStart, end: span.sourceEnd }))), signal);
+		for (const { line, start, end } of layout) {
+			line.heard = verifyLine(line.said ?? "", words.filter((word) => {
+				const middle = (word.start + word.end) / 2;
+				return middle >= start - VERIFY_GAP / 2 && middle < end + VERIFY_GAP / 2;
+			}));
+		}
+		verified = { model, lines: layout.length };
+	}
+
 	const check = plan.lines.flatMap((line) => {
 		const reasons = [
 			...(line.status === "missing" ? ["no reading found"] : []),
@@ -154,6 +268,7 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 			...(line.repeats?.length ? [`cut a repeat: ${line.repeats.join("; ")}`] : []),
 			...(line.unworded?.length ? [`sound without words at ${line.unworded.map((piece) => `${piece.at} s`).join(", ")} (a cut-off restart?)`] : []),
 			...loudnessReasons(line.loudness, target),
+			...heardReasons(line),
 		];
 		return reasons.length ? [{ code: line.code, reasons }] : [];
 	});
@@ -170,6 +285,7 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 		...(withoutWords.length && { withoutWords }),
 		...(scan && { soundChecked: checked }),
 		...(scan && target !== null && { loudness: { target, maxPeak: CLEAN_TAKES_PEAK, lines: plan.lines.filter((line) => line.loudness).length } }),
+		...(verified && { verified }),
 		lineDetails: plan.lines, ops: plan.ops,
 		next: "Check the listed lines by ear, then send ops with submit_draft (one Undo). The takes stay as they are; the clean lines go on their own track, each brought to the loudness target by its pieces' volume.",
 	};
