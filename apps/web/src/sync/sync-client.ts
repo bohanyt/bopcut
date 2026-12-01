@@ -32,6 +32,11 @@ export type SyncSession = {
 
 const newTab = () => globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 24);
 
+/** The session of the project this tab syncs (one at a time). */
+let current: SyncSession | null = null;
+/** The last event whose changes this tab has for the project, or null while it does not sync it. */
+export const syncSeqOf = (projectId: string) => (current?.projectId === projectId ? current.seq : null);
+
 /** Projects whose live-sync stream is open in this tab (it also carries the tab's wake-ups). */
 const openStreams = new Set<string>();
 /** Whether this tab's live-sync stream for the project is open now. */
@@ -58,6 +63,7 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 	let reloading: Promise<void> | null = null;
 	const pending: SyncEvent[] = [];
 	const session: SyncSession = { projectId, tab: newTab(), seq: head.seq, stop: () => {} };
+	current = session;
 
 	const reload = () => {
 		reloading ??= (async () => {
@@ -179,6 +185,7 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 	session.stop = () => {
 		if (stopped) return;
 		stopped = true;
+		if (current === session) current = null;
 		source.close();
 		announce(false);
 		setSyncSaveHook(null);

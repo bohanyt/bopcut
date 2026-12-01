@@ -9,6 +9,7 @@ import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
 import { cancelJob, exportVideo, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
+import { applyPendingDraftOnServer } from "./server-draft";
 import { isForeignOrigin } from "./origin";
 import { MAX_FRAMES } from "./render-input";
 import { MAX_VOICE_TEXT } from "./voice";
@@ -306,7 +307,7 @@ const DRAFT_WAIT_MS = 15_000;
 /** How long a render tool waits before it answers with its job: a short one is done by then. */
 const JOB_WAIT_MS = 20_000;
 type ToolContext = DraftContext & JobContext;
-export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts">>;
+export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts">>;
 
 /**
  * The open tabs are known to the agent routes, so they are asked over HTTP, as the CLI asks them,
@@ -526,6 +527,7 @@ export async function handleMcp(req: Request, workspace: string, options: McpOpt
 		openHidden: "openHidden" in options ? options.openHidden : hiddenEditorEnabled()
 			? (projectId) => openHiddenEditor({ projectId, origin: url.origin, workspace })
 			: null,
+		applyOnServer: "applyOnServer" in options ? options.applyOnServer : (projectId, rev) => applyPendingDraftOnServer(workspace, projectId, rev, req.signal),
 		launch: options.launch ?? launchBrowser, jobWaitMs: options.jobWaitMs ?? JOB_WAIT_MS,
 		filesRoot: options.filesRoot ?? path.resolve(process.env.AGENT_FILES_ROOT ?? workspace),
 		tts: "tts" in options ? options.tts : process.env.BOPENCUT_TTS,

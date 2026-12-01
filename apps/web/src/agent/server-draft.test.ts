@@ -1,0 +1,120 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
+import { eventsAfter, postOps, resetSyncStates } from "@/sync/op-log-server";
+import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
+import type { TScene } from "@/timeline";
+import { fixture, t } from "@/timeline/__tests__/compound-fixtures";
+import { applyPendingDraftOnServer, serverDraftable } from "./server-draft";
+
+const ID = "p1";
+let data: string;
+let workspace: string;
+const env = { data: process.env.BOPENCUT_DATA, sync: process.env.BOPENCUT_LIVE_SYNC };
+const dir = () => path.join(data, "projects", ID);
+
+async function storeProject(scenes: TScene[]) {
+	await mkdir(path.join(dir(), "media", "_metadata"), { recursive: true });
+	await writeFile(path.join(dir(), "project.json"), JSON.stringify({
+		metadata: { id: ID, name: "Saved", duration: 0, createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString() },
+		scenes: scenesToStored(scenes), currentSceneId: "main",
+		settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } },
+		version: CURRENT_PROJECT_VERSION,
+	}));
+	await writeFile(path.join(dir(), "media", "_metadata", "media-voice.json"), JSON.stringify({ name: "Voice 1", type: "audio", duration: 8 }));
+}
+const stored = async () => scenesFromStored(JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8")).scenes);
+const bg = (scenes: TScene[]) => scenes[0].tracks.main.elements[0];
+const readJson = async (...parts: string[]) => JSON.parse(await readFile(path.join(workspace, ...parts), "utf8"));
+let revs = 0;
+async function submit(ops: unknown[], extra: Record<string, unknown> = {}) {
+	const rev = `mcp-test-${++revs}`;
+	await writeFile(path.join(workspace, "draft.json"), JSON.stringify({ schema: "opencut-agent-draft-1", rev, projectId: ID, ...extra, ops }));
+	return applyPendingDraftOnServer(workspace, ID, rev, AbortSignal.timeout(10_000));
+}
+
+beforeAll(async () => {
+	data = await mkdtemp(path.join(os.tmpdir(), "server-draft-"));
+	process.env.BOPENCUT_DATA = data;
+});
+afterAll(async () => {
+	for (const [key, value] of [["BOPENCUT_DATA", env.data], ["BOPENCUT_LIVE_SYNC", env.sync]] as const) {
+		if (value === undefined) delete process.env[key];
+		else process.env[key] = value;
+	}
+	await rm(data, { recursive: true, force: true });
+});
+beforeEach(async () => {
+	process.env.BOPENCUT_LIVE_SYNC = "1";
+	resetSyncStates();
+	await rm(dir(), { recursive: true, force: true });
+	await storeProject(fixture());
+	workspace = await mkdtemp(path.join(data, "ws-"));
+});
+
+describe("drafts the server applies when no tab has the project open", () => {
+	test("only drafts a timeline takes without a browser", () => {
+		expect(serverDraftable([{ op: "set", match: { id: "bg" }, params: { opacity: 0.5 } }, { op: "note", text: "check", start: 1 }])).toBe(true);
+		expect(serverDraftable([{ op: "add", track: { name: "Voice" }, element: { name: "v", mediaId: "media-voice", start: 0, duration: 2 } }])).toBe(true);
+		expect(serverDraftable([{ op: "add", track: { name: "B-roll" }, element: { name: "a", asset: { path: "shots/a.mp4", type: "video" }, start: 0 } }])).toBe(false);
+		expect(serverDraftable([{ op: "add", track: { name: "Icons" }, element: { name: "i", icon: { name: "star" }, start: 0, duration: 1 } }])).toBe(false);
+		expect(serverDraftable([{ op: "add", track: { name: "Captions" }, element: { name: "c", caption: { text: "hi", preset: "bold" }, start: 0, duration: 1 } }])).toBe(false);
+		expect(serverDraftable([{ op: "freeze", match: { id: "bg" }, at: 1, duration: 1 }])).toBe(false);
+		expect(serverDraftable([{ op: "words", mediaId: "media-voice", words: [] }])).toBe(false);
+		expect(serverDraftable([])).toBe(false);
+	});
+
+	test("applies on the stored timeline as the agent's ops, writes the result and a new snapshot, and moves the draft away", async () => {
+		const result = await submit([{ op: "set", match: { id: "bg" }, params: { opacity: 0.5 } }], { label: "Fade the background" });
+		expect(result).toMatchObject({ ok: true, applied: true, saved: true, appliedOn: "server", label: "Fade the background", sceneId: "main", results: [{ op: "set", ok: true }] });
+		expect(bg(await stored()).params.opacity).toBe(0.5);
+		expect(await readJson("draft-result.json")).toMatchObject({ rev: result!.rev, applied: true });
+		expect(await readFile(path.join(workspace, "draft.json"), "utf8").catch(() => null)).toBeNull();
+		expect((await readdir(path.join(workspace, "drafts-applied"))).length).toBe(1);
+		const events = (await eventsAfter(ID, 0))!;
+		expect(events.at(-1)).toMatchObject({ seq: result!.seq, tab: `draft-${result!.rev}` });
+		// The new snapshot: what status reads, with the event it is.
+		const snapshot = await readJson("sync", `${ID}.json`);
+		expect(snapshot).toMatchObject({ projectId: ID, editor: "server", seq: result!.seq, pendingSave: false, sceneId: "main" });
+		expect(await readJson("project.json")).toEqual(snapshot);
+	});
+
+	test("a clip of project media comes from its stored details; media not in the project applies nothing", async () => {
+		const added = await submit([{ op: "add", track: { name: "Voice", type: "audio" }, element: { agent_id: "vo-1", name: "vo", mediaId: "media-voice", start: 1, duration: 2 } }]);
+		expect(added).toMatchObject({ applied: true });
+		const voice = (await stored())[0].tracks.audio.flatMap((track) => track.elements).find((element) => element.agentId === "vo-1");
+		expect(voice).toMatchObject({ type: "audio", mediaId: "media-voice", startTime: t(1), duration: t(2) });
+		const missing = await submit([{ op: "add", track: { name: "Voice", type: "audio" }, element: { agent_id: "vo-2", name: "vo", mediaId: "media-gone", start: 4, duration: 1 } }]);
+		expect(missing).toMatchObject({ ok: false, applied: false, error: expect.stringContaining("Media not in project: media-gone") });
+	});
+
+	test("based on the server's snapshot it keeps the person's later edits; another basedOn is refused and the snapshot made new", async () => {
+		await submit([{ op: "set", match: { id: "bg" }, params: { opacity: 0.5 } }]);
+		const { syncedAt } = await readJson("sync", `${ID}.json`);
+		// The person moves the background afterwards (from another place than this draft knows).
+		const start = bg(await stored()).startTime;
+		await postOps(ID, { tab: "person", ops: [{ op: "element.set", sceneId: "main", trackId: "t-main", elementId: "bg", field: "startTime", from: start, to: t(3) }] });
+		const stale = await submit([{ op: "set", match: { id: "bg" }, start: 1 }], { basedOn: syncedAt });
+		expect(stale).toMatchObject({ ok: false, applied: false, stale: true });
+		expect(bg(await stored()).startTime).toBe(t(3));
+		// An unknown basedOn: refused, and the snapshot is written again so the agent can read it.
+		const unknown = await submit([{ op: "set", match: { id: "bg" }, params: { opacity: 0.2 } }], { basedOn: "2000-01-01T00:00:00.000Z" });
+		expect(unknown).toMatchObject({ ok: false, applied: false, stale: true });
+		const fresh = await readJson("sync", `${ID}.json`);
+		expect(fresh.syncedAt).not.toBe(syncedAt);
+		const again = await submit([{ op: "set", match: { id: "bg" }, params: { opacity: 0.2 } }], { basedOn: fresh.syncedAt });
+		expect(again).toMatchObject({ ok: true, applied: true });
+		expect(bg(await stored()).params.opacity).toBe(0.2);
+	});
+
+	test("without live sync, or for a draft the hidden editor needs, the server leaves it waiting", async () => {
+		process.env.BOPENCUT_LIVE_SYNC = "0";
+		expect(await submit([{ op: "set", match: { id: "bg" }, params: { opacity: 0.5 } }])).toBeNull();
+		process.env.BOPENCUT_LIVE_SYNC = "1";
+		expect(await submit([{ op: "freeze", match: { id: "bg" }, at: 1, duration: 1 }])).toBeNull();
+		expect(await readFile(path.join(workspace, "draft.json"), "utf8")).toContain("freeze");
+		expect(bg(await stored()).params.opacity).toBeUndefined();
+	});
+});

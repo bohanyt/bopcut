@@ -2,10 +2,6 @@
 import { agentKeyframeValue } from "./keyframe-value";
 import { checkPresetParams } from "@/animation/presets";
 import { animateAgentElement } from "./animate";
-import { EditorCore } from "@/core";
-import type { MediaImportSession } from "@/core/managers/media-manager";
-import type { MediaAsset } from "@/media/types";
-import { processMediaFile } from "@/media/processing";
 import { buildElementFromMedia, buildEffectElement, buildGraphicElement, buildTextElement } from "@/timeline/element-utils";
 import { mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
 import { getGraphicDefinition } from "@/graphics";
@@ -14,7 +10,7 @@ import { generateUUID } from "@/utils/id";
 import type { SfxFile, SfxSource } from "@/sounds/sfx-types";
 import type { MusicFile, MusicSource } from "@/sounds/music-types";
 import { buildAgentCaption, type AgentCaption } from "./captions";
-import { parseSourceWords, type SourceWord } from "@/media/words";
+import { type SourceWord } from "@/media/words";
 
 /**
  * A file under AGENT_FILES_ROOT (`path`), a section of an online video (`url` + `start`/`end` or `duration`,
@@ -78,113 +74,10 @@ export function assetKey(asset: AgentAsset): string {
 	return JSON.stringify([asset.url, asset.start, asset.end, asset.duration, asset.height, asset.audioOnly]);
 }
 
-/** Find a song by name (best match) and save it under AGENT_FILES_ROOT. */
-export async function findAgentMusic(asset: AgentAsset, signal?: AbortSignal): Promise<MusicFile> {
-	const res = await fetch("/api/agent/music", {
-		method: "POST",
-		signal,
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ kind: "find", query: asset.music, ...(asset.musicSources ? { sources: asset.musicSources } : {}) }),
-	});
-	const body = await res.json().catch(() => ({}));
-	if (!res.ok) throw new Error(`Cannot find song "${asset.music}": ${body.error ?? res.status}`);
-	return body as MusicFile;
-}
-
-/** Find a sound effect by name (best match) and save it under AGENT_FILES_ROOT. */
-export async function findAgentSfx(asset: AgentAsset, signal?: AbortSignal): Promise<SfxFile> {
-	const res = await fetch("/api/agent/sfx", {
-		method: "POST",
-		signal,
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ kind: "find", query: asset.sfx, ...(asset.sfxSources ? { sources: asset.sfxSources } : {}) }),
-	});
-	const body = await res.json().catch(() => ({}));
-	if (!res.ok) throw new Error(`Cannot find sound "${asset.sfx}": ${body.error ?? res.status}`);
-	return body as SfxFile;
-}
-
-/** Fetch a `url` asset's section through the retrieve endpoint; returns where it was saved. */
-export async function retrieveAgentAsset(asset: AgentAsset, signal?: AbortSignal): Promise<RetrievedAsset> {
-	const res = await fetch("/api/agent/retrieve", {
-		method: "POST",
-		signal,
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ kind: "section", url: asset.url, start: asset.start, end: asset.end, duration: asset.duration, height: asset.height, audioOnly: asset.audioOnly }),
-	});
-	const body = await res.json().catch(() => ({}));
-	if (!res.ok) throw new Error(`Cannot retrieve ${asset.url}: ${body.error ?? res.status}`);
-	return body as RetrievedAsset;
-}
 /** Keyframe to add once the element is placed; time in seconds, relative to the element. */
 export type PendingKeyframe = { sceneId?: string; trackId: string; elementId: string; propertyPath: string; time: number; value: number | string; interpolation?: AgentKeyframe["interpolation"] };
 
 export const secs = (seconds: number) => mediaTimeFromSeconds({ seconds });
-
-/**
- * Where an asset's file is: a file from AGENT_FILES_ROOT, or, for a `url` asset,
- * the section the retrieve endpoint fetched first, or, for an `sfx`/`music` asset, the best match.
- */
-async function readAgentAsset(asset: AgentAsset, signal: AbortSignal) {
-	if (!asset.path && !asset.url && !asset.sfx?.trim() && !asset.music?.trim()) throw new Error(`Asset "${asset.name}" needs a path, a url, an sfx name or a music name`);
-	const words = asset.words === undefined ? undefined : parseSourceWords(asset.words);
-	if (words === null) throw new Error(`Asset "${asset.name}": words must be a list of {text, start, end} in seconds`);
-	const retrieved = asset.path || !asset.url ? undefined : await retrieveAgentAsset(asset, signal);
-	const sfx = asset.path || asset.url || !asset.sfx?.trim() ? undefined : await findAgentSfx(asset, signal);
-	const music = asset.path || asset.url || sfx || !asset.music?.trim() ? undefined : await findAgentMusic(asset, signal);
-	const filePath = asset.path ?? retrieved?.path ?? sfx?.path ?? (music as MusicFile).path;
-	signal.throwIfAborted();
-	const res = await fetch(`/api/agent/file?p=${encodeURIComponent(filePath)}`, { signal });
-	if (!res.ok) throw new Error("Cannot read asset: " + filePath);
-	const blob = await res.blob();
-	const fileName = filePath.split("/").pop() ?? asset.name;
-	const file = new File([blob], fileName, { type: blob.type });
-	return { file, filePath, name: asset.name || retrieved?.name || sfx?.name || music?.name || fileName, retrieved, sfx, music, words };
-}
-
-const loadedMedia = (asset: AgentAsset, media: MediaAsset, read: Awaited<ReturnType<typeof readAgentAsset>>): LoadedMedia => ({
-	id: media.id, type: asset.type === "model" ? "model" : media.type, width: media.width, height: media.height, duration: media.duration,
-	...(media.words ? { words: media.words } : {}),
-	...(read.retrieved ? { retrieved: read.retrieved } : {}),
-	...(read.sfx ? { sfx: read.sfx } : {}),
-	...(read.music ? { music: read.music } : {}),
-});
-
-/** Prepare a bundle asset before the new project is opened. The caller owns its URLs. */
-export async function prepareBundleAsset({ asset, signal }: { asset: AgentAsset; signal: AbortSignal }) {
-	const read = await readAgentAsset(asset, signal);
-	const processed = await processMediaFile({ file: read.file, signal });
-	if (!processed) throw new Error(`Failed to save asset: ${read.filePath}: media could not be imported`);
-	const mediaAsset = { ...processed, id: generateUUID(), name: read.name, words: read.words };
-	return { mediaAsset, loaded: loadedMedia(asset, mediaAsset, read) };
-}
-
-/** Load an asset for the draft that requested it. */
-export async function loadAgentAsset({ session, asset, stagedIds }: {
-	session: MediaImportSession;
-	asset: AgentAsset;
-	stagedIds?: string[];
-}): Promise<LoadedMedia> {
-	session.signal.throwIfAborted();
-	const read = await readAgentAsset(asset, session.signal);
-	try {
-		// The project or bundle decides the frame rate for these imports.
-		const imported = await EditorCore.getInstance().media.importFile({
-			session, file: read.file, name: read.name, words: read.words, ratchetFps: false, stagedIds,
-		});
-		if (!imported) throw new Error("media could not be imported");
-		return loadedMedia(asset, imported, read);
-	} catch (error) {
-		throw new Error(`Failed to save asset: ${read.filePath}: ${error instanceof Error ? error.message : String(error)}`);
-	}
-}
-
-/** Media already in the project, for an element with `mediaId` (`model3d` elements use it as a model). */
-export function existingAgentMedia(e: AgentElement): LoadedMedia {
-	const asset = EditorCore.getInstance().media.getAssets().find((m) => m.id === e.mediaId);
-	if (!asset) throw new Error(`Media not in project: ${e.mediaId}`);
-	return { id: asset.id, type: e.model3d ? "model" : asset.type, width: asset.width, height: asset.height, duration: asset.duration, ...(asset.words ? { words: asset.words } : {}) };
-}
 
 /** Track type an element goes on when the draft or bundle does not say. */
 export function inferTrackType(e: AgentElement, media?: LoadedMedia): AgentTrackType {
