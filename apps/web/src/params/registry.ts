@@ -212,6 +212,17 @@ export const model3dParams: ElementParamDefinition[] = [
 			{ value: "file", labelKey: "params.modelPlacementFile" },
 		],
 	},
+	{
+		key: "modelAnimation",
+		labelKey: "params.modelAnimation",
+		type: "select",
+		default: "play",
+		keyframable: false,
+		options: [
+			{ value: "play", labelKey: "params.modelAnimationPlay" },
+			{ value: "still", labelKey: "params.modelAnimationStill" },
+		],
+	},
 	{ key: "rotationX", labelKey: "params.rotationX", type: "number", default: 0, min: -3600, max: 3600, step: 1 },
 	{ key: "rotationY", labelKey: "params.rotationY", type: "number", default: 0, min: -3600, max: 3600, step: 1 },
 	{ key: "rotationZ", labelKey: "params.rotationZ", type: "number", default: 0, min: -3600, max: 3600, step: 1 },
