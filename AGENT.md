@@ -199,6 +199,22 @@ An `add` whose final span overlaps another clip on the named track fails. Pick a
 
 Browser console: `window.agent.snapshot()`, `window.agent.selection()`, `window.agent.applyDraft(draft)`, `window.agent.ready()` (readiness, see *Draft reliability*), `await window.agent.whenReady()` (true once ready; call it before `applyDraft` from the console).
 
+### Moving projects between data folders
+
+Each server keeps its projects in its data folder (`BOPENCUT_DATA`). To move projects to another server's folder, or to copy them, run:
+
+```sh
+bun apps/web/scripts/project-move.ts --from DATA_A --to DATA_B --projects ID1,ID2 [--move] [--workspace-from WS_A --workspace-to WS_B]
+```
+
+- **What comes along:** the project's whole folder (timeline, media, words, op log, summary, thumbnail) and its archived state. Scrub proxies are a cache and are made again where the project opens. With both workspaces given (and different), the project's script, brief and clean-takes plan come too, but a file already in the target workspace is kept.
+- **Safety:**
+  - The copy is written under a temporary name and checked file by file against the source before it gets the project's folder name.
+  - Every media file the timeline uses must be in the source, or nothing is copied.
+  - A project already in the target is refused, and nothing is overwritten.
+- **Move or copy:** without `--move` the source stays (a copy). With `--move`, once the copy is checked, the source is retired the way deleting a project does: a `deleted` marker first, so a tab still open on the old server cannot save it back, then the folder into that data folder's `trash/`. Close the project's tabs first.
+- **Output:** stdout is one JSON object, `copied` or `moved`, with each project's `files`, `bytes`, `media` (files the timeline uses), `archived`, `workspaceFiles`, `target` and, for a move, `retired`, plus `failed` with a reason per project. The exit code is 1 when any project failed.
+
 ## What the user points at ("fix this")
 
 The user selects what is wrong in the editor, switches to their agent and says "fix this". The editor writes `AGENT_WORKSPACE/selection.json` about 250 ms after the selection, the playhead, the open scene or the open project settles. The same object is in the snapshot as `selection`:
