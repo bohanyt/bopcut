@@ -641,6 +641,11 @@ The defaults are a common flat look: `flatAmbient` 0.5, `flatDiffuse` 0.62, `fla
   - `walk`: legs swing against each other, arms against the legs, and the figure bobs.
   - `jump`: a crouch, a spring up with the arms thrown up, the landing.
   - `talk`: small head bobs and turns on a speaking rhythm, and a hand gesture.
+  - `talk` with `voice:<match of a voice clip>` speaks that clip's words: a nod on every word (bigger for long words), still in the pauses, a glance aside now and then, and the right hand opening each phrase (after a pause of 0.45 s or more).
+    - The words are the voice media's own (from a `words` op, `asset.words`, or Get words in the editor), placed through the voice clip's start, trim and speed. Words the voice clip cuts off are left out.
+    - Without `start` and `duration`, the motion spans the spoken words. With them, only the words inside that window are used.
+    - The voice clip must be in the character's scene. It is only read, so a locked one is fine.
+    - A voice without words is refused.
 - **Timing:** `start` is in seconds into the clip (default 0). `duration` has a default per motion (wave, walk and talk 2 s; nod and jump 1 s). `intensity` (0–3) scales the moves, and `speed` (0.25–4) the tempo.
 - **At rest at both ends:** every motion starts and ends at rest, so motions in a row join cleanly.
 - **Part names:** the defaults are the blocky character's (`Character` for the whole figure, `Body`, `Head`, `ArmR`, `ArmL`, `LegR`, `LegL`). `parts:{head:"Kepala", armR:"Lengan_kanan", ...}` maps them onto another rig. The limbs are `character`, `body`, `head`, `armR`, `armL`, `legR` and `legL`.

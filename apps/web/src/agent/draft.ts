@@ -938,8 +938,29 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			}
 			case "motion": {
 				// The motion's keyframes go on the clip as a set op's would (merged with its other keys).
-				const { op: _op, match, ...motion } = op;
-				const keyframes = motionKeyframes(motion);
+				const { op: _op, match, voice, ...motion } = op;
+				let words: { start: number; end: number }[] | undefined;
+				if (voice !== undefined) {
+					if (motion.motion !== "talk") throw new Error("motion voice: only talk follows a voice");
+					// The voice clip is only read, so a locked one is fine.
+					const heard = resolveMatch(list, rootSceneId, voice);
+					if ("error" in heard) throw new Error(`motion voice: ${heard.error}`);
+					const character = find(match);
+					if (heard.hit.sceneId !== character.sceneId) throw new Error("motion voice: the voice clip must be in the character's scene");
+					const clip = heard.hit.element as TimelineElement & { mediaId?: unknown; retime?: { rate?: number } };
+					const spoken = wordsFor(clip.mediaId);
+					if (!spoken?.length) throw new Error("motion voice: the voice clip's media has no words (send a words op, or get its words first)");
+					const rate = clip.retime?.rate ?? 1;
+					const clipStart = seconds(clip.startTime);
+					const clipEnd = clipStart + seconds(clip.duration);
+					// Source seconds to the timeline, then relative to the character's clip; words cut off by the voice clip are left out.
+					const onTimeline = (source: number) => clipStart + (source - seconds(clip.trimStart)) / rate;
+					words = spoken
+						.map((word) => ({ start: onTimeline(word.start), end: onTimeline(word.end) }))
+						.filter((word) => word.start >= clipStart - 1e-6 && word.end <= clipEnd + 1e-6)
+						.map((word) => ({ start: word.start - seconds(character.element.startTime), end: word.end - seconds(character.element.startTime) }));
+				}
+				const keyframes = motionKeyframes({ ...motion, ...(words ? { words } : {}) });
 				run({ op: "set", match, keyframes, keyframesMode: "merge" }, result);
 				result.motion = op.motion;
 				result.keyframes = keyframes.length;
