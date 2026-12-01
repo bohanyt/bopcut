@@ -15,7 +15,7 @@ import {
 } from "@/timeline/audio-state";
 import { doesElementHaveEnabledAudio, isSourceAudioEnabled } from "@/timeline/audio-separation";
 import { canElementHaveAudio, hasMediaId } from "@/timeline/element-utils";
-import { canTrackHaveAudio } from "@/timeline";
+import { isTrackSilent } from "@/timeline/track-capabilities";
 import { mediaSupportsAudio } from "@/media/media-utils";
 import { TICKS_PER_SECOND } from "@/wasm";
 import {
@@ -114,7 +114,7 @@ export function collectAudibleCandidates<T extends Pick<MediaAsset, "id" | "type
 	const candidates: AudibleElementCandidate<T>[] = [];
 
 	for (const track of allTracks) {
-		if (canTrackHaveAudio(track) && track.muted) continue;
+		if (isTrackSilent(track)) continue;
 
 		for (const element of track.elements) {
 			if (!canElementHaveAudio(element)) continue;
@@ -328,7 +328,7 @@ export function gatherAudioClips({
 	const library: LibraryAudioRequest[] = [];
 
 	for (const track of orderedTracks) {
-		const isTrackMuted = canTrackHaveAudio(track) && track.muted;
+		const isTrackMuted = isTrackSilent(track);
 
 		for (const element of track.elements) {
 			if (!canElementHaveAudio(element)) continue;

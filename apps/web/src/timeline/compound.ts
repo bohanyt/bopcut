@@ -18,7 +18,7 @@ import { buildDefaultScene } from "@/timeline/scenes";
 import { buildEmptyTrack } from "@/timeline/placement/track-factory";
 import { canPlaceTimeSpansOnTrack } from "@/timeline/placement/overlap";
 import { canElementHaveAudio, isRetimableElement } from "@/timeline/element-utils";
-import { canTrackHaveAudio } from "@/timeline/track-capabilities";
+import { canTrackHaveAudio, isTrackSilent } from "@/timeline/track-capabilities";
 import { keepAudioFadeTiming } from "@/timeline/audio-state";
 import { cloneAnimations, splitAnimationsAtTime } from "@/animation";
 import type { ElementAnimations, ScalarChannel } from "@/animation/types";
@@ -990,7 +990,7 @@ export function expandCompoundAudioTracks({
 	const extraAudio: AudioTrack[] = [];
 
 	for (const track of getOrderedTracks(tracks)) {
-		if (canTrackHaveAudio(track) && track.muted) continue;
+		if (isTrackSilent(track)) continue;
 		for (const compound of track.elements) {
 			if (!isCompoundElement(compound) || compound.params.muted === true) continue;
 			const nested = findScene(scenes, compound.sceneId);
@@ -1009,7 +1009,7 @@ export function expandCompoundAudioTracks({
 			const rangeEnd = (compound.trimStart + compound.duration) as MediaTime;
 
 			for (const nestedTrack of getOrderedTracks(nestedTracks)) {
-				if (!canTrackHaveAudio(nestedTrack) || nestedTrack.muted) continue;
+				if (!canTrackHaveAudio(nestedTrack) || isTrackSilent(nestedTrack)) continue;
 				const elements = nestedTrack.elements.flatMap((element) => {
 					if (!canElementHaveAudio(element)) return [];
 					const clipped = clipElementToRange({
