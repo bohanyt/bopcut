@@ -13,7 +13,7 @@ import { toolsFromEnv } from "@/retrieval/server";
 import { atomicWrite, storedMediaFile } from "@/services/storage/server/files";
 import { parseSilences } from "@/transcription/hosted-words";
 import { hostedWordsConfig, requestHostedWords } from "@/transcription/hosted-words-server";
-import { applyLineGains, type CleanLine, type CleanTakesOptions, DEFAULT_CLEAN_TAKES_OPTIONS, planCleanTakes, unwordedSpeech, VERIFY_GAP, verifyLayout, verifyLine } from "./clean-takes";
+import { applyLineGains, type CleanLine, type CleanTakesOptions, DEFAULT_CLEAN_TAKES_OPTIONS, planCleanTakes, splitUnheard, unwordedSpeech, VERIFY_CONTEXT, VERIFY_GAP, verifyLayout, verifyLine } from "./clean-takes";
 import { timelineTranscript } from "./packed-transcript";
 import { scriptLines } from "./script-lines";
 import { readProjectScript } from "./script-server";
@@ -165,8 +165,9 @@ function loudnessReasons(loudness: CleanLine["loudness"], target: number | null)
 }
 
 /**
- * What speech-to-text heard wrong in a verified line. A kept word heard as another word is left out:
- * it is most often only how the recogniser spells it (`heard.differ` has them).
+ * What speech-to-text heard wrong in a verified line. Left out: a kept word heard as another word (most
+ * often only how the recogniser spells it, `heard.differ`) and one not heard even with the audio
+ * around it (too short for the recogniser, `heard.unclear`).
  */
 function heardReasons(line: CleanLine): string[] {
 	const heard = line.heard;
@@ -175,7 +176,7 @@ function heardReasons(line: CleanLine): string[] {
 		...(heard.repeats?.length ? [`heard twice: ${heard.repeats.join("; ")}`] : []),
 		...(heard.extra?.length ? [`heard words the plan does not keep: ${heard.extra.join(" ")} (a leftover or a comment?)`] : []),
 		...(heard.fillers?.length ? [`heard a filler: ${heard.fillers.join(" ")}`] : []),
-		...(heard.missing?.length ? [`not heard: ${heard.missing.join(" ")} (cut off at a splice?)`] : []),
+		...(heard.missing?.length ? [`the cut clips: ${heard.missing.join(" ")} (heard with the audio around it, not in the cut)`] : []),
 	];
 }
 
@@ -189,7 +190,13 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 	if (!root) throw new Error("No timeline was saved for this project.");
 	const chosen = request.media?.length ? new Set(request.media) : null;
 	const audio = new Map(media.filter((asset) => asset.type === "audio" && (!chosen || chosen.has(asset.id) || chosen.has(asset.name))).map((asset) => [asset.id, asset]));
-	const clips = timelineTranscript(root, scenes, media, { groupWords: false }).filter((clip) => clip.mediaId && audio.has(clip.mediaId));
+	// The clean pieces and captions of a plan made before (their agent ids): this plan replaces them, so
+	// they are no takes.
+	const earlier = [...root.tracks.overlay, root.tracks.main, ...root.tracks.audio]
+		.flatMap((track): { id: string; agentId?: string }[] => track.elements)
+		.filter((element) => typeof element.agentId === "string" && /^clean-/.test(element.agentId));
+	const earlierIds = new Set(earlier.map((element) => element.id));
+	const clips = timelineTranscript(root, scenes, media, { groupWords: false }).filter((clip) => clip.mediaId && audio.has(clip.mediaId) && !earlierIds.has(clip.id));
 	const withoutWords = [...new Set(clips.filter((clip) => !clip.known).map((clip) => clip.media))];
 	const options: CleanTakesOptions = {
 		...DEFAULT_CLEAN_TAKES_OPTIONS,
@@ -199,11 +206,7 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 	};
 	const plan = planCleanTakes({ lines, clips, options });
 	// A plan made again replaces the clean lines of the last one (same agent ids), in the same Undo step.
-	const earlier = [...root.tracks.overlay, root.tracks.main, ...root.tracks.audio]
-		.flatMap((track): { agentId?: string }[] => track.elements)
-		.map((element) => element.agentId)
-		.filter((id): id is string => typeof id === "string" && /^clean-/.test(id));
-	plan.ops.unshift(...earlier.map((agentId) => ({ op: "delete", match: { agentId } })));
+	plan.ops.unshift(...earlier.map((element) => ({ op: "delete", match: { agentId: element.agentId } })));
 
 	// Speech the words missed, inside what the clean track will play, and each line's loudness.
 	const target = request.loudness === undefined ? CLEAN_TAKES_LOUDNESS : request.loudness;
@@ -250,12 +253,33 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 				files.set(span.mediaId, stored.file);
 			}
 		}
+		const inside = (words: SourceWord[], start: number, end: number) => words.filter((word) => {
+			const middle = (word.start + word.end) / 2;
+			return middle >= start - VERIFY_GAP / 2 && middle < end + VERIFY_GAP / 2;
+		});
 		const { words, model } = await verifyWords(layout.map(({ line }) => line.spans.map((span) => ({ file: files.get(span.mediaId)!, start: span.sourceStart, end: span.sourceEnd }))), signal);
-		for (const { line, start, end } of layout) {
-			line.heard = verifyLine(line.said ?? "", words.filter((word) => {
-				const middle = (word.start + word.end) / 2;
-				return middle >= start - VERIFY_GAP / 2 && middle < end + VERIFY_GAP / 2;
-			}));
+		for (const { line, start, end } of layout) line.heard = verifyLine(line.said ?? "", inside(words, start, end));
+		// A kept word not heard: heard once more with the audio around each piece, a word the cut clips is
+		// told from one the recogniser leaves out anyway (short and unstressed). One more request, only then.
+		const unsure = layout.filter(({ line }) => line.heard?.missing?.length).map(({ line }) => ({
+			line, pieces: line.spans.map((span) => {
+				const length = audio.get(span.mediaId)?.duration;
+				return { file: files.get(span.mediaId)!, start: roundTime(Math.max(0, span.sourceStart - VERIFY_CONTEXT)),
+					end: roundTime(typeof length === "number" ? Math.min(length, span.sourceEnd + VERIFY_CONTEXT) : span.sourceEnd) };
+			}),
+		}));
+		if (unsure.length) {
+			const again = await verifyWords(unsure.map(({ pieces }) => pieces), signal);
+			let time = 0;
+			for (const { line, pieces } of unsure) {
+				const length = pieces.reduce((sum, piece) => sum + piece.end - piece.start, 0);
+				const heard = line.heard!;
+				const { cut, unclear } = splitUnheard(heard.missing!, inside(again.words, time, time + length));
+				if (cut.length) heard.missing = cut;
+				else delete heard.missing;
+				if (unclear.length) heard.unclear = unclear;
+				time += length + VERIFY_GAP;
+			}
 		}
 		verified = { model, lines: layout.length };
 	}

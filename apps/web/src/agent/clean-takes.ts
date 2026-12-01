@@ -59,8 +59,9 @@ export type CleanLine = {
 /**
  * What speech-to-text heard in a clean line, against what the plan keeps of it (`said`): a word group
  * heard twice in a row, words heard on top of it (a leftover fragment or a comment), fillers, kept
- * words not heard (cut off at a splice?), and kept words heard as another word (often only how the
- * recogniser spells it).
+ * words the cut clips (heard with the audio around the pieces, not in the cut), kept words not heard
+ * even with that audio (`unclear`: most often too short for the recogniser), and kept words heard as
+ * another word (often only how the recogniser spells it).
  */
 export type HeardLine = {
 	said: string;
@@ -68,6 +69,7 @@ export type HeardLine = {
 	extra?: string[];
 	fillers?: string[];
 	missing?: string[];
+	unclear?: string[];
 	differ?: { kept: string; heard: string }[];
 };
 
@@ -332,6 +334,19 @@ function draftOps(lines: CleanLine[], words: Spoken[], clips: TranscriptClip[], 
 
 /** Seconds of silence between lines in the audio that speech-to-text hears again to verify a plan. */
 export const VERIFY_GAP = 1;
+/** Seconds of audio around each piece when a line with kept words not heard is heard once more. */
+export const VERIFY_CONTEXT = 0.3;
+
+/**
+ * Kept words not heard in a clean line, against what was heard with the audio around its pieces: heard
+ * there, the cut clips them; not heard there either, the recogniser leaves them out anyway.
+ */
+export function splitUnheard(missing: readonly string[], widened: readonly { text: string }[]): { cut: string[]; unclear: string[] } {
+	const heard = spokenWords(widened).map((word) => word.token);
+	const cut: string[] = [], unclear: string[] = [];
+	for (const word of missing) (heard.some((token) => sameWord(narrationToken(word), token)) ? cut : unclear).push(word);
+	return { cut, unclear };
+}
 
 /** Where each line with spans sits in the verification audio: its spans back to back, VERIFY_GAP between lines. */
 export function verifyLayout(lines: readonly CleanLine[]): { line: CleanLine; start: number; end: number }[] {
