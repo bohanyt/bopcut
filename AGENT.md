@@ -627,6 +627,13 @@ The defaults are a common flat look: `flatAmbient` 0.5, `flatDiffuse` 0.62, `fla
 
 **Pixel textures.** `modelTexture:"pixel"` samples every texture of the model at its nearest texel, with no blending and no mipmaps, so small pixel-art textures (a 16 × 16 block face, a 64 × 64 character skin) keep hard pixel edges at any size. `"smooth"` (default) keeps the file's own filtering. Blockbench exports blocky models with their pixel textures and pivots as GLB.
 
+**Blocky characters from a skin.** `bun apps/web/scripts/blocky-character.ts --skin skin.png --out character.glb [--slim]` builds a character GLB from a skin picture in the common 64 × 64 box layout (or the older 64 × 32 one, whose left limbs reuse the right ones).
+- **Size:** in skin pixels, the head is 8 × 8 × 8, the body 8 × 12 × 4, the arms 4 × 12 × 4 (3 wide with `--slim`) and the legs 4 × 12 × 4. One pixel is 1/16 unit, the feet stand at 0, and the character faces the camera.
+- **Outer layer:** each part has one (hat, jacket, sleeves, trousers), slightly larger and see-through where the skin is.
+- **Parts:** `Body` (turning at the hips, with `Head`, `ArmR` and `ArmL` attached), `Head` (neck), `ArmR`/`ArmL` (shoulders) and `LegR`/`LegL` (hips). `R` and `L` are the character's own right and left. So `part.ArmR.rotationX: -90` raises the right arm forward, and the parts can be posed in the preview.
+- **Look:** the skin is embedded with nearest sampling, so it stays crisp. Use it with `modelShading:"flat"` for a lit blocky look.
+- **Use your own skins,** not a game's built-in characters.
+
 **Soft edge.** `modelSoftEdge` (canvas pixels, full width, 0 = none) draws the model's picture a little larger in its own colors, as if every face were also stroked with its own color: the silhouette grows by half the width on every side and its corners round off.
 - It works on the rendered picture, so edges between faces inside the model do not change.
 - Where two faces meet at the silhouette, the edge takes one of their colors.

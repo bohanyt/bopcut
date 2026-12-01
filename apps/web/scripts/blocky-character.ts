@@ -1,0 +1,25 @@
+// A blocky character (GLB) from a skin picture in the common 64 × 64 box layout (or 64 × 32), with its
+// parts (Body, Head, ArmR, ArmL, LegR, LegL) as named nodes turning at the neck, shoulders and hips.
+//
+// bun apps/web/scripts/blocky-character.ts --skin skin.png --out character.glb [--slim]
+//
+// --slim: 3-pixel arms. Import the GLB as a model asset; its parts take `part.<name>.*` keyframes.
+import { promises as fs } from "node:fs";
+import { parseArgs } from "node:util";
+import { buildBlockyCharacter } from "../src/model3d/blocky-character";
+
+if (import.meta.main) {
+	const { values } = parseArgs({ args: process.argv.slice(2), options: { skin: { type: "string" }, out: { type: "string" }, slim: { type: "boolean" } } });
+	if (!values.skin || !values.out) {
+		console.error("Use: bun apps/web/scripts/blocky-character.ts --skin skin.png --out character.glb [--slim]");
+		process.exit(2);
+	}
+	try {
+		const glb = buildBlockyCharacter(new Uint8Array(await fs.readFile(values.skin)), { slim: values.slim === true });
+		await fs.writeFile(values.out, glb);
+		console.log(JSON.stringify({ out: values.out, bytes: glb.length, parts: ["Body", "Head", "ArmR", "ArmL", "LegR", "LegL"], slim: values.slim === true }));
+	} catch (error) {
+		console.error(error instanceof Error ? error.message : String(error));
+		process.exit(1);
+	}
+}
