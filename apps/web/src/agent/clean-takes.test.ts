@@ -6,7 +6,7 @@ import type { SourceWord } from "@/media/words";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
 import { handleCli } from "./cli-api";
-import { DEFAULT_CLEAN_TAKES_OPTIONS, planCleanTakes, unwordedSpeech } from "./clean-takes";
+import { DEFAULT_CLEAN_TAKES_OPTIONS, EDGE_FADE, planCleanTakes, SPLICE_FADE, unwordedSpeech } from "./clean-takes";
 import { mapPhrases, type TranscriptClip } from "./packed-transcript";
 import { scriptLines } from "./script-lines";
 
@@ -81,6 +81,10 @@ describe("clean takes", () => {
 		expect(adds.map((element) => element.agent_id)).toEqual(["clean-A01", "clean-A02-1", "clean-A02-2", "clean-A03", "clean-A05-1", "clean-A05-2", "clean-A06"]);
 		// Each piece starts where the one before ends; lines are 0.3 s apart.
 		expect(adds[0]).toMatchObject({ start: 0, duration: 2.13, trimStart: 2.92, mediaId: "m1" });
+		// A line in one piece fades softly at its edges; pieces of a spliced line fade where they meet.
+		expect(adds[0]).toMatchObject({ params: { fadeIn: EDGE_FADE, fadeOut: EDGE_FADE } });
+		expect(adds[1]).toMatchObject({ params: { fadeIn: EDGE_FADE, fadeOut: SPLICE_FADE } });
+		expect(adds[2]).toMatchObject({ params: { fadeIn: SPLICE_FADE, fadeOut: EDGE_FADE } });
 		expect(adds[1].start).toBe(2.43);
 		expect(adds[2].start).toBe(round(2.43 + Number(adds[1].duration)));
 		const caption = plan.ops.find((op) => (op.element as { agent_id: string }).agent_id === "clean-cap-A02")!.element as { start: number; caption: { text: string; words: { text: string; start: number }[] } };
@@ -137,9 +141,18 @@ describe("clean-takes on a saved project", () => {
 			expect(adds[1].start).toBe(Math.round((adds[0].duration + 0.5) * 1000) / 1000);
 			const stored = JSON.parse(await fs.readFile(path.join(workspace, "clean-takes", "demo.json"), "utf8"));
 			expect(stored.ops).toEqual(result.ops);
+			// Made again: the clean lines of the last plan (their agent ids) are replaced in the same draft.
+			const earlier = { ...take, id: "earlier", agentId: "clean-A01", startTime: take.startTime + take.duration };
+			await fs.writeFile(path.join(project, "project.json"), JSON.stringify({ version: CURRENT_PROJECT_VERSION,
+				metadata: { id: "demo", name: "Saved fixture" },
+				scenes: [{ ...root, tracks: { ...tracks, audio: [...tracks.audio, { ...tracks.audio[0], id: "t-clean", name: "Narration", elements: [earlier] }] } }],
+				currentSceneId: root.id }));
+			const again = await (await call({ projectId: "demo" })).json();
+			expect(again.ops[0]).toEqual({ op: "delete", match: { agentId: "clean-A01" } });
+			expect(again.ops.filter((op: { op: string }) => op.op === "delete")).toHaveLength(1);
 			// Without captions, and refused options.
 			const plain = await (await call({ projectId: "demo", captions: "0", track: "VO clean" })).json();
-			expect(plain.ops.every((op: { track: { name: string } }) => op.track.name === "VO clean")).toBe(true);
+			expect(plain.ops.filter((op: { op: string }) => op.op === "add").every((op: { track: { name: string } }) => op.track.name === "VO clean")).toBe(true);
 			expect((await call({ projectId: "demo", gap: "-1" })).status).toBe(400);
 			expect((await call({})).status).toBe(400);
 		} finally {

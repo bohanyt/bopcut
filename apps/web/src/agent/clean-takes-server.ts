@@ -55,6 +55,12 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 		...(request.noCaptions && { captionsTrack: "" }),
 	};
 	const plan = planCleanTakes({ lines, clips, options });
+	// A plan made again replaces the clean lines of the last one (same agent ids), in the same Undo step.
+	const earlier = [...root.tracks.overlay, root.tracks.main, ...root.tracks.audio]
+		.flatMap((track): { agentId?: string }[] => track.elements)
+		.map((element) => element.agentId)
+		.filter((id): id is string => typeof id === "string" && /^clean-/.test(id));
+	plan.ops.unshift(...earlier.map((agentId) => ({ op: "delete", match: { agentId } })));
 
 	// Speech the words missed, inside what the clean track will play.
 	const checked: string[] = [];

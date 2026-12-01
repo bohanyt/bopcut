@@ -66,6 +66,8 @@ How it works:
   - `lineDetails` per line: `status` clean, partial or missing; `takes`; `said`; `missing`; `repeats`; `unworded`; and `spans` with media and source seconds.
   - `check`: the lines to listen to and why.
   - `ops`: draft ops that lay the lines back to back on a new `Narration` track (`--track`, `--gap` seconds between lines, default 0.3), each piece pointing at its recording by `mediaId`, with captions of the words said (`--no-captions` leaves them out).
+- **Fades:** where the pieces of a spliced line meet they fade 20 ms each side, and a line's outer edges fade 10 ms, so a splice never clicks.
+- **Running it again:** a new plan's ops first delete the clean pieces and captions of the last one (their `clean-…` agent ids), so the lines are replaced, not doubled.
 - **Where it goes:** the plan is also written to `clean-takes/<projectId>.json`. Send the ops with `submit_draft`: one Undo step, and the takes are not changed.
 
 **Preview a narration replacement with `narration-plan`.** Start the local server. The editor can stay closed. Pass one unretimed, uploaded audio clip's ID in the saved root scene and a different audio asset's media ID. Both recordings need saved transcripts of at most 5,000 words, with positive, non-overlapping intervals. The old clip may be trimmed between words. The plan places the entire replacement at the old start. It reads the saved project and two media records without writing files. Use `--timeout SECONDS` to limit the request.

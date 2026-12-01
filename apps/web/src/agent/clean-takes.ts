@@ -52,6 +52,10 @@ export type CleanLine = {
 	unworded?: { media: string; at: number; seconds: number }[];
 };
 
+/** Fades (seconds) on each side of a splice inside a line, and at a line's outer edges (in its lead and tail). */
+export const SPLICE_FADE = 0.02;
+export const EDGE_FADE = 0.01;
+
 /** At most this many words and lines are planned in one go. */
 export const MAX_CLEAN_TAKES_WORDS = 20_000;
 export const MAX_CLEAN_TAKES_LINES = 400;
@@ -256,9 +260,13 @@ function draftOps(lines: CleanLine[], words: Spoken[], clips: TranscriptClip[], 
 		const caption: { text: string; start: number; end: number }[] = [];
 		line.spans.forEach((span, index) => {
 			const duration = round(span.sourceEnd - span.sourceStart);
+			// Short fades where pieces meet, so a splice never clicks; softer ones at the line's own edges.
+			const fadeIn = index > 0 ? SPLICE_FADE : EDGE_FADE;
+			const fadeOut = index < line.spans.length - 1 ? SPLICE_FADE : EDGE_FADE;
 			ops.push({ op: "add", track: { name: options.track, type: "audio" }, element: {
 				agent_id: line.spans.length > 1 ? `clean-${line.code}-${index + 1}` : `clean-${line.code}`,
 				name: line.code, start: round(time), duration, trimStart: span.sourceStart, mediaId: span.mediaId,
+				params: { fadeIn, fadeOut },
 			} });
 			const clip = byClip.get(span.clip);
 			for (const word of words) {
