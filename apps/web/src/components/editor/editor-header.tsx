@@ -82,7 +82,8 @@ function PreviewLayoutToggle() {
 		<Button
 			variant={isPreviewRight ? "secondary" : "ghost"}
 			size="icon"
-			className="size-8"
+			// The phone layout has one place for the preview: no layout to switch there.
+			className="size-8 max-md:hidden"
 			aria-pressed={isPreviewRight}
 			aria-label={t("editor.previewRight")}
 			disabled={isExportRunning}
