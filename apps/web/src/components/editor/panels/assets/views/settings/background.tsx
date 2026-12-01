@@ -13,6 +13,7 @@ import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import {
 	BACKGROUND_BLUR_INTENSITY_PRESETS,
 	DEFAULT_BACKGROUND_BLUR_INTENSITY,
+	blurPreviewDimensions,
 } from "@/background/blur";
 import { DEFAULT_BACKGROUND_COLOR } from "@/background/color";
 import { patternCraftGradients } from "@/data/colors/pattern-craft";
@@ -23,10 +24,7 @@ import { effectPreviewService } from "@/services/renderer/effect-preview";
 import type { TBackground } from "@/project/types";
 import { cn } from "@/utils/ui";
 
-const BLUR_PREVIEW_UNIFORM_DIMENSIONS = {
-	width: 1920,
-	height: 1080,
-} as const;
+const BLUR_PREVIEW_UNIFORM_DIMENSIONS = blurPreviewDimensions(effectPreviewService.PREVIEW_SIZE);
 
 const CUSTOM_COLOR_SWATCH_BACKGROUND =
 	"conic-gradient(from 180deg at 50% 50%, #ff5e5e 0deg, #ffb35e 55deg, #fff26b 110deg, #6bff8f 165deg, #5ee7ff 220deg, #6f7cff 275deg, #d76bff 330deg, #ff5e9b 360deg)";
