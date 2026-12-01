@@ -1,0 +1,73 @@
+import { describe, expect, test } from "bun:test";
+import { blockyParts, buildBlockyCharacter, pngSize } from "./blocky-character";
+
+/** A minimal PNG header of the given size (the builder only reads the header and embeds the bytes). */
+function png(width: number, height: number): Uint8Array {
+	const bytes = new Uint8Array(33);
+	bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+	const view = new DataView(bytes.buffer);
+	view.setUint32(16, width);
+	view.setUint32(20, height);
+	return bytes;
+}
+
+/** The GLB's JSON and binary chunks. */
+function readGlb(glb: Uint8Array) {
+	const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+	expect(view.getUint32(0, true)).toBe(0x46546c67);
+	expect(view.getUint32(8, true)).toBe(glb.length);
+	const jsonLength = view.getUint32(12, true);
+	const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLength)));
+	const bin = glb.subarray(28 + jsonLength);
+	return { json, bin };
+}
+
+describe("blocky characters from a skin", () => {
+	test("the standard proportions, slim arms, and pivots at the neck, shoulders and hips", () => {
+		const parts = blockyParts();
+		const size = (name: string) => parts.find((part) => part.name === name)!.boxes[0].size;
+		expect([size("Head"), size("Body"), size("ArmR"), size("LegL")]).toEqual([[8, 8, 8], [8, 12, 4], [4, 12, 4], [4, 12, 4]]);
+		expect(blockyParts({ slim: true }).find((part) => part.name === "ArmL")!.boxes[0].size).toEqual([3, 12, 4]);
+		expect(parts.find((part) => part.name === "Head")!.pivot).toEqual([0, 24, 0]);
+		expect(parts.find((part) => part.name === "LegR")!.pivot).toEqual([-2, 12, 0]);
+		// The older 64 × 32 layout: left limbs reuse the right ones and only the head has an outer layer.
+		const legacy = blockyParts({ legacy: true });
+		expect(legacy.find((part) => part.name === "ArmL")!.boxes.map((box) => box.uv)).toEqual([[40, 16]]);
+		expect(legacy.find((part) => part.name === "Head")!.boxes).toHaveLength(2);
+	});
+
+	test("the GLB: named parts in a body hierarchy, pivots as node offsets, crisp see-through skin", () => {
+		const { json } = readGlb(buildBlockyCharacter(png(64, 64)));
+		const names = json.nodes.map((node: { name: string }) => node.name);
+		expect(names).toEqual(["Character", "Body", "Head", "ArmR", "ArmL", "LegR", "LegL"]);
+		const node = (name: string) => json.nodes[names.indexOf(name)];
+		expect(node("Body").children.map((i: number) => names[i])).toEqual(["Head", "ArmR", "ArmL"]);
+		expect(node("Character").children.map((i: number) => names[i])).toEqual(["Body", "LegR", "LegL"]);
+		// The head turns at the neck: 12 skin pixels above the body's pivot at the hips.
+		expect(node("Head").translation).toEqual([0, 12 / 16, 0]);
+		expect(node("ArmR").translation).toEqual([-6 / 16, 10 / 16, 0]);
+		expect(json.samplers[0]).toMatchObject({ magFilter: 9728, minFilter: 9728 });
+		expect(json.materials.map((material: { alphaMode: string }) => material.alphaMode)).toEqual(["MASK", "MASK"]);
+		expect(json.images[0].mimeType).toBe("image/png");
+		// Every part has its skin and an outer layer (the head's hat, the body's jacket...).
+		expect(json.meshes.every((mesh: { primitives: unknown[] }) => mesh.primitives.length === 2)).toBe(true);
+	});
+
+	test("the head's front face takes the front square of the head's unwrap (8..16 across, 8..16 down)", () => {
+		const { json, bin } = readGlb(buildBlockyCharacter(png(64, 64)));
+		const head = json.meshes[json.nodes.findIndex((node: { name: string }) => node.name === "Head") - 1];
+		const uvAccessor = json.accessors[head.primitives[0].attributes.TEXCOORD_0];
+		const view = json.bufferViews[uvAccessor.bufferView];
+		const uv = new Float32Array(bin.buffer.slice(bin.byteOffset + view.byteOffset, bin.byteOffset + view.byteOffset + view.byteLength));
+		// The first face written is the front: bottom-left, bottom-right, top-right, top-left.
+		expect([...uv.slice(0, 8)].map((value) => value * 64)).toEqual([8, 16, 16, 16, 16, 8, 8, 8]);
+	});
+
+	test("only PNG skins of 64 × 64 or 64 × 32", () => {
+		expect(pngSize(png(64, 32))).toEqual({ width: 64, height: 32 });
+		expect(pngSize(new Uint8Array(30))).toBeNull();
+		expect(() => buildBlockyCharacter(new Uint8Array(40))).toThrow("the skin must be a PNG");
+		expect(() => buildBlockyCharacter(png(128, 128))).toThrow("must be 64 × 64");
+		expect(readGlb(buildBlockyCharacter(png(64, 32))).json.nodes).toHaveLength(7);
+	});
+});
