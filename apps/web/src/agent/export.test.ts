@@ -105,6 +105,40 @@ describe("export frame timing", () => {
 			}
 		}));
 
+	test("a step that never settles fails the export as stalled, naming the frame, its time and the stage", () =>
+		withCanvas(async () => {
+			// The third frame never finishes drawing.
+			const render = spyOn(CanvasRenderer.prototype, "render").mockImplementation(({ time }) =>
+				time >= T(2 / 30) ? new Promise<void>(() => {}) : Promise.resolve());
+			const start = spyOn(Output.prototype, "start").mockResolvedValue(undefined);
+			const close = spyOn(CanvasSource.prototype, "close").mockImplementation(() => {});
+			const cancel = spyOn(Output.prototype, "cancel").mockResolvedValue(undefined);
+			const add = spyOn(CanvasSource.prototype, "add").mockResolvedValue(undefined);
+			try {
+				const began = Date.now();
+				const error = await new SceneExporter({ width: 16, height: 16, fps: { numerator: 30, denominator: 1 }, format: "mp4", quality: "high", stallMs: 50 })
+					.export({ rootNode: new RootNode({ duration: T(2) }) })
+					.then(() => null, (failure: unknown) => failure);
+				expect(error).toMatchObject({ name: "ExportStalled", stage: "rendering", frame: { index: 2 } });
+				expect((error as Error).message).toContain("stalled at frame 3 (0.07 s): rendering did not finish");
+				expect(Date.now() - began).toBeLessThan(2000);
+				expect(cancel).toHaveBeenCalled();
+				// Encoding that never settles is caught the same way.
+				render.mockImplementation(() => Promise.resolve());
+				add.mockImplementation(() => new Promise<void>(() => {}));
+				const encoding = await new SceneExporter({ width: 16, height: 16, fps: { numerator: 30, denominator: 1 }, format: "mp4", quality: "high", stallMs: 50 })
+					.export({ rootNode: new RootNode({ duration: T(1) }) })
+					.then(() => null, (failure: unknown) => failure);
+				expect(encoding).toMatchObject({ name: "ExportStalled", stage: "encoding video", frame: { index: 0 } });
+			} finally {
+				add.mockRestore();
+				cancel.mockRestore();
+				close.mockRestore();
+				start.mockRestore();
+				render.mockRestore();
+			}
+		}));
+
 	test("frames that turn black where a picture should show stop the export with the time it began", () =>
 		withCanvas(async () => {
 			let rendered = 0;

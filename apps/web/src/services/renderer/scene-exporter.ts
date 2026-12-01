@@ -19,6 +19,7 @@ import type { RootNode } from "./nodes/root-node";
 import { exportVideoBitrate, videoBitrateReport, type ExportFormat, type ExportQuality, type VideoBitrateReport } from "@/export";
 import { CanvasRenderer } from "./canvas-renderer";
 import { SAMPLE_HEIGHT, SAMPLE_WIDTH, UnexpectedBlackFrames, isBlackFrame, sampleEvery, watchBlackRuns } from "@/export/black-frames";
+import { EXPORT_STALL_MS, type ExportStage, ExportStalled, guardStall } from "@/export/stall";
 import { waitWithAbort } from "@/utils/abort";
 
 type ExportParams = {
@@ -41,6 +42,8 @@ type ExportParams = {
 		pictureAt: (timeTicks: number) => boolean;
 		sample?: (canvas: HTMLCanvasElement) => ArrayLike<number> | null;
 	};
+	/** How long one step (a frame drawn, a block encoded...) may take before the export fails as stalled (default 60 s). */
+	stallMs?: number;
 };
 
 let probe: HTMLCanvasElement | OffscreenCanvas | null = null;
@@ -85,6 +88,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 	private lastVideo: VideoBitrateReport | null = null;
 	private audio: ExportParams["audio"];
 	private pictureCheck: ExportParams["pictureCheck"];
+	private stallMs: number;
 
 	constructor({
 		width,
@@ -97,6 +101,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		audio,
 		onMediaFailure,
 		pictureCheck,
+		stallMs = EXPORT_STALL_MS,
 	}: ExportParams) {
 		super();
 		this.renderer = new CanvasRenderer({
@@ -115,6 +120,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		this.bitrate = bitrate;
 		this.audio = audio;
 		this.pictureCheck = pictureCheck;
+		this.stallMs = stallMs;
 	}
 
 	/** The video bitrate the last finished export was given and used. */
@@ -198,12 +204,16 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 				output.addAudioTrack(audioSource);
 			}
 
-			await waitWithAbort(output.start(), signal);
+			// Every step must settle in time: a stalled one fails the export with where and what it was doing.
+			let frame: { index: number; seconds: number } | undefined;
+			const step = <T>(stage: ExportStage, work: Promise<T>) =>
+				guardStall(waitWithAbort(work, signal), this.stallMs, () => new ExportStalled(stage, this.stallMs, frame));
+			await step("starting", output.start());
 
 			let audioFrames = 0;
 			const addAudioBlock = async (buffer: AudioBuffer) => {
 				signal?.throwIfAborted();
-				await waitWithAbort(audioSource!.add(buffer), signal);
+				await step("encoding audio", audioSource!.add(buffer));
 				audioFrames += buffer.length;
 			};
 			if (audioSource && this.audio) await addAudioBlock(this.audio.first);
@@ -213,10 +223,11 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			for (let i = 0; i < frameCount; i++) {
 				const timeTicks = Math.min(rootNode.duration - 1, Math.round((i * frameTicksNumerator) / fps.numerator));
 				const timeSeconds = (i * fps.denominator) / fps.numerator;
+				frame = { index: i, seconds: timeSeconds };
 				// Keep encoded audio close to video so the muxer can interleave without
 				// retaining the entire compressed soundtrack before the first frame.
 				if (audioSource && this.audio && audioFrames / this.audio.first.sampleRate <= timeSeconds) {
-					const next = await this.audio.blocks.next();
+					const next = await step("mixing audio", this.audio.blocks.next());
 					if (next.done) {
 						audioSource.close();
 						audioSource = null;
@@ -228,14 +239,14 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 					? Math.max(MP4_MIN_SAMPLE_DURATION, Math.min(frameDuration, duration - timeSeconds))
 					: frameDuration;
 				signal?.throwIfAborted();
-				await this.renderer.render({ node: rootNode, time: timeTicks, signal });
+				await step("rendering", this.renderer.render({ node: rootNode, time: timeTicks, signal }));
 				signal?.throwIfAborted();
 				if (blackRuns && i % checkEvery === 0) {
 					const pixels = (this.pictureCheck?.sample ?? sampleCanvas)(this.renderer.getOutputCanvas());
 					const run = pixels && blackRuns(timeSeconds, isBlackFrame(pixels), this.pictureCheck!.pictureAt(timeTicks));
 					if (run) throw new UnexpectedBlackFrames(run.from);
 				}
-				await waitWithAbort(videoSource.add(timeSeconds, sampleDuration), signal);
+				await step("encoding video", videoSource.add(timeSeconds, sampleDuration));
 
 				this.emit("progress", i / frameCount, i + 1);
 			}
@@ -243,13 +254,16 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			onFinalize?.();
 			signal?.throwIfAborted();
 			// A low frame rate can leave multiple audio blocks after the last video timestamp.
+			frame = undefined;
 			if (audioSource && this.audio) {
-				for await (const buffer of this.audio.blocks) await addAudioBlock(buffer);
+				for (let next = await step("mixing audio", this.audio.blocks.next()); !next.done; next = await step("mixing audio", this.audio.blocks.next())) {
+					await addAudioBlock(next.value);
+				}
 				audioSource.close();
 			}
 			signal?.throwIfAborted();
 			videoSource.close();
-			await waitWithAbort(output.finalize(), signal);
+			await step("finalizing", output.finalize());
 			signal?.throwIfAborted();
 			this.emit("progress", 1);
 
