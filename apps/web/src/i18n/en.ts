@@ -40,6 +40,8 @@ export const en = {
 	"editor.previewRight": "Preview on right",
 	"editor.recoveringGraphics": "Recovering graphics…",
 	"editor.reload": "Reload",
+	"editor.phone.assets": "Assets",
+	"editor.phone.properties": "Properties",
 	"editor.resizePreview": "Resize preview column",
 	"editor.resizeAssets": "Resize assets panel",
 	"editor.resizeProperties": "Resize properties panel",
