@@ -1,7 +1,8 @@
-import { expect, spyOn, test } from "bun:test";
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Texture } from "three";
+import { describe, expect, spyOn, test } from "bun:test";
+import { Box3, BoxGeometry, Euler, Group, Mesh, MeshBasicMaterial, Quaternion, Texture, Vector3 } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { ModelGraphicsError, modelGraphics, renderModel3d, retryModelGraphics } from "./render";
+import { fileRenderSize, ModelGraphicsError, modelGraphics, poseModel, prepareModel, renderModel3d, retryModelGraphics } from "./render";
+import { model3dState } from "./state";
 
 test("a render outside preview exposes Retry and retires cached model resources", async () => {
 	const scene = new Group();
@@ -17,7 +18,7 @@ test("a render outside preview exposes Retry and retires cached model resources"
 	const unsubscribe = modelGraphics.subscribe(() => states.push(modelGraphics.getSnapshot()));
 	try {
 		const file = new File(["model"], "model.glb");
-		await expect(renderModel3d({ id: "retry-test", file, params: {}, size: 16 })).rejects.toBeInstanceOf(ModelGraphicsError);
+		await expect(renderModel3d({ id: "retry-test", file, params: {}, width: 16, height: 16 })).rejects.toBeInstanceOf(ModelGraphicsError);
 		expect(modelGraphics.getSnapshot()).toBe(true);
 		retryModelGraphics();
 		await Promise.resolve();
@@ -46,10 +47,10 @@ test("a model still loading at Retry cannot draw into the replacement renderer",
 		})
 		.mockResolvedValue({ scene: scene.clone() } as GLTF);
 	const file = new File(["model"], "model.glb");
-	const loading = renderModel3d({ id: "late-model", file, params: {}, size: 16 });
+	const loading = renderModel3d({ id: "late-model", file, params: {}, width: 16, height: 16 });
 	try {
 		await loadStarted.promise;
-		await expect(renderModel3d({ id: "other-model", file, params: {}, size: 16 })).rejects.toBeInstanceOf(ModelGraphicsError);
+		await expect(renderModel3d({ id: "other-model", file, params: {}, width: 16, height: 16 })).rejects.toBeInstanceOf(ModelGraphicsError);
 		retryModelGraphics();
 		dispose.mockClear();
 		pending.resolve({ scene } as GLTF);
@@ -62,4 +63,66 @@ test("a model still loading at Retry cannot draw into the replacement renderer",
 		retryModelGraphics();
 		parse.mockRestore();
 	}
+});
+
+describe("where a model sits", () => {
+	const turned = (degrees: Partial<Record<"rotationX" | "rotationY" | "rotationZ", number>>, extra: Record<string, unknown> = {}) => model3dState({ ...degrees, ...extra });
+	/** A scene as an exporter writes one object: a top node at its place in the scene, its origin at the object's own pivot. */
+	function objectScene() {
+		const root = new Group();
+		const node = new Group();
+		node.position.set(5, 1, 0);
+		node.scale.setScalar(2);
+		const mesh = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial());
+		mesh.position.set(0, 0.5, 0);
+		node.add(mesh);
+		root.add(node);
+		return { root, node };
+	}
+
+	test("fit: centred on its box and scaled to 2 units, turned around its middle", () => {
+		const { root, node } = objectScene();
+		const model = prepareModel(root);
+		const posed = poseModel(model, turned({ rotationY: 90 }, { modelScale: 1.5 }));
+		expect(posed).toBe(model.fit);
+		expect(root.parent).toBe(model.fitInner);
+		const box = new Box3().setFromObject(posed);
+		const center = box.getCenter(new Vector3());
+		expect(center.length()).toBeLessThan(1e-9);
+		expect(box.getSize(new Vector3()).y).toBeCloseTo(3, 6);
+		// The file's own node is untouched.
+		expect(node.position.toArray()).toEqual([5, 1, 0]);
+	});
+
+	test("as in the file: its own place and size; the params turn and scale the top node around its own origin", () => {
+		const { root, node } = objectScene();
+		const model = prepareModel(root);
+		const posed = poseModel(model, turned({ rotationY: 90 }, { modelPlacement: "file", modelScale: 1.5 }));
+		expect(posed).toBe(model.asFile);
+		expect(root.parent).toBe(model.asFile);
+		expect(node.position.toArray()).toEqual([5, 1, 0]);
+		expect(node.scale.x).toBeCloseTo(3, 9);
+		const expected = new Quaternion().setFromEuler(new Euler(0, Math.PI / 2, 0));
+		expect(node.quaternion.angleTo(expected)).toBeLessThan(1e-9);
+		// Back to fit: the node is as stored again.
+		poseModel(model, turned({}));
+		expect(node.scale.x).toBe(2);
+		expect(node.quaternion.angleTo(new Quaternion())).toBeLessThan(1e-9);
+	});
+
+	test("a scene of several top nodes turns around the scene's origin; a file renders at the canvas's shape", () => {
+		const root = new Group();
+		for (const x of [-1, 1]) {
+			const mesh = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+			mesh.position.x = x;
+			root.add(mesh);
+		}
+		const model = prepareModel(root);
+		poseModel(model, turned({ rotationZ: 90 }, { modelPlacement: "file" }));
+		expect(model.fileNode.node).toBe(root);
+		expect(root.position.toArray()).toEqual([0, 0, 0]);
+		expect(fileRenderSize(1080, 1920, 2048)).toEqual({ width: 1080, height: 1920 });
+		expect(fileRenderSize(3840, 2160, 2048)).toEqual({ width: 2048, height: 1152 });
+		expect(() => prepareModel(new Group())).toThrow("no visible geometry");
+	});
 });

@@ -1,10 +1,22 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ParamValues } from "@/params";
-import { model3dState } from "./state";
+import { model3dState, type Model3dState } from "./state";
 import { GraphicsDeviceError } from "@/services/renderer/device-lifecycle";
 
-type CachedModel = { file: File; promise: Promise<THREE.Group>; model?: THREE.Group };
+/**
+ * A loaded model, ready for either placement. The file's scene (`root`) moves between the two: under
+ * `fit` (centred on its bounding box and scaled to 2 units) or under `asFile` (as stored).
+ */
+export type PreparedModel = {
+	root: THREE.Object3D;
+	fit: THREE.Group;
+	fitInner: THREE.Group;
+	asFile: THREE.Group;
+	/** As stored, the params turn and scale this node around its own origin: the scene's single top node, else the scene. */
+	fileNode: { node: THREE.Object3D; quaternion: THREE.Quaternion; scale: THREE.Vector3 };
+};
+type CachedModel = { file: File; promise: Promise<PreparedModel>; model?: PreparedModel };
 const models = new Map<string, CachedModel>();
 let renderer: THREE.WebGLRenderer | undefined;
 let contextLost = false;
@@ -32,7 +44,7 @@ function setContextLost(lost: boolean) {
 	for (const listener of graphicsListeners) listener();
 }
 
-function disposeModel(model: THREE.Group): void {
+function disposeModel({ root: model }: PreparedModel): void {
 	const geometries = new Set<THREE.BufferGeometry>();
 	const materials = new Set<THREE.Material>();
 	const skeletons = new Set<THREE.Skeleton>();
@@ -84,7 +96,50 @@ function checkModelContext(renderer?: THREE.WebGLRenderer) {
 	}
 }
 
-async function loadModel(id: string, file: File): Promise<THREE.Group> {
+/** Both placements of a model's scene; throws when it has nothing to draw. */
+export function prepareModel(root: THREE.Object3D): PreparedModel {
+	const box = new THREE.Box3().setFromObject(root);
+	const size = box.getSize(new THREE.Vector3());
+	const center = box.getCenter(new THREE.Vector3());
+	const extent = Math.max(size.x, size.y, size.z);
+	if (!Number.isFinite(extent) || extent <= 0) throw new Error("Model has no visible geometry");
+	const fitInner = new THREE.Group();
+	fitInner.position.copy(center).negate();
+	const normalized = new THREE.Group();
+	normalized.add(fitInner);
+	normalized.scale.setScalar(2 / extent);
+	const fit = new THREE.Group();
+	fit.add(normalized);
+	fitInner.add(root);
+	const node = root.children.length === 1 ? root.children[0] : root;
+	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() } };
+}
+
+/** Puts the model in the placement and pose of `state`, and answers the object to add to the scene. */
+export function poseModel(model: PreparedModel, state: Model3dState): THREE.Object3D {
+	const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(...state.rotation));
+	const { node, quaternion, scale } = model.fileNode;
+	if (state.placement === "file") {
+		model.asFile.add(model.root);
+		node.quaternion.copy(quaternion).multiply(turn);
+		node.scale.copy(scale).multiplyScalar(state.scale);
+		return model.asFile;
+	}
+	node.quaternion.copy(quaternion);
+	node.scale.copy(scale);
+	model.fitInner.add(model.root);
+	model.fit.quaternion.copy(turn);
+	model.fit.scale.setScalar(state.scale);
+	return model.fit;
+}
+
+/** The size a model renders at, as stored: the canvas's shape, its longest side at most `max`. */
+export function fileRenderSize(canvasWidth: number, canvasHeight: number, max: number): { width: number; height: number } {
+	const fit = Math.min(1, max / Math.max(canvasWidth, canvasHeight, 1));
+	return { width: Math.max(1, Math.round(canvasWidth * fit)), height: Math.max(1, Math.round(canvasHeight * fit)) };
+}
+
+async function loadModel(id: string, file: File): Promise<PreparedModel> {
 	const cached = models.get(id);
 	if (cached?.file === file) return cached.promise;
 	const promise = (async () => {
@@ -96,19 +151,8 @@ async function loadModel(id: string, file: File): Promise<THREE.Group> {
 				if (resource.uri && !resource.uri.startsWith("data:")) throw new Error("glTF resources must be embedded; use GLB or a self-contained glTF");
 			}
 		}
-		const gltf = await new GLTFLoader().parseAsync(data, "");
-		const box = new THREE.Box3().setFromObject(gltf.scene);
-		const size = box.getSize(new THREE.Vector3());
-		const center = box.getCenter(new THREE.Vector3());
-		const extent = Math.max(size.x, size.y, size.z);
-		if (!Number.isFinite(extent) || extent <= 0) throw new Error("Model has no visible geometry");
-		const normalized = new THREE.Group();
-		gltf.scene.position.sub(center);
-		normalized.add(gltf.scene);
-		normalized.scale.setScalar(2 / extent);
-		const pivot = new THREE.Group();
-		pivot.add(normalized);
-		return pivot;
+			const gltf = await new GLTFLoader().parseAsync(data, "");
+		return prepareModel(gltf.scene);
 	})();
 	const entry: CachedModel = { file, promise };
 	models.set(id, entry);
@@ -119,7 +163,9 @@ async function loadModel(id: string, file: File): Promise<THREE.Group> {
 	return promise;
 }
 
-export async function renderModel3d({ id, file, params, size, signal }: { id: string; file: File; params: ParamValues; size: number; signal?: AbortSignal }): Promise<OffscreenCanvas> {
+export async function renderModel3d({ id, file, params, width, height, signal }: {
+	id: string; file: File; params: ParamValues; width: number; height: number; signal?: AbortSignal;
+}): Promise<OffscreenCanvas> {
 	signal?.throwIfAborted();
 	checkModelContext(renderer);
 	const startedIn = generation;
@@ -149,12 +195,11 @@ export async function renderModel3d({ id, file, params, size, signal }: { id: st
 		});
 	}
 	checkModelContext(renderer);
-	renderer.setSize(size, size, false);
+	renderer.setSize(width, height, false);
 	const scene = new THREE.Scene();
-	model.rotation.set(...state.rotation);
-	model.scale.setScalar(state.scale);
-	scene.add(model);
-	const camera = new THREE.PerspectiveCamera(state.fov, 1, 0.01, 1000);
+	const posed = poseModel(model, state);
+	scene.add(posed);
+	const camera = new THREE.PerspectiveCamera(state.fov, width / height, 0.01, 1000);
 	camera.position.set(0, 0, state.distance);
 	camera.lookAt(0, 0, 0);
 	scene.add(new THREE.AmbientLight(0xffffff, 0.5));
@@ -164,13 +209,13 @@ export async function renderModel3d({ id, file, params, size, signal }: { id: st
 	try {
 		renderer.render(scene, camera);
 		checkModelContext(renderer);
-		const canvas = new OffscreenCanvas(size, size);
+		const canvas = new OffscreenCanvas(width, height);
 		const ctx = canvas.getContext("2d");
 		if (!ctx) throw new Error("Could not create model canvas");
 		ctx.drawImage(renderer.domElement, 0, 0);
 		checkModelContext(renderer);
 		return canvas;
 	} finally {
-		scene.remove(model);
+		scene.remove(posed);
 	}
 }
