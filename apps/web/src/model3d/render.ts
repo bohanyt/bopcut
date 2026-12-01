@@ -15,6 +15,8 @@ export type PreparedModel = {
 	asFile: THREE.Group;
 	/** As stored, the params turn and scale this node around its own origin: the scene's single top node, else the scene. */
 	fileNode: { node: THREE.Object3D; quaternion: THREE.Quaternion; scale: THREE.Vector3 };
+	/** The file's own animations, each played once and held on its last frame; null when it has none. */
+	mixer: THREE.AnimationMixer | null;
 };
 type CachedModel = { file: File; promise: Promise<PreparedModel>; model?: PreparedModel };
 const models = new Map<string, CachedModel>();
@@ -97,7 +99,7 @@ function checkModelContext(renderer?: THREE.WebGLRenderer) {
 }
 
 /** Both placements of a model's scene; throws when it has nothing to draw. */
-export function prepareModel(root: THREE.Object3D): PreparedModel {
+export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationClip[] = []): PreparedModel {
 	const box = new THREE.Box3().setFromObject(root);
 	const size = box.getSize(new THREE.Vector3());
 	const center = box.getCenter(new THREE.Vector3());
@@ -112,21 +114,33 @@ export function prepareModel(root: THREE.Object3D): PreparedModel {
 	fit.add(normalized);
 	fitInner.add(root);
 	const node = root.children.length === 1 ? root.children[0] : root;
-	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() } };
+	const mixer = animations.length ? new THREE.AnimationMixer(root) : null;
+	for (const clip of animations) {
+		const action = mixer!.clipAction(clip);
+		action.setLoop(THREE.LoopOnce, 1);
+		action.clampWhenFinished = true;
+		action.play();
+	}
+	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, mixer };
 }
 
-/** Puts the model in the placement and pose of `state`, and answers the object to add to the scene. */
-export function poseModel(model: PreparedModel, state: Model3dState): THREE.Object3D {
+/**
+ * Puts the model in the placement and pose of `state` at `time` (seconds into the clip), and answers the
+ * object to add to the scene. The stored pose first, then the file's own animation at that time, then the
+ * params on top: an animated object can still be turned and scaled.
+ */
+export function poseModel(model: PreparedModel, state: Model3dState, time = 0): THREE.Object3D {
 	const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(...state.rotation));
 	const { node, quaternion, scale } = model.fileNode;
-	if (state.placement === "file") {
-		model.asFile.add(model.root);
-		node.quaternion.copy(quaternion).multiply(turn);
-		node.scale.copy(scale).multiplyScalar(state.scale);
-		return model.asFile;
-	}
 	node.quaternion.copy(quaternion);
 	node.scale.copy(scale);
+	model.mixer?.setTime(state.animation === "play" ? Math.max(0, time) : 0);
+	if (state.placement === "file") {
+		model.asFile.add(model.root);
+		node.quaternion.multiply(turn);
+		node.scale.multiplyScalar(state.scale);
+		return model.asFile;
+	}
 	model.fitInner.add(model.root);
 	model.fit.quaternion.copy(turn);
 	model.fit.scale.setScalar(state.scale);
@@ -152,7 +166,7 @@ async function loadModel(id: string, file: File): Promise<PreparedModel> {
 			}
 		}
 			const gltf = await new GLTFLoader().parseAsync(data, "");
-		return prepareModel(gltf.scene);
+		return prepareModel(gltf.scene, gltf.animations);
 	})();
 	const entry: CachedModel = { file, promise };
 	models.set(id, entry);
@@ -163,8 +177,11 @@ async function loadModel(id: string, file: File): Promise<PreparedModel> {
 	return promise;
 }
 
-export async function renderModel3d({ id, file, params, width, height, signal }: {
-	id: string; file: File; params: ParamValues; width: number; height: number; signal?: AbortSignal;
+export async function renderModel3d({ id, file, params, width, height, time = 0, signal }: {
+	id: string; file: File; params: ParamValues; width: number; height: number;
+	/** Seconds into the clip, for the file's own animation. */
+	time?: number;
+	signal?: AbortSignal;
 }): Promise<OffscreenCanvas> {
 	signal?.throwIfAborted();
 	checkModelContext(renderer);
@@ -197,7 +214,7 @@ export async function renderModel3d({ id, file, params, width, height, signal }:
 	checkModelContext(renderer);
 	renderer.setSize(width, height, false);
 	const scene = new THREE.Scene();
-	const posed = poseModel(model, state);
+	const posed = poseModel(model, state, time);
 	scene.add(posed);
 	const camera = new THREE.PerspectiveCamera(state.fov, width / height, 0.01, 1000);
 	camera.position.set(0, 0, state.distance);

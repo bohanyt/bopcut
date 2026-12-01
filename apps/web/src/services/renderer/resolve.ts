@@ -473,7 +473,7 @@ async function resolveModel3dNode({ node, context }: { node: Model3dNode; contex
 		params[definition.key] = resolveAnimationPathValueAtTime({ animations: node.params.animations, propertyPath: definition.key, localTime: visualState.localTime, fallbackValue: params[definition.key] ?? definition.default });
 	}
 	const source = await waitWithAbort(
-		renderModel3d({ id: node.params.mediaId, file: node.params.file, params, width, height, signal: context.signal }),
+		renderModel3d({ id: node.params.mediaId, file: node.params.file, params, width, height, time: visualState.localTime / TICKS_PER_SECOND, signal: context.signal }),
 		context.signal,
 	);
 	return { ...visualState, source, sourceWidth: width, sourceHeight: height };

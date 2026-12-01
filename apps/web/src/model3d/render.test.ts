@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { Box3, BoxGeometry, Euler, Group, Mesh, MeshBasicMaterial, Quaternion, Texture, Vector3 } from "three";
+import { AnimationClip, Box3, BoxGeometry, Euler, Group, Mesh, MeshBasicMaterial, Quaternion, QuaternionKeyframeTrack, Texture, Vector3, VectorKeyframeTrack } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { fileRenderSize, ModelGraphicsError, modelGraphics, poseModel, prepareModel, renderModel3d, retryModelGraphics } from "./render";
 import { model3dState } from "./state";
@@ -125,4 +125,47 @@ describe("where a model sits", () => {
 		expect(fileRenderSize(3840, 2160, 2048)).toEqual({ width: 2048, height: 1152 });
 		expect(() => prepareModel(new Group())).toThrow("no visible geometry");
 	});
+});
+
+describe("a model's own animation", () => {
+	function animatedScene() {
+		const root = new Group();
+		const node = new Group();
+		node.name = "moving";
+		node.add(new Mesh(new BoxGeometry(), new MeshBasicMaterial()));
+		root.add(node);
+		const slide = new VectorKeyframeTrack("moving.position", [0, 1], [0, 0, 0, 2, 0, 0]);
+		const spin = new QuaternionKeyframeTrack("moving.quaternion", [0, 1], [
+			...new Quaternion().toArray(), ...new Quaternion().setFromEuler(new Euler(0, Math.PI / 2, 0)).toArray(),
+		]);
+		return { root, node, clip: new AnimationClip("move", 1, [slide, spin]) };
+	}
+
+	test("plays with the clip's time and holds its last frame; the first frame when still", () => {
+		const { root, node, clip } = animatedScene();
+		const model = prepareModel(root, [clip]);
+		poseModel(model, model3dState({ modelPlacement: "file" }), 0.5);
+		expect(node.position.x).toBeCloseTo(1, 6);
+		poseModel(model, model3dState({ modelPlacement: "file" }), 3);
+		expect(node.position.x).toBeCloseTo(2, 6);
+		poseModel(model, model3dState({ modelPlacement: "file", modelAnimation: "still" }), 0.8);
+		expect(node.position.x).toBeCloseTo(0, 6);
+	});
+
+	test("the params turn the animated object on top of its own movement", () => {
+		const { root, node, clip } = animatedScene();
+		const model = prepareModel(root, [clip]);
+		poseModel(model, model3dState({ modelPlacement: "file", rotationX: 90 }), 1);
+		const expected = new Quaternion().setFromEuler(new Euler(0, Math.PI / 2, 0)).multiply(new Quaternion().setFromEuler(new Euler(Math.PI / 2, 0, 0)));
+		// Within a hundredth of a degree: the clip's last frame is interpolated.
+		expect(node.quaternion.angleTo(expected)).toBeLessThan(1e-3);
+		// A model without animations has no mixer.
+		expect(prepareModel(objectRoot()).mixer).toBeNull();
+	});
+
+	const objectRoot = () => {
+		const root = new Group();
+		root.add(new Mesh(new BoxGeometry(), new MeshBasicMaterial()));
+		return root;
+	};
 });

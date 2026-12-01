@@ -6,6 +6,8 @@ import type { ParamValues } from "@/params";
  * canvas, so models placed with the same camera line up as in the scene they came from.
  */
 export type Model3dPlacement = "fit" | "file";
+/** The file's own animation: played with the clip's time (holding its last frame), or held on its first frame. */
+export type Model3dAnimation = "play" | "still";
 export type Model3dState = ReturnType<typeof model3dState>;
 
 export function model3dState(params: ParamValues) {
@@ -16,6 +18,7 @@ export function model3dState(params: ParamValues) {
 	const radians = (degrees: number) => degrees * Math.PI / 180;
 	return {
 		placement: (params.modelPlacement === "file" ? "file" : "fit") as Model3dPlacement,
+		animation: (params.modelAnimation === "still" ? "still" : "play") as Model3dAnimation,
 		rotation: [radians(value("rotationX", 0)), radians(value("rotationY", 0)), radians(value("rotationZ", 0))] as const,
 		scale: Math.max(0.01, value("modelScale", 1)),
 		distance: Math.max(0.1, value("cameraDistance", 3.5)),
