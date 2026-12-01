@@ -57,6 +57,17 @@ describe("flat light", () => {
 		expect(releaseShading(root)).toEqual([copy]);
 		expect(mesh.material).toBe(own);
 	});
+
+	test("a material marked flatLight: false (glTF extras) keeps its own colors under flat light", () => {
+		const baked = new MeshBasicMaterial({ color: new Color(0.9, 0.7, 0.2) });
+		baked.userData.flatLight = false;
+		const lit = new MeshBasicMaterial();
+		const keep = new Mesh(new BoxGeometry(), baked);
+		const shade = new Mesh(new BoxGeometry(), lit);
+		applyShading(new Group().add(keep, shade), model3dState({ modelShading: "flat" }));
+		expect(keep.material).toBe(baked);
+		expect(shade.material).not.toBe(lit);
+	});
 });
 
 describe("soft edge", () => {

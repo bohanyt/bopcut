@@ -178,6 +178,7 @@ export function measureTextElement({
 		setCanvasLetterSpacing({
 			ctx,
 			letterSpacingPx: measuredLayout.letterSpacing,
+			kerning: measuredLayout.kerning,
 		});
 		const runs =
 			measuredLayout.wordRuns ??
@@ -318,6 +319,7 @@ export function buildTextLayoutParamsFromElement({
 			key: "letterSpacing",
 			fallback: DEFAULTS.text.letterSpacing,
 		}),
+		kerning: element.params.fontKerning !== "none",
 		lineHeight: readNumberParam({
 			params: element.params,
 			key: "lineHeight",

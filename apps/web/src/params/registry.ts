@@ -396,6 +396,17 @@ const textElementParams: ElementParamDefinition[] = [
 		step: 0.1,
 	},
 	{
+		key: "fontKerning",
+		labelKey: "params.fontKerning",
+		type: "select",
+		default: "normal",
+		keyframable: false,
+		options: [
+			{ value: "normal", labelKey: "params.fontKerningNormal" },
+			{ value: "none", labelKey: "params.fontKerningNone" },
+		],
+	},
+	{
 		key: "lineHeight",
 		labelKey: "params.lineHeight",
 		type: "number",

@@ -119,7 +119,9 @@ export function applyShading(root: THREE.Object3D, state: Model3dState): void {
 	// The tint is an sRGB value used as it is (the shader works in sRGB).
 	uniforms.flatTint.value.set(...srgbOf(state.flat.tint));
 	uniforms.flatTintAmount.value = state.flat.tintAmount;
-	const copy = (material: THREE.Material) => {
+	const copy = (material: THREE.Material): THREE.Material => {
+		// A material whose glTF extras say `"flatLight": false` keeps its own (already shaded) colors.
+		if (material.userData?.flatLight === false) return material;
 		let made = flat!.byMaterial.get(material);
 		if (!made) flat!.byMaterial.set(material, made = flatCopy(material, uniforms));
 		return made;
