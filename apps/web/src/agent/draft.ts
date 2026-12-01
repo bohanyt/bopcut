@@ -1,42 +1,43 @@
 import { validateElementTrackCompatibility } from "@/timeline/placement/compatibility";
-import { buildSplitLayout, gameCrop, SPLIT_LIMITS } from "@/reframe/split-layout";
 import { canPlaceTimeSpansOnTrack } from "@/timeline/placement/overlap";
 import { keepTiming, mergeHumanFields, takeHumanFields, validateKeptFit } from "./human-conflicts";
 import { withHumanFields, isHumanFieldPath, equalHumanValue } from "@/timeline/human-fields";
 // Agent draft ops applied to a copy of the project's scenes. Pure: the bridge loads assets first,
 // then wraps the resulting scene list in one command, so the whole draft is one Undo step even
 // when it touches several scenes (the root timeline and compound clip contents).
+// Ops that need no keep policy (onConflict: keep) have their own handlers in draft-ops/; add, set,
+// replace and animate stay here with the merge of what the person changed.
 import type { ParamValues } from "@/params";
-import { type ElementRecord, StaleError, assertNoteNotStale, assertNotStale, assertRippleNotStale, fieldsMapOf, humanFieldsSince, touchedFields } from "./stale";
-import { calculateTotalDuration, type Bookmark, type SceneTracks, type TScene, type TimelineElement, type TimelineTrack } from "@/timeline";
-import { buildGraphicElement } from "@/timeline/element-utils";
-import { resolveAnimationPathValueAtTime } from "@/animation";
-import { type MediaTime, TICKS_PER_SECOND, roundMediaTime } from "@/wasm";
+import { type ElementRecord, StaleError, assertNotStale, assertRippleNotStale, fieldsMapOf, humanFieldsSince, touchedFields } from "./stale";
+import { calculateTotalDuration, type Bookmark, type SceneTracks, type TScene, type TimelineElement } from "@/timeline";
+import { TICKS_PER_SECOND } from "@/wasm";
 import { getGraphicDefinition } from "@/graphics";
-import { getFrameTime } from "@/timeline/bookmarks/utils";
-import { buildCompoundFromElements, isCompoundElement, relocateVisualCompounds, sceneHasVisualContent, syncCompoundDurations, ungroupCompoundElement } from "@/timeline/compound";
+import { isCompoundElement, relocateVisualCompounds, sceneHasVisualContent, syncCompoundDurations } from "@/timeline/compound";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import type { FrameRate } from "opencut-wasm";
-import { generateUUID } from "@/utils/id";
-import { noteId, validNote } from "./notes";
-import { type AgentElement, type AgentKeyframe, type AgentTrackRef, type LoadedMedia, checkAgentDuration, checkAgentTrim, createAgentTrack, secs } from "./elements";
+import { noteId } from "./notes";
+import { type AgentElement, type AgentKeyframe, type AgentTrackRef, type LoadedMedia, checkAgentDuration, checkAgentTrim, secs } from "./elements";
 import { type BuildContext, applyAgentKeyframes, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
 import { updateAgentCaption, type AgentCaption } from "./captions";
 import { reconcileCaptionEdit } from "@/text/caption";
-import { parseSourceWords, type SourceWord } from "@/media/words";
+import { type SourceWord } from "@/media/words";
 import { type WordRef, cutAtWords, cutWarnings, snapCutsToWords, sourceEnd } from "@/timeline/word-cuts";
-import { cutRange, cutRangeBookmarks } from "@/timeline/range-cut";
-import { evidenceImage, planEvidence, type EvidenceOp } from "./evidence";
-import { freezePoint, freezeStill, type FreezeOp } from "./freeze";
-import { replacementOf, type ReplaceMediaOp } from "./replace-media-op";
-import { motionKeyframes, type MotionOp } from "./motions";
-import { isMediaClip, replaceMediaInScenes } from "@/timeline/replace-media";
+import { type EvidenceOp } from "./evidence";
+import { type FreezeOp } from "./freeze";
+import { type ReplaceMediaOp } from "./replace-media-op";
+import { type MotionOp } from "./motions";
 import { type BannedSpan, bannedHits } from "./asset-facts";
-import { freezeFrameTracks } from "@/timeline/freeze-frame";
-import { isLockedElement, lockedClipError, lockedElementIds } from "@/timeline/lock";
+import { isLockedElement, lockedClipError } from "@/timeline/lock";
 import { type AgentAnimateSide, animateAgentElement, animateParams, parseAgentAnimate, readAnimationPresets } from "./animate";
-import { PRESET_PARAM, checkPresetParams, presetLayerAt, readPresetSettings } from "@/animation/presets";
+import { checkPresetParams } from "@/animation/presets";
+import type { DraftContext } from "./draft-ops/context";
+import { TRANSITION_TYPES, type TransitionType, transitionOp } from "./draft-ops/transition";
+import { splitLayoutOp } from "./draft-ops/split-layout";
+import { deleteNoteOp, noteOp, replyNoteOp, resolveNoteOp } from "./draft-ops/notes";
+import { cutOp, freezeOp } from "./draft-ops/cut";
+import { deleteOp, groupOp, ungroupOp } from "./draft-ops/structure";
+import { evidenceOp, motionOp, replaceMediaOp, wordsOp } from "./draft-ops/media";
 
 /** `compound` = add into that compound clip's content (times relative to it). */
 export type DraftTrackRef = AgentTrackRef & { compound?: AgentMatch };
@@ -86,8 +87,7 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 	| { op: "animate"; match: AgentMatch; in?: AgentAnimateSide; out?: AgentAnimateSide }
 	| ({ op: "compound"; track?: DraftTrackRef; agent_id?: string; name: string; start: number; duration?: number; trimStart?: number }
 		& Pick<AgentElement, "params" | "keyframes" | "group"> & NonNullable<AgentElement["compound"]>));
-export const TRANSITION_TYPES = ["crossfade", "slide-left", "flash", "dip"] as const;
-export type TransitionType = (typeof TRANSITION_TYPES)[number];
+export { TRANSITION_TYPES, type TransitionType };
 /** `atomic: true`: if any op fails, the draft changes nothing. */
 export type Draft = { schema: string; rev: string; label?: string; projectId?: string; atomic?: boolean; basedOn?: string; onConflict?: ConflictPolicy; ops: DraftOp[] };
 export type Touched = { sceneId: string; elementId: string };
@@ -388,6 +388,15 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	let activeKeep = false;
 	const released = new Map<string, Set<string>>();
 	let operation: { keep: boolean; hit?: ElementHit; fixedStartId?: string; release?: { id: string; fields: ReadonlySet<string> } };
+	// What the op handlers in draft-ops read and change.
+	const ctx: DraftContext = {
+		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, touched, finish, draftWords,
+		get list() { return list; },
+		set list(next) { list = next; },
+		get keep() { return operation.keep; },
+		sceneOf, replace, editTracks, find, address, addresses, bookmarksOfRoot, setRootBookmarks, findNote, add, wordsFor,
+		run: (op, result) => run(op, result),
+	};
 	const run = (op: DraftOp, result: any) => {
 		const keep = operation.keep;
 		activeKeep = false;
@@ -579,283 +588,18 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				address(result, "element", hit.sceneId, hit.element.id);
 				return;
 			}
-			case "split-layout": {
-				const hit = find(op.match);
-				if (hit.sceneId !== rootSceneId) throw new Error("split-layout works on the root timeline");
-				if (hit.element.type !== "video") throw new Error("split-layout needs a video clip");
-				if (canvas.height <= canvas.width) throw new Error("split-layout needs a vertical canvas such as 1080×1920; the project is landscape");
-				const size = sizeOf?.(hit.element.mediaId);
-				if (!size?.width || !size.height) throw new Error("split-layout: the clip's picture size is not known yet; retry once its media has loaded");
-				const facecam = op.facecam;
-				const fraction = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
-				if (!facecam || ![facecam.x, facecam.y, facecam.width, facecam.height].every(fraction) ||
-					facecam.width < 0.02 || facecam.height < 0.02 || facecam.x + facecam.width > 1.0001 || facecam.y + facecam.height > 1.0001) {
-					throw new Error("split-layout: facecam must be {x, y, width, height} in fractions of the picture, inside it");
-				}
-				if (op.split !== undefined && !(typeof op.split === "number" && op.split >= SPLIT_LIMITS.min && op.split <= SPLIT_LIMITS.max)) {
-					throw new Error(`split-layout: split is the game's share of the height, from ${SPLIT_LIMITS.min} to ${SPLIT_LIMITS.max}`);
-				}
-				if (op.gameX !== undefined && !fraction(op.gameX)) throw new Error("split-layout: gameX is the left edge of the game's crop, from 0 to 1");
-				if (keep && hit.element.agentId) assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: ["params.transform.positionX", "params.transform.positionY", "params.transform.scaleX", "params.transform.scaleY", "params.transform.rotate"], scenes: list });
-				const camId = `${hit.element.agentId ?? hit.element.id}~facecam`;
-				const layout = editTracks(rootSceneId, (tracks) => {
-					const built = buildSplitLayout({
-						tracks, clip: { trackId: hit.track.id, elementId: hit.element.id }, facecam: { ...facecam }, split: op.split,
-						game: gameCrop({ media: size, canvas, split: op.split, facecam, gameX: op.gameX }),
-						media: size, canvas, names: { facecamTrack: "Facecam", facecamClip: (name) => `${name} (facecam)` }, facecamAgentId: camId,
-					});
-					if (!built) throw new Error("split-layout: the clip could not be split");
-					Object.assign(tracks, built.tracks);
-					return built;
-				}, { noRipple: true });
-				touched.push({ sceneId: rootSceneId, elementId: layout.game.elementId }, { sceneId: rootSceneId, elementId: layout.facecam.elementId });
-				result.facecam = { agentId: camId, trackId: layout.facecam.trackId };
-				address(result, "element", rootSceneId, layout.game.elementId);
-				return;
-			}
-			case "transition": {
-				const hit = find(op.match);
-				if (hit.sceneId !== rootSceneId) throw new Error("transitions work on the root timeline");
-				const type = op.type;
-				if (!TRANSITION_TYPES.includes(type)) throw new Error(`transition type must be one of ${TRANSITION_TYPES.join(", ")}`);
-				const wanted = op.duration ?? 0.5;
-				if (typeof wanted !== "number" || !Number.isFinite(wanted) || wanted <= 0 || wanted > 5) throw new Error("transition duration must be above 0 and at most 5 seconds");
-				const frameTicks = (TICKS_PER_SECOND * fps.denominator) / fps.numerator;
-				const wholeFrames = (ticks: number) => Math.floor(ticks / frameTicks + 1e-9) * frameTicks;
-				const incoming = hit.element;
-				const cut = incoming.startTime;
-				const lane = hit.track;
-				if ("hidden" in lane && lane.hidden) throw new Error("transition: the source is on a hidden track");
-				if ("hidden" in incoming && incoming.hidden) throw new Error("transition: the incoming clip is a hidden clip");
-				const partAgentId = `${incoming.agentId ?? incoming.id}~${type}`;
-				const partExists = getReachableScenes(list, rootSceneId).some((scene) =>
-					orderedTracks(scene.tracks).some((track) => track.elements.some((element) => element.agentId === partAgentId)),
-				);
-				if (partExists) throw new Error(`transition: part ${partAgentId} already exists`);
-				const tracksNow = sceneOf(hit.sceneId).tracks;
-				// The overlay position just above the clip's track (overlay index 0 = topmost).
-				const laneIndex = lane.id === tracksNow.main.id ? tracksNow.overlay.length : tracksNow.overlay.findIndex((t) => t.id === lane.id);
-				if (laneIndex < 0) throw new Error("transitions are for clips on video and overlay tracks");
-				// Never longer than the clip it leads into (it would cover the next edit).
-				let duration = Math.round(Math.min(Math.max(2 * frameTicks, Math.round(secs(wanted) / frameTicks) * frameTicks), wholeFrames(incoming.duration)));
-				if (duration < 2 * frameTicks) throw new Error(`transition: ${incoming.name} is shorter than two frames`);
-				const seconds = (ticks: number) => ticks / TICKS_PER_SECOND;
-				/**
-				 * Puts a generated part on a track of `type` named `name` just above the clip's track: the track
-				 * there is reused when it is that kind, visible (and muted, for video) and free at that time,
-				 * else a new one is made there.
-				 */
-				const placeAbove = (tracks: SceneTracks, name: string, trackType: "video" | "graphic" | "text", element: TimelineElement) => {
-					const above = tracks.overlay[laneIndex - 1] as (TimelineTrack & { hidden?: boolean; muted?: boolean }) | undefined;
-					const from = element.startTime;
-					const to = element.startTime + element.duration;
-					const fits = !!above && above.name === name && above.type === trackType && !above.hidden && (trackType !== "video" || above.muted !== false)
-						&& !above.elements.some((e) => e.startTime < to && e.startTime + e.duration > from);
-					if (fits) (above!.elements as TimelineElement[]).push(element);
-					else tracks.overlay.splice(laneIndex, 0, { ...createAgentTrack(trackType, name), elements: [element] });
-				};
-				if (type === "flash" || type === "dip") {
-					const color = op.color ?? (type === "flash" ? "#ffffff" : "#000000");
-					if (typeof color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(color)) throw new Error("transition color must be like #ffffff");
-					// Centred on the cut, on whole frames: of an odd number of frames the extra one comes before
-					// the cut. At the start of the timeline only the part after the cut is left.
-					const from = wholeFrames(cut - duration / 2);
-					const start = Math.max(0, from);
-					const length = Math.round(Math.max(frameTicks, from + duration - start));
-					const base = Math.min(canvas.width, canvas.height);
-					let shape = {
-						...buildGraphicElement({ definitionId: "rectangle", name: type === "flash" ? "Flash" : "Dip", startTime: start as MediaTime, params: { fill: color, strokeWidth: 0, cornerRadius: 0, "transform.scaleX": canvas.width / base, "transform.scaleY": canvas.height / base } }),
-						id: generateUUID(), agentId: partAgentId, duration: length as MediaTime, trimStart: 0 as MediaTime, trimEnd: 0 as MediaTime,
-					} as TimelineElement;
-					const peak = seconds(cut - start);
-					// At the very start of the timeline it starts at full strength (a peak at 0 and a fade after it).
-					if (peak > 0) shape = upsertAgentKeyframe(shape, { propertyPath: "opacity", time: 0, value: 0 }, { strict: true });
-					shape = upsertAgentKeyframe(shape, { propertyPath: "opacity", time: peak, value: 1 }, { strict: true });
-					shape = upsertAgentKeyframe(shape, { propertyPath: "opacity", time: seconds(length), value: 0 }, { strict: true });
-					editTracks(hit.sceneId, (tracks) => placeAbove(tracks, "Transition flashes", "graphic", shape), { noRipple: true });
-					touched.push({ sceneId: hit.sceneId, elementId: shape.id });
-					address(result, "element", hit.sceneId, shape.id);
-					duration = length;
-				} else {
-					// The clip that shows at the cut and ends there (of overlapping ones, the one drawn on top), and
-					// its footage after its end.
-					const previous = lane.elements
-						.filter((e) =>
-							e.id !== incoming.id &&
-							!("hidden" in e && e.hidden) &&
-							Math.abs(e.startTime + e.duration - cut) <= frameTicks / 2
-						)
-						.sort((a, b) => a.startTime - b.startTime || a.id.localeCompare(b.id))
-						.at(-1);
-					if (!previous) throw new Error("transition: no clip ends where this one starts on its track");
-					const rate = (previous as { retime?: { rate?: number } }).retime?.rate ?? 1;
-					const playedSource = previous.duration * rate;
-					const after = previous.sourceDuration !== undefined ? previous.sourceDuration - previous.trimStart - playedSource : previous.type === "video" || previous.type === "audio" ? previous.trimEnd : Number.POSITIVE_INFINITY;
-					duration = Math.min(duration, wholeFrames(Math.max(0, after) / rate));
-					if (duration < 2 * frameTicks) throw new Error(`transition: ${previous.name} has no footage after its end to ${type === "crossfade" ? "fade out" : "slide"} (use flash or dip)`);
-					// The continuation starts as the clip ended: its animated values at its last frame become the
-					// copy's own (no jump at the cut); its keyframes stay with the clip.
-					// The clip's last drawn frame.
-					const lastFrame = Math.max(0, previous.duration - frameTicks);
-					const at = (path: string, fallback: number) => resolveAnimationPathValueAtTime({ animations: previous.animations, propertyPath: path, localTime: lastFrame, fallbackValue: fallback });
-					const param = (key: string, fallback: number) => (typeof previous.params?.[key] === "number" ? (previous.params[key] as number) : fallback);
-					// Its animation presets as drawn on that frame too (an out preset may have faded or moved it).
-					const shown = presetLayerAt(readPresetSettings(previous.params), lastFrame, previous.duration, canvas.height);
-					const ended: Record<string, number> = {
-						opacity: at("opacity", param("opacity", 1)) * shown.opacity,
-						"transform.positionX": at("transform.positionX", param("transform.positionX", 0)),
-						"transform.positionY": at("transform.positionY", param("transform.positionY", 0)) + shown.offsetY,
-						"transform.scaleX": at("transform.scaleX", param("transform.scaleX", 1)) * shown.scale,
-						"transform.scaleY": at("transform.scaleY", param("transform.scaleY", 1)) * shown.scale,
-						"transform.rotate": at("transform.rotate", param("transform.rotate", 0)) + shown.rotate,
-					};
-					let tail: TimelineElement = {
-						...previous,
-						humanFields: undefined,
-						id: generateUUID(),
-						agentId: partAgentId,
-						name: `${previous.name} (${type})`,
-						startTime: cut as MediaTime,
-						duration: Math.round(duration) as MediaTime,
-						trimStart: Math.round(previous.trimStart + playedSource) as MediaTime,
-						trimEnd: Math.max(0, Math.round(previous.trimEnd - duration * rate)) as MediaTime,
-						params: { ...previous.params, ...ended, fadeIn: 0, fadeOut: 0, [PRESET_PARAM.in]: "none", [PRESET_PARAM.out]: "none" },
-						animations: undefined,
-						...(previous.type === "video" ? { isSourceAudioEnabled: false } : {}),
-					} as TimelineElement;
-					const length = seconds(duration);
-					if (type === "crossfade") {
-						tail = upsertAgentKeyframe(tail, { propertyPath: "opacity", time: 0, value: ended.opacity }, { strict: true });
-						tail = upsertAgentKeyframe(tail, { propertyPath: "opacity", time: length, value: 0 }, { strict: true });
-					} else {
-						tail = upsertAgentKeyframe(tail, { propertyPath: "transform.positionX", time: 0, value: ended["transform.positionX"] }, { strict: true });
-						tail = upsertAgentKeyframe(tail, { propertyPath: "transform.positionX", time: length, value: ended["transform.positionX"] - canvas.width }, { strict: true });
-					}
-					// The copy goes on a track of its kind (a title on a text track, a shape on a graphic track).
-					const trackType = previous.type === "text" ? "text" : previous.type === "graphic" || previous.type === "sticker" ? "graphic" : "video";
-					// slide-left also moves the clip itself in from the right: not over keyframes the user set.
-					if (type === "slide-left") assertNotStale({ base, now, sceneId: hit.sceneId, element: incoming, fields: ["keyframes"], scenes: list });
-					editTracks(hit.sceneId, (tracks) => {
-						placeAbove(tracks, "Transitions", trackType, tail);
-						if (type === "slide-left") {
-							const track = orderedTracks(tracks).find((t) => t.id === lane.id) as any;
-							const index = track.elements.findIndex((e: TimelineElement) => e.id === incoming.id);
-							let moving = track.elements[index] as TimelineElement;
-							if ((moving.animations as Record<string, unknown> | undefined)?.["transform.positionX"]) throw new Error(`transition: ${moving.name} already animates its position (slide-left would replace it)`);
-							const x = typeof moving.params?.["transform.positionX"] === "number" ? (moving.params["transform.positionX"] as number) : 0;
-							moving = upsertAgentKeyframe(moving, { propertyPath: "transform.positionX", time: 0, value: x + canvas.width }, { strict: true });
-							moving = upsertAgentKeyframe(moving, { propertyPath: "transform.positionX", time: length, value: x }, { strict: true });
-							track.elements[index] = moving;
-						}
-					}, { noRipple: true });
-					touched.push({ sceneId: hit.sceneId, elementId: tail.id });
-					if (type === "slide-left") touched.push({ sceneId: hit.sceneId, elementId: incoming.id });
-					address(result, "element", hit.sceneId, tail.id);
-				}
-				result.type = type;
-				result.duration = duration / TICKS_PER_SECOND;
-				return;
-			}
-			case "cut": {
-				if (typeof op.start !== "number" || typeof op.end !== "number" || !Number.isFinite(op.start) || !Number.isFinite(op.end) || op.start < 0 || op.end <= op.start) {
-					throw new Error("cut needs start and end in seconds, start < end");
-				}
-				// On whole frames: the start rounds up and the end down, so what stays on either side is never cut
-				// into (and notes and clips after the cut stay on frames).
-				const frameTicks = (TICKS_PER_SECOND * fps.denominator) / fps.numerator;
-				const start = Math.round(Math.ceil(secs(op.start) / frameTicks - 1e-9) * frameTicks) as MediaTime;
-				const end = Math.round(Math.floor(secs(op.end) / frameTicks + 1e-9) * frameTicks) as MediaTime;
-				if (end <= start) throw new Error("cut: the range is shorter than a frame");
-				let lockedShifted = 0;
-				const cut = editTracks(rootSceneId, (tracks) => {
-					const out = cutRange({ tracks, start, end, newId: generateUUID });
-					// A locked clip may move up with the timeline, but is never cut away or trimmed.
-					const locked = lockedElementIds(tracks);
-					const touchedLocked = [...out.removed, ...out.trimmed].find(({ id }) => locked.has(id));
-					if (touchedLocked) throw lockedClipError(touchedLocked);
-					lockedShifted = out.shifted.filter(({ id }) => locked.has(id)).length;
-					// What the user changed since basedOn is never cut away or trimmed by an older draft.
-					for (const element of out.removed) assertNotStale({ base, now, sceneId: rootSceneId, element, fields: "all", scenes: list });
-					// Trimming rewrites fades, keyframes and timing: a clip the user changed in any way is left alone.
-					for (const element of out.trimmed) assertNotStale({ base, now, sceneId: rootSceneId, element, fields: "all", scenes: list });
-					tracks.overlay = out.tracks.overlay;
-					tracks.main = out.tracks.main;
-					tracks.audio = out.tracks.audio;
-					return out;
-				}, { noRipple: true });
-				setRootBookmarks(cutRangeBookmarks(bookmarksOfRoot(), start, end, Math.round(frameTicks) as MediaTime));
-				result.start = start / TICKS_PER_SECOND;
-				result.end = end / TICKS_PER_SECOND;
-				for (const element of cut.kept) touched.push({ sceneId: rootSceneId, elementId: element.id });
-				result.removed = cut.removed.length;
-				result.trimmed = cut.trimmed.length;
-				result.shifted = cut.shifted.length;
-				if (lockedShifted) result.lockedShifted = lockedShifted;
-				addresses(result, "kept", cut.kept.map((element) => ({ sceneId: rootSceneId, elementId: element.id })));
-				return;
-			}
-			case "freeze": {
-				const hit = find(op.match);
-				if (hit.sceneId !== rootSceneId) throw new Error("freeze works on the root timeline");
-				if (hit.element.type !== "video") throw new Error("freeze needs a video clip");
-				const clip = hit.element;
-				const point = freezePoint({ op, clip, fps });
-				const still = freezeStill(op);
-				const loaded = mediaFor(still);
-				if (!loaded || loaded.type !== "image" || still.sourceSeconds === undefined) throw new Error("freeze: the frame was not read");
-				// The frame was read before the timeline was read again: the clip must still show it there.
-				if (Math.abs(still.sourceSeconds - point.sourceSeconds) * fps.numerator / fps.denominator > 0.5) {
-					throw new Error("freeze: the clip changed while its frame was read; resend");
-				}
-				// Splitting rewrites the clip's span, fades and keyframes: a clip the user changed is left alone.
-				assertNotStale({ base, now, sceneId: rootSceneId, element: clip, fields: "all", scenes: list });
-				const frozen = editTracks(rootSceneId, (tracks) => {
-					const out = freezeFrameTracks({
-						tracks, trackId: hit.track.id, elementId: clip.id, at: point.at, duration: point.duration, mediaId: loaded.id, newId: generateUUID, ripple,
-					});
-					if (!out) throw new Error("freeze: the clip could not be split there");
-					// Later ops can tell the parts apart: the still and the part after get their own agentIds.
-					const ids = new Map<string, string>(clip.agentId ? [[out.stillId, `${clip.agentId}~freeze`], ...(out.afterId !== clip.id ? [[out.afterId, `${clip.agentId}~after`] as [string, string]] : [])] : []);
-					const named = <T extends { elements: TimelineElement[] }>(track: T): T => ({ ...track, elements: track.elements.map((element) => ids.has(element.id) ? { ...element, agentId: ids.get(element.id) } : element) });
-					tracks.main = named(out.tracks.main);
-					tracks.overlay = out.tracks.overlay.map(named);
-					tracks.audio = out.tracks.audio.map(named);
-					return out;
-				}, { noRipple: true });
-				touched.push({ sceneId: rootSceneId, elementId: frozen.stillId });
-				result.at = point.at / TICKS_PER_SECOND;
-				result.duration = point.duration / TICKS_PER_SECOND;
-				result.sourceTime = Math.round(point.sourceSeconds * 1000) / 1000;
-				address(result, "element", rootSceneId, frozen.stillId);
-				address(result, "after", rootSceneId, frozen.afterId);
-				return;
-			}
-			case "evidence": {
-				const image = evidenceImage(op);
-				const loaded = mediaFor(image);
-				if (!loaded || loaded.type !== "image") throw new Error("evidence needs an image (a screenshot or still)");
-				const plan = planEvidence({ op, media: loaded, canvas });
-				image.keyframes = plan.keyframes;
-				result.agentId = op.agent_id;
-				add(op.track ?? { name: "Evidence" }, image, result);
-				const highlights: unknown[] = [];
-				result.highlights = highlights;
-				for (const { track, element } of plan.highlights) {
-					const placed: any = {};
-					add(track, element, placed);
-					finish.push(() => { highlights.push(placed.element); });
-				}
-				return;
-			}
-			case "words": {
-				if (typeof op.mediaId !== "string") throw new Error("words needs mediaId");
-				const words = parseSourceWords(op.words);
-				if (!words) throw new Error("words must be a list of {text, start, end} in seconds");
-				draftWords.set(op.mediaId, words);
-				result.mediaId = op.mediaId;
-				result.words = words.length;
-				return;
-			}
+			case "split-layout":
+				return splitLayoutOp(ctx, op, result);
+			case "transition":
+				return transitionOp(ctx, op, result);
+			case "cut":
+				return cutOp(ctx, op, result);
+			case "freeze":
+				return freezeOp(ctx, op, result);
+			case "evidence":
+				return evidenceOp(ctx, op, result);
+			case "words":
+				return wordsOp(ctx, op, result);
 			case "replace": {
 				const hit = find(op.match);
 				const old = hit.element;
@@ -936,166 +680,24 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				}
 				return;
 			}
-			case "motion": {
-				// The motion's keyframes go on the clip as a set op's would (merged with its other keys).
-				const { op: _op, match, voice, ...motion } = op;
-				let words: { start: number; end: number }[] | undefined;
-				if (voice !== undefined) {
-					if (motion.motion !== "talk") throw new Error("motion voice: only talk follows a voice");
-					// The voice clip is only read, so a locked one is fine.
-					const heard = resolveMatch(list, rootSceneId, voice);
-					if ("error" in heard) throw new Error(`motion voice: ${heard.error}`);
-					const character = find(match);
-					if (heard.hit.sceneId !== character.sceneId) throw new Error("motion voice: the voice clip must be in the character's scene");
-					const clip = heard.hit.element as TimelineElement & { mediaId?: unknown; retime?: { rate?: number } };
-					const spoken = wordsFor(clip.mediaId);
-					if (!spoken?.length) throw new Error("motion voice: the voice clip's media has no words (send a words op, or get its words first)");
-					const rate = clip.retime?.rate ?? 1;
-					const clipStart = seconds(clip.startTime);
-					const clipEnd = clipStart + seconds(clip.duration);
-					// Source seconds to the timeline, then relative to the character's clip; words cut off by the voice clip are left out.
-					const onTimeline = (source: number) => clipStart + (source - seconds(clip.trimStart)) / rate;
-					words = spoken
-						.map((word) => ({ start: onTimeline(word.start), end: onTimeline(word.end) }))
-						.filter((word) => word.start >= clipStart - 1e-6 && word.end <= clipEnd + 1e-6)
-						.map((word) => ({ start: word.start - seconds(character.element.startTime), end: word.end - seconds(character.element.startTime) }));
-				}
-				const keyframes = motionKeyframes({ ...motion, ...(words ? { words } : {}) });
-				run({ op: "set", match, keyframes, keyframesMode: "merge" }, result);
-				result.motion = op.motion;
-				result.keyframes = keyframes.length;
-				return;
-			}
-			case "replace-media": {
-				const byMedia = op.mediaId !== undefined;
-				if (byMedia === (op.match !== undefined)) throw new Error("replace-media needs mediaId (every clip showing that file) or match (one clip), not both");
-				const loaded = mediaFor(replacementOf(op));
-				if (!loaded) throw new Error("replace-media: the new file did not load");
-				let fromId: string;
-				let clips: string[] | undefined;
-				if (byMedia) {
-					if (typeof op.mediaId !== "string") throw new Error("replace-media: mediaId must be a string");
-					fromId = op.mediaId;
-				} else {
-					const hit = find(op.match);
-					if (!isMediaClip(hit.element)) throw new Error(`replace-media: ${hit.element.agentId ?? hit.element.name} shows no file of the project`);
-					fromId = hit.element.mediaId;
-					clips = [hit.element.id];
-				}
-				if (fromId === loaded.id) throw new Error("replace-media: the clips already show this file");
-				const reachable = new Set(getReachableScenes(list, rootSceneId).map((scene) => scene.id));
-				const { scenes: next, outcome } = replaceMediaInScenes({
-					scenes: list.filter((scene) => reachable.has(scene.id)), fromId, clips, fps,
-					media: { id: loaded.id, type: loaded.type, duration: loaded.duration },
-				});
-				// Every op that finds a clip changes it: with a locked one among them, none changes.
-				if (outcome.locked) throw new Error(`locked: ${outcome.locked} ${outcome.locked === 1 ? "clip showing this file is" : "clips showing this file are"} locked in the editor; ask the person to unlock ${outcome.locked === 1 ? "it" : "them"}, or replace the others one by one with match`);
-				if (!outcome.replaced.length) throw new Error(`no clip shows media ${fromId}`);
-				for (const scene of next) if (scene !== sceneOf(scene.id)) replace(scene);
-				const refs = outcome.replaced.map(({ sceneId, elementId }) => ({ sceneId, elementId }));
-				touched.push(...refs);
-				result.mediaId = loaded.id;
-				result.from = fromId;
-				addresses(result, "elements", refs);
-				// Per element: kept (the same part plays), moved-trim (the trim moved back), shortened (the file is shorter than the clip).
-				result.fits = outcome.replaced.map(({ fit }) => fit);
-				return;
-			}
-			case "delete": {
-				const hit = find(op.match);
-				assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: "all", scenes: list });
-				editTracks(hit.sceneId, (tracks) => {
-					(orderedTracks(tracks).find((t) => t.id === hit.track.id) as any).elements.splice(hit.index, 1);
-				});
-				result.element = { sceneId: hit.sceneId, id: hit.element.id };
-				return;
-			}
-			case "group": {
-				if (!Array.isArray(op.match) || op.match.length === 0) throw new Error("group needs match:[...]");
-				const hits = op.match.map(find);
-				const hostSceneId = hits[0].sceneId;
-				if (hits.some((hit) => hit.sceneId !== hostSceneId)) throw new Error("group: all elements must be in the same scene");
-				// Grouping moves clips off their tracks: not ones the user moved to another track (or whose track
-				// they changed) since basedOn.
-				for (const hit of hits) assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: ["track"], scenes: list });
-				const built = buildCompoundFromElements({
-					scenes: list, hostSceneId, name: op.name,
-					elements: hits.map((hit) => ({ trackId: hit.track.id, elementId: hit.element.id })),
-				});
-				list = built.scenes;
-				if (op.agent_id) {
-					const host = sceneOf(hostSceneId);
-					const tracks = cloneTracks(host.tracks);
-					const track = orderedTracks(tracks).find((t) => t.id === built.compound.trackId) as any;
-					track.elements = track.elements.map((e: any) => (e.id === built.compound.elementId ? { ...e, agentId: op.agent_id } : e));
-					replace({ ...host, tracks });
-				}
-				result.agentId = op.agent_id;
-				result.sceneId = built.sceneId;
-				touched.push({ sceneId: hostSceneId, elementId: built.compound.elementId });
-				address(result, "compound", hostSceneId, built.compound.elementId);
-				addresses(result, "elements", hits.map((hit) => ({ sceneId: built.sceneId, elementId: hit.element.id })));
-				return;
-			}
-			case "ungroup": {
-				const hit = find(op.match);
-				if (!isCompoundElement(hit.element)) throw new Error(`ungroup: not a compound clip (${hit.element.agentId ?? hit.element.name})`);
-				// Ungrouping can give the content new ids (later ops would see it as new) and drops the content
-				// scene with its notes: refused if the user changed the compound or anything in it since basedOn.
-				assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: "all", scenes: list });
-				const restored = ungroupCompoundElement({ scenes: list, hostSceneId: hit.sceneId, ref: { trackId: hit.track.id, elementId: hit.element.id }, fps });
-				list = restored.scenes;
-				const refs = restored.elements.map((ref) => ({ sceneId: hit.sceneId, elementId: ref.elementId }));
-				touched.push(...refs);
-				addresses(result, "elements", refs);
-				return;
-			}
-			case "note": {
-				if (!validNote(op.text, op.start, op.end) || (op.match !== undefined && !Array.isArray(op.match))) throw new Error("invalid note");
-				const bookmarks = bookmarksOfRoot();
-				const time = getFrameTime({ time: secs(op.start), fps });
-				if (bookmarks.some((b) => b.time === time)) throw new Error("bookmark already exists at this time");
-				const hits = (op.match ?? []).map(find);
-				const id = generateUUID();
-				bookmarks.push({ id, time, note: op.text, duration: op.end === undefined ? undefined : roundMediaTime({ time: Math.max(0, secs(op.end) - time) }), elementIds: hits.map((hit) => hit.element.id), author: "agent", resolved: false, createdAt: new Date().toISOString() });
-				setRootBookmarks(bookmarks);
-				result.id = id;
-				return;
-			}
-			case "reply-note": {
-				const { scene, index } = findNote(op);
-				const bookmarks = [...scene.bookmarks];
-				result.id = op.id;
-				if (typeof op.text !== "string" || !op.text.trim()) throw new Error("invalid note or reply");
-				assertNoteNotStale({ base, now, sceneId: scene.id, noteId: op.id });
-				const reply = { id: generateUUID(), text: op.text, author: "agent" as const, createdAt: new Date().toISOString() };
-				bookmarks[index] = { ...bookmarks[index], replies: [...(bookmarks[index].replies ?? []), reply] };
-				replace({ ...scene, bookmarks });
-				result.replyId = reply.id;
-				return;
-			}
-			case "resolve-note": {
-				const { scene, index } = findNote(op);
-				const bookmarks = [...scene.bookmarks];
-				result.id = op.id;
-				// Not a note the user reopened (or changed) since basedOn.
-				assertNoteNotStale({ base, now, sceneId: scene.id, noteId: op.id });
-				bookmarks[index] = { ...bookmarks[index], resolved: true };
-				replace({ ...scene, bookmarks });
-				return;
-			}
-			case "delete-note": {
-				const { scene, index } = findNote(op);
-				const note = scene.bookmarks[index];
-				result.id = op.id;
-				// Only a note the agent wrote and the person has not answered: the person's notes and replies stay.
-				if (note.author !== "agent" || note.replies?.some((reply) => reply.author !== "agent")) {
-					throw new Error("only a note the agent wrote, without the person's replies, can be deleted");
-				}
-				assertNoteNotStale({ base, now, sceneId: scene.id, noteId: op.id });
-				replace({ ...scene, bookmarks: scene.bookmarks.filter((_, i) => i !== index) });
-				return;
-			}
+			case "motion":
+				return motionOp(ctx, op, result);
+			case "replace-media":
+				return replaceMediaOp(ctx, op, result);
+			case "delete":
+				return deleteOp(ctx, op, result);
+			case "group":
+				return groupOp(ctx, op, result);
+			case "ungroup":
+				return ungroupOp(ctx, op, result);
+			case "note":
+				return noteOp(ctx, op, result);
+			case "reply-note":
+				return replyNoteOp(ctx, op, result);
+			case "resolve-note":
+				return resolveNoteOp(ctx, op, result);
+			case "delete-note":
+				return deleteNoteOp(ctx, op, result);
 			default:
 				throw new Error(`unknown op: ${(op as { op?: unknown })?.op}`);
 		}
