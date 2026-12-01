@@ -7,7 +7,7 @@ import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
 import { handleCli } from "./cli-api";
 import { CLEAN_TAKES_LOUDNESS, CLEAN_TAKES_PEAK, readCleanTakesPlan, renderVerifyAudio, type Scan, type VerifyWords } from "./clean-takes-server";
-import { type CleanLine, DEFAULT_CLEAN_TAKES_OPTIONS, EDGE_FADE, planCleanTakes, SPLICE_FADE, unwordedSpeech, VERIFY_GAP, verifyLayout, verifyLine } from "./clean-takes";
+import { type CleanLine, DEFAULT_CLEAN_TAKES_OPTIONS, EDGE_FADE, planCleanTakes, SPLICE_FADE, splitUnheard, unwordedSpeech, VERIFY_CONTEXT, VERIFY_GAP, verifyLayout, verifyLine } from "./clean-takes";
 import { mapPhrases, type TranscriptClip } from "./packed-transcript";
 import { scriptLines } from "./script-lines";
 
@@ -121,6 +121,10 @@ describe("hearing the clean lines again", () => {
 			.toEqual({ said: "8 hari kemudian, tanggal 27, satu project fans udah dicapai.", differ: [{ kept: "proyek", heard: "project" }, { kept: "dicap", heard: "dicapai" }] });
 	});
 
+	test("a kept word not heard is clipped by the cut only when the audio around the piece has it", () => {
+		expect(splitUnheard(["kok", "lima"], heard("kenapa Microsoft kok"))).toEqual({ cut: ["kok"], unclear: ["lima"] });
+	});
+
 	test("lays the lines with pieces back to back, a gap apart", () => {
 		const line = (code: string, ...lengths: number[]): CleanLine => ({ code, text: code, status: "clean", takes: 1,
 			spans: lengths.map((length) => ({ clip: "c", mediaId: "m", media: "m", sourceStart: 1, sourceEnd: 1 + length })) });
@@ -198,6 +202,8 @@ describe("clean-takes on a saved project", () => {
 			const again = await (await call({ projectId: "demo" })).json();
 			expect(again.ops[0]).toEqual({ op: "delete", match: { agentId: "clean-A01" } });
 			expect(again.ops.filter((op: { op: string }) => op.op === "delete")).toHaveLength(1);
+			// The piece it replaces is no take: the same readings, from the take itself.
+			expect(again.lineDetails[0]).toMatchObject({ takes: 2, spans: [{ clip: take.id }] });
 			// Without captions, and refused options.
 			const plain = await (await call({ projectId: "demo", captions: "0", track: "VO clean" })).json();
 			expect(plain.ops.filter((op: { op: string }) => op.op === "add").every((op: { track: { name: string } }) => op.track.name === "VO clean")).toBe(true);
@@ -251,9 +257,27 @@ describe("clean-takes on a saved project", () => {
 				{ code: "A01", reasons: ["heard twice: semua"] },
 				{ code: "A02", reasons: ["heard words the plan does not keep: oke (a leftover or a comment?)", "heard a filler: eh"] },
 			]);
+			// Kept words not heard are heard once more with the audio around the pieces: the cut clips
+			// "datang" (heard there), while "kedua" is not heard there either.
+			const misses: VerifyWords = async (lines) => {
+				asked.push(lines);
+				const second = lines[0].reduce((sum, piece) => sum + piece.end - piece.start, 0) + VERIFY_GAP;
+				const at = (offset: number, text: string) => text.split(" ").map((word, index) => ({ text: word, start: offset + index * 0.3, end: offset + index * 0.3 + 0.25 }));
+				return { words: [...at(0.05, asked.length === 2 ? "halo semua selamat" : "halo semua selamat datang"), ...at(second, "ini baris")], model: "test-model" };
+			};
+			const missed = await readCleanTakesPlan("heard", workspace, { verify: true, loudness: null }, AbortSignal.timeout(10_000), { scan: null, verifyWords: misses });
+			expect(asked).toHaveLength(3);
+			// Wider by VERIFY_CONTEXT on both sides, never before the start or after the end of the recording.
+			const spans = missed.lineDetails.map((line) => line.spans[0]);
+			expect(asked[2].map(([piece]) => [piece.start, piece.end])).toEqual(spans.map((span) => [round(Math.max(0, span.sourceStart - VERIFY_CONTEXT)), round(Math.min(10, span.sourceEnd + VERIFY_CONTEXT))]));
+			expect(missed.lineDetails.map((line) => line.heard)).toEqual([
+				{ said: "halo semua selamat", missing: ["datang"] },
+				{ said: "ini baris", unclear: ["kedua"] },
+			]);
+			expect(missed.check).toEqual([{ code: "A01", reasons: ["the cut clips: datang (heard with the audio around it, not in the cut)"] }]);
 			// Not asked: nothing is sent.
 			const plain = await read(false);
-			expect(asked).toHaveLength(1);
+			expect(asked).toHaveLength(3);
 			expect(plain.lineDetails.every((line) => !line.heard)).toBe(true);
 			expect(plain).not.toHaveProperty("verified");
 		} finally {
