@@ -1,7 +1,8 @@
 "use client";
 
-import { forwardRef, useCallback } from "react";
-import { useSelectionContext } from "@/selection/context";
+import { forwardRef, useCallback, useSyncExternalStore } from "react";
+import { useSelectionItemContext } from "@/selection/context";
+import { ITEM_HIGHLIGHTED, ITEM_SELECTED, ITEM_TAB_STOP } from "@/selection/item-store";
 import { SELECTABLE_ITEM_ATTRIBUTE } from "@/selection/attributes";
 import type { SelectableItemProps } from "@/selection/types";
 import { cn } from "@/utils/ui";
@@ -39,22 +40,20 @@ export const SelectableItem = forwardRef<HTMLDivElement, SelectableItemProps>(
 		forwardedRef,
 	) {
 		const {
-			highlightedId,
-			isBoxSelecting,
-			isSelected,
+			store,
 			handleItemClick,
 			handleItemMouseDown,
 			registerItem,
-			tabStopId,
 			setActiveId,
 			handleItemNavigation,
 			clearSelection,
-		} = useSelectionContext();
-		const isItemSelected = isSelected(id);
-		const isItemHighlighted = highlightedId === id;
+		} = useSelectionItemContext();
+		// Only this item's own state: a click elsewhere in the list does not draw it again.
+		const flags = useSyncExternalStore(store.subscribe, () => store.flagsOf(id), () => store.flagsOf(id));
+		const isItemSelected = (flags & ITEM_SELECTED) !== 0;
+		const isItemHighlighted = (flags & ITEM_HIGHLIGHTED) !== 0;
 		const stateClassName = cn(
 			"relative",
-			isBoxSelecting && "pointer-events-none",
 			isItemSelected && "ring-1 ring-primary rounded-sm bg-primary/10",
 			isItemHighlighted &&
 				(isItemSelected
@@ -77,7 +76,7 @@ export const SelectableItem = forwardRef<HTMLDivElement, SelectableItemProps>(
 				{...{ [SELECTABLE_ITEM_ATTRIBUTE]: "true" }}
 				role="option"
 				aria-selected={isItemSelected}
-				tabIndex={tabIndex ?? (tabStopId === id ? 0 : -1)}
+				tabIndex={tabIndex ?? (flags & ITEM_TAB_STOP ? 0 : -1)}
 				onFocus={(event) => {
 					if (event.target === event.currentTarget) setActiveId(id);
 				}}

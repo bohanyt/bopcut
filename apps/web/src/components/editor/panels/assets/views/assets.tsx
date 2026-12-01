@@ -47,6 +47,7 @@ import {
 	SelectableItem,
 	SelectableSurface,
 	useSelection,
+	useSelectionPinnedIds,
 	useSelectionScope,
 } from "@/selection";
 import { buildElementFromMedia } from "@/timeline/element-utils";
@@ -58,6 +59,7 @@ import {
 } from "@/components/editor/panels/assets/assets-panel-store";
 import { MASKABLE_ELEMENT_TYPES } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
+import { WINDOW_FROM, useWindowedItems } from "@/components/editor/panels/assets/views/windowing";
 import { cn } from "@/utils/ui";
 import {
 	CloudUploadIcon,
@@ -341,6 +343,18 @@ function MediaItemWithContextMenu({
 		ids: string[];
 	}) => void;
 }) {
+	return (
+		<ContextMenu>
+			<ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+			<ContextMenuContent>
+				<MediaItemMenu item={item} onRemove={onRemove} />
+			</ContextMenuContent>
+		</ContextMenu>
+	);
+}
+
+/** The menu's items, drawn only while it is open: only then does the item read the selection. */
+function MediaItemMenu({ item, onRemove }: { item: MediaAsset; onRemove: RemoveMedia }) {
 	const { t } = useI18n();
 	const { isSelected, selectedIds } = useSelection();
 	const idsToDelete = isSelected(item.id) ? selectedIds : [item.id];
@@ -348,21 +362,18 @@ function MediaItemWithContextMenu({
 		idsToDelete.length > 1 ? t("assets.deleteItems", { count: idsToDelete.length }) : t("common.delete");
 
 	return (
-		<ContextMenu>
-			<ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-			<ContextMenuContent>
-				<GetWordsItem ids={idsToDelete} />
-				{idsToDelete.length === 1 && <ReplaceFileItem item={item} />}
-				<ContextMenuItem
-					variant="destructive"
-					onClick={(event: React.MouseEvent<HTMLDivElement>) =>
-						onRemove({ event, ids: idsToDelete })
-					}
-				>
-					{deleteLabel}
-				</ContextMenuItem>
-			</ContextMenuContent>
-		</ContextMenu>
+		<>
+			<GetWordsItem ids={idsToDelete} />
+			{idsToDelete.length === 1 && <ReplaceFileItem item={item} />}
+			<ContextMenuItem
+				variant="destructive"
+				onClick={(event: React.MouseEvent<HTMLDivElement>) =>
+					onRemove({ event, ids: idsToDelete })
+				}
+			>
+				{deleteLabel}
+			</ContextMenuItem>
+		</>
 	);
 }
 
@@ -418,6 +429,7 @@ const MediaItemList = memo(function MediaItemList({
 	onRemove: RemoveMedia;
 }) {
 	const isGrid = mode === "grid";
+	if (items.length >= WINDOW_FROM) return <WindowedMediaItems items={items} isGrid={isGrid} onRemove={onRemove} />;
 
 	return (
 		<div
@@ -433,14 +445,57 @@ const MediaItemList = memo(function MediaItemList({
 	);
 });
 
-const MediaListItem = memo(function MediaListItem({ item, isGrid, onRemove }: {
+/**
+ * A long bin draws only the rows on screen (and a few around them), each item placed where the grid or
+ * list would put it. The Tab stop and a highlighted item stay drawn, so focus and "show in bin" work
+ * when they are scrolled away.
+ */
+function WindowedMediaItems({ items, isGrid, onRemove }: { items: MediaAsset[]; isGrid: boolean; onRemove: RemoveMedia }) {
+	// Same sizes as the full grid (7rem items, gap-4) and list (gap-1.5).
+	const { listRef, columns, rowHeight, first, last, itemWidth, gap } = useWindowedItems({
+		count: items.length, itemWidthRem: isGrid ? 7 : undefined, gapRem: isGrid ? 1 : 0.375,
+	});
+	const pinned = useSelectionPinnedIds();
+	const shown: number[] = [];
+	for (let i = first * columns; i < Math.min(items.length, (last + 1) * columns); i++) shown.push(i);
+	for (const id of pinned) {
+		const index = items.findIndex((item) => item.id === id);
+		if (index >= 0 && !shown.includes(index)) shown.push(index);
+	}
+	shown.sort((a, b) => a - b);
+	const rows = Math.ceil(items.length / columns);
+
+	return (
+		<div ref={listRef} className="relative" style={{ height: Math.max(0, rows * rowHeight - gap) }}>
+			{shown.map((index) => {
+				const item = items[index];
+				const row = Math.floor(index / columns);
+				return (
+					<div
+						key={item.id}
+						data-window-item
+						className="absolute"
+						style={{ top: row * rowHeight, ...(isGrid ? { left: (index % columns) * (itemWidth + gap), width: itemWidth } : { left: 0, right: 0 }) }}
+					>
+						<MediaListItem item={item} isGrid={isGrid} onRemove={onRemove} position={index + 1} setSize={items.length} />
+					</div>
+				);
+			})}
+		</div>
+	);
+}
+
+const MediaListItem = memo(function MediaListItem({ item, isGrid, onRemove, position, setSize }: {
 	item: MediaAsset;
 	isGrid: boolean;
 	onRemove: RemoveMedia;
+	/** In a windowed list: the item's place in the whole list, for screen readers. */
+	position?: number;
+	setSize?: number;
 }) {
 	return (
 		<MediaItemWithContextMenu item={item} onRemove={onRemove}>
-			<SelectableItem className={cn(!isGrid && "w-full")} id={item.id}>
+			<SelectableItem className={cn(!isGrid && "w-full")} id={item.id} aria-posinset={position} aria-setsize={setSize}>
 				<MediaAssetDraggable
 					item={item}
 					preview={
