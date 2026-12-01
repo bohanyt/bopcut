@@ -13,7 +13,7 @@ import { buildGraphicElement } from "@/timeline/element-utils";
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { type MediaTime, TICKS_PER_SECOND, roundMediaTime } from "@/wasm";
 import { getGraphicDefinition } from "@/graphics";
-import { getFrameTime } from "@/timeline/bookmarks";
+import { getFrameTime } from "@/timeline/bookmarks/utils";
 import { buildCompoundFromElements, isCompoundElement, relocateVisualCompounds, sceneHasVisualContent, syncCompoundDurations, ungroupCompoundElement } from "@/timeline/compound";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import type { FrameRate } from "opencut-wasm";

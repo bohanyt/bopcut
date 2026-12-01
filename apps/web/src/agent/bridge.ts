@@ -24,12 +24,13 @@ import { parseSourceWords, type SourceWord } from "@/media/words";
 import { toast } from "sonner";
 import { isFramesWorkPending, pollFrames } from "./frames";
 import { startAgentWake } from "./wake-client";
-import { isSyncStreamOpen } from "@/sync/sync-client";
+import { isSyncStreamOpen, syncSeqOf } from "@/sync/sync-client";
 import { useOpenTabs } from "./open-tabs";
 import { snapshotNotes } from "./notes";
 import { loadIcon } from "@/stickers/providers/iconify";
 import { createEditLogger, type EditSnapshot } from "./edit-log";
-import { type AgentElement, type LoadedMedia, assetKey, existingAgentMedia, loadAgentAsset } from "./elements";
+import { type AgentElement, type LoadedMedia, assetKey } from "./elements";
+import { existingAgentMedia, loadAgentAsset } from "./asset-loading";
 import { walkAgentElements } from "./compound-content";
 import { type Draft, type DraftOp, computeAgentDraft } from "./draft";
 import { AgentDraftCommand } from "./draft-command";
@@ -145,6 +146,9 @@ export function agentSnapshot() {
 		projectMode: project.metadata.mode ?? null,
 		// ready = media loaded and nothing left to save; savedAt = last write of project.json; syncedAt = this snapshot.
 		ready, mediaLoaded, mediaCount: editor.media.getAssets().length, missingMedia, pendingSave, saveError, savedAt, syncedAt: nextSnapshotTime(),
+		// The live-sync event this timeline is (null without live sync): with nothing left to save, the server
+		// can apply a draft based on this snapshot once no tab has the project open.
+		seq: syncSeqOf(project.metadata.id),
 		canvas: project.settings.canvasSize, fps: project.settings.fps,
 		note: "Times are in seconds. transform.positionX/Y = pixels from the canvas center. Overlay index 0 = topmost. Inside compounds, start/end are relative to the compound's content; visible = intervals in the root timeline.",
 		sceneId: scene.id, activeSceneId: active.id,

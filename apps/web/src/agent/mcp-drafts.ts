@@ -22,6 +22,11 @@ export type DraftContext = {
 	waitMs: number;
 	/** Opens the project in the hidden editor when no tab has it open; null leaves the draft waiting for a tab. */
 	openHidden?: ((projectId: string) => Promise<HiddenEditorState>) | null;
+	/**
+	 * With no tab open, applies the waiting draft on the server when it can (agent/server-draft.ts) and
+	 * answers its result; null when the draft is for the hidden editor.
+	 */
+	applyOnServer?: ((projectId: string, rev: string) => Promise<Record<string, unknown> | null>) | null;
 };
 type Outcome = { value: Record<string, unknown>; isError?: boolean };
 type Replaced = { rev: string; projectId: string | null };
@@ -115,6 +120,7 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 	const extra = replaced ? { replacedDraft: replaced } : {};
 	let open: boolean | undefined;
 	let hidden: HiddenEditorState | undefined;
+	let triedServer = false;
 	let missing = false;
 	for (;;) {
 		const result = await readWorkspaceJson(context.workspace, "draft-result.json");
@@ -129,6 +135,15 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 			if (pending.projectId !== projectId) throw new Error(`Draft ${rev} belongs to project ${String(pending.projectId)}.`);
 			missing = false;
 			open ??= await context.editorOpen(projectId);
+			// No tab: a draft the server can apply by itself needs no hidden editor.
+			if (!open && !hidden && !triedServer && context.applyOnServer) {
+				triedServer = true;
+				const result = await context.applyOnServer(projectId, rev).catch((error) => {
+					console.error("[agent] Could not apply the draft on the server:", error);
+					return null;
+				});
+				if (result) return answered(rev, projectId, result, extra);
+			}
 			if (!open && !hidden && context.openHidden) {
 				hidden = await context.openHidden(projectId).catch((error) => {
 					console.error("[agent] Could not open the hidden editor:", error);
@@ -154,7 +169,9 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 function answered(rev: string, projectId: string, result: Record<string, unknown>, extra: Args): Outcome {
 	const applied = result.applied === true;
 	const saved = result.saved === true;
-	const message = applied
+	const message = applied && result.appliedOn === "server"
+		? `Draft ${rev} applied by the server (no editor tab had the project open) and saved; a new snapshot is in get_status.`
+		: applied
 		? `Draft ${rev} applied as one Undo step${saved ? " and was saved" : `; the project is not saved yet${result.saveError ? `: ${String(result.saveError)}` : ""}`}.`
 		: `Draft ${rev} was not applied${result.error ? `: ${String(result.error)}` : ""}.${result.stale ? " Read get_status again and send a new draft." : ""}`;
 	return { value: { rev, projectId, answered: true, applied, message, ...extra, result }, isError: !applied };

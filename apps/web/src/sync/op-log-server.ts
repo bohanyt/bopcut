@@ -263,6 +263,11 @@ function currentValue(scenes: TScene[], op: TimelineOp): unknown {
 	return op.field.startsWith("params.") ? (element.params as Record<string, unknown> | undefined)?.[op.field.slice(7)] : element[op.field];
 }
 
+/** The stored timeline as it was after event `seq`, while that is still remembered (the last events), else null. */
+export async function syncScenesAt(id: string, seq: number): Promise<TScene[] | null> {
+	return withProjectLock(id, async () => (await load(id))?.state.history.get(seq) ?? null);
+}
+
 /** The stored timeline and the number of its last event, for an agent that writes ops based on it. */
 export async function syncSnapshot(id: string): Promise<{ seq: number; scenes: TScene[] } | null> {
 	return withProjectLock(id, async () => {

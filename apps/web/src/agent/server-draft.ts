@@ -1,0 +1,184 @@
+// Drafts for a project no editor tab has open, applied by the server instead of a hidden editor (with live
+// sync on). Only drafts a timeline takes without a browser: moves, deletes, cuts, settings, clips of media
+// already in the project, text, transitions, animations and notes. The draft engine runs on the stored
+// timeline, with the stale checks of the snapshot the draft is based on; its change goes in as the agent's
+// ops, so the person's edits stay theirs; and a new snapshot is written, so the agent's next draft can be
+// based on it. Imports of new files, icons, caption presets, words, freeze frames, evidence, split layouts
+// and compound clips still open the hidden editor. With a tab open the tab applies drafts (one Undo step).
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { parseSourceWords } from "@/media/words";
+import { diffScenes } from "@/sync/ops";
+import { liveSyncEnabled, postOps, syncScenesAt, syncSnapshot } from "@/sync/op-log-server";
+import type { TScene } from "@/timeline";
+import { getRootScene } from "./scene-graph";
+import { atomicWrite } from "@/services/storage/server/files";
+import { type BannedMedia, bannedMediaOf } from "./asset-facts-server";
+import { walkAgentElements } from "./compound-content";
+import { computeAgentDraft, type DraftOp } from "./draft";
+import { consumeAppliedDraft } from "./draft-store";
+import type { AgentElement, LoadedMedia } from "./elements";
+import { nextSnapshotTime } from "./history";
+import { fileInside } from "./inside";
+import { snapshotNotes } from "./notes";
+import { buildSceneSnapshot } from "./snapshot";
+import { fieldsMapOf } from "./stale";
+import { readReviewableProject } from "./transcript-view-server";
+
+/** The ops the server applies by itself; any other op in a draft sends it to the hidden editor. */
+const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note"]);
+
+/** The elements an add or replace builds (compound contents included). */
+function elementsOf(op: DraftOp): AgentElement[] {
+	if (op.op === "add") return op.element ? [...walkAgentElements([op.element])] : [];
+	if (op.op === "replace") return op.element && typeof op.element === "object" ? [...walkAgentElements([op.element as AgentElement])] : [];
+	return [];
+}
+
+/**
+ * Whether the server can apply these ops without a browser: only the ops above, and no element that
+ * imports a file, loads an icon or a caption preset, or is a 3D model (those load in the editor).
+ */
+export function serverDraftable(ops: unknown): ops is DraftOp[] {
+	return Array.isArray(ops) && ops.length > 0 && ops.every((op) => {
+		if (!op || typeof op !== "object" || !SERVER_OPS.has(String((op as { op?: unknown }).op))) return false;
+		return elementsOf(op as DraftOp).every((element) => element && typeof element === "object" && element.asset === undefined &&
+			element.icon === undefined && element.model3d === undefined && !(element.caption as { preset?: unknown } | undefined)?.preset);
+	});
+}
+
+type Snapshot = { projectId?: unknown; syncedAt?: unknown; seq?: unknown; pendingSave?: unknown };
+type Draft = { rev: string; projectId: string; label?: string; basedOn?: string; atomic?: boolean; onConflict?: "keep" | "refuse"; ops: DraftOp[] };
+
+const readSnapshot = async (workspace: string, projectId: string): Promise<Snapshot | null> => {
+	const file = await fileInside(workspace, "sync", `${projectId.replace(/[^a-zA-Z0-9-]/g, "")}.json`);
+	if (!file) return null;
+	return fs.readFile(file, "utf8").then((text) => JSON.parse(text) as Snapshot, () => null);
+};
+
+/**
+ * Writes a snapshot of the stored timeline, as an open tab syncs one (with the live-sync event it is),
+ * so `status` reads it and a draft can be based on it. `editor: "server"` says no tab made it.
+ */
+export async function writeServerSnapshot(workspace: string, projectId: string, signal?: AbortSignal) {
+	const stored = await syncSnapshot(projectId);
+	if (!stored) return null;
+	const { project, root, activeSceneId, media } = await readReviewableProject(projectId, signal ?? new AbortController().signal);
+	const scene = root && getRootScene(stored.scenes, root.id);
+	if (!scene) return null;
+	const words = new Map(media.flatMap((asset) => {
+		const parsed = parseSourceWords(asset.words);
+		return parsed ? [[asset.id, parsed] as const] : [];
+	}));
+	const view = buildSceneSnapshot({ scenes: stored.scenes, rootSceneId: scene.id, mediaName: new Map(media.map((asset) => [asset.id, asset.name])), wordsOf: (id) => words.get(id) });
+	const canvas = project.settings.canvasSize;
+	const snapshot = {
+		schema: "opencut-agent-sync-1", projectId, projectName: project.metadata.name, projectMode: project.metadata.mode ?? null,
+		editor: "server", ready: true, mediaLoaded: true, mediaCount: media.length, missingMedia: [], pendingSave: false, saveError: null,
+		savedAt: new Date().toISOString(), syncedAt: nextSnapshotTime(), seq: stored.seq,
+		canvas, fps: project.settings.fps,
+		note: "Times are in seconds. transform.positionX/Y = pixels from the canvas center. Overlay index 0 = topmost. Inside compounds, start/end are relative to the compound's content; visible = intervals in the root timeline.",
+		sceneId: scene.id, activeSceneId: activeSceneId ?? scene.id,
+		notes: snapshotNotes(scene, stored.scenes, canvas, []),
+		tracks: view.tracks, compounds: view.compounds, selection: null,
+	};
+	const text = JSON.stringify(snapshot, null, 1);
+	await atomicWrite(path.join(workspace, "sync", `${projectId.replace(/[^a-zA-Z0-9-]/g, "")}.json`), text);
+	await atomicWrite(path.join(workspace, "project.json"), text);
+	return snapshot;
+}
+
+/** The draft waiting in `draft.json` under `rev`, applied on the server when it can (else null). */
+export async function applyPendingDraftOnServer(workspace: string, projectId: string, rev: string, signal: AbortSignal) {
+	const pending = await fs.readFile(path.join(workspace, "draft.json"), "utf8").then((text) => JSON.parse(text) as Draft, () => null);
+	if (pending?.rev !== rev || pending.projectId !== projectId) return null;
+	return applyDraftOnServer({ workspace, draft: pending, signal });
+}
+
+/**
+ * Applies a draft for a project no tab has open, when the server can (live sync on, ops it takes by
+ * itself): writes `draft-result.json` and a new snapshot, moves the draft out of `draft.json`, and
+ * answers the result. Answers null when the draft is for the hidden editor.
+ */
+export async function applyDraftOnServer({ workspace, draft, signal }: { workspace: string; draft: Draft; signal: AbortSignal }): Promise<Record<string, unknown> | null> {
+	if (!liveSyncEnabled() || !serverDraftable(draft.ops)) return null;
+	const { rev, projectId, ops } = draft;
+	const stored = await syncSnapshot(projectId);
+	if (!stored) return null;
+	const { project, root, media } = await readReviewableProject(projectId, signal);
+	const scene = root && getRootScene(stored.scenes, root.id);
+	if (!scene) return null;
+	const appliedAt = new Date().toISOString();
+	const finish = async (result: Record<string, unknown>) => {
+		const answer = { rev, label: draft.label, appliedAt, projectId, sceneId: scene.id, appliedOn: "server", ...result };
+		await consumeAppliedDraft(workspace, rev);
+		await atomicWrite(path.join(workspace, "draft-result.json"), JSON.stringify(answer, null, 1));
+		return answer;
+	};
+	const notApplied = (error: string, extra: Record<string, unknown> = {}) => finish({
+		ok: false, applied: false, error, ...extra,
+		results: ops.map((op) => ({ op: op.op, ok: false, ...("stale" in extra ? { stale: true, error } : { skipped: true }) })),
+	});
+
+	// The base: the stored timeline at the event the snapshot was (a snapshot with nothing left to save).
+	let base: ReturnType<typeof fieldsMapOf> | undefined;
+	if (draft.basedOn !== undefined) {
+		const snapshot = await readSnapshot(workspace, projectId);
+		const seq = snapshot?.projectId === projectId && snapshot.syncedAt === draft.basedOn && snapshot.pendingSave !== true && typeof snapshot.seq === "number" ? snapshot.seq : null;
+		const scenes = seq === null ? null : await syncScenesAt(projectId, seq);
+		if (!scenes) {
+			// No tab can make a newer snapshot: the server does, so reading it again is enough.
+			await writeServerSnapshot(workspace, projectId, signal);
+			return notApplied("basedOn is not the project's latest snapshot (or it is too old); re-read the snapshot and resend", { stale: true });
+		}
+		base = fieldsMapOf(scenes);
+	}
+
+	// Clips of project media: the media as the editor would load it (from its stored details).
+	const assets = new Map(media.map((asset) => [asset.id, asset]));
+	const loaded = new Map<AgentElement, LoadedMedia>();
+	for (const op of ops) {
+		for (const element of elementsOf(op)) {
+			if (element.mediaId === undefined) continue;
+			const asset = typeof element.mediaId === "string" ? assets.get(element.mediaId) : undefined;
+			if (!asset || (asset.type !== "video" && asset.type !== "audio" && asset.type !== "image")) {
+				return notApplied(`Media not in project: ${String(element.mediaId)}; nothing was applied`);
+			}
+			const words = parseSourceWords(asset.words);
+			loaded.set(element, { id: asset.id, type: asset.type, width: asset.width, height: asset.height, duration: asset.duration, ...(words ? { words } : {}) });
+		}
+	}
+	const banned: BannedMedia = await bannedMediaOf({ workspace, projectId }).catch(() => ({}));
+	const before: TScene[] = stored.scenes;
+	const outcome = computeAgentDraft({
+		scenes: before, rootSceneId: scene.id, ops, mediaFor: (element) => loaded.get(element),
+		atomic: draft.atomic === true, onConflict: draft.onConflict, base,
+		sizeOf: (id) => {
+			const asset = assets.get(id);
+			return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
+		},
+		// A freshly opened editor has ripple off: so does the server.
+		canvas: project.settings.canvasSize, fps: project.settings.fps, ripple: false,
+		wordsOf: (id) => parseSourceWords(assets.get(id)?.words) ?? undefined,
+		bannedOf: (id) => banned[id],
+	});
+	let error: string | null = outcome.applied ? null : "an op of this atomic draft failed; nothing was applied";
+	const stale = outcome.results.some((result) => result?.stale === true);
+	if (!error && outcome.results.length > 0 && !outcome.results.some((result) => result?.ok)) {
+		error = stale ? "every op was stale; nothing was applied (re-read the snapshot and resend)" : "no op could be applied; nothing was applied";
+	}
+	if (error) return finish({ ok: false, applied: false, ...(stale && { stale: true }), error, results: outcome.results });
+
+	// The change goes in as the agent's ops, with the same guard as apply_ops (the person's fields stay theirs).
+	const change = diffScenes(before, outcome.scenes);
+	const posted = change.length ? await postOps(projectId, { tab: `draft-${rev}`.slice(0, 64), ops: change, actor: "agent" }) : { seq: stored.seq, refused: [] };
+	if (!posted) return notApplied("the project is gone");
+	if (posted.refused.length === change.length && change.length) {
+		return finish({ ok: false, applied: false, error: "the timeline changed while the draft applied; nothing was applied (re-read the snapshot and resend)", stale: true, results: outcome.results });
+	}
+	await writeServerSnapshot(workspace, projectId, signal);
+	return finish({
+		ok: true, applied: true, saved: true, savedAt: new Date().toISOString(), seq: posted.seq,
+		...(posted.refused.length && { refused: posted.refused }), results: outcome.results,
+	});
+}
