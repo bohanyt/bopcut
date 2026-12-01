@@ -42,6 +42,8 @@ export const id = {
 	"editor.previewRight": "Preview di kanan",
 	"editor.recoveringGraphics": "Memulihkan grafis…",
 	"editor.reload": "Muat ulang",
+	"editor.phone.assets": "Aset",
+	"editor.phone.properties": "Properti",
 	"editor.resizePreview": "Ubah lebar kolom preview",
 	"editor.resizeAssets": "Ubah ukuran panel aset",
 	"editor.resizeProperties": "Ubah ukuran panel properti",

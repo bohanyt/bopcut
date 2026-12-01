@@ -1,6 +1,6 @@
 import { useContainerSize } from "@/hooks/use-container-size";
 import { timelineTimeToSnappedPixels } from "@/timeline";
-import { TIMELINE_TRACK_LABELS_COLUMN_WIDTH_PX } from "@/timeline/components/layout";
+import { trackLabelsColumnWidth } from "@/timeline/components/layout";
 import { useScrollPosition } from "./use-scroll-position";
 interface UseSnapIndicatorPositionParams {
 	snapPoint: { time: number } | null;
@@ -31,7 +31,7 @@ export function useSnapIndicatorPosition({
 		zoomLevel,
 	});
 	const leftPosition =
-		TIMELINE_TRACK_LABELS_COLUMN_WIDTH_PX + timelinePosition - scrollLeft;
+		trackLabelsColumnWidth() + timelinePosition - scrollLeft;
 
 	return {
 		leftPosition,

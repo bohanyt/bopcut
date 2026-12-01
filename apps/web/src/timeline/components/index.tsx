@@ -49,7 +49,7 @@ import {
 	TIMELINE_SCROLLBAR_SIZE_PX,
 	TIMELINE_CONTENT_TOP_PADDING_PX,
 	TIMELINE_TRACK_GAP_PX,
-	TIMELINE_TRACK_LABELS_COLUMN_WIDTH_PX,
+	trackLabelsColumnWidth,
 	KEYFRAME_LANE_HEIGHT_PX,
 } from "./layout";
 import { useElementDragView, useElementInteraction } from "@/timeline/hooks/element/use-element-interaction";
@@ -702,7 +702,7 @@ function TrackLabelsPanel({
 	return (
 		<div
 			className="flex shrink-0 flex-col border-r"
-			style={{ width: `${TIMELINE_TRACK_LABELS_COLUMN_WIDTH_PX}px` }}
+			style={{ width: `${trackLabelsColumnWidth()}px` }}
 		>
 			<div
 				className="shrink-0"
@@ -1102,7 +1102,8 @@ export function TrackToggleIcon({
 			title={title}
 			className={cn(
 				"relative flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm outline-none before:absolute before:-inset-1 before:content-[''] focus-visible:ring-2 focus-visible:ring-ring",
-				quietWhenOn && !isOff && "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100",
+				// No hover on a touch screen: a quiet toggle leaves its room to the name (the track's menu has it).
+				quietWhenOn && !isOff && "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:hidden",
 			)}
 			onClick={onClick}
 		>
