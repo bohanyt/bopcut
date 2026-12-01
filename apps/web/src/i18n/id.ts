@@ -1165,6 +1165,7 @@ export const id = {
 	"storage.soundCopyFailed": "Suara tersimpan gagal disalin. Data masih ada di browser. Muat ulang untuk mencoba lagi.",
 	"storage.projectsCopied": "{count} proyek dari browser disalin ke penyimpanan.",
 	"storage.projectsCopyFailed": "{count} proyek dari browser gagal disalin. Data masih ada di browser. Muat ulang untuk mencoba lagi.",
+	"storage.projectsCannotCopy": "{count} proyek dari browser tidak bisa disalin oleh versi bopcut ini (dibuat dengan versi lebih baru, rusak, atau medianya hilang). Proyeknya tetap ada di browser dan dicoba lagi setelah update.",
 	"projects.saveNewFailed": "Proyek baru gagal disimpan",
 	"projects.deleteManyFailed": "{count} proyek gagal dihapus",
 	"projects.renameUnsaved": "Nama proyek diubah, tetapi belum tersimpan",
