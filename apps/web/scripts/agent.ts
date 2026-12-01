@@ -1,4 +1,5 @@
 import { parseArgs as parse } from "node:util";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { DraftThresholds } from "../src/agent/draft-check";
 import type { PictureOptions } from "../src/agent/draft-check-pictures";
@@ -12,7 +13,7 @@ import { captionLanguage, getTranscript, type TranscriptRequest } from "../src/r
 import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "voice", "silence-plan", "clean-takes", "assemble"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "voice", "silence-plan", "clean-takes", "read-timeline", "apply-ops", "read-changes", "assemble"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
@@ -57,6 +58,9 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 				"keep-lead": { type: "boolean" }, tail: { type: "boolean" }, "ignore-media": { type: "string" },
 				// The answer is always JSON; the flag is accepted like on the commands that also print text.
 				json: { type: "boolean" } }),
+			...(command === "read-timeline" && { "scene-id": { type: "string" }, "track-ids": { type: "string" }, "element-ids": { type: "string" }, json: { type: "boolean" } }),
+			...(command === "apply-ops" && { file: { type: "string" }, force: { type: "boolean" }, json: { type: "boolean" } }),
+			...(command === "read-changes" && { after: { type: "string" }, json: { type: "boolean" } }),
 			...(command === "clean-takes" && { gap: { type: "string" }, track: { type: "string" }, media: { type: "string" }, "no-captions": { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "narration-plan" && { clip: { type: "string" }, "new-media": { type: "string" },
 				json: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, all: { type: "boolean" } }),
@@ -170,6 +174,31 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	if (command === "silence-plan" && !projectId) {
 		throw new Error("Use silence-plan --project-id ID [--min-gap SECONDS] [--pad SECONDS] [--keep-fillers] [--keep-lead] [--tail] [--ignore-media NAME,...].");
 	}
+	// The timeline's small ops, as over MCP (read_timeline, apply_ops, read_changes): needs live sync on the server.
+	if ((command === "read-timeline" || command === "apply-ops" || command === "read-changes") && !projectId) {
+		throw new Error(`Use ${command} --project-id ID${command === "apply-ops" ? " --file OPS.json [--force]" : command === "read-changes" ? " --after SEQ" : " [--scene-id ID] [--track-ids A,B] [--element-ids A,B]"}.`);
+	}
+	const timelineQuery = command === "read-timeline" ? {
+		...(typeof values["scene-id"] === "string" && { sceneId: values["scene-id"] }),
+		...(typeof values["track-ids"] === "string" && { trackIds: values["track-ids"] }),
+		...(typeof values["element-ids"] === "string" && { elementIds: values["element-ids"] }),
+	} : command === "read-changes" ? (() => {
+		if (typeof values.after !== "string" || !/^\d+$/.test(values.after)) throw new Error("Use read-changes --project-id ID --after SEQ (the seq from read-timeline or apply-ops).");
+		return { after: values.after };
+	})() : undefined;
+	let post: { ops: unknown[]; force: boolean } | undefined;
+	if (command === "apply-ops") {
+		if (typeof values.file !== "string" || !values.file.trim()) throw new Error("Use apply-ops --project-id ID --file OPS.json [--force]: a JSON list of ops, or {ops}.");
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(readFileSync(values.file, "utf8"));
+		} catch (error) {
+			throw new Error(`Could not read the ops in ${values.file}: ${error instanceof Error ? error.message : String(error)}`);
+		}
+		const ops = Array.isArray(parsed) ? parsed : (parsed as { ops?: unknown })?.ops;
+		if (!Array.isArray(ops) || !ops.length) throw new Error("The ops file holds no ops: a JSON list of ops, or {ops}.");
+		post = { ops, force: values.force === true };
+	}
 	if (command === "clean-takes" && !projectId) {
 		throw new Error("Use clean-takes --project-id ID [--gap SECONDS] [--track NAME] [--media NAME,...] [--no-captions].");
 	}
@@ -217,7 +246,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		request = parseFrameInput({ times, elements, noteId: values.note, sceneId: values["scene-id"], width: values.width === undefined ? undefined : Number(values.width), allowMissing });
 	}
 	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "voice">, projectId, timeoutMs, origin: url.origin,
-		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(cleanTakes && { silence: cleanTakes }) }; // both are query parameters
+		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(post && { post }) }; // silence: query parameters
 }
 
 async function transcriptCommand(request: TranscriptRequest, timeoutMs: number) {
@@ -354,6 +383,7 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 		const response = await fetch(target, {
 			signal, redirect: "error",
 			...(request && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ command, request, timeoutMs }) }),
+			...(options.post && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(options.post) }),
 		}).catch(() => {
 			signal.throwIfAborted();
 			throw new Error(`Cannot reach the editor at ${origin}. Start it from apps/web with bunx next dev --turbopack -H 127.0.0.1 -p ${target.port || "80"}, then retry.`);

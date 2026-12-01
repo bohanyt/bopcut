@@ -95,6 +95,26 @@ test("clean-takes needs a project and passes its options to the server", () => {
 	expect(() => parseArgs(["clean-takes"])).toThrow("Use clean-takes --project-id ID");
 });
 
+test("read-timeline, apply-ops and read-changes need a project and pass their options", async () => {
+	expect(parseArgs(["read-timeline", "--project-id", "p", "--element-ids", "a,b"])).toMatchObject({ command: "read-timeline", projectId: "p", silence: { elementIds: "a,b" } });
+	expect(parseArgs(["read-changes", "--project-id", "p", "--after", "12"])).toMatchObject({ command: "read-changes", silence: { after: "12" } });
+	expect(() => parseArgs(["read-changes", "--project-id", "p", "--after", "x"])).toThrow("--after SEQ");
+	const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+	const { tmpdir } = await import("node:os");
+	const dir = await mkdtemp(path.join(tmpdir(), "cli-ops-"));
+	try {
+		const file = path.join(dir, "ops.json");
+		await writeFile(file, JSON.stringify([{ op: "element.set", sceneId: "s", trackId: "t", elementId: "e", field: "name", from: "a", to: "b" }]));
+		expect(parseArgs(["apply-ops", "--project-id", "p", "--file", file, "--force"])).toMatchObject({ command: "apply-ops", post: { force: true, ops: [{ op: "element.set" }] } });
+		await writeFile(file, JSON.stringify({ ops: [] }));
+		expect(() => parseArgs(["apply-ops", "--project-id", "p", "--file", file])).toThrow("holds no ops");
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+	expect(() => parseArgs(["apply-ops", "--project-id", "p"])).toThrow("--file");
+	expect(() => parseArgs(["read-timeline"])).toThrow("Use read-timeline --project-id ID");
+});
+
 test("the CLI rejects deferred commands, unexpected options, and remote addresses", () => {
 	expect(() => parseArgs(["draft"])).toThrow("status|selection|notes");
 	expect(() => parseArgs(["prefs"])).toThrow("status|selection|notes");

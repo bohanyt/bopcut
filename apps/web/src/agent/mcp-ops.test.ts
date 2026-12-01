@@ -89,3 +89,23 @@ describe("MCP tools on timeline ops", () => {
 		expect(await readTimeline({}, "missing")).toMatchObject({ isError: true });
 	});
 });
+
+describe("the same ops from the agent CLI", () => {
+	test("read-timeline, apply-ops and read-changes answer as the MCP tools do", async () => {
+		const { handleCli } = await import("./cli-api");
+		const call = (action: string, query: Record<string, string>, body?: unknown) => handleCli(new Request(
+			`http://127.0.0.1:3100/api/agent/cli/${action}?${new URLSearchParams({ projectId: ID, ...query })}`,
+			body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), action, data);
+		const read = await (await call("read-timeline", { elementIds: "title" })).json();
+		expect(read).toMatchObject({ seq: 0, liveSync: true });
+		expect(JSON.stringify(read.scenes)).toContain('"id":"title"');
+		const applied = await (await call("apply-ops", {}, { ops: [setTitle("params.content", "title", "From the CLI")] })).json();
+		expect(applied).toEqual({ seq: 1, applied: 1, refused: [] });
+		const changes = await (await call("read-changes", { after: "0" })).json();
+		expect(changes.events).toEqual([expect.objectContaining({ seq: 1, tab: "agent" })]);
+		// Errors come back as errors; the wrong method is refused.
+		expect((await call("read-changes", {})).status).toBe(400);
+		expect((await call("apply-ops", {}, { ops: [] })).status).toBe(400);
+		expect((await call("apply-ops", {})).status).toBe(405);
+	});
+});
