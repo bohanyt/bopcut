@@ -1,4 +1,4 @@
-import type { MouseEvent as ReactMouseEvent } from "react";
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { PreviewGesture, TimelineManager } from "@/core/managers/timeline-manager";
 import {
 	buildGroupSnapIndex,
@@ -26,7 +26,7 @@ import { getMouseTimeFromClientX } from "@/timeline/drag-utils";
 import { generateUUID } from "@/utils/id";
 import { finishFocusedField } from "@/utils/browser";
 import { beginTimelineGesture } from "@/timeline/gesture-state";
-import { listenForTimelineMouseDrag } from "./mouse-drag";
+import { listenForTimelineMouseDrag, touchPointerId } from "./mouse-drag";
 import type { SnapIndex, SnapPoint } from "@/timeline/snapping";
 import type {
 	DropTarget,
@@ -401,6 +401,7 @@ export class ElementInteractionController {
 		this.gestureOwner?.cancel();
 	}
 
+	/** A press on a clip: its mouse down, and its pointer down too (a finger or pen drags from there). */
 	onElementMouseDown = ({
 		event,
 		element,
@@ -410,6 +411,7 @@ export class ElementInteractionController {
 		element: TimelineElement;
 		track: TimelineTrack;
 	}): void => {
+		if ("pointerType" in event) return this.onElementPointerDown({ event: event as ReactPointerEvent, element, track });
 		// Right-click must not stopPropagation — ContextMenu needs the bubble.
 		if (event.button === MOUSE_BUTTON_RIGHT) {
 			const ref = { trackId: track.id, elementId: element.id };
@@ -419,8 +421,52 @@ export class ElementInteractionController {
 			return;
 		}
 		if (event.button !== 0) return;
-
+		if (this.touchDown) {
+			// The mouse events the browser sends after a tap: the touch already started the drag or left it.
+			this.touchDown = false;
+			event.stopPropagation();
+			return;
+		}
 		event.stopPropagation();
+		this.beginPending({ event, element, track });
+	};
+
+	/** A finger or pen touched a clip: the mouse events after a tap are left out (`onElementMouseDown`). */
+	private touchDown = false;
+
+	/**
+	 * A pointer down on a clip. A finger or pen on a selected clip starts the same drag a mouse button
+	 * does (a selected clip does not pan the timeline); on another clip it starts nothing, so the finger
+	 * pans the timeline and a tap selects the clip. A mouse goes on with its mouse down. The press is
+	 * not stopped here: a long press still opens the clip's menu.
+	 */
+	private onElementPointerDown({
+		event,
+		element,
+		track,
+	}: {
+		event: ReactPointerEvent;
+		element: TimelineElement;
+		track: TimelineTrack;
+	}): void {
+		const pointerId = touchPointerId(event);
+		this.touchDown = pointerId !== undefined;
+		if (pointerId === undefined || event.button !== 0) return;
+		if (!this.deps.selection.isSelected({ trackId: track.id, elementId: element.id })) return;
+		this.beginPending({ event, element, track, pointerId });
+	}
+
+	private beginPending({
+		event,
+		element,
+		track,
+		pointerId,
+	}: {
+		event: ReactMouseEvent;
+		element: TimelineElement;
+		track: TimelineTrack;
+		pointerId?: number;
+	}): void {
 		finishFocusedField(event.currentTarget);
 		const currentTrack = orderedTracks(this.deps.scene.getTracks()).find((item) => item.id === track.id);
 		const currentElement = currentTrack?.elements.find((item) => item.id === element.id);
@@ -469,9 +515,9 @@ export class ElementInteractionController {
 				selectedElements,
 			},
 		};
-		this.activate();
+		this.activate(pointerId);
 		this.notify();
-	};
+	}
 
 	onElementClick = ({
 		event,
@@ -503,11 +549,12 @@ export class ElementInteractionController {
 		this.deps.selection.clearKeyframeSelection();
 	};
 
-	private activate(): void {
+	private activate(pointerId?: number): void {
 		this.stopListening = listenForTimelineMouseDrag({
 			onMove: this.handleMouseMove,
 			onRelease: this.handleMouseUp,
 			onCancel: () => this.gestureOwner?.cancel(),
+			pointerId,
 		});
 	}
 
