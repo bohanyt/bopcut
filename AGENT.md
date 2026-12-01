@@ -339,6 +339,27 @@ The settings are in the Transform tab of the properties panel. Preview and expor
   {"agent_id":"label", "name":"Label", "text":"Label", "start":0, "duration":3, "track":{"name":"Text", "type":"text"}}]}}}
 ```
 
+**`replace-media`: a new file, the same clips.** Use it when a file was rendered again or a better take is found. Never overwrite a stored media file in the data folder: its thumbnails, waveforms and cached frames would stay old.
+
+```json
+{"op":"replace-media", "mediaId":"<the old file's media id>", "asset":{"path":"renders/logo-v2.glb", "type":"model", "name":"Logo v2"}}
+```
+
+- **Which clips.** `mediaId` replaces the file in every clip that shows it, in every scene under the draft's root, compound content included. `match` replaces it in one clip.
+- **The new file.** `asset` loads it like an add's asset. `toMediaId` uses a file already in the project.
+- **What each clip keeps:** its place, length, trim, speed, keyframes, effects, settings and agentId.
+- **How the trim fits the new file.**
+  - If the new file is long enough, the same part of it plays.
+  - If the trim no longer fits, it moves back and the clip keeps its length.
+  - If the new file is shorter than the clip, the clip gets shorter (its start stays, no ripple).
+  - Images and 3D models have no length, so only the file changes.
+- **Kinds that fit:** a video clip takes a video, an audio clip an audio or video file, and an image clip an image or 3D model.
+- **Refusals.** The op fails if any clip showing the file is locked, or if no clip shows it.
+- **The old file stays in the media bin.**
+- **The result:** `mediaId` (the new file), `from` (the old one), `elements` (the clips' addresses) and `fits`. `fits` has one entry per element: `kept`, `moved-trim` or `shortened`.
+
+In the editor: right-click a clip and choose **Replace media** (that clip only), or right-click a file in the media bin and choose **Replace file** (every clip showing it). Either way it is one Undo step.
+
 **Keyframes in `set`.** `{op:"set", match, keyframes:[{path, time, value, interpolation?, easing?}], keyframesMode?:"merge"|"replace"}`. `time` is in seconds relative to the element (clamped to its span, after any `start`/`duration` change in the same op); `interpolation` (`linear` default, `hold`, `bezier`) is the segment that starts at that key. `easing` shapes the curve from that key to the next key of its path, as a graph editor curve the person can still change:
 - names: `linear`, `ease`, `ease-in`, `ease-out`, `ease-in-out`, `out-back` (overshoots, then settles);
 - or `[x1, y1, x2, y2]` of a CSS `cubic-bezier`, x within 0..1 and y free (beyond 0..1 for an overshoot), so a design's own cubic curves carry over exactly.

@@ -40,7 +40,8 @@ import { useVisibleThumbnail } from "@/media/use-visible-thumbnail";
 import { useFileUpload } from "@/media/use-file-upload";
 import { invokeAction } from "@/actions";
 import { isModelFile } from "@/media/media-utils";
-import type { MediaImportSession } from "@/core/managers/media-manager";
+import { mediaIdsInScenes, type MediaImportSession } from "@/core/managers/media-manager";
+import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { showMediaUploadToast } from "@/media/upload-toast";
 import {
 	SelectableItem,
@@ -351,6 +352,7 @@ function MediaItemWithContextMenu({
 			<ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
 			<ContextMenuContent>
 				<GetWordsItem ids={idsToDelete} />
+				{idsToDelete.length === 1 && <ReplaceFileItem item={item} />}
 				<ContextMenuItem
 					variant="destructive"
 					onClick={(event: React.MouseEvent<HTMLDivElement>) =>
@@ -381,6 +383,21 @@ function GetWordsItem({ ids }: { ids: string[] }) {
 	return (
 		<ContextMenuItem data-get-words disabled={!targets.length} onClick={() => getMediaWords(editor, targets)}>
 			{!targets.length ? t("assets.gettingWords") : targets.length > 1 ? t("assets.getWordsCount", { count: targets.length }) : t("assets.getWords")}
+		</ContextMenuItem>
+	);
+}
+
+/**
+ * "Replace file": every clip using this file shows a file the person picks instead, keeping its place,
+ * length, trim, keyframes and effects. Only for a file the timeline uses. Rendered while the menu is open.
+ */
+function ReplaceFileItem({ item }: { item: MediaAsset }) {
+	const { t } = useI18n();
+	const editor = useEditor();
+	if (!mediaIdsInScenes(editor.scenes.getScenes()).has(item.id)) return null;
+	return (
+		<ContextMenuItem data-replace-file onClick={() => pickReplacementMedia({ editor, fromId: item.id, kind: item.type })}>
+			{t("assets.replaceFile")}
 		</ContextMenuItem>
 	);
 }

@@ -64,6 +64,7 @@ import type {
 	CompoundElement,
 } from "@/timeline";
 import { mediaSupportsAudio } from "@/media/media-utils";
+import { pickReplacementMedia } from "@/media/replace-media-picker";
 import type { MediaAsset } from "@/media/types";
 import {
 	canToggleSourceAudio,
@@ -776,7 +777,13 @@ function TimelineElementMenu({
 					</ContextMenuItem>
 					<ContextMenuItem
 						icon={<HugeiconsIcon icon={Exchange01Icon} />}
-						disabled
+						data-replace-media
+						disabled={!!(element.locked || track.locked)}
+						onClick={(event: React.MouseEvent) => {
+							event.stopPropagation();
+							// This clip shows a file the person picks; the other clips using its file stay.
+							pickReplacementMedia({ editor, fromId: element.mediaId, kind: element.type, clips: [element.id] });
+						}}
 					>
 						{t("timeline.replaceMedia")}
 					</ContextMenuItem>
