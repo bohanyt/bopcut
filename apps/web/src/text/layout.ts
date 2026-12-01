@@ -25,13 +25,19 @@ const STRIKETHROUGH_VERTICAL_RATIO = 0.35;
 export function setCanvasLetterSpacing({
 	ctx,
 	letterSpacingPx,
+	kerning = true,
 }: {
 	ctx: TextCanvasContext;
 	letterSpacingPx: number;
+	/** False: the font's kerning pairs are not applied (each letter keeps its own advance). */
+	kerning?: boolean;
 }): void {
 	if ("letterSpacing" in ctx) {
 		(ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing =
 			`${letterSpacingPx}px`;
+	}
+	if ("fontKerning" in ctx) {
+		(ctx as CanvasRenderingContext2D).fontKerning = kerning ? "normal" : "none";
 	}
 }
 

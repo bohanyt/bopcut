@@ -26,6 +26,8 @@ export interface TextLayoutParams {
 	textAlign: TextAlign;
 	textDecoration?: TextDecoration;
 	letterSpacing?: number;
+	/** False: no kerning pairs (fixed spacing). */
+	kerning?: boolean;
 	lineHeight?: number;
 	caption?: { maxWidth: number; noOrphan: boolean; wordSpacing: number };
 }
@@ -34,6 +36,7 @@ export interface ResolvedTextLayout {
 	scaledFontSize: number;
 	fontString: string;
 	letterSpacing: number;
+	kerning: boolean;
 	lineHeightPx: number;
 	fontSizeRatio: number;
 	textAlign: TextAlign;
@@ -115,6 +118,7 @@ export function resolveTextLayout({
 			scaledFontSize,
 		}),
 		letterSpacing,
+		kerning: text.kerning !== false,
 		lineHeightPx,
 		fontSizeRatio,
 		textAlign: text.textAlign,
@@ -141,6 +145,7 @@ export function measureTextLayout({
 	setCanvasLetterSpacing({
 		ctx,
 		letterSpacingPx: resolvedLayout.letterSpacing,
+		kerning: resolvedLayout.kerning,
 	});
 	let wordRuns: MeasuredTextLayout["wordRuns"];
 	let lineWidths: number[] | undefined;
@@ -233,7 +238,7 @@ export function drawMeasuredTextLayout({
 	ctx.textAlign = layout.textAlign;
 	ctx.textBaseline = textBaseline;
 	ctx.fillStyle = textColor;
-	setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing });
+	setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing, kerning: layout.kerning });
 
 	const filled = !!backgroundColor && backgroundColor !== "transparent";
 	// The border is in canvas pixels, scaled with the text like the padding.
@@ -328,7 +333,7 @@ export function strokeMeasuredTextLayout({
 	ctx.lineWidth = strokeWidth;
 	ctx.lineJoin = "round";
 	ctx.lineCap = "round";
-	setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing });
+	setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing, kerning: layout.kerning });
 
 	for (let index = 0; index < layout.lines.length; index++) {
 		const lineY = index * layout.lineHeightPx - layout.block.visualCenterOffset;

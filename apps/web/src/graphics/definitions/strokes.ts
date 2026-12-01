@@ -32,6 +32,17 @@ const common: ParamDefinition[] = [
 		],
 	},
 	{
+		key: "lineJoin",
+		labelKey: "params.join",
+		type: "select",
+		default: "round",
+		options: [
+			{ value: "round", labelKey: "params.round" },
+			{ value: "miter", labelKey: "params.miter" },
+			{ value: "bevel", labelKey: "params.bevel" },
+		],
+	},
+	{
 		key: "dash",
 		labelKey: "params.dashLength",
 		type: "number",
@@ -91,6 +102,7 @@ function strokePath(
 		(Math.max(0, Number(params.strokeWidth ?? 4)) * 100) /
 		Math.min(width, height);
 	ctx.lineCap = (params.lineCap ?? "round") as CanvasLineCap;
+	ctx.lineJoin = (params.lineJoin ?? "round") as CanvasLineJoin;
 	const dash =
 		(Math.max(0, Number(params.dash ?? 0)) * 100) / Math.min(width, height);
 	ctx.setLineDash(progressDash(length, progress, dash));
@@ -300,6 +312,7 @@ export const pathGraphicDefinition: GraphicDefinition = {
 				Math.max(0, Number(params.strokeWidth ?? 4)) *
 				Math.min(box[2] / width, box[3] / height);
 			ctx.lineCap = (params.lineCap ?? "round") as CanvasLineCap;
+			ctx.lineJoin = (params.lineJoin ?? "round") as CanvasLineJoin;
 			const dash =
 				Math.max(0, Number(params.dash ?? 0)) *
 				Math.min(box[2] / width, box[3] / height);

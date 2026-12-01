@@ -68,7 +68,7 @@ function drawGlyphs(
 	ctx.textBaseline = baseline;
 	ctx.lineJoin = "round";
 	ctx.lineCap = "round";
-	setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing });
+	setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing, kerning: layout.kerning });
 	const typing = (layout.typed ?? 1) < 1;
 	const lineRuns = () =>
 		layout.lines.map((text, index) => ({

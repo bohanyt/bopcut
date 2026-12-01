@@ -652,6 +652,8 @@ The defaults are a common flat look: `flatAmbient` 0.5, `flatDiffuse` 0.62, `fla
  {"op":"motion","match":{"agentId":"boc"},"motion":"jump","start":4.6}]
 ```
 
+**Keeping baked colors under flat light.** A material whose glTF `extras` has `"flatLight": false` keeps its own colors when the clip uses flat light, for parts whose shading is already in their colors (a gradient baked into a cylinder). The other materials of the model are still lit.
+
 **Soft edge.** `modelSoftEdge` (canvas pixels, full width, 0 = none) draws the model's picture a little larger in its own colors, as if every face were also stroked with its own color: the silhouette grows by half the width on every side and its corners round off.
 - It works on the rendered picture, so edges between faces inside the model do not change.
 - Where two faces meet at the silhouette, the edge takes one of their colors.
@@ -660,6 +662,9 @@ The defaults are a common flat look: `flatAmbient` 0.5, `flatDiffuse` 0.62, `fla
 **Per-face transparency.** Use the material's alpha (`alphaMode:"BLEND"`) rather than the clip's opacity. Faces then blend over one another (the loader turns off depth writes for blended materials), so overlapping faces look denser, as in a painter that draws each face with its alpha. The clip's opacity fades the finished picture as one layer.
 
 **Blending.** The compositor blends layers on their sRGB values (8-bit textures, no linear conversion), like 2D painters and most editors. Stacked translucent shapes (a glow made of rings, a soft shadow made of discs) add up as they do there.
+
+Lines, arrows and paths take `lineCap` (`round`, `butt`, `square`) and `lineJoin` (`round` by default, `miter` for sharp corners, `bevel`). Shapes that should add up like light (a neon line drawn as many overlapping strokes, stacked glows) go on separate elements with `blendMode:"plus-lighter"`: each adds its light to what is under it, as additive painters do.
+Text takes `fontKerning:"none"` to turn the font's kerning off, so every letter keeps its own advance plus `letterSpacing`: for matching typesetting that uses fixed spacing.
 
 Graphic elements can use `graphic:{definitionId:"line"|"arrow"|"path"|"rectangle"|"ellipse"|"polygon"|"star",params:{...}}` on a `graphic` track. `path.params.d` accepts an SVG path; `path.params.viewBox` is an optional `"minX minY width height"` string, otherwise path bounds are calculated automatically. `drawProgress` (0–1) on lines, arrows, and paths can be animated through `keyframes` with `path:"drawProgress"`. `size:[w,h]` sets display size in pixels.
 
