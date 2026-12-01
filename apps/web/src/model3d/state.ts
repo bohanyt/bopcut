@@ -8,6 +8,12 @@ import type { ParamValues } from "@/params";
 export type Model3dPlacement = "fit" | "file";
 /** The file's own animation: played with the clip's time (holding its last frame), or held on its first frame. */
 export type Model3dAnimation = "play" | "still";
+/**
+ * How faces are lit. `file`: the file's own materials and the scene's lights. `flat`: each face one color
+ * from a single light, worked out in sRGB (see flat-light): the base color times `ambient + diffuse ×
+ * max(0, n·l)` times `gain`, plus `tint` in what the light does not reach. Turning the model relights it.
+ */
+export type Model3dShading = "file" | "flat";
 export type Model3dState = ReturnType<typeof model3dState>;
 
 export function model3dState(params: ParamValues) {
@@ -19,6 +25,16 @@ export function model3dState(params: ParamValues) {
 	return {
 		placement: (params.modelPlacement === "file" ? "file" : "fit") as Model3dPlacement,
 		animation: (params.modelAnimation === "still" ? "still" : "play") as Model3dAnimation,
+		shading: (params.modelShading === "flat" ? "flat" : "file") as Model3dShading,
+		flat: {
+			ambient: Math.max(0, value("flatAmbient", 0.5)),
+			diffuse: Math.max(0, value("flatDiffuse", 0.62)),
+			gain: Math.max(0, value("flatGain", 1.06)),
+			tint: typeof params.flatTint === "string" && /^#[0-9a-f]{6}$/i.test(params.flatTint) ? params.flatTint : "#1a0f42",
+			tintAmount: Math.max(0, value("flatTintAmount", 0.55)),
+		},
+		/** A same-color edge around the model, its full width in canvas pixels (0: none). */
+		softEdge: Math.max(0, value("modelSoftEdge", 0)),
 		rotation: [radians(value("rotationX", 0)), radians(value("rotationY", 0)), radians(value("rotationZ", 0))] as const,
 		scale: Math.max(0.01, value("modelScale", 1)),
 		distance: Math.max(0.1, value("cameraDistance", 3.5)),

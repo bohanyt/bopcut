@@ -1,0 +1,93 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { Canvas, createCanvas } from "@napi-rs/canvas";
+import { BoxGeometry, Color, Group, type Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, ShaderLib, Texture } from "three";
+import { applyShading, flatShade, patchFlatShader, releaseShading } from "./flat-light";
+import { edgeOffsets, softenEdges } from "./soft-edge";
+import { model3dState } from "./state";
+
+const flat = model3dState({ modelShading: "flat" }).flat;
+
+describe("flat light", () => {
+	test("its defaults give a flat motion-graphics light: a top face about 1.01, a face toward the camera about 0.78, faces turned away 0.5", () => {
+		// A light up, left and toward the viewer (z up here, y into the screen).
+		const light = [-0.35, -0.45, 0.82] as const;
+		const lum = (normal: readonly [number, number, number]) => flatShade([1, 1, 1], normal, light, { ...flat, gain: 1, tintAmount: 0 })[0];
+		expect(lum([0, 0, 1])).toBeCloseTo(1, 2);
+		expect(flatShade([0.5, 0.5, 0.5], [0, 0, 1], light, { ...flat, gain: 1, tintAmount: 0 })[0]).toBeCloseTo(0.5 * 1.009, 3);
+		expect(lum([0, -1, 0])).toBeCloseTo(0.779, 3);
+		expect(lum([-1, 0, 0])).toBeCloseTo(0.717, 3);
+		expect(lum([1, 0, 0])).toBe(0.5);
+	});
+
+	test("the shadow tint shows where the light does not reach, in sRGB as given", () => {
+		const away = flatShade([0, 0, 0], [0, 0, -1], [0, 0, 1], flat);
+		// tint #1a0f42 × (1 − 0.5) × 0.55
+		expect(away[0]).toBeCloseTo((0x1a / 255) * 0.5 * 0.55, 6);
+		expect(away[2]).toBeCloseTo((0x42 / 255) * 0.5 * 0.55, 6);
+	});
+
+	test("the shader patch finds its places in three.js's basic material and declares what it uses", () => {
+		const shader = { vertexShader: ShaderLib.basic.vertexShader, fragmentShader: ShaderLib.basic.fragmentShader, uniforms: {} as Record<string, unknown> };
+		const uniforms = { flatLightDir: { value: 1 }, flatAmbient: { value: 1 }, flatDiffuse: { value: 1 }, flatGain: { value: 1 }, flatTint: { value: 1 }, flatTintAmount: { value: 1 } };
+		patchFlatShader(shader, uniforms as never);
+		expect(shader.vertexShader).toContain("vFlatWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;");
+		expect(shader.fragmentShader).toContain("uniform vec3 flatLightDir;");
+		expect(shader.fragmentShader).toContain("dFdx( vFlatWorld )");
+		expect(shader.fragmentShader.indexOf("flatColor")).toBeGreaterThan(shader.fragmentShader.indexOf("#include <color_fragment>"));
+		expect(Object.keys(shader.uniforms).sort()).toEqual(Object.keys(uniforms).sort());
+		expect(() => patchFlatShader({ vertexShader: "", fragmentShader: "", uniforms: {} }, uniforms as never)).toThrow("three.js shader has no");
+	});
+
+	test("meshes go on unlit copies of their materials (color and texture kept) and back to their own ones", () => {
+		const map = new Texture();
+		const own = new MeshStandardMaterial({ color: new Color(0.2, 0.4, 0.6), map, transparent: true, opacity: 0.5 });
+		const mesh = new Mesh<BoxGeometry, Material>(new BoxGeometry(), own);
+		const root = new Group().add(mesh);
+		applyShading(root, model3dState({ modelShading: "flat" }));
+		const copy = mesh.material as unknown as MeshBasicMaterial;
+		expect(copy).toBeInstanceOf(MeshBasicMaterial);
+		expect(copy.color.toArray()).toEqual(own.color.toArray());
+		expect(copy.map).toBe(map);
+		expect([copy.transparent, copy.opacity, copy.toneMapped]).toEqual([true, 0.5, false]);
+		applyShading(root, model3dState({ modelShading: "flat", flatGain: 2 }));
+		expect(mesh.material).toBe(copy as Material);
+		applyShading(root, model3dState({}));
+		expect(mesh.material).toBe(own);
+		applyShading(root, model3dState({ modelShading: "flat" }));
+		expect(releaseShading(root)).toEqual([copy]);
+		expect(mesh.material).toBe(own);
+	});
+});
+
+describe("soft edge", () => {
+	const previous = Object.getOwnPropertyDescriptor(globalThis, "OffscreenCanvas");
+	beforeAll(() => Object.defineProperty(globalThis, "OffscreenCanvas", { configurable: true, writable: true, value: Canvas }));
+	afterAll(() => {
+		if (previous) Object.defineProperty(globalThis, "OffscreenCanvas", previous);
+		else Reflect.deleteProperty(globalThis, "OffscreenCanvas");
+	});
+
+	test("the picture grows by the radius in its own color, with rounded corners; under half a pixel it is unchanged", () => {
+		const source = createCanvas(64, 64);
+		const ctx = source.getContext("2d");
+		ctx.fillStyle = "#ff0000";
+		ctx.fillRect(20, 20, 24, 24);
+		const out = softenEdges(source as unknown as OffscreenCanvas, 4) as unknown as ReturnType<typeof createCanvas>;
+		const px = (x: number, y: number) => [...out.getContext("2d").getImageData(x, y, 1, 1).data];
+		expect(px(32, 32)).toEqual([255, 0, 0, 255]);
+		// 3 px out from a side: inside the edge. 6 px out: outside it.
+		expect(px(17, 32)).toEqual([255, 0, 0, 255]);
+		expect(px(14, 32)[3]).toBe(0);
+		// 3 px out on both axes from a corner (4.2 px away): past the rounded corner.
+		expect(px(16, 16)[3]).toBe(0);
+		expect(softenEdges(source as unknown as OffscreenCanvas, 0.4)).toBe(source as unknown as OffscreenCanvas);
+		expect(edgeOffsets(0)).toEqual([]);
+	});
+});
+
+test("model state reads shading and the soft edge, with the flat light's defaults", () => {
+	expect(model3dState({}).shading).toBe("file");
+	expect(model3dState({ modelShading: "flat", modelSoftEdge: 5.4 })).toMatchObject({ shading: "flat", softEdge: 5.4 });
+	expect(flat).toEqual({ ambient: 0.5, diffuse: 0.62, gain: 1.06, tint: "#1a0f42", tintAmount: 0.55 });
+	expect(model3dState({ flatTint: "red" }).flat.tint).toBe("#1a0f42");
+});
