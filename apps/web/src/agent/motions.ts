@@ -26,7 +26,12 @@ export type MotionOp = {
 	side?: "right" | "left";
 	/** The rig's node names, when they are not the blocky character's. */
 	parts?: Partial<Record<Limb, string>>;
+	/** `talk` on a voice: the clip whose words (with their timings) the character speaks. */
+	voice?: unknown;
 };
+
+/** A spoken word, in seconds relative to the character's clip. */
+export type SpokenWord = { start: number; end: number };
 
 const DEFAULT_PARTS: Record<Limb, string> = { character: "Character", body: "Body", head: "Head", armR: "ArmR", armL: "ArmL", legR: "LegR", legL: "LegL" };
 const DEFAULT_DURATION: Record<MotionName, number> = { wave: 2, nod: 1, walk: 2, jump: 1, talk: 2 };
@@ -34,14 +39,17 @@ const DEFAULT_DURATION: Record<MotionName, number> = { wave: 2, nod: 1, walk: 2,
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
 /** The keyframes of a motion, in seconds relative to the clip. Throws for a motion or option it does not know. */
-export function motionKeyframes(op: Omit<MotionOp, "op" | "match">): AgentKeyframe[] {
+export function motionKeyframes(op: Omit<MotionOp, "op" | "match" | "voice"> & { words?: SpokenWord[] }): AgentKeyframe[] {
 	if (!MOTIONS.includes(op.motion)) throw new Error(`motion must be one of ${MOTIONS.join(", ")}`);
-	const start = op.start ?? 0;
-	const duration = op.duration ?? DEFAULT_DURATION[op.motion];
+	if (op.words && op.motion !== "talk") throw new Error("only talk follows a voice");
+	const words = op.words ? [...op.words].filter((word) => word.end > word.start && word.end > 0).sort((a, b) => a.start - b.start) : undefined;
+	if (op.words && !words?.length) throw new Error("the voice has no words in this window");
+	const start = op.start ?? (words ? Math.max(0, words[0].start - 0.1) : 0);
+	const duration = op.duration ?? (words ? words.at(-1)!.end + 0.2 - start : DEFAULT_DURATION[op.motion]);
 	const intensity = op.intensity ?? 1;
 	const speed = op.speed ?? 1;
 	if (!(start >= 0) || !Number.isFinite(start)) throw new Error("motion start must be 0 or more seconds");
-	if (!(duration > 0 && duration <= 60)) throw new Error("motion duration must be more than 0 and at most 60 seconds");
+	if (!(duration > 0 && duration <= (words ? 600 : 60))) throw new Error(`motion duration must be more than 0 and at most ${words ? 600 : 60} seconds`);
 	if (!(intensity >= 0 && intensity <= 3)) throw new Error("motion intensity must be 0 to 3");
 	if (!(speed >= 0.25 && speed <= 4)) throw new Error("motion speed must be 0.25 to 4");
 	for (const [limb, name] of Object.entries(op.parts ?? {})) {
@@ -134,6 +142,37 @@ export function motionKeyframes(op: Omit<MotionOp, "op" | "match">): AgentKeyfra
 			break;
 		}
 		case "talk": {
+			if (words) {
+				// On the voice: a nod on each word (bigger for long words), still in the pauses, a glance aside
+				// now and then, and a hand that opens each phrase.
+				const inWindow = words.filter((word) => word.start >= start - 1e-6 && word.start < end);
+				key("head", "rotationX", start, 0);
+				key("head", "rotationY", start, 0);
+				key("armR", "rotationX", start, 0);
+				inWindow.forEach((word, i) => {
+					const previous = inWindow[i - 1];
+					const next = inWindow[i + 1];
+					const phrase = !previous || word.start - previous.end > 0.45;
+					if (previous && phrase) {
+						key("head", "rotationX", previous.end + 0.12, 0);
+						key("armR", "rotationX", previous.end + 0.15, 0);
+					}
+					const long = word.end - word.start > 0.35;
+					key("head", "rotationX", word.start, (i % 2 ? 4 : 7) * intensity * (long ? 1.3 : 1), "ease-out");
+					key("head", "rotationX", Math.min(word.end, next?.start ?? word.end), 1.5 * intensity);
+					if (i % 4 === 3) key("head", "rotationY", word.start, (i % 8 === 3 ? 5 : -5) * intensity);
+					if (phrase) key("armR", "rotationX", word.start + 0.05, -25 * intensity, "out-back");
+				});
+				const last = inWindow.at(-1);
+				if (last) {
+					key("head", "rotationX", Math.min(end, last.end + 0.12), 0);
+					key("armR", "rotationX", Math.min(end, last.end + 0.15), 0);
+				}
+				key("head", "rotationX", end, 0);
+				key("head", "rotationY", end, 0);
+				key("armR", "rotationX", end, 0);
+				break;
+			}
 			// Small head bobs and turns on a speaking rhythm, and a hand that moves now and then.
 			key("head", "rotationX", start, 0);
 			key("head", "rotationY", start, 0);
