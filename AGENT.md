@@ -578,6 +578,26 @@ Assets with `type:"model"` accept GLB or glTF with embedded resources. On an ele
 
 A model's own glTF animations play with the clip: second 0 of the animation at the clip's start, each animation once, holding its last frame. `modelAnimation: "still"` holds the first frame instead. The params apply on top of the animation, so an animated object can still be turned and scaled. Bake moving parts (a character's arms, a shaking lock) into the GLB's animation.
 
+**Flat light (a flat motion-graphics look).** `modelShading:"flat"` gives each face one color from a single light. It is computed in sRGB like a 2D painter, with no tone mapping and no physically based lighting:
+- `lum = flatAmbient + flatDiffuse × max(0, n·l)`;
+- `color = clamp(base × lum × flatGain + flatTint × (1 − lum) × flatTintAmount)`.
+
+What goes into it:
+- **The light:** `l` points from the model toward `lightX/Y/Z` (x right, y up, z toward the camera). `lightIntensity` does not apply.
+- **The face:** `n` is the face's own normal facing the camera, so every triangle is flat and the file needs no normals.
+- **The base color:** the material's color, texture and vertex colors, read as sRGB.
+
+The defaults are a common flat look: `flatAmbient` 0.5, `flatDiffuse` 0.62, `flatGain` 1.06, `flatTint` `#1a0f42` (purple in the shade), `flatTintAmount` 0.55. Turning the model relights it, so put plain, unshaded base colors in the GLB (unlit materials are fine). Colors already shaded per face would be shaded twice. `"file"` (default) keeps the file's own materials and lights.
+
+**Soft edge.** `modelSoftEdge` (canvas pixels, full width, 0 = none) draws the model's picture a little larger in its own colors, as if every face were also stroked with its own color: the silhouette grows by half the width on every side and its corners round off.
+- It works on the rendered picture, so edges between faces inside the model do not change.
+- Where two faces meet at the silhouette, the edge takes one of their colors.
+- For a renderer that strokes faces with `soft × 1.8` px, give that number (for example 5.4 for `soft` 3).
+
+**Per-face transparency.** Use the material's alpha (`alphaMode:"BLEND"`) rather than the clip's opacity. Faces then blend over one another (the loader turns off depth writes for blended materials), so overlapping faces look denser, as in a painter that draws each face with its alpha. The clip's opacity fades the finished picture as one layer.
+
+**Blending.** The compositor blends layers on their sRGB values (8-bit textures, no linear conversion), like 2D painters and most editors. Stacked translucent shapes (a glow made of rings, a soft shadow made of discs) add up as they do there.
+
 Graphic elements can use `graphic:{definitionId:"line"|"arrow"|"path"|"rectangle"|"ellipse"|"polygon"|"star",params:{...}}` on a `graphic` track. `path.params.d` accepts an SVG path; `path.params.viewBox` is an optional `"minX minY width height"` string, otherwise path bounds are calculated automatically. `drawProgress` (0–1) on lines, arrows, and paths can be animated through `keyframes` with `path:"drawProgress"`. `size:[w,h]` sets display size in pixels.
 
 Add icons with `icon:{name:"lucide:server",color:"#ffffff"}` on a `graphic` track; icon data is fetched during import and its color can be changed in the editor.

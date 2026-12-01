@@ -3,6 +3,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ParamValues } from "@/params";
 import { model3dState, type Model3dState } from "./state";
 import { GraphicsDeviceError } from "@/services/renderer/device-lifecycle";
+import { applyShading, releaseShading } from "./flat-light";
+import { softenEdges } from "./soft-edge";
 
 /**
  * A loaded model, ready for either placement. The file's scene (`root`) moves between the two: under
@@ -48,7 +50,8 @@ function setContextLost(lost: boolean) {
 
 function disposeModel({ root: model }: PreparedModel): void {
 	const geometries = new Set<THREE.BufferGeometry>();
-	const materials = new Set<THREE.Material>();
+	// The model's own materials go back on its meshes first; the flat-light copies are disposed with them.
+	const materials = new Set<THREE.Material>(releaseShading(model));
 	const skeletons = new Set<THREE.Skeleton>();
 	const textures = new Set<THREE.Texture>();
 	const images = new Set<ImageBitmap>();
@@ -177,10 +180,12 @@ async function loadModel(id: string, file: File): Promise<PreparedModel> {
 	return promise;
 }
 
-export async function renderModel3d({ id, file, params, width, height, time = 0, signal }: {
+export async function renderModel3d({ id, file, params, width, height, time = 0, pixelScale = 1, signal }: {
 	id: string; file: File; params: ParamValues; width: number; height: number;
 	/** Seconds into the clip, for the file's own animation. */
 	time?: number;
+	/** Rendered pixels per canvas pixel, for widths given in canvas pixels (the soft edge). */
+	pixelScale?: number;
 	signal?: AbortSignal;
 }): Promise<OffscreenCanvas> {
 	signal?.throwIfAborted();
@@ -215,6 +220,7 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	renderer.setSize(width, height, false);
 	const scene = new THREE.Scene();
 	const posed = poseModel(model, state, time);
+	applyShading(model.root, state);
 	scene.add(posed);
 	const camera = new THREE.PerspectiveCamera(state.fov, width / height, 0.01, 1000);
 	camera.position.set(0, 0, state.distance);
@@ -231,7 +237,7 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 		if (!ctx) throw new Error("Could not create model canvas");
 		ctx.drawImage(renderer.domElement, 0, 0);
 		checkModelContext(renderer);
-		return canvas;
+		return softenEdges(canvas, (state.softEdge / 2) * pixelScale);
 	} finally {
 		scene.remove(posed);
 	}
