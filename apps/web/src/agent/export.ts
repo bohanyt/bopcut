@@ -2,6 +2,7 @@
 // workspace's `exports/` folder; progress and the result go to `export-result.json`.
 import { EXPORT_BITRATE_MAX, EXPORT_BITRATE_MIN, EXPORT_FORMAT_VALUES, EXPORT_QUALITY_VALUES, EXPORT_SIZE_MAX, EXPORT_SIZE_MIN, type ExportFormat, type ExportQuality } from "@/export";
 import { DEFAULT_EXPORT_OPTIONS } from "@/export/defaults";
+import { EXPORT_LOUDNESS_MAX, EXPORT_LOUDNESS_MIN } from "@/media/loudness-meter";
 
 export type ExportRequest = {
 	rev: string;
@@ -19,6 +20,8 @@ export type ExportRequest = {
 	size?: number;
 	/** The video bitrate in Mbps (unset: from the quality). */
 	bitrate?: number;
+	/** Integrated loudness to bring the audio to, in LUFS (unset: as mixed). */
+	loudness?: number;
 };
 
 /** What `preview` means: a 540-pixel shorter side at low quality, unless they are given. */
@@ -47,6 +50,11 @@ export function parseExportRequest(value: unknown): ExportRequest | string | nul
 	if (bitrate !== undefined && (typeof bitrate !== "number" || !Number.isFinite(bitrate) || bitrate < EXPORT_BITRATE_MIN || bitrate > EXPORT_BITRATE_MAX)) {
 		return `bitrate must be ${EXPORT_BITRATE_MIN} to ${EXPORT_BITRATE_MAX} Mbps`;
 	}
+	const { loudness } = raw;
+	if (loudness !== undefined && (typeof loudness !== "number" || !Number.isFinite(loudness) || loudness < EXPORT_LOUDNESS_MIN || loudness > EXPORT_LOUDNESS_MAX)) {
+		return `loudness must be ${EXPORT_LOUDNESS_MIN} to ${EXPORT_LOUDNESS_MAX} LUFS`;
+	}
+	if (loudness !== undefined && raw.includeAudio === false) return "loudness needs the audio (includeAudio is false)";
 	return {
 		rev: raw.rev,
 		...(typeof raw.projectId === "string" ? { projectId: raw.projectId } : {}),
@@ -58,6 +66,7 @@ export function parseExportRequest(value: unknown): ExportRequest | string | nul
 		allowMissing: raw.allowMissing === true,
 		...(size !== undefined ? { size } : {}),
 		...(typeof bitrate === "number" ? { bitrate } : {}),
+		...(typeof loudness === "number" ? { loudness } : {}),
 	};
 }
 

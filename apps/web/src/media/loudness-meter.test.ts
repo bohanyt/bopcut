@@ -1,0 +1,112 @@
+import { describe, expect, test } from "bun:test";
+import { createLoudnessMeter, loudnessGainDb } from "./loudness-meter";
+
+const RATE = 48_000;
+/** A 1 kHz sine of `peakDb` dBFS peak, `seconds` long. */
+const sine = (peakDb: number, seconds: number, rate = RATE, phase = 0) => {
+	const amplitude = 10 ** (peakDb / 20);
+	const out = new Float32Array(Math.round(seconds * rate));
+	for (let i = 0; i < out.length; i++) out[i] = amplitude * Math.sin((2 * Math.PI * 1000 * (i + phase)) / rate);
+	return out;
+};
+const measure = (parts: Float32Array[], rate = RATE, chunk = 4410) => {
+	const meter = createLoudnessMeter(rate);
+	for (const part of parts) {
+		// In uneven chunks, as an export's blocks come.
+		for (let i = 0; i < part.length; i += chunk) {
+			const piece = part.subarray(i, i + chunk);
+			meter.add([piece, piece]);
+		}
+	}
+	return meter.integrated();
+};
+
+describe("loudness meter (ITU BS.1770, EBU Tech 3341 cases)", () => {
+	test("a stereo 1 kHz sine at -23 dBFS reads -23 LUFS, at 48 and 44.1 kHz", () => {
+		expect(measure([sine(-23, 20)])).toBeCloseTo(-23, 1);
+		expect(measure([sine(-23, 20, 44_100)], 44_100)).toBeCloseTo(-23, 1);
+		expect(measure([sine(-33, 20)])).toBeCloseTo(-33, 1);
+	});
+
+	test("the relative gate: quiet parts 13 dB down do not pull the reading (-36 / -23 / -36 dBFS reads -23)", () => {
+		expect(measure([sine(-36, 10), sine(-23, 60), sine(-36, 10)])).toBeCloseTo(-23, 1);
+	});
+
+	test("the absolute gate: silence around a tone is left out, and silence alone reads -Infinity", () => {
+		const silence = new Float32Array(RATE * 5);
+		// Blocks that straddle an edge are partly tone and pass both gates, as BS.1770 counts them: a little under -20.
+		const framed = measure([silence, sine(-20, 10), silence]);
+		expect(framed).toBeLessThan(-20);
+		expect(framed).toBeGreaterThan(-20.2);
+		expect(measure([silence])).toBe(-Infinity);
+	});
+
+	test("a mono part counts in both channels", () => {
+		const meter = createLoudnessMeter(RATE);
+		meter.add([sine(-23, 20)]);
+		expect(meter.integrated()).toBeCloseTo(-23, 1);
+	});
+
+	test("the gain to a target, held within ±30 dB, and none for silence", () => {
+		expect(loudnessGainDb(-20, -14)).toBe(6);
+		expect(loudnessGainDb(-60, -14)).toBe(30);
+		expect(loudnessGainDb(-Infinity, -14)).toBe(0);
+	});
+});
+
+test("at 48 kHz the K-weighting is the ITU table's", async () => {
+	const { kWeighting } = await import("./loudness-meter");
+	const [shelf, highPass] = kWeighting(48_000);
+	expect(shelf.b0).toBeCloseTo(1.53512485958697, 8);
+	expect(shelf.b1).toBeCloseTo(-2.69169618940638, 8);
+	expect(shelf.b2).toBeCloseTo(1.19839281085285, 8);
+	expect(shelf.a1).toBeCloseTo(-1.69065929318241, 8);
+	expect(shelf.a2).toBeCloseTo(0.73248077421585, 8);
+	expect([highPass.b0, highPass.b1, highPass.b2]).toEqual([1, -2, 1]);
+	expect(highPass.a1).toBeCloseTo(-1.99004745483398, 8);
+	expect(highPass.a2).toBeCloseTo(0.99007225036621, 8);
+});
+
+describe("the gain to a loudness target, through a peak limiter", async () => {
+	const { createLoudnessMeter, measureLoudnessGain } = await import("./loudness-meter");
+	// A quiet tone with loud bursts; the "limiter" clips at 0.25, so the bursts lose energy after a gain.
+	const raw = (() => {
+		const out = new Float32Array(RATE * 20);
+		for (let i = 0; i < out.length; i++) {
+			const burst = i % (RATE / 2) < RATE / 20;
+			out[i] = (burst ? 0.5 : 0.04) * Math.sin((2 * Math.PI * 1000 * i) / RATE);
+		}
+		return out;
+	})();
+	const block = (data: Float32Array) => ({ length: data.length, numberOfChannels: 2, getChannelData: () => data }) as unknown as AudioBuffer;
+	const mix = ({ gain = 1, onMixed }: { gain?: number; onMixed?: (b: AudioBuffer) => void }) => (async function* () {
+		for (let i = 0; i < raw.length; i += 4800) {
+			const part = raw.slice(i, i + 4800);
+			onMixed?.(block(part));
+			yield block(part.map((sample) => Math.max(-0.25, Math.min(0.25, sample * gain))));
+		}
+	})();
+	const limitedLoudness = async (gainDb: number) => {
+		const meter = createLoudnessMeter(RATE);
+		for await (const b of mix({ gain: 10 ** (gainDb / 20) })) meter.add([b.getChannelData(0)]);
+		return meter.integrated();
+	};
+
+	test("a louder target: the limited mix is measured again and the gain corrected toward the target", async () => {
+		const { before, gainDb } = await measureLoudnessGain({ target: -14, sampleRate: RATE, mix });
+		const first = -14 - before;
+		expect(gainDb).toBeGreaterThan(first);
+		const missedFirst = Math.abs(-14 - (await limitedLoudness(first)));
+		const missedNow = Math.abs(-14 - (await limitedLoudness(gainDb)));
+		expect(missedFirst).toBeGreaterThan(0.5);
+		expect(missedNow).toBeLessThan(missedFirst);
+	});
+
+	test("a quieter target only lowers the mix: one pass", async () => {
+		let passes = 0;
+		const counted = (options: Parameters<typeof mix>[0]) => { passes++; return mix(options); };
+		const { before, gainDb } = await measureLoudnessGain({ target: -40, sampleRate: RATE, mix: counted });
+		expect(gainDb).toBeCloseTo(-40 - before, 6);
+		expect(passes).toBe(1);
+	});
+});

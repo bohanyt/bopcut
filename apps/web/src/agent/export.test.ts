@@ -314,6 +314,13 @@ describe("export requests", () => {
 		expect(parseExportRequest(null)).toBeNull();
 	});
 
+	test("a loudness target in LUFS, within range and only with audio", () => {
+		expect(parseExportRequest({ rev: "l1", loudness: -14 })).toMatchObject({ loudness: -14, includeAudio: true });
+		expect(parseExportRequest({ rev: "l2" })).not.toHaveProperty("loudness");
+		for (const loudness of [-41, -4, "-14", Number.NaN]) expect(parseExportRequest({ rev: "l3", loudness })).toContain("loudness must be -40 to -5 LUFS");
+		expect(parseExportRequest({ rev: "l4", loudness: -14, includeAudio: false })).toContain("loudness needs the audio");
+	});
+
 	test("a smaller video for reviews: size, or preview for 540 at low quality", () => {
 		expect(parseExportRequest({ rev: "p1", preview: true })).toMatchObject({ size: 540, quality: "low" });
 		expect(parseExportRequest({ rev: "p2", preview: true, size: 720, quality: "medium" })).toMatchObject({ size: 720, quality: "medium" });

@@ -110,7 +110,7 @@ class AudioBufferCache<K, V extends DecodedAudioWindow> {
 }
 
 export async function* mixTimelineAudio({
-	tracks, mediaAssets, duration, scenes, rangeStart = 0, sampleRate = EXPORT_SAMPLE_RATE, onFailure, signal,
+	tracks, mediaAssets, duration, scenes, rangeStart = 0, sampleRate = EXPORT_SAMPLE_RATE, gain = 1, ceiling, onMixed, onFailure, signal,
 }: {
 	tracks: SceneTracks;
 	mediaAssets: MediaAsset[];
@@ -119,6 +119,12 @@ export async function* mixTimelineAudio({
 	rangeStart?: number;
 	scenes?: TScene[];
 	sampleRate?: number;
+	/** A gain (linear) on the whole mix, before the peak limiter: an export's loudness target. */
+	gain?: number;
+	/** The peak limiter's ceiling (linear; default just under full scale). */
+	ceiling?: number;
+	/** Each block of the mix before the gain and the limiter (silent blocks too), to measure it. */
+	onMixed?: (block: AudioBuffer) => void;
 	onFailure?: (failure: MediaLoadFailure) => void;
 	signal?: AbortSignal;
 }): AsyncGenerator<AudioBuffer, void, unknown> {
@@ -227,7 +233,7 @@ export async function* mixTimelineAudio({
 	};
 
 	const length = Math.ceil(duration / TICKS_PER_SECOND * sampleRate);
-	const master = createBlockMastering(sampleRate);
+	const master = createBlockMastering(sampleRate, ceiling);
 	const checkpoint = createAudioCheckpoint(signal);
 	let nextClip = 0;
 	let active: typeof clips = [];
@@ -251,6 +257,7 @@ export async function* mixTimelineAudio({
 				if (silentBlock?.length !== end - start) {
 					silentBlock = new AudioBuffer({ numberOfChannels: STEREO_CHANNELS, length: end - start, sampleRate });
 				}
+				onMixed?.(silentBlock);
 				await yieldAudioTask(signal);
 				yield silentBlock;
 				continue;
@@ -300,6 +307,13 @@ export async function* mixTimelineAudio({
 				await mixClip({ clip, window, output, start, end, checkpoint, stretched: true });
 			}
 
+			onMixed?.(output);
+			if (gain !== 1) {
+				for (let channel = 0; channel < output.numberOfChannels; channel++) {
+					const data = output.getChannelData(channel);
+					for (let i = 0; i < data.length; i++) data[i] *= gain;
+				}
+			}
 			await master.process(output, signal);
 			await yieldAudioTask(signal);
 			yield output;
