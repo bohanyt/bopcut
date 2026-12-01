@@ -150,6 +150,7 @@ export const MCP_TOOLS = [
 				noCaptions: { type: "boolean", description: "Leave out the captions." },
 				loudness: { type: "number", minimum: -40, maximum: -5, description: "Integrated loudness (LUFS) each line is brought to (default -16)." },
 				keepLoudness: { type: "boolean", description: "Keep the takes' own levels: no volume on the clean pieces." },
+				noNotes: { type: "boolean", description: "No timeline notes over the lines to check and at the splices." },
 				verify: { type: "boolean", description: "Have speech-to-text hear the clean lines again as they will play (needs GROQ_API_KEY or BOPENCUT_GROQ_KEY_FILE on the server) and list words heard twice, words heard on top of what the plan keeps, fillers and kept words not heard." },
 			},
 		},
@@ -439,6 +440,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			if (args.keepLoudness === true) query.loudness = "off";
 			else if (args.loudness !== undefined) query.loudness = String(args.loudness);
 			if (args.verify === true) query.verify = "1";
+			if (args.noNotes === true) query.notes = "0";
 			return cli("clean-takes", query, workspace, signal);
 		}
 		case "submit_draft": return structured(await submitDraft(args, requireProject(args), context));

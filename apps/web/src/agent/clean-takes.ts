@@ -295,22 +295,30 @@ export function planCleanTakes({ lines, clips, options = DEFAULT_CLEAN_TAKES_OPT
 	return { lines: result, ...draftOps(result, words, usable, options) };
 }
 
+/** Where a line lands on the new track (root seconds): its span, the splices between its pieces, and its pieces' agent ids. */
+export type LinePlacement = { code: string; start: number; end: number; splices: number[]; agentIds: string[] };
+
 /** Draft ops: each line's spans back to back on the narration track, with captions of the words said. */
 function draftOps(lines: CleanLine[], words: Spoken[], clips: TranscriptClip[], options: CleanTakesOptions) {
 	const ops: Record<string, unknown>[] = [];
+	const placements: LinePlacement[] = [];
 	const byClip = new Map(clips.map((clip, index) => [clip.id, index]));
 	let time = 0;
 	for (const line of lines) {
 		if (!line.spans.length) continue;
 		const start = time;
 		const caption: { text: string; start: number; end: number }[] = [];
+		const placement: LinePlacement = { code: line.code, start: round(start), end: 0, splices: [], agentIds: [] };
 		line.spans.forEach((span, index) => {
 			const duration = round(span.sourceEnd - span.sourceStart);
 			// Short fades where pieces meet, so a splice never clicks; softer ones at the line's own edges.
 			const fadeIn = index > 0 ? SPLICE_FADE : EDGE_FADE;
 			const fadeOut = index < line.spans.length - 1 ? SPLICE_FADE : EDGE_FADE;
+			const agentId = line.spans.length > 1 ? `clean-${line.code}-${index + 1}` : `clean-${line.code}`;
+			if (index > 0) placement.splices.push(round(time));
+			placement.agentIds.push(agentId);
 			ops.push({ op: "add", track: { name: options.track, type: "audio" }, element: {
-				agent_id: line.spans.length > 1 ? `clean-${line.code}-${index + 1}` : `clean-${line.code}`,
+				agent_id: agentId,
 				name: line.code, start: round(time), duration, trimStart: span.sourceStart, mediaId: span.mediaId,
 				params: { fadeIn, fadeOut },
 			} });
@@ -321,6 +329,8 @@ function draftOps(lines: CleanLine[], words: Spoken[], clips: TranscriptClip[], 
 			}
 			time += duration;
 		});
+		placement.end = round(time);
+		placements.push(placement);
 		if (options.captionsTrack && caption.length) {
 			ops.push({ op: "add", track: { name: options.captionsTrack }, element: {
 				agent_id: `clean-cap-${line.code}`, name: line.code, start: round(start), duration: round(time - start),
@@ -329,7 +339,7 @@ function draftOps(lines: CleanLine[], words: Spoken[], clips: TranscriptClip[], 
 		}
 		time += options.gap;
 	}
-	return { ops, duration: round(Math.max(0, time - options.gap)) };
+	return { ops, placements, duration: round(Math.max(0, time - options.gap)) };
 }
 
 /** Seconds of silence between lines in the audio that speech-to-text hears again to verify a plan. */

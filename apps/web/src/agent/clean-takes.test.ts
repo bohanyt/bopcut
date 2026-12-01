@@ -6,7 +6,8 @@ import type { SourceWord } from "@/media/words";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
 import { handleCli } from "./cli-api";
-import { CLEAN_TAKES_LOUDNESS, CLEAN_TAKES_PEAK, readCleanTakesPlan, renderVerifyAudio, type Scan, type VerifyWords } from "./clean-takes-server";
+import { TICKS_PER_SECOND } from "@/wasm";
+import { CLEAN_TAKES_LOUDNESS, CLEAN_TAKES_PEAK, cleanTakesNotes, readCleanTakesPlan, renderVerifyAudio, type Scan, type VerifyWords } from "./clean-takes-server";
 import { type CleanLine, DEFAULT_CLEAN_TAKES_OPTIONS, EDGE_FADE, planCleanTakes, SPLICE_FADE, splitUnheard, unwordedSpeech, VERIFY_CONTEXT, VERIFY_GAP, verifyLayout, verifyLine } from "./clean-takes";
 import { mapPhrases, type TranscriptClip } from "./packed-transcript";
 import { scriptLines } from "./script-lines";
@@ -149,6 +150,21 @@ describe("hearing the clean lines again", () => {
 	});
 });
 
+describe("notes to listen through", () => {
+	test("one over each line to check, on its pieces, and one at each splice; a frame that keeps a note gets none", () => {
+		const placements = [
+			{ code: "A01", start: 0, end: 2, splices: [], agentIds: ["clean-A01"] },
+			{ code: "A02", start: 2.3, end: 5, splices: [3.5], agentIds: ["clean-A02-1", "clean-A02-2"] },
+			{ code: "A03", start: 5.3, end: 7, splices: [5.8, 6.4], agentIds: ["clean-A03-1", "clean-A03-2", "clean-A03-3"] },
+		];
+		expect(cleanTakesNotes(placements, [{ code: "A02", reasons: ["heard twice: ada", "heard a filler: eh"] }], { fps: 30, taken: [5.81] })).toEqual([
+			{ op: "note", text: "Clean takes · A02: heard twice: ada; heard a filler: eh", start: 2.3, end: 5, match: [{ agentId: "clean-A02-1" }, { agentId: "clean-A02-2" }] },
+			{ op: "note", text: "Clean takes · A02: splice, listen here", start: 3.5 },
+			{ op: "note", text: "Clean takes · A03: splice 2 of 2, listen here", start: 6.4 },
+		]);
+	});
+});
+
 describe("sound no word covers", () => {
 	test("is what is neither a pause nor a word (a little wider), in pieces long enough to hear", () => {
 		const words = [{ start: 1, end: 1.5 }, { start: 2.5, end: 3 }];
@@ -280,6 +296,29 @@ describe("clean-takes on a saved project", () => {
 			expect(asked).toHaveLength(3);
 			expect(plain.lineDetails.every((line) => !line.heard)).toBe(true);
 			expect(plain).not.toHaveProperty("verified");
+			// The lines to check get notes on their pieces.
+			const notes = plan.ops.filter((op) => op.op === "note") as { text: string; start: number; match?: unknown }[];
+			expect(notes.map((note) => note.text)).toEqual([
+				"Clean takes · A01: heard twice: semua",
+				"Clean takes · A02: heard words the plan does not keep: oke (a leftover or a comment?); heard a filler: eh",
+			]);
+			expect(notes[0]).toMatchObject({ start: 0, match: [{ agentId: "clean-A01" }] });
+			expect(plan).toMatchObject({ notes: 2 });
+			const quiet = await readCleanTakesPlan("heard", workspace, { verify: true, loudness: null, noNotes: true }, AbortSignal.timeout(10_000), { scan: null, verifyWords });
+			expect(quiet.ops.some((op) => op.op === "note")).toBe(false);
+			expect(quiet).not.toHaveProperty("notes");
+			// Made again: the last plan's own notes go; one the person answered stays, and its frame gets no new note.
+			const ticks = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND);
+			const saved = JSON.parse(await fs.readFile(path.join(project, "project.json"), "utf8"));
+			saved.scenes[0].bookmarks = [
+				{ id: "old", time: 0, note: "Clean takes · A01: heard twice: semua", author: "agent" },
+				{ id: "answered", time: ticks(notes[1].start), note: "Clean takes · A02: heard a filler: eh", author: "agent", replies: [{ id: "r", text: "keep it", author: "user", createdAt: "" }] },
+				{ id: "theirs", time: ticks(9), note: "louder here", author: "user" },
+			];
+			await fs.writeFile(path.join(project, "project.json"), JSON.stringify(saved));
+			const again = await read(true);
+			expect(again.ops.filter((op) => op.op === "delete-note")).toEqual([{ op: "delete-note", id: "old" }]);
+			expect((again.ops.filter((op) => op.op === "note") as { text: string }[]).map((note) => note.text)).toEqual(["Clean takes · A01: heard twice: semua"]);
 		} finally {
 			if (data === undefined) delete process.env.BOPENCUT_DATA;
 			else process.env.BOPENCUT_DATA = data;
