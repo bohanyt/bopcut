@@ -19,7 +19,7 @@ import { mcpOutcome, noteMcpCall, noteMcpClient } from "./mcp-presence";
 import { projectBrief } from "./brief-server";
 import { addAgentSources } from "@/brief/brief-store-server";
 import { MAX_SCRIPT_BYTES, readProjectScript, writeProjectScript } from "./script-server";
-import { scriptLines } from "./script-lines";
+import { duplicateCodesError, scriptLines } from "./script-lines";
 
 /**
  * A Model Context Protocol server over Streamable HTTP, stateless with JSON answers (no event
@@ -84,7 +84,7 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "set_script", title: "Write the script",
-		description: "Replaces the project's script with text: coded lines like A01. Text, one per line (headings and notes between them are left out of the lines), or plain lines. " +
+		description: "Replaces the project's script with text: coded lines like A01. Text, one per line (headings and notes between them are left out of the lines), or plain lines. Each code once: a script that repeats a code is refused. " +
 			"The editor's Script panel shows it, as the person's teleprompter while they record. Show the person the script and ask for an OK before you build on it. Answers how many lines it has.",
 		inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "text"], properties: {
 			projectId,
@@ -397,6 +397,8 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			const { text } = args;
 			if (typeof text !== "string" || !text.trim()) return failure("Pass text: the whole script.");
 			if (Buffer.byteLength(text, "utf8") > MAX_SCRIPT_BYTES) return failure(`The script is too long: at most ${MAX_SCRIPT_BYTES / 1024} KB.`);
+			const duplicates = duplicateCodesError(text);
+			if (duplicates) return failure(duplicates);
 			if (!await readProjectSummary(id).catch(() => null)) return failure("No such project.");
 			const { updatedAt } = await writeProjectScript(workspace, id, text);
 			const lines = scriptLines(text);

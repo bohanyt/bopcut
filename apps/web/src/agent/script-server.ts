@@ -5,6 +5,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { readTextLimited } from "@/agent/export-server";
 import { atomicWrite } from "@/services/storage/server/files";
+import { duplicateCodesError } from "./script-lines";
 
 export const MAX_SCRIPT_BYTES = 256 * 1024;
 const PROJECT_ID = /^[a-zA-Z0-9-]{1,128}$/;
@@ -94,6 +95,8 @@ export async function handleScriptPut(req: Request, workspace: string): Promise<
 	if (!projectId) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
 	const text = await readTextLimited(req, MAX_SCRIPT_BYTES);
 	if (text === null) return Response.json({ error: "The script is too long" }, { status: 413 });
+	const duplicates = duplicateCodesError(text);
+	if (duplicates) return Response.json({ error: duplicates }, { status: 422 });
 	const base = req.headers.get("if-match");
 	if (base) {
 		let current: string | null;

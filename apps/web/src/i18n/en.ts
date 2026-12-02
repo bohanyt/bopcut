@@ -234,6 +234,7 @@ export const en = {
 	"script.changedMeanwhile": "Your AI saved a new script while you were editing. Open it, or save yours over it.",
 	"script.openNew": "Open the new script",
 	"script.saveMine": "Save mine anyway",
+	"script.duplicateCodes": "Each line needs its own code: {codes} is used more than once. Voice takes and assembling go by these codes.",
 	"script.close": "Close the script",
 	"script.copyRequest": "Copy request for AI",
 	"script.fileDetails": "Where the script is kept",

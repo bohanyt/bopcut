@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
-import { scriptLines, type ScriptLine } from "@/agent/script-lines";
+import { duplicateCodes, scriptLines, type ScriptLine } from "@/agent/script-lines";
 import { startPrompt } from "@/agent/components/connect-ai";
 import { AI_PRESENCE_EVENT, type AiActivity } from "@/agent/use-ai-presence";
 import { ScriptRecordControls } from "./voice-over-control";
@@ -138,6 +138,9 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 	const [editBase, setEditBase] = useState<string | null>(null);
 	const startEditing = (value: string) => { setEditing(value); setEditBase(version); };
 	const changedMeanwhile = editing !== null && editBase !== null && version !== null && version !== editBase;
+	// Takes and assemble go by the codes: a code used twice is shown (in the stored script) and not saved (in an edit).
+	const repeated = useMemo(() => duplicateCodes(lines), [lines]);
+	const editRepeated = useMemo(() => (editing ? duplicateCodes(scriptLines(editing)) : []), [editing]);
 	const [scrolling, setScrolling] = useState(false);
 	const [saveFailed, setSaveFailed] = useState(false);
 	const list = useRef<HTMLOListElement>(null);
@@ -280,16 +283,18 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 					/>
 					{saveFailed && <p role="alert" className="text-destructive text-sm">{t("script.saveFailed")}</p>}
 					{changedMeanwhile && <p role="alert" className="text-sm">{t("script.changedMeanwhile")}</p>}
+					{editRepeated.length > 0 && <p role="alert" className="text-destructive text-sm">{t("script.duplicateCodes", { codes: editRepeated.join(", ") })}</p>}
 					<div className="flex flex-wrap justify-end gap-2">
 						{changedMeanwhile && <Button type="button" size="sm" variant="outline" onClick={() => startEditing(text ?? "")}>{t("script.openNew")}</Button>}
 						{editing !== null && lines.length > 0 && <Button type="button" size="sm" variant="outline" onClick={() => setEditing(null)}>{t("common.cancel")}</Button>}
-						<Button type="submit" size="sm" disabled={!(editing ?? "").trim()}>{changedMeanwhile ? t("script.saveMine") : t("script.save")}</Button>
+						<Button type="submit" size="sm" disabled={!(editing ?? "").trim() || editRepeated.length > 0}>{changedMeanwhile ? t("script.saveMine") : t("script.save")}</Button>
 					</div>
 				</form>
 			) : (
 				<>
 					<p role="status" className="sr-only">{!loaded ? t("script.loading") : failed ? t("script.failed") : ""}</p>
 					{failed && <p role="alert" className="text-destructive px-3 py-2 text-sm">{t("script.failed")}</p>}
+					{repeated.length > 0 && <p role="alert" className="text-destructive px-3 py-2 text-sm">{t("script.duplicateCodes", { codes: repeated.join(", ") })}</p>}
 					<ol ref={list} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4" style={{ fontSize: size, lineHeight: 1.35 }}>
 						{/* Room above the first line and below the last, so either can sit in the middle. */}
 						<li aria-hidden="true" className="h-[45%] shrink-0" />
