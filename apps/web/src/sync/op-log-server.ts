@@ -24,9 +24,42 @@ export type RefusedOp = { index: number; reason: string; current?: unknown };
 /**
  * `logged`: events in the log file, so it is trimmed without reading it on every append. `history`:
  * the timeline after each recent number (objects are shared between them), the base a tab's save is
- * merged from.
+ * merged from; `fieldsAt`: the project's other fields (see fieldsOf) when each number was reached.
+ * `tabFields`: the fields each tab last saved, which is what it still holds (tabs do not hear about
+ * other tabs' field changes).
  */
-type State = { seq: number; revision: string; scenes: TScene[]; logged: number; history: Map<number, TScene[]>; recent: SyncEvent[] };
+type State = {
+	seq: number; revision: string; scenes: TScene[]; fields: Fields; logged: number; history: Map<number, TScene[]>;
+	fieldsAt: Map<number, Fields>; tabFields: Map<string, Fields>; recent: SyncEvent[];
+};
+
+/** The project's fields besides its timeline (settings, name and the rest), without the ones the server sets. */
+type Fields = Record<string, unknown>;
+function fieldsOf(entry: SerializedProject): Fields {
+	const { scenes: _scenes, metadata, ...rest } = entry;
+	const { updatedAt: _updated, duration: _duration, thumbnail: _thumbnail, ...meta } = metadata ?? ({} as SerializedProject["metadata"]);
+	return { ...rest, metadata: meta };
+}
+const isPlainObject = (value: unknown): value is Fields => !!value && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * A tab's fields merged into the stored ones. A field it changed since `base` is taken from it (the
+ * later change wins); one it did not change keeps the stored value, so a tab that has not seen another
+ * tab's rename or settings change does not put the old value back. Metadata and settings merge per key.
+ */
+function mergeFields(base: Fields, value: Fields, current: Fields, nested = false): Fields {
+	const out: Fields = { ...current };
+	for (const key of new Set([...Object.keys(value), ...Object.keys(base)])) {
+		if (sameValue(value[key], base[key])) continue;
+		const [was, saved, now] = [base[key], value[key], current[key]];
+		if (!nested && isPlainObject(was) && isPlainObject(saved) && isPlainObject(now)) out[key] = mergeFields(was, saved, now, true);
+		else if (saved === undefined) delete out[key];
+		else out[key] = saved;
+	}
+	return out;
+}
+/** Tabs whose last saved fields are kept; a tab not among them merges from the fields of its base number. */
+const MAX_TABS = 64;
 
 /** At most this many events are kept; a tab behind the oldest one reloads the project. */
 export const MAX_LOG_EVENTS = 2000;
@@ -38,7 +71,9 @@ export const liveSyncEnabled = (env: Record<string, string | undefined> = proces
 
 function remember(state: State) {
 	state.history.set(state.seq, state.scenes);
+	state.fieldsAt.set(state.seq, state.fields);
 	while (state.history.size > MAX_HISTORY) state.history.delete(state.history.keys().next().value as number);
+	while (state.fieldsAt.size > MAX_HISTORY) state.fieldsAt.delete(state.fieldsAt.keys().next().value as number);
 }
 
 // One per server process: route handlers can each get their own copy of this module (the storage
@@ -96,7 +131,10 @@ async function load(id: string, read?: SerializedProject | null): Promise<{ proj
 	let state = states.get(id);
 	if (!state) {
 		const events = await readLog(id);
-		state = { seq: events.at(-1)?.seq ?? 0, revision: stored, scenes: scenesFromStored(project.scenes), logged: events.length, history: new Map(), recent: events.slice(-MAX_HISTORY) };
+		state = {
+			seq: events.at(-1)?.seq ?? 0, revision: stored, scenes: scenesFromStored(project.scenes), fields: fieldsOf(project), logged: events.length,
+			history: new Map(), fieldsAt: new Map(), tabFields: new Map(), recent: events.slice(-MAX_HISTORY),
+		};
 		states.set(id, state);
 		// Logged ops that no longer lead to this file (a whole-project save came after them): a reset.
 		if (events.length && (await readJson(headFile(id)))?.revision !== stored) {
@@ -109,7 +147,10 @@ async function load(id: string, read?: SerializedProject | null): Promise<{ proj
 		state.seq += 1;
 		state.revision = stored;
 		state.scenes = scenesFromStored(project.scenes);
+		state.fields = fieldsOf(project);
 		state.history = new Map();
+		state.fieldsAt = new Map();
+		state.tabFields = new Map();
 		remember(state);
 		await appendEvent(id, state, { seq: state.seq, at: now(), reset: true });
 		await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: stored }));
@@ -141,12 +182,14 @@ function applyEach(scenes: TScene[], ops: TimelineOp[], guard?: (scenes: TScene[
 
 /** Writes the accepted ops' result, numbers them and tells the listeners. Under the lock. */
 async function commit(id: string, state: State, value: SerializedProject, current: SerializedProject, scenes: TScene[], tab: string, accepted: TimelineOp[]) {
-	state.revision = await writeProject(id, {
+	const written = {
 		...value,
 		scenes: scenesToStored(scenes),
 		metadata: { ...value.metadata, duration: getProjectDurationFromScenes({ scenes }), updatedAt: now() },
-	}, current);
+	};
+	state.revision = await writeProject(id, written, current);
 	state.scenes = scenes;
+	state.fields = fieldsOf(written);
 	state.seq += 1;
 	remember(state);
 	await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: state.revision }));
@@ -160,8 +203,9 @@ export type MergedSave =
 /**
  * A tab's whole-project save, made from the timeline after event `base`: its timeline changes are the
  * diff from that timeline, applied to the stored one with the usual checks, so changes other tabs made
- * meanwhile stay. Other fields of the project (settings, name) are taken from the save. When the base
- * is no longer known (too old, or before a reset) the tab reloads. The caller holds the project lock.
+ * meanwhile stay. Of the other fields (settings, name), the ones the tab changed are taken from the save
+ * (see mergeFields). When the base is no longer known (too old, or before a reset) the tab reloads. The
+ * caller holds the project lock.
  */
 export async function mergeSaveLocked(id: string, { base, tab, value, current }: {
 	base: number; tab: string; value: SerializedProject; current: SerializedProject | null;
@@ -174,12 +218,19 @@ export async function mergeSaveLocked(id: string, { base, tab, value, current }:
 	const ops = diffScenes(from, scenesFromStored(value.scenes));
 	const { scenes, accepted, refused } = applyEach(state.scenes, ops);
 	const withRefused = refused.map((entry) => ({ ...entry, op: ops[entry.index] }));
-	const fields = (entry: SerializedProject) => {
-		const { scenes: _scenes, metadata, ...rest } = entry;
-		const { updatedAt: _updated, duration: _duration, thumbnail: _thumbnail, ...meta } = metadata ?? ({} as SerializedProject["metadata"]);
-		return { ...rest, metadata: meta };
-	};
-	const fieldsChanged = !sameValue(fields(value), fields(project));
+	// What the tab had for the other fields: what it saved last, else what they were at its base.
+	const tabFields = fieldsOf(value);
+	const merged = mergeFields(state.tabFields.get(tab) ?? state.fieldsAt.get(base) ?? fieldsOf(project), tabFields, fieldsOf(project));
+	state.tabFields.delete(tab);
+	state.tabFields.set(tab, tabFields);
+	if (state.tabFields.size > MAX_TABS) state.tabFields.delete(state.tabFields.keys().next().value as string);
+	const { metadata: mergedMetadata, ...mergedRest } = merged as Fields & { metadata: Fields };
+	const { updatedAt, duration, thumbnail } = value.metadata;
+	value = {
+		...mergedRest, scenes: value.scenes,
+		metadata: { ...mergedMetadata, updatedAt, duration, ...(thumbnail !== undefined && { thumbnail }) },
+	} as SerializedProject;
+	const fieldsChanged = !sameValue(merged, fieldsOf(project));
 	// Other tabs' events the save was not based on: the tab applies them with the answer, so it can count
 	// this save's number at once (its next save then does not come from before its own changes).
 	const missed = () => state.recent.filter((event) => event.seq > base && !("tab" in event && event.tab === tab));
@@ -187,7 +238,10 @@ export async function mergeSaveLocked(id: string, { base, tab, value, current }:
 	if (accepted.length) {
 		await commit(id, state, value, project, scenes, tab, accepted);
 	} else {
-		state.revision = await writeProject(id, { ...value, scenes: project.scenes, metadata: { ...value.metadata, duration: project.metadata.duration } }, project);
+		const written = { ...value, scenes: project.scenes, metadata: { ...value.metadata, duration: project.metadata.duration } };
+		state.revision = await writeProject(id, written, project);
+		// Not a new number: a tab based on this number from before keeps that number's fields as its base.
+		state.fields = fieldsOf(written);
 		await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: state.revision }));
 	}
 	return { revision: state.revision, seq: state.seq, refused: withRefused, missed: missed(), wrote: true };
