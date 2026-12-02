@@ -3,7 +3,7 @@ import path from "node:path";
 import { projectDir, readJson } from "@/services/storage/server/files";
 import { fileInside } from "./inside";
 import { isForeignOrigin } from "./origin";
-import { isCliRenderRunning, isProjectOpen, startRender } from "./render-server";
+import { isCliRenderRunning, isPresenceSettled, isProjectOpen, startRender } from "./render-server";
 import { reserveEditorActivity, reserveReview } from "./review-activity";
 import { readSilencePlan, readTranscriptView } from "./transcript-view-server";
 import { DEFAULT_SILENCE_OPTIONS } from "./silence-plan";
@@ -41,7 +41,9 @@ export async function handleCli(req: Request, action: string, workspace: string)
 	}
 	if (action === "presence" && req.method === "GET") {
 		if (!requested) return json({ error: "Pass a projectId." }, 400);
-		return json({ projectId: requested, open: isProjectOpen(requested) });
+		const open = isProjectOpen(requested);
+		// settled: false just after the server started, while open tabs may still be connecting again.
+		return json({ projectId: requested, open, settled: open || isPresenceSettled() });
 	}
 	try {
 		if (action === "review" && req.method === "POST") {

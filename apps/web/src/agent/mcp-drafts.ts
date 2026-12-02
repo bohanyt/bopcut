@@ -16,8 +16,11 @@ type Args = Record<string, unknown>;
 export type DraftContext = {
 	workspace: string;
 	signal: AbortSignal;
-	/** Whether an editor tab of the project answered in the last few seconds. */
-	editorOpen: (projectId: string) => Promise<boolean>;
+	/**
+	 * Whether an editor tab of the project answered in the last few seconds; null while the editor's
+	 * server has just started, when an open tab may still be connecting again.
+	 */
+	editorOpen: (projectId: string) => Promise<boolean | null>;
 	/** How long submit_draft waits for the open editor, and get_draft_result by default. */
 	waitMs: number;
 	/** Opens the project in the hidden editor when no tab has it open; null leaves the draft waiting for a tab. */
@@ -134,7 +137,18 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 		if (pending?.rev === rev) {
 			if (pending.projectId !== projectId) throw new Error(`Draft ${rev} belongs to project ${String(pending.projectId)}.`);
 			missing = false;
-			open ??= await context.editorOpen(projectId);
+			if (open === undefined) {
+				const answer = await context.editorOpen(projectId);
+				if (answer !== null) open = answer;
+			}
+			if (open === undefined) {
+				// Just after a restart, a tab that has the project open may not have connected again yet. Applied
+				// without it (by the server or the hidden editor), the draft would miss that tab's timeline and its
+				// unsaved edits would clash with it. Wait for the tab instead; it applies the draft itself.
+				if (Date.now() >= deadline) return waiting(rev, projectId, false, waitMs, { ...extra, reconnecting: true });
+				await sleep(CHECK_MS, undefined, { signal: context.signal });
+				continue;
+			}
 			// No tab: a draft the server can apply by itself needs no hidden editor.
 			if (!open && !hidden && !triedServer && context.applyOnServer) {
 				triedServer = true;
@@ -179,7 +193,10 @@ function answered(rev: string, projectId: string, result: Record<string, unknown
 
 function waiting(rev: string, projectId: string, open: boolean, waitMs: number, extra: Args): Outcome {
 	const hidden = extra.hiddenEditor;
-	const message = open
+	const message = extra.reconnecting
+		? `Draft ${rev} waits in draft.json: the editor's server started moments ago, and a tab with project ${projectId} ` +
+			"may still be connecting again (it then applies the draft). Call get_draft_result again in a few seconds."
+		: open
 		? `Draft ${rev} has not applied after ${Math.round(waitMs / 1000)} s. The editor waits while media load, a save is pending ` +
 			"or the person drags on the timeline. Call get_draft_result again."
 		: hidden === "opened" || hidden === "running"

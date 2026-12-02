@@ -316,12 +316,15 @@ export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" |
  * The open tabs are known to the agent routes, so they are asked over HTTP, as the CLI asks them,
  * whichever module copy this route has.
  */
-async function askEditorOpen(origin: string, projectId: string, signal: AbortSignal) {
+async function askEditorOpen(origin: string, projectId: string, signal: AbortSignal): Promise<boolean | null> {
 	const url = new URL("/api/agent/cli/presence", origin);
 	url.searchParams.set("projectId", projectId);
 	try {
 		const response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) });
-		return (await response.json())?.open === true;
+		const presence = await response.json();
+		if (presence?.open === true) return true;
+		// The server has just started: a tab with the project may still be connecting again.
+		return presence?.settled === false ? null : false;
 	} catch {
 		return false;
 	}
