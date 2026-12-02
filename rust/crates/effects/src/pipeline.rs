@@ -9,6 +9,7 @@ use crate::{EffectPass, UniformValue};
 
 const GAUSSIAN_BLUR_SHADER_ID: &str = "gaussian-blur";
 const GAUSSIAN_BLUR_SHADER_SOURCE: &str = include_str!("shaders/gaussian_blur.wgsl");
+const ALPHA_SHADER_SOURCE: &str = include_str!("shaders/alpha.wgsl");
 
 pub struct ApplyEffectsOptions<'a> {
     pub source: &'a wgpu::Texture,
@@ -20,6 +21,8 @@ pub struct ApplyEffectsOptions<'a> {
 pub struct EffectPipeline {
     uniform_bind_group_layout: wgpu::BindGroupLayout,
     pipelines: HashMap<String, wgpu::RenderPipeline>,
+    premultiply_pipeline: wgpu::RenderPipeline,
+    unpremultiply_pipeline: wgpu::RenderPipeline,
 }
 
 #[derive(Debug, Error)]
@@ -136,9 +139,68 @@ impl EffectPipeline {
         let pipelines =
             HashMap::from([(GAUSSIAN_BLUR_SHADER_ID.to_string(), gaussian_blur_pipeline)]);
 
+        let alpha_shader_module =
+            context
+                .device()
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("effects-alpha-shader"),
+                    source: wgpu::ShaderSource::Wgsl(ALPHA_SHADER_SOURCE.into()),
+                });
+        let alpha_pipeline_layout =
+            context
+                .device()
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("effects-alpha-pipeline-layout"),
+                    bind_group_layouts: &[Some(context.texture_sampler_bind_group_layout())],
+                    immediate_size: 0,
+                });
+        let alpha_pipeline = |label: &'static str, entry_point: &'static str| {
+            context
+                .device()
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&alpha_pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &vertex_shader_module,
+                        entry_point: Some("vertex_main"),
+                        buffers: &[wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &[wgpu::VertexAttribute {
+                                format: wgpu::VertexFormat::Float32x2,
+                                offset: 0,
+                                shader_location: 0,
+                            }],
+                        }],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &alpha_shader_module,
+                        entry_point: Some(entry_point),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: context.texture_format(),
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    }),
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        };
+        let premultiply_pipeline =
+            alpha_pipeline("effects-premultiply-pipeline", "premultiply_main");
+        let unpremultiply_pipeline =
+            alpha_pipeline("effects-unpremultiply-pipeline", "unpremultiply_main");
+
         Self {
             uniform_bind_group_layout,
             pipelines,
+            premultiply_pipeline,
+            unpremultiply_pipeline,
         }
     }
 
@@ -183,13 +245,25 @@ impl EffectPipeline {
             passes,
         }: ApplyEffectsOptions<'_>,
     ) -> Result<wgpu::Texture, EffectsError> {
-        let mut current_texture: Option<wgpu::Texture> = None;
+        if passes.is_empty() {
+            return Err(EffectsError::MissingEffectPasses);
+        }
+        // The source holds straight color, and a transparent texel is (0, 0, 0, 0). Filtering
+        // straight color pulls edges towards black (a dark halo around blurred text, graphics and
+        // scaled-down clips), so the passes run on premultiplied color, made straight again after.
+        let mut current_texture = self.convert_alpha(
+            context,
+            encoder,
+            source,
+            width,
+            height,
+            &self.premultiply_pipeline,
+        )?;
 
         for pass in passes {
-            let input_texture = current_texture.as_ref().unwrap_or(source);
             let output_texture =
                 context.create_render_texture(width, height, "effects-pass-output")?;
-            let input_view = input_texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let input_view = current_texture.create_view(&wgpu::TextureViewDescriptor::default());
             let output_view = output_texture.create_view(&wgpu::TextureViewDescriptor::default());
             let texture_bind_group =
                 context
@@ -257,10 +331,72 @@ impl EffectPipeline {
                 render_pass.draw(0..6, 0..1);
             }
 
-            current_texture = Some(output_texture);
+            current_texture = output_texture;
         }
 
-        current_texture.ok_or(EffectsError::MissingEffectPasses)
+        self.convert_alpha(
+            context,
+            encoder,
+            &current_texture,
+            width,
+            height,
+            &self.unpremultiply_pipeline,
+        )
+    }
+
+    /// One pass of `alpha.wgsl`: premultiplies or unpremultiplies each texel of `input`.
+    fn convert_alpha(
+        &self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        input: &wgpu::Texture,
+        width: u32,
+        height: u32,
+        pipeline: &wgpu::RenderPipeline,
+    ) -> Result<wgpu::Texture, EffectsError> {
+        let output_texture =
+            context.create_render_texture(width, height, "effects-alpha-output")?;
+        let input_view = input.create_view(&wgpu::TextureViewDescriptor::default());
+        let output_view = output_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let texture_bind_group = context
+            .device()
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("effects-alpha-texture-bind-group"),
+                layout: context.texture_sampler_bind_group_layout(),
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&input_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(context.linear_sampler()),
+                    },
+                ],
+            });
+        {
+            let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("effects-alpha-render-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &output_view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+                multiview_mask: None,
+            });
+            render_pass.set_pipeline(pipeline);
+            render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
+            render_pass.set_bind_group(0, &texture_bind_group, &[]);
+            render_pass.draw(0..6, 0..1);
+        }
+        Ok(output_texture)
     }
 }
 
