@@ -962,6 +962,8 @@ export const id = {
 	"timeline.wordsTranscribing": "Mengambil kata…",
 	"timeline.wordsReady": "Kata siap",
 	"timeline.wordsFailed": "Kata tidak bisa diambil",
+	"timeline.cutInsideWordStart": "Awal klip memotong kata \"{word}\".",
+	"timeline.cutInsideWordEnd": "Akhir klip memotong kata \"{word}\".",
 	"timeline.splitLeftClose": "Potong kiri dan rapatkan celah",
 	"timeline.showPlayhead": "Tampilkan playhead",
 	"timeline.showSelection": "Tampilkan pilihan",
