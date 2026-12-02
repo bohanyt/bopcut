@@ -955,6 +955,7 @@ export const en = {
 	"timeline.snapping": "Auto snapping",
 	"timeline.split": "Split",
 	"timeline.splitElement": "Split element",
+	"timeline.splitNothing": "Nothing to split here: put the playhead inside a clip, not on its edge.",
 	"timeline.splitLeft": "Split left",
 	"timeline.wordsTranscribing": "Getting the words…",
 	"timeline.wordsReady": "Words ready",

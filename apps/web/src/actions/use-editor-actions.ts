@@ -38,6 +38,7 @@ import { toast } from "sonner";
 import { nextShuttleRate, shuttleLabel } from "./shuttle";
 import { planPasteAttributes } from "@/clipboard/paste-attributes";
 import { freezeFrameAtPlayhead } from "@/timeline/freeze-frame-action";
+import { splitWithFeedback } from "@/timeline/split-at-playhead";
 
 export function useEditorActions() {
 	const editor = useEditor();
@@ -267,9 +268,7 @@ export function useEditorActions() {
 				tracks: editor.scenes.getActiveScene().tracks,
 				time: currentTime,
 			});
-			if (elements.length === 0) return;
-
-			editor.timeline.splitElements({
+			splitWithFeedback(editor, {
 				elements,
 				splitTime: currentTime,
 				selected: selectedElements,
@@ -283,7 +282,7 @@ export function useEditorActions() {
 		() => {
 			if (selectedElements.length === 0) return;
 
-			editor.timeline.splitElements({
+			splitWithFeedback(editor, {
 				elements: selectedElements,
 				splitTime: editor.playback.getCurrentTime(),
 			});
@@ -296,7 +295,7 @@ export function useEditorActions() {
 		() => {
 			if (selectedElements.length === 0) return;
 
-			const rightSideElements = editor.timeline.splitElements({
+			const rightSideElements = splitWithFeedback(editor, {
 				elements: selectedElements,
 				splitTime: editor.playback.getCurrentTime(),
 				retainSide: "right",
@@ -321,7 +320,7 @@ export function useEditorActions() {
 		() => {
 			if (selectedElements.length === 0) return;
 
-			const rightSideElements = editor.timeline.splitElements({
+			const rightSideElements = splitWithFeedback(editor, {
 				elements: selectedElements,
 				splitTime: editor.playback.getCurrentTime(),
 				retainSide: "right",
@@ -352,7 +351,7 @@ export function useEditorActions() {
 		() => {
 			if (selectedElements.length === 0) return;
 
-			editor.timeline.splitElements({
+			splitWithFeedback(editor, {
 				elements: selectedElements,
 				splitTime: editor.playback.getCurrentTime(),
 				retainSide: "left",
