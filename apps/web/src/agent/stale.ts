@@ -17,7 +17,11 @@ export type ElementFields = { start: number; duration: number; trimStart: number
  * One element in a snapshot: its fields, the scene and track it is on and that track's own settings (name,
  * mute, hidden), and (compound clips) a digest of their content. Notes are kept the same way (`note:<id>`).
  */
-export type ElementRecord = { fields: ElementFields; sceneId: string; trackId: string; trackState: string; content: string | null };
+export type ElementRecord = {
+	fields: ElementFields; sceneId: string; trackId: string; trackState: string; content: string | null;
+	/** A note's clips (`elementIds`). */
+	links?: readonly string[];
+};
 
 const sec = (t: number) => Math.round((t / TICKS_PER_SECOND) * 1e6) / 1e6;
 
@@ -139,7 +143,7 @@ export function fieldsMapOf(scenes: TScene[]): Map<string, ElementRecord> {
 	for (const scene of scenes) {
 		for (const bookmark of scene.bookmarks ?? []) {
 			const id = bookmark.id ?? `legacy-${bookmark.time}`;
-			map.set(`note:${scene.id}:${id}`, { fields: { ...NO_FIELDS, whole: digest(stableJson(bookmark)) }, sceneId: scene.id, trackId: "", trackState: "", content: null });
+			map.set(`note:${scene.id}:${id}`, { fields: { ...NO_FIELDS, whole: digest(stableJson(bookmark)) }, sceneId: scene.id, trackId: "", trackState: "", content: null, ...(bookmark.elementIds?.length ? { links: bookmark.elementIds } : {}) });
 		}
 		for (const track of orderedTracks(scene.tracks)) {
 			const trackState = digest(stableJson({ ...track, elements: undefined }));
@@ -158,6 +162,25 @@ export function fieldsMapOf(scenes: TScene[]): Map<string, ElementRecord> {
 }
 
 const NO_FIELDS: ElementFields = { start: 0, duration: 0, trimStart: 0, params: {}, animations: "", caption: "", whole: "" };
+
+const noteLinks = new WeakMap<ReadonlyMap<string, ElementRecord>, Map<string, string[]>>();
+
+/** The notes (`note:<scene>:<id>` keys) of a snapshot that point at an element, by the element's id. */
+function notesPointingAt(map: ReadonlyMap<string, ElementRecord>, elementId: string): string[] {
+	let byElement = noteLinks.get(map);
+	if (!byElement) {
+		byElement = new Map();
+		for (const [key, record] of map) {
+			for (const id of record.links ?? []) {
+				const keys = byElement.get(id);
+				if (keys) keys.push(key);
+				else byElement.set(id, [key]);
+			}
+		}
+		noteLinks.set(map, byElement);
+	}
+	return byElement.get(elementId) ?? [];
+}
 
 /** The record of an element in its scene, else by its id alone (it was moved to another scene). */
 function recordOf(map: ReadonlyMap<string, ElementRecord>, sceneId: string, elementId: string): ElementRecord | undefined {
@@ -279,6 +302,13 @@ export function assertNotStale({ base, now, sceneId, element, fields, scenes }: 
 		: hasCaption && fields.includes("params.content") ? [...fields, "caption"] : fields;
 	const changed = list.filter((field) => differs(field, then, current));
 	if (changed.length) throw new StaleError(changed, currentValues(changed, element, current));
+	if (fields !== "all") return;
+	// A note the user pointed at this clip after the snapshot: the agent has not read it, and removing the
+	// clip would leave the note pointing at nothing.
+	for (const key of notesPointingAt(now, element.id)) {
+		if (base.get(key)?.links?.includes(element.id)) continue;
+		throw new StaleError(["a note on it (added after basedOn)"], { note: key.slice(key.lastIndexOf(":") + 1) });
+	}
 }
 
 /** Supported and unmanaged field changes since the snapshot, before any op in this draft. */
