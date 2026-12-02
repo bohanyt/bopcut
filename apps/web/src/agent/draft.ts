@@ -14,6 +14,7 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import { getGraphicDefinition } from "@/graphics";
 import { isCompoundElement, relocateVisualCompounds, sceneHasVisualContent, syncCompoundDurations } from "@/timeline/compound";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
+import { followTransitionSources } from "@/timeline/transition-link";
 import type { FrameRate } from "opencut-wasm";
 import { noteId } from "./notes";
 import { type AgentElement, type AgentKeyframe, type AgentMask, type AgentTrackRef, type LoadedMedia, agentSpeed, buildAgentMasks, checkAgentDuration, checkAgentTrim, secs } from "./elements";
@@ -332,6 +333,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			assertRippleNotStale({ base, now, sceneId, before: activeKeep ? tracks : scene.tracks, after: next,
 				startReleased: activeKeep ? (id) => !!released.get(id)?.has("start") : undefined });
 		}
+		// Transition parts follow the clips they lead into (deleted, trimmed or moved with them).
+		next = followTransitionSources({ before: scene.tracks, after: next });
 		replace({ ...scene, tracks: next, updatedAt: new Date() });
 		return out;
 	};

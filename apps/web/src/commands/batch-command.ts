@@ -3,8 +3,8 @@ import { EditorCore } from "@/core";
 import type { EditorSelectionPatch } from "@/selection/editor-selection";
 
 export class BatchCommand extends Command {
-	// Ripple is applied per child below, so children that opt out (compound create/ungroup)
-	// stay exempt, also inside nested batches.
+	// Ripple (and transition parts following their clips) is applied per child below, so children
+	// that opt out (compound create/ungroup) stay exempt, also inside nested batches.
 	override readonly ripples = false;
 
 	constructor(private commands: Command[], private selection?: EditorSelectionPatch) {
@@ -40,14 +40,12 @@ export class BatchCommand extends Command {
 		const editor = EditorCore.getInstance();
 		try {
 			for (const command of this.commands) {
-				const beforeTracks =
-					context.rippleEnabled && command.ripples
-						? (editor.scenes.getActiveSceneOrNull()?.tracks ?? null)
-						: null;
+				const sceneTracks = command.ripples ? (editor.scenes.getActiveSceneOrNull()?.tracks ?? null) : null;
 				const result = editor.command.run(command, () => run(command));
 				if (result?.changed === false) continue;
 				done.push(command);
-				editor.command.applyRipple({ beforeTracks });
+				editor.command.applyRipple({ beforeTracks: context.rippleEnabled ? sceneTracks : null });
+				editor.command.followTransitions({ beforeTracks: sceneTracks });
 				if (result?.selection !== undefined) {
 					latestSelectionResult = result;
 				}

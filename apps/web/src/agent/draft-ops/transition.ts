@@ -68,7 +68,7 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 		const base = Math.min(canvas.width, canvas.height);
 		let shape = {
 			...buildGraphicElement({ definitionId: "rectangle", name: type === "flash" ? "Flash" : "Dip", startTime: start as MediaTime, params: { fill: color, strokeWidth: 0, cornerRadius: 0, "transform.scaleX": canvas.width / base, "transform.scaleY": canvas.height / base } }),
-			id: generateUUID(), agentId: partAgentId, duration: length as MediaTime, trimStart: 0 as MediaTime, trimEnd: 0 as MediaTime,
+			id: generateUUID(), agentId: partAgentId, transitionOf: incoming.id, duration: length as MediaTime, trimStart: 0 as MediaTime, trimEnd: 0 as MediaTime,
 		} as TimelineElement;
 		const peak = seconds(cut - start);
 		// At the very start of the timeline it starts at full strength (a peak at 0 and a fade after it).
@@ -117,6 +117,7 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 			humanFields: undefined,
 			id: generateUUID(),
 			agentId: partAgentId,
+			transitionOf: incoming.id,
 			name: `${previous.name} (${type})`,
 			startTime: cut as MediaTime,
 			duration: Math.round(duration) as MediaTime,

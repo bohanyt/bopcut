@@ -128,6 +128,12 @@ interface BaseTimelineElement {
 	/** Stable id given by an agent (bundle/draft `agent_id`), used to find the element again. */
 	agentId?: string;
 	humanFields?: string[];
+	/**
+	 * On a transition part (a crossfade or slide continuation, a flash or dip shape): the id of the
+	 * clip it leads into. Deleting, trimming or moving that clip carries over to the part, and hiding
+	 * it hides the part (timeline/transition-link.ts). Copies do not keep it.
+	 */
+	transitionOf?: string;
 	groupId?: string;
 	/** Locked: not moved, trimmed, split, deleted or changed by drafts until it is unlocked. */
 	locked?: boolean;

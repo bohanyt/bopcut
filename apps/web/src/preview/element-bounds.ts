@@ -8,6 +8,7 @@ import {
 } from "@/animation";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import { buildTransformFromParams } from "@/rendering";
+import { partsHiddenWithTheirClip } from "@/timeline/transition-link";
 
 function sharedTextContext() {
 	try {
@@ -307,6 +308,8 @@ export function getVisibleElementsWithBounds({
 		...tracks.overlay.filter((track) => !("hidden" in track && track.hidden)),
 		...(!tracks.main.hidden ? [tracks.main] : []),
 	].reverse();
+	// A transition part hidden with its clip is not drawn, so it cannot be clicked either.
+	const hiddenParts = partsHiddenWithTheirClip(tracks);
 
 	const result: ElementWithBounds[] = [];
 
@@ -319,7 +322,8 @@ export function getVisibleElementsWithBounds({
 			.filter(
 				(element) =>
 					(!elementIds || elementIds.has(element.id)) &&
-					!("hidden" in element && element.hidden),
+					!("hidden" in element && element.hidden) &&
+					!hiddenParts.has(element.id),
 			)
 			.filter(
 				(element) =>
