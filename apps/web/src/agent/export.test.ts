@@ -1,5 +1,5 @@
 import { GraphicsDeviceError } from "@/services/renderer/device-lifecycle";
-import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test, type Mock } from "bun:test";
 import { ALL_FORMATS, AudioBufferSource, BufferSource, CanvasSource, EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource, Input, Output } from "mediabunny";
 import type { CompoundElement, LibraryAudioElement, TScene, UploadAudioElement, VideoElement } from "@/timeline";
 import type { TProject } from "@/project/types";
@@ -1501,7 +1501,7 @@ describe("the export poller", () => {
 			const finalizing = Promise.withResolvers<void>();
 			const finished = Promise.withResolvers<void>();
 			// As the encoder library does: once finalizing, the output can no longer be cancelled and runs to its end.
-			finalize.mockImplementationOnce(async function (this: Output) {
+			(finalize as unknown as Mock<typeof Output.prototype.finalize>).mockImplementationOnce(async function (this: Output) {
 				Object.defineProperty(this, "state", { configurable: true, value: "finalizing" });
 				finalizing.resolve();
 				await finished.promise;
