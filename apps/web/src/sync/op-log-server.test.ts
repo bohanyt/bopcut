@@ -230,6 +230,14 @@ describe("a tab's save merged with other tabs' changes", () => {
 		expect([stored.metadata.name, stored.settings.fps.numerator]).toEqual(["BBB", 25]);
 	});
 
+	test("the answer tells a tab that missed a rename the stored name, and the name it saved", async () => {
+		const { mergeSaveLocked } = await import("./op-log-server");
+		const opened = await project();
+		const save = async (name: string) => ({ current: await project(), value: { ...opened, metadata: { ...opened.metadata, name } } as SerializedProject });
+		expect(await mergeSaveLocked(ID, { base: 0, tab: "a", ...(await save("AAA")) })).not.toHaveProperty("project");
+		expect(await mergeSaveLocked(ID, { base: 0, tab: "b", ...(await save("p")) })).toMatchObject({ project: { name: "AAA", was: "p" } });
+	});
+
 	test("a base the server no longer knows asks the tab to reload", async () => {
 		const { mergeSaveLocked } = await import("./op-log-server");
 		expect(await mergeSaveLocked(ID, { base: 7, tab: "a", ...(await saveFrom(() => {})) })).toMatchObject({ reload: true });

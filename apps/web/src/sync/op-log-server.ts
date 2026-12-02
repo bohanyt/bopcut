@@ -197,7 +197,11 @@ async function commit(id: string, state: State, value: SerializedProject, curren
 }
 
 export type MergedSave =
-	| { revision: string; seq: number; refused: (RefusedOp & { op: TimelineOp })[]; missed: SyncEvent[]; wrote: boolean }
+	| {
+		revision: string; seq: number; refused: (RefusedOp & { op: TimelineOp })[]; missed: SyncEvent[]; wrote: boolean;
+		/** The stored name, when it is not the one the tab saved (another tab renamed the project): `was` is the tab's. */
+		project?: { name: string; was: unknown };
+	}
 	| { reload: true; revision: string | null };
 
 /**
@@ -231,10 +235,13 @@ export async function mergeSaveLocked(id: string, { base, tab, value, current }:
 		metadata: { ...mergedMetadata, updatedAt, duration, ...(thumbnail !== undefined && { thumbnail }) },
 	} as SerializedProject;
 	const fieldsChanged = !sameValue(merged, fieldsOf(project));
+	const storedName = (merged.metadata as Fields | undefined)?.name;
+	const tabName = (tabFields.metadata as Fields | undefined)?.name;
+	const renamed = typeof storedName === "string" && storedName !== tabName ? { project: { name: storedName, was: tabName } } : {};
 	// Other tabs' events the save was not based on: the tab applies them with the answer, so it can count
 	// this save's number at once (its next save then does not come from before its own changes).
 	const missed = () => state.recent.filter((event) => event.seq > base && !("tab" in event && event.tab === tab));
-	if (!accepted.length && !fieldsChanged) return { revision: state.revision, seq: state.seq, refused: withRefused, missed: missed(), wrote: false };
+	if (!accepted.length && !fieldsChanged) return { revision: state.revision, seq: state.seq, refused: withRefused, missed: missed(), wrote: false, ...renamed };
 	if (accepted.length) {
 		await commit(id, state, value, project, scenes, tab, accepted);
 	} else {
@@ -244,7 +251,7 @@ export async function mergeSaveLocked(id: string, { base, tab, value, current }:
 		state.fields = fieldsOf(written);
 		await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: state.revision }));
 	}
-	return { revision: state.revision, seq: state.seq, refused: withRefused, missed: missed(), wrote: true };
+	return { revision: state.revision, seq: state.seq, refused: withRefused, missed: missed(), wrote: true, ...renamed };
 }
 
 /** The number of the last event of the project (0 when it has none), for a tab that opens it. */

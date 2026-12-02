@@ -5,7 +5,7 @@ import { localizeErrorDetail } from "@/i18n/error-details";
 import { useI18n } from "@/i18n/provider";
 import { LanguageSwitch } from "@/i18n/language-switch";
 import { Button } from "../ui/button";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -240,6 +240,10 @@ export function EditableProjectName() {
 	const originalNameRef = useRef("");
 
 	const projectName = activeProject?.metadata.name || "";
+	// A rename from elsewhere (another tab, the project list, an agent) shows here, unless it is being edited.
+	useEffect(() => {
+		if (!isEditing && inputRef.current) inputRef.current.value = projectName;
+	}, [projectName, isEditing]);
 
 	const startEditing = () => {
 		if (isEditing) return;

@@ -163,7 +163,7 @@ async function handle(
 								status: 409,
 								headers: { "x-sync-reload": "1", ...(merged.revision && { ETag: merged.revision }) },
 							});
-						return new Response(encodeSyncJson({ skipped: false, sync: { seq: merged.seq, refused: merged.refused, missed: merged.missed } }), {
+						return new Response(encodeSyncJson({ skipped: false, sync: { seq: merged.seq, refused: merged.refused, missed: merged.missed, ...(merged.project && { project: merged.project }) } }), {
 							headers: { "Content-Type": "application/json", ETag: merged.revision },
 						});
 					}
