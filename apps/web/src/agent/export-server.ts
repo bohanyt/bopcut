@@ -272,8 +272,14 @@ export async function saveExport({ dir, name, format, body, maxBytes = MAX_EXPOR
 
 /** A request's text, or null when it has more than `max` bytes (checked while it is read, not after). */
 export async function readTextLimited(req: Request, max: number): Promise<string | null> {
+	const bytes = await readBytesLimited({ req, max });
+	return bytes === null ? null : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("utf8");
+}
+
+/** A request's bytes, or null when it has more than `max` (checked while it is read, not after). */
+export async function readBytesLimited({ req, max }: { req: Request; max: number }): Promise<Uint8Array<ArrayBuffer> | null> {
 	if (Number(req.headers.get("content-length") ?? 0) > max) return null;
-	if (!req.body) return "";
+	if (!req.body) return new Uint8Array(0);
 	const reader = req.body.getReader();
 	const chunks: Uint8Array[] = [];
 	let size = 0;
@@ -287,5 +293,11 @@ export async function readTextLimited(req: Request, max: number): Promise<string
 		}
 		chunks.push(value);
 	}
-	return Buffer.concat(chunks).toString("utf8");
+	const bytes = new Uint8Array(size);
+	let at = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, at);
+		at += chunk.byteLength;
+	}
+	return bytes;
 }
