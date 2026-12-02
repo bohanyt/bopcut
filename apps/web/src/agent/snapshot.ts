@@ -35,7 +35,7 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 			...(e.agentId && e.humanFields?.length ? { humanFields: e.humanFields } : {}),
 			...(e.locked ? { locked: true } : {}),
 			...(e.type === "text" && e.caption ? { caption: { text: e.params.content, ...e.caption } } : {}),
-			// A clip's speed (`duration` is what plays on the timeline: it plays `duration × speed` of its source).
+			// A clip's speed (`duration` is what plays on the timeline: it plays `duration Ã— speed` of its source).
 			...(x.retime && x.retime.rate !== 1 ? { speed: x.retime.rate, ...(x.retime.maintainPitch ? { maintainPitch: true } : {}) } : {}),
 			...(Array.isArray(x.masks) && x.masks.length ? { masks: x.masks.map(({ type, params }: { type: string; params: unknown }) => ({ type, params })) } : {}),
 			...cutWarningsOf(e),
