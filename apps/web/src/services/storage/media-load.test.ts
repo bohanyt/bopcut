@@ -7,6 +7,8 @@ mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompo
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { EditorCore } = await import("@/core");
 const { StorageService, storageService } = await import("./service");
+const mediaProcessing = await import("@/media/processing");
+const urlRelease = await import("@/media/url-release");
 
 const metadata = (n: number) => ({ id: `m${n}`, name: `m${n}`, type: "image", fileName: `m${n}.png`, fileType: "image/png", size: 1, lastModified: 0 });
 
@@ -291,6 +293,65 @@ describe("media manager loads", () => {
 		await c;
 		expect(media.getAssets()).toEqual([]);
 		expect(media.isProjectMediaLoaded({ projectId: "p3" })).toBe(false);
+	});
+});
+
+describe("importing several files into Media", () => {
+	const setup = () => {
+		const editor = EditorCore.getInstance();
+		editor.project.setActiveProject({ project: { metadata: { id: "p", name: "p" }, scenes: [], settings: { fps: { numerator: 30, denominator: 1 } } } as unknown as TProject });
+		const files = ["a", "b", "c", "d"].map((name, index) => new File([name], `${name}.png`, { type: "image/png", lastModified: 1_700_000_000_000 + index }));
+		const reads: string[] = [];
+		const process = spyOn(mediaProcessing, "processMediaFile").mockImplementation(async ({ file }) => {
+			reads.push(file.name);
+			return { name: file.name, type: "image", file, url: `blob:${file.name}`, width: 1, height: 1 };
+		});
+		const saving = deferred<void>();
+		const saves: string[] = [];
+		const save = spyOn(storageService, "saveMediaAsset").mockImplementation(async ({ mediaAsset }) => {
+			saves.push(mediaAsset.name);
+			if (saves.length === 1) await saving.promise;
+		});
+		const release = spyOn(urlRelease, "releaseMediaAssetUrls");
+		restore = () => { process.mockRestore(); save.mockRestore(); release.mockRestore(); };
+		const session = editor.media.startImport()!;
+		return { editor, files, reads, saves, saving, release, session };
+	};
+	const until = async (done: () => boolean) => {
+		for (let tries = 0; !done(); tries++) {
+			if (tries > 200) throw new Error("timed out");
+			await new Promise((resolve) => setTimeout(resolve, 1));
+		}
+	};
+
+	test("the next files are read while one is saved, and they land in Media in file order", async () => {
+		const { editor, files, reads, saves, saving, session } = setup();
+		const reported: [number, string | undefined, boolean][] = [];
+		const importing = editor.media.importFiles({ session, files: [...files, files[1]], onFile: ({ index, asset, reused }) => reported.push([index, asset?.name, reused]) });
+		await until(() => saves.length === 1);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		// "a" is being saved; "b" and "c" are read meanwhile, "d" waits.
+		expect(reads).toEqual(["a.png", "b.png", "c.png"]);
+		saving.resolve();
+		await importing;
+		expect(reads).toEqual(["a.png", "b.png", "c.png", "d.png"]);
+		expect(saves).toEqual(["a.png", "b.png", "c.png", "d.png"]);
+		expect(editor.media.getAssets().map((asset) => asset.name)).toEqual(["a.png", "b.png", "c.png", "d.png"]);
+		// The same file chosen twice is added once.
+		expect(reported).toEqual([[0, "a.png", false], [1, "b.png", false], [2, "c.png", false], [3, "d.png", false], [4, "b.png", true]]);
+	});
+
+	test("files read ahead give back their URLs when the project closes during the import", async () => {
+		const { editor, files, reads, saves, saving, release, session } = setup();
+		const importing = editor.media.importFiles({ session, files });
+		await until(() => saves.length === 1 && reads.length === 3);
+		editor.project.closeProject();
+		saving.resolve();
+		await importing;
+		await until(() => release.mock.calls.length >= 3);
+		expect(reads).toEqual(["a.png", "b.png", "c.png"]);
+		expect(saves).toEqual(["a.png"]);
+		expect(release.mock.calls.map(([asset]) => asset.url).sort()).toEqual(["blob:a.png", "blob:b.png", "blob:c.png"]);
 	});
 });
 
