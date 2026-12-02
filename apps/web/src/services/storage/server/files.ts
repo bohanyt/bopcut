@@ -374,21 +374,34 @@ function mediaBody(handle: Awaited<ReturnType<typeof fs.open>>, start: number, e
 	}, { highWaterMark: 1 });
 }
 
-export async function streamMediaFile(file: string, fileType: string | undefined, range: string | null, signal?: AbortSignal): Promise<Response> {
+/**
+ * A file as a response read in chunks from disk (whole, or the part a Range header asks for), never
+ * held in memory whole. 404 when there is no such file. `extraHeaders` are added to a sent file.
+ */
+export async function streamMediaFile(
+	file: string,
+	fileType: string | undefined,
+	range: string | null,
+	signal?: AbortSignal,
+	extraHeaders: Record<string, string> = {},
+): Promise<Response> {
 	// Opened (with retries on transient Windows locks) before the response starts, then streamed from
 	// that handle: a lock can no longer turn into a failed body read halfway through a response.
 	const handle = await retryTransient(() => fs.open(file, "r")).catch((error: unknown) => {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT" || code === "EISDIR") return null;
 		throw error;
 	});
 	if (!handle) return new Response(null, { status: 404 });
 	let streaming = false;
 	try {
 		const stat = await handle.stat();
+		if (!stat.isFile()) return new Response(null, { status: 404 });
 		let start = 0,
 			end = stat.size - 1,
 			status = 200;
 		const headers: Record<string, string> = {
+			...extraHeaders,
 			"Accept-Ranges": "bytes",
 			"Content-Type": fileType || "application/octet-stream",
 			"Cache-Control": "no-store",

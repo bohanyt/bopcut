@@ -14,7 +14,7 @@ import { MAX_SELECTION_BYTES, parseSelectionPayload } from "@/agent/selection-pa
 import { consumeAppliedDraft } from "@/agent/draft-store";
 import { handleWake } from "@/agent/wake-server";
 import { isForeignOrigin } from "@/agent/origin";
-import { atomicWrite } from "@/services/storage/server/files";
+import { atomicWrite, streamMediaFile } from "@/services/storage/server/files";
 import { handleExportFile, handleExportResult, readTextLimited } from "@/agent/export-server";
 import { handleCli } from "@/agent/cli-api";
 import { inside as resolveInsideRoot } from "@/agent/inside";
@@ -32,6 +32,11 @@ import { handleFrameUpload, handleFramesResult } from "@/agent/frames-server";
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
 const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".m4v": "video/mp4", ".mkv": "video/x-matroska", ".ts": "video/mp2t", ".m2ts": "video/mp2t", ".webm": "video/webm", ".mov": "video/quicktime", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac", ".aac": "audio/aac", ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".json": "application/json" };
+/** A file from the files root or a library folder, streamed from disk: media files can be gigabytes. */
+const fileResponse = (req: Request, file: string) => streamMediaFile(
+	file, TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream", req.headers.get("range"), req.signal,
+	{ "Cross-Origin-Resource-Policy": "same-origin" },
+);
 const json = (data: Buffer | string) => new Response(typeof data === "string" ? data : new Uint8Array(data), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
 const inside = (rel: string) => resolveInsideRoot(FILES_ROOT, rel);
@@ -76,15 +81,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 		}
 		if (slug[0] === "inbox") return Response.json(await readInbox(WORKSPACE), { headers: { "Cache-Control": "no-store" } });
 		if (slug[0] === "file") {
-			const full = inside(new URL(req.url).searchParams.get("p") ?? "");
-			return new Response(new Uint8Array(await fs.readFile(full)), { headers: { "Content-Type": TYPES[path.extname(full).toLowerCase()] ?? "application/octet-stream", "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin" } });
+			return await fileResponse(req, inside(new URL(req.url).searchParams.get("p") ?? ""));
 		}
 		if (slug[0] === "sfx-file" || slug[0] === "music-file") {
 			// Preview of a sound or song in one of the library folders (BOPENCUT_SFX_DIRS / BOPENCUT_MUSIC_DIRS may be outside AGENT_FILES_ROOT).
 			const ref = new URL(req.url).searchParams.get("ref") ?? "";
 			const file = await libraryPreviewFile(ref, { filesRoot: FILES_ROOT }, slug[0] === "music-file" ? MUSIC_LIBRARY : undefined);
 			if (!file) return Response.json({ error: "Not found" }, { status: 404 });
-			return new Response(new Uint8Array(await fs.readFile(file)), { headers: { "Content-Type": TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream", "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin" } });
+			return await fileResponse(req, file);
 		}
 		if (slug[0] === "frames-request") return renderRequest(req, "frames", WORKSPACE);
 		if (slug[0] === "export-request") return renderRequest(req, "export", WORKSPACE);
