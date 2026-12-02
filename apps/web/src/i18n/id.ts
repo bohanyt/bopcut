@@ -907,6 +907,8 @@ export const id = {
 	"timeline.unlock": "Buka kunci",
 	"timeline.unlockTrack": "Buka kunci trek",
 	"timeline.addBookmark": "Tambah penanda",
+	"timeline.moreTools": "Tampilkan alat lainnya",
+	"timeline.earlierTools": "Tampilkan alat sebelumnya",
 	"timeline.backToParent": "Kembali ke induk (Esc)",
 	"timeline.bgColor": "Warna latar",
 	"timeline.bgOffsetX": "Offset latar X",
