@@ -17,6 +17,8 @@ export type SyncEditor = {
 	reload(): Promise<void>;
 	/** Another tab renamed the project: shows the stored `name`, unless this tab's name is no longer `was`. */
 	followName?(name: string, was: unknown): void;
+	/** Another tab changed the project's settings: shows the stored ones, unless this tab's are no longer `was`. */
+	followSettings?(settings: Record<string, unknown>, was: unknown): void;
 };
 
 type SyncEvent = { seq: number; tab?: string; ops?: TimelineOp[]; reset?: true };
@@ -154,7 +156,7 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 		headers: (id) => (id === projectId && !stopped ? { "x-sync-base": String(session.seq), "x-sync-tab": session.tab } : null),
 		saved: (id, body) => {
 			if (id !== projectId || stopped) return;
-			let answer: { sync?: { seq?: number; refused?: Refused[]; missed?: SyncEvent[]; project?: { name?: unknown; was?: unknown } } } | null = null;
+			let answer: { sync?: { seq?: number; refused?: Refused[]; missed?: SyncEvent[]; project?: { name?: unknown; was?: unknown; settings?: unknown; settingsWas?: unknown } } } | null = null;
 			try {
 				answer = decodeSyncJson(body);
 			} catch {
@@ -163,6 +165,8 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			const sync = answer?.sync;
 			if (!sync || typeof sync.seq !== "number") return;
 			if (typeof sync.project?.name === "string") editor.followName?.(sync.project.name, sync.project.was);
+			const settings = sync.project?.settings;
+			if (settings && typeof settings === "object" && !Array.isArray(settings)) editor.followSettings?.(settings as Record<string, unknown>, sync.project?.settingsWas);
 			// Other tabs' changes this save was merged with, then the fields someone changed first (their
 			// value shows again). A refused change of anything else reads the timeline again.
 			const ops: TimelineOp[] = (sync.missed ?? []).filter((event) => event.seq > session.seq && event.ops).flatMap((event) => event.ops!);

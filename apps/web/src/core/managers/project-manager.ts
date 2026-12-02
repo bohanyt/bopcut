@@ -1,5 +1,7 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
+import { completeProjectSettings } from "@/project/settings-defaults";
+import { sameValue } from "@/sync/ops";
 import type { EditorCore } from "@/core";
 import type {
 	ProjectMode,
@@ -1075,6 +1077,17 @@ export class ProjectManager {
 		if (this.active?.metadata.id !== id || this.active.metadata.name !== was || name === was) return;
 		this.active = { ...this.active, metadata: { ...this.active.metadata, name } };
 		this.updateMetadata(this.active);
+		this.notify();
+	}
+
+	/**
+	 * Another tab changed the open project's settings (live sync): the stored ones are shown here (canvas
+	 * size, frame rate, background), with nothing to save and no Undo step. Not when this tab's settings are
+	 * no longer `was` (changed here since that save: that change is on its way).
+	 */
+	showStoredSettings({ id, settings, was }: { id: string; settings: Record<string, unknown>; was: unknown }): void {
+		if (this.active?.metadata.id !== id || !sameValue(this.active.settings, was) || sameValue(settings, was)) return;
+		this.active = { ...this.active, settings: completeProjectSettings(settings) };
 		this.notify();
 	}
 

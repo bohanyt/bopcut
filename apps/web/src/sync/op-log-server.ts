@@ -199,8 +199,11 @@ async function commit(id: string, state: State, value: SerializedProject, curren
 export type MergedSave =
 	| {
 		revision: string; seq: number; refused: (RefusedOp & { op: TimelineOp })[]; missed: SyncEvent[]; wrote: boolean;
-		/** The stored name, when it is not the one the tab saved (another tab renamed the project): `was` is the tab's. */
-		project?: { name: string; was: unknown };
+		/**
+		 * What another tab changed that this tab did not have: the stored name (`was`: the one the tab saved)
+		 * and the stored settings (`settingsWas`: the ones the tab saved). Only the parts that differ.
+		 */
+		project?: { name?: string; was?: unknown; settings?: Fields; settingsWas?: unknown };
 	}
 	| { reload: true; revision: string | null };
 
@@ -237,7 +240,10 @@ export async function mergeSaveLocked(id: string, { base, tab, value, current }:
 	const fieldsChanged = !sameValue(merged, fieldsOf(project));
 	const storedName = (merged.metadata as Fields | undefined)?.name;
 	const tabName = (tabFields.metadata as Fields | undefined)?.name;
-	const renamed = typeof storedName === "string" && storedName !== tabName ? { project: { name: storedName, was: tabName } } : {};
+	const follow: NonNullable<Extract<MergedSave, { wrote: boolean }>["project"]> = {};
+	if (typeof storedName === "string" && storedName !== tabName) Object.assign(follow, { name: storedName, was: tabName });
+	if (isPlainObject(merged.settings) && !sameValue(merged.settings, tabFields.settings)) Object.assign(follow, { settings: merged.settings, settingsWas: tabFields.settings ?? null });
+	const renamed = Object.keys(follow).length ? { project: follow } : {};
 	// Other tabs' events the save was not based on: the tab applies them with the answer, so it can count
 	// this save's number at once (its next save then does not come from before its own changes).
 	const missed = () => state.recent.filter((event) => event.seq > base && !("tab" in event && event.tab === tab));

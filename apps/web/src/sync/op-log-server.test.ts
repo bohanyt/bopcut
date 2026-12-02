@@ -238,6 +238,22 @@ describe("a tab's save merged with other tabs' changes", () => {
 		expect(await mergeSaveLocked(ID, { base: 0, tab: "b", ...(await save("p")) })).toMatchObject({ project: { name: "AAA", was: "p" } });
 	});
 
+	test("the answer tells a tab that missed a settings change the stored settings, and the ones it saved", async () => {
+		const { mergeSaveLocked } = await import("./op-log-server");
+		const opened = await project();
+		const save = async (settings: SerializedProject["settings"]) => ({ current: await project(), value: { ...opened, settings } as SerializedProject });
+		const fps25 = { ...opened.settings, fps: { numerator: 25, denominator: 1 } };
+		expect(await mergeSaveLocked(ID, { base: 0, tab: "a", ...(await save(fps25)) })).not.toHaveProperty("project");
+		// Tab b still has 30 fps and changes the canvas: both changes are kept, and b hears the merged settings.
+		const portrait = { ...opened.settings, canvasSize: { width: 1080, height: 1920 } };
+		const answer = await mergeSaveLocked(ID, { base: 0, tab: "b", ...(await save(portrait)) });
+		expect(answer).toMatchObject({ project: { settings: { fps: { numerator: 25 }, canvasSize: { width: 1080 } }, settingsWas: portrait } });
+		expect(answer).not.toHaveProperty("project.name");
+		// Once b has them, its next save carries nothing to follow.
+		const merged = (answer as unknown as { project: { settings: SerializedProject["settings"] } }).project.settings;
+		expect(await mergeSaveLocked(ID, { base: 0, tab: "b", ...(await save(merged)) })).not.toHaveProperty("project");
+	});
+
 	test("a base the server no longer knows asks the tab to reload", async () => {
 		const { mergeSaveLocked } = await import("./op-log-server");
 		expect(await mergeSaveLocked(ID, { base: 7, tab: "a", ...(await saveFrom(() => {})) })).toMatchObject({ reload: true });

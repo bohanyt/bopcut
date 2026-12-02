@@ -13,12 +13,14 @@ function harness({ enabled = true, seq = 4 } = {}) {
 	let busy = false;
 	const reloads: number[] = [];
 	const names: [string, unknown][] = [];
+	const settings: [Record<string, unknown>, unknown][] = [];
 	const editor: SyncEditor = {
 		getScenes: () => scenes,
 		setScenes: (next) => { scenes = next; },
 		isBusy: () => busy,
 		reload: async () => { reloads.push(1); },
 		followName: (name, was) => { names.push([name, was]); },
+		followSettings: (stored, was) => { settings.push([stored, was]); },
 	};
 	const listeners = new Map<string, () => void>();
 	const source = { onmessage: null as ((event: { data: string }) => void) | null, closed: false, addEventListener: (type: string, listener: (event: { data?: string }) => void) => { listeners.set(type, () => listener({})); }, close() { this.closed = true; } };
@@ -26,7 +28,7 @@ function harness({ enabled = true, seq = 4 } = {}) {
 	const fetchImpl = (async () => Response.json({ seq, enabled })) as unknown as typeof fetch;
 	const push = (event: unknown) => source.onmessage?.({ data: encodeSyncJson(event) });
 	return {
-		editor, source, listeners, reloads, push, names,
+		editor, source, listeners, reloads, push, names, settings,
 		scenes: () => scenes,
 		setBusy: (value: boolean) => { busy = value; },
 		opened: () => opened,
@@ -94,6 +96,18 @@ describe("live sync in a tab", () => {
 		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: { seq: 4, missed: [], refused: [] } }));
 		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: { seq: 4, missed: [], refused: [], project: { name: "AAA", was: "p" } } }));
 		expect(h.names).toEqual([["AAA", "p"]]);
+	});
+
+	test("an answer with the stored settings another tab changed shows them", async () => {
+		const h = harness();
+		session = await h.start();
+		const stored = { fps: { numerator: 25, denominator: 1 }, canvasSize: { width: 1080, height: 1920 } };
+		const sent = { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1080, height: 1920 } };
+		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: { seq: 4, missed: [], refused: [], project: { settings: stored, settingsWas: sent } } }));
+		// Not settings an object: nothing to show.
+		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: { seq: 4, missed: [], refused: [], project: { settings: [1], settingsWas: sent } } }));
+		expect(h.settings).toEqual([[stored, sent]]);
+		expect(h.names).toEqual([]);
 	});
 
 	test("a reset, a lost base, or a refused structural change reads the timeline again", async () => {
