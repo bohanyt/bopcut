@@ -1,5 +1,5 @@
 import { GraphicsDeviceError } from "@/services/renderer/device-lifecycle";
-import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test, type Mock } from "bun:test";
 import { ALL_FORMATS, AudioBufferSource, BufferSource, CanvasSource, EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource, Input, Output } from "mediabunny";
 import type { CompoundElement, LibraryAudioElement, TScene, UploadAudioElement, VideoElement } from "@/timeline";
 import type { TProject } from "@/project/types";
@@ -1488,6 +1488,37 @@ describe("the export poller", () => {
 				expect((await editor.project.export({ options })).success).toBe(true);
 			} finally {
 				pending.resolve(null);
+				await exporting;
+				decode.mockRestore();
+			}
+		}));
+
+	test("cancelling while the file is finalized releases the slot at once and drops the late file", () =>
+		withFrameResolution(async ({ cancel, finalize }) => {
+			const editor = open("p", 0.1);
+			editor.save.stop();
+			const decode = spyOn(VideoCache.prototype, "getFrameAt").mockResolvedValue(null);
+			const finalizing = Promise.withResolvers<void>();
+			const finished = Promise.withResolvers<void>();
+			// As the encoder library does: once finalizing, the output can no longer be cancelled and runs to its end.
+			(finalize as unknown as Mock<typeof Output.prototype.finalize>).mockImplementationOnce(async function (this: Output) {
+				Object.defineProperty(this, "state", { configurable: true, value: "finalizing" });
+				finalizing.resolve();
+				await finished.promise;
+				Object.defineProperty(this.target, "buffer", { value: new ArrayBuffer(10) });
+			});
+			const options = { format: "mp4", quality: "high" } as const;
+			const exporting = editor.project.export({ options });
+			try {
+				await finalizing.promise;
+				editor.project.cancelExport();
+				expect(await Promise.race([exporting, Bun.sleep(0).then(() => "waiting for the file")])).toEqual({ success: false, cancelled: true });
+				expect(cancel).not.toHaveBeenCalled();
+				expect(editor.renderer.isExportRunning()).toBe(false);
+				// The next export starts while the cancelled one's file is still being finished.
+				expect((await editor.project.export({ options })).success).toBe(true);
+			} finally {
+				finished.resolve();
 				await exporting;
 				decode.mockRestore();
 			}
