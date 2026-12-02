@@ -123,7 +123,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	// The size the export writes, also in an error: what was asked for, resolved against the canvas.
 	const requested = exportOutputSize({ canvas: before.project.settings.canvasSize, size: request.size });
 	const answerSize = { width: requested.width, height: requested.height };
-	const reportFailure = ({ cancelled, error, missingMedia }: ExportResult, preflight = false) => {
+	const reportFailure = ({ cancelled, error, missingMedia, issue }: ExportResult, preflight = false) => {
 		if (missingMedia?.length) {
 			return answer({
 				status: "error",
@@ -134,7 +134,9 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 			});
 		}
 		const detail = cancelled ? "cancelled: the project was closed during the export" : error ?? "export failed";
-		return answer({ status: "error", ...answerSize, ...(preflight && !jobSignal && { preflight: true }), error: editor.renderOnly && /graphics|encod|codec|webcodecs/i.test(detail) ? `${detail} Open the project in the editor once and retry.` : detail });
+		// Graphics or encoder trouble in the hidden page may not happen in the editor. A missing encoder names its own way out.
+		const hint = editor.renderOnly && issue?.kind !== "encoderUnsupported" && /graphics|encod|codec|webcodecs/i.test(detail);
+		return answer({ status: "error", ...answerSize, ...(preflight && !jobSignal && { preflight: true }), error: hint ? `${detail} Open the project in the editor once and retry.` : detail });
 	};
 	// The same size the export uses: a scaled MP4 of an odd canvas has even sides, and a size above
 	// the canvas must fit the device before the export is claimed.
@@ -203,6 +205,12 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		exported = result.file;
 		await posting;
 		if (signal.aborted) return;
+		// This browser lacks the video encoder: the server's hidden browser (an installed Chrome or Edge)
+		// takes the job instead. A hidden page has no one to hand it to, so it answers the error.
+		if (result.issue?.kind === "encoderUnsupported" && jobSignal && !editor.renderOnly) {
+			await sendExportResult({ ...identity, status: "release" }, send);
+			return;
+		}
 		if (!result.success || !exported) return await reportFailure(result);
 		// The server writes the final answer together with the file.
 		const output = exportOutputSize({ canvas: settings.canvasSize, size: request.size });

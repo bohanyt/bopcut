@@ -61,6 +61,7 @@ export const en = {
 	"export.copy": "Copy",
 	"export.empty": "Project is empty",
 	"export.sizeOverLimit": "A {width} × {height} export exceeds this graphics device’s limit of {max} pixels per side. Choose a smaller size.",
+	"export.encoderUnsupported": "This browser cannot encode {format} video at {width} × {height}. Choose another format or a smaller size, or export in Chrome or Edge.",
 	"export.evenDimensions": "MP4 needs even canvas dimensions ({width} × {height}). Choose WebM or set both dimensions to even numbers in project settings.",
 	"export.exporting": "Exporting project",
 	"export.failed": "Export failed",

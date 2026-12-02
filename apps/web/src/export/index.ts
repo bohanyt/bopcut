@@ -158,6 +158,7 @@ export type ExportIssue =
 	| CanvasSizeIssue
 	| { kind: "evenDimensions"; width: number; height: number }
 	| { kind: "sizeOverLimit"; width: number; height: number; max: number }
+	| { kind: "encoderUnsupported"; format: ExportFormat; width: number; height: number }
 	| { kind: "alreadyRunning" | "reviewRunning" | "empty" | "sceneNotFound" | "noProject" | "noBuffer" | "diskFull" | GraphicsIssueKind };
 
 export interface ExportResult {

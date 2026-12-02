@@ -21,6 +21,7 @@ import { SAMPLE_HEIGHT, SAMPLE_WIDTH, UnexpectedBlackFrames, isBlackFrame, sampl
 import { EXPORT_STALL_MS, type ExportStage, ExportStalled, guardStall } from "@/export/stall";
 import { waitWithAbort } from "@/utils/abort";
 import { createExportOutput } from "@/export/output-file";
+import { VideoEncoderUnsupported, findVideoEncoding } from "@/export/video-encoding";
 
 type ExportParams = {
 	width: number;
@@ -153,6 +154,14 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		const frameDuration = fps.denominator / fps.numerator;
 		const duration = rootNode.duration / TICKS_PER_SECOND;
 
+		// A browser without this encoder (a build without H.264, say) fails here, before any file is made.
+		const codec = this.format === "webm" ? "vp9" : "avc";
+		const video = this.videoBitrate();
+		const width = this.renderer.outputWidth;
+		const height = this.renderer.outputHeight;
+		const encoding = await waitWithAbort(findVideoEncoding({ codec, width, height, bitrate: video.bitrate }), signal);
+		if (!encoding) throw new VideoEncoderUnsupported({ format: this.format, width, height });
+
 		// The video goes to a file on disk as it encodes where the browser allows it (see output-file.ts).
 		const sink = await createExportOutput({ extension: this.format });
 		// On disk, MP4 keeps its index at the front (fast start) in space reserved for it up front,
@@ -174,11 +183,9 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		signal?.addEventListener("abort", cancelOutput, { once: true });
 		try {
 			signal?.throwIfAborted();
-			const codec = this.format === "webm" ? "vp9" : "avc";
-			const video = this.videoBitrate();
 			let videoBytes = 0;
 			const videoSource = new CanvasSource(this.renderer.getOutputCanvas(), {
-				codec, bitrate: video.bitrate, bitrateMode: video.mode,
+				codec, bitrate: video.bitrate, bitrateMode: video.mode, ...encoding,
 				onEncodedPacket: (packet) => {
 					videoBytes += packet.byteLength;
 				},
