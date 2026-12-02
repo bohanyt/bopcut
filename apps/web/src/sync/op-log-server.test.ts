@@ -202,6 +202,34 @@ describe("a tab's save merged with other tabs' changes", () => {
 		expect(heard).toEqual([]);
 	});
 
+	test("a tab that has not seen another tab's rename or settings change does not put the old values back", async () => {
+		const { mergeSaveLocked } = await import("./op-log-server");
+		// Both tabs opened the project at event 0, named "p" at 30 fps.
+		const opened = await project();
+		const tabSave = async (fields: Partial<SerializedProject>, edit: (scenes: TScene[]) => void = () => {}) => {
+			const scenes = structuredClone(fixture());
+			edit(scenes);
+			return { current: await project(), value: { ...opened, ...fields, scenes: scenesToStored(scenes) } as SerializedProject };
+		};
+		// Tab a renames the project and sets 25 fps.
+		const renamed = { metadata: { ...opened.metadata, name: "AAA" }, settings: { ...opened.settings, fps: { numerator: 25, denominator: 1 } } };
+		expect(await mergeSaveLocked(ID, { base: 0, tab: "a", ...(await tabSave(renamed)) })).toMatchObject({ wrote: true });
+		// Tab b, still holding "p" and 30 fps, moves a clip and changes the canvas: both tabs' changes stay.
+		const canvas = { settings: { ...opened.settings, canvasSize: { width: 1080, height: 1920 } } };
+		expect(await mergeSaveLocked(ID, { base: 0, tab: "b", ...(await tabSave(canvas, (scenes) => { bg(scenes).startTime = t(2); })) })).toMatchObject({ seq: 1, wrote: true });
+		let stored = await project();
+		expect([stored.metadata.name, stored.settings.fps.numerator, stored.settings.canvasSize.width, bgStart(await storedScenes())]).toEqual(["AAA", 25, 1080, t(2)]);
+		// Its next save, from event 1 (whose fields it never had), still keeps them.
+		expect(await mergeSaveLocked(ID, { base: 1, tab: "b", ...(await tabSave(canvas, (scenes) => { bg(scenes).startTime = t(3); })) })).toMatchObject({ seq: 2, wrote: true });
+		stored = await project();
+		expect([stored.metadata.name, stored.settings.fps.numerator, bgStart(await storedScenes())]).toEqual(["AAA", 25, t(3)]);
+		// A rename it makes itself is the later change, and wins.
+		const named = { ...canvas, metadata: { ...opened.metadata, name: "BBB" } };
+		expect(await mergeSaveLocked(ID, { base: 2, tab: "b", ...(await tabSave(named, (scenes) => { bg(scenes).startTime = t(3); })) })).toMatchObject({ wrote: true });
+		stored = await project();
+		expect([stored.metadata.name, stored.settings.fps.numerator]).toEqual(["BBB", 25]);
+	});
+
 	test("a base the server no longer knows asks the tab to reload", async () => {
 		const { mergeSaveLocked } = await import("./op-log-server");
 		expect(await mergeSaveLocked(ID, { base: 7, tab: "a", ...(await saveFrom(() => {})) })).toMatchObject({ reload: true });
