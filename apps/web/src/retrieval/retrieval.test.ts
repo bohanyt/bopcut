@@ -237,14 +237,19 @@ describe("fetching", () => {
 		expect(r1.status).toBe(502);
 		expect(JSON.stringify(r1.body)).toContain("BOPENCUT_YTDLP");
 
-		const failing: Runner = async (_command, _args, _signal, cwd) => {
-			await fs.writeFile(path.join(cwd!, "partial"), "half");
+		let partial = "";
+		const failing: Runner = async (_command, args) => {
+			// yt-dlp writes into the job scratch named by -o; a failed download leaves a part file there.
+			partial = path.join(path.dirname(args[args.indexOf("-o") + 1]), "section.mp4.part");
+			await fs.writeFile(partial, "half");
 			throw Object.assign(new Error("exit 1"), { stderr: "size=  1KiB time=00:00:01\nERROR: Server returned 403 Forbidden" });
 		};
 		const r2 = await handleRetrieve({ kind: "section", url: "https://example.com/v", start: 0, end: 5 }, { filesRoot: root, tools, env: LAN, runner: failing });
 		expect(r2.status).toBe(502);
 		expect(JSON.stringify(r2.body)).toContain("403");
 		expect(JSON.stringify(r2.body)).not.toContain("size=");
+		expect(path.relative(path.join(root, "retrieved", ".retrieval-jobs"), partial)).not.toMatch(/^\.\./);
+		await expect(fs.access(partial)).rejects.toMatchObject({ code: "ENOENT" });
 		expect((await fs.readdir(path.join(root, "retrieved", ".retrieval-jobs"))).length).toBe(0);
 	});
 

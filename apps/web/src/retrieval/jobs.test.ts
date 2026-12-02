@@ -14,7 +14,8 @@ import { cacheTargets, publishMedia, sharedJob, withScratch } from "./jobs";
 import { ownedJobName } from "@/agent/job-scratch";
 
 let root: string;
-beforeEach(async () => { root = await mkdtemp(path.join(tmpdir(), "retrieval-job-")); });
+// Resolved, so paths compare with the tools' resolved temp folders also where the OS temp path is an alias.
+beforeEach(async () => { root = await fs.realpath(await mkdtemp(path.join(tmpdir(), "retrieval-job-"))); });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 test("abort closes the child tree before cleaning scratch", async () => {
