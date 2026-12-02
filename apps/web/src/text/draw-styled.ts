@@ -91,6 +91,8 @@ function drawGlyphs(
 			const shown = run.index >= 0 ? (layout.wordReveal?.[run.index] ?? 1) : 1;
 			if (shown <= 0) continue;
 			ctx.save();
+			// A right-to-left caption word is drawn right to left: punctuation at its end lands on its left.
+			if (run.index >= 0 && "rtl" in run && run.rtl) ctx.direction = "rtl";
 			// A right-to-left run being typed grows from its right edge (where its first letters are).
 			const fromRight = typing && "rtl" in run && run.rtl;
 			ctx.translate(fromRight ? run.x + run.width : run.x, run.y);
