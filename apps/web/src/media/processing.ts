@@ -9,6 +9,8 @@ import { readAudioDuration, readVideoFile } from "./mediabunny";
 import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
 import { waitWithAbort } from "@/utils/abort";
 import { releaseMediaAssetUrls } from "./url-release";
+import { importedFileOf } from "./imported-file";
+import type { ImportedFile } from "@/services/storage/types";
 
 export interface ProcessedMediaAsset extends Omit<MediaAsset, "id"> {}
 
@@ -128,6 +130,7 @@ export async function processMediaFile({
 	let file = original;
 	let gifSourceFps: number | undefined;
 	let hasVariableGifDelay = false;
+	let importedFrom: ImportedFile | undefined;
 	if (original.type === "image/gif" || (hasGenericMediaMimeType(original) && /\.gif$/i.test(original.name))) {
 		try {
 			const res = await fetch("/api/agent/gif", { method: "POST", body: original, signal });
@@ -141,6 +144,8 @@ export async function processMediaFile({
 			const sourceFps = Number(res.headers.get(GIF_SOURCE_FPS_HEADER));
 			if (Number.isFinite(sourceFps) && sourceFps > 0) gifSourceFps = sourceFps;
 			hasVariableGifDelay = res.headers.get(GIF_VARIABLE_DELAY_HEADER) === "1";
+			// Choosing the same GIF again reuses this asset instead of converting it again.
+			importedFrom = importedFileOf(original);
 		} catch (error) {
 			if (signal.aborted) return null;
 			toast.error(getBrowserTranslator()("media.gifFallback", { name: original.name }));
@@ -236,6 +241,7 @@ export async function processMediaFile({
 		return {
 			name: file.name, type: fileType, file, url, thumbnailUrl, duration, width, height, fps, hasAudio,
 			...(hasVariableGifDelay && { hasVariableGifDelay }),
+			...(importedFrom && { importedFrom }),
 		};
 	} catch (error) {
 		releaseMediaAssetUrls({ url, thumbnailUrl });

@@ -249,6 +249,37 @@ describe("media thumbnails", () => {
 		}
 	});
 
+	test("a converted GIF keeps the file it was imported from through saving, transcript writes and reopening", async () => {
+		const id = "gif-imported-from";
+		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (url: RequestInfo | URL, init?: RequestInit) => {
+			const req = new Request(`http://localhost${String(url)}`, init);
+			const methods = { GET, PUT, DELETE, POST };
+			return methods[req.method as keyof typeof methods](req, {
+				params: Promise.resolve({ slug: new URL(req.url).pathname.split("/").slice(3) }),
+			});
+		}, { preconnect: fetch.preconnect }));
+		const importedFrom = { name: "loop.gif", size: 3, lastModified: 1_700_000_000_000 };
+		try {
+			await fs.mkdir(path.join(root, "projects", id), { recursive: true });
+			await new StorageService().saveMediaAsset({
+				projectId: id,
+				mediaAsset: { id: "m", name: "loop.mp4", type: "video", file: new File(["converted"], "loop.mp4", { type: "video/mp4" }), importedFrom },
+			});
+			const writer = new StorageService();
+			await writer.loadAllMediaAssets({ projectId: id });
+			await writer.setMediaWords({ projectId: id, id: "m", words: [{ text: "hi", start: 0, end: 1 }] });
+			const [reopened] = await new StorageService().loadAllMediaAssets({ projectId: id });
+			expect(reopened.importedFrom).toEqual(importedFrom);
+			expect(reopened.words).toEqual([{ text: "hi", start: 0, end: 1 }]);
+			// A malformed value on disk is ignored.
+			const metadataFile = path.join(root, "projects", id, "media", "_metadata", "m.json");
+			await atomicWrite(metadataFile, JSON.stringify({ ...JSON.parse(await fs.readFile(metadataFile, "utf8")), importedFrom: { name: "loop.gif" } }));
+			expect((await new StorageService().loadAllMediaAssets({ projectId: id }))[0]).not.toHaveProperty("importedFrom");
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
+
 	test("media deletion keeps bytes used by a saved compound scene", async () => {
 		const id = "referenced-media";
 		await legacyMedia(id);

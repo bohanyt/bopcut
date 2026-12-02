@@ -11,6 +11,7 @@ import { OPFSAdapter } from "./opfs-adapter";
 import { DiskAdapter, DiskSoundsAdapter } from "./disk-adapter";
 import { toast } from "sonner";
 import { parseSourceWords } from "@/media/words";
+import { isImportedFile } from "@/media/imported-file";
 import { getProjectId } from "./migrations/transformers/utils";
 import type { ProjectRecord } from "./migrations/transformers/types";
 import { type StorageCapacityCheckResult, isStorageQuotaExceededError } from "./quota";
@@ -397,6 +398,7 @@ class StorageService {
 			duration: mediaAsset.duration,
 			fps: mediaAsset.fps,
 			...(mediaAsset.hasVariableGifDelay && { hasVariableGifDelay: true }),
+			...(mediaAsset.importedFrom && { importedFrom: mediaAsset.importedFrom }),
 			hasAudio: mediaAsset.hasAudio,
 			thumbnailUrl,
 			ephemeral: mediaAsset.ephemeral,
@@ -508,6 +510,7 @@ class StorageService {
 			duration: metadata.duration,
 			fps: metadata.fps,
 			...(metadata.hasVariableGifDelay && { hasVariableGifDelay: true }),
+			...(isImportedFile(metadata.importedFrom) && { importedFrom: metadata.importedFrom }),
 			hasAudio: metadata.hasAudio,
 			thumbnailUrl: metadata.thumbnailUrl,
 			ephemeral: metadata.ephemeral,
