@@ -25,4 +25,18 @@ const webEnvSchema = z.object({
 
 export type WebEnv = z.infer<typeof webEnvSchema>;
 
-export const webEnv = webEnvSchema.parse(process.env);
+let parsed: WebEnv | null = null;
+
+/**
+ * The hosted services' settings (database, Redis, sign-in, Freesound), checked when a value is first
+ * read, not when a module imports this file. `next build` imports every route, so a local bopcut
+ * without these services builds and runs; only a request that needs a missing one fails.
+ */
+export function getWebEnv(): WebEnv {
+	parsed ??= webEnvSchema.parse(process.env);
+	return parsed;
+}
+
+export const webEnv: WebEnv = new Proxy({} as WebEnv, {
+	get: (_target, key) => getWebEnv()[key as keyof WebEnv],
+});
