@@ -72,3 +72,27 @@ export function createPreviewFrameScheduler({
 		},
 	};
 }
+
+/**
+ * The frame the preview shows, so a frame already on screen is not drawn again. A redraw asked for while
+ * a frame is being drawn (new output settings, a font that loaded) wins over that frame: the frame was
+ * started before the change, so it does not count as the current one when it lands.
+ */
+export function createPresentedFrame<Scene>() {
+	let shown: { frame: number; scene: Scene; proxy: boolean } | null = null;
+	let generation = 0;
+	return {
+		isShown: (frame: number, scene: Scene, proxy: boolean) =>
+			shown !== null && shown.frame === frame && shown.scene === scene && shown.proxy === proxy,
+		/** Call when a draw starts; pass the result to `presented` when it lands. */
+		begin: () => generation,
+		presented: (started: number, frame: number, scene: Scene, proxy: boolean) => {
+			shown = started === generation ? { frame, scene, proxy } : null;
+		},
+		/** The frame on screen is out of date: the next draw draws it again. */
+		invalidate: () => {
+			generation++;
+			shown = null;
+		},
+	};
+}

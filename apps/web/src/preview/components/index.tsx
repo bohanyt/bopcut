@@ -30,7 +30,7 @@ import type {
 import { PreviewContextMenu } from "./context-menu";
 import { usePreviewStore } from "@/preview/preview-store";
 import { previewQualityScale } from "@/preview/quality";
-import { createPreviewFrameScheduler } from "@/preview/frame-scheduler";
+import { createPresentedFrame, createPreviewFrameScheduler } from "@/preview/frame-scheduler";
 import { createScrubSettle } from "@/preview/scrub-settle";
 import { PreviewToolbar } from "./toolbar";
 import { isNarrowPreview } from "@/preview/toolbar-layout";
@@ -169,9 +169,7 @@ function PreviewCanvas({
 	const [areaFormHost, setAreaFormHost] = useState<HTMLDivElement | null>(null);
 	const areaEditing = useBookmarkArea((state) => state.editing !== null);
 	const viewportRef = useRef<HTMLDivElement>(null);
-	const lastFrameRef = useRef(-1);
-	const lastWasProxy = useRef(false);
-	const lastSceneRef = useRef<RootNode | null>(null);
+	const [shown] = useState(() => createPresentedFrame<RootNode>());
 	const schedulerRef = useRef<ReturnType<typeof createPreviewFrameScheduler> | null>(null);
 	const renderSignalRef = useRef<AbortSignal | null>(null);
 	const lastRendererRef = useRef<CanvasRenderer | null>(null);
@@ -260,9 +258,9 @@ function PreviewCanvas({
 	// size changes, and the frame on screen is drawn again at it.
 	useEffect(() => {
 		if (!renderer.setRenderScale(outputScale)) return;
-		lastFrameRef.current = -1;
+		shown.invalidate();
 		schedulerRef.current?.request();
-	}, [renderer, outputScale]);
+	}, [renderer, outputScale, shown]);
 
 	// Each renderer owns its output so snapshots and exports cannot resize the preview.
 	useEffect(() => {
@@ -273,7 +271,7 @@ function PreviewCanvas({
 		const clearVideo = () => { renderer.videoCache.clear(); settle.reset(); };
 		signal.addEventListener("abort", clearVideo, { once: true });
 		renderSignalRef.current = signal;
-		lastFrameRef.current = -1;
+		shown.invalidate();
 		const outputCanvas = renderer.getOutputCanvas();
 		outputCanvas.style.display = "block";
 		outputCanvas.style.width = "100%";
@@ -283,13 +281,13 @@ function PreviewCanvas({
 			renderSignalRef.current = null;
 			controller.abort();
 		};
-	}, [renderer, sessionSignal, settle]);
+	}, [renderer, sessionSignal, settle, shown]);
 
 	const render = useCallback(() => {
 		if (!renderTree || rendererDevice.status.state !== "ready") return;
 		if (lastRendererRef.current !== renderer) {
 			lastRendererRef.current = renderer;
-			lastFrameRef.current = -1;
+			shown.invalidate();
 		}
 
 		const renderTime = getRenderTime();
@@ -304,11 +302,7 @@ function PreviewCanvas({
 		const proxy = ready.size > 0 && scrubbing && !settled;
 		if (!scrubbing && !playing && settle.isPending(renderTree, renderTime)) return;
 
-		if (
-			frame === lastFrameRef.current &&
-			proxy === lastWasProxy.current &&
-			renderTree === lastSceneRef.current
-		) {
+		if (shown.isShown(frame, renderTree, proxy)) {
 			// This frame rendered before and is the one on screen, so a failure of another frame no longer applies.
 			markRenderFailed(false);
 			return;
@@ -319,6 +313,7 @@ function PreviewCanvas({
 		const graphics = rendererDevice.signal;
 		if (editor.renderer.isExportRunning()) return;
 		const originals = settled ? settle.take(renderTree, renderTime) : undefined;
+		const started = shown.begin();
 		const visible = proxy ? visibleVideoNodes(renderTree, renderTime) : undefined;
 		const task = visible ? renderer.render({ node: renderTree, time: renderTime, signal, preview: {
 			proxies: ready,
@@ -344,9 +339,7 @@ function PreviewCanvas({
 				if (signal.aborted || graphics.aborted || !mount) return;
 				const outputCanvas = renderer.getOutputCanvas();
 				if (outputCanvas.parentElement !== mount) mount.replaceChildren(outputCanvas);
-				lastSceneRef.current = renderTree;
-				lastFrameRef.current = frame;
-				lastWasProxy.current = proxy;
+				shown.presented(started, frame, renderTree, proxy);
 				markRenderFailed(false);
 			})
 			.catch((error) => {
@@ -356,7 +349,7 @@ function PreviewCanvas({
 					markRenderFailed(true);
 				}
 			});
-	}, [renderer, renderTree, editor.playback, editor.renderer, getRenderTime, settle, markRenderFailed]);
+	}, [renderer, renderTree, editor.playback, editor.renderer, getRenderTime, settle, markRenderFailed, shown]);
 
 	const renderRef = useCommittedRef(render);
 	useEffect(() => {
@@ -368,7 +361,7 @@ function PreviewCanvas({
 		});
 		schedulerRef.current = scheduler;
 		const redraw = () => {
-			lastFrameRef.current = -1;
+			shown.invalidate();
 			scheduler.request();
 		};
 		const updateTarget = () => {
@@ -406,7 +399,7 @@ function PreviewCanvas({
 			document.removeEventListener("visibilitychange", onVisibility);
 			for (const remove of unsubscribe) remove();
 		};
-	}, [editor, getRenderTime, renderRef, settle]);
+	}, [editor, getRenderTime, renderRef, settle, shown]);
 	useEffect(() => {
 		schedulerRef.current?.request();
 	}, [render, sessionSignal]);
@@ -541,7 +534,7 @@ function PreviewCanvas({
 											size="sm"
 											variant="outline"
 											onClick={() => {
-												lastFrameRef.current = -1;
+												shown.invalidate();
 												schedulerRef.current?.request();
 											}}
 										>

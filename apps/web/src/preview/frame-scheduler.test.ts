@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createPreviewFrameScheduler } from "./frame-scheduler";
+import { createPresentedFrame, createPreviewFrameScheduler } from "./frame-scheduler";
 
 test("a paused recoverable failure retries once per invalidation", async () => {
 	const clock = frameClock();
@@ -91,4 +91,71 @@ test("updates during a render schedule one follow-up, and disposal prevents late
 	clock.tick();
 	expect(renders).toBe(2);
 	expect(clock.pending()).toBe(0);
+});
+
+test("output settings changed during a paused draw are drawn once an export that started meanwhile releases the renderer", async () => {
+	// The preview's draw, as the editor wires it: a frame already on screen is skipped, nothing draws while
+	// an export owns the renderer, and a draw uses the output scale it started with.
+	const clock = frameClock();
+	const shown = createPresentedFrame<string>();
+	const scene = "scene";
+	let scale = 1;
+	let exporting = false;
+	let gate = Promise.withResolvers<void>();
+	const drawn: number[] = [];
+	const render = () => {
+		if (shown.isShown(0, scene, false) || exporting) return;
+		const started = shown.begin();
+		const drawingScale = scale;
+		return gate.promise.then(() => {
+			drawn.push(drawingScale);
+			shown.presented(started, 0, scene, false);
+		});
+	};
+	const scheduler = createPreviewFrameScheduler({ ...clock, render });
+	const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+
+	scheduler.request();
+	clock.tick();
+	// A new preview quality while that draw is under way, then an export claims the renderer.
+	scale = 2;
+	shown.invalidate();
+	scheduler.request();
+	exporting = true;
+	scheduler.request();
+	gate.resolve();
+	await settle();
+	expect(drawn).toEqual([1]);
+	clock.tick();
+	await settle();
+	expect(drawn).toEqual([1]);
+	expect(clock.pending()).toBe(0);
+
+	// The export releases the renderer: the frame is drawn at the new scale, and only once.
+	exporting = false;
+	gate = Promise.withResolvers<void>();
+	gate.resolve();
+	scheduler.request();
+	clock.tick();
+	await settle();
+	expect(drawn).toEqual([1, 2]);
+	scheduler.request();
+	clock.tick();
+	await settle();
+	expect(drawn).toEqual([1, 2]);
+});
+
+test("a frame on screen is not drawn again until it is invalidated, and a draw that lands after an invalidation does not count", () => {
+	const shown = createPresentedFrame<string>();
+	expect(shown.isShown(3, "a", false)).toBe(false);
+	shown.presented(shown.begin(), 3, "a", false);
+	expect(shown.isShown(3, "a", false)).toBe(true);
+	expect(shown.isShown(3, "a", true)).toBe(false);
+	expect(shown.isShown(4, "a", false)).toBe(false);
+	expect(shown.isShown(3, "b", false)).toBe(false);
+	const started = shown.begin();
+	shown.invalidate();
+	expect(shown.isShown(3, "a", false)).toBe(false);
+	shown.presented(started, 3, "a", false);
+	expect(shown.isShown(3, "a", false)).toBe(false);
 });
