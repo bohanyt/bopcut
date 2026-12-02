@@ -11,7 +11,7 @@ import { waitWithAbort } from "@/utils/abort";
 import { releaseMediaAssetUrls } from "./url-release";
 import { importedFileOf } from "./imported-file";
 import type { ImportedFile } from "@/services/storage/types";
-import { checkModelFile } from "@/model3d/check-file";
+import { checkModelFile, type ModelFileReport } from "@/model3d/check-file";
 
 export interface ProcessedMediaAsset extends Omit<MediaAsset, "id"> {}
 
@@ -193,8 +193,9 @@ export async function processMediaFile({
 
 	try {
 		if (isModelFile(file)) {
+			let report: ModelFileReport;
 			try {
-				await checkModelFile(file);
+				report = await checkModelFile(file);
 			} catch (error) {
 				if (signal.aborted) return null;
 				const message = error instanceof Error ? error.message : "Could not process the file";
@@ -203,6 +204,9 @@ export async function processMediaFile({
 				return null;
 			}
 			if (signal.aborted) return null;
+			if (report.unreadableImages > 0) {
+				toast.warning(getBrowserTranslator()("media.modelTexturesUnreadable", { name: file.name, count: report.unreadableImages }));
+			}
 			width = 512;
 			height = 512;
 			thumbnailUrl = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" fill="#30343b"/><path d="M64 22 100 42v42L64 106 28 84V42Z M28 42l36 21 36-21M64 63v43" fill="none" stroke="#b7c5d5" stroke-width="4"/></svg>')}`;

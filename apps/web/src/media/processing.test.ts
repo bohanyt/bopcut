@@ -304,6 +304,33 @@ test("a truncated GLB is refused at import with its reason, not added to fail in
 	}
 });
 
+test("a GLB whose texture does not decode imports with a warning that names it", async () => {
+	let jsonBytes = new TextEncoder().encode(JSON.stringify({ asset: { version: "2.0" }, images: [{ uri: "data:image/png;base64,CQkJCQ==" }] }));
+	const padded = new Uint8Array(Math.ceil(jsonBytes.length / 4) * 4).fill(0x20);
+	padded.set(jsonBytes);
+	jsonBytes = padded;
+	const glb = new Uint8Array(20 + jsonBytes.length);
+	const view = new DataView(glb.buffer);
+	view.setUint32(0, 0x46546c67, true);
+	view.setUint32(4, 2, true);
+	view.setUint32(8, glb.length, true);
+	view.setUint32(12, jsonBytes.length, true);
+	view.setUint32(16, 0x4e4f534a, true);
+	glb.set(jsonBytes, 20);
+	const original = globalThis.createImageBitmap;
+	globalThis.createImageBitmap = (async () => { throw new Error("The source image could not be decoded."); }) as never;
+	const stubs = [allowStorage(), spyOn(toast, "warning")];
+	try {
+		const imported = await processMediaFile({ file: new File([glb], "badskin.glb"), signal: new AbortController().signal });
+		expect(imported?.name).toBe("badskin.glb");
+		expect(stubs[1]).toHaveBeenCalledWith("badskin.glb: 1 texture(s) could not be read, so the model shows without them. Export it again with working pictures.");
+		if (imported) releaseMediaAssetUrls(imported);
+	} finally {
+		globalThis.createImageBitmap = original;
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
 test("a file of an unknown type or too big for storage is refused with its reason; a cancelled one gives none", async () => {
 	const reasons: string[] = [];
 	const onFailure = (reason: string) => reasons.push(reason);

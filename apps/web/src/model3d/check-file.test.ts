@@ -33,7 +33,8 @@ const asset = { asset: { version: "2.0" }, buffers: [{ byteLength: 8 }] };
 const file = (bytes: Uint8Array<ArrayBuffer> | string, name = "model.glb") => new File([bytes], name);
 const failure = async (model: File) => {
 	try {
-		await checkModelFile(model);
+		const report = await checkModelFile(model);
+		expect(report).toEqual({ unreadableImages: 0 });
 		return null;
 	} catch (error) {
 		return (error as Error).message;
@@ -63,4 +64,35 @@ test("other files named .glb, glTF 1.0, broken JSON and external files are refus
 	expect(await failure(file("{ not json", "model.gltf"))).toBe(MODEL_DAMAGED);
 	expect(await failure(file(JSON.stringify({ asset: { version: "2.0" }, images: [{ uri: "skin.png" }] }), "model.gltf"))).toBe(MODEL_EXTERNAL);
 	expect(await failure(file(glb({ json: { ...asset, images: [{ uri: "skin.png" }] } })))).toBe(MODEL_EXTERNAL);
+});
+
+test("embedded pictures the browser cannot decode are counted, not refused: the model shows without them", async () => {
+	const good = new Uint8Array([1, 2, 3, 4]);
+	const bad = new Uint8Array([9, 9, 9, 9]);
+	const bin = new Uint8Array(16);
+	bin.set(good, 0);
+	bin.set(bad, 8);
+	const json = {
+		asset: { version: "2.0" },
+		buffers: [{ byteLength: 16 }],
+		bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 4 }, { buffer: 0, byteOffset: 8, byteLength: 4 }, { buffer: 0, byteOffset: 12, byteLength: 40 }],
+		images: [{ bufferView: 0, mimeType: "image/png" }, { bufferView: 1, mimeType: "image/png" }, { bufferView: 2, mimeType: "image/png" }, { uri: "data:image/png;base64,AQIDBA==" }],
+	};
+	const decoded: number[][] = [];
+	const original = globalThis.createImageBitmap;
+	globalThis.createImageBitmap = (async (blob: Blob) => {
+		const bytes = [...new Uint8Array(await blob.arrayBuffer())];
+		decoded.push(bytes);
+		if (bytes[0] !== 1) throw new Error("The source image could not be decoded.");
+		return { close() {} };
+	}) as never;
+	try {
+		// The second picture does not decode, the third points past the BIN chunk; the data URI decodes.
+		expect(await checkModelFile(file(glb({ json, bin })))).toEqual({ unreadableImages: 2 });
+		expect(decoded).toEqual([[1, 2, 3, 4], [9, 9, 9, 9], [1, 2, 3, 4]]);
+		decoded.length = 0;
+		expect(await checkModelFile(file(JSON.stringify({ asset: { version: "2.0" }, images: [{ uri: "data:image/png;base64,CQkJCQ==" }] }), "model.gltf"))).toEqual({ unreadableImages: 1 });
+	} finally {
+		globalThis.createImageBitmap = original;
+	}
 });

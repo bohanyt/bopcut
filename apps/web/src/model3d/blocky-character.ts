@@ -21,6 +21,22 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } | 
 	return { width: view.getUint32(16), height: view.getUint32(20) };
 }
 
+/** Whether a PNG's chunks run whole from its header to its end and include picture data (a header alone does not). */
+export function pngIsWhole(bytes: Uint8Array): boolean {
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	let pixels = false;
+	for (let offset = 8; offset + 12 <= bytes.length;) {
+		const length = view.getUint32(offset);
+		const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
+		const end = offset + 12 + length;
+		if (end > bytes.length) return false;
+		if (type === "IDAT") pixels = true;
+		if (type === "IEND") return pixels;
+		offset = end;
+	}
+	return false;
+}
+
 /** The parts of the character: boxes in absolute skin pixels (feet at y 0), pivots where they turn. */
 export function blockyParts({ slim = false, legacy = false }: { slim?: boolean; legacy?: boolean } = {}): Part[] {
 	const arm = slim ? 3 : 4;
@@ -80,6 +96,7 @@ export function buildBlockyCharacter(skin: Uint8Array, { slim = false }: { slim?
 	const size = pngSize(skin);
 	if (!size) throw new Error("the skin must be a PNG");
 	if (size.width !== 64 || (size.height !== 64 && size.height !== 32)) throw new Error(`the skin must be 64 × 64 (or 64 × 32), not ${size.width} × ${size.height}`);
+	if (!pngIsWhole(skin)) throw new Error("the skin PNG is cut off or has no picture data");
 	const parts = blockyParts({ slim, legacy: size.height === 32 });
 	const pivots = new Map(parts.map((part) => [part.name, part.pivot]));
 

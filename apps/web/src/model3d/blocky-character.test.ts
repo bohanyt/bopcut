@@ -1,13 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { blockyParts, buildBlockyCharacter, pngSize } from "./blocky-character";
+import { blockyParts, buildBlockyCharacter, pngIsWhole, pngSize } from "./blocky-character";
 
-/** A minimal PNG header of the given size (the builder only reads the header and embeds the bytes). */
-function png(width: number, height: number): Uint8Array {
-	const bytes = new Uint8Array(33);
+/** A minimal PNG of the given size: its header, one (empty) picture data chunk and its end. The builder only reads the chunks and embeds the bytes. */
+function png(width: number, height: number, { pixels = true } = {}): Uint8Array {
+	const bytes = new Uint8Array(33 + (pixels ? 12 : 0) + 12);
 	bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
 	const view = new DataView(bytes.buffer);
 	view.setUint32(16, width);
 	view.setUint32(20, height);
+	let at = 33;
+	if (pixels) {
+		bytes.set([0x49, 0x44, 0x41, 0x54], at + 4); // IDAT, length 0
+		at += 12;
+	}
+	bytes.set([0x49, 0x45, 0x4e, 0x44], at + 4); // IEND
 	return bytes;
 }
 
@@ -69,5 +75,14 @@ describe("blocky characters from a skin", () => {
 		expect(() => buildBlockyCharacter(new Uint8Array(40))).toThrow("the skin must be a PNG");
 		expect(() => buildBlockyCharacter(png(128, 128))).toThrow("must be 64 × 64");
 		expect(readGlb(buildBlockyCharacter(png(64, 32))).json.nodes).toHaveLength(7);
+	});
+
+	test("a skin with a header but no picture data, or cut off, is refused instead of drawing a blank unwrap", () => {
+		expect(pngIsWhole(png(64, 64))).toBe(true);
+		expect(pngIsWhole(png(64, 64, { pixels: false }))).toBe(false);
+		expect(pngIsWhole(png(64, 64).slice(0, 33))).toBe(false);
+		expect(pngIsWhole(png(64, 64).slice(0, 50))).toBe(false);
+		expect(() => buildBlockyCharacter(png(64, 64).slice(0, 33))).toThrow("the skin PNG is cut off or has no picture data");
+		expect(() => buildBlockyCharacter(png(64, 64, { pixels: false }))).toThrow("no picture data");
 	});
 });
