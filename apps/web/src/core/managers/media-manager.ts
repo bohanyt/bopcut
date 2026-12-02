@@ -14,6 +14,7 @@ import { parseMediaThumbnailReference } from "@/services/storage/media-thumbnail
 import { generateUUID } from "@/utils/id";
 import { waveformCache } from "@/services/waveform-cache/service";
 import { BatchCommand, RemoveMediaAssetCommand } from "@/commands";
+import { isSameImportedFile } from "@/media/imported-file";
 
 /** Media ids used by elements anywhere in these scenes. */
 export function mediaIdsInScenes(scenes: readonly { tracks: { main: { elements: readonly unknown[] }; overlay: readonly { elements: readonly unknown[] }[]; audio: readonly { elements: readonly unknown[] }[] } }[]): Set<string> {
@@ -201,13 +202,12 @@ export class MediaManager {
 
 	/**
 	 * The asset already in this project's Media for `file`: the same file chosen again (same name, size
-	 * and modification time). Importing it again would store a second copy of the same bytes.
+	 * and modification time), also when the asset stores a conversion of it (a GIF stored as video).
+	 * Importing it again would store a second copy of the same bytes.
 	 */
 	findImportedFile(file: File): MediaAsset | undefined {
-		return this.assets.find((asset) => asset.file === file || (
-			file.lastModified > 0 && asset.file.lastModified === file.lastModified &&
-			asset.file.size === file.size && asset.file.name === file.name
-		));
+		return this.assets.find((asset) => asset.file === file || isSameImportedFile(file, asset.file) ||
+			isSameImportedFile(file, asset.importedFrom));
 	}
 
 	async importFile({ session, file, name, words, ratchetFps = true, stagedIds }: {

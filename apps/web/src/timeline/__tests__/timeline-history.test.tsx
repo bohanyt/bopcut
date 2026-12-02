@@ -150,6 +150,16 @@ test("Media finds a file chosen again by its name, size and modification time", 
 	expect(editor.media.findImportedFile(undated("a.wav"))).toBeUndefined();
 });
 
+test("Media finds a GIF chosen again in the video it was converted to", () => {
+	start();
+	const when = 1_700_000_000_000;
+	const converted = { id: "loop", name: "loop.mp4", type: "video", duration: 1, file: new window.File(["converted video"], "loop.mp4", { type: "video/mp4" }), importedFrom: { name: "loop.gif", size: 3, lastModified: when } } as MediaAsset;
+	editor.media.setAssets({ assets: [converted] });
+	expect(editor.media.findImportedFile(new window.File(["GIF"], "loop.gif", { type: "image/gif", lastModified: when }))).toBe(converted);
+	expect(editor.media.findImportedFile(new window.File(["GIF"], "loop.gif", { type: "image/gif", lastModified: when + 1 }))).toBeUndefined();
+	expect(editor.media.findImportedFile(new window.File(["GIF!"], "loop.gif", { type: "image/gif", lastModified: when }))).toBeUndefined();
+});
+
 test("a pasted file already in Media is placed from there, and Undo leaves it in Media", async () => {
 	main();
 	start();

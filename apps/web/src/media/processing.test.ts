@@ -18,7 +18,7 @@ test.each([
 	["video/mp4", undefined, "mp4", "image/gif", false],
 	["video/mp4", "20", "mp4", "image/gif", true],
 ] as const)("imports GIF conversion as %s with source cadence %p", async (mime, cadence, extension, originalMime, variableDelay) => {
-	const file = new File(["GIF"], "overlay.GIF", { type: originalMime });
+	const file = new File(["GIF"], "overlay.GIF", { type: originalMime, lastModified: 1234 });
 	const track: InputVideoTrack = Object.create(InputVideoTrack.prototype, {
 		displayWidth: { value: 16 },
 		displayHeight: { value: 16 },
@@ -47,6 +47,8 @@ test.each([
 			expect(imported).toMatchObject({ name: `overlay.${extension}`, type: "video", duration: 1, hasAudio: false, fps: cadence ? Number(cadence) : expect.closeTo(12, 9) });
 			expect(imported?.file.type).toBe(mime);
 			expect(imported?.hasVariableGifDelay).toBe(variableDelay ? true : undefined);
+			// The GIF as chosen, so choosing it again reuses this asset without converting it again.
+			expect(imported?.importedFrom).toEqual({ name: "overlay.GIF", size: 3, lastModified: 1234 });
 			expect(await imported?.file.text()).toBe("converted");
 			if (imported) {
 				expect(getRaisedProjectFpsForImportedMedia({

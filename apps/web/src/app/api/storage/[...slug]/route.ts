@@ -58,7 +58,7 @@ const marker = (id: string) =>
 	path.join(dataRoot(), "migrated", `${safeId(id)}.json`);
 const mediaEditorFields = {
 	id: true, name: true, fileName: true, fileType: true, type: true, size: true, lastModified: true,
-	width: true, height: true, duration: true, fps: true, hasVariableGifDelay: true, hasAudio: true,
+	width: true, height: true, duration: true, fps: true, hasVariableGifDelay: true, importedFrom: true, hasAudio: true,
 	ephemeral: true, staged: true, words: true,
 } satisfies Record<Exclude<keyof MediaAssetData, "thumbnailUrl">, true>;
 async function names(dir: string): Promise<string[]> {

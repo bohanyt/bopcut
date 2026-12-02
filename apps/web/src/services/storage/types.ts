@@ -14,6 +14,13 @@ export interface StorageAdapter<T> {
 	clear(): Promise<void>;
 }
 
+/** A file as chosen on disk: its name, size and modification time. */
+export interface ImportedFile {
+	name: string;
+	size: number;
+	lastModified: number;
+}
+
 export interface MediaAssetData {
 	id: string;
 	name: string;
@@ -27,6 +34,11 @@ export interface MediaAssetData {
 	duration?: number;
 	fps?: number;
 	hasVariableGifDelay?: boolean;
+	/**
+	 * The file chosen at import when the stored file is a conversion of it (a GIF stored as video):
+	 * choosing that file again reuses this asset instead of converting it again.
+	 */
+	importedFrom?: ImportedFile;
 	hasAudio?: boolean;
 	ephemeral?: boolean;
 	thumbnailUrl?: string;
