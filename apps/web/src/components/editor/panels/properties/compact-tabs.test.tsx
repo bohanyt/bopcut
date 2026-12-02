@@ -106,6 +106,34 @@ describe("a video clip's Transform tab", () => {
 		const config = getPropertiesConfig({ element: EditorCore.getInstance().scenes.getActiveScene().tracks.main.elements[0], mediaAssets: [] });
 		expect(config?.tabs.map((tab) => tab.id)).not.toContain("blending");
 	});
+
+	test("a negative scale typed in mirrors the clip, as dragging an edge handle past the centre does; zero is never kept", async () => {
+		await show("t-main", "bg", "transform");
+		const stored = (key: string) => EditorCore.getInstance().scenes.getActiveScene().tracks.main.elements[0].params?.[key];
+		const type = async ({ label, text }: { label: string; text: string }) => {
+			const input = dom.document.querySelector(`input[aria-label="${label}"]`);
+			if (!(input instanceof dom.HTMLInputElement)) throw new Error(`no field ${label}`);
+			await act(async () => { input.dispatchEvent(new dom.FocusEvent("focusin", { bubbles: true })); });
+			await act(async () => {
+				Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")?.set?.call(input, text);
+				input.dispatchEvent(new dom.InputEvent("input", { bubbles: true }));
+			});
+			await act(async () => { input.dispatchEvent(new dom.FocusEvent("focusout", { bubbles: true })); });
+			return input.value;
+		};
+		expect(await type({ label: "Scale X", text: "-1" })).toBe("-1");
+		expect(stored("transform.scaleX")).toBe(-1);
+		expect(await type({ label: "Scale Y", text: "-0.5" })).toBe("-0.5");
+		expect(stored("transform.scaleY")).toBe(-0.5);
+		// Nearer zero than the smallest scale: out to it, on the side that was typed.
+		await type({ label: "Scale X", text: "0" });
+		expect(stored("transform.scaleX")).toBe(0.01);
+		await type({ label: "Scale X", text: "-0.001" });
+		expect(stored("transform.scaleX")).toBe(-0.01);
+		// Other settings keep their floor.
+		await type({ label: "Opacity", text: "-1" });
+		expect(stored("opacity")).toBe(0);
+	});
 });
 
 describe("a text clip's Text tab", () => {
