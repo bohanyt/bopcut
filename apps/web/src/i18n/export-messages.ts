@@ -15,6 +15,8 @@ export function getExportErrorMessage(result: ExportResult, t: ReturnType<typeof
 			return t("export.evenDimensions", { width: issue.width, height: issue.height });
 		case "sizeOverLimit":
 			return t("export.sizeOverLimit", { width: issue.width, height: issue.height, max: issue.max });
+		case "encoderUnsupported":
+			return t("export.encoderUnsupported", { format: issue.format.toUpperCase(), width: issue.width, height: issue.height });
 		default:
 			return t(`export.${issue.kind}`);
 	}

@@ -5,6 +5,7 @@ import { createTranslator, placeholderPattern, type MessageKey } from "./transla
 import { getExportFailure } from "@/export/failure";
 import { GraphicsDeviceError, type GraphicsIssueKind } from "@/services/renderer/device-lifecycle";
 import { getExportErrorMessage } from "./export-messages";
+import { VideoEncoderUnsupported } from "@/export/video-encoding";
 
 function placeholders(message: string): string[] {
 	return Array.from(message.matchAll(placeholderPattern), (match) => match[1]).sort();
@@ -32,6 +33,16 @@ test("formats an export issue for users while preserving the agent diagnostic", 
 	expect(getExportErrorMessage(result, createTranslator("id")))
 		.toContain("MP4 memerlukan dimensi kanvas genap (1921 × 1080)");
 	expect(result.error).toBe("MP4 needs even canvas dimensions.");
+});
+
+test("a browser without the video encoder is told so in both languages, with the format and size", () => {
+	const result = getExportFailure(new VideoEncoderUnsupported({ format: "mp4", width: 1080, height: 1920 }));
+	expect(result.issue).toEqual({ kind: "encoderUnsupported", format: "mp4", width: 1080, height: 1920 });
+	const english = "This browser cannot encode MP4 video at 1080 × 1920. Choose another format or a smaller size, or export in Chrome or Edge.";
+	expect(result.error).toBe(english);
+	expect(getExportErrorMessage(result, createTranslator("en"))).toBe(english);
+	expect(getExportErrorMessage(result, createTranslator("id")))
+		.toBe("Browser ini tidak bisa meng-encode video MP4 berukuran 1080 × 1920. Pilih format lain atau ukuran yang lebih kecil, atau ekspor di Chrome atau Edge.");
 });
 
 test("preserves the technical details of unexpected export errors", () => {

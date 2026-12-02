@@ -63,6 +63,7 @@ export const id = {
 	"export.copy": "Salin",
 	"export.empty": "Proyek masih kosong",
 	"export.sizeOverLimit": "Ekspor {width} × {height} melebihi batas perangkat grafis ini, yaitu {max} piksel per sisi. Pilih ukuran yang lebih kecil.",
+	"export.encoderUnsupported": "Browser ini tidak bisa meng-encode video {format} berukuran {width} × {height}. Pilih format lain atau ukuran yang lebih kecil, atau ekspor di Chrome atau Edge.",
 	"export.evenDimensions": "MP4 memerlukan dimensi kanvas genap ({width} × {height}). Pilih WebM atau ubah kedua dimensi menjadi angka genap di Pengaturan proyek.",
 	"export.exporting": "Mengekspor proyek",
 	"export.failed": "Ekspor gagal",

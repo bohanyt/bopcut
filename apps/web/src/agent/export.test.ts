@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test, type Mock }
 import { ALL_FORMATS, AudioBufferSource, BlobSource, CanvasSource, EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource, Input, Output } from "mediabunny";
 import type { CompoundElement, LibraryAudioElement, TScene, UploadAudioElement, VideoElement } from "@/timeline";
 import type { TProject } from "@/project/types";
-import type { ExportFormat } from "@/export";
+import type { ExportFormat, ExportResult } from "@/export";
 import type { MediaAsset } from "@/media/types";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { waitWithAbort } from "@/utils/abort";
@@ -36,9 +36,14 @@ async function withCanvas(run: () => Promise<void>, extraGlobals: Record<string,
 		width = 0;
 		height = 0;
 	}
+	// A browser that encodes video: the tests that encode replace its packets with their own.
+	class TestVideoEncoder {
+		static isConfigSupported = async (config: VideoEncoderConfig) => ({ supported: true, config });
+	}
 	const globals = {
 		HTMLCanvasElement: TestCanvas,
 		AudioBuffer: TestAudioBuffer,
+		VideoEncoder: TestVideoEncoder,
 		document: { createElement: () => new TestCanvas() },
 		...extraGlobals,
 	};
@@ -182,6 +187,33 @@ describe("export frame timing", () => {
 			expect(files.size).toBe(0);
 			expect(held.size).toBe(0);
 		} }), { navigator: { storage, locks } });
+	});
+
+	test("a browser that cannot encode the video fails the export at once, before any frame or file", () => {
+		const { storage, files } = fakeDisk();
+		const { locks, held } = fakeLocks();
+		const asked: (string | undefined)[] = [];
+		class NoVideoEncoder {
+			static isConfigSupported = async (config: VideoEncoderConfig) => {
+				asked.push(config.hardwareAcceleration);
+				return { supported: false, config };
+			};
+		}
+		return withCanvas(async () => {
+			const render = spyOn(CanvasRenderer.prototype, "render").mockResolvedValue(undefined);
+			try {
+				const exporter = new SceneExporter({ width: 1920, height: 1080, fps: { numerator: 30, denominator: 1 }, format: "mp4", quality: "high" });
+				const error = await exporter.export({ rootNode: new RootNode({ duration: T(1) }) }).then(() => null, (failure: unknown) => failure);
+				expect(getExportFailure(error).issue).toEqual({ kind: "encoderUnsupported", format: "mp4", width: 1920, height: 1080 });
+				// Asked as the browser prefers, then in software.
+				expect(asked).toEqual([undefined, "prefer-software"]);
+				expect(render).not.toHaveBeenCalled();
+				expect(files.size).toBe(0);
+				expect(held.size).toBe(0);
+			} finally {
+				render.mockRestore();
+			}
+		}, { VideoEncoder: NoVideoEncoder, navigator: { storage, locks } });
 	});
 
 	test("a step that never settles fails the export as stalled, naming the frame, its time and the stage", () =>
@@ -1007,6 +1039,61 @@ describe("the export poller", () => {
 				expect(attempts).toBe(2);
 			} finally {
 				report.mockRestore();
+			}
+		});
+	});
+
+	test.each([false, true])("a CLI export this browser cannot encode goes to the hidden browser (hidden page: %s)", async (hidden) => {
+		await withServer({ request: null }, async () => {
+			const editor = EditorCore.getInstance();
+			const unsupported: ExportResult = {
+				success: false,
+				issue: { kind: "encoderUnsupported", format: "mp4", width: 1920, height: 1080 },
+				error: "This browser cannot encode MP4 video at 1920 × 1080. Choose another format or a smaller size, or export in Chrome or Edge.",
+			};
+			const render = spyOn(editor.renderer, "exportProject").mockResolvedValue(unsupported);
+			const fetchLegacy = globalThis.fetch;
+			const sent: { status: string; error?: string }[] = [];
+			const report = spyOn(globalThis, "fetch").mockImplementation(Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+				const url = String(input);
+				if (url.includes("action=watch")) return new Promise<Response>(() => {});
+				if (url.includes("action=export-result")) {
+					sent.push(JSON.parse(String(init?.body)));
+					return Promise.resolve(Response.json({ ok: true }));
+				}
+				return fetchLegacy(input, init);
+			}, { preconnect: fetchLegacy.preconnect }));
+			if (hidden) Object.defineProperty(editor, "renderOnly", { value: true, configurable: true });
+			try {
+				const headers = { "x-bopencut-render-token": "live", ...(hidden && { "x-bopencut-render-kind": "export" }) };
+				await pollExport(Response.json({ rev: `cli-encoder-${hidden}` }, { headers }));
+				expect(render).toHaveBeenCalledTimes(1);
+				// An editor tab hands the job back, and the server starts its hidden browser (an installed Chrome or Edge).
+				// The hidden page has no one to hand it to: it answers the error as it is.
+				expect(sent.map(({ status }) => status)).toEqual(["exporting", hidden ? "error" : "release"]);
+				if (hidden) expect(sent[1].error).toBe(unsupported.error);
+			} finally {
+				Reflect.deleteProperty(editor, "renderOnly");
+				report.mockRestore();
+				render.mockRestore();
+			}
+		});
+	});
+
+	test("a folder export this browser cannot encode answers the error", async () => {
+		await withServer({ request: { rev: "folder-encoder" } }, async (log) => {
+			const editor = EditorCore.getInstance();
+			const render = spyOn(editor.renderer, "exportProject").mockResolvedValue({
+				success: false,
+				issue: { kind: "encoderUnsupported", format: "webm", width: 1080, height: 1920 },
+				error: "This browser cannot encode WEBM video at 1080 × 1920.",
+			});
+			try {
+				await pollExport();
+				expect(log.posts.map(({ status }) => status)).toEqual(["exporting", "error"]);
+				expect(await log.result()).toMatchObject({ rev: "folder-encoder", status: "error", error: "This browser cannot encode WEBM video at 1080 × 1920." });
+			} finally {
+				render.mockRestore();
 			}
 		});
 	});
