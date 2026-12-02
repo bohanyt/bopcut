@@ -135,6 +135,21 @@ test("a link to the agent's tab shows the bundle to import and the draft, with a
 	expect(button("New project")).toBeNull();
 });
 
+test("on a narrow phone the header buttons wrap below the tabs instead of cutting off Setup", async () => {
+	inbox = { bundle: null, draft: null };
+	await show("http://127.0.0.1:3000/");
+	// Layout is not measured here (happy-dom); in Chromium at 412 px all three tabs fit beside the
+	// buttons, and at 360 px the buttons go to a row below with every tab whole.
+	const tabs = dom.document.querySelector("[role='tablist']")!;
+	const row = tabs.parentElement!.parentElement!;
+	expect(row.className.split(" ")).toEqual(expect.arrayContaining(["flex-wrap", "min-h-16"]));
+	expect(row.className.split(" ")).not.toContain("h-16");
+	expect(row.lastElementChild!.className.split(" ")).toContain("ml-auto");
+	const language = dom.document.querySelector("[data-language-switch]")!;
+	expect(language.getAttribute("aria-label")).toBe("Language");
+	expect(language.querySelector("span")?.className).toBe("hidden sm:inline");
+});
+
 test("the arrow keys switch tabs without losing focus, and the address follows", async () => {
 	inbox = { bundle: null, draft: null };
 	await show("http://127.0.0.1:3000/?tab=agent");

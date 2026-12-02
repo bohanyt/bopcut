@@ -97,13 +97,14 @@ export function HomePage() {
 			<ChangelogNotification />
 			<Tabs value={tab} onValueChange={select}>
 				<header className="sticky top-0 z-20 px-4 sm:px-8 bg-background flex flex-col gap-2">
-					<div className="flex items-center justify-between gap-3 h-16 pt-2">
-						<div className="flex min-w-0 items-center gap-3 md:gap-5">
+					{/* Too narrow for the tabs and the buttons side by side: the buttons wrap to a row below. */}
+					<div className="flex min-h-16 flex-wrap items-center justify-between gap-2 pt-2 sm:gap-3">
+						<div className="flex max-w-full items-center gap-3 md:gap-5">
 							<TabsList aria-label={t("home.tabs")} className="min-w-0 overflow-x-auto">
-								<TabsTrigger value="projects" className="h-9 px-3">{t("home.projectsTab")}</TabsTrigger>
+								<TabsTrigger value="projects" className="h-9 px-2.5 sm:px-3">{t("home.projectsTab")}</TabsTrigger>
 								<TabsTrigger
 									value="agent"
-									className="h-9 gap-1.5 px-3"
+									className="h-9 gap-1.5 px-2.5 sm:px-3"
 									aria-label={waiting ? t("home.agentTabWaiting", { count: waiting }) : undefined}
 								>
 									{t("home.agentTab")}
@@ -113,11 +114,11 @@ export function HomePage() {
 										</span>
 									)}
 								</TabsTrigger>
-								<TabsTrigger value="setup" className="h-9 px-3">{t("home.setupTab")}</TabsTrigger>
+								<TabsTrigger value="setup" className="h-9 px-2.5 sm:px-3">{t("home.setupTab")}</TabsTrigger>
 							</TabsList>
 							{projects && <ProjectsViewModes />}
 						</div>
-						<div className="flex shrink-0 items-center gap-3 md:gap-4">
+						<div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3 md:gap-4">
 							{projects && <ProjectsSearchBar className="hidden md:block" />}
 							<LanguageSwitch />
 							{projects && <NewProjectButton />}

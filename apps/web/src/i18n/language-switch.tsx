@@ -21,7 +21,8 @@ export function LanguageSwitch({ refreshOnChange = false }: { refreshOnChange?: 
 			<DropdownMenuTrigger asChild>
 				<Button variant="ghost" size="sm" data-language-switch aria-label={t("language.label")} title={t("language.label")}>
 					<Languages className="size-4" />
-					{t(locale === "en" ? "language.enShort" : "language.idShort")}
+					{/* On a phone the icon alone leaves the home tabs room; the button keeps its label. */}
+					<span className="hidden sm:inline">{t(locale === "en" ? "language.enShort" : "language.idShort")}</span>
 				</Button>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent data-language-switch align="end" className="z-100">
