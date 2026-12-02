@@ -249,7 +249,7 @@ describe("media thumbnails", () => {
 		}
 	});
 
-	test("a converted GIF keeps the file it was imported from through saving, transcript writes and reopening", async () => {
+	test("a converted GIF keeps its source file, cadence and variable delays through saving, transcript writes and reopening", async () => {
 		const id = "gif-imported-from";
 		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (url: RequestInfo | URL, init?: RequestInit) => {
 			const req = new Request(`http://localhost${String(url)}`, init);
@@ -263,13 +263,19 @@ describe("media thumbnails", () => {
 			await fs.mkdir(path.join(root, "projects", id), { recursive: true });
 			await new StorageService().saveMediaAsset({
 				projectId: id,
-				mediaAsset: { id: "m", name: "loop.mp4", type: "video", file: new File(["converted"], "loop.mp4", { type: "video/mp4" }), importedFrom },
+				mediaAsset: {
+					id: "m", name: "loop.mp4", type: "video", file: new File(["converted"], "loop.mp4", { type: "video/mp4" }),
+					// The GIF's own cadence, not the converted video's constant rate.
+					fps: 12.5, hasVariableGifDelay: true, importedFrom,
+				},
 			});
 			const writer = new StorageService();
 			await writer.loadAllMediaAssets({ projectId: id });
 			await writer.setMediaWords({ projectId: id, id: "m", words: [{ text: "hi", start: 0, end: 1 }] });
 			const [reopened] = await new StorageService().loadAllMediaAssets({ projectId: id });
 			expect(reopened.importedFrom).toEqual(importedFrom);
+			expect(reopened.fps).toBe(12.5);
+			expect(reopened.hasVariableGifDelay).toBe(true);
 			expect(reopened.words).toEqual([{ text: "hi", start: 0, end: 1 }]);
 			// A malformed value on disk is ignored.
 			const metadataFile = path.join(root, "projects", id, "media", "_metadata", "m.json");
