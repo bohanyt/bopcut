@@ -8,7 +8,7 @@ mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompo
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { EditorCore } = await import("@/core");
 const { pollFrames } = await import("./frames");
-const { installAgentBridge, pollExport } = await import("./bridge");
+const { installAgentBridge, logEditsBeforeLeaving, pollExport } = await import("./bridge");
 const { snapshotHistory } = await import("./history");
 const graphics = await import("@/services/renderer/renderer-device");
 const { rendererDevice } = graphics;
@@ -225,14 +225,18 @@ test("a range job can hydrate the project without waiting for project-wide fonts
 	expect(loadFonts).not.toHaveBeenCalled();
 });
 
-test("switching projects posts the last completed edit before the debounce expires", async () => {
+test("switching projects or leaving the page posts the last completed edit before the debounce expires", async () => {
 	const { editor, open } = setup();
 	const posts: unknown[] = [];
+	const outliving: boolean[] = [];
 	const globals = {
 		window: {},
 		setInterval: () => 0,
 		fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-			if (input === "/api/agent/edits") posts.push(JSON.parse(String(init?.body)));
+			if (input === "/api/agent/edits") {
+				posts.push(JSON.parse(String(init?.body)));
+				outliving.push(init?.keepalive === true);
+			}
 			return Response.json({});
 		},
 	};
@@ -248,6 +252,16 @@ test("switching projects posts the last completed edit before the debounce expir
 	open("other");
 	await Bun.sleep(900);
 	expect(posts).toEqual([[expect.objectContaining({ projectId: "p", elementId: "clip-a", field: "duration", from: 2, to: 1 })]]);
+
+	// Leaving the page: posted right away, in a request that outlives the page.
+	editor.timeline.updateElements({ updates: [{ trackId: "track-a", elementId: "clip-a", patch: { duration: T(1.5) } }] });
+	expect(posts).toHaveLength(1);
+	logEditsBeforeLeaving();
+	expect(posts.at(-1)).toEqual([expect.objectContaining({ projectId: "other", elementId: "clip-a", field: "duration", from: 2, to: 1.5 })]);
+	expect(outliving).toEqual([false, true]);
+	// The prompt before leaving and the page going away both flush: the second finds nothing left.
+	logEditsBeforeLeaving();
+	expect(posts).toHaveLength(2);
 });
 
 const ready = () => ({ ready: true, missingMedia: [] });
