@@ -99,6 +99,32 @@ describe("folder storage", () => {
 		expect(invalid.status).toBe(416);
 		expect(invalid.headers.get("content-range")).toBe(`bytes */${contents.length}`);
 	});
+	test("sends a file in chunks with the caller's headers; a folder or a missing file is not found", async () => {
+		const chunk = 512 * 1024;
+		const contents = Uint8Array.from({ length: 2 * chunk + 7 }, (_, i) => i % 249);
+		const file = path.join(root, "library-song.mp3");
+		await fs.writeFile(file, contents);
+		const response = await streamMediaFile(file, "audio/mpeg", null, undefined, { "Cross-Origin-Resource-Policy": "same-origin" });
+		expect(response.status).toBe(200);
+		expect(response.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+		expect(response.headers.get("content-type")).toBe("audio/mpeg");
+		expect(response.headers.get("cache-control")).toBe("no-store");
+		expect(response.headers.get("content-length")).toBe(String(contents.length));
+		const reader = response.body!.getReader();
+		const sizes: number[] = [];
+		const received = new Uint8Array(contents.length);
+		let offset = 0;
+		for (let part = await reader.read(); !part.done; part = await reader.read()) {
+			sizes.push(part.value.byteLength);
+			received.set(part.value, offset);
+			offset += part.value.byteLength;
+		}
+		expect(sizes).toEqual([chunk, chunk, 7]);
+		expect(received).toEqual(contents);
+		const folder = await fs.mkdtemp(path.join(root, "a-folder-"));
+		expect((await streamMediaFile(folder, "video/mp4", null)).status).toBe(404);
+		expect((await streamMediaFile(path.join(root, "missing.mp4"), "video/mp4", null)).status).toBe(404);
+	});
 	test.each(["abort", "cancel", "read error"])("releases the media handle on %s", async (kind) => {
 		const dir = await fs.mkdtemp(path.join(root, "media-body-"));
 		const file = path.join(dir, "partial.mp4");
