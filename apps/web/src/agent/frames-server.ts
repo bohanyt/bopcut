@@ -8,6 +8,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { atomicWrite } from "@/services/storage/server/files";
+import { readBytesLimited } from "./export-server";
 
 const ATTEMPT_ID = /^[a-zA-Z0-9_-]{1,100}$/;
 const REV = /^[a-zA-Z0-9_-]{1,100}$/;
@@ -86,9 +87,16 @@ async function removeStaleAttempts(workspace: string): Promise<void> {
 	if (!folders.length) await fs.rmdir(staging).catch(() => {});
 }
 
+/** A frame and the crop of an area note, both JPEG: room for 8K at high quality. */
+export const MAX_FRAME_UPLOAD_BYTES = 64 * 1024 * 1024;
+
 /** `POST /api/agent/frame`: one rendered picture (and the crop of an area note) of a frames request. */
 export async function handleFrameUpload(req: Request, workspace: string): Promise<Response> {
-	const form = await req.formData();
+	// Read with a limit first: parsing the form would hold any size in memory.
+	const body = await readBytesLimited({ req, max: MAX_FRAME_UPLOAD_BYTES });
+	if (body === null) return Response.json({ error: "The frame is too large" }, { status: 413 });
+	const form = await new Response(body, { headers: { "Content-Type": req.headers.get("content-type") ?? "" } }).formData().catch(() => null);
+	if (!form) return Response.json({ error: "Invalid frame" }, { status: 400 });
 	const rev = form.get("rev"); const time = form.get("time"); const image = form.get("image"); const variant = form.get("variant");
 	const crop = form.get("crop"); const attempt = form.get("attempt");
 	if (typeof rev !== "string" || !REV.test(rev) || typeof time !== "string" || !TIME.test(time) || !(image instanceof File) || image.type !== "image/jpeg" || (variant !== null && variant !== "compare")) return Response.json({ error: "Invalid frame" }, { status: 400 });

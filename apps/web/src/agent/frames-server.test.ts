@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { closeFramesAttempt, handleFrameUpload, handleFramesResult, stageFramePictures } from "./frames-server";
+import { MAX_FRAME_UPLOAD_BYTES, closeFramesAttempt, handleFrameUpload, handleFramesResult, stageFramePictures } from "./frames-server";
 
 let workspace: string;
 beforeEach(async () => {
@@ -100,5 +100,34 @@ describe("frames from an editor tab", () => {
 	test("a malformed attempt is refused", async () => {
 		expect((await upload("r8", 0, { attempt: "../escape" })).status).toBe(400);
 		expect(await list("frames")).toEqual([]);
+	});
+
+	test("a body over the limit is refused before it is read in full, declared or not", async () => {
+		const declared = new Request("http://localhost/api/agent/frame", {
+			method: "POST", body: "x", headers: { "Content-Length": String(MAX_FRAME_UPLOAD_BYTES + 1), "Content-Type": "multipart/form-data; boundary=b" },
+		});
+		expect((await handleFrameUpload(declared, workspace)).status).toBe(413);
+		// Streamed without a length: reading stops once the limit is passed.
+		let sent = 0;
+		const chunk = new Uint8Array(1024 * 1024);
+		const endless = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				sent += chunk.byteLength;
+				controller.enqueue(chunk);
+			},
+		});
+		const streamed = new Request("http://localhost/api/agent/frame", {
+			method: "POST", body: endless, headers: { "Content-Type": "multipart/form-data; boundary=b" },
+		});
+		expect((await handleFrameUpload(streamed, workspace)).status).toBe(413);
+		expect(sent).toBeLessThan(MAX_FRAME_UPLOAD_BYTES + 8 * 1024 * 1024);
+		expect(await list("frames")).toEqual([]);
+	});
+
+	test("a body that is not a form is refused", async () => {
+		const response = await handleFrameUpload(new Request("http://localhost/api/agent/frame", {
+			method: "POST", body: "not a form", headers: { "Content-Type": "multipart/form-data; boundary=b" },
+		}), workspace);
+		expect(response.status).toBe(400);
 	});
 });
