@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
-import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { checkCancelled, withScratch } from "./jobs";
 import { protectDirectory, windowsSupervisor } from "./process-windows";
 import { RetrievalError } from "./server-errors";
+import { contains, privateToolFolders, realPathOf } from "./tool-scratch";
 import { cookiePlugin, cookiePluginFile, runWithPrivateCookies } from "./yt-dlp-cookies";
 
 // The pipe is closed on cancellation and on owner exit, including a forced server stop.
@@ -99,20 +99,23 @@ export async function withToolScratch<T>(
 ): Promise<T> {
 	const assets = path.resolve(filesRoot ?? process.env.AGENT_FILES_ROOT ??
 		process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
-	const roots = await Promise.all([assets, ...(workspace ? [path.resolve(workspace)] : [])]
-		.map((root) => fs.realpath(root).catch(() => root)));
+	// Roots that do not exist yet are compared through their nearest existing folder, links resolved.
+	const served = () => Promise.all([assets, ...(workspace ? [path.resolve(workspace)] : [])].map(realPathOf));
 	const uid = process.getuid?.();
-	for (const base of [tmpdir(), homedir()]) {
-		const real = await fs.realpath(base).catch(() => path.resolve(base));
-		const privateRoot = path.join(real, ".bopencut-tool-jobs" + (uid === undefined ? "" : "-" + uid));
-		if (roots.some((root) => {
-			const relative = path.relative(root, privateRoot);
-			return relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
-		})) continue;
+	for (const privateRoot of await privateToolFolders()) {
+		if ((await served()).some((root) => contains(root, privateRoot))) continue;
 		const stat = await fs.mkdir(privateRoot, { recursive: true, mode: 0o700 })
 			.then(() => fs.lstat(privateRoot)).catch(() => undefined);
 		if (!stat?.isDirectory() || (uid !== undefined && (stat.uid !== uid || (stat.mode & 0o077) !== 0))) continue;
-		return withScratch(privateRoot, signal, work);
+		return withScratch(privateRoot, signal, async (scratch, activeSignal) => {
+			// A root made or linked since the first check could now hold this folder: check again before
+			// the tool writes anything private into it.
+			const [real, roots] = await Promise.all([fs.realpath(scratch), served()]);
+			if (roots.some((root) => contains(root, real))) {
+				throw new RetrievalError("the private tool temp folder is now inside the files root");
+			}
+			return work(scratch, activeSignal);
+		});
 	}
 	throw new RetrievalError("no private tool temp folder is available outside the files root");
 }

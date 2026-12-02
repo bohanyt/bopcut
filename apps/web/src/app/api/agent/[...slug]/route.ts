@@ -28,15 +28,23 @@ import { handleSetup } from "@/setup/setup-server";
 import { mcpPresence, projectActivity } from "@/agent/mcp-presence";
 import { handleBriefGet, handleBriefPost } from "@/brief/brief-route";
 import { handleFrameUpload, handleFramesResult } from "@/agent/frames-server";
+import { servedFile } from "@/retrieval/tool-scratch";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
 const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".m4v": "video/mp4", ".mkv": "video/x-matroska", ".ts": "video/mp2t", ".m2ts": "video/mp2t", ".webm": "video/webm", ".mov": "video/quicktime", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac", ".aac": "audio/aac", ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".json": "application/json" };
-/** A file from the files root or a library folder, streamed from disk: media files can be gigabytes. */
-const fileResponse = (req: Request, file: string) => streamMediaFile(
-	file, TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream", req.headers.get("range"), req.signal,
-	{ "Cross-Origin-Resource-Policy": "same-origin" },
-);
+/**
+ * A file from the files root or a library folder, streamed from disk: media files can be gigabytes.
+ * Links are followed, except into the private tool scratch, and the resolved file is the one read.
+ */
+const fileResponse = async (req: Request, file: string) => {
+	const served = await servedFile(file);
+	if (!served) return new Response(null, { status: 404 });
+	return streamMediaFile(
+		served, TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream", req.headers.get("range"), req.signal,
+		{ "Cross-Origin-Resource-Policy": "same-origin" },
+	);
+};
 const json = (data: Buffer | string) => new Response(typeof data === "string" ? data : new Uint8Array(data), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
 const inside = (rel: string) => resolveInsideRoot(FILES_ROOT, rel);
