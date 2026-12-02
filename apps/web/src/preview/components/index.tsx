@@ -92,7 +92,7 @@ export function PreviewPanel({
 }) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const [container, setContainer] = useState<HTMLDivElement | null>(null);
-	const { toggleFullscreen } = useFullscreen({ containerRef });
+	const { isFullscreen, toggleFullscreen } = useFullscreen({ containerRef });
 	const handleContainerRef = useCallback((node: HTMLDivElement | null) => {
 		containerRef.current = node;
 		setContainer(node);
@@ -106,6 +106,7 @@ export function PreviewPanel({
 			<PreviewCanvas
 				container={container}
 				fitRenderToViewport={fitRenderToViewport}
+				isFullscreen={isFullscreen}
 				onToggleFullscreen={toggleFullscreen}
 				overlayControls={overlayControls}
 				overlayInstances={overlayInstances}
@@ -150,6 +151,7 @@ function RenderTreeController() {
 function PreviewCanvas({
 	container,
 	fitRenderToViewport,
+	isFullscreen,
 	onToggleFullscreen,
 	overlayControls,
 	overlayInstances,
@@ -157,6 +159,7 @@ function PreviewCanvas({
 }: {
 	container: HTMLElement | null;
 	fitRenderToViewport: boolean;
+	isFullscreen: boolean;
 	onToggleFullscreen: () => void;
 	overlayControls: PreviewOverlayControl[];
 	overlayInstances: PreviewOverlayInstance[];
@@ -555,6 +558,7 @@ function PreviewCanvas({
 				<div ref={setAreaFormHost} className={areaEditing ? "min-h-14 shrink-0 px-2 pt-1" : undefined} />
 				<PreviewToolbar
 					compact={fitRenderToViewport || isNarrowPreview(viewportSize.width)}
+					isFullscreen={isFullscreen}
 					onToggleFullscreen={onToggleFullscreen}
 					overlayControls={overlayControls}
 					onOverlayVisibilityChange={onOverlayVisibilityChange}

@@ -29,7 +29,8 @@ import { usePreviewStore } from "@/preview/preview-store";
 import { isPreviewQuality } from "@/preview/quality";
 import { formatMediaTimecode, type MediaTime } from "@/wasm";
 import { TIMELINE_COMPOUND_THEME } from "@/timeline/components/theme";
-import { Hand, MoreHorizontal } from "lucide-react";
+import { Hand, MoreHorizontal, PanelRight } from "lucide-react";
+import { usePanelStore } from "@/editor/panel-store";
 import {
 	DropdownMenu,
 	DropdownMenuCheckboxItem,
@@ -54,11 +55,13 @@ type OverlayProps = {
 
 export function PreviewToolbar({
 	compact,
+	isFullscreen = false,
 	onToggleFullscreen,
 	overlayControls = [],
 	onOverlayVisibilityChange,
 }: {
 	compact: boolean;
+	isFullscreen?: boolean;
 	onToggleFullscreen: () => void;
 } & OverlayProps) {
 	const { t } = useI18n();
@@ -93,11 +96,38 @@ export function PreviewToolbar({
 						)}
 					</Button>
 				</GridPopover> */}
+				{!isFullscreen && <PreviewLayoutToggle />}
 				<Button variant="text" className={TOUCH_TARGET} onClick={onToggleFullscreen} aria-label={t("preview.fullscreen")}>
 					<HugeiconsIcon icon={FullScreenIcon} />
 				</Button>
 			</div>
 		</div>
+	);
+}
+
+/**
+ * Preview on the right, or above the timeline: with the other view controls, not among the header's
+ * project actions. Not in full screen (the preview would move out of it) nor on a phone, whose layout has
+ * one place for the preview.
+ */
+export function PreviewLayoutToggle() {
+	const { t } = useI18n();
+	const layout = usePanelStore((state) => state.layout);
+	const setLayout = usePanelStore((state) => state.setLayout);
+	const isExportRunning = useEditor((editor) => editor.renderer.isExportRunning());
+	const isPreviewRight = layout === "preview-right";
+	return (
+		<Button
+			variant="text"
+			className={cn(TOUCH_TARGET, "max-md:hidden", isPreviewRight && "text-primary")}
+			aria-pressed={isPreviewRight}
+			aria-label={t("editor.previewRight")}
+			disabled={isExportRunning}
+			title={isExportRunning ? t("editor.changeLayoutAfterExport") : t("editor.previewRight")}
+			onClick={() => setLayout(isPreviewRight ? "classic" : "preview-right")}
+		>
+			<PanelRight />
+		</Button>
 	);
 }
 
