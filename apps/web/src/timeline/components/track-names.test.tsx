@@ -119,4 +119,22 @@ describe("a track's name in the header", () => {
 		await type("Voice-over", "Enter");
 		expect(renamed).toEqual(["Voice-over"]);
 	});
+
+	test("the main track's default name shows in the interface language; kept as shown, the saved name stays", async () => {
+		const renamed: string[] = [];
+		const { createRoot } = await import("react-dom/client");
+		root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+		await act(async () => { root?.render(<LocaleProvider initialLocale="id"><TrackName name="Main Track" onRename={(name) => renamed.push(name)} /></LocaleProvider>); });
+		const button = () => dom.document.querySelector("button")!;
+		expect(button().textContent).toBe("Utama");
+		expect(button().getAttribute("aria-label")).toBe("Trek Utama: klik dua kali untuk mengganti nama");
+		await act(async () => { button().dispatchEvent(new dom.MouseEvent("dblclick", { bubbles: true }) as never); });
+		const input = dom.document.querySelector("input") as unknown as HTMLInputElement;
+		expect(input.value).toBe("Utama");
+		await act(async () => { input.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as never); });
+		expect(renamed).toEqual([]);
+		// A name the user gave is shown as written.
+		await act(async () => { root?.render(<LocaleProvider initialLocale="id"><TrackName name="Main" onRename={() => {}} /></LocaleProvider>); });
+		expect(button().textContent).toBe("Main");
+	});
 });

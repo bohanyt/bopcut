@@ -20,6 +20,7 @@ import type { TimelineTrack } from "@/timeline";
 import type { TimelineElement as TimelineElementType } from "@/timeline";
 import { TIMELINE_LAYERS } from "./layers";
 import type { ElementDragView } from "@/timeline";
+import { shownTrackName } from "@/timeline/placement/main-track";
 
 interface TimelineTrackContentProps {
 	track: TimelineTrack;
@@ -181,7 +182,7 @@ export const TimelineTrackContent = memo(function TimelineTrackContent({
 				type="button"
 				data-timeline-track-button
 				className="absolute inset-0 m-0 size-full appearance-none border-0 bg-transparent p-0"
-				aria-label={t("timeline.selectTrack", { name: track.name })}
+				aria-label={t("timeline.selectTrack", { name: shownTrackName(track.name, t) })}
 				onMouseUp={(event) => {
 					if (shouldIgnoreClick?.()) return;
 					onTrackMouseUp?.(event);

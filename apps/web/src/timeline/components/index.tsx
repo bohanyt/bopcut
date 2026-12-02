@@ -99,6 +99,7 @@ import { DragLine } from "./drag-line";
 import { invokeAction } from "@/actions";
 import { resolveTimelineElementIntersections } from "./selection-hit-testing";
 import { cn } from "@/utils/ui";
+import { shownTrackName } from "@/timeline/placement/main-track";
 
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 
@@ -1028,11 +1029,13 @@ function TrackIcon({ track }: { track: TimelineTrack }) {
  * A track's name in the track header: double-click (or Enter) to rename it, as one Undo step.
  * Escape keeps the old name; an empty name is not taken.
  */
-export function TrackName({ name, onRename }: { name: string; onRename: (name: string) => void }) {
+export function TrackName({ name: stored, onRename }: { name: string; onRename: (name: string) => void }) {
 	const { t } = useI18n();
+	const name = shownTrackName(stored, t);
 	const [editing, setEditing] = useState<string | null>(null);
 	if (editing !== null) {
 		const finish = (keep: boolean) => {
+			// The shown name kept as it is leaves the saved one alone (the main track's default stays "Main Track").
 			if (keep && editing.trim() && editing.trim() !== name) onRename(editing);
 			setEditing(null);
 		};

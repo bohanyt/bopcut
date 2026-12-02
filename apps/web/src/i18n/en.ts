@@ -890,6 +890,7 @@ export const en = {
 	"timeline.lockTrack": "Lock track",
 	"timeline.trackName": "Track name",
 	"timeline.renameTrack": "Track {name}: double-click to rename",
+	"timeline.mainTrackName": "Main Track",
 	"timeline.renameTrackHint": "double-click to rename",
 	"timeline.locked": "Locked",
 	"timeline.lockedClips": "Locked clips stay as they are ({count}). Unlock them first.",
