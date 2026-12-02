@@ -88,7 +88,11 @@ function checkModelContext(renderer?: THREE.WebGLRenderer) {
 }
 
 /** Both placements of a model's scene; throws when it has nothing to draw. */
-export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationClip[] = []): PreparedModel {
+/**
+ * `isNode` tells the file's own nodes from the objects the loader adds: a node whose mesh has several
+ * primitives becomes a group with a child mesh per primitive (Body_1, Body_2), and those are not parts.
+ */
+export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationClip[] = [], isNode: (object: THREE.Object3D) => boolean = () => true): PreparedModel {
 	const box = new THREE.Box3().setFromObject(root);
 	const size = box.getSize(new THREE.Vector3());
 	const center = box.getCenter(new THREE.Vector3());
@@ -112,7 +116,7 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 	}
 	const parts: PreparedModel["parts"] = new Map();
 	root.traverse((object) => {
-		if (object !== root && object.name && !parts.has(object.name)) {
+		if (object !== root && object.name && !parts.has(object.name) && isNode(object)) {
 			parts.set(object.name, { node: object, position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone() });
 		}
 	});
@@ -192,8 +196,9 @@ async function loadModel(id: string, file: File): Promise<PreparedModel> {
 				if (resource.uri && !resource.uri.startsWith("data:")) throw new Error(MODEL_EXTERNAL);
 			}
 		}
-			const gltf = await new GLTFLoader().parseAsync(data, "");
-		return prepareModel(gltf.scene, gltf.animations);
+		const gltf = await new GLTFLoader().parseAsync(data, "");
+		const associations = gltf.parser?.associations;
+		return prepareModel(gltf.scene, gltf.animations, associations && ((object) => associations.get(object)?.nodes !== undefined));
 	})();
 	const entry: CachedModel = { file, promise };
 	models.set(id, entry);

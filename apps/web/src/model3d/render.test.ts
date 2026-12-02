@@ -169,3 +169,39 @@ describe("a model's own animation", () => {
 		return root;
 	};
 });
+
+test("a model's parts are its own nodes: a mesh with two materials is one part, not Body, Body_1 and Body_2", async () => {
+	const { modelPartNames } = await import("./render");
+	// One triangle, shared by every primitive.
+	const bin = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+	const json = {
+		asset: { version: "2.0" },
+		scene: 0,
+		scenes: [{ nodes: [0] }],
+		nodes: [{ name: "Body", mesh: 0, children: [1] }, { name: "Head", mesh: 1, translation: [0, 1, 0] }],
+		meshes: [
+			{ name: "Body", primitives: [{ attributes: { POSITION: 0 }, material: 0 }, { attributes: { POSITION: 0 }, material: 1 }] },
+			{ name: "Head", primitives: [{ attributes: { POSITION: 0 }, material: 0 }, { attributes: { POSITION: 0 }, material: 1 }] },
+		],
+		materials: [{ name: "Skin" }, { name: "Outer layer" }],
+		accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [0, 0, 0], max: [1, 1, 0] }],
+		bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: bin.byteLength }],
+		buffers: [{ byteLength: bin.byteLength }],
+	};
+	let jsonBytes = new TextEncoder().encode(JSON.stringify(json));
+	const padded = new Uint8Array(Math.ceil(jsonBytes.length / 4) * 4).fill(0x20);
+	padded.set(jsonBytes);
+	jsonBytes = padded;
+	const glb = new Uint8Array(12 + 8 + jsonBytes.length + 8 + bin.byteLength);
+	const view = new DataView(glb.buffer);
+	view.setUint32(0, 0x46546c67, true);
+	view.setUint32(4, 2, true);
+	view.setUint32(8, glb.length, true);
+	view.setUint32(12, jsonBytes.length, true);
+	view.setUint32(16, 0x4e4f534a, true);
+	glb.set(jsonBytes, 20);
+	view.setUint32(20 + jsonBytes.length, bin.byteLength, true);
+	view.setUint32(24 + jsonBytes.length, 0x004e4942, true);
+	glb.set(new Uint8Array(bin.buffer), 28 + jsonBytes.length);
+	expect(await modelPartNames("two-primitives", new File([glb], "character.glb"))).toEqual(["Body", "Head"]);
+});
