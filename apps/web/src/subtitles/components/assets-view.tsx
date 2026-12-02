@@ -17,7 +17,6 @@ import { TRANSCRIPTION_DIAGNOSTICS_SCOPE, TRANSCRIPTION_NO_AUDIO } from "@/trans
 import { DEFAULT_TRANSCRIPTION_SAMPLE_RATE } from "@/transcription/audio";
 import { TRANSCRIPTION_LANGUAGES } from "@/transcription/supported-languages";
 import type {
-	CaptionChunk,
 	TranscriptionLanguage,
 	TranscriptionProgress,
 } from "@/transcription/types";
@@ -27,7 +26,8 @@ import {
 } from "@/services/transcription/service";
 import { decodeAudioToFloat32 } from "@/media/audio";
 import { buildCaptionChunks } from "@/transcription/caption";
-import { insertCaptionChunksAsTextTrack } from "@/subtitles/insert";
+import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack } from "@/subtitles/insert";
+import type { SubtitleCue } from "@/subtitles/types";
 import { parseSubtitleFile } from "@/subtitles/parse";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -61,13 +61,17 @@ type PanelMessage = string | ((t: ReturnType<typeof useI18n>["t"]) => string);
 
 type ProcessingState =
 	| { status: "idle"; error: PanelMessage | null; warnings: PanelMessage[] }
-	| { status: "processing"; step: ProcessingStep };
+	| { status: "processing"; step: ProcessingStep }
+	// The same cues are already on the timeline: ask before stacking a second identical track.
+	| { status: "duplicate"; sceneId: string; captions: SubtitleCue[]; warnings: PanelMessage[] };
 
 type ProcessingAction =
 	| { type: "start"; step: ProcessingStep }
 	| { type: "update_step"; step: ProcessingStep }
 	| { type: "succeed"; warnings: PanelMessage[] }
-	| { type: "fail"; error: PanelMessage };
+	| { type: "fail"; error: PanelMessage }
+	| { type: "ask"; sceneId: string; captions: SubtitleCue[]; warnings: PanelMessage[] }
+	| { type: "cancel" };
 
 const IDLE_STATE: ProcessingState = {
 	status: "idle",
@@ -90,6 +94,10 @@ function processingReducer(
 			return { status: "idle", error: null, warnings: action.warnings };
 		case "fail":
 			return { status: "idle", error: action.error, warnings: [] };
+		case "ask":
+			return { status: "duplicate", sceneId: action.sceneId, captions: action.captions, warnings: action.warnings };
+		case "cancel":
+			return IDLE_STATE;
 	}
 }
 /* eslint-enable opencut/prefer-object-params */
@@ -121,13 +129,33 @@ export function Captions() {
 		}
 	};
 
-	const insertCaptions = ({
+	const placeCaptions = ({
 		captions,
+		warnings,
+		again = false,
 	}: {
-		captions: CaptionChunk[];
-	}): boolean => {
-		const trackId = insertCaptionChunksAsTextTrack({ editor, captions });
-		return trackId !== null;
+		captions: SubtitleCue[];
+		warnings: PanelMessage[];
+		again?: boolean;
+	}) => {
+		if (!again && captionsAlreadyOnTimeline({ editor, captions })) {
+			dispatch({ type: "ask", sceneId: editor.scenes.getActiveScene().id, captions, warnings });
+			return;
+		}
+		if (insertCaptionChunksAsTextTrack({ editor, captions }) === null) {
+			dispatch({ type: "fail", error: (t) => t("captions.noneGenerated") });
+			return;
+		}
+		dispatch({ type: "succeed", warnings });
+	};
+
+	const handleImportAgain = () => {
+		if (processing.status !== "duplicate") return;
+		if (editor.scenes.getActiveSceneOrNull()?.id !== processing.sceneId) {
+			dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
+			return;
+		}
+		placeCaptions({ captions: processing.captions, warnings: processing.warnings, again: true });
 	};
 
 	const handleGenerateTranscript = async () => {
@@ -160,13 +188,7 @@ export function Captions() {
 			}
 			dispatch({ type: "update_step", step: "captions.generating" });
 			const captionChunks = buildCaptionChunks({ segments: result.segments });
-
-			if (!insertCaptions({ captions: captionChunks })) {
-				dispatch({ type: "fail", error: (t) => t("captions.noneGenerated") });
-				return;
-			}
-
-			dispatch({ type: "succeed", warnings: [] });
+			placeCaptions({ captions: captionChunks, warnings: [] });
 		} catch (error) {
 			console.error("Transcription failed:", error);
 			dispatch({
@@ -208,11 +230,6 @@ export function Captions() {
 
 			dispatch({ type: "update_step", step: "captions.importing" });
 
-			if (!insertCaptions({ captions: result.captions })) {
-				dispatch({ type: "fail", error: (t) => t("captions.noneGenerated") });
-				return;
-			}
-
 			const nextWarnings: PanelMessage[] = [...result.warnings];
 			if (result.skippedCueCount > 0) {
 				nextWarnings.unshift(
@@ -220,7 +237,7 @@ export function Captions() {
 				);
 			}
 
-			dispatch({ type: "succeed", warnings: nextWarnings });
+			placeCaptions({ captions: result.captions, warnings: nextWarnings });
 		} catch (error) {
 			console.error("Subtitle import failed:", error);
 			dispatch({
@@ -265,7 +282,7 @@ export function Captions() {
 	const diagnosticMessages = activeDiagnostics.map((diagnostic) => diagnostic.id === TRANSCRIPTION_NO_AUDIO
 		? t("captions.noAudio")
 		: diagnostic.message);
-	const processingLabel = processing.status === "idle" ? ""
+	const processingLabel = processing.status !== "processing" ? ""
 		: typeof processing.step === "string" ? t(processing.step)
 		: t("captions.loadingModel", { progress: processing.step.modelProgress });
 	const localizeMessage = (message: PanelMessage) => {
@@ -369,6 +386,19 @@ export function Captions() {
 					{error && (
 						<div role="alert" className="bg-destructive/10 border-destructive/20 rounded-md border p-3">
 							<p className="text-destructive text-sm">{localizeMessage(error)}</p>
+						</div>
+					)}
+					{processing.status === "duplicate" && (
+						<div role="alert" className="rounded-md border border-amber-500/20 bg-amber-500/10 p-3">
+							<p className="text-sm text-amber-700">{t("captions.alreadyOnTimeline")}</p>
+							<div className="mt-2 flex gap-2">
+								<Button type="button" size="sm" onClick={handleImportAgain}>
+									{t("captions.importAgain")}
+								</Button>
+								<Button type="button" size="sm" variant="outline" onClick={() => dispatch({ type: "cancel" })}>
+									{t("common.cancel")}
+								</Button>
+							</div>
 						</div>
 					)}
 					{warnings.length > 0 && (
