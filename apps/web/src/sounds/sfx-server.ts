@@ -219,9 +219,8 @@ export function parseMyinstants(html: string): SfxResult[] {
 }
 
 export async function searchMyinstants(query: string, deps: SfxDeps, limit = 20): Promise<SfxResult[]> {
-	const fetchImpl = deps.fetchImpl ?? fetch;
 	if (!query.trim()) return [];
-	const res = await fetchPublic(`${MYINSTANTS}/en/search/?name=${encodeURIComponent(query.trim())}`, { headers: { "User-Agent": USER_AGENT }, fetchImpl, env: deps.env, timeoutMs: 20_000, signal: deps.signal });
+	const res = await fetchPublic(`${MYINSTANTS}/en/search/?name=${encodeURIComponent(query.trim())}`, { headers: { "User-Agent": USER_AGENT }, fetchImpl: deps.fetchImpl, env: deps.env, timeoutMs: 20_000, signal: deps.signal });
 	if (!res.ok) {
 		await res.body?.cancel();
 		throw new RetrievalError(`myinstants search failed (${res.status})`);

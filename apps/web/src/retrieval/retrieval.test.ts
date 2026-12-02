@@ -4,7 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { type Probe, type Runner, downloadArgs, encoderArgs, fetchFrame, fetchSection, formatSelector, handleRetrieve, splitCommand, toolsFromEnv } from "./server";
 import { formatTime, linkAt, normalizeFrameRequest, normalizeSectionRequest, parseTime, timeFromUrl } from "./time";
-import { assertPublicUrl, isPrivateAddress } from "./net";
+import { assertPublicUrl, fetchPublic, isPrivateAddress, pinnedFetch, publicLookup } from "./net";
+import http from "node:http";
+import type { lookup } from "node:dns/promises";
 import { commandFromSetting, isPlaylistOnly } from "./server";
 
 /** Tests below fetch nothing real; skip the DNS check for their example links. */
@@ -265,6 +267,47 @@ describe("network policy and settings", () => {
 	test("private, loopback and link-local addresses are recognised", () => {
 		for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.10", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:192.168.0.1"]) expect(isPrivateAddress(ip)).toBe(true);
 		for (const ip of ["8.8.8.8", "142.250.1.1", "2606:4700::1111"]) expect(isPrivateAddress(ip)).toBe(false);
+	});
+	test("an IPv6 address counts by its value, whatever its spelling", () => {
+		// How a URL writes [::ffff:127.0.0.1], and other ways to carry a private IPv4 address.
+		for (const ip of [
+			"::ffff:7f00:1", "::FFFF:7F00:0001", "0:0:0:0:0:ffff:7f00:1", "::ffff:127.0.0.1", "::ffff:c0a8:1", "::ffff:a9fe:a9fe", "::ffff:a00:1",
+			"::7f00:1", "::127.0.0.1", "::ffff:0:7f00:1", "64:ff9b::7f00:1", "64:ff9b::10.0.0.1", "64:ff9b:1::1", "2002:7f00:1::1", "2002:c0a8:101::",
+			"fec0::1", "fe80::1%eth0", "ff02::1", "fc::1", "2001:db8::1", "::",
+		]) expect([ip, isPrivateAddress(ip)]).toEqual([ip, true]);
+		for (const ip of ["::ffff:808:808", "::ffff:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1", "2a00:1450:4001:80b::200e", "2001:4860:4860::8888"]) {
+			expect([ip, isPrivateAddress(ip)]).toEqual([ip, false]);
+		}
+	});
+	test("a link written with a mapped IPv6 address of this machine is refused", async () => {
+		const resolve: typeof lookup = async () => {
+			throw new Error("no lookup for a literal");
+		};
+		await expect(assertPublicUrl("http://[::ffff:127.0.0.1]:3000/x", {}, resolve)).rejects.toThrow("local network");
+		await expect(assertPublicUrl("http://[::ffff:7f00:1]:3000/x", {}, resolve)).rejects.toThrow("local network");
+	});
+	test("the address is checked again when the connection is made", async () => {
+		const server = http.createServer((_, res) => res.end("local secret"));
+		await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+		const address = server.address();
+		if (!address || typeof address === "string") throw new Error("Expected a TCP server");
+		const { port } = address;
+		try {
+			// A name that now resolves to this machine, as after a DNS answer changed since the check.
+			await expect(pinnedFetch({})(`http://localhost:${port}/`)).rejects.toThrow("local network");
+			const refused = await new Promise<NodeJS.ErrnoException | null>((done) => publicLookup({})("localhost", { all: true }, (error) => done(error)));
+			expect(refused?.code).toBe("EPRIVATE");
+			// Allowed on purpose: the same request goes through, its body streamed.
+			const allowed = await pinnedFetch({ BOPENCUT_ALLOW_PRIVATE_URLS: "1" })(`http://localhost:${port}/`);
+			expect(allowed.status).toBe(200);
+			expect(await allowed.text()).toBe("local secret");
+			// fetchPublic makes its requests this way unless given another fetch.
+			const viaDefault = await fetchPublic(`http://localhost:${port}/`, { env: { BOPENCUT_ALLOW_PRIVATE_URLS: "1" } });
+			expect(await viaDefault.text()).toBe("local secret");
+			await expect(fetchPublic(`http://127.0.0.1:${port}/`, { env: {} })).rejects.toThrow("local network");
+		} finally {
+			server.close();
+		}
 	});
 	test("cancellation interrupts a pending host lookup", async () => {
 		const controller = new AbortController();

@@ -384,7 +384,7 @@ export function fetchWebFile(url: string, deps: RetrievalDeps): Promise<Retrieve
 		downloadWebFile(url, key, deps, signal));
 }
 
-async function downloadWebFile(url: string, key: string, { filesRoot, fetchImpl = fetch, env }: RetrievalDeps, signal: AbortSignal): Promise<RetrievedFile> {
+async function downloadWebFile(url: string, key: string, { filesRoot, fetchImpl, env }: RetrievalDeps, signal: AbortSignal): Promise<RetrievedFile> {
 	const dir = path.join(filesRoot, "retrieved", "web");
 	const legacyMeta = path.join(dir, key + ".json");
 	const { meta, sidecars } = await cacheTargets(legacyMeta);
