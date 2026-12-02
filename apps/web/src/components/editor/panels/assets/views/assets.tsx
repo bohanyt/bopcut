@@ -110,19 +110,18 @@ export function MediaView() {
 				promise: async () => {
 					const assetNames: string[] = [];
 					const reusedNames: string[] = [];
-					for (const [index, file] of files.entries()) {
-						if (session.signal.aborted) break;
-						const existing = editor.media.findImportedFile(file);
-						if (existing) {
-							reusedNames.push(existing.name);
-							continue;
-						}
-						const result = await editor.media.importFile({ session, file });
-						if (session.signal.aborted) break;
-						setProgress(Math.round(((index + 1) / files.length) * 100));
-						if (!result) continue;
-						assetNames.push(result.name);
-					}
+					await editor.media.importFiles({
+						session,
+						files,
+						onFile: ({ index, asset, reused }) => {
+							if (reused) {
+								if (asset) reusedNames.push(asset.name);
+								return;
+							}
+							setProgress(Math.round(((index + 1) / files.length) * 100));
+							if (asset) assetNames.push(asset.name);
+						},
+					});
 					return { uploadedCount: assetNames.length, assetNames, reusedNames };
 				},
 			});

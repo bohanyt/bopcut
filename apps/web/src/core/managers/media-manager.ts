@@ -1,7 +1,7 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { releaseMediaAssetUrls } from "@/media/url-release";
-import { generateImageThumbnail, processMediaFile } from "@/media/processing";
+import { generateImageThumbnail, processMediaFile, type ProcessedMediaAsset } from "@/media/processing";
 import { readVideoThumbnail } from "@/media/mediabunny";
 import { isModelFile } from "@/media/media-utils";
 import { thumbnailActivity } from "@/media/thumbnail-activity";
@@ -30,6 +30,8 @@ export function mediaIdsInScenes(scenes: readonly { tracks: { main: { elements: 
 /** Outcome of discarding staged imports: ids removed from storage, and those that could not be. */
 export type DiscardResult = { removed: string[]; failed: { id: string; error: string }[] };
 export type MediaImportSession = { projectId: string; signal: AbortSignal };
+/** Files read ahead of the one being saved when several are imported into Media at once. */
+const IMPORT_READ_AHEAD = 2;
 
 type MediaRetry = {
 	original: MediaAsset | undefined;
@@ -210,17 +212,60 @@ export class MediaManager {
 			isSameImportedFile(file, asset.importedFrom));
 	}
 
-	async importFile({ session, file, name, words, ratchetFps = true, stagedIds }: {
+	/**
+	 * Imports `files` into Media in their order: each is saved and added before the next, while the next
+	 * few are already read (probes and thumbnails, most of an import's time). A file already in Media is
+	 * not imported again. `onFile` reports each file: the asset it added or reused, or null on failure.
+	 */
+	async importFiles({ session, files, onFile }: {
+		session: MediaImportSession;
+		files: File[];
+		onFile?: (result: { index: number; asset: MediaAsset | null; reused: boolean }) => void;
+	}): Promise<void> {
+		const reading = new Map<number, Promise<ProcessedMediaAsset | null>>();
+		const read = (index: number) => {
+			if (reading.has(index) || this.findImportedFile(files[index])) return;
+			reading.set(index, processMediaFile({ file: files[index], signal: session.signal }));
+		};
+		try {
+			for (const [index, file] of files.entries()) {
+				if (!this.isCurrentImport(session)) break;
+				for (let next = index; next < Math.min(files.length, index + 1 + IMPORT_READ_AHEAD); next++) read(next);
+				const existing = this.findImportedFile(file);
+				if (existing) {
+					onFile?.({ index, asset: existing, reused: true });
+					continue;
+				}
+				const processed = reading.get(index);
+				reading.delete(index);
+				const asset = await this.importFile({ session, file, processed });
+				if (!this.isCurrentImport(session)) break;
+				onFile?.({ index, asset, reused: false });
+			}
+		} finally {
+			// Read ahead but not imported (cancelled, or the same file was added meanwhile): give back their URLs.
+			for (const pending of reading.values()) {
+				void pending.then((processed) => processed && releaseMediaAssetUrls(processed), () => {});
+			}
+		}
+	}
+
+	async importFile({ session, file, processed: reading, name, words, ratchetFps = true, stagedIds }: {
 		session: MediaImportSession;
 		file: File;
+		/** `file` already being read (see importFiles). */
+		processed?: Promise<ProcessedMediaAsset | null>;
 		name?: string;
 		words?: MediaAsset["words"];
 		ratchetFps?: boolean;
 		stagedIds?: string[];
 	}): Promise<MediaAsset | null> {
-		if (!this.isCurrentImport(session)) return null;
 		const { projectId, signal } = session;
-		const processed = await processMediaFile({ file, signal });
+		if (!this.isCurrentImport(session)) {
+			void reading?.then((processed) => processed && releaseMediaAssetUrls(processed), () => {});
+			return null;
+		}
+		const processed = await (reading ?? processMediaFile({ file, signal }));
 		if (!processed) return null;
 		if (!this.isCurrentImport(session)) {
 			releaseMediaAssetUrls(processed);
