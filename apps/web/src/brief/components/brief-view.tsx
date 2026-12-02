@@ -46,6 +46,10 @@ export function BriefView() {
 	const edits = useRef(0);
 	/** The Brief a pending save would send (sent at once when the tab closes). */
 	const pending = useRef<Brief | null>(null);
+	/** The stored goal the person's goal text started from: a goal changed elsewhere since is not overwritten. */
+	const goalBase = useRef<string | null>(null);
+	/** A goal saved elsewhere (another tab, a file edit) while the person typed theirs; null when none. */
+	const [otherGoal, setOtherGoal] = useState<string | null>(null);
 
 	const load = useCallback(async () => {
 		if (!projectId || dirty.current) return;
@@ -53,6 +57,7 @@ export function BriefView() {
 		const next = response?.ok ? (await response.json()) as Brief : null;
 		if (next && !dirty.current) {
 			stored.current = next;
+			goalBase.current = next.goal;
 			setBrief(next);
 		}
 		setLoaded(true);
@@ -72,17 +77,23 @@ export function BriefView() {
 		try {
 			const response = await fetch(`/api/agent/brief?projectId=${encodeURIComponent(projectId)}`, {
 				method: "POST", headers: { "Content-Type": "application/json" }, keepalive: closing,
-				body: JSON.stringify({ goal: next.goal, sources: next.sources, base: stored.current.updatedAt }),
+				body: JSON.stringify({ goal: next.goal, sources: next.sources, base: stored.current.updatedAt, baseGoal: goalBase.current }),
 			});
 			if (!response.ok) throw new Error(String(response.status));
-			const merged = (await response.json()) as Brief;
+			const { goalConflict, ...merged } = (await response.json()) as Brief & { goalConflict?: boolean };
 			stored.current = merged;
 			if (closing) return;
-			if (edits.current === version) dirty.current = false;
+			// The goal changed elsewhere too: it stays stored, the person's text stays here, and they pick.
+			if (goalConflict) setOtherGoal(merged.goal);
+			else {
+				goalBase.current = merged.goal;
+				setOtherGoal(null);
+				if (edits.current === version) dirty.current = false;
+			}
 			// Typing that went on meanwhile stays; sources the agent added come in.
 			setBrief((current) => ({
 				...merged,
-				goal: current.goal === next.goal ? merged.goal : current.goal,
+				goal: !goalConflict && current.goal === next.goal ? merged.goal : current.goal,
 				sources: afterSave(current.sources, next.sources, merged.sources),
 			}));
 			setStatus("saved");
@@ -122,6 +133,21 @@ export function BriefView() {
 		};
 	}, [save]);
 
+	const takeOtherGoal = () => {
+		if (otherGoal === null) return;
+		goalBase.current = otherGoal;
+		setOtherGoal(null);
+		dirty.current = false;
+		setBrief((current) => ({ ...current, goal: otherGoal }));
+	};
+	const keepMyGoal = () => {
+		if (otherGoal === null) return;
+		goalBase.current = otherGoal;
+		setOtherGoal(null);
+		clearTimeout(timer.current);
+		void save(brief);
+	};
+
 	const chooseKind = (next: SourceKind) => {
 		setKind(next);
 		setValue("");
@@ -151,9 +177,20 @@ export function BriefView() {
 					disabled={!loaded}
 					onChange={(event) => change({ ...brief, goal: event.target.value })}
 				/>
-				<p role="status" className="text-muted-foreground text-xs">
-					{status === "saving" ? t("brief.saving") : status === "saved" ? t("brief.saved") : status === "failed" ? t("brief.saveFailed") : t("brief.readByAi")}
-				</p>
+				{otherGoal !== null ? (
+					<div role="alert" className="flex flex-col gap-1.5 rounded-md border p-2 text-xs">
+						<p>{t("brief.goalChanged")}</p>
+						<p className="text-muted-foreground line-clamp-4 whitespace-pre-wrap">{otherGoal || t("brief.goalEmpty")}</p>
+						<div className="flex flex-wrap gap-1.5">
+							<Button type="button" size="sm" variant="outline" className="h-7" onClick={takeOtherGoal}>{t("brief.takeOtherGoal")}</Button>
+							<Button type="button" size="sm" variant="outline" className="h-7" onClick={keepMyGoal}>{t("brief.keepMyGoal")}</Button>
+						</div>
+					</div>
+				) : (
+					<p role="status" className="text-muted-foreground text-xs">
+						{status === "saving" ? t("brief.saving") : status === "saved" ? t("brief.saved") : status === "failed" ? t("brief.saveFailed") : t("brief.readByAi")}
+					</p>
+				)}
 				{/* The handoff: paste this into the AI app (the Brief is saved when the window loses focus). */}
 				<div className="flex flex-wrap gap-1.5 pt-1">
 					<CopyButton text={startPrompt({ id: projectId, name: projectName })} label={t("brief.copyPrompt")} />

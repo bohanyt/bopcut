@@ -182,6 +182,70 @@ describe("the Brief", () => {
 		}
 	});
 
+	test("a goal changed elsewhere while the person types is shown, not overwritten; they pick which stays", async () => {
+		openProject([]);
+		const { promises: fs } = await import("node:fs");
+		const os = await import("node:os");
+		const path = await import("node:path");
+		const { handleBriefGet, handleBriefPost } = await import("./brief-route");
+		const { readBrief } = await import("./brief-store-server");
+		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "brief-view-"));
+		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
+			const request = new Request(new URL(String(input), "http://localhost:3000"), init);
+			return request.method === "POST" ? handleBriefPost(request, workspace) : handleBriefGet(request, workspace);
+		}) as never);
+		const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+		// The saves write real files: wait until the tab shows the answer.
+		const until = async (check: () => boolean) => {
+			for (let tries = 0; tries < 100 && !check(); tries++) await settle();
+			expect(check()).toBe(true);
+		};
+		const goal = () => dom.document.querySelector("#brief-goal") as unknown as HTMLTextAreaElement;
+		try {
+			await render(<BriefView />);
+			await settle();
+			await act(async () => {
+				Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!.call(goal(), "Human goal typing");
+				goal().dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+			});
+			// Another tab (or the AI editing the file) saves a goal before this one is saved.
+			await handleBriefPost(new Request("http://localhost:3000/api/agent/brief?projectId=p1", { method: "POST", body: JSON.stringify({ goal: "Agent goal", sources: [], base: null }) }), workspace);
+			// The person alt-tabs: the pending save goes out.
+			await act(async () => { dom.window.dispatchEvent(new dom.Event("blur") as never); });
+			await until(() => dom.document.querySelector('[role="alert"]') !== null);
+			expect((await readBrief(workspace, "p1")).goal).toBe("Agent goal");
+			expect(goal().value).toBe("Human goal typing");
+			const alert = dom.document.querySelector('[role="alert"]');
+			expect(alert?.textContent).toContain("changed elsewhere");
+			expect(alert?.textContent).toContain("Agent goal");
+			// Coming back does not hide it or replace the typing.
+			await act(async () => { dom.window.dispatchEvent(new dom.Event("focus") as never); });
+			await settle();
+			expect(goal().value).toBe("Human goal typing");
+
+			await act(async () => { button("Keep mine")!.click(); });
+			await until(() => dom.document.querySelector('[role="status"]')?.textContent?.startsWith("Saved") === true);
+			expect((await readBrief(workspace, "p1")).goal).toBe("Human goal typing");
+			expect(dom.document.querySelector('[role="alert"]')).toBeNull();
+
+			// The other way round: the saved one replaces the typing, and nothing is written.
+			await act(async () => {
+				Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!.call(goal(), "Second draft");
+				goal().dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+			});
+			await handleBriefPost(new Request("http://localhost:3000/api/agent/brief?projectId=p1", { method: "POST", body: JSON.stringify({ goal: "Other tab again", sources: [], base: null }) }), workspace);
+			await act(async () => { dom.window.dispatchEvent(new dom.Event("blur") as never); });
+			await until(() => button("Use the saved one") !== undefined);
+			await act(async () => { button("Use the saved one")!.click(); });
+			await settle();
+			expect(goal().value).toBe("Other tab again");
+			expect((await readBrief(workspace, "p1")).goal).toBe("Other tab again");
+		} finally {
+			fetchSpy.mockRestore();
+			await fs.rm(workspace, { recursive: true, force: true });
+		}
+	});
+
 	test("offers no notes prompt without open notes of the person", async () => {
 		openProject(BOOKMARKS.filter((bookmark) => bookmark.author === "agent"));
 		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ goal: "", sources: [], updatedAt: "" })) as never);

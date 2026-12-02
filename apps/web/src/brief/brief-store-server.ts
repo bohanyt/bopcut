@@ -3,7 +3,7 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { atomicWrite, readJson } from "@/services/storage/server/files";
-import { type Brief, type BriefSource, MAX_GOAL, MAX_SOURCES, cleanSource, emptyBrief, mergePersonSave } from "./brief";
+import { type Brief, type BriefSource, MAX_GOAL, MAX_SOURCES, cleanSource, emptyBrief, mergeGoal, mergePersonSave } from "./brief";
 
 export const briefFile = (workspace: string, projectId: string) => path.join(workspace, "briefs", `${projectId}.json`);
 
@@ -40,8 +40,11 @@ export async function readBrief(workspace: string, projectId: string): Promise<B
 	};
 }
 
-/** The person's save from the Brief tab, merged with what the agent added since `base`. */
-export function savePersonBrief(workspace: string, projectId: string, save: { goal: unknown; sources: unknown; base: unknown }): Promise<Brief> {
+/**
+ * The person's save from the Brief tab, merged with what the agent added since `base`. `goalConflict`
+ * (in the answer only) says the stored goal changed since `baseGoal` and was kept over theirs.
+ */
+export function savePersonBrief(workspace: string, projectId: string, save: { goal: unknown; sources: unknown; base: unknown; baseGoal?: unknown }): Promise<Brief & { goalConflict?: true }> {
 	const file = briefFile(workspace, projectId);
 	return serialized(file, async () => {
 		const stored = await readBrief(workspace, projectId);
@@ -52,13 +55,11 @@ export function savePersonBrief(workspace: string, projectId: string, save: { go
 			.map((source) => cleanSource(source, { by: "person", addedAt: now, id: newId }))
 			.filter((source): source is BriefSource => source !== null)
 			.map((source) => ({ ...source, by: known.get(source.id)?.by ?? "person", addedAt: known.get(source.id)?.addedAt ?? now }));
-		const brief = mergePersonSave(stored, {
-			goal: typeof save.goal === "string" ? save.goal : "",
-			sources,
-			base: typeof save.base === "string" ? save.base : null,
-		}, now);
+		const goal = typeof save.goal === "string" ? save.goal : "";
+		const baseGoal = typeof save.baseGoal === "string" ? save.baseGoal : null;
+		const brief = mergePersonSave(stored, { goal, sources, base: typeof save.base === "string" ? save.base : null, baseGoal }, now);
 		await atomicWrite(file, JSON.stringify(brief, null, 1));
-		return brief;
+		return mergeGoal(stored.goal, goal, baseGoal).conflict ? { ...brief, goalConflict: true } : brief;
 	});
 }
 
