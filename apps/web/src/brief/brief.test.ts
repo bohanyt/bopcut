@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type BriefSource, MAX_SOURCE_VALUE, afterSave, cleanSource, mergePersonSave, newSourceId } from "./brief";
+import { type BriefSource, MAX_SOURCE_VALUE, afterSave, cleanSource, mergeGoal, mergePersonSave, newSourceId } from "./brief";
 import { addAgentSources, briefFile, readBrief, savePersonBrief } from "./brief-store-server";
 import { handleBriefGet, handleBriefPost, MAX_BRIEF_BYTES } from "./brief-route";
 
@@ -15,6 +15,19 @@ describe("a person's save and the agent's additions", () => {
 		// The tab read the Brief at T3: it saw a and b, removed b, and added d. The agent added c at T4.
 		const merged = mergePersonSave(stored, { goal: "new goal", sources: [source("a", "T1"), source("d", "T5")], base: "T3" }, "T5");
 		expect(merged).toEqual({ goal: "new goal", sources: [source("a", "T1"), source("d", "T5"), source("c", "T4", "agent")], updatedAt: "T5" });
+	});
+
+	test("the goal: a change made elsewhere since the tab's copy is not overwritten", () => {
+		// Only the person changed it, or the tab is older and sends no base goal: theirs.
+		expect(mergeGoal("old goal", "mine", "old goal")).toEqual({ goal: "mine", conflict: false });
+		expect(mergeGoal("other", "mine", undefined)).toEqual({ goal: "mine", conflict: false });
+		// Only the other side changed it (the person edited sources): the stored goal stays.
+		expect(mergeGoal("other", "old goal", "old goal")).toEqual({ goal: "other", conflict: false });
+		// Both changed it the same way: nothing to pick.
+		expect(mergeGoal("same", "same", "old goal")).toEqual({ goal: "same", conflict: false });
+		// Both changed it differently: the stored goal stays and the tab is told.
+		expect(mergeGoal("Agent goal", "Human goal typing", "")).toEqual({ goal: "Agent goal", conflict: true });
+		expect(mergePersonSave(stored, { goal: "mine", sources: [], base: "T4", baseGoal: "older goal" }, "T5").goal).toBe("old goal");
 	});
 
 	test("a tab that read no Brief keeps everything stored", () => {
@@ -74,6 +87,19 @@ describe("the Brief on disk", () => {
 		const removed = await savePersonBrief(workspace, "p1", { goal: stale.goal, sources: [stale.sources[1]], base: stale.updatedAt });
 		expect(removed.sources).toEqual([{ ...agentSource }]);
 		expect(await readBrief(workspace, "p1")).toEqual(removed);
+	});
+
+	test("a goal saved elsewhere while the person typed stays stored, and the answer says so", async () => {
+		await savePersonBrief(workspace, "g1", { goal: "", sources: [], base: null });
+		await savePersonBrief(workspace, "g1", { goal: "Agent goal", sources: [], base: null });
+		const typed = await savePersonBrief(workspace, "g1", { goal: "Human goal typing", sources: [], base: null, baseGoal: "" });
+		expect(typed).toMatchObject({ goal: "Agent goal", goalConflict: true });
+		// The flag is only in the answer, not in the file.
+		expect(await readBrief(workspace, "g1")).toEqual({ goal: "Agent goal", sources: [], updatedAt: typed.updatedAt });
+		// Keep mine: saved on top of the goal now seen.
+		const kept = await savePersonBrief(workspace, "g1", { goal: "Human goal typing", sources: [], base: typed.updatedAt, baseGoal: "Agent goal" });
+		expect(kept.goal).toBe("Human goal typing");
+		expect(kept).not.toHaveProperty("goalConflict");
 	});
 
 	test("a save and an addition at the same moment both land", async () => {

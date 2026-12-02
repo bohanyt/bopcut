@@ -30,13 +30,25 @@ export function cleanSource(value: unknown, fallback: { by: "person" | "agent"; 
 }
 
 /**
- * The person's save, made from the Brief as it was at `base`: their goal and their list of sources,
- * plus sources the agent added after `base` (not in their list yet), so neither side loses work.
+ * The goal a person's save leaves, given the stored goal their typing started from (`baseGoal`). When
+ * the stored goal changed since then (another tab, a file edit): kept if the person did not change
+ * theirs; kept too if both changed, and `conflict` tells the tab, so neither text is lost silently.
+ * Without `baseGoal` (an older tab) the person's goal is saved.
  */
-export function mergePersonSave(stored: Brief, save: { goal: string; sources: BriefSource[]; base: string | null }, now: string): Brief {
+export function mergeGoal(stored: string, goal: string, baseGoal: string | null | undefined): { goal: string; conflict: boolean } {
+	const mine = goal.slice(0, MAX_GOAL);
+	if (typeof baseGoal !== "string" || stored === baseGoal.slice(0, MAX_GOAL) || stored === mine) return { goal: mine, conflict: false };
+	return { goal: stored, conflict: mine !== baseGoal.slice(0, MAX_GOAL) };
+}
+
+/**
+ * The person's save, made from the Brief as it was at `base`: their goal (see mergeGoal) and their list
+ * of sources, plus sources the agent added after `base` (not in their list yet), so neither side loses work.
+ */
+export function mergePersonSave(stored: Brief, save: { goal: string; sources: BriefSource[]; base: string | null; baseGoal?: string | null }, now: string): Brief {
 	const kept = new Set(save.sources.map((source) => source.id));
 	const later = stored.sources.filter((source) => !kept.has(source.id) && (save.base === null || source.addedAt > save.base));
-	return { goal: save.goal.slice(0, MAX_GOAL), sources: [...save.sources, ...later].slice(0, MAX_SOURCES), updatedAt: now };
+	return { goal: mergeGoal(stored.goal, save.goal, save.baseGoal).goal, sources: [...save.sources, ...later].slice(0, MAX_SOURCES), updatedAt: now };
 }
 
 /**
