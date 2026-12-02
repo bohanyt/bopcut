@@ -11,6 +11,8 @@ export type PublicProxy = {
 	url: string;
 	/** Names or addresses refused so far, each once. */
 	refused: string[];
+	/** True once the sites sent more than the budget; every connection is then closed and new ones refused. */
+	overBudget: () => boolean;
 	close: () => void;
 };
 
@@ -42,14 +44,29 @@ function forwarded({ method, target, headers }: { method: string; target: string
 /**
  * Starts the proxy on a free loopback port. `CONNECT` tunnels carry https (TLS stays between the tool
  * and the site); plain `http:` requests to absolute URLs are passed on, one per connection.
+ * `maxBytes` caps what all sites together send back (TLS bytes for a tunnel); past it every connection
+ * is closed and `onOverBudget` runs once.
  */
-export async function startPublicProxy(env: Record<string, string | undefined> = process.env): Promise<PublicProxy> {
+export async function startPublicProxy({ env = process.env, maxBytes = Infinity, onOverBudget }: {
+	env?: Record<string, string | undefined>;
+	maxBytes?: number;
+	onOverBudget?: () => void;
+} = {}): Promise<PublicProxy> {
 	const lookup = publicLookup(env);
 	const refused: string[] = [];
 	const sockets = new Set<net.Socket>();
 	const track = (socket: net.Socket) => {
 		sockets.add(socket);
 		socket.once("close", () => sockets.delete(socket));
+	};
+	let received = 0;
+	let over = false;
+	const count = (chunk: Buffer) => {
+		received += chunk.length;
+		if (over || received <= maxBytes) return;
+		over = true;
+		for (const socket of sockets) socket.destroy();
+		onOverBudget?.();
 	};
 
 	/** Connects to a public address of `host` (each checked address in turn), or answers the client. */
@@ -66,6 +83,7 @@ export async function startPublicProxy(env: Record<string, string | undefined> =
 			upstream.once("connect", () => {
 				connected = true;
 				opened(upstream);
+				upstream.on("data", count);
 				upstream.pipe(client);
 				client.pipe(upstream);
 			});
@@ -95,21 +113,22 @@ export async function startPublicProxy(env: Record<string, string | undefined> =
 	};
 
 	const server = net.createServer((client) => {
+		if (over) return client.destroy();
 		track(client);
 		client.on("error", () => client.destroy());
-		let received = Buffer.alloc(0);
+		let head = Buffer.alloc(0);
 		const onData = (chunk: Buffer) => {
-			received = Buffer.concat([received, chunk]);
-			const end = received.indexOf("\r\n\r\n");
+			head = Buffer.concat([head, chunk]);
+			const end = head.indexOf("\r\n\r\n");
 			if (end === -1) {
-				if (received.length > MAX_HEAD_BYTES) client.destroy();
+				if (head.length > MAX_HEAD_BYTES) client.destroy();
 				return;
 			}
 			client.off("data", onData);
 			client.pause();
 			// Bytes after the head are the start of the tunnel or of the request's body.
-			const after = received.subarray(end + 4);
-			const [line = "", ...headers] = received.subarray(0, end).toString("latin1").split("\r\n");
+			const after = head.subarray(end + 4);
+			const [line = "", ...headers] = head.subarray(0, end).toString("latin1").split("\r\n");
 			const request = /^([A-Z]+) (\S+) HTTP\/1\.[01]$/.exec(line);
 			const bad = () => client.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
 			if (!request) return bad();
@@ -140,6 +159,7 @@ export async function startPublicProxy(env: Record<string, string | undefined> =
 	return {
 		url: `http://127.0.0.1:${address.port}`,
 		refused,
+		overBudget: () => over,
 		close: () => {
 			server.close();
 			for (const socket of sockets) socket.destroy();

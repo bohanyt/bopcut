@@ -5,12 +5,16 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { proxyEnv, startPublicProxy } from "./egress-proxy";
-import { runYtDlpProcess } from "./process";
+import { Cancelled } from "./jobs";
+import { runYtDlpProcess, ytDlpLimits } from "./process";
 
 let server: http.Server;
 let port = 0;
 beforeAll(async () => {
-	server = http.createServer((request, response) => response.end("local secret " + request.url));
+	server = http.createServer((request, response) => {
+		if (request.url === "/large") response.end(Buffer.alloc(4 * 1024 * 1024, "a"));
+		else response.end("local secret " + request.url);
+	});
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const address = server.address();
 	if (!address || typeof address === "string") throw new Error("Expected a TCP server");
@@ -58,7 +62,7 @@ function readAll(socket: net.Socket): Promise<string> {
 
 describe("public-only proxy", () => {
 	test("refuses tunnels and requests to this machine, however the address is written", async () => {
-		const proxy = await startPublicProxy({});
+		const proxy = await startPublicProxy({ env: {} });
 		try {
 			for (const target of [`localhost:${port}`, `127.0.0.1:${port}`, `[::ffff:127.0.0.1]:${port}`, `[::1]:${port}`]) {
 				const { status, socket } = await tunnel({ proxy: proxy.url, target });
@@ -79,7 +83,7 @@ describe("public-only proxy", () => {
 	});
 
 	test("relays tunnels and plain requests where they are allowed", async () => {
-		const proxy = await startPublicProxy({ BOPENCUT_ALLOW_PRIVATE_URLS: "1" });
+		const proxy = await startPublicProxy({ env: { BOPENCUT_ALLOW_PRIVATE_URLS: "1" } });
 		try {
 			const { status, socket } = await tunnel({ proxy: proxy.url, target: `localhost:${port}` });
 			expect(status).toBe(200);
@@ -94,12 +98,47 @@ describe("public-only proxy", () => {
 	});
 
 	test("closing it ends open tunnels", async () => {
-		const proxy = await startPublicProxy({ BOPENCUT_ALLOW_PRIVATE_URLS: "1" });
+		const proxy = await startPublicProxy({ env: { BOPENCUT_ALLOW_PRIVATE_URLS: "1" } });
 		const { status, socket } = await tunnel({ proxy: proxy.url, target: `127.0.0.1:${port}` });
 		expect(status).toBe(200);
 		const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
 		proxy.close();
 		await closed;
+	});
+
+	test("past its budget it closes every connection and opens no new one", async () => {
+		let calls = 0;
+		const proxy = await startPublicProxy({ env: { BOPENCUT_ALLOW_PRIVATE_URLS: "1" }, maxBytes: 256 * 1024, onOverBudget: () => { calls += 1; } });
+		try {
+			const { status, socket } = await tunnel({ proxy: proxy.url, target: `127.0.0.1:${port}` });
+			expect(status).toBe(200);
+			const answer = readAll(socket);
+			socket.write("GET /large HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+			// Bytes still on their way when the budget ran out are dropped with the connection.
+			expect((await answer).length).toBeLessThan(4 * 1024 * 1024);
+			expect(proxy.overBudget()).toBe(true);
+			expect(calls).toBe(1);
+			// A later connection is closed before it can ask for anything.
+			const late = net.connect({ host: "127.0.0.1", port: Number(new URL(proxy.url).port) });
+			late.on("error", () => {});
+			await new Promise<void>((resolve) => late.once("close", () => resolve()));
+			expect(calls).toBe(1);
+		} finally {
+			proxy.close();
+		}
+	});
+
+	test("a budget it stays under changes nothing", async () => {
+		const proxy = await startPublicProxy({ env: { BOPENCUT_ALLOW_PRIVATE_URLS: "1" }, maxBytes: 64 * 1024 * 1024 });
+		try {
+			const { socket } = await tunnel({ proxy: proxy.url, target: `127.0.0.1:${port}` });
+			const answer = readAll(socket);
+			socket.write("GET /large HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+			expect(await answer).toContain("a".repeat(1024));
+			expect(proxy.overBudget()).toBe(false);
+		} finally {
+			proxy.close();
+		}
 	});
 
 	test("the variables point every spelling at the proxy and clear exceptions", () => {
@@ -153,4 +192,41 @@ describe("yt-dlp runs through the proxy", () => {
 			else process.env.no_proxy = saved.noProxy;
 		}
 	}, 30_000);
+
+	describe("limits", () => {
+		let sleeper = "";
+		beforeAll(async () => {
+			// Stands in for a download that never ends.
+			sleeper = path.join(dir, "fake-stalled-yt-dlp.js");
+			await fs.writeFile(sleeper, "setInterval(() => {}, 1000);");
+		});
+
+		test("the settings are read with defaults", () => {
+			expect(ytDlpLimits({})).toEqual({ maxMb: 4096, maxMinutes: 60 });
+			expect(ytDlpLimits({ BOPENCUT_RETRIEVE_MAX_MB: "512", BOPENCUT_RETRIEVE_MAX_MINUTES: "2.5" })).toEqual({ maxMb: 512, maxMinutes: 2.5 });
+			expect(ytDlpLimits({ BOPENCUT_RETRIEVE_MAX_MB: "0", BOPENCUT_RETRIEVE_MAX_MINUTES: "soon" })).toEqual({ maxMb: 4096, maxMinutes: 60 });
+		});
+
+		test("a run past its time limit is stopped and says why", async () => {
+			const saved = process.env.BOPENCUT_RETRIEVE_MAX_MINUTES;
+			process.env.BOPENCUT_RETRIEVE_MAX_MINUTES = "0.01";
+			const started = Date.now();
+			try {
+				await expect(runYtDlpProcess(process.execPath, [sleeper, "--", "https://example.com/"], undefined, dir))
+					.rejects.toThrow("yt-dlp was stopped after running 0.01 minutes (BOPENCUT_RETRIEVE_MAX_MINUTES)");
+				expect(Date.now() - started).toBeLessThan(20_000);
+			} finally {
+				if (saved === undefined) delete process.env.BOPENCUT_RETRIEVE_MAX_MINUTES;
+				else process.env.BOPENCUT_RETRIEVE_MAX_MINUTES = saved;
+			}
+		}, 30_000);
+
+		test("the caller's own stop is still a cancellation", async () => {
+			const controller = new AbortController();
+			setTimeout(() => controller.abort(), 300);
+			const failure = await runYtDlpProcess(process.execPath, [sleeper, "--", "https://example.com/"], controller.signal, dir)
+				.then(() => null, (error: unknown) => error);
+			expect(failure).toBeInstanceOf(Cancelled);
+		}, 30_000);
+	});
 });
