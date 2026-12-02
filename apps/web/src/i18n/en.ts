@@ -905,6 +905,8 @@ export const en = {
 	"timeline.unlock": "Unlock",
 	"timeline.unlockTrack": "Unlock track",
 	"timeline.addBookmark": "Add bookmark",
+	"timeline.moreTools": "Show more tools",
+	"timeline.earlierTools": "Show earlier tools",
 	"timeline.backToParent": "Back to parent (Esc)",
 	"timeline.bgColor": "BG Color",
 	"timeline.bgOffsetX": "BG Offset X",

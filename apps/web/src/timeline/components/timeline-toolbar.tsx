@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import { useHiddenEdges } from "@/hooks/use-hidden-edges";
 import { useI18n } from "@/i18n/provider";
 import { useEditor } from "@/editor/use-editor";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
@@ -48,6 +50,8 @@ import {
 	ArrowLeftDoubleIcon,
 	AudioWave01Icon,
 	Note01Icon,
+	ArrowLeft01Icon,
+	ArrowRight01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { OcRippleIcon } from "@/components/icons";
@@ -76,21 +80,47 @@ export function TimelineToolbar({
 		setZoomLevel({ zoom: newZoomLevel });
 	};
 
+	const { t } = useI18n();
+	const scrollRef = useRef<HTMLDivElement>(null);
+	const contentRef = useRef<HTMLDivElement>(null);
+	const hidden = useHiddenEdges({ scrollRef, contentRef });
+	const scrollTools = (direction: 1 | -1) => {
+		const scroller = scrollRef.current;
+		scroller?.scrollBy({ left: direction * scroller.clientWidth * 0.8, behavior: "smooth" });
+	};
+
+	// On a narrow screen the tools run past the edge: an arrow on that side shows there are more.
 	return (
-		<ScrollArea className="scrollbar-hidden">
-			<div className="flex h-10 pointer-coarse:h-12 items-center justify-between border-b px-2 py-1">
-				<ToolbarLeftSection />
+		<div className="relative border-b">
+			<ScrollArea ref={scrollRef} className="scrollbar-hidden">
+				<div ref={contentRef} className="flex h-10 pointer-coarse:h-12 w-max min-w-full items-center justify-between gap-2 px-2 py-1">
+					<ToolbarLeftSection />
 
-				<SceneSelector />
+					<SceneSelector />
 
-				<ToolbarRightSection
-					zoomLevel={zoomLevel}
-					minZoom={minZoom}
-					onZoomChange={(zoom) => setZoomLevel({ zoom })}
-					onZoom={handleZoom}
-				/>
-			</div>
-		</ScrollArea>
+					<ToolbarRightSection
+						zoomLevel={zoomLevel}
+						minZoom={minZoom}
+						onZoomChange={(zoom) => setZoomLevel({ zoom })}
+						onZoom={handleZoom}
+					/>
+				</div>
+			</ScrollArea>
+			{hidden.start && (
+				<div className="from-background pointer-events-none absolute inset-y-0 left-0 flex items-center bg-gradient-to-r from-60% to-transparent pr-3">
+					<Button variant="text" size="icon" className="pointer-events-auto" aria-label={t("timeline.earlierTools")} onClick={() => scrollTools(-1)}>
+						<HugeiconsIcon icon={ArrowLeft01Icon} />
+					</Button>
+				</div>
+			)}
+			{hidden.end && (
+				<div className="from-background pointer-events-none absolute inset-y-0 right-0 flex items-center bg-gradient-to-l from-60% to-transparent pl-3">
+					<Button variant="text" size="icon" className="pointer-events-auto" aria-label={t("timeline.moreTools")} onClick={() => scrollTools(1)}>
+						<HugeiconsIcon icon={ArrowRight01Icon} />
+					</Button>
+				</div>
+			)}
+		</div>
 	);
 }
 
