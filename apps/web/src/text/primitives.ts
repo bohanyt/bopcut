@@ -53,7 +53,32 @@ export interface MeasuredTextLayout extends ResolvedTextLayout {
 		x: number;
 		y: number;
 		width: number;
+		/** The word's metrics, measured with this layout's font (its glyph extent bounds the text). */
+		metrics?: TextMetrics;
 	}[];
+}
+
+/**
+ * A wrapped caption line's metrics from its words', so the line is not measured again: the width as
+ * the words are placed, the glyph extent of the words together and the font's own extent.
+ */
+function captionLineMetrics(words: TextMetrics[], width: number): TextMetrics {
+	const first = words[0];
+	const last = words[words.length - 1];
+	return {
+		width,
+		actualBoundingBoxAscent: Math.max(...words.map((word) => word.actualBoundingBoxAscent)),
+		actualBoundingBoxDescent: Math.max(...words.map((word) => word.actualBoundingBoxDescent)),
+		actualBoundingBoxLeft: first.actualBoundingBoxLeft,
+		actualBoundingBoxRight: width - last.width + last.actualBoundingBoxRight,
+		fontBoundingBoxAscent: first.fontBoundingBoxAscent,
+		fontBoundingBoxDescent: first.fontBoundingBoxDescent,
+		alphabeticBaseline: first.alphabeticBaseline,
+		hangingBaseline: first.hangingBaseline,
+		ideographicBaseline: first.ideographicBaseline,
+		emHeightAscent: first.emHeightAscent,
+		emHeightDescent: first.emHeightDescent,
+	} as TextMetrics;
 }
 
 export interface ResolvedTextBackgroundLike {
@@ -149,21 +174,24 @@ export function measureTextLayout({
 	});
 	let wordRuns: MeasuredTextLayout["wordRuns"];
 	let lineWidths: number[] | undefined;
+	// A wrapped caption's line metrics, from its words (null for an empty line, which is measured).
+	let captionLines: (TextMetrics | null)[] | undefined;
 	if (text.caption) {
 		const tokens = captionTokens(text.content);
 		const extraSpace = text.caption.wordSpacing * resolvedLayout.scaledFontSize;
-		// Each distinct word is measured once per layout (wrapping and placing both need it): long captions
-		// repeat words, and every keystroke lays them out again. Not kept across layouts, since a font that
-		// finishes loading changes the widths.
-		const widthOf = new Map<string, number>();
-		const measure = (word: string) => {
-			let width = widthOf.get(word);
-			if (width === undefined) {
-				width = ctx.measureText(word).width;
-				widthOf.set(word, width);
+		// Each distinct word is measured once per layout: wrapping, placing, the line metrics and the
+		// text's bounds all use it. Long captions repeat words, and every keystroke lays them out again.
+		// Not kept across layouts, since a font that finishes loading changes the widths.
+		const metricsOf = new Map<string, TextMetrics>();
+		const metricsFor = (word: string) => {
+			let metrics = metricsOf.get(word);
+			if (metrics === undefined) {
+				metrics = ctx.measureText(word);
+				metricsOf.set(word, metrics);
 			}
-			return width;
+			return metrics;
 		};
+		const measure = (word: string) => metricsFor(word).width;
 		const wrapped = wrapCaptionWords(
 			text.content,
 			text.caption.maxWidth,
@@ -174,6 +202,7 @@ export function measureTextLayout({
 		lines = wrapped.map((line) => line.map((index) => tokens[index]).join(" "));
 		wordRuns = [];
 		lineWidths = [];
+		captionLines = [];
 		const gap = measure(" ") + extraSpace;
 		wrapped.forEach((line, row) => {
 			const widths = line.map((index) => measure(tokens[index]));
@@ -187,6 +216,7 @@ export function measureTextLayout({
 					: text.textAlign === "right"
 						? -width
 						: -width / 2;
+			captionLines!.push(line.length ? captionLineMetrics(line.map((index) => metricsFor(tokens[index])), width) : null);
 			line.forEach((index, column) => {
 				wordRuns!.push({
 					text: tokens[index],
@@ -194,12 +224,13 @@ export function measureTextLayout({
 					x,
 					y: (row - (wrapped.length - 1) / 2) * resolvedLayout.lineHeightPx,
 					width: widths[column],
+					metrics: metricsFor(tokens[index]),
 				});
 				x += widths[column] + gap;
 			});
 		});
 	}
-	const lineMetrics = lines.map((line) => ctx.measureText(line));
+	const lineMetrics = lines.map((line, index) => captionLines?.[index] ?? ctx.measureText(line));
 	ctx.restore();
 
 	const block = measureTextBlock({
