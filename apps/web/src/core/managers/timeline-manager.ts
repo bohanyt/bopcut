@@ -22,6 +22,7 @@ import { TimelineDragSource } from "@/timeline/drag-source";
 import { findTrackInSceneTracks } from "@/timeline/track-element-update";
 import { applyElementRetime, applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
+import { followTransitionSources } from "@/timeline/transition-link";
 import { generateUUID } from "@/utils/id";
 import { lastFrameMediaTime, type MediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import {
@@ -971,12 +972,14 @@ export class TimelineManager {
 			return;
 		}
 		const preview = this.previewTracks ?? this.applyPreviewOverlay(committedTracks);
-		const afterTracks = this.editor.command.isAgent ? preview : recordHumanTrackEdit(
+		const edited = this.editor.command.isAgent ? preview : recordHumanTrackEdit(
 			committedTracks, preview, this.retimePreviewTarget,
 			(id, field) => this.retimePreviewTarget
 				? field === "retime" || field === "duration"
 				: patchEditsHumanField(this.previewOverlay.get(id) ?? {}, field),
 		);
+		// A clip's transition parts follow it, in the same undo step.
+		const afterTracks = followTransitionSources({ before: committedTracks, after: edited });
 		const command = new TracksSnapshotCommand({
 			before: committedTracks,
 			after: afterTracks,

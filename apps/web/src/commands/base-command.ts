@@ -25,7 +25,10 @@ export function createElementSelectionResult(
 }
 
 export abstract class Command {
-	/** False for commands that move elements between scenes; ripple would read that as a delete. */
+	/**
+	 * False for commands that move elements between scenes: ripple, and transition parts following
+	 * their clips, would read that as a delete.
+	 */
 	readonly ripples: boolean = true;
 	readonly recordsHumanFields: boolean = false;
 

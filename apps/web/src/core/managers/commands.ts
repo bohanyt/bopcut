@@ -4,6 +4,7 @@ import type { EditorCore } from "@/core";
 import type { Command, CommandResult } from "@/commands";
 import type { EditorSelectionSnapshot } from "@/selection/editor-selection";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
+import { followTransitionSources } from "@/timeline/transition-link";
 import type { SceneTracks, TScene } from "@/timeline/types";
 import { applyOps, diffScenes, invertOps } from "@/sync/ops";
 import type { DerivedSceneChange } from "./scenes-manager";
@@ -67,17 +68,18 @@ export class CommandManager {
 		const projectSession = this.editor.project.getSession();
 		const sceneId = this.getActiveSceneId();
 		const rippleEnabled = this.isRippleEnabled;
-		const beforeTracks =
-			rippleEnabled && command.ripples
-				? (this.editor.scenes.getActiveSceneOrNull()?.tracks ?? null)
-				: null;
+		const sceneTracks = command.ripples ? (this.editor.scenes.getActiveSceneOrNull()?.tracks ?? null) : null;
+		const beforeTracks = rippleEnabled ? sceneTracks : null;
 		const previousSelection = this.getSelectionSnapshot();
 		const scenesBefore = this.editor.scenes.getScenes();
 		this.editor.scenes.beginDerivedLog();
 		let result: CommandResult | undefined;
 		try {
 			result = this.run(command, () => command.execute({ rippleEnabled }));
-			if (result?.changed !== false) this.applyRipple({ beforeTracks });
+			if (result?.changed !== false) {
+				this.applyRipple({ beforeTracks });
+				this.followTransitions({ beforeTracks: sceneTracks });
+			}
 		} catch (error) {
 			// The command left its own scene untouched; put side effects elsewhere back too.
 			this.editor.scenes.applyDerivedChanges({
@@ -186,15 +188,14 @@ export class CommandManager {
 		this.cancelPreview();
 		this.redoStack.pop();
 
-		const beforeTracks =
-			entry.rippleEnabled && entry.command.ripples
-				? (this.editor.scenes.getActiveSceneOrNull()?.tracks ?? null)
-				: null;
+		const sceneTracks = entry.command.ripples ? (this.editor.scenes.getActiveSceneOrNull()?.tracks ?? null) : null;
+		const beforeTracks = entry.rippleEnabled ? sceneTracks : null;
 		const previousSelection = this.getSelectionSnapshot();
 		const redo = () => this.run(entry.command, () => entry.command.redo({ rippleEnabled: entry.rippleEnabled }));
 		const result = this.withOrigin(entry.agent, redo);
 		if (result?.changed === false) return;
 		this.applyRipple({ beforeTracks });
+		this.followTransitions({ beforeTracks: sceneTracks });
 		this.editor.scenes.applyDerivedChanges({ changes: entry.derived, side: "after" });
 		const selectionOverride = this.applySelectionOverride(result);
 		this.runReactors();
@@ -307,5 +308,22 @@ export class CommandManager {
 			adjustments,
 		});
 		this.editor.timeline.updateTracks(tracksWithRipple);
+	}
+
+	/**
+	 * Carries a change to a clip over to its transition parts (see followTransitionSources), in the
+	 * active scene, when the caller captured its tracks before the edit. Like ripple, it is part of
+	 * the step: the command's undo restores the tracks from before both.
+	 */
+	followTransitions({
+		beforeTracks,
+	}: {
+		beforeTracks: SceneTracks | null;
+	}): void {
+		if (!beforeTracks) return;
+		const afterTracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+		if (!afterTracks) return;
+		const followed = followTransitionSources({ before: beforeTracks, after: afterTracks });
+		if (followed !== afterTracks) this.editor.timeline.updateTracks(followed);
 	}
 }

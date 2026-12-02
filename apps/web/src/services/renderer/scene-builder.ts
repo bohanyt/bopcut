@@ -5,6 +5,7 @@ import {
 	CompoundCycleError,
 	expandCompoundMainTrackMedia,
 } from "@/timeline/compound";
+import { partsHiddenWithTheirClip } from "@/timeline/transition-link";
 import { CompoundNode } from "./nodes/compound-node";
 import type { MediaAsset } from "@/media/types";
 import { RootNode } from "./nodes/root-node";
@@ -55,7 +56,14 @@ function getVisualTracksBottomToTop(tracks: SceneTracks): TimelineTrack[] {
 		...tracks.overlay.filter((track) => !("hidden" in track && track.hidden)),
 		...(!tracks.main.hidden ? [tracks.main] : []),
 	];
-	return visibleTracks.slice().reverse();
+	// A transition part is hidden with the clip it leads into.
+	const hiddenParts = partsHiddenWithTheirClip(tracks);
+	const withoutHiddenParts = <TTrack extends TimelineTrack>(track: TTrack): TTrack =>
+		track.elements.some((element) => hiddenParts.has(element.id))
+			? { ...track, elements: track.elements.filter((element) => !hiddenParts.has(element.id)) }
+			: track;
+	const shown = hiddenParts.size === 0 ? visibleTracks : visibleTracks.map(withoutHiddenParts);
+	return shown.slice().reverse();
 }
 
 /** The visual media intersecting the export window, in each compound's local time. */

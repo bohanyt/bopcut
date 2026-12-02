@@ -1,0 +1,223 @@
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import type { SceneTracks, TScene, TimelineElement, TimelineTrack, VideoElement } from "@/timeline";
+import type { TProject } from "@/project/types";
+import type { DraftOp } from "@/agent/draft";
+import { TICKS_PER_SECOND, mediaTime } from "@/wasm";
+
+mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
+mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
+const { EditorCore } = await import("@/core");
+const { DeleteElementsCommand, DuplicateElementsCommand, SplitElementsCommand, ToggleTrackVisibilityCommand, UpdateElementsCommand } = await import("@/commands/timeline");
+const { computeAgentDraft } = await import("@/agent/draft");
+const { collectVisibleMedia } = await import("@/services/renderer/scene-builder");
+const { followTransitionSources, partsHiddenWithTheirClip } = await import("../transition-link");
+
+const T = (seconds: number) => mediaTime({ ticks: Math.round(seconds * TICKS_PER_SECOND) });
+const s = (ticks: number) => Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000;
+const video = ({ id, start, duration }: { id: string; start: number; duration: number }): VideoElement => ({
+	id, agentId: id, type: "video", name: id, mediaId: `m-${id}`, startTime: T(start), duration: T(duration),
+	trimStart: T(0), trimEnd: T(10 - duration), sourceDuration: T(10), params: {},
+});
+const root = (main: VideoElement[]): TScene[] => [{
+	id: "main", name: "main", isMain: true, bookmarks: [], createdAt: new Date(0), updatedAt: new Date(0),
+	tracks: { main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: main }, overlay: [], audio: [] },
+}];
+const draft = ({ scenes, ops }: { scenes: TScene[]; ops: DraftOp[] }) => {
+	const out = computeAgentDraft({ scenes, rootSceneId: "main", ops, mediaFor: () => ({ id: "m-C", type: "video", width: 1080, height: 1920, duration: 10 }), canvas: { width: 1080, height: 1920 }, fps: { numerator: 30, denominator: 1 }, ripple: false });
+	for (const result of out.results) expect(result).toMatchObject({ ok: true });
+	return out.scenes;
+};
+/** A and B cut together at 2 s on Main, with a transition into B. */
+const withTransition = (type: "crossfade" | "flash") => draft({
+	scenes: root([video({ id: "A", start: 0, duration: 2 }), video({ id: "B", start: 2, duration: 2 })]),
+	ops: [{ op: "transition", match: { agentId: "B" }, type }],
+});
+const tracksOf = (tracks: SceneTracks): TimelineTrack[] => [...tracks.overlay, tracks.main, ...tracks.audio];
+const elementsOf = (tracks: SceneTracks) => tracksOf(tracks).flatMap((track): TimelineElement[] => track.elements);
+const partIn = (tracks: SceneTracks) => elementsOf(tracks).find((element) => element.agentId?.startsWith("B~"));
+const span = (element: TimelineElement | undefined) => element && [s(element.startTime), s(element.duration)];
+const clipB = (tracks: SceneTracks) => tracks.main.elements.find((element) => element.id === "B");
+
+describe("agent drafts", () => {
+	test("a transition part stores the clip it leads into", () => {
+		expect(partIn(withTransition("crossfade")[0].tracks)?.transitionOf).toBe("B");
+		expect(partIn(withTransition("flash")[0].tracks)?.transitionOf).toBe("B");
+	});
+
+	test("shortening the clip cuts its crossfade at the clip's end: no footage of the clip before after it", () => {
+		const scenes = draft({ scenes: withTransition("crossfade"), ops: [{ op: "set", match: { agentId: "B" }, duration: 0.1 }] });
+		const part = partIn(scenes[0].tracks);
+		expect(span(part)).toEqual([2, 0.1]);
+		// It still plays the same footage: what it no longer shows goes into its end trim.
+		expect(part && s(part.trimStart + part.duration + part.trimEnd)).toBe(10);
+	});
+
+	test("deleting the clip deletes its parts", () => {
+		for (const type of ["crossfade", "flash"] as const) {
+			const scenes = draft({ scenes: withTransition(type), ops: [{ op: "delete", match: { agentId: "B" } }] });
+			expect(partIn(scenes[0].tracks)).toBeUndefined();
+		}
+	});
+
+	test("a clip the draft replaces passes its flash to the new clip", () => {
+		const scenes = draft({ scenes: withTransition("flash"), ops: [{ op: "replace", match: { agentId: "B" }, element: { mediaId: "m-C" } }] });
+		const clip = scenes[0].tracks.main.elements.find((element) => element.agentId === "B");
+		expect(clip && clip.id !== "B" && clip.type === "video" && clip.mediaId).toBe("m-C");
+		expect(partIn(scenes[0].tracks)?.transitionOf).toBe(clip?.id);
+	});
+
+	test("moving the clip takes its flash along", () => {
+		const scenes = withTransition("flash");
+		const before = partIn(scenes[0].tracks);
+		const moved = draft({ scenes, ops: [{ op: "set", match: { agentId: "B" }, start: 3 }] });
+		const after = partIn(moved[0].tracks);
+		expect(after && before && s(after.startTime - before.startTime)).toBe(1);
+		expect(after?.duration).toBe(before?.duration);
+	});
+});
+
+function load(scenes: TScene[]) {
+	EditorCore.reset();
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const project: TProject = {
+		metadata: { id: "p", name: "p", duration: T(4), createdAt: new Date(0), updatedAt: new Date(0) },
+		scenes, currentSceneId: "main", version: 1,
+		settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1080, height: 1920 }, background: { type: "color", color: "#000000" } },
+	};
+	editor.project.setActiveProject({ project });
+	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
+	return editor;
+}
+const tracksNow = () => EditorCore.getInstance().scenes.getActiveScene().tracks;
+const B = { trackId: "t-main", elementId: "B" } as const;
+
+afterEach(() => {
+	EditorCore.getInstance().command.isRippleEnabled = false;
+	EditorCore.reset();
+});
+
+describe("in the editor", () => {
+	test("Delete takes the part along; Undo brings both back, Redo removes both", () => {
+		const editor = load(withTransition("crossfade"));
+		const part = partIn(tracksNow());
+		editor.command.execute({ command: new DeleteElementsCommand({ elements: [B] }) });
+		expect(partIn(tracksNow())).toBeUndefined();
+		editor.command.undo();
+		expect(partIn(tracksNow())).toEqual(part);
+		expect(clipB(tracksNow())).toBeDefined();
+		editor.command.redo();
+		expect(partIn(tracksNow())).toBeUndefined();
+		expect(clipB(tracksNow())).toBeUndefined();
+	});
+
+	test("a shorter clip cuts its part, from a command or from a trim gesture, and Undo puts it back", () => {
+		const editor = load(withTransition("crossfade"));
+		editor.command.execute({ command: new UpdateElementsCommand({ updates: [{ ...B, patch: { duration: T(0.2), trimEnd: T(9.8) } }] }) });
+		expect(span(partIn(tracksNow()))).toEqual([2, 0.2]);
+		editor.command.undo();
+		expect(span(partIn(tracksNow()))).toEqual([2, 0.5]);
+
+		editor.timeline.previewElements({ updates: [{ ...B, updates: { duration: T(0.1), trimEnd: T(9.9) } }] });
+		editor.timeline.commitPreview();
+		expect(span(partIn(tracksNow()))).toEqual([2, 0.1]);
+		editor.command.undo();
+		expect(span(partIn(tracksNow()))).toEqual([2, 0.5]);
+	});
+
+	test("a split inside the transition leaves it whole; trimming the start to the playhead moves it to the new start", () => {
+		const editor = load(withTransition("crossfade"));
+		editor.command.execute({ command: new SplitElementsCommand({ elements: [B], splitTime: T(2.2) }) });
+		expect(span(partIn(tracksNow()))).toEqual([2, 0.5]);
+		editor.command.undo();
+
+		editor.command.execute({ command: new SplitElementsCommand({ elements: [B], splitTime: T(2.2), retainSide: "right" }) });
+		const rest = tracksNow().main.elements.find((element) => element.type === "video" && element.mediaId === "m-B");
+		expect(rest && rest.id !== "B" && s(rest.startTime)).toBe(2.2);
+		const part = partIn(tracksNow());
+		expect(span(part)).toEqual([2.2, 0.5]);
+		expect(part?.transitionOf).toBe(rest?.id);
+	});
+
+	test("with ripple on, deleting the clip before moves the clip to the start, and its flash loses what would be before 0", () => {
+		const editor = load(withTransition("flash"));
+		editor.command.isRippleEnabled = true;
+		const flash = partIn(tracksNow());
+		if (!flash) throw new Error("no flash");
+		editor.command.execute({ command: new DeleteElementsCommand({ elements: [{ trackId: "t-main", elementId: "A" }] }) });
+		expect(s(clipB(tracksNow())?.startTime ?? -1)).toBe(0);
+		const after = partIn(tracksNow());
+		expect(after?.startTime).toBe(T(0));
+		expect(after && after.startTime + after.duration).toBe(flash.startTime + flash.duration - T(2));
+	});
+
+	test("hiding the clip's track hides its part in the picture (and Undo shows it again)", () => {
+		const editor = load(withTransition("crossfade"));
+		const part = partIn(tracksNow());
+		if (!part) throw new Error("no crossfade");
+		const media = () => collectVisibleMedia({ tracks: tracksNow(), scenes: editor.scenes.getScenes(), duration: T(4) }).map((element) => element.id);
+		expect(media()).toContain(part.id);
+		editor.command.execute({ command: new ToggleTrackVisibilityCommand("t-main") });
+		expect(partsHiddenWithTheirClip(tracksNow()).has(part.id)).toBe(true);
+		expect(media()).toEqual([]);
+		editor.command.undo();
+		expect(media()).toContain(part.id);
+	});
+
+	test("a copy of a part is a plain clip: it stays when the clip is deleted", () => {
+		const editor = load(withTransition("flash"));
+		const part = partIn(tracksNow());
+		const track = tracksNow().overlay.find((candidate) => candidate.elements.some((element) => element.id === part?.id));
+		if (!part || !track) throw new Error("no flash");
+		editor.command.execute({ command: new DuplicateElementsCommand({ elements: [{ trackId: track.id, elementId: part.id }] }) });
+		const copy = elementsOf(tracksNow()).find((element) => element.type === "graphic" && element.id !== part.id);
+		if (!copy) throw new Error("no copy");
+		expect(copy.transitionOf).toBeUndefined();
+		editor.command.execute({ command: new DeleteElementsCommand({ elements: [B] }) });
+		const left = elementsOf(tracksNow()).filter((element) => element.type === "graphic");
+		expect(left.map((element) => element.id)).toEqual([copy.id]);
+	});
+});
+
+describe("followTransitionSources", () => {
+	/** `tracks` with clip B changed, or removed when `change` gives null. */
+	const edit = ({ tracks, change }: { tracks: SceneTracks; change: (element: VideoElement) => VideoElement | null }): SceneTracks => ({
+		...tracks,
+		main: { ...tracks.main, elements: tracks.main.elements.flatMap((element) => {
+			if (element.id !== "B" || element.type !== "video") return [element];
+			const changed = change(element);
+			return changed ? [changed] : [];
+		}) },
+	});
+
+	test("a part made before the link (found by its agentId) still follows its clip", () => {
+		const tracks = withTransition("flash")[0].tracks;
+		const legacy = structuredClone(tracks);
+		for (const element of elementsOf(legacy)) delete element.transitionOf;
+		expect(partIn(legacy)?.transitionOf).toBeUndefined();
+		expect(partIn(followTransitionSources({ before: legacy, after: edit({ tracks: legacy, change: () => null }) }))).toBeUndefined();
+		const moved = followTransitionSources({ before: legacy, after: edit({ tracks: legacy, change: (element) => ({ ...element, startTime: T(3) }) }) });
+		expect(partIn(moved)?.transitionOf).toBe("B");
+	});
+
+	test("a locked part, or one the same edit moved, is left as the edit made it", () => {
+		const tracks = withTransition("flash")[0].tracks;
+		const lock = (locked: SceneTracks) => ({ ...locked, overlay: locked.overlay.map((track) => ({ ...track, locked: true })) });
+		const before = lock(tracks);
+		const after = edit({ tracks: before, change: (element) => ({ ...element, startTime: T(3) }) });
+		expect(followTransitionSources({ before, after })).toBe(after);
+
+		const part = partIn(tracks);
+		if (!part) throw new Error("no flash");
+		const both = edit({ tracks, change: (element) => ({ ...element, startTime: T(3) }) });
+		const movedToo = structuredClone(both);
+		for (const element of elementsOf(movedToo)) if (element.id === part.id) element.startTime = T(2.5);
+		expect(partIn(followTransitionSources({ before: tracks, after: movedToo }))?.startTime).toBe(T(2.5));
+	});
+
+	test("an edit that does not change the clip changes nothing", () => {
+		const tracks = withTransition("crossfade")[0].tracks;
+		const after = edit({ tracks, change: (element) => ({ ...element, name: "renamed" }) });
+		expect(followTransitionSources({ before: tracks, after })).toBe(after);
+	});
+});
