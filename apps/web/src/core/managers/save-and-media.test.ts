@@ -18,6 +18,9 @@ const { CanvasRenderer } = await import("@/services/renderer/canvas-renderer");
 const { ProjectSaveConflict, SERVER_AWAY } = await import("@/services/storage/disk-adapter");
 const { rememberPlayhead } = await import("@/project/playhead-memory");
 const { beginTimelineGesture } = await import("@/timeline/gesture-state");
+const fonts = await import("@/fonts/google-fonts");
+const abortUtils = await import("@/utils/abort");
+const { OPEN_FONT_WAIT_MS } = await import("./project-manager");
 
 const asset = (id: string) => ({ id, name: id, type: "image", file: new File([id], `${id}.png`) }) as MediaAsset;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -53,6 +56,45 @@ async function load(stored: TProject, media: { assets?: MediaAsset[]; failed?: s
 	await editor.project.loadProject({ id: stored.metadata.id });
 	return editor;
 }
+
+describe("fonts on open", () => {
+	test("fonts load alongside the timeline media, and a font server that does not answer does not hold the editor", async () => {
+		const editor = EditorCore.getInstance();
+		const stored = project("p", new Date(0));
+		stored.scenes[0].tracks.overlay = [{
+			id: "t-title", name: "Text", type: "text", muted: false, hidden: false,
+			elements: [{ id: "title", name: "Title", type: "text", params: { content: "Hi", fontFamily: "Lobster" }, startTime: 0, duration: 30, trimStart: 0, trimEnd: 0 }],
+		}] as unknown as TProject["scenes"][number]["tracks"]["overlay"];
+		const media = Promise.withResolvers<MediaAsset[]>();
+		const loadFonts = spyOn(fonts, "loadFonts").mockReturnValue(new Promise<void>(() => {}));
+		const realWaitAtMost = abortUtils.waitAtMost;
+		const waitAtMost = spyOn(abortUtils, "waitAtMost").mockImplementation((work) => realWaitAtMost(work, 5));
+		// Fonts load only in a browser.
+		const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+		if (typeof globalThis.document === "undefined") Object.defineProperty(globalThis, "document", { value: {}, configurable: true, writable: true });
+		try {
+			stub({
+				ensureMigrations: async () => {},
+				loadProject: async () => ({ project: structuredClone(stored) }),
+				loadAllMediaAssets: () => media.promise,
+				saveProject: async () => {},
+			});
+			const opening = editor.project.loadProject({ id: "p" });
+			await wait(20);
+			expect(loadFonts).toHaveBeenCalledWith({ families: ["Lobster"] });
+			expect(editor.project.getIsLoading()).toBe(true);
+			media.resolve([]);
+			await opening;
+			expect(editor.project.getIsLoading()).toBe(false);
+			expect(waitAtMost).toHaveBeenCalledWith(expect.any(Promise), OPEN_FONT_WAIT_MS);
+		} finally {
+			if (original) Object.defineProperty(globalThis, "document", original);
+			else Reflect.deleteProperty(globalThis, "document");
+			loadFonts.mockRestore();
+			waitAtMost.mockRestore();
+		}
+	});
+});
 
 describe("missing media", () => {
 	test("a stored file that cannot be read is reported, not silently dropped, and can be retried", async () => {

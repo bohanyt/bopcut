@@ -26,6 +26,7 @@ import { holdMediaUrls } from "@/media/url-release";
 import { loadFonts } from "@/fonts/google-fonts";
 import { DEFAULTS } from "@/timeline/defaults";
 import { getElementFontFamilies } from "@/timeline/element-utils";
+import { waitAtMost } from "@/utils/abort";
 import type { TScene } from "@/timeline/types";
 import { frameRateToFloat, getRaisedProjectFpsForImportedMedia } from "@/fps/utils";
 import type { MediaAsset } from "@/media/types";
@@ -33,6 +34,8 @@ import { mediaIdsInScenes } from "./media-manager";
 
 /** How long a thumbnail drawn after Exit may take before it is given up. */
 const THUMBNAIL_AFTER_CLOSE_MS = 30_000;
+/** How long opening a project waits for the fonts its text uses before the editor shows. */
+export const OPEN_FONT_WAIT_MS = 3000;
 
 export interface MigrationState {
 	isMigrating: boolean;
@@ -167,7 +170,7 @@ export class ProjectManager {
 	}
 
 	private loadProjectFonts(project: TProject) {
-		return this.loadSceneFonts(project.scenes ?? []);
+		return this.loadSceneFonts(project.scenes ?? []).catch((error) => console.error("Failed to load fonts:", error));
 	}
 
 	async loadProject({ id, discardConflict }: { id: string; discardConflict?: () => boolean }): Promise<void> {
@@ -224,7 +227,7 @@ export class ProjectManager {
 				if (superseded()) return; // a newer load started meanwhile and takes over
 				this.assertOpenable(id);
 				if (discardConflict) {
-					await this.loadProjectFonts(result.project);
+					await waitAtMost(this.loadProjectFonts(result.project), OPEN_FONT_WAIT_MS);
 					if (superseded()) return;
 					this.assertOpenable(id);
 					if (this.editor.save.editsOf(id) !== mark || !discardConflict()) {
@@ -271,13 +274,17 @@ export class ProjectManager {
 				});
 			}
 
+			// Fonts load alongside the media: the scenes are known already.
+			const fonts = discardConflict ? undefined : this.loadProjectFonts(project);
 			// The editor opens once the timeline's media are in; the rest of the bin goes on loading.
 			await new Promise<void>((resolve) => {
 				void this.editor.media.loadProjectMedia({ projectId: id, onUsedLoaded: resolve }).finally(resolve);
 			});
 			if (replaced()) return;
 
-			if (!discardConflict) await this.loadProjectFonts(project);
+			// A slow or blocked font server does not hold the editor: text drawn with a fallback font is
+			// drawn again when its font arrives.
+			if (fonts) await waitAtMost(fonts, OPEN_FONT_WAIT_MS);
 
 			if (replaced()) return;
 
