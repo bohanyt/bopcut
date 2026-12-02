@@ -160,6 +160,33 @@ test("Media finds a GIF chosen again in the video it was converted to", () => {
 	expect(editor.media.findImportedFile(new window.File(["GIF!"], "loop.gif", { type: "image/gif", lastModified: when }))).toBeUndefined();
 });
 
+test("Ctrl+V in a text field after copying a clip types nothing; other text still pastes", async () => {
+	main(video("bg", 0, 10));
+	start();
+	const paste = spyOn(editor.clipboard, "paste");
+	cleanup.push(() => paste.mockRestore());
+	function PasteMedia() {
+		usePasteMedia();
+		return null;
+	}
+	await act(async () => { root.render(<PasteMedia />); });
+	const field = document.body.appendChild(document.createElement("input"));
+	field.focus();
+	const pasteText = (text: string) => {
+		const transfer = new dom.DataTransfer();
+		transfer.setData("text/plain", text);
+		const event = new dom.ClipboardEvent("paste", { clipboardData: transfer, cancelable: true, bubbles: true });
+		field.dispatchEvent(event as unknown as Event);
+		return event.defaultPrevented;
+	};
+	const { CLIPS_CLIPBOARD_MARKER } = await import("@/core/managers/clipboard-manager");
+	// The browser's own paste is cancelled, so the field never shows "bopencut:copied-clips".
+	expect(pasteText(CLIPS_CLIPBOARD_MARKER)).toBe(true);
+	expect(paste).not.toHaveBeenCalled();
+	expect(pasteText("Hello World")).toBe(false);
+	expect(tracks().main.elements.map((element) => element.id)).toEqual(["bg"]);
+});
+
 test("a pasted file already in Media is placed from there, and Undo leaves it in Media", async () => {
 	main();
 	start();
