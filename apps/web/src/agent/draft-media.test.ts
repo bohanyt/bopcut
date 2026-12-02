@@ -165,7 +165,7 @@ describe("draft imports stay private until commit", () => {
 		const warn = spyOn(toast, "warning");
 		const videoTrack: InputVideoTrack = Object.create(InputVideoTrack.prototype, {
 			canDecode: { value: async () => true }, computeDuration: { value: async () => 2 },
-			getFirstTimestamp: { value: async () => 0 }, computePacketStats: { value: async () => ({ averagePacketRate: 30 }) },
+			getFirstTimestamp: { value: async () => 0 },
 			displayWidth: { value: 16 }, displayHeight: { value: 16 },
 		});
 		const audioTrack: InputAudioTrack = Object.create(InputAudioTrack.prototype, {
@@ -179,6 +179,11 @@ describe("draft imports stay private until commit", () => {
 			spyOn(Input.prototype, "getPrimaryAudioTrack").mockResolvedValue(audioTrack),
 			spyOn(EncodedPacketSink.prototype, "getPacket").mockResolvedValue(new EncodedPacket(Uint8Array.of(1), "key", 0, 2)),
 			spyOn(EncodedPacketSink.prototype, "getNextPacket").mockResolvedValue(null),
+			// The frame rate estimate: 30 packets a second.
+			spyOn(EncodedPacketSink.prototype, "getFirstPacket").mockResolvedValue(new EncodedPacket(Uint8Array.of(1), "key", 0, 1 / 30)),
+			spyOn(EncodedPacketSink.prototype, "packets").mockImplementation(async function* () {
+				for (let index = 0; index < 60; index++) yield new EncodedPacket(Uint8Array.of(1), index ? "delta" : "key", index / 30, 1 / 30);
+			}),
 			spyOn(VideoSampleSink.prototype, "samples").mockImplementation(async function* () {
 				yield Object.create(VideoSample.prototype, { close: { value: close } });
 			}),

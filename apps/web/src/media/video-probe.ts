@@ -91,3 +91,53 @@ export function verifyVideoFile(file: File, signal: AbortSignal): Promise<void> 
 		await withFirstVideoFrame(track, signal, () => {});
 	});
 }
+
+/** Packets read from each sampled stretch of a video when estimating its frame rate. */
+export const FRAME_RATE_WINDOW_PACKETS = 100;
+/** Stretches sampled: the start of the video and evenly spaced points after it. */
+export const FRAME_RATE_WINDOWS = 5;
+/**
+ * Frames left out at the start of a stretch that does not begin at the first packet. Read in decode
+ * order from the middle of a video with reordered frames (B-frames), the first frames shown can miss
+ * a few that were decoded before the stretch began, which would make the rate read slow.
+ */
+const REORDERED_LEAD_FRAMES = 16;
+
+/**
+ * The video's frame rate: the highest packet rate among a few stretches spread over it. A variable
+ * frame rate video can change pace after its start (a phone switching to 60 fps, a screen recording
+ * that begins on a still screen), so its first packets alone can read too low. Reads only packet
+ * metadata, at most FRAME_RATE_WINDOWS stretches of about FRAME_RATE_WINDOW_PACKETS packets.
+ */
+export async function estimateFrameRate(track: InputVideoTrack, signal?: AbortSignal): Promise<number> {
+	const sink = new EncodedPacketSink(track);
+	const options = { metadataOnly: true };
+	const first = await track.getFirstTimestamp();
+	const end = await track.computeDuration();
+	let best = 0;
+	const started = new Set<number>();
+	for (let window = 0; window < FRAME_RATE_WINDOWS; window++) {
+		signal?.throwIfAborted();
+		const startPacket = window === 0
+			? await sink.getFirstPacket(options)
+			: await sink.getPacket(first + ((end - first) * window) / FRAME_RATE_WINDOWS, options);
+		if (!startPacket || started.has(startPacket.timestamp)) continue;
+		started.add(startPacket.timestamp);
+		const times: number[] = [];
+		let to = -Infinity;
+		for await (const packet of sink.packets(startPacket, undefined, options)) {
+			// Reordered packets: keep reading until the stretch is whole at its end, in presentation order.
+			if (times.length >= FRAME_RATE_WINDOW_PACKETS && packet.timestamp >= to) break;
+			times.push(packet.timestamp);
+			to = Math.max(to, packet.timestamp + packet.duration);
+		}
+		// A later stretch cut short by the end of a short video overlaps the one before it, and its few
+		// packets give a noisy rate.
+		if (window > 0 && times.length < FRAME_RATE_WINDOW_PACKETS / 2) continue;
+		times.sort((a, b) => a - b);
+		const lead = window === 0 ? 0 : REORDERED_LEAD_FRAMES;
+		const from = times[lead];
+		if (from !== undefined && to > from) best = Math.max(best, Number(((times.length - lead) / (to - from)).toPrecision(16)));
+	}
+	return best;
+}
