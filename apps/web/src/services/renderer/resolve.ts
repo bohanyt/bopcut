@@ -50,6 +50,7 @@ import { getRendererLimits } from "./renderer-device";
 import { StickerNode, loadStickerSource } from "./nodes/sticker-node";
 import { TextNode, type ResolvedTextNodeState } from "./nodes/text-node";
 import { VideoNode } from "./nodes/video-node";
+import { isOffTime } from "./nodes/timed";
 import type {
 	ResolvedVisualNodeState,
 	ResolvedVisualSourceNodeState,
@@ -165,13 +166,11 @@ async function resolveNode({
 
 	const pending: Promise<void>[] = [];
 	for (const child of node.children) {
-		// A caption track can contain hundreds of phrases, but only the visible ones
-		// need asynchronous traversal. Clear the previous frame before skipping it.
-		if (
-			child instanceof TextNode &&
-			(context.time < child.params.startTime ||
-				context.time >= child.params.startTime + child.params.duration)
-		) {
+		// A long timeline or a caption track can hold thousands of clips, but only the ones shown now
+		// need asynchronous work. An off-time clip lets go of what it showed in the last frame and is
+		// skipped; a compound also lets go of its nested video frames, as when it ends in its resolver.
+		if (isOffTime(child, context.time)) {
+			if (child instanceof CompoundNode) clearCompoundVideoFrames(child);
 			child.resolved = null;
 			continue;
 		}

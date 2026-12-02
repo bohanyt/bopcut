@@ -22,6 +22,7 @@ import { RootNode } from "../nodes/root-node";
 import { StickerNode } from "../nodes/sticker-node";
 import { renderTextToContext, TextNode } from "../nodes/text-node";
 import { VideoNode } from "../nodes/video-node";
+import { isTimedNode } from "../nodes/timed";
 import type {
 	ResolvedVisualNodeState,
 	ResolvedVisualSourceNodeState,
@@ -97,8 +98,12 @@ async function collectNode({
 	signal?.throwIfAborted();
 	if (node instanceof RootNode) {
 		for (let index = 0; index < node.children.length; index++) {
+			const child = node.children[index];
+			// A clip with nothing to show now (off-time, or a frame that did not load) draws nothing:
+			// skip it here instead of awaiting each of thousands of clips on a long timeline.
+			if (isTimedNode(child) && !child.resolved) continue;
 			await collectNode({
-				node: node.children[index],
+				node: child,
 				renderer,
 				path: `${path}:${index}`,
 				items,
