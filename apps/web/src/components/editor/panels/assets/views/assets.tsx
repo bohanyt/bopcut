@@ -72,6 +72,7 @@ import {
 	Video01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import { formatDuration } from "./media-duration";
 
 const nameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
@@ -516,12 +517,6 @@ const MediaListItem = memo(function MediaListItem({ item, isGrid, onRemove, posi
 		</MediaItemWithContextMenu>
 	);
 });
-
-function formatDuration({ duration }: { duration: number }) {
-	const min = Math.floor(duration / 60);
-	const sec = Math.floor(duration % 60);
-	return `${min}:${sec.toString().padStart(2, "0")}`;
-}
 
 function MediaDurationBadge({ duration }: { duration?: number }) {
 	if (!duration) return null;
