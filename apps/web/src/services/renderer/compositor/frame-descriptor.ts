@@ -16,6 +16,7 @@ import {
 import { Model3dNode } from "../nodes/model3d-node";
 import { CompoundNode } from "../nodes/compound-node";
 import { wasmCompositor } from "./wasm-compositor";
+import { compoundPicture, compoundPictureKey, identityKey } from "./compound-pictures";
 import { ImageNode } from "../nodes/image-node";
 import { RootNode } from "../nodes/root-node";
 import { StickerNode } from "../nodes/sticker-node";
@@ -370,15 +371,23 @@ async function collectCompoundNode({
 	}
 
 	const { outputWidth: width, outputHeight: height } = renderer;
-	if (signal) checkGraphicsContext();
-	wasmCompositor.ensureInitialized({ width, height });
-	wasmCompositor.syncTextures(nestedTextures, {
-		releaseUnused: false,
-		maxTextureDimension: getRendererLimits().maxTextureDimension,
-	});
-	const source = wasmCompositor.renderToTransparentCanvas(frame);
-
 	const textureId = `${contentPath}:source`;
+	// A compound whose contents do not change (a still picture, a title that holds) is drawn once, not
+	// drawn twice and read back on every frame.
+	const source = compoundPicture({
+		id: textureId,
+		key: compoundPictureKey(frame, nestedTextures),
+		draw: () => {
+			if (signal) checkGraphicsContext();
+			wasmCompositor.ensureInitialized({ width, height });
+			wasmCompositor.syncTextures(nestedTextures, {
+				releaseUnused: false,
+				maxTextureDimension: getRendererLimits().maxTextureDimension,
+			});
+			return wasmCompositor.renderToTransparentCanvas(frame);
+		},
+	});
+
 	textures.set(textureId, {
 		kind: "external",
 		id: textureId,
@@ -741,18 +750,3 @@ function transformHash(transform: QuadTransformDescriptor): string {
 	return `${transform.centerX}:${transform.centerY}:${transform.width}:${transform.height}:${transform.rotationDegrees}:${transform.flipX ? 1 : 0}:${transform.flipY ? 1 : 0}`;
 }
 
-// Stable identity key for CanvasImageSource. Using a WeakMap → counter keeps
-// hash string length bounded and avoids holding sources alive.
-const identityKeys = new WeakMap<object, number>();
-let nextIdentity = 1;
-function identityKey(source: CanvasImageSource): string {
-	if (typeof source === "object" && source !== null) {
-		let key = identityKeys.get(source);
-		if (key === undefined) {
-			key = nextIdentity++;
-			identityKeys.set(source, key);
-		}
-		return `@${key}`;
-	}
-	return "@?";
-}
