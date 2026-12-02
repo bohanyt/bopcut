@@ -63,7 +63,8 @@ function continues({ source, piece }: { source: TimelineElement; piece: Timeline
  * along by as much, unless the edit moved the part itself. A part never runs past the end of its
  * clip: a clip trimmed or moved shorter cuts its parts there (pieces split off the clip in the same
  * edit count as the clip). A clip that only a piece of is left (trimmed to the playhead) passes its
- * parts to that piece. Locked parts are left alone. `after` comes back as it is when nothing follows.
+ * parts to that piece, and a clip a draft replaced (a new element with its agentId) to the new one.
+ * Locked parts are left alone. `after` comes back as it is when nothing follows.
  */
 export function followTransitionSources({ before, after }: { before: SceneTracks; after: SceneTracks }): SceneTracks {
 	if (before === after) return after;
@@ -76,6 +77,10 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 		const track = tracksOf(after).find((candidate) => candidate.id === source.track.id);
 		return (track?.elements ?? []).filter((element) => !was.has(element.id) && continues({ source: source.element, piece: element }));
 	};
+	// A clip an agent draft replaced: the new element keeps its agentId.
+	const replacementOf = (source: Located) => source.element.agentId === undefined ? undefined : tracksOf(after)
+		.flatMap((track): TimelineElement[] => track.elements)
+		.find((element) => !was.has(element.id) && element.agentId === source.element.agentId);
 	const updates: ElementUpdate[] = [];
 	const removed = new Set<string>();
 	for (const { element: part, track } of parts) {
@@ -84,7 +89,7 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 		const source = sourceOf({ part: partBefore, byId: was });
 		if (!source || source.element.id === part.id) continue;
 		const pieces = newPieces(source).sort((a, b) => a.startTime - b.startTime);
-		const clip = now.get(source.element.id)?.element ?? pieces[0];
+		const clip = now.get(source.element.id)?.element ?? pieces[0] ?? replacementOf(source);
 		if (!clip) {
 			removed.add(part.id);
 			continue;

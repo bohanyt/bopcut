@@ -23,7 +23,7 @@ const root = (main: VideoElement[]): TScene[] => [{
 	tracks: { main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: main }, overlay: [], audio: [] },
 }];
 const draft = ({ scenes, ops }: { scenes: TScene[]; ops: DraftOp[] }) => {
-	const out = computeAgentDraft({ scenes, rootSceneId: "main", ops, mediaFor: () => undefined, canvas: { width: 1080, height: 1920 }, fps: { numerator: 30, denominator: 1 }, ripple: false });
+	const out = computeAgentDraft({ scenes, rootSceneId: "main", ops, mediaFor: () => ({ id: "m-C", type: "video", width: 1080, height: 1920, duration: 10 }), canvas: { width: 1080, height: 1920 }, fps: { numerator: 30, denominator: 1 }, ripple: false });
 	for (const result of out.results) expect(result).toMatchObject({ ok: true });
 	return out.scenes;
 };
@@ -57,6 +57,13 @@ describe("agent drafts", () => {
 			const scenes = draft({ scenes: withTransition(type), ops: [{ op: "delete", match: { agentId: "B" } }] });
 			expect(partIn(scenes[0].tracks)).toBeUndefined();
 		}
+	});
+
+	test("a clip the draft replaces passes its flash to the new clip", () => {
+		const scenes = draft({ scenes: withTransition("flash"), ops: [{ op: "replace", match: { agentId: "B" }, element: { mediaId: "m-C" } }] });
+		const clip = scenes[0].tracks.main.elements.find((element) => element.agentId === "B");
+		expect(clip && clip.id !== "B" && clip.type === "video" && clip.mediaId).toBe("m-C");
+		expect(partIn(scenes[0].tracks)?.transitionOf).toBe(clip?.id);
 	});
 
 	test("moving the clip takes its flash along", () => {
