@@ -132,6 +132,89 @@ test.each([
 	expect(editor.project.getActive().settings.fps).toEqual(expectedFps);
 });
 
+test("Media finds a file chosen again by its name, size and modification time", () => {
+	start();
+	const when = 1_700_000_000_000;
+	const file = new window.File(["twelve bytes"], "take.wav", { lastModified: when });
+	const asset = { id: "take", name: "Take", type: "audio", file, duration: 2 } as MediaAsset;
+	editor.media.setAssets({ assets: [asset] });
+	expect(editor.media.findImportedFile(file)).toBe(asset);
+	expect(editor.media.findImportedFile(new window.File(["twelve bytes"], "take.wav", { lastModified: when }))).toBe(asset);
+	// Edited since (another time or size), or another name: a different file.
+	expect(editor.media.findImportedFile(new window.File(["twelve bytes"], "take.wav", { lastModified: when + 1 }))).toBeUndefined();
+	expect(editor.media.findImportedFile(new window.File(["thirteen bytes"], "take.wav", { lastModified: when }))).toBeUndefined();
+	expect(editor.media.findImportedFile(new window.File(["twelve bytes"], "take 2.wav", { lastModified: when }))).toBeUndefined();
+	// Without a modification time, only the very same file matches.
+	const undated = (name: string) => ({ name, size: 12, lastModified: 0 }) as File;
+	editor.media.setAssets({ assets: [{ ...asset, id: "undated", file: undated("a.wav") }] });
+	expect(editor.media.findImportedFile(undated("a.wav"))).toBeUndefined();
+});
+
+test("a pasted file already in Media is placed from there, and Undo leaves it in Media", async () => {
+	main();
+	start();
+	const existing = { id: "existing", name: "clip.mp4", type: "video", duration: 2, file: new dom.File(["test video"], "clip.mp4", { type: "video/mp4", lastModified: 1_700_000_000_000 }) } as unknown as MediaAsset;
+	editor.media.setAssets({ assets: [existing] });
+	const process = spyOn(mediaProcessing, "processMediaFile");
+	const save = spyOn(storageService, "saveMediaAsset").mockResolvedValue();
+	const inserted = Promise.withResolvers<void>();
+	const unsubscribe = editor.timeline.subscribe(() => {
+		if (tracks().main.elements.length) inserted.resolve();
+	});
+	cleanup.push(() => { unsubscribe(); process.mockRestore(); save.mockRestore(); });
+	function PasteMedia() {
+		usePasteMedia();
+		return null;
+	}
+	await act(async () => { root.render(<PasteMedia />); });
+	const transfer = new dom.DataTransfer();
+	// The same file chosen again: another File object with the same name, size and modification time.
+	transfer.items.add(new dom.File(["test video"], "clip.mp4", { type: "video/mp4", lastModified: 1_700_000_000_000 }));
+	dom.dispatchEvent(new dom.ClipboardEvent("paste", { clipboardData: transfer, cancelable: true }));
+	await inserted.promise;
+	expect(process).not.toHaveBeenCalled();
+	expect(save).not.toHaveBeenCalled();
+	expect(tracks().main.elements.map((element) => "mediaId" in element && element.mediaId)).toEqual(["existing"]);
+	await act(async () => editor.command.undo());
+	await editor.media.settleBinWrites("p");
+	expect(tracks().main.elements).toHaveLength(0);
+	expect(editor.media.getAssets()).toEqual([existing]);
+	expect(editor.command.canUndo()).toBe(false);
+});
+
+test("a dropped file already in Media is placed from there instead of imported again", async () => {
+	main(video("bg", 0, 10));
+	start();
+	const file = new window.File(["same bytes"], "dragged.mp4", { lastModified: 1_700_000_000_000 });
+	const existing = { id: "existing", name: "dragged.mp4", type: "video", file, duration: 2 } as MediaAsset;
+	const imports: string[] = [];
+	const config: DragDropConfig = {
+		zoomLevel: 1, getContainerEl: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0 }) }) as HTMLDivElement,
+		getHeaderEl: () => null, getTracksScrollEl: () => null, getActiveProjectFps: () => fps,
+		startMediaImport: () => editor.media.startImport(),
+		getSceneId: () => editor.scenes.getActiveSceneOrNull()?.id ?? null,
+		getSceneTracks: tracks,
+		getCurrentPlayheadTime: () => editor.playback.getCurrentTime(), getMediaAssets: () => [existing],
+		dragSource: editor.timeline.dragSource,
+		importMediaFile: async ({ file: imported }) => { imports.push(imported.name); return null; },
+		findImportedMedia: (dropped) => (dropped.name === existing.file.name && dropped.size === existing.file.size && dropped.lastModified === existing.file.lastModified ? existing : undefined),
+		executeCommand: (command) => { editor.command.execute({ command }); },
+		insertElement: (args) => editor.timeline.insertElement(args),
+		addClipEffect: (args) => editor.timeline.addClipEffect(args),
+	};
+	const controller = new DragDropController({ configRef: { current: config } });
+	cleanup.push(() => controller.destroy());
+	const again = new window.File(["same bytes"], "dragged.mp4", { lastModified: 1_700_000_000_000 });
+	const other = new window.File(["other"], "other.mp4", { lastModified: 1_700_000_000_000 });
+	controller.onDrop({ preventDefault() {}, clientX: 12 * pps, clientY: 30, dataTransfer: { files: [again, other], types: ["Files"] } } as unknown as ReactDragEvent);
+	await dom.happyDOM.waitUntilComplete();
+	await act(async () => {});
+	const { overlay, main: mainTrack, audio } = tracks();
+	const placed = [...overlay, mainTrack, ...audio].flatMap((track) => track.elements as readonly { mediaId?: string }[]).filter((element) => element.mediaId === "existing");
+	expect(placed).toHaveLength(1);
+	expect(imports).toEqual(["other.mp4"]);
+});
+
 test("undoing an unrelated project setting keeps an FPS change from a later import", async () => {
 	start();
 	await editor.project.updateSettings({ settings: { background: { type: "color", color: "#ffffff" } } });

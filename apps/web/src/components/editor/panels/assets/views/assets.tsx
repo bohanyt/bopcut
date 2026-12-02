@@ -109,15 +109,21 @@ export function MediaView() {
 				filesCount: files.length,
 				promise: async () => {
 					const assetNames: string[] = [];
+					const reusedNames: string[] = [];
 					for (const [index, file] of files.entries()) {
 						if (session.signal.aborted) break;
+						const existing = editor.media.findImportedFile(file);
+						if (existing) {
+							reusedNames.push(existing.name);
+							continue;
+						}
 						const result = await editor.media.importFile({ session, file });
 						if (session.signal.aborted) break;
 						setProgress(Math.round(((index + 1) / files.length) * 100));
 						if (!result) continue;
 						assetNames.push(result.name);
 					}
-					return { uploadedCount: assetNames.length, assetNames };
+					return { uploadedCount: assetNames.length, assetNames, reusedNames };
 				},
 			});
 		} catch (error) {

@@ -65,10 +65,13 @@ export function usePasteMedia() {
 						if (session.signal.aborted) return { uploadedCount: 0 };
 						const startTime = editor.playback.getCurrentTime();
 						const assetNames: string[] = [];
+						const reusedNames: string[] = [];
 
 						for (const file of files) {
 							if (session.signal.aborted) break;
-							const asset = await editor.media.importFile({ session, file, ratchetFps: false });
+							// A file already in Media is placed from there: no second copy, and Undo leaves it in Media.
+							const existing = editor.media.findImportedFile(file);
+							const asset = existing ?? await editor.media.importFile({ session, file, ratchetFps: false });
 							if (session.signal.aborted) break;
 							if (!asset || !editor.media.getAssets().some(({ id }) => id === asset.id)) continue;
 							const adjustFps = editor.project.getFpsEditRevision() === fpsEditRevision;
@@ -96,6 +99,11 @@ export function usePasteMedia() {
 								placement: { mode: "auto", trackType },
 								initializeFps: adjustFps,
 							});
+							if (existing) {
+								editor.command.execute({ command: insertCmd });
+								reusedNames.push(asset.name);
+								continue;
+							}
 							const addMedia = new AddMediaAssetCommand({
 								projectId: session.projectId, assetId: asset.id, ratchetFps: adjustFps,
 							});
@@ -103,7 +111,7 @@ export function usePasteMedia() {
 							assetNames.push(asset.name);
 						}
 
-						return { uploadedCount: assetNames.length, assetNames };
+						return { uploadedCount: assetNames.length, assetNames, reusedNames };
 					},
 				});
 			} catch (error) {

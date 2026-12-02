@@ -1229,6 +1229,8 @@ export const en = {
 	"media.uploadedOne": "1 media asset has been uploaded",
 	"media.uploadedMany": "{count} media assets have been uploaded",
 	"media.uploadedNone": "No media assets were uploaded",
+	"media.alreadyInBinNamed": "{name} is already in Media: the file there is used",
+	"media.alreadyInBinMany": "{count} files are already in Media: the files there are used",
 
 	"footer.tagline": "Edit video together with your AI, on your own computer.",
 	"footer.changelog": "Changelog",

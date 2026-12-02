@@ -54,6 +54,8 @@ export interface DragDropConfig {
 	getMediaAssets: () => MediaAsset[];
 	dragSource: TimelineDragSource;
 	importMediaFile: MediaManager["importFile"];
+	/** The asset already in Media for a dropped file, used instead of importing a second copy. */
+	findImportedMedia?: (file: File) => MediaAsset | undefined;
 	executeCommand: (command: Command) => void;
 	insertElement: (args: {
 		placement: { mode: "explicit"; trackId: string };
@@ -541,16 +543,18 @@ export class DragDropController {
 			filesCount: files.length,
 			promise: async () => {
 				const assetNames: string[] = [];
+				const reusedNames: string[] = [];
 
 				// Sequential on purpose: each iteration reads getSceneTracks()
 				// to decide placement (reuse empty main vs new track) and that
 				// decision depends on the effects of prior inserts.
 				for (const file of files) {
 					if (session.signal.aborted || this.config.getSceneId() !== sceneId) break;
-					const createdAsset = await this.config.importMediaFile({ session, file });
+					const existing = this.config.findImportedMedia?.(file);
+					const createdAsset = existing ?? await this.config.importMediaFile({ session, file });
 					if (session.signal.aborted) break;
 					const imported = createdAsset && this.config.getMediaAssets().some(({ id }) => id === createdAsset.id);
-					if (imported) assetNames.push(createdAsset.name);
+					if (imported) (existing ? reusedNames : assetNames).push(createdAsset.name);
 					if (this.config.getSceneId() !== sceneId) break;
 					if (!imported) continue;
 
@@ -615,7 +619,7 @@ export class DragDropController {
 				if (!session.signal.aborted && this.config.getSceneId() !== sceneId) {
 					toast.info(getBrowserTranslator()("media.dropSceneChanged"));
 				}
-				return { uploadedCount: assetNames.length, assetNames };
+				return { uploadedCount: assetNames.length, assetNames, reusedNames };
 			},
 		});
 	}

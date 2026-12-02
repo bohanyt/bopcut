@@ -4,6 +4,14 @@ import { toast } from "sonner";
 export interface MediaUploadToastResult {
 	uploadedCount: number;
 	assetNames?: string[];
+	/** Files that were already in Media: the existing assets were used instead of a second copy. */
+	reusedNames?: string[];
+}
+
+function reusedMessage(names: string[]): string {
+	return names.length === 1
+		? getBrowserTranslator()("media.alreadyInBinNamed", { name: names[0] })
+		: getBrowserTranslator()("media.alreadyInBinMany", { count: names.length });
 }
 
 function waitForNextPaint(): Promise<void> {
@@ -27,7 +35,8 @@ export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 		return run();
 	}, {
 		loading: filesCount === 1 ? getBrowserTranslator()("media.uploadOne") : getBrowserTranslator()("media.uploadMany"),
-		success: ({ uploadedCount, assetNames }) => {
+		success: ({ uploadedCount, assetNames, reusedNames }) => {
+			if (uploadedCount === 0 && reusedNames?.length) return reusedMessage(reusedNames);
 			if (uploadedCount === 1) {
 				const assetName = assetNames?.[0];
 				return assetName
@@ -44,5 +53,7 @@ export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 		error: () => filesCount === 1 ? getBrowserTranslator()("media.uploadOneFailed") : getBrowserTranslator()("media.uploadManyFailed"),
 	});
 
-	return toastPromise.unwrap();
+	const result = await toastPromise.unwrap();
+	if (result.uploadedCount > 0 && result.reusedNames?.length) toast.info(reusedMessage(result.reusedNames));
+	return result;
 }
