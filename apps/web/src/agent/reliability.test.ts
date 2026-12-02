@@ -11,6 +11,8 @@ const { EditorCore } = await import("@/core");
 const { applyDraft, agentReadiness } = await import("./bridge");
 const { storageService } = await import("@/services/storage/service");
 const { buildSceneSnapshot } = await import("./snapshot");
+const { computeAgentDraft } = await import("./draft");
+const { fieldsMapOf } = await import("./stale");
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
 const el = (type: string, id: string, start: number, duration: number, extra: Record<string, unknown> = {}) =>
@@ -377,6 +379,76 @@ describe("speed and masks on added clips", () => {
 		const cam = find(editor, "cam") as VideoElement;
 		expect(cam.masks?.map((mask) => [mask.type, (mask.params as { canvasLocked?: boolean }).canvasLocked, mask.params.inverted])).toEqual([["rectangle", true, false], ["ellipse", undefined, true]]);
 		expect((find(editor, "logo") as any).masks.map((mask: { type: string }) => mask.type)).toEqual(["heart"]);
+	});
+});
+
+describe("speed and masks on existing clips", () => {
+	const set = (editor: ReturnType<typeof setup>, op: Record<string, unknown>) =>
+		withAgentApi(() => applyDraft(draft([{ op: "set", ...op }])));
+	const timing = (e: TimelineElement | undefined) => [e?.startTime, e?.duration, e?.trimStart, e?.trimEnd].map((t) => (t ?? NaN) / TICKS_PER_SECOND);
+
+	test("a new speed keeps the clip's source span, so the clip gets longer or shorter; speed 1 removes it; each draft is one Undo", async () => {
+		const editor = setup();
+		const before = state(editor);
+		// clip-5 plays 0-2 s of its 10 s file at 8-10 s, the last clip on the main track.
+		expect((await set(editor, { match: { agentId: "clip-5" }, speed: 0.5, maintainPitch: true })).results[0]).toMatchObject({ ok: true });
+		expect((find(editor, "clip-5") as VideoElement).retime).toEqual({ rate: 0.5, maintainPitch: true });
+		expect(timing(find(editor, "clip-5"))).toEqual([8, 4, 0, 8]);
+		await set(editor, { match: { agentId: "clip-5" }, speed: 2 });
+		expect(timing(find(editor, "clip-5"))).toEqual([8, 1, 0, 8]);
+		await set(editor, { match: { agentId: "clip-5" }, speed: 1 });
+		expect(find(editor, "clip-5")).not.toHaveProperty("retime");
+		expect(timing(find(editor, "clip-5"))).toEqual([8, 2, 0, 8]);
+		editor.command.undo();
+		editor.command.undo();
+		editor.command.undo();
+		expect(state(editor)).toBe(before);
+	});
+
+	test("a clip that would grow into the next clip is refused; a duration on a sped-up clip is read in source time", async () => {
+		const editor = setup();
+		const before = state(editor);
+		const blocked = await set(editor, { match: { agentId: "clip-1" }, speed: 0.5 });
+		expect(blocked.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("at speed 0.5 clip-1 would overlap v2; make room first") });
+		expect(state(editor)).toBe(before);
+		// Speed and duration in one op: 1.5 s at 2x shows 3 s of the 10 s file.
+		await set(editor, { match: { agentId: "clip-5" }, speed: 2, duration: 1.5 });
+		expect(timing(find(editor, "clip-5"))).toEqual([8, 1.5, 0, 7]);
+		// A later duration keeps the speed: 2.5 s at 2x shows 5 s.
+		await set(editor, { match: { agentId: "clip-5" }, duration: 2.5 });
+		expect(timing(find(editor, "clip-5"))).toEqual([8, 2.5, 0, 5]);
+	});
+
+	test("masks replace the clip's masks and [] removes them; speed is only for video and audio", async () => {
+		const editor = setup();
+		await set(editor, { match: { agentId: "clip-3" }, masks: [{ type: "rectangle", params: { width: 0.5 } }, { type: "ellipse" }] });
+		expect((find(editor, "clip-3") as VideoElement).masks?.map((mask) => mask.type)).toEqual(["rectangle", "ellipse"]);
+		await set(editor, { match: { agentId: "clip-3" }, masks: [{ type: "star" }] });
+		expect((find(editor, "clip-3") as VideoElement).masks?.map((mask) => mask.type)).toEqual(["star"]);
+		await set(editor, { match: { agentId: "clip-3" }, masks: [] });
+		expect(find(editor, "clip-3")).not.toHaveProperty("masks");
+		const graphic = await set(editor, { match: { agentId: "box" }, speed: 2 });
+		expect(graphic.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("speed is for video and audio clips") });
+		const typo = await set(editor, { match: { agentId: "clip-3" }, masks: [{ type: "rectangle", params: { size: 1 } }] });
+		expect(typo.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("rectangle has no param size") });
+	});
+
+	test("with basedOn, a speed or masks the person changed since the snapshot make the op stale; under keep their speed stays", () => {
+		const read = timeline();
+		const changed = (patch: Record<string, unknown>) => timeline().map((scene) => ({ ...scene, tracks: { ...scene.tracks, main: { ...scene.tracks.main,
+			elements: scene.tracks.main.elements.map((element) => (element.agentId === "clip-5" ? { ...element, ...patch } : element)) } } })) as TScene[];
+		const run = (scenes: TScene[], op: Record<string, unknown>, onConflict?: "keep") => computeAgentDraft({
+			scenes, rootSceneId: "main", ops: [{ op: "set", match: { agentId: "clip-5" }, ...op }] as never, mediaFor: () => undefined,
+			canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, base: fieldsMapOf(read), onConflict,
+		}).results[0];
+		const faster = changed({ retime: { rate: 1.5 }, duration: T(4 / 3) });
+		expect(run(faster, { speed: 2 })).toMatchObject({ ok: false, stale: true, fields: ["retime"], current: { retime: { rate: 1.5 } } });
+		const masked = changed({ masks: [{ id: "k", type: "ellipse", params: {} }] });
+		expect(run(masked, { masks: [] })).toMatchObject({ ok: false, stale: true, fields: ["masks"] });
+		expect(run(masked, { masks: [] }, "keep")).toMatchObject({ ok: false, stale: true, fields: ["masks"] });
+		// The person's own speed (a human field) stays under keep and is reported as kept.
+		const owned = changed({ retime: { rate: 1.5 }, duration: T(4 / 3), humanFields: ["retime"] });
+		expect(run(owned, { speed: 2, params: { opacity: 0.5 } }, "keep")).toMatchObject({ ok: true, kept: ["retime"] });
 	});
 });
 
