@@ -22,6 +22,14 @@ function waitForNextPaint(): Promise<void> {
 	});
 }
 
+/** What the finished toast says; null when nothing was added or reused (each failure already showed its own error). */
+function doneMessage({ uploadedCount, assetNames, reusedNames }: MediaUploadToastResult): string | null {
+	const t = getBrowserTranslator();
+	if (uploadedCount === 1) return assetNames?.[0] ? t("media.uploadedNamed", { name: assetNames[0] }) : t("media.uploadedOne");
+	if (uploadedCount > 1) return t("media.uploadedMany", { count: uploadedCount });
+	return reusedNames?.length ? reusedMessage(reusedNames) : null;
+}
+
 export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 	filesCount,
 	promise,
@@ -30,30 +38,19 @@ export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 	promise: Promise<T> | (() => Promise<T>);
 }) {
 	const run = typeof promise === "function" ? promise : () => promise;
-	const toastPromise = toast.promise(async () => {
+	const t = getBrowserTranslator();
+	const id = toast.loading(filesCount === 1 ? t("media.uploadOne") : t("media.uploadMany"));
+	let result: T;
+	try {
 		await waitForNextPaint();
-		return run();
-	}, {
-		loading: filesCount === 1 ? getBrowserTranslator()("media.uploadOne") : getBrowserTranslator()("media.uploadMany"),
-		success: ({ uploadedCount, assetNames, reusedNames }) => {
-			if (uploadedCount === 0 && reusedNames?.length) return reusedMessage(reusedNames);
-			if (uploadedCount === 1) {
-				const assetName = assetNames?.[0];
-				return assetName
-					? getBrowserTranslator()("media.uploadedNamed", { name: assetName })
-					: getBrowserTranslator()("media.uploadedOne");
-			}
-
-			if (uploadedCount > 1) {
-				return getBrowserTranslator()("media.uploadedMany", { count: uploadedCount });
-			}
-
-			return getBrowserTranslator()("media.uploadedNone");
-		},
-		error: () => filesCount === 1 ? getBrowserTranslator()("media.uploadOneFailed") : getBrowserTranslator()("media.uploadManyFailed"),
-	});
-
-	const result = await toastPromise.unwrap();
+		result = await run();
+	} catch (error) {
+		toast.error(filesCount === 1 ? t("media.uploadOneFailed") : t("media.uploadManyFailed"), { id });
+		throw error;
+	}
+	const message = doneMessage(result);
+	if (message) toast.success(message, { id });
+	else toast.dismiss(id);
 	if (result.uploadedCount > 0 && result.reusedNames?.length) toast.info(reusedMessage(result.reusedNames));
 	return result;
 }
