@@ -2,7 +2,9 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ParamValues } from "@/params";
 import { model3dState, type Model3dState } from "./state";
-import { GraphicsDeviceError } from "@/services/renderer/device-lifecycle";
+import {
+	ModelGraphicsError, isModelContextLost, modelGraphicsGeneration, onModelGraphicsRetry, setModelContextLost,
+} from "./graphics";
 import { applyShading, releaseShading } from "./flat-light";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
@@ -28,30 +30,10 @@ export type PreparedModel = {
 type CachedModel = { file: File; promise: Promise<PreparedModel>; model?: PreparedModel };
 const models = new Map<string, CachedModel>();
 let renderer: THREE.WebGLRenderer | undefined;
-let contextLost = false;
-let generation = 0;
-const graphicsListeners = new Set<() => void>();
 
-export class ModelGraphicsError extends GraphicsDeviceError {
-	constructor(message: string, options?: ErrorOptions) {
-		super("graphicsModel", message, options);
-	}
-}
-
-export const modelGraphics = {
-	getSnapshot: () => contextLost,
-	subscribe(listener: () => void) {
-		graphicsListeners.add(listener);
-		return () => { graphicsListeners.delete(listener); };
-	},
-};
-
-function setContextLost(lost: boolean) {
-	if (contextLost === lost) return;
-	contextLost = lost;
-	if (lost) generation++;
-	for (const listener of graphicsListeners) listener();
-}
+// The graphics state lives in graphics.ts, which the editor loads without three.js.
+export { ModelGraphicsError, fileRenderSize, modelGraphics, retryModelGraphics } from "./graphics";
+const setContextLost = setModelContextLost;
 
 function disposeModel({ root: model }: PreparedModel): void {
 	const geometries = new Set<THREE.BufferGeometry>();
@@ -91,17 +73,15 @@ function retireModels() {
 	models.clear();
 }
 
-export function retryModelGraphics(): void {
-	if (!contextLost) return;
+onModelGraphicsRetry(() => {
 	retireModels();
 	renderer?.dispose();
 	renderer = undefined;
-	setContextLost(false);
-}
+});
 
 function checkModelContext(renderer?: THREE.WebGLRenderer) {
 	if (renderer?.getContext().isContextLost()) setContextLost(true);
-	if (contextLost) {
+	if (isModelContextLost()) {
 		throw new ModelGraphicsError("The 3D model graphics context was lost. Try again after it is restored.");
 	}
 }
@@ -199,12 +179,6 @@ export function poseModel(model: PreparedModel, state: Model3dState, time = 0): 
 	return model.fit;
 }
 
-/** The size a model renders at, as stored: the canvas's shape, its longest side at most `max`. */
-export function fileRenderSize(canvasWidth: number, canvasHeight: number, max: number): { width: number; height: number } {
-	const fit = Math.min(1, max / Math.max(canvasWidth, canvasHeight, 1));
-	return { width: Math.max(1, Math.round(canvasWidth * fit)), height: Math.max(1, Math.round(canvasHeight * fit)) };
-}
-
 async function loadModel(id: string, file: File): Promise<PreparedModel> {
 	const cached = models.get(id);
 	if (cached?.file === file) return cached.promise;
@@ -239,10 +213,10 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 }): Promise<OffscreenCanvas> {
 	signal?.throwIfAborted();
 	checkModelContext(renderer);
-	const startedIn = generation;
+	const startedIn = modelGraphicsGeneration();
 	const model = await loadModel(id, file);
 	signal?.throwIfAborted();
-	if (generation !== startedIn) throw new ModelGraphicsError("3D graphics changed during rendering. Try again.");
+	if (modelGraphicsGeneration() !== startedIn) throw new ModelGraphicsError("3D graphics changed during rendering. Try again.");
 	const state = model3dState(params);
 	if (!renderer) {
 		try {

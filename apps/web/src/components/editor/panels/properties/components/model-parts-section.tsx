@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useI18n } from "@/i18n/provider";
 import type { MediaAsset } from "@/media/types";
-import { modelPartNames } from "@/model3d/render";
+import { loadModelTools } from "@/model3d/graphics";
 import { PART_CHANNELS, parsePartKey, partParamDefinition } from "@/model3d/parts";
 import type { ImageElement } from "@/timeline";
 import { ElementParamField } from "./element-params-tab";
@@ -31,7 +31,7 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 	useEffect(() => {
 		let live = true;
 		setNames(null);
-		modelPartNames(mediaAsset.id, mediaAsset.file).then(
+		loadModelTools().then(({ modelPartNames }) => modelPartNames(mediaAsset.id, mediaAsset.file)).then(
 			(found) => { if (live) setNames(found); },
 			() => { if (live) setNames([]); },
 		);
