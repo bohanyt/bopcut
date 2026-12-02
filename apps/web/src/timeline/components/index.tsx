@@ -22,7 +22,6 @@ import {
 	ContextMenu,
 	ContextMenuContent,
 	ContextMenuItem,
-	ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { useTimelineZoom } from "@/timeline/hooks/use-timeline-zoom";
 import {
@@ -38,6 +37,7 @@ import { type MediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import { requestAgentCheck, timeAtClientX } from "@/timeline/bookmarks/agent-check";
 import type { DropTarget } from "@/timeline";
 import { TimelineTrackContent } from "./timeline-track";
+import { TrackRowMenuTrigger } from "./track-row-menu";
 import { TimelinePlayhead } from "./timeline-playhead";
 import { SelectionBox } from "@/selection/selection-box";
 import { useBoxSelect } from "@/selection/hooks/use-box-select";
@@ -889,7 +889,7 @@ function TimelineTrackRows({
 		<div {...keyboard.bindings}>
 			{tracks.map((track, index) => (
 				<ContextMenu key={track.id}>
-					<ContextMenuTrigger asChild>
+					<TrackRowMenuTrigger>
 						<div
 							data-timeline-track-id={track.id}
 							onContextMenu={(event) => {
@@ -937,7 +937,7 @@ function TimelineTrackRows({
 								}
 							/>
 						</div>
-					</ContextMenuTrigger>
+					</TrackRowMenuTrigger>
 					<ContextMenuContent
 						className="w-48"
 						onCloseAutoFocus={(event) => {
