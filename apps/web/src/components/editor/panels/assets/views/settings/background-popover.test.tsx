@@ -1,64 +1,35 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
-import { act, useLayoutEffect, useRef, type ReactNode } from "react";
+import { act, useLayoutEffect, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
 import { LocaleProvider } from "@/i18n/provider";
-import { BackgroundContent, useBackgroundColorPreview } from "./background";
-import { startColorDrag } from "@/components/ui/color-drag";
-import { useEditor } from "@/editor/use-editor";
+import { BackgroundContent } from "./background";
 import { EditorCore } from "@/core";
 import { cancelInteraction } from "@/editor/cancel-interaction";
 import { effectPreviewService } from "@/services/renderer/effect-preview";
 import type { TBackground } from "@/project/types";
 import { ZERO_MEDIA_TIME } from "@/wasm";
-import { appendAlpha, hexToHsv, hsvToHex, parseHexAlpha } from "@/utils/color";
 
-function BackgroundColorDragSurface({
-	color,
-	onTarget,
-}: {
-	color: string;
-	onTarget: (target: HTMLButtonElement) => void;
-}) {
-	const ref = useRef<HTMLButtonElement>(null);
-	const { timeline } = useEditor();
-	const { previewColor, commitColor, readDragBaseline } = useBackgroundColorPreview();
-	useLayoutEffect(() => {
-		if (ref.current) onTarget(ref.current);
-	}, [onTarget]);
-	return (
-		<button
-			ref={ref}
-			type="button"
-			onPointerDown={(event) => {
-				if (event.button !== 0 || !event.isPrimary) return;
-				event.preventDefault();
-				const target = event.currentTarget;
-				const hex = color.replace(/^#/, "");
-				const { rgb, alpha } = parseHexAlpha({ hex });
-				const [hue] = hexToHsv({ hex: rgb });
-				startColorDrag({
-					target,
-					startEvent: event,
-					beginGesture: timeline.beginPreviewGesture,
-					readBaseline: () => readDragBaseline(color),
-					createColorReader: () => ({ clientX, clientY }) => {
-						const rect = target.getBoundingClientRect();
-						const x = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-						const y = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
-						return appendAlpha({
-							rgbHex: hsvToHex({ h: hue, s: x, v: 1 - y }),
-							alpha,
-						});
-					},
-					onPreview: previewColor,
-					onCommit: commitColor,
-					onEnd: () => {},
-				});
-			}}
-		/>
-	);
-}
+// Radix chooses its layout effect when it is first loaded, and test files load without a document, so
+// the popover would never mount its content. React's own effect stands in while this file runs, in the
+// copies the popover's portal and presence load.
+const radixPopover = Bun.resolveSync("@radix-ui/react-popover", Bun.resolveSync("radix-ui", import.meta.dir));
+const radixLayoutEffects = [
+	...new Set(
+		["@radix-ui/react-portal", "@radix-ui/react-presence"].map((name) =>
+			Bun.resolveSync("@radix-ui/react-use-layout-effect", Bun.resolveSync(name, radixPopover)),
+		),
+	),
+];
+const radixLayoutEffectExports = await Promise.all(
+	radixLayoutEffects.map(async (path) => ({ ...(await import(path)) })),
+);
+for (const path of radixLayoutEffects) mock.module(path, () => ({ useLayoutEffect }));
+afterAll(() => {
+	radixLayoutEffects.forEach((path, index) => {
+		mock.module(path, () => radixLayoutEffectExports[index]);
+	});
+});
 
 let dom: Window;
 let root: Root;
@@ -72,6 +43,11 @@ beforeEach(async () => {
 		Node: dom.Node,
 		HTMLElement: dom.HTMLElement,
 		HTMLInputElement: dom.HTMLInputElement,
+		DOMRect: dom.DOMRect,
+		DocumentFragment: dom.DocumentFragment,
+		Event: dom.Event,
+		CustomEvent: dom.CustomEvent,
+		MutationObserver: dom.MutationObserver,
 		getComputedStyle: dom.getComputedStyle.bind(dom),
 		requestAnimationFrame: dom.requestAnimationFrame.bind(dom),
 		ResizeObserver: dom.ResizeObserver,
@@ -141,7 +117,7 @@ function setupProject(background: TBackground) {
 	return editor;
 }
 
-function mockPickerRect(target: HTMLButtonElement) {
+function mockPickerRect(target: Element) {
 	spyOn(target, "getBoundingClientRect").mockReturnValue({
 		left: 0,
 		top: 0,
@@ -156,7 +132,7 @@ function mockPickerRect(target: HTMLButtonElement) {
 }
 
 function pointer(
-	target: HTMLButtonElement,
+	target: EventTarget,
 	type: string,
 	clientX: number,
 	clientY: number,
@@ -167,6 +143,7 @@ function pointer(
 			cancelable: true,
 			pointerId: 1,
 			isPrimary: true,
+			pointerType: "mouse",
 			button: 0,
 			buttons: type === "pointerup" ? 0 : 1,
 			clientX,
@@ -175,7 +152,9 @@ function pointer(
 	);
 }
 
-test("custom background color drag previews without history and commits once on release", () => {
+const BLUR = { type: "blur", blurIntensity: 8 } as const;
+
+function stubPreviews() {
 	const preview = spyOn(effectPreviewService, "renderPreview").mockImplementation(() => {});
 	const ready = spyOn(effectPreviewService, "onPreviewImageReady").mockImplementation(
 		({ callback }) => {
@@ -183,82 +162,100 @@ test("custom background color drag previews without history and commits once on 
 			return () => {};
 		},
 	);
-	const original = { type: "color", color: "#336699" } as const;
-	const editor = setupProject(original);
-	let dragTarget: HTMLButtonElement | null = null;
+	return () => {
+		preview.mockRestore();
+		ready.mockRestore();
+	};
+}
+
+/** Opens the custom color popover of the production background panel. */
+async function openCustomColorPopover() {
+	render(<BackgroundContent />);
+	const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="Pick a custom background color"]');
+	if (!trigger) throw new Error("Expected the custom background button");
+	act(() => trigger.click());
+	// The popover listens for outside presses one task after it opens.
+	await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+	const dialog = document.querySelector('[role="dialog"]');
+	if (!dialog) throw new Error("Expected the custom background popover");
+	const saturation = dialog.querySelector("button.touch-none");
+	const input = dialog.querySelector<HTMLInputElement>('input[type="text"]');
+	if (!saturation || !input) throw new Error("Expected the color area and the color input");
+	mockPickerRect(saturation);
+	return { saturation, input };
+}
+
+function typeInto(input: HTMLInputElement, value: string) {
+	const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+	setValue.call(input, value);
+	input.dispatchEvent(new window.Event("input", { bubbles: true }));
+}
+
+test("a color drag in the background popover replaces a blur background with one Undo step", async () => {
+	const restorePreviews = stubPreviews();
+	const editor = setupProject(BLUR);
+	const getBackground = () => editor.project.getActive()!.settings.background;
 	try {
-		render(
-			<>
-				<BackgroundContent />
-				<BackgroundColorDragSurface
-					color={original.color}
-					onTarget={(target) => {
-						dragTarget = target;
-					}}
-				/>
-			</>,
-		);
-		act(() => {});
-		const target = dragTarget;
-		if (!target) throw new Error("Expected the background color drag surface");
-		mockPickerRect(target);
-		const getBackground = () => editor.project.getActive()!.settings.background;
+		const { saturation } = await openCustomColorPopover();
 
 		act(() => {
-			pointer(target, "pointerdown", 100, 100);
-			pointer(target, "pointermove", 160, 40);
-			pointer(target, "pointermove", 180, 30);
+			pointer(saturation, "pointerdown", 100, 100);
+			pointer(saturation, "pointermove", 160, 40);
+			pointer(saturation, "pointermove", 180, 30);
 		});
 		const previewed = getBackground();
 		expect(previewed).toEqual({ type: "color", color: expect.stringMatching(/^#[0-9a-f]{6}$/i) });
-		expect(previewed).not.toEqual(original);
 		expect(editor.command.canUndo()).toBe(false);
 
-		act(() => pointer(target, "pointerup", 180, 30));
-		expect(getBackground().type).toBe("color");
+		act(() => pointer(saturation, "pointerup", 180, 30));
+		const committed = getBackground();
+		expect(committed).toEqual(previewed);
 		expect(editor.command.canUndo()).toBe(true);
+		expect(document.querySelector('[role="dialog"]')).not.toBeNull();
 
 		act(() => editor.command.undo());
-		expect(getBackground()).toEqual(original);
+		expect(getBackground()).toEqual(BLUR);
 		expect(editor.command.canUndo()).toBe(false);
+
+		act(() => editor.command.redo());
+		expect(getBackground()).toEqual(committed);
 	} finally {
-		preview.mockRestore();
-		ready.mockRestore();
+		restorePreviews();
 	}
 });
 
-test("canceling a custom background color drag restores the color without history", () => {
-	const preview = spyOn(effectPreviewService, "renderPreview").mockImplementation(() => {});
-	const ready = spyOn(effectPreviewService, "onPreviewImageReady").mockImplementation(
-		({ callback }) => {
-			callback();
-			return () => {};
-		},
-	);
-	const original = { type: "color", color: "#224466" } as const;
-	const editor = setupProject(original);
-	let dragTarget: HTMLButtonElement | null = null;
+test("a canceled pointer in the background popover puts the blur back without history", async () => {
+	const restorePreviews = stubPreviews();
+	const editor = setupProject(BLUR);
+	const getBackground = () => editor.project.getActive()!.settings.background;
 	try {
-		render(
-			<>
-				<BackgroundContent />
-				<BackgroundColorDragSurface
-					color={original.color}
-					onTarget={(target) => {
-						dragTarget = target;
-					}}
-				/>
-			</>,
-		);
-		act(() => {});
-		const target = dragTarget;
-		if (!target) throw new Error("Expected the background color drag surface");
-		mockPickerRect(target);
-		const getBackground = () => editor.project.getActive()!.settings.background;
+		const { saturation } = await openCustomColorPopover();
 
 		act(() => {
-			pointer(target, "pointerdown", 100, 100);
-			pointer(target, "pointermove", 160, 40);
+			pointer(saturation, "pointerdown", 100, 100);
+			pointer(saturation, "pointermove", 160, 40);
+		});
+		expect(getBackground().type).toBe("color");
+
+		act(() => pointer(saturation, "pointercancel", 160, 40));
+		expect(getBackground()).toEqual(BLUR);
+		expect(editor.command.canUndo()).toBe(false);
+	} finally {
+		restorePreviews();
+	}
+});
+
+test("canceling a background color drag restores the color without history", async () => {
+	const restorePreviews = stubPreviews();
+	const original = { type: "color", color: "#224466" } as const;
+	const editor = setupProject(original);
+	const getBackground = () => editor.project.getActive()!.settings.background;
+	try {
+		const { saturation } = await openCustomColorPopover();
+
+		act(() => {
+			pointer(saturation, "pointerdown", 100, 100);
+			pointer(saturation, "pointermove", 160, 40);
 		});
 		expect(getBackground()).not.toEqual(original);
 		expect(editor.command.canUndo()).toBe(false);
@@ -269,7 +266,35 @@ test("canceling a custom background color drag restores the color without histor
 		expect(getBackground()).toEqual(original);
 		expect(editor.command.canUndo()).toBe(false);
 	} finally {
-		preview.mockRestore();
-		ready.mockRestore();
+		restorePreviews();
+	}
+});
+
+test("pressing outside the focused color input commits the typed color once and closes the popover", async () => {
+	const restorePreviews = stubPreviews();
+	const editor = setupProject(BLUR);
+	const getBackground = () => editor.project.getActive()!.settings.background;
+	try {
+		const { input } = await openCustomColorPopover();
+
+		act(() => {
+			input.focus();
+			typeInto(input, "12AB34");
+		});
+		expect(document.activeElement).toBe(input);
+		expect(getBackground()).toEqual(BLUR);
+
+		act(() => pointer(document.body, "pointerdown", 900, 900));
+		expect(getBackground()).toEqual({ type: "color", color: "#12AB34" });
+		expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+		act(() => editor.command.undo());
+		expect(getBackground()).toEqual(BLUR);
+		expect(editor.command.canUndo()).toBe(false);
+
+		act(() => editor.command.redo());
+		expect(getBackground()).toEqual({ type: "color", color: "#12AB34" });
+	} finally {
+		restorePreviews();
 	}
 });
