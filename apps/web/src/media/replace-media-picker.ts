@@ -39,7 +39,7 @@ export async function replaceMediaWithFile({ editor, fromId, clips, file }: {
 	const loading = toast.loading(t("media.replacing"));
 	try {
 		// A file already in Media is used from there: no second copy, and it stays in Media whatever happens.
-		const existing = editor.media.findImportedFile(file);
+		const existing = editor.media.reuseImportedFile({ session, file });
 		const imported = existing ?? await editor.media.importFile({ session, file, ratchetFps: false });
 		if (!imported || session.signal.aborted || !editor.media.getAssets().some(({ id }) => id === imported.id)) {
 			toast.dismiss(loading);

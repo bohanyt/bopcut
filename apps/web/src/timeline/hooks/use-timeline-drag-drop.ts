@@ -37,7 +37,7 @@ export function useTimelineDragDrop({
 		getMediaAssets: () => editor.media.getAssets(),
 		dragSource: editor.timeline.dragSource,
 		importMediaFile: (args) => editor.media.importFile(args),
-		findImportedMedia: (file) => editor.media.findImportedFile(file),
+		findImportedMedia: (file, session) => editor.media.reuseImportedFile({ session, file }),
 		executeCommand: (command) => editor.command.execute({ command }),
 		insertElement: (args) => editor.timeline.insertElement(args),
 		addClipEffect: (args) => editor.timeline.addClipEffect(args),

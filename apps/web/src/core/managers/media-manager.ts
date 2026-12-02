@@ -214,6 +214,21 @@ export class MediaManager {
 	}
 
 	/**
+	 * The asset already in Media for a file the person imports again (see findImportedFile). Media a
+	 * draft stored stays staged until a saved timeline uses it, and would leave Media on the next
+	 * reopen; importing it is the person keeping it, so it is promoted (in the background: nothing
+	 * waits for that write).
+	 */
+	reuseImportedFile({ session, file }: { session: MediaImportSession; file: File }): MediaAsset | undefined {
+		const existing = this.findImportedFile(file);
+		if (existing) {
+			void storageService.promoteMediaAssets({ projectId: session.projectId, ids: [existing.id] })
+				.catch((error) => console.warn("Media imported again may leave Media on the next reopen:", error));
+		}
+		return existing;
+	}
+
+	/**
 	 * Imports `files` into Media in their order: each is saved and added before the next, while the next
 	 * few are already read (probes and thumbnails, most of an import's time). A file already in Media is
 	 * not imported again. `onFile` reports each file: the asset it added or reused, or null on failure.
@@ -232,7 +247,7 @@ export class MediaManager {
 			for (const [index, file] of files.entries()) {
 				if (!this.isCurrentImport(session)) break;
 				for (let next = index; next < Math.min(files.length, index + 1 + IMPORT_READ_AHEAD); next++) read(next);
-				const existing = this.findImportedFile(file);
+				const existing = this.reuseImportedFile({ session, file });
 				if (existing) {
 					onFile?.({ index, asset: existing, reused: true });
 					continue;

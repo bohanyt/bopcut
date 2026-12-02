@@ -420,6 +420,27 @@ describe("a file named again in a later draft", () => {
 		expect(byAgent("third")?.mediaId).toBe(backend.state.saved[1]);
 	});
 
+	test("the person importing a draft's still-staged file keeps it: it is promoted, not stored again", async () => {
+		const editor = setup();
+		const backend = filesWithTimes(fakeBackend(), new Map([["shots/logo.png", 1_700_000_000_000]]));
+		restore = backend.restore;
+		// Saving is off (setup): the draft's import stays staged on disk.
+		await applyDraft(draft([{ op: "add", track: { name: "Logos" }, element: image("shots/logo.png", "first") }]));
+		const [imported] = backend.state.saved;
+		expect(backend.state.promoted).toEqual([]);
+		const session = editor.media.startImport();
+		if (!session) throw new Error("Expected an import session");
+		const results: { asset: MediaAsset | null; reused: boolean }[] = [];
+		await editor.media.importFiles({
+			session, files: [new File(["png"], "logo.png", { type: "image/png", lastModified: 1_700_000_000_000 })],
+			onFile: ({ asset, reused }) => results.push({ asset, reused }),
+		});
+		expect(results).toEqual([{ asset: expect.objectContaining({ id: imported }), reused: true }]);
+		expect(backend.state.saved).toEqual([imported]);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(backend.state.promoted).toEqual([imported]);
+	});
+
 	test("imports the file again when the draft gives it other words", async () => {
 		const editor = setup();
 		const backend = filesWithTimes(fakeBackend(), new Map());
