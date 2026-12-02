@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ParamValues } from "@/params";
 import { model3dState, type Model3dState } from "./state";
+import { MODEL_EXTERNAL } from "./check-file";
 import {
 	ModelGraphicsError, isModelContextLost, modelGraphicsGeneration, onModelGraphicsRetry, setModelContextLost,
 } from "./graphics";
@@ -188,7 +189,7 @@ async function loadModel(id: string, file: File): Promise<PreparedModel> {
 		if (/\.gltf$/i.test(file.name)) {
 			const json = JSON.parse(new TextDecoder().decode(data));
 			for (const resource of [...(json.buffers ?? []), ...(json.images ?? [])]) {
-				if (resource.uri && !resource.uri.startsWith("data:")) throw new Error("glTF resources must be embedded; use GLB or a self-contained glTF");
+				if (resource.uri && !resource.uri.startsWith("data:")) throw new Error(MODEL_EXTERNAL);
 			}
 		}
 			const gltf = await new GLTFLoader().parseAsync(data, "");
