@@ -132,22 +132,32 @@ function assertRippleFits(before: SceneTracks, after: SceneTracks): void {
 
 /** Identify newly invalid audio wrappers using the same predicate as final scene relocation. */
 function protectedCompoundRelocation(before: TScene[], after: TScene[]): ElementHit | undefined {
+	return relocatedCompounds(before, after).find(({ element }) => element.agentId && element.humanFields?.includes("track"));
+}
+
+/**
+ * Compound clips on an audio track that hold pictures after an edit and did not before it: the draft's
+ * end moves them to a video track (relocateVisualCompounds).
+ */
+function relocatedCompounds(before: TScene[], after: TScene[]): ElementHit[] {
 	const previousVisuals = new Map<string, boolean>();
 	const currentVisuals = new Map<string, boolean>();
+	const hits: ElementHit[] = [];
 	for (const { id: sceneId, tracks } of after) {
 		for (const track of tracks.audio) {
 			for (const [index, element] of track.elements.entries()) {
-				if (!isCompoundElement(element) || !element.agentId || !element.humanFields?.includes("track")) continue;
+				if (!isCompoundElement(element)) continue;
 				if (!sceneHasVisualContent({ scenes: after, sceneId: element.sceneId, cache: currentVisuals })) continue;
 				const old = before.find((scene) => scene.id === sceneId)?.tracks.audio
 					.flatMap((lane) => lane.elements).find((clip) => clip.id === element.id);
 				// An earlier op with the legacy policy may already have caused this relocation.
 				if (old && isCompoundElement(old) &&
 					sceneHasVisualContent({ scenes: before, sceneId: old.sceneId, cache: previousVisuals })) continue;
-				return { sceneId, track, index, element };
+				hits.push({ sceneId, track, index, element });
 			}
 		}
 	}
+	return hits;
 }
 
 /** Property paths (and values) one `set` keyframe writes: `scale` = both axes, relative to the element's own scale. */
@@ -764,6 +774,13 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			if ((op as { force?: unknown })?.force !== true) {
 				const banned = bannedPlacement(saved.list, touched.slice(saved.touched));
 				if (banned) throw new Error(banned);
+			}
+			// Pictures added into an audio compound move it to a video track: not one the user moved to another
+			// track (or whose track they changed) since basedOn, which would lose that choice.
+			if (list !== saved.list && base) {
+				for (const hit of relocatedCompounds(saved.list, list)) {
+					assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: ["track"], scenes: list });
+				}
 			}
 			if (list !== saved.list && operation.keep) {
 				const relocation = protectedCompoundRelocation(saved.list, list);

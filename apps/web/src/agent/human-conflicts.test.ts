@@ -753,6 +753,29 @@ test("keep refuses a child edit that would relocate its protected audio wrapper"
 	expect(legacy.scenes[0].tracks.overlay.some((track) => track.elements.some((clip) => clip.agentId === "wrapper"))).toBe(true);
 });
 
+test("pictures added into an audio wrapper the user moved since basedOn are refused (its track would be lost)", () => {
+	const media = { mediaFor: () => ({ id: "voice", type: "audio" as const, duration: 12 }) };
+	const built = run(scenes, [{
+		op: "compound", agent_id: "wrapper", name: "Wrapper", start: 12,
+		track: { name: "Audio only", type: "audio" },
+		elements: [{ agent_id: "child", name: "Voice", mediaId: "voice", start: 0, duration: 2, track: { name: "Audio" } }],
+	}], undefined, undefined, media);
+	const snapshot = built.scenes;
+	const root = snapshot[0];
+	const [lane, ...rest] = root.tracks.audio;
+	// After the snapshot the user moved the wrapper down to a new audio track of its own.
+	const picked = { ...lane, id: "user-lane", name: "Picked", elements: lane.elements };
+	const moved = [{ ...root, tracks: { ...root.tracks, audio: [{ ...lane, elements: [] }, ...rest, picked] } }, ...snapshot.slice(1)];
+	const replace: DraftOp = { op: "replace", match: { agentId: "child" }, element: { text: "Visual" } };
+	const refused = run(moved, [replace], undefined, fieldsMapOf(snapshot), media);
+	expect(refused.results[0]).toMatchObject({ ok: false, stale: true, fields: ["track"], current: { trackId: "user-lane" } });
+	expect(find(refused.scenes, "child")?.type).toBe("audio");
+	// Not moved since the snapshot: the wrapper gets its picture and goes to a video track as before.
+	const applied = run(snapshot, [replace], undefined, fieldsMapOf(snapshot), media);
+	expect(applied.results[0].ok).toBe(true);
+	expect(applied.scenes[0].tracks.overlay.some((track) => track.elements.some((clip) => clip.agentId === "wrapper"))).toBe(true);
+});
+
 test("caption words are checked against the kept duration for set and replace", () => {
 	const input = titles({ ...a, humanFields: ["duration"] });
 	const match = { agentId: "phrase" };
