@@ -7,8 +7,17 @@ import { DraggableItem } from "@/components/editor/panels/assets/draggable-item"
 import { effectsRegistry, EFFECT_TARGET_ELEMENT_TYPES } from "@/effects";
 import { effectPreviewService } from "@/services/renderer/effect-preview";
 import { useEditor } from "@/editor/use-editor";
-import { buildEffectElement } from "@/timeline/element-utils";
+import { buildEffectElement, isVisualElement } from "@/timeline/element-utils";
 import type { EffectDefinition } from "@/effects/types";
+import type { EditorCore } from "@/core";
+
+/** Selected clips that can take a clip effect. */
+function clipEffectTargets({ editor }: { editor: EditorCore }) {
+	return editor.timeline
+		.getElementsWithTracks({ elements: editor.selection.getSelectedElements() })
+		.filter(({ element }) => isVisualElement(element))
+		.map(({ track, element }) => ({ trackId: track.id, elementId: element.id }));
+}
 
 export function EffectsView() {
 	const { t } = useI18n();
@@ -59,7 +68,15 @@ function EffectItem({ effect }: { effect: EffectDefinition }) {
 	const { t } = useI18n();
 	const editor = useEditor();
 
+	const selectedClips = useEditor((e) => clipEffectTargets({ editor: e }).length);
+
 	const handleAddToTimeline = useCallback(() => {
+		// With clips selected the effect goes on them, as when it is dropped onto a clip.
+		const targets = clipEffectTargets({ editor });
+		if (targets.length > 0) {
+			editor.timeline.addClipEffects({ elements: targets, effectType: effect.type });
+			return;
+		}
 		const currentTime = editor.playback.getCurrentTime();
 		const element = buildEffectElement({
 			effectType: effect.type,
@@ -86,6 +103,9 @@ function EffectItem({ effect }: { effect: EffectDefinition }) {
 				targetElementTypes: EFFECT_TARGET_ELEMENT_TYPES,
 			}}
 			onAddToTimeline={handleAddToTimeline}
+			addLabel={selectedClips === 0 ? undefined
+				: selectedClips === 1 ? t("properties.addEffectToSelected")
+				: t("properties.addEffectToSelectedCount", { count: selectedClips })}
 			aspectRatio={1}
 			isRounded
 			variant="card"

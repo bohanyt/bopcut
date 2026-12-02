@@ -452,6 +452,19 @@ export class TimelineManager {
 		return command.getEffectId() ?? "";
 	}
 
+	/** Adds the effect to each clip as one undo step. */
+	addClipEffects({
+		elements,
+		effectType,
+	}: {
+		elements: { trackId: string; elementId: string }[];
+		effectType: string;
+	}): void {
+		const commands = elements.map(({ trackId, elementId }) => new AddClipEffectCommand({ trackId, elementId, effectType }));
+		if (commands.length === 0) return;
+		this.editor.command.execute({ command: commands.length === 1 ? commands[0] : new BatchCommand(commands) });
+	}
+
 	removeClipEffect({
 		trackId,
 		elementId,

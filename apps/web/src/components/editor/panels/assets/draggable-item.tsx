@@ -23,6 +23,8 @@ export interface DraggableItemProps {
 	dragData: TimelineDragData;
 	onDragStart?: ({ e }: { e: React.DragEvent }) => void;
 	onAddToTimeline?: ({ currentTime }: { currentTime: MediaTime }) => void;
+	/** Names what the plus button does when it is not "Add to timeline". */
+	addLabel?: string;
 	aspectRatio?: number;
 	className?: string;
 	containerClassName?: string;
@@ -39,6 +41,7 @@ export function DraggableItem({
 	dragData,
 	onDragStart,
 	onAddToTimeline,
+	addLabel,
 	aspectRatio = 16 / 9,
 	className = "",
 	containerClassName,
@@ -124,6 +127,7 @@ export function DraggableItem({
 								<PlusButton
 									className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
 									onClick={handleAddToTimeline}
+									label={addLabel}
 								/>
 							)}
 						</AspectRatio>
@@ -186,7 +190,8 @@ export function DraggableItem({
 								{shouldShowPlusOnDrag && (
 									<PlusButton
 										onClick={handleAddToTimeline}
-										tooltipText={t("assets.addByDrag")}
+										label={addLabel}
+										tooltipText={addLabel ?? t("assets.addByDrag")}
 									/>
 								)}
 							</AspectRatio>
@@ -201,10 +206,12 @@ export function DraggableItem({
 function PlusButton({
 	className,
 	onClick,
+	label,
 	tooltipText,
 }: {
 	className?: string;
 	onClick?: () => void;
+	label?: string;
 	tooltipText?: string;
 }) {
 	const { t } = useI18n();
@@ -220,7 +227,7 @@ function PlusButton({
 				e.stopPropagation();
 				onClick?.();
 			}}
-			aria-label={t("sounds.addToTimeline")}
+			aria-label={label ?? t("sounds.addToTimeline")}
 			title={tooltipText}
 		>
 			<Plus />
