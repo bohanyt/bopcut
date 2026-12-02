@@ -76,6 +76,10 @@ jobs:
             fi
           fi
 
+      # The WASM package must come from rust/wasm, with lockfile hashes of that archive's own bytes.
+      - name: Check the installed WASM archive
+        run: node .github/scripts/check-wasm-archive.mjs
+
       - name: Install Bun
         uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
         with:

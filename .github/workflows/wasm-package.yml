@@ -5,6 +5,7 @@ on:
     paths:
       - 'rust/**'
       - '.github/workflows/wasm-package.yml'
+      - '.github/scripts/check-wasm-archive.mjs'
 
 permissions:
   contents: read
@@ -70,6 +71,27 @@ jobs:
           mkdir "$RUNNER_TEMP/dist"
           npm pack "$pkg" --pack-destination "$RUNNER_TEMP/dist"
           (cd "$RUNNER_TEMP/dist" && sha256sum ./*.tgz | tee SHA256SUMS)
+
+      # The web app installs the archive in rust/wasm. An archive this pull request adds or changes must be,
+      # byte for byte, the package built above from the same source (the toolchain is pinned and the build
+      # reproducible). An archive left as it was while the source changed is only a warning: it is rebuilt
+      # by committing this run's opencut-wasm artifact, often in a later pull request.
+      - name: Check the committed archive is this build
+        run: |
+          node .github/scripts/check-wasm-archive.mjs
+          version=$(node -pe 'require("./rust/wasm/package.template.json").version')
+          committed="rust/wasm/opencut-wasm-$version.tgz"
+          built="$RUNNER_TEMP/dist/opencut-wasm-$version.tgz"
+          base=$(git rev-parse HEAD^1)
+          sha256sum "$built" "$committed"
+          if cmp -s "$built" "$committed"; then
+            echo "$committed is the package this source builds."
+          elif git cat-file -e "$base:$committed" 2>/dev/null && git diff --quiet "$base" HEAD -- "$committed"; then
+            echo "::warning::$committed was not rebuilt for this source change. Commit the opencut-wasm artifact of this run to update it."
+          else
+            echo "::error::$committed is new or changed in this pull request but is not the package its source builds. Commit the opencut-wasm artifact of this run instead."
+            exit 1
+          fi
 
       - name: Compare with the committed package
         run: |
