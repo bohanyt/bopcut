@@ -5,7 +5,8 @@ import { webEnv } from "@/env/web";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
-function getDb() {
+/** The database, connected on first use (see getWebEnv). */
+export function getDb() {
 	if (!_db) {
 		const client = postgres(webEnv.DATABASE_URL);
 		_db = drizzle(client, { schema });
@@ -13,7 +14,5 @@ function getDb() {
 
 	return _db;
 }
-
-export const db = getDb();
 
 export * from "./schema";
