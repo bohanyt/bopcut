@@ -27,6 +27,7 @@ import { handleWords } from "@/transcription/hosted-words-server";
 import { handleSetup } from "@/setup/setup-server";
 import { mcpPresence, projectActivity } from "@/agent/mcp-presence";
 import { handleBriefGet, handleBriefPost } from "@/brief/brief-route";
+import { handleFrameUpload, handleFramesResult } from "@/agent/frames-server";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
@@ -112,27 +113,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "brief" && slug.length === 1) return handleBriefPost(req, WORKSPACE);
 	// Word timings of a stored take or recording, from the speech-to-text service.
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
-	if (slug[0] === "frame") {
-		const form = await req.formData();
-		const rev = form.get("rev"); const time = form.get("time"); const image = form.get("image"); const variant = form.get("variant");
-		const crop = form.get("crop");
-		if (typeof rev !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(rev) || typeof time !== "string" || !/^(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(time) || !(image instanceof File) || image.type !== "image/jpeg" || (variant !== null && variant !== "compare")) return Response.json({ error: "Invalid frame" }, { status: 400 });
-		if (crop !== null && (!(crop instanceof File) || crop.type !== "image/jpeg" || variant !== null)) return Response.json({ error: "Invalid crop" }, { status: 400 });
-		// A compared state's frame (before/after pairs) sits next to the frame of the same time.
-		const name = variant === "compare" ? `${time}-compare.jpg` : `${time}.jpg`;
-		const file = `frames/${rev}/${name}`;
-		await fs.mkdir(path.join(WORKSPACE, "frames", rev), { recursive: true });
-		await fs.writeFile(path.join(WORKSPACE, "frames", rev, name), Buffer.from(await image.arrayBuffer()));
-		if (crop instanceof File) {
-			await fs.writeFile(path.join(WORKSPACE, "frames", rev, `${time}-crop.jpg`), Buffer.from(await crop.arrayBuffer()));
-			return Response.json({ file, crop: `frames/${rev}/${time}-crop.jpg` });
-		}
-		return Response.json({ file });
-	}
-	if (slug[0] === "frames-result") {
-		await writeAtomic(path.join(WORKSPACE, "frames-result.json"), JSON.stringify(await req.json(), null, 1));
-		return Response.json({ ok: true });
-	}
+	// Frames for frames-request.json: each picture, then the answer (agent/frames-server.ts).
+	if (slug[0] === "frame") return handleFrameUpload(req, WORKSPACE);
+	if (slug[0] === "frames-result") return handleFramesResult(req, WORKSPACE);
 	// Agent exports (see AGENT.md): progress and errors, and the video with its final answer.
 	if (slug[0] === "export-result") return handleExportResult(req, WORKSPACE);
 	if (slug[0] === "export-file") return handleExportFile(req, WORKSPACE);
