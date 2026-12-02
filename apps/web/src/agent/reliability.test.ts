@@ -10,6 +10,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initia
 const { EditorCore } = await import("@/core");
 const { applyDraft, agentReadiness } = await import("./bridge");
 const { storageService } = await import("@/services/storage/service");
+const { buildSceneSnapshot } = await import("./snapshot");
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
 const el = (type: string, id: string, start: number, duration: number, extra: Record<string, unknown> = {}) =>
@@ -292,6 +293,90 @@ describe("set keyframes and mediaId reuse", () => {
 		expect(b.type).toBe("video");
 		expect(b.trimStart).toBe(T(1));
 		expect(b.trimEnd).toBe(T(3));
+	});
+});
+
+describe("speed and masks on added clips", () => {
+	const window = { centerX: 0.25, centerY: 0, width: 0.5, height: 1 };
+
+	test("a clip added at 1.5x with a rectangle mask plays 1.5x its duration of source, keeps the mask, and one Undo removes both", async () => {
+		const editor = setup();
+		const before = state(editor);
+		const result = await withAgentApi(() => applyDraft(draft([{ op: "add", track: { name: "Footage" }, element: {
+			agent_id: "fast", name: "Fast", mediaId: "clip-b", start: 10, duration: 2, trimStart: 1, speed: 1.5,
+			masks: [{ type: "rectangle", params: window }],
+		} }])));
+		expect(result.results[0]).toMatchObject({ ok: true });
+		const fast = find(editor, "fast") as VideoElement;
+		expect(fast.retime).toEqual({ rate: 1.5, maintainPitch: false });
+		expect([fast.startTime, fast.duration, fast.trimStart]).toEqual([T(10), T(2), T(1)]);
+		// 2 s at 1.5x shows 3 s of the 6 s file from 1 s: 2 s are left after it.
+		expect(fast.trimEnd).toBe(T(2));
+		expect(fast.masks).toHaveLength(1);
+		expect(fast.masks?.[0]).toMatchObject({ type: "rectangle", params: { ...window, rotation: 0, scale: 1, feather: 0, inverted: false } });
+		expect(typeof fast.masks?.[0].id).toBe("string");
+		// The agent's next snapshot shows both.
+		const view = buildSceneSnapshot({ scenes: editor.scenes.getScenes(), rootSceneId: "main", mediaName: new Map() });
+		const shown = view.tracks.flatMap((track) => track.elements).find((element) => element.agentId === "fast");
+		expect(shown).toMatchObject({ speed: 1.5, start: 10, duration: 2, trimStart: 1, trimEnd: 2, masks: [{ type: "rectangle", params: window }] });
+		editor.command.undo();
+		expect(state(editor)).toBe(before);
+	});
+
+	test("without a duration a sped-up clip plays to the end of its file; sound can keep its pitch", async () => {
+		const editor = setup();
+		const result = await withAgentApi(() => applyDraft(draft([
+			{ op: "add", track: { name: "Footage" }, element: { agent_id: "rest", name: "Rest", mediaId: "clip-b", start: 10, trimStart: 1, speed: 2 } as any },
+			{ op: "add", track: { name: "Music" }, element: { agent_id: "slow", name: "Slow", mediaId: "song", start: 0, duration: 4, speed: 0.5, maintainPitch: true } },
+		])));
+		expect(result.results.map((r: any) => r.ok)).toEqual([true, true]);
+		const rest = find(editor, "rest") as VideoElement;
+		expect([rest.duration, rest.trimEnd, rest.retime?.rate]).toEqual([T(2.5), T(0), 2]);
+		const slow = find(editor, "slow") as any;
+		expect(slow.retime).toEqual({ rate: 0.5, maintainPitch: true });
+		// 4 s at 0.5x shows 2 s of the 6 s song.
+		expect([slow.duration, slow.trimEnd]).toEqual([T(4), T(4)]);
+	});
+
+	test("speed and masks the editor cannot use fail the op with the reason, and nothing changes", async () => {
+		const editor = setup();
+		const before = state(editor);
+		const add = (element: Record<string, unknown>) => withAgentApi(() => applyDraft(draft([{ op: "add", track: { name: "Footage" },
+			element: { agent_id: "x", name: "X", mediaId: "clip-b", start: 10, duration: 2, ...element } }])));
+		const cases: [Record<string, unknown>, string][] = [
+			[{ mediaId: "logo-a", speed: 2 }, "speed is for video and audio clips"],
+			[{ speed: 0 }, "speed must be within 0.01..5"],
+			[{ speed: 6 }, "speed must be within 0.01..5"],
+			[{ maintainPitch: true }, "maintainPitch goes with speed"],
+			[{ mediaId: "song", masks: [{ type: "rectangle" }] }, "masks are for video, image and graphic clips"],
+			[{ masks: { type: "rectangle" } }, "masks must be a list"],
+			[{ masks: [{ type: "hexagon" }] }, "masks[0] of x: type must be one of"],
+			[{ masks: [{ type: "rectangle", params: { radius: 2 } }] }, "masks[0] of x: rectangle has no param radius"],
+			[{ masks: [{ type: "rectangle", params: { width: "50%" } }] }, "masks[0] of x: width must be a number"],
+			[{ masks: [{ type: "ellipse", params: { feather: -1 } }] }, "masks[0] of x: feather must be within 0..1000"],
+			// Sizes are fractions; the editor shows them as percent.
+			[{ masks: [{ type: "rectangle", params: { width: 0 } }] }, "masks[0] of x: width must be within 0.01..inf"],
+			[{ masks: [{ type: "rectangle", params: { strokeAlign: "middle" } }] }, "masks[0] of x: strokeAlign must be one of inside, center, outside"],
+			[{ masks: [{ type: "split", params: { canvasLocked: true } }] }, "masks[0] of x: split has no param canvasLocked"],
+		];
+		for (const [element, error] of cases) {
+			const result = await add(element);
+			expect(result.results[0]).toMatchObject({ ok: false, error: expect.stringContaining(error) });
+			expect(state(editor)).toBe(before);
+		}
+	});
+
+	test("a box mask can be locked to the canvas, and an image takes masks too", async () => {
+		const editor = setup();
+		const result = await withAgentApi(() => applyDraft(draft([
+			{ op: "add", track: { name: "Footage" }, element: { agent_id: "cam", name: "Cam", mediaId: "clip-b", start: 10, duration: 2,
+				masks: [{ type: "rectangle", params: { ...window, canvasLocked: true } }, { type: "ellipse", params: { inverted: true } }] } },
+			{ op: "add", track: { name: "Logos" }, element: { agent_id: "logo", name: "Logo", mediaId: "logo-a", start: 0, duration: 1, masks: [{ type: "heart" }] } },
+		])));
+		expect(result.results.map((r: any) => r.ok)).toEqual([true, true]);
+		const cam = find(editor, "cam") as VideoElement;
+		expect(cam.masks?.map((mask) => [mask.type, (mask.params as { canvasLocked?: boolean }).canvasLocked, mask.params.inverted])).toEqual([["rectangle", true, false], ["ellipse", undefined, true]]);
+		expect((find(editor, "logo") as any).masks.map((mask: { type: string }) => mask.type)).toEqual(["heart"]);
 	});
 });
 
