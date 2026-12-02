@@ -1,11 +1,13 @@
 import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { checkCancelled, withScratch } from "./jobs";
+import { proxyEnv, startPublicProxy } from "./egress-proxy";
+import { Cancelled, checkCancelled, withScratch } from "./jobs";
+import { PRIVATE_LINK } from "./net";
 import { protectDirectory, windowsSupervisor } from "./process-windows";
 import { RetrievalError } from "./server-errors";
 import { contains, privateToolFolders, realPathOf } from "./tool-scratch";
-import { cookiePlugin, cookiePluginFile, runWithPrivateCookies } from "./yt-dlp-cookies";
+import { beforeLinks, cookiePlugin, cookiePluginFile, runWithPrivateCookies } from "./yt-dlp-cookies";
 
 // The pipe is closed on cancellation and on owner exit, including a forced server stop.
 // The supervisor stays outside the tool's process group so it can wait for termination.
@@ -74,6 +76,11 @@ export function runBackgroundProcess(command: string, args: string[], signal: Ab
 		supervise(command, args, activeSignal, temp, { BOPENCUT_TOOL_BACKGROUND: "1" }));
 }
 
+/**
+ * yt-dlp checks nothing itself: it follows redirects and opens manifest, media and caption links on its
+ * own. All of that (and the ffmpeg it starts) goes through a local proxy that connects only to public
+ * addresses, unless private links are allowed.
+ */
 export function runYtDlpProcess(command: string, args: string[], signal?: AbortSignal, filesRoot?: string, workspace?: string) {
 	return withToolScratch(signal, filesRoot, async (temp, activeSignal) => {
 		const env: Record<string, string> = {
@@ -86,8 +93,20 @@ export function runYtDlpProcess(command: string, args: string[], signal?: AbortS
 		const file = path.join(temp, cookiePluginFile);
 		await fs.mkdir(path.dirname(file), { recursive: true });
 		await fs.writeFile(file, cookiePlugin, { flag: "wx" });
-		return runWithPrivateCookies(args, temp, activeSignal,
-			(toolArgs) => supervise(command, toolArgs, activeSignal, temp, env));
+		const proxy = process.env.BOPENCUT_ALLOW_PRIVATE_URLS === "1" ? null : await startPublicProxy();
+		try {
+			const toolArgs = proxy ? beforeLinks({ args, options: ["--proxy", proxy.url] }) : args;
+			const toolEnv = proxy ? { ...env, ...proxyEnv({ url: proxy.url }) } : env;
+			return await runWithPrivateCookies(toolArgs, temp, activeSignal,
+				(privateArgs) => supervise(command, privateArgs, activeSignal, temp, toolEnv));
+		} catch (error) {
+			// The refusal is why the tool failed; its own message only says that a request failed.
+			const host = proxy?.refused[0];
+			if (host !== undefined && !(error instanceof Cancelled)) throw new RetrievalError(`yt-dlp was led to ${host}: ${PRIVATE_LINK}`);
+			throw error;
+		} finally {
+			proxy?.close();
+		}
 	}, workspace);
 }
 
@@ -122,7 +141,11 @@ export async function withToolScratch<T>(
 
 async function supervise(command: string, args: string[], signal: AbortSignal, scratch: string, extraEnv?: Record<string, string>) {
 	checkCancelled(signal, "tool startup");
-	const env = { ...process.env, ...extraEnv, TMPDIR: scratch, TMP: scratch, TEMP: scratch };
+	// A variable set here replaces the server's under any spelling (Windows names ignore case).
+	const replaced = new Set(Object.keys(extraEnv ?? {}).map((name) => name.toLowerCase()));
+	const env: NodeJS.ProcessEnv = { ...process.env };
+	for (const name of Object.keys(env)) if (replaced.has(name.toLowerCase())) delete env[name];
+	Object.assign(env, extraEnv, { TMPDIR: scratch, TMP: scratch, TEMP: scratch });
 	const child = spawn(process.execPath, ["-e", process.platform === "win32" ? windowsSupervisor : unixSupervisor],
 		{ windowsHide: true, stdio: "pipe", env, detached: true });
 	const stop = () => child.stdin.end();

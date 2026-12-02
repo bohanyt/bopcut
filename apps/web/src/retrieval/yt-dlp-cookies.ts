@@ -58,18 +58,23 @@ class BopencutJobCookiesPP(PostProcessor):
 
 type ToolOutput = { stdout: string; stderr: string };
 
+/** `options` placed before the trailing `-- <link>`, or at the end when there is none. */
+export function beforeLinks({ args, options }: { args: string[]; options: string[] }): string[] {
+	const separator = args.lastIndexOf("--");
+	const index = separator === -1 ? args.length : separator;
+	return [...args.slice(0, index), ...options, ...args.slice(index)];
+}
+
 export async function runWithPrivateCookies(
 	args: string[], scratch: string, signal: AbortSignal, run: (args: string[]) => Promise<ToolOutput>,
 ): Promise<ToolOutput> {
-	const separator = args.lastIndexOf("--");
-	const index = separator === -1 ? args.length : separator;
 	const options = [
 		...(process.env.YTDLP_NO_PLUGINS ? ["--no-plugin-dirs"] : []),
 		"--plugin-dirs", scratch, "--use-postprocessor", "BopencutJobCookies",
 	];
 	const state = () => fs.readFile(path.join(scratch, "cookie-state"), "utf8").catch(() => undefined);
 	try {
-		const output = await run([...args.slice(0, index), ...options, ...args.slice(index)]);
+		const output = await run(beforeLinks({ args, options }));
 		return await state() === "none" ? output : { stdout: output.stdout, stderr: "" };
 	} catch (error) {
 		checkCancelled(signal, "yt-dlp");
