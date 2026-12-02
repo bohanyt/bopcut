@@ -9,8 +9,9 @@ import { isModelFile } from "@/media/media-utils";
 import { NUMBER_CHANNEL_LAYOUT, type ParamValues } from "@/params";
 import { modelParamsAt } from "@/model3d/params-at-time";
 import { partParamKey } from "@/model3d/parts";
-import { type Ndc, partPivot, pickPart, screenTurn, trackballTurn, turnedPartRotation } from "@/model3d/pose";
-import { cachedModel, type PreparedModel } from "@/model3d/render";
+import type { Ndc } from "@/model3d/pose";
+import type { PreparedModel } from "@/model3d/render";
+import { loadedModelTools } from "@/model3d/graphics";
 import { model3dState, type Model3dState } from "@/model3d/state";
 import type { ImageElement, TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND, mediaTime, type MediaTime } from "@/wasm";
@@ -64,8 +65,11 @@ export function startPoseSession({ trackId, element, bounds, point, timelineTime
 	mediaAsset: MediaAsset | undefined; canvasSize: { width: number; height: number }; fallbackPart: string | null;
 }): PoseSession | null {
 	if (element.type !== "image" || !mediaAsset?.file || !isModelFile(mediaAsset.file)) return null;
-	const model = cachedModel(mediaAsset.id, mediaAsset.file);
-	if (!model) return null;
+	// A model can only be loaded once the model code is: until then there is nothing to pose.
+	const tools = loadedModelTools();
+	const model = tools?.cachedModel(mediaAsset.id, mediaAsset.file);
+	if (!tools || !model) return null;
+	const { pickPart, partPivot } = tools;
 	const localTime = mediaTime({ ticks: getElementLocalTime({ timelineTime, elementStartTime: element.startTime, elementDuration: element.duration }) });
 	const params = modelParamsAt({ params: element.params, animations: element.animations, localTime });
 	const state = model3dState(params);
@@ -89,6 +93,10 @@ export function startPoseSession({ trackId, element, bounds, point, timelineTime
 /** The element patch for the drag at `current`: the part's rotation channels, as params or keyframes. */
 export function poseGesturePatch(session: PoseSession, current: Point, { trackball }: { trackball: boolean }): Partial<TimelineElement> {
 	const { bounds, pivot, origin } = session;
+	// A session holds a loaded model, so the model code is loaded.
+	const tools = loadedModelTools();
+	if (!tools) return {};
+	const { screenTurn, trackballTurn, turnedPartRotation } = tools;
 	// A mirrored clip turns the other way on screen.
 	const mirrored = Math.sign(bounds.width * bounds.height) < 0;
 	let turn;

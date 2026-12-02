@@ -16,7 +16,7 @@ import { VideoCache } from "@/services/video-cache/service";
 import { previewCanvasSize } from "@/canvas/sizes";
 import { GraphicsDeviceError } from "@/services/renderer/device-lifecycle";
 import { RecoverableSurfaceError, rendererDevice } from "@/services/renderer/renderer-device";
-import { modelGraphics } from "@/model3d/render";
+import { modelGraphics } from "@/model3d/graphics";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
 import { buildScene } from "@/services/renderer/scene-builder";

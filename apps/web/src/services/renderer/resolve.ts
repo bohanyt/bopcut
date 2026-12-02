@@ -42,7 +42,7 @@ import {
 } from "./nodes/graphic-node";
 import { Model3dNode } from "./nodes/model3d-node";
 import { CompoundNode } from "./nodes/compound-node";
-import { fileRenderSize, renderModel3d } from "@/model3d/render";
+import { fileRenderSize, loadModelTools } from "@/model3d/graphics";
 import { modelParamsAt } from "@/model3d/params-at-time";
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { ImageNode, loadImageSource } from "./nodes/image-node";
@@ -469,6 +469,8 @@ async function resolveModel3dNode({ node, context }: { node: Model3dNode; contex
 	const visualState = resolveVisualState({ params: node.params, context, sourceWidth: width, sourceHeight: height });
 	if (!visualState) return null;
 	const params = modelParamsAt({ params: node.params.params, animations: node.params.animations, localTime: visualState.localTime });
+	// three.js is loaded with the first model a timeline draws.
+	const { renderModel3d } = await waitWithAbort(loadModelTools(), context.signal);
 	const source = await waitWithAbort(
 		renderModel3d({
 			id: node.params.mediaId, file: node.params.file, params, width, height, time: visualState.localTime / TICKS_PER_SECOND, signal: context.signal,

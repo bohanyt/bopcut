@@ -1,0 +1,58 @@
+import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { isModelContextLost, loadModelTools, loadedModelTools, modelGraphics, onModelGraphicsRetry, retryModelGraphics, setModelContextLost } from "./graphics";
+
+test("the three.js model code loads once, and is then at hand without waiting", async () => {
+	const loading = loadModelTools();
+	expect(loadModelTools()).toBe(loading);
+	const tools = await loading;
+	expect(loadedModelTools()).toBe(tools);
+	expect(tools.renderModel3d).toBeFunction();
+	expect(tools.pickPart).toBeFunction();
+});
+
+test("retrying model graphics releases the renderer only after the context was lost", () => {
+	const retired: string[] = [];
+	const changes: boolean[] = [];
+	const unsubscribe = modelGraphics.subscribe(() => changes.push(modelGraphics.getSnapshot()));
+	const restore = onModelGraphicsRetry(() => retired.push("renderer"));
+	try {
+		retryModelGraphics();
+		expect(retired).toEqual([]);
+		setModelContextLost(true);
+		retryModelGraphics();
+		expect(retired).toEqual(["renderer"]);
+		expect(isModelContextLost()).toBe(false);
+		expect(changes).toEqual([true, false]);
+	} finally {
+		unsubscribe();
+		restore();
+	}
+});
+
+test("outside the model code, nothing loads three.js up front", () => {
+	// Files that need three.js; the rest reach them through loadModelTools (or import types only).
+	const heavy = new Set(["render.ts", "pose.ts", "flat-light.ts", "pixel-textures.ts", "three-tools.ts"].map((name) => path.join("model3d", name)));
+	const src = path.join(import.meta.dir, "..");
+	const offenders: string[] = [];
+	const walk = (dir: string) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const full = path.join(dir, entry.name);
+			if (entry.isDirectory()) walk(full);
+			else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) && !heavy.has(path.relative(src, full))) {
+				const text = readFileSync(full, "utf8");
+				const imports = text.match(/^import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']/gm) ?? [];
+				for (const statement of imports) {
+					const from = /from\s+["']([^"']+)["']/.exec(statement)?.[1] ?? "";
+					if (from === "three" || from.startsWith("three/") || /model3d\/(render|pose|flat-light|pixel-textures|three-tools)$/.test(from) ||
+						(full.includes(`${path.sep}model3d${path.sep}`) && /^\.\/(render|pose|flat-light|pixel-textures|three-tools)$/.test(from))) {
+						offenders.push(`${path.relative(src, full)}: ${from}`);
+					}
+				}
+			}
+		}
+	};
+	walk(src);
+	expect(offenders).toEqual([]);
+});

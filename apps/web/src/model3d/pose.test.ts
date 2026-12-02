@@ -1,11 +1,15 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Quaternion } from "three";
 import { canvasToNdc, ndcToCanvas, poseGesturePatch, type PoseSession } from "@/preview/pose-gesture";
 import { partPivot, pickPart, screenTurn, turnedPartRotation } from "./pose";
 import { poseModel, prepareModel } from "./render";
 import { model3dState } from "./state";
+import { loadModelTools } from "./graphics";
 import { mediaTime } from "@/wasm";
 import type { ParamValues } from "@/params";
+
+// In the editor a pose session starts only once the model code is loaded (with the model).
+beforeAll(() => loadModelTools());
 
 /** A body (1 × 2) with an arm hanging right from a shoulder at (0.5, 0.8): the arm mesh starts at its node's origin. */
 function robot() {
