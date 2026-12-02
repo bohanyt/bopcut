@@ -30,6 +30,8 @@ export async function handleSync(req: Request, slug: string[], workspace?: strin
 	if (req.method === "GET" && action === "events") return events(req, projectId, workspace);
 	if (req.method === "POST" && action === "ops") {
 		if (isForeignOrigin(req)) return json({ error: "Requests must come from the editor itself" }, 403);
+		// Tabs only send ops while live sync is on; with it off nothing may change the stored project this way.
+		if (!liveSyncEnabled()) return json({ error: "Live sync is off on this server (BOPENCUT_LIVE_SYNC=1)" }, 409);
 		const text = await req.text();
 		if (text.length > MAX_BODY_BYTES) return json({ error: "Too many changes at once" }, 413);
 		let body: { tab?: unknown; ops?: unknown };
