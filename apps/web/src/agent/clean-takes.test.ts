@@ -73,6 +73,34 @@ describe("clean takes", () => {
 		expect(line("A03")).not.toHaveProperty("missing");
 	});
 
+	test("a line read across two recordings keeps one line with a piece from each, joined in the captions", () => {
+		// The person stopped the first recording after "satu dua" and read the rest in a second one.
+		const split = planCleanTakes({
+			lines: scriptLines(["C01. Satu dua tiga empat lima.", "C02. Enam tujuh."].join("\n")),
+			clips: [
+				clip("r1", "m1", said("satu dua@8"), { start: 0, sourceStart: 0, sourceEnd: 10 }),
+				clip("r2", "m2", said("tiga empat lima@1", "enam tujuh@4"), { start: 10, sourceStart: 0, sourceEnd: 6 }),
+			],
+		});
+		const [joined, next] = split.lines;
+		expect(joined).toMatchObject({ code: "C01", status: "clean", said: "satu dua tiga empat lima" });
+		expect(joined.spans.map(({ clip, mediaId }) => [clip, mediaId])).toEqual([["r1", "m1"], ["r2", "m2"]]);
+		expect(next.spans.map(({ mediaId }) => mediaId)).toEqual(["m2"]);
+		const elements = split.ops.map((op) => op.element as Record<string, unknown> & { agent_id: string });
+		const pieces = elements.filter((element) => /^clean-C01-\d$/.test(element.agent_id));
+		// Each piece is its recording trimmed to the span, so trimming one back leaves room to extend the other.
+		expect(pieces.map(({ mediaId, trimStart, duration }) => ({ mediaId, trimStart, duration }))).toEqual(
+			joined.spans.map(({ mediaId, sourceStart, sourceEnd }) => ({ mediaId, trimStart: sourceStart, duration: round(sourceEnd - sourceStart) })),
+		);
+		expect(pieces.map(({ params }) => params)).toEqual([{ fadeIn: EDGE_FADE, fadeOut: SPLICE_FADE }, { fadeIn: SPLICE_FADE, fadeOut: EDGE_FADE }]);
+		expect(pieces[1].start).toBe(round(Number(pieces[0].start) + Number(pieces[0].duration)));
+		const caption = elements.find((element) => element.agent_id === "clean-cap-C01")!.caption as { text: string; words: { text: string; start: number }[] };
+		expect(caption.text).toBe("satu dua tiga empat lima");
+		// The second recording's words follow the first piece in the captions.
+		const tiga = caption.words.find((word) => word.text === "tiga")!;
+		expect(tiga.start).toBeGreaterThanOrEqual(Number(pieces[1].start));
+	});
+
 	test("a reading that misses words is partial and names them", () => {
 		const partial = planCleanTakes({ lines: scriptLines("B01. Satu dua tiga empat lima enam."), clips: [clip("c3", "m3", said("satu dua tiga empat@0"), { start: 0, sourceStart: 0, sourceEnd: 5 })] });
 		expect(partial.lines[0]).toMatchObject({ status: "partial", missing: ["lima", "enam"] });
