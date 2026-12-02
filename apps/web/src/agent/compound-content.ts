@@ -138,8 +138,11 @@ export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; h
 	return e.animate === undefined ? element : animateAgentElement(element, e.animate);
 }
 
-/** Adds pending keyframes to their elements (found by id in their scene; unset sceneId = defaultSceneId). */
-export function applyAgentKeyframes({ scenes, keyframes, defaultSceneId }: { scenes: TScene[]; keyframes: PendingKeyframe[]; defaultSceneId: string }): TScene[] {
+/**
+ * Adds pending keyframes to their elements (found by id in their scene; unset sceneId = defaultSceneId).
+ * `strict` throws for a key the element cannot take (a path it cannot animate, or an invalid value).
+ */
+export function applyAgentKeyframes({ scenes, keyframes, defaultSceneId, strict = false }: { scenes: TScene[]; keyframes: PendingKeyframe[]; defaultSceneId: string; strict?: boolean }): TScene[] {
 	if (keyframes.length === 0) return scenes;
 	return scenes.map((scene) => {
 		const own = keyframes.filter((k) => (k.sceneId ?? defaultSceneId) === scene.id);
@@ -149,7 +152,7 @@ export function applyAgentKeyframes({ scenes, keyframes, defaultSceneId }: { sce
 			const track = orderedTracks(tracks).find((t) => t.elements.some((element) => element.id === k.elementId));
 			if (track) tracks = updateElementInSceneTracks({ tracks, trackId: track.id, elementId: k.elementId, update: change });
 		};
-		for (const k of own) update(k, (element) => upsertAgentKeyframe(element, k));
+		for (const k of own) update(k, (element) => upsertAgentKeyframe(element, k, { strict }));
 		// Easings once every key is in: each one shapes the curve to the next key of its path.
 		for (const k of own) if (k.easing !== undefined) update(k, (element) => easeAgentKeyframe(element, k));
 		return { ...scene, tracks };

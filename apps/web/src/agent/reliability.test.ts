@@ -247,6 +247,32 @@ describe("set keyframes and mediaId reuse", () => {
 		expect(find(editor, "box")?.animations).toBeUndefined();
 	});
 
+	test("add and replace refuse a key the element cannot take, as set does", async () => {
+		const editor = setup();
+		const before = state(editor);
+		const rect = ({ agentId, keyframes }: { agentId: string; keyframes: unknown[] }) => ({ agent_id: agentId, name: "Rect", start: 6, duration: 3, graphic: { definitionId: "rectangle" }, params: { fill: "#abc" }, keyframes });
+		const reveal = [{ path: "drawProgress", time: 0, value: 0 }, { path: "drawProgress", time: 2, value: 1 }];
+		let result = await withAgentApi(() => applyDraft(draft([{ op: "add", track: { name: "Graphics", type: "graphic" }, element: rect({ agentId: "sh", keyframes: reveal }) }])));
+		expect(result.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("cannot animate drawProgress on graphic Rect") });
+		expect(state(editor)).toBe(before);
+		// A value the path cannot use is refused too.
+		result = await withAgentApi(() => applyDraft(draft([{ op: "add", track: { name: "Graphics", type: "graphic" }, element: rect({ agentId: "sh", keyframes: [{ path: "opacity", time: 0, value: "loud" }] }) }])));
+		expect(result.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("invalid value for opacity") });
+		expect(state(editor)).toBe(before);
+		result = await withAgentApi(() => applyDraft(draft([{ op: "replace", match: { agentId: "box" }, element: rect({ agentId: "box", keyframes: [{ path: "nonsense", time: 0, value: 1 }] }) }])));
+		expect(result.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("cannot animate nonsense") });
+		expect(state(editor)).toBe(before);
+
+		// Keys the element can take still apply, a line's own drawProgress included.
+		result = await withAgentApi(() => applyDraft(draft([
+			{ op: "add", track: { name: "Graphics", type: "graphic" }, element: rect({ agentId: "fade", keyframes: [{ path: "opacity", time: 0, value: 0 }, { path: "opacity", time: 1, value: 1 }] }) },
+			{ op: "add", track: { name: "Lines", type: "graphic" }, element: { agent_id: "stroke", name: "Stroke", start: 6, duration: 3, graphic: { definitionId: "line" }, keyframes: reveal } },
+		])));
+		expect(result.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, true]);
+		expect(keys(find(editor, "fade"), "opacity").map((k: unknown[]) => k.slice(0, 2))).toEqual([[0, 0], [1, 1]]);
+		expect(keys(find(editor, "stroke"), "params.drawProgress").map((k: unknown[]) => k.slice(0, 2))).toEqual([[0, 0], [2, 1]]);
+	});
+
 	test("an unknown keyframe path fails the op and changes nothing", async () => {
 		const editor = setup();
 		const result = await withAgentApi(() => applyDraft(draft([{ op: "set", match: { agentId: "box" }, start: 1, keyframes: [{ path: "nonsense", time: 0, value: 1 }] }])));
