@@ -19,13 +19,22 @@ import type { ImportedFile } from "@/services/storage/types";
 
 /** Media ids used by elements anywhere in these scenes. */
 export function mediaIdsInScenes(scenes: readonly { tracks: { main: { elements: readonly unknown[] }; overlay: readonly { elements: readonly unknown[] }[]; audio: readonly { elements: readonly unknown[] }[] } }[]): Set<string> {
-	const ids = new Set<string>();
+	return new Set(usedMediaNames(scenes).keys());
+}
+
+/** Each media id the scenes use, with the name of the first clip that uses it. */
+function usedMediaNames(scenes: readonly { tracks: { main: { elements: readonly unknown[] }; overlay: readonly { elements: readonly unknown[] }[]; audio: readonly { elements: readonly unknown[] }[] } }[]): Map<string, string> {
+	const names = new Map<string, string>();
 	for (const scene of scenes) {
 		for (const track of [scene.tracks.main, ...scene.tracks.overlay, ...scene.tracks.audio]) {
-			for (const element of track.elements as { mediaId?: unknown }[]) if (typeof element.mediaId === "string") ids.add(element.mediaId);
+			for (const element of track.elements as { mediaId?: unknown; name?: unknown }[]) {
+				if (typeof element.mediaId === "string" && !names.has(element.mediaId)) {
+					names.set(element.mediaId, typeof element.name === "string" && element.name ? element.name : element.mediaId);
+				}
+			}
 		}
 	}
-	return ids;
+	return names;
 }
 
 /** Outcome of discarding staged imports: ids removed from storage, and those that could not be. */
@@ -490,6 +499,12 @@ export class MediaManager {
 			}
 			this.mergeAssets(unchanged);
 			this.missing = missing.filter(({ id }) => !bin.changes.has(id) && !live.has(id));
+			// Media the timeline uses but storage did not list (its removal reached the disk, the
+			// timeline's save did not) is missing too: the project must not open with silent gaps.
+			const listed = new Set([...this.assets.map(({ id }) => id), ...this.missing.map(({ id }) => id)]);
+			for (const [id, name] of usedMediaNames(this.editor.scenes.getScenes())) {
+				if (!listed.has(id) && !bin.changes.has(id)) this.missing.push({ id, name, error: "not in storage" });
+			}
 			this.loadedProjectId = projectId;
 			if (this.missing.length) this.reportMissing({ projectId });
 		} catch (error) {
