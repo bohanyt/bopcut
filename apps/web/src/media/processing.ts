@@ -138,6 +138,7 @@ export async function processMediaFile({
 	let file = original;
 	let gifSourceFps: number | undefined;
 	let hasVariableGifDelay = false;
+	let stillGif = false;
 	let importedFrom: ImportedFile | undefined;
 	if (original.type === "image/gif" || (hasGenericMediaMimeType(original) && /\.gif$/i.test(original.name))) {
 		try {
@@ -154,9 +155,10 @@ export async function processMediaFile({
 			hasVariableGifDelay = res.headers.get(GIF_VARIABLE_DELAY_HEADER) === "1";
 			// Choosing the same GIF again reuses this asset instead of converting it again.
 			importedFrom = importedFileOf(original);
-		} catch (error) {
+		} catch {
 			if (signal.aborted) return null;
-			toast.error(getBrowserTranslator()("media.gifFallback", { name: original.name }));
+			// Said once the still picture is read: a GIF that cannot be read at all gets only the failure.
+			stillGif = true;
 		}
 	}
 	const fileType = getMediaTypeFromFile({ file });
@@ -265,6 +267,7 @@ export async function processMediaFile({
 			return null;
 		}
 		url ??= URL.createObjectURL(file);
+		if (stillGif) toast.error(getBrowserTranslator()("media.gifFallback", { name: original.name }));
 		return {
 			name: file.name, type: fileType, file, url, thumbnailUrl, duration, width, height, fps, hasAudio,
 			...(hasVariableGifDelay && { hasVariableGifDelay }),

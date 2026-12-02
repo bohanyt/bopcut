@@ -3,7 +3,7 @@
 import { runProcess, runYtDlpProcess } from "./process";
 import { Cancelled, cacheTargets, checkCancelled, publishMedia, reusePublished, sharedJob, withScratch } from "./jobs";
 import { existsSync } from "node:fs";
-import { RetrievalError } from "./server-errors";
+import { RetrievalError, ToolNotFound } from "./server-errors";
 import { cookiesFromBrowser } from "@/accounts/store";
 import { assertPublicUrl, fetchPublic, readCapped } from "./net";
 import { createHash } from "node:crypto";
@@ -116,7 +116,7 @@ export async function runToolOutput(runner: Runner, tool: string[], args: string
 		const e = error as NodeJS.ErrnoException & { stderr?: string };
 		if (e.code === "ENOENT") {
 			const env = label === "yt-dlp" ? "BOPENCUT_YTDLP (for example `python -m yt_dlp`)" : "BOPENCUT_FFMPEG";
-			throw new RetrievalError(`${label} was not found. Install it or set ${env}.`);
+			throw new ToolNotFound(`${label} was not found. Install it or set ${env}.`);
 		}
 		const lines = (e.stderr || e.message || "").trim().split(/\r?\n/).filter((l) => l.trim() && !/^\s*size=/.test(l));
 		throw new RetrievalError(`${label} failed: ${lines.slice(-3).join(" ")}`);
