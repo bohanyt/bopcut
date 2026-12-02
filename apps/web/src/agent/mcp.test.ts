@@ -7,7 +7,7 @@ import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
 import { handleCli } from "./cli-api";
 import { consumeAppliedDraft } from "./draft-store";
 import { handleMcp, MCP_TOOLS, type McpOptions } from "./mcp";
-import { renderPresence } from "./render-server";
+import { isPresenceSettled, PRESENCE_SETTLE_MS, renderPresence } from "./render-server";
 
 let workspace: string;
 let data: string | undefined;
@@ -179,6 +179,44 @@ test("with no tab open, the draft goes to the hidden editor, which is waited for
 	const busy = await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] });
 	expect(busy.structuredContent).toMatchObject({ answered: false, hiddenEditor: "busy" });
 	expect(busy.structuredContent.message).toContain("still busy with another project's draft");
+});
+
+test("just after a restart, a draft waits for a tab that may still be connecting again instead of applying without it", async () => {
+	const applied: string[] = [];
+	const opened: string[] = [];
+	const presence = (answers: (boolean | null)[], onOpen?: () => Promise<unknown>) => {
+		let asked = 0;
+		return async () => {
+			const answer = answers[Math.min(asked++, answers.length - 1)];
+			if (answer === true) await onOpen?.();
+			return answer;
+		};
+	};
+	const elsewhere = {
+		applyOnServer: async (projectId: string) => (applied.push(projectId), null),
+		openHidden: async (projectId: string) => (opened.push(projectId), "busy" as const),
+	};
+	// The tab comes back: it applies the draft, and neither the server nor the hidden editor touches it.
+	options = { waitMs: 5000, ...elsewhere, editorOpen: presence([null, null, true], () => editorAnswers({ applied: true, saved: true })) };
+	const back = await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] });
+	expect(back.structuredContent).toMatchObject({ answered: true, applied: true });
+	expect([applied, opened]).toEqual([[], []]);
+
+	// The wait ends while it is still unknown: the draft keeps waiting, and the answer says why.
+	options = { waitMs: 0, ...elsewhere, editorOpen: presence([null]) };
+	const unknown = await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] });
+	expect(unknown.structuredContent).toMatchObject({ answered: false, editorOpen: false, reconnecting: true });
+	expect(unknown.structuredContent.message).toContain("started moments ago");
+	expect([applied, opened]).toEqual([[], []]);
+
+	// Settled with no tab: then it goes on as with no tab open.
+	options = { waitMs: 5000, ...elsewhere, editorOpen: presence([null, false]) };
+	await call("get_draft_result", { projectId: "demo", rev: unknown.structuredContent.rev, waitSeconds: 5 });
+	expect([applied, opened]).toEqual([["demo"], ["demo"]]);
+});
+
+test("the editor's presence is settled once open tabs had time to connect again after a start", () => {
+	expect([isPresenceSettled(0), isPresenceSettled(PRESENCE_SETTLE_MS - 1), isPresenceSettled(PRESENCE_SETTLE_MS)]).toEqual([false, false, true]);
 });
 
 test("an open editor that has not applied the draft yet is waited for, then reported as still waiting", async () => {
