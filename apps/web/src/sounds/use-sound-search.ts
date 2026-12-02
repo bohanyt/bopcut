@@ -3,6 +3,15 @@ import { useShallow } from "zustand/react/shallow";
 import { useSoundsStore } from "@/sounds/sounds-store";
 import type { SoundEffect } from "@/sounds/types";
 
+/** The error the Sounds tab keeps when this server has no sound search set up. */
+export const SOUNDS_NOT_SET_UP = "Sound search is not set up on this server";
+
+/** The error to keep for a failed search response. The route names the settings it lacks in `missing`. */
+export async function soundSearchFailure({ response, failed }: { response: Response; failed: string }): Promise<string> {
+	const body: unknown = response.status === 503 ? await response.json().catch(() => null) : null;
+	return body !== null && typeof body === "object" && "missing" in body ? SOUNDS_NOT_SET_UP : `${failed}: ${response.status}`;
+}
+
 /** Adds one more fetched page to the search results (with a query) or to the top sounds. */
 export function appendSoundsPage({ data, query, page }: {
 	data: { results: SoundEffect[]; next?: string | null; count: number };
@@ -74,7 +83,7 @@ export function useSoundSearch({
 			if (response.ok) {
 				appendSoundsPage({ data: await response.json(), query, page: nextPage });
 			} else {
-				setSearchError({ error: `Load more failed: ${response.status}` });
+				setSearchError({ error: await soundSearchFailure({ response, failed: "Load more failed" }) });
 			}
 		} catch (err) {
 			setSearchError({
@@ -110,6 +119,7 @@ export function useSoundSearch({
 					`/api/sounds/search?q=${encodeURIComponent(query)}&type=effects&page=1&commercial_only=${commercialOnly}`,
 				);
 
+				const failure = response.ok ? null : await soundSearchFailure({ response, failed: "Search failed" });
 				if (!ignore) {
 					if (response.ok) {
 						const data = await response.json();
@@ -121,7 +131,7 @@ export function useSoundSearch({
 					} else {
 						// The results of the previous query are not results for this one.
 						setSearchResults({ results: [] });
-						setSearchError({ error: `Search failed: ${response.status}` });
+						setSearchError({ error: failure });
 					}
 				}
 			} catch (err) {

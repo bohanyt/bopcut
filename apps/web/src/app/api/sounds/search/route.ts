@@ -1,4 +1,4 @@
-import { webEnv } from "@/env/web";
+import { missingWebEnv, webEnv } from "@/env/web";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { checkRateLimit } from "@/auth/rate-limit";
@@ -79,6 +79,8 @@ const apiResponseSchema = z.object({
 });
 
 const FREESOUND_SEARCH = "https://freesound.org/apiv2/search/text/";
+/** The settings a search needs: Redis for the rate limit, and the Freesound key. */
+const SEARCH_SETTINGS = ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "FREESOUND_API_KEY"] as const;
 
 /** The Freesound search request. The key goes in a header: a URL holding it could come back in Freesound's page links. */
 export function freesoundSearchRequest({ params, key }: { params: URLSearchParams; key: string }): { url: string; init: RequestInit } {
@@ -153,6 +155,13 @@ function transformFreesoundResult(
 
 export async function GET(request: NextRequest) {
 	try {
+		const missing = missingWebEnv(SEARCH_SETTINGS);
+		if (missing.length) {
+			return NextResponse.json(
+				{ error: `Sound search is not set up on this server: set ${missing.join(", ")} in apps/web/.env.local`, missing },
+				{ status: 503 },
+			);
+		}
 		const { limited } = await checkRateLimit({ request });
 		if (limited) {
 			return NextResponse.json({ error: "Too many requests" }, { status: 429 });

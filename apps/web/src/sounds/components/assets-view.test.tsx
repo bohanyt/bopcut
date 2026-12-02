@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -101,6 +101,21 @@ test("scrolling the sound effects keeps the position without a store write per s
 	await act(async () => root.render(<div />));
 	unsubscribe();
 	expect(useSoundsStore.getState().scrollPosition).toBe(300);
+});
+
+test("a server without sound search set up says so, in place of a failed load", async () => {
+	const notSetUp = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json(
+		{ error: "Sound search is not set up on this server: set FREESOUND_API_KEY in apps/web/.env.local", missing: ["FREESOUND_API_KEY"] },
+		{ status: 503 },
+	), { preconnect: realFetch.preconnect }));
+	try {
+		await act(async () => root.render(<SoundEffectsView />));
+		await act(() => wait(150));
+		expect(query("[role=alert]")?.textContent).toContain("Sound effects search is not set up on this server.");
+		expect(query("[role=alert]")?.textContent).not.toContain("Failed to load sounds");
+	} finally {
+		notSetUp.mockRestore();
+	}
 });
 
 test("a failed load of the sound effects says so and Retry loads them", async () => {

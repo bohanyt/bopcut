@@ -27,7 +27,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
-import { useSoundSearch } from "@/sounds/use-sound-search";
+import { SOUNDS_NOT_SET_UP, soundSearchFailure, useSoundSearch } from "@/sounds/use-sound-search";
 import { useSoundsStore } from "@/sounds/sounds-store";
 import { MusicLibraryView, SfxLibraryView } from "@/sounds/components/library-search-view";
 import type { SavedSound, SoundEffect } from "@/sounds/types";
@@ -154,7 +154,7 @@ export function SoundEffectsView() {
 	const { playingId, toggle: playSound } = useSoundPreview();
 
 	const displayedSounds = searchQuery ? searchResults : topSoundEffects;
-	const failure = searchQuery
+	const failed = searchQuery
 		? searchError && !isSearching
 			? displayedSounds.length === 0
 				? { message: t("sounds.searchFailed"), retry: retrySearch }
@@ -165,6 +165,9 @@ export function SoundEffectsView() {
 			: searchError && topSoundEffects.length > 0
 				? { message: t("sounds.loadMoreFailed"), retry: loadMore }
 				: null;
+	const failure = failed && (searchError === SOUNDS_NOT_SET_UP || loadError === SOUNDS_NOT_SET_UP)
+		? { ...failed, message: t("sounds.notSetUp") }
+		: failed;
 
 	const { scrollAreaRef, handleScroll } = useInfiniteScroll({
 		onLoadMore: loadMore,
@@ -199,7 +202,7 @@ export function SoundEffectsView() {
 
 				if (!shouldIgnore) {
 					if (!response.ok) {
-						throw new Error(`Failed to fetch: ${response.status}`);
+						throw new Error(await soundSearchFailure({ response, failed: "Failed to fetch" }));
 					}
 
 					const data = await response.json();

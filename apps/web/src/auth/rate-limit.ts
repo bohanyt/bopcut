@@ -4,7 +4,7 @@ import { webEnv } from "@/env/web";
 
 let limiter: Ratelimit | null = null;
 
-/** Made on the first request (see getWebEnv): importing a route that rate-limits needs no Redis. */
+/** Made on the first request (see webEnv): importing a route that rate-limits needs no Redis. */
 function baseRateLimit(): Ratelimit {
 	limiter ??= new Ratelimit({
 		redis: new Redis({

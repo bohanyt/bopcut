@@ -1387,6 +1387,7 @@ export const en = {
 	"text.presetReplaced": "Preset “{name}” replaced",
 	"sounds.searchFailed": "Search failed",
 	"sounds.loadMoreFailed": "Could not load more sounds",
+	"sounds.notSetUp": "Sound effects search is not set up on this server.",
 	"sounds.licenseFilter": "License filter",
 	"sounds.saveNamed": "Save {name}",
 	"sounds.removeNamedSaved": "Remove {name} from saved",

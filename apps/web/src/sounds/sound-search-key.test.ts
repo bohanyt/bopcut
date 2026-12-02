@@ -25,6 +25,27 @@ afterAll(() => {
 	for (const name of added) delete process.env[name];
 });
 
+test("a server without the search settings answers 503 naming them, before the rate limit or Freesound", async () => {
+	const saved = { UPSTASH_REDIS_REST_URL: process.env.UPSTASH_REDIS_REST_URL, FREESOUND_API_KEY: process.env.FREESOUND_API_KEY };
+	for (const name of Object.keys(saved)) delete process.env[name];
+	const limits = spyOn(rateLimit, "checkRateLimit");
+	const freesound = spyOn(globalThis, "fetch");
+	try {
+		const response = await GET(new NextRequest("http://localhost:3000/api/sounds/search?page_size=50&sort=downloads"));
+		expect(response.status).toBe(503);
+		expect(await response.json()).toEqual({
+			error: "Sound search is not set up on this server: set UPSTASH_REDIS_REST_URL, FREESOUND_API_KEY in apps/web/.env.local",
+			missing: ["UPSTASH_REDIS_REST_URL", "FREESOUND_API_KEY"],
+		});
+		expect(limits).not.toHaveBeenCalled();
+		expect(freesound).not.toHaveBeenCalled();
+	} finally {
+		for (const [name, value] of Object.entries(saved)) if (value !== undefined) process.env[name] = value;
+		limits.mockRestore();
+		freesound.mockRestore();
+	}
+});
+
 test("the key is sent in a header, not in the URL", () => {
 	const { url, init } = freesoundSearchRequest({ params: new URLSearchParams({ query: "boom", page: "1" }), key: "KEY" });
 	expect(url).toBe("https://freesound.org/apiv2/search/text/?query=boom&page=1");

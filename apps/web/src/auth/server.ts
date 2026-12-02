@@ -44,7 +44,7 @@ function createAuth() {
 export type Auth = ReturnType<typeof createAuth>;
 let auth: Auth | null = null;
 
-/** Sign-in, set up on the first request (see getWebEnv): importing its route needs no database or Redis. */
+/** Sign-in, set up on the first request (see webEnv): importing its route needs no database or Redis. */
 export function getAuth(): Auth {
 	auth ??= createAuth();
 	return auth;
