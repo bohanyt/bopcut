@@ -1,4 +1,5 @@
 import { getBrowserTranslator } from "@/i18n/browser";
+import { completeProjectSettings } from "@/project/settings-defaults";
 import { isProjectMode, type ProjectMode, type TProject, type TProjectMetadata } from "@/project/types";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
 import type { MediaAsset, MediaLoadFailure } from "@/media/types";
@@ -309,7 +310,7 @@ class StorageService {
 			metadata: deserializeMetadata(metadata, metadata.duration ?? getProjectDurationFromScenes({ scenes })),
 			scenes,
 			currentSceneId: validNavigation ? navigation.currentSceneId : serializedProject.currentSceneId || "",
-			settings: serializedProject.settings,
+			settings: completeProjectSettings(serializedProject.settings),
 			version,
 			timelineViewState: validNavigation ? navigation.timelineViewState : serializedProject.timelineViewState,
 		};
