@@ -530,3 +530,52 @@ test("animation presets reach the renderer: opacity, blur and the typed share", 
 	expect(typing.measuredText.typed).toBeCloseTo(0.5, 6);
 });
 
+test("a fade or a blur keeps the drawn text: only the layer's opacity and effect passes change", async () => {
+	mock.module("@/services/renderer/compositor/wasm-compositor", () => ({
+		wasmCompositor: {},
+	}));
+	mock.module("@/services/renderer/gpu-renderer", () => ({
+		gpuRenderer: {},
+		initializeGpuRenderer: async () => {},
+		isGpuAvailable: () => false,
+	}));
+	const { resolveRenderTree } = await import("@/services/renderer/resolve");
+	const { buildFrameDescriptor } = await import("@/services/renderer/compositor/frame-descriptor");
+	const { RootNode } = await import("@/services/renderer/nodes/root-node");
+	const { TextNode } = await import("@/services/renderer/nodes/text-node");
+	const { registerDefaultEffects } = await import("@/effects");
+	registerDefaultEffects();
+	const renderer = { width: 640, height: 360, outputWidth: 640, outputHeight: 360, renderScale: 1, exactFrames: false } as unknown as CanvasRenderer;
+	const frameAt = async (params: Record<string, unknown>, seconds: number) => {
+		const node = new TextNode({
+			...element,
+			caption: undefined,
+			params: { ...element.params, ...params },
+			transform: { position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotate: 0 },
+			opacity: 1,
+			canvasCenter: { x: 320, y: 180 },
+			canvasHeight: 360,
+		} as never);
+		const root = new RootNode({ duration: time(2) });
+		root.add(node);
+		await resolveRenderTree({ node: root, renderer, time: time(seconds) });
+		const { frame, textures } = await buildFrameDescriptor({ node: root, renderer });
+		const texture = textures.find((entry) => entry.id.endsWith(":text"));
+		const layer = frame.items.find((item) => item.type === "layer" && item.textureId === texture?.id);
+		return { hash: texture && "contentHash" in texture ? texture.contentHash : undefined, layer: layer as { opacity: number; effectPassGroups: unknown[] } };
+	};
+	const fade = { "animation.in": "fade", "animation.inDuration": 1 };
+	const early = await frameAt(fade, 0.2);
+	const later = await frameAt(fade, 0.6);
+	expect(early.layer.opacity).toBeLessThan(later.layer.opacity);
+	expect(early.hash).toBeString();
+	expect(later.hash).toBe(early.hash);
+	const blur = { "animation.in": "blur", "animation.inDuration": 1 };
+	const blurred = await frameAt(blur, 0.2);
+	const clearer = await frameAt(blur, 0.6);
+	expect(blurred.layer.effectPassGroups).not.toEqual(clearer.layer.effectPassGroups);
+	expect(clearer.hash).toBe(blurred.hash);
+	// Movement changes the drawn pixels: the text is drawn again.
+	const fall = { "animation.out": "fall", "animation.outDuration": 1 };
+	expect((await frameAt(fall, 1.9)).hash).not.toBe((await frameAt(fall, 1.5)).hash);
+});
