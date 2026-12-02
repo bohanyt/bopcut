@@ -999,11 +999,13 @@ function ElementInner({
 					<ResizeHandle
 						side="left"
 						element={element}
+						height={baseTrackHeight}
 						onResizeStart={onResizeStart}
 					/>
 					<ResizeHandle
 						side="right"
 						element={element}
+						height={baseTrackHeight}
 						onResizeStart={onResizeStart}
 					/>
 				</>
@@ -1012,13 +1014,16 @@ function ElementInner({
 	);
 }
 
-function ResizeHandle({
+/** The trim edge of the clip's own row: the keyframe lanes below it stay free for their diamonds (a keyframe at the clip's start sits under it). */
+export function ResizeHandle({
 	side,
 	element,
+	height,
 	onResizeStart,
 }: {
 	side: "left" | "right";
 	element: TimelineElementType;
+	height: number;
 	onResizeStart: (params: {
 		event: React.MouseEvent;
 		element: TimelineElementType;
@@ -1032,9 +1037,10 @@ function ResizeHandle({
 			type="button"
 			className={cn(
 				// Wider for a finger, and it trims instead of panning the timeline.
-				"absolute top-0 bottom-0 w-2 touch-none pointer-coarse:w-5",
+				"absolute top-0 w-2 touch-none pointer-coarse:w-5",
 				isLeft ? "-left-1 cursor-w-resize pointer-coarse:-left-2.5" : "-right-1 cursor-e-resize pointer-coarse:-right-2.5",
 			)}
+			style={{ height: `${height}px` }}
 			onPointerDown={(event) => { if (event.pointerType !== "mouse") onResizeStart({ event, element, side }); }}
 			onMouseDown={(event) => onResizeStart({ event, element, side })}
 			onClick={(event) => event.stopPropagation()}
