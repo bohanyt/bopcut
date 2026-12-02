@@ -10,6 +10,7 @@ import { PreviewFramingProvider, usePreviewViewportState } from "@/preview/compo
 import { fixture, scene, t, video } from "@/timeline/__tests__/compound-fixtures";
 import { SpeedTab } from "@/speed/components/speed-tab";
 import { useKeybindingsListener } from "@/actions/use-keybindings";
+import { useKeybindingsStore } from "@/actions/keybindings-store";
 import { EditableTimecode } from "@/components/editable-timecode";
 import { EditableProjectName } from "@/components/editor/editor-header";
 import { useBackgroundColorPreview } from "@/components/editor/panels/assets/views/settings/background";
@@ -559,6 +560,64 @@ test("a legacy bookmark saves each keystroke without moving focus", () => {
 		expect(editor.command.canUndo()).toBe(false);
 	} finally {
 		render(null);
+		inlinePopover.mockRestore();
+		EditorCore.reset();
+	}
+});
+
+test("Ctrl+Z in a bookmark note takes back the last saved keystroke, as the toolbar Undo does", () => {
+	const editor = setupEditingProject();
+	editor.save.stop();
+	const inlinePopover = spyOn(PopoverContent as unknown as {
+		render: (props: React.ComponentProps<typeof PopoverContent>) => ReactNode;
+	}, "render").mockImplementation(({ children }) => <div>{children}</div>);
+	const undo = () => editor.command.undo();
+	const redo = () => editor.command.redo();
+	bindAction("undo", undo);
+	bindAction("redo", redo);
+	useKeybindingsStore.getState().openOverlay("bookmark-popover");
+	try {
+		const origin = editor.scenes.getActiveScene();
+		editor.scenes.setScenes({ scenes: [{ ...origin, bookmarks: [{ time: t(1) }] }] });
+		const noop = () => {};
+		render(
+			<EditorShortcuts>
+				<TimelineBookmarksRow zoomLevel={1} dynamicTimelineWidth={1000}
+					dragState={{ isDragging: false, bookmark: null, currentTime: ZERO_MEDIA_TIME }} onBookmarkMouseDown={noop}
+					handleWheel={noop} handleTimelineContentClick={noop}
+					handleRulerTrackingPointerDown={noop} handleRulerPointerDown={noop} />
+				<input aria-label="other" />
+			</EditorShortcuts>,
+		);
+		const marker = document.querySelector('button[aria-label^="Bookmark at"]')!;
+		act(() => marker.dispatchEvent(new window.MouseEvent("click", { detail: 2, bubbles: true })));
+		const note = document.querySelector<HTMLInputElement>('input[placeholder="Add a note..."]')!;
+		const savedNote = () => editor.scenes.getActiveScene().bookmarks[0].note;
+		const ctrl = (field: HTMLElement, key: string, shiftKey = false) => act(() => {
+			field.dispatchEvent(new window.KeyboardEvent("keydown", { key, ctrlKey: true, shiftKey, bubbles: true, cancelable: true }));
+		});
+		act(() => note.focus());
+		typeValue(note, "Fix the opening");
+		typeValue(note, "Fix the openingX");
+		ctrl(note, "z");
+		expect(savedNote()).toBe("Fix the opening");
+		expect(note.value).toBe("Fix the opening");
+		ctrl(note, "y");
+		expect(savedNote()).toBe("Fix the openingX");
+		ctrl(note, "z");
+		ctrl(note, "Z", true);
+		expect(savedNote()).toBe("Fix the openingX");
+		expect(note.value).toBe("Fix the openingX");
+		// Another text field keeps the browser's own Undo: the note is left as it is.
+		const other = document.querySelector<HTMLInputElement>('input[aria-label="other"]')!;
+		act(() => other.focus());
+		ctrl(other, "z");
+		expect(savedNote()).toBe("Fix the openingX");
+	} finally {
+		render(null);
+		useKeybindingsStore.getState().closeOverlay("bookmark-popover");
+		unbindAction("undo", undo);
+		unbindAction("redo", redo);
 		inlinePopover.mockRestore();
 		EditorCore.reset();
 	}

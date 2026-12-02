@@ -457,6 +457,8 @@ function BookmarkPopoverContent({
 					placeholder={t("bookmark.addNote")}
 					value={bookmark.note ?? ""}
 					onChange={(event) => handleUpdate({ note: event.currentTarget.value })}
+					// Each keystroke is saved as an Undo step: Ctrl+Z takes back the last one, not the whole note.
+					data-editor-undo=""
 					className="h-8 text-sm"
 				/>
 			</div>
