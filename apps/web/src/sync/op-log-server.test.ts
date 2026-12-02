@@ -123,14 +123,25 @@ describe("the sync route", () => {
 	const req = (pathname: string, init?: RequestInit) => new Request(`http://127.0.0.1:3000${pathname}`, init);
 
 	test("checks the project, the sender and the body", async () => {
-		expect((await handleSync(req("/api/sync/p1/head"), [ID, "head"])).status).toBe(200);
-		expect((await handleSync(req("/api/sync/nope/head"), ["nope", "head"])).status).toBe(404);
-		expect((await handleSync(req("/api/sync/p1/ops", { method: "POST", body: "{" }), [ID, "ops"])).status).toBe(400);
-		expect((await handleSync(req("/api/sync/p1/ops", { method: "POST", body: JSON.stringify({ tab: "a", ops: [{}] }) }), [ID, "ops"])).status).toBe(400);
-		const foreign = req("/api/sync/p1/ops", { method: "POST", headers: { origin: "http://evil.test" }, body: encodeSyncJson({ tab: "a", ops: [] }) });
-		expect((await handleSync(foreign, [ID, "ops"])).status).toBe(403);
-		const ok = await handleSync(req("/api/sync/p1/ops", { method: "POST", body: encodeSyncJson({ tab: "a", ops: [moveBg(0, t(1))] }) }), [ID, "ops"]);
-		expect(await ok.json()).toEqual({ seq: 1, refused: [] });
+		const live = process.env.BOPENCUT_LIVE_SYNC;
+		const post = ({ body, headers }: { body: string; headers?: Record<string, string> }) => handleSync(req("/api/sync/p1/ops", { method: "POST", body, headers }), [ID, "ops"]);
+		const move = encodeSyncJson({ tab: "a", ops: [moveBg(0, t(1))] });
+		try {
+			// With live sync off, ops change nothing.
+			delete process.env.BOPENCUT_LIVE_SYNC;
+			expect((await post({ body: move })).status).toBe(409);
+			expect(bgStart(await storedScenes())).toBe(t(0));
+			process.env.BOPENCUT_LIVE_SYNC = "1";
+			expect((await handleSync(req("/api/sync/p1/head"), [ID, "head"])).status).toBe(200);
+			expect((await handleSync(req("/api/sync/nope/head"), ["nope", "head"])).status).toBe(404);
+			expect((await post({ body: "{" })).status).toBe(400);
+			expect((await post({ body: JSON.stringify({ tab: "a", ops: [{}] }) })).status).toBe(400);
+			expect((await post({ body: encodeSyncJson({ tab: "a", ops: [] }), headers: { origin: "http://evil.test" } })).status).toBe(403);
+			expect(await (await post({ body: move })).json()).toEqual({ seq: 1, refused: [] });
+		} finally {
+			if (live === undefined) delete process.env.BOPENCUT_LIVE_SYNC;
+			else process.env.BOPENCUT_LIVE_SYNC = live;
+		}
 	});
 
 	test("events: the backlog after N, then each new event, with no gap", async () => {

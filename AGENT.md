@@ -36,7 +36,7 @@ bun run agent assemble --script script.txt --plan plan.json --submit --project-i
 
 `status` returns the most recent timeline snapshot and its readiness at the time it synced. `selection` reports the last editor selection. `notes` lists the notes in the snapshot. A chosen project (`--project-id`) answers from its own snapshot, or from the last synced one when that is the same project. Reads stay inside the agent workspace: a link that leads out of it is refused. Read the preference files directly (see *Preferences*).
 
-The agent routes trust every request that reaches the server, so keep the server on `127.0.0.1` (as in *Running* above) and never expose its port to a network. `bun run dev`, `bun run start`, the local launcher and `docker-compose.yml` all listen on `127.0.0.1` only; a plain `next dev` without `-H 127.0.0.1` listens on every network interface.
+The agent routes trust every request that reaches the server, so keep the server on `127.0.0.1` (as in *Running* above) and never expose its port to a network. `bun run dev`, `bun run start`, the local launcher and `docker-compose.yml` all listen on `127.0.0.1` only; a plain `next dev` without `-H 127.0.0.1` listens on every network interface. The server also answers only to requests addressed to `localhost`, `127.0.0.1` or `[::1]` (any other name in the `Host` header gets 403), and its API refuses calls made by another site's page. `BOPENCUT_ALLOWED_HOSTS` (comma-separated names) adds names, only for a server you deliberately reach by another name.
 
 Status and notes default to the last project that synced. Use `--project-id ID` to choose a project or filter the selection. Use `--url` or `BOPENCUT_URL` to change the server origin from `http://127.0.0.1:3000`. The command writes JSON to stdout and errors to stderr. Use `--timeout SECONDS` to change the 30-second request limit.
 
@@ -158,6 +158,7 @@ AGENT_FILES_ROOT=/path/to/asset-root    # Default: AGENT_WORKSPACE
 BOPENCUT_TTS="/path/to/tts-command"     # Optional, for `agent voice`
 GROQ_API_KEY=...                        # Optional, word timings for recorded takes (or BOPENCUT_GROQ_KEY_FILE)
 BOPENCUT_LIVE_SYNC=1                    # Experimental: tabs of one project show each other's changes live
+BOPENCUT_ALLOWED_HOSTS=studio.lan       # Optional: names besides localhost the server answers to
 ```
 `BOPENCUT_DATA` is the parent of the `projects/` directory. Open and switch projects from the home page (`/`). `BOPENCUT_DATA` is read on each request; restart the server after changing `AGENT_WORKSPACE` or `AGENT_FILES_ROOT`. Keep private data outside the repository.
 
@@ -453,7 +454,7 @@ A media file can carry its spoken words (from a transcript), in seconds of the f
 With `BOPENCUT_LIVE_SYNC=1`, every editor tab of a project shows the other tabs' timeline changes about a second after they are saved. Each tab's save says which event it was based on, and the server merges it. Changes to different clips, or to different fields of one clip, all stay; when two tabs change the same field, the first save wins and the other tab shows that value. The project's name and settings are merged too: a save changes only the ones its tab changed, so a tab that has not seen another tab's rename or settings change does not put the old value back (when both tabs change the same one, the later save wins). After its next save, such a tab shows the stored name and settings without a reload, unless it changed them itself in the meantime. A whole-project save from elsewhere (a tab without sync, a bundle import) makes every tab load the timeline again.
 
 - Ops (`src/sync/ops.ts`) are small changes that carry the value they replace, for example `element.set startTime from 12.4 to 13.0`. The server keeps them per project, numbered, in `projects/<id>/ops.jsonl`.
-- `GET /api/sync/<projectId>/head` answers `{seq, enabled}`. `GET /api/sync/<projectId>/events?after=N` streams the events after N as server-sent events. `POST /api/sync/<projectId>/ops` with `{tab, ops, actor?: "agent", force?}` applies ops and answers `{seq, refused}`; a refused op comes with the stored value it would have replaced. With `actor: "agent"`, the person's edits on agent-made clips are kept as in drafts.
+- `GET /api/sync/<projectId>/head` answers `{seq, enabled}`. `GET /api/sync/<projectId>/events?after=N` streams the events after N as server-sent events. `POST /api/sync/<projectId>/ops` with `{tab, ops, actor?: "agent", force?}` applies ops and answers `{seq, refused}`; a refused op comes with the stored value it would have replaced. With live sync off it answers 409 and changes nothing. With `actor: "agent"`, the person's edits on agent-made clips are kept as in drafts.
 - Agents can use the same ops over MCP (`read_timeline`, `apply_ops` and `read_changes`) or the CLI:
   - `bun run agent read-timeline --project-id ID [--scene-id ID] [--track-ids A,B] [--element-ids A,B]`;
   - `bun run agent apply-ops --project-id ID --file ops.json [--force]` (a JSON list of ops, or `{ops}`);
