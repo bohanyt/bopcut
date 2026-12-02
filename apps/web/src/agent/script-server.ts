@@ -45,16 +45,26 @@ function projectIdOf(req: Request): string | null {
 	return PROJECT_ID.test(id) ? id : null;
 }
 
+/** The script as stored now (null when there is none); throws when the file cannot be read. */
+async function currentScript(workspace: string, projectId: string): Promise<string | null> {
+	try {
+		const file = await existingScript(workspace, projectId);
+		return file ? await fs.readFile(file, "utf8") : null;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+		throw error;
+	}
+}
+
 /** `{text}` (null when the project has no script yet), with an ETag: an unchanged script answers 304. */
 export async function handleScriptGet(req: Request, workspace: string): Promise<Response> {
 	const projectId = projectIdOf(req);
 	if (!projectId) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
-	let text: string | null = null;
+	let text: string | null;
 	try {
-		const file = await existingScript(workspace, projectId);
-		text = file ? await fs.readFile(file, "utf8") : null;
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") return Response.json({ error: "The script could not be read" }, { status: 500 });
+		text = await currentScript(workspace, projectId);
+	} catch {
+		return Response.json({ error: "The script could not be read" }, { status: 500 });
 	}
 	const etag = tag(text);
 	const headers = { ETag: etag, "Cache-Control": "no-cache", "Cross-Origin-Resource-Policy": "same-origin" };
@@ -74,12 +84,26 @@ export async function writeProjectScript(workspace: string, projectId: string, t
 	return { file, updatedAt: (await fs.stat(file)).mtime.toISOString() };
 }
 
-/** Saves the request body (plain text) as the project's script. The caller has checked the origin. */
+/**
+ * Saves the request body (plain text) as the project's script. The caller has checked the origin.
+ * With `If-Match` (the panel's edit started from that version), a script changed since then (the AI
+ * rewrote it) is not overwritten: 412 with the current `{text}` and its ETag.
+ */
 export async function handleScriptPut(req: Request, workspace: string): Promise<Response> {
 	const projectId = projectIdOf(req);
 	if (!projectId) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
 	const text = await readTextLimited(req, MAX_SCRIPT_BYTES);
 	if (text === null) return Response.json({ error: "The script is too long" }, { status: 413 });
+	const base = req.headers.get("if-match");
+	if (base) {
+		let current: string | null;
+		try {
+			current = await currentScript(workspace, projectId);
+		} catch {
+			return Response.json({ error: "The script could not be read" }, { status: 500 });
+		}
+		if (tag(current) !== base) return Response.json({ error: "The script changed since this edit started", text: current }, { status: 412, headers: { ETag: tag(current) } });
+	}
 	await writeProjectScript(workspace, projectId, text);
 	return Response.json({ ok: true }, { headers: { ETag: tag(text) } });
 }

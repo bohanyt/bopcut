@@ -49,6 +49,30 @@ describe("the script in the agent workspace", () => {
 		}
 	});
 
+	test("a save based on an older version (If-Match) leaves a newer script in place", async () => {
+		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "script-test-"));
+		try {
+			const put = (body: string, base?: string) => handleScriptPut(new Request(url("p3"), { method: "POST", body, headers: base ? { "If-Match": base } : {} }), workspace);
+			// No script yet: an edit started from "none" saves.
+			const none = (await handleScriptGet(new Request(url("p3")), workspace)).headers.get("etag")!;
+			const first = await put("A01. Satu.", none);
+			expect(first.status).toBe(200);
+			const base = first.headers.get("etag")!;
+			// The AI rewrites it; the panel's save from the older version is refused with the current text.
+			await fs.writeFile(scriptFile(workspace, "p3"), "A01. Dari AI.");
+			const refused = await put("A01. Dari panel.", base);
+			expect(refused.status).toBe(412);
+			expect(await refused.json()).toMatchObject({ text: "A01. Dari AI." });
+			expect(await fs.readFile(scriptFile(workspace, "p3"), "utf8")).toBe("A01. Dari AI.");
+			// From the current version (or with no If-Match, as MCP set_script writes) it saves.
+			expect((await put("A01. Dari panel.", refused.headers.get("etag")!)).status).toBe(200);
+			expect(await fs.readFile(scriptFile(workspace, "p3"), "utf8")).toBe("A01. Dari panel.");
+			expect((await put("A01. Tanpa versi.")).status).toBe(200);
+		} finally {
+			await fs.rm(workspace, { recursive: true, force: true });
+		}
+	});
+
 	test("an agent's .md script is shown too, and saving keeps it in that file", async () => {
 		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "script-test-"));
 		try {
