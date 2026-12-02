@@ -19,6 +19,7 @@ import type {
 	TextureUploadDescriptor,
 } from "./types";
 import { matteFromBlackAndWhite } from "./matte";
+import { clearCompoundPictures, dropCompoundPicture } from "./compound-pictures";
 import { fitSurfaceSize } from "../scale";
 
 /**
@@ -51,6 +52,7 @@ class WasmCompositor {
 		this.canvas = null;
 		this.initializedSize = null;
 		this.cache.clear();
+		clearCompoundPictures();
 	}
 
 	ensureInitialized({ width, height }: { width: number; height: number }) {
@@ -91,6 +93,7 @@ class WasmCompositor {
 				if (!nextIds.has(previousId)) {
 					releaseTexture(previousId);
 					this.cache.delete(previousId);
+					dropCompoundPicture(previousId);
 				}
 			}
 		}
