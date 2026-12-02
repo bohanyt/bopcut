@@ -8,7 +8,9 @@ import { processMediaFile } from "@/media/processing";
 import { generateUUID } from "@/utils/id";
 import type { SfxFile } from "@/sounds/sfx-types";
 import type { MusicFile } from "@/sounds/music-types";
-import { parseSourceWords } from "@/media/words";
+import { parseSourceWords, type SourceWord } from "@/media/words";
+import { isImportedFile } from "@/media/imported-file";
+import type { ImportedFile } from "@/services/storage/types";
 import type { AgentAsset, AgentElement, LoadedMedia, RetrievedAsset } from "./elements";
 
 /** Find a song by name (best match) and save it under AGENT_FILES_ROOT. */
@@ -54,7 +56,7 @@ export async function retrieveAgentAsset(asset: AgentAsset, signal?: AbortSignal
  * Where an asset's file is: a file from AGENT_FILES_ROOT, or, for a `url` asset,
  * the section the retrieve endpoint fetched first, or, for an `sfx`/`music` asset, the best match.
  */
-async function readAgentAsset(asset: AgentAsset, signal: AbortSignal) {
+async function readAgentAsset(asset: AgentAsset, signal: AbortSignal, reuse?: ReuseAgentFile) {
 	if (!asset.path && !asset.url && !asset.sfx?.trim() && !asset.music?.trim()) throw new Error(`Asset "${asset.name}" needs a path, a url, an sfx name or a music name`);
 	const words = asset.words === undefined ? undefined : parseSourceWords(asset.words);
 	if (words === null) throw new Error(`Asset "${asset.name}": words must be a list of {text, start, end} in seconds`);
@@ -65,10 +67,44 @@ async function readAgentAsset(asset: AgentAsset, signal: AbortSignal) {
 	signal.throwIfAborted();
 	const res = await fetch(`/api/agent/file?p=${encodeURIComponent(filePath)}`, { signal });
 	if (!res.ok) throw new Error("Cannot read asset: " + filePath);
-	const blob = await res.blob();
 	const fileName = filePath.split("/").pop() ?? asset.name;
-	const file = new File([blob], fileName, { type: blob.type });
-	return { file, filePath, name: asset.name || retrieved?.name || sfx?.name || music?.name || fileName, retrieved, sfx, music, words };
+	const read = { filePath, name: asset.name || retrieved?.name || sfx?.name || music?.name || fileName, retrieved, sfx, music, words };
+	const importedFrom = agentFileOf(filePath, res.headers);
+	const existing = importedFrom && reuse?.(importedFrom, words);
+	if (existing) {
+		void res.body?.cancel().catch(() => {});
+		return { ...read, existing };
+	}
+	const blob = await res.blob();
+	const file = new File([blob], fileName, { type: blob.type, ...(importedFrom && { lastModified: importedFrom.lastModified }) });
+	return { ...read, file, importedFrom };
+}
+
+/** Media already in the project for a file the agent names again, so it is not stored twice. */
+type ReuseAgentFile = (from: ImportedFile, words: SourceWord[] | undefined) => MediaAsset | undefined;
+
+/**
+ * The identity of a file under AGENT_FILES_ROOT: its path there, size and modification time. The
+ * same path with the same size and time is the same file, also in a later draft.
+ */
+function agentFileOf(filePath: string, headers: Headers): ImportedFile | undefined {
+	const size = Number(headers.get("Content-Length"));
+	const lastModified = Number(headers.get("X-File-Modified"));
+	const from = { name: filePath, size, lastModified };
+	return headers.get("Content-Length") !== null && isImportedFile(from) ? from : undefined;
+}
+
+/** The project's asset imported from this file, unless the draft gives it other words. */
+function importedAgentFile(from: ImportedFile, words: SourceWord[] | undefined): MediaAsset | undefined {
+	return EditorCore.getInstance().media.getAssets().find((media) =>
+		media.importedFrom?.name === from.name && media.importedFrom.size === from.size &&
+		media.importedFrom.lastModified === from.lastModified &&
+		(words === undefined || sameWords(media.words, words)));
+}
+
+function sameWords(a: SourceWord[] | undefined, b: SourceWord[]): boolean {
+	return a?.length === b.length && a.every((word, index) =>
+		word.text === b[index].text && word.start === b[index].start && word.end === b[index].end);
 }
 
 const loadedMedia = (asset: AgentAsset, media: MediaAsset, read: Awaited<ReturnType<typeof readAgentAsset>>): LoadedMedia => ({
@@ -82,9 +118,10 @@ const loadedMedia = (asset: AgentAsset, media: MediaAsset, read: Awaited<ReturnT
 /** Prepare a bundle asset before the new project is opened. The caller owns its URLs. */
 export async function prepareBundleAsset({ asset, signal }: { asset: AgentAsset; signal: AbortSignal }) {
 	const read = await readAgentAsset(asset, signal);
+	if (!("file" in read)) throw new Error(`Failed to read asset: ${read.filePath}`);
 	const processed = await processMediaFile({ file: read.file, signal });
 	if (!processed) throw new Error(`Failed to save asset: ${read.filePath}: media could not be imported`);
-	const mediaAsset = { ...processed, id: generateUUID(), name: read.name, words: read.words };
+	const mediaAsset = { ...processed, id: generateUUID(), name: read.name, words: read.words, ...(read.importedFrom && { importedFrom: read.importedFrom }) };
 	return { mediaAsset, loaded: loadedMedia(asset, mediaAsset, read) };
 }
 
@@ -95,11 +132,12 @@ export async function loadAgentAsset({ session, asset, stagedIds }: {
 	stagedIds?: string[];
 }): Promise<LoadedMedia> {
 	session.signal.throwIfAborted();
-	const read = await readAgentAsset(asset, session.signal);
+	const read = await readAgentAsset(asset, session.signal, importedAgentFile);
+	if ("existing" in read) return loadedMedia(asset, read.existing, read);
 	try {
 		// The project or bundle decides the frame rate for these imports.
 		const imported = await EditorCore.getInstance().media.importFile({
-			session, file: read.file, name: read.name, words: read.words, ratchetFps: false, stagedIds,
+			session, file: read.file, name: read.name, words: read.words, ratchetFps: false, stagedIds, importedFrom: read.importedFrom,
 		});
 		if (!imported) throw new Error("media could not be imported");
 		return loadedMedia(asset, imported, read);

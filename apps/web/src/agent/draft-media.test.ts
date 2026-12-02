@@ -383,6 +383,57 @@ describe("replace with direct media", () => {
 	});
 });
 
+describe("a file named again in a later draft", () => {
+	/** The agent file API with each file's size and modification time, as the server sends them. */
+	function filesWithTimes(backend: ReturnType<typeof fakeBackend>, modified: Map<string, number>) {
+		const fetchBackend = globalThis.fetch;
+		globalThis.fetch = (async (url: string, init?: RequestInit) => {
+			if (!String(url).startsWith("/api/agent/file")) return fetchBackend(url, init);
+			const path = decodeURIComponent(String(url).split("p=")[1]);
+			return new Response(new Blob(["png"], { type: "image/png" }), {
+				headers: { "Content-Length": "3", "X-File-Modified": String(modified.get(path) ?? 1_700_000_000_000) },
+			});
+		}) as typeof fetch;
+		return backend;
+	}
+
+	test("reuses the media the first draft imported instead of storing the file again", async () => {
+		const editor = setup();
+		const modified = new Map([["shots/logo.png", 1_700_000_000_000]]);
+		const backend = filesWithTimes(fakeBackend(), modified);
+		restore = backend.restore;
+		await applyDraft(draft([{ op: "add", track: { name: "Logos" }, element: image("shots/logo.png", "first") }]));
+		expect(backend.state.saved).toHaveLength(1);
+		const [imported] = backend.state.saved;
+		expect(editor.media.getAssets().find((m) => m.id === imported)?.importedFrom).toEqual({ name: "shots/logo.png", size: 3, lastModified: 1_700_000_000_000 });
+
+		await applyDraft(draft([{ op: "add", track: { name: "Logos" }, element: { ...image("shots/logo.png", "second"), start: 2 } }]));
+		expect(backend.state.results.at(-1)).toMatchObject({ applied: true });
+		expect(backend.state.saved).toEqual([imported]);
+		const byAgent = (agentId: string) => elements(editor).find((e) => e.agentId === agentId) as { mediaId?: string } | undefined;
+		expect(byAgent("second")?.mediaId).toBe(imported);
+
+		// The file changed on disk since: a new import.
+		modified.set("shots/logo.png", 1_700_000_005_000);
+		await applyDraft(draft([{ op: "add", track: { name: "Logos" }, element: { ...image("shots/logo.png", "third"), start: 4 } }]));
+		expect(backend.state.saved).toHaveLength(2);
+		expect(byAgent("third")?.mediaId).toBe(backend.state.saved[1]);
+	});
+
+	test("imports the file again when the draft gives it other words", async () => {
+		const editor = setup();
+		const backend = filesWithTimes(fakeBackend(), new Map());
+		restore = backend.restore;
+		const voice = (agent_id: string, words: unknown) => ({ ...image("voice.png", agent_id), asset: { path: "voice.png", type: "image", name: agent_id, words } });
+		await applyDraft(draft([{ op: "add", track: { name: "Logos" }, element: voice("first", [{ text: "halo", start: 0, end: 0.4 }]) }]));
+		await applyDraft(draft([{ op: "add", track: { name: "Logos" }, element: { ...voice("same", [{ text: "halo", start: 0, end: 0.4 }]), start: 2 } }]));
+		expect(backend.state.saved).toHaveLength(1);
+		await applyDraft(draft([{ op: "add", track: { name: "Logos" }, element: { ...voice("other", [{ text: "hai", start: 0, end: 0.3 }]), start: 4 } }]));
+		expect(backend.state.saved).toHaveLength(2);
+		expect(editor.media.getAssets().find((m) => m.id === backend.state.saved[1])?.words).toEqual([{ text: "hai", start: 0, end: 0.3 }]);
+	});
+});
+
 describe("draft errors name the element", () => {
 	const graphicScenes = () => [scene("main", {
 		overlay: [{ id: "t-g", name: "Shapes", type: "graphic", hidden: false, elements: [el("graphic", "box", 0, 4, { agentId: "box", definitionId: "line", params: { drawProgress: 1 } })] as any }],

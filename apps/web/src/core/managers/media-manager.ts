@@ -15,6 +15,7 @@ import { generateUUID } from "@/utils/id";
 import { waveformCache } from "@/services/waveform-cache/service";
 import { BatchCommand, RemoveMediaAssetCommand } from "@/commands";
 import { isSameImportedFile } from "@/media/imported-file";
+import type { ImportedFile } from "@/services/storage/types";
 
 /** Media ids used by elements anywhere in these scenes. */
 export function mediaIdsInScenes(scenes: readonly { tracks: { main: { elements: readonly unknown[] }; overlay: readonly { elements: readonly unknown[] }[]; audio: readonly { elements: readonly unknown[] }[] } }[]): Set<string> {
@@ -250,7 +251,7 @@ export class MediaManager {
 		}
 	}
 
-	async importFile({ session, file, processed: reading, name, words, ratchetFps = true, stagedIds }: {
+	async importFile({ session, file, processed: reading, name, words, ratchetFps = true, stagedIds, importedFrom }: {
 		session: MediaImportSession;
 		file: File;
 		/** `file` already being read (see importFiles). */
@@ -259,6 +260,8 @@ export class MediaManager {
 		words?: MediaAsset["words"];
 		ratchetFps?: boolean;
 		stagedIds?: string[];
+		/** The file the asset comes from, when the caller knows it better than `file` (an agent's path). */
+		importedFrom?: ImportedFile;
 	}): Promise<MediaAsset | null> {
 		const { projectId, signal } = session;
 		if (!this.isCurrentImport(session)) {
@@ -271,7 +274,7 @@ export class MediaManager {
 			releaseMediaAssetUrls(processed);
 			return null;
 		}
-		const asset = { ...processed, name: name ?? processed.name, words };
+		const asset = { ...processed, name: name ?? processed.name, words, ...(importedFrom && { importedFrom }) };
 		if (!stagedIds) return this.addMediaAsset({ projectId, asset, ratchetFps, session });
 		const saved = await this.stageMediaAsset({ projectId, asset, onId: (id) => stagedIds.push(id) });
 		return this.isCurrentImport(session) ? saved : null;
