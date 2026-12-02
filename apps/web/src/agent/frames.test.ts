@@ -253,11 +253,15 @@ test("switching projects or leaving the page posts the last completed edit befor
 	await Bun.sleep(900);
 	expect(posts).toEqual([[expect.objectContaining({ projectId: "p", elementId: "clip-a", field: "duration", from: 2, to: 1 })]]);
 
-	// Leaving the page: posted right away, in a request that outlives the page.
+	// Leaving the page: posted right away, in a request that outlives the page. Also while the next drag
+	// is still under way (a trim held on a phone): the finished edit is logged, the drag is not.
 	editor.timeline.updateElements({ updates: [{ trackId: "track-a", elementId: "clip-a", patch: { duration: T(1.5) } }] });
+	editor.timeline.previewElements({ updates: [{ trackId: "track-a", elementId: "clip-a", updates: { duration: T(0.5) } }] });
+	expect(editor.timeline.isPreviewActive()).toBe(true);
 	expect(posts).toHaveLength(1);
 	logEditsBeforeLeaving();
 	expect(posts.at(-1)).toEqual([expect.objectContaining({ projectId: "other", elementId: "clip-a", field: "duration", from: 2, to: 1.5 })]);
+	editor.timeline.discardPreview();
 	expect(outliving).toEqual([false, true]);
 	// The prompt before leaving and the page going away both flush: the second finds nothing left.
 	logEditsBeforeLeaving();

@@ -20,6 +20,17 @@ describe("edit log", () => {
   logger.agent(() => { current = snap(2); logger.changed(); }); await wait(); expect(sent).toHaveLength(1);
   current = snap(3); logger.changed(); current = snap(2); logger.changed(); await wait(); expect(sent).toHaveLength(1);
  });
+ test("leaving logs the finished edit at once, also while another drag runs, and never the drag", async () => {
+  let current = snap(0); let dragging = false; const sent: { from: unknown; to: unknown }[] = [];
+  const logger = createEditLogger(() => current, () => dragging, (lines) => sent.push(...lines));
+  // A finished edit, then a drag starts before it is logged: its preview is not in the timeline.
+  current = snap(1); logger.changed(); dragging = true;
+  logger.flush();
+  expect(sent.map((x) => [x.from, x.to])).toEqual([[0, 1]]);
+  // The drag ends and is kept: logged as its own edit.
+  dragging = false; current = snap(4); logger.changed(); await wait();
+  expect(sent.map((x) => [x.from, x.to])).toEqual([[0, 1], [1, 4]]);
+ });
  test("aggregates counts, projects, median and threshold", () => {
   const lines = [diffEdits(snap(0), snap(1), "t1")[0], diffEdits(snap(1), snap(3), "t2")[0], { ...diffEdits(snap(3), snap(6), "t3")[0], projectId: "q" }];
   expect(summarizeEdits(lines)[0]).toMatchObject({ count: 3, projects: 2, medianDelta: 2, ruleCandidate: true });
