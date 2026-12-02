@@ -19,7 +19,6 @@ import { cn } from "@/utils/ui";
 import {
 	getExportMimeType,
 	getExportFileExtension,
-	downloadBuffer,
 	exportOutputSize,
 	exportResolutionChoices,
 	offeredExportSize,
@@ -41,6 +40,8 @@ import {
 } from "@/components/section";
 import { useEditor } from "@/editor/use-editor";
 import { DEFAULT_EXPORT_OPTIONS } from "@/export/defaults";
+import { DOWNLOAD_HOLD_MS, releaseExportFile } from "@/export/output-file";
+import { downloadBlob } from "@/utils/browser";
 import { toast } from "sonner";
 
 const FORMAT_NAMES: Record<ExportFormat, string> = { mp4: "MP4", webm: "WebM" };
@@ -212,16 +213,17 @@ function ExportPopover({
 			return;
 		}
 
-		if (result.success && result.buffer) {
+		if (result.success && result.file) {
 			if (result.loudness) {
 				const { before, after, target } = result.loudness;
 				toast.success(t("export.loudnessDone", { target, before: before ?? "-", after: after ?? "-" }));
 			}
-			downloadBuffer({
-				buffer: result.buffer,
+			// The download reads the file from disk: it is removed a while later, not now.
+			downloadBlob({
+				blob: result.file.slice(0, result.file.size, getExportMimeType({ format })),
 				filename: `${activeProject.metadata.name}${getExportFileExtension({ format })}`,
-				mimeType: getExportMimeType({ format }),
 			});
+			releaseExportFile({ file: result.file, afterMs: DOWNLOAD_HOLD_MS });
 
 			editor.project.clearExportState();
 			onOpenChange(false);

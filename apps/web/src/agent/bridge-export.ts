@@ -4,6 +4,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { markAnswered, wasAnswered } from "./answered";
 import { defaultExportName, parseExportRequest } from "./export";
 import { type ExportResult, exportOutputSize } from "@/export";
+import { releaseExportFile } from "@/export/output-file";
 import type { MediaLoadFailure } from "@/media/types";
 import { EditorCore } from "@/core";
 import { calculateTotalDuration } from "@/timeline";
@@ -182,6 +183,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 			});
 	};
 	const heartbeat = jobSignal ? undefined : setInterval(() => progress(latestProgress, undefined, true), 10_000);
+	let exported: Blob | undefined;
 	try {
 		const toastId = toast.loading(getBrowserTranslator()("agentToast.exporting"), { description: getBrowserTranslator()("agentToast.exportWait") });
 		let result: ExportResult;
@@ -198,9 +200,10 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		} finally {
 			toast.dismiss(toastId);
 		}
+		exported = result.file;
 		await posting;
 		if (signal.aborted) return;
-		if (!result.success || !result.buffer) return await reportFailure(result);
+		if (!result.success || !exported) return await reportFailure(result);
 		// The server writes the final answer together with the file.
 		const output = exportOutputSize({ canvas: settings.canvasSize, size: request.size });
 		const done = {
@@ -212,7 +215,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		};
 		try {
 			const query = new URLSearchParams({ ...identity, name, format: request.format, result: JSON.stringify(done) });
-			const saved = await send(`/api/agent/export-file?${query}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: result.buffer, signal });
+			const saved = await send(`/api/agent/export-file?${query}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: exported, signal });
 			const reply = (await saved.json().catch(() => ({}))) as { error?: string; answered?: boolean; claimed?: boolean };
 			if (saved.ok || reply.answered) return remember();
 			if (signal.aborted || reply.claimed) return;
@@ -224,6 +227,8 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		}
 	} finally {
 		clearInterval(heartbeat);
+		// The server has the video (or it is not wanted): its file in browser storage goes.
+		releaseExportFile({ file: exported });
 		await posting;
 	}
 }

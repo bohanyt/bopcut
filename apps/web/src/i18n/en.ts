@@ -78,6 +78,7 @@ export const en = {
 	"export.missingMedia": "Some media used in this timeline are unavailable.",
 	"export.mp4": "MP4 (H.264) - Better compatibility",
 	"export.noBuffer": "Export failed to produce buffer",
+	"export.diskFull": "Not enough storage space to write the video. Free up disk space and export again.",
 	"export.noProject": "No active project",
 	"export.otherRunning": "A video for the agent is exporting. Export again when it is done.",
 	"export.project": "Export project",

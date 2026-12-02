@@ -158,11 +158,15 @@ export type ExportIssue =
 	| CanvasSizeIssue
 	| { kind: "evenDimensions"; width: number; height: number }
 	| { kind: "sizeOverLimit"; width: number; height: number; max: number }
-	| { kind: "alreadyRunning" | "reviewRunning" | "empty" | "sceneNotFound" | "noProject" | "noBuffer" | GraphicsIssueKind };
+	| { kind: "alreadyRunning" | "reviewRunning" | "empty" | "sceneNotFound" | "noProject" | "noBuffer" | "diskFull" | GraphicsIssueKind };
 
 export interface ExportResult {
 	success: boolean;
-	buffer?: ArrayBuffer;
+	/**
+	 * The finished video. Where the browser allows it this is a file on disk, removed after use:
+	 * pass it to `releaseExportFile` (export/output-file.ts) once it is downloaded or uploaded.
+	 */
+	file?: Blob;
 	error?: string;
 	issue?: ExportIssue;
 	missingMedia?: MediaLoadFailure[];
@@ -193,24 +197,4 @@ export function getExportFileExtension({
 	format: ExportFormat;
 }): string {
 	return `.${format}`;
-}
-
-export function downloadBuffer({
-	buffer,
-	filename,
-	mimeType,
-}: {
-	buffer: ArrayBuffer;
-	filename: string;
-	mimeType: string;
-}): void {
-	const blob = new Blob([buffer], { type: mimeType });
-	const url = URL.createObjectURL(blob);
-	const downloadLink = document.createElement("a");
-	downloadLink.href = url;
-	downloadLink.download = filename;
-	document.body.appendChild(downloadLink);
-	downloadLink.click();
-	document.body.removeChild(downloadLink);
-	URL.revokeObjectURL(url);
 }

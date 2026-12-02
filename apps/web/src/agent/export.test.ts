@@ -1,6 +1,6 @@
 import { GraphicsDeviceError } from "@/services/renderer/device-lifecycle";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test, type Mock } from "bun:test";
-import { ALL_FORMATS, AudioBufferSource, BufferSource, CanvasSource, EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource, Input, Output } from "mediabunny";
+import { ALL_FORMATS, AudioBufferSource, BlobSource, CanvasSource, EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource, Input, Output } from "mediabunny";
 import type { CompoundElement, LibraryAudioElement, TScene, UploadAudioElement, VideoElement } from "@/timeline";
 import type { TProject } from "@/project/types";
 import type { ExportFormat } from "@/export";
@@ -9,6 +9,9 @@ import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { waitWithAbort } from "@/utils/abort";
 import { TestAudioBuffer } from "@/media/__tests__/audio-buffer";
 import * as videoProbe from "@/media/video-probe";
+import { getExportFailure } from "@/export/failure";
+import { releaseExportFile } from "@/export/output-file";
+import { fakeDisk, fakeLocks } from "@/export/__tests__/fake-disk";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
@@ -83,10 +86,10 @@ describe("export frame timing", () => {
 			);
 			try {
 				const exporter = new SceneExporter({ width: 16, height: 16, fps: { numerator: 24, denominator: 1 }, format, quality: "high" });
-				const buffer = await exporter.export({ rootNode: new RootNode({ duration: T(seconds) }) });
+				const file = await exporter.export({ rootNode: new RootNode({ duration: T(seconds) }) });
 				expect(render).toHaveBeenCalledTimes(count);
-				if (!buffer) throw new Error("Expected an exported video");
-				const input = new Input({ source: new BufferSource(buffer), formats: ALL_FORMATS });
+				if (!file) throw new Error("Expected an exported video");
+				const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
 				try {
 					const video = await input.getPrimaryVideoTrack();
 					if (!video) throw new Error("Expected a video track");
@@ -104,6 +107,82 @@ describe("export frame timing", () => {
 				render.mockRestore();
 			}
 		}));
+
+	/** Runs `run` with each frame encoded as the sample packet of `format`. */
+	const withSampleEncoder = async ({ format, run }: { format: ExportFormat; run: () => Promise<void> }) => {
+		const render = spyOn(CanvasRenderer.prototype, "render").mockResolvedValue(undefined);
+		const track = new EncodedVideoPacketSource(format === "mp4" ? "avc" : "vp9");
+		const addVideoTrack = Output.prototype.addVideoTrack;
+		const addTrack = spyOn(Output.prototype, "addVideoTrack").mockImplementation(function (this: Output, _, metadata) {
+			return addVideoTrack.call(this, track, metadata);
+		});
+		const close = spyOn(CanvasSource.prototype, "close").mockImplementation(() => track.close());
+		const data = Uint8Array.from(atob(packets[format]), (byte) => byte.charCodeAt(0));
+		const add = spyOn(CanvasSource.prototype, "add").mockImplementation((timestamp, duration = 0) =>
+			track.add(new EncodedPacket(data, "key", timestamp, duration), {
+				decoderConfig: { codec: format === "mp4" ? "avc1.64000a" : "vp09.00.10.08", codedWidth: 16, codedHeight: 16 },
+			}),
+		);
+		try {
+			await run();
+		} finally {
+			add.mockRestore();
+			close.mockRestore();
+			addTrack.mockRestore();
+			render.mockRestore();
+		}
+	};
+
+	/** The types of the top-level boxes of an MP4 file, in order. */
+	const topLevelBoxes = (bytes: Uint8Array) => {
+		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+		const types: string[] = [];
+		for (let at = 0; at + 8 <= bytes.byteLength;) {
+			const size = view.getUint32(at) === 1 ? Number(view.getBigUint64(at + 8)) : view.getUint32(at);
+			types.push(String.fromCharCode(...bytes.subarray(at + 4, at + 8)));
+			if (size < 8) break;
+			at += size;
+		}
+		return types;
+	};
+
+	test.each<ExportFormat>(["mp4", "webm"])("a %s export is written to a file on disk as it encodes", (format) => {
+		const { storage, files } = fakeDisk();
+		const { locks, held } = fakeLocks();
+		return withCanvas(() => withSampleEncoder({ format, run: async () => {
+			const exporter = new SceneExporter({ width: 16, height: 16, fps: { numerator: 24, denominator: 1 }, format, quality: "high" });
+			const file = await exporter.export({ rootNode: new RootNode({ duration: T(0.125) }) });
+			if (!file) throw new Error("Expected an exported video");
+			expect([...files.values()].map((bytes) => bytes.byteLength)).toEqual([file.size]);
+			const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+			try {
+				const video = await input.getPrimaryVideoTrack();
+				if (!video) throw new Error("Expected a video track");
+				expect(await Array.fromAsync(new EncodedPacketSink(video).packets())).toHaveLength(3);
+			} finally {
+				input.dispose();
+			}
+			// MP4 keeps its index before the video (fast start), in the space reserved for it.
+			if (format === "mp4") expect(topLevelBoxes(await file.bytes())).toEqual(["ftyp", "moov", "free", "mdat"]);
+			releaseExportFile({ file });
+			await Bun.sleep(0);
+			expect(files.size).toBe(0);
+			expect(held.size).toBe(0);
+		} }), { navigator: { storage, locks } });
+	});
+
+	test("running out of disk space fails the export with its own issue and leaves no file", () => {
+		const { storage, files } = fakeDisk({ failWrites: true });
+		const { locks, held } = fakeLocks();
+		return withCanvas(() => withSampleEncoder({ format: "mp4", run: async () => {
+			const exporter = new SceneExporter({ width: 16, height: 16, fps: { numerator: 24, denominator: 1 }, format: "mp4", quality: "high" });
+			const error = await exporter.export({ rootNode: new RootNode({ duration: T(0.125) }) }).then(() => null, (failure: unknown) => failure);
+			expect(getExportFailure(error).issue).toEqual({ kind: "diskFull" });
+			await Bun.sleep(0);
+			expect(files.size).toBe(0);
+			expect(held.size).toBe(0);
+		} }), { navigator: { storage, locks } });
+	});
 
 	test("a step that never settles fails the export as stalled, naming the frame, its time and the stage", () =>
 		withCanvas(async () => {
@@ -814,7 +893,7 @@ describe("the export poller", () => {
 				const sessionSignal = editor.project.getSessionSignal();
 				server.duringExport?.();
 				if (signal?.aborted || sessionSignal.aborted) return { success: false, cancelled: true };
-				return { success: true, buffer: new ArrayBuffer(10) };
+				return { success: true, file: new Blob([new Uint8Array(10)]) };
 			};
 			const store = new Map<string, string>();
 			const previousStorage = (globalThis as any).localStorage;
@@ -1041,7 +1120,7 @@ describe("the export poller", () => {
 		const render = spyOn(editor.renderer, "exportProject").mockImplementation(async ({ onProgress }) => {
 			open("q");
 			onProgress?.({ progress: 0.9 });
-			return { success: true, buffer: new ArrayBuffer(1) };
+			return { success: true, file: new Blob([new Uint8Array(1)]) };
 		});
 		try {
 			const result = await editor.project.export({ options: { format: "mp4", quality: "high" } });
@@ -1056,7 +1135,7 @@ describe("the export poller", () => {
 		withCanvas(async () => {
 			const editor = open("p", 2, { missing: true, nested: true });
 			editor.save.stop();
-			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new ArrayBuffer(10));
+			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new Blob([new Uint8Array(10)]));
 			const readMedia = spyOn(storageService, "loadMediaAsset").mockResolvedValue(videoAsset);
 			try {
 				const options = { format: "mp4", quality: "high" } as const;
@@ -1081,7 +1160,7 @@ describe("the export poller", () => {
 			editor.save.stop();
 			const source = Promise.withResolvers<MediaAsset[]>();
 			const load = spyOn(storageService, "loadAllMediaAssets").mockReturnValue(source.promise);
-			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new ArrayBuffer(10));
+			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new Blob([new Uint8Array(10)]));
 			try {
 				const loading = editor.media.loadProjectMedia({ projectId: "p" });
 				const exporting = editor.project.export({ options: { format: "mp4", quality: "high" } });
@@ -1176,7 +1255,7 @@ describe("the export poller", () => {
 			};
 			scene.tracks.audio = [{ id: "audio", name: "Audio", type: "audio", muted: false, elements: [sound] }];
 			const fetchSound = spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 404 }));
-			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new ArrayBuffer(10));
+			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new Blob([new Uint8Array(10)]));
 			try {
 				const options = { format: "mp4", quality: "high", includeAudio: true } as const;
 				expect(await editor.project.export({ options })).toMatchObject({
@@ -1285,7 +1364,7 @@ describe("the export poller", () => {
 				scene.tracks.audio = [{ id: "audio", name: "Audio", type: "audio", muted: false, elements: [sound] }];
 			}
 			editor.media.setAssets({ assets: [{ ...videoAsset, hasAudio: source === "video" }, soundAsset] });
-			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new ArrayBuffer(10));
+			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new Blob([new Uint8Array(10)]));
 			const expected = source === "upload" ? soundAsset : videoAsset;
 			try {
 				const options = { format: "mp4", quality: "high", includeAudio: true } as const;
@@ -1323,7 +1402,7 @@ describe("the export poller", () => {
 			const editor = open("p", 0.1);
 			editor.save.stop();
 			const entered = Promise.withResolvers<void>();
-			const encoding = Promise.withResolvers<ArrayBuffer>();
+			const encoding = Promise.withResolvers<Blob>();
 			const encode = spyOn(SceneExporter.prototype, "export").mockImplementation(() => {
 				entered.resolve();
 				return encoding.promise;
@@ -1339,12 +1418,12 @@ describe("the export poller", () => {
 				await entered.promise;
 				expect(editor.renderer.renderPreview(frame)).toBeUndefined();
 				expect(render).not.toHaveBeenCalled();
-				encoding.resolve(new ArrayBuffer(10));
+				encoding.resolve(new Blob([new Uint8Array(10)]));
 				expect(await exporting).toMatchObject({ success: true });
 				await editor.renderer.renderPreview(frame);
 				expect(render).toHaveBeenCalledTimes(1);
 			} finally {
-				encoding.resolve(new ArrayBuffer(10));
+				encoding.resolve(new Blob([new Uint8Array(10)]));
 				await exporting;
 				encode.mockRestore();
 				render.mockRestore();
@@ -1578,7 +1657,7 @@ describe("the export poller", () => {
 				...root.tracks.audio[0], id: "nested-audio",
 				elements: [{ ...audio, mediaId: "trimmed-audio" }],
 			}];
-			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new ArrayBuffer(10));
+			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new Blob([new Uint8Array(10)]));
 			try {
 				const options = { format: "mp4", quality: "high" } as const;
 				expect((await editor.project.export({ options: { ...options, includeAudio: false } })).success).toBe(true);
@@ -1594,7 +1673,7 @@ describe("the export poller", () => {
 		withCanvas(async () => {
 			const server = { useRenderer: true, request: { rev: "e1", includeAudio: false } };
 			const read = spyOn(storageService, "loadMediaAsset").mockResolvedValue(videoAsset);
-			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new ArrayBuffer(10));
+			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new Blob([new Uint8Array(10)]));
 			try {
 				await withServer(server, async (log) => {
 					const editor = open("p", 2, { missing: true });
@@ -1616,7 +1695,7 @@ describe("the export poller", () => {
 
 	test("folder export reports missing references before claiming the request, and honors an override", () =>
 		withCanvas(async () => {
-			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new ArrayBuffer(10));
+			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new Blob([new Uint8Array(10)]));
 			const server = { useRenderer: true, request: { rev: "e1", includeAudio: false, allowMissing: false } };
 			try {
 				await withServer(server, async (log) => {
@@ -1637,7 +1716,7 @@ describe("the export poller", () => {
 
 	test("both export entry points refuse odd MP4 canvas dimensions before audio preparation", () =>
 		withCanvas(async () => {
-			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new ArrayBuffer(10));
+			const encode = spyOn(SceneExporter.prototype, "export").mockResolvedValue(new Blob([new Uint8Array(10)]));
 			const server = { request: { rev: "e1", format: "mp4", includeAudio: true }, useRenderer: true };
 			try {
 				await withServer(server, async (log) => {
