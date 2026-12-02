@@ -89,17 +89,19 @@ export function createEditLogger(capture: () => EditSnapshot | null, preview: ()
 	let baseline = capture();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let suppressed = false;
-	const settle = () => {
+	// A drag is logged once it ends, as one edit. Its preview is not in the timeline the snapshot reads.
+	const settle = ({ waitForDrag = true }: { waitForDrag?: boolean } = {}) => {
 		timer = undefined;
 		if (suppressed) return;
-		if (preview()) { timer = setTimeout(settle, 800); return; }
+		if (waitForDrag && preview()) { timer = setTimeout(settle, 800); return; }
 		const current = capture();
 		if (current) { const lines = diffEdits(baseline, current); baseline = current; if (lines.length) send(lines); }
 		else baseline = null;
 	};
 	return {
 		changed() { if (!suppressed) { clearTimeout(timer); timer = setTimeout(settle, 800); } },
-		flush() { if (timer !== undefined) { clearTimeout(timer); settle(); } },
+		/** The project closes or the page is left: what is in the timeline now is logged, also during a drag. */
+		flush() { if (timer !== undefined) { clearTimeout(timer); settle({ waitForDrag: false }); } },
 		agent(action: () => void) { clearTimeout(timer); settle(); suppressed = true; try { action(); } finally { baseline = capture(); suppressed = false; } },
 	};
 }
