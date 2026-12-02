@@ -49,7 +49,7 @@ function positiveInt(value: string | undefined, fallback: number): number {
  * BOPENCUT_YTDLP_COOKIES_FROM_BROWSER (e.g. `firefox`; the browser chosen on the home page's Accounts tab
  * comes first), BOPENCUT_VIDEO_ENCODER (default `libx264`;
  * e.g. `h264_nvenc`, `h264_qsv`, `h264_amf`, `h264_videotoolbox`), BOPENCUT_RETRIEVE_HEIGHT (default 1080),
- * BOPENCUT_RETRIEVE_MAX_SECONDS (default 1800).
+ * BOPENCUT_RETRIEVE_MAX_SECONDS (default 1800). Each yt-dlp run also has the limits of `ytDlpLimits`.
  */
 /** A setting that names an existing file is one executable path, even with spaces; otherwise a command line. */
 export function commandFromSetting(value: string | undefined, fallback: string, fileExists: (p: string) => boolean = existsSync): string[] {

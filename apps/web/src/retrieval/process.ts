@@ -76,13 +76,34 @@ export function runBackgroundProcess(command: string, args: string[], signal: Ab
 		supervise(command, args, activeSignal, temp, { BOPENCUT_TOOL_BACKGROUND: "1" }));
 }
 
+function positiveNumber({ value, fallback }: { value: string | undefined; fallback: number }): number {
+	const n = Number(value);
+	return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+/**
+ * Limits for each yt-dlp run, the ffmpeg it starts included: BOPENCUT_RETRIEVE_MAX_MB (default 4096) of
+ * data from the sites, and BOPENCUT_RETRIEVE_MAX_MINUTES (default 60) of running time.
+ */
+export function ytDlpLimits(env: Record<string, string | undefined> = process.env): { maxMb: number; maxMinutes: number } {
+	return {
+		maxMb: positiveNumber({ value: env.BOPENCUT_RETRIEVE_MAX_MB, fallback: 4096 }),
+		maxMinutes: positiveNumber({ value: env.BOPENCUT_RETRIEVE_MAX_MINUTES, fallback: 60 }),
+	};
+}
+
 /**
  * yt-dlp checks nothing itself: it follows redirects and opens manifest, media and caption links on its
  * own. All of that (and the ffmpeg it starts) goes through a local proxy that connects only to public
- * addresses, unless private links are allowed.
+ * addresses, unless private links are allowed. The proxy also counts what the sites send, so a run stops
+ * past its data limit; every run stops at its time limit.
  */
 export function runYtDlpProcess(command: string, args: string[], signal?: AbortSignal, filesRoot?: string, workspace?: string) {
 	return withToolScratch(signal, filesRoot, async (temp, activeSignal) => {
+		const { maxMb, maxMinutes } = ytDlpLimits();
+		const deadline = AbortSignal.timeout(Math.round(maxMinutes * 60_000));
+		const budget = new AbortController();
+		const limited = AbortSignal.any([activeSignal, deadline, budget.signal]);
 		const env: Record<string, string> = {
 			YTDLP_NO_PLUGINS: "",
 			BOPENCUT_TOOL_ORIGINAL_TEMP: JSON.stringify({
@@ -93,13 +114,21 @@ export function runYtDlpProcess(command: string, args: string[], signal?: AbortS
 		const file = path.join(temp, cookiePluginFile);
 		await fs.mkdir(path.dirname(file), { recursive: true });
 		await fs.writeFile(file, cookiePlugin, { flag: "wx" });
-		const proxy = process.env.BOPENCUT_ALLOW_PRIVATE_URLS === "1" ? null : await startPublicProxy();
+		const proxy = process.env.BOPENCUT_ALLOW_PRIVATE_URLS === "1" ? null
+			: await startPublicProxy({ maxBytes: maxMb * 1024 * 1024, onOverBudget: () => budget.abort() });
 		try {
 			const toolArgs = proxy ? beforeLinks({ args, options: ["--proxy", proxy.url] }) : args;
 			const toolEnv = proxy ? { ...env, ...proxyEnv({ url: proxy.url }) } : env;
-			return await runWithPrivateCookies(toolArgs, temp, activeSignal,
-				(privateArgs) => supervise(command, privateArgs, activeSignal, temp, toolEnv));
+			return await runWithPrivateCookies(toolArgs, temp, limited,
+				(privateArgs) => supervise(command, privateArgs, limited, temp, toolEnv));
 		} catch (error) {
+			// A limit, not the caller, stopped the run: say which one.
+			if (!activeSignal.aborted && budget.signal.aborted) {
+				throw new RetrievalError(`yt-dlp was stopped after the sites sent more than ${maxMb} MB (BOPENCUT_RETRIEVE_MAX_MB)`);
+			}
+			if (!activeSignal.aborted && deadline.aborted) {
+				throw new RetrievalError(`yt-dlp was stopped after running ${maxMinutes} minutes (BOPENCUT_RETRIEVE_MAX_MINUTES)`);
+			}
 			// The refusal is why the tool failed; its own message only says that a request failed.
 			const host = proxy?.refused[0];
 			if (host !== undefined && !(error instanceof Cancelled)) throw new RetrievalError(`yt-dlp was led to ${host}: ${PRIVATE_LINK}`);
