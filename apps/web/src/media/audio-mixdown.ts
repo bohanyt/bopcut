@@ -15,6 +15,7 @@ import { TICKS_PER_SECOND } from "@/wasm";
 export const EXPORT_SAMPLE_RATE = 44_100;
 const BLOCK_SECONDS = 5;
 const MAX_WINDOW_SECONDS = BLOCK_SECONDS * MAX_RETIME_RATE;
+/** Inputs kept open for sources the current block does not mix (those of the block always stay open). */
 const MAX_OPEN_INPUTS = 4;
 const MAX_CACHED_BYTES = 32 * 2 ** 20;
 const MAX_CACHED_WINDOWS = 128;
@@ -175,6 +176,17 @@ export async function* mixTimelineAudio({
 	const unavailable = new Set<MixSource>();
 	const decoded = new AudioBufferCache<WindowRequest, DecodedAudioWindow & { source: MixSource }>(MAX_CACHED_BYTES);
 	const pitchReaders = new Map<MixClip, ReturnType<typeof createPitchReader>>();
+	// Closing an input the block still mixes would reopen it (and rebuild its seek index) on every block
+	// when more sources than MAX_OPEN_INPUTS overlap; only inputs the block does not use are closed.
+	let blockSources = new Set<MixSource>();
+	const closeIdleInputs = (limit: number) => {
+		for (const [source, input] of inputs) {
+			if (inputs.size <= limit) return;
+			if (blockSources.has(source)) continue;
+			input.dispose();
+			inputs.delete(source);
+		}
+	};
 
 	const getInput = async (source: MixSource) => {
 		const existing = inputs.get(source);
@@ -191,11 +203,7 @@ export async function* mixTimelineAudio({
 			if (!response.ok) throw new Error(`Library audio fetch failed: ${response.status}`);
 			file = await waitWithAbort(response.blob(), signal);
 		}
-		if (inputs.size >= MAX_OPEN_INPUTS) {
-			const oldest = inputs.keys().next().value!;
-			inputs.get(oldest)!.dispose();
-			inputs.delete(oldest);
-		}
+		closeIdleInputs(MAX_OPEN_INPUTS - 1);
 		const input = openAudioInput(file);
 		inputs.set(source, input);
 		return input;
@@ -254,6 +262,8 @@ export async function* mixTimelineAudio({
 				const clip = clips[nextClip++];
 				if (clip.end > start) active.push(clip);
 			}
+			blockSources = new Set(active.map((clip) => clip.source));
+			closeIdleInputs(MAX_OPEN_INPUTS);
 
 			if (!active.length) {
 				master.advanceSilence(end - start);

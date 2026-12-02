@@ -4,6 +4,7 @@ import { TestAudioBuffer } from "./audio-buffer";
 import { collectAudioClips } from "@/media/audio";
 import { mixTimelineAudio } from "@/media/audio-mixdown";
 import { openAudioInput, decodeAudioWindow, sliceAudioWindow } from "@/media/audio-window";
+import * as audioWindow from "@/media/audio-window";
 import { createBlockMastering } from "@/media/audio-mastering";
 import { createStereoSampler } from "@/media/audio-resample";
 import { createPitchReader } from "@/retime/audio-stretch";
@@ -54,6 +55,13 @@ function clip(id: string, start: number, trim: number, duration: number): Upload
 		id, name: id, type: "audio", sourceType: "upload", mediaId: asset.id,
 		startTime: t(start), trimStart: t(trim), duration: t(duration), trimEnd: t(0), params: { volume: 0 },
 	};
+}
+
+/** Distinct long recordings, each its own file. */
+function recordings(count: number): MediaAsset[] {
+	return Array.from({ length: count }, (_, index) => ({
+		id: `recording-${index}`, name: `Recording ${index}`, type: "audio", file: new File([`audio ${index}`], `${index}.mp3`),
+	}));
 }
 
 function timeline(...elements: UploadAudioElement[]): SceneTracks {
@@ -156,6 +164,39 @@ test("a two-hour, loud timeline starts with bounded PCM and does not open a live
 		if (first.done) throw new Error("Expected audio");
 		expect(first.value.length).toBe(5 * sampleRate);
 		expect(first.value.getChannelData(0)[0]).toBeCloseTo(0.98);
+	} finally {
+		await stream.return();
+	}
+});
+
+test("more overlapping sources than kept inputs open each source once, not once per block", async () => {
+	installBuffer();
+	stubPackets(async function* (start) { yield packet(Math.round(start), sampleRate, 0); });
+	const opens = spyOn(audioWindow, "openAudioInput");
+	cleanup.push(() => opens.mockRestore());
+	// Six long recordings play together for a minute: twelve blocks that each mix all six.
+	const sources = recordings(6);
+	const tracks = timeline(...sources.map((source) => ({ ...clip(source.id, 0, 0, 60), mediaId: source.id })));
+	const blocks = await Array.fromAsync(mixTimelineAudio({ tracks, mediaAssets: sources, duration: t(60), sampleRate }));
+	expect(blocks).toHaveLength(12);
+	expect(opens).toHaveBeenCalledTimes(6);
+});
+
+test("inputs of sources that stopped playing close down to the kept number", async () => {
+	installBuffer();
+	stubPackets(async function* (start) { yield packet(Math.round(start), sampleRate, 0); });
+	const dispose = spyOn(Input.prototype, "dispose");
+	cleanup.push(() => dispose.mockRestore());
+	// Six recordings play for 10 s, then the first goes on alone.
+	const sources = recordings(6);
+	const tracks = timeline(...sources.map((source, index) => ({ ...clip(source.id, 0, 0, index ? 10 : 30), mediaId: source.id })));
+	const stream = mixTimelineAudio({ tracks, mediaAssets: sources, duration: t(30), sampleRate });
+	try {
+		await stream.next();
+		await stream.next();
+		expect(dispose).toHaveBeenCalledTimes(0);
+		await stream.next();
+		expect(dispose).toHaveBeenCalledTimes(2);
 	} finally {
 		await stream.return();
 	}
