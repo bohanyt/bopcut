@@ -37,6 +37,8 @@ const DialogOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
 	<DialogPrimitive.Overlay
 		ref={ref}
+		// Keyboard shortcuts stay off under a modal (see use-keybindings).
+		data-modal-overlay=""
 		className={cn(
 			"fixed inset-0 z-250 backdrop-blur-sm bg-black/10",
 			className,

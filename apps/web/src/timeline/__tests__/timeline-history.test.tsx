@@ -239,6 +239,42 @@ async function press(key: string) {
 	await act(async () => document.body.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
 }
 
+test("Ctrl+Z and Ctrl+Y work while a popover is open, other shortcuts do not, and a modal blocks all", async () => {
+	main(video("a", 0, 2), video("b", 2, 2));
+	start();
+	const { useKeybindingsStore } = await import("@/actions/keybindings-store");
+	await act(async () => { root.render(<Shortcuts />); });
+	const ctrl = (key: string) => act(async () => {
+		document.body.dispatchEvent(new window.KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true }));
+	});
+	const ids = () => tracks().main.elements.map((element) => element.id);
+	await act(async () => editor.timeline.deleteElements({ elements: [{ trackId: tracks().main.id, elementId: "a" }] }));
+	expect(ids()).toEqual(["b"]);
+	await act(async () => useKeybindingsStore.getState().openOverlay("notes-popover"));
+	cleanup.push(() => useKeybindingsStore.getState().closeOverlay("notes-popover"));
+	try {
+		await ctrl("z");
+		expect(ids()).toEqual(["a", "b"]);
+		await ctrl("y");
+		expect(ids()).toEqual(["b"]);
+		// Split stays off under the popover.
+		await act(async () => editor.playback.seek({ time: t(3) }));
+		await press("s");
+		expect(ids()).toEqual(["b"]);
+		// Under a modal dialog (its overlay is open) nothing runs.
+		const modal = document.body.appendChild(document.createElement("div"));
+		modal.setAttribute("data-modal-overlay", "");
+		modal.setAttribute("data-state", "open");
+		await ctrl("z");
+		expect(ids()).toEqual(["b"]);
+		modal.remove();
+		await ctrl("z");
+		expect(ids()).toEqual(["a", "b"]);
+	} finally {
+		useKeybindingsStore.getState().closeOverlay("notes-popover");
+	}
+});
+
 test.each([false, true])("left trim previews the first Main clip anchored at zero with ripple %s", async (ripple) => {
 	const clip = video("first", 0, 2);
 	clip.animations = { opacity: { keys: [
