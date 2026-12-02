@@ -3,6 +3,18 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { POST } from "@/app/api/agent/[...slug]/route";
 import * as retrieval from "@/retrieval/server";
+import { MAX_GIF_BYTES } from "./gif-server";
+
+// A GIF header (a 4x2 canvas) and some bytes: the tools are stand-ins, so only the header is read.
+const gif = ({ width = 4, height = 2 }: { width?: number; height?: number } = {}) => {
+	const head = Buffer.from("GIF89a\0\0\0\0 bytes", "latin1");
+	head.writeUInt16LE(width, 6);
+	head.writeUInt16LE(height, 8);
+	return head;
+};
+const post = ({ body, init = {} }: { body: BodyInit; init?: RequestInit }) => POST(new Request("http://localhost/api/agent/gif", { method: "POST", body, ...init }), {
+	params: Promise.resolve({ slug: ["gif"] }),
+});
 
 test.each([
 	["video/webm", "#software: Lavf\n0, 0, 0, 1, 1, 0x00000000\n", "libvpx-vp9", "yuva420p"],
@@ -16,7 +28,7 @@ test.each([
 		expect(args[0]).toBe("--configured");
 		const input = args[args.indexOf("-i") + 1];
 		directory = dirname(input);
-		expect(readFileSync(input, "utf8")).toBe("GIF bytes");
+		expect(readFileSync(input).equals(gif())).toBe(true);
 		if (args.includes("framecrc")) {
 			if (args.includes("copy")) {
 				return { stdout: "0, 0, 0, 6, 42, 0x00000000\n0, 6, 6, 6, 42, 0x00000000\n", stderr: "" };
@@ -34,9 +46,7 @@ test.each([
 		return { stdout: "", stderr: "" };
 	});
 	try {
-		const response = await POST(new Request("http://localhost/api/agent/gif", { method: "POST", body: "GIF bytes" }), {
-			params: Promise.resolve({ slug: ["gif"] }),
-		});
+		const response = await post({ body: gif() });
 		expect(response.headers.get("Content-Type")).toBe(mime);
 		expect(await response.text()).toBe("converted");
 		expect(response.headers.get("X-Bopencut-GIF-Variable-Delay")).toBeNull();
@@ -86,14 +96,52 @@ test.each([
 		return { stdout: "", stderr: "" };
 	});
 	try {
-		const response = await POST(new Request("http://localhost/api/agent/gif", { method: "POST", body: "GIF bytes" }), {
-			params: Promise.resolve({ slug: ["gif"] }),
-		});
+		const response = await post({ body: gif() });
 		expect(response.headers.get("Content-Type")).toBe(mime);
 		expect(await response.text()).toBe("converted");
 		expect(commands).toBe(3);
 		expect(response.headers.get("X-Bopencut-GIF-FPS")).toBe(version.startsWith("58.") ? "20" : null);
 		expect(response.headers.get("X-Bopencut-GIF-Variable-Delay")).toBe("1");
+	} finally {
+		runner.mockRestore();
+	}
+});
+
+test("a GIF too large, too big decoded or not a GIF is refused before anything is decoded", async () => {
+	const calls: string[][] = [];
+	const runner = spyOn(retrieval, "defaultRunner").mockImplementation(async (_command, args) => {
+		calls.push(args);
+		// Two frames, read from packets alone.
+		return { stdout: "0, 0, 0, 6, 42, 0x00000000\n0, 6, 6, 6, 42, 0x00000000\n", stderr: "" };
+	});
+	try {
+		const declared = await post({ body: gif(), init: { headers: { "Content-Length": String(MAX_GIF_BYTES + 1) } } });
+		expect(declared.status).toBe(413);
+		expect(calls).toHaveLength(0);
+		expect((await post({ body: "not a gif at all" })).status).toBe(400);
+		expect(calls).toHaveLength(0);
+		// 60000 x 60000 pixels in each of two frames: refused after the packet count, before the decoding passes.
+		const huge = await post({ body: gif({ width: 60000, height: 60000 }) });
+		expect(huge.status).toBe(413);
+		expect((await huge.json()).error).toContain("60000x60000, 2 frames");
+		expect(calls).toHaveLength(1);
+		expect(calls[0]).toContain("copy");
+	} finally {
+		runner.mockRestore();
+	}
+});
+
+test("ffmpeg is stopped when the tab cancels the conversion", async () => {
+	const cancel = new AbortController();
+	let toolSignal: AbortSignal | undefined;
+	const runner = spyOn(retrieval, "defaultRunner").mockImplementation(async (_command, _args, signal) => {
+		toolSignal = signal;
+		cancel.abort();
+		return { stdout: "", stderr: "" };
+	});
+	try {
+		await expect(post({ body: gif(), init: { signal: cancel.signal } })).rejects.toThrow("cancelled");
+		expect(toolSignal?.aborted).toBe(true);
 	} finally {
 		runner.mockRestore();
 	}

@@ -1,24 +1,84 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Cancelled } from "@/retrieval/jobs";
 import { defaultRunner, runTool, toolsFromEnv } from "@/retrieval/server";
 import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER } from "@/media/media-utils";
+
+/** A GIF file larger than this is not converted (the editor keeps it as a still picture). */
+export const MAX_GIF_BYTES = 256 * 1024 * 1024;
+/** Pixels of all frames of one loop: about a 1080p GIF of 1,900 frames, or a 480p one of 13,000. */
+export const MAX_GIF_PIXELS = 4_000_000_000;
+/** A conversion still running after this is stopped. */
+export const GIF_DEADLINE_MS = 10 * 60_000;
 
 function gcd(left: number, right: number): number {
 	while (right) [left, right] = [right, left % right];
 	return left;
 }
 
+/** Writes the request's body to `file`; false (and the read stopped) once it passes `max` bytes. */
+async function saveLimited({ request, file, max }: { request: Request; file: string; max: number }): Promise<boolean> {
+	if (Number(request.headers.get("content-length") ?? 0) > max) return false;
+	const handle = await fs.open(file, "wx");
+	try {
+		if (!request.body) return true;
+		const reader = request.body.getReader();
+		let size = 0;
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) return true;
+			size += value.byteLength;
+			if (size > max) {
+				await reader.cancel().catch(() => {});
+				return false;
+			}
+			await handle.write(value);
+		}
+	} finally {
+		await handle.close();
+	}
+}
+
+/** The canvas size from a GIF's header, or null when the file does not start like a GIF. */
+async function gifScreen(file: string): Promise<{ width: number; height: number } | null> {
+	const handle = await fs.open(file, "r");
+	try {
+		const head = Buffer.alloc(10);
+		const { bytesRead } = await handle.read(head, 0, 10, 0);
+		if (bytesRead < 10 || !/^GIF8[79]a$/.test(head.toString("latin1", 0, 6))) return null;
+		return { width: head.readUInt16LE(6), height: head.readUInt16LE(8) };
+	} finally {
+		await handle.close();
+	}
+}
+
+/**
+ * `POST /api/agent/gif`: an imported GIF as a looping video. The file and its decoded size are limited
+ * before ffmpeg decodes anything, and ffmpeg is stopped when the tab cancels or the deadline passes.
+ */
 export async function handleGif(request: Request): Promise<Response> {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "oc-gif-"));
+	const deadline = AbortSignal.timeout(GIF_DEADLINE_MS);
 	try {
 		const input = path.join(dir, "in.gif");
-		await fs.writeFile(input, Buffer.from(await request.arrayBuffer()));
+		if (!(await saveLimited({ request, file: input, max: MAX_GIF_BYTES }))) {
+			return Response.json({ error: `GIFs larger than ${MAX_GIF_BYTES / 1024 / 1024} MB are not converted` }, { status: 413 });
+		}
+		const screen = await gifScreen(input);
+		if (!screen) return Response.json({ error: "The file is not a GIF" }, { status: 400 });
 		const { ffmpeg } = toolsFromEnv();
+		const signal = AbortSignal.any([request.signal, deadline]);
 		const run = (args: string[]) => runTool(defaultRunner, ffmpeg, [
 			"-hide_banner", "-loglevel", "error", "-nostdin", ...args,
-		], "ffmpeg");
+		], "ffmpeg", signal);
 		const source = ["-f", "gif", "-i", input];
+		// Packets only, nothing decoded: the frame count is known before any decoding starts.
+		const packets = await run([...source, "-an", "-c:v", "copy", "-f", "framecrc", "pipe:1"]);
+		const frames = packets.match(/^0,/gm)?.length ?? 0;
+		if (screen.width * screen.height * Math.max(1, frames) > MAX_GIF_PIXELS) {
+			return Response.json({ error: `The GIF has too many pixels to convert (${screen.width}x${screen.height}, ${frames} frames)` }, { status: 413 });
+		}
 		// A GIF delta frame can declare transparency while the visible canvas stays opaque.
 		// Select the first decoded frame with a transparent pixel in its binary alpha mask.
 		const probe = await run([
@@ -29,7 +89,6 @@ export async function handleGif(request: Request): Promise<Response> {
 		const alpha = /^\d+,/m.test(probe);
 		const [, major, minor] = /^#software: Lavf(\d+)\.(\d+)/m.exec(probe) ?? [];
 		const headers = new Headers({ "Content-Type": alpha ? "video/webm" : "video/mp4" });
-		const packets = await run([...source, "-an", "-c:v", "copy", "-f", "framecrc", "pipe:1"]);
 		let duration = 0;
 		let cadence = 0;
 		let frameCount = 0;
@@ -73,6 +132,11 @@ export async function handleGif(request: Request): Promise<Response> {
 			...timing, output,
 		]);
 		return new Response(new Uint8Array(await fs.readFile(output)), { headers });
+	} catch (error) {
+		if (error instanceof Cancelled && deadline.aborted && !request.signal.aborted) {
+			return Response.json({ error: `The GIF was not converted within ${GIF_DEADLINE_MS / 60_000} minutes` }, { status: 504 });
+		}
+		throw error;
 	} finally {
 		await fs.rm(dir, { recursive: true, force: true });
 	}
