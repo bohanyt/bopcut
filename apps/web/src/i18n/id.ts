@@ -1234,7 +1234,6 @@ export const id = {
 	"media.uploadedNamed": "{name} berhasil diunggah",
 	"media.uploadedOne": "1 aset media berhasil diunggah",
 	"media.uploadedMany": "{count} aset media berhasil diunggah",
-	"media.uploadedNone": "Tidak ada aset media yang diunggah",
 	"media.alreadyInBinNamed": "{name} sudah ada di Media: file yang ada dipakai",
 	"media.alreadyInBinMany": "{count} file sudah ada di Media: file yang ada dipakai",
 
