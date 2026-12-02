@@ -3,6 +3,14 @@ import { type MediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 
 export const MAIN_TRACK_NAME = "Main Track";
 
+/**
+ * A track's name as the timeline shows it: the main track's default name in the interface language (the
+ * saved name stays "Main Track", which agents and older projects use); any other name as written.
+ */
+export function shownTrackName(name: string, t: (key: "timeline.mainTrackName") => string): string {
+	return name === MAIN_TRACK_NAME ? t("timeline.mainTrackName") : name;
+}
+
 export function getEarliestMainTrackElement({
 	mainTrack,
 	excludeElementId,
