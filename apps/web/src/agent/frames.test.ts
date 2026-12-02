@@ -56,6 +56,8 @@ function setup({ compare, times = [0, 1.95], pauseAt = "/api/agent/frame", failC
 	const entered = Promise.withResolvers<void>();
 	const release = Promise.withResolvers<void>();
 	const results: unknown[] = [];
+	// The attempt each result names (kept apart, so the results read as the agent sees them).
+	const attempts: unknown[] = [];
 	const uploads: FormData[] = [];
 	const drawImage = mock((_image: ImageBitmap, _x: number, _y: number, _width: number, _height: number) => {});
 	const stored = new Map<string, string>();
@@ -87,7 +89,9 @@ function setup({ compare, times = [0, 1.95], pauseAt = "/api/agent/frame", failC
 					failed = true;
 					return new Response(null, { status: 500 });
 				}
-				results.push(result);
+				const { attempt, ...answer } = result;
+				attempts.push(attempt);
+				results.push(answer);
 				return Response.json({});
 			}
 			throw new Error(`Unexpected request: ${url}`);
@@ -102,7 +106,7 @@ function setup({ compare, times = [0, 1.95], pauseAt = "/api/agent/frame", failC
 		cleanups.push(() => original ? Object.defineProperty(globalThis, key, original) : Reflect.deleteProperty(globalThis, key));
 	}
 	cleanups.push(() => render.mockRestore());
-	return { editor, scenes, open, render, uploads, results, drawImage, entered: entered.promise, release: release.resolve };
+	return { editor, scenes, open, render, uploads, results, attempts, drawImage, entered: entered.promise, release: release.resolve };
 }
 
 const cleanups: (() => void)[] = [];
@@ -391,6 +395,33 @@ test("leaves a cancelled request answered after a project switch", async () => {
 	await pollFrames(ready);
 	expect(render).toHaveBeenCalledTimes(1);
 	expect(results).toEqual([{ rev: "frame-test", projectId: "p", files: [], error: "cancelled: the project session changed during the frame request" }]);
+});
+
+test("a tab's frame uploads and its answer name one attempt; a retried request is a new attempt", async () => {
+	const { uploads, attempts, open } = setup({ pauseAt: "" });
+	await pollFrames(ready);
+	expect(uploads).toHaveLength(2);
+	const [attempt] = attempts;
+	expect(attempt).toMatch(/^[a-zA-Z0-9_-]{1,100}$/);
+	expect(uploads.map((form) => form.get("attempt") as unknown)).toEqual([attempt, attempt]);
+	open("q");
+	await pollFrames(ready);
+	expect(attempts).toHaveLength(2);
+	expect(attempts[1]).not.toBe(attempt);
+});
+
+test("a cancellation names the attempt whose pictures the server removes, also when it is retried", async () => {
+	const { open, uploads, attempts, entered, release } = setup({ failCancellation: true });
+	const running = pollFrames(ready);
+	await entered;
+	try {
+		open("q");
+	} finally {
+		release();
+		await running;
+	}
+	await pollFrames(ready);
+	expect(attempts).toEqual([uploads[0].get("attempt")]);
 });
 
 test("retries a failed cancellation for the original project", async () => {

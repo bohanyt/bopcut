@@ -11,6 +11,7 @@ import { readRenderRequest, renderTransport, type RenderFetch, type RenderTransp
 import { MAX_FRAMES } from "./render-input";
 import { noteId } from "./notes";
 import type { BookmarkBox } from "@/timeline/bookmarks/area";
+import { generateUUID } from "@/utils/id";
 
 export { MAX_FRAMES } from "./render-input";
 
@@ -34,13 +35,17 @@ export function framesStates(request: { state?: unknown; compare?: unknown }, pr
 
 let busy = false;
 let refusedMissing: string | null = null;
-type PendingCancellation = { rev: string; projectId: string; key: string; send: RenderFetch };
+type PendingCancellation = { rev: string; projectId: string; key: string; send: RenderFetch; attempt?: string };
 let pendingCancellation: PendingCancellation | null = null;
 /** A frame request is being answered, or a cancellation waits to be posted: keep reading every 2 s. */
 export const isFramesWorkPending = () => busy || pendingCancellation !== null;
 
-function postFramesResult({ rev, projectId, send }: { rev: string; projectId: string; send: RenderFetch }, body: Record<string, unknown>) {
-	return send("/api/agent/frames-result", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rev, projectId, ...body }) });
+/**
+ * Posts the answer. `attempt` names this tab's try at the request: the server keeps its pictures apart
+ * until this answer lists them, and removes them when it doesn't (agent/frames-server.ts).
+ */
+function postFramesResult({ rev, projectId, send, attempt }: { rev: string; projectId: string; send: RenderFetch; attempt?: string }, body: Record<string, unknown>) {
+	return send("/api/agent/frames-result", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rev, projectId, ...body, ...(attempt && { attempt }) }) });
 }
 
 async function postCancellation(cancellation: PendingCancellation) {
@@ -89,10 +94,12 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 		// An unscoped request answered across a switch must not start over in the newly opened project.
 		const switchKey = typeof request.projectId === "string" ? key : "agent-frames-answered-on-switch";
 		if (!editor.renderOnly && switchKey !== key && wasAnswered(switchKey, rev)) return;
-		const result = (body: Record<string, unknown>) => postFramesResult({ rev, projectId, send }, body);
+		// A render job stages its pictures itself; a tab answering the workspace request names its attempt.
+		const attempt = jobSignal ? undefined : generateUUID();
+		const result = (body: Record<string, unknown>) => postFramesResult({ rev, projectId, send, attempt }, body);
 		const cancel = () => {
 			if (jobSignal) return jobSignal.aborted ? undefined : result({ files: [], error: "cancelled: the project session changed during the frame request" });
-			pendingCancellation = { rev, projectId, key: switchKey, send };
+			pendingCancellation = { rev, projectId, key: switchKey, send, attempt };
 			return postCancellation(pendingCancellation);
 		};
 		const finish = async (body: Record<string, unknown>, answerKey = key) => {
@@ -181,7 +188,7 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 					if (error) throw new Error(error);
 					const before = editor.media.getAssets();
 					const captured = await renderFrame({
-						request: { rev, width }, time, state, variant, box, settings: state.settings ?? settings, signal, send,
+						request: { rev, width, attempt }, time, state, variant, box, settings: state.settings ?? settings, signal, send,
 						checkMedia: () => editor.media.getAssets() === before ? null : missing(state),
 					});
 					(variant ? compared : files).push(captured.file);
@@ -232,7 +239,7 @@ export function removedMedia(state: TimelineState, onlyPreviouslyPresent = false
 
 /** Renders and saves one frame from the state chosen for this pass. */
 async function renderFrame({ request, time, state, variant, box, settings, signal, checkMedia, send }: {
-	request: { rev: string; width?: number }; time: number; state: TimelineState; variant?: string;
+	request: { rev: string; width?: number; attempt?: string }; time: number; state: TimelineState; variant?: string;
 	box?: BookmarkBox; settings: NonNullable<TimelineState["settings"]>; signal: AbortSignal; checkMedia: () => string | null; send: RenderFetch;
 }): Promise<{ file: string; crop?: string }> {
 	const { scenes, rootSceneId } = state;
@@ -288,6 +295,7 @@ async function renderFrame({ request, time, state, variant, box, settings, signa
 		form.set("crop", jpeg);
 	}
 	if (variant) form.set("variant", variant);
+	if (request.attempt) form.set("attempt", request.attempt);
 	signal.throwIfAborted();
 	const response = await send("/api/agent/frame", { method: "POST", body: form, signal });
 	if (!response.ok) throw new Error(await response.text());

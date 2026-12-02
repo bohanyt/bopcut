@@ -1,0 +1,89 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { closeFramesAttempt, handleFrameUpload, handleFramesResult, stageFramePictures } from "./frames-server";
+
+let workspace: string;
+beforeEach(async () => {
+	workspace = await fs.mkdtemp(path.join(os.tmpdir(), "frames-server-"));
+});
+afterEach(async () => {
+	await fs.rm(workspace, { recursive: true, force: true });
+});
+
+const upload = (rev: string, time: number, fields: Record<string, string> = {}, crop = false) => {
+	const form = new FormData();
+	form.set("rev", rev);
+	form.set("time", String(time));
+	form.set("image", new File([`picture ${time}`], "frame.jpg", { type: "image/jpeg" }));
+	if (crop) form.set("crop", new File([`crop ${time}`], "crop.jpg", { type: "image/jpeg" }));
+	for (const [key, value] of Object.entries(fields)) form.set(key, value);
+	return handleFrameUpload(new Request("http://localhost/api/agent/frame", { method: "POST", body: form }), workspace);
+};
+const result = (body: Record<string, unknown>) =>
+	handleFramesResult(new Request("http://localhost/api/agent/frames-result", { method: "POST", body: JSON.stringify(body) }), workspace);
+const list = async (...parts: string[]) => (await fs.readdir(path.join(workspace, ...parts)).catch(() => [])).sort();
+const written = async () => JSON.parse(await fs.readFile(path.join(workspace, "frames-result.json"), "utf8"));
+
+describe("frames from an editor tab", () => {
+	test("wait in their attempt's folder and move to the rev's folder with the result that lists them", async () => {
+		expect(await (await upload("r1", 0, { attempt: "a1" }, true)).json()).toEqual({ file: "frames/r1/0.jpg", crop: "frames/r1/0-crop.jpg" });
+		expect(await (await upload("r1", 1.5, { attempt: "a1" })).json()).toEqual({ file: "frames/r1/1.5.jpg" });
+		expect(await list("frames", "r1")).toEqual([]);
+		await result({ rev: "r1", projectId: "p", files: ["frames/r1/0.jpg", "frames/r1/1.5.jpg"], crop: "frames/r1/0-crop.jpg", attempt: "a1" });
+		expect(await list("frames", "r1")).toEqual(["0-crop.jpg", "0.jpg", "1.5.jpg"]);
+		expect(await fs.readFile(path.join(workspace, "frames", "r1", "1.5.jpg"), "utf8")).toBe("picture 1.5");
+		// The attempt's folder is gone, and the result does not carry the attempt.
+		expect(await list("frames")).toEqual(["r1"]);
+		expect(await written()).toEqual({ rev: "r1", projectId: "p", files: ["frames/r1/0.jpg", "frames/r1/1.5.jpg"], crop: "frames/r1/0-crop.jpg" });
+	});
+
+	test("of a cancelled attempt are removed, and a retry's or another tab's pictures of the same rev stay", async () => {
+		await upload("r2", 0, { attempt: "first" });
+		await result({ rev: "r2", projectId: "p", files: ["frames/r2/0.jpg"], attempt: "first" });
+		await upload("r2", 0, { attempt: "second" });
+		await upload("r2", 1, { attempt: "second" });
+		await result({ rev: "r2", projectId: "p", files: [], error: "cancelled: the project session changed during the frame request", attempt: "second" });
+		expect(await list("frames", "r2")).toEqual(["0.jpg"]);
+		expect(await fs.readFile(path.join(workspace, "frames", "r2", "0.jpg"), "utf8")).toBe("picture 0");
+		expect(await list("frames")).toEqual(["r2"]);
+		expect((await written()).error).toStartWith("cancelled:");
+	});
+
+	test("that arrive after their attempt was answered are refused and not kept", async () => {
+		await result({ rev: "r3", projectId: "p", files: [], error: "cancelled: the project session changed during the frame request", attempt: "late" });
+		const response = await upload("r3", 0, { attempt: "late" });
+		expect(response.status).toBe(409);
+		expect(await list("frames")).toEqual([]);
+	});
+
+	test("written while the cancellation is handled are removed too", async () => {
+		const writing = stageFramePictures(workspace, "racing", [["0.jpg", new Uint8Array([1])]]);
+		await closeFramesAttempt(workspace, "r4", "racing", false);
+		expect(await writing).toBe(false);
+		expect(await list("frames", ".staging")).toEqual([]);
+		expect(await list("frames", "r4")).toEqual([]);
+	});
+
+	test("a day-old folder of an attempt that never answered is removed with the next answer", async () => {
+		await upload("r5", 0, { attempt: "abandoned" });
+		await upload("r5", 0, { attempt: "recent" });
+		const old = (Date.now() - 25 * 60 * 60 * 1000) / 1000;
+		await fs.utimes(path.join(workspace, "frames", ".staging", "abandoned"), old, old);
+		await result({ rev: "r6", projectId: "p", files: [], error: "times must be a nonempty list", attempt: "other" });
+		expect(await list("frames", ".staging")).toEqual(["recent"]);
+	});
+
+	test("without an attempt (an older editor) go straight to the rev's folder", async () => {
+		expect(await (await upload("r7", 2, { variant: "compare" })).json()).toEqual({ file: "frames/r7/2-compare.jpg" });
+		expect(await list("frames", "r7")).toEqual(["2-compare.jpg"]);
+		await result({ rev: "r7", projectId: "p", files: [], compare: ["frames/r7/2-compare.jpg"] });
+		expect(await list("frames", "r7")).toEqual(["2-compare.jpg"]);
+	});
+
+	test("a malformed attempt is refused", async () => {
+		expect((await upload("r8", 0, { attempt: "../escape" })).status).toBe(400);
+		expect(await list("frames")).toEqual([]);
+	});
+});
