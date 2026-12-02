@@ -108,6 +108,22 @@ describe("missing media", () => {
 		expect(agentReadiness().missingMedia).toEqual([]);
 	});
 
+	test("media the timeline uses but storage does not list is reported on open, and a retry reads it back", async () => {
+		// A removal reached the disk before the timeline's save: the saved timeline still uses "gone".
+		const stored = project("p", new Date(0));
+		stored.scenes[0].tracks.main.elements = [
+			{ id: "clip", name: "Interview", type: "video", mediaId: "gone", startTime: 0, duration: 30, trimStart: 0, trimEnd: 0, params: {} },
+			{ id: "logo", name: "Logo", type: "image", mediaId: "a", startTime: 30, duration: 30, trimStart: 0, trimEnd: 0, params: {} },
+		] as unknown as TProject["scenes"][number]["tracks"]["main"]["elements"];
+		const editor = await load(stored, { assets: [asset("a")] });
+		expect(editor.media.getMissingMedia()).toEqual([{ id: "gone", name: "Interview", error: "not in storage" }]);
+		expect(agentReadiness()).toMatchObject({ ready: true, mediaLoaded: true, missingMedia: [{ id: "gone" }] });
+		// The bytes are still there: a retry brings the media back.
+		stub({ loadMediaAsset: async ({ id }: { id: string }) => asset(id) });
+		expect(await editor.media.retryMissingMedia({ projectId: "p" })).toEqual([]);
+		expect(editor.media.getAssets().map((m) => m.id).sort()).toEqual(["a", "gone"]);
+	});
+
 	test("the storage loader reports every unreadable file", async () => {
 		const realFetch = globalThis.fetch;
 		globalThis.fetch = (async (url: string) => (/\/media$/.test(String(url))
