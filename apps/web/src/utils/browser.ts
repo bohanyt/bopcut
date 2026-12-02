@@ -47,6 +47,13 @@ export function isTypableDOMElement({
 	return false;
 }
 
+/**
+ * Marks a text field whose every change is saved as an Undo step of its own (a bookmark note): Ctrl+Z
+ * and Ctrl+Y there run the editor's Undo and Redo, as the toolbar buttons do. In other text fields they
+ * stay the browser's, which takes back everything typed since the field took focus in one step.
+ */
+export const EDITOR_UNDO_FIELD = "data-editor-undo";
+
 const ACTIVATE_KEYS: ReadonlySet<string> = new Set(["space", "enter"]);
 const MOVE_KEYS: ReadonlySet<string> = new Set(["up", "down", "left", "right", "home", "end"]);
 /** Controls that choose among options: arrows move, and typing a letter finds an option. */

@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { invokeAction } from "@/actions";
 import { useEditor } from "@/editor/use-editor";
 import { useKeybindingsStore } from "@/actions/keybindings-store";
-import { hasSelectableText, isKeyForFocusedControl, isTypableDOMElement } from "@/utils/browser";
+import { EDITOR_UNDO_FIELD, hasSelectableText, isKeyForFocusedControl, isTypableDOMElement } from "@/utils/browser";
 
 /** Edits that run once per key press: a held key's repeats would repeat the edit. */
 const ONE_SHOT_ACTIONS: ReadonlySet<string> = new Set([
@@ -68,16 +68,18 @@ export function useKeybindingsListener() {
 			if (!binding) return;
 			if (!boundAction) return;
 
-			const canUndoRangeEdit =
-				activeElement instanceof HTMLInputElement &&
-				activeElement.type === "range" &&
+			// A slider, and a field whose every change is already an Undo step: Undo and Redo are the editor's.
+			const canUndoFieldEdit =
+				activeElement instanceof HTMLElement &&
+				((activeElement instanceof HTMLInputElement && activeElement.type === "range") ||
+					activeElement.hasAttribute(EDITOR_UNDO_FIELD)) &&
 				(boundAction === "undo" || boundAction === "redo");
 			// In a slider or a checkbox, Ctrl+A would select the page's text: it selects the clips.
 			const canSelectAllFromControl =
 				boundAction === "select-all" &&
 				activeElement instanceof HTMLElement &&
 				!hasSelectableText({ element: activeElement });
-			if (isTextInput && !canUndoRangeEdit && !canSelectAllFromControl) return;
+			if (isTextInput && !canUndoFieldEdit && !canSelectAllFromControl) return;
 			if (activeElement && isKeyForFocusedControl({ element: activeElement, key: binding })) return;
 			if (boundAction === "paste-copied") {
 				if (!editor.clipboard.hasEntry()) return;
