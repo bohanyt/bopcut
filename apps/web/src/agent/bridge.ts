@@ -18,6 +18,9 @@ import { isExportBusy, pollExport, retryMissingMedia } from "./bridge-export";
 import { isChangesBusy, pollChanges } from "./bridge-changes";
 import { applyDraft, isDraftWorkPending, pollDraft } from "./bridge-drafts";
 
+import type { TScene } from "@/timeline";
+import type { MediaAsset } from "@/media/types";
+
 export type { Draft, DraftOp } from "./draft";
 export { agentReadiness, agentRootScene, whenAgentReady, withoutEditLog } from "./bridge-core";
 export { pollExport, retryMissingMedia } from "./bridge-export";
@@ -51,6 +54,22 @@ export function agentSnapshot() {
 	};
 }
 
+let lastView: { scenes: TScene[]; assets: MediaAsset[]; rootSceneId: string; view: ReturnType<typeof buildSceneSnapshot> } | undefined;
+
+/**
+ * The timeline as the agent sees it, built again only when the scenes or the media changed (both are
+ * replaced, never changed in place). A seek or a new selection reads it without walking every clip.
+ */
+function sceneView(rootSceneId: string) {
+	const editor = EditorCore.getInstance();
+	const scenes = editor.scenes.getScenes();
+	const assets = editor.media.getAssets();
+	if (lastView?.scenes === scenes && lastView.assets === assets && lastView.rootSceneId === rootSceneId) return lastView.view;
+	const view = buildSceneSnapshot({ scenes, rootSceneId, mediaName: mediaNames(), wordsOf: mediaWords() });
+	lastView = { scenes, assets, rootSceneId, view };
+	return view;
+}
+
 /**
  * What the user is pointing at: the selected elements (as they appear in the snapshot, with their track) and
  * the playhead (seconds, in the open scene). Agents resolve "this" from unresolved notes first, then this.
@@ -64,7 +83,7 @@ export function agentSelection(view?: ReturnType<typeof buildSceneSnapshot>) {
 	const refs = editor.selection.getSelectedElements();
 	const location = { projectId: project.metadata.id, sceneId: scene.id, activeSceneId: active.id, playhead: s(editor.playback.getCurrentTime()) };
 	if (refs.length === 0) return { ...location, selected: [] };
-	const snapshot = view ?? buildSceneSnapshot({ scenes: editor.scenes.getScenes(), rootSceneId: scene.id, mediaName: mediaNames(), wordsOf: mediaWords() });
+	const snapshot = view ?? sceneView(scene.id);
 	const lanes = active.id === scene.id ? snapshot.tracks : (snapshot.compounds.find((c) => c.sceneId === active.id)?.tracks ?? []);
 	const selected = refs.flatMap(({ trackId, elementId }) => {
 		const lane = lanes.find((l) => l.id === trackId);

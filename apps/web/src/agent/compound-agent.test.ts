@@ -549,6 +549,23 @@ describe("selection context for agents", () => {
 		expect(selection?.selected.map((e) => [e.id, e.agentId, e.track.name, e.path])).toEqual([["a1", "label", "Text", ["c1"]]]);
 	});
 
+	test("a seek with clips selected reuses the timeline view; an edit or new media builds it again", () => {
+		const editor = setup();
+		editor.selection.setSelectedElements({ elements: [{ trackId: "t-c1", elementId: "c1" }] });
+		const first = agentSelection();
+		editor.playback.seek({ time: T(3) });
+		const afterSeek = agentSelection();
+		expect(afterSeek?.playhead).toBe(3);
+		// The same view: the selected clip's parts are the very same objects.
+		expect(afterSeek?.selected[0].visible).toBe(first?.selected[0].visible);
+		editor.timeline.updateElements({ updates: [{ trackId: "t-c1", elementId: "c1", patch: { name: "Renamed" } }] });
+		const afterEdit = agentSelection();
+		expect(afterEdit?.selected[0].name).toBe("Renamed");
+		expect(afterEdit?.selected[0].visible).not.toBe(first?.selected[0].visible);
+		editor.media.setAssets({ assets: [...editor.media.getAssets()] });
+		expect(agentSelection()?.selected[0].visible).not.toBe(afterEdit?.selected[0].visible);
+	});
+
 	test("nothing selected is an empty list, and unknown refs are skipped", () => {
 		const editor = setup();
 		editor.selection.setSelectedElements({ elements: [{ trackId: "nope", elementId: "x" }] });
