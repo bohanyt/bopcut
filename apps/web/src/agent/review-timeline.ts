@@ -13,7 +13,7 @@ import { FONT_SIZE_SCALE_REFERENCE } from "@/text/typography";
 import { collectAudibleCandidates } from "@/media/audio";
 import type { MediaType } from "@/media/types";
 import { SUPPORTS_AUDIO } from "@/media/media-utils";
-import { getElementFades, isElementMuted, resolveEffectiveAudioGain } from "@/timeline/audio-state";
+import { createAudioGainResolver, getElementFades, isElementMuted } from "@/timeline/audio-state";
 import type { TimelineElement, TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { timelineTranscript, type TranscriptMedia } from "./packed-transcript";
@@ -150,7 +150,7 @@ export function inspectTimeline(root: TScene, scenes: TScene[], media: ReviewMed
 			const from = element.startTime / TICKS_PER_SECOND, length = element.duration / TICKS_PER_SECOND;
 			if (length <= 0) return [];
 			const src = element.trimStart / TICKS_PER_SECOND;
-			const gain = (localTime: number) => resolveEffectiveAudioGain({ element, localTime });
+			const gain = createAudioGainResolver({ element });
 			const gainPoints = getChannelsFromData({ data: element.animations?.volume })
 				.flatMap(({ keys }) => keys.map(({ time }) => time / TICKS_PER_SECOND));
 			const { fadeIn, fadeOut } = getElementFades({ element });
