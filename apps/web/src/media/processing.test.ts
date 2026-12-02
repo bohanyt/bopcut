@@ -286,6 +286,24 @@ test("an H.264 file in a browser without an H.264 decoder says to open another b
 	}
 });
 
+test("a truncated GLB is refused at import with its reason, not added to fail in the preview", async () => {
+	const header = new Uint8Array(40);
+	const view = new DataView(header.buffer);
+	view.setUint32(0, 0x46546c67, true);
+	view.setUint32(4, 2, true);
+	view.setUint32(8, 7588, true);
+	const stubs = [allowStorage(), spyOn(toast, "error")];
+	try {
+		const reasons: string[] = [];
+		const imported = await processMediaFile({ file: new File([header], "truncated.glb"), signal: new AbortController().signal, onFailure: (reason) => reasons.push(reason) });
+		expect(imported).toBeNull();
+		expect(reasons).toEqual(["The 3D model file is incomplete or damaged"]);
+		expect(stubs[1]).toHaveBeenCalledWith("Couldn't process truncated.glb", { description: "The 3D model file is incomplete or damaged. Export or download it again." });
+	} finally {
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
 test("a file of an unknown type or too big for storage is refused with its reason; a cancelled one gives none", async () => {
 	const reasons: string[] = [];
 	const onFailure = (reason: string) => reasons.push(reason);
