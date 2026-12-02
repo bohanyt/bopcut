@@ -180,7 +180,7 @@ export function measureTextElement({
 			letterSpacingPx: measuredLayout.letterSpacing,
 			kerning: measuredLayout.kerning,
 		});
-		const runs =
+		const runs: { text: string; x: number; y: number; width: number; metrics?: TextMetrics }[] =
 			measuredLayout.wordRuns ??
 			measuredLayout.lines.map((text, index) => ({
 				text,
@@ -195,7 +195,8 @@ export function measureTextElement({
 				width: measuredLayout.lineMetrics[index].width,
 			}));
 		for (const run of runs) {
-			const metric = ctx.measureText(run.text);
+			// A caption word was measured by the layout, with the same font settings.
+			const metric = run.metrics ?? ctx.measureText(run.text);
 			// The largest a word can draw: the active-word scale times the pop of an appearing word.
 			const bump =
 				(element.caption && style.activeEnabled ? Math.max(1, style.activeScale) : 1) *
