@@ -118,7 +118,9 @@ const visualElementParams: ElementParamDefinition[] = [
 		labelKey: "params.scaleX",
 		type: "number",
 		default: DEFAULTS.element.transform.scaleX,
-		min: MIN_TRANSFORM_SCALE,
+		// Negative mirrors the clip, as dragging an edge handle past the centre does.
+		min: -100_000,
+		minMagnitude: MIN_TRANSFORM_SCALE,
 		step: 0.01,
 	},
 	{
@@ -126,7 +128,9 @@ const visualElementParams: ElementParamDefinition[] = [
 		labelKey: "params.scaleY",
 		type: "number",
 		default: DEFAULTS.element.transform.scaleY,
-		min: MIN_TRANSFORM_SCALE,
+		// Negative mirrors the clip, as dragging an edge handle past the centre does.
+		min: -100_000,
+		minMagnitude: MIN_TRANSFORM_SCALE,
 		step: 0.01,
 	},
 	{

@@ -2,16 +2,16 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { useI18n } from "@/i18n/provider";
-import type {
-	ParamDefinition,
-	NumberParamDefinition,
-	ParamValue,
+import {
+	clampToNumberRange,
+	type ParamDefinition,
+	type NumberParamDefinition,
+	type ParamValue,
 } from "@/params";
 import {
 	formatNumberForDisplay,
 	getFractionDigitsForStep,
 	parseDecimalInput,
-	snapToStep,
 } from "@/utils/math";
 import { SectionField } from "@/components/section";
 import { NumberField } from "@/components/ui/number-field";
@@ -270,17 +270,11 @@ function NumberParamField({
 		? Math.max(min + step, Math.min(param.max ?? Infinity, (clipSeconds / 2) * displayMultiplier))
 		: param.max;
 	const displayValue = value * displayMultiplier;
-	const clampDisplayValue = (nextDisplayValue: number) =>
-		Math.max(
-			min,
-			max !== undefined ? Math.min(max, nextDisplayValue) : nextDisplayValue,
-		);
+	const toFieldValue = (nextDisplayValue: number) =>
+		clampToNumberRange({ value: nextDisplayValue, step, min, max, minMagnitude: param.minMagnitude });
 
 	const previewFromDisplay = (displayVal: number) => {
-		const clamped = clampDisplayValue(
-			snapToStep({ value: displayVal, step }),
-		);
-		onPreview(clamped / displayMultiplier);
+		onPreview(toFieldValue(displayVal) / displayMultiplier);
 	};
 
 	const maxFractionDigits = getFractionDigitsForStep({ step });
@@ -293,7 +287,7 @@ function NumberParamField({
 		parse: (input) => {
 			const parsed = parseDecimalInput({ input });
 			if (parsed === null) return null;
-			return clampDisplayValue(snapToStep({ value: parsed, step }));
+			return toFieldValue(parsed);
 		},
 		onPreview: previewFromDisplay,
 		onCommit,

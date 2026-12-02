@@ -188,6 +188,11 @@ export interface NumberParamDefinition<TKey extends string = string>
 	channels?: LeafChannelLayout<number>;
 	min: number;
 	max?: number;
+	/**
+	 * A value nearer zero than this moves out to it and keeps its sign, so the setting can be negative
+	 * but never zero (a scale: negative mirrors the clip, zero would hide it).
+	 */
+	minMagnitude?: number;
 	step: number;
 	/** When set, min/max/step are in display space. display = stored * displayMultiplier. */
 	displayMultiplier?: number;
@@ -316,6 +321,33 @@ export function getParamNumericRange({
 	};
 }
 
+/**
+ * `value` on the `step` grid, within `min`..`max`, and no nearer zero than `minMagnitude`. A value
+ * moved out to `minMagnitude` keeps the sign it was given (-0.001 and -0 give -minMagnitude), which
+ * snapping alone would lose.
+ */
+export function clampToNumberRange({
+	value,
+	step,
+	min,
+	max,
+	minMagnitude,
+}: {
+	value: number;
+	step?: number;
+	min: number;
+	max?: number;
+	minMagnitude?: number;
+}): number {
+	const stepped = step === undefined ? value : snapToStep({ value, step });
+	const bounded = Math.min(max ?? Number.POSITIVE_INFINITY, Math.max(min, stepped));
+	if (minMagnitude === undefined || Math.abs(bounded) >= minMagnitude) {
+		return bounded;
+	}
+	const negative = bounded !== 0 ? bounded < 0 : value < 0 || Object.is(value, -0);
+	return negative ? -minMagnitude : minMagnitude;
+}
+
 export function coerceParamValue({
 	param,
 	value,
@@ -329,9 +361,13 @@ export function coerceParamValue({
 				return null;
 			}
 
-			const steppedValue = snapToStep({ value, step: param.step });
-			const maxValue = param.max ?? Number.POSITIVE_INFINITY;
-			return Math.min(maxValue, Math.max(param.min, steppedValue));
+			return clampToNumberRange({
+				value,
+				step: param.step,
+				min: param.min,
+				max: param.max,
+				minMagnitude: param.minMagnitude,
+			});
 		}
 		case "boolean":
 			return typeof value === "boolean" ? value : null;
