@@ -12,7 +12,14 @@ const CHUNK_HEADER_BYTES = 8;
 type GltfJson = {
 	asset?: { version?: unknown };
 	buffers?: { uri?: unknown; byteLength?: unknown }[];
-	images?: { uri?: unknown }[];
+	images?: { uri?: unknown; bufferView?: unknown; mimeType?: unknown }[];
+	bufferViews?: { buffer?: unknown; byteOffset?: unknown; byteLength?: unknown }[];
+};
+
+/** What the check found that does not stop the import. */
+export type ModelFileReport = {
+	/** Embedded pictures (textures) the browser could not decode: the model is drawn without them. */
+	unreadableImages: number;
 };
 
 function parseJson(text: string): GltfJson {
@@ -32,15 +39,46 @@ function checkGltfJson(json: GltfJson): void {
 	}
 }
 
+/** Decodes one picture; false when the browser cannot. Without a decoder (tests, a worker) it is not checked. */
+async function decodes(blob: Blob): Promise<boolean> {
+	if (typeof createImageBitmap !== "function") return true;
+	try {
+		const bitmap = await createImageBitmap(blob);
+		bitmap.close();
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** Counts the embedded pictures that do not decode (a skin with a header but no pixels draws as a flat white unwrap). */
+async function unreadableImages({ json, read }: { json: GltfJson; read: (view: number) => Promise<Blob | null> }): Promise<number> {
+	let unreadable = 0;
+	for (const image of json.images ?? []) {
+		const type = typeof image.mimeType === "string" ? image.mimeType : "";
+		let blob: Blob | null = null;
+		if (typeof image.uri === "string" && image.uri.startsWith("data:")) {
+			blob = await fetch(image.uri).then((response) => response.blob(), () => null);
+		} else if (typeof image.bufferView === "number") {
+			blob = await read(image.bufferView);
+			if (blob && type) blob = new Blob([blob], { type });
+		}
+		if (!blob || !(await decodes(blob))) unreadable += 1;
+	}
+	return unreadable;
+}
+
 /**
  * Checks a glTF or GLB file before it becomes media, so a truncated or damaged model fails at
- * import with a message instead of in the preview. A GLB is checked by its headers and its JSON
- * only; the geometry and textures are read when the model is drawn.
+ * import with a message instead of in the preview. A GLB is checked by its headers, its JSON and
+ * its embedded pictures; the geometry is read when the model is drawn.
  */
-export async function checkModelFile(file: File): Promise<void> {
+export async function checkModelFile(file: File): Promise<ModelFileReport> {
 	if (/\.gltf$/i.test(file.name)) {
-		checkGltfJson(parseJson(await file.text()));
-		return;
+		const json = parseJson(await file.text());
+		checkGltfJson(json);
+		// A self-contained glTF keeps its pictures in data URIs; buffer views need the buffers decoded too.
+		return { unreadableImages: await unreadableImages({ json, read: async () => null }) };
 	}
 	if (file.size < HEADER_BYTES + CHUNK_HEADER_BYTES) throw new Error(MODEL_DAMAGED);
 	const header = new DataView(await file.slice(0, HEADER_BYTES + CHUNK_HEADER_BYTES).arrayBuffer());
@@ -56,6 +94,7 @@ export async function checkModelFile(file: File): Promise<void> {
 	checkGltfJson(json);
 
 	let binLength = 0;
+	const binStart = jsonEnd + CHUNK_HEADER_BYTES;
 	if (jsonEnd + CHUNK_HEADER_BYTES <= length) {
 		const chunk = new DataView(await file.slice(jsonEnd, jsonEnd + CHUNK_HEADER_BYTES).arrayBuffer());
 		const chunkLength = chunk.getUint32(0, true);
@@ -67,4 +106,12 @@ export async function checkModelFile(file: File): Promise<void> {
 	if (stored && stored.uri === undefined && (typeof stored.byteLength !== "number" || stored.byteLength > binLength)) {
 		throw new Error(MODEL_DAMAGED);
 	}
+	const read = async (index: number) => {
+		const view = json.bufferViews?.[index];
+		const offset = typeof view?.byteOffset === "number" ? view.byteOffset : 0;
+		const size = view?.byteLength;
+		if (!view || (view.buffer ?? 0) !== 0 || typeof size !== "number" || offset + size > binLength) return null;
+		return file.slice(binStart + offset, binStart + offset + size);
+	};
+	return { unreadableImages: await unreadableImages({ json, read }) };
 }

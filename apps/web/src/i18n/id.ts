@@ -1220,6 +1220,7 @@ export const id = {
 	"media.modelDamaged": "File model 3D tidak lengkap atau rusak. Ekspor atau unduh ulang.",
 	"media.modelNotGltf2": "Ini bukan model glTF 2.0. Ekspor sebagai GLB (glTF 2.0).",
 	"media.modelExternal": "glTF ini memakai file terpisah. Pakai GLB atau glTF yang semua isinya tertanam.",
+	"media.modelTexturesUnreadable": "{name}: {count} tekstur tidak bisa dibaca, jadi model tampil tanpa tekstur itu. Ekspor ulang dengan gambar yang benar.",
 	"canvas.fitDevice": "Kanvas diatur ke {width} × {height} agar sesuai dengan perangkat grafis ini.",
 	"stickers.addFailed": "Stiker gagal ditambahkan ke timeline",
 	"projects.noneActive": "Tidak ada proyek aktif",
