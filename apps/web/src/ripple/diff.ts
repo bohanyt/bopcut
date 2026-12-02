@@ -61,6 +61,11 @@ function computeTrackRippleAdjustments({
 	afterElements: TimelineElement[];
 	isOnAnyTrack: (id: string) => boolean;
 }): RippleAdjustment[] {
+	// The same clips in the same places (a param change, for example) free nothing.
+	if (beforeElements.length === afterElements.length && beforeElements.every((before, index) => {
+		const after = afterElements[index];
+		return after.id === before.id && after.startTime === before.startTime && after.duration === before.duration;
+	})) return [];
 	const beforeElementsById = buildElementSpanMap({ elements: beforeElements });
 	const afterElementsById = buildElementSpanMap({ elements: afterElements });
 	const { vacatedIntervals, occupiedIntervals } = collectTrackIntervals({
