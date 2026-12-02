@@ -166,6 +166,19 @@ function keyframeTargets(el: any, k: AgentKeyframe): { propertyPath: string; val
 	return [{ propertyPath: k.path, value: k.value }];
 }
 
+/**
+ * A track the edit did not change keeps its original element list, so the ripple diff, the stale check and
+ * the editor skip it by identity (`tracks` are the mutable copies of `before`, see cloneTracks).
+ */
+function keepUntouchedElements(before: SceneTracks, tracks: SceneTracks): void {
+	const original = new Map(orderedTracks(before).map((track) => [track.id, track.elements] as const));
+	for (const track of orderedTracks(tracks)) {
+		const elements = original.get(track.id);
+		if (elements && elements !== track.elements && elements.length === track.elements.length &&
+			elements.every((element, index) => element === track.elements[index])) track.elements = elements as typeof track.elements;
+	}
+}
+
 export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, bannedOf }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	/** The picture size of a project media file, if known. */
@@ -294,6 +307,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		const tracks = cloneTracks(scene.tracks);
 		const out = edit(tracks);
 		if (out === false) return out;
+		keepUntouchedElements(scene.tracks, tracks);
 		let next = ripple && !noRipple ? applyRippleAdjustments({ tracks, adjustments: computeRippleAdjustments({ beforeTracks: scene.tracks, afterTracks: tracks }) }) : tracks;
 		if (next !== tracks && activeKeep) {
 			const starts = new Map(orderedTracks(tracks).flatMap((track) => track.elements

@@ -362,9 +362,16 @@ export function assertRippleNotStale({ base, now, sceneId, before, after, startR
 	sceneId: string; before: TScene["tracks"]; after: TScene["tracks"]; startReleased?: (id: string) => boolean;
 }) {
 	if (!base || !now) return;
+	// A track whose element list is the same array moved nothing; a clip that changed tracks changed both.
+	const afterElements = new Map(orderedTracks(after).map((track) => [track.id, track.elements] as const));
+	const beforeElements = new Map(orderedTracks(before).map((track) => [track.id, track.elements] as const));
 	const startOf = new Map<string, number>();
-	for (const track of orderedTracks(before)) for (const element of track.elements) startOf.set(element.id, element.startTime);
+	for (const track of orderedTracks(before)) {
+		if (afterElements.get(track.id) === track.elements) continue;
+		for (const element of track.elements) startOf.set(element.id, element.startTime);
+	}
 	for (const track of orderedTracks(after)) {
+		if (beforeElements.get(track.id) === track.elements) continue;
 		for (const element of track.elements) {
 			const was = startOf.get(element.id);
 			if (was === undefined || was === element.startTime || startReleased?.(element.id)) continue;
