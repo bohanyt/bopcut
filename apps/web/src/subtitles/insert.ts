@@ -2,6 +2,7 @@ import type { EditorCore } from "@/core";
 import { TracksSnapshotCommand } from "@/commands";
 import { buildEmptyTrack } from "@/timeline/placement";
 import { generateUUID } from "@/utils/id";
+import { mediaTimeFromSeconds } from "@/wasm";
 import { buildSubtitleTextElement, createSubtitleMeasurementContext } from "./build-subtitle-text-element";
 import type { SubtitleCue } from "./types";
 
@@ -59,4 +60,28 @@ export function insertCaptionChunksAsTextTrack({
 	});
 
 	return tracks[0].track.id;
+}
+
+/**
+ * True when every cue is already a text clip in the active scene: the same words starting at the same
+ * time. Importing the same file twice would otherwise stack a second, identical text track.
+ */
+export function captionsAlreadyOnTimeline({
+	editor,
+	captions,
+}: {
+	editor: EditorCore;
+	captions: SubtitleCue[];
+}): boolean {
+	const cues = captions.filter((caption) => caption.text.trim());
+	if (cues.length === 0) return false;
+	const key = ({ startTime, text }: { startTime: number; text: string }) => `${startTime} ${text.trim().replace(/\s+/g, " ")}`;
+	const present = new Set<string>();
+	for (const track of editor.scenes.getActiveScene().tracks.overlay) {
+		if (track.type !== "text") continue;
+		for (const element of track.elements) {
+			present.add(key({ startTime: element.startTime, text: String(element.params.content ?? "") }));
+		}
+	}
+	return cues.every((caption) => present.has(key({ startTime: mediaTimeFromSeconds({ seconds: caption.startTime }), text: caption.text })));
 }

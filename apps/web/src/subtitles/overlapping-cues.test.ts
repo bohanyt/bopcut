@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { EditorCore } from "@/core";
-import { insertCaptionChunksAsTextTrack } from "@/subtitles/insert";
+import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack } from "@/subtitles/insert";
 import { parseSubtitleFile } from "@/subtitles/parse";
 import { fixture, getHost, t } from "@/timeline/__tests__/compound-fixtures";
 import type { TimelineTrack } from "@/timeline";
@@ -122,4 +122,21 @@ test("cues that do not overlap stay on one track", () => {	const before = editor
 	const overlay = editor.scenes.getActiveScene().tracks.overlay;
 	expect(overlay.length).toBe(before + 1);
 	expect(overlay[0].elements.map((element) => element.startTime)).toEqual([t(1), t(2)]);
+});
+
+test("the same cues are found on the timeline after an import; moved or reworded ones are not", () => {
+	const captions = [
+		{ text: "Hello world", startTime: 1, duration: 2 },
+		{ text: "Second  line", startTime: 3, duration: 2 },
+	];
+	expect(captionsAlreadyOnTimeline({ editor, captions })).toBe(false);
+	insertCaptionChunksAsTextTrack({ editor, captions });
+	expect(captionsAlreadyOnTimeline({ editor, captions })).toBe(true);
+	expect(captionsAlreadyOnTimeline({ editor, captions: [{ text: "Second line", startTime: 3, duration: 1 }] })).toBe(true);
+	expect(captionsAlreadyOnTimeline({ editor, captions: [...captions, { text: "Third", startTime: 6, duration: 1 }] })).toBe(false);
+	expect(captionsAlreadyOnTimeline({ editor, captions: [{ text: "Hello world", startTime: 1.5, duration: 2 }] })).toBe(false);
+	expect(captionsAlreadyOnTimeline({ editor, captions: [{ text: "Hello there", startTime: 1, duration: 2 }] })).toBe(false);
+	expect(captionsAlreadyOnTimeline({ editor, captions: [{ text: "  ", startTime: 1, duration: 2 }] })).toBe(false);
+	editor.command.undo();
+	expect(captionsAlreadyOnTimeline({ editor, captions })).toBe(false);
 });

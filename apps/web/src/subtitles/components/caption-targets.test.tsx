@@ -101,6 +101,51 @@ test("Generate transcript refuses a result after switching scenes", async () => 
 	}
 });
 
+test("importing the same subtitle file again asks first instead of stacking a copy", async () => {
+	const { Captions } = await import("@/subtitles/components/assets-view");
+	const srt = `1
+00:00:01,000 --> 00:00:02,000
+Hello world
+
+2
+00:00:02,500 --> 00:00:03,500
+Second line
+`;
+	const textTracks = () => tracks().overlay.filter((track) => track.type === "text").length;
+	const button = (label: string) => [...document.querySelectorAll("button")].find((each) => each.textContent === label);
+	const importFile = async () => {
+		const input = document.querySelector('input[type="file"]')!;
+		Object.defineProperty(input, "files", { configurable: true, value: [new File([srt], "talk.srt")] });
+		await act(async () => {
+			input.dispatchEvent(new dom.Event("change", { bubbles: true }) as unknown as Event);
+			for (let i = 0; i < 20 && !document.querySelector('[role="alert"]') && textTracks() < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+		});
+	};
+	await act(async () => root.render(<Captions />));
+	await importFile();
+	expect(textTracks()).toBe(2);
+	expect(document.querySelector('[role="alert"]')).toBeNull();
+
+	await importFile();
+	expect(textTracks()).toBe(2);
+	expect(document.querySelector('[role="alert"]')?.textContent).toContain("These subtitles are already on the timeline.");
+	await click(button("Cancel")!);
+	expect(document.querySelector('[role="alert"]')).toBeNull();
+	expect(textTracks()).toBe(2);
+
+	await importFile();
+	await click(button("Import again")!);
+	expect(textTracks()).toBe(3);
+	expect(document.querySelector('[role="alert"]')).toBeNull();
+
+	// The answer applies to the scene it was asked about.
+	await importFile();
+	await act(async () => editor.scenes.switchToScene({ sceneId: "next" }));
+	await click(button("Import again")!);
+	expect(tracks().overlay).toEqual([]);
+	expect(document.body.textContent).toContain("You opened another scene or project.");
+});
+
 test("enabling word timings on a trimmed title starts at its first visible word", async () => {
 	const { CaptionProperties } = await import("@/text/components/caption-properties");
 	const fetchPresets = spyOn(globalThis, "fetch").mockResolvedValue(Response.json([]));
