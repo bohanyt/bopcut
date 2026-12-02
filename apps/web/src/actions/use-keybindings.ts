@@ -11,6 +11,13 @@ const ONE_SHOT_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Undo and Redo still work while a popover or menu is open, as the toolbar's buttons do. Other
+ * shortcuts stay off there, and every shortcut stays off under a modal dialog or sheet.
+ */
+const UNDER_POPOVER_ACTIONS: ReadonlySet<string> = new Set(["undo", "redo"]);
+const isModalOpen = () => document.querySelector("[data-modal-overlay][data-state='open']") !== null;
+
+/**
  * a composable that hooks to the caller component's
  * lifecycle and hooks to the keyboard events to fire
  * the appropriate actions based on keybindings
@@ -32,16 +39,19 @@ export function useKeybindingsListener() {
 			if (ev.isComposing) return;
 			const normalizedKey = (ev.key ?? "").toLowerCase();
 
-			if (overlayDepth > 0 || isLoadingProject || isRecording) {
+			if (isLoadingProject || isRecording) {
 				return;
 			}
 
 			const binding = getKeybindingString(ev);
+			const boundAction = binding ? keybindings.get(binding) : undefined;
+			if (overlayDepth > 0 && !(boundAction && UNDER_POPOVER_ACTIONS.has(boundAction) && !isModalOpen())) {
+				return;
+			}
 			const activeElement = document.activeElement;
 			const isTextInput =
 				activeElement instanceof HTMLElement &&
 				isTypableDOMElement({ element: activeElement });
-			const boundAction = binding ? keybindings.get(binding) : undefined;
 			if (editor.voiceOver.isCapturing() && (
 				normalizedKey === "escape" && editor.voiceOver.getSnapshot().phase !== "recording" ||
 				!isTextInput && binding === "space"
