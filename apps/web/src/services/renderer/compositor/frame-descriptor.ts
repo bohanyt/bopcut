@@ -641,10 +641,10 @@ function buildMaskArtifacts({
 	let strokeLayer: FrameItemDescriptor | null = null;
 	if (hasStroke && stroke) {
 		const strokeTextureId = `${path}:mask-stroke`;
-		const strokeContentHash = `stroke:${mask.type}:${maskParamsKey(mask.params)}:${transformHash(transform)}:${canvasWidth}x${canvasHeight}:stroke=${stroke.kind}`;
-		const drawStroke: TextureCanvasDrawFn = (ctx) => {
-			const { canvas: strokeCanvas, context: strokeCtx } = createCanvasSurface(elementSize);
-
+		// The outline in the clip's own frame, placed with the clip's transform: a texture of the clip's size,
+		// not of the canvas, that moving or turning the clip does not draw again.
+		const strokeContentHash = `stroke:${mask.type}:${maskParamsKey(mask.params)}:${elementSize.width}x${elementSize.height}:${elementScaleX}x${elementScaleY}:stroke=${stroke.kind}`;
+		const drawStroke: TextureCanvasDrawFn = (strokeCtx) => {
 			strokeCtx.scale(elementScaleX, elementScaleY);
 			switch (stroke.kind) {
 				case "renderStroke":
@@ -667,21 +667,19 @@ function buildMaskArtifacts({
 					break;
 				}
 			}
-
-			drawTransformedCanvas({ ctx, source: strokeCanvas, transform });
 		};
 		textures.set(strokeTextureId, {
 			kind: "rendered",
 			id: strokeTextureId,
 			contentHash: strokeContentHash,
-			width: canvasWidth,
-			height: canvasHeight,
+			width: elementSize.width,
+			height: elementSize.height,
 			draw: drawStroke,
 		});
 		strokeLayer = {
 			type: "layer",
 			textureId: strokeTextureId,
-			transform: fullCanvasTransform(renderer),
+			transform,
 			opacity: 1,
 			blendMode: "normal",
 			effectPassGroups: [],
