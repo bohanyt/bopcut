@@ -198,3 +198,9 @@ test("the render stream reports how the hidden browser ended", async () => {
 	});
 	await expect(run).rejects.toThrow("(exit code 0 after 0.4 s) on its own");
 });
+
+test("export --no-audio asks for a video-only file; loudness then has no audio to measure", () => {
+	expect(parseArgs(["export", "--name", "Silent", "--no-audio"]).request).toMatchObject({ name: "Silent", includeAudio: false });
+	expect(parseArgs(["export", "--name", "Normal"]).request).toMatchObject({ includeAudio: true });
+	expect(() => parseArgs(["export", "--no-audio", "--loudness=-14"])).toThrow("includeAudio");
+});
