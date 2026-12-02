@@ -80,6 +80,7 @@ export const id = {
 	"export.missingMedia": "Sebagian media yang digunakan di timeline ini tidak tersedia.",
 	"export.mp4": "MP4 (H.264) - Lebih kompatibel",
 	"export.noBuffer": "Ekspor tidak menghasilkan video",
+	"export.diskFull": "Ruang penyimpanan tidak cukup untuk menulis video. Kosongkan ruang disk lalu ekspor lagi.",
 	"export.noProject": "Tidak ada proyek aktif",
 	"export.otherRunning": "Video untuk agen sedang diekspor. Coba lagi setelah selesai.",
 	"export.project": "Ekspor proyek",

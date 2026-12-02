@@ -3,6 +3,7 @@ import { editorActivity } from "@/agent/review-activity-client";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
 import { type ExportOptions, type ExportResult, exportOutputSize, exportSizeIssue } from "@/export";
 import { getExportFailure } from "@/export/failure";
+import { releaseExportFile } from "@/export/output-file";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { buildScene, collectVisibleMedia, pictureSpans } from "@/services/renderer/scene-builder";
 import { collectAudibleCandidates } from "@/media/audio";
@@ -448,10 +449,11 @@ export class RendererManager {
 				onProgress?.({ progress: adjustedProgress, frame });
 			});
 
-			const buffer = await exporter.export({ rootNode: scene, signal, onFinalize: onStage && (() => onStage("finalizing video")) });
+			const file = await exporter.export({ rootNode: scene, signal, onFinalize: onStage && (() => onStage("finalizing video")) });
+			if (signal.aborted) releaseExportFile({ file });
 			signal.throwIfAborted();
 
-			if (!buffer) {
+			if (!file) {
 				return { success: false, error: "Export failed to produce buffer", issue: { kind: "noBuffer" } };
 			}
 
@@ -460,7 +462,7 @@ export class RendererManager {
 				const after = afterMeter.integrated();
 				loudnessReport.after = Number.isFinite(after) ? round2(after) : null;
 			}
-			return { success: true, buffer, ...(video && { video }), ...(loudnessReport && { loudness: loudnessReport }) };
+			return { success: true, file, ...(video && { video }), ...(loudnessReport && { loudness: loudnessReport }) };
 		} catch (error) {
 			if (callerSignal.aborted) return { success: false, cancelled: true };
 			if (mediaFailure.signal.aborted) return unavailableMedia([...failures.values()]);

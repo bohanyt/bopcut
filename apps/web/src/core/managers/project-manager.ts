@@ -14,6 +14,7 @@ import type {
 } from "@/project/types";
 import type { ExportOptions, ExportResult, ExportState } from "@/export";
 import { getExportFailure } from "@/export/failure";
+import { releaseExportFile } from "@/export/output-file";
 import { storageService } from "@/services/storage/service";
 import { ProjectSaveConflict, type ProjectSaveRevision } from "@/services/storage/disk-adapter";
 import { toast } from "sonner";
@@ -423,7 +424,11 @@ export class ProjectManager {
 			this.exportController = null;
 		}
 
-		if (this.exportTarget !== target) return { success: false, cancelled: true };
+		if (this.exportTarget !== target) {
+			// Cancelled meanwhile: nobody takes the video.
+			releaseExportFile({ file: result.file });
+			return { success: false, cancelled: true };
+		}
 		this.exportState = {
 			isExporting: false,
 			progress: this.exportState.progress,

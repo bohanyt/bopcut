@@ -4,7 +4,6 @@ import {
 	Output,
 	Mp4OutputFormat,
 	WebMOutputFormat,
-	BufferTarget,
 	CanvasSource,
 	AudioBufferSource,
 	QUALITY_LOW,
@@ -21,6 +20,7 @@ import { CanvasRenderer } from "./canvas-renderer";
 import { SAMPLE_HEIGHT, SAMPLE_WIDTH, UnexpectedBlackFrames, isBlackFrame, sampleEvery, watchBlackRuns } from "@/export/black-frames";
 import { EXPORT_STALL_MS, type ExportStage, ExportStalled, guardStall } from "@/export/stall";
 import { waitWithAbort } from "@/utils/abort";
+import { createExportOutput } from "@/export/output-file";
 
 type ExportParams = {
 	width: number;
@@ -75,7 +75,7 @@ const MP4_MIN_SAMPLE_DURATION = 1 / 57_600;
 
 export type SceneExporterEvents = {
 	progress: [progress: number, frame?: number];
-	complete: [buffer: ArrayBuffer];
+	complete: [file: Blob];
 	error: [error: Error];
 	cancelled: [];
 };
@@ -144,7 +144,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		rootNode: RootNode;
 		signal?: AbortSignal;
 		onFinalize?: () => void;
-	}): Promise<ArrayBuffer | null> {
+	}): Promise<Blob | null> {
 		signal?.throwIfAborted();
 		const fps = this.renderer.fps;
 		const fpsFloat = frameRateToFloat(fps);
@@ -153,22 +153,27 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		const frameDuration = fps.denominator / fps.numerator;
 		const duration = rootNode.duration / TICKS_PER_SECOND;
 
+		// The video goes to a file on disk as it encodes where the browser allows it (see output-file.ts).
+		const sink = await createExportOutput({ extension: this.format });
+		// On disk, MP4 keeps its index at the front (fast start) in space reserved for it up front,
+		// sized by the most packets each track can get. In memory it is written there at the end.
+		const reserve = sink.onDisk && this.format === "mp4";
 		const outputFormat =
-			this.format === "webm" ? new WebMOutputFormat() : new Mp4OutputFormat();
+			this.format === "webm" ? new WebMOutputFormat() : new Mp4OutputFormat(reserve ? { fastStart: "reserve" } : {});
 
 		const output = new Output({
 			format: outputFormat,
-			target: new BufferTarget(),
+			target: sink.target,
 		});
 
-		let cancelling = false;
+		let cancelled: Promise<unknown> | undefined;
 		const cancelOutput = () => {
-			if (cancelling || (output.state !== "pending" && output.state !== "started")) return;
-			cancelling = true;
-			void output.cancel().catch((error) => console.warn("Failed to cancel export output:", error));
+			if (cancelled || (output.state !== "pending" && output.state !== "started")) return;
+			cancelled = output.cancel().catch((error) => console.warn("Failed to cancel export output:", error));
 		};
 		signal?.addEventListener("abort", cancelOutput, { once: true });
 		try {
+			signal?.throwIfAborted();
 			const codec = this.format === "webm" ? "vp9" : "avc";
 			const video = this.videoBitrate();
 			let videoBytes = 0;
@@ -181,7 +186,10 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 
 			// WebM writes a default duration for its blocks. MP4 can time a shorter last sample;
 			// omitting the fixed-rate metadata lets it use a finer timescale for that sample.
-			output.addVideoTrack(videoSource, this.format === "webm" ? { frameRate: fpsFloat } : {});
+			// One packet per frame.
+			output.addVideoTrack(videoSource, this.format === "webm"
+				? { frameRate: fpsFloat }
+				: reserve ? { maximumPacketCount: frameCount + 8 } : {});
 
 			let audioSource: AudioBufferSource | null = null;
 			if (this.audio) {
@@ -201,7 +209,11 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 					codec: audioCodec,
 					bitrate: qualityMap[this.quality],
 				});
-				output.addAudioTrack(audioSource);
+				// The mix ends with the timeline. A packet is at least 10 ms or 512 samples, whichever is shorter.
+				const packetsPerSecond = Math.max(100, this.audio.first.sampleRate / 512);
+				output.addAudioTrack(audioSource, reserve
+					? { maximumPacketCount: Math.ceil((duration + 1) * packetsPerSecond * 4 / 3) + 64 }
+					: {});
 			}
 
 			// Every step must settle in time: a stalled one fails the export with where and what it was doing.
@@ -267,17 +279,18 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			signal?.throwIfAborted();
 			this.emit("progress", 1);
 
-			const buffer = output.target.buffer;
-			if (!buffer) {
+			const file = await sink.file();
+			if (!file) {
 				this.emit("error", new Error("Failed to export video"));
 				return null;
 			}
 			this.lastVideo = videoBitrateReport({ requestedMbps: this.bitrate, targetBps: video.bitrate, encodedBytes: videoBytes, seconds: duration });
 
-			this.emit("complete", buffer);
-			return buffer;
+			this.emit("complete", file);
+			return file;
 		} catch (error) {
 			cancelOutput();
+			void sink.discard(cancelled);
 			if (!signal?.aborted) throw error;
 			this.emit("cancelled");
 			return null;
