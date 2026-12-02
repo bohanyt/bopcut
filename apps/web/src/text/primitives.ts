@@ -11,6 +11,7 @@ import {
 } from "./layout";
 import { FONT_SIZE_SCALE_REFERENCE } from "./typography";
 import { captionTokens, wrapCaptionWords } from "./caption";
+import { captionVisualOrder, isRtlWord } from "./caption-bidi";
 
 export type TextAlign = "left" | "center" | "right";
 export type TextFontWeight = "normal" | "bold";
@@ -55,6 +56,8 @@ export interface MeasuredTextLayout extends ResolvedTextLayout {
 		width: number;
 		/** The word's metrics, measured with this layout's font (its glyph extent bounds the text). */
 		metrics?: TextMetrics;
+		/** A right-to-left word: drawn right to left, so its punctuation lands on the reading end. */
+		rtl?: boolean;
 	}[];
 }
 
@@ -204,6 +207,9 @@ export function measureTextLayout({
 		lineWidths = [];
 		captionLines = [];
 		const gap = measure(" ") + extraSpace;
+		// Words are placed left to right in reading order resolved for right-to-left text; the runs stay
+		// in spoken order (timing, highlights and the typewriter read them that way).
+		const placed = captionVisualOrder(text.content, tokens, wrapped);
 		wrapped.forEach((line, row) => {
 			const widths = line.map((index) => measure(tokens[index]));
 			const width =
@@ -217,16 +223,21 @@ export function measureTextLayout({
 						? -width
 						: -width / 2;
 			captionLines!.push(line.length ? captionLineMetrics(line.map((index) => metricsFor(tokens[index])), width) : null);
+			const xOf = new Map<number, number>();
+			for (const index of placed[row]) {
+				xOf.set(index, x);
+				x += measure(tokens[index]) + gap;
+			}
 			line.forEach((index, column) => {
 				wordRuns!.push({
 					text: tokens[index],
 					index,
-					x,
+					x: xOf.get(index)!,
 					y: (row - (wrapped.length - 1) / 2) * resolvedLayout.lineHeightPx,
 					width: widths[column],
 					metrics: metricsFor(tokens[index]),
+					...(isRtlWord(tokens[index]) && { rtl: true }),
 				});
-				x += widths[column] + gap;
 			});
 		});
 	}
