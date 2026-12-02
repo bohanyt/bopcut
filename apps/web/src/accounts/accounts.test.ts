@@ -88,7 +88,10 @@ test("the check reads what yt-dlp printed before the offline link failed, and ne
 	const args: string[] = JSON.parse(await fs.readFile(path.join(dir, "args.json"), "utf8"));
 	expect(args.slice(args.indexOf("--cookies-from-browser"), args.indexOf("--cookies-from-browser") + 2)).toEqual(["--cookies-from-browser", "chrome"]);
 	expect(args.at(-1)).toBe(OFFLINE_LINK);
-	expect(args.filter((arg) => /^https?:/.test(arg))).toEqual([]);
+	// No link to fetch. The only address is the local public-only proxy that every yt-dlp run gets.
+	const proxy = args.indexOf("--proxy");
+	if (proxy !== -1) expect(args[proxy + 1]).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+	expect(args.filter((arg, index) => /^https?:/.test(arg) && args[index - 1] !== "--proxy")).toEqual([]);
 
 	const failing = await fakeYtDlp("Extracting cookies from firefox\n", "[debug] Cookie: secret=1\nERROR: could not find firefox cookies database in '/home/me/.mozilla'\n");
 	expect(await checkCookies("firefox", { ytdlp: failing, filesRoot: files })).toEqual({ ok: false, error: "could not find firefox cookies database in '/home/me/.mozilla'" });

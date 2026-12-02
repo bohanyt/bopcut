@@ -140,7 +140,7 @@ export async function assertPublicUrl(url: string, env: Record<string, string | 
 	if (addresses.some((a) => isPrivateAddress(a.address))) throw new RetrievalError(PRIVATE_LINK);
 }
 
-const PRIVATE_LINK = "links to this machine or the local network are not fetched (set BOPENCUT_ALLOW_PRIVATE_URLS=1 to allow)";
+export const PRIVATE_LINK = "links to this machine or the local network are not fetched (set BOPENCUT_ALLOW_PRIVATE_URLS=1 to allow)";
 
 /**
  * A DNS lookup for sockets that refuses private addresses (unless allowed). It runs when the
