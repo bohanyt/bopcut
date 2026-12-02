@@ -340,9 +340,9 @@ export class ProjectManager {
 	 * re-render (seconds on a large project) although nothing it shows changed. Only the project
 	 * list, which the editor does not show, gets the new metadata.
 	 */
-	async persistProject(project: TProject, saveRevision?: ProjectSaveRevision): Promise<string | ProjectSaveConflict | null> {
+	async persistProject(project: TProject, saveRevision?: ProjectSaveRevision, { keepalive = false }: { keepalive?: boolean } = {}): Promise<string | ProjectSaveConflict | null> {
 		try {
-			await storageService.saveProject({ project, saveRevision });
+			await storageService.saveProject({ project, saveRevision, keepalive });
 			const thumbnail = this.savedProjects.find(({ id }) => id === project.metadata.id)?.thumbnail;
 			this.updateSavedMetadata({ ...project.metadata, thumbnail: thumbnail ?? project.metadata.thumbnail });
 			// A project no longer in the editor (written after it closed): the project list shows it, so it

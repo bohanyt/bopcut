@@ -1,5 +1,6 @@
 import { recordMediaFileVersion } from "./media-file-version";
 import { syncSaveHook } from "@/sync/save-hook";
+import { fitsKeepalive } from "@/utils/keepalive";
 import type { SerializedProject, MediaAssetData, ProjectNavigation, ProjectSummary } from "./types";
 
 const base = "/api/storage/projects";
@@ -86,12 +87,15 @@ export class DiskAdapter {
 		key,
 		value,
 		saveRevision,
+		keepalive = false,
 	}: {
 		key: string;
 		value: SerializedProject;
 		saveRevision?: ProjectSaveRevision;
+		/** The page is closing: a write small enough is sent so that it outlives the page. */
+		keepalive?: boolean;
 	}): Promise<void> {
-		await this.queued(key, () => this.writeProject(key, value, saveRevision));
+		await this.queued(key, () => this.writeProject({ key, value, saveRevision, keepalive }));
 	}
 	/**
 	 * Changes the stored project with `change`, applied to the copy on disk at the moment of the write:
@@ -142,11 +146,12 @@ export class DiskAdapter {
 			if (this.writes.get(key) === current) this.writes.delete(key);
 		}
 	}
-	private async writeProject(
-		key: string,
-		value: SerializedProject,
-		saveRevision?: ProjectSaveRevision,
-	): Promise<void> {
+	private async writeProject({ key, value, saveRevision, keepalive }: {
+		key: string;
+		value: SerializedProject;
+		saveRevision?: ProjectSaveRevision;
+		keepalive: boolean;
+	}): Promise<void> {
 		if (this.gone.has(key)) throw new Error("The project was deleted; not saved");
 		let expected = saveRevision?.value ?? this.revisions.get(key);
 		if (!expected) {
@@ -155,11 +160,14 @@ export class DiskAdapter {
 		}
 		// With live sync the server merges the save with other tabs' changes instead of refusing it.
 		const sync = syncSaveHook()?.headers(key) ?? null;
+		const body = JSON.stringify(value);
+		const outlive = keepalive && fitsKeepalive(body);
 		const write = (version: string) =>
 			fetch(projectUrl(key), {
 				method: "PUT",
 				headers: { "Content-Type": "application/json", "If-Match": version, ...sync },
-				body: JSON.stringify(value),
+				body,
+				keepalive: outlive,
 			}).catch(serverAway);
 		const response = await write(expected);
 		if (response.status === 409 && sync && response.headers.get("x-sync-reload")) syncSaveHook()?.reload(key);

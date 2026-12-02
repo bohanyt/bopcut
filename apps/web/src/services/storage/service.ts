@@ -199,10 +199,12 @@ class StorageService {
 	}
 
 
-	async saveProject({ project, includeView = false, saveRevision }: {
+	async saveProject({ project, includeView = false, saveRevision, keepalive = false }: {
 		project: TProject;
 		includeView?: boolean;
 		saveRevision?: import("./disk-adapter").ProjectSaveRevision;
+		/** The page is closing (see DiskAdapter.set). */
+		keepalive?: boolean;
 	}): Promise<void> {
 		const duration =
 			project.metadata.duration ??
@@ -230,6 +232,7 @@ class StorageService {
 			key: project.metadata.id,
 			value: serializedProject,
 			saveRevision,
+			keepalive,
 		});
 	}
 

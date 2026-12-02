@@ -1543,6 +1543,63 @@ describe("save sessions: reads, renames, deletes and the page guard", () => {
 	});
 });
 
+describe("save sessions: leaving the page", () => {
+	test("what is unsaved is written at once, in a request that can outlive the page", async () => {
+		type Listener = (event: { preventDefault: () => void }) => void;
+		const listeners = new Map<string, Set<Listener>>();
+		const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+		Object.defineProperty(globalThis, "window", {
+			configurable: true, writable: true,
+			value: {
+				addEventListener: (type: string, listener: Listener) => listeners.set(type, new Set([...(listeners.get(type) ?? []), listener])),
+				removeEventListener: (type: string, listener: Listener) => listeners.get(type)?.delete(listener),
+			},
+		});
+		const fire = (type: string) => {
+			for (const listener of [...(listeners.get(type) ?? [])]) listener({ preventDefault: () => {} });
+		};
+		try {
+			const editor = await load(project("a", new Date(0)));
+			const disk = memoryDisk([project("a", new Date(0))]);
+			const written = storageService.saveProject.bind(storageService);
+			const closing: boolean[] = [];
+			stub({ saveProject: (args: Parameters<typeof written>[0]) => {
+				closing.push(args.keepalive === true);
+				return written(args);
+			} });
+
+			// The browser asks before the page is left: the edit is written first, not after the save delay.
+			edit(editor, "a: before leaving");
+			fire("beforeunload");
+			await wait(0);
+			expect(disk.writes.map((write) => write.main)).toEqual(["a: before leaving"]);
+			expect(closing).toEqual([true]);
+			expect(await editor.save.settle({ timeoutMs: 1000 })).toBe(true);
+
+			// The page goes away without asking (pagehide only): written then.
+			edit(editor, "a: hidden");
+			fire("pagehide");
+			await wait(0);
+			expect(disk.writes.map((write) => write.main)).toEqual(["a: before leaving", "a: hidden"]);
+			expect(closing).toEqual([true, true]);
+			expect(await editor.save.settle({ timeoutMs: 1000 })).toBe(true);
+
+			// Nothing unsaved: leaving writes nothing. Staying on, saves are ordinary requests.
+			fire("beforeunload");
+			fire("pagehide");
+			await wait(0);
+			expect(disk.writes).toHaveLength(2);
+			edit(editor, "a: stayed");
+			expect(await editor.save.flush()).toBe(true);
+			expect(closing).toEqual([true, true, false]);
+		} finally {
+			EditorCore.reset();
+			if (previous) Object.defineProperty(globalThis, "window", previous);
+			else Reflect.deleteProperty(globalThis, "window");
+		}
+	});
+});
+
 describe("save sessions: concurrent deletes, renames and creates", () => {
 	test("a batch delete where one project fails: the deleted one stays deleted, the other keeps its media and saving", async () => {
 		const editor = await load(project("a", new Date(0)));

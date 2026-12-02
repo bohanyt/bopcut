@@ -11,6 +11,7 @@ import { isSyncStreamOpen, syncSeqOf } from "@/sync/sync-client";
 import { useOpenTabs } from "./open-tabs";
 import { snapshotNotes } from "./notes";
 import { type EditSnapshot, createEditLogger } from "./edit-log";
+import { fitsKeepalive } from "@/utils/keepalive";
 import { buildAllEditItems, buildSceneSnapshot, s } from "./snapshot";
 import { NO_SELECTION, boundSelectionPayload } from "./selection-payload";
 import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, mediaNames, mediaWords, setEditLogger, stateMeta, whenAgentReady } from "./bridge-core";
@@ -103,6 +104,18 @@ function editSnapshot(): EditSnapshot | null {
 }
 /** Recent snapshots sent to the agent (by syncedAt), for drafts that say what they were based on. */
 export { snapshotHistory };
+/** True while the edit log is flushed because the page is being left: its post then outlives the page. */
+let pageLeaving = false;
+let flushEditLog: (() => void) | undefined;
+/** The page is being left: an edit made just before is logged now, not after the delay. Exported for tests. */
+export function logEditsBeforeLeaving() {
+	pageLeaving = true;
+	try {
+		flushEditLog?.();
+	} finally {
+		pageLeaving = false;
+	}
+}
 let installed = false;
 export function installAgentBridge() {
 	if (installed || typeof window === "undefined") return;
@@ -111,9 +124,15 @@ export function installAgentBridge() {
 	installed = true;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const editLogger = createEditLogger(editSnapshot, () => editor.timeline.isPreviewActive(), (lines) => {
-		fetch("/api/agent/edits", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(lines) }).catch(() => {});
+		const body = JSON.stringify(lines);
+		fetch("/api/agent/edits", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: pageLeaving && fitsKeepalive(body) }).catch(() => {});
 	});
 	setEditLogger(editLogger);
+	flushEditLog = () => editLogger.flush();
+	if (typeof window.addEventListener === "function") {
+		window.addEventListener("beforeunload", logEditsBeforeLeaving);
+		window.addEventListener("pagehide", logEditsBeforeLeaving);
+	}
 	let loggedSession: AbortSignal | undefined;
 	const watchEditSession = () => {
 		const session = editor.project.getSessionSignal();

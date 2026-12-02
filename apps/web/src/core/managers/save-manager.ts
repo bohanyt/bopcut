@@ -28,8 +28,8 @@ type SaveHost = {
 	canWrite(): boolean;
 	/** The project of an open session as it is in the editor now, or null when it is not the editor's. */
 	snapshotOf(session: SaveSession, content: boolean): TProject | null;
-	/** Writes a project to storage: null on success, else the error. */
-	persist(project: TProject, saveRevision: ProjectSaveRevision): Promise<string | ProjectSaveConflict | null>;
+	/** Writes a project to storage: null on success, else the error. `keepalive`: the page is closing. */
+	persist(project: TProject, saveRevision: ProjectSaveRevision, options?: { keepalive?: boolean }): Promise<string | ProjectSaveConflict | null>;
 	persistNavigation(project: TProject): Promise<string | null>;
 	changed(session: SaveSession): void;
 	/** An edit was counted (see SaveManager.editsOf). */
@@ -240,6 +240,17 @@ export class SaveSession {
 		});
 	}
 
+	/**
+	 * The page is being left: what is pending is written now, not after the delay, in a request that
+	 * outlives the page when it is small enough. A write already running has to finish first, so the
+	 * edits after it can still be lost.
+	 */
+	leaving(): void {
+		if (!this.isDirty() || this.writing) return;
+		this.clearTimer();
+		void this.write({ keepalive: true });
+	}
+
 	/** Saves again now after failures (the error toast's Retry button). */
 	retry(): void {
 		this.failures = 0;
@@ -266,7 +277,7 @@ export class SaveSession {
 		}, delayMs);
 	}
 
-	private async write(): Promise<void> {
+	private async write({ keepalive = false }: { keepalive?: boolean } = {}): Promise<void> {
 		if (this.writing || this.detached || this.loading || this.held || this.conflict || !this.host.isRunning() || !this.isDirty()) return;
 		if (!this.host.canWrite()) {
 			this.schedule(this.host.debounceMs());
@@ -285,7 +296,7 @@ export class SaveSession {
 		const run = (async () => {
 			let error: string | ProjectSaveConflict | null = null;
 			if (saveContent) {
-				error = await this.host.persist(project, this.storageRevision);
+				error = await this.host.persist(project, this.storageRevision, { keepalive });
 				if (error === null) {
 					this.savedContentRevision = content;
 					this.savedAt = new Date();
@@ -453,7 +464,7 @@ export class SaveManager {
 				}
 				return content ? project.snapshotActive() : project.getActive();
 			},
-			persist: (project, saveRevision) => this.editor.project.persistProject(project, saveRevision),
+			persist: (project, saveRevision, options) => this.editor.project.persistProject(project, saveRevision, options),
 			persistNavigation: (project) => this.editor.project.persistNavigation(project),
 			changed: (session) => {
 				this.projects.set(session.projectId, { savedAt: session.savedAt, error: session.lastError });
@@ -503,6 +514,13 @@ export class SaveManager {
 			}),
 			this.editor.timeline.subscribe(() => this.updateUnloadGuard()),
 			subscribeTimelineGestures(() => this.updateUnloadGuard()),
+			...(typeof window !== "undefined" && typeof window.addEventListener === "function" ? [(() => {
+				// The page is going away without a prompt (bfcache, or nothing was unsaved when it was asked).
+				const page = window;
+				const left = () => this.leaving();
+				page.addEventListener("pagehide", left);
+				return () => page.removeEventListener("pagehide", left);
+			})()] : []),
 		];
 		this.current?.resume();
 		for (const session of this.closing) session.resume();
@@ -631,6 +649,12 @@ export class SaveManager {
 		this.current?.markDirty({ navigation: true });
 	}
 
+	/** The page is being left: every session with unsaved changes writes them now (see SaveSession.leaving). */
+	leaving(): void {
+		if (!this.running) return;
+		for (const session of [...this.closing, ...(this.current ? [this.current] : [])]) session.leaving();
+	}
+
 	/** Writes the open project now: true once it is on disk. */
 	async flush(): Promise<boolean> {
 		const session = this.current;
@@ -691,6 +715,8 @@ export class SaveManager {
 		);
 		if (needed && !this.unloadGuard) {
 			this.unloadGuard = (event) => {
+				// Written now, before the browser asks: once the person confirms, the page is gone.
+				this.leaving();
 				event.preventDefault();
 				(event as unknown as { returnValue: string }).returnValue = "";
 			};
