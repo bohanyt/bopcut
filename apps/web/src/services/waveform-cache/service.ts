@@ -24,6 +24,7 @@ type Entry = {
 
 const LIMIT_BYTES = 8 * 1024 * 1024;
 const LIMIT_ENTRIES = 64;
+/** Downloaded sounds read or waiting to be decoded at once: their whole bodies are in memory. */
 const DOWNLOAD_LIMIT = 3;
 
 function sourceFileVersion(file: File): string {
@@ -57,13 +58,27 @@ export class WaveformCache {
 			? this.download(args.audioUrl, signal)
 			: Promise.resolve(undefined);
 		const promise = download
-			.then((remoteData) => {
+			.then((remote) => {
+				// A body keeps its download slot until it is decoded or dropped, so bodies cannot pile up
+				// behind a slow decode. A cancelled one is dropped at once, even while an earlier decode
+				// it waits for cannot be interrupted.
+				let remoteData = remote?.data;
+				const drop = () => {
+					remoteData = undefined;
+					remote?.release();
+				};
+				if (remote) signal.addEventListener("abort", drop, { once: true });
+				if (signal.aborted) drop();
 				signal.throwIfAborted();
 				const work = this.queue
 					.then(() => yieldAudioTask(signal))
 					.then(() => this.buildSummary(args, version, signal, remoteData));
 				this.queue = work.catch(() => undefined);
-				return work;
+				if (!remote) return work;
+				return work.finally(() => {
+					signal.removeEventListener("abort", drop);
+					drop();
+				});
 			})
 			.then((summary) => {
 				controller.signal.throwIfAborted();
@@ -83,23 +98,26 @@ export class WaveformCache {
 		return promise;
 	}
 
-	private async download(url: string, signal: AbortSignal): Promise<ArrayBuffer> {
+	/** Reads `url` in one of the download slots; `release` frees the slot once the body is no longer needed. */
+	private async download(url: string, signal: AbortSignal): Promise<{ data: ArrayBuffer; release: () => void }> {
 		while (this.downloads.size >= DOWNLOAD_LIMIT) {
 			await waitWithAbort(Promise.race(this.downloads), signal);
 		}
 		signal.throwIfAborted();
-		const deadline = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
-		const download = (async () => {
+		const slot = Promise.withResolvers<void>();
+		this.downloads.add(slot.promise);
+		const release = () => {
+			this.downloads.delete(slot.promise);
+			slot.resolve();
+		};
+		try {
+			const deadline = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
 			const response = await fetch(url, { signal: deadline });
 			if (!response.ok) throw new Error(`Failed to fetch waveform source: ${response.status}`);
-			return response.arrayBuffer();
-		})();
-		const slot = download.then(() => undefined, () => undefined);
-		this.downloads.add(slot);
-		try {
-			return await download;
-		} finally {
-			this.downloads.delete(slot);
+			return { data: await response.arrayBuffer(), release };
+		} catch (error) {
+			release();
+			throw error;
 		}
 	}
 
