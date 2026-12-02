@@ -421,13 +421,15 @@ function collectTextNode({
 
 	const textureId = `${path}:text`;
 	const { outputWidth: width, outputHeight: height } = renderer;
-	// Text output is fully determined by node.params + node.resolved. Both are
-	// plain data we can stringify cheaply; the resolved measured layout is the
-	// expensive part of text setup, so stringifying it here is orders of
-	// magnitude cheaper than re-rasterizing when nothing changed.
+	// The text's pixels are fully determined by node.params and the resolved state the drawing reads.
+	// Both are plain data we can stringify cheaply; the resolved measured layout is the expensive part
+	// of text setup, so stringifying it here is orders of magnitude cheaper than re-rasterizing when
+	// nothing changed. Opacity and effect passes are left out: the compositor applies them to the
+	// layer, so a fade or an animated effect reuses the drawn text.
+	const { opacity: _opacity, effectPasses: _effectPasses, ...drawn } = node.resolved;
 	const contentHash = `text:${width}x${height}:${JSON.stringify({
 		params: node.params,
-		resolved: node.resolved,
+		resolved: drawn,
 	})}`;
 	textures.set(textureId, {
 		kind: "rendered",
