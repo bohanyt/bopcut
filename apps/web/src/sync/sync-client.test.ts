@@ -12,11 +12,13 @@ function harness({ enabled = true, seq = 4 } = {}) {
 	let scenes = fixture();
 	let busy = false;
 	const reloads: number[] = [];
+	const names: [string, unknown][] = [];
 	const editor: SyncEditor = {
 		getScenes: () => scenes,
 		setScenes: (next) => { scenes = next; },
 		isBusy: () => busy,
 		reload: async () => { reloads.push(1); },
+		followName: (name, was) => { names.push([name, was]); },
 	};
 	const listeners = new Map<string, () => void>();
 	const source = { onmessage: null as ((event: { data: string }) => void) | null, closed: false, addEventListener: (type: string, listener: (event: { data?: string }) => void) => { listeners.set(type, () => listener({})); }, close() { this.closed = true; } };
@@ -24,7 +26,7 @@ function harness({ enabled = true, seq = 4 } = {}) {
 	const fetchImpl = (async () => Response.json({ seq, enabled })) as unknown as typeof fetch;
 	const push = (event: unknown) => source.onmessage?.({ data: encodeSyncJson(event) });
 	return {
-		editor, source, listeners, reloads, push,
+		editor, source, listeners, reloads, push, names,
 		scenes: () => scenes,
 		setBusy: (value: boolean) => { busy = value; },
 		opened: () => opened,
@@ -84,6 +86,14 @@ describe("live sync in a tab", () => {
 		expect([bg.startTime, bg.name]).toEqual([t(5), "Theirs"]);
 		expect(session!.seq).toBe(6);
 		expect(syncSaveHook()?.headers("p1")?.["x-sync-base"]).toBe("6");
+	});
+
+	test("an answer with the stored name of a project another tab renamed shows that name", async () => {
+		const h = harness();
+		session = await h.start();
+		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: { seq: 4, missed: [], refused: [] } }));
+		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: { seq: 4, missed: [], refused: [], project: { name: "AAA", was: "p" } } }));
+		expect(h.names).toEqual([["AAA", "p"]]);
 	});
 
 	test("a reset, a lost base, or a refused structural change reads the timeline again", async () => {

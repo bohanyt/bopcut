@@ -1067,6 +1067,17 @@ export class ProjectManager {
 		this.isLoading = false;
 	}
 
+	/**
+	 * Another tab renamed the open project (live sync): the stored name is shown here, with nothing to save.
+	 * Not when this tab's name is no longer `was` (renamed here since that save: that rename is on its way).
+	 */
+	showStoredName({ id, name, was }: { id: string; name: string; was: unknown }): void {
+		if (this.active?.metadata.id !== id || this.active.metadata.name !== was || name === was) return;
+		this.active = { ...this.active, metadata: { ...this.active.metadata, name } };
+		this.updateMetadata(this.active);
+		this.notify();
+	}
+
 	/** Renames the open project in the editor (saved by its session); false when `id` is not open. */
 	private renameActive({ id, name }: { id: string; name: string }): boolean {
 		return this.changeActiveMetadata({ id, change: (metadata) => ({ ...metadata, name }) });
