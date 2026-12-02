@@ -100,7 +100,11 @@ pub fn format_timecode(
     let centiseconds = second_ticks / ticks_per_centisecond;
 
     match format {
-        TimeCodeFormat::MmSs => Some(format!("{minutes:02}:{seconds:02}")),
+        // Minutes in total, not within the hour: 90 minutes and 5 seconds is "90:05", as parse_timecode reads it.
+        TimeCodeFormat::MmSs => {
+            let total_minutes = total_seconds / seconds_per_minute;
+            Some(format!("{total_minutes:02}:{seconds:02}"))
+        }
         TimeCodeFormat::HhMmSs => Some(format!("{hours:02}:{minutes:02}:{seconds:02}")),
         TimeCodeFormat::HhMmSsCs => Some(format!(
             "{hours:02}:{minutes:02}:{seconds:02}:{centiseconds:02}"
@@ -232,6 +236,33 @@ mod tests {
                 rate: Some(FrameRate::FPS_30),
             }),
             Some("00:00:01:15".to_string()),
+        );
+    }
+
+    #[test]
+    fn formats_minutes_past_an_hour_as_total_minutes() {
+        let time = MediaTime::from_seconds_f64(5405.0).unwrap();
+        let text = format_timecode(FormatTimecodeOptions {
+            time,
+            format: Some(TimeCodeFormat::MmSs),
+            rate: None,
+        });
+        assert_eq!(text, Some("90:05".to_string()));
+        assert_eq!(
+            parse_timecode(ParseTimecodeOptions {
+                time_code: text.unwrap(),
+                format: Some(TimeCodeFormat::MmSs),
+                rate: None,
+            }),
+            Some(time),
+        );
+        assert_eq!(
+            format_timecode(FormatTimecodeOptions {
+                time: MediaTime::from_seconds_f64(65.0).unwrap(),
+                format: Some(TimeCodeFormat::MmSs),
+                rate: None,
+            }),
+            Some("01:05".to_string()),
         );
     }
 
