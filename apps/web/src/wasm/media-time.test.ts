@@ -22,3 +22,11 @@ test("keeps integer frame timecode and wall-clock formats", () => {
 	expect(formatMediaTimecode({ time, format: "HH:MM:SS:CS", fps })).toBe("00:00:01:50");
 	expect(parseMediaTimecode({ timeCode: "00:00:01:30", format: "HH:MM:SS:FF", fps })).toBeNull();
 });
+
+test("MM:SS counts the minutes past an hour", () => {
+	const fps = { numerator: 30, denominator: 1 };
+	const time = mediaTime({ ticks: 5_405 * 120_000 });
+	expect(formatMediaTimecode({ time, format: "MM:SS", fps })).toBe("90:05");
+	expect(parseMediaTimecode({ timeCode: "90:05", format: "MM:SS", fps })).toBe(time);
+	expect(formatMediaTimecode({ time: mediaTime({ ticks: 65 * 120_000 }), format: "MM:SS", fps })).toBe("01:05");
+});
