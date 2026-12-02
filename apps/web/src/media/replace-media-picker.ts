@@ -38,7 +38,9 @@ export async function replaceMediaWithFile({ editor, fromId, clips, file }: {
 	if (!session) return;
 	const loading = toast.loading(t("media.replacing"));
 	try {
-		const imported = await editor.media.importFile({ session, file, ratchetFps: false });
+		// A file already in Media is used from there: no second copy, and it stays in Media whatever happens.
+		const existing = editor.media.findImportedFile(file);
+		const imported = existing ?? await editor.media.importFile({ session, file, ratchetFps: false });
 		if (!imported || session.signal.aborted || !editor.media.getAssets().some(({ id }) => id === imported.id)) {
 			toast.dismiss(loading);
 			return;
@@ -53,12 +55,12 @@ export async function replaceMediaWithFile({ editor, fromId, clips, file }: {
 			reason = error instanceof Error ? error.message : String(error);
 		}
 		if (reason) {
-			editor.media.discardUnusedAsset({ projectId: session.projectId, id: imported.id });
+			if (!existing) editor.media.discardUnusedAsset({ projectId: session.projectId, id: imported.id });
 			toast.error(t("media.replaceFailed", { reason }), { id: loading });
 			return;
 		}
 		const replace = new ReplaceClipMediaCommand({ fromId, media, clips });
-		editor.command.execute({ command: new BatchCommand([new AddMediaAssetCommand({ projectId: session.projectId, assetId: imported.id, ratchetFps: false }), replace]) });
+		editor.command.execute({ command: existing ? replace : new BatchCommand([new AddMediaAssetCommand({ projectId: session.projectId, assetId: imported.id, ratchetFps: false }), replace]) });
 		const { replaced, locked } = replace.outcome;
 		const shortened = replaced.filter(({ fit }) => fit === "shortened").length;
 		const notes = [

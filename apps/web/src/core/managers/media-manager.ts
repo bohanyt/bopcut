@@ -199,6 +199,17 @@ export class MediaManager {
 		await Promise.allSettled([...(this.binWrites.get(projectId)?.values() ?? [])].map(({ done }) => done));
 	}
 
+	/**
+	 * The asset already in this project's Media for `file`: the same file chosen again (same name, size
+	 * and modification time). Importing it again would store a second copy of the same bytes.
+	 */
+	findImportedFile(file: File): MediaAsset | undefined {
+		return this.assets.find((asset) => asset.file === file || (
+			file.lastModified > 0 && asset.file.lastModified === file.lastModified &&
+			asset.file.size === file.size && asset.file.name === file.name
+		));
+	}
+
 	async importFile({ session, file, name, words, ratchetFps = true, stagedIds }: {
 		session: MediaImportSession;
 		file: File;
