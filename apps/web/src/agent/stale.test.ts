@@ -264,6 +264,19 @@ describe("editing on top of the user's edits (basedOn)", () => {
 		expect(grouped.results[0]).toMatchObject({ ok: false, stale: true, fields: ["track"] });
 	});
 
+	test("group keeps the layering the user has now, whatever the snapshot's track order was", () => {
+		const track = (id: string, clip: TimelineElement) => ({ id, name: id, type: "text", hidden: false, elements: [clip] });
+		const tracks = Object.fromEntries(["a", "b", "x", "y"].map((key) => [key, track(`t-${key}`, text(key, `clip-${key}`, {}))]));
+		const layered = (order: string[]) => [{ ...scenesWith([])[0], tracks: { ...scenesWith([])[0].tracks, overlay: order.map((key) => tracks[key]) } } as TScene];
+		const group = [{ op: "group", match: [{ agentId: "clip-a" }, { agentId: "clip-b" }] }];
+		// The user moved track x in between the clips after the snapshot: grouping would lift x's clip above
+		// or below both, so it is refused (layer order), as without a snapshot.
+		expect(run(layered(["a", "x", "b"]), group, fieldsMapOf(layered(["x", "a", "b"]))).results[0]).toMatchObject({ ok: false, error: expect.stringContaining("layer order") });
+		// Moved out from between them, or another track moved elsewhere: nothing changes layers, the group applies.
+		expect(run(layered(["x", "a", "b"]), group, fieldsMapOf(layered(["a", "x", "b"]))).results[0]).toMatchObject({ ok: true });
+		expect(run(layered(["y", "a", "b"]), group, fieldsMapOf(layered(["a", "b", "y"]))).results[0]).toMatchObject({ ok: true });
+	});
+
 	test("a note the user pointed at a clip after the snapshot makes removing the clip stale", () => {
 		const clips = [text("a1", "cap-1", {}), text("a2", "cap-2", {})];
 		const withNotes = (notes: unknown[]) => [{ ...scenesWith(clips)[0], bookmarks: notes } as unknown as TScene];
