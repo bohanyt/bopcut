@@ -50,6 +50,11 @@ test("validates render arguments before connecting", () => {
 	expect(parseArgs(["export", "--name", "Final", "--fps", "29.97", "--allow-missing"]).request)
 		.toEqual({ name: "Final", format: "mp4", quality: "very_high", fps: 29.97, includeAudio: true, allowMissing: true });
 	expect(() => parseArgs(["export", "--format", "avi"])).toThrow("format");
+	// A negative value after a space is the option's value, not a flag (parseArgs alone calls it ambiguous).
+	for (const args of [["--loudness", "-14"], ["--loudness=-14"], ["--loudness", "-14.5"]]) {
+		expect(parseArgs(["export", "--name", "Loud", ...args]).request).toMatchObject({ name: "Loud", loudness: Number(args.at(-1)!.replace("--loudness=", "")) });
+	}
+	expect(() => parseArgs(["export", "--loudness", "-99"])).toThrow("loudness");
 	expect(() => parseArgs(["frames", "--compare", "{}"])).toThrow("open the editor");
 	expect(() => parseArgs(["frames", "--times", "1,-1"])).toThrow("times");
 	expect(parseArgs(["frames", "--element", "intro"]).request).toEqual({ elements: ["intro"], allowMissing: false });
