@@ -31,6 +31,13 @@ test("localizes snapshot and draft errors without dropping what the user can do 
 		.toBe(t("settings.canvasOverLimit", { width: 9000, height: 1080, max: 8192 }));
 });
 
+test("a bundle asset that could not be imported is shown with its translated reason", () => {
+	expect(localizeErrorDetail("Failed to save asset: hunt-media/clip.mp4: H.264 cannot be decoded in this browser. Open the editor in Chrome, Edge or Safari, or convert the file to VP9 WebM.", t))
+		.toBe("Gagal mengimpor hunt-media/clip.mp4: H.264 tidak bisa didekode di browser ini. Buka editor di Chrome, Edge, atau Safari, atau ubah file ke VP9 WebM.");
+	expect(localizeErrorDetail("Failed to save asset: notes.txt: The file type is not supported", t)).toBe("Gagal mengimpor notes.txt: Jenis file tidak didukung.");
+	expect(localizeErrorDetail("Failed to save asset: a.mp4: EIO", t)).toBe("Gagal mengimpor a.mp4: EIO");
+});
+
 test("keeps a stale atomic draft reason, recovery instructions, result file and cleanup warning together", () => {
 	const error = "an op of this atomic draft failed; nothing was applied";
 	expect(getDraftRejectionDescription({ error, stale: true, cleanupFailed: true }, t)).toBe([

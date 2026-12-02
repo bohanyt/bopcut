@@ -1258,6 +1258,7 @@ export const id = {
 	"media.fileSize": "Ukuran file {size}.",
 	"media.storageAvailable": "Ukuran file {size}, sementara ruang aman yang tersedia di browser hanya {available}.",
 	"agentImport.failed": "Draf gagal diimpor. Periksa bundel lalu coba lagi.",
+	"agentImport.assetFailed": "Gagal mengimpor {path}: {detail}",
 	"agentImport.cleanupFailed": "{error} Hasil impor yang gagal tidak dapat dibersihkan: {cleanup}",
 	"agentImport.asset": "Memuat aset {done}/{total}: {name}",
 	"agentImport.timeline": "Menyusun timeline…",
@@ -1405,6 +1406,10 @@ export const id = {
 	"media.videoCodec": "Codec video",
 	"media.codecUnsupportedSafari": "{codec} tidak bisa didekode di browser ini. Ubah ke H.264 MP4 atau coba impor di Safari.",
 	"media.codecUnsupported": "{codec} tidak bisa didekode di browser ini. Ubah ke H.264 MP4.",
+	"media.codecUnsupportedH264": "H.264 tidak bisa didekode di browser ini. Buka editor di Chrome, Edge, atau Safari, atau ubah file ke VP9 WebM.",
+	"media.reasonUnsupportedType": "Jenis file tidak didukung.",
+	"media.reasonStorageFull": "Penyimpanan browser tidak cukup untuk file ini.",
+	"media.reasonNotImported": "Media gagal diimpor.",
 
 	"common.errorDetails": "Detail kesalahan",
 

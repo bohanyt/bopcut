@@ -329,6 +329,38 @@ describe("draft imports stay private until commit", () => {
 });
 
 describe("failed imports are cleaned up and reported", () => {
+	test("a video the browser cannot decode names the reason in the bundle error and the draft result", async () => {
+		const editor = setup();
+		const before = editor.project.getActive();
+		restoreProcessing();
+		restoreProcessing = () => {};
+		const backend = fakeBackend();
+		const h264: InputVideoTrack = Object.create(InputVideoTrack.prototype, { codec: { value: "avc" }, canDecode: { value: async () => false } });
+		const stubs = [
+			spyOn(storageService, "canStoreFile").mockResolvedValue({ canStore: true, availableBytes: null, reason: "estimate-unavailable" }),
+			spyOn(Input.prototype, "getPrimaryVideoTrack").mockResolvedValue(h264),
+			spyOn(storageService, "saveProject").mockResolvedValue(),
+			spyOn(storageService, "deleteProject").mockResolvedValue(),
+		];
+		const fetchBackend = fetch;
+		globalThis.fetch = (async (url, init) => {
+			if (String(url) === "/api/agent/bundle") return Response.json({
+				name: "Bundle", width: 16, height: 16,
+				assets: [{ key: "clip", name: "Clip", path: "hunt/clip.mp4", type: "video" }],
+				main: [{ agent_id: "picture", name: "Picture", asset: "clip", start: 0 }],
+			}, { headers: { [BUNDLE_REV_HEADER]: "d".repeat(64) } });
+			if (String(url).startsWith("/api/agent/file")) return new Response(new Blob(["mp4"], { type: "video/mp4" }));
+			return fetchBackend(url, init);
+		}) as typeof fetch;
+		restore = () => { for (const stub of stubs) stub.mockRestore(); backend.restore(); };
+		const reason = "H.264 cannot be decoded in this browser. Open the editor in Chrome, Edge or Safari, or convert the file to VP9 WebM.";
+		await expect(importAgentBundle({ onStatus: () => {} })).rejects.toThrow(`Failed to save asset: hunt/clip.mp4: ${reason}`);
+		expect(editor.project.getActive()).toBe(before);
+		await applyDraft(draft([{ op: "add", track: { name: "Main" }, element: { agent_id: "clip", name: "Clip", asset: { path: "hunt/clip.mp4", type: "video" }, start: 3 } }]));
+		expect(backend.state.results.at(-1)).toMatchObject({ applied: false, results: [{ ok: false, error: expect.stringContaining(`Failed to save asset: hunt/clip.mp4: ${reason}`) }] });
+		expect(backend.state.saved).toEqual([]);
+	});
+
 	test("a save that fails after writing the file (metadata EPERM) deletes the partial file", async () => {
 		const editor = setup();
 		const before = JSON.stringify(editor.scenes.getScenes());

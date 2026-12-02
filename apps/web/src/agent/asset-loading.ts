@@ -119,8 +119,9 @@ const loadedMedia = (asset: AgentAsset, media: MediaAsset, read: Awaited<ReturnT
 export async function prepareBundleAsset({ asset, signal }: { asset: AgentAsset; signal: AbortSignal }) {
 	const read = await readAgentAsset(asset, signal);
 	if (!("file" in read)) throw new Error(`Failed to read asset: ${read.filePath}`);
-	const processed = await processMediaFile({ file: read.file, signal });
-	if (!processed) throw new Error(`Failed to save asset: ${read.filePath}: media could not be imported`);
+	let reason = "media could not be imported";
+	const processed = await processMediaFile({ file: read.file, signal, onFailure: (why) => { reason = why; } });
+	if (!processed) throw new Error(`Failed to save asset: ${read.filePath}: ${reason}`);
 	const mediaAsset = { ...processed, id: generateUUID(), name: read.name, words: read.words, ...(read.importedFrom && { importedFrom: read.importedFrom }) };
 	return { mediaAsset, loaded: loadedMedia(asset, mediaAsset, read) };
 }
@@ -135,11 +136,13 @@ export async function loadAgentAsset({ session, asset, stagedIds }: {
 	const read = await readAgentAsset(asset, session.signal, importedAgentFile);
 	if ("existing" in read) return loadedMedia(asset, read.existing, read);
 	try {
+		let reason = "media could not be imported";
 		// The project or bundle decides the frame rate for these imports.
 		const imported = await EditorCore.getInstance().media.importFile({
 			session, file: read.file, name: read.name, words: read.words, ratchetFps: false, stagedIds, importedFrom: read.importedFrom,
+			onFailure: (why) => { reason = why; },
 		});
-		if (!imported) throw new Error("media could not be imported");
+		if (!imported) throw new Error(reason);
 		return loadedMedia(asset, imported, read);
 	} catch (error) {
 		throw new Error(`Failed to save asset: ${read.filePath}: ${error instanceof Error ? error.message : String(error)}`);

@@ -29,6 +29,8 @@ export async function getDecodableVideoTrack(input: Input): Promise<InputVideoTr
 	if (!track) throw new Error("No video track found in the file");
 	if (!await track.canDecode()) {
 		const codec = track.codec ?? track.internalCodecId;
+		// Some Chromium builds (such as the one test tools install) have no H.264 decoder.
+		if (codec === "avc") throw new Error("H.264 cannot be decoded in this browser. Open the editor in Chrome, Edge or Safari, or convert the file to VP9 WebM.");
 		const label = codec == null ? "The video codec" : String(codec).toUpperCase();
 		const advice = codec === "hevc" ? " or try importing it in Safari" : "";
 		throw new Error(`${label} cannot be decoded in this browser. Convert it to H.264 MP4${advice}.`);
