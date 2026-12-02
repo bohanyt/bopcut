@@ -58,6 +58,12 @@ const writeAtomic = atomicWrite;
  */
 const foreignOrigin = isForeignOrigin;
 
+/** A request body read as JSON; null when it is not JSON (a cut-off or damaged body answers 400, not a crash). */
+async function jsonBody(req: Request): Promise<unknown> {
+	return req.json().catch(() => null);
+}
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+
 export async function GET(req: Request, { params }: { params: Promise<{ slug: string[] }> }) {
 	const { slug } = await params;
 	if (slug[0] === "cli" && slug[1] === "render" && slug.length === 2) return renderWorker(req, WORKSPACE);
@@ -135,11 +141,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 		// What changed since a snapshot, or for a draft; see AGENT.md.
 		const text = await req.text();
 		if (text.length > 16 * 1024 * 1024) return Response.json({ error: "Changes too large" }, { status: 413 });
-		await writeAtomic(path.join(WORKSPACE, "changes-result.json"), JSON.stringify(JSON.parse(text), null, 1));
+		let changes: unknown;
+		try {
+			changes = JSON.parse(text);
+		} catch {
+			return Response.json({ error: "Invalid changes" }, { status: 400 });
+		}
+		await writeAtomic(path.join(WORKSPACE, "changes-result.json"), JSON.stringify(changes, null, 1));
 		return Response.json({ ok: true });
 	}
 	if (slug[0] === "sync") {
-		const body = await req.json();
+		const body = await jsonBody(req);
+		if (!isObject(body)) return Response.json({ error: "Invalid project" }, { status: 400 });
 		const text = JSON.stringify(body, null, 1);
 		const safe = String(body.projectId ?? "tanpa-id").replace(/[^a-zA-Z0-9-]/g, "");
 		await writeAtomic(path.join(WORKSPACE, "sync", `${safe}.json`), text);
@@ -147,8 +160,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 		return Response.json({ ok: true });
 	}
 	if (slug[0] === "edits") {
-		const lines = await req.json();
-		if (!Array.isArray(lines) || !lines.length || lines.some((line) => typeof line.projectId !== "string" || !/^[a-zA-Z0-9-]+$/.test(line.projectId) || line.projectId !== lines[0].projectId || line.actor !== "user")) return Response.json({ error: "Invalid log" }, { status: 400 });
+		const lines = await jsonBody(req);
+		if (!Array.isArray(lines) || !lines.length || lines.some((line) => !isObject(line) || typeof line.projectId !== "string" || !/^[a-zA-Z0-9-]+$/.test(line.projectId) || line.projectId !== lines[0].projectId || line.actor !== "user")) return Response.json({ error: "Invalid log" }, { status: 400 });
 		const dir = path.join(WORKSPACE, "edits");
 		await fs.mkdir(dir, { recursive: true });
 		await fs.appendFile(path.join(dir, `${lines[0].projectId}.jsonl`), lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
@@ -172,13 +185,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "bundle-imported") return markBundleImported(req, WORKSPACE);
 	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], FILES_ROOT);
 	if (slug[0] === "applied") {
-		const result = await req.json();
+		const result = await jsonBody(req);
+		if (!isObject(result)) return Response.json({ error: "Invalid result" }, { status: 400 });
 		// A draft is applied once: move it aside so a project opened later does not apply it again.
-		await consumeAppliedDraft(WORKSPACE, result?.rev);
+		await consumeAppliedDraft(WORKSPACE, result.rev);
 		// A result that was posted again after a server restart does not replace the one of a later draft.
 		const file = path.join(WORKSPACE, "draft-result.json");
 		const last = await fs.readFile(file, "utf8").then(JSON.parse).catch(() => null);
-		if (!(last?.appliedAt > result?.appliedAt)) await writeAtomic(file, JSON.stringify(result, null, 1));
+		const newer = typeof last?.appliedAt === "string" && typeof result.appliedAt === "string" && last.appliedAt > result.appliedAt;
+		if (!newer) await writeAtomic(file, JSON.stringify(result, null, 1));
 		return Response.json({ ok: true });
 	}
 	if (slug[0] === "music") {
