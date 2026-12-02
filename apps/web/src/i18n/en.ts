@@ -1163,6 +1163,7 @@ export const en = {
 	"storage.soundCopyFailed": "Failed to copy saved sounds. Browser data remains. Reload to retry.",
 	"storage.projectsCopied": "{count} browser projects copied to storage.",
 	"storage.projectsCopyFailed": "{count} browser projects failed to copy. Browser data remains. Reload to retry.",
+	"storage.projectsCannotCopy": "{count} browser projects can't be copied by this version of bopcut (made with a newer version, damaged, or missing media). They stay in the browser and are tried again after an update.",
 	"projects.saveNewFailed": "Failed to save new project",
 	"projects.deleteManyFailed": "Failed to delete {count} projects",
 	"projects.renameUnsaved": "Project renamed, but not saved yet",

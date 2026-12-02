@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { GET, HEAD, POST, PUT, DELETE } from "../../../app/api/storage/[...slug]/route";
 import { StorageService } from "../service";
-import { ProjectSaveConflict } from "../disk-adapter";
+import { DiskAdapter, ProjectSaveConflict } from "../disk-adapter";
 import { IndexedDBAdapter } from "../indexeddb-adapter";
 import { EditorCore } from "@/core";
 import type { TProject } from "@/project/types";
@@ -385,6 +385,58 @@ test("browser copying marks completion only after all legacy stores have been ch
 	} finally {
 		legacy.mockRestore();
 		sounds.mockRestore();
+		for (const [key, descriptor] of originals) {
+			if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+			else Reflect.deleteProperty(globalThis, key);
+		}
+	}
+});
+
+test("browser projects this version can't copy end the copy once; a failed save is tried again, a newer editor tries them once more", async () => {
+	const storage = new Map<string, string>();
+	const overrides = {
+		indexedDB: {},
+		localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) },
+	};
+	const originals = Object.keys(overrides).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+	for (const [key, value] of Object.entries(overrides)) {
+		Object.defineProperty(globalThis, key, { configurable: true, value });
+	}
+	const projects = [fixture("from-the-future", 9999), fixture("copies"), fixture("server-hiccup")];
+	const legacy = spyOn(IndexedDBAdapter.prototype, "getAll").mockImplementation(async function (this: unknown) {
+		return (this as { storeName: string }).storeName === "projects" ? projects : [];
+	} as never);
+	const sounds = spyOn(IndexedDBAdapter.prototype, "get").mockResolvedValue(null);
+	const onDisk = new Set<string>();
+	let hiccups = 1;
+	const exists = spyOn(DiskAdapter.prototype, "migrationExists").mockImplementation(async (id) => onDisk.has(id));
+	const migrate = spyOn(DiskAdapter.prototype, "migrate").mockImplementation(async (project) => {
+		if (project.metadata.id === "server-hiccup" && hiccups-- > 0) throw new Error("The editor's server does not answer");
+		onDisk.add(project.metadata.id);
+		return true;
+	});
+	const scans = () => legacy.mock.calls.filter((_, i) => (legacy.mock.contexts[i] as { storeName: string }).storeName === "projects").length;
+	const errors = spyOn(console, "error").mockImplementation(() => {});
+	try {
+		// A failed save can pass: the copy is not done.
+		await new StorageService().ensureMigrations();
+		expect([...onDisk]).toEqual(["copies"]);
+		expect(storage.size).toBe(0);
+		// The next load copies it. The project from a newer editor fails the same way, and the copy ends.
+		await new StorageService().ensureMigrations();
+		expect([...onDisk].sort()).toEqual(["copies", "server-hiccup"]);
+		expect([...storage.values()]).toEqual([`v${CURRENT_PROJECT_VERSION}`]);
+		await new StorageService().ensureMigrations();
+		await new StorageService().ensureMigrations();
+		expect(scans()).toBe(2);
+		// An editor with a newer project version tries the one left once more.
+		storage.set([...storage.keys()][0], "v1");
+		await new StorageService().ensureMigrations();
+		await new StorageService().ensureMigrations();
+		expect(scans()).toBe(3);
+		expect(migrate.mock.calls.map(([project]) => project.metadata.id)).toEqual(["copies", "server-hiccup", "server-hiccup"]);
+	} finally {
+		for (const spy of [legacy, sounds, exists, migrate, errors]) spy.mockRestore();
 		for (const [key, descriptor] of originals) {
 			if (descriptor) Object.defineProperty(globalThis, key, descriptor);
 			else Reflect.deleteProperty(globalThis, key);

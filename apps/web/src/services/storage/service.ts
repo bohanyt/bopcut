@@ -28,8 +28,24 @@ import { migrateProject } from "./project-migration";
 import { roundMediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 const browserMigrationKey = "bopencut:browser-storage-copied";
+/**
+ * The copy is done for this editor when every browser project is on disk ("1"), or when the ones left
+ * can't be copied by this version (`v<project version>`): a newer editor tries those again once.
+ */
+const copiedForThisVersion = `v${CURRENT_PROJECT_VERSION}`;
 
 class ProjectVersionError extends Error {}
+
+/** A copy that failed for a reason that can pass (the disk or the editor's server), tried again on the next load. */
+class CopyRetry extends Error {
+	constructor(readonly reason: unknown) {
+		super(reason instanceof Error ? reason.message : String(reason));
+	}
+}
+
+const retryable = <T>(work: Promise<T>): Promise<T> => work.catch((error) => {
+	throw new CopyRetry(error);
+});
 
 function readProjectVersion(raw: unknown): number {
 	const version = typeof raw === "string" && raw.trim() ? Number(raw) : raw;
@@ -92,18 +108,21 @@ class StorageService {
 	private async migrateBrowserProjects(): Promise<void> {
 		if (typeof indexedDB === "undefined") return;
 		try {
-			if (localStorage.getItem(browserMigrationKey) === "1") return;
+			const done = localStorage.getItem(browserMigrationKey);
+			if (done === "1" || done === copiedForThisVersion) return;
 		} catch {
 			// Storage can be unavailable in some browser contexts. The disk markers still prevent copies.
 		}
 		const legacy = new IndexedDBAdapter<ProjectRecord>({ dbName: this.config.projectsDb, storeName: "projects", version: 1 });
-		let copied = 0, failed = 0;
+		// `failed`: projects this version can't copy (a newer or damaged project, a missing media file); trying
+		// again on every load would fail the same way. `retry`: the disk or the server failed, which can pass.
+		let copied = 0, failed = 0, retry = 0;
 		try {
 			for (const source of await legacy.getAll({ existingOnly: true })) {
 				const id = getProjectId({ project: source });
 				if (!id) { failed++; continue; }
 				try {
-					if (await this.projectsAdapter.migrationExists(id)) continue;
+					if (await retryable(this.projectsAdapter.migrationExists(id))) continue;
 					const version = source.version === undefined
 						? (Array.isArray(source.scenes) && source.scenes.length ? 1 : 0)
 						: readProjectVersion(source.version);
@@ -112,12 +131,16 @@ class StorageService {
 					for (const metadata of await mediaMetadataAdapter.getAll({ existingOnly: true })) {
 						const file = await mediaAssetsAdapter.get(metadata.id);
 						if (!file) throw new Error(`Media ${metadata.id} not found`);
-						await this.projectsAdapter.saveMedia(id, { ...metadata, fileName: metadata.fileName ?? file.name, fileType: metadata.fileType ?? file.type }, file);
+						await retryable(this.projectsAdapter.saveMedia(id, { ...metadata, fileName: metadata.fileName ?? file.name, fileType: metadata.fileType ?? file.type }, file));
 					}
-					if (await this.projectsAdapter.migrate(project)) copied++;
-				} catch (error) { failed++; console.error("Project migration failed:", id, error); }
+					if (await retryable(this.projectsAdapter.migrate(project))) copied++;
+				} catch (error) {
+					if (error instanceof CopyRetry) retry++;
+					else failed++;
+					console.error("Project migration failed:", id, error instanceof CopyRetry ? error.reason : error);
+				}
 			}
-		} catch (error) { failed++; console.error("Browser migration failed:", error); }
+		} catch (error) { retry++; console.error("Browser migration failed:", error); }
 		let soundsFailed = false;
 		try {
 			const sounds = new IndexedDBAdapter<SavedSoundsData>({ dbName: this.config.savedSoundsDb, storeName: "saved-sounds", version: 1 });
@@ -130,10 +153,11 @@ class StorageService {
 		}
 
 		if (copied) toast.success(getBrowserTranslator()("storage.projectsCopied", { count: copied }));
-		if (failed) toast.error(getBrowserTranslator()("storage.projectsCopyFailed", { count: failed }));
-		if (!failed && !soundsFailed) {
+		if (retry) toast.error(getBrowserTranslator()("storage.projectsCopyFailed", { count: retry }));
+		if (failed) toast.error(getBrowserTranslator()("storage.projectsCannotCopy", { count: failed }));
+		if (!retry && !soundsFailed) {
 			try {
-				localStorage.setItem(browserMigrationKey, "1");
+				localStorage.setItem(browserMigrationKey, failed ? copiedForThisVersion : "1");
 			} catch {
 				// The next page load can still check the disk markers.
 			}
