@@ -141,7 +141,10 @@ export function buildAgentElement(args: {
 	const element = buildAgentElementOnly(args);
 	// Animation presets written as raw params are checked like `animate`.
 	checkPresetParams(element, args.e.params);
-	if (args.e.masks !== undefined) element.masks = buildAgentMasks(args.e, element.type, args.media);
+	if (args.e.masks !== undefined) {
+		const size = args.media?.width && args.media.height ? { width: args.media.width, height: args.media.height } : undefined;
+		element.masks = buildAgentMasks(args.e, element.type, size);
+	}
 	return args.e.animate === undefined ? element : animateAgentElement(element, args.e.animate);
 }
 
@@ -153,12 +156,11 @@ const MASK_TYPES: readonly MaskType[] = ["rectangle", "ellipse", "split", "cinem
  * over them. A param the shape does not have, a value of another kind, or one outside the param's
  * range fails, so a typo is not silently ignored.
  */
-function buildAgentMasks(e: AgentElement, type: string, media: LoadedMedia | undefined): Mask[] {
+export function buildAgentMasks(e: Pick<AgentElement, "agent_id" | "name" | "masks">, type: string, elementSize?: { width: number; height: number }): Mask[] {
 	const label = e.agent_id ?? e.name;
 	if (!Array.isArray(e.masks)) throw new Error(`masks must be a list (${label})`);
 	if (!MASKABLE.has(type)) throw new Error(`masks are for video, image and graphic clips (${label})`);
 	registerDefaultMasks();
-	const elementSize = media?.width && media.height ? { width: media.width, height: media.height } : undefined;
 	return e.masks.map((mask, index) => {
 		const where = `masks[${index}] of ${label}`;
 		if (!mask || typeof mask !== "object" || !MASK_TYPES.includes(mask.type)) {
@@ -195,7 +197,7 @@ function buildAgentMasks(e: AgentElement, type: string, media: LoadedMedia | und
 }
 
 /** The rate of `e.speed` (1 without it); throws for one the editor cannot play. */
-function agentSpeed(e: AgentElement, type: string): number {
+export function agentSpeed(e: Pick<AgentElement, "agent_id" | "name" | "speed" | "maintainPitch">, type: string): number {
 	const label = e.agent_id ?? e.name;
 	if (e.speed === undefined) {
 		if (e.maintainPitch !== undefined) throw new Error(`maintainPitch goes with speed (${label})`);
