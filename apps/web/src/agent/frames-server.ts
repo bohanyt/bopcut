@@ -28,10 +28,22 @@ function attemptFolder(workspace: string, attempt: string): string {
  * answered already; its result can be posted while this writes, so that is checked again after.
  */
 export async function stageFramePictures(workspace: string, attempt: string, pictures: [string, Uint8Array][]): Promise<boolean> {
-	if (answered.has(attempt)) return false;
 	const folder = attemptFolder(workspace, attempt);
-	await fs.mkdir(folder, { recursive: true });
-	for (const [name, bytes] of pictures) await fs.writeFile(path.join(folder, name), bytes);
+	for (let tries = 1; ; tries++) {
+		if (answered.has(attempt)) {
+			if (tries > 1) await fs.rm(folder, { recursive: true, force: true });
+			return false;
+		}
+		try {
+			await fs.mkdir(folder, { recursive: true });
+			for (const [name, bytes] of pictures) await fs.writeFile(path.join(folder, name), bytes);
+			break;
+		} catch (error) {
+			// Closing this attempt, or another one that empties the staging folder, can remove the folder
+			// between these steps: check the attempt again and write once more.
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT" || tries >= 3) throw error;
+		}
+	}
 	if (!answered.has(attempt)) return true;
 	await fs.rm(folder, { recursive: true, force: true });
 	return false;
