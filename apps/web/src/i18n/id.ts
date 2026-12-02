@@ -678,6 +678,8 @@ export const id = {
 	"properties.locked": "Klip ini terkunci. Buka kuncinya untuk mengubah propertinya.",
 	"properties.trackLocked": "Trek klip ini terkunci. Buka kunci trek untuk mengubah propertinya.",
 	"properties.addEffectsHint": "Tambahkan efek ke layer ini dari panel Aset.",
+	"properties.addEffectToSelected": "Tambahkan ke klip yang dipilih",
+	"properties.addEffectToSelectedCount": "Tambahkan ke {count} klip yang dipilih",
 	"properties.addMask": "Tambah mask",
 	"properties.addStroke": "Tambah garis tepi",
 	"properties.animation": "Animasi",
