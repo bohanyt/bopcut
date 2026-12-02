@@ -78,6 +78,8 @@ export interface TimelineOps {
 	beginPreviewGesture: TimelineManager["beginPreviewGesture"];
 	/** A drag was refused because these many of its clips are locked. */
 	onLocked?: (count: number) => void;
+	/** A drag was held back because the first clip on Main always starts at 0. */
+	onHeldAtMainStart?: () => void;
 }
 
 export interface SnapConfig {
@@ -909,6 +911,7 @@ export class ElementInteractionController {
 				createTracks: groupMoveResult.createTracks,
 			});
 		}
+		if (groupMoveResult.heldAtMainStart) this.deps.timeline.onHeldAtMainStart?.();
 
 	};
 }

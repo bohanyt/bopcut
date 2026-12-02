@@ -967,6 +967,8 @@ export const en = {
 	"timeline.split": "Split",
 	"timeline.splitElement": "Split element",
 	"timeline.splitNothing": "Nothing to split here: put the playhead inside a clip, not on its edge.",
+	"timeline.mainStartMove": "The first clip on the main track always starts at 0, so it stays there.",
+	"timeline.mainStartTrim": "The first clip on the main track always starts at 0, so trimming its start leaves a gap after it. Turn on Ripple editing to close it.",
 	"timeline.splitLeft": "Split left",
 	"timeline.wordsTranscribing": "Getting the words…",
 	"timeline.wordsReady": "Words ready",

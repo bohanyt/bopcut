@@ -37,6 +37,7 @@ import type { ElementRef } from "@/timeline/types";
 import type { FrameRate } from "opencut-wasm";
 import type { SourceWord } from "@/media/words";
 import { wordEdgeTimes } from "@/timeline/word-cuts";
+import { isHeldAtMainStart } from "@/timeline/main-start";
 import { listenForTimelineMouseDrag, touchPointerId } from "./mouse-drag";
 
 // --- Session ---
@@ -70,6 +71,8 @@ export interface ResizeConfig {
 	beginPreviewGesture: TimelineManager["beginPreviewGesture"];
 	previewElements: (updates: GroupResizeUpdate[]) => void;
 	commitElements: (updates: GroupResizeUpdate[]) => void;
+	/** A trim of the first Main clip's start was held at 0 (the rule in `timeline/main-start.ts`). */
+	onHeldAtMainStart?: () => void;
 	onSnapPointChange?: (snapPoint: SnapPoint | null) => void;
 	/** Spoken words of the media a clip plays (source seconds), so its edges also snap to word edges. */
 	getWords?: (ref: ElementRef) => SourceWord[] | undefined;
@@ -398,7 +401,12 @@ export class ResizeController {
 			session.result &&
 			hasResizeChanges({ members: session.members, result: session.result })
 		) {
+			const tracks = this.config.getSceneTracks();
+			const held = session.result.updates.some((update) =>
+				isHeldAtMainStart({ tracks, trackId: update.trackId, elementId: update.elementId, startTime: update.patch.startTime }),
+			);
 			this.config.commitElements(session.result.updates);
+			if (held) this.config.onHeldAtMainStart?.();
 		}
 	}
 }

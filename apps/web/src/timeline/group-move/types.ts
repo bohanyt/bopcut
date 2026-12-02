@@ -36,4 +36,6 @@ export interface GroupMoveResult {
 	moves: PlannedElementMove[];
 	createTracks: PlannedTrackCreation[];
 	targetSelection: ElementRef[];
+	/** The first-clip-on-Main rule held the group back: it asked to leave a gap at the start of Main. */
+	heldAtMainStart?: boolean;
 }

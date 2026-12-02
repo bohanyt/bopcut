@@ -12,6 +12,7 @@ import {
 } from "@/timeline/controllers/element-interaction-controller";
 import type { SnapPoint } from "@/timeline/snapping";
 import type { ElementDragView } from "@/timeline";
+import { showMainStartHint } from "@/timeline/main-start";
 
 interface UseElementInteractionProps {
 	zoomLevel: number;
@@ -66,6 +67,7 @@ export function useElementInteraction({
 			moveElements: (args) => editor.timeline.moveElements(args),
 			beginPreviewGesture: editor.timeline.beginPreviewGesture,
 			onLocked: (count) => toast.info(getBrowserTranslator()("timeline.lockedClips", { count })),
+			onHeldAtMainStart: () => showMainStartHint("move"),
 		},
 		snap: {
 			isEnabled: () => snappingEnabled,

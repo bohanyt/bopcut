@@ -86,7 +86,7 @@ function resolveExistingTrackMove({
 	if (!targetTrackIdsBySourceTrackId) {
 		return null;
 	}
-	const clampedAnchorStartTime = clampAnchorStartTime({
+	const { anchorStartTime: clampedAnchorStartTime, heldAtMainStart } = clampAnchorStartTime({
 		group,
 		tracks,
 		anchorStartTime,
@@ -115,6 +115,7 @@ function resolveExistingTrackMove({
 			trackId: targetTrackId,
 			elementId,
 		})),
+		...(heldAtMainStart ? { heldAtMainStart } : {}),
 	};
 }
 
@@ -152,7 +153,7 @@ function resolveNewTrackMove({
 		return null;
 	}
 
-	const clampedAnchorStartTime = clampAnchorStartTime({
+	const { anchorStartTime: clampedAnchorStartTime } = clampAnchorStartTime({
 		group,
 		tracks,
 		anchorStartTime,
@@ -343,7 +344,7 @@ function clampAnchorStartTime({
 	tracks: SceneTracks;
 	anchorStartTime: MediaTime;
 	targetTrackIdsBySourceTrackId: Map<string, string>;
-}): MediaTime {
+}): { anchorStartTime: MediaTime; heldAtMainStart: boolean } {
 	const minimumAnchorStartTime = group.members.reduce(
 		(minimumStartTime, member) =>
 			member.timeOffset < ZERO_MEDIA_TIME
@@ -370,7 +371,7 @@ function clampAnchorStartTime({
 		}
 	}
 	if (earliestMainOffset === null) {
-		return clampedAnchorStartTime;
+		return { anchorStartTime: clampedAnchorStartTime, heldAtMainStart: false };
 	}
 
 	const movingElementIds = new Set(
@@ -402,7 +403,12 @@ function clampAnchorStartTime({
 		});
 	}
 
-	return clampedAnchorStartTime;
+	return {
+		anchorStartTime: clampedAnchorStartTime,
+		heldAtMainStart:
+			requestedMainStartTime >
+			addMediaTime({ a: clampedAnchorStartTime, b: earliestMainOffset }),
+	};
 }
 
 function canApplyMovesToExistingTracks({

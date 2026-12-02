@@ -14,6 +14,7 @@ import {
 import type { ResizeSide } from "@/timeline/group-resize";
 import type { SnapPoint } from "@/timeline/snapping";
 import type { ElementRef } from "@/timeline";
+import { showMainStartHint } from "@/timeline/main-start";
 
 const NO_RESIZE_PINS: readonly ElementRef[] = [];
 
@@ -45,6 +46,8 @@ export function useTimelineResize({
 		beginPreviewGesture: editor.timeline.beginPreviewGesture,
 		previewElements: (updates) => editor.timeline.previewElementUpdates({ updates }),
 		commitElements: (updates) => editor.timeline.updateElements({ updates }),
+		// With Ripple editing the clips after it follow, so no gap opens and nothing needs saying.
+		onHeldAtMainStart: () => { if (!editor.command.isRippleEnabled) showMainStartHint("trim"); },
 		onSnapPointChange,
 		getWords: ({ trackId, elementId }) => {
 			const tracks = editor.scenes.getActiveScene().tracks;
