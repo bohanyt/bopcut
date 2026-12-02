@@ -767,6 +767,10 @@ export class ProjectManager {
 		const command = new UpdateProjectSettingsCommand(settings, settingsBeforePreview, pushHistory);
 		if (pushHistory) {
 			this.editor.command.execute({ command });
+			// A settings change is one deliberate choice (a canvas size, a frame rate, a background): it is
+			// written now instead of after the usual delay, so a reload right after it keeps it. Previews
+			// (a color being dragged) are not history steps and wait for the delay as edits do.
+			void this.editor.save.settle();
 			return;
 		}
 
