@@ -407,9 +407,12 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		if (words) placed.element = snapPlaced(sceneId, placed.element.id, words, atWords ? { startWord: element.startAtWord, endWord: element.endAfterWord, result } : undefined);
 		placedElement(sceneId, track.name, placed, ctx, result);
 	};
-	/** Keyframes, nested scenes, selection, and result addresses of an element just placed. */
+	/**
+	 * Keyframes, nested scenes, selection, and result addresses of an element just placed. A key the
+	 * element cannot take fails the op, as it does for `set`.
+	 */
 	const placedElement = (sceneId: string, trackName: string, placed: { element: any }, ctx: BuildContext, result: any) => {
-		list = applyAgentKeyframes({ scenes: [...list, ...ctx.created], keyframes: ctx.keyframes, defaultSceneId: sceneId });
+		list = applyAgentKeyframes({ scenes: [...list, ...ctx.created], keyframes: ctx.keyframes, defaultSceneId: sceneId, strict: true });
 		touched.push({ sceneId, elementId: placed.element.id });
 		result.track = trackName;
 		address(result, "element", sceneId, placed.element.id);
@@ -720,7 +723,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 						if (!compatibility.isValid) throw new Error(compatibility.errorMessage ?? "the merged clip is incompatible with its track");
 						const ownKeys = ctx.keyframes.filter((key) => key.elementId === candidate.id);
 						ctx.keyframes = ctx.keyframes.filter((key) => key.elementId !== candidate.id);
-						const animated = ownKeys.reduce((clip, key) => upsertAgentKeyframe(clip, key), candidate);
+						const animated = ownKeys.reduce((clip, key) => upsertAgentKeyframe(clip, key, { strict: true }), candidate);
 						const next = merge(hit, animated, stale);
 						if (next === old) throw new Error("the merged clip type cannot preserve the protected fields");
 						const fitted = validateKeptFit({ before: old, element: next, track, originalTrack: hit.track, source: next.sourceDuration });
