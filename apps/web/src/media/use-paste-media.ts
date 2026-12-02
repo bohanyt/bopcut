@@ -20,13 +20,16 @@ export function usePasteMedia() {
 	useEffect(() => {
 		const handlePaste = async (event: ClipboardEvent) => {
 			const activeElement = document.activeElement as HTMLElement;
+			const copiedClips = event.clipboardData?.getData("text/plain") === CLIPS_CLIPBOARD_MARKER;
 
 			if (activeElement && isTypableDOMElement({ element: activeElement })) {
+				// The marker stands for clips copied in the editor; typed into a field it is just noise.
+				if (copiedClips) event.preventDefault();
 				return;
 			}
 
 			// Clips copied in the editor are newer than anything else on the clipboard.
-			if (event.clipboardData?.getData("text/plain") === CLIPS_CLIPBOARD_MARKER) {
+			if (copiedClips) {
 				event.preventDefault();
 				editor.clipboard.paste();
 				return;
