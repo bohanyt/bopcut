@@ -1801,3 +1801,23 @@ describe("opening with the timeline's media", () => {
 		expect(agentReadiness()).toMatchObject({ mediaLoaded: true });
 	});
 });
+
+describe("project settings", () => {
+	test("a settings change is written at once; a preview and an edit wait for the usual delay", async () => {
+		const a = project("a", new Date(0));
+		const editor = await load(a);
+		const disk = memoryDisk([a]);
+		const stored = () => disk.files.get("a")!;
+		// A color being dragged in the picker is a preview, not a history step.
+		await editor.project.updateSettings({ settings: { background: { type: "color", color: "#123456" } }, pushHistory: false });
+		edit(editor, "edited");
+		await wait(50);
+		expect(disk.writes).toHaveLength(0);
+		// A new frame rate (or canvas size) is written well before the usual 800 ms, with what was pending.
+		await editor.project.updateSettings({ settings: { fps: { numerator: 24, denominator: 1 } } });
+		await until(() => stored().settings.fps.numerator === 24, 400);
+		expect(stored().settings.background).toEqual({ type: "color", color: "#123456" });
+		expect(mainName(stored())).toBe("edited");
+		await until(() => !editor.save.hasUnsavedChanges(), 400);
+	});
+});
