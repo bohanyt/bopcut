@@ -24,12 +24,13 @@ const scriptUrl = (projectId: string) => `/api/agent/script?projectId=${encodeUR
  * switches windows. Unchanged answers are empty (ETag).
  */
 export function useProjectScript(projectId: string | null, enabled: boolean) {
-	const [state, setState] = useState<{ text: string | null; loaded: boolean; failed: boolean }>({ text: null, loaded: false, failed: false });
+	// `version` is the ETag of `text`: an edit started from it is saved only while it is still current.
+	const [state, setState] = useState<{ text: string | null; version: string | null; loaded: boolean; failed: boolean }>({ text: null, version: null, loaded: false, failed: false });
 	const etag = useRef<string | null>(null);
 	const reader = useRef<(() => Promise<void>) | null>(null);
 	useEffect(() => {
 		etag.current = null;
-		setState({ text: null, loaded: false, failed: false });
+		setState({ text: null, version: null, loaded: false, failed: false });
 		if (!projectId || !enabled) return;
 		const controller = new AbortController();
 		let reading: Promise<void> | null = null;
@@ -43,7 +44,7 @@ export function useProjectScript(projectId: string | null, enabled: boolean) {
 					if (!response.ok) throw new Error(String(response.status));
 					const { text } = (await response.json()) as { text: string | null };
 					etag.current = response.headers.get("etag");
-					setState({ text, loaded: true, failed: false });
+					setState({ text, version: etag.current, loaded: true, failed: false });
 				}
 			} catch {
 				if (controller.signal.aborted) return;
@@ -73,13 +74,27 @@ export function useProjectScript(projectId: string | null, enabled: boolean) {
 		};
 	}, [projectId, enabled]);
 	const refresh = useCallback(async () => { await reader.current?.(); }, []);
-	const save = useCallback(async (text: string) => {
-		if (!projectId) return false;
-		const response = await fetch(scriptUrl(projectId), { method: "POST", headers: { "Content-Type": "text/plain; charset=utf-8" }, body: text }).catch(() => null);
-		if (!response?.ok) return false;
+	/**
+	 * Saves `text`. With `base` (the version the edit started from), a script the AI changed since then
+	 * is kept: "conflict", and the panel shows the new one.
+	 */
+	const save = useCallback(async (text: string, base: string | null = null): Promise<"saved" | "conflict" | "failed"> => {
+		if (!projectId) return "failed";
+		const headers: Record<string, string> = { "Content-Type": "text/plain; charset=utf-8" };
+		if (base) headers["If-Match"] = base;
+		const response = await fetch(scriptUrl(projectId), { method: "POST", headers, body: text }).catch(() => null);
+		if (response?.status === 412) {
+			const current = (await response.json().catch(() => null)) as { text?: string | null } | null;
+			if (current && current.text !== undefined) {
+				etag.current = response.headers.get("etag");
+				setState({ text: current.text, version: etag.current, loaded: true, failed: false });
+				return "conflict";
+			}
+		}
+		if (!response?.ok) return "failed";
 		etag.current = response.headers.get("etag");
-		setState({ text, loaded: true, failed: false });
-		return true;
+		setState({ text, version: etag.current, loaded: true, failed: false });
+		return "saved";
 	}, [projectId]);
 	return { ...state, save, refresh };
 }
@@ -111,13 +126,18 @@ export function PreviewWithScript({ preview }: { preview: ReactNode }) {
 export function ScriptPanel({ projectId }: { projectId: string }) {
 	const { t } = useI18n();
 	const projectName = useEditor((editor) => editor.project.getActiveOrNull()?.metadata.name ?? "");
-	const { text, loaded, failed, save, refresh } = useProjectScript(projectId, true);
+	const { text, version, loaded, failed, save, refresh } = useProjectScript(projectId, true);
 	const [copied, setCopied] = useState(false);
 	const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	useEffect(() => () => clearTimeout(copiedTimer.current), []);
 	const { current, speed, size } = useScriptPanel();
 	const lines = useMemo(() => (text ? scriptLines(text) : []), [text]);
 	const [editing, setEditing] = useState<string | null>(null);
+	// The script version the edit started from. When the AI saves another one meanwhile (seen on
+	// returning to the window, or when Save is refused), the panel says so before anything is lost.
+	const [editBase, setEditBase] = useState<string | null>(null);
+	const startEditing = (value: string) => { setEditing(value); setEditBase(version); };
+	const changedMeanwhile = editing !== null && editBase !== null && version !== null && version !== editBase;
 	const [scrolling, setScrolling] = useState(false);
 	const [saveFailed, setSaveFailed] = useState(false);
 	const list = useRef<HTMLOListElement>(null);
@@ -206,7 +226,7 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 						<Button size="icon" variant="text" aria-label={t("script.faster")} title={t("script.faster")} onClick={() => useScriptPanel.setState({ speed: Math.min(200, speed + 10) })}><Plus /></Button>
 						<Button size="sm" variant="text" aria-label={t("script.smaller")} title={t("script.smaller")} onClick={() => useScriptPanel.setState({ size: Math.max(16, size - 4) })}>A−</Button>
 						<Button size="sm" variant="text" aria-label={t("script.larger")} title={t("script.larger")} onClick={() => useScriptPanel.setState({ size: Math.min(56, size + 4) })}>A+</Button>
-						<Button size="sm" variant="text" onClick={() => setEditing(text ?? "")}>{t("script.edit")}</Button>
+						<Button size="sm" variant="text" onClick={() => startEditing(text ?? "")}>{t("script.edit")}</Button>
 					</>
 				)}
 				<Button size="icon" variant="text" aria-label={t("script.refresh")} title={t("script.refresh")} onClick={() => void refresh()}><RefreshCw /></Button>
@@ -217,9 +237,10 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 					className="flex min-h-0 flex-col gap-2 p-3"
 					onSubmit={async (event) => {
 						event.preventDefault();
-						const saved = await save(editing ?? "");
-						setSaveFailed(!saved);
-						if (saved) setEditing(null);
+						// After the person saw the AI's change, Save keeps their text on purpose.
+						const result = await save(editing ?? "", changedMeanwhile ? null : editBase);
+						setSaveFailed(result === "failed");
+						if (result === "saved") setEditing(null);
 					}}
 				>
 					{editing === null && (
@@ -255,12 +276,14 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 						placeholder={t("script.placeholder")}
 						value={editing ?? ""}
 						onChange={(event) => setEditing(event.target.value)}
-						onFocus={() => { if (editing === null) setEditing(""); }}
+						onFocus={() => { if (editing === null) startEditing(""); }}
 					/>
 					{saveFailed && <p role="alert" className="text-destructive text-sm">{t("script.saveFailed")}</p>}
-					<div className="flex justify-end gap-2">
+					{changedMeanwhile && <p role="alert" className="text-sm">{t("script.changedMeanwhile")}</p>}
+					<div className="flex flex-wrap justify-end gap-2">
+						{changedMeanwhile && <Button type="button" size="sm" variant="outline" onClick={() => startEditing(text ?? "")}>{t("script.openNew")}</Button>}
 						{editing !== null && lines.length > 0 && <Button type="button" size="sm" variant="outline" onClick={() => setEditing(null)}>{t("common.cancel")}</Button>}
-						<Button type="submit" size="sm" disabled={!(editing ?? "").trim()}>{t("script.save")}</Button>
+						<Button type="submit" size="sm" disabled={!(editing ?? "").trim()}>{changedMeanwhile ? t("script.saveMine") : t("script.save")}</Button>
 					</div>
 				</form>
 			) : (

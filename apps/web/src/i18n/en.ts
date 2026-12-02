@@ -231,6 +231,9 @@ export const en = {
 	"projects.warning": "Warning",
 
 	"script.autoScroll": "Scroll by itself",
+	"script.changedMeanwhile": "Your AI saved a new script while you were editing. Open it, or save yours over it.",
+	"script.openNew": "Open the new script",
+	"script.saveMine": "Save mine anyway",
 	"script.close": "Close the script",
 	"script.copyRequest": "Copy request for AI",
 	"script.fileDetails": "Where the script is kept",

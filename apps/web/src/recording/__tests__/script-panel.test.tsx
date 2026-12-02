@@ -53,6 +53,8 @@ async function show(script: { text: string | null }, saved: string[] = []) {
 		if (init?.method !== "POST") reads.count++;
 		expect(href).toBe("/api/agent/script?projectId=p1");
 		if (init?.method === "POST") {
+			const base = new Headers(init.headers).get("if-match");
+			if (base && base !== `"v${version}"`) return new Response(JSON.stringify({ error: "changed", text: script.text }), { status: 412, headers: { ETag: `"v${version}"` } });
 			saved.push(String(init.body));
 			script.text = String(init.body);
 			version++;
@@ -138,6 +140,61 @@ test("with no script yet, one can be pasted and saved", async () => {
 	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 	expect(saved).toEqual(["A01. Baris pertama."]);
 	expect(lines()).toEqual(["A01Baris pertama."]);
+});
+
+const button = (label: string) => [...dom.document.querySelectorAll("button")].find((item) => item.textContent === label) as unknown as HTMLButtonElement | undefined;
+async function type(text: string) {
+	const area = dom.document.querySelector("textarea")!;
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!.call(area, text);
+		area.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+	});
+}
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+test("an AI save during an edit is shown on returning to the window, and Save does not drop it silently", async () => {
+	const saved: string[] = [];
+	const script = { text: "A01. Original in editor." as string | null };
+	const { bump } = await show(script, saved);
+	await act(async () => { button("Edit")?.click(); });
+	await type("A01. User still typing locally.");
+	// The AI rewrites the script (MCP set_script) and the person comes back to the editor.
+	script.text = "A01. AI rewrote this line.\n";
+	bump();
+	await act(async () => { dom.window.dispatchEvent(new dom.Event("focus") as never); });
+	await settle();
+	expect(dom.document.querySelector("textarea")?.value).toBe("A01. User still typing locally.");
+	expect(dom.document.querySelector('[role="alert"]')?.textContent).toContain("saved a new script while you were editing");
+	// Opening the new one puts the AI's text in the editor; Save then writes on top of that version.
+	await act(async () => { button("Open the new script")?.click(); });
+	expect(dom.document.querySelector("textarea")?.value).toBe("A01. AI rewrote this line.\n");
+	expect(dom.document.querySelector('[role="alert"]')).toBeNull();
+	await type("A01. AI rewrote this line, then I fixed it.");
+	await act(async () => { (dom.document.querySelector('button[type="submit"]') as unknown as HTMLButtonElement).click(); });
+	await settle();
+	expect(saved).toEqual(["A01. AI rewrote this line, then I fixed it."]);
+	expect(lines()).toEqual(["A01AI rewrote this line, then I fixed it."]);
+});
+
+test("a Save refused because the AI changed the script shows the change; Save mine anyway overwrites it", async () => {
+	const saved: string[] = [];
+	const script = { text: "A01. Original in editor." as string | null };
+	const { bump } = await show(script, saved);
+	await act(async () => { button("Edit")?.click(); });
+	await type("A01. Mine.");
+	// Changed on disk with no focus event in between: the server refuses the save.
+	script.text = "A01. AI rewrote this line.";
+	bump();
+	await act(async () => { (dom.document.querySelector('button[type="submit"]') as unknown as HTMLButtonElement).click(); });
+	await settle();
+	expect(saved).toEqual([]);
+	expect(script.text).toBe("A01. AI rewrote this line.");
+	expect(dom.document.querySelector("textarea")?.value).toBe("A01. Mine.");
+	expect(dom.document.querySelector('[role="alert"]')?.textContent).toContain("saved a new script while you were editing");
+	await act(async () => { button("Save mine anyway")?.click(); });
+	await settle();
+	expect(saved).toEqual(["A01. Mine."]);
+	expect(lines()).toEqual(["A01Mine."]);
 });
 
 test("the toolbar and the mic's setup toggle it, and it docks above the preview", async () => {
