@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import useDeepCompareEffect from "use-deep-compare-effect";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { Button } from "@/components/ui/button";
@@ -13,13 +12,12 @@ import { preparePreviewOriginals, visibleVideoNodes } from "@/services/renderer/
 import { subscribeFontLoads } from "@/fonts/google-fonts";
 import { useProxySession, useProxyStore } from "@/services/proxies/client";
 import { VideoCache } from "@/services/video-cache/service";
-import { previewCanvasSize } from "@/canvas/sizes";
 import { GraphicsDeviceError } from "@/services/renderer/device-lifecycle";
 import { RecoverableSurfaceError, rendererDevice } from "@/services/renderer/renderer-device";
 import { modelGraphics } from "@/model3d/graphics";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
-import { buildScene } from "@/services/renderer/scene-builder";
+import { RenderTreeController, usePreviewSize } from "./render-tree-controller";
 import { PreviewOverlayLayer } from "./overlay-layer";
 import { PreviewInteractionOverlay } from "./preview-interaction-overlay";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
@@ -42,14 +40,6 @@ import {
 	PreviewFramingProvider,
 	usePreviewViewportState,
 } from "./preview-viewport";
-
-function usePreviewSize() {
-	const canvasSize = useEditor(
-		(e) => e.project.getActive()?.settings.canvasSize,
-	);
-
-	return previewCanvasSize(canvasSize);
-}
 
 export function EditorPreviewFraming({ children }: { children: React.ReactNode }) {
 	const { width, height } = usePreviewSize();
@@ -115,37 +105,6 @@ export function PreviewPanel({
 			<RenderTreeController />
 		</div>
 	);
-}
-
-function RenderTreeController() {
-	const editor = useEditor();
-	const tracks = useEditor(
-		(e) => e.timeline.getPreviewTracks() ?? e.scenes.getActiveScene().tracks,
-	);
-	const mediaAssets = useEditor((e) => e.media.getAssets());
-	const scenes = useEditor((e) => e.scenes.getScenes());
-	const activeProject = useEditor((e) => e.project.getActive());
-
-	const { width, height } = usePreviewSize();
-
-	useDeepCompareEffect(() => {
-		if (!activeProject) return;
-
-		const duration = editor.timeline.getTotalDuration();
-		const renderTree = buildScene({
-			tracks,
-			mediaAssets,
-			duration,
-			canvasSize: { width, height },
-			background: activeProject.settings.background,
-			isPreview: true,
-			scenes,
-		});
-
-		editor.renderer.setRenderTree({ renderTree });
-	}, [tracks, mediaAssets, scenes, activeProject?.settings.background, width, height]);
-
-	return null;
 }
 
 function PreviewCanvas({
