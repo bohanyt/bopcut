@@ -17,6 +17,7 @@ import { Model3dNode } from "../nodes/model3d-node";
 import { CompoundNode } from "../nodes/compound-node";
 import { wasmCompositor } from "./wasm-compositor";
 import { compoundPicture, compoundPictureKey, identityKey } from "./compound-pictures";
+import { textOutputBounds } from "./text-bounds";
 import { ImageNode } from "../nodes/image-node";
 import { RootNode } from "../nodes/root-node";
 import { StickerNode } from "../nodes/sticker-node";
@@ -435,13 +436,27 @@ function collectTextNode({
 
 	const textureId = `${path}:text`;
 	const { outputWidth: width, outputHeight: height } = renderer;
+	// The texture covers only the part of the output the text can draw on. An effect pass (a blur, a
+	// glow) can reach past the text, so a text with effects keeps a texture the size of the output.
+	const hasEffects = node.resolved.effectPasses.some((group) => group.length > 0);
+	const bounds = hasEffects
+		? { x: 0, y: 0, width, height }
+		: textOutputBounds({
+				rect: node.resolved.measuredText.visualRect,
+				fontSize: node.resolved.measuredText.scaledFontSize,
+				transform: node.resolved.transform,
+				center: node.params.canvasCenter,
+				canvas: renderer,
+				output: { width, height },
+			});
+	if (!bounds) return;
 	// The text's pixels are fully determined by node.params and the resolved state the drawing reads.
 	// Both are plain data we can stringify cheaply; the resolved measured layout is the expensive part
 	// of text setup, so stringifying it here is orders of magnitude cheaper than re-rasterizing when
 	// nothing changed. Opacity and effect passes are left out: the compositor applies them to the
 	// layer, so a fade or an animated effect reuses the drawn text.
 	const { opacity: _opacity, effectPasses: _effectPasses, ...drawn } = node.resolved;
-	const contentHash = `text:${width}x${height}:${JSON.stringify({
+	const contentHash = `text:${width}x${height}:${bounds.x},${bounds.y},${bounds.width}x${bounds.height}:${JSON.stringify({
 		params: node.params,
 		resolved: drawn,
 	})}`;
@@ -449,10 +464,11 @@ function collectTextNode({
 		kind: "rendered",
 		id: textureId,
 		contentHash,
-		width,
-		height,
+		width: bounds.width,
+		height: bounds.height,
 		draw: (ctx) => {
 			ctx.save();
+			ctx.translate(-bounds.x, -bounds.y);
 			ctx.scale(width / renderer.width, height / renderer.height);
 			renderTextToContext({ node, ctx });
 			ctx.restore();
@@ -461,7 +477,15 @@ function collectTextNode({
 	items.push({
 		type: "layer",
 		textureId,
-		transform: fullCanvasTransform(renderer),
+		transform: {
+			centerX: bounds.x + bounds.width / 2,
+			centerY: bounds.y + bounds.height / 2,
+			width: bounds.width,
+			height: bounds.height,
+			rotationDegrees: 0,
+			flipX: false,
+			flipY: false,
+		},
 		opacity: node.resolved.opacity,
 		blendMode: node.params.blendMode ?? "normal",
 		effectPassGroups: node.resolved.effectPasses,

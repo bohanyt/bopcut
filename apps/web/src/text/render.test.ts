@@ -579,3 +579,95 @@ test("a fade or a blur keeps the drawn text: only the layer's opacity and effect
 	const fall = { "animation.out": "fall", "animation.outDuration": 1 };
 	expect((await frameAt(fall, 1.9)).hash).not.toBe((await frameAt(fall, 1.5)).hash);
 });
+
+test("a text's texture covers only the part of the output it draws on, with the same pixels", async () => {
+	mock.module("@/services/renderer/compositor/wasm-compositor", () => ({
+		wasmCompositor: {},
+	}));
+	mock.module("@/services/renderer/gpu-renderer", () => ({
+		gpuRenderer: {},
+		initializeGpuRenderer: async () => {},
+		isGpuAvailable: () => false,
+	}));
+	const { resolveRenderTree } = await import("@/services/renderer/resolve");
+	const { buildFrameDescriptor } = await import("@/services/renderer/compositor/frame-descriptor");
+	const { RootNode } = await import("@/services/renderer/nodes/root-node");
+	const { TextNode, renderTextToContext } = await import("@/services/renderer/nodes/text-node");
+	const { registerDefaultEffects } = await import("@/effects");
+	registerDefaultEffects();
+	// The output is 1.5 times the canvas, as in a preview of a different size than the project.
+	const renderer = { width: 640, height: 360, outputWidth: 960, outputHeight: 540, renderScale: 1, exactFrames: false } as unknown as CanvasRenderer;
+	const plain = { "stroke.outer.width": 0, "stroke.inner.width": 0, "shadow.opacity": 0 };
+	const frameOf = async ({ params = {}, caption = false, transform = {}, effects }: {
+		params?: Record<string, unknown>;
+		caption?: boolean;
+		transform?: Record<string, unknown>;
+		effects?: unknown[];
+	}) => {
+		const node = new TextNode({
+			...element,
+			caption: caption ? element.caption : undefined,
+			params: { ...element.params, ...params },
+			...(effects ? { effects } : {}),
+			transform: { position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotate: 0, ...transform },
+			opacity: 1,
+			canvasCenter: { x: 320, y: 180 },
+			canvasHeight: 360,
+		} as never);
+		const root = new RootNode({ duration: time(2) });
+		root.add(node);
+		await resolveRenderTree({ node: root, renderer, time: time(0.5) });
+		const { frame, textures } = await buildFrameDescriptor({ node: root, renderer });
+		const texture = textures.find((entry) => entry.id.endsWith(":text"));
+		const layer = frame.items.find((item) => item.type === "layer" && item.textureId === texture?.id);
+		return { node, texture, layer };
+	};
+	const pixels = (canvas: Canvas) => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+	const cases: Parameters<typeof frameOf>[0][] = [
+		// Italic, a line height far under 1, accents and descenders past the line boxes, an underline.
+		{ params: { ...plain, content: "Äjf fly gÉ\nQuiz yj Öf", fontStyle: "italic", lineHeight: 0.3, textDecoration: "underline", fontSize: 10 } },
+		// Two outlines, a shadow and the active caption word.
+		{ caption: true },
+		// A moved box with a border, wider than the text.
+		{ params: { ...plain, "background.enabled": true, "background.color": "#336699", "background.paddingX": 40, "background.offsetX": 30, "background.offsetY": -12, "background.borderWidth": 4, "background.cornerRadius": 8 } },
+		// Moved, flipped, scaled and rotated.
+		{ caption: true, transform: { position: { x: 150, y: -60 }, scaleX: -1.7, scaleY: 1.3, rotate: 33 } },
+		// Partly past the right edge.
+		{ params: { fontSize: 20 }, transform: { position: { x: 290, y: 0 } } },
+	];
+	for (const shape of cases) {
+		const { node, texture, layer } = await frameOf(shape);
+		if (texture?.kind !== "rendered" || layer?.type !== "layer") throw new Error("no text layer");
+		const { transform } = layer;
+		// Whole output pixels, drawn as they are (no scaling or rotation of the texture).
+		expect(transform).toMatchObject({ width: texture.width, height: texture.height, rotationDegrees: 0, flipX: false, flipY: false });
+		// The small italic text needs an eighth of the output; the others less than all of it.
+		expect(texture.width * texture.height).toBeLessThan(960 * 540 * (shape === cases[0] ? 0.125 : 1));
+		const x = transform.centerX - transform.width / 2;
+		const y = transform.centerY - transform.height / 2;
+		expect([x, y].every(Number.isInteger)).toBe(true);
+		// What the output used to get: the text drawn on a texture the size of the output.
+		const whole = createCanvas(960, 540);
+		const wholeCtx = whole.getContext("2d");
+		wholeCtx.scale(960 / 640, 540 / 360);
+		renderTextToContext({ node, ctx: wholeCtx as unknown as CanvasRenderingContext2D });
+		const small = createCanvas(texture.width, texture.height);
+		texture.draw(small.getContext("2d") as unknown as CanvasRenderingContext2D);
+		const placed = createCanvas(960, 540);
+		placed.getContext("2d").drawImage(small, x, y);
+		const expected = pixels(whole);
+		expect(expected.some((value) => value > 0)).toBe(true);
+		// The same pixels; a rotated shadow may round a few values one step the other way.
+		const got = pixels(placed);
+		const largest = got.reduce((most, value, i) => Math.max(most, Math.abs(value - expected[i])), 0);
+		expect(largest).toBeLessThanOrEqual(2);
+	}
+	// Nothing of it on the output: no texture to draw and no layer.
+	const gone = await frameOf({ transform: { position: { x: 2000, y: 0 } } });
+	expect(gone.texture).toBeUndefined();
+	expect(gone.layer).toBeUndefined();
+	// An effect can reach past the text: the texture stays the size of the output.
+	const blurred = await frameOf({ effects: [{ id: "soft", type: "blur", params: { intensity: 10 }, enabled: true }] });
+	expect(blurred.texture).toMatchObject({ width: 960, height: 540 });
+	expect(blurred.layer).toMatchObject({ transform: { centerX: 480, centerY: 270, width: 960, height: 540 } });
+});
