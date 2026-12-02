@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -64,6 +64,21 @@ describe("frames from an editor tab", () => {
 		expect(await writing).toBe(false);
 		expect(await list("frames", ".staging")).toEqual([]);
 		expect(await list("frames", "r4")).toEqual([]);
+	});
+
+	test("an attempt still running writes again when another attempt's cleanup removed the staging folder", async () => {
+		const realWrite = fs.writeFile;
+		const writeFile = spyOn(fs, "writeFile").mockImplementationOnce(async (...args: Parameters<typeof fs.writeFile>) => {
+			// Another attempt closes now: its cleanup removes the staging folder, this attempt's folder with it.
+			await fs.rm(path.join(workspace, "frames", ".staging"), { recursive: true, force: true });
+			return realWrite(...args);
+		});
+		try {
+			expect(await stageFramePictures(workspace, "steady", [["0.jpg", new Uint8Array([1])]])).toBe(true);
+			expect(await list("frames", ".staging", "steady")).toEqual(["0.jpg"]);
+		} finally {
+			writeFile.mockRestore();
+		}
 	});
 
 	test("a day-old folder of an attempt that never answered is removed with the next answer", async () => {
