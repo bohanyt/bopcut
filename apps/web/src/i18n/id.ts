@@ -969,6 +969,8 @@ export const id = {
 	"timeline.split": "Bagi",
 	"timeline.splitElement": "Bagi elemen",
 	"timeline.splitNothing": "Tidak ada yang dibagi di sini: taruh playhead di dalam klip, bukan di ujungnya.",
+	"timeline.mainStartMove": "Klip pertama di trek Utama selalu mulai dari 0, jadi tetap di tempatnya.",
+	"timeline.mainStartTrim": "Klip pertama di trek Utama selalu mulai dari 0, jadi memotong awalnya meninggalkan celah setelahnya. Aktifkan Ripple editing untuk merapatkannya.",
 	"timeline.splitLeft": "Bagi dan hapus bagian kiri",
 	"timeline.wordsTranscribing": "Mengambil kata…",
 	"timeline.wordsReady": "Kata siap",

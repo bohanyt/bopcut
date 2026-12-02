@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { EditorCore } from "@/core";
 import { fixture, getHost, t, video } from "@/timeline/__tests__/compound-fixtures";
@@ -62,7 +62,7 @@ function mouseDown(clientX: number, button = 0) {
 	} as unknown as ReactMouseEvent;
 }
 
-function mover(scroll = { scrollLeft: 0, scrollTop: 0 }) {
+function mover({ scroll = { scrollLeft: 0, scrollTop: 0 }, onHeldAtMainStart }: { scroll?: { scrollLeft: number; scrollTop: number }; onHeldAtMainStart?: () => void } = {}) {
 	const box = () => ({ left: 0, top: 0, width: 1000, height: 400 });
 	const deps: ElementInteractionDeps = {
 		viewport: {
@@ -86,6 +86,7 @@ function mover(scroll = { scrollLeft: 0, scrollTop: 0 }) {
 		timeline: {
 			moveElements: (args) => editor.timeline.moveElements(args),
 			beginPreviewGesture: editor.timeline.beginPreviewGesture,
+			onHeldAtMainStart,
 		},
 		snap: { isEnabled: () => false },
 	};
@@ -141,7 +142,7 @@ test.each(["secondary press", "secondary release", "window blur"] as const)("tri
 
 test("clip move uses the drop position under the pointer after scrolling", () => {
 	const scroll = { scrollLeft: 0, scrollTop: 0 };
-	const controller = mover(scroll);
+	const controller = mover({ scroll });
 	controller.onElementMouseDown({ event: mouseDown(2 * pps + 10), element: clip(), track: tracks().main });
 	mouse("mousemove", 3 * pps + 10);
 	scroll.scrollLeft = pps;
@@ -177,4 +178,57 @@ test("a trim previews once per frame it reaches and builds its snap points once"
 	expect(snapPoints).toEqual([null, null, null, null, null]);
 	mouse("mouseup", right - 2 * frame - 1);
 	expect(clip().duration).toBe(t(3 - 2 / 30));
+});
+
+describe("the first clip on Main always starts at 0, and a trim or drag it holds back says so", () => {
+	const lead = () => tracks().main.elements.find(({ id }) => id === "lead")!;
+	const counter = () => {
+		const calls = { count: 0 };
+		return { calls, hint: () => { calls.count++; } };
+	};
+
+	test("dragging the first Main clip to the right leaves it at 0 and gives the hint; the second clip moves without one", () => {
+		const { calls, hint } = counter();
+		const controller = mover({ onHeldAtMainStart: hint });
+		controller.onElementMouseDown({ event: mouseDown(10), element: lead(), track: tracks().main });
+		mouse("mousemove", pps / 2 + 10);
+		mouse("mouseup", pps / 2 + 10);
+		expect(lead().startTime).toBe(t(0));
+		expect(calls.count).toBe(1);
+
+		controller.onElementMouseDown({ event: mouseDown(2 * pps + 10), element: clip(), track: tracks().main });
+		mouse("mousemove", 3 * pps + 10);
+		mouse("mouseup", 3 * pps + 10);
+		expect(clip().startTime).toBe(t(3));
+		expect(calls.count).toBe(1);
+	});
+
+	test("dragging both Main clips to the right holds them and gives the hint (#958)", () => {
+		const { calls, hint } = counter();
+		editor.selection.setSelectedElements({ elements: [
+			{ trackId: tracks().main.id, elementId: "lead" }, { trackId: tracks().main.id, elementId: "clip" },
+		] });
+		const controller = mover({ onHeldAtMainStart: hint });
+		controller.onElementMouseDown({ event: mouseDown(2 * pps + 10), element: clip(), track: tracks().main });
+		mouse("mousemove", 3 * pps + 10);
+		mouse("mouseup", 3 * pps + 10);
+		expect([lead().startTime, clip().startTime]).toEqual([t(0), t(2)]);
+		expect(calls.count).toBe(1);
+	});
+
+	test("trimming the first Main clip's start keeps it at 0 and gives the hint; trimming the second clip's start does not (#957)", () => {
+		const { calls, hint } = counter();
+		const controller = resizer({ onHeldAtMainStart: hint });
+		controller.onResizeStart({ event: mouseDown(0), element: lead(), track: tracks().main, side: "left" });
+		mouse("mousemove", pps / 2);
+		mouse("mouseup", pps / 2);
+		expect([lead().startTime, lead().duration]).toEqual([t(0), t(0.5)]);
+		expect(calls.count).toBe(1);
+
+		controller.onResizeStart({ event: mouseDown(2 * pps), element: clip(), track: tracks().main, side: "left" });
+		mouse("mousemove", 2.5 * pps);
+		mouse("mouseup", 2.5 * pps);
+		expect([clip().startTime, clip().duration]).toEqual([t(2.5), t(2.5)]);
+		expect(calls.count).toBe(1);
+	});
 });
