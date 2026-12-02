@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { KEYFRAME_LANE_HEIGHT_PX, PHONE_TRACK_LABELS_COLUMN_WIDTH_PX, TIMELINE_TRACK_GAP_PX, TIMELINE_TRACK_HEIGHTS_PX, TIMELINE_TRACK_LABELS_COLUMN_WIDTH_PX, trackLabelsColumnWidth } from "./layout";
+import { KEYFRAME_LANE_HEIGHT_PX, PHONE_LAYOUT_QUERY, PHONE_TRACK_LABELS_COLUMN_WIDTH_PX, TIMELINE_TRACK_GAP_PX, TIMELINE_TRACK_HEIGHTS_PX, TIMELINE_TRACK_LABELS_COLUMN_WIDTH_PX, trackLabelsColumnWidth } from "./layout";
 import { getCumulativeHeightBefore, getExpandedTrackHeight, getTrackHeight, resetTrackPointerQuery, TOUCH_TRACK_HEIGHTS_PX } from "./track-layout";
 
 const had = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -39,6 +39,14 @@ describe("the timeline on a touch screen and a phone", () => {
 		withWindow({ innerWidth: 412 });
 		expect(trackLabelsColumnWidth()).toBe(PHONE_TRACK_LABELS_COLUMN_WIDTH_PX);
 		withWindow({ innerWidth: 1280 });
+		expect(trackLabelsColumnWidth()).toBe(TIMELINE_TRACK_LABELS_COLUMN_WIDTH_PX);
+	});
+
+	test("a phone held sideways keeps the phone layout: a short touch screen counts, not only a narrow one", () => {
+		expect(PHONE_LAYOUT_QUERY).toBe("(max-width: 767px), (pointer: coarse) and (max-height: 499px)");
+		withWindow({ innerWidth: 915, matchMedia: (media: string) => ({ matches: media === PHONE_LAYOUT_QUERY }) });
+		expect(trackLabelsColumnWidth()).toBe(PHONE_TRACK_LABELS_COLUMN_WIDTH_PX);
+		withWindow({ innerWidth: 500, matchMedia: () => ({ matches: false }) });
 		expect(trackLabelsColumnWidth()).toBe(TIMELINE_TRACK_LABELS_COLUMN_WIDTH_PX);
 	});
 });

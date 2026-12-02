@@ -22,13 +22,21 @@ export const TIMELINE_TRACK_GAP_PX = 6;
 export const TIMELINE_TRACK_LABELS_COLUMN_WIDTH_PX = 160;
 /** On a phone the labels column is narrower, so the clips keep most of the width. */
 export const PHONE_TRACK_LABELS_COLUMN_WIDTH_PX = 96;
-/** The editor's phone layout starts below this width (as `useIsMobile`). */
+/** The editor's phone layout starts below this width. */
 export const PHONE_MAX_WIDTH_PX = 767;
+/** A touch screen shorter than this is a phone on its side: the desktop panels do not fit its height. */
+export const PHONE_MAX_HEIGHT_PX = 499;
+export const PHONE_LAYOUT_QUERY = `(max-width: ${PHONE_MAX_WIDTH_PX}px), (pointer: coarse) and (max-height: ${PHONE_MAX_HEIGHT_PX}px)`;
+
+/** The editor uses its phone layout: a narrow window, or a phone held sideways. */
+export function isPhoneLayout(): boolean {
+	if (typeof window === "undefined") return false;
+	if (typeof window.matchMedia === "function") return window.matchMedia(PHONE_LAYOUT_QUERY).matches;
+	return window.innerWidth <= PHONE_MAX_WIDTH_PX;
+}
 
 export function trackLabelsColumnWidth(): number {
-	return typeof window !== "undefined" && window.innerWidth <= PHONE_MAX_WIDTH_PX
-		? PHONE_TRACK_LABELS_COLUMN_WIDTH_PX
-		: TIMELINE_TRACK_LABELS_COLUMN_WIDTH_PX;
+	return isPhoneLayout() ? PHONE_TRACK_LABELS_COLUMN_WIDTH_PX : TIMELINE_TRACK_LABELS_COLUMN_WIDTH_PX;
 }
 export const TIMELINE_RULER_HEIGHT_PX = 22;
 export const TIMELINE_BOOKMARK_ROW_HEIGHT_PX = 16;
