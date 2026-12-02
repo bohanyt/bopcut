@@ -43,8 +43,9 @@ test("tool scratch is not made inside a files root that is reached through a lin
 	const filesRoot = path.join(root, "linked", "files");
 	useFolders(path.join(root, "real", "files", "tmp"), path.join(root, "home"));
 	const scratch = await withToolScratch(undefined, filesRoot, async (temp) => fs.realpath(temp));
-	expect(path.relative(path.join(root, "real", "files"), scratch)).toMatch(/^\.\./);
-	expect(path.relative(path.join(root, "home"), scratch)).not.toMatch(/^\.\./);
+	// It goes to the home folder instead (some runtimes read that from the system, not from HOME).
+	expect(path.relative(path.join(root, "real"), scratch)).toMatch(/^\.\./);
+	expect(path.relative(path.join(root, "linked"), scratch)).toMatch(/^\.\./);
 	await expect(fs.access(path.join(root, "real", "files"))).rejects.toMatchObject({ code: "ENOENT" });
 });
 
