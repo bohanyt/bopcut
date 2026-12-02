@@ -55,10 +55,11 @@ describe("the left rail", () => {
 });
 
 describe("the editor header", () => {
-	test("has no feedback button (it needs a database local bopcut does not run) and a compact layout toggle", async () => {
+	test("has no feedback button (it needs a database local bopcut does not run) and no layout toggle (it is under the player)", async () => {
 		const header = await Bun.file(new URL("../../components/editor/editor-header.tsx", import.meta.url)).text();
 		expect(header).not.toContain("<FeedbackPopover");
-		expect(header).toMatch(/<PanelRight \/>\s*<\/Button>/);
+		expect(header).not.toContain("setLayout");
+		expect(header).not.toContain("PanelRight");
 	});
 
 	test("the track header column shows each track's name", async () => {
