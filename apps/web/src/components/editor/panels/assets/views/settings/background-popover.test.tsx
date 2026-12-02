@@ -79,6 +79,8 @@ beforeEach(async () => {
 afterEach(async () => {
 	try {
 		act(() => root.unmount());
+		// Radix's focus scope sends its unmount event one task later, while this document still exists.
+		await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 		await dom.close();
 	} finally {
 		restoreGlobals();
