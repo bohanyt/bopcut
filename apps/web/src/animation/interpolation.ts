@@ -251,7 +251,22 @@ export function getScalarChannelValueAtTime({
 		return fallbackValue;
 	}
 
-	const normalizedChannel = normalizeScalarChannel({ channel });
+	return getNormalizedScalarValueAtTime({ channel: normalizeScalarChannel({ channel }), time, fallbackValue });
+}
+
+/**
+ * `getScalarChannelValueAtTime` for a channel already through `normalizeScalarChannel`, so a caller
+ * that reads one channel at many times (the audio mix, once per sample) normalizes and sorts it once.
+ */
+export function getNormalizedScalarValueAtTime({
+	channel: normalizedChannel,
+	time,
+	fallbackValue,
+}: {
+	channel: ScalarAnimationChannel;
+	time: number;
+	fallbackValue: number;
+}): number {
 	const firstKey = normalizedChannel.keys[0];
 	const lastKey = normalizedChannel.keys[normalizedChannel.keys.length - 1];
 	if (!firstKey || !lastKey) {

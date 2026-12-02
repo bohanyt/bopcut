@@ -7,7 +7,7 @@ import { mediaSupportsAudio } from "@/media/media-utils";
 import type { MediaAsset, MediaLoadFailure } from "@/media/types";
 import { createPitchReader, shouldMaintainPitch, clampRetimeRate, MAX_RETIME_RATE } from "@/retime";
 import type { AudioCapableElement } from "@/timeline/audio-state";
-import { hasAnimatedVolume, isElementMuted, resolveEffectiveAudioGain } from "@/timeline/audio-state";
+import { createAudioGainResolver, hasAnimatedVolume, isElementMuted, resolveEffectiveAudioGain } from "@/timeline/audio-state";
 import type { SceneTracks, TScene } from "@/timeline";
 import { waitWithAbort } from "@/utils/abort";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -32,6 +32,8 @@ interface MixClip {
 	preservePitch: boolean;
 	gain: number;
 	animated: boolean;
+	/** The clip's gain at a time from its start, with its volume keys prepared once. */
+	gainAt: (localTime: number) => number;
 }
 
 interface MixSource {
@@ -163,6 +165,7 @@ export async function* mixTimelineAudio({
 			preservePitch: rate !== 1 && shouldMaintainPitch({ rate, maintainPitch: element.retime?.maintainPitch }),
 			gain: resolveEffectiveAudioGain({ element, localTime: 0 }),
 			animated: hasAnimatedVolume({ element }),
+			gainAt: createAudioGainResolver({ element }),
 		});
 	}
 	if (!clips.length) return;
@@ -354,7 +357,7 @@ async function mixClip({
 			const time = Math.max(0, index / output.sampleRate - clip.startSeconds);
 			const position = stretched ? index - from : (trim + time * rate) * buffer.sampleRate;
 			sample(position, stereo);
-			const gain = clip.animated ? resolveEffectiveAudioGain({ element: clip.element, localTime: time }) : clip.gain;
+			const gain = clip.animated ? clip.gainAt(time) : clip.gain;
 			const offset = index - start;
 			outputLeft[offset] += stereo[0] * gain;
 			outputRight[offset] += stereo[1] * gain;

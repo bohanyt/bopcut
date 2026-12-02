@@ -1,5 +1,7 @@
 import { hasKeyframesForPath } from "@/animation/keyframe-query";
 import { resolveNumberAtTime } from "@/animation/values";
+import { isLeafChannelData } from "@/animation/channel-data";
+import { getNormalizedScalarValueAtTime, isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "./audio-constants";
 import type { TimelineElement } from "./types";
@@ -153,6 +155,37 @@ export function resolveEffectiveAudioGain({
 	return dBToLinear(resolvedDb) * fadeGainAt({ element, localTime });
 }
 
+/**
+ * `resolveEffectiveAudioGain` of one clip, for reading at many times: the audio mix reads it for every
+ * sample. The volume keys are normalized and sorted once here instead of on every read; the values
+ * are the same.
+ */
+export function createAudioGainResolver({
+	element,
+	trackMuted = false,
+}: {
+	element: AudioCapableElement;
+	trackMuted?: boolean;
+}): (localTime: number) => number {
+	if (trackMuted || isElementMuted({ element })) return () => 0;
+	const baseValue = getElementVolume({ element });
+	// As `resolveNumberAtTime` reads "volume": only a scalar channel with keys changes the value.
+	const data = element.animations?.volume;
+	const channel = data && isLeafChannelData(data) && isScalarChannel(data) && data.keys.length > 0
+		? normalizeScalarChannel({ channel: data })
+		: undefined;
+	return (localTime) => {
+		const resolvedDb = channel
+			? getNormalizedScalarValueAtTime({
+				channel,
+				time: Math.max(0, Math.round(localTime * TICKS_PER_SECOND)),
+				fallbackValue: baseValue,
+			})
+			: baseValue;
+		return dBToLinear(resolvedDb) * fadeGainAt({ element, localTime });
+	};
+}
+
 export function buildWaveformGainSamples({
 	element,
 	count,
@@ -161,10 +194,8 @@ export function buildWaveformGainSamples({
 	count: number;
 }): number[] {
 	const durationSeconds = element.duration / TICKS_PER_SECOND;
-	return Array.from({ length: count }, (_, i) => {
-		const localTime = ((i + 0.5) / count) * durationSeconds;
-		return resolveEffectiveAudioGain({ element, localTime });
-	});
+	const gainAt = createAudioGainResolver({ element });
+	return Array.from({ length: count }, (_, i) => gainAt(((i + 0.5) / count) * durationSeconds));
 }
 
 export function buildAudioGainAutomation({
@@ -187,16 +218,10 @@ export function buildAudioGainAutomation({
 			? stepSeconds
 			: DEFAULT_STEP_SECONDS;
 	const points: Array<{ localTime: number; gain: number }> = [];
+	const gainAt = createAudioGainResolver({ element, trackMuted });
 
 	for (let localTime = startTime; localTime < endTime; localTime += safeStep) {
-		points.push({
-			localTime,
-			gain: resolveEffectiveAudioGain({
-				element,
-				trackMuted,
-				localTime,
-			}),
-		});
+		points.push({ localTime, gain: gainAt(localTime) });
 	}
 	// Exact points where fades start and end, so a fade shorter than a step still lands on time.
 	const { fadeIn, fadeOut } = getElementFades({ element });
@@ -209,19 +234,12 @@ export function buildAudioGainAutomation({
 	];
 	for (const edge of fadeEdges) {
 		if (edge !== undefined && edge > startTime && edge < endTime && !points.some((p) => Math.abs(p.localTime - edge) < 1e-6)) {
-			points.push({ localTime: edge, gain: resolveEffectiveAudioGain({ element, trackMuted, localTime: edge }) });
+			points.push({ localTime: edge, gain: gainAt(edge) });
 		}
 	}
 	points.sort((a, b) => a.localTime - b.localTime);
 
-	points.push({
-		localTime: endTime,
-		gain: resolveEffectiveAudioGain({
-			element,
-			trackMuted,
-			localTime: endTime,
-		}),
-	});
+	points.push({ localTime: endTime, gain: gainAt(endTime) });
 
 	return points;
 }
