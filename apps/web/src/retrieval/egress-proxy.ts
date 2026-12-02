@@ -1,11 +1,9 @@
 // A local HTTP proxy for tools that make their own requests: yt-dlp, and the ffmpeg it starts. It opens
 // connections only to public addresses, each checked when it opens. A page, redirect, manifest or caption
 // link that leads to this machine or its network is refused, however yt-dlp reached it.
-// Node only.
-import type { IncomingHttpHeaders } from "node:http";
-import http from "node:http";
-import net from "node:net";
+// It works on plain sockets, so it behaves the same under every runtime's HTTP server. Node only.
 import type { LookupAddress } from "node:dns";
+import net from "node:net";
 import { isPrivateAddress, publicLookup } from "./net";
 
 export type PublicProxy = {
@@ -16,12 +14,9 @@ export type PublicProxy = {
 	close: () => void;
 };
 
-// Headers for one hop only: not passed on in either direction.
-const HOP_HEADERS = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"]);
-
-function endToEnd(headers: IncomingHttpHeaders): IncomingHttpHeaders {
-	return Object.fromEntries(Object.entries(headers).filter(([name]) => !HOP_HEADERS.has(name)));
-}
+const MAX_HEAD_BYTES = 64 * 1024;
+// Headers about the connection to the proxy itself: not passed on.
+const OWN_HEADERS = /^(connection|keep-alive|proxy-connection|proxy-authorization|upgrade)\s*:/i;
 
 /** `host:port` of a CONNECT request, an IPv6 address in brackets. */
 function authority(target: string): { host: string; port: number } | null {
@@ -31,9 +26,22 @@ function authority(target: string): { host: string; port: number } | null {
 	return { host: match[1] ?? match[2], port };
 }
 
+/** The request's host and port, and the request to send there, for a plain `http:` request to an absolute URL. */
+function forwarded({ method, target, headers }: { method: string; target: string; headers: string[] }): { host: string; port: number; head: string } | null {
+	const url = URL.canParse(target) ? new URL(target) : null;
+	if (url?.protocol !== "http:") return null;
+	// One request per connection, so every request is checked on its own.
+	const kept = [...headers.filter((line) => !OWN_HEADERS.test(line)), "Connection: close"];
+	return {
+		host: url.hostname.replace(/^\[(.*)\]$/, "$1"),
+		port: Number(url.port || 80),
+		head: `${method} ${url.pathname}${url.search} HTTP/1.1\r\n${kept.join("\r\n")}\r\n\r\n`,
+	};
+}
+
 /**
- * Starts the proxy on a free loopback port. Plain `http:` requests are forwarded (absolute URLs);
- * anything else goes through `CONNECT` tunnels, so TLS stays between the tool and the site.
+ * Starts the proxy on a free loopback port. `CONNECT` tunnels carry https (TLS stays between the tool
+ * and the site); plain `http:` requests to absolute URLs are passed on, one per connection.
  */
 export async function startPublicProxy(env: Record<string, string | undefined> = process.env): Promise<PublicProxy> {
 	const lookup = publicLookup(env);
@@ -43,81 +51,85 @@ export async function startPublicProxy(env: Record<string, string | undefined> =
 		sockets.add(socket);
 		socket.once("close", () => sockets.delete(socket));
 	};
-	const refuse = (host: string) => {
-		if (!refused.includes(host)) refused.push(host);
-	};
-	// Sockets skip the lookup for an address written out, so those are checked here.
-	const literalRefused = (host: string) => net.isIP(host) !== 0 && env.BOPENCUT_ALLOW_PRIVATE_URLS !== "1" && isPrivateAddress(host);
 
-	const server = http.createServer((request, response) => {
-		const target = URL.canParse(request.url ?? "") ? new URL(request.url ?? "") : null;
-		if (target?.protocol !== "http:") {
-			response.writeHead(400).end();
-			return;
-		}
-		const host = target.hostname.replace(/^\[(.*)\]$/, "$1");
-		if (literalRefused(host)) {
-			refuse(host);
-			response.writeHead(403).end();
-			return;
-		}
-		const upstream = http.request(target, { method: request.method, headers: endToEnd(request.headers), lookup, agent: false }, (answer) => {
-			response.writeHead(answer.statusCode ?? 502, answer.statusMessage, endToEnd(answer.headers));
-			answer.pipe(response);
-		});
-		upstream.on("socket", track);
-		upstream.on("error", (error: NodeJS.ErrnoException) => {
-			if (error.code === "EPRIVATE") refuse(host);
-			if (!response.headersSent) response.writeHead(error.code === "EPRIVATE" ? 403 : 502);
-			response.end();
-		});
-		response.on("close", () => upstream.destroy());
-		request.pipe(upstream);
-	});
-	server.on("connection", track);
-	server.on("connect", (request: http.IncomingMessage, client: net.Socket, head: Buffer) => {
-		const target = authority(request.url ?? "");
-		client.on("error", () => client.destroy());
-		if (!target) {
-			client.end("HTTP/1.1 400 Bad Request\r\n\r\n");
-			return;
-		}
-		// The checked addresses in turn (a name may list an IPv6 address this network cannot reach), so
-		// nothing is looked up again.
-		const open = (addresses: LookupAddress[]) => {
+	/** Connects to a public address of `host` (each checked address in turn), or answers the client. */
+	const connectPublic = ({ client, host, port, opened }: { client: net.Socket; host: string; port: number; opened: (upstream: net.Socket) => void }) => {
+		const answer = (status: string) => client.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+		const tryEach = (addresses: LookupAddress[]) => {
 			if (client.destroyed) return;
 			const [first, ...rest] = addresses;
-			if (!first) {
-				client.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
-				return;
-			}
-			const upstream = net.connect({ host: first.address, port: target.port });
+			if (!first) return answer("502 Bad Gateway");
+			// The address just checked, so nothing is looked up again.
+			const upstream = net.connect({ host: first.address, port });
 			track(upstream);
 			let connected = false;
 			upstream.once("connect", () => {
 				connected = true;
-				client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-				if (head.length > 0) upstream.write(head);
+				opened(upstream);
 				upstream.pipe(client);
 				client.pipe(upstream);
 			});
 			upstream.on("error", () => {
 				if (connected) client.destroy();
-				else open(rest);
+				else tryEach(rest);
 			});
 			upstream.once("close", () => {
 				if (connected) client.destroy();
 			});
 			client.once("close", () => upstream.destroy());
 		};
-		const answer = ({ error, addresses }: { error: NodeJS.ErrnoException | null; addresses: LookupAddress[] }) => {
-			if (error?.code === "EPRIVATE") refuse(target.host);
-			if (error) client.end(error.code === "EPRIVATE" ? "HTTP/1.1 403 Forbidden\r\n\r\n" : "HTTP/1.1 502 Bad Gateway\r\n\r\n");
-			else open(addresses);
+		const family = net.isIP(host);
+		// Sockets skip the lookup for an address written out, so those are checked here.
+		if (family !== 0) {
+			if (env.BOPENCUT_ALLOW_PRIVATE_URLS !== "1" && isPrivateAddress(host)) {
+				if (!refused.includes(host)) refused.push(host);
+				return answer("403 Forbidden");
+			}
+			return tryEach([{ address: host, family }]);
+		}
+		lookup(host, { all: true }, (error: NodeJS.ErrnoException | null, addresses) => {
+			if (error?.code === "EPRIVATE" && !refused.includes(host)) refused.push(host);
+			if (error) answer(error.code === "EPRIVATE" ? "403 Forbidden" : "502 Bad Gateway");
+			else tryEach(Array.isArray(addresses) ? addresses : []);
+		});
+	};
+
+	const server = net.createServer((client) => {
+		track(client);
+		client.on("error", () => client.destroy());
+		let received = Buffer.alloc(0);
+		const onData = (chunk: Buffer) => {
+			received = Buffer.concat([received, chunk]);
+			const end = received.indexOf("\r\n\r\n");
+			if (end === -1) {
+				if (received.length > MAX_HEAD_BYTES) client.destroy();
+				return;
+			}
+			client.off("data", onData);
+			client.pause();
+			// Bytes after the head are the start of the tunnel or of the request's body.
+			const after = received.subarray(end + 4);
+			const [line = "", ...headers] = received.subarray(0, end).toString("latin1").split("\r\n");
+			const request = /^([A-Z]+) (\S+) HTTP\/1\.[01]$/.exec(line);
+			const bad = () => client.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+			if (!request) return bad();
+			const [, method, target] = request;
+			if (method === "CONNECT") {
+				const place = authority(target);
+				if (!place) return bad();
+				return connectPublic({ client, ...place, opened: (upstream) => {
+					client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+					if (after.length > 0) upstream.write(after);
+				} });
+			}
+			const plain = forwarded({ method, target, headers });
+			if (!plain) return bad();
+			connectPublic({ client, host: plain.host, port: plain.port, opened: (upstream) => {
+				upstream.write(Buffer.from(plain.head, "latin1"));
+				if (after.length > 0) upstream.write(after);
+			} });
 		};
-		if (literalRefused(target.host)) answer({ error: Object.assign(new Error("private address"), { code: "EPRIVATE" }), addresses: [] });
-		else if (net.isIP(target.host) !== 0) answer({ error: null, addresses: [{ address: target.host, family: net.isIP(target.host) }] });
-		else lookup(target.host, { all: true }, (error, addresses) => answer({ error, addresses: Array.isArray(addresses) ? addresses : [] }));
+		client.on("data", onData);
 	});
 	await new Promise<void>((resolve, reject) => {
 		server.once("error", reject);
