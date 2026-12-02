@@ -91,6 +91,14 @@ class StorageService {
 	private removedThumbnails = new WeakMap<File, Map<string, string | undefined>>();
 	/** Manifests kept at once (the open project and the one before it); older ones are dropped. */
 	private static readonly MANIFEST_LIMIT = 2;
+	/**
+	 * Metadata writes of one asset (`projectId/id`), run one after another: each reads the metadata the
+	 * one before it wrote, so a promotion and a words write never undo each other.
+	 */
+	private metadataWrites = new Map<string, Promise<void>>();
+	/** This tab's metadata writes while a list of the project is being fetched, to keep over that list. */
+	private writtenDuringFetch = new Map<string, Map<string, MediaAssetData>>();
+	private fetchesInFlight = new Map<string, number>();
 
 	constructor() {
 		this.config = {
@@ -414,26 +422,48 @@ class StorageService {
 
 	/** Sets (or replaces) the spoken words stored with a media file. */
 	async setMediaWords({ projectId, id, words }: { projectId: string; id: string; words: import("@/media/words").SourceWord[] | undefined }): Promise<void> {
-		const manifest = this.manifests.get(projectId) ?? (await this.fetchManifest({ projectId }));
-		const metadata = manifest.get(id);
-		if (!metadata) throw new Error(`Media ${id} is not stored`);
-		const { words: _old, ...rest } = metadata;
-		const updated = words ? { ...rest, words } : rest;
-		await this.projectsAdapter.updateMediaMetadata(projectId, updated);
-		manifest.set(id, updated);
+		await this.updateMetadata(projectId, id, (metadata) => {
+			if (!metadata) throw new Error(`Media ${id} is not stored`);
+			const { words: _old, ...rest } = metadata;
+			return words ? { ...rest, words } : rest;
+		});
 	}
 
-	/** Clears the staged mark of media whose draft committed, so every later load includes them. */
+	/**
+	 * Clears the staged mark of media whose draft committed, or that the person imported again, so
+	 * every later load includes them.
+	 */
 	async promoteMediaAssets({ projectId, ids }: { projectId: string; ids: string[] }): Promise<void> {
-		if (ids.length === 0) return;
-		const manifest = this.manifests.get(projectId) ?? (await this.fetchManifest({ projectId }));
 		for (const id of ids) {
-			const metadata = manifest.get(id);
-			if (!metadata?.staged) continue;
-			const { staged: _staged, ...promoted } = metadata;
-			await this.projectsAdapter.updateMediaMetadata(projectId, promoted);
-			manifest.set(id, promoted);
+			await this.updateMetadata(projectId, id, (metadata) => {
+				if (!metadata?.staged) return null;
+				const { staged: _staged, ...promoted } = metadata;
+				return promoted;
+			});
 		}
+	}
+
+	/** Writes `change(metadata)` of a stored asset (null: nothing to write), after its earlier writes. */
+	private updateMetadata(projectId: string, id: string, change: (metadata: MediaAssetData | undefined) => MediaAssetData | null): Promise<void> {
+		const key = `${projectId}/${id}`;
+		const write = (this.metadataWrites.get(key) ?? Promise.resolve()).then(async () => {
+			const metadata = (this.manifests.get(projectId) ?? (await this.fetchManifest({ projectId }))).get(id);
+			const updated = change(metadata);
+			if (!updated) return;
+			await this.projectsAdapter.updateMediaMetadata(projectId, updated);
+			this.manifests.get(projectId)?.set(id, updated);
+			if (this.fetchesInFlight.get(projectId)) {
+				let written = this.writtenDuringFetch.get(projectId);
+				if (!written) this.writtenDuringFetch.set(projectId, written = new Map());
+				written.set(id, updated);
+			}
+		});
+		const settled = write.catch(() => {});
+		this.metadataWrites.set(key, settled);
+		void settled.then(() => {
+			if (this.metadataWrites.get(key) === settled) this.metadataWrites.delete(key);
+		});
+		return write;
 	}
 
 	hasStoredMediaAsset({ projectId, id, signal }: { projectId: string; id: string; signal: AbortSignal }): Promise<boolean> {
@@ -453,7 +483,21 @@ class StorageService {
 	}
 
 	private async fetchManifest({ projectId }: { projectId: string }): Promise<Map<string, MediaAssetData>> {
-		const manifest = new Map((await this.projectsAdapter.mediaList(projectId)).map((item) => [item.id, item] as const));
+		this.fetchesInFlight.set(projectId, (this.fetchesInFlight.get(projectId) ?? 0) + 1);
+		let list: MediaAssetData[];
+		try {
+			list = await this.projectsAdapter.mediaList(projectId);
+		} finally {
+			const left = (this.fetchesInFlight.get(projectId) ?? 1) - 1;
+			if (left) this.fetchesInFlight.set(projectId, left);
+			else this.fetchesInFlight.delete(projectId);
+		}
+		const manifest = new Map(list.map((item) => [item.id, item] as const));
+		// A metadata write that landed while the list was on its way is newer than the list's entry.
+		for (const [id, metadata] of this.writtenDuringFetch.get(projectId) ?? []) {
+			if (manifest.has(id)) manifest.set(id, metadata);
+		}
+		if (!this.fetchesInFlight.has(projectId)) this.writtenDuringFetch.delete(projectId);
 		this.manifests.delete(projectId);
 		this.manifests.set(projectId, manifest);
 		for (const id of this.manifests.keys()) {

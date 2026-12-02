@@ -55,7 +55,7 @@ export interface DragDropConfig {
 	dragSource: TimelineDragSource;
 	importMediaFile: MediaManager["importFile"];
 	/** The asset already in Media for a dropped file, used instead of importing a second copy. */
-	findImportedMedia?: (file: File) => MediaAsset | undefined;
+	findImportedMedia?: (file: File, session: MediaImportSession) => MediaAsset | undefined;
 	executeCommand: (command: Command) => void;
 	insertElement: (args: {
 		placement: { mode: "explicit"; trackId: string };
@@ -550,7 +550,7 @@ export class DragDropController {
 				// decision depends on the effects of prior inserts.
 				for (const file of files) {
 					if (session.signal.aborted || this.config.getSceneId() !== sceneId) break;
-					const existing = this.config.findImportedMedia?.(file);
+					const existing = this.config.findImportedMedia?.(file, session);
 					const createdAsset = existing ?? await this.config.importMediaFile({ session, file });
 					if (session.signal.aborted) break;
 					const imported = createdAsset && this.config.getMediaAssets().some(({ id }) => id === createdAsset.id);

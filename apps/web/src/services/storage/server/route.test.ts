@@ -286,6 +286,77 @@ describe("media thumbnails", () => {
 		}
 	});
 
+	/** Storage requests go to the route handlers; `hold` can keep a response back after it was made. */
+	function routeFetch(hold?: (req: Request) => Promise<void> | undefined) {
+		return spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (url: RequestInfo | URL, init?: RequestInit) => {
+			const req = new Request(`http://localhost${String(url)}`, init);
+			const methods = { GET, PUT, DELETE, POST };
+			const response = await methods[req.method as keyof typeof methods](req, {
+				params: Promise.resolve({ slug: new URL(req.url).pathname.split("/").slice(3) }),
+			});
+			await hold?.(req);
+			return response;
+		}, { preconnect: fetch.preconnect }));
+	}
+	const stagedImage = (writer: StorageService, projectId: string) => writer.saveMediaAsset({
+		projectId, staged: true, mediaAsset: { id: "m", name: "a.png", type: "image", file: new File(["image"], "a.png", { type: "image/png" }) },
+	});
+	const words = [{ text: "hi", start: 0, end: 1 }];
+
+	test("a promotion and a words write sent together both land", async () => {
+		const id = "promote-and-words";
+		// The words are on disk, but their answer is slow: the promotion is asked for meanwhile.
+		let slowWords = true;
+		const fetchSpy = routeFetch((req) => {
+			if (!slowWords || req.method !== "POST" || !req.url.endsWith(`/projects/${id}/media/m`)) return;
+			slowWords = false;
+			return new Promise((resolve) => setTimeout(resolve, 30));
+		});
+		try {
+			await fs.mkdir(path.join(root, "projects", id), { recursive: true });
+			const writer = new StorageService();
+			await stagedImage(writer, id);
+			// Each write sends the whole metadata: one made from what the other had not written yet would undo it.
+			await Promise.all([writer.setMediaWords({ projectId: id, id: "m", words }), writer.promoteMediaAssets({ projectId: id, ids: ["m"] })]);
+			// Not staged any more: a load without the timeline's ids includes it, with its words.
+			const reopened = await new StorageService().loadAllMediaAssets({ projectId: id });
+			expect(reopened.map(({ id, words }) => ({ id, words }))).toEqual([{ id: "m", words }]);
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
+
+	test("a media list made before a words write and delivered after it does not undo the words", async () => {
+		const id = "stale-media-list";
+		let holding = false;
+		const listed = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const fetchSpy = routeFetch((req) => {
+			if (!holding || req.method !== "GET" || !req.url.endsWith(`/projects/${id}/media`)) return;
+			holding = false;
+			listed.resolve();
+			return release.promise;
+		});
+		try {
+			await fs.mkdir(path.join(root, "projects", id), { recursive: true });
+			const writer = new StorageService();
+			await stagedImage(writer, id);
+			holding = true;
+			// The project opens: its media list is read before "m" has words, then held back.
+			const opening = writer.loadAllMediaAssets({ projectId: id, usedIds: new Set(["m"]) });
+			await listed.promise;
+			await writer.setMediaWords({ projectId: id, id: "m", words });
+			release.resolve();
+			await opening;
+			// The draft's promotion comes after: it starts from the words, not from the late list.
+			await writer.promoteMediaAssets({ projectId: id, ids: ["m"] });
+			const reopened = await new StorageService().loadAllMediaAssets({ projectId: id });
+			expect(reopened.map(({ id, words }) => ({ id, words }))).toEqual([{ id: "m", words }]);
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
+
 	test("media deletion keeps bytes used by a saved compound scene", async () => {
 		const id = "referenced-media";
 		await legacyMedia(id);

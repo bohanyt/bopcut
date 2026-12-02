@@ -70,7 +70,7 @@ export function usePasteMedia() {
 						for (const file of files) {
 							if (session.signal.aborted) break;
 							// A file already in Media is placed from there: no second copy, and Undo leaves it in Media.
-							const existing = editor.media.findImportedFile(file);
+							const existing = editor.media.reuseImportedFile({ session, file });
 							const asset = existing ?? await editor.media.importFile({ session, file, ratchetFps: false });
 							if (session.signal.aborted) break;
 							if (!asset || !editor.media.getAssets().some(({ id }) => id === asset.id)) continue;
