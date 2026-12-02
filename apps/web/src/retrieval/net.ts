@@ -36,6 +36,66 @@ export function isPrivateAddress(ip: string): boolean {
 	return true;
 }
 
+type Resolve = typeof lookup;
+type Addresses = { address: string }[];
+/**
+ * OS host lookups run on Node's small worker pool, which file reads share, and a cancelled request cannot
+ * stop its lookup. At most this many run at once; more wait their turn.
+ */
+const LOOKUP_LIMIT = 2;
+type LookupEntry = { promise: Promise<Addresses>; wanted: number };
+const lookups = new WeakMap<Resolve, { running: number; waiting: (() => void)[]; hosts: Map<string, LookupEntry> }>();
+
+/**
+ * `resolve(host)`, shared by the callers that ask for the same host while it runs. A caller that is
+ * cancelled stops waiting at once; a lookup nobody waits for any more is not started.
+ */
+async function sharedLookup(resolve: Resolve, host: string, signal?: AbortSignal): Promise<Addresses> {
+	let state = lookups.get(resolve);
+	if (!state) lookups.set(resolve, state = { running: 0, waiting: [], hosts: new Map() });
+	const pool = state;
+	let entry = pool.hosts.get(host);
+	if (!entry) {
+		const created: LookupEntry = { wanted: 1, promise: Promise.resolve([]) };
+		created.promise = (async () => {
+			while (pool.running >= LOOKUP_LIMIT) await new Promise<void>((resolveTurn) => pool.waiting.push(resolveTurn));
+			if (created.wanted === 0) {
+				// Everyone stopped waiting before its turn: the turn passes on.
+				pool.waiting.shift()?.();
+				throw new Cancelled("URL lookup");
+			}
+			pool.running++;
+			try {
+				return await resolve(host, { all: true });
+			} finally {
+				pool.running--;
+				pool.waiting.shift()?.();
+			}
+		})().finally(() => {
+			if (pool.hosts.get(host) === created) pool.hosts.delete(host);
+		});
+		created.promise.catch(() => {});
+		pool.hosts.set(host, created);
+		entry = created;
+	} else {
+		entry.wanted++;
+	}
+	const joined = entry;
+	let abort: (() => void) | undefined;
+	try {
+		if (!signal) return await joined.promise;
+		const cancelled = new Promise<never>((_, reject) => {
+			abort = () => reject(new Cancelled("URL lookup"));
+			signal.addEventListener("abort", abort, { once: true });
+			if (signal.aborted) abort();
+		});
+		return await Promise.race([joined.promise, cancelled]);
+	} finally {
+		joined.wanted--;
+		if (abort) signal?.removeEventListener("abort", abort);
+	}
+}
+
 /** Throws unless every address the link's host resolves to is public (or private links are allowed). */
 export async function assertPublicUrl(url: string, env: Record<string, string | undefined> = process.env, resolve = lookup, signal?: AbortSignal): Promise<void> {
 	checkCancelled(signal, "URL lookup");
@@ -47,22 +107,7 @@ export async function assertPublicUrl(url: string, env: Record<string, string | 
 		throw new RetrievalError("not a valid link");
 	}
 	if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) throw new RetrievalError("links to this machine or the local network are not fetched (set BOPENCUT_ALLOW_PRIVATE_URLS=1 to allow)");
-	const addresses = await (async () => {
-		if (isIP(host)) return [{ address: host }];
-		const pending = resolve(host, { all: true });
-		if (!signal) return pending;
-		let abort!: () => void;
-		const cancelled = new Promise<never>((_, reject) => {
-			abort = () => reject(new Cancelled("URL lookup"));
-			signal.addEventListener("abort", abort, { once: true });
-			if (signal.aborted) abort();
-		});
-		try {
-			return await Promise.race([pending, cancelled]);
-		} finally {
-			signal.removeEventListener("abort", abort);
-		}
-	})().catch((error: unknown) => {
+	const addresses = await (isIP(host) ? Promise.resolve([{ address: host }]) : sharedLookup(resolve, host, signal)).catch((error: unknown) => {
 		if (error instanceof Cancelled) throw error;
 		throw new RetrievalError("the link's host could not be resolved: " + host);
 	});

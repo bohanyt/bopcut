@@ -271,6 +271,43 @@ describe("network policy and settings", () => {
 		await expect(result).rejects.toThrow(/cancelled during URL lookup/);
 	});
 
+	test("host lookups are shared per host, at most two run at once, and one cancelled while waiting never starts", async () => {
+		const started: string[] = [];
+		const answers = new Map<string, (addresses: { address: string; family: number }[]) => void>();
+		const resolve = ((host: string) => {
+			started.push(host);
+			return new Promise((answer) => answers.set(host, answer));
+		}) as never;
+		const answer = (host: string) => answers.get(host)!([{ address: "93.184.216.34", family: 4 }]);
+		const sameHost = [assertPublicUrl("https://a.example/1", {}, resolve), assertPublicUrl("https://a.example/2", {}, resolve)];
+		const b = assertPublicUrl("https://b.example/", {}, resolve);
+		const controller = new AbortController();
+		const c = assertPublicUrl("https://c.example/", {}, resolve, controller.signal);
+		await Bun.sleep(0);
+		expect(started).toEqual(["a.example", "b.example"]);
+		controller.abort();
+		await expect(c).rejects.toThrow(/cancelled during URL lookup/);
+		const d = assertPublicUrl("https://d.example/", {}, resolve);
+		answer("a.example");
+		for (const result of sameHost) await expect(result).resolves.toBeUndefined();
+		await Bun.sleep(0);
+		// "c" was cancelled before its turn: its lookup never starts, and "d" takes the turn.
+		expect(started).toEqual(["a.example", "b.example", "d.example"]);
+		answer("b.example");
+		answer("d.example");
+		await expect(b).resolves.toBeUndefined();
+		await expect(d).resolves.toBeUndefined();
+		// A cancelled caller stops waiting at once; the lookup it started is reused by the next caller.
+		const late = new AbortController();
+		const first = assertPublicUrl("https://e.example/", {}, resolve, late.signal);
+		late.abort();
+		await expect(first).rejects.toThrow(/cancelled during URL lookup/);
+		const again = assertPublicUrl("https://e.example/again", {}, resolve);
+		answer("e.example");
+		await expect(again).resolves.toBeUndefined();
+		expect(started.filter((host) => host === "e.example")).toHaveLength(1);
+	});
+
 	test("links resolving to this machine or the LAN are refused unless allowed", async () => {
 		const resolve = (async (host: string) => (host === "evil.example" ? [{ address: "127.0.0.1", family: 4 }] : [{ address: "93.184.216.34", family: 4 }])) as never;
 		await expect(assertPublicUrl("https://evil.example/x", {}, resolve)).rejects.toThrow("local network");
