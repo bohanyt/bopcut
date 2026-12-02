@@ -197,6 +197,23 @@ test("a Save refused because the AI changed the script shows the change; Save mi
 	expect(lines()).toEqual(["A01Mine."]);
 });
 
+test("a code used twice is pointed out in the script, and an edit that repeats one cannot be saved", async () => {
+	const saved: string[] = [];
+	await show({ text: "A01. One.\nA01. Two.\n" }, saved);
+	expect(lines()).toEqual(["A01One.", "A01Two."]);
+	expect(dom.document.querySelector('[role="alert"]')?.textContent).toContain("A01 is used more than once");
+	await act(async () => { button("Edit")?.click(); });
+	const submit = () => dom.document.querySelector('button[type="submit"]') as unknown as HTMLButtonElement;
+	expect(submit().disabled).toBe(true);
+	await type("A01. One.\nA02. Two.\n");
+	expect(dom.document.querySelector('[role="alert"]')).toBeNull();
+	expect(submit().disabled).toBe(false);
+	await act(async () => { submit().click(); });
+	await settle();
+	expect(saved).toEqual(["A01. One.\nA02. Two.\n"]);
+	expect(lines()).toEqual(["A01One.", "A02Two."]);
+});
+
 test("the toolbar and the mic's setup toggle it, and it docks above the preview", async () => {
 	const control = await Bun.file(new URL("../voice-over-control.tsx", import.meta.url)).text();
 	expect(control).toContain("useScriptPanel.setState({ open: !scriptOpen })");

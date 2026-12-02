@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { scriptLines } from "./script-lines";
+import { duplicateCodes, duplicateCodesError } from "./script-lines";
 import { handleScriptGet, handleScriptPut, MAX_SCRIPT_BYTES, scriptFile } from "./script-server";
 
 const url = (projectId: string) => `http://127.0.0.1:3000/api/agent/script?projectId=${projectId}`;
@@ -14,6 +15,14 @@ describe("script lines", () => {
 			{ code: "A02", text: "Second line" },
 			{ code: "B3A", text: "third" },
 		]);
+	});
+
+	test("codes used by more than one line, ignoring case; plain lines have none", () => {
+		expect(duplicateCodes(scriptLines("A01. One.\nA02. Two.\na01) Again.\nA02: And again.\nA03. Three.\n"))).toEqual(["A01", "A02"]);
+		expect(duplicateCodes(scriptLines("A01. One.\nA02. Two.\n"))).toEqual([]);
+		expect(duplicateCodes(scriptLines("Same line.\nSame line.\n"))).toEqual([]);
+		expect(duplicateCodesError("A01. One.\nA01. Two.")).toContain("A01 is used more than once");
+		expect(duplicateCodesError("A01. One.\nA02. Two.")).toBeNull();
 	});
 
 	test("a plain text gives one line per non-empty line", () => {
@@ -44,6 +53,18 @@ describe("the script in the agent workspace", () => {
 			const changed = await handleScriptGet(new Request(url("p1"), { headers: { "If-None-Match": etag } }), workspace);
 			expect(changed.status).toBe(200);
 			expect(await changed.json()).toEqual({ text: "A01. Halo semua." });
+		} finally {
+			await fs.rm(workspace, { recursive: true, force: true });
+		}
+	});
+
+	test("a script that repeats a code is not saved", async () => {
+		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "script-test-"));
+		try {
+			const refused = await handleScriptPut(new Request(url("p4"), { method: "POST", body: "A01. One.\nA01. Two." }), workspace);
+			expect(refused.status).toBe(422);
+			expect((await refused.json()).error).toContain("A01");
+			expect(await (await handleScriptGet(new Request(url("p4")), workspace)).json()).toEqual({ text: null });
 		} finally {
 			await fs.rm(workspace, { recursive: true, force: true });
 		}

@@ -236,6 +236,7 @@ export const id = {
 	"script.changedMeanwhile": "AI kamu menyimpan naskah baru saat kamu sedang mengubahnya. Buka naskah baru itu, atau simpan punyamu menimpanya.",
 	"script.openNew": "Buka naskah baru",
 	"script.saveMine": "Tetap simpan punyaku",
+	"script.duplicateCodes": "Setiap baris perlu kode sendiri: {codes} dipakai lebih dari sekali. Take suara dan perakitan naskah memakai kode ini.",
 	"script.close": "Tutup naskah",
 	"script.copyRequest": "Salin permintaan untuk AI",
 	"script.fileDetails": "Tempat naskah disimpan",

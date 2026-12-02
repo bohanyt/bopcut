@@ -81,6 +81,15 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	expect(batch).toEqual([{ jsonrpc: "2.0", id: "a", result: {} }]);
 });
 
+test("set_script refuses a script that uses a line code twice, and saves one with unique codes", async () => {
+	const twice = await call("set_script", { projectId: "demo", text: "A01. One.\nA02. Two.\na01. Again.\n" });
+	expect(twice).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("A01 is used more than once") }] });
+	expect((await call("get_script", { projectId: "demo" })).structuredContent).toMatchObject({ text: null });
+	const saved = await call("set_script", { projectId: "demo", text: "A01. One.\nA02. Two.\n" });
+	expect(saved.structuredContent).toMatchObject({ lines: 2, coded: 2 });
+	await fs.rm(path.join(workspace, "scripts"), { recursive: true, force: true });
+});
+
 test("tools read projects, transcripts and silence plans of the saved timeline", async () => {
 	const listed = await call("list_projects");
 	expect(listed.structuredContent).toEqual({ projects: [{ id: "demo", name: "Saved fixture", mode: "editing",
