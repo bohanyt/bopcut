@@ -27,8 +27,10 @@ describe("a series of projects as one video", () => {
 
 	test("the command needs two or more distinct projects, in order, and passes export options on", () => {
 		expect(parseSeriesArgs(["--projects", "a1,b2", "--quality", "very_high", "--size", "1440"])).toEqual({
-			projects: ["a1", "b2"], name: "series", url: undefined, forward: ["--quality", "very_high", "--size", "1440"],
+			projects: ["a1", "b2"], name: "series", url: undefined, forward: ["--quality=very_high", "--size=1440"],
 		});
+		// The loudness target is negative: given with a space as the docs show, and passed on as one argument.
+		expect(parseSeriesArgs(["--projects", "a1,b2", "--loudness", "-14"]).forward).toEqual(["--loudness=-14"]);
 		expect(() => parseSeriesArgs(["--projects", "a1"])).toThrow("at least two");
 		expect(() => parseSeriesArgs(["--projects", "a1,a1"])).toThrow("twice");
 		expect(() => parseSeriesArgs(["--projects", "a1,../b"])).toThrow("Not a project ID");

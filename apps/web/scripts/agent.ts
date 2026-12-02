@@ -11,6 +11,7 @@ import { renderFailed, runRender } from "../src/agent/render-client";
 import { renderTimeoutMessage, waitingForRender } from "../src/agent/render-timeout";
 import { captionLanguage, getTranscript, type TranscriptRequest } from "../src/retrieval/transcript";
 import { isHttpUrl, parseTime } from "../src/retrieval/time";
+import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
 const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "voice", "silence-plan", "clean-takes", "read-timeline", "apply-ops", "read-changes", "assemble"] as const;
@@ -36,7 +37,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	const render = command === "export" || command === "frames" || command === "view";
 	const transcript = command === "transcript";
 	const { values, positionals } = parse({
-		args: rest, allowPositionals: transcript,
+		args: joinNegativeValues(rest), allowPositionals: transcript,
 		options: {
 			"project-id": { type: "string" }, timeout: { type: "string" },
 			...(transcript && { lang: { type: "string" }, range: { type: "string" } }),

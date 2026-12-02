@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 import { commandFromSetting } from "../src/retrieval/server";
 import { chapterLines, concatList, loudnessSpread, parseBlackSpans, parseIntegratedLoudness, partStarts, type SeriesPart } from "../src/agent/series";
@@ -16,7 +17,7 @@ const PROJECT_ID = /^[a-zA-Z0-9_-]{1,128}$/;
 
 export function parseSeriesArgs(argv: string[]) {
 	const { values } = parseArgs({
-		args: argv, allowPositionals: false,
+		args: joinNegativeValues(argv), allowPositionals: false,
 		options: {
 			projects: { type: "string" }, name: { type: "string" }, quality: { type: "string" }, size: { type: "string" },
 			bitrate: { type: "string" }, loudness: { type: "string" }, fps: { type: "string" }, url: { type: "string" }, timeout: { type: "string" },
@@ -27,7 +28,7 @@ export function parseSeriesArgs(argv: string[]) {
 	const bad = projects.find((id) => !PROJECT_ID.test(id));
 	if (bad) throw new Error(`Not a project ID: ${bad}`);
 	if (new Set(projects).size !== projects.length) throw new Error("A project appears twice in --projects.");
-	const forward = (["quality", "size", "bitrate", "loudness", "fps", "timeout"] as const).flatMap((flag) => values[flag] === undefined ? [] : [`--${flag}`, String(values[flag])]);
+	const forward = (["quality", "size", "bitrate", "loudness", "fps", "timeout"] as const).flatMap((flag) => values[flag] === undefined ? [] : [`--${flag}=${values[flag]}`]);
 	return { projects, name: values.name ?? "series", url: values.url, forward };
 }
 
