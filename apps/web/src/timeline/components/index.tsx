@@ -54,6 +54,7 @@ import {
 } from "./layout";
 import { useElementDragView, useElementInteraction } from "@/timeline/hooks/element/use-element-interaction";
 import type { ElementInteractionController } from "@/timeline/controllers/element-interaction-controller";
+import { listenForPinchZoom } from "@/timeline/controllers/pinch-zoom";
 import {
 	canTrackHaveAudio,
 	canTrackBeHidden,
@@ -328,7 +329,12 @@ export function Timeline() {
 			capture: true,
 		});
 		window.addEventListener("keyup", onKeyUp);
+		const stopPinch = listenForPinchZoom({
+			container,
+			zoomBy: (factor) => setZoomLevelRef.current((prev) => prev * factor),
+		});
 		return () => {
+			stopPinch();
 			container.removeEventListener("wheel", onWheel, { capture: true });
 			window.removeEventListener("keyup", onKeyUp);
 			if (zoomRafId !== null) cancelAnimationFrame(zoomRafId);
@@ -494,7 +500,8 @@ export function Timeline() {
 			/>
 			<CompoundBreadcrumb />
 
-			<div className="relative flex flex-1 overflow-hidden" ref={timelineRef}>
+			{/* One finger scrolls; two fingers zoom the timeline (see listenForPinchZoom), not the page. */}
+			<div className="relative flex flex-1 touch-pan-x touch-pan-y overflow-hidden" ref={timelineRef}>
 				<TrackLabelsPanel
 					trackLabelsRef={trackLabelsRef}
 					trackLabelsScrollRef={trackLabelsScrollRef}
