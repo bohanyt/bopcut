@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { useResizeObserver } from "@/hooks/use-resize-observer";
 import { TIMELINE_AUDIO_WAVEFORM_COLOR } from "./theme";
@@ -98,6 +98,12 @@ function sampleGainAtClipTime({
 	return samples[lo] + (samples[hi] - samples[lo]) * (rawIndex - lo);
 }
 
+/**
+ * How near the timeline's visible area a clip must come before its waveform is read: reading decodes the
+ * whole source, so clips far off screen (a long project, many takes) wait until they are scrolled to.
+ */
+export const WAVEFORM_NEAR_MARGIN = "50% 100%";
+
 interface AudioWaveformProps {
 	sourceKey: string;
 	sourceFile?: File;
@@ -148,6 +154,8 @@ export function AudioWaveform({
 	const scrollParentRef = useRef<HTMLElement | null>(null);
 	const heightRef = useRef<number>(0);
 	const lastRenderSignatureRef = useRef<string | null>(null);
+	// Once on screen or near it, the clip keeps its waveform (the summary stays cached).
+	const [near, setNear] = useState(false);
 
 	const clearCanvas = useCallback(() => {
 		const canvas = canvasRef.current;
@@ -368,6 +376,25 @@ export function AudioWaveform({
 	}, [clearCanvas, waveformConfigRef]);
 
 	useEffect(() => {
+		if (near) return;
+		const container = containerRef.current;
+		const root = container && findScrollParent({ element: container });
+		if (!container || !root || typeof IntersectionObserver === "undefined") {
+			setNear(true);
+			return;
+		}
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+			},
+			{ root, rootMargin: WAVEFORM_NEAR_MARGIN },
+		);
+		observer.observe(container);
+		return () => observer.disconnect();
+	}, [near]);
+
+	useEffect(() => {
+		if (!near) return;
 		let isCancelled = false;
 		summaryRef.current = null;
 		clearCanvas();
@@ -397,7 +424,7 @@ export function AudioWaveform({
 		return () => {
 			isCancelled = true;
 		};
-	}, [audioBuffer, audioUrl, clearCanvas, drawVisible, sourceFile, sourceKey]);
+	}, [audioBuffer, audioUrl, clearCanvas, drawVisible, near, sourceFile, sourceKey]);
 
 	useLayoutEffect(() => {
 		drawVisible();
