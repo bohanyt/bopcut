@@ -110,6 +110,8 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { uppercase } from "@/utils/string";
 import { useMemo, type ComponentProps, type ReactNode } from "react";
+import { type CutWarning, cutWarnings } from "@/timeline/word-cuts";
+import type { SourceWord } from "@/media/words";
 import { requestAgentCheck } from "@/timeline/bookmarks/agent-check";
 import { useSplitLayoutRequest } from "@/reframe/components/split-layout-dialog";
 import { useTightenPausesPreview, useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
@@ -1424,14 +1426,21 @@ function AudioElementContent({
 	const cuts = useMemo(() => previewCuts.filter((cut) => cut.elementId === element.id), [previewCuts, element.id]);
 	const wordsStatus = useTakeWordsStatus((state) => (element.sourceType === "upload" ? state[element.mediaId] : undefined));
 	const words = mediaAsset?.words;
+	const warnings = useCutWarnings(element, words);
 	if (audioBuffer || audioUrl || sourceFile) {
 		return (
 			<div className="group/audio relative size-full">
 				<MediaElementHeader
 					name={mediaLabel}
 					hasFade={false}
-					leading={<WordsMark hasWords={!!words?.length} status={wordsStatus} />}
+					leading={
+						<span className="flex items-start gap-1">
+							<WordsMark hasWords={!!words?.length} status={wordsStatus} />
+							<CutWarningMark warnings={warnings} />
+						</span>
+					}
 				/>
+				<CutWarningEdges warnings={warnings} />
 				<div className="absolute inset-x-0 top-5 bottom-0 overflow-hidden">
 					<AudioWaveform
 						sourceKey={sourceKey}
@@ -1530,6 +1539,7 @@ function TiledMediaContent({
 	const mediaAsset = useTimelineMediaAsset(element.mediaId);
 	const { ref, thumbnailUrl } = useVisibleThumbnail(mediaAsset);
 	const imageUrl = thumbnailUrl ?? getClipThumbnailUrl(element, mediaAsset);
+	const warnings = useCutWarnings(element.type === "video" ? element : null, mediaAsset?.words);
 
 	if (!imageUrl) {
 		return (
@@ -1561,12 +1571,16 @@ function TiledMediaContent({
 			<MediaElementHeader
 				name={mediaAsset?.name}
 				leading={
-					hasElementEffects({ element }) ? (
-						<EffectsButton element={element} track={track} />
+					hasElementEffects({ element }) || warnings.length ? (
+						<span className="flex items-start gap-1">
+							{hasElementEffects({ element }) && <EffectsButton element={element} track={track} />}
+							<CutWarningMark warnings={warnings} />
+						</span>
 					) : null
 				}
 				hasFade={true}
 			/>
+			<CutWarningEdges warnings={warnings} />
 		</div>
 	);
 }
@@ -1624,6 +1638,36 @@ export function WordsMark({ hasWords, status }: { hasWords: boolean; status?: Ta
 			)}
 		/>
 	);
+}
+
+/** Where the clip's start or end falls inside a spoken word of its media (none without words). */
+function useCutWarnings(element: Parameters<typeof cutWarnings>[0] | null, words: SourceWord[] | undefined): CutWarning[] {
+	return useMemo(() => (element && words?.length ? cutWarnings(element, words) : []), [element, words]);
+}
+
+/**
+ * A cut that chops a spoken word, named in the clip's header, so it is seen while editing and not
+ * found later (the edge itself gets a red line, see CutWarningEdges).
+ */
+export function CutWarningMark({ warnings }: { warnings: CutWarning[] }) {
+	const { t } = useI18n();
+	if (!warnings.length) return null;
+	const label = warnings.map((warning) => t(warning.edge === "start" ? "timeline.cutInsideWordStart" : "timeline.cutInsideWordEnd", { word: warning.word.text })).join(" ");
+	return (
+		<span role="img" aria-label={label} title={label} data-cut-warning className="mt-0.5 block size-1.5 rounded-full bg-red-500" />
+	);
+}
+
+/** A red line on each edge of the clip that cuts into a word. */
+export function CutWarningEdges({ warnings }: { warnings: CutWarning[] }) {
+	return warnings.map((warning) => (
+		<span
+			key={warning.edge}
+			aria-hidden="true"
+			data-cut-warning-edge={warning.edge}
+			className={cn("pointer-events-none absolute inset-y-0 w-0.5 bg-red-500", warning.edge === "start" ? "left-0" : "right-0")}
+		/>
+	));
 }
 
 function MediaElementHeader({

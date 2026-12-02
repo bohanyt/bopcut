@@ -26,7 +26,9 @@ const { EditorCore } = await import("@/core");
 const { waveformCache } = await import("@/services/waveform-cache/service");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { visibleWordMarks } = await import("@/timeline/components/audio-waveform");
-const { WordsMark } = await import("@/timeline/components/timeline-element");
+const { CutWarningEdges, CutWarningMark, WordsMark } = await import("@/timeline/components/timeline-element");
+const { cutWarnings } = await import("@/timeline/word-cuts");
+const { TICKS_PER_SECOND } = await import("@/wasm");
 const { TightenPausesHost, TightenPausesSection, useTightenPausesPreview, useTightenPausesRequest } = await import("./components/tighten-pauses-dialog");
 
 const WORDS = [
@@ -122,6 +124,35 @@ describe("a take's word mark", () => {
 			["transcribing", "Getting the words…"],
 			["failed", "Could not get the words"],
 		]);
+	});
+});
+
+describe("a cut inside a spoken word", () => {
+	const take = (trimStart: number, duration: number) => ({
+		trimStart: Math.round(trimStart * TICKS_PER_SECOND), duration: Math.round(duration * TICKS_PER_SECOND), trimEnd: 0,
+	}) as Parameters<typeof cutWarnings>[0];
+
+	test("is named in the clip's header and marked red on that edge; a clip cut between words shows nothing", async () => {
+		// Starts 0.2 s into "dua" and ends 0.2 s into "tiga".
+		const chopped = cutWarnings(take(1.2, 0.6), WORDS);
+		// Starts and ends in the pauses around "dua".
+		const clean = cutWarnings(take(0.95, 0.5), WORDS);
+		expect(clean).toEqual([]);
+		await render(<>
+			<CutWarningMark warnings={chopped} />
+			<CutWarningEdges warnings={chopped} />
+			<CutWarningMark warnings={clean} />
+			<CutWarningEdges warnings={clean} />
+		</>);
+		const marks = [...dom.document.querySelectorAll("[data-cut-warning]")];
+		expect(marks.map((mark) => mark.getAttribute("aria-label"))).toEqual(['The start cuts into the word "dua". The end cuts into the word "tiga".']);
+		expect([...dom.document.querySelectorAll("[data-cut-warning-edge]")].map((edge) => edge.getAttribute("data-cut-warning-edge"))).toEqual(["start", "end"]);
+	});
+
+	test("shows on audio takes and on video clips in the timeline", async () => {
+		const element = await Bun.file(new URL("../timeline/components/timeline-element.tsx", import.meta.url)).text();
+		expect(element.match(/<CutWarningEdges warnings=\{warnings\} \/>/g)).toHaveLength(2);
+		expect(element.match(/<CutWarningMark warnings=\{warnings\} \/>/g)).toHaveLength(2);
 	});
 });
 

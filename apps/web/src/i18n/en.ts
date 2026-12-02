@@ -960,6 +960,8 @@ export const en = {
 	"timeline.wordsTranscribing": "Getting the words…",
 	"timeline.wordsReady": "Words ready",
 	"timeline.wordsFailed": "Could not get the words",
+	"timeline.cutInsideWordStart": "The start cuts into the word \"{word}\".",
+	"timeline.cutInsideWordEnd": "The end cuts into the word \"{word}\".",
 	"timeline.splitLeftClose": "Trim left and close the gap",
 	"timeline.showPlayhead": "Show playhead",
 	"timeline.showSelection": "Show selection",
