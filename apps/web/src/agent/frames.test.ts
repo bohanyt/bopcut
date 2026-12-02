@@ -14,6 +14,8 @@ const graphics = await import("@/services/renderer/renderer-device");
 const { rendererDevice } = graphics;
 const { storageService, normalizeBookmarks } = await import("@/services/storage/service");
 const fonts = await import("@/fonts/google-fonts");
+const abort = await import("@/utils/abort");
+const realWaitAtMost = abort.waitAtMost;
 
 const T = (seconds: number) => mediaTimeFromSeconds({ seconds });
 const date = new Date(0);
@@ -263,6 +265,35 @@ test("CLI frame capture finishes while its progress response is delayed", async 
 		release();
 		await capture;
 	}
+});
+
+test("frames wait for the fonts their text uses, but not for a font server that does not answer", async () => {
+	const { editor, scenes, render, results } = setup({ pauseAt: "", times: [0] });
+	const title = { id: "title", name: "Title", type: "text", params: { content: "Hi", fontFamily: "Lobster" }, startTime: T(0), duration: T(2), trimStart: T(0), trimEnd: T(0) };
+	const titled = scenes.map((entry) => entry.id !== "a" ? entry : { ...entry, tracks: { ...entry.tracks, overlay: [{ id: "track-title", name: "Text", type: "text", hidden: false, elements: [title] }] } }) as TScene[];
+	const font = Promise.withResolvers<void>();
+	const loadFonts = spyOn(fonts, "loadFonts").mockReturnValue(font.promise);
+	cleanups.push(() => loadFonts.mockRestore());
+	editor.scenes.setScenes({ scenes: titled, activeSceneId: "a" });
+	const first = pollFrames(ready);
+	await Bun.sleep(20);
+	expect(loadFonts).toHaveBeenCalledWith({ families: ["Lobster"] });
+	expect(render).not.toHaveBeenCalled();
+	font.resolve();
+	await first;
+	expect(render).toHaveBeenCalledTimes(1);
+
+	// The font server never answers: the frame is drawn once the wait runs out.
+	loadFonts.mockReturnValue(new Promise<void>(() => {}));
+	const wait = spyOn(abort, "waitAtMost").mockImplementation((work) => realWaitAtMost(work, 5));
+	cleanups.push(() => wait.mockRestore());
+	await pollFrames(ready, Response.json({ rev: "slow-font", times: [0] }));
+	expect(wait).toHaveBeenCalledWith(expect.any(Promise), fonts.FONT_WAIT_MS);
+	expect(render).toHaveBeenCalledTimes(2);
+	expect(results).toEqual([
+		{ rev: "frame-test", projectId: "p", files: ["frame-1.jpg"] },
+		{ rev: "slow-font", projectId: "p", files: ["frame-2.jpg"] },
+	]);
 });
 
 test("invalid workspace frame requests receive one error from the matching project", async () => {

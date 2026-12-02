@@ -3,6 +3,8 @@ import { SYSTEM_FONTS } from "@/fonts/system-fonts";
 
 const GOOGLE_FONTS_CSS = "https://fonts.googleapis.com/css2";
 const FONT_ATLAS_PATH = "/fonts/font-atlas.json";
+/** How long a render (an export, agent frames) waits for its text's fonts before it draws without them. */
+export const FONT_WAIT_MS = 10_000;
 
 const fullLoaded = new Set<string>();
 const fullLoading = new Map<string, Promise<void>>();

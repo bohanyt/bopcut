@@ -33,7 +33,8 @@ import { lastFrameMediaTime } from "@/wasm";
 import { holdMediaUrls } from "@/media/url-release";
 import { describeCanvasSizeIssue, getCanvasSizeIssue, getRendererLimits, rendererDevice } from "@/services/renderer/renderer-device";
 import { verifyVideoFile } from "@/media/video-probe";
-import { waitWithAbort } from "@/utils/abort";
+import { waitAtMost, waitWithAbort } from "@/utils/abort";
+import { FONT_WAIT_MS } from "@/fonts/google-fonts";
 
 type SnapshotResult =
 	| { success: true; blob: Blob; filename: string }
@@ -322,11 +323,7 @@ export class RendererManager {
 			}
 
 			// Text added since the project opened may still be loading its font: wait a little for it.
-			let fontWait: ReturnType<typeof setTimeout> | undefined;
-			await waitWithAbort(Promise.race([
-				this.editor.project.loadSceneFonts().catch(() => {}),
-				new Promise<void>((resolve) => { fontWait = setTimeout(resolve, 10_000); }),
-			]), signal).finally(() => clearTimeout(fontWait));
+			await waitWithAbort(waitAtMost(this.editor.project.loadSceneFonts(), FONT_WAIT_MS), signal);
 
 			const exportFps = fps ?? activeProject.settings.fps;
 			const { canvasSize, background } = activeProject.settings;

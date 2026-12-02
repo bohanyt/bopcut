@@ -10,3 +10,12 @@ export function waitWithAbort<T>(work: Promise<T>, signal?: AbortSignal): Promis
 		signal.removeEventListener("abort", abort);
 	});
 }
+
+/** Waits for `work` at most `ms` milliseconds; the work itself goes on after that. */
+export function waitAtMost(work: Promise<unknown>, ms: number): Promise<void> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	return Promise.race([
+		work.then(() => {}, () => {}),
+		new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); }),
+	]).finally(() => clearTimeout(timer));
+}
