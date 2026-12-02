@@ -957,6 +957,7 @@ export const id = {
 	"timeline.snapping": "Snapping otomatis",
 	"timeline.split": "Bagi",
 	"timeline.splitElement": "Bagi elemen",
+	"timeline.splitNothing": "Tidak ada yang dibagi di sini: taruh playhead di dalam klip, bukan di ujungnya.",
 	"timeline.splitLeft": "Bagi dan hapus bagian kiri",
 	"timeline.wordsTranscribing": "Mengambil kata…",
 	"timeline.wordsReady": "Kata siap",
