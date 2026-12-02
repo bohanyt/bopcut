@@ -36,6 +36,7 @@ export function useProjectSync(): void {
 				toast.info(getBrowserTranslator()("sync.reloaded"));
 			},
 			followName: (name, was) => editor.project.showStoredName({ id: projectId, name, was }),
+			followSettings: (settings, was) => editor.project.showStoredSettings({ id: projectId, settings, was }),
 		}).then((started) => {
 			if (cancelled) started?.stop();
 			else session = started;

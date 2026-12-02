@@ -67,4 +67,19 @@ describe("a project another tab renamed", () => {
 		await act(async () => editor.project.showStoredName({ id: "other", name: "X", was: "AAA" }));
 		expect(editor.project.getActive().metadata.name).toBe("AAA");
 	});
+
+	test("settings another tab changed show here, with no Undo step; not over a change made here meanwhile", () => {
+		const editor = open();
+		const sent = editor.project.getActive().settings;
+		const portrait = { ...sent, canvasSize: { width: 1080, height: 1920 } };
+		editor.project.showStoredSettings({ id: "p", settings: JSON.parse(JSON.stringify(portrait)), was: JSON.parse(JSON.stringify(sent)) });
+		expect(editor.project.getActive().settings.canvasSize).toEqual({ width: 1080, height: 1920 });
+		expect(editor.command.canUndo()).toBe(false);
+		// An answer to a save that carried the old settings, when this tab's settings changed since: they stay.
+		editor.project.showStoredSettings({ id: "p", settings: { ...sent, fps: { numerator: 25, denominator: 1 } }, was: sent });
+		expect(editor.project.getActive().settings.fps.numerator).toBe(30);
+		// A stored background that is missing comes as a new project's.
+		editor.project.showStoredSettings({ id: "p", settings: { fps: { numerator: 24, denominator: 1 }, canvasSize: { width: 1080, height: 1920 } }, was: editor.project.getActive().settings });
+		expect(editor.project.getActive().settings).toMatchObject({ fps: { numerator: 24 }, background: { type: "color" } });
+	});
 });
