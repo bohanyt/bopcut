@@ -40,7 +40,8 @@ test("a row wider than its box says which side hides content, and follows scroll
 	}
 	try {
 		const { createRoot } = await import("react-dom/client");
-		const container = dom.document.body.appendChild(dom.document.createElement("div"));
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
 		const root = createRoot(container as never);
 		await act(async () => root.render(<Row />));
 		expect(seen.at(-1)).toEqual({ start: false, end: true });
