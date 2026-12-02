@@ -11,6 +11,10 @@ import type { SfxFile, SfxSource } from "@/sounds/sfx-types";
 import type { MusicFile, MusicSource } from "@/sounds/music-types";
 import { buildAgentCaption, type AgentCaption } from "./captions";
 import { type SourceWord } from "@/media/words";
+import { buildDefaultMaskInstance, getMaskDefinition, registerDefaultMasks } from "@/masks";
+import type { Mask, MaskType } from "@/masks/types";
+import { buildConstantRetime } from "@/retime/presets";
+import { MAX_RETIME_RATE, MIN_RETIME_RATE } from "@/retime/rate";
 
 /**
  * A file under AGENT_FILES_ROOT (`path`), a section of an online video (`url` + `start`/`end` or `duration`,
@@ -70,10 +74,20 @@ export type AgentElement = {
 	keyframes?: AgentKeyframe[];
 	/** In and out animation presets (see agent/animate). */
 	animate?: import("./animate").AgentAnimate;
+	/**
+	 * Video and audio: plays the source at this rate (1.5 = 1.5 times as fast). `duration` stays what plays
+	 * on the timeline, so the clip shows `duration * speed` seconds of its source from `trimStart`.
+	 */
+	speed?: number;
+	/** With `speed`: the sound keeps its pitch. */
+	maintainPitch?: boolean;
+	/** Video, image and graphic clips: masks in the order they apply, each a shape and its params over the shape's defaults. */
+	masks?: AgentMask[];
 	/** Makes this element a compound clip holding these nested tracks (times relative to the clip's content). */
 	compound?: AgentCompoundContent;
 };
 export type AgentTrackType = "video" | "audio" | "effect" | "graphic" | "text";
+export type AgentMask = { type: MaskType; params?: Record<string, unknown> };
 /** Where an element goes: a track by name (Main/Utama alias), created at `index` (0 = topmost overlay) if missing. */
 export type AgentTrackRef = { name: string; type?: AgentTrackType; index?: number; id?: string };
 /**
@@ -127,7 +141,72 @@ export function buildAgentElement(args: {
 	const element = buildAgentElementOnly(args);
 	// Animation presets written as raw params are checked like `animate`.
 	checkPresetParams(element, args.e.params);
+	if (args.e.masks !== undefined) element.masks = buildAgentMasks(args.e, element.type, args.media);
 	return args.e.animate === undefined ? element : animateAgentElement(element, args.e.animate);
+}
+
+const MASKABLE = new Set(["video", "image", "graphic"]);
+const MASK_TYPES: readonly MaskType[] = ["rectangle", "ellipse", "split", "cinematic-bars", "heart", "diamond", "star", "text", "freeform"];
+
+/**
+ * The editor's masks for `e.masks`: each shape's defaults (sized for the media), with the given params
+ * over them. A param the shape does not have, a value of another kind, or one outside the param's
+ * range fails, so a typo is not silently ignored.
+ */
+function buildAgentMasks(e: AgentElement, type: string, media: LoadedMedia | undefined): Mask[] {
+	const label = e.agent_id ?? e.name;
+	if (!Array.isArray(e.masks)) throw new Error(`masks must be a list (${label})`);
+	if (!MASKABLE.has(type)) throw new Error(`masks are for video, image and graphic clips (${label})`);
+	registerDefaultMasks();
+	const elementSize = media?.width && media.height ? { width: media.width, height: media.height } : undefined;
+	return e.masks.map((mask, index) => {
+		const where = `masks[${index}] of ${label}`;
+		if (!mask || typeof mask !== "object" || !MASK_TYPES.includes(mask.type)) {
+			throw new Error(`${where}: type must be one of ${MASK_TYPES.join(", ")}`);
+		}
+		const built = buildDefaultMaskInstance({ maskType: mask.type, elementSize });
+		const defaults = built.params as unknown as Record<string, unknown>;
+		type Definition = { min?: number; max?: number; displayMultiplier?: number; options?: { value: unknown }[] };
+		const definitions = new Map(getMaskDefinition(mask.type).params.map((param) => [param.key as string, param as Definition]));
+		const params: Record<string, unknown> = { ...defaults };
+		for (const [key, value] of Object.entries(mask.params ?? {})) {
+			// A box can be locked to the canvas (centre and size in canvas fractions); it is off by default.
+			const expected = key === "canvasLocked" && "width" in defaults ? false : defaults[key];
+			if (expected === undefined) throw new Error(`${where}: ${mask.type} has no param ${key}`);
+			const kind = Array.isArray(expected) ? "list" : typeof expected;
+			if ((Array.isArray(value) ? "list" : typeof value) !== kind || (kind === "number" && !Number.isFinite(value))) {
+				throw new Error(`${where}: ${key} must be a ${kind}`);
+			}
+			const definition = definitions.get(key);
+			if (definition?.options && !definition.options.some((option) => option.value === value)) {
+				throw new Error(`${where}: ${key} must be one of ${definition.options.map((option) => option.value).join(", ")}`);
+			}
+			// Ranges are written for the editor's fields, which show some params multiplied (percent).
+			const scale = definition?.displayMultiplier ?? 1;
+			const min = definition?.min === undefined ? undefined : definition.min / scale;
+			const max = definition?.max === undefined ? undefined : definition.max / scale;
+			if (typeof value === "number" && ((min !== undefined && value < min) || (max !== undefined && value > max))) {
+				throw new Error(`${where}: ${key} must be within ${min ?? "-inf"}..${max ?? "inf"}`);
+			}
+			params[key] = value;
+		}
+		return { ...built, params } as unknown as Mask;
+	});
+}
+
+/** The rate of `e.speed` (1 without it); throws for one the editor cannot play. */
+function agentSpeed(e: AgentElement, type: string): number {
+	const label = e.agent_id ?? e.name;
+	if (e.speed === undefined) {
+		if (e.maintainPitch !== undefined) throw new Error(`maintainPitch goes with speed (${label})`);
+		return 1;
+	}
+	if (type !== "video" && type !== "audio") throw new Error(`speed is for video and audio clips (${label})`);
+	if (typeof e.speed !== "number" || !(e.speed >= MIN_RETIME_RATE && e.speed <= MAX_RETIME_RATE)) {
+		throw new Error(`speed must be within ${MIN_RETIME_RATE}..${MAX_RETIME_RATE} (${label})`);
+	}
+	if (e.maintainPitch !== undefined && typeof e.maintainPitch !== "boolean") throw new Error(`maintainPitch must be true or false (${label})`);
+	return e.speed;
 }
 
 export function checkAgentTrim(e: { agent_id?: string; name?: string; trimStart?: number | null }): void {
@@ -181,16 +260,19 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	if (e.model3d && media?.type !== "model") throw new Error("Model asset missing for " + (e.agent_id ?? e.name));
 	if (!media) throw new Error("Asset missing for " + (e.agent_id ?? e.name));
 	checkAgentTrim(e);
+	const rate = agentSpeed(e, media.type);
 	const trimStart = e.trimStart ?? 0;
 	// Without a duration, audio and video play to the end of the media (e.g. a sound effect found by name).
-	const duration = typeof e.duration === "number" && e.duration > 0 ? e.duration : media.duration ? Math.max(0.01, media.duration - trimStart) : 5;
+	const duration = typeof e.duration === "number" && e.duration > 0 ? e.duration : media.duration ? Math.max(0.01, media.duration - trimStart) / rate : 5;
 	const el: any = { ...buildElementFromMedia({ mediaId: media.id, mediaType: media.type === "model" ? "image" : media.type, name: e.name, duration: secs(duration), startTime: secs(e.start) }), id: generateUUID(), agentId: e.agent_id, groupId: e.group };
 	if (e.model3d) Object.assign(el.params, e.model3d.params ?? {});
 	if (media.type !== "image" && media.duration) {
 		el.sourceDuration = secs(media.duration);
 		el.trimStart = secs(trimStart);
-		el.trimEnd = secs(Math.max(0, media.duration - trimStart - duration));
+		// At another speed the clip shows `duration * speed` of its source.
+		el.trimEnd = secs(Math.max(0, media.duration - trimStart - duration * rate));
 	}
+	if (e.speed !== undefined) el.retime = buildConstantRetime({ rate, maintainPitch: e.maintainPitch === true });
 	// A video's own sound is off unless asked for: clips usually bring their sound as separate audio elements.
 	if (media.type === "video") el.isSourceAudioEnabled = e.sourceAudio === true;
 	if (e.size && media.width && media.height) {
