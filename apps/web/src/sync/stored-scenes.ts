@@ -57,6 +57,14 @@ export function stripAudioBuffers(tracks: SceneTracks): SceneTracks {
 	};
 }
 
+/** A hand-written or older file can leave out the overlay or audio list; read it as empty. */
+function completeTracks(tracks: SceneTracks): SceneTracks {
+	const { overlay, audio } = tracks as Partial<SceneTracks>;
+	return Array.isArray(overlay) && Array.isArray(audio)
+		? tracks
+		: { ...tracks, overlay: Array.isArray(overlay) ? overlay : [], audio: Array.isArray(audio) ? audio : [] };
+}
+
 export function scenesFromStored(stored: SerializedScene[] | undefined): TScene[] {
 	return stored?.map((scene) => ({
 		id: scene.id,
@@ -64,7 +72,7 @@ export function scenesFromStored(stored: SerializedScene[] | undefined): TScene[
 		isMain: scene.isMain,
 		...(scene.kind && { kind: scene.kind }),
 		...(scene.compoundOrigin && { compoundOrigin: scene.compoundOrigin }),
-		tracks: normalizeTrackHumanFields(scene.tracks),
+		tracks: normalizeTrackHumanFields(completeTracks(scene.tracks)),
 		bookmarks: normalizeBookmarks({ raw: scene.bookmarks }),
 		createdAt: new Date(scene.createdAt),
 		updatedAt: new Date(scene.updatedAt),
