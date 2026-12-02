@@ -1,9 +1,12 @@
 "use client";
 
+import { useEditor } from "@/editor/use-editor";
+import { useI18n } from "@/i18n/provider";
 import { usePreviewViewport } from "@/preview/components/preview-viewport";
 import { useTransformHandles } from "@/preview/hooks/use-transform-handles";
 import { isVisualElement } from "@/timeline/element-utils";
 import {
+	boundsLeaveCanvas,
 	getCornerPosition,
 	getEdgeHandlePosition,
 	ROTATION_HANDLE_OFFSET,
@@ -34,6 +37,8 @@ export function TransformHandles({
 	onSnapLinesChange?: OnSnapLinesChange;
 }) {
 	const viewport = usePreviewViewport();
+	const { t } = useI18n();
+	const canvasSize = useEditor((editor) => editor.project.getActiveOrNull()?.settings.canvasSize ?? null);
 	const {
 		selectedWithBounds,
 		hasVisualSelection,
@@ -48,6 +53,8 @@ export function TransformHandles({
 
 	const { bounds, element } = selectedWithBounds;
 	if (!isVisualElement(element)) return null;
+	// A title does not wrap unless it has a maximum line width: mark one that runs off the canvas.
+	const offCanvas = element.type === "text" && canvasSize !== null && boundsLeaveCanvas({ bounds, canvasSize });
 
 	const displayScale = viewport.getDisplayScale();
 
@@ -92,7 +99,13 @@ export function TransformHandles({
 				outlineWidth={outlineWidth}
 				outlineHeight={outlineHeight}
 				rotation={bounds.rotation}
+				tone={offCanvas ? "warning" : undefined}
 			/>
+			{offCanvas && (
+				<div className="absolute left-1/2 top-2 -translate-x-1/2 rounded bg-amber-500 px-2 py-0.5 text-xs font-medium text-black">
+					{t("preview.textOffCanvas")}
+				</div>
+			)}
 			{CORNERS.map((corner) => {
 				const cornerPosition = getCornerPosition({ bounds, corner });
 				const screen = toOverlay({
