@@ -33,6 +33,10 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["The track has missing packet data", "media.incompleteTrack"],
 	["No video frames could be decoded", "media.noDecodedFrames"],
 	["The file does not have a finite video duration", "media.invalidVideoDuration"],
+	["H.264 cannot be decoded in this browser. Open the editor in Chrome, Edge or Safari, or convert the file to VP9 WebM.", "media.codecUnsupportedH264"],
+	["The file type is not supported", "media.reasonUnsupportedType"],
+	["Not enough browser storage for the file", "media.reasonStorageFull"],
+	["media could not be imported", "media.reasonNotImported"],
 	["Could not load text presets", "text.presetsLoadFailed"],
 	["Invalid preset list", "text.invalidPresetList"],
 	["Could not save text preset", "text.presetSaveFailed"],
@@ -161,6 +165,9 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 		return t("agentToast.historyScenesGone", { action: t(match[1] === "undo" ? "shortcuts.action.undo" : "shortcuts.action.redo"), count: match[2] });
 	}
 
+	if ((match = /^Failed to save asset: (.+?): (.+)$/.exec(detail))) {
+		return t("agentImport.assetFailed", { path: match[1], detail: localizeErrorDetail(match[2], t) });
+	}
 	if ((match = /^(.+) cannot be decoded in this browser\. Convert it to H\.264 MP4( or try importing it in Safari)?\.$/.exec(detail))) {
 		const codec = match[1] === "The video codec" ? t("media.videoCodec") : match[1];
 		return match[2]

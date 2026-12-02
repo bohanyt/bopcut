@@ -118,12 +118,19 @@ export async function generateImageThumbnail({
 	}
 }
 
+/** Reasons `processMediaFile` gives a caller (see onFailure); the editor shows them translated. */
+export const UNSUPPORTED_TYPE = "The file type is not supported";
+export const STORAGE_FULL = "Not enough browser storage for the file";
+
 export async function processMediaFile({
 	file: original,
 	signal,
+	onFailure,
 }: {
 	file: File;
 	signal: AbortSignal;
+	/** Why the file was not imported (an English detail, as agents read it), besides the toast. Not called when cancelled. */
+	onFailure?: (reason: string) => void;
 }): Promise<ProcessedMediaAsset | null> {
 	if (signal.aborted) return null;
 	// Convert GIF to video on the local server to preserve animation and transparency.
@@ -155,6 +162,7 @@ export async function processMediaFile({
 
 	if (!fileType) {
 		toast.error(getBrowserTranslator()("media.unsupportedType", { name: file.name }));
+		onFailure?.(UNSUPPORTED_TYPE);
 		return null;
 	}
 
@@ -170,6 +178,7 @@ export async function processMediaFile({
 				availableBytes: storageCheck.availableBytes,
 			}),
 		});
+		onFailure?.(STORAGE_FULL);
 		return null;
 	}
 
@@ -220,7 +229,10 @@ export async function processMediaFile({
 						? error.message
 						: getBrowserTranslator()("media.videoProcessFailed");
 
-				if (!signal.aborted) toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(message, getBrowserTranslator()) });
+				if (!signal.aborted) {
+					toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(message, getBrowserTranslator()) });
+					onFailure?.(error instanceof Error ? error.message : "Could not process video");
+				}
 				return null;
 			}
 		} else if (fileType === "audio") {
@@ -248,6 +260,7 @@ export async function processMediaFile({
 		if (!signal.aborted) {
 			console.error("Error processing file:", file.name, error);
 			toast.error(getBrowserTranslator()("media.processFailed", { name: file.name }));
+			onFailure?.(error instanceof Error && error.message ? error.message : "Could not process the file");
 		}
 		return null;
 	}

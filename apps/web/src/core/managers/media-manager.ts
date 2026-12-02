@@ -275,7 +275,7 @@ export class MediaManager {
 		}
 	}
 
-	async importFile({ session, file, processed: reading, name, words, ratchetFps = true, stagedIds, importedFrom }: {
+	async importFile({ session, file, processed: reading, name, words, ratchetFps = true, stagedIds, importedFrom, onFailure }: {
 		session: MediaImportSession;
 		file: File;
 		/** `file` already being read (see importFiles). */
@@ -286,13 +286,15 @@ export class MediaManager {
 		stagedIds?: string[];
 		/** The file the asset comes from, when the caller knows it better than `file` (an agent's path). */
 		importedFrom?: ImportedFile;
+		/** Why `file` was not imported (see processMediaFile); only when it is read here, not with `processed`. */
+		onFailure?: (reason: string) => void;
 	}): Promise<MediaAsset | null> {
 		const { projectId, signal } = session;
 		if (!this.isCurrentImport(session)) {
 			void reading?.then((processed) => processed && releaseMediaAssetUrls(processed), () => {});
 			return null;
 		}
-		const processed = await (reading ?? processMediaFile({ file, signal }));
+		const processed = await (reading ?? processMediaFile({ file, signal, onFailure }));
 		if (!processed) return null;
 		if (!this.isCurrentImport(session)) {
 			releaseMediaAssetUrls(processed);

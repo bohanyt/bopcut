@@ -1255,6 +1255,7 @@ export const en = {
 	"media.fileSize": "File size is {size}.",
 	"media.storageAvailable": "File size is {size}, but only {available} is safely available in browser storage.",
 	"agentImport.failed": "Could not import the draft. Check the bundle and try again.",
+	"agentImport.assetFailed": "Could not import {path}: {detail}",
 	"agentImport.cleanupFailed": "{error} The failed import could not be cleaned up: {cleanup}",
 	"agentImport.asset": "Loading asset {done}/{total}: {name}",
 	"agentImport.timeline": "Building timeline…",
@@ -1402,6 +1403,10 @@ export const en = {
 	"media.videoCodec": "The video codec",
 	"media.codecUnsupportedSafari": "{codec} cannot be decoded in this browser. Convert it to H.264 MP4 or try importing it in Safari.",
 	"media.codecUnsupported": "{codec} cannot be decoded in this browser. Convert it to H.264 MP4.",
+	"media.codecUnsupportedH264": "H.264 cannot be decoded in this browser. Open the editor in Chrome, Edge or Safari, or convert the file to VP9 WebM.",
+	"media.reasonUnsupportedType": "The file type is not supported.",
+	"media.reasonStorageFull": "Not enough browser storage for the file.",
+	"media.reasonNotImported": "The media could not be imported.",
 
 	"common.errorDetails": "Error details",
 

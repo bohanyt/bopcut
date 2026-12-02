@@ -6,7 +6,7 @@ import {
 import { toast } from "sonner";
 import { getRaisedProjectFpsForImportedMedia } from "@/fps/utils";
 import { storageService } from "@/services/storage/service";
-import { processMediaFile } from "./processing";
+import { STORAGE_FULL, UNSUPPORTED_TYPE, processMediaFile } from "./processing";
 import { releaseMediaAssetUrls } from "./url-release";
 import { withFirstVideoFrame } from "./video-probe";
 
@@ -258,12 +258,49 @@ test("an audio-only MP4 cannot be imported as video", async () => {
 	if (!output.target.buffer) throw new Error("Missing audio test data");
 	const file = new File([output.target.buffer], "audio-only.mp4", { type: "video/mp4" });
 	const allow = allowStorage();
+	const reasons: string[] = [];
 	try {
-		const asset = await processMediaFile({ file, signal: new AbortController().signal });
+		const asset = await processMediaFile({ file, signal: new AbortController().signal, onFailure: (reason) => reasons.push(reason) });
 		if (asset) releaseMediaAssetUrls(asset);
 		expect(asset).toBeNull();
+		// The caller (an agent's bundle or draft) learns why.
+		expect(reasons).toEqual(["No video track found in the file"]);
 	} finally {
 		allow.mockRestore();
+	}
+});
+
+test("an H.264 file in a browser without an H.264 decoder says to open another browser, not to convert to H.264", async () => {
+	const track: InputVideoTrack = Object.create(InputVideoTrack.prototype, {
+		codec: { value: "avc" }, canDecode: { value: async () => false },
+	});
+	const stubs = [allowStorage(), spyOn(Input.prototype, "getPrimaryVideoTrack").mockResolvedValue(track), spyOn(toast, "error")];
+	const reasons: string[] = [];
+	try {
+		const file = new File(["mp4"], "clip.mp4", { type: "video/mp4" });
+		expect(await processMediaFile({ file, signal: new AbortController().signal, onFailure: (reason) => reasons.push(reason) })).toBeNull();
+		expect(reasons).toEqual(["H.264 cannot be decoded in this browser. Open the editor in Chrome, Edge or Safari, or convert the file to VP9 WebM."]);
+		expect(stubs[2]).toHaveBeenCalledWith("Couldn't process clip.mp4", { description: reasons[0] });
+	} finally {
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
+test("a file of an unknown type or too big for storage is refused with its reason; a cancelled one gives none", async () => {
+	const reasons: string[] = [];
+	const onFailure = (reason: string) => reasons.push(reason);
+	const error = spyOn(toast, "error");
+	const full = spyOn(storageService, "canStoreFile").mockResolvedValue({ canStore: false, availableBytes: 1, reason: "quota" } as never);
+	try {
+		expect(await processMediaFile({ file: new File(["x"], "notes.txt", { type: "text/plain" }), signal: new AbortController().signal, onFailure })).toBeNull();
+		expect(await processMediaFile({ file: new File(["x"], "still.png", { type: "image/png" }), signal: new AbortController().signal, onFailure })).toBeNull();
+		const cancelled = new AbortController();
+		cancelled.abort();
+		expect(await processMediaFile({ file: new File(["x"], "late.png", { type: "image/png" }), signal: cancelled.signal, onFailure })).toBeNull();
+		expect(reasons).toEqual([UNSUPPORTED_TYPE, STORAGE_FULL]);
+	} finally {
+		full.mockRestore();
+		error.mockRestore();
 	}
 });
 
