@@ -78,6 +78,20 @@ const apiResponseSchema = z.object({
 	minRating: z.number().optional(),
 });
 
+const FREESOUND_SEARCH = "https://freesound.org/apiv2/search/text/";
+
+/** The Freesound search request. The key goes in a header: a URL holding it could come back in Freesound's page links. */
+export function freesoundSearchRequest({ params, key }: { params: URLSearchParams; key: string }): { url: string; init: RequestInit } {
+	return { url: `${FREESOUND_SEARCH}?${params.toString()}`, init: { headers: { Authorization: `Token ${key}` } } };
+}
+
+/** This route's own link to `page` of the same search. Freesound's page links are never passed on. */
+export function searchPageLink({ requestUrl, page }: { requestUrl: string; page: number }): string {
+	const url = new URL(requestUrl);
+	url.searchParams.set("page", String(page));
+	return `${url.pathname}?${url.searchParams.toString()}`;
+}
+
 function buildSortParameter({ query, sort }: { query?: string; sort: string }) {
 	if (!query) return `${sort}_desc`;
 	return sort === "score" ? "score" : `${sort}_desc`;
@@ -179,13 +193,10 @@ export async function GET(request: NextRequest) {
 			);
 		}
 
-		const baseUrl = "https://freesound.org/apiv2/search/text/";
-
 		const sortParam = buildSortParameter({ query, sort });
 
 		const params = new URLSearchParams({
 			query: query || "",
-			token: webEnv.FREESOUND_API_KEY,
 			page: page.toString(),
 			page_size: pageSize.toString(),
 			sort: sortParam,
@@ -198,7 +209,8 @@ export async function GET(request: NextRequest) {
 			applyEffectsFilters({ params, min_rating, commercial_only });
 		}
 
-		const response = await fetch(`${baseUrl}?${params.toString()}`);
+		const search = freesoundSearchRequest({ params, key: webEnv.FREESOUND_API_KEY });
+		const response = await fetch(search.url, search.init);
 
 		if (!response.ok) {
 			const errorText = await response.text();
@@ -229,8 +241,8 @@ export async function GET(request: NextRequest) {
 
 		const responseData = {
 			count: data.count,
-			next: data.next,
-			previous: data.previous,
+			next: data.next ? searchPageLink({ requestUrl: request.url, page: page + 1 }) : null,
+			previous: data.previous && page > 1 ? searchPageLink({ requestUrl: request.url, page: page - 1 }) : null,
 			results: transformedResults,
 			query: query || "",
 			type: type || "effects",
