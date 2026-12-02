@@ -21,7 +21,8 @@
   --secondary-border: hsl(204, 100%, 94%);
   --secondary-foreground: hsl(200, 98%, 39%);
   --muted: hsl(0 0% 85.1%);
-  --muted-foreground: hsl(0 0% 50%);
+  /* 4.5:1 or more on the light backgrounds (WCAG AA for small text). */
+  --muted-foreground: hsl(0 0% 42%);
   --accent: hsl(0, 0%, 96%);
   --accent-foreground: hsl(0 0% 2%);
   --destructive: hsl(0, 83%, 50%);
@@ -59,7 +60,7 @@
   --secondary-border: hsl(204, 100%, 92%);
   --secondary-foreground: hsl(200, 98%, 37%);
   --muted: hsl(0 0% 83.1%);
-  --muted-foreground: hsl(0 0% 48%);
+  --muted-foreground: hsl(0 0% 41%);
   --accent: hsl(0, 0%, 93%);
   --accent-foreground: hsl(0 0% 5%);
   --destructive-foreground: hsl(0, 0%, 98%);

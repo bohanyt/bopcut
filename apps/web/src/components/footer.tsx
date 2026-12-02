@@ -53,12 +53,13 @@ export function Footer() {
 						</p>
 						<div className="flex justify-start gap-3">
 							<Link
+								aria-label="GitHub"
 								href={SOCIAL_LINKS.github}
 								className="text-muted-foreground hover:text-foreground transition-colors"
 								target="_blank"
 								rel="noopener noreferrer"
 							>
-								<FaGithub className="size-5" />
+								<FaGithub aria-hidden="true" className="size-5" />
 							</Link>
 						</div>
 					</div>

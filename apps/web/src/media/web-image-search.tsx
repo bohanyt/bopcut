@@ -80,7 +80,7 @@ export function WebImageSearch() {
 						key={key}
 						value={key}
 						data-web-filter={key}
-						className="h-7 flex-1 px-2 text-xs data-[state=on]:border-primary data-[state=on]:text-primary"
+						className="h-7 flex-1 px-2 text-xs data-[state=on]:border-primary data-[state=on]:text-foreground"
 					>
 						{t(label)}
 					</ToggleGroupItem>
