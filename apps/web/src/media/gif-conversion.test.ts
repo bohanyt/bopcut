@@ -131,6 +131,46 @@ test("a GIF too large, too big decoded or not a GIF is refused before anything i
 	}
 });
 
+test("a GIF ffmpeg cannot read is refused with ffmpeg's reason, not a server error", async () => {
+	const calls: string[][] = [];
+	let packets = "0, 0, 0, 10, 20, 0x409c04af\n";
+	const runner = spyOn(retrieval, "defaultRunner").mockImplementation(async (_command, args) => {
+		calls.push(args);
+		if (args.includes("copy")) return { stdout: packets, stderr: "" };
+		// A header claiming a 60000 x 16000 canvas: FFmpeg counts its packet but refuses to decode it.
+		throw Object.assign(new Error("exit 69"), { stderr: "[IMGUTILS @ 0] Picture size 60000x16000 is invalid\nError submitting packet to decoder: Invalid data found when processing input\n" });
+	});
+	try {
+		const damaged = await post({ body: gif({ width: 60000, height: 16000 }) });
+		expect(damaged.status).toBe(422);
+		expect((await damaged.json()).error).toBe("The GIF could not be converted: ffmpeg failed: [IMGUTILS @ 0] Picture size 60000x16000 is invalid Error submitting packet to decoder: Invalid data found when processing input");
+		expect(calls).toHaveLength(2);
+
+		// No packets at all: refused before anything is decoded.
+		calls.length = 0;
+		packets = "#software: Lavf61.1.100\n";
+		const empty = await post({ body: gif() });
+		expect(empty.status).toBe(422);
+		expect((await empty.json()).error).toBe("The GIF has no frames to convert");
+		expect(calls).toHaveLength(1);
+	} finally {
+		runner.mockRestore();
+	}
+});
+
+test("a GIF sent while FFmpeg is not installed is answered as the setup's fault", async () => {
+	const runner = spyOn(retrieval, "defaultRunner").mockImplementation(async () => {
+		throw Object.assign(new Error("spawn ffmpeg ENOENT"), { code: "ENOENT" });
+	});
+	try {
+		const response = await post({ body: gif() });
+		expect(response.status).toBe(503);
+		expect((await response.json()).error).toBe("ffmpeg was not found. Install it or set BOPENCUT_FFMPEG.");
+	} finally {
+		runner.mockRestore();
+	}
+});
+
 test("ffmpeg is stopped when the tab cancels the conversion", async () => {
 	const cancel = new AbortController();
 	let toolSignal: AbortSignal | undefined;

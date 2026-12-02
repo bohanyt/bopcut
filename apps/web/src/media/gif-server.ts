@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { Cancelled } from "@/retrieval/jobs";
 import { defaultRunner, runTool, toolsFromEnv } from "@/retrieval/server";
+import { RetrievalError, ToolNotFound } from "@/retrieval/server-errors";
 import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER } from "@/media/media-utils";
 
 /** A GIF file larger than this is not converted (the editor keeps it as a still picture). */
@@ -76,6 +77,7 @@ export async function handleGif(request: Request): Promise<Response> {
 		// Packets only, nothing decoded: the frame count is known before any decoding starts.
 		const packets = await run([...source, "-an", "-c:v", "copy", "-f", "framecrc", "pipe:1"]);
 		const frames = packets.match(/^0,/gm)?.length ?? 0;
+		if (!frames) return Response.json({ error: "The GIF has no frames to convert" }, { status: 422 });
 		if (screen.width * screen.height * Math.max(1, frames) > MAX_GIF_PIXELS) {
 			return Response.json({ error: `The GIF has too many pixels to convert (${screen.width}x${screen.height}, ${frames} frames)` }, { status: 413 });
 		}
@@ -109,7 +111,7 @@ export async function handleGif(request: Request): Promise<Response> {
 		if (major && Number(major) < 61) {
 			// Older FFmpeg can estimate the wrong loop offset from the reported frame rate.
 			// Supply each loop's exact duration from the GIF packet timestamps instead.
-			if (!duration || !cadence) throw new Error("GIF is missing frame timing");
+			if (!duration || !cadence) return Response.json({ error: "The GIF is missing frame timing" }, { status: 422 });
 			const escapedPath = input.split(path.sep).join("/").replaceAll("'", "'\\''");
 			const entry = `file 'file:${escapedPath}'\nduration ${duration / 100}\n`;
 			const playlist = Buffer.from("ffconcat version 1.0\n" + entry.repeat(3)).toString("base64");
@@ -133,9 +135,15 @@ export async function handleGif(request: Request): Promise<Response> {
 		]);
 		return new Response(new Uint8Array(await fs.readFile(output)), { headers });
 	} catch (error) {
-		if (error instanceof Cancelled && deadline.aborted && !request.signal.aborted) {
-			return Response.json({ error: `The GIF was not converted within ${GIF_DEADLINE_MS / 60_000} minutes` }, { status: 504 });
+		if (error instanceof Cancelled) {
+			if (deadline.aborted && !request.signal.aborted) {
+				return Response.json({ error: `The GIF was not converted within ${GIF_DEADLINE_MS / 60_000} minutes` }, { status: 504 });
+			}
+			throw error;
 		}
+		// No FFmpeg is the setup's fault. FFmpeg failing on the file (a damaged GIF, a canvas it refuses) is the file's.
+		if (error instanceof ToolNotFound) return Response.json({ error: error.message }, { status: 503 });
+		if (error instanceof RetrievalError) return Response.json({ error: `The GIF could not be converted: ${error.message}` }, { status: 422 });
 		throw error;
 	} finally {
 		await fs.rm(dir, { recursive: true, force: true });

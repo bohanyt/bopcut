@@ -349,6 +349,54 @@ test("a file of an unknown type or too big for storage is refused with its reaso
 	}
 });
 
+test.each([true, false])("a GIF that is not converted is kept as a still picture, or refused once when that cannot be read either (readable: %p)", async (readable) => {
+	class FakeImage {
+		onload: (() => void) | null = null;
+		onerror: (() => void) | null = null;
+		naturalWidth = 0;
+		naturalHeight = 0;
+		removeAttribute() {}
+		set src(_url: string) {
+			queueMicrotask(() => {
+				if (!readable) return this.onerror?.();
+				this.naturalWidth = 320;
+				this.naturalHeight = 240;
+				this.onload?.();
+			});
+		}
+	}
+	const saved = Object.getOwnPropertyDescriptors(globalThis);
+	const globals = {
+		window: { Image: FakeImage },
+		document: { createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage: () => {} }), toDataURL: () => "data:image/jpeg;base64,thumb" }) },
+	};
+	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+	const errors = spyOn(toast, "error");
+	const stubs = [
+		allowStorage(),
+		spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ error: "The GIF could not be converted: ffmpeg failed: Picture size 60000x16000 is invalid" }, { status: 422 })),
+	];
+	try {
+		const imported = await processMediaFile({ file: new File(["GIF89a"], "huge.gif", { type: "image/gif" }), signal: new AbortController().signal });
+		const shown = errors.mock.calls.map(([message]) => String(message));
+		if (readable) {
+			expect(imported).toMatchObject({ name: "huge.gif", type: "image", width: 320, height: 240 });
+			expect(shown).toEqual(["GIF huge.gif could not be converted to video. Using a still image."]);
+			if (imported) releaseMediaAssetUrls(imported);
+		} else {
+			expect(imported).toBeNull();
+			expect(shown).toEqual(["Failed to process huge.gif"]);
+		}
+	} finally {
+		for (const stub of stubs) stub.mockRestore();
+		errors.mockRestore();
+		for (const key of Object.keys(globals)) {
+			if (saved[key]) Object.defineProperty(globalThis, key, saved[key]);
+			else Reflect.deleteProperty(globalThis, key);
+		}
+	}
+});
+
 test("cancelling the video probe disposes the input and closes a late frame", async () => {
 	const file = new File([await videoFile()], "footage.mp4", { type: "video/mp4" });
 	const pending = Promise.withResolvers<IteratorResult<VideoSample, void>>();
