@@ -1389,6 +1389,7 @@ export const id = {
 	"text.presetReplaced": "Preset “{name}” diganti",
 	"sounds.searchFailed": "Pencarian gagal",
 	"sounds.loadMoreFailed": "Suara lainnya gagal dimuat",
+	"sounds.notSetUp": "Pencarian efek suara belum disiapkan di server ini.",
 	"sounds.licenseFilter": "Filter lisensi",
 	"sounds.saveNamed": "Simpan {name}",
 	"sounds.removeNamedSaved": "Hapus {name} dari daftar tersimpan",
