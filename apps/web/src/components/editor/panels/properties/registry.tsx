@@ -27,6 +27,7 @@ import {
 	KeyframeAddIcon,
 } from "@hugeicons/core-free-icons";
 import { ElementParamsTab, type ParamGroup } from "./components/element-params-tab";
+import { TextOffCanvasHint } from "./components/text-off-canvas-hint";
 import { CompoundTab } from "./components/compound-tab";
 import { ClipEffectsTab, StandaloneEffectTab } from "@/effects/components/effects-tab";
 import { MasksTab } from "@/masks/components/masks-tab";
@@ -223,6 +224,7 @@ function buildTextTab({ element }: { element: TextElement }): PropertiesTabDef {
 		content: ({ trackId }) => (
 			<>
 				<ElementParamsTab element={element} trackId={trackId} groups={[{ rows: ["content"] }]} sectionKey="text-content" />
+				<TextOffCanvasHint element={element} />
 				<CaptionProperties element={element} trackId={trackId} part="words" />
 				<ElementParamsTab element={element} trackId={trackId} groups={TEXT_GROUPS} sectionKey="text" />
 				<CaptionProperties element={element} trackId={trackId} part="presets" />

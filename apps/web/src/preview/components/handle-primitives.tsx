@@ -213,6 +213,7 @@ export function BoundingBoxOutline({
 	rotation,
 	cursor,
 	dashed = false,
+	tone,
 	onPointerDown,
 	onPointerMove,
 	onPointerUp,
@@ -223,11 +224,14 @@ export function BoundingBoxOutline({
 	rotation: number;
 	cursor?: string;
 	dashed?: boolean;
+	/** `warning`: amber and dashed, for a box that runs past the canvas edge. */
+	tone?: "warning";
 	onPointerDown?: (event: React.PointerEvent) => void;
 	onPointerMove?: (event: React.PointerEvent) => void;
 	onPointerUp?: (event: React.PointerEvent) => void;
 }) {
 	const captureTarget = usePreviewCaptureTarget();
+	const warning = tone === "warning";
 	return (
 		<svg
 			ref={captureTarget}
@@ -257,9 +261,9 @@ export function BoundingBoxOutline({
 				width={Math.max(outlineWidth - 1, 0)}
 				height={Math.max(outlineHeight - 1, 0)}
 				fill="transparent"
-				stroke="white"
-				strokeDasharray={dashed ? "4 4" : undefined}
-				strokeOpacity={0.75}
+				stroke={warning ? "#f59e0b" : "white"}
+				strokeDasharray={dashed || warning ? "4 4" : undefined}
+				strokeOpacity={warning ? 1 : 0.75}
 				vectorEffect="non-scaling-stroke"
 				style={{ pointerEvents: onPointerDown ? "all" : "none" }}
 			/>

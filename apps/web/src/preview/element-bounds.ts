@@ -247,6 +247,26 @@ export function getCornerPosition({
 	};
 }
 
+/**
+ * Whether the box reaches past the canvas edge by more than `tolerance` pixels: some of it is not in the
+ * video. A long title is point text that does not wrap, so this is how the editor notices it running off.
+ */
+export function boundsLeaveCanvas({
+	bounds,
+	canvasSize,
+	tolerance = 1,
+}: {
+	bounds: ElementBounds;
+	canvasSize: { width: number; height: number };
+	tolerance?: number;
+}): boolean {
+	const corners: Corner[] = ["top-left", "top-right", "bottom-left", "bottom-right"];
+	return corners.some((corner) => {
+		const { x, y } = getCornerPosition({ bounds, corner });
+		return x < -tolerance || y < -tolerance || x > canvasSize.width + tolerance || y > canvasSize.height + tolerance;
+	});
+}
+
 export function getEdgeHandlePosition({
 	bounds,
 	edge,
