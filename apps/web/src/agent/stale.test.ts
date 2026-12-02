@@ -264,6 +264,23 @@ describe("editing on top of the user's edits (basedOn)", () => {
 		expect(grouped.results[0]).toMatchObject({ ok: false, stale: true, fields: ["track"] });
 	});
 
+	test("a note the user pointed at a clip after the snapshot makes removing the clip stale", () => {
+		const clips = [text("a1", "cap-1", {}), text("a2", "cap-2", {})];
+		const withNotes = (notes: unknown[]) => [{ ...scenesWith(clips)[0], bookmarks: notes } as unknown as TScene];
+		const read = { id: "n0", time: 0, note: "tighten", elementIds: ["a2"] };
+		const base = fieldsMapOf(withNotes([read]));
+		const now = withNotes([read, { id: "n1", time: 0, note: "keep this line", elementIds: ["a1"] }]);
+		const refused = { ok: false, stale: true, fields: ["a note on it (added after basedOn)"], current: { note: "n1" } };
+		expect(run(now, [{ op: "delete", match: { agentId: "cap-1" } }], base).results[0]).toMatchObject(refused);
+		expect(run(now, [{ op: "replace", match: { agentId: "cap-1" }, element: { text: "new" } }], base).results[0]).toMatchObject(refused);
+		// A note the agent read already, and ops that keep the clip, still apply.
+		expect(run(now, [{ op: "delete", match: { agentId: "cap-2" } }], base).results[0]).toMatchObject({ ok: true });
+		expect(run(now, [{ op: "set", match: { agentId: "cap-1" }, params: { fontSize: 6 } }], base).results[0]).toMatchObject({ ok: true });
+		// An existing note the user pointed at the clip since counts as new too.
+		const relinked = withNotes([{ ...read, elementIds: ["a2", "a1"] }]);
+		expect(run(relinked, [{ op: "delete", match: { agentId: "cap-1" } }], base).results[0]).toMatchObject({ ...refused, current: { note: "n0" } });
+	});
+
 	test("resolve-note does not close a note the user reopened since the snapshot", () => {
 		const withNote = (resolved: boolean) => [{ ...scenesWith([])[0], bookmarks: [{ id: "n1", time: 0, note: "fix the logo", resolved }] } as unknown as TScene];
 		const out = run(withNote(false), [{ op: "resolve-note", id: "n1" }], fieldsMapOf(withNote(true)));
