@@ -8,7 +8,7 @@ import type { SceneTracks, TScene } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { renderThumbnailDataUrl } from "./thumbnail";
-import { checkPacketTail, getDecodableVideoTrack, withFirstSample, withFirstVideoFrame, withVideoInput } from "./video-probe";
+import { checkPacketTail, estimateFrameRate, getDecodableVideoTrack, withFirstSample, withFirstVideoFrame, withVideoInput } from "./video-probe";
 
 export type VideoFileData = {
 	duration: number;
@@ -48,7 +48,7 @@ export async function readVideoFile({
 			throw new Error("The file does not have a finite video duration");
 		}
 		await checkPacketTail(videoTrack, signal);
-		const packetStats = await videoTrack.computePacketStats(100);
+		const fps = await estimateFrameRate(videoTrack, signal);
 		// Color metadata only feeds a notice: a file without readable metadata imports as before.
 		// The DOM type lists only SDR curves; Mediabunny also reports "pq" and "hlg".
 		const transfer: string | null | undefined = await Promise.resolve().then(() => videoTrack.getColorSpace()).then(({ transfer }) => transfer, () => null);
@@ -60,7 +60,7 @@ export async function readVideoFile({
 			duration: Math.max(duration, audio.duration),
 			width,
 			height,
-			fps: packetStats.averagePacketRate,
+			fps,
 			hasAudio: audio.duration > 0,
 			audioUnavailable: audio.unavailable,
 			hdr: transfer === "pq" || transfer === "hlg",

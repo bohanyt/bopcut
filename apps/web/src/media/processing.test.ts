@@ -25,7 +25,6 @@ test.each([
 		canDecode: { value: async () => true },
 		getFirstTimestamp: { value: async () => 0 },
 		computeDuration: { value: async () => 1 },
-		computePacketStats: { value: async () => ({ averagePacketRate: cadence ? 100 : 12 }) },
 	});
 	const headers = new Headers({ "Content-Type": mime });
 	if (cadence) headers.set("X-Bopencut-GIF-FPS", cadence);
@@ -40,11 +39,12 @@ test.each([
 		spyOn(VideoSampleSink.prototype, "samples").mockImplementation(async function* () {
 			yield Object.create(VideoSample.prototype, { close: { value: () => {} } });
 		}),
+		...packetsAt(cadence ? 100 : 12),
 	];
 	try {
 		const imported = await processMediaFile({ file, signal: new AbortController().signal });
 		try {
-			expect(imported).toMatchObject({ name: `overlay.${extension}`, type: "video", duration: 1, hasAudio: false, fps: cadence ? Number(cadence) : 12 });
+			expect(imported).toMatchObject({ name: `overlay.${extension}`, type: "video", duration: 1, hasAudio: false, fps: cadence ? Number(cadence) : expect.closeTo(12, 9) });
 			expect(imported?.file.type).toBe(mime);
 			expect(imported?.hasVariableGifDelay).toBe(variableDelay ? true : undefined);
 			expect(await imported?.file.text()).toBe("converted");
@@ -74,7 +74,6 @@ test.each(["usable", "unsupported", "corrupt", "absent", "hdr"] as const)("video
 		codec: { value: "avc" },
 		getFirstTimestamp: { value: async () => 2 },
 		computeDuration: { value: async () => 3 },
-		computePacketStats: { value: async () => ({ averagePacketRate: fps }) },
 		getColorSpace: { value: async () => ({ transfer: kind === "hdr" ? "hlg" : "bt709" }) },
 	});
 	const audioTrack: InputAudioTrack = Object.create(InputAudioTrack.prototype, {
@@ -105,12 +104,12 @@ test.each(["usable", "unsupported", "corrupt", "absent", "hdr"] as const)("video
 		spyOn(Input.prototype, "computeDuration").mockResolvedValue(4),
 		spyOn(EncodedPacketSink.prototype, "getPacket").mockResolvedValue(new EncodedPacket(Uint8Array.of(1), "key", 2, 1)),
 		spyOn(EncodedPacketSink.prototype, "getNextPacket").mockResolvedValue(null),
-		allowStorage(), warn, videoRead, audioRead,
+		allowStorage(), warn, videoRead, audioRead, ...packetsAt(fps),
 	];
 	try {
 		const imported = await processMediaFile({ file, signal: new AbortController().signal });
 		try {
-			expect(imported).toMatchObject({ type: "video", duration: audio === "usable" ? 4 : 3, fps, hasAudio: audio === "usable", thumbnailUrl: undefined });
+			expect(imported).toMatchObject({ type: "video", duration: audio === "usable" ? 4 : 3, fps: expect.closeTo(fps, 9), hasAudio: audio === "usable", thumbnailUrl: undefined });
 			expect(imported?.file).toBe(file);
 			expect(videoRead).toHaveBeenCalledWith(2);
 			expect(closeFrame).toHaveBeenCalledTimes(1);
@@ -147,6 +146,17 @@ test.each(["application/octet-stream", "video/mp4"])("corrupt video with type %s
 		allow.mockRestore();
 	}
 });
+
+/** Stubs the packets the frame rate estimate reads: a steady stream at `rate`. */
+function packetsAt(rate: number) {
+	const packet = (index: number) => new EncodedPacket(Uint8Array.of(1), index ? "delta" : "key", index / rate, 1 / rate);
+	return [
+		spyOn(EncodedPacketSink.prototype, "getFirstPacket").mockResolvedValue(packet(0)),
+		spyOn(EncodedPacketSink.prototype, "packets").mockImplementation(async function* () {
+			for (let index = 0; index < 100; index++) yield packet(index);
+		}),
+	];
+}
 
 async function videoFile(timestamps = [0, 1], padLastPacket = false) {
 	const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
