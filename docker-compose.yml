@@ -2,7 +2,7 @@
 # Ports are published on 127.0.0.1 only: the agent and storage routes trust every request that reaches them.
 services:
   db:
-    image: postgres:17
+    image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
     restart: unless-stopped
     environment:
       POSTGRES_USER: opencut
@@ -20,7 +20,7 @@ services:
       start_period: 10s
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
     ports:
       - "127.0.0.1:6379:6379"
@@ -32,7 +32,7 @@ services:
       start_period: 10s
 
   serverless-redis-http:
-    image: hiett/serverless-redis-http:latest
+    image: hiett/serverless-redis-http:latest@sha256:5b0bb9239fce53abf87b2018a7a0deb9ec7bd900c5360738fe5fbeeb426f9150
     ports:
       - "127.0.0.1:8079:80"
     environment:
