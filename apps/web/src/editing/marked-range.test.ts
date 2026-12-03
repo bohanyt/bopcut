@@ -35,6 +35,24 @@ test("the marked range leaves every track, everything after it moves up, and not
 	expect(result.scene.bookmarks.map((note) => s(note.time))).toEqual([1, 3, 5]);
 });
 
+test("a transition goes with the clip it leads into when the range cuts that clip away", () => {
+	const withFlash = (overrides: Partial<TScene> = {}) => {
+		const base = scene(overrides);
+		const flash = el("F", "graphic", 1.9, 0.2, { transitionOf: "B", agentId: "B~flash" });
+		return { ...base, tracks: { ...base.tracks, overlay: [...base.tracks.overlay, { id: "t-fx", name: "Transitions", type: "graphic", hidden: false, elements: [flash] }] } } as TScene;
+	};
+	const transitions = (result: ReturnType<typeof cutMarkedRange>) => {
+		if ("error" in result) throw new Error(result.error);
+		return spans(result.scene.tracks.overlay[1].elements);
+	};
+	// B (2–6 s) is cut away whole: its flash goes too, not a half flash leading into C.
+	expect(transitions(cutMarkedRange({ scene: withFlash(), inTime: T(2), outTime: T(6), fps, newId }))).toEqual([]);
+	// B stays: its flash stays where it was.
+	expect(transitions(cutMarkedRange({ scene: withFlash(), inTime: T(3), outTime: T(5), fps, newId }))).toEqual([["F", 1.9, 0.2]]);
+	// A range before B moves B and its flash up together, once.
+	expect(transitions(cutMarkedRange({ scene: withFlash(), inTime: T(0.5), outTime: T(1.5), fps, newId }))).toEqual([["F", 0.9, 0.2]]);
+});
+
 test("marks land on whole frames inward, and Out before In is the same range", () => {
 	const frame = TICKS_PER_SECOND / 30;
 	const result = cutMarkedRange({ scene: scene(), inTime: T(5) , outTime: (T(3) - frame / 2) as MediaTime, fps, newId });
