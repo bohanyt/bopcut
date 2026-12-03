@@ -10,6 +10,9 @@ import { getNextCompoundName, sceneHasVisualContent } from "@/timeline/compound"
 import { resolveAnimationTarget } from "@/timeline/animation-targets";
 import { buildDefaultParamValues, getBuiltInElementParams } from "@/params/registry";
 import { setSegmentEasing, upsertPathKeyframe } from "@/animation";
+import { isLeafChannelData } from "@/animation/channel-data";
+import { isScalarChannel } from "@/animation/interpolation";
+import type { NormalizedCubicBezier } from "@/animation/types";
 import { type MediaTime, maxMediaTime, minMediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import { generateUUID } from "@/utils/id";
 import { findTrackByName } from "./track-names";
@@ -161,11 +164,58 @@ export function applyAgentKeyframes({ scenes, keyframes, defaultSceneId, strict 
 
 /** The easing of a keyframe (`k.easing`) on the curve from it to the next key of its path. Throws for an invalid one. */
 export function easeAgentKeyframe<T extends TimelineElement>(element: T, k: Pick<PendingKeyframe, "propertyPath" | "time" | "easing">): T {
+	if (k.easing === "bounce") return bounceAgentKeyframe(element, k);
 	const curve = agentEasingCurve(k.easing);
 	if (!curve) return element;
 	const time = maxMediaTime({ a: ZERO_MEDIA_TIME, b: minMediaTime({ a: secs(k.time), b: element.duration }) });
 	const animations = setSegmentEasing({ animations: element.animations, propertyPath: k.propertyPath, time, curve });
 	return animations === element.animations ? element : { ...element, animations };
+}
+
+/**
+ * A bounce from a keyframe to the next one, as a dropped ball lands: it falls to the next value, bounces
+ * back up three times, each lower (to 75%, 94% and 98% of the way), and settles. No single curve can do
+ * that, so it is six keyframes in between, each arc an exact parabola: falling faster (ease in) towards
+ * the next value, rising slower (ease out) away from it. They stay keyframes the person can edit.
+ */
+const BOUNCE: { at: number; share: number }[] = [
+	{ at: 1 / 2.75, share: 1 },
+	{ at: 1.5 / 2.75, share: 0.75 },
+	{ at: 2 / 2.75, share: 1 },
+	{ at: 2.25 / 2.75, share: 0.9375 },
+	{ at: 2.5 / 2.75, share: 1 },
+	{ at: 2.625 / 2.75, share: 0.984375 },
+];
+const FALL: NormalizedCubicBezier = [1 / 3, 0, 2 / 3, 1 / 3];
+const RISE: NormalizedCubicBezier = [1 / 3, 2 / 3, 2 / 3, 1];
+
+function bounceAgentKeyframe<T extends TimelineElement>(element: T, k: Pick<PendingKeyframe, "propertyPath" | "time">): T {
+	const data = element.animations?.[k.propertyPath];
+	const target = resolveAnimationTarget({ element, path: k.propertyPath });
+	if (!data || !target || !isLeafChannelData(data) || !isScalarChannel(data)) {
+		if (data) throw new Error(`bounce needs a number to animate, not ${k.propertyPath}`);
+		return element;
+	}
+	const time = maxMediaTime({ a: ZERO_MEDIA_TIME, b: minMediaTime({ a: secs(k.time), b: element.duration }) });
+	const index = data.keys.findIndex((key) => key.time === time);
+	const from = data.keys[index];
+	const to = data.keys[index + 1];
+	// A key with no next key, or a segment whose value does not change, keeps its curve (as other easings do).
+	if (!from || !to || from.value === to.value) return element;
+	let animations = element.animations;
+	const times = [from.time];
+	for (const { at, share } of BOUNCE) {
+		const keyTime = Math.round(from.time + (to.time - from.time) * at) as MediaTime;
+		times.push(keyTime);
+		animations = upsertPathKeyframe({
+			animations, propertyPath: k.propertyPath, time: keyTime, value: from.value + (to.value - from.value) * share,
+			interpolation: "linear", channelLayout: target.channelLayout, coerceValue: target.coerceValue,
+		});
+	}
+	for (const [i, keyTime] of times.entries()) {
+		animations = setSegmentEasing({ animations, propertyPath: k.propertyPath, time: keyTime, curve: i % 2 === 0 ? FALL : RISE });
+	}
+	return { ...element, animations };
 }
 
 /**

@@ -44,12 +44,45 @@ describe("keyframe easing for agents", () => {
 	});
 
 	test("easings it does not know fail the op, and the names map to curves", () => {
-		const bad = run(scenes(), [add([{ path: "scale", time: 0, value: 0.6, easing: "bounce" }, { path: "scale", time: 1, value: 1 }])]);
+		const bad = run(scenes(), [add([{ path: "scale", time: 0, value: 0.6, easing: "wobble" }, { path: "scale", time: 1, value: 1 }])]);
 		expect(bad.results[0]).toMatchObject({ ok: false });
 		expect(String(bad.results[0].error)).toContain("invalid easing");
+		expect(() => agentEasingCurve("toString")).toThrow("invalid easing");
+		// A bounce is keyframes, not one curve: a transition cannot take it.
+		expect(() => agentEasingCurve("bounce")).toThrow("keyframes only");
 		expect(() => agentEasingCurve([1.5, 0, 0.5, 1])).toThrow("invalid easing");
 		expect(agentEasingCurve("linear")).toBeNull();
 		expect(agentEasingCurve("out-back")).toEqual([0.34, 1.56, 0.64, 1]);
 		expect(agentEasingCurve([0.2, -0.5, 0.8, 1.5])).toEqual([0.2, -0.5, 0.8, 1.5]);
+	});
+
+	test("bounce falls to the next value, bounces back three times lower each time, and settles there", () => {
+		// 1.1 s: the landings fall on 0.4, 0.8 and 1.0 s, the tops of the bounces on 0.6, 0.9 and 1.05 s.
+		const bounced = title(run(scenes(), [add([{ path: "scale", time: 0, value: 0.6, easing: "bounce" }, { path: "scale", time: 1.1, value: 1 }])]).scenes);
+		const at = (seconds: number) => Math.round(scaleAt(bounced, seconds) * 10000) / 10000;
+		// The tops are 75%, 94% and 98% of the way, as scale keeps them: in steps of 0.01.
+		expect([0, 0.4, 0.6, 0.8, 0.9, 1, 1.05, 1.1].map(at)).toEqual([0.6, 1, 0.9, 1, 0.98, 1, 0.99, 1]);
+		// Each arc is a parabola: halfway down the first fall it has covered a quarter of the way.
+		expect(at(0.2)).toBe(0.7);
+		// Halfway up the first bounce it has risen three quarters of its height.
+		expect(at(0.5)).toBe(0.925);
+		const samples = Array.from({ length: 111 }, (_, i) => scaleAt(bounced, i / 100));
+		expect(Math.max(...samples)).toBeLessThanOrEqual(1 + 1e-9);
+		// Six keys in between, on both axes of `scale`; they stay keys the person can edit.
+		const keyCount = (path: string) => {
+			const data = bounced.animations?.[path] as { keys?: unknown[] } | undefined;
+			return data?.keys?.length;
+		};
+		expect([keyCount("transform.scaleX"), keyCount("transform.scaleY")]).toEqual([8, 8]);
+	});
+
+	test("bounce on a last key, or towards the same value, adds nothing; on a key that is not a number it fails", () => {
+		const last = title(run(scenes(), [add([{ path: "scale", time: 0, value: 0.6 }, { path: "scale", time: 1, value: 1, easing: "bounce" }])]).scenes);
+		expect((last.animations?.["transform.scaleX"] as { keys: unknown[] }).keys).toHaveLength(2);
+		const flat = title(run(scenes(), [add([{ path: "scale", time: 0, value: 1, easing: "bounce" }, { path: "scale", time: 1, value: 1 }])]).scenes);
+		expect((flat.animations?.["transform.scaleX"] as { keys: unknown[] }).keys).toHaveLength(2);
+		const color = run(scenes(), [add([{ path: "color", time: 0, value: "#ff0000", easing: "bounce" }, { path: "color", time: 1, value: "#0000ff" }])]);
+		expect(color.results[0]).toMatchObject({ ok: false });
+		expect(String(color.results[0].error)).toContain("bounce needs a number");
 	});
 });

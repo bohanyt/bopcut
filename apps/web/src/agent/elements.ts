@@ -33,12 +33,13 @@ export type AgentAsset = {
 /** Time in seconds relative to the element; `interpolation` of the segment that starts at this key. */
 /**
  * The curve from a keyframe to the next one: a CSS-like name or `[x1, y1, x2, y2]` of a `cubic-bezier`
- * (x within 0..1; y may leave 0..1 for an overshoot, as `out-back` does).
+ * (x within 0..1; y may leave 0..1 for an overshoot, as `out-back` does). `bounce` (keyframes only) is no
+ * single curve: it adds keyframes between the two (see `bounceAgentKeyframe`).
  */
-export type AgentEasing = "linear" | "ease" | "ease-in" | "ease-out" | "ease-in-out" | "out-back" | [number, number, number, number];
+export type AgentEasing = "linear" | "ease" | "ease-in" | "ease-out" | "ease-in-out" | "out-back" | "bounce" | [number, number, number, number];
 export type AgentKeyframe = { path: string; time: number; value: number | string; interpolation?: "linear" | "hold" | "bezier"; easing?: AgentEasing };
 
-const EASINGS: Record<Exclude<AgentEasing, "linear" | readonly number[]>, [number, number, number, number]> = {
+const EASINGS: Record<Exclude<AgentEasing, "linear" | "bounce" | readonly number[]>, [number, number, number, number]> = {
 	ease: [0.25, 0.1, 0.25, 1],
 	"ease-in": [0.42, 0, 1, 1],
 	"ease-out": [0, 0, 0.58, 1],
@@ -49,12 +50,13 @@ const EASINGS: Record<Exclude<AgentEasing, "linear" | readonly number[]>, [numbe
 /** The cubic-bezier of an easing (null for linear); throws for one that is not valid. */
 export function agentEasingCurve(easing: unknown): [number, number, number, number] | null {
 	if (easing === undefined || easing === "linear") return null;
-	if (typeof easing === "string" && easing in EASINGS) return EASINGS[easing as keyof typeof EASINGS];
+	if (typeof easing === "string" && Object.hasOwn(EASINGS, easing)) return EASINGS[easing as keyof typeof EASINGS];
+	if (easing === "bounce") throw new Error("bounce works on keyframes only: use linear, ease, ease-in, ease-out, ease-in-out, out-back, or [x1, y1, x2, y2]");
 	if (Array.isArray(easing) && easing.length === 4 && easing.every((n) => typeof n === "number" && Number.isFinite(n)) &&
 		easing[0] >= 0 && easing[0] <= 1 && easing[2] >= 0 && easing[2] <= 1) {
 		return easing as [number, number, number, number];
 	}
-	throw new Error(`invalid easing ${JSON.stringify(easing)}: use linear, ease, ease-in, ease-out, ease-in-out, out-back, or [x1, y1, x2, y2] with x1 and x2 within 0..1`);
+	throw new Error(`invalid easing ${JSON.stringify(easing)}: use linear, ease, ease-in, ease-out, ease-in-out, out-back, bounce (keyframes only), or [x1, y1, x2, y2] with x1 and x2 within 0..1`);
 }
 export type AgentElement = {
 	agent_id?: string; name: string; start: number; duration: number; trimStart?: number;
