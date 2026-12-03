@@ -144,3 +144,65 @@ test("peeking at a summary never starts one, and finds one that is cached or bei
 	cache.clearSource({ sourceKey: "media:a" });
 	expect(cache.peekSourceSummary("media:a")).toBeUndefined();
 }, 1000);
+
+test("a local file's summary is streamed when it can be, and decoded whole when it cannot", async () => {
+	const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+	let decodes = 0;
+	class AudioContextStub {
+		sampleRate = 48_000;
+		async decodeAudioData() {
+			decodes++;
+			return { length: 256, numberOfChannels: 1, sampleRate: 48_000, copyFromChannel: (target: Float32Array) => target.fill(0.5) } as unknown as AudioBuffer;
+		}
+		async close() {}
+	}
+	Object.defineProperty(globalThis, "window", { configurable: true, value: { AudioContext: AudioContextStub } });
+	const streamed: string[] = [];
+	const cache = new WaveformCache({
+		streamPeaks: async (file) => {
+			const name = (file as File).name;
+			streamed.push(name);
+			if (name === "none.wav") return null;
+			if (name === "broken.wav") throw new Error("cannot demux");
+			return { sampleRate: 44_100, totalSamples: 300, amplitudes: new Float32Array([0.1, 0.2, 0.3]) };
+		},
+	});
+	try {
+		const summary = await cache.getSourceSummary({ sourceKey: "s", sourceFile: new File(["x"], "take.m4a") });
+		expect(summary).toMatchObject({ sourceKey: "s", sampleRate: 44_100, totalSamples: 300, bucketSize: 128 });
+		expect([...summary.amplitudes].map((value) => Math.round(value * 10) / 10)).toEqual([0.1, 0.2, 0.3]);
+		expect(decodes).toBe(0);
+		for (const name of ["none.wav", "broken.wav"]) {
+			const whole = await cache.getSourceSummary({ sourceKey: name, sourceFile: new File(["x"], name) });
+			expect(whole).toMatchObject({ sampleRate: 48_000, totalSamples: 256 });
+		}
+		expect(decodes).toBe(2);
+		expect(streamed).toEqual(["take.m4a", "none.wav", "broken.wav"]);
+	} finally {
+		if (original) Object.defineProperty(globalThis, "window", original);
+		else Reflect.deleteProperty(globalThis, "window");
+	}
+}, 2000);
+
+test("a stream cancelled by a project switch is not decoded whole afterwards", async () => {
+	const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+	let decodes = 0;
+	Object.defineProperty(globalThis, "window", { configurable: true, value: { AudioContext: class { async decodeAudioData() { decodes++; return { length: 0, numberOfChannels: 1, sampleRate: 48_000 }; } async close() {} } } });
+	const started = Promise.withResolvers<void>();
+	const cache = new WaveformCache({
+		streamPeaks: (_file, signal) => new Promise((_, reject) => {
+			started.resolve();
+			signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+		}),
+	});
+	try {
+		const pending = cache.getSourceSummary({ sourceKey: "s", sourceFile: new File(["x"], "take.m4a") }).catch((error: unknown) => error);
+		await started.promise;
+		cache.clearAll();
+		expect(await pending).toBeInstanceOf(DOMException);
+		expect(decodes).toBe(0);
+	} finally {
+		if (original) Object.defineProperty(globalThis, "window", original);
+		else Reflect.deleteProperty(globalThis, "window");
+	}
+}, 2000);
