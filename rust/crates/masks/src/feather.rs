@@ -180,7 +180,26 @@ impl MaskFeatherPipeline {
         Ok(output)
     }
 
+    /// Lets go of the textures kept for the next mask (after a failed frame, they may be invalid).
+    pub fn discard_temporary_textures(&self) {
+        self.sdf_pipeline.discard_temporary_textures();
+    }
+
     pub fn apply_mask_feather_with_encoder(
+        &self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        options: ApplyMaskFeatherOptions<'_>,
+    ) -> Result<wgpu::Texture, gpu::GpuError> {
+        let output_texture =
+            context.create_render_texture(options.width, options.height, "masks-feather-output")?;
+        self.apply_mask_feather_into(context, encoder, options, &output_texture)?;
+        Ok(output_texture)
+    }
+
+    /// Writes the feathered mask into `output_texture` (`width` x `height`), for a caller that keeps
+    /// its own textures from frame to frame.
+    pub fn apply_mask_feather_into(
         &self,
         context: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
@@ -190,11 +209,11 @@ impl MaskFeatherPipeline {
             height,
             feather,
         }: ApplyMaskFeatherOptions<'_>,
-    ) -> Result<wgpu::Texture, gpu::GpuError> {
+        output_texture: &wgpu::Texture,
+    ) -> Result<(), gpu::GpuError> {
         let sdf = self
             .sdf_pipeline
             .compute_signed_distance_field_with_encoder(context, encoder, mask, width, height)?;
-        let output_texture = context.create_render_texture(width, height, "masks-feather-output")?;
         let inside_view = sdf
             .inside_texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -280,6 +299,6 @@ impl MaskFeatherPipeline {
             render_pass.set_bind_group(2, &uniform_bind_group, &[]);
             render_pass.draw(0..6, 0..1);
         }
-        Ok(output_texture)
+        Ok(())
     }
 }

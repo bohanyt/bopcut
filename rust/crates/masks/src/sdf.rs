@@ -1,3 +1,5 @@
+use std::sync::{Mutex, PoisonError};
+
 use bytemuck::{Pod, Zeroable};
 use gpu::{FULLSCREEN_SHADER_SOURCE, GpuContext};
 use wgpu::util::DeviceExt;
@@ -15,6 +17,18 @@ pub struct SdfPipeline {
     uniform_bind_group_layout: wgpu::BindGroupLayout,
     init_pipeline: wgpu::RenderPipeline,
     step_pipeline: wgpu::RenderPipeline,
+    scratch: Mutex<Option<JfaScratch>>,
+}
+
+/// The textures the two jump floods write (a ping and a pong for the inside field, the same for the
+/// outside field), kept for the next field of the same size. A frame with many feathered masks used
+/// to make four new full-size textures for each mask, and they stayed in memory until the page's
+/// garbage collector ran. Commands run in the order they are recorded, so a later field writes them
+/// only after the passes reading the earlier one.
+struct JfaScratch {
+    width: u32,
+    height: u32,
+    textures: [wgpu::Texture; 4],
 }
 
 #[repr(C)]
@@ -114,9 +128,12 @@ impl SdfPipeline {
             uniform_bind_group_layout,
             init_pipeline,
             step_pipeline,
+            scratch: Mutex::new(None),
         }
     }
 
+    /// The nearest seed inside and outside the mask for each pixel. The textures are this pipeline's
+    /// own and are written again by its next field: read them before computing another one.
     pub fn compute_signed_distance_field(
         &self,
         context: &GpuContext,
@@ -149,29 +166,77 @@ impl SdfPipeline {
         width: u32,
         height: u32,
     ) -> Result<SignedDistanceFieldTextures, gpu::GpuError> {
+        let [inside_ping, inside_pong, outside_ping, outside_pong] =
+            self.scratch_textures(context, width, height)?;
         Ok(SignedDistanceFieldTextures {
-            inside_texture: self.run_jfa(context, encoder, source_texture, width, height, false)?,
-            outside_texture: self.run_jfa(context, encoder, source_texture, width, height, true)?,
+            inside_texture: self.run_jfa(
+                context,
+                encoder,
+                source_texture,
+                [&inside_ping, &inside_pong],
+                width,
+                height,
+                false,
+            ),
+            outside_texture: self.run_jfa(
+                context,
+                encoder,
+                source_texture,
+                [&outside_ping, &outside_pong],
+                width,
+                height,
+                true,
+            ),
         })
     }
 
+    pub fn discard_temporary_textures(&self) {
+        *self.scratch.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    fn scratch_textures(
+        &self,
+        context: &GpuContext,
+        width: u32,
+        height: u32,
+    ) -> Result<[wgpu::Texture; 4], gpu::GpuError> {
+        let mut scratch = self.scratch.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(kept) = scratch
+            .as_ref()
+            .filter(|kept| kept.width == width && kept.height == height)
+        {
+            return Ok(kept.textures.clone());
+        }
+        let textures = [
+            context.create_render_texture(width, height, "gpu-jfa-inside-ping-texture")?,
+            context.create_render_texture(width, height, "gpu-jfa-inside-pong-texture")?,
+            context.create_render_texture(width, height, "gpu-jfa-outside-ping-texture")?,
+            context.create_render_texture(width, height, "gpu-jfa-outside-pong-texture")?,
+        ];
+        *scratch = Some(JfaScratch {
+            width,
+            height,
+            textures: textures.clone(),
+        });
+        Ok(textures)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn run_jfa(
         &self,
         context: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         source_texture: &wgpu::Texture,
+        [ping_texture, pong_texture]: [&wgpu::Texture; 2],
         width: u32,
         height: u32,
         is_inverted: bool,
-    ) -> Result<wgpu::Texture, gpu::GpuError> {
-        let ping_texture = context.create_render_texture(width, height, "gpu-jfa-ping-texture")?;
-        let pong_texture = context.create_render_texture(width, height, "gpu-jfa-pong-texture")?;
-
+    ) -> wgpu::Texture {
         self.run_pass(
             context,
             encoder,
             source_texture,
-            &ping_texture,
+            ping_texture,
             &self.init_pipeline,
             bytemuck::bytes_of(&JfaInitUniformBuffer {
                 resolution: [width as f32, height as f32],
@@ -185,14 +250,14 @@ impl SdfPipeline {
         for step_index in (0..steps).rev() {
             let step_size = 2u32.pow(step_index).max(1);
             let input_texture = if source_is_ping {
-                &ping_texture
+                ping_texture
             } else {
-                &pong_texture
+                pong_texture
             };
             let output_texture = if source_is_ping {
-                &pong_texture
+                pong_texture
             } else {
-                &ping_texture
+                ping_texture
             };
             self.run_pass(
                 context,
@@ -209,11 +274,11 @@ impl SdfPipeline {
             source_is_ping = !source_is_ping;
         }
 
-        Ok(if source_is_ping {
-            ping_texture
+        if source_is_ping {
+            ping_texture.clone()
         } else {
-            pong_texture
-        })
+            pong_texture.clone()
+        }
     }
 
     fn run_pass(
