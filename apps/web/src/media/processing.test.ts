@@ -138,7 +138,8 @@ test.each(["application/octet-stream", "video/mp4"])("corrupt video with type %s
 		try {
 			expect(asset).toBeNull();
 			expect(create).not.toHaveBeenCalled();
-			expect(dispose).toHaveBeenCalledTimes(1);
+			// The video probe's input, and the one that checks for a file with only sound.
+			expect(dispose).toHaveBeenCalledTimes(2);
 		} finally {
 			if (asset) releaseMediaAssetUrls(asset);
 		}
@@ -246,7 +247,7 @@ test.each(["unsupported", "empty decode"] as const)("valid container with %s pic
 	}
 });
 
-test("an audio-only MP4 cannot be imported as video", async () => {
+test("an audio-only MP4 or WebM, which the system calls video, is imported as audio", async () => {
 	const output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
 	const audio = new EncodedAudioPacketSource("aac");
 	output.addAudioTrack(audio);
@@ -257,16 +258,35 @@ test("an audio-only MP4 cannot be imported as video", async () => {
 	await output.finalize();
 	if (!output.target.buffer) throw new Error("Missing audio test data");
 	const file = new File([output.target.buffer], "audio-only.mp4", { type: "video/mp4" });
+	// The audio element that reads the length.
+	const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+	const element = {
+		duration: 2.5,
+		onloadedmetadata: null as (() => void) | null,
+		onerror: null as (() => void) | null,
+		removeAttribute: () => {},
+		load() {
+			queueMicrotask(() => this.onloadedmetadata?.());
+		},
+		set src(_value: string) {},
+	};
+	Object.defineProperty(globalThis, "document", { value: { createElement: () => element }, configurable: true, writable: true });
 	const allow = allowStorage();
+	const error = spyOn(toast, "error").mockImplementation(() => "");
 	const reasons: string[] = [];
 	try {
 		const asset = await processMediaFile({ file, signal: new AbortController().signal, onFailure: (reason) => reasons.push(reason) });
 		if (asset) releaseMediaAssetUrls(asset);
-		expect(asset).toBeNull();
-		// The caller (an agent's bundle or draft) learns why.
-		expect(reasons).toEqual(["No video track found in the file"]);
+		// Not a video without a picture: the sound, as audio.
+		expect(asset).toMatchObject({ name: "audio-only.mp4", type: "audio", duration: 2.5 });
+		expect(asset?.width).toBeUndefined();
+		expect(reasons).toEqual([]);
+		expect(error).not.toHaveBeenCalled();
 	} finally {
 		allow.mockRestore();
+		error.mockRestore();
+		if (original) Object.defineProperty(globalThis, "document", original);
+		else Reflect.deleteProperty(globalThis, "document");
 	}
 });
 
