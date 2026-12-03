@@ -292,6 +292,7 @@ impl Compositor {
     pub fn discard_temporary_textures(&mut self) {
         self.texture_pool = TexturePool::default();
         self.masks.discard_temporary_textures();
+        self.effects.discard_temporary_textures();
     }
 
     /// Composites all frame items into a texture and returns it.
@@ -508,7 +509,10 @@ impl Compositor {
         let mut current = self.copy_texture(context, encoder, source, width, height)?;
         for group in effect_pass_groups {
             let passes = map_effect_passes(group);
-            current = self.effects.apply_with_encoder(
+            let output = self
+                .texture_pool
+                .acquire(context, width, height, "effects-output")?;
+            self.effects.apply_into(
                 context,
                 encoder,
                 ApplyEffectsOptions {
@@ -517,7 +521,9 @@ impl Compositor {
                     height,
                     passes: &passes,
                 },
+                &output,
             )?;
+            current = output;
         }
         Ok(current)
     }
