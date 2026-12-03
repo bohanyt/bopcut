@@ -32,7 +32,7 @@ export function useTimelinePlayhead({
 		getProjectSession: () => editor.project.getSession(),
 		getSceneId: () => editor.scenes.getActiveSceneOrNull()?.id,
 		getCurrentTime: () => editor.playback.getCurrentTime(),
-		getActiveProjectFps: () => editor.project.getActive()?.settings.fps ?? null,
+		getActiveProjectFps: () => editor.project.getActiveOrNull()?.settings.fps ?? null,
 		isShiftHeld: () => isShiftHeldRef.current,
 		isSnappingEnabled: () => useTimelineStore.getState().snappingEnabled,
 		getIsPlaying: () => editor.playback.getIsPlaying(),
