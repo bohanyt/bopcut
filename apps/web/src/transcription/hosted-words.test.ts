@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { parseHostedWords, parseSilences, refineWordEdges, takeLineCodes, takeScriptPrompt } from "./hosted-words";
-import { handleWords, hostedWordsConfig, requestHostedWords } from "./hosted-words-server";
+import { ffmpegSpeechEncoder, handleWords, hostedWordsConfig, requestHostedWords } from "./hosted-words-server";
 
 const SCRIPT = ["# Part 1", "A01. GTA 6 finally has a date.", "A02. Mutahar said it first.", "A03. Rockstar stayed quiet.", "A04. Then the trailer dropped."].join("\n");
 
@@ -162,5 +162,26 @@ describe("the speech-to-text service on the server", () => {
 			expect((await handleWords(post({ projectId: "p1", mediaId: "nope" }), { workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" } })).status).toBe(404);
 			expect((await handleWords(post({ projectId: "../x", mediaId: "take1" }), { workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" } })).status).toBe(400);
 		});
+	});
+});
+
+describe("encoding a recording for the service", () => {
+	const ffmpeg = Bun.which("ffmpeg");
+	test.skipIf(!ffmpeg)("a recording past the upload size is refused before its sound is read, and leaves no file", async () => {
+		const dir = await mkdtemp(path.join(os.tmpdir(), "words-encode-"));
+		try {
+			const take = path.join(dir, "take.wav");
+			const made = Bun.spawnSync([ffmpeg!, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=20", "-ac", "1", "-ar", "16000", take]);
+			expect(made.exitCode).toBe(0);
+			const env = { BOPENCUT_FFMPEG: ffmpeg! };
+			const before = (await readdir(os.tmpdir())).filter((name) => name.startsWith("bopcut-words-")).length;
+			// 20 s at 48 kbit/s is about 120 KB.
+			await expect(ffmpegSpeechEncoder(env, { maxBytes: 20_000 })(take, AbortSignal.timeout(30_000))).rejects.toThrow("too long");
+			const { audio } = await ffmpegSpeechEncoder(env)(take, AbortSignal.timeout(30_000));
+			expect(audio.byteLength).toBeGreaterThan(20_000);
+			expect((await readdir(os.tmpdir())).filter((name) => name.startsWith("bopcut-words-")).length).toBe(before);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 });
