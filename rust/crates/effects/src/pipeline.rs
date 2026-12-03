@@ -10,6 +10,8 @@ use crate::{EffectPass, UniformValue};
 
 const GAUSSIAN_BLUR_SHADER_ID: &str = "gaussian-blur";
 const GAUSSIAN_BLUR_SHADER_SOURCE: &str = include_str!("shaders/gaussian_blur.wgsl");
+const COLOR_ADJUST_SHADER_ID: &str = "color-adjust";
+const COLOR_ADJUST_SHADER_SOURCE: &str = include_str!("shaders/color_adjust.wgsl");
 const ALPHA_SHADER_SOURCE: &str = include_str!("shaders/alpha.wgsl");
 const DOWNSAMPLE_SHADER_SOURCE: &str = include_str!("shaders/downsample.wgsl");
 
@@ -82,6 +84,7 @@ struct EffectUniformBuffer {
     resolution: [f32; 2],
     direction: [f32; 2],
     scalars: [f32; 4],
+    extra: [f32; 4],
 }
 
 #[repr(C)]
@@ -189,8 +192,22 @@ impl EffectPipeline {
             &downsample_shader_module,
             "downsample_premultiply_main",
         );
-        let pipelines =
-            HashMap::from([(GAUSSIAN_BLUR_SHADER_ID.to_string(), gaussian_blur_pipeline)]);
+        let color_adjust_shader_module =
+            context
+                .device()
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("effects-color-adjust-shader"),
+                    source: wgpu::ShaderSource::Wgsl(COLOR_ADJUST_SHADER_SOURCE.into()),
+                });
+        let color_adjust_pipeline = effect_pipeline(
+            "effects-color-adjust-pipeline",
+            &color_adjust_shader_module,
+            "fragment_main",
+        );
+        let pipelines = HashMap::from([
+            (GAUSSIAN_BLUR_SHADER_ID.to_string(), gaussian_blur_pipeline),
+            (COLOR_ADJUST_SHADER_ID.to_string(), color_adjust_pipeline),
+        ]);
 
         let alpha_shader_module =
             context
@@ -559,25 +576,67 @@ fn pack_effect_uniforms(
     height: u32,
 ) -> Result<EffectUniformBuffer, EffectsError> {
     let shader = pass.shader.as_str();
-    let sigma = read_number_uniform(pass, "u_sigma")?;
-    let step = read_number_uniform(pass, "u_step")?;
-    let direction = read_vec2_uniform(pass, "u_direction")?;
+    let mut uniforms = EffectUniformBuffer {
+        resolution: [width as f32, height as f32],
+        direction: [0.0, 0.0],
+        scalars: [0.0; 4],
+        extra: [0.0; 4],
+    };
+    let unsupported = |uniform: &String| EffectsError::UnsupportedUniform {
+        shader: shader.to_string(),
+        uniform: uniform.clone(),
+    };
 
-    for uniform in pass.uniforms.keys() {
-        if uniform == "u_sigma" || uniform == "u_step" || uniform == "u_direction" {
-            continue;
+    if shader == GAUSSIAN_BLUR_SHADER_ID {
+        let sigma = read_number_uniform(pass, "u_sigma")?;
+        let step = read_number_uniform(pass, "u_step")?;
+        let direction = read_vec2_uniform(pass, "u_direction")?;
+        if let Some(uniform) = pass
+            .uniforms
+            .keys()
+            .find(|uniform| !["u_sigma", "u_step", "u_direction"].contains(&uniform.as_str()))
+        {
+            return Err(unsupported(uniform));
         }
-        return Err(EffectsError::UnsupportedUniform {
-            shader: shader.to_string(),
-            uniform: uniform.clone(),
-        });
+        uniforms.direction = direction;
+        uniforms.scalars = [sigma, step, 0.0, 0.0];
+        return Ok(uniforms);
     }
 
-    Ok(EffectUniformBuffer {
-        resolution: [width as f32, height as f32],
-        direction,
-        scalars: [sigma, step, 0.0, 0.0],
-    })
+    let names = number_uniforms(shader).ok_or_else(|| EffectsError::UnknownEffectShader {
+        shader: shader.to_string(),
+    })?;
+    if let Some(uniform) = pass
+        .uniforms
+        .keys()
+        .find(|uniform| !names.contains(&uniform.as_str()))
+    {
+        return Err(unsupported(uniform));
+    }
+    for (slot, name) in names.iter().enumerate() {
+        let value = read_number_uniform(pass, name)?;
+        if slot < 4 {
+            uniforms.scalars[slot] = value;
+        } else {
+            uniforms.extra[slot - 4] = value;
+        }
+    }
+    Ok(uniforms)
+}
+
+/// The number uniforms of a shader other than the blur, in the order its `scalars` and then its
+/// `extra` hold them (at most 8).
+fn number_uniforms(shader: &str) -> Option<&'static [&'static str]> {
+    match shader {
+        COLOR_ADJUST_SHADER_ID => Some(&[
+            "u_brightness",
+            "u_contrast",
+            "u_saturation",
+            "u_temperature",
+            "u_tint",
+        ]),
+        _ => None,
+    }
 }
 
 fn read_number_uniform(pass: &EffectPass, uniform: &str) -> Result<f32, EffectsError> {
@@ -669,6 +728,42 @@ mod tests {
         let mut other = blur(40.0, 4.0, [1.0, 0.0]);
         other.shader = "other".to_string();
         assert_eq!(blur_downsample(&[other]), None);
+    }
+
+    #[test]
+    fn a_color_adjustment_fills_its_slots_in_order() {
+        let pass = EffectPass {
+            shader: COLOR_ADJUST_SHADER_ID.to_string(),
+            uniforms: HashMap::from(
+                [
+                    ("u_brightness", 0.1),
+                    ("u_contrast", 0.2),
+                    ("u_saturation", 0.3),
+                    ("u_temperature", 0.4),
+                    ("u_tint", 0.5),
+                ]
+                .map(|(name, value)| (name.to_string(), UniformValue::Number(value))),
+            ),
+        };
+        let uniforms = pack_effect_uniforms(&pass, 1920, 1080).unwrap();
+        assert_eq!(uniforms.scalars, [0.1, 0.2, 0.3, 0.4]);
+        assert_eq!(uniforms.extra, [0.5, 0.0, 0.0, 0.0]);
+        assert_eq!(blur_downsample(&[pass.clone()]), None);
+
+        let mut missing = pass.clone();
+        missing.uniforms.remove("u_tint");
+        assert!(matches!(
+            pack_effect_uniforms(&missing, 1920, 1080),
+            Err(EffectsError::MissingUniform { .. })
+        ));
+        let mut extra = pass;
+        extra
+            .uniforms
+            .insert("u_hue".to_string(), UniformValue::Number(0.0));
+        assert!(matches!(
+            pack_effect_uniforms(&extra, 1920, 1080),
+            Err(EffectsError::UnsupportedUniform { .. })
+        ));
     }
 
     #[test]
