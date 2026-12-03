@@ -735,6 +735,25 @@ describe("navigation and thumbnails", () => {
 			expect(disk.writes).toEqual([]);
 		});
 
+		test("closing with the playhead past the start finishes: the open preview's seek listener does not stop it", async () => {
+			const { editor, leave } = await open(withText("a", 5));
+			// The preview reads the last frame's time on every seek; the close moves the playhead back to 0.
+			const lastFrameTimes: unknown[] = [];
+			const stopListening = editor.playback.onSeek(() => lastFrameTimes.push(editor.timeline.getLastFrameTime()));
+			try {
+				expect(editor.playback.getCurrentTime()).toBe(seconds(5));
+				expect(editor.media.getAssets().length + editor.scenes.getScenes().length).toBeGreaterThan(0);
+				editor.project.closeProject();
+				expect(editor.project.getActiveOrNull()).toBeNull();
+				expect(lastFrameTimes.length).toBeGreaterThan(0);
+				expect(editor.media.getAssets()).toEqual([]);
+				expect(editor.scenes.getScenes()).toEqual([]);
+			} finally {
+				stopListening();
+				leave();
+			}
+		});
+
 		test("is written at once when the page is hidden, and only if it moved", async () => {
 			const { editor, leave, saved } = await open(withText("a", 2));
 			hide(true);

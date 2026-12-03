@@ -33,7 +33,7 @@ export function NotesList() {
 	const resolvedCount = useMemo(() => bookmarks.filter((bookmark) => bookmark.note?.trim() && bookmark.resolved).length, [bookmarks]);
 
 	const jump = (bookmark: Bookmark) => {
-		const fps = editor.project.getActive()?.settings.fps ?? DEFAULT_FPS;
+		const fps = editor.project.getActiveOrNull()?.settings.fps ?? DEFAULT_FPS;
 		editor.playback.seek({ time: snapSeekMediaTime({ time: bookmark.time, duration: editor.timeline.getTotalDuration(), fps }) });
 		// A note far along the timeline comes into view.
 		editor.playback.revealPlayhead();
