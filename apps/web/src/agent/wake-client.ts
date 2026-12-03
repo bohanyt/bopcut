@@ -2,6 +2,8 @@
 // requests). With the server's wake stream open, it reads when woken, on focus, and every 15 s as a
 // safety net (its reads also keep a render job it owns alive). Without the stream, or while it has
 // work in flight or is not ready, it reads every 2 s as before.
+import { forwardTabStreamEvents, newStreamTab, tabStreamClosed, tabStreamOpened } from "./tab-stream";
+
 export type WakeKind = "draft" | "frames" | "changes" | "export";
 
 /** Reads while the stream is down or work is in flight. */
@@ -36,6 +38,8 @@ export type WakeOptions = {
 	/** Whether the project's live-sync stream is open now (it may have opened before this started). */
 	syncOpen?: (projectId: string) => boolean;
 	now?: () => number;
+	/** The id the server knows this tab's stream by (other features' events ride on it: tab-stream.ts). */
+	streamTab?: string;
 	EventSourceImpl?: (new (url: string) => EventSourceLike) | null;
 	setTimer?: (fn: () => void, ms: number) => unknown;
 	clearTimer?: (timer: unknown) => void;
@@ -49,7 +53,7 @@ const OPEN = 1;
 /** Starts reading for agent work; returns the stop. */
 export function startAgentWake(options: WakeOptions): () => void {
 	const {
-		read, projectId, onProjectChange, busy, syncOpen, onTabs, now = Date.now,
+		read, projectId, onProjectChange, busy, syncOpen, onTabs, now = Date.now, streamTab = newStreamTab(),
 		EventSourceImpl = typeof EventSource === "undefined" ? null : EventSource,
 		setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
 		target = typeof window === "undefined" ? undefined : window,
@@ -67,6 +71,12 @@ export function startAgentWake(options: WakeOptions): () => void {
 	let stopped = false;
 	let lastRead = -Infinity;
 
+	/** Closes the own stream; what rode on it hears that it is gone. */
+	const closeSource = () => {
+		if (source && sourceProject) tabStreamClosed({ projectId: sourceProject, tab: streamTab });
+		source?.close();
+		source = null;
+	};
 	const viaSync = () => syncProject !== null && syncProject === projectId();
 	const connected = () => viaSync() || (source !== null && source.readyState === OPEN);
 	const readNow = (kinds: WakeKind[] = KINDS) => {
@@ -111,19 +121,26 @@ export function startAgentWake(options: WakeOptions): () => void {
 				if (grace) clearTimer(grace.timer);
 				grace = { id: want, timer: setTimer(() => { unsynced.add(want); grace = null; connect(); }, SYNC_GRACE_MS) };
 			}
-			source?.close();
-			source = null;
+			closeSource();
 			sourceProject = null;
 			return;
 		}
-		source?.close();
-		source = null;
+		closeSource();
 		sourceProject = want;
 		if (!want || !EventSourceImpl) return;
-		const next = new EventSourceImpl(`/api/agent/wake?projectId=${encodeURIComponent(want)}`);
+		const next = new EventSourceImpl(`/api/agent/wake?projectId=${encodeURIComponent(want)}&tab=${streamTab}`);
 		source = next;
+		const stream = { projectId: want, tab: streamTab };
 		// Anything written while the stream was down is read once it is up.
-		next.onopen = () => readNow();
+		next.onopen = () => {
+			readNow();
+			if (source === next) tabStreamOpened(stream);
+		};
+		// It reconnects on its own; until then nothing rides on it.
+		next.onerror = () => {
+			if (source === next && next.readyState !== OPEN) tabStreamClosed(stream);
+		};
+		forwardTabStreamEvents(next, want);
 		next.addEventListener("wake", (event) => {
 			try {
 				wakeFor((JSON.parse(String(event.data)) as { kind?: unknown })?.kind);
@@ -191,7 +208,6 @@ export function startAgentWake(options: WakeOptions): () => void {
 		target?.removeEventListener("bopcut:wake", onSyncWake);
 		target?.removeEventListener("bopcut:tabs", onSyncTabs);
 		doc?.removeEventListener("visibilitychange", onVisible);
-		source?.close();
-		source = null;
+		closeSource();
 	};
 }

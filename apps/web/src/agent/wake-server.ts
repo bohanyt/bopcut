@@ -20,9 +20,15 @@ const REQUEST_FILES: Record<string, WakeKind> = {
 const SETTLE_MS = 60;
 const PING_MS = 15_000;
 
-type Tab = { projectId: string; wake(kind: WakeKind): void; tabs?(count: number): void };
+/**
+ * A tab's open stream. With `id` and `send`, other features send the tab named events on it (see
+ * `tabChannel`), so the tab needs no second stream.
+ */
+type Tab = { projectId: string; wake(kind: WakeKind): void; tabs?(count: number): void; id?: string; send?(event: string, data: unknown): void };
 type WakeState = {
 	tabs: Set<Tab>;
+	/** What runs when a tab's stream goes away, for what rides on it (see `tabChannel`). */
+	closing?: Map<Tab, Set<() => void>>;
 	watcher: FSWatcher | null;
 	watched: string | null;
 	pending: Set<WakeKind>;
@@ -47,11 +53,58 @@ export function addWakeTab(workspace: string, tab: Tab): () => void {
 	startWatching(workspace);
 	announceTabs(tab.projectId);
 	return () => {
-		state.tabs.delete(tab);
+		if (!state.tabs.delete(tab)) return;
+		const closing = state.closing?.get(tab);
+		state.closing?.delete(tab);
+		for (const listener of closing ?? []) listener();
 		announceTabs(tab.projectId);
 		if (!state.tabs.size) stopWatching();
 	};
 }
+
+/** The stream id a tab passes (`tab=`): letters, digits, `_` and `-`. */
+export const STREAM_TAB = /^[\w-]{1,64}$/;
+
+/** Sends one tab named events on the stream it already holds, and says when that stream goes away. */
+export type TabChannel = {
+	send(event: string, data: unknown): void;
+	/** Runs `listener` once the stream is gone (at once if it already is); returns the removal. */
+	onClose(listener: () => void): () => void;
+};
+
+/**
+ * The open stream (wake or live sync) of the tab that knows it as `id`, for `projectId`, or null when
+ * that tab holds none. One long-lived connection per tab: a feature that pushes to the tab sends on it.
+ */
+export function tabChannel(id: string, projectId: string): TabChannel | null {
+	let found: Tab | undefined;
+	// The newest: a stream that reconnects can be known again before the old one's end is seen.
+	for (const tab of state.tabs) if (tab.id === id && tab.projectId === projectId && tab.send) found = tab;
+	if (!found) return null;
+	const tab = found;
+	return {
+		send: (event, data) => {
+			if (state.tabs.has(tab)) tab.send?.(event, data);
+		},
+		onClose: (listener) => {
+			if (!state.tabs.has(tab)) {
+				listener();
+				return () => {};
+			}
+			const closing = (state.closing ??= new Map());
+			let listeners = closing.get(tab);
+			if (!listeners) closing.set(tab, (listeners = new Set()));
+			const once = () => listener();
+			listeners.add(once);
+			return () => {
+				listeners.delete(once);
+			};
+		},
+	};
+}
+
+/** One named event as a stream sends it. */
+export const streamEvent = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
 /** Tells every tab of the project how many tabs have it open (itself included): who else has it open. */
 function announceTabs(projectId: string) {
@@ -103,8 +156,11 @@ function stopWatching() {
 /** `GET /api/agent/wake?projectId=…`: the event stream of one editor tab. */
 export function handleWake(req: Request, workspace: string, { pingMs = PING_MS }: { pingMs?: number } = {}): Response {
 	if (isForeignOrigin(req) || req.headers.get("sec-fetch-site") === "cross-site") return Response.json(null, { status: 403 });
-	const projectId = new URL(req.url).searchParams.get("projectId") ?? "";
+	const params = new URL(req.url).searchParams;
+	const projectId = params.get("projectId") ?? "";
 	if (!/^[\w-]{1,128}$/.test(projectId)) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
+	const tabId = params.get("tab") ?? undefined;
+	if (tabId !== undefined && !STREAM_TAB.test(tabId)) return Response.json({ error: "Pass a valid tab" }, { status: 400 });
 	const encoder = new TextEncoder();
 	let remove: (() => void) | undefined;
 	let ping: ReturnType<typeof setInterval> | undefined;
@@ -130,8 +186,10 @@ export function handleWake(req: Request, workspace: string, { pingMs = PING_MS }
 			output = controller;
 			remove = addWakeTab(workspace, {
 				projectId,
-				wake: (kind) => send(`event: wake\ndata: ${JSON.stringify({ kind })}\n\n`),
-				tabs: (count) => send(`event: tabs\ndata: ${JSON.stringify({ count })}\n\n`),
+				id: tabId,
+				wake: (kind) => send(streamEvent("wake", { kind })),
+				tabs: (count) => send(streamEvent("tabs", { count })),
+				send: (event, data) => send(streamEvent(event, data)),
 			});
 			// A dropped stream comes back on its own after a few seconds.
 			send("retry: 3000\n\n");
@@ -153,4 +211,5 @@ export function resetWake(): void {
 	state.timer = null;
 	state.pending.clear();
 	state.tabs.clear();
+	state.closing?.clear();
 }

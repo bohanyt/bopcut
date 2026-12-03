@@ -3,8 +3,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { isProjectOpen } from "./render-server";
+import { currentTabStream, onTabStream, onTabStreamMessage, type TabStream } from "./tab-stream";
 import { POLL_MS, SAFETY_MS, startAgentWake, SYNC_GRACE_MS, type WakeKind } from "./wake-client";
-import { handleWake, hasWakeStream, resetWake, wakeTabs, workspaceFileChanged } from "./wake-server";
+import { handleWake, hasWakeStream, resetWake, tabChannel, wakeTabs, workspaceFileChanged } from "./wake-server";
 
 afterEach(() => resetWake());
 
@@ -131,8 +132,66 @@ describe("the server's wake stream", () => {
 	test("refuses another site and a bad project id", () => {
 		expect(handleWake(new Request("http://127.0.0.1:3000/api/agent/wake?projectId=p1", { headers: { "sec-fetch-site": "cross-site" } }), UNWATCHED).status).toBe(403);
 		expect(handleWake(new Request("http://127.0.0.1:3000/api/agent/wake?projectId=../x"), UNWATCHED).status).toBe(400);
+		expect(handleWake(new Request("http://127.0.0.1:3000/api/agent/wake?projectId=p1&tab=../x"), UNWATCHED).status).toBe(400);
+	});
+
+	test("other features send a tab events on the stream it holds, and hear when that stream goes", async () => {
+		const controller = new AbortController();
+		const { text, close } = readAll(handleWake(new Request("http://127.0.0.1:3000/api/agent/wake?projectId=p1&tab=t1", { signal: controller.signal }), UNWATCHED), controller);
+		expect(await until(() => hasWakeStream("p1"))).toBe(true);
+		// Found by the tab's id and project only.
+		expect(tabChannel("t1", "p2")).toBeNull();
+		expect(tabChannel("t2", "p1")).toBeNull();
+		const channel = tabChannel("t1", "p1")!;
+		channel.send("proxies", { id: "s1", update: { state: "empty" } });
+		expect(await until(() => text().includes("event: proxies"))).toBe(true);
+		expect(text()).toContain('event: proxies\ndata: {"id":"s1","update":{"state":"empty"}}\n\n');
+		const closed: string[] = [];
+		channel.onClose(() => closed.push("a"));
+		const off = channel.onClose(() => closed.push("b"));
+		off();
+		await close();
+		expect(closed).toEqual(["a"]);
+		// Gone already: told at once, and nothing more is sent.
+		channel.onClose(() => closed.push("late"));
+		expect(closed).toEqual(["a", "late"]);
+		expect(tabChannel("t1", "p1")).toBeNull();
+	});
+
+	test("a tab's live-sync stream carries other features' events too", async () => {
+		const { handleSync } = await import("@/sync/sync-route");
+		const controller = new AbortController();
+		const { text, close } = readAll(await handleSync(new Request("http://127.0.0.1:3000/api/sync/p9/events?after=0&tab=t9", { signal: controller.signal }), ["p9", "events"], UNWATCHED), controller);
+		expect(await until(() => tabChannel("t9", "p9") !== null)).toBe(true);
+		const closed: boolean[] = [];
+		tabChannel("t9", "p9")!.onClose(() => closed.push(true));
+		tabChannel("t9", "p9")!.send("proxies", { id: "s9" });
+		expect(await until(() => text().includes('event: proxies\ndata: {"id":"s9"}'))).toBe(true);
+		await close();
+		expect(closed).toEqual([true]);
 	});
 });
+
+/** Reads a stream's text as it comes; `close` aborts its request and waits for the end. */
+function readAll(response: Response, controller: AbortController) {
+	const reader = response.body!.getReader();
+	const decoder = new TextDecoder();
+	let text = "";
+	const reading = (async () => {
+		for (;;) {
+			const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
+			if (done) return;
+			text += decoder.decode(value);
+		}
+	})();
+	return {
+		text: () => text,
+		close: async () => {
+			controller.abort();
+			await reading;
+		},
+	};
+}
 
 /** A stand-in EventSource the test opens, wakes and breaks by hand. */
 class FakeSource {
@@ -157,6 +216,7 @@ class FakeSource {
 	fail() { this.readyState = 0; this.onerror?.(new Event("error")); }
 	wake(kind: string) { for (const listener of this.listenersByType.get("wake") ?? []) listener(new MessageEvent("wake", { data: JSON.stringify({ kind }) })); }
 	tab(count: number) { for (const listener of this.listenersByType.get("tabs") ?? []) listener(new MessageEvent("tabs", { data: JSON.stringify({ count }) })); }
+	emit(type: string, data: string) { for (const listener of this.listenersByType.get(type) ?? []) listener(new MessageEvent(type, { data })); }
 }
 
 function harness({ busy = (): boolean => false, liveSync = "off", onTabs }: { busy?: () => boolean; liveSync?: "off" | "unknown"; onTabs?: (count: number) => void } = {}) {
@@ -175,6 +235,7 @@ function harness({ busy = (): boolean => false, liveSync = "off", onTabs }: { bu
 		busy,
 		onTabs,
 		now: () => clock,
+		streamTab: "t1",
 		EventSourceImpl: FakeSource as never,
 		setTimer: (fn, ms) => { const timer = { fn, ms }; timers.push(timer); return timer; },
 		clearTimer: (timer) => { const at = timers.indexOf(timer as never); if (at >= 0) timers.splice(at, 1); },
@@ -206,7 +267,7 @@ const ALL: WakeKind[] = ["draft", "frames", "changes", "export"];
 describe("when the editor reads for agent work", () => {
 	test("every 2 s until the stream is up, then only when woken and every 15 s", () => {
 		const h = harness();
-		expect(FakeSource.last!.url).toBe("/api/agent/wake?projectId=p1");
+		expect(FakeSource.last!.url).toBe("/api/agent/wake?projectId=p1&tab=t1");
 		expect(h.pass(6000)).toBe(3);
 		h.reads.length = 0;
 		// Up: anything written meanwhile is read once, then only the safety read.
@@ -245,7 +306,7 @@ describe("when the editor reads for agent work", () => {
 		expect(FakeSource.opened).toHaveLength(1);
 		h.setProject("p2");
 		expect(first.closed).toBe(true);
-		expect(FakeSource.last!.url).toBe("/api/agent/wake?projectId=p2");
+		expect(FakeSource.last!.url).toBe("/api/agent/wake?projectId=p2&tab=t1");
 		h.setProject(null);
 		expect(FakeSource.last!.closed).toBe(true);
 		h.reads.length = 0;
@@ -286,7 +347,7 @@ describe("when the editor reads for agent work", () => {
 		expect(h.pass(2000)).toBe(1);
 		// No live sync came: after the grace, its own stream.
 		h.timers.find((timer) => timer.ms === SYNC_GRACE_MS)!.fn();
-		expect(FakeSource.last!.url).toBe("/api/agent/wake?projectId=p1");
+		expect(FakeSource.last!.url).toBe("/api/agent/wake?projectId=p1&tab=t1");
 		h.stop();
 
 		const synced = harness({ liveSync: "unknown" });
@@ -312,6 +373,37 @@ describe("when the editor reads for agent work", () => {
 		h.setProject("p2");
 		expect(counts.at(-1)).toBe(1);
 		h.stop();
+	});
+
+	test("its open stream is the tab's stream for other features: told each open, its events, and when it goes", () => {
+		const streams: (TabStream | null)[] = [];
+		const messages: unknown[][] = [];
+		const offStream = onTabStream((stream) => streams.push(stream));
+		const offMessages = onTabStreamMessage((...message) => messages.push(message));
+		try {
+			const h = harness();
+			expect(currentTabStream()).toBeNull();
+			FakeSource.last!.open();
+			expect(currentTabStream()).toEqual({ projectId: "p1", tab: "t1" });
+			FakeSource.last!.emit("proxies", JSON.stringify({ id: "s1" }));
+			FakeSource.last!.emit("proxies", "{broken");
+			expect(messages).toEqual([["p1", "proxies", { id: "s1" }]]);
+			// A break, then the reconnect: told again, so what rode on it is set up again.
+			FakeSource.last!.fail();
+			expect(currentTabStream()).toBeNull();
+			FakeSource.last!.open();
+			expect(streams).toEqual([{ projectId: "p1", tab: "t1" }, null, { projectId: "p1", tab: "t1" }]);
+			// Another project: the old stream is gone before the new one opens.
+			h.setProject("p2");
+			expect(currentTabStream()).toBeNull();
+			FakeSource.last!.open();
+			expect(currentTabStream()).toEqual({ projectId: "p2", tab: "t1" });
+			h.stop();
+			expect(currentTabStream()).toBeNull();
+		} finally {
+			offStream();
+			offMessages();
+		}
 	});
 
 	test("the bridge reads through it instead of its own timers", async () => {

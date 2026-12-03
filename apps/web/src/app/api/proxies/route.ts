@@ -1,4 +1,5 @@
 import { isForeignOrigin } from "@/agent/origin";
+import { STREAM_TAB, tabChannel } from "@/agent/wake-server";
 import { clearProxies, openSession, pauseProxyJobs, proxyPath, updateSession } from "@/services/proxies/server";
 import { safeId, streamMediaFile } from "@/services/storage/server/files";
 
@@ -10,6 +11,12 @@ function allowed(request: Request) {
 	return /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host) &&
 		request.headers.get("sec-fetch-site") !== "cross-site" && !isForeignOrigin(request);
 }
+
+/**
+ * Sessions whose updates ride on their tab's stream (wake or live sync), by session id: how each ends.
+ * A browser keeps six connections per server for all its tabs, so a tab holds one long-lived stream.
+ */
+const attached = new Map<string, () => void>();
 
 function ids(value: unknown): string[] {
 	if (!Array.isArray(value) || value.length > 2000) throw new Error("Invalid asset list");
@@ -31,9 +38,38 @@ export async function POST(request: Request) {
 				body.sequence, body.replaced === undefined ? [] : ids(body.replaced));
 			return new Response(null, { status: 204 });
 		}
+		if (body.action === "close") {
+			attached.get(id)?.();
+			return new Response(null, { status: 204 });
+		}
 		if (body.enabled === false && body.action !== "pause") return new Response(null, { status: 204 });
 		const project = body.action === "pause" ? "" : safeId(body.project ?? "");
 		const queue = body.action === "pause" ? [] : ids(body.ids);
+		const options = {
+			project, ids: queue, paused: !!body.paused, software: body.software === true,
+			build: body.enabled === true || process.env.BOPENCUT_PROXIES !== "manual",
+			retry: typeof body.retry === "number" ? body.retry : undefined,
+		};
+		// The editor tab's own stream carries the updates; the session ends with that stream.
+		if (body.action !== "pause" && body.tab !== undefined) {
+			if (typeof body.tab !== "string" || !STREAM_TAB.test(body.tab)) return new Response(null, { status: 400 });
+			const channel = tabChannel(body.tab, project);
+			if (!channel) return new Response(null, { status: 409 });
+			attached.get(id)?.();
+			const close = openSession(id, { ...options, send(update) { channel.send("proxies", { id, update }); } });
+			let ended = false;
+			let off = () => {};
+			const end = () => {
+				if (ended) return;
+				ended = true;
+				off();
+				close();
+				if (attached.get(id) === end) attached.delete(id);
+			};
+			attached.set(id, end);
+			off = channel.onClose(end);
+			return new Response(null, { status: 204 });
+		}
 		let close: (() => void) | undefined;
 		let closed = false;
 		const encoder = new TextEncoder();
@@ -41,9 +77,7 @@ export async function POST(request: Request) {
 			start(controller) {
 				controller.enqueue(encoder.encode("\n"));
 				close = body.action === "pause" ? pauseProxyJobs() : openSession(id, {
-					project, ids: queue, paused: !!body.paused, software: body.software === true,
-					build: body.enabled === true || process.env.BOPENCUT_PROXIES !== "manual",
-					retry: typeof body.retry === "number" ? body.retry : undefined,
+					...options,
 					send(update) { if (!closed && !request.signal.aborted) controller.enqueue(encoder.encode(JSON.stringify(update) + "\n")); },
 				});
 				request.signal.addEventListener("abort", () => {

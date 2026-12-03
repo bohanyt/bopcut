@@ -5,6 +5,7 @@ import type { EditorCore } from "@/core";
 import { ALL_FORMATS, BlobSource, Input } from "mediabunny";
 import type { ProxyInfo, ProxyUpdate } from "./mapping";
 import { proxyFingerprintRegions, proxyProfile } from "./identity";
+import { currentTabStream, onTabStream, onTabStreamMessage, type TabStream } from "@/agent/tab-stream";
 
 type Preferences = { enabled?: boolean; software: boolean; retry?: number };
 const settingsKey = "bopencut-scrub-proxies";
@@ -146,56 +147,70 @@ export function useProxySession(editor: EditorCore, project: string) {
 			isPaused = state;
 			update([...replaced, ...retry]);
 		};
-		void (async () => {
-			const response = await post({ project, ids: queue, paused: isPaused, ...settings });
-			if (!response.ok || !response.body) return;
-			opened = true;
-			refresh();
-			const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-			let buffer = "";
-			try {
-				for (;;) {
-					const { value, done } = await reader.read();
-					if (done) break;
-					buffer += value;
-					let end: number;
-					while ((end = buffer.indexOf("\n")) >= 0) {
-						const line = buffer.slice(0, end);
-						buffer = buffer.slice(end + 1);
-						if (!line) continue;
-						const update: ProxyUpdate = JSON.parse(line);
-						if (controller.signal.aborted) return;
-						if (update.state === "readonly" && useProxyStore.getState().update?.state !== "readonly") {
-							readerRequestedAt = Date.now();
-						}
-						useProxyStore.setState({ update });
-						if (update.evicted) {
-							evicted.set(update.evicted, [...announced]
-								.filter(([, key]) => key === update.evicted).map(([id]) => id));
-							useProxyStore.getState().invalidate(update.evicted, false);
-						}
-						const media = update.media;
-						const file = editor.media.getAssets().find(asset => asset.id === media?.id)?.file;
-						if (media) {
-							announced.set(media.id, media.info.key);
-							evicted.delete(media.info.key);
-						}
-						if (media && file) void fingerprint(file).then(async hash => {
-							if (controller.signal.aborted || media.info.key !== hash + "-" + proxyProfile) return;
-							const source = new Input({ formats: ALL_FORMATS, source: new BlobSource(file, { maxCacheSize: 1024 * 1024 }) });
-							try {
-								const track = await source.getPrimaryVideoTrack();
-								if (!track || track.displayWidth !== media.info.width || track.displayHeight !== media.info.height ||
-									Math.abs(await track.getFirstTimestamp() - media.info.source[0]) > 0.000002) return;
-							} finally { source.dispose(); }
-							if (controller.signal.aborted || files.get(media.id) !== file || !queue.includes(media.id) ||
-								evicted.has(media.info.key)) return;
-							useProxyStore.setState(state => ({ ready: new Map(state.ready).set(media.id, { info: media.info, file }) }));
-						}).catch(() => {});
+		const receive = (update: ProxyUpdate) => {
+			if (controller.signal.aborted) return;
+			if (update.state === "readonly" && useProxyStore.getState().update?.state !== "readonly") {
+				readerRequestedAt = Date.now();
+			}
+			useProxyStore.setState({ update });
+			if (update.evicted) {
+				evicted.set(update.evicted, [...announced]
+					.filter(([, key]) => key === update.evicted).map(([id]) => id));
+				useProxyStore.getState().invalidate(update.evicted, false);
+			}
+			const media = update.media;
+			const file = editor.media.getAssets().find(asset => asset.id === media?.id)?.file;
+			if (media) {
+				announced.set(media.id, media.info.key);
+				evicted.delete(media.info.key);
+			}
+			if (media && file) void fingerprint(file).then(async hash => {
+				if (controller.signal.aborted || media.info.key !== hash + "-" + proxyProfile) return;
+				const source = new Input({ formats: ALL_FORMATS, source: new BlobSource(file, { maxCacheSize: 1024 * 1024 }) });
+				try {
+					const track = await source.getPrimaryVideoTrack();
+					if (!track || track.displayWidth !== media.info.width || track.displayHeight !== media.info.height ||
+						Math.abs(await track.getFirstTimestamp() - media.info.source[0]) > 0.000002) return;
+				} finally { source.dispose(); }
+				if (controller.signal.aborted || files.get(media.id) !== file || !queue.includes(media.id) ||
+					evicted.has(media.info.key)) return;
+				useProxyStore.setState(state => ({ ready: new Map(state.ready).set(media.id, { info: media.info, file }) }));
+			}).catch(() => {});
+		};
+		// The session's updates come on the stream this tab already holds (wake or live sync): a browser
+		// keeps six connections per server for all its tabs. The server ends the session with that stream,
+		// so each time it opens (again) the session is opened on it.
+		let attempt = 0;
+		/** An open was asked for: the cleanup ends the session (an open still on its way included). */
+		let asked = false;
+		let retryTimer: ReturnType<typeof setTimeout> | undefined;
+		const attach = (stream: TabStream | null) => {
+			clearTimeout(retryTimer);
+			const current = ++attempt;
+			opened = false;
+			if (controller.signal.aborted || stream?.projectId !== project) return;
+			const open = (retry: boolean) => {
+				asked = true;
+				void post({ action: "open", tab: stream.tab, project, ids: queue, paused: isPaused, ...settings }).then(response => {
+					if (current !== attempt || controller.signal.aborted) return;
+					if (response.ok) {
+						opened = true;
+						refresh();
+					} else if (response.status === 409 && retry) {
+						// The server has not seen the stream yet: once more in a moment.
+						retryTimer = setTimeout(() => { if (current === attempt) open(false); }, 1000);
 					}
-				}
-			} finally { await reader.cancel().catch(() => {}); }
-		})().catch(() => {});
+				}).catch(() => {});
+			};
+			open(true);
+		};
+		const offMessages = onTabStreamMessage((streamProject, event, data) => {
+			if (streamProject !== project || event !== "proxies") return;
+			const message = data as { id?: unknown; update?: ProxyUpdate } | null;
+			if (message?.id === id && message.update) receive(message.update);
+		});
+		const offStream = onTabStream(attach);
+		attach(currentTabStream());
 		let scrubbing = editor.playback.getIsScrubbing();
 		const onVisible = () => { if (!document.hidden) refresh(true); };
 		document.addEventListener("visibilitychange", onVisible);
@@ -216,6 +231,18 @@ export function useProxySession(editor: EditorCore, project: string) {
 				if (!scrubbing && next) refresh(true);
 				scrubbing = next;
 			})];
-		return () => { controller.abort(); document.removeEventListener("visibilitychange", onVisible); dispose.forEach(fn => fn()); };
+		return () => {
+			controller.abort();
+			clearTimeout(retryTimer);
+			offStream();
+			offMessages();
+			// The session also ends with the tab's stream; this ends it now (another project, other settings).
+			if (asked) void fetch("/api/proxies", {
+				method: "POST", body: JSON.stringify({ id, action: "close" }), keepalive: true,
+				headers: { "Content-Type": "application/json" },
+			}).catch(() => {});
+			document.removeEventListener("visibilitychange", onVisible);
+			dispose.forEach(fn => fn());
+		};
 	}, [editor, project, settings]);
 }

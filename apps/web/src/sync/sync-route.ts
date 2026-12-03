@@ -2,13 +2,14 @@
 // GET  /api/sync/<projectId>/head             {seq, enabled}: the number of the project's last event, and
 //                                             whether tabs sync (BOPENCUT_LIVE_SYNC=1)
 // GET  /api/sync/<projectId>/events?after=N   server-sent events: the events after N, then each new one
-//                                             (`event: reload` when the log no longer reaches back to N)
+//      [&tab=T]                               (`event: reload` when the log no longer reaches back to N);
+//                                             with `tab`, other features can send the tab events on it
 // POST /api/sync/<projectId>/ops              {tab, ops, actor?: "agent", force?} -> {seq, refused}
 import { isForeignOrigin } from "@/agent/origin";
 import { decodeSyncJson, encodeSyncJson, type TimelineOp } from "./ops";
 import { eventsAfter, listen, liveSyncEnabled, postOps, syncHead, type SyncEvent } from "./op-log-server";
 import { onProjectActivity } from "@/agent/mcp-presence";
-import { addWakeTab } from "@/agent/wake-server";
+import { addWakeTab, streamEvent } from "@/agent/wake-server";
 
 const PROJECT_ID = /^[\w-]{1,128}$/;
 const TAB = /^[\w-]{1,64}$/;
@@ -51,7 +52,10 @@ export async function handleSync(req: Request, slug: string[], workspace?: strin
 }
 
 function events(req: Request, projectId: string, workspace?: string): Response {
-	const after = Number(new URL(req.url).searchParams.get("after") ?? "0");
+	const params = new URL(req.url).searchParams;
+	const after = Number(params.get("after") ?? "0");
+	const tab = params.get("tab");
+	const tabId = tab !== null && TAB.test(tab) ? tab : undefined;
 	const encoder = new TextEncoder();
 	let stop = () => {};
 	const stream = new ReadableStream<Uint8Array>({
@@ -82,11 +86,14 @@ function events(req: Request, projectId: string, workspace?: string): Response {
 			const heartbeat = setInterval(() => send(": ping\n\n"), HEARTBEAT_MS);
 			// An AI app working on this project: the editor's indicator shows it at once.
 			// The tab's wake-ups for agent work come on this stream too: one long-lived connection per tab.
+			// Other features' events for the tab (scrub proxies) come on it as well: see `tabChannel`.
 			const offWake = workspace
 				? addWakeTab(workspace, {
 					projectId,
-					wake: (kind) => send(`event: wake\ndata: ${JSON.stringify({ kind })}\n\n`),
-					tabs: (count) => send(`event: tabs\ndata: ${JSON.stringify({ count })}\n\n`),
+					id: tabId,
+					wake: (kind) => send(streamEvent("wake", { kind })),
+					tabs: (count) => send(streamEvent("tabs", { count })),
+					send: (event, data) => send(streamEvent(event, data)),
 				})
 				: () => {};
 			const offPresence = onProjectActivity((id, activity) => {
