@@ -99,11 +99,15 @@ export function ExportButton() {
 	const editor = useEditor();
 	const activeProject = useEditor((e) => e.project.getActiveOrNull());
 	const hasProject = !!activeProject;
-	const { isExporting, progress } = useEditor((e) => e.project.getExportState());
+	const { isExporting, progress, result } = useEditor((e) => e.project.getExportState());
+	const exportFailed = !isExporting && !!result && !result.success;
 
 	// Closing the panel keeps a running export going (it downloads when done): only Cancel stops it.
+	// A failed export also stays, until Back or the next export: closing the panel (a tap outside on a
+	// phone) must not hide what went wrong, so the button marks it and reopening shows it again.
 	const handlePopoverOpenChange = ({ open }: { open: boolean }) => {
-		if (!open && !editor.project.getExportState().isExporting) {
+		const state = editor.project.getExportState();
+		if (!open && !state.isExporting && !(state.result && !state.result.success)) {
 			editor.project.clearExportState();
 		}
 		setIsExportPopoverOpen(open);
@@ -135,6 +139,12 @@ export function ExportButton() {
 						<span className="z-50 text-[0.875rem]">{t("export.action")}</span>
 						{isExporting && !isExportPopoverOpen && (
 							<span className="z-50 text-[0.75rem] tabular-nums">{Math.round(progress * 100)}%</span>
+						)}
+						{exportFailed && !isExportPopoverOpen && (
+							<span className="z-50 flex size-4 items-center justify-center rounded-full bg-red-600 text-[0.7rem] font-bold leading-none" title={t("export.failed")}>
+								<span aria-hidden="true">!</span>
+								<span className="sr-only">{t("export.failed")}</span>
+							</span>
 						)}
 						<div className="absolute top-0 left-0 z-10 flex size-full items-center justify-center rounded-[0.6rem] bg-linear-to-t from-white/0 to-white/50">
 							<div className="absolute top-[0.08rem] z-50 h-[calc(100%-2px)] w-[calc(100%-2px)] rounded-[0.6rem] bg-linear-270 from-[#2567EC] to-[#37B6F7]"></div>
