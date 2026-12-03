@@ -9,7 +9,7 @@ import type { SceneTracks, TScene } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { renderThumbnailDataUrl } from "./thumbnail";
-import { checkPacketTail, estimateFrameRate, getDecodableVideoTrack, withFirstSample, withFirstVideoFrame, withVideoInput } from "./video-probe";
+import { INCOMPLETE_TRACK, checkPacketTail, estimateFrameRate, getDecodableVideoTrack, withFirstSample, withFirstVideoFrame, withVideoInput } from "./video-probe";
 
 export type VideoFileData = {
 	duration: number;
@@ -34,8 +34,6 @@ export function readAudioDuration({ file, signal }: { file: File; signal?: Abort
 	});
 }
 
-const INCOMPLETE_TRACK = "The track has missing packet data";
-
 /**
  * Why a sound file is incomplete, or null. An MP4 or M4A cut short (a download or upload that stopped)
  * keeps its index at the start, so the browser still reports the full length while the end is missing.
@@ -47,19 +45,12 @@ export async function missingAudioTail({ file, signal }: { file: File; signal?: 
 		return await withVideoInput(file, signal, async (input) => {
 			if (!((await input.getFormat()) instanceof IsobmffInputFormat)) return null;
 			const track = await input.getPrimaryAudioTrack();
-			if (!track) return null;
-			try {
-				await checkPacketTail(track, signal);
-				return null;
-			} catch {
-				// Reading past the end of a cut file fails inside the reader, not with a short packet.
-				signal?.throwIfAborted();
-				return INCOMPLETE_TRACK;
-			}
+			if (track) await checkPacketTail(track, signal);
+			return null;
 		});
-	} catch {
+	} catch (error) {
 		signal?.throwIfAborted();
-		return null;
+		return error instanceof Error && error.message === INCOMPLETE_TRACK ? INCOMPLETE_TRACK : null;
 	}
 }
 
