@@ -178,7 +178,8 @@ interface BaseParamDefinition<TKey extends string = string> {
 	labelKey: StaticMessageKey;
 	group?: ParamGroup;
 	keyframable?: boolean;
-	dependencies?: Array<{ param: string; equals: ParamValue }>;
+	/** Shown only while each listed setting has (`equals`) or does not have (`notEquals`) a value. */
+	dependencies?: Array<{ param: string; equals: ParamValue } | { param: string; notEquals: ParamValue }>;
 }
 
 export interface NumberParamDefinition<TKey extends string = string>

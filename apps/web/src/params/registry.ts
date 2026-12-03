@@ -314,6 +314,32 @@ const audioElementParams: ElementParamDefinition[] = [
 		default: false,
 		keyframable: false,
 	},
+	// Muffled, echo or radio on the clip's sound, after its volume (see media/audio-effects).
+	{
+		key: "audioEffect",
+		labelKey: "params.audioEffect",
+		type: "select",
+		default: "none",
+		keyframable: false,
+		options: [
+			{ value: "none", labelKey: "params.audioEffectNone" },
+			{ value: "muffled", labelKey: "params.audioEffectMuffled" },
+			{ value: "echo", labelKey: "params.audioEffectEcho" },
+			{ value: "radio", labelKey: "params.audioEffectRadio" },
+		],
+	},
+	{
+		key: "audioEffectAmount",
+		labelKey: "params.audioEffectAmount",
+		type: "number",
+		default: 50,
+		min: 0,
+		max: 100,
+		step: 1,
+		keyframable: false,
+		slider: {},
+		dependencies: [{ param: "audioEffect", notEquals: "none" }],
+	},
 ];
 
 const textElementParams: ElementParamDefinition[] = [
@@ -532,13 +558,13 @@ elementParamRegistry.register({
 });
 elementParamRegistry.register({ key: "audio", definition: audioElementParams });
 elementParamRegistry.register({ key: "effect", definition: [] });
-// Compound volume is a single gain for now: keyframes and fades would not reach the nested audio mix yet.
+// Compound volume is a single gain for now: keyframes, fades and audio effects would not reach the nested audio mix yet.
 elementParamRegistry.register({
 	key: "compound",
 	definition: [
 		...visualElementParams,
 		...audioElementParams
-			.filter((param) => param.key !== "fadeIn" && param.key !== "fadeOut")
+			.filter((param) => !["fadeIn", "fadeOut", "audioEffect", "audioEffectAmount"].includes(param.key))
 			.map((param) =>
 				param.key === "volume" ? { ...param, keyframable: false } : param,
 			),

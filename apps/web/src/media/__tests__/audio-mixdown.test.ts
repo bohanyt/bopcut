@@ -3,6 +3,7 @@ import { AudioBufferSink, Input, InputAudioTrack, type WrappedAudioBuffer } from
 import { TestAudioBuffer } from "./audio-buffer";
 import { collectAudioClips } from "@/media/audio";
 import { mixTimelineAudio } from "@/media/audio-mixdown";
+import { designAudioEffect } from "@/media/audio-effects";
 import { openAudioInput, decodeAudioWindow, sliceAudioWindow } from "@/media/audio-window";
 import * as audioWindow from "@/media/audio-window";
 import { createBlockMastering } from "@/media/audio-mastering";
@@ -459,4 +460,23 @@ test.each([44_100, 48_000])("pitch retiming ignores loud samples outside a fract
 	const result = await read(targetRate / 4);
 	expect(result.getChannelData(0).every((sample) => sample === 0)).toBe(true);
 	expect(result.getChannelData(1)).toEqual(result.getChannelData(0));
+});
+
+test("a clip's echo carries across mix blocks and ends with the clip", async () => {
+	installBuffer();
+	stubPackets(async function* () { yield packet(0, 8 * sampleRate, 0); });
+	const echoed = { ...clip("echo", 0, 0, 6), params: { volume: 0, audioEffect: "echo", audioEffectAmount: 0 } };
+	const blocks = await Array.fromAsync(mixTimelineAudio({ tracks: timeline(echoed), mediaAssets: [asset], duration: t(7), sampleRate }));
+	const samples = blocks.flatMap((block) => Array.from(block.getChannelData(0)));
+	// Amount 0: a quarter of the sound again after 0.22 s, each repeat a fifth of the last.
+	const delay = Math.round(0.22 * sampleRate);
+	expect(samples[delay - 1]).toBeCloseTo(0.5, 6);
+	expect(samples[delay]).toBeCloseTo(0.5 + 0.25 * 0.5, 6);
+	expect(samples[2 * delay]).toBeCloseTo(0.5 + 0.25 * (0.5 + 0.2 * 0.5), 6);
+	// The first sample of the second 5 s block still holds the echo built up in the first: every repeat.
+	const { repeats } = designAudioEffect({ type: "echo", amount: 0, sampleRate }).echo!;
+	const settled = 0.5 + 0.25 * 0.5 * Array.from({ length: repeats }, (_, k) => 0.2 ** k).reduce((a, b) => a + b);
+	expect(samples[5 * sampleRate]).toBeCloseTo(settled, 6);
+	// No tail past the clip's end.
+	expect(samples[6 * sampleRate + 10]).toBe(0);
 });

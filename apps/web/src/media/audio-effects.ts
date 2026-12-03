@@ -1,0 +1,176 @@
+// Per-clip audio effects (muffled, echo, radio): one design, run by the export mixdown sample by
+// sample (createAudioEffectProcessor) and by preview as Web Audio nodes (connectAudioEffect). Both
+// use the same filter coefficients and structure, so a clip sounds the same in preview and export.
+// An effect works on the clip's sound after its volume and ends with the clip (no tail past its end).
+
+export const AUDIO_EFFECTS = ["none", "muffled", "echo", "radio"] as const;
+/** Echo repeats stop once they are this quiet (-60 dB). */
+const ECHO_FLOOR = 0.001;
+const MAX_ECHO_REPEATS = 24;
+export type AudioEffectType = (typeof AUDIO_EFFECTS)[number];
+
+/** A second-order filter, normalized so a0 is 1. */
+export interface Biquad {
+	b: [number, number, number];
+	a: [number, number];
+}
+
+export interface AudioEffectDesign {
+	/** Filters in series. */
+	filters: Biquad[];
+	/**
+	 * Soft clipping after the filters: tanh(drive * x) / drive, input held to -1..1. A quiet sound
+	 * keeps its level and only the peaks are rounded off, so choosing the effect does not make the clip louder.
+	 */
+	drive?: number;
+	/**
+	 * A repeating echo: `wet` of a copy `delaySeconds` later, each repeat `feedback` times the last, for
+	 * `repeats` repeats (until they are 60 dB down). A fixed number, not a feedback loop: Web Audio adds a
+	 * render quantum to each trip around a loop, which would put preview's repeats later than export's.
+	 */
+	echo?: { delaySeconds: number; feedback: number; wet: number; repeats: number };
+}
+
+function biquad({ kind, frequency, sampleRate }: { kind: "lowpass" | "highpass"; frequency: number; sampleRate: number }): Biquad {
+	// Butterworth (Q = 1/sqrt 2) from the Audio EQ Cookbook.
+	const w0 = (2 * Math.PI * Math.min(frequency, sampleRate * 0.45)) / sampleRate;
+	const cos = Math.cos(w0);
+	const alpha = Math.sin(w0) / (2 * Math.SQRT1_2);
+	const a0 = 1 + alpha;
+	const b = kind === "lowpass" ? [(1 - cos) / 2, 1 - cos, (1 - cos) / 2] : [(1 + cos) / 2, -(1 + cos), (1 + cos) / 2];
+	return { b: [b[0] / a0, b[1] / a0, b[2] / a0], a: [(-2 * cos) / a0, (1 - alpha) / a0] };
+}
+
+/** The clip's effect and its amount (0 to 1), or null when it has none. */
+export function readAudioEffect({ params }: { params: Record<string, unknown> }): { type: Exclude<AudioEffectType, "none">; amount: number } | null {
+	const type = params.audioEffect;
+	if (type !== "muffled" && type !== "echo" && type !== "radio") return null;
+	const raw = Number(params.audioEffectAmount ?? 50);
+	return { type, amount: Number.isFinite(raw) ? Math.max(0, Math.min(1, raw / 100)) : 0.5 };
+}
+
+export function designAudioEffect({ type, amount, sampleRate }: { type: Exclude<AudioEffectType, "none">; amount: number; sampleRate: number }): AudioEffectDesign {
+	if (type === "muffled") {
+		// As if through a wall: everything above 2 kHz (amount 0) down to 250 Hz (amount 1) fades out.
+		const frequency = 2000 * 0.125 ** amount;
+		const lowpass = biquad({ kind: "lowpass", frequency, sampleRate });
+		return { filters: [lowpass, lowpass] };
+	}
+	if (type === "echo") {
+		const feedback = 0.2 + 0.5 * amount;
+		const wet = 0.25 + 0.5 * amount;
+		const repeats = Math.min(MAX_ECHO_REPEATS, Math.ceil(Math.log(ECHO_FLOOR / wet) / Math.log(feedback)) + 1);
+		return { filters: [], echo: { delaySeconds: 0.22, feedback, wet, repeats } };
+	}
+	// A radio or phone: only the band between the highpass and the lowpass, a little distorted.
+	const highpass = biquad({ kind: "highpass", frequency: 300 + 500 * amount, sampleRate });
+	const lowpass = biquad({ kind: "lowpass", frequency: 3400 - 1400 * amount, sampleRate });
+	return { filters: [highpass, highpass, lowpass, lowpass], drive: 1 + 3 * amount };
+}
+
+function shape({ x, drive }: { x: number; drive: number }): number {
+	return Math.tanh(drive * Math.max(-1, Math.min(1, x))) / drive;
+}
+
+/** The effect for the export mixdown: processes one stereo sample in place, in time order. */
+export function createAudioEffectProcessor({ design, sampleRate }: { design: AudioEffectDesign; sampleRate: number }): (stereo: Float64Array) => void {
+	// Direct form I state per filter and channel: x1, x2, y1, y2.
+	const states = design.filters.map(() => [new Float64Array(4), new Float64Array(4)]);
+	const echo = design.echo;
+	const delay = echo ? Math.max(1, Math.round(echo.delaySeconds * sampleRate)) : 0;
+	// The last `repeats * delay` samples (after the filters) of each channel; the next one goes at `position`.
+	const span = echo ? echo.repeats * delay : 0;
+	const lines = echo ? [new Float64Array(span), new Float64Array(span)] : [];
+	const tapGains = echo ? Array.from({ length: echo.repeats }, (_, k) => echo.wet * echo.feedback ** k) : [];
+	let position = 0;
+	return (stereo) => {
+		for (let channel = 0; channel < 2; channel++) {
+			let x = stereo[channel];
+			for (let index = 0; index < design.filters.length; index++) {
+				const { b, a } = design.filters[index];
+				const s = states[index][channel];
+				const y = b[0] * x + b[1] * s[0] + b[2] * s[1] - a[0] * s[2] - a[1] * s[3];
+				s[1] = s[0]; s[0] = x; s[3] = s[2]; s[2] = y;
+				x = y;
+			}
+			if (design.drive !== undefined) x = shape({ x, drive: design.drive });
+			if (echo) {
+				const line = lines[channel];
+				let echoes = 0;
+				// Repeat k is the sample k + 1 delays ago; the oldest sits where this one goes.
+				for (let k = 0; k < tapGains.length; k++) {
+					echoes += tapGains[k] * line[(position - (k + 1) * delay + span) % span];
+				}
+				line[position] = x;
+				x += echoes;
+			}
+			stereo[channel] = x;
+		}
+		if (echo) position = (position + 1) % span;
+	};
+}
+
+const CURVE_POINTS = 4096;
+
+/**
+ * The effect for preview: nodes from `input` to `destination`. `end(time)` silences it at the clip's
+ * end, as the export does; `dispose()` disconnects it.
+ */
+export function connectAudioEffect({ context, design, destination }: { context: BaseAudioContext; design: AudioEffectDesign; destination: AudioNode }): {
+	input: AudioNode; end: (time: number) => void; dispose: () => void;
+} {
+	const input = context.createGain();
+	const output = context.createGain();
+	const nodes: AudioNode[] = [input, output];
+	let last: AudioNode = input;
+	for (const { b, a } of design.filters) {
+		const filter = context.createIIRFilter([b[0], b[1], b[2]], [1, a[0], a[1]]);
+		last.connect(filter);
+		nodes.push(filter);
+		last = filter;
+	}
+	if (design.drive !== undefined) {
+		const shaper = context.createWaveShaper();
+		const curve = new Float32Array(CURVE_POINTS);
+		for (let i = 0; i < CURVE_POINTS; i++) curve[i] = shape({ x: (i / (CURVE_POINTS - 1)) * 2 - 1, drive: design.drive });
+		shaper.curve = curve;
+		last.connect(shaper);
+		nodes.push(shaper);
+		last = shaper;
+	}
+	last.connect(output);
+	if (design.echo) {
+		const { delaySeconds, feedback, wet, repeats } = design.echo;
+		// Whole samples, as the export counts them.
+		const seconds = Math.max(1, Math.round(delaySeconds * context.sampleRate)) / context.sampleRate;
+		// A chain of delays, each feeding the next `feedback` times quieter; each repeat adds `wet` of it.
+		let previous: AudioNode = last;
+		for (let k = 0; k < repeats; k++) {
+			const delay = context.createDelay(seconds + 0.01);
+			delay.delayTime.value = seconds;
+			if (k === 0) {
+				previous.connect(delay);
+			} else {
+				const quieter = context.createGain();
+				quieter.gain.value = feedback;
+				previous.connect(quieter);
+				quieter.connect(delay);
+				nodes.push(quieter);
+			}
+			const mix = context.createGain();
+			mix.gain.value = wet;
+			delay.connect(mix);
+			mix.connect(output);
+			nodes.push(delay, mix);
+			previous = delay;
+		}
+	}
+	output.connect(destination);
+	return {
+		input,
+		end: (time) => output.gain.setValueAtTime(0, Math.max(time, context.currentTime)),
+		dispose: () => {
+			for (const node of nodes) node.disconnect();
+		},
+	};
+}
