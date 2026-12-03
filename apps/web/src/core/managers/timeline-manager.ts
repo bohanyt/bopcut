@@ -183,7 +183,9 @@ export class TimelineManager {
 		}
 		const recorded = pushHistory && !this.editor.command.isAgent
 			? recordHumanTrackEdit(before, after, elementId, (_, field) => field === "retime" || field === "duration") : after;
-		const command = new TracksSnapshotCommand({ before, after: recorded, ripples: false });
+		// Clips that ripple moved, and the retimed clip itself, take their transition parts along.
+		const followed = followTransitionSources({ before, after: recorded });
+		const command = new TracksSnapshotCommand({ before, after: followed, ripples: false });
 		if (pushHistory) this.editor.command.execute({ command });
 		else command.execute();
 		return undefined;
