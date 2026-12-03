@@ -13,6 +13,7 @@ import { storageService } from "@/services/storage/service";
 import { parseMediaThumbnailReference } from "@/services/storage/media-thumbnail-reference";
 import { generateUUID } from "@/utils/id";
 import { waveformCache } from "@/services/waveform-cache/service";
+import { loadedModelTools } from "@/model3d/graphics";
 import { BatchCommand, RemoveMediaAssetCommand } from "@/commands";
 import { isSameImportedFile } from "@/media/imported-file";
 import type { ImportedFile } from "@/services/storage/types";
@@ -815,6 +816,8 @@ export class MediaManager {
 		this.missing = [];
 		this.isLoading = false;
 		waveformCache.clearAll();
+		// Parsed 3D models keep their geometry and textures until released; none loads before the tools do.
+		loadedModelTools()?.releaseModels();
 
 		this.assets.forEach(releaseMediaAssetUrls);
 		for (const entry of this.staged.values()) this.releaseStagedUrls(entry);

@@ -85,13 +85,30 @@ function disposeModel({ root: model }: PreparedModel): void {
 	for (const image of images) image.close();
 }
 
-function retireModels() {
+/**
+ * Lets go of every model parsed so far (its geometry, materials and textures) and the pictures drawn of
+ * them, on Retry or a restored context. A model is parsed again from its file when it is next drawn.
+ */
+function retireModels(): void {
 	frames.clear();
 	for (const entry of models.values()) {
 		if (entry.model) disposeModel(entry.model);
 		else void entry.promise.then(disposeModel, () => {});
 	}
 	models.clear();
+}
+
+/**
+ * For a project that closes: its models, and the renderer that drew them. The renderer goes too, as its
+ * state still points at the last geometry it drew, and its graphics context is given back at once; the
+ * next model drawn starts a new one.
+ */
+export function releaseModels(): void {
+	retireModels();
+	const released = renderer;
+	renderer = undefined;
+	released?.dispose();
+	released?.forceContextLoss();
 }
 
 onModelGraphicsRetry(() => {
@@ -289,9 +306,12 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 		ctx.drawImage(renderer.domElement, 0, 0);
 		checkModelContext(renderer);
 		const picture = softenEdges(canvas, (state.softEdge / 2) * pixelScale);
-		frames.delete(key);
-		frames.set(key, { model, canvas: picture });
-		while (frames.size > FRAME_LIMIT) frames.delete(frames.keys().next().value as string);
+		// A model released while this render loaded it is not kept: its picture would outlive it.
+		if (models.get(id)?.model === model) {
+			frames.delete(key);
+			frames.set(key, { model, canvas: picture });
+			while (frames.size > FRAME_LIMIT) frames.delete(frames.keys().next().value as string);
+		}
 		return picture;
 	} finally {
 		scene.remove(posed);
