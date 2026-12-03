@@ -149,8 +149,9 @@ pub fn upload_texture(options: JsValue) -> Result<(), JsValue> {
                 "compositor-upload-texture",
                 runtime.compositor.texture(&id),
             )?;
-            if let CanvasUpload::New(texture) = upload {
-                runtime.compositor.upsert_texture(id, texture);
+            match upload {
+                CanvasUpload::New(texture) => runtime.compositor.upsert_texture(id, texture),
+                CanvasUpload::Reused(_) => runtime.compositor.texture_rewritten(&id),
             }
             Ok(())
         })
