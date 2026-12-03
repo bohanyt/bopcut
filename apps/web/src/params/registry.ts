@@ -571,16 +571,13 @@ elementParamRegistry.register({
 });
 elementParamRegistry.register({ key: "audio", definition: audioElementParams });
 elementParamRegistry.register({ key: "effect", definition: [] });
-// Compound volume is a single gain for now: keyframes, fades and audio effects would not reach the nested audio mix yet.
+// Compound volume and its keyframes reach the nested audio mix (timeline/compound.ts); fades and audio
+// effects would not yet.
 elementParamRegistry.register({
 	key: "compound",
 	definition: [
 		...visualElementParams,
-		...audioElementParams
-			.filter((param) => !["fadeIn", "fadeOut", "audioEffect", "audioEffectAmount"].includes(param.key))
-			.map((param) =>
-				param.key === "volume" ? { ...param, keyframable: false } : param,
-			),
+		...audioElementParams.filter((param) => !["fadeIn", "fadeOut", "audioEffect", "audioEffectAmount"].includes(param.key)),
 	],
 });
 

@@ -2,21 +2,33 @@ import { hasKeyframesForPath } from "@/animation/keyframe-query";
 import { resolveNumberAtTime } from "@/animation/values";
 import { isLeafChannelData } from "@/animation/channel-data";
 import { getNormalizedScalarValueAtTime, isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
+import type { ScalarAnimationChannel } from "@/animation/types";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "./audio-constants";
 import type { TimelineElement } from "./types";
 
 const DEFAULT_STEP_SECONDS = 1 / 60;
 const audioFadeWindow = Symbol("audioFadeWindow");
+const compoundVolumes = Symbol("compoundVolumes");
+
+/**
+ * The volume automation of a compound clip that holds a mixer-only clip: its dB (keys, or `base`
+ * without) at `offsetTicks` plus the clip's own local time is added to the clip's volume.
+ */
+export type CompoundVolumeCurve = { offsetTicks: number; base: number; channel: ScalarAnimationChannel };
 
 export type AudioCapableElement = Extract<
 	TimelineElement,
 	{ type: "audio" | "video" }
 > & {
 	[audioFadeWindow]?: { offsetTicks: number; duration: MediaTime };
+	[compoundVolumes]?: readonly CompoundVolumeCurve[];
 };
 
-/** Keeps the original fade window on a mixer-only clip cut by a compound. */
+/**
+ * Keeps the original fade window, and the times of the compound volume curves around it, on a
+ * mixer-only clip cut by a compound.
+ */
 export function keepAudioFadeTiming({
 	original,
 	clipped,
@@ -26,13 +38,30 @@ export function keepAudioFadeTiming({
 }): AudioCapableElement {
 	if (clipped === original) return clipped;
 	const fadeWindow = original[audioFadeWindow];
+	const cut = clipped.startTime - original.startTime;
+	const curves = original[compoundVolumes];
 	return {
 		...clipped,
 		[audioFadeWindow]: {
-			offsetTicks: (fadeWindow?.offsetTicks ?? 0) + (clipped.startTime - original.startTime),
+			offsetTicks: (fadeWindow?.offsetTicks ?? 0) + cut,
 			duration: fadeWindow?.duration ?? original.duration,
 		},
+		...(curves && { [compoundVolumes]: curves.map((curve) => ({ ...curve, offsetTicks: curve.offsetTicks + cut })) }),
 	};
+}
+
+/** A mixer-only clip that also takes the volume automation of a compound clip around it. */
+export function withCompoundVolume<T extends AudioCapableElement>(element: T, curve: CompoundVolumeCurve): T {
+	return { ...element, [compoundVolumes]: [...(element[compoundVolumes] ?? []), curve] };
+}
+
+/** The dB the compound clips around a mixer-only clip add at `ticks` of its local time. */
+function compoundVolumeDbAt(element: AudioCapableElement, ticks: number): number {
+	let db = 0;
+	for (const { offsetTicks, base, channel } of element[compoundVolumes] ?? []) {
+		db += getNormalizedScalarValueAtTime({ channel, time: Math.max(0, ticks + offsetTicks), fallbackValue: base });
+	}
+	return db;
 }
 
 export function clampDb(value: number): number {
@@ -115,7 +144,7 @@ export function hasVolumeKeyframes({
 	});
 }
 
-/** True when the clip's gain changes over time: volume keyframes or fades. */
+/** True when the clip's gain changes over time: volume keyframes, fades, or a compound's volume keyframes. */
 export function hasAnimatedVolume({
 	element,
 }: {
@@ -125,6 +154,7 @@ export function hasAnimatedVolume({
 	return (
 		fadeIn > 0 ||
 		fadeOut > 0 ||
+		(element[compoundVolumes]?.length ?? 0) > 0 ||
 		hasKeyframesForPath({
 			animations: element.animations,
 			propertyPath: "volume",
@@ -145,14 +175,16 @@ export function resolveEffectiveAudioGain({
 		return 0;
 	}
 
+	const ticks = Math.round(localTime * TICKS_PER_SECOND);
 	const resolvedDb = resolveNumberAtTime({
 		baseValue: getElementVolume({ element }),
 		animations: element.animations,
 		propertyPath: "volume",
-		localTime: Math.round(localTime * TICKS_PER_SECOND),
+		localTime: ticks,
 	});
 
-	return dBToLinear(resolvedDb) * fadeGainAt({ element, localTime });
+	// dB add up, and the total is clamped once (as nested compound volumes are).
+	return dBToLinear(resolvedDb + compoundVolumeDbAt(element, ticks)) * fadeGainAt({ element, localTime });
 }
 
 /**
@@ -174,15 +206,17 @@ export function createAudioGainResolver({
 	const channel = data && isLeafChannelData(data) && isScalarChannel(data) && data.keys.length > 0
 		? normalizeScalarChannel({ channel: data })
 		: undefined;
+	const aroundDb = element[compoundVolumes]?.length ? (ticks: number) => compoundVolumeDbAt(element, ticks) : () => 0;
 	return (localTime) => {
+		const ticks = Math.max(0, Math.round(localTime * TICKS_PER_SECOND));
 		const resolvedDb = channel
 			? getNormalizedScalarValueAtTime({
 				channel,
-				time: Math.max(0, Math.round(localTime * TICKS_PER_SECOND)),
+				time: ticks,
 				fallbackValue: baseValue,
 			})
 			: baseValue;
-		return dBToLinear(resolvedDb) * fadeGainAt({ element, localTime });
+		return dBToLinear(resolvedDb + aroundDb(ticks)) * fadeGainAt({ element, localTime });
 	};
 }
 

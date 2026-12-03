@@ -211,12 +211,14 @@ describe("compound clip policy", () => {
 		expect(iterations).toBe(1);
 	});
 
-	test("compound volume cannot be keyframed (single gain for now)", () => {
+	test("compound volume can be keyframed; its fades and audio effects are not offered", () => {
 		const created = buildCompoundFromElements({ scenes: fixture(), hostSceneId: "main", elements: [{ trackId: "t-music", elementId: "music" }] });
 		const clip = findCompound(created.scenes);
-		expect(getElementParam({ element: clip, key: "volume" })?.keyframable).toBe(false);
-		expect(resolveAnimationTarget({ element: clip, path: "volume" })).toBeNull();
+		expect(getElementParam({ element: clip, key: "volume" })?.keyframable).not.toBe(false);
+		expect(resolveAnimationTarget({ element: clip, path: "volume" })).not.toBeNull();
 		expect(resolveAnimationTarget({ element: clip, path: "opacity" })).not.toBeNull();
+		expect(getElementParam({ element: clip, key: "fadeIn" })).toBeNull();
+		expect(getElementParam({ element: clip, key: "audioEffect" })).toBeNull();
 	});
 
 	test("relocation checks a nested scene's content once, however many clips use it", () => {
