@@ -185,6 +185,8 @@ function EditorLayout() {
 /**
  * A phone's editor: the preview on top and the timeline below, each with the whole width; Aset and
  * Properti open from the bottom as sheets, below the preview, so it stays in view while they are open.
+ * The sheet's overlay covers the buttons that open it, so the sheet has the same switch at its top:
+ * the other panel opens without closing the sheet first.
  */
 function PhoneLayout({ preview }: { preview: ReactNode }) {
 	const { t } = useI18n();
@@ -200,8 +202,15 @@ function PhoneLayout({ preview }: { preview: ReactNode }) {
 				<Timeline />
 			</div>
 			<Sheet open={sheet !== null} onOpenChange={(open) => { if (!open) setSheet(null); }}>
-				<SheetContent side="bottom" className="flex h-[60vh] flex-col gap-0 p-0 pt-10">
+				<SheetContent side="bottom" className="flex h-[60vh] flex-col gap-0 p-0 pt-2">
 					<SheetTitle className="sr-only">{t(sheet === "properties" ? "editor.phone.properties" : "editor.phone.assets")}</SheetTitle>
+					<div className="flex shrink-0 gap-2 pb-2 pl-3 pr-12">
+						{(["assets", "properties"] as const).map((panel) => (
+							<Button key={panel} variant={sheet === panel ? "secondary" : "ghost"} size="sm" className="flex-1" aria-pressed={sheet === panel} onClick={() => setSheet(panel)}>
+								{t(panel === "assets" ? "editor.phone.assets" : "editor.phone.properties")}
+							</Button>
+						))}
+					</div>
 					<div className="min-h-0 flex-1">{sheet === "properties" ? <PropertiesPanel /> : sheet === "assets" ? <AssetsPanel /> : null}</div>
 				</SheetContent>
 			</Sheet>
