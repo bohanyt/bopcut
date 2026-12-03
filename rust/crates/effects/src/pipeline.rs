@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 
 use bytemuck::{Pod, Zeroable};
 use gpu::{FULLSCREEN_SHADER_SOURCE, GpuContext};
@@ -23,6 +24,18 @@ pub struct EffectPipeline {
     pipelines: HashMap<String, wgpu::RenderPipeline>,
     premultiply_pipeline: wgpu::RenderPipeline,
     unpremultiply_pipeline: wgpu::RenderPipeline,
+    scratch: Mutex<Option<EffectScratch>>,
+}
+
+/// Two textures the steps of an effect chain take turns writing (the premultiplied source, then each
+/// pass), kept for the next chain of the same size. A chain used to make a new full-size texture
+/// for each step on every frame, and they stayed in memory until the page's garbage collector ran.
+/// Commands run in the order they are recorded, so the next chain writes them only after the passes
+/// reading this one.
+struct EffectScratch {
+    width: u32,
+    height: u32,
+    textures: [wgpu::Texture; 2],
 }
 
 #[derive(Debug, Error)]
@@ -201,7 +214,38 @@ impl EffectPipeline {
             pipelines,
             premultiply_pipeline,
             unpremultiply_pipeline,
+            scratch: Mutex::new(None),
         }
+    }
+
+    /// Lets go of the textures kept for the next chain (after a failed frame, they may be invalid).
+    pub fn discard_temporary_textures(&self) {
+        *self.scratch.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    fn scratch_textures(
+        &self,
+        context: &GpuContext,
+        width: u32,
+        height: u32,
+    ) -> Result<[wgpu::Texture; 2], gpu::GpuError> {
+        let mut scratch = self.scratch.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(kept) = scratch
+            .as_ref()
+            .filter(|kept| kept.width == width && kept.height == height)
+        {
+            return Ok(kept.textures.clone());
+        }
+        let textures = [
+            context.create_render_texture(width, height, "effects-scratch-texture")?,
+            context.create_render_texture(width, height, "effects-scratch-texture")?,
+        ];
+        *scratch = Some(EffectScratch {
+            width,
+            height,
+            textures: textures.clone(),
+        });
+        Ok(textures)
     }
 
     pub fn apply(
@@ -238,33 +282,51 @@ impl EffectPipeline {
         &self,
         context: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
+        options: ApplyEffectsOptions<'_>,
+    ) -> Result<wgpu::Texture, EffectsError> {
+        if options.passes.is_empty() {
+            return Err(EffectsError::MissingEffectPasses);
+        }
+        let output_texture =
+            context.create_render_texture(options.width, options.height, "effects-output")?;
+        self.apply_into(context, encoder, options, &output_texture)?;
+        Ok(output_texture)
+    }
+
+    /// Writes the effect chain's result into `output_texture` (`width` x `height`, not the source),
+    /// for a caller that keeps its own textures from frame to frame.
+    pub fn apply_into(
+        &self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
         ApplyEffectsOptions {
             source,
             width,
             height,
             passes,
         }: ApplyEffectsOptions<'_>,
-    ) -> Result<wgpu::Texture, EffectsError> {
+        output_texture: &wgpu::Texture,
+    ) -> Result<(), EffectsError> {
         if passes.is_empty() {
             return Err(EffectsError::MissingEffectPasses);
         }
+        let [first_scratch, second_scratch] = self.scratch_textures(context, width, height)?;
         // The source holds straight color, and a transparent texel is (0, 0, 0, 0). Filtering
         // straight color pulls edges towards black (a dark halo around blurred text, graphics and
         // scaled-down clips), so the passes run on premultiplied color, made straight again after.
-        let mut current_texture = self.convert_alpha(
+        self.convert_alpha(
             context,
             encoder,
             source,
-            width,
-            height,
+            &first_scratch,
             &self.premultiply_pipeline,
-        )?;
+        );
+        let mut current_texture = &first_scratch;
+        let mut next_texture = &second_scratch;
 
         for pass in passes {
-            let output_texture =
-                context.create_render_texture(width, height, "effects-pass-output")?;
             let input_view = current_texture.create_view(&wgpu::TextureViewDescriptor::default());
-            let output_view = output_texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let output_view = next_texture.create_view(&wgpu::TextureViewDescriptor::default());
             let texture_bind_group =
                 context
                     .device()
@@ -331,33 +393,30 @@ impl EffectPipeline {
                 render_pass.draw(0..6, 0..1);
             }
 
-            current_texture = output_texture;
+            std::mem::swap(&mut current_texture, &mut next_texture);
         }
 
         self.convert_alpha(
             context,
             encoder,
-            &current_texture,
-            width,
-            height,
+            current_texture,
+            output_texture,
             &self.unpremultiply_pipeline,
-        )
+        );
+        Ok(())
     }
 
-    /// One pass of `alpha.wgsl`: premultiplies or unpremultiplies each texel of `input`.
+    /// One pass of `alpha.wgsl`: premultiplies or unpremultiplies each texel of `input` into `output`.
     fn convert_alpha(
         &self,
         context: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         input: &wgpu::Texture,
-        width: u32,
-        height: u32,
+        output: &wgpu::Texture,
         pipeline: &wgpu::RenderPipeline,
-    ) -> Result<wgpu::Texture, EffectsError> {
-        let output_texture =
-            context.create_render_texture(width, height, "effects-alpha-output")?;
+    ) {
         let input_view = input.create_view(&wgpu::TextureViewDescriptor::default());
-        let output_view = output_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
         let texture_bind_group = context
             .device()
             .create_bind_group(&wgpu::BindGroupDescriptor {
@@ -396,7 +455,6 @@ impl EffectPipeline {
             render_pass.set_bind_group(0, &texture_bind_group, &[]);
             render_pass.draw(0..6, 0..1);
         }
-        Ok(output_texture)
     }
 }
 
