@@ -22,6 +22,7 @@ export type HostedWordsConfig = { key: string; model: string; language?: string;
 const DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions";
 /** The service takes files up to 25 MB; mono 16 kHz at 48 kbit/s is about 21 MB an hour. */
 export const MAX_UPLOAD_BYTES = 24 * 1024 * 1024;
+const TOO_LONG = "The recording is too long to transcribe in one request (about an hour at most).";
 const REQUEST_TIMEOUT_MS = 180_000;
 const MAX_ATTEMPTS = 3;
 
@@ -49,22 +50,25 @@ export type SpeechEncoder = (file: string, signal: AbortSignal) => Promise<{ aud
 
 /**
  * The file's sound as mono 16 kHz MP3 (what the recogniser listens at), small enough to upload, and
- * its pauses (quieter than -40 dB for 0.18 s), found in the same pass.
+ * its pauses (quieter than -40 dB for 0.18 s), found in the same pass. ffmpeg stops writing just past
+ * `maxBytes`, and a file that went past it is refused before its sound is read into memory, so a
+ * many-hour recording is neither encoded in full nor held in memory.
  */
-export function ffmpegSpeechEncoder(env: Record<string, string | undefined> = process.env): SpeechEncoder {
+export function ffmpegSpeechEncoder(env: Record<string, string | undefined> = process.env, { maxBytes = MAX_UPLOAD_BYTES }: { maxBytes?: number } = {}): SpeechEncoder {
 	const tools = toolsFromEnv(env);
 	return async (file, signal) => {
 		const out = path.join(os.tmpdir(), `bopcut-words-${randomUUID()}.mp3`);
 		try {
-			const log = await new Promise<string>((resolve, reject) => {
+			const { error, log } = await new Promise<{ error: Error | null; log: string }>((resolve) => {
 				execFile(tools.ffmpeg[0], [...tools.ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "info", "-y", "-i", file, "-vn",
-					"-af", "silencedetect=noise=-40dB:d=0.18", "-ac", "1", "-ar", "16000", "-b:a", "48k", out],
-				{ windowsHide: true, signal, maxBuffer: 16 * 1024 * 1024 }, (error, _stdout, stderr) => {
-					if (!error) return resolve(String(stderr));
-					const code = (error as NodeJS.ErrnoException).code;
-					reject(new Error(code === "ENOENT" ? "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." : `ffmpeg failed: ${String(stderr).trim().split(/\r?\n/).slice(-2).join(" ")}`));
-				});
+					"-af", "silencedetect=noise=-40dB:d=0.18", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-fs", String(maxBytes + 64 * 1024), out],
+				{ windowsHide: true, signal, maxBuffer: 16 * 1024 * 1024 }, (error, _stdout, stderr) => resolve({ error, log: String(stderr) }));
 			});
+			if (((await fs.stat(out).catch(() => null))?.size ?? 0) > maxBytes) throw new Error(TOO_LONG);
+			if (error) {
+				const code = (error as NodeJS.ErrnoException).code;
+				throw new Error(code === "ENOENT" ? "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." : `ffmpeg failed: ${log.trim().split(/\r?\n/).slice(-2).join(" ")}`);
+			}
 			return { audio: new Uint8Array(await fs.readFile(out)), silences: parseSilences(log) };
 		} finally {
 			await fs.rm(out, { force: true }).catch(() => {});
@@ -85,7 +89,7 @@ export async function requestHostedWords({ config, audio, prompt, fetchImpl = fe
 	fetchImpl?: typeof fetch;
 	signal: AbortSignal;
 }): Promise<SourceWord[]> {
-	if (audio.byteLength > MAX_UPLOAD_BYTES) throw new Error("The recording is too long to transcribe in one request (about an hour at most).");
+	if (audio.byteLength > MAX_UPLOAD_BYTES) throw new Error(TOO_LONG);
 	for (let attempt = 1; ; attempt++) {
 		const form = new FormData();
 		form.append("file", new Blob([audio], { type: "audio/mpeg" }), "audio.mp3");
