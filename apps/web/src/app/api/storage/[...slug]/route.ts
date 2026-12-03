@@ -270,6 +270,14 @@ async function handle(
 				}
 				return Response.json(manifest);
 			}
+			// Which media files are on disk now (one folder listing, no file is opened): the editor asks
+			// when its tab comes back into view, before an export and on Retry, to see files gone or back.
+			if (s[2] === "media-files" && s.length === 3 && method === "GET") {
+				const ids = (await names(path.join(projectDir(id), "media")))
+					.map((name) => /^([a-zA-Z0-9_-]{1,128})\.[a-z0-9]{1,10}$/.exec(name)?.[1])
+					.filter((mediaId): mediaId is string => !!mediaId);
+				return Response.json({ ids }, { headers: { "Cache-Control": "no-store" } });
+			}
 			if (s[2] === "media" && s.length === 3 && method === "DELETE")
 				return await withProjectLock(id, async () => {
 					await fs.rm(path.join(projectDir(id), "media"), {

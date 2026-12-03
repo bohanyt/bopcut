@@ -1915,3 +1915,58 @@ describe("ready for an agent while a project is opened again", () => {
 		expect(agentReadiness().ready).toBe(true);
 	});
 });
+
+describe("stored files gone or back while the project is open", () => {
+	test("a file removed from the project folder is listed missing, and is read again once it is back", async () => {
+		const editor = await load(project("p", new Date(0)), { assets: [asset("a"), asset("b")] });
+		expect(editor.media.getMissingMedia()).toEqual([]);
+		stub({ storedMediaIds: async () => new Set(["a"]) });
+		expect(await editor.media.checkStoredMedia({ projectId: "p" })).toEqual([{ id: "b", name: "b", error: "not in storage" }]);
+		expect(editor.media.getAssets().map(({ id }) => id)).toEqual(["a"]);
+		expect(agentReadiness().missingMedia).toEqual([{ id: "b", name: "b", error: "not in storage" }]);
+		// Put back: the next look reads it again.
+		stub({ storedMediaIds: async () => new Set(["a", "b"]), loadMediaAsset: async ({ id }: { id: string }) => asset(id) });
+		expect(await editor.media.checkStoredMedia({ projectId: "p" })).toEqual([]);
+		expect(editor.media.getAssets().map(({ id }) => id).sort()).toEqual(["a", "b"]);
+		// Gone again after the retry read it: still watched.
+		stub({ storedMediaIds: async () => new Set(["a"]) });
+		expect((await editor.media.checkStoredMedia({ projectId: "p" })).map(({ id }) => id)).toEqual(["b"]);
+	});
+
+	test("media still being written, media not read from disk, and an unknown listing are left alone", async () => {
+		const editor = await load(project("p", new Date(0)), { assets: [asset("a")] });
+		// Added in this session (not read from the folder): not looked for.
+		editor.media.setAssets({ assets: [...editor.media.getAssets(), asset("new")] });
+		// The server could not say: nothing changes.
+		stub({ storedMediaIds: async () => null });
+		expect(await editor.media.checkStoredMedia({ projectId: "p" })).toEqual([]);
+		// A write of "a" under way (an Undo putting it back): not marked missing meanwhile.
+		const write = Promise.withResolvers<void>();
+		stub({ storedMediaIds: async () => new Set<string>(), saveMediaAsset: () => write.promise });
+		const writing = editor.media.persistBinChange({ projectId: "p", id: "a", asset: editor.media.getAssets()[0] });
+		expect(await editor.media.checkStoredMedia({ projectId: "p" })).toEqual([]);
+		expect(editor.media.getAssets().map(({ id }) => id).sort()).toEqual(["a", "new"]);
+		write.resolve();
+		await writing;
+		// Once written, a file still missing is reported.
+		expect((await editor.media.checkStoredMedia({ projectId: "p" })).map(({ id }) => id)).toEqual(["a"]);
+		expect(editor.media.getAssets().map(({ id }) => id)).toEqual(["new"]);
+	});
+
+	test("looks run one at a time, and not at all when nothing was read from disk", async () => {
+		const editor = await load(project("p", new Date(0)));
+		let asked = 0;
+		stub({ storedMediaIds: async () => { asked++; return new Set<string>(); } });
+		expect(await editor.media.checkStoredMedia({ projectId: "p" })).toEqual([]);
+		expect(asked).toBe(0);
+		const withMedia = await load(project("q", new Date(0)), { assets: [asset("a")] });
+		const listing = Promise.withResolvers<Set<string>>();
+		stub({ storedMediaIds: () => { asked++; return listing.promise; } });
+		const first = withMedia.media.checkStoredMedia({ projectId: "q" });
+		const second = withMedia.media.checkStoredMedia({ projectId: "q" });
+		listing.resolve(new Set(["a"]));
+		expect(await first).toEqual([]);
+		expect(await second).toEqual([]);
+		expect(asked).toBe(1);
+	});
+});

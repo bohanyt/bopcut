@@ -219,6 +219,14 @@ export class DiskAdapter {
 	mediaUrl(id: string, mediaId: string): string {
 		return `${projectUrl(id)}/media/${encodeURIComponent(mediaId)}`;
 	}
+	/** The ids of the media whose files are in the project's folder now. */
+	async storedMediaIds(id: string, signal: AbortSignal): Promise<string[]> {
+		const response = await checked(await fetch(`${projectUrl(id)}/media-files`, { cache: "no-store", signal }));
+		const body = (await response.json()) as { ids?: unknown };
+		// An answer without the list says nothing: it must never read as "every file is gone".
+		if (!Array.isArray(body.ids)) throw new Error("The server did not list the media files");
+		return body.ids.filter((mediaId): mediaId is string => typeof mediaId === "string");
+	}
 	async hasStoredMediaAsset(id: string, mediaId: string, signal: AbortSignal): Promise<boolean> {
 		const response = await fetch(this.mediaUrl(id, mediaId), { method: "HEAD", cache: "no-store", signal });
 		if (response.status === 404) return false;

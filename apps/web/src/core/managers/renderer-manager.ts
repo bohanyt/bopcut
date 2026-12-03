@@ -344,6 +344,9 @@ export class RendererManager {
 				});
 			}
 			signal.throwIfAborted();
+			// A stored file gone from the project folder since it was read is missing before anything is
+			// encoded, and one put back is read again (one look at the folder).
+			await waitWithAbort(media.checkStoredMedia({ projectId: activeProject.metadata.id }), signal);
 
 			const preflight = this.checkExport({ format, allowMissing, includeAudio, scene: exported, scenes, canvasSize, size, duration });
 			if (preflight) return preflight;

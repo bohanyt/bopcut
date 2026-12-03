@@ -61,6 +61,9 @@ export class MediaManager {
 	/** Stored media of the loaded project that could not be read (see retryMissingMedia). */
 	private missing: MediaLoadFailure[] = [];
 	private retries = new Map<string, MediaRetry>();
+	/** Media read from the open project's stored files (at open or by a retry): the ones looked for on disk. */
+	private readFromDisk = new Set<string>();
+	private storedCheck: Promise<MediaLoadFailure[]> | null = null;
 	/**
 	 * Imports saved to storage but not published to `assets` yet (agent drafts before they commit).
 	 * Nothing can use them, so discarding them can never break a clip or a history entry.
@@ -456,6 +459,7 @@ export class MediaManager {
 		this.loadController = controller;
 		this.loadedProjectId = null;
 		this.missing = [];
+		this.readFromDisk = new Set();
 		this.isLoading = true;
 		const bin = { projectId, changes: new Map<string, MediaAsset | null>() };
 		for (const [id, { asset }] of this.binWrites.get(projectId) ?? []) {
@@ -494,6 +498,7 @@ export class MediaManager {
 				onFailed: (failure) => missing.push(failure),
 			});
 			if (generation !== this.loadGeneration) return;
+			for (const { id } of mediaAssets) this.readFromDisk.add(id);
 			const live = new Map(this.assets.map((asset) => [asset.id, asset]));
 			const unchanged = mediaAssets.filter(({ id }) => !bin.changes.has(id)).map((asset) => live.get(asset.id) ?? asset);
 			for (const [id, asset] of bin.changes) {
@@ -604,11 +609,50 @@ export class MediaManager {
 		}
 		if (applied.size === 0) return this.missing;
 		this.mergeAssets(restored);
+		for (const { id } of restored) this.readFromDisk.add(id);
 		this.missing = [...this.missing.filter(({ id }) => !applied.has(id)), ...failed];
 		toast.dismiss(`missing-media-${projectId}`);
 		if (this.missing.length) this.reportMissing({ projectId });
 		this.notify();
 		return this.missing;
+	}
+
+	/**
+	 * Looks once whether the open project's stored media files are still on disk, as a video editor marks
+	 * media offline. A file gone since it was read is listed missing, as on a reload (its clips lose their
+	 * media and the toast offers Retry), and a missing file that is back is read again. Called when the
+	 * tab comes back into view, before an export and on Retry, never on a timer. Media whose write is
+	 * still under way are left alone. Returns the media missing afterwards.
+	 */
+	checkStoredMedia({ projectId }: { projectId: string }): Promise<MediaLoadFailure[]> {
+		this.storedCheck ??= this.checkStoredMediaNow(projectId).finally(() => { this.storedCheck = null; });
+		return this.storedCheck;
+	}
+
+	private async checkStoredMediaNow(projectId: string): Promise<MediaLoadFailure[]> {
+		const { project } = this.editor;
+		if (project.getActiveOrNull()?.metadata.id !== projectId || !this.isProjectMediaLoaded({ projectId })) return this.missing;
+		// Nothing read from disk and nothing stored missing: there is nothing to look for.
+		if (!this.assets.some(({ id }) => this.readFromDisk.has(id)) && !this.missing.some(({ sourceUrl }) => sourceUrl === undefined)) return this.missing;
+		const generation = this.loadGeneration;
+		const session = project.getSession();
+		const present = await storageService.storedMediaIds({ projectId, signal: AbortSignal.timeout(10_000) });
+		if (!present || generation !== this.loadGeneration || session !== project.getSession() || this.isLoading) return this.missing;
+		const writing = this.binWrites.get(projectId);
+		const gone = this.assets.filter(({ id }) => this.readFromDisk.has(id) && !present.has(id) && !writing?.has(id) && !this.staged.has(id));
+		if (gone.length) {
+			const ids = new Set(gone.map(({ id }) => id));
+			for (const id of ids) this.readFromDisk.delete(id);
+			this.assets = this.assets.filter(({ id }) => !ids.has(id));
+			this.missing = [
+				...this.missing.filter(({ id }) => !ids.has(id)),
+				...gone.map(({ id, name, hasAudio }) => ({ id, name, error: "not in storage", ...(hasAudio !== undefined && { hasAudio }) })),
+			];
+			this.reportMissing({ projectId });
+			this.notify();
+		}
+		const back = this.missing.filter(({ id, sourceUrl }) => sourceUrl === undefined && present.has(id));
+		return back.length ? this.retryMissingMedia({ projectId, failures: back }) : this.missing;
 	}
 
 	private async readRetry(projectId: string, failure: MediaLoadFailure): MediaRetry["read"] {
