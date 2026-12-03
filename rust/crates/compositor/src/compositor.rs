@@ -33,6 +33,8 @@ pub struct Compositor {
     masks: MaskFeatherPipeline,
     layer_uniform_bind_group_layout: wgpu::BindGroupLayout,
     layer_pipeline: wgpu::RenderPipeline,
+    /// The layer pass drawing over the frame with the blend unit, for `draw_layer_over`.
+    layer_over_pipeline: wgpu::RenderPipeline,
     blend_uniform_bind_group_layout: wgpu::BindGroupLayout,
     blend_pipeline: wgpu::RenderPipeline,
     mask_uniform_bind_group_layout: wgpu::BindGroupLayout,
@@ -169,39 +171,59 @@ impl Compositor {
             immediate_size: 0,
         });
 
-        let layer_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("compositor-layer-pipeline"),
-            layout: Some(&layer_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &fullscreen_shader,
-                entry_point: Some("vertex_main"),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &[wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Float32x2,
-                        offset: 0,
-                        shader_location: 0,
+        let layer_pipeline_with = |label: &'static str, blend: Option<wgpu::BlendState>| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layer_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &fullscreen_shader,
+                    entry_point: Some("vertex_main"),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &[wgpu::VertexAttribute {
+                            format: wgpu::VertexFormat::Float32x2,
+                            offset: 0,
+                            shader_location: 0,
+                        }],
                     }],
-                }],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &layer_shader,
-                entry_point: Some("fragment_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: context.texture_format(),
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &layer_shader,
+                    entry_point: Some("fragment_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: context.texture_format(),
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let layer_pipeline = layer_pipeline_with("compositor-layer-pipeline", None);
+        // `blend.wgsl` in normal mode, done by the blend unit: color `a * layer + (1 - a) * frame`
+        // and alpha `a + (1 - a) * frame`, where `a` is the layer's alpha.
+        let layer_over_pipeline = layer_pipeline_with(
+            "compositor-layer-over-pipeline",
+            Some(wgpu::BlendState {
+                color: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::SrcAlpha,
+                    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                    operation: wgpu::BlendOperation::Add,
+                },
+                alpha: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                    operation: wgpu::BlendOperation::Add,
+                },
             }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         let blend_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("compositor-blend-pipeline"),
             layout: Some(&blend_pipeline_layout),
@@ -277,6 +299,7 @@ impl Compositor {
             masks: MaskFeatherPipeline::new(context),
             layer_uniform_bind_group_layout,
             layer_pipeline,
+            layer_over_pipeline,
             blend_uniform_bind_group_layout,
             blend_pipeline,
             mask_uniform_bind_group_layout,
@@ -334,6 +357,9 @@ impl Compositor {
 
         for item in &frame.items {
             match item {
+                FrameItemDescriptor::Layer(layer) if draws_over_frame(layer) => {
+                    self.draw_layer_over(context, &mut encoder, frame, &scene, layer)?;
+                }
                 FrameItemDescriptor::Layer(layer) => {
                     let layer_texture = self.render_layer(context, &mut encoder, frame, layer)?;
                     scene = self.blend_texture(
@@ -391,6 +417,9 @@ impl Compositor {
 
         for item in &frame.items {
             match item {
+                FrameItemDescriptor::Layer(layer) if draws_over_frame(layer) => {
+                    self.draw_layer_over(context, &mut encoder, frame, &scene, layer)?;
+                }
                 FrameItemDescriptor::Layer(layer) => {
                     let layer_texture = self.render_layer(context, &mut encoder, frame, layer)?;
                     scene = self.blend_texture(
@@ -452,6 +481,7 @@ impl Compositor {
             frame.height,
             &layer.transform,
             layer.opacity,
+            None,
         );
 
         if !layer.effect_pass_groups.is_empty() {
@@ -559,6 +589,7 @@ impl Compositor {
             frame.height,
             transform,
             1.0,
+            None,
         );
         Ok(placed)
     }
@@ -676,6 +707,7 @@ impl Compositor {
                 flip_y: false,
             },
             1.0,
+            None,
         );
         self.masks.apply_mask_feather_into(
             context,
@@ -784,6 +816,41 @@ impl Compositor {
         Ok(texture)
     }
 
+    /// Draws a layer straight onto the frame with the blend unit, only inside its bounding box: the
+    /// result of `blend.wgsl` in normal mode, without a frame-sized layer texture, and without a
+    /// layer pass and a blend pass over every pixel of the frame.
+    fn draw_layer_over(
+        &self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &FrameDescriptor,
+        scene: &wgpu::Texture,
+        layer: &LayerDescriptor,
+    ) -> Result<(), CompositorError> {
+        let source = self.textures.get(&layer.texture_id).ok_or_else(|| {
+            CompositorError::MissingTexture {
+                texture_id: layer.texture_id.clone(),
+            }
+        })?;
+        let Some(scissor) = quad_scissor(&layer.transform, frame.width, frame.height) else {
+            return Ok(());
+        };
+        self.render_source_to_texture(
+            context,
+            encoder,
+            source.texture(),
+            scene,
+            frame.width,
+            frame.height,
+            &layer.transform,
+            layer.opacity,
+            Some(scissor),
+        );
+        Ok(())
+    }
+
+    /// Draws `source` placed with `transform` into `target`. `blend_into: None` clears `target`
+    /// first; `Some(scissor)` draws over what `target` holds, inside that rectangle only.
     #[allow(clippy::too_many_arguments)]
     fn render_source_to_texture(
         &self,
@@ -795,6 +862,7 @@ impl Compositor {
         height: u32,
         transform: &QuadTransformDescriptor,
         opacity: f32,
+        blend_into: Option<Scissor>,
     ) {
         let source_view = source.create_view(&wgpu::TextureViewDescriptor::default());
         let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
@@ -855,7 +923,11 @@ impl Compositor {
                     resolve_target: None,
                     depth_slice: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        load: if blend_into.is_some() {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -864,7 +936,18 @@ impl Compositor {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            render_pass.set_pipeline(&self.layer_pipeline);
+            match blend_into {
+                Some(Scissor {
+                    x,
+                    y,
+                    width,
+                    height,
+                }) => {
+                    render_pass.set_pipeline(&self.layer_over_pipeline);
+                    render_pass.set_scissor_rect(x, y, width, height);
+                }
+                None => render_pass.set_pipeline(&self.layer_pipeline),
+            }
             render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
             render_pass.set_bind_group(0, &source_bind_group, &[]);
             render_pass.set_bind_group(1, &uniform_bind_group, &[]);
@@ -1100,6 +1183,55 @@ fn map_effect_passes(passes: &[EffectPassDescriptor]) -> Vec<EffectPass> {
 }
 
 /// Whether all four corners of `quad` lie inside the frame.
+/// A layer drawn straight onto the frame: normal blending, no effects and no mask. The others need
+/// the layer alone in a texture first.
+fn draws_over_frame(layer: &LayerDescriptor) -> bool {
+    layer.blend_mode == BlendMode::Normal
+        && layer.effect_pass_groups.is_empty()
+        && layer.mask.is_none()
+}
+
+/// A rectangle of frame pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Scissor {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+/// The frame pixels a quad can cover, with a pixel to spare on each side, or `None` when it covers
+/// none (or its placement is not a finite number).
+fn quad_scissor(quad: &QuadTransformDescriptor, width: u32, height: u32) -> Option<Scissor> {
+    let placement = [
+        quad.center_x,
+        quad.center_y,
+        quad.width,
+        quad.height,
+        quad.rotation_degrees,
+    ];
+    if !placement.iter().all(|value| value.is_finite()) {
+        return None;
+    }
+    let (sin, cos) = quad.rotation_degrees.to_radians().sin_cos();
+    let (half_width, half_height) = (quad.width.abs() / 2.0, quad.height.abs() / 2.0);
+    let extent_x = half_width * cos.abs() + half_height * sin.abs();
+    let extent_y = half_width * sin.abs() + half_height * cos.abs();
+    let left = ((quad.center_x - extent_x).floor() - 1.0).max(0.0);
+    let top = ((quad.center_y - extent_y).floor() - 1.0).max(0.0);
+    let right = ((quad.center_x + extent_x).ceil() + 1.0).min(width as f32);
+    let bottom = ((quad.center_y + extent_y).ceil() + 1.0).min(height as f32);
+    if left >= right || top >= bottom {
+        return None;
+    }
+    Some(Scissor {
+        x: left as u32,
+        y: top as u32,
+        width: (right - left) as u32,
+        height: (bottom - top) as u32,
+    })
+}
+
 fn quad_inside_frame(quad: &QuadTransformDescriptor, frame: &FrameDescriptor) -> bool {
     let (sin, cos) = quad.rotation_degrees.to_radians().sin_cos();
     let (half_width, half_height) = (quad.width.abs() / 2.0, quad.height.abs() / 2.0);
@@ -1114,4 +1246,61 @@ fn quad_inside_frame(quad: &QuadTransformDescriptor, frame: &FrameDescriptor) ->
                 && corner_x <= frame.width as f32
                 && corner_y <= frame.height as f32
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn quad(center: (f32, f32), size: (f32, f32), rotation_degrees: f32) -> QuadTransformDescriptor {
+        QuadTransformDescriptor {
+            center_x: center.0,
+            center_y: center.1,
+            width: size.0,
+            height: size.1,
+            rotation_degrees,
+            flip_x: false,
+            flip_y: false,
+        }
+    }
+
+    #[test]
+    fn a_quad_covers_its_box_with_a_pixel_to_spare() {
+        let scissor = quad_scissor(&quad((960.0, 540.0), (420.0, 300.0), 0.0), 1920, 1080);
+        assert_eq!(
+            scissor,
+            Some(Scissor {
+                x: 749,
+                y: 389,
+                width: 422,
+                height: 302
+            })
+        );
+    }
+
+    #[test]
+    fn a_turned_quad_covers_its_turned_corners() {
+        let Scissor { width, height, .. } =
+            quad_scissor(&quad((960.0, 540.0), (200.0, 100.0), 90.0), 1920, 1080).unwrap();
+        assert_eq!((width, height), (102, 202));
+        let Scissor { width, height, .. } =
+            quad_scissor(&quad((960.0, 540.0), (100.0, 100.0), 45.0), 1920, 1080).unwrap();
+        assert_eq!((width, height), (144, 144));
+    }
+
+    #[test]
+    fn the_box_stays_inside_the_frame() {
+        let scissor = quad_scissor(&quad((0.0, 1080.0), (400.0, 400.0), 0.0), 1920, 1080);
+        assert_eq!(
+            scissor,
+            Some(Scissor {
+                x: 0,
+                y: 879,
+                width: 201,
+                height: 201
+            })
+        );
+        assert_eq!(quad_scissor(&quad((-500.0, 540.0), (400.0, 400.0), 0.0), 1920, 1080), None);
+        assert_eq!(quad_scissor(&quad((f32::NAN, 540.0), (400.0, 400.0), 0.0), 1920, 1080), None);
+    }
 }
