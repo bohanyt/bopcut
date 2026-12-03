@@ -291,6 +291,7 @@ impl Compositor {
 
     pub fn discard_temporary_textures(&mut self) {
         self.texture_pool = TexturePool::default();
+        self.masks.discard_temporary_textures();
     }
 
     /// Composites all frame items into a texture and returns it.
@@ -454,7 +455,13 @@ impl Compositor {
             })?;
             let mask_source_texture = mask_source.texture().clone();
             let mask_texture = if mask.feather > 0.0 {
-                self.masks.apply_mask_feather_with_encoder(
+                let output = self.texture_pool.acquire(
+                    context,
+                    frame.width,
+                    frame.height,
+                    "masks-feather-output",
+                )?;
+                self.masks.apply_mask_feather_into(
                     context,
                     encoder,
                     ApplyMaskFeatherOptions {
@@ -463,7 +470,9 @@ impl Compositor {
                         height: frame.height,
                         feather: mask.feather,
                     },
-                )
+                    &output,
+                )?;
+                output
             } else {
                 self.copy_texture(
                     context,
@@ -471,8 +480,8 @@ impl Compositor {
                     &mask_source_texture,
                     frame.width,
                     frame.height,
-                )
-            }?;
+                )?
+            };
             current = self.apply_mask(
                 context,
                 encoder,
