@@ -1451,6 +1451,7 @@ export const id = {
 	"agentToast.allStale": "Semua operasi sudah kedaluwarsa. Draf gagal diterapkan.",
 	"agentToast.noOpsApplied": "Tidak ada operasi yang bisa diterapkan.",
 	"agentToast.projectSwitched": "Proyek lain dibuka sebelum draf dijalankan. Tidak ada perubahan yang diterapkan.",
+	"agentToast.projectOpening": "Proyek masih dibuka saat draf dijalankan. Tidak ada perubahan yang diterapkan; kirim ulang.",
 	"agentToast.invalidBase": "Nilai basedOn harus berupa syncedAt dari snapshot.",
 	"agentToast.unknownBase": "Snapshot tidak dikenali karena editor dimuat ulang atau snapshot sudah terlalu lama. Baca ulang snapshot lalu kirim ulang draf.",
 	"agentToast.wrongBase": "Snapshot berasal dari proyek atau scene utama lain. Baca ulang snapshot lalu kirim ulang draf.",

@@ -41,8 +41,9 @@ export function agentReadiness() {
 	const pendingSave = !!own?.isDirty();
 	const saveError = own?.lastError ?? null;
 	const savedAt = own?.savedAt?.toISOString() ?? null;
-	// A session still loading (a project opening, or a new one before its first write) is not ready.
-	const ready = !!project && !editor.project.getIsLoading() && !own?.isLoading() && mediaLoaded && !pendingSave && !saveError;
+	// A session still loading (a project opening, or a new one before its first write) is not ready, nor
+	// is a project being opened again: that open replaces the session a draft would start in.
+	const ready = !!project && !editor.project.getIsLoading() && !editor.project.isOpening() && !own?.isLoading() && mediaLoaded && !pendingSave && !saveError;
 	return { ready, mediaLoaded, missingMedia, pendingSave, saveError, savedAt };
 }
 

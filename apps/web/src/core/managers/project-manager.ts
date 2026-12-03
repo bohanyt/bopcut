@@ -72,6 +72,7 @@ export class ProjectManager {
 	/** Renames of stored projects still being written: a load of that project waits for them. */
 	private renames = new Map<string, Promise<unknown>>();
 	private isInitialized = false;
+	private openingLoads = 0;
 	private invalidProjectIds = new Set<string>();
 	private storageMigrationPromise: Promise<void> | null = null;
 	private listeners = new Set<() => void>();
@@ -176,7 +177,29 @@ export class ProjectManager {
 		return this.loadSceneFonts(project.scenes ?? []).catch((error) => console.error("Failed to load fonts:", error));
 	}
 
-	async loadProject({ id, discardConflict }: { id: string; discardConflict?: () => boolean }): Promise<void> {
+	/**
+	 * Opens a project (again): reads it, then installs it as a new session. While any open is under way
+	 * the project is `isOpening()`, also before the read is done and when the project is already the
+	 * active one (a project made on the home page is opened again by the editor page): an agent waiting
+	 * for the editor to be ready must not start a draft in the session this open is about to replace.
+	 */
+	async loadProject(options: { id: string; discardConflict?: () => boolean }): Promise<void> {
+		this.openingLoads++;
+		this.notify();
+		try {
+			await this.openProject(options);
+		} finally {
+			this.openingLoads--;
+			this.notify();
+		}
+	}
+
+	/** True while a `loadProject` call has not finished. */
+	isOpening(): boolean {
+		return this.openingLoads > 0;
+	}
+
+	private async openProject({ id, discardConflict }: { id: string; discardConflict?: () => boolean }): Promise<void> {
 		const take = this.editor.voiceOver.finishForNavigation();
 		if (take) await take;
 		if (!this.isInitialized) {

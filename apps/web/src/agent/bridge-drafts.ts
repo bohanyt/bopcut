@@ -165,7 +165,16 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		return;
 	}
 	const rootBefore = agentRootScene()?.id;
-	if (!project || !active || !rootBefore) return;
+	if (!project || !active || !rootBefore) {
+		// The project is between its read and its timeline (opening): said, so the caller can resend.
+		const error = "the project was still opening when the draft ran; nothing was applied, resend";
+		const ops: DraftOp[] = Array.isArray(draft?.ops) ? draft.ops : [];
+		toast.error(getBrowserTranslator()("agentToast.notApplied", { name: draft.label ?? draft.rev }), {
+			description: localizeErrorDetail(error, getBrowserTranslator()),
+		});
+		await reportDraft({ rev: draft.rev, label: draft.label, appliedAt: new Date().toISOString(), projectId: session?.projectId ?? project?.metadata.id, ok: false, applied: false, error, results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
+		return;
+	}
 	const projectId = project.metadata.id;
 	const importSession = { projectId, signal: editor.project.getSessionSignal() };
 	const ops: DraftOp[] = Array.isArray(draft?.ops) ? structuredClone(draft.ops) : [];

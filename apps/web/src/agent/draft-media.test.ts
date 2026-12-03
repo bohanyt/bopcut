@@ -1673,3 +1673,26 @@ describe("media import lifecycle", () => {
 		expect(revoke).toHaveBeenCalledWith(url);
 	});
 });
+
+describe("a draft that runs while the project is opening", () => {
+	test("is refused with a result the caller can read, not dropped without one", async () => {
+		const editor = setup();
+		const backend = fakeBackend();
+		const error = spyOn(toast, "error");
+		try {
+			// Between an open's read and its timeline: the project is active, its scenes are not in yet.
+			editor.scenes.clearScenes();
+			const caption = draft([{ op: "add", track: { name: "Captions", type: "text" }, element: { agent_id: "cap", name: "cap", text: "hey", start: 0, duration: 1 } }]);
+			await applyDraft(caption, { session: { projectId: "p", session: editor.project.getSession() }, rootSceneId: "main" });
+			expect(backend.state.results.at(-1)).toMatchObject({
+				rev: caption.rev, projectId: "p", ok: false, applied: false,
+				error: "the project was still opening when the draft ran; nothing was applied, resend",
+				results: [{ op: "add", name: "cap", ok: false, skipped: true }],
+			});
+			expect(error).toHaveBeenCalledTimes(1);
+		} finally {
+			error.mockRestore();
+			backend.restore();
+		}
+	});
+});

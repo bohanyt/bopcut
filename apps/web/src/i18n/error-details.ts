@@ -74,6 +74,7 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["every op was stale; nothing was applied (re-read the snapshot and resend)", "agentToast.allStale"],
 	["no op could be applied; nothing was applied", "agentToast.noOpsApplied"],
 	["another project was opened before the draft ran; nothing was applied", "agentToast.projectSwitched"],
+	["the project was still opening when the draft ran; nothing was applied, resend", "agentToast.projectOpening"],
 	["no project was open when the draft was queued", "agentToast.noProject"],
 	["basedOn must be the syncedAt string of a snapshot", "agentToast.invalidBase"],
 	["basedOn is unknown (the editor reloaded or the snapshot is too old); re-read the snapshot and resend", "agentToast.unknownBase"],
