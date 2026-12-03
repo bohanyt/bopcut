@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { AnimationClip, Box3, BoxGeometry, Euler, Group, Mesh, MeshBasicMaterial, Quaternion, QuaternionKeyframeTrack, Texture, Vector3, VectorKeyframeTrack } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { fileRenderSize, ModelGraphicsError, modelGraphics, poseModel, prepareModel, renderModel3d, retryModelGraphics } from "./render";
+import { fileRenderSize, frameKey, ModelGraphicsError, modelGraphics, poseModel, prepareModel, renderModel3d, retryModelGraphics } from "./render";
 import { model3dState } from "./state";
 
 test("a render outside preview exposes Retry and retires cached model resources", async () => {
@@ -204,4 +204,35 @@ test("a model's parts are its own nodes: a mesh with two materials is one part, 
 	view.setUint32(24 + jsonBytes.length, 0x004e4942, true);
 	glb.set(new Uint8Array(bin.buffer), 28 + jsonBytes.length);
 	expect(await modelPartNames("two-primitives", new File([glb], "character.glb"))).toEqual(["Body", "Head"]);
+});
+
+describe("a model's picture is drawn again only when something that shapes it changes", () => {
+	const box = () => {
+		const root = new Group();
+		const node = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+		node.name = "arm";
+		root.add(node);
+		return root;
+	};
+	const key = (model: ReturnType<typeof prepareModel>, params: Record<string, number | string>, time: number, size = 1024) =>
+		frameKey({ id: "m", model, state: model3dState(params), width: size, height: size, time, pixelScale: 1 });
+
+	test("a still model is the same picture at every time; a param, a part's move or the size makes a new one", () => {
+		const still = prepareModel(box());
+		expect(key(still, { rotationY: 30 }, 0)).toBe(key(still, { rotationY: 30 }, 5.5));
+		expect(key(still, { rotationY: 31 }, 0)).not.toBe(key(still, { rotationY: 30 }, 0));
+		// Moved parts are a Map in the state: they still count.
+		expect(key(still, { "part.arm.rotationX": 20 }, 0)).not.toBe(key(still, { "part.arm.rotationX": 25 }, 0));
+		expect(key(still, {}, 0, 512)).not.toBe(key(still, {}, 0, 1024));
+	});
+
+	test("an animated model is a new picture while its animation plays, and the same once it holds its last frame or is held still", () => {
+		const root = box();
+		const clip = new AnimationClip("move", 1.5, [new VectorKeyframeTrack("arm.position", [0, 1.5], [0, 0, 0, 1, 0, 0])]);
+		const animated = prepareModel(root, [clip]);
+		expect(animated.animationEnd).toBe(1.5);
+		expect(key(animated, {}, 0.5)).not.toBe(key(animated, {}, 1));
+		expect(key(animated, {}, 1.5)).toBe(key(animated, {}, 4));
+		expect(key(animated, { modelAnimation: "still" }, 0.5)).toBe(key(animated, { modelAnimation: "still" }, 1));
+	});
 });
