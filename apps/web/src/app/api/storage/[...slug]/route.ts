@@ -12,6 +12,8 @@ import {
 	safeId,
 	commitMedia,
 	MediaUploadNeedsBody,
+	UploadIncomplete,
+	declaredBodyBytes,
 	discardReceivedMedia,
 	receiveMedia,
 	statFile,
@@ -320,7 +322,14 @@ async function handle(
 						decodeURIComponent(req.headers.get("x-media-metadata") ?? ""),
 					);
 					// The body streams without the project lock: timeline saves do not wait for a large upload.
-					const received = await receiveMedia(id, mediaId, metadata, req.body);
+					let received: Awaited<ReturnType<typeof receiveMedia>>;
+					try {
+						received = await receiveMedia(id, mediaId, metadata, req.body, declaredBodyBytes(req.headers));
+					} catch (error) {
+						// The client's media save fails with this message, rather than a cut file being kept as whole.
+						if (error instanceof UploadIncomplete) return Response.json({ error: error.message }, { status: 400 });
+						throw error;
+					}
 					try {
 						return await withProjectLock(id, async () => {
 							// A delayed upload or Undo write must not recreate a deleted project.

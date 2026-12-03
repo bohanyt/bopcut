@@ -592,6 +592,14 @@ describe("saving an export", () => {
 			expect((await fs.readdir(dir)).sort()).toEqual(["final (2).mp4", "final.mp4"]);
 		}));
 
+	test("an export that arrives shorter or longer than its declared length is not saved", () =>
+		inTempDir(async (dir, fs) => {
+			expect(await saveExport({ dir, name: "cut", format: "mp4", body: body("one"), expectedBytes: 10_485_760 })).toEqual({ error: "The export arrived incomplete: 3 of 10485760 bytes", status: 400 });
+			expect(await saveExport({ dir, name: "long", format: "mp4", body: body("one"), expectedBytes: 2 })).toMatchObject({ status: 400 });
+			expect(await fs.readdir(dir)).toEqual([]);
+			expect(await saveExport({ dir, name: "whole", format: "mp4", body: body("one"), expectedBytes: 3 })).toEqual({ file: "whole.mp4", bytes: 3 });
+		}));
+
 	test("two saves of one name at once both keep their own file", () =>
 		inTempDir(async (dir, fs, path) => {
 			const saved = await Promise.all([saveExport({ dir, name: "same", format: "mp4", body: body("a") }), saveExport({ dir, name: "same", format: "mp4", body: body("b") })]);

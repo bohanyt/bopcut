@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { atomicWrite, renameWithRetry } from "@/services/storage/server/files";
+import { atomicWrite, declaredBodyBytes, renameWithRetry } from "@/services/storage/server/files";
 import { safeName } from "./export";
 import { saveExportProfile } from "./export-profile";
 
@@ -129,7 +129,7 @@ export async function handleExportFile(req: Request, workspace: string, job?: {
 		const reason = claimRefusal(await readResult(workspace), identity, Date.now());
 		if (reason) return refused(reason);
 	}
-	const saved = await saveExport({ dir: path.join(workspace, "exports"), name: query.get("name") ?? "", format: query.get("format") ?? "", body: req.body, temp: job?.temp, signal: job?.signal ?? req.signal, beforePublish: job?.beforePublish, onUpload: job?.onUpload });
+	const saved = await saveExport({ dir: path.join(workspace, "exports"), name: query.get("name") ?? "", format: query.get("format") ?? "", body: req.body, expectedBytes: declaredBodyBytes(req.headers), temp: job?.temp, signal: job?.signal ?? req.signal, beforePublish: job?.beforePublish, onUpload: job?.onUpload });
 	if ("error" in saved) return Response.json({ error: saved.error }, { status: saved.status });
 	const file = `exports/${saved.file}`;
 	const fields = Object.fromEntries(DONE_FIELDS.filter((key) => key in done).map((key) => [key, done[key]]));
@@ -211,10 +211,11 @@ async function writeExportBody(temp: string, body: ReadableStream<Uint8Array>, m
 /**
  * Streams `body` into `<dir>/<name>.<format>`; if that name is taken, `<name> (2).<format>` and so on (an
  * earlier export is never overwritten, also when two saves of one name run at once). Refuses a body over
- * `maxBytes` and an exports folder that is a link (it could point anywhere).
+ * `maxBytes` and an exports folder that is a link (it could point anywhere). With `expectedBytes` (the
+ * request's Content-Length), a body that ends short or runs long is refused and nothing is saved.
  */
-export async function saveExport({ dir, name, format, body, maxBytes = MAX_EXPORT_BYTES, temp = path.join(dir, `.${randomUUID()}.part`), signal, beforePublish, onUpload }: {
-	dir: string; name: string; format: string; body: ReadableStream<Uint8Array>; maxBytes?: number; temp?: string; signal?: AbortSignal;
+export async function saveExport({ dir, name, format, body, expectedBytes, maxBytes = MAX_EXPORT_BYTES, temp = path.join(dir, `.${randomUUID()}.part`), signal, beforePublish, onUpload }: {
+	dir: string; name: string; format: string; body: ReadableStream<Uint8Array>; expectedBytes?: number; maxBytes?: number; temp?: string; signal?: AbortSignal;
 	beforePublish?: (file: string, source: string) => Promise<void>;
 	onUpload?: (bytes: number) => void;
 }): Promise<SavedExport> {
@@ -233,6 +234,8 @@ export async function saveExport({ dir, name, format, body, maxBytes = MAX_EXPOR
 			if (DISK_FULL.has((error as NodeJS.ErrnoException).code ?? "")) return await diskFullError(dir);
 			throw error;
 		}
+		if (expectedBytes !== undefined && bytes !== expectedBytes)
+			return { error: `The export arrived incomplete: ${bytes} of ${expectedBytes} bytes`, status: 400 };
 		let hardLinks = true;
 		for (let n = 1; n <= 999; ) {
 			signal?.throwIfAborted();
