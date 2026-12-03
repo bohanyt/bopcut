@@ -527,6 +527,8 @@ export const id = {
 	"common.text": "Teks",
 	"common.width": "Lebar",
 
+	"graph.bounce": "Memantul",
+	"graph.bounceHint": "Jatuh ke keyframe berikutnya lalu memantul tiga kali. Menambah enam keyframe yang bisa diubah.",
 	"graph.bezierEditor": "Editor kurva Bézier",
 	"graph.curve": "Kurva",
 	"graph.curvePreview": "Preview preset kurva",
@@ -544,7 +546,7 @@ export const id = {
 	"graph.notAdjacent": "Keyframe yang dipilih harus bersebelahan pada setiap properti.",
 	"graph.notEditable": "Keyframe yang dipilih tidak bisa diedit sebagai segmen grafik.",
 	"graph.open": "Buka editor grafik",
-	"graph.pop": "Memantul",
+	"graph.pop": "Pop",
 	"graph.deletePreset": "Hapus preset {name}",
 	"graph.presetDeleted": "Preset {name} dihapus",
 	"graph.presets": "Preset",

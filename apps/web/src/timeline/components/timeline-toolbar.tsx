@@ -306,6 +306,8 @@ function ToolbarLeftSection() {
 					onPreviewValue={graphEditor.onPreviewValue}
 					onCommitValue={graphEditor.onCommitValue}
 					onCancelPreview={graphEditor.onCancelPreview}
+					canBounce={graphEditor.canBounce}
+					onBounce={graphEditor.onBounce}
 				>
 					<ToolbarButton
 						icon={<HugeiconsIcon icon={Chart03Icon} />}
