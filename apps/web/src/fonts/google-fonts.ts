@@ -1,5 +1,6 @@
 import type { FontAtlas } from "@/fonts/types";
 import { SYSTEM_FONTS } from "@/fonts/system-fonts";
+import { loadCustomFamilies } from "@/fonts/custom-fonts";
 
 const GOOGLE_FONTS_CSS = "https://fonts.googleapis.com/css2";
 const FONT_ATLAS_PATH = "/fonts/font-atlas.json";
@@ -150,11 +151,19 @@ export function loadFullFont({
 	return task;
 }
 
+/**
+ * Loads the fonts text uses: the workspace's own font files first (never asked of Google Fonts), then
+ * Google fonts; system fonts need no loading.
+ */
 export async function loadFonts({
 	families,
 }: {
 	families: string[];
 }): Promise<void> {
-	const googleFonts = families.filter((family) => !SYSTEM_FONTS.has(family));
+	const named = families.filter((family) => !SYSTEM_FONTS.has(family));
+	if (named.length === 0) return;
+	const { custom, loaded } = await loadCustomFamilies(named);
+	if (loaded) for (const listener of [...loadListeners]) listener();
+	const googleFonts = named.filter((family) => !custom.has(familyKey(family)));
 	await Promise.all(googleFonts.map((family) => loadFullFont({ family })));
 }

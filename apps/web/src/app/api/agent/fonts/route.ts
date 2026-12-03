@@ -1,0 +1,49 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { isForeignOrigin } from "@/agent/origin";
+import { fontFileFormat, fontFileName } from "@/fonts/font-file";
+import { listWorkspaceFonts, workspaceFontDirectory } from "@/fonts/workspace-fonts";
+
+/** The largest font file taken (a full CJK font is about 20 MB). */
+const MAX_FONT_BYTES = 40 * 1024 * 1024;
+
+export async function GET() {
+	return Response.json(await listWorkspaceFonts(), { headers: { "Cache-Control": "no-store" } });
+}
+
+/** Adds a font file (form field `file`) to the workspace's fonts; a file of the same name is replaced. */
+export async function POST(request: Request) {
+	if (isForeignOrigin(request))
+		return Response.json({ error: "Requests must come from the editor itself" }, { status: 403 });
+	const length = Number(request.headers.get("content-length") ?? 0);
+	if (length > MAX_FONT_BYTES + 64 * 1024)
+		return Response.json({ error: "Font file too large" }, { status: 413 });
+	let file: FormDataEntryValue | null;
+	try {
+		file = (await request.formData()).get("file");
+	} catch {
+		return Response.json({ error: "Send the font as form data, in a field named file" }, { status: 400 });
+	}
+	if (!(file instanceof Blob)) return Response.json({ error: "No font file sent" }, { status: 400 });
+	if (file.size > MAX_FONT_BYTES) return Response.json({ error: "Font file too large" }, { status: 413 });
+	const bytes = new Uint8Array(await file.arrayBuffer());
+	const format = fontFileFormat(bytes);
+	if (!format)
+		return Response.json({ error: "Not a font file this editor reads (TTF, OTF, WOFF or WOFF2)" }, { status: 415 });
+	const name = fontFileName("name" in file && typeof file.name === "string" ? file.name : "font", format);
+	const directory = workspaceFontDirectory();
+	await fs.mkdir(directory, { recursive: true });
+	const target = path.join(directory, name);
+	const temporary = `${target}.${crypto.randomUUID()}.tmp`;
+	try {
+		await fs.writeFile(temporary, bytes);
+		await fs.rename(temporary, target);
+	} catch (error) {
+		await fs.rm(temporary, { force: true }).catch(() => {});
+		return Response.json({ error: error instanceof Error ? error.message : "Could not save the font" }, { status: 500 });
+	}
+	const font = (await listWorkspaceFonts()).find((entry) => entry.file === name);
+	return font
+		? Response.json(font)
+		: Response.json({ error: "The file was saved but could not be read as a font" }, { status: 422 });
+}
