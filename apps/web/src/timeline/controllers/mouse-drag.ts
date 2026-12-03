@@ -1,7 +1,10 @@
 /**
  * Follows a timeline drag until the button or finger is lifted. A drag a mouse started follows mouse
  * events. A drag a finger or pen started (`pointerId`) follows that pointer's events only: a second
- * finger does not move it, and the browser taking the touch over (`pointercancel`) cancels it.
+ * finger does not move it, and the browser taking the touch over (`pointercancel`) cancels it. Leaving
+ * the page (the window losing focus, the page hidden or put away: a phone app sent to the background)
+ * cancels any drag: no lift comes after that, and a drag left open would hold the timeline's preview
+ * and keep agent drafts waiting.
  */
 export function listenForTimelineMouseDrag({
 	onMove,
@@ -16,6 +19,17 @@ export function listenForTimelineMouseDrag({
 }): () => void {
 	const page = document;
 	const view = page.defaultView;
+	const hidden = () => { if (page.hidden) onCancel(); };
+	const listenForLeaving = () => {
+		view?.addEventListener("blur", onCancel);
+		view?.addEventListener("pagehide", onCancel);
+		page.addEventListener("visibilitychange", hidden);
+		return () => {
+			view?.removeEventListener("blur", onCancel);
+			view?.removeEventListener("pagehide", onCancel);
+			page.removeEventListener("visibilitychange", hidden);
+		};
+	};
 	if (pointerId !== undefined) {
 		const mine = (event: Event) => (event as PointerEvent).pointerId === pointerId;
 		const move = (event: Event) => { if (mine(event)) onMove(event as PointerEvent); };
@@ -24,12 +38,12 @@ export function listenForTimelineMouseDrag({
 		page.addEventListener("pointermove", move);
 		page.addEventListener("pointerup", lift);
 		page.addEventListener("pointercancel", cancel);
-		view?.addEventListener("blur", onCancel);
+		const stopLeaving = listenForLeaving();
 		return () => {
 			page.removeEventListener("pointermove", move);
 			page.removeEventListener("pointerup", lift);
 			page.removeEventListener("pointercancel", cancel);
-			view?.removeEventListener("blur", onCancel);
+			stopLeaving();
 		};
 	}
 	const release = (event: MouseEvent) => {
@@ -37,11 +51,11 @@ export function listenForTimelineMouseDrag({
 	};
 	page.addEventListener("mousemove", onMove);
 	page.addEventListener("mouseup", release);
-	view?.addEventListener("blur", onCancel);
+	const stopLeaving = listenForLeaving();
 	return () => {
 		page.removeEventListener("mousemove", onMove);
 		page.removeEventListener("mouseup", release);
-		view?.removeEventListener("blur", onCancel);
+		stopLeaving();
 	};
 }
 
