@@ -290,6 +290,56 @@ test("an audio-only MP4 or WebM, which the system calls video, is imported as au
 	}
 });
 
+test("an M4A cut short is refused with its reason, though the browser reports its full length", async () => {
+	// The index at the start, as a phone or a download writes it: it still lists the packets a cut removed.
+	const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
+	const audio = new EncodedAudioPacketSource("aac");
+	output.addAudioTrack(audio);
+	await output.start();
+	for (let index = 0; index < 50; index++) {
+		await audio.add(new EncodedPacket(new Uint8Array(200).fill(index + 1), "key", index * 0.05, 0.05), {
+			decoderConfig: { codec: "mp4a.40.2", sampleRate: 44_100, numberOfChannels: 2, description: Uint8Array.of(0x12, 0x10) },
+		});
+	}
+	await output.finalize();
+	const whole = output.target.buffer;
+	if (!whole) throw new Error("Missing audio test data");
+	const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+	const element = {
+		duration: 2.5,
+		onloadedmetadata: null as (() => void) | null,
+		onerror: null as (() => void) | null,
+		removeAttribute: () => {},
+		load() {
+			queueMicrotask(() => this.onloadedmetadata?.());
+		},
+		set src(_value: string) {},
+	};
+	Object.defineProperty(globalThis, "document", { value: { createElement: () => element }, configurable: true, writable: true });
+	const allow = allowStorage();
+	const error = spyOn(toast, "error").mockImplementation(() => "");
+	const reasons: string[] = [];
+	const imported = (bytes: ArrayBuffer) => processMediaFile({
+		file: new File([bytes], "take.m4a", { type: "audio/mp4" }), signal: new AbortController().signal, onFailure: (reason) => reasons.push(reason),
+	});
+	try {
+		const cut = await imported(whole.slice(0, whole.byteLength - 4000));
+		expect(cut).toBeNull();
+		expect(reasons).toEqual(["The track has missing packet data"]);
+		expect(error).toHaveBeenCalledTimes(1);
+
+		const asset = await imported(whole);
+		if (asset) releaseMediaAssetUrls(asset);
+		expect(asset).toMatchObject({ name: "take.m4a", type: "audio", duration: 2.5 });
+		expect(reasons).toHaveLength(1);
+	} finally {
+		allow.mockRestore();
+		error.mockRestore();
+		if (original) Object.defineProperty(globalThis, "document", original);
+		else Reflect.deleteProperty(globalThis, "document");
+	}
+});
+
 test("an H.264 file in a browser without an H.264 decoder says to open another browser, not to convert to H.264", async () => {
 	const track: InputVideoTrack = Object.create(InputVideoTrack.prototype, {
 		codec: { value: "avc" }, canDecode: { value: async () => false },

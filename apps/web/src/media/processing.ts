@@ -5,7 +5,7 @@ import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER, getMediaTypeFromFile,
 import { formatStorageBytes } from "@/services/storage/quota";
 import { storageService } from "@/services/storage/service";
 import type { MediaAsset } from "@/media/types";
-import { readAudioDuration, readVideoFile } from "./mediabunny";
+import { missingAudioTail, readAudioDuration, readVideoFile } from "./mediabunny";
 import { openAudioInput } from "./audio-window";
 import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
 import { waitWithAbort } from "@/utils/abort";
@@ -266,6 +266,16 @@ export async function processMediaFile({
 			if (!Number.isFinite(duration) || duration <= 0) duration = await readAudioDuration({ file, signal });
 			if (!Number.isFinite(duration) || duration <= 0) {
 				throw new Error("The file does not have a finite audio duration");
+			}
+			// Refused like a video whose last packets are missing, instead of a clip that falls silent early.
+			const incomplete = await missingAudioTail({ file, signal });
+			if (incomplete) {
+				releaseMediaAssetUrls({ url, thumbnailUrl });
+				if (!signal.aborted) {
+					toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(incomplete, getBrowserTranslator()) });
+					onFailure?.(incomplete);
+				}
+				return null;
 			}
 		}
 

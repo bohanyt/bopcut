@@ -1,6 +1,7 @@
 import {
 	AudioSampleSink,
 	type Input,
+	IsobmffInputFormat,
 	type InputVideoTrack,
 } from "mediabunny";
 import { EXPORT_SAMPLE_RATE as SAMPLE_RATE, mixTimelineAudio } from "@/media/audio-mixdown";
@@ -31,6 +32,35 @@ export function readAudioDuration({ file, signal }: { file: File; signal?: Abort
 		if (signal?.aborted) throw error;
 		return Number.NaN;
 	});
+}
+
+const INCOMPLETE_TRACK = "The track has missing packet data";
+
+/**
+ * Why a sound file is incomplete, or null. An MP4 or M4A cut short (a download or upload that stopped)
+ * keeps its index at the start, so the browser still reports the full length while the end is missing.
+ * Only that family is checked: its index lists data the file must hold. A file this reader cannot open
+ * is left to the browser, as before.
+ */
+export async function missingAudioTail({ file, signal }: { file: File; signal?: AbortSignal }): Promise<string | null> {
+	try {
+		return await withVideoInput(file, signal, async (input) => {
+			if (!((await input.getFormat()) instanceof IsobmffInputFormat)) return null;
+			const track = await input.getPrimaryAudioTrack();
+			if (!track) return null;
+			try {
+				await checkPacketTail(track, signal);
+				return null;
+			} catch {
+				// Reading past the end of a cut file fails inside the reader, not with a short packet.
+				signal?.throwIfAborted();
+				return INCOMPLETE_TRACK;
+			}
+		});
+	} catch {
+		signal?.throwIfAborted();
+		return null;
+	}
 }
 
 export async function readVideoFile({
