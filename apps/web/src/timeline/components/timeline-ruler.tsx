@@ -19,6 +19,8 @@ import { useEditor } from "@/editor/use-editor";
 import { getRulerConfig, shouldShowLabel } from "@/timeline/ruler-utils";
 import { useScrollPosition } from "@/timeline/hooks/use-scroll-position";
 import { TimelineTick } from "./timeline-tick";
+import { cutMarkedRangeInEditor, markRangeIn, markRangeOut } from "@/editing/cut-marked-range";
+import { marksOf, useRangeMarksStore } from "@/editing/range-marks-store";
 
 interface TimelineRulerProps {
 	zoomLevel: number;
@@ -62,6 +64,10 @@ export function TimelineRuler({
 	});
 	const tickCount =
 		Math.ceil(effectiveDurationSeconds / tickIntervalSeconds) + 1;
+
+	const sceneId = useEditor((e) => e.scenes.getActiveSceneOrNull()?.id);
+	const marks = marksOf(useRangeMarksStore((state) => state.marks), sceneId);
+	const markX = (time: number) => (time / TICKS_PER_SECOND) * pixelsPerSecond;
 
 	const { scrollLeft, viewportWidth } = useScrollPosition({
 		scrollRef: tracksScrollRef,
@@ -145,6 +151,26 @@ export function TimelineRuler({
 						onPointerDown={handleRulerPointerDown}
 					>
 						{timelineTicks}
+						{marks?.in !== undefined && marks.out !== undefined ? (
+							<div
+								role="img"
+								aria-label={t("timeline.markedRange", { seconds: ((marks.out - marks.in) / TICKS_PER_SECOND).toFixed(2) })}
+								className="bg-primary/25 border-primary pointer-events-none absolute inset-y-0 border-x-2"
+								style={{ left: markX(marks.in), width: Math.max(2, markX(marks.out) - markX(marks.in)) }}
+							/>
+						) : (
+							[marks?.in, marks?.out].map((time, index) =>
+								time === undefined ? null : (
+									<div
+										key={index}
+										role="img"
+										aria-label={t(index === 0 ? "timeline.markInHere" : "timeline.markOutHere")}
+										className={`border-primary pointer-events-none absolute inset-y-0 w-1.5 border-y-2 ${index === 0 ? "border-l-2" : "-translate-x-full border-r-2"}`}
+										style={{ left: markX(time) }}
+									/>
+								),
+							)
+						)}
 					</div>
 				</div>
 			</ContextMenuTrigger>
@@ -156,6 +182,20 @@ export function TimelineRuler({
 					askedAgent.current = false;
 				}}
 			>
+				<ContextMenuItem onClick={() => markRangeIn(editor, menuTime.current)}>{t("timeline.markInHere")}</ContextMenuItem>
+				<ContextMenuItem onClick={() => markRangeOut(editor, menuTime.current)}>{t("timeline.markOutHere")}</ContextMenuItem>
+				<ContextMenuItem
+					disabled={marks?.in === undefined || marks.out === undefined}
+					onClick={() => cutMarkedRangeInEditor(editor)}
+				>
+					{t("timeline.cutMarkedRange")}
+				</ContextMenuItem>
+				<ContextMenuItem
+					disabled={!marks}
+					onClick={() => useRangeMarksStore.getState().clear()}
+				>
+					{t("timeline.clearRangeMarks")}
+				</ContextMenuItem>
 				<ContextMenuItem
 					icon={<HugeiconsIcon icon={AiSearchIcon} />}
 					onClick={(event: React.MouseEvent) => {
