@@ -6,6 +6,7 @@ import { formatStorageBytes } from "@/services/storage/quota";
 import { storageService } from "@/services/storage/service";
 import type { MediaAsset } from "@/media/types";
 import { readAudioDuration, readVideoFile } from "./mediabunny";
+import { openAudioInput } from "./audio-window";
 import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
 import { waitWithAbort } from "@/utils/abort";
 import { releaseMediaAssetUrls } from "./url-release";
@@ -161,7 +162,7 @@ export async function processMediaFile({
 			stillGif = true;
 		}
 	}
-	const fileType = getMediaTypeFromFile({ file });
+	let fileType = getMediaTypeFromFile({ file });
 
 	if (!fileType) {
 		toast.error(getBrowserTranslator()("media.unsupportedType", { name: file.name }));
@@ -241,18 +242,24 @@ export async function processMediaFile({
 					});
 				}
 			} catch (error) {
-				const message =
-					error instanceof Error
-						? error.message
-						: getBrowserTranslator()("media.videoProcessFailed");
+				// The system names a WebM, MKV or MP4 file video by its extension, also when it holds only sound.
+				if (!signal.aborted && (await isSoundOnly({ file, signal }))) {
+					fileType = "audio";
+				} else {
+					const message =
+						error instanceof Error
+							? error.message
+							: getBrowserTranslator()("media.videoProcessFailed");
 
-				if (!signal.aborted) {
-					toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(message, getBrowserTranslator()) });
-					onFailure?.(error instanceof Error ? error.message : "Could not process video");
+					if (!signal.aborted) {
+						toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(message, getBrowserTranslator()) });
+						onFailure?.(error instanceof Error ? error.message : "Could not process video");
+					}
+					return null;
 				}
-				return null;
 			}
-		} else if (fileType === "audio") {
+		}
+		if (fileType === "audio") {
 			url = URL.createObjectURL(file);
 			duration = await getAudioDuration({ url, signal });
 			// A stream without a duration header (WebM/Opus, Ogg, some MP3s) reports Infinity: read the file.
@@ -281,6 +288,22 @@ export async function processMediaFile({
 			onFailure?.(error instanceof Error && error.message ? error.message : "Could not process the file");
 		}
 		return null;
+	}
+}
+
+/**
+ * True for a file with sound and no picture track at all. A video whose picture cannot be decoded
+ * (a codec the browser lacks) still has its track, so it is not taken for sound.
+ */
+async function isSoundOnly({ file, signal }: { file: File; signal: AbortSignal }): Promise<boolean> {
+	const input = openAudioInput(file);
+	try {
+		const [video, audio] = await waitWithAbort(Promise.all([input.getPrimaryVideoTrack(), input.getPrimaryAudioTrack()]), signal);
+		return !video && !!audio;
+	} catch {
+		return false;
+	} finally {
+		input.dispose();
 	}
 }
 
