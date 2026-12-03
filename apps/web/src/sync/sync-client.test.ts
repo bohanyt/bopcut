@@ -4,6 +4,7 @@ import { fixture, getHost, t } from "@/timeline/__tests__/compound-fixtures";
 import { encodeSyncJson, type TimelineOp } from "./ops";
 import { syncSaveHook } from "./save-hook";
 import { startProjectSync, type SyncEditor, type SyncSession } from "./sync-client";
+import { currentTabStream } from "@/agent/tab-stream";
 
 const moveBg = (from: number, to: number): TimelineOp => ({ op: "element.set", sceneId: "main", trackId: "t-main", elementId: "bg", field: "startTime", from, to });
 const bgStart = (scenes: TScene[]): number => getHost(scenes).tracks.main.elements[0].startTime;
@@ -49,7 +50,7 @@ describe("live sync in a tab", () => {
 	test("listens after the head and applies other tabs' changes, counting its own without applying them", async () => {
 		const h = harness();
 		session = await h.start();
-		expect(h.opened()).toBe("/api/sync/p1/events?after=4");
+		expect(h.opened()).toMatch(/^\/api\/sync\/p1\/events\?after=4&tab=\w{24}$/);
 		h.push({ seq: 5, tab: "other", ops: [moveBg(0, t(2))] });
 		expect(bgStart(h.scenes())).toBe(t(2));
 		h.push({ seq: 6, tab: session!.tab, ops: [moveBg(t(2), t(3))] });
@@ -123,6 +124,22 @@ describe("live sync in a tab", () => {
 		session!.stop();
 		expect(h.source.closed).toBe(true);
 		expect(syncSaveHook()).toBeNull();
+	});
+
+	test("its open stream is the tab's stream for other features, under the session's tab id", async () => {
+		const h = harness();
+		session = await h.start();
+		const stream = { projectId: "p1", tab: session!.tab };
+		expect(currentTabStream()).toBeNull();
+		h.listeners.get("open")?.();
+		expect(currentTabStream()).toEqual(stream);
+		h.listeners.get("error")?.();
+		expect(currentTabStream()).toBeNull();
+		h.listeners.get("open")?.();
+		expect(currentTabStream()).toEqual(stream);
+		session!.stop();
+		session = null;
+		expect(currentTabStream()).toBeNull();
 	});
 });
 

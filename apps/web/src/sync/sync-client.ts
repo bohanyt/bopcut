@@ -4,6 +4,7 @@
 // it has not seen yet. Changes it makes itself come back as its own events and are only counted.
 import { applyOps, decodeSyncJson, type TimelineOp } from "./ops";
 import { setSyncSaveHook } from "./save-hook";
+import { forwardTabStreamEvents, tabStreamClosed, tabStreamOpened } from "@/agent/tab-stream";
 import type { TScene } from "@/timeline/types";
 
 /** What the sync client needs from the editor. */
@@ -108,7 +109,7 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 		}
 	};
 
-	const source = openEvents(`/api/sync/${encodeURIComponent(projectId)}/events?after=${session.seq}`);
+	const source = openEvents(`/api/sync/${encodeURIComponent(projectId)}/events?after=${session.seq}&tab=${session.tab}`);
 	source.onmessage = (message) => {
 		try {
 			pending.push(decodeSyncJson<SyncEvent>(message.data));
@@ -118,10 +119,14 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 		drain();
 	};
 	source.addEventListener("reload", () => void reload());
+	forwardTabStreamEvents(source, projectId);
 	// Wake-ups for agent work ride on this stream (see agent/wake-client.ts), so the tab holds one stream.
 	const announce = (open: boolean) => {
 		if (open) openStreams.add(projectId);
 		else openStreams.delete(projectId);
+		// Other features' events for this tab come on it too (agent/tab-stream.ts).
+		if (open) tabStreamOpened({ projectId, tab: session.tab });
+		else tabStreamClosed({ projectId, tab: session.tab });
 		if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("bopcut:sync-stream", { detail: { projectId, open } }));
 	};
 	source.addEventListener("open", () => announce(true));
