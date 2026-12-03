@@ -82,22 +82,31 @@ async function runtimeEnv(server) {
 	const original = path.join(repo, web);
 	const env = { ...process.env, NODE_ENV: "production" };
 	const folders = ["BOPENCUT_DATA", "AGENT_WORKSPACE", "AGENT_FILES_ROOT"];
+	let setInFiles = [];
 	if ((await Promise.all(envFiles.map((name) => exists(path.join(original, name))))).some(Boolean)) {
 		// Next alone expands dotenv values. Run its loader outside the launcher so it cannot alter later builds.
 		const app = createRequire(server);
 		const loader = createRequire(app.resolve("next/package.json")).resolve("@next/env");
-		const readFolders = `require(process.argv[1]).loadEnvConfig(process.argv[2], false, { info() {}, error() {} });
-			console.log(JSON.stringify(${JSON.stringify(folders)}.map((key) => process.env[key])));`;
-		const values = JSON.parse(execFileSync(process.execPath, [...runtimeFlags, "-e", readFolders, loader, original], {
+		const readFolders = `const { loadedEnvFiles } = require(process.argv[1]).loadEnvConfig(process.argv[2], false, { info() {}, error() {} });
+			const folders = ${JSON.stringify(folders)};
+			console.log(JSON.stringify({
+				values: folders.map((key) => process.env[key]),
+				setInFiles: folders.filter((key) => loadedEnvFiles.some((file) => Object.hasOwn(file.env, key))),
+			}));`;
+		const read = JSON.parse(execFileSync(process.execPath, [...runtimeFlags, "-e", readFolders, loader, original], {
 			env, encoding: "utf8", windowsHide: true,
 		}));
-		for (const [index, key] of folders.entries()) if (values[index]) env[key] = values[index];
+		for (const [index, key] of folders.entries()) if (read.values[index]) env[key] = read.values[index];
+		setInFiles = read.setInFiles;
 	}
 	const defaultWorkspace = path.join(repo, "workspace");
 	for (const key of folders) {
 		env[key] = env[key] ? path.resolve(original, env[key]) : key === "AGENT_FILES_ROOT" ? env.AGENT_WORKSPACE : defaultWorkspace;
 	}
 	dataRoot = env.BOPENCUT_DATA;
+	// The server's Next loads the same env files and expands the value it is given for a key they set once more,
+	// so a `$` in such a folder ("cost $5") would name another folder. Escaped, it arrives as written.
+	for (const key of setInFiles) env[key] = env[key].replaceAll("$", "\\$");
 	return { ...env, HOSTNAME: host, PORT: String(port) };
 }
 
