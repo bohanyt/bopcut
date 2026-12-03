@@ -35,12 +35,12 @@ describe("requests the server answers", () => {
 	});
 
 	test("the proxy answers 403 before any route runs", async () => {
-		const rebound = proxy(new NextRequest("http://rebind.example:3000/api/agent/file?p=status.json", { headers: { host: "rebind.example:3000", "sec-fetch-site": "same-origin" } }));
+		const rebound = proxy(new NextRequest("http://rebind.example:3000/api/sync/p1", { headers: { host: "rebind.example:3000", "sec-fetch-site": "same-origin" } }));
 		expect(rebound.status).toBe(403);
 		expect(await rebound.text()).toContain("localhost");
 		const crossSite = proxy(new NextRequest("http://127.0.0.1:3000/api/sync/p1/ops", { method: "POST", headers: { host: "127.0.0.1:3000", "sec-fetch-site": "cross-site" } }));
 		expect(crossSite.status).toBe(403);
-		const local = proxy(new NextRequest("http://127.0.0.1:3000/api/agent/status", { headers: { host: "127.0.0.1:3000" } }));
+		const local = proxy(new NextRequest("http://127.0.0.1:3000/api/mcp", { headers: { host: "127.0.0.1:3000" } }));
 		expect(local.headers.get("x-middleware-next")).toBe("1");
 	});
 
@@ -48,7 +48,7 @@ describe("requests the server answers", () => {
 		const page = proxy(new NextRequest("http://127.0.0.1:3000/editor/p1", { headers: { host: "127.0.0.1:3000" } }));
 		expect(page.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
 		expect(page.headers.get("x-frame-options")).toBe("SAMEORIGIN");
-		const api = proxy(new NextRequest("http://127.0.0.1:3000/api/storage/projects", { headers: { host: "127.0.0.1:3000" } }));
+		const api = proxy(new NextRequest("http://127.0.0.1:3000/api/proxies", { headers: { host: "127.0.0.1:3000" } }));
 		expect(api.headers.get("content-security-policy")).toBeNull();
 		expect(api.headers.get("x-frame-options")).toBeNull();
 	});

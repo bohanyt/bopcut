@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { isForeignOrigin } from "@/agent/origin";
+import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { type TextStylePreset, validateTextPreset } from "@/text/presets";
 import { presetFileName } from "@/text/preset-files";
 
@@ -36,7 +36,10 @@ async function readPresets(): Promise<{ file: string; preset: TextStylePreset }[
 	return entries.flat();
 }
 
-export async function GET() {
+// Left out of the proxy with the other agent routes (proxy.ts): each handler makes its check first.
+export async function GET(request: Request) {
+	const refused = refusedResponse(request);
+	if (refused) return refused;
 	const presets: TextStylePreset[] = [];
 	const seen = new Set<string>();
 	for (const { preset } of await readPresets()) {
@@ -48,6 +51,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+	const refused = refusedResponse(request);
+	if (refused) return refused;
 	if (isForeignOrigin(request))
 		return Response.json({ error: "Requests must come from the editor itself" }, { status: 403 });
 	if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json"))

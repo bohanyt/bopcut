@@ -22,7 +22,7 @@ test("workspace preset API saves, reloads, replaces and applies a named style", 
 			POST(
 				new Request("http://localhost/api/agent/presets", {
 					method: "POST",
-					headers: { "Content-Type": "application/json" },
+					headers: { "Content-Type": "application/json", host: "localhost" },
 					body: JSON.stringify({ name: "Readable", style }),
 				}),
 			);
@@ -32,7 +32,7 @@ test("workspace preset API saves, reloads, replaces and applies a named style", 
 		expect(
 			(await save({ fontSize: 10, "stroke.inner.width": 0.2 })).status,
 		).toBe(200);
-		const list = await (await GET()).json();
+		const list = await (await GET(new Request("http://localhost:3000/api/agent/presets", { headers: { host: "localhost:3000" } }))).json();
 		expect(list).toHaveLength(1);
 		const preset = validateTextPreset(list[0]);
 		const element = {
@@ -108,7 +108,7 @@ test("names that differ only in case get their own files; a file declaring the n
 		expect(files).toHaveLength(3);
 		expect(JSON.parse(await fs.readFile(path.join(dir, "custom.json"), "utf8")).style.fontSize).toBe(9);
 		// An unreadable file does not hide the others.
-		const list = (await (await GET()).json()) as { name: string }[];
+		const list = (await (await GET(new Request("http://localhost:3000/api/agent/presets", { headers: { host: "localhost:3000" } }))).json()) as { name: string }[];
 		expect(list.map((p) => p.name).sort()).toEqual(["Readable", "readable"]);
 	});
 });

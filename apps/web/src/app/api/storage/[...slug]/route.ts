@@ -36,6 +36,7 @@ import {
 	storeMissingMediaThumbnail,
 } from "@/services/storage/server/media-thumbnails";
 import type { MediaAssetData } from "@/services/storage/types";
+import { refusedResponse } from "@/agent/origin";
 import { liveSyncEnabled, mergeSaveLocked } from "@/sync/op-log-server";
 import { encodeSyncJson } from "@/sync/ops";
 import {
@@ -74,6 +75,9 @@ async function handle(
 	req: Request,
 	{ params }: { params: Promise<{ slug: string[] }> },
 ): Promise<Response> {
+	// Left out of the proxy for its uploads (proxy.ts): the proxy's check comes first here.
+	const refused = refusedResponse(req);
+	if (refused) return refused;
 	if (!allowed(req))
 		return Response.json({ error: "Origin ditolak" }, { status: 403 });
 	try {
