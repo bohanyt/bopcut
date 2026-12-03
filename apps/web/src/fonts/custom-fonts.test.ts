@@ -82,8 +82,8 @@ test("text in a workspace font loads that font's files and never asks Google Fon
 	links[0].dispatchEvent(new Event("load"));
 	await loading;
 	expect(faces.map((face) => [face.family, face.source, face.descriptors.weight, face.descriptors.style, face.status])).toEqual([
-		['"Garis"', 'url("/api/agent/fonts/Garis.ttf?v=1")', "400", "normal", "loaded"],
-		['"Garis"', 'url("/api/agent/fonts/Garis-BoldItalic.ttf?v=1")', "700", "italic", "loaded"],
+		["Garis", 'url("/api/agent/fonts/Garis.ttf?v=1")', "400", "normal", "loaded"],
+		["Garis", 'url("/api/agent/fonts/Garis-BoldItalic.ttf?v=1")', "700", "italic", "loaded"],
 	]);
 	expect(added.size).toBe(2);
 	expect(redraws).toBeGreaterThan(0);

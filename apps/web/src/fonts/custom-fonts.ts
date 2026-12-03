@@ -54,18 +54,14 @@ function register(fonts: CustomFont[]) {
 		const known = registered.get(font.file);
 		if (known?.version === font.version && known.family === font.family) continue;
 		if (known) document.fonts.delete(known.face);
-		const face = new FontFace(quoted(font.family), `url("${customFontUrl(font)}")`, {
+		// The family is taken as it is (quotes would become part of the name).
+		const face = new FontFace(font.family, `url("${customFontUrl(font)}")`, {
 			weight: String(font.weight),
 			style: font.style,
 		});
 		document.fonts.add(face);
 		registered.set(font.file, { version: font.version, family: font.family, face });
 	}
-}
-
-/** FontFace keeps the family as given; quoting it lets names with digits or symbols through. */
-function quoted(family: string): string {
-	return `"${family.replace(/["\\]/g, "")}"`;
 }
 
 /** The families of the workspace's font files, each once, in list order. */
