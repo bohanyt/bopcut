@@ -1,12 +1,15 @@
 import { expect, test } from "bun:test";
 import { execFileSync, spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
+import { createRequire } from "node:module";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const launcher = fileURLToPath(new URL("../../../script/start-local.mjs", import.meta.url));
+// The dotenv loader that Next's server runs when it starts, copied into each test build.
+const nextEnv = path.dirname(createRequire(createRequire(import.meta.url).resolve("next/package.json")).resolve("@next/env/package.json"));
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, {
 	cwd, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
 }).trim();
@@ -26,16 +29,20 @@ test("startup updates a temporary clone and falls back after a failed build", as
 	const clone = path.join(root, "clone");
 	const data = path.join(root, "data");
 	const web = path.join(origin, "apps", "web");
-	const build = `import { mkdir, readFile, writeFile } from "node:fs/promises";
+	const build = `import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 const label = (await readFile("VERSION", "utf8")).trim();
 if (label === "broken") process.exit(1);
 const out = ".next/standalone/apps/web";
 await mkdir(out, { recursive: true });
+await mkdir(".next/standalone/node_modules/next", { recursive: true });
+await writeFile(".next/standalone/node_modules/next/package.json", JSON.stringify({ name: "next" }));
+await cp(process.env.TEST_NEXT_ENV, ".next/standalone/node_modules/@next/env", { recursive: true });
 if (label === "bad-server") {
  await writeFile(out + "/server.js", "process.exit(1)");
  process.exit(0);
 }
-await writeFile(out + "/server.js", \`const http = require("node:http");
+await writeFile(out + "/server.js", \`require("@next/env").loadEnvConfig(__dirname, false, { info() {}, error() {} });
+const http = require("node:http");
 const server = http.createServer((req, res) => {
  res.end(JSON.stringify({ label: \${JSON.stringify(label)}, data: process.env.BOPENCUT_DATA }));
  if (req.url === "/stop") server.close();
@@ -67,8 +74,11 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 	const cached = async () => (await fs.readdir(path.join(state, "builds"))).sort();
 	const port = await freePort();
 	const url = `http://127.0.0.1:${port}`;
-	async function start(label: string, ...flags: string[]) {
-		const processEnv = { ...process.env, BOPENCUT_AUTO_UPDATE: "1", BOPENCUT_DATA: data };
+	const start = (label: string, ...flags: string[]) => startWith(label, flags, { BOPENCUT_DATA: data }, data);
+	async function startWith(label: string, flags: string[], folders: Record<string, string>, served: string) {
+		const processEnv: NodeJS.ProcessEnv = { ...process.env, BOPENCUT_AUTO_UPDATE: "1", TEST_NEXT_ENV: nextEnv };
+		delete processEnv.BOPENCUT_DATA;
+		Object.assign(processEnv, folders);
 		const launch = spawn(process.execPath, ["--no-env-file", "script/start-local.mjs", `--port=${port}`, ...flags], {
 			cwd: clone, env: processEnv, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
 		});
@@ -80,7 +90,7 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 			for (let attempt = 0; attempt < 250 && launch.exitCode === null && !log.includes("/projects"); attempt++) await Bun.sleep(20);
 			if (!log.includes("/projects")) throw new Error(`Editor startup failed (exit ${launch.exitCode}).\n${log}`);
 			const response = await fetch(url);
-			expect(await response.json()).toEqual({ label, data });
+			expect(await response.json()).toEqual({ label, data: served });
 		} finally {
 			await fetch(`${url}/stop`, { signal: AbortSignal.timeout(1000) }).catch(() => launch.kill());
 			await exit;
@@ -150,6 +160,12 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		]);
 		expect(await fs.readdir(data)).toEqual(["original.txt"]);
 		expect(await fs.readFile(path.join(data, "original.txt"), "utf8")).toBe("keep this file");
+		// Next's server expands the value it is given for a key that an env file sets once more, so the launcher
+		// escapes it: a "$" in the folder (after a "\" on Windows) still names the same folder there.
+		const priced = path.join(root, "$5 footage");
+		await fs.mkdir(priced);
+		await fs.writeFile(path.join(clone, "apps", "web", ".env"), 'BOPENCUT_DATA="../../../\\$5 footage"\n');
+		await startWith("newest", ["--no-update"], {}, priced);
 	} finally {
 		// Only this test's temporary repositories are removed.
 		await fs.rm(root, { recursive: true, force: true });
