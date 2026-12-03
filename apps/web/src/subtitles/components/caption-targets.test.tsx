@@ -146,6 +146,54 @@ Second line
 	expect(document.body.textContent).toContain("You opened another scene or project.");
 });
 
+test("an imported subtitle file is placed once its font has loaded", async () => {
+	const [fonts, { Captions }] = await Promise.all([import("@/fonts/google-fonts"), import("@/subtitles/components/assets-view")]);
+	const ass = `[Script Info]
+PlayResX: 1000
+PlayResY: 1000
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, Bold, Alignment
+Style: Default,Brand Sans,60,&H00FFFFFF,-1,2
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hello world
+`;
+	const textTracks = () => tracks().overlay.filter((track) => track.type === "text").length;
+	const importFile = async () => {
+		const input = document.querySelector('input[type="file"]')!;
+		Object.defineProperty(input, "files", { configurable: true, value: [new File([ass], "talk.ass")] });
+		await act(async () => {
+			input.dispatchEvent(new dom.Event("change", { bubbles: true }) as unknown as Event);
+			for (let i = 0; i < 20 && load.mock.calls.length === calls; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+		});
+	};
+	let font = Promise.withResolvers<void>();
+	let calls = 0;
+	const load = spyOn(fonts, "loadFonts").mockImplementation(() => font.promise);
+	try {
+		await act(async () => root.render(<Captions />));
+		await importFile();
+		// Measured before the font loads, a cue would be placed by a fallback font's line breaks.
+		expect(load).toHaveBeenCalledWith({ families: ["Brand Sans"] });
+		expect(textTracks()).toBe(1);
+		await act(async () => font.resolve());
+		expect(textTracks()).toBe(2);
+
+		// The scene changed while the font loaded: nothing is placed in the other scene.
+		font = Promise.withResolvers<void>();
+		calls = load.mock.calls.length;
+		await importFile();
+		await act(async () => editor.scenes.switchToScene({ sceneId: "next" }));
+		await act(async () => font.resolve());
+		expect(tracks().overlay).toEqual([]);
+		expect(document.body.textContent).toContain("You opened another scene or project.");
+	} finally {
+		load.mockRestore();
+	}
+});
+
 test("enabling word timings on a trimmed title starts at its first visible word", async () => {
 	const { CaptionProperties } = await import("@/text/components/caption-properties");
 	const fetchPresets = spyOn(globalThis, "fetch").mockResolvedValue(Response.json([]));

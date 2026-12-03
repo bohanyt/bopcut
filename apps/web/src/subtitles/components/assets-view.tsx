@@ -26,7 +26,7 @@ import {
 } from "@/services/transcription/service";
 import { decodeAudioToFloat32 } from "@/media/audio";
 import { buildCaptionChunks } from "@/transcription/caption";
-import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack } from "@/subtitles/insert";
+import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack, loadSubtitleFonts } from "@/subtitles/insert";
 import type { SubtitleCue } from "@/subtitles/types";
 import { parseSubtitleFile } from "@/subtitles/parse";
 import { Spinner } from "@/components/ui/spinner";
@@ -229,6 +229,11 @@ export function Captions() {
 			}
 
 			dispatch({ type: "update_step", step: "captions.importing" });
+			await loadSubtitleFonts(result.captions);
+			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
+				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
+				return;
+			}
 
 			const nextWarnings: PanelMessage[] = [...result.warnings];
 			if (result.skippedCueCount > 0) {
