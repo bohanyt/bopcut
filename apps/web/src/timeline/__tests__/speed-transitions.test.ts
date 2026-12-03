@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, test } from "bun:test";
-import type { GraphicElement } from "@/timeline";
+import type { GraphicElement, TimelineElement } from "@/timeline";
 import type { TProject } from "@/project/types";
 import { fixture, getHost, rect, t, video } from "./compound-fixtures";
 
@@ -34,7 +34,8 @@ function setup() {
 	editor.command.isRippleEnabled = true;
 	const start = (id: string) => {
 		const { tracks } = editor.scenes.getActiveScene();
-		const element = [...tracks.main.elements, ...tracks.overlay.flatMap((track) => track.elements)].find((each) => each.id === id)!;
+		const elements: TimelineElement[] = [...tracks.main.elements, ...tracks.overlay.flatMap((track): TimelineElement[] => track.elements)];
+		const element = elements.find((each) => each.id === id)!;
 		return Math.round((element.startTime / t(1)) * 1000) / 1000;
 	};
 	return { editor, start };
