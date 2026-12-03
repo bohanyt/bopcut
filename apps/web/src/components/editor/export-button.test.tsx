@@ -31,7 +31,7 @@ let root: Root;
 let cancelled = 0;
 let cleared = 0;
 
-function setup({ isExporting }: { isExporting: boolean }) {
+function setup({ isExporting, result = null }: { isExporting: boolean; result?: { success: boolean; error?: string } | null }) {
 	EditorCore.reset();
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
@@ -45,7 +45,7 @@ function setup({ isExporting }: { isExporting: boolean }) {
 		} as never,
 	});
 	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
-	const state = { isExporting, progress: isExporting ? 0.42 : 0, result: null };
+	const state = { isExporting, progress: isExporting ? 0.42 : 0, result };
 	editor.project.getExportState = () => state;
 	editor.project.cancelExport = () => { cancelled++; };
 	editor.project.clearExportState = () => { cleared++; };
@@ -103,6 +103,16 @@ describe("closing the Export panel", () => {
 		await openThenClose();
 		expect([cancelled, cleared]).toEqual([0, 1]);
 		expect(trigger().textContent).not.toContain("%");
+		expect(trigger().textContent).not.toContain("Export failed");
+	});
+
+	test("after a failed export keeps the failure, and the button marks it until it is seen", async () => {
+		setup({ isExporting: false, result: { success: false, error: "Width and height must be even" } });
+		await render();
+		expect(trigger().textContent).toContain("Export failed");
+		await openThenClose();
+		expect([cancelled, cleared]).toEqual([0, 0]);
+		expect(trigger().textContent).toContain("Export failed");
 	});
 });
 
