@@ -1,5 +1,5 @@
 import type { MeasuredTextElement } from "./measure-element";
-import { drawMeasuredTextLayout } from "./primitives";
+import { drawMeasuredTextLayout, drawTextBoxes, type TextBox } from "./primitives";
 import {
 	drawTextDecoration,
 	setCanvasLetterSpacing,
@@ -57,6 +57,124 @@ function scratchSurface(slot: "glyphs" | "shade", width: number, height: number)
 	return { canvas, ctx };
 }
 
+interface DrawnRun {
+	text: string;
+	/** The caption word's index, or -1 for a whole line of plain text. */
+	index: number;
+	x: number;
+	y: number;
+	width: number;
+	rtl?: boolean;
+}
+
+/** The words (a caption's) or lines (plain text's) as they are drawn now, cut by the typewriter. */
+function drawnRuns(layout: MeasuredTextElement): { runs: DrawnRun[]; typing: boolean } {
+	const typing = (layout.typed ?? 1) < 1;
+	const lineRuns = () =>
+		layout.lines.map((text, index) => ({
+			text,
+			index: -1,
+			// While typing, each line is drawn from its own edge, so its letters stay where they are.
+			x: typing && layout.textAlign !== "left" ? -layout.lineMetrics[index].width / (layout.textAlign === "center" ? 2 : 1) : 0,
+			y: index * layout.lineHeightPx - layout.block.visualCenterOffset,
+			width: layout.lineMetrics[index].width,
+		}));
+	const runs = typing ? typedRuns(layout.wordRuns ?? lineRuns(), layout.typed) : (layout.wordRuns ?? lineRuns());
+	return { runs, typing };
+}
+
+type Span = { left: number; right: number };
+
+/** Where a drawn run's letters are. A run cut by the typewriter is measured (ctx holds the layout's font). */
+function runSpan(ctx: TextCanvasContext, layout: MeasuredTextElement, run: DrawnRun, typing: boolean): Span {
+	const width = typing ? ctx.measureText(run.text).width : run.width;
+	// A right-to-left run being typed grows from its right edge.
+	if (typing && run.rtl) return { left: run.x + run.width - width, right: run.x + run.width };
+	const align = layout.wordRuns || typing ? "left" : layout.textAlign;
+	const left = align === "left" ? run.x : align === "center" ? run.x - width / 2 : run.x - width;
+	return { left, right: left + width };
+}
+
+/** The words of a plain text line drawn from `left`; a right-to-left line stays one piece. */
+function wordSpans(ctx: TextCanvasContext, text: string, left: number): Span[] {
+	if (RTL.test(text)) return text.trim() ? [{ left, right: left + ctx.measureText(text).width }] : [];
+	return Array.from(text.matchAll(/\S+/g), (match) => {
+		const start = left + ctx.measureText(text.slice(0, match.index)).width;
+		return { left: start, right: start + ctx.measureText(match[0]).width };
+	});
+}
+
+/**
+ * The boxes of a per-line or per-word background, around the letters drawn now: a caption word's box
+ * comes in with the word (fading and popping like it, and growing with the active word), and a line's
+ * box widens as the line's words appear. The typewriter's boxes cover only what is typed.
+ */
+function textBoxes(ctx: TextCanvasContext, layout: MeasuredTextElement): TextBox[] {
+	const background = layout.resolvedBackground;
+	const { runs, typing } = drawnRuns(layout);
+	const padX = background.paddingX * layout.fontSizeRatio;
+	const padY = background.paddingY * layout.fontSizeRatio;
+	const half = layout.lineHeightPx / 2;
+	const box = (span: Span, y: number, alpha = 1, scale = 1, center = (span.left + span.right) / 2): TextBox => ({
+		left: center + (span.left - padX - center) * scale + background.offsetX,
+		top: y + (-half - padY) * scale + background.offsetY,
+		width: (span.right - span.left + padX * 2) * scale,
+		height: (half + padY) * 2 * scale,
+		alpha,
+	});
+	const boxes: TextBox[] = [];
+	const rows = new Map<number, { y: number; full: Span | null; coming: { span: Span; eased: number; pop: number }[] }>();
+	for (const run of runs) {
+		if (!run.text.trim()) continue;
+		const shown = run.index >= 0 ? (layout.wordReveal?.[run.index] ?? 1) : 1;
+		if (shown <= 0) continue;
+		const eased = shown < 1 ? 1 - (1 - shown) ** 3 : 1;
+		const pop = shown < 1 ? layout.style.revealPop + (1 - layout.style.revealPop) * eased : 1;
+		const span = runSpan(ctx, layout, run, typing);
+		if (background.shape === "word") {
+			if (run.index < 0) {
+				for (const word of wordSpans(ctx, run.text, span.left)) boxes.push(box(word, run.y));
+				continue;
+			}
+			const active = layout.style.activeEnabled && run.index === layout.activeWord;
+			const scale = (active ? layout.style.activeScale : 1) * pop;
+			// Scaled about the word's middle, like its letters.
+			boxes.push(box(span, run.y, eased, scale, run.x + run.width / 2));
+			continue;
+		}
+		const key = Math.round(run.y * 1000);
+		const row = rows.get(key) ?? { y: run.y, full: null, coming: [] };
+		rows.set(key, row);
+		if (shown < 1) row.coming.push({ span, eased, pop });
+		else row.full = row.full ? { left: Math.min(row.full.left, span.left), right: Math.max(row.full.right, span.right) } : span;
+	}
+	for (const { y, full, coming } of rows.values()) {
+		if (full) {
+			// The box reaches out towards each appearing word as it comes in.
+			let { left, right } = full;
+			for (const { span, eased } of coming) {
+				if (span.left < full.left) left = Math.min(left, full.left + (span.left - full.left) * eased);
+				if (span.right > full.right) right = Math.max(right, full.right + (span.right - full.right) * eased);
+			}
+			boxes.push(box({ left, right }, y));
+			continue;
+		}
+		// The line's first words: the box fades and pops in with them.
+		let left = Infinity;
+		let right = -Infinity;
+		let alpha = 0;
+		for (const word of coming) {
+			const middle = (word.span.left + word.span.right) / 2;
+			const reach = ((word.span.right - word.span.left) / 2) * word.pop;
+			left = Math.min(left, middle - reach);
+			right = Math.max(right, middle + reach);
+			alpha = Math.max(alpha, word.eased);
+		}
+		if (coming.length > 0) boxes.push(box({ left, right }, y, alpha));
+	}
+	return boxes;
+}
+
 function drawGlyphs(
 	ctx: TextCanvasContext,
 	layout: MeasuredTextElement,
@@ -69,17 +187,7 @@ function drawGlyphs(
 	ctx.lineJoin = "round";
 	ctx.lineCap = "round";
 	setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing, kerning: layout.kerning });
-	const typing = (layout.typed ?? 1) < 1;
-	const lineRuns = () =>
-		layout.lines.map((text, index) => ({
-			text,
-			index: -1,
-			// While typing, each line is drawn from its own edge, so its letters stay where they are.
-			x: typing && layout.textAlign !== "left" ? -layout.lineMetrics[index].width / (layout.textAlign === "center" ? 2 : 1) : 0,
-			y: index * layout.lineHeightPx - layout.block.visualCenterOffset,
-			width: layout.lineMetrics[index].width,
-		}));
-	const runs = typing ? typedRuns(layout.wordRuns ?? lineRuns(), layout.typed) : (layout.wordRuns ?? lineRuns());
+	const { runs, typing } = drawnRuns(layout);
 	ctx.textAlign = layout.wordRuns || typing ? "left" : layout.textAlign;
 	const draw = (stroke?: { color: string; width: number }) => {
 		for (const run of runs) {
@@ -193,15 +301,25 @@ export function drawStyledText({
 	textBaseline?: CanvasTextBaseline;
 }): void {
 	// The background is separate from the glyph silhouette.
-	drawMeasuredTextLayout({
-		ctx,
-		layout,
-		textColor,
-		background: layout.resolvedBackground,
-		backgroundColor,
-		textBaseline,
-		drawText: false,
-	});
+	const background = layout.resolvedBackground;
+	if ((background.shape ?? "block") === "block") {
+		drawMeasuredTextLayout({
+			ctx,
+			layout,
+			textColor,
+			background,
+			backgroundColor,
+			textBaseline,
+			drawText: false,
+		});
+	} else if (background.enabled) {
+		ctx.save();
+		ctx.font = layout.fontString;
+		setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing, kerning: layout.kerning });
+		const boxes = textBoxes(ctx, layout);
+		ctx.restore();
+		drawTextBoxes({ ctx, boxes, background, backgroundColor, fontSizeRatio: layout.fontSizeRatio });
+	}
 	const shadow = layout.style.shadow;
 	if (shadow.opacity <= 0) {
 		drawGlyphs(ctx, layout, textColor, textBaseline);

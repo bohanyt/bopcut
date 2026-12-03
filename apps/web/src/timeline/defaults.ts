@@ -3,6 +3,7 @@ import type { TTimelineViewState } from "@/project/types";
 import type { BlendMode, Transform } from "@/rendering";
 import { ZERO_MEDIA_TIME } from "@/wasm";
 import type { TextElement } from "./types";
+import type { TextBackgroundShape } from "@/text/background";
 
 const defaultTransform: Transform = {
 	scaleX: 1,
@@ -22,6 +23,7 @@ export const DEFAULT_TEXT_CONTENT = "Default text";
 const defaultTextBackground = {
 	enabled: false,
 	color: "#000000",
+	shape: "block" as TextBackgroundShape,
 	cornerRadius: 0,
 	paddingX: 30,
 	paddingY: 42,
@@ -51,6 +53,7 @@ const defaultTextElement: Omit<TextElement, "id"> = {
 		lineHeight: defaultTextLineHeight,
 		"background.enabled": defaultTextBackground.enabled,
 		"background.color": defaultTextBackground.color,
+		"background.shape": defaultTextBackground.shape,
 		"background.cornerRadius": defaultTextBackground.cornerRadius,
 		"background.paddingX": defaultTextBackground.paddingX,
 		"background.paddingY": defaultTextBackground.paddingY,

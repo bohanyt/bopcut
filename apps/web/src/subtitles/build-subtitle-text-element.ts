@@ -349,6 +349,7 @@ export function buildSubtitleTextElement({
 			lineHeight: style.lineHeight,
 			"background.enabled": style.background.enabled,
 			"background.color": style.background.color,
+			"background.shape": style.background.shape ?? DEFAULTS.text.background.shape,
 			"background.cornerRadius":
 				style.background.cornerRadius ?? DEFAULTS.text.background.cornerRadius,
 			"background.paddingX":

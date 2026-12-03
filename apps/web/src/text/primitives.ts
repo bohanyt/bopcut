@@ -259,6 +259,84 @@ export function measureTextLayout({
 	};
 }
 
+export interface TextBox {
+	left: number;
+	top: number;
+	width: number;
+	height: number;
+	/** How far the box has appeared (1 = fully; a box comes in with its word). */
+	alpha?: number;
+}
+
+/**
+ * Text background boxes: the fill, then a border inside each box's edge. Fully shown boxes are filled
+ * as one shape, so where boxes overlap a see-through color is not laid on twice.
+ */
+export function drawTextBoxes({
+	ctx,
+	boxes,
+	background,
+	backgroundColor,
+	fontSizeRatio,
+}: {
+	ctx: TextCanvasContext;
+	boxes: TextBox[];
+	background: ResolvedTextBackgroundLike;
+	backgroundColor?: string;
+	fontSizeRatio: number;
+}): void {
+	const filled = !!backgroundColor && backgroundColor !== "transparent";
+	// The border is in canvas pixels, scaled with the text like the padding.
+	const borderWidth = Math.max(0, background.borderWidth ?? 0) * fontSizeRatio;
+	if (!filled && borderWidth <= 0) return;
+	const share =
+		clamp({
+			value: background.cornerRadius,
+			min: CORNER_RADIUS_MIN,
+			max: CORNER_RADIUS_MAX,
+		}) / 100;
+	const radiusOf = (box: TextBox) => (Math.min(box.width, box.height) / 2) * share;
+	const shown = boxes.filter((box) => box.width > 0 && box.height > 0 && (box.alpha ?? 1) > 0);
+	const groups = [
+		shown.filter((box) => (box.alpha ?? 1) >= 1),
+		...shown.filter((box) => (box.alpha ?? 1) < 1).map((box) => [box]),
+	];
+	// The layer's own opacity is already in globalAlpha.
+	const opacity = ctx.globalAlpha;
+	ctx.save();
+	for (const group of groups) {
+		if (group.length === 0) continue;
+		ctx.globalAlpha = opacity * Math.min(1, group[0].alpha ?? 1);
+		if (filled) {
+			ctx.fillStyle = backgroundColor;
+			ctx.beginPath();
+			for (const box of group) ctx.roundRect(box.left, box.top, box.width, box.height, radiusOf(box));
+			ctx.fill();
+		}
+	}
+	if (borderWidth > 0) {
+		ctx.strokeStyle = background.borderColor ?? "#ffffff";
+		for (const group of groups) {
+			for (const box of group) {
+				ctx.globalAlpha = opacity * Math.min(1, box.alpha ?? 1);
+				// Inside the box's edge, so the border never grows the box or its bounds.
+				const width = Math.min(borderWidth, box.width / 2, box.height / 2);
+				ctx.lineWidth = width;
+				ctx.beginPath();
+				ctx.roundRect(
+					box.left + width / 2,
+					box.top + width / 2,
+					Math.max(0, box.width - width),
+					Math.max(0, box.height - width),
+					Math.max(0, radiusOf(box) - width / 2),
+				);
+				ctx.stroke();
+			}
+		}
+	}
+	ctx.restore();
+}
+
 export function drawMeasuredTextLayout({
 	ctx,
 	layout,
@@ -282,14 +360,8 @@ export function drawMeasuredTextLayout({
 	ctx.fillStyle = textColor;
 	setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing, kerning: layout.kerning });
 
-	const filled = !!backgroundColor && backgroundColor !== "transparent";
-	// The border is in canvas pixels, scaled with the text like the padding.
-	const borderWidth = Math.max(0, background?.borderWidth ?? 0) * layout.fontSizeRatio;
-	if (
-		background?.enabled &&
-		(filled || borderWidth > 0) &&
-		layout.lines.length > 0
-	) {
+	if (background?.enabled && layout.lines.length > 0) {
+		const filled = !!backgroundColor && backgroundColor !== "transparent";
 		const backgroundRect = getTextBackgroundRect({
 			textAlign: layout.textAlign,
 			block: layout.block,
@@ -300,41 +372,13 @@ export function drawMeasuredTextLayout({
 			fontSizeRatio: layout.fontSizeRatio,
 		});
 		if (backgroundRect) {
-			const p =
-				clamp({
-					value: background.cornerRadius,
-					min: CORNER_RADIUS_MIN,
-					max: CORNER_RADIUS_MAX,
-				}) / 100;
-			const radius =
-				(Math.min(backgroundRect.width, backgroundRect.height) / 2) * p;
-			if (filled) {
-				ctx.fillStyle = backgroundColor;
-				ctx.beginPath();
-				ctx.roundRect(
-					backgroundRect.left,
-					backgroundRect.top,
-					backgroundRect.width,
-					backgroundRect.height,
-					radius,
-				);
-				ctx.fill();
-			}
-			if (borderWidth > 0) {
-				// Inside the box's edge, so the border never grows the box or its bounds.
-				const width = Math.min(borderWidth, backgroundRect.width / 2, backgroundRect.height / 2);
-				ctx.strokeStyle = background.borderColor ?? "#ffffff";
-				ctx.lineWidth = width;
-				ctx.beginPath();
-				ctx.roundRect(
-					backgroundRect.left + width / 2,
-					backgroundRect.top + width / 2,
-					Math.max(0, backgroundRect.width - width),
-					Math.max(0, backgroundRect.height - width),
-					Math.max(0, radius - width / 2),
-				);
-				ctx.stroke();
-			}
+			drawTextBoxes({
+				ctx,
+				boxes: [backgroundRect],
+				background,
+				backgroundColor,
+				fontSizeRatio: layout.fontSizeRatio,
+			});
 			ctx.fillStyle = textColor;
 		}
 	}

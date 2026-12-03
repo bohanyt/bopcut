@@ -277,6 +277,7 @@ export const TEXT_STYLE_KEYS = [
 	"lineHeight",
 	"background.enabled",
 	"background.color",
+	"background.shape",
 	"background.cornerRadius",
 	"background.paddingX",
 	"background.paddingY",
