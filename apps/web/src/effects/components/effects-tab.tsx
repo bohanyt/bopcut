@@ -2,9 +2,19 @@
 
 import { useI18n } from "@/i18n/provider";
 import { useState } from "react";
-import type { ParamValues } from "@/params";
+import type { ParamDefinition, ParamValue, ParamValues } from "@/params";
 import type { Effect } from "@/effects/types";
-import type { EffectElement, VisualElement } from "@/timeline";
+import type { EffectElement, TimelineElement, VisualElement } from "@/timeline";
+import type { AnimationPath } from "@/animation/types";
+import {
+	buildEffectParamPath,
+	buildGraphicParamPath,
+	hasKeyframesForPath,
+	resolveAnimationPathValueAtTime,
+} from "@/animation";
+import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
+import { useKeyframedParamProperty } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
+import { TICKS_PER_SECOND } from "@/wasm";
 import { effectsRegistry } from "@/effects";
 import { useEditor } from "@/editor/use-editor";
 import { useElementPreview } from "@/timeline/hooks/use-element-preview";
@@ -38,23 +48,18 @@ export function StandaloneEffectTab({
 	trackId: string;
 }) {
 	const { t } = useI18n();
-	const { renderElement, previewUpdates, commit } = useElementPreview({
+	const { renderElement } = useElementPreview({
 		trackId,
 		elementId: element.id,
 		fallback: element,
 	});
+	const live = renderElement as EffectElement;
 
 	const effect: Effect = {
 		id: element.id,
 		type: element.effectType,
 		params: element.params,
 		enabled: true,
-	};
-
-	const previewParam = (key: string) => (value: number | string | boolean) => {
-		previewUpdates({
-			params: { ...(renderElement as EffectElement).params, [key]: value },
-		});
 	};
 
 	return (
@@ -64,9 +69,12 @@ export function StandaloneEffectTab({
 			</div>
 			<EffectSection
 				effect={effect}
-				renderParams={(renderElement as EffectElement).params}
-				previewParam={previewParam}
-				onCommit={commit}
+				element={live}
+				trackId={trackId}
+				renderParams={live.params}
+				// An adjustment layer's settings are its own params, keyframed like a graphic's.
+				pathFor={(key) => buildGraphicParamPath({ paramKey: key })}
+				baseUpdates={({ key, value }) => ({ params: { ...live.params, [key]: value } })}
 			/>
 		</div>
 	);
@@ -84,11 +92,12 @@ export function ClipEffectsTab({
 	const [dragId, setDragId] = useState<string | null>(null);
 	const [dropIndex, setDropIndex] = useState<number | null>(null);
 	const editor = useEditor();
-	const { renderElement, previewUpdates, commit } = useElementPreview({
+	const { renderElement } = useElementPreview({
 		trackId,
 		elementId: element.id,
 		fallback: element,
 	});
+	const live = renderElement as VisualElement;
 
 	const effects: Effect[] = element.effects ?? [];
 	const draggedAt = dragId === null ? -1 : effects.findIndex((effect) => effect.id === dragId);
@@ -96,26 +105,22 @@ export function ClipEffectsTab({
 
 	const getRenderParams = ({ effectId }: { effectId: string }): ParamValues => {
 		return (
-			(renderElement as VisualElement).effects?.find((ef) => ef.id === effectId)
-				?.params ??
+			live.effects?.find((ef) => ef.id === effectId)?.params ??
 			effects.find((ef) => ef.id === effectId)?.params ??
 			{}
 		);
 	};
 
-	const buildPreviewParam =
+	/** The clip with one setting of one of its effects changed. */
+	const withEffectParam =
 		(effectId: string) =>
-		(key: string) =>
-		(value: number | string | boolean) => {
-			const updatedEffects = (
-				(renderElement as VisualElement).effects ?? []
-			).map((existing) =>
+		({ key, value }: { key: string; value: ParamValue }): Partial<TimelineElement> => ({
+			effects: (live.effects ?? []).map((existing) =>
 				existing.id !== effectId
 					? existing
 					: { ...existing, params: { ...existing.params, [key]: value } },
-			);
-			previewUpdates({ effects: updatedEffects });
-		};
+			),
+		});
 
 	const handleDragStart = ({ index }: { index: number }) => setDragId(effects[index]?.id ?? null);
 
@@ -193,9 +198,11 @@ export function ClipEffectsTab({
 							>
 								<EffectSection
 									effect={effect}
+									element={live}
+									trackId={trackId}
 									renderParams={getRenderParams({ effectId: effect.id })}
-									previewParam={buildPreviewParam(effect.id)}
-									onCommit={commit}
+									pathFor={(key) => buildEffectParamPath({ effectId: effect.id, paramKey: key })}
+									baseUpdates={withEffectParam(effect.id)}
 									onToggle={() =>
 										editor.timeline.toggleClipEffect({
 											trackId,
@@ -261,17 +268,24 @@ function EmptyView() {
 
 function EffectSection({
 	effect,
+	element,
+	trackId,
 	renderParams,
-	previewParam,
-	onCommit,
+	pathFor,
+	baseUpdates,
 	onToggle,
 	onRemove,
 	move,
 }: {
 	effect: Effect;
+	/** The clip or adjustment layer holding the effect, with any change being previewed. */
+	element: TimelineElement;
+	trackId: string;
 	renderParams: ParamValues;
-	previewParam: (key: string) => (value: number | string | boolean) => void;
-	onCommit: () => void;
+	/** Where a setting's keyframes live on the element. */
+	pathFor: (key: string) => AnimationPath;
+	/** The element change that sets a setting where it has no keyframes. */
+	baseUpdates: (change: { key: string; value: ParamValue }) => Partial<TimelineElement>;
 	onToggle?: () => void;
 	onRemove?: () => void;
 	/** Shown when the clip has more than one effect; a direction is missing at the end of the list. */
@@ -347,11 +361,13 @@ function EffectSection({
 					{definition.params.map((param) => (
 						<div key={`${effect.id}:${param.key}`} className="flex flex-col gap-3.5">
 							<div className="px-4">
-								<PropertyParamField
+								<EffectParamField
+									element={element}
+									trackId={trackId}
 									param={param}
-									value={renderParams[param.key] ?? param.default}
-									onPreview={previewParam(param.key)}
-									onCommit={onCommit}
+									propertyPath={pathFor(param.key)}
+									baseValue={renderParams[param.key] ?? param.default}
+									buildBaseUpdates={(value) => baseUpdates({ key: param.key, value })}
 								/>
 							</div>
 							<Separator />
@@ -360,5 +376,66 @@ function EffectSection({
 				</SectionFields>
 			</SectionContent>
 		</Section>
+	);
+}
+
+/** One setting of an effect, with a keyframe button like a clip's other settings. */
+function EffectParamField({
+	element,
+	trackId,
+	param,
+	propertyPath,
+	baseValue,
+	buildBaseUpdates,
+}: {
+	element: TimelineElement;
+	trackId: string;
+	param: ParamDefinition;
+	propertyPath: AnimationPath;
+	baseValue: ParamValue;
+	buildBaseUpdates: (value: ParamValue) => Partial<TimelineElement>;
+}) {
+	const { localTime, isPlayheadWithinElementRange, getLocalTime } = useElementPlayhead({
+		startTime: element.startTime,
+		duration: element.duration,
+		hasKeyframes: hasKeyframesForPath({ animations: element.animations, propertyPath }),
+		keyframable: param.keyframable,
+	});
+	const resolvedValue = resolveAnimationPathValueAtTime({
+		animations: element.animations,
+		propertyPath,
+		localTime,
+		fallbackValue: baseValue,
+	});
+	const animated = useKeyframedParamProperty({
+		param,
+		trackId,
+		elementId: element.id,
+		animations: element.animations,
+		propertyPath,
+		localTime,
+		getLocalTime,
+		isPlayheadWithinElementRange,
+		resolvedValue,
+		buildBaseUpdates: ({ value }) => buildBaseUpdates(value),
+	});
+
+	return (
+		<PropertyParamField
+			param={param}
+			value={resolvedValue}
+			clipSeconds={element.duration / TICKS_PER_SECOND}
+			onPreview={animated.onPreview}
+			onCommit={animated.onCommit}
+			keyframe={
+				param.keyframable === false
+					? undefined
+					: {
+							isActive: animated.isKeyframedAtTime,
+							isDisabled: !isPlayheadWithinElementRange,
+							onToggle: animated.toggleKeyframe,
+						}
+			}
+		/>
 	);
 }

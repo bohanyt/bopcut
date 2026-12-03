@@ -109,14 +109,18 @@ function buildGraphicParamDescriptor({
 	element: TimelineElement;
 	paramKey: string;
 }): AnimationPathDescriptor | null {
-	if (element.type !== "graphic") {
+	// A graphic's shape settings, or the settings of an effect on an effect track (an adjustment layer).
+	let definitions: ParamDefinition[];
+	if (element.type === "graphic") {
+		definitions = getGraphicDefinition({ definitionId: element.definitionId }).params;
+	} else if (element.type === "effect") {
+		registerDefaultEffects();
+		if (!effectsRegistry.has(element.effectType)) return null;
+		definitions = effectsRegistry.get(element.effectType).params;
+	} else {
 		return null;
 	}
-
-	const definition = getGraphicDefinition({
-		definitionId: element.definitionId,
-	});
-	const param = definition.params.find((candidate) => candidate.key === paramKey);
+	const param = definitions.find((candidate) => candidate.key === paramKey);
 	if (!param) {
 		return null;
 	}

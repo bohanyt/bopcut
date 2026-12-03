@@ -52,3 +52,11 @@ describe("a bundle's scale keyframe is a multiple of the element's own scale, as
 		expect(keyframes.map((key) => [key.propertyPath, key.value])).toEqual([["opacity", 0.4]]);
 	});
 });
+
+test("an adjustment layer's keyframes name its settings", async () => {
+	(await import("@/effects")).registerDefaultEffects();
+	const keyframes: PendingKeyframe[] = [];
+	const e = { name: "Warm", start: 0, duration: 2, effect: "color-adjust", effectParams: { temperature: 30 }, keyframes: [{ path: "temperature", time: 0, value: 0 }, { path: "temperature", time: 2, value: 60 }] } as AgentElement;
+	buildAgentElement({ e, trackId: "t", canvas, keyframes });
+	expect(keyframes.map((key) => [key.propertyPath, key.time, key.value])).toEqual([["params.temperature", 0, 0], ["params.temperature", 2, 60]]);
+});

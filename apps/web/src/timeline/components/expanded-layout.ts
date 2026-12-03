@@ -56,9 +56,11 @@ function getExpandedRow(element: TimelineElement, path: AnimationPath): Expanded
 		const param = definition?.params.find(({ key }) => key === effectPath.paramKey);
 		return { propertyPath: path, labelKey: param?.labelKey, fallbackLabel: effectPath.paramKey };
 	}
-	if (element.type === "graphic" && path.startsWith("params.")) {
+	if ((element.type === "graphic" || element.type === "effect") && path.startsWith("params.")) {
 		const paramKey = path.slice("params.".length);
-		const definition = graphicsRegistry.has(element.definitionId) ? graphicsRegistry.get(element.definitionId) : undefined;
+		const definition = element.type === "graphic"
+			? graphicsRegistry.has(element.definitionId) ? graphicsRegistry.get(element.definitionId) : undefined
+			: effectsRegistry.has(element.effectType) ? effectsRegistry.get(element.effectType) : undefined;
 		const param = definition?.params.find(({ key }) => key === paramKey);
 		return { propertyPath: path, labelKey: param?.labelKey, fallbackLabel: paramKey };
 	}
