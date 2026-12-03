@@ -326,7 +326,7 @@ async function handle(
 					try {
 						received = await receiveMedia(id, mediaId, metadata, req.body, declaredBodyBytes(req.headers));
 					} catch (error) {
-						// The client's save fails and is tried again, rather than a cut file being kept.
+						// The client's media save fails with this message, rather than a cut file being kept as whole.
 						if (error instanceof UploadIncomplete) return Response.json({ error: error.message }, { status: 400 });
 						throw error;
 					}
