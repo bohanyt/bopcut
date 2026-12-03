@@ -15,6 +15,9 @@ import type { ResizeSide } from "@/timeline/group-resize";
 import type { SnapPoint } from "@/timeline/snapping";
 import type { ElementRef } from "@/timeline";
 import { showMainStartHint } from "@/timeline/main-start";
+import { buildWaveformSourceKey } from "@/media/waveform-summary";
+import { waveformCache } from "@/services/waveform-cache/service";
+import { soundSpans } from "@/timeline/sound-edges";
 
 const NO_RESIZE_PINS: readonly ElementRef[] = [];
 
@@ -33,6 +36,10 @@ export function useTimelineResize({
 	const isShiftHeldRef = useShiftKey();
 	const snappingEnabled = useTimelineStore((state) => state.snappingEnabled);
 	const { selectedElements } = useElementSelection();
+	const findElement = ({ trackId, elementId }: ElementRef) => {
+		const tracks = editor.scenes.getActiveScene().tracks;
+		return [...tracks.overlay, tracks.main, ...tracks.audio].find((t) => t.id === trackId)?.elements.find((e) => e.id === elementId);
+	};
 
 	const config: ResizeConfig = {
 		zoomLevel,
@@ -49,11 +56,17 @@ export function useTimelineResize({
 		// With Ripple editing the clips after it follow, so no gap opens and nothing needs saying.
 		onHeldAtMainStart: () => { if (!editor.command.isRippleEnabled) showMainStartHint("trim"); },
 		onSnapPointChange,
-		getWords: ({ trackId, elementId }) => {
-			const tracks = editor.scenes.getActiveScene().tracks;
-			const track = [...tracks.overlay, tracks.main, ...tracks.audio].find((t) => t.id === trackId);
-			const mediaId = (track?.elements.find((e) => e.id === elementId) as { mediaId?: unknown } | undefined)?.mediaId;
+		getWords: (ref) => {
+			const mediaId = (findElement(ref) as { mediaId?: unknown } | undefined)?.mediaId;
 			return typeof mediaId === "string" ? editor.media.getAssets().find((asset) => asset.id === mediaId)?.words : undefined;
+		},
+		getSounds: (ref) => {
+			const element = findElement(ref) as { mediaId?: unknown; sourceType?: unknown; sourceUrl?: unknown } | undefined;
+			const sourceKey = element?.sourceType === "library" && typeof element.sourceUrl === "string"
+				? buildWaveformSourceKey({ kind: "library", id: element.sourceUrl })
+				: typeof element?.mediaId === "string" ? buildWaveformSourceKey({ kind: "media", id: element.mediaId }) : null;
+			// Only levels already read for a waveform on screen: a trim never starts a decode.
+			return sourceKey ? waveformCache.peekSourceSummary(sourceKey)?.then(soundSpans) : undefined;
 		},
 	};
 	const configRef = useCommittedRef(config);

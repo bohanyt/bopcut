@@ -180,6 +180,59 @@ test("a trim previews once per frame it reaches and builds its snap points once"
 	expect(clip().duration).toBe(t(3 - 2 / 30));
 });
 
+test("a trimmed edge of media without words snaps into the quiet next to its sound, once the levels arrive", async () => {
+	const snapPoints: ({ type: string } | null)[] = [];
+	let asked = 0;
+	const controller = resizer({
+		zoomLevel: 10, snappingEnabled: true,
+		onSnapPointChange: (point) => snapPoints.push(point),
+		getSounds: () => {
+			asked++;
+			return Promise.resolve([{ text: "", start: 0.2, end: 2.3 }]);
+		},
+	});
+	const at = (seconds: number) => seconds * 10 * pps;
+	controller.onResizeStart({ event: mouseDown(at(5)), element: clip(), track: tracks().main, side: "right" });
+	await Promise.resolve();
+	await Promise.resolve();
+	// The clip starts at 2 s, so its sound ends at 4.3 s on the timeline; unsnapped, 4.318 s rounds to 4.333 s.
+	mouse("mousemove", at(4.318));
+	mouse("mouseup", at(4.318));
+	expect(asked).toBe(1);
+	expect(snapPoints.at(-2)?.type).toBe("silence");
+	expect(clip().duration).toBe(t(3 - 21 / 30));
+});
+
+test("media with words snaps to its words, and a trim never waits for its levels", () => {
+	let asked = 0;
+	const snapPoints: ({ type: string } | null)[] = [];
+	const controller = resizer({
+		zoomLevel: 10, snappingEnabled: true,
+		onSnapPointChange: (point) => snapPoints.push(point),
+		getWords: () => [{ text: "hi", start: 0.2, end: 2.3 }],
+		getSounds: () => {
+			asked++;
+			return undefined;
+		},
+	});
+	const at = (seconds: number) => seconds * 10 * pps;
+	controller.onResizeStart({ event: mouseDown(at(5)), element: clip(), track: tracks().main, side: "right" });
+	mouse("mousemove", at(4.318));
+	mouse("mouseup", at(4.318));
+	expect(asked).toBe(0);
+	expect(snapPoints.at(-2)?.type).toBe("word");
+	expect(clip().duration).toBe(t(3 - 21 / 30));
+});
+
+test("without snapping, the same trim lands on the nearest frame instead", () => {
+	const controller = resizer({ zoomLevel: 10, getSounds: () => Promise.resolve([{ text: "", start: 0.2, end: 2.3 }]) });
+	const at = (seconds: number) => seconds * 10 * pps;
+	controller.onResizeStart({ event: mouseDown(at(5)), element: clip(), track: tracks().main, side: "right" });
+	mouse("mousemove", at(4.318));
+	mouse("mouseup", at(4.318));
+	expect(clip().duration).toBe(t(3 - 20 / 30));
+});
+
 describe("the first clip on Main always starts at 0, and a trim or drag it holds back says so", () => {
 	const lead = () => tracks().main.elements.find(({ id }) => id === "lead")!;
 	const counter = () => {

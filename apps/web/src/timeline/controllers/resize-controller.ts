@@ -49,7 +49,10 @@ interface ResizeSession {
 	fps: FrameRate;
 	members: GroupResizeMember[];
 	result: GroupResizeResult | null;
-	/** Word edges each member's edge snaps to (worked out once, when the resize starts). */
+	/**
+	 * Word edges each member's edge snaps to (worked out once, when the resize starts), or for media
+	 * without words, the edges of its sound once its levels are at hand.
+	 */
 	wordPoints: Map<string, SnapPoint[]>;
 	/** Timeline snap points, rebuilt only when the scene or the playhead changes during the trim. */
 	snapCache?: { tracks: SceneTracks; playheadTime: MediaTime; points: SnapPoint[] };
@@ -76,6 +79,11 @@ export interface ResizeConfig {
 	onSnapPointChange?: (snapPoint: SnapPoint | null) => void;
 	/** Spoken words of the media a clip plays (source seconds), so its edges also snap to word edges. */
 	getWords?: (ref: ElementRef) => SourceWord[] | undefined;
+	/**
+	 * Stretches of sound in the media a clip plays (source seconds), for media without words: from levels
+	 * already read for its waveform, never a new decode. Undefined when there are none at hand.
+	 */
+	getSounds?: (ref: ElementRef) => Promise<SourceWord[]> | undefined;
 }
 
 export interface ResizeConfigRef {
@@ -241,15 +249,30 @@ export class ResizeController {
 		this.config.discardPreview();
 		this.gestureOwner = this.config.beginPreviewGesture(() => this.finishSession());
 
-		this.session = {
+		const withoutWords: GroupResizeMember[] = [];
+		const wordPoints = new Map<string, SnapPoint[]>();
+		for (const member of members) {
+			const words = this.config.getWords?.(member);
+			if (words?.length) wordPoints.set(member.elementId, this.edgeSnapPoints(member, side, fps, words, "word"));
+			else withoutWords.push(member);
+		}
+		const session: ResizeSession = {
 			kind: "active",
 			side,
 			startX: event.clientX,
 			fps,
 			members,
 			result: null,
-			wordPoints: new Map(members.map((member) => [member.elementId, this.wordSnapPoints(member, side, fps)])),
+			wordPoints,
 		};
+		this.session = session;
+		// The edges of the sound arrive after the trim starts; the next pointer move snaps to them.
+		for (const member of withoutWords) {
+			void this.config.getSounds?.(member)?.then((sounds) => {
+				if (this.session !== session || !sounds.length) return;
+				session.wordPoints.set(member.elementId, this.edgeSnapPoints(member, side, fps, sounds, "silence"));
+			}, () => undefined);
+		}
 		this.activate(touchPointerId(event as { pointerType?: string; pointerId?: number }));
 		this.notify();
 	}
@@ -349,17 +372,15 @@ export class ResizeController {
 	}
 
 	/**
-	 * Word edges of the member's media on the timeline: starts for its left edge, ends for its right edge
-	 * (the clip's own content does not move while one edge is resized).
+	 * Word (or sound) edges of the member's media on the timeline: starts for its left edge, ends for its
+	 * right edge (the clip's own content does not move while one edge is resized).
 	 */
-	private wordSnapPoints(member: GroupResizeMember, side: ResizeSide, fps: FrameRate): SnapPoint[] {
-		const words = this.config.getWords?.(member);
-		if (!words?.length) return [];
+	private edgeSnapPoints(member: GroupResizeMember, side: ResizeSide, fps: FrameRate, words: SourceWord[], type: "word" | "silence"): SnapPoint[] {
 		const reachable = (time: MediaTime) =>
 			side === "left" ? member.leftNeighborBound === null || time >= member.leftNeighborBound : member.rightNeighborBound === null || time <= member.rightNeighborBound;
 		return wordEdgeTimes({ clip: member, startTime: member.startTime, words, side, fps }).filter(reachable).map((time) => ({
 			time,
-			type: "word" as const,
+			type,
 			elementId: member.elementId,
 			trackId: member.trackId,
 		}));
