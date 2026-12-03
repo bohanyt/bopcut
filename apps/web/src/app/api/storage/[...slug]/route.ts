@@ -3,6 +3,7 @@ import path from "node:path";
 import {
 	atomicWrite,
 	dataRoot,
+	isRetiredProjectName,
 	mediaResponse,
 	projectDir,
 	readJson,
@@ -204,8 +205,9 @@ async function handle(
 						}
 					}
 					// What cannot be removed now stays in the trash folder (the project is gone either way) and is
-					// tried again on the next delete, with anything else left there.
-					const left = await fs.readdir(path.dirname(trash)).catch(() => [] as string[]);
+					// tried again on the next delete, with other project folders left there. Only those: files of
+					// anything else in the folder are never touched.
+					const left = (await fs.readdir(path.dirname(trash)).catch(() => [] as string[])).filter(isRetiredProjectName);
 					await Promise.all(
 						left.map((name) =>
 							fs.rm(path.join(path.dirname(trash), name), { recursive: true, force: true }).catch((error) => {

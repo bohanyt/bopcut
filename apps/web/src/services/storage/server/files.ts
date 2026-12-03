@@ -9,6 +9,12 @@ export function safeId(id: string): string {
 	return id;
 }
 
+/** A project folder moved into `trash` by a delete or a move is named `<id>-<Date.now()>`. Only those are
+ * removed again: anything else in a `trash` folder (the data folder may be one the user already had) stays. */
+export function isRetiredProjectName(name: string): boolean {
+	return /^[a-zA-Z0-9_-]{1,128}-\d{13,}$/.test(name);
+}
+
 export function dataRoot(): string {
 	return path.resolve(
 		process.env.BOPENCUT_DATA ??

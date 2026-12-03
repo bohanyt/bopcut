@@ -1774,11 +1774,16 @@ describe("save sessions: storage edge cases", () => {
 			expect((await call("GET", ["projects", "d"])).status).toBe(404);
 			expect(await fs.readdir(path.join(root, "projects"))).toEqual([]);
 			expect(await fs.readdir(path.join(root, "trash"))).toEqual([]);
-			// Deleting it again is fine, and files a failed cleanup left in the trash are removed then.
-			await fs.mkdir(path.join(root, "trash", "left-0", "media"), { recursive: true });
-			await fs.writeFile(path.join(root, "trash", "left-0", "media", "big.bin"), "x");
+			// Deleting it again is fine, and project folders a failed cleanup left in the trash are removed
+			// then. Anything else in that folder is not bopcut's and stays.
+			await fs.mkdir(path.join(root, "trash", "left-1700000000000", "media"), { recursive: true });
+			await fs.writeFile(path.join(root, "trash", "left-1700000000000", "media", "big.bin"), "x");
+			await fs.mkdir(path.join(root, "trash", "photos-2024"), { recursive: true });
+			await fs.writeFile(path.join(root, "trash", "photos-2024", "a.jpg"), "x");
+			await fs.writeFile(path.join(root, "trash", "notes.txt"), "x");
 			expect((await call("DELETE", ["projects", "d"])).status).toBe(200);
-			expect(await fs.readdir(path.join(root, "trash"))).toEqual([]);
+			expect((await fs.readdir(path.join(root, "trash"))).sort()).toEqual(["notes.txt", "photos-2024"]);
+			expect(await fs.readFile(path.join(root, "trash", "photos-2024", "a.jpg"), "utf8")).toBe("x");
 		} finally {
 			if (previous === undefined) delete process.env.BOPENCUT_DATA;
 			else process.env.BOPENCUT_DATA = previous;
