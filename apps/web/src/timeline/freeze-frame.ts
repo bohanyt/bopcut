@@ -5,6 +5,7 @@ import { withoutPresetSide } from "@/animation/presets";
 import type { AnimationPath } from "@/animation/types";
 import type { ImageElement, SceneTracks, TimelineElement, VideoElement } from "@/timeline";
 import { splitElementAt } from "@/timeline/split";
+import { followTransitionSources } from "@/timeline/transition-link";
 import type { MediaTime } from "@/wasm";
 
 /** The still's file name: the clip's name without the parts that splits add, and the moment frozen. */
@@ -51,7 +52,7 @@ function stillParams(from: VideoElement): ImageElement["params"] {
  * The tracks with a freeze frame at `at` (timeline time, inside the clip, or at its start): the part
  * before stays, a still of the frame at `at` holds for `duration`, then the rest of the clip plays. What
  * starts at or after `at` on the clip's track moves right by `duration`; with `ripple`, on every track.
- * Null when `at` is not inside the clip.
+ * Transition parts move with the clips they lead into. Null when `at` is not inside the clip.
  */
 export function freezeFrameTracks({ tracks, trackId, elementId, at, duration, mediaId, newId, ripple = false }: {
 	tracks: SceneTracks;
@@ -98,7 +99,10 @@ export function freezeFrameTracks({ tracks, trackId, elementId, at, duration, me
 		return { ...track, elements: track.elements.map((element) => element.startTime >= at ? later(element) : element) };
 	};
 	return {
-		tracks: { ...tracks, main: move(tracks.main), overlay: tracks.overlay.map(move), audio: tracks.audio.map(move) },
+		tracks: followTransitionSources({
+			before: tracks,
+			after: { ...tracks, main: move(tracks.main), overlay: tracks.overlay.map(move), audio: tracks.audio.map(move) },
+		}),
 		stillId,
 		/** The part of the clip that plays after the still (the clip itself when frozen at its start). */
 		afterId: right.id,

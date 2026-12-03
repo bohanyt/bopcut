@@ -41,6 +41,18 @@ describe("freeze frame", () => {
 		expect(timing(result.tracks.overlay[0].elements)).toEqual([["label", "text", 3, 1, 0]]);
 	});
 
+	test("a transition goes with the clip it leads into when the freeze moves that clip", () => {
+		const flash = { ...text("flash", 3.75, 0.5), type: "graphic", transitionOf: "B" } as unknown as TimelineElement;
+		const before = tracks([video("A", 0, 4), video("B", 4, 2)], [flash]);
+		const result = freezeFrameTracks({ tracks: before, trackId: "t-main", elementId: "A", at: T(1.5), duration: T(2), mediaId: "still-media", newId })!;
+		// B moved 2 s later on its track; its flash moves with it, on another track and without ripple editing.
+		expect(timing(result.tracks.main.elements).at(-1)).toEqual(["B", "video", 6, 2, 1]);
+		expect(timing(result.tracks.overlay[0].elements)).toEqual([["flash", "graphic", 5.75, 0.5, 0]]);
+		// With ripple editing the flash starts after the freeze and moves once, not twice.
+		const rippled = freezeFrameTracks({ tracks: before, trackId: "t-main", elementId: "A", at: T(1.5), duration: T(2), mediaId: "still-media", newId, ripple: true })!;
+		expect(timing(rippled.tracks.overlay[0].elements)).toEqual([["flash", "graphic", 5.75, 0.5, 0]]);
+	});
+
 	test("with ripple editing, what starts after the freeze moves on every track", () => {
 		const before = tracks([video("A", 0, 4)], [text("early", 0, 1), text("late", 3, 1)]);
 		const result = freezeFrameTracks({ tracks: before, trackId: "t-main", elementId: "A", at: T(1.5), duration: T(2), mediaId: "m", newId, ripple: true })!;
