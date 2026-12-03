@@ -39,6 +39,7 @@ import { cutMarkedRangeInEditor, markRangeIn, markRangeOut } from "@/editing/cut
 import { useRangeMarksStore } from "@/editing/range-marks-store";
 import { nextShuttleRate, shuttleLabel } from "./shuttle";
 import { planPasteAttributes } from "@/clipboard/paste-attributes";
+import { planPasteEasing } from "@/clipboard/paste-easing";
 import { freezeFrameAtPlayhead } from "@/timeline/freeze-frame-action";
 import { splitWithFeedback } from "@/timeline/split-at-playhead";
 
@@ -603,6 +604,34 @@ export function useEditorActions() {
 		() => {
 			const t = getBrowserTranslator();
 			const entry = editor.clipboard.getEntry();
+			if (entry?.type === "keyframes") {
+				// With copied keyframes: only their easing, onto the selected keyframes.
+				const easing = entry.items.find((item) => item.easing !== undefined)?.easing;
+				const keyframes = editor.selection.getSelectedKeyframes();
+				if (easing === undefined) {
+					toast.info(t("clipboard.easingNoSource"));
+					return;
+				}
+				if (!keyframes.length) {
+					toast.info(t("clipboard.easingNoKeyframes"));
+					return;
+				}
+				const plan = planPasteEasing({
+					easing,
+					keyframes,
+					getElement: (ref) => editor.timeline.getElementsWithTracks({ elements: [ref] })[0]?.element,
+				});
+				if (!plan.pasted) {
+					toast.info(t("clipboard.easingNothing"));
+					return;
+				}
+				editor.timeline.updateElements({ updates: plan.updates });
+				toast.success(
+					t("clipboard.easingPasted", { pasted: plan.pasted }),
+					plan.skipped ? { description: t("clipboard.easingSkipped", { skipped: plan.skipped }) } : undefined,
+				);
+				return;
+			}
 			const source = entry?.type === "elements" ? entry.items[0]?.element : undefined;
 			if (!source) {
 				toast.error(t("clipboard.attributesNoSource"));

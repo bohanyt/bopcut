@@ -10,6 +10,7 @@ import type {
 	KeyframeClipboardItem,
 } from "../types";
 import { roundMediaTime, subMediaTime, type MediaTime } from "@/wasm";
+import { outgoingEasing } from "../paste-easing";
 
 function resolveSingleSourceElement({
 	selectedKeyframes,
@@ -92,6 +93,7 @@ function buildClipboardItem({
 		return null;
 	}
 
+	const easing = outgoingEasing({ element, propertyPath, keyframeId });
 	return {
 		propertyPath,
 		time: keyframe.time,
@@ -102,6 +104,7 @@ function buildClipboardItem({
 			propertyPath,
 			keyframeId,
 		}),
+		...(easing !== undefined && { easing }),
 	};
 }
 

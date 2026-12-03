@@ -805,6 +805,34 @@ export function setSegmentEasing({
 	return next;
 }
 
+/**
+ * Makes the segment from the key at `time` to the next key straight (`linear`) or held (`step`) on
+ * every component of the path; the segment's curve handles go.
+ */
+export function setSegmentKind({
+	animations,
+	propertyPath,
+	time,
+	kind,
+}: {
+	animations: ElementAnimations | undefined;
+	propertyPath: AnimationPath;
+	time: MediaTime;
+	kind: "linear" | "step";
+}): ElementAnimations | undefined {
+	let next = animations;
+	for (const [componentKey, channel] of getChannelDataEntries({ data: getChannelData({ animations, propertyPath }) })) {
+		if (!channel || !isScalarChannel(channel)) continue;
+		const index = channel.keys.findIndex((key) => key.time === time);
+		if (index < 0 || index + 1 >= channel.keys.length) continue;
+		const keys = [...channel.keys];
+		keys[index] = { ...keys[index], segmentToNext: kind, rightHandle: undefined };
+		keys[index + 1] = { ...keys[index + 1], leftHandle: undefined };
+		next = setBindingComponentChannel({ animations: next, propertyPath, componentKey, channel: { keys, extrapolation: channel.extrapolation } });
+	}
+	return next;
+}
+
 function cloneChannelWithKeyIds({
 	channel,
 	keyIdMap,

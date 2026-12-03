@@ -2,6 +2,7 @@ import type { EditorCore } from "@/core";
 import type {
 	AnimationInterpolation,
 	AnimationPath,
+	NormalizedCubicBezier,
 	ScalarCurveKeyframePatch,
 	SelectedKeyframeRef,
 } from "@/animation/types";
@@ -28,12 +29,17 @@ export interface KeyframeClipboardCurvePatch {
 	patch: ScalarCurveKeyframePatch;
 }
 
+/** How a keyframe moves on to the next one: a curve (as in the graph editor), straight, or held. */
+export type KeyframeEasing = NormalizedCubicBezier | "linear" | "step";
+
 export interface KeyframeClipboardItem {
 	propertyPath: AnimationPath;
 	timeOffset: MediaTime;
 	value: ParamValue;
 	interpolation: AnimationInterpolation;
 	curvePatches: KeyframeClipboardCurvePatch[];
+	/** The segment to the next keyframe at copy time, for pasting only the easing; none on a last keyframe. */
+	easing?: KeyframeEasing;
 }
 
 export interface ElementsClipboardEntry {
