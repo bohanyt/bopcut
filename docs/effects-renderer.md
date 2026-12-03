@@ -63,6 +63,10 @@ TypeScript resolves `EffectPass[]` from effect definitions. Each pass contains:
 - `shader` — a stable identifier such as `"gaussian-blur"`
 - `uniforms` — resolved numeric values for that pass
 
+A wide blur runs on a smaller copy: if the chain's last run of horizontal and vertical `gaussian-blur` passes spans enough texels, it runs on a copy shrunk up to 8 times per side, stretched back at the end. Passes before that run run at full size first, so a glow keeps a thin bright line before the copy is shrunk.
+
+A glow (`glow.ts`) is `glow-threshold` (keeps the bright parts), the blur, and `glow-composite`, which lights the chain's source with the blurred bright parts as a screen blend. `glow-composite` reads the source as well as its input (bound at `@group(2)`), so it must be the chain's last pass, and it writes straight color itself.
+
 Rust maps the shader identifier to a precompiled WGSL pipeline in `EffectPipeline::new`. Non-linear GPU work such as signed-distance-field generation and mask feathering lives in dedicated Rust pipeline modules, not in TypeScript orchestration.
 
 ## Writing shaders
