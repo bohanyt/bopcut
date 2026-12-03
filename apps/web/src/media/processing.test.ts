@@ -205,9 +205,12 @@ test.each([false, true])("a truncated MP4 with an intact sample table is rejecte
 			expect(lastPresented.timestamp).toBe(2);
 			await expect(sink.getNextPacket(lastPresented)).rejects.toThrow();
 		}
-		const asset = await processMediaFile({ file, signal: new AbortController().signal });
+		const reasons: string[] = [];
+		const asset = await processMediaFile({ file, signal: new AbortController().signal, onFailure: (reason) => reasons.push(reason) });
 		if (asset) releaseMediaAssetUrls(asset);
 		expect(asset).toBeNull();
+		// The same reason whether the last packet comes back short or its read fails.
+		expect(reasons).toEqual(["The track has missing packet data"]);
 		expect(decode).not.toHaveBeenCalled();
 	} finally {
 		input.dispose();

@@ -1,6 +1,7 @@
 import {
 	ALL_FORMATS,
 	BlobSource,
+	type EncodedPacket,
 	EncodedPacketSink,
 	Input,
 	VideoSampleSink,
@@ -39,17 +40,24 @@ export async function getDecodableVideoTrack(input: Input): Promise<InputVideoTr
 }
 
 /** Read the end of the encoded stream, including reordered packets after the last presentation timestamp. */
+export const INCOMPLETE_TRACK = "The track has missing packet data";
+
 export async function checkPacketTail(track: InputTrack, signal?: AbortSignal): Promise<void> {
 	signal?.throwIfAborted();
 	const sink = new EncodedPacketSink(track);
-	let packet = await sink.getPacket(Infinity);
-	if (!packet) throw new Error("The track has missing packet data");
+	// In a file cut short, the read of a packet the index places past the end fails inside the reader.
+	const read = (next: Promise<EncodedPacket | null>) => next.catch(() => {
+		signal?.throwIfAborted();
+		throw new Error(INCOMPLETE_TRACK);
+	});
+	let packet = await read(sink.getPacket(Infinity));
+	if (!packet) throw new Error(INCOMPLETE_TRACK);
 	while (packet) {
 		signal?.throwIfAborted();
 		if (!packet.data.length || packet.data.length !== packet.byteLength) {
-			throw new Error("The track has missing packet data");
+			throw new Error(INCOMPLETE_TRACK);
 		}
-		packet = await sink.getNextPacket(packet);
+		packet = await read(sink.getNextPacket(packet));
 	}
 }
 
