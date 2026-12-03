@@ -50,7 +50,9 @@ export function refusedResponse(
 	extraHosts: readonly string[] = allowedHosts(process.env.BOPENCUT_ALLOWED_HOSTS),
 ): Response | null {
 	const reason = refusedRequest({
-		host: request.headers.get("host"),
+		// Without a Host header (HTTP/1.0, or a Request made in code) the request is addressed by its URL.
+		// Browsers always send one, so a page whose name was pointed here cannot leave it out.
+		host: request.headers.get("host") ?? new URL(request.url).host,
 		fetchSite: request.headers.get("sec-fetch-site"),
 		path: new URL(request.url).pathname,
 		extraHosts,
