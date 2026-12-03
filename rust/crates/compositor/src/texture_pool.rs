@@ -7,7 +7,7 @@ type TextureKey = (u32, u32);
 /// Sizes whose spare textures are kept. The preview renders at a new size after each resize or zoom,
 /// and snapshots, exports and compound clips render at their own sizes: spares of a size no longer
 /// drawn at would otherwise stay for as long as the editor is open.
-const KEPT_SIZES: usize = 8;
+const KEPT_SIZES: usize = 6;
 
 #[derive(Default)]
 struct Spares {
