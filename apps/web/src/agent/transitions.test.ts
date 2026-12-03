@@ -102,10 +102,45 @@ describe("transitions", () => {
 		expect([track.name, track.type]).toEqual(["Transitions", "video"]);
 		const tail = track.elements[0] as TimelineElement & { isSourceAudioEnabled?: boolean };
 		expect([s(tail.startTime), s(tail.duration), s(tail.trimStart)]).toEqual([2, 0.5, 2]);
-		expect(tail.isSourceAudioEnabled).toBe(false);
+		// The clip before plays its sound, so it plays on under the next clip and fades out.
+		expect(tail.isSourceAudioEnabled).toBe(true);
+		expect(tail.params.fadeOut).toBe(0.5);
+		expect((track as { muted?: boolean }).muted).toBe(false);
 		expect(keys(tail, "opacity")).toEqual([[0, 1], [0.5, 0]]);
 		// The clips themselves are unchanged.
 		expect(out.scenes[0].tracks.main.elements.map((e) => [e.id, s(e.startTime), s(e.duration)])).toEqual([["A", 0, 2], ["B", 2, 2]]);
+	});
+
+	test("the continuation stays silent when the clip before plays no sound of its own", () => {
+		const silent = [
+			video("A", 0, 2, { isSourceAudioEnabled: false }),
+			video("A", 0, 2, { params: { muted: true } }),
+			video("A", 0, 2, { params: { fadeOut: 0.5 } }),
+		];
+		for (const before of silent) {
+			for (const type of ["crossfade", "slide-left"] as const) {
+				const out = run(scenesWith([before, video("B", 2, 2)]), [{ op: "transition", match: { agentId: "B" }, type, duration: 0.5 }]);
+				const track = out.scenes[0].tracks.overlay.at(-1)! as { muted?: boolean; elements: TimelineElement[] };
+				const tail = track.elements[0] as TimelineElement & { isSourceAudioEnabled?: boolean };
+				expect([tail.isSourceAudioEnabled, tail.params.fadeOut, track.muted]).toEqual([false, 0, true]);
+			}
+		}
+		// A muted track: its clips make no sound either.
+		const muted = scenesWith([], [{ id: "t-v", name: "Footage", type: "video", hidden: false, muted: true, elements: [video("A", 0, 2), video("B", 2, 2)] }]);
+		const out = run(muted, [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }]);
+		expect((out.scenes[0].tracks.overlay[0].elements[0] as { isSourceAudioEnabled?: boolean }).isSourceAudioEnabled).toBe(false);
+	});
+
+	test("a sounding continuation starts at the volume the clip ended with, on its own unmuted track", () => {
+		let ramp = video("A", 0, 2, { params: { volume: -3 } });
+		ramp = upsertAgentKeyframe(ramp, { propertyPath: "volume", time: 0, value: 0 }, { strict: true });
+		ramp = upsertAgentKeyframe(ramp, { propertyPath: "volume", time: 2, value: -12 }, { strict: true });
+		const withSilentTrack = scenesWith([ramp, video("B", 2, 2)], [{ id: "t-tr", name: "Transitions", type: "video", hidden: false, muted: true, elements: [] }]);
+		const out = run(withSilentTrack, [{ op: "transition", match: { agentId: "B" }, type: "crossfade", duration: 0.5 }]);
+		const overlay = out.scenes[0].tracks.overlay as Array<{ name: string; muted?: boolean; elements: TimelineElement[] }>;
+		// The muted Transitions track above is not reused: a new unmuted one is made.
+		expect(overlay.map((track) => [track.name, track.muted, track.elements.length])).toEqual([["Transitions", true, 0], ["Transitions", false, 1]]);
+		expect(overlay[1].elements[0].params.volume as number).toBeCloseTo(-12 + 12 / 60, 1);
 	});
 
 	test("crossfade needs footage after the clip before: shortened to what there is, or refused", () => {
