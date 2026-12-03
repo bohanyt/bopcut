@@ -37,6 +37,8 @@ export type QuadTransformDescriptor = {
 
 export type LayerMaskDescriptor = {
 	textureId: string;
+	/** Where the mask texture, drawn in the clip's own frame, sits on the frame: the clip's transform. */
+	transform: QuadTransformDescriptor;
 	feather: number;
 	inverted: boolean;
 };

@@ -208,8 +208,15 @@ class WasmCompositor {
 		if (!ctx) {
 			throw new Error(`Failed to get 2d context for texture ${texture.id}`);
 		}
+		// The canvas is kept for the next drawing of this texture: a draw's scale or other state must not
+		// carry over into it.
+		ctx.save();
 		ctx.clearRect(0, 0, texture.width, texture.height);
-		texture.draw(ctx);
+		try {
+			texture.draw(ctx);
+		} finally {
+			ctx.restore();
+		}
 
 		incrementCounter({ name: "textureUpload" });
 		incrementCounter({

@@ -4,7 +4,6 @@ import { maskInElementSpace } from "@/masks/canvas-lock";
 import { incrementCounter } from "@/diagnostics/render-perf";
 import type { AnyBaseNode } from "../nodes/base-node";
 import type { CanvasRenderer } from "../canvas-renderer";
-import { createCanvasSurface } from "../canvas-utils";
 import { fitSurfaceSize, scaleQuad } from "../scale";
 import { BlurBackgroundNode } from "../nodes/blur-background-node";
 import { ColorNode } from "../nodes/color-node";
@@ -607,11 +606,10 @@ function buildMaskArtifacts({
 	);
 	const elementScaleX = logicalWidth > 0 ? elementSize.width / logicalWidth : maskScale;
 	const elementScaleY = logicalHeight > 0 ? elementSize.height / logicalHeight : maskScale;
-	const maskContentHash = `mask:${mask.type}:${maskParamsKey(mask.params)}:${transformHash(transform)}:${canvasWidth}x${canvasHeight}:body=${body.kind}:fastPath=${usesOpaqueFastPath}`;
-	const drawMask: TextureCanvasDrawFn = (ctx) => {
-		const { canvas: elementMaskCanvas, context: elementMaskCtx } =
-			createCanvasSurface(elementSize);
-
+	// The mask in the clip's own frame, a texture of the clip's size that the compositor places with the
+	// clip's transform: moving or turning the clip does not draw it again.
+	const maskContentHash = `mask:${mask.type}:${maskParamsKey(mask.params)}:${elementSize.width}x${elementSize.height}:${elementScaleX}x${elementScaleY}:body=${body.kind}:fastPath=${usesOpaqueFastPath}`;
+	const drawMask: TextureCanvasDrawFn = (elementMaskCtx) => {
 		elementMaskCtx.scale(elementScaleX, elementScaleY);
 		switch (body.kind) {
 			case "fillPath": {
@@ -652,16 +650,14 @@ function buildMaskArtifacts({
 				}
 				break;
 		}
-
-		drawTransformedCanvas({ ctx, source: elementMaskCanvas, transform });
 	};
 	textures.set(maskTextureId, {
 		kind: "rendered",
 		id: maskTextureId,
 		contentHash: maskContentHash,
 		isMask: true,
-		width: canvasWidth,
-		height: canvasHeight,
+		width: elementSize.width,
+		height: elementSize.height,
 		draw: drawMask,
 	});
 
@@ -719,38 +715,12 @@ function buildMaskArtifacts({
 	return {
 		mask: {
 			textureId: maskTextureId,
+			transform,
 			feather,
 			inverted: mask.params.inverted,
 		},
 		strokeLayer,
 	};
-}
-
-function drawTransformedCanvas({
-	ctx,
-	source,
-	transform,
-}: {
-	ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-	source: CanvasImageSource;
-	transform: QuadTransformDescriptor;
-}) {
-	const x = transform.centerX - transform.width / 2;
-	const y = transform.centerY - transform.height / 2;
-	const flipX = transform.flipX ? -1 : 1;
-	const flipY = transform.flipY ? -1 : 1;
-	const requiresTransform =
-		transform.rotationDegrees !== 0 || flipX !== 1 || flipY !== 1;
-
-	ctx.save();
-	if (requiresTransform) {
-		ctx.translate(transform.centerX, transform.centerY);
-		ctx.rotate((transform.rotationDegrees * Math.PI) / 180);
-		ctx.scale(flipX, flipY);
-		ctx.translate(-transform.centerX, -transform.centerY);
-	}
-	ctx.drawImage(source, x, y, transform.width, transform.height);
-	ctx.restore();
 }
 
 const pathIds = new WeakMap<object, number>();
@@ -771,9 +741,5 @@ export function maskParamsKey(params: object): string {
 		pathIds.set(path, id);
 	}
 	return `${JSON.stringify(rest)}|path#${id}:${path.length}`;
-}
-
-function transformHash(transform: QuadTransformDescriptor): string {
-	return `${transform.centerX}:${transform.centerY}:${transform.width}:${transform.height}:${transform.rotationDegrees}:${transform.flipX ? 1 : 0}:${transform.flipY ? 1 : 0}`;
 }
 

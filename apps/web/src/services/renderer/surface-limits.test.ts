@@ -120,10 +120,12 @@ test("zoomed icons, masks and strokes fit their backing surfaces without shrinki
 			transform: { width: 17_280, height: 17_280, rotationDegrees: 45, flipX: true },
 		});
 		expect(textures.find((texture) => texture.id.endsWith(":mask-stroke"))).toMatchObject({ width: 2160, height: 2160 });
-		expect(allocations).toEqual([
-			{ width: 4096, height: 4096 },
-			{ width: 2160, height: 2160 },
-		]);
+		// So is the mask: the compositor places it with the clip's transform.
+		expect(textures.find((texture) => texture.id.endsWith(":mask"))).toMatchObject({ width: 2160, height: 2160 });
+		expect(frame.items[0]).toMatchObject({
+			mask: { transform: { width: 17_280, height: 17_280, rotationDegrees: 45, flipX: true } },
+		});
+		expect(allocations).toEqual([{ width: 4096, height: 4096 }]);
 	}));
 
 test("a masked clip's outline is not drawn again when the clip only moves or turns", () =>
@@ -144,6 +146,26 @@ test("a masked clip's outline is not drawn again when the clip only moves or tur
 		expect(still).toBeString();
 		expect(await strokeHash({ ...visual.transform, position: { x: 300, y: -120 }, rotate: 30 })).toBe(still);
 		expect(await strokeHash({ ...visual.transform, scaleX: 2, scaleY: 2 })).not.toBe(still);
+	}));
+
+test("a masked clip's mask is not drawn again when the clip only moves or turns", () =>
+	withSurfaces(async () => {
+		registerDefaultMasks();
+		const mask = buildDefaultMaskInstance({ maskType: "ellipse" });
+		mask.params.feather = 20;
+		const renderer = new CanvasRenderer({ width: 1920, height: 1080, fps });
+		const maskHash = async (transform: typeof visual.transform) => {
+			const icon = new GraphicNode({ ...visual, definitionId: "icon", params: {}, masks: [mask], transform });
+			const node = new RootNode({ duration: 1 }).add(icon);
+			await resolveRenderTree({ node, renderer, time: 0 });
+			const { textures } = await buildFrameDescriptor({ node, renderer });
+			const drawn = textures.find((texture) => texture.id.endsWith(":mask"));
+			return drawn?.kind === "rendered" ? drawn.contentHash : undefined;
+		};
+		const still = await maskHash(visual.transform);
+		expect(still).toBeString();
+		expect(await maskHash({ ...visual.transform, position: { x: 300, y: -120 }, rotate: 30 })).toBe(still);
+		expect(await maskHash({ ...visual.transform, scaleX: 2, scaleY: 2 })).not.toBe(still);
 	}));
 
 test("an enlarged icon keeps its full raster resolution when it fits the device", () =>
