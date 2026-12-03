@@ -44,7 +44,7 @@ import { Model3dNode } from "./nodes/model3d-node";
 import { CompoundNode } from "./nodes/compound-node";
 import { fileRenderSize, loadModelTools } from "@/model3d/graphics";
 import { modelParamsAt } from "@/model3d/params-at-time";
-import { resolveAnimationPathValueAtTime } from "@/animation";
+import { resolveAnimationPathValueAtTime, resolveGraphicParamsAtTime } from "@/animation";
 import { ImageNode, loadImageSource } from "./nodes/image-node";
 import { getRendererLimits } from "./renderer-device";
 import { StickerNode, loadStickerSource } from "./nodes/sticker-node";
@@ -739,7 +739,12 @@ function resolveEffectLayerNode({
 	const definition = effectsRegistry.get(node.params.effectType);
 	const passes = resolveEffectPasses({
 		definition,
-		effectParams: node.params.effectParams,
+		effectParams: resolveGraphicParamsAtTime({
+			params: node.params.effectParams,
+			definitions: definition.params,
+			animations: node.params.animations,
+			localTime: clipTime,
+		}),
 		width: context.renderer.outputWidth,
 		height: context.renderer.outputHeight,
 	});

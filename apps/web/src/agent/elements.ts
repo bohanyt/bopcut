@@ -228,7 +228,13 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	if (e.effect) {
 		const el: any = { ...buildEffectElement({ effectType: e.effect, startTime: secs(e.start), duration: secs(e.duration) }), id: generateUUID(), agentId: e.agent_id };
 		el.name = e.name;
+		const settings = Object.keys(el.params);
 		el.params = { ...el.params, ...(e.effectParams ?? {}) };
+		// A setting of the effect animates as `params.<key>`, like a graphic's.
+		for (const k of e.keyframes ?? []) {
+			const propertyPath = settings.includes(k.path) ? `params.${k.path}` : k.path;
+			keyframes.push({ trackId, elementId: el.id, propertyPath, time: k.time, interpolation: k.interpolation, easing: k.easing, value: agentKeyframeValue({ params: el.params, propertyPath, keyframe: k }) });
+		}
 		return el;
 	}
 	if (e.text !== undefined) {
