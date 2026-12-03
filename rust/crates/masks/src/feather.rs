@@ -211,9 +211,16 @@ impl MaskFeatherPipeline {
         }: ApplyMaskFeatherOptions<'_>,
         output_texture: &wgpu::Texture,
     ) -> Result<(), gpu::GpuError> {
-        let sdf = self
-            .sdf_pipeline
-            .compute_signed_distance_field_with_encoder(context, encoder, mask, width, height)?;
+        // The distance shader reads distances up to half the feather: a pixel farther from the edge
+        // is fully in or fully out whichever seed it finds, so seeds farther are not looked for.
+        let sdf = self.sdf_pipeline.compute_signed_distance_field_with_encoder(
+            context,
+            encoder,
+            mask,
+            width,
+            height,
+            feather / 2.0,
+        )?;
         let inside_view = sdf
             .inside_texture
             .create_view(&wgpu::TextureViewDescriptor::default());

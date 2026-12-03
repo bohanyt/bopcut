@@ -132,14 +132,17 @@ impl SdfPipeline {
         }
     }
 
-    /// The nearest seed inside and outside the mask for each pixel. The textures are this pipeline's
-    /// own and are written again by its next field: read them before computing another one.
+    /// The nearest seed inside and outside the mask for each pixel. Only seeds up to `max_distance`
+    /// pixels away are looked for (`f32::INFINITY` for the whole texture): a pixel with none that near
+    /// keeps "no seed". The textures are this pipeline's own and are written again by its next field:
+    /// read them before computing another one.
     pub fn compute_signed_distance_field(
         &self,
         context: &GpuContext,
         source_texture: &wgpu::Texture,
         width: u32,
         height: u32,
+        max_distance: f32,
     ) -> Result<SignedDistanceFieldTextures, gpu::GpuError> {
         let mut encoder =
             context
@@ -153,6 +156,7 @@ impl SdfPipeline {
             source_texture,
             width,
             height,
+            max_distance,
         )?;
         context.queue().submit([encoder.finish()]);
         Ok(textures)
@@ -165,9 +169,11 @@ impl SdfPipeline {
         source_texture: &wgpu::Texture,
         width: u32,
         height: u32,
+        max_distance: f32,
     ) -> Result<SignedDistanceFieldTextures, gpu::GpuError> {
         let [inside_ping, inside_pong, outside_ping, outside_pong] =
             self.scratch_textures(context, width, height)?;
+        let steps = jfa_steps(width, height, max_distance);
         Ok(SignedDistanceFieldTextures {
             inside_texture: self.run_jfa(
                 context,
@@ -176,6 +182,7 @@ impl SdfPipeline {
                 [&inside_ping, &inside_pong],
                 width,
                 height,
+                steps,
                 false,
             ),
             outside_texture: self.run_jfa(
@@ -185,6 +192,7 @@ impl SdfPipeline {
                 [&outside_ping, &outside_pong],
                 width,
                 height,
+                steps,
                 true,
             ),
         })
@@ -230,6 +238,7 @@ impl SdfPipeline {
         [ping_texture, pong_texture]: [&wgpu::Texture; 2],
         width: u32,
         height: u32,
+        steps: u32,
         is_inverted: bool,
     ) -> wgpu::Texture {
         self.run_pass(
@@ -246,7 +255,6 @@ impl SdfPipeline {
         );
 
         let mut source_is_ping = true;
-        let steps = (width.max(height) as f32).log2().ceil() as u32;
         for step_index in (0..steps).rev() {
             let step_size = 2u32.pow(step_index).max(1);
             let input_texture = if source_is_ping {
@@ -353,6 +361,19 @@ impl SdfPipeline {
     }
 }
 
+/// Jump flood passes, with step sizes 2^(n-1) down to 1: together they carry a seed up to 2^n - 1
+/// pixels along each axis. That is the whole texture, or only `max_distance` (one pixel more, as seeds
+/// sit on whole pixels) when nearer seeds are all the caller reads. A small feather at 1080p needs 4
+/// passes in place of 11.
+fn jfa_steps(width: u32, height: u32, max_distance: f32) -> u32 {
+    let whole = (width.max(height) as f32).log2().ceil() as u32;
+    if !max_distance.is_finite() {
+        return whole;
+    }
+    let reach = (max_distance.max(0.0).ceil() as u32).saturating_add(1);
+    (u32::BITS - reach.leading_zeros()).min(whole)
+}
+
 fn create_pipeline(
     device: &wgpu::Device,
     label: &'static str,
@@ -394,4 +415,44 @@ fn create_pipeline(
         multiview_mask: None,
         cache: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::jfa_steps;
+
+    #[test]
+    fn the_whole_texture_is_flooded_when_every_distance_is_read() {
+        assert_eq!(jfa_steps(1920, 1080, f32::INFINITY), 11);
+        assert_eq!(jfa_steps(4096, 2160, f32::INFINITY), 12);
+        assert_eq!(jfa_steps(1920, 1080, f32::NAN), 11);
+    }
+
+    #[test]
+    fn a_short_distance_floods_only_as_far_as_it_reaches() {
+        for (max_distance, steps) in [
+            (0.0, 1),
+            (0.5, 2),
+            (2.0, 2),
+            (5.0, 3),
+            (14.0, 4),
+            (15.0, 5),
+            (100.0, 7),
+        ] {
+            assert_eq!(
+                jfa_steps(1920, 1080, max_distance),
+                steps,
+                "max distance {max_distance}"
+            );
+            // The passes reach the distance plus the pixel a seed sits on.
+            assert!(2u32.pow(steps) - 1 >= max_distance.ceil() as u32 + 1);
+        }
+    }
+
+    #[test]
+    fn a_distance_past_the_texture_floods_the_whole_texture() {
+        assert_eq!(jfa_steps(1920, 1080, 5000.0), 11);
+        assert_eq!(jfa_steps(64, 64, 1.0e30), 6);
+        assert_eq!(jfa_steps(1, 1, 10.0), 0);
+    }
 }
