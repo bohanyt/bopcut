@@ -25,11 +25,11 @@ const upload = (bytes: Uint8Array<ArrayBuffer>, name: string, headers: Record<st
 	return POST(new Request("http://localhost:3000/api/agent/fonts", { method: "POST", headers: { host: "localhost:3000", ...headers }, body: form }));
 };
 const file = (name: string) =>
-	GET_FILE(new Request(`http://localhost:3000/api/agent/fonts/${encodeURIComponent(name)}`), { params: Promise.resolve({ file: name }) });
+	GET_FILE(new Request(`http://localhost:3000/api/agent/fonts/${encodeURIComponent(name)}`, { headers: { host: "localhost:3000" } }), { params: Promise.resolve({ file: name }) });
 
 test("an added font file is listed by the family it names and served as a font", async () => {
 	await inWorkspace(async (workspace) => {
-		expect(await (await GET()).json()).toEqual([]);
+		expect(await (await GET(new Request("http://localhost:3000/api/agent/fonts", { headers: { host: "localhost:3000" } }))).json()).toEqual([]);
 		const { ttf, woff } = garisBoldItalic();
 		const added = await upload(ttf, "Garis-BoldItalic.ttf");
 		expect(added.status).toBe(200);
@@ -38,7 +38,7 @@ test("an added font file is listed by the family it names and served as a font",
 		await upload(woff, "Garis-BoldItalic.woff");
 		// A file put in the folder by hand (an agent) is listed too; one that is not a font is not.
 		await fs.writeFile(path.join(workspace, "fonts", "notes.ttf"), "not a font");
-		const listed = (await (await GET()).json()) as { file: string; family: string }[];
+		const listed = (await (await GET(new Request("http://localhost:3000/api/agent/fonts", { headers: { host: "localhost:3000" } }))).json()) as { file: string; family: string }[];
 		expect(listed.map((entry) => [entry.family, entry.file])).toEqual([
 			["Garis", "Garis-BoldItalic.ttf"],
 			["Garis", "Garis-BoldItalic.woff"],

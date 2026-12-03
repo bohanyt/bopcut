@@ -18,7 +18,7 @@ test("duplicate preset names list once and a save replaces the listed file", asy
 		] as const) {
 			await fs.writeFile(path.join(dir, file), JSON.stringify({ name, style: { fontSize } }));
 		}
-		const list = (await (await GET()).json()) as { name: string; style: { fontSize: number } }[];
+		const list = (await (await GET(new Request("http://localhost:3000/api/agent/presets", { headers: { host: "localhost:3000" } }))).json()) as { name: string; style: { fontSize: number } }[];
 		expect(list.filter((p) => p.name === "Readable")).toHaveLength(1);
 		expect(list.find((p) => p.name === "Readable")?.style.fontSize).toBe(5);
 		const res = await POST(
@@ -29,7 +29,7 @@ test("duplicate preset names list once and a save replaces the listed file", asy
 			}),
 		);
 		expect(res.status).toBe(200);
-		const saved = (await (await GET()).json()) as typeof list;
+		const saved = (await (await GET(new Request("http://localhost:3000/api/agent/presets", { headers: { host: "localhost:3000" } }))).json()) as typeof list;
 		expect(saved.map((p) => [p.name, p.style.fontSize])).toEqual([["Readable", 11], ["readable", 4]]);
 		expect(JSON.parse(await fs.readFile(path.join(dir, "second-readable.json"), "utf8")).style.fontSize).toBe(6);
 	} finally {

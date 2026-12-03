@@ -1,18 +1,23 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { isForeignOrigin } from "@/agent/origin";
+import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { fontFileFormat, fontFileName } from "@/fonts/font-file";
 import { listWorkspaceFonts, workspaceFontDirectory } from "@/fonts/workspace-fonts";
 
 /** The largest font file taken (a full CJK font is about 20 MB). */
 const MAX_FONT_BYTES = 40 * 1024 * 1024;
 
-export async function GET() {
+// Left out of the proxy with the other agent routes (proxy.ts): each handler makes its check first.
+export async function GET(request: Request) {
+	const refused = refusedResponse(request);
+	if (refused) return refused;
 	return Response.json(await listWorkspaceFonts(), { headers: { "Cache-Control": "no-store" } });
 }
 
 /** Adds a font file (form field `file`) to the workspace's fonts; a file of the same name is replaced. */
 export async function POST(request: Request) {
+	const refused = refusedResponse(request);
+	if (refused) return refused;
 	if (isForeignOrigin(request))
 		return Response.json({ error: "Requests must come from the editor itself" }, { status: 403 });
 	const length = Number(request.headers.get("content-length") ?? 0);

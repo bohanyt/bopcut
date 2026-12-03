@@ -13,7 +13,7 @@ import { handleDuck } from "@/sounds/duck-server";
 import { MAX_SELECTION_BYTES, parseSelectionPayload } from "@/agent/selection-payload";
 import { consumeAppliedDraft } from "@/agent/draft-store";
 import { handleWake } from "@/agent/wake-server";
-import { isForeignOrigin } from "@/agent/origin";
+import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { atomicWrite, streamMediaFile } from "@/services/storage/server/files";
 import { handleExportFile, handleExportResult, readTextLimited } from "@/agent/export-server";
 import { handleCli } from "@/agent/cli-api";
@@ -65,6 +65,9 @@ async function jsonBody(req: Request): Promise<unknown> {
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 
 export async function GET(req: Request, { params }: { params: Promise<{ slug: string[] }> }) {
+	// Left out of the proxy for its uploads (proxy.ts): the proxy's check comes first here.
+	const refused = refusedResponse(req);
+	if (refused) return refused;
 	const { slug } = await params;
 	if (slug[0] === "cli" && slug[1] === "render" && slug.length === 2) return renderWorker(req, WORKSPACE);
 	if (slug[0] === "cli" && slug.length === 2) return handleCli(req, slug[1], WORKSPACE);
@@ -120,6 +123,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string[] }> }) {
+	const refused = refusedResponse(req);
+	if (refused) return refused;
 	const { slug } = await params;
 	if (foreignOrigin(req)) return Response.json({ error: "Requests must come from the editor itself" }, { status: 403 });
 	if (slug[0] === "cli" && slug[1] === "render" && slug.length === 2) {

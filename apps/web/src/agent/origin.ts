@@ -41,6 +41,25 @@ export function refusedRequest({ host, fetchSite, path, extraHosts = [] }: {
 	return null;
 }
 
+/**
+ * The 403 for a request `refusedRequest` refuses, or null. The proxy answers it before any page or route;
+ * the routes it leaves out (see proxy.ts) call this first themselves.
+ */
+export function refusedResponse(
+	request: Request,
+	extraHosts: readonly string[] = allowedHosts(process.env.BOPENCUT_ALLOWED_HOSTS),
+): Response | null {
+	const reason = refusedRequest({
+		// Without a Host header (HTTP/1.0, or a Request made in code) the request is addressed by its URL.
+		// Browsers always send one, so a page whose name was pointed here cannot leave it out.
+		host: request.headers.get("host") ?? new URL(request.url).host,
+		fetchSite: request.headers.get("sec-fetch-site"),
+		path: new URL(request.url).pathname,
+		extraHosts,
+	});
+	return reason ? new Response(reason, { status: 403, headers: { "Content-Type": "text/plain; charset=utf-8" } }) : null;
+}
+
 const FRAME_ORIGIN = /^https?:\/\/(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(:\d{1,5})?$/i;
 
 /**
