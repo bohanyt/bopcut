@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { POST } from "@/app/api/agent/[...slug]/route";
 import * as retrieval from "@/retrieval/server";
-import { MAX_GIF_BYTES } from "./gif-server";
+import { handleGif, MAX_GIF_BYTES, MAX_GIF_OUTPUT_BYTES } from "./gif-server";
 
 // A GIF header (a 4x2 canvas) and some bytes: the tools are stand-ins, so only the header is read.
 const gif = ({ width = 4, height = 2 }: { width?: number; height?: number } = {}) => {
@@ -42,6 +42,7 @@ test.each([
 		expect(args[args.indexOf("-stream_loop") + 1]).toBe("2");
 		expect(args[args.indexOf("-fps_mode") + 1]).toBe("passthrough");
 		expect(args[args.indexOf("-enc_time_base") + 1]).toBe("1:100");
+		expect(args[args.indexOf("-fs") + 1]).toBe(String(MAX_GIF_OUTPUT_BYTES));
 		writeFileSync(args.at(-1)!, "converted");
 		return { stdout: "", stderr: "" };
 	});
@@ -126,6 +127,28 @@ test("a GIF too large, too big decoded or not a GIF is refused before anything i
 		expect((await huge.json()).error).toContain("60000x60000, 2 frames");
 		expect(calls).toHaveLength(1);
 		expect(calls[0]).toContain("copy");
+	} finally {
+		runner.mockRestore();
+	}
+});
+
+test("a converted video that reaches the output limit is refused, not read and sent", async () => {
+	let directory: string | undefined;
+	const runner = spyOn(retrieval, "defaultRunner").mockImplementation(async (_command, args) => {
+		directory = dirname(args[args.indexOf("-i") + 1]);
+		if (args.includes("copy")) return { stdout: "0, 0, 0, 6, 42, 0x00000000\n", stderr: "" };
+		if (args.includes("framecrc")) return { stdout: "#software: Lavf\n", stderr: "" };
+		// ffmpeg stops once the file passes the limit given to -fs (here 16 bytes).
+		expect(args[args.indexOf("-fs") + 1]).toBe("16");
+		writeFileSync(args.at(-1)!, "x".repeat(20));
+		return { stdout: "", stderr: "" };
+	});
+	try {
+		const request = new Request("http://localhost/api/agent/gif", { method: "POST", body: gif() });
+		const response = await handleGif(request, { maxOutputBytes: 16 });
+		expect(response.status).toBe(413);
+		expect((await response.json()).error).toContain("larger than");
+		expect(existsSync(directory!)).toBe(false);
 	} finally {
 		runner.mockRestore();
 	}
