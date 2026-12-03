@@ -3,8 +3,20 @@ import { TracksSnapshotCommand } from "@/commands";
 import { buildEmptyTrack } from "@/timeline/placement";
 import { generateUUID } from "@/utils/id";
 import { mediaTimeFromSeconds } from "@/wasm";
+import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
+import { waitAtMost } from "@/utils/abort";
 import { buildSubtitleTextElement, createSubtitleMeasurementContext } from "./build-subtitle-text-element";
 import type { SubtitleCue } from "./types";
+
+/**
+ * Loads the fonts the cues are set in, waiting at most FONT_WAIT_MS. Each cue is placed by measuring its
+ * lines in its font: measured in a fallback font that wraps differently, it sits a line off once its
+ * font loads.
+ */
+export function loadSubtitleFonts(captions: SubtitleCue[]): Promise<void> {
+	const families = new Set(captions.flatMap((caption) => caption.style?.fontFamily ?? []));
+	return waitAtMost(loadFonts({ families: [...families] }), FONT_WAIT_MS);
+}
 
 export function insertCaptionChunksAsTextTrack({
 	editor,
