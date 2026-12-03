@@ -7,6 +7,7 @@ import { IndexedDBAdapter } from "@/services/storage/indexeddb-adapter";
 import { mediaFileVersion } from "@/services/storage/media-file-version";
 import { waitWithAbort } from "@/utils/abort";
 import { waveformPeaks, WAVEFORM_BUCKET_SIZE } from "./peaks";
+import type { StreamedPeaks, StreamPeaksReply } from "./stream-peaks";
 
 interface GetSourceWaveformSummaryArgs {
 	sourceKey: string;
@@ -27,6 +28,40 @@ const LIMIT_ENTRIES = 64;
 /** Downloaded sounds read or waiting to be decoded at once: their whole bodies are in memory. */
 const DOWNLOAD_LIMIT = 3;
 
+/** Reads a file's peaks without holding its decoded sound; null when it cannot (the file is then decoded whole). */
+export type StreamPeaks = (file: Blob, signal: AbortSignal) => Promise<StreamedPeaks | null>;
+
+/**
+ * Decodes a file packet by packet in a worker (`stream-peaks.worker.ts`). Null for a file with no sound
+ * the browser can decode there.
+ */
+export function streamPeaksInWorker(file: Blob, signal: AbortSignal): Promise<StreamedPeaks | null> {
+	signal.throwIfAborted();
+	const worker = new Worker(new URL("./stream-peaks.worker.ts", import.meta.url), { type: "module" });
+	let abort = () => {};
+	return new Promise<StreamedPeaks | null>((resolve, reject) => {
+		abort = () => reject(signal.reason);
+		signal.addEventListener("abort", abort, { once: true });
+		worker.onmessage = ({ data }: MessageEvent<StreamPeaksReply>) => {
+			if (data.type === "done") resolve({ sampleRate: data.sampleRate, totalSamples: data.totalSamples, amplitudes: data.amplitudes });
+			else if (data.type === "none") resolve(null);
+			else reject(new Error(data.message));
+		};
+		worker.onerror = (event) => {
+			event.preventDefault();
+			reject(new Error(event.message || "The waveform worker failed"));
+		};
+		worker.postMessage({ file });
+	}).finally(() => {
+		signal.removeEventListener("abort", abort);
+		worker.terminate();
+	});
+}
+
+/** Streaming needs a worker and WebCodecs to decode in it. */
+const defaultStreamPeaks: StreamPeaks | null =
+	typeof Worker !== "undefined" && typeof AudioDecoder !== "undefined" ? streamPeaksInWorker : null;
+
 function sourceFileVersion(file: File): string {
 	return JSON.stringify([file.name, file.size, file.lastModified, mediaFileVersion(file)]);
 }
@@ -40,6 +75,11 @@ export class WaveformCache {
 		storeName: "summaries",
 		keepOpen: true,
 	});
+	private streamPeaks: StreamPeaks | null;
+
+	constructor({ streamPeaks = defaultStreamPeaks }: { streamPeaks?: StreamPeaks | null } = {}) {
+		this.streamPeaks = streamPeaks;
+	}
 
 	getSourceSummary(args: GetSourceWaveformSummaryArgs): Promise<SourceWaveformSummary> {
 		const { sourceKey } = args;
@@ -159,6 +199,10 @@ export class WaveformCache {
 		sourceFile,
 	}: GetSourceWaveformSummaryArgs, version: string | undefined, signal: AbortSignal, remoteData?: ArrayBuffer): Promise<SourceWaveformSummary> {
 		if (audioBuffer) return summarizeAudio(sourceKey, audioBuffer, signal);
+		if (sourceFile && this.streamPeaks) {
+			const streamed = await this.streamSummary(sourceKey, sourceFile, version, signal);
+			if (streamed) return streamed;
+		}
 		// Keep decodeAudioData's original sample rate. A different output device can select a
 		// different rate, so the persisted summary must include it in the cache key.
 		const audioContext = createAudioContext();
@@ -185,6 +229,31 @@ export class WaveformCache {
 		} finally {
 			await audioContext.close().catch(() => undefined);
 		}
+	}
+
+	/**
+	 * The summary of a local file read packet by packet, at the file's own sample rate and with packets
+	 * placed by their timestamps, as playback reads them. Null when the file cannot be streamed.
+	 */
+	private async streamSummary(sourceKey: string, file: File, version: string | undefined, signal: AbortSignal): Promise<SourceWaveformSummary | null> {
+		// Kept apart from whole-file decodes (key 1), whose rate is the audio device's.
+		const key = sourceKey.startsWith("media:") && JSON.stringify([2, sourceKey, version]);
+		if (key) {
+			const cached = await this.persisted.get(key).catch(() => null);
+			signal.throwIfAborted();
+			if (cached) return cached;
+		}
+		let streamed: StreamedPeaks | null = null;
+		try {
+			streamed = await this.streamPeaks?.(file, signal) ?? null;
+		} catch {
+			// A file the stream cannot read is decoded whole instead.
+		}
+		signal.throwIfAborted();
+		if (!streamed) return null;
+		const summary: SourceWaveformSummary = { sourceKey, bucketSize: WAVEFORM_BUCKET_SIZE, ...streamed };
+		if (key) void this.persisted.set({ key, value: summary }).catch(() => undefined);
+		return summary;
 	}
 }
 
