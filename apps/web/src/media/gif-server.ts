@@ -10,6 +10,11 @@ import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER } from "@/media/media-
 export const MAX_GIF_BYTES = 256 * 1024 * 1024;
 /** Pixels of all frames of one loop: about a 1080p GIF of 1,900 frames, or a 480p one of 13,000. */
 export const MAX_GIF_PIXELS = 4_000_000_000;
+/**
+ * A converted video this large is refused: ffmpeg stops writing there, so a GIF that compresses badly
+ * cannot fill the disk, and the answer (read into memory to send) stays bounded.
+ */
+export const MAX_GIF_OUTPUT_BYTES = 256 * 1024 * 1024;
 /** A conversion still running after this is stopped. */
 export const GIF_DEADLINE_MS = 10 * 60_000;
 
@@ -56,9 +61,10 @@ async function gifScreen(file: string): Promise<{ width: number; height: number 
 
 /**
  * `POST /api/agent/gif`: an imported GIF as a looping video. The file and its decoded size are limited
- * before ffmpeg decodes anything, and ffmpeg is stopped when the tab cancels or the deadline passes.
+ * before ffmpeg decodes anything, the converted video's size while it is written, and ffmpeg is stopped
+ * when the tab cancels or the deadline passes.
  */
-export async function handleGif(request: Request): Promise<Response> {
+export async function handleGif(request: Request, { maxOutputBytes = MAX_GIF_OUTPUT_BYTES }: { maxOutputBytes?: number } = {}): Promise<Response> {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "oc-gif-"));
 	const deadline = AbortSignal.timeout(GIF_DEADLINE_MS);
 	try {
@@ -131,8 +137,11 @@ export async function handleGif(request: Request): Promise<Response> {
 		const output = path.join(dir, alpha ? "out.webm" : "out.mp4");
 		await run([
 			...loopedInput, "-an", ...encoding, ...(filters.length ? ["-vf", filters.join(",")] : []),
-			...timing, output,
+			...timing, "-fs", String(maxOutputBytes), output,
 		]);
+		if ((await fs.stat(output)).size >= maxOutputBytes) {
+			return Response.json({ error: `The GIF would become a video larger than ${Math.round(maxOutputBytes / 1024 / 1024)} MB` }, { status: 413 });
+		}
 		return new Response(new Uint8Array(await fs.readFile(output)), { headers });
 	} catch (error) {
 		if (error instanceof Cancelled) {
