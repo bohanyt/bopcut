@@ -22,7 +22,10 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
     var color = vec4f(0.0, 0.0, 0.0, 0.0);
     var total_weight = 0.0;
 
-    for (var index = -30; index <= 30; index = index + 1) {
+    // Taps past four sigmas carry less than 0.01% of the weight, so a small blur stops there
+    // instead of always reading 61 texels. A blur wider than ten texels uses all of them.
+    let radius = min(30, i32(ceil(4.0 * sigma / step_size)));
+    for (var index = -radius; index <= radius; index = index + 1) {
         let position = f32(index) * step_size;
         let weight = exp(-(position * position) / (2.0 * sigma * sigma));
         let sample_uv = input.tex_coord + (texel_size * uniforms.direction * position);
