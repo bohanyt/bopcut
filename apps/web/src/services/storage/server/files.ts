@@ -1,7 +1,7 @@
 import path from "node:path";
 import { promises as fs, createWriteStream } from "node:fs";
 import { randomUUID, createHash } from "node:crypto";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 export function safeId(id: string): string {
@@ -208,11 +208,26 @@ async function isMediaStored(paths: Omit<ReceivedMedia, "temp">, mediaId: string
  * large or stalled upload does not hold up the project's saves. A file that is already stored is
  * not read again. Pass the result to commitMedia under the lock, then to discardReceivedMedia.
  */
+/** An upload that ended before the bytes it declared (its Content-Length) arrived. */
+export class UploadIncomplete extends Error {}
+
+/** The body length a request declares (Content-Length), or undefined when it declares none. */
+export function declaredBodyBytes(headers: Headers): number | undefined {
+	const value = headers.get("content-length")?.trim();
+	return value && /^\d+$/.test(value) ? Number(value) : undefined;
+}
+
+/**
+ * Streams an upload to a temporary file. With `expectedBytes` (the request's Content-Length), a body
+ * that ends short or runs long is refused (UploadIncomplete) and nothing is kept: a body cut on the way
+ * (a proxy's limit, say) is never stored as the media file.
+ */
 export async function receiveMedia(
 	id: string,
 	mediaId: string,
 	metadata: any,
 	body: ReadableStream<Uint8Array>,
+	expectedBytes?: number,
 ): Promise<ReceivedMedia> {
 	const paths = mediaPaths(id, mediaId, metadata);
 	if (await isMediaStored(paths, mediaId, metadata, await readJson(paths.metaFile))) return { ...paths, temp: null };
@@ -220,13 +235,22 @@ export async function receiveMedia(
 	const uploads = path.join(dataRoot(), "uploads");
 	await fs.mkdir(uploads, { recursive: true });
 	const temp = path.join(uploads, `${safeId(id)}.${mediaId}.${randomUUID()}.tmp`);
+	let bytes = 0;
 	try {
 		await pipeline(
 			Readable.fromWeb(
 				body as unknown as import("node:stream/web").ReadableStream,
 			),
+			new Transform({
+				transform(chunk: Buffer, _encoding, done) {
+					bytes += chunk.length;
+					done(null, chunk);
+				},
+			}),
 			createWriteStream(temp, { flags: "wx" }),
 		);
+		if (expectedBytes !== undefined && bytes !== expectedBytes)
+			throw new UploadIncomplete(`The upload ended after ${bytes} of ${expectedBytes} bytes`);
 	} catch (error) {
 		await fs.rm(temp, { force: true });
 		throw error;

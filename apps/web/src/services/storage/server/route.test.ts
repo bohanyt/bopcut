@@ -73,6 +73,26 @@ describe("project adapter", () => {
 		expect(await fs.readdir(path.join(root, "uploads"))).toEqual([]);
 	});
 
+	test("a media upload that ends before the length it declared is refused, and nothing of it is kept", async () => {
+		const id = "cut-upload";
+		expect((await PUT(request(id, "PUT", { "if-match": "new" }, { metadata: { id, name: id } }), ctx(id))).status).toBe(200);
+		const upload = (mediaId: string, declared: number) => PUT(new Request(`http://127.0.0.1:3021/api/storage/projects/${id}/media/${mediaId}`, {
+			method: "PUT",
+			headers: {
+				"x-media-metadata": encodeURIComponent(JSON.stringify({ id: mediaId, fileName: `${mediaId}.mp4`, fileType: "video/mp4" })),
+				"content-length": String(declared),
+			},
+			// A stream, so the length sent is the one declared here (a proxy that cuts a body keeps the header).
+			body: new ReadableStream<Uint8Array>({ start: (control) => { control.enqueue(new TextEncoder().encode("first part")); control.close(); } }),
+		}), { params: Promise.resolve({ slug: ["projects", id, "media", mediaId] }) });
+		const cut = await upload("cut", 10_485_760);
+		expect(cut.status).toBe(400);
+		expect((await cut.json()).error).toBe("The upload ended after 10 of 10485760 bytes");
+		expect((await GET(request(`${id}/media/cut`, "GET"), { params: Promise.resolve({ slug: ["projects", id, "media", "cut"] }) })).status).toBe(404);
+		expect(await fs.readdir(path.join(root, "uploads"))).toEqual([]);
+		expect((await upload("whole", 10)).status).toBe(200);
+	});
+
 	test("a delete that cannot move the project keeps its migration marker and the project", async () => {
 		const id = "locked-project";
 		expect((await PUT(request(id, "PUT", { "if-match": "new" }, { metadata: { id, name: id } }), ctx(id))).status).toBe(200);
