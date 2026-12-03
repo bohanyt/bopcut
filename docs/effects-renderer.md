@@ -2,9 +2,10 @@
 
 ## How to add a new effect
 
-1. Create a new file in `apps/web/src/lib/effects/definitions/` (e.g. `brightness.ts`)
-2. Export an `EffectDefinition` — see `blur.ts` as a reference
-3. Register it in `apps/web/src/lib/effects/definitions/index.ts`
+1. Create a new file in `apps/web/src/effects/definitions/` (e.g. `color-adjust.ts`)
+2. Export an `EffectDefinition` — see `blur.ts` (several passes) or `color-adjust.ts` (one pass) as a reference
+3. Register it in `apps/web/src/effects/definitions/index.ts`
+4. Add its shader in Rust (see *Writing shaders*) and its name and labels to `apps/web/src/i18n/en.ts` and `id.ts`
 
 An effect definition has:
 - `type` — unique string identifier
@@ -47,7 +48,7 @@ When `buildPasses` is present, all rendering paths use it instead of the static 
 All code that consumes effect passes should go through the helper, never access `definition.renderer.passes` directly:
 
 ```typescript
-import { resolveEffectPasses } from "@/lib/effects";
+import { resolveEffectPasses } from "@/effects";
 
 const passes = resolveEffectPasses({ definition, effectParams, width, height });
 ```
@@ -56,23 +57,35 @@ This handles the `buildPasses` vs static `passes` dispatch automatically.
 
 ### Pipeline
 
-Linear effect chains go through `gpuRenderer.applyEffect()` in `apps/web/src/services/renderer/gpu-renderer.ts`.
+Effect chains run in the compositor (`apply_effect_groups` in `rust/crates/compositor/src/compositor.rs`), which hands each effect's passes to `EffectPipeline` in `rust/crates/effects/src/pipeline.rs`. The chain runs on premultiplied color, and each effect's passes form one group.
 
 TypeScript resolves `EffectPass[]` from effect definitions. Each pass contains:
 - `shader` — a stable identifier such as `"gaussian-blur"`
 - `uniforms` — resolved numeric values for that pass
 
-Rust maps the shader identifier to a precompiled WGSL pipeline in `rust/crates/gpu/src/shader_registry.rs`. Non-linear GPU work such as signed-distance-field generation and mask feathering lives in dedicated Rust pipeline modules, not in TypeScript orchestration.
+Rust maps the shader identifier to a precompiled WGSL pipeline in `EffectPipeline::new`. Non-linear GPU work such as signed-distance-field generation and mask feathering lives in dedicated Rust pipeline modules, not in TypeScript orchestration.
 
 ## Writing shaders
 
-Effect-specific WGSL shaders live in `rust/crates/gpu/src/shaders/`. Add the shader file there, then register its identifier in `rust/crates/gpu/src/shader_registry.rs`.
+Effect WGSL shaders live in `rust/crates/effects/src/shaders/`. Add the shader file there, then in `rust/crates/effects/src/pipeline.rs`:
 
-Available uniforms (automatically injected, no need to pass them manually):
-- `u_texture` — the input texture (sampler2D)
-- `u_resolution` — canvas size in pixels (vec2)
+- add its pipeline to the `pipelines` map in `EffectPipeline::new`;
+- list its number uniforms in `number_uniforms`, in the order the shader reads them.
 
-Any additional uniforms come from the `uniforms()` function in the pass definition.
+Every effect shader gets the input texture at `@group(0)` and this uniform block at `@group(1)`:
+
+```wgsl
+struct EffectUniforms {
+    resolution: vec2f, // the chain's size in pixels
+    direction: vec2f,  // the blur's `u_direction`; 0 for other shaders
+    scalars: vec4f,    // the first 4 number uniforms
+    extra: vec4f,      // the next 4
+}
+```
+
+The input holds premultiplied color: an effect that works on straight color divides by alpha first and multiplies again at the end (see `color_adjust.wgsl`). A pass that reads only the texel under each pixel uses `textureLoad`.
+
+The number uniforms come from the `uniforms()` function in the pass definition. A uniform the shader does not list, or a missing one, fails the frame.
 
 **Sampling density and step scaling**
 
