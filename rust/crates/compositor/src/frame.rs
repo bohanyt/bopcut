@@ -56,6 +56,10 @@ pub struct QuadTransformDescriptor {
 #[serde(rename_all = "camelCase")]
 pub struct LayerMaskDescriptor {
     pub texture_id: String,
+    /// Where the mask texture sits on the frame. With a transform, the texture is drawn in the clip's
+    /// own frame and placed like the clip; without one, it covers the whole frame.
+    #[serde(default)]
+    pub transform: Option<QuadTransformDescriptor>,
     pub feather: f32,
     pub inverted: bool,
 }

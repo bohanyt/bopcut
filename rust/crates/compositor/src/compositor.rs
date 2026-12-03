@@ -9,7 +9,7 @@ use crate::{
     BlendMode,
     frame::{
         EffectPassDescriptor, EffectUniformValueDescriptor, FrameDescriptor, FrameItemDescriptor,
-        LayerDescriptor,
+        LayerDescriptor, QuadTransformDescriptor,
     },
     texture_pool::TexturePool,
     texture_store::{StoredTexture, TextureStore},
@@ -438,7 +438,8 @@ impl Compositor {
             &current,
             frame.width,
             frame.height,
-            layer,
+            &layer.transform,
+            layer.opacity,
         );
 
         if !layer.effect_pass_groups.is_empty() {
@@ -459,6 +460,30 @@ impl Compositor {
                 }
             })?;
             let mask_source_texture = mask_source.texture().clone();
+            // A mask drawn in the clip's own frame is placed on the frame with the clip's transform
+            // first; moving or turning the clip then only changes this pass, not the mask texture.
+            let placed_mask = match &mask.transform {
+                Some(transform) => {
+                    let placed = self.texture_pool.acquire(
+                        context,
+                        frame.width,
+                        frame.height,
+                        "compositor-placed-mask",
+                    )?;
+                    self.render_source_to_texture(
+                        context,
+                        encoder,
+                        &mask_source_texture,
+                        &placed,
+                        frame.width,
+                        frame.height,
+                        transform,
+                        1.0,
+                    );
+                    Some(placed)
+                }
+                None => None,
+            };
             let mask_texture = if mask.feather > 0.0 {
                 let output = self.texture_pool.acquire(
                     context,
@@ -470,7 +495,7 @@ impl Compositor {
                     context,
                     encoder,
                     ApplyMaskFeatherOptions {
-                        mask: &mask_source_texture,
+                        mask: placed_mask.as_ref().unwrap_or(&mask_source_texture),
                         width: frame.width,
                         height: frame.height,
                         feather: mask.feather,
@@ -478,6 +503,8 @@ impl Compositor {
                     &output,
                 )?;
                 output
+            } else if let Some(placed) = placed_mask {
+                placed
             } else {
                 self.copy_texture(
                     context,
@@ -585,6 +612,7 @@ impl Compositor {
         Ok(texture)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_source_to_texture(
         &self,
         context: &GpuContext,
@@ -593,7 +621,8 @@ impl Compositor {
         target: &wgpu::Texture,
         width: u32,
         height: u32,
-        layer: &LayerDescriptor,
+        transform: &QuadTransformDescriptor,
+        opacity: f32,
     ) {
         let source_view = source.create_view(&wgpu::TextureViewDescriptor::default());
         let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
@@ -620,12 +649,12 @@ impl Compositor {
                     label: Some("compositor-layer-uniform-buffer"),
                     contents: bytemuck::bytes_of(&LayerUniformBuffer {
                         resolution: [width as f32, height as f32],
-                        center: [layer.transform.center_x, layer.transform.center_y],
-                        size: [layer.transform.width, layer.transform.height],
-                        rotation_radians: layer.transform.rotation_degrees.to_radians(),
-                        opacity: layer.opacity,
-                        flip_x: if layer.transform.flip_x { 1.0 } else { 0.0 },
-                        flip_y: if layer.transform.flip_y { 1.0 } else { 0.0 },
+                        center: [transform.center_x, transform.center_y],
+                        size: [transform.width, transform.height],
+                        rotation_radians: transform.rotation_degrees.to_radians(),
+                        opacity,
+                        flip_x: if transform.flip_x { 1.0 } else { 0.0 },
+                        flip_y: if transform.flip_y { 1.0 } else { 0.0 },
                         alpha_scale: if source.format() == wgpu::TextureFormat::Rgba16Float {
                             1.0 / 255.0
                         } else {

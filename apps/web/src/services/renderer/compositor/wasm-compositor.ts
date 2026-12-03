@@ -18,6 +18,7 @@ import type {
 	RenderedTextureDescriptor,
 	TextureUploadDescriptor,
 } from "./types";
+import { drawRenderedTexture } from "./draw-rendered-texture";
 import { matteFromBlackAndWhite } from "./matte";
 import { clearCompoundPictures, dropCompoundPicture } from "./compound-pictures";
 import { fitSurfaceSize } from "../scale";
@@ -208,8 +209,7 @@ class WasmCompositor {
 		if (!ctx) {
 			throw new Error(`Failed to get 2d context for texture ${texture.id}`);
 		}
-		ctx.clearRect(0, 0, texture.width, texture.height);
-		texture.draw(ctx);
+		drawRenderedTexture(ctx, texture);
 
 		incrementCounter({ name: "textureUpload" });
 		incrementCounter({
