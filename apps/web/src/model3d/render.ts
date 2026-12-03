@@ -23,6 +23,8 @@ export type PreparedModel = {
 	fileNode: { node: THREE.Object3D; quaternion: THREE.Quaternion; scale: THREE.Vector3 };
 	/** The file's own animations, each played once and held on its last frame; null when it has none. */
 	mixer: THREE.AnimationMixer | null;
+	/** Seconds until the last of those animations holds its last frame (0 without any). */
+	animationEnd: number;
 	/** Every named node and its pose as stored, for parts moved on their own (see parts). */
 	parts: Map<string, { node: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }>;
 	/** Nodes the last pose moved as parts, put back as stored before the next one. */
@@ -31,6 +33,23 @@ export type PreparedModel = {
 type CachedModel = { file: File; promise: Promise<PreparedModel>; model?: PreparedModel };
 const models = new Map<string, CachedModel>();
 let renderer: THREE.WebGLRenderer | undefined;
+
+/**
+ * The last pictures drawn, by everything that shapes them (`frameKey`), oldest first. A model that does
+ * not change from frame to frame (no keyframes, its animation held or over) is drawn once, and the
+ * same canvas handed back lets the compositor keep its texture instead of uploading a new one.
+ */
+const frames = new Map<string, { model: PreparedModel; canvas: OffscreenCanvas }>();
+/** Pictures kept: a few clips at once, each a 1024-pixel square (4 MB) or a canvas-sized one. */
+const FRAME_LIMIT = 6;
+
+export function frameKey({ id, model, state, width, height, time, pixelScale }: {
+	id: string; model: PreparedModel; state: Model3dState; width: number; height: number; time: number; pixelScale: number;
+}): string {
+	// The file's animation plays once and holds its last frame: held still, or past its end, time changes nothing.
+	const at = model.mixer && state.animation === "play" ? Math.min(Math.max(0, time), model.animationEnd) : 0;
+	return JSON.stringify([id, width, height, pixelScale, at, state], (_key, value: unknown) => (value instanceof Map ? [...value] : value));
+}
 
 // The graphics state lives in graphics.ts, which the editor loads without three.js.
 export { ModelGraphicsError, fileRenderSize, modelGraphics, retryModelGraphics } from "./graphics";
@@ -67,6 +86,7 @@ function disposeModel({ root: model }: PreparedModel): void {
 }
 
 function retireModels() {
+	frames.clear();
 	for (const entry of models.values()) {
 		if (entry.model) disposeModel(entry.model);
 		else void entry.promise.then(disposeModel, () => {});
@@ -120,7 +140,8 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 			parts.set(object.name, { node: object, position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone() });
 		}
 	});
-	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, mixer, parts, moved: new Set() };
+	const animationEnd = Math.max(0, ...animations.map((clip) => clip.duration));
+	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, mixer, animationEnd, parts, moved: new Set() };
 }
 
 /** The names of a model's parts (its named nodes), in the file's order. */
@@ -219,6 +240,13 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	signal?.throwIfAborted();
 	if (modelGraphicsGeneration() !== startedIn) throw new ModelGraphicsError("3D graphics changed during rendering. Try again.");
 	const state = model3dState(params);
+	const key = frameKey({ id, model, state, width, height, time, pixelScale });
+	const drawn = frames.get(key);
+	if (drawn?.model === model) {
+		frames.delete(key);
+		frames.set(key, drawn);
+		return drawn.canvas;
+	}
 	if (!renderer) {
 		try {
 			renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
@@ -260,7 +288,11 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 		if (!ctx) throw new Error("Could not create model canvas");
 		ctx.drawImage(renderer.domElement, 0, 0);
 		checkModelContext(renderer);
-		return softenEdges(canvas, (state.softEdge / 2) * pixelScale);
+		const picture = softenEdges(canvas, (state.softEdge / 2) * pixelScale);
+		frames.delete(key);
+		frames.set(key, { model, canvas: picture });
+		while (frames.size > FRAME_LIMIT) frames.delete(frames.keys().next().value as string);
+		return picture;
 	} finally {
 		scene.remove(posed);
 	}
