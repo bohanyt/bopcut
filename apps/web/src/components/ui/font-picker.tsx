@@ -11,6 +11,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { loadFullFont } from "@/fonts/google-fonts";
+import {
+	addCustomFontFile,
+	customFamilies,
+	loadCustomFamilies,
+	loadCustomFontList,
+} from "@/fonts/custom-fonts";
+import { toast } from "sonner";
 import { SYSTEM_FONTS } from "@/fonts/system-fonts";
 import type { FontAtlas, FontAtlasEntry } from "@/fonts/types";
 import { useFontAtlas } from "@/fonts/use-font-atlas";
@@ -57,13 +64,36 @@ export function FontPicker({
 	const [search, setSearch] = useState("");
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	const { atlas, status, fontNames, retry: handleRetry } = useFontAtlas({ open });
+	const [ownFonts, setOwnFonts] = useState<string[]>([]);
+	const [adding, setAdding] = useState(false);
+	const fileInputRef = useRef<HTMLInputElement>(null);
+
+	// The workspace's own font files, listed first and drawn in their own faces.
+	useEffect(() => {
+		if (!open) return;
+		let current = true;
+		loadCustomFontList().then((fonts) => {
+			if (!current) return;
+			const families = customFamilies(fonts);
+			setOwnFonts(families);
+			if (families.length) loadCustomFamilies(families).catch(() => {});
+		});
+		return () => {
+			current = false;
+		};
+	}, [open]);
 
 	const filteredFonts = useMemo(() => {
 		if (!search) return fontNames;
 		const query = search.toLowerCase();
 		return fontNames.filter((name) => name.toLowerCase().includes(query));
 	}, [fontNames, search]);
-	const typedFamily = typedFamilyToOffer({ search, fontNames });
+	const filteredOwnFonts = useMemo(() => {
+		if (!search) return ownFonts;
+		const query = search.toLowerCase();
+		return ownFonts.filter((name) => name.toLowerCase().includes(query));
+	}, [ownFonts, search]);
+	const typedFamily = typedFamilyToOffer({ search, fontNames: [...ownFonts, ...fontNames] });
 
 	const pendingChoice = useRef<AbortController | null>(null);
 	const notifyChoice = useCommittedRef(onValueChange);
@@ -78,7 +108,10 @@ export function FontPicker({
 			pendingChoice.current?.abort();
 			const choice = new AbortController();
 			pendingChoice.current = choice;
-			if (load && !SYSTEM_FONTS.has(family)) {
+			const own = ownFonts.some((name) => name.toLowerCase() === family.toLowerCase());
+			if (own) {
+				await loadCustomFamilies([family]).catch(() => {});
+			} else if (load && !SYSTEM_FONTS.has(family)) {
 				try {
 					await loadFullFont({ family });
 				} catch {
@@ -90,7 +123,28 @@ export function FontPicker({
 			notifyChoice.current?.(family);
 			setOpen(false);
 		},
-		[notifyChoice],
+		[notifyChoice, ownFonts],
+	);
+
+	const handleFontFile = useCallback(
+		async (file: File | undefined) => {
+			if (!file) return;
+			setAdding(true);
+			try {
+				const font = await addCustomFontFile(file);
+				const families = customFamilies(await loadCustomFontList());
+				setOwnFonts(families);
+				await loadCustomFamilies([font.family]).catch(() => {});
+				notifyChoice.current?.(font.family);
+				setOpen(false);
+			} catch (error) {
+				toast.error(t("text.fontFileFailed", { error: error instanceof Error ? error.message : String(error) }));
+			} finally {
+				setAdding(false);
+				if (fileInputRef.current) fileInputRef.current.value = "";
+			}
+		},
+		[notifyChoice, t],
 	);
 
 	useEffect(() => {
@@ -144,6 +198,26 @@ export function FontPicker({
 						className="w-full pl-5 bg-transparent border-none! shadow-none!"
 					/>
 				</div>
+				{filteredOwnFonts.length > 0 && (
+					<div role="group" aria-label={t("text.yourFonts")} className="border-b py-1">
+						<div className="text-muted-foreground px-3 py-1 text-xs">{t("text.yourFonts")}</div>
+						{filteredOwnFonts.map((family) => (
+							<button
+								key={family}
+								type="button"
+								aria-label={family}
+								className={cn(
+									"hover:bg-popover-hover flex h-10 w-full items-center truncate px-3 text-left text-xl text-foreground/85",
+									family === defaultValue && "bg-popover-hover",
+								)}
+								style={{ fontFamily: `"${family}", sans-serif` }}
+								onClick={() => handleSelect({ family, load: false })}
+							>
+								{family}
+							</button>
+						))}
+					</div>
+				)}
 				{status === "loading" && (
 					<div role="status" className="py-8 text-center text-sm text-muted-foreground">
 						{t("text.loadingFonts")}
@@ -161,7 +235,8 @@ export function FontPicker({
 				)}
 				{status === "idle" &&
 					fontNames.length > 0 &&
-					filteredFonts.length === 0 && (
+					filteredFonts.length === 0 &&
+					filteredOwnFonts.length === 0 && (
 						<div role="status" className="py-6 text-center text-sm text-muted-foreground">
 							{t("text.noFonts")}
 						</div>
@@ -191,6 +266,23 @@ export function FontPicker({
 						{t("text.useTypedFont", { name: typedFamily })}
 					</button>
 				)}
+				<button
+					type="button"
+					disabled={adding}
+					className="hover:bg-accent text-muted-foreground w-full border-t px-3 py-2 text-left text-sm disabled:opacity-60"
+					onClick={() => fileInputRef.current?.click()}
+				>
+					{adding ? t("text.addingFontFile") : t("text.addFontFile")}
+				</button>
+				<input
+					ref={fileInputRef}
+					type="file"
+					accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+					className="hidden"
+					aria-hidden
+					tabIndex={-1}
+					onChange={(event) => handleFontFile(event.target.files?.[0])}
+				/>
 			</PopoverContent>
 		</Popover>
 	);
