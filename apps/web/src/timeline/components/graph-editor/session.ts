@@ -17,6 +17,8 @@ import type {
 	SelectedKeyframeRef,
 } from "@/animation/types";
 import type { SceneTracks, TimelineElement } from "@/timeline";
+import { resolveAnimationTarget } from "@/timeline/animation-targets";
+import { bounceSegment } from "@/animation/bounce";
 
 const GRAPH_LINEAR_CURVE: NormalizedCubicBezier = [0, 0, 1, 1];
 const FLAT_VALUE_EPSILON = 1e-6;
@@ -728,3 +730,34 @@ export function applyGraphEditorSegmentPreview({
 	);
 }
 
+/**
+ * The element's animations with each selected segment of a number path bounced (`bounceSegment`), from
+ * the segment's first keyframe to its next one. Other segments (a color) are left as they are.
+ */
+export function bounceSegments({
+	element,
+	segments,
+}: {
+	element: TimelineElement;
+	segments: readonly Pick<GraphEditorResolvedSegment, "propertyPath" | "context">[];
+}): ElementAnimations | undefined {
+	let animations = element.animations;
+	for (const segment of segments) {
+		const target = resolveAnimationTarget({ element, path: segment.propertyPath });
+		if (!target) {
+			continue;
+		}
+
+		const next = bounceSegment({
+			animations,
+			propertyPath: segment.propertyPath,
+			time: segment.context.keyframe.time,
+			channelLayout: target.channelLayout,
+			coerceValue: target.coerceValue,
+		});
+		if (next) {
+			animations = next;
+		}
+	}
+	return animations;
+}

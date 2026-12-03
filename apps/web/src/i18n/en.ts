@@ -525,6 +525,8 @@ export const en = {
 	"common.text": "Text",
 	"common.width": "Width",
 
+	"graph.bounce": "Bounce",
+	"graph.bounceHint": "Falls to the next keyframe and bounces three times. Adds six keyframes you can edit.",
 	"graph.bezierEditor": "Bezier curve editor",
 	"graph.curve": "Curve",
 	"graph.curvePreview": "Curve preset preview",

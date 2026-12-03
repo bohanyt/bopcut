@@ -5,10 +5,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { registerCanceller } from "@/editor/cancel-interaction";
 import type { NormalizedCubicBezier } from "@/animation/types";
+import { isLeafChannelData } from "@/animation/channel-data";
+import { isScalarChannel } from "@/animation/interpolation";
 import { useKeyframeSelection } from "@/timeline/hooks/element/use-keyframe-selection";
 import {
 	applyGraphEditorSegmentPreview,
 	buildGraphEditorSegmentPatches,
+	bounceSegments,
 	resolveGraphEditorSelectionState,
 	type GraphEditorSelectionState,
 } from "./session";
@@ -149,6 +152,44 @@ export function useGraphEditorController() {
 		[editor, state],
 	);
 
+	// A bounce needs a single number to move (not a color's channels).
+	const canBounce =
+		state.status === "ready" &&
+		state.segments.some((segment) => {
+			const data = state.element.animations?.[segment.propertyPath];
+			return isLeafChannelData(data) && isScalarChannel(data);
+		});
+
+	const handleBounce = useCallback(() => {
+		if (state.status !== "ready") {
+			return;
+		}
+
+		// Keys are added to the stored clip, not to a curve being previewed.
+		discardPreview();
+		const stored = editor.timeline.getElementsWithTracks({
+			elements: [{ trackId: state.trackId, elementId: state.elementId }],
+		})[0]?.element;
+		if (!stored) {
+			return;
+		}
+
+		const animations = bounceSegments({ element: stored, segments: state.segments });
+		if (animations === stored.animations) {
+			return;
+		}
+
+		editor.timeline.updateElements({
+			updates: [
+				{
+					trackId: state.trackId,
+					elementId: state.elementId,
+					patch: { animations },
+				},
+			],
+		});
+	}, [discardPreview, editor, state]);
+
 	const message = state.status === "ready" ? "" : t(state.messageKey);
 
 	return {
@@ -162,5 +203,7 @@ export function useGraphEditorController() {
 		onPreviewValue: handlePreviewValue,
 		onCommitValue: handleCommitValue,
 		onCancelPreview: discardPreview,
+		canBounce,
+		onBounce: handleBounce,
 	};
 }
