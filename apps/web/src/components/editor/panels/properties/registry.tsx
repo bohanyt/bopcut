@@ -57,7 +57,7 @@ export const TRANSFORM_GROUPS: ParamGroup[] = [
 		closedWhen: (values) => !values["shake.intensity"],
 	},
 ];
-const AUDIO_PARAM_KEYS = ["volume", "fadeIn", "fadeOut", "muted"] as const;
+const AUDIO_PARAM_KEYS = ["volume", "fadeIn", "fadeOut", "muted", "audioEffect", "audioEffectAmount"] as const;
 const strokeWidths = (values: Record<string, unknown>) =>
 	["outer", "inner"].some((layer) => Number(values[`stroke.${layer}.width`] ?? 0) > 0 || Number(values[`stroke.${layer}.widthPx`] ?? 0) > 0);
 export const TEXT_GROUPS: ParamGroup[] = [

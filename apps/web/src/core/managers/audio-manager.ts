@@ -6,6 +6,7 @@ import type { AudioClipSource, LibraryAudioRequest } from "@/media/audio";
 import { createAudioContext, fetchLibraryAudioClip, gatherAudioClips, resolvePitchSourceEnd } from "@/media/audio";
 import { buildAudioGainAutomation, hasAnimatedVolume } from "@/timeline/audio-state";
 import { createAudioMasteringChain } from "@/media/audio-mastering";
+import { connectAudioEffect, designAudioEffect, readAudioEffect } from "@/media/audio-effects";
 import { createPitchReader } from "@/retime";
 import { decodeAudioWindow, downmixToStereo, openAudioInput } from "@/media/audio-window";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -67,6 +68,8 @@ export class AudioManager {
 	>();
 	private streamWaiters = new Set<{ resumeAt: number; resolve: () => void }>();
 	private queuedSources = new Map<AudioBufferSourceNode, GainNode>();
+	/** The audio effect of each playing clip that has one, by clip id, until playback stops. */
+	private clipEffects = new Map<string, ReturnType<typeof connectAudioEffect>>();
 	private pitchRead = Promise.resolve();
 	private playbackSession: AbortController | null = null;
 	private lastIsPlaying = false;
@@ -356,6 +359,8 @@ export class AudioManager {
 			gain.disconnect();
 		}
 		this.queuedSources.clear();
+		for (const effect of this.clipEffects.values()) effect.dispose();
+		this.clipEffects.clear();
 		if (suspend && hadSession) this.suspendAudioContext();
 	}
 
@@ -484,7 +489,8 @@ export class AudioManager {
 		}
 
 		node.connect(clipGain);
-		clipGain.connect(this.masterGain ?? audioContext.destination);
+		const clipEnd = startTimestamp + (clip.duration - startLocalTime) / anchor.speed;
+		clipGain.connect(this.clipEffectInput({ clip, clipEnd }) ?? this.masterGain ?? audioContext.destination);
 		node.start(startTimestamp, offset, duration);
 		this.queuedSources.set(node, clipGain);
 		node.addEventListener("ended", () => {
@@ -492,6 +498,27 @@ export class AudioManager {
 			node.disconnect();
 			clipGain.disconnect();
 		}, { once: true });
+	}
+
+	/**
+	 * The input of the clip's audio effect, built on its first buffer and silenced at the clip's end
+	 * (`clipEnd`, in context time) as the export cuts it there; null when the clip has none.
+	 */
+	private clipEffectInput({ clip, clipEnd }: { clip: AudioClipSource; clipEnd: number }): AudioNode | null {
+		const audioContext = this.audioContext;
+		if (!audioContext) return null;
+		const existing = this.clipEffects.get(clip.id);
+		if (existing) return existing.input;
+		const effect = readAudioEffect({ params: clip.timelineElement.params });
+		if (!effect) return null;
+		const chain = connectAudioEffect({
+			context: audioContext,
+			design: designAudioEffect({ ...effect, sampleRate: audioContext.sampleRate }),
+			destination: this.masterGain ?? audioContext.destination,
+		});
+		chain.end(clipEnd);
+		this.clipEffects.set(clip.id, chain);
+		return chain.input;
 	}
 
 	private disposeSinks(): void {

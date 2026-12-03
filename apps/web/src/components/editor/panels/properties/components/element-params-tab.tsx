@@ -190,10 +190,9 @@ function isVisible({
 	values: ParamValues;
 }): boolean {
 	return (param.dependencies ?? []).every((dependency) =>
-		areParamValuesEqual({
-			left: values[dependency.param],
-			right: dependency.equals,
-		}),
+		"notEquals" in dependency
+			? !areParamValuesEqual({ left: values[dependency.param], right: dependency.notEquals })
+			: areParamValuesEqual({ left: values[dependency.param], right: dependency.equals }),
 	);
 }
 

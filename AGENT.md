@@ -288,6 +288,8 @@ How to use them:
 
 Audio clips and the sound of video clips accept `params.fadeIn` and `params.fadeOut` (seconds). The fade-in rises from silence and the fade-out falls to silence at the end of the clip. Both combine with `volume` and its keyframes, and they apply in playback, export and the waveform. They are edited in the Audio tab of the properties panel. Compound clips do not have fades yet.
 
+Audio clips and the sound of video clips also take an audio effect: `params.audioEffect` is `muffled` (as if through a wall), `echo` (repeats 0.22 s apart) or `radio` (a radio or phone voice), with `params.audioEffectAmount` from 0 to 100 (default 50; for muffled, more amount muffles more; for echo, louder repeats; for radio, a narrower and rougher voice). It works on the clip's sound after its volume, ends with the clip (an echo does not ring past its end), and sounds the same in preview and export. `none` or no `audioEffect` removes it. Neither is keyframed, and compound clips do not take it.
+
 ## Music
 
 A query must include at least one letter or digit. Songs come from two sources:
