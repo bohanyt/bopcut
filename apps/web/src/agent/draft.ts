@@ -17,7 +17,7 @@ import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { followTransitionSources } from "@/timeline/transition-link";
 import type { FrameRate } from "opencut-wasm";
 import { noteId } from "./notes";
-import { type AgentElement, type AgentKeyframe, type AgentMask, type AgentTrackRef, type LoadedMedia, agentSpeed, buildAgentMasks, checkAgentDuration, checkAgentTrim, secs } from "./elements";
+import { type AgentEasing, type AgentElement, type AgentKeyframe, type AgentMask, type AgentTrackRef, type LoadedMedia, agentSpeed, buildAgentMasks, checkAgentDuration, checkAgentTrim, secs } from "./elements";
 import { applyElementUpdate } from "@/timeline/update-pipeline";
 import { isRetimableElement } from "@/timeline/element-utils";
 import { getSourceSpanAtClipTime } from "@/retime";
@@ -87,9 +87,9 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 	 * A transition into the matched clip from the clip before it on its track, made of editable parts:
 	 * `flash`/`dip` a full-canvas colour that fades in and out over the cut; `crossfade` the end of the
 	 * clip before, continued on a track just above and fading out; `slide-left` that continuation sliding
-	 * out left while the matched clip slides in from the right.
+	 * out left while the matched clip slides in from the right. `easing` shapes every fade or slide of it.
 	 */
-	| { op: "transition"; match: AgentMatch; type: TransitionType; duration?: number; color?: string }
+	| { op: "transition"; match: AgentMatch; type: TransitionType; duration?: number; color?: string; easing?: AgentEasing }
 	/** The game on top and the facecam below, from one video clip (a vertical canvas): see AGENT.md, *Split layout*. */
 	| { op: "split-layout"; match: AgentMatch; facecam: { x: number; y: number; width: number; height: number }; split?: number; gameX?: number }
 	/** In and out animation presets on the matched clip (see agent/animate). */

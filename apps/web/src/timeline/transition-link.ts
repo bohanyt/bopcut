@@ -7,6 +7,7 @@ import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipel
 import { mediaTime } from "@/wasm";
 
 const LEGACY_PART = /^(.+)~(?:crossfade|slide-left|flash|dip)$/;
+const PART_TYPE = /~(crossfade|slide-left|flash|dip)$/;
 
 type Located = { element: TimelineElement; track: TimelineTrack };
 
@@ -14,6 +15,14 @@ const tracksOf = (tracks: SceneTracks): TimelineTrack[] => [...tracks.overlay, t
 
 const isPart = (element: TimelineElement) =>
 	element.transitionOf !== undefined || (!!element.agentId && LEGACY_PART.test(element.agentId));
+
+/** Whether the element is a transition part (linked to its clip, or named by an agent before the link). */
+export const isTransitionPart = isPart;
+
+/** The kind of a transition part, from its agentId (`<clip>~<type>`); undefined when it does not say. */
+export function transitionPartType(element: TimelineElement): "crossfade" | "slide-left" | "flash" | "dip" | undefined {
+	return element.agentId?.match(PART_TYPE)?.[1] as "crossfade" | "slide-left" | "flash" | "dip" | undefined;
+}
 
 function indexById(tracks: SceneTracks): Map<string, Located> {
 	const found = new Map<string, Located>();
@@ -33,6 +42,20 @@ function sourceOf({ part, byId }: { part: TimelineElement; byId: Map<string, Loc
 		if (entry.element.id === name) byIdHit = entry;
 	}
 	return byIdHit;
+}
+
+/** The transition parts that lead into the clip `elementId`, with their tracks. */
+export function transitionPartsOf({ tracks, elementId }: { tracks: SceneTracks; elementId: string }): Located[] {
+	let byId: Map<string, Located> | undefined;
+	const parts: Located[] = [];
+	for (const track of tracksOf(tracks)) {
+		for (const element of track.elements) {
+			if (element.id === elementId || !isPart(element)) continue;
+			byId ??= indexById(tracks);
+			if (sourceOf({ part: element, byId })?.element.id === elementId) parts.push({ element, track });
+		}
+	}
+	return parts;
 }
 
 const rateOf = (element: TimelineElement) => ("retime" in element && element.retime?.rate) || 1;

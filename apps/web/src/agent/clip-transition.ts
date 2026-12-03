@@ -1,0 +1,115 @@
+// Transitions from the editor: adds, changes or removes the transition into a clip with the same op
+// agents use, so the parts are the same editable clips and keyframes (see AGENT.md, the transition op).
+import { getChannel, removeElementKeyframe } from "@/animation/keyframes";
+import { isScalarChannel } from "@/animation/interpolation";
+import type { FrameRate } from "opencut-wasm";
+import type { SceneTracks, TScene, TimelineElement, TimelineTrack } from "@/timeline";
+import { transitionPartType, transitionPartsOf } from "@/timeline/transition-link";
+import { computeAgentDraft } from "./draft";
+import type { TransitionType } from "./draft-ops/transition";
+import type { AgentEasing } from "./elements";
+import { TICKS_PER_SECOND } from "@/wasm";
+
+export type { TransitionType };
+/** The easings the editor offers: even, or slow at both ends. */
+export type TransitionEasing = Extract<AgentEasing, "linear" | "ease-in-out">;
+
+export interface ClipTransition {
+	/** Null for parts whose kind cannot be told (not made by the transition op). */
+	type: TransitionType | null;
+	/** Seconds: the longest part. */
+	duration: number;
+	parts: Array<{ element: TimelineElement; track: TimelineTrack }>;
+}
+
+/** The transition into the clip `elementId`, or null when it has none. */
+export function readClipTransition({ tracks, elementId }: { tracks: SceneTracks; elementId: string }): ClipTransition | null {
+	const parts = transitionPartsOf({ tracks, elementId });
+	if (parts.length === 0) return null;
+	const type = parts.map(({ element }) => transitionPartType(element)).find(Boolean);
+	return {
+		type: type ?? null,
+		duration: Math.max(...parts.map(({ element }) => element.duration)) / TICKS_PER_SECOND,
+		parts,
+	};
+}
+
+/**
+ * The clip without the slide-in a `slide-left` transition gave it: its first two position keys, at
+ * 0 s and where the slide ends, when the first is one canvas width right of the second. Keys the
+ * person added later stay.
+ */
+function withoutSlideIn({ element, canvasWidth }: { element: TimelineElement; canvasWidth: number }): TimelineElement {
+	const channel = getChannel({ animations: element.animations, propertyPath: "transform.positionX" });
+	if (!channel || !isScalarChannel(channel)) return element;
+	const [first, second] = [...channel.keys].sort((a, b) => a.time - b.time);
+	if (!first || !second || first.time !== 0 || Math.abs(first.value - second.value - canvasWidth) > 0.5) return element;
+	let animations = removeElementKeyframe({ animations: element.animations, propertyPath: "transform.positionX", keyframeId: first.id });
+	animations = removeElementKeyframe({ animations, propertyPath: "transform.positionX", keyframeId: second.id });
+	return { ...element, animations } as TimelineElement;
+}
+
+/** `tracks` without the transition into the clip `elementId`: its parts, the tracks they leave empty, and a slide-in. */
+export function withoutClipTransition({ tracks, elementId, canvasWidth }: { tracks: SceneTracks; elementId: string; canvasWidth: number }): SceneTracks {
+	const transition = readClipTransition({ tracks, elementId });
+	if (!transition) return tracks;
+	const partIds = new Set(transition.parts.map(({ element }) => element.id));
+	const partTracks = new Set(transition.parts.map(({ track }) => track.id));
+	const slid = transition.type === "slide-left";
+	const strip = <T extends TimelineTrack>(track: T): T => {
+		const elements = track.elements
+			.filter((element) => !partIds.has(element.id))
+			.map((element) => (slid && element.id === elementId ? withoutSlideIn({ element, canvasWidth }) : element));
+		return (elements.length === track.elements.length && elements.every((element, i) => element === track.elements[i])
+			? track
+			: { ...track, elements }) as T;
+	};
+	return {
+		main: strip(tracks.main),
+		overlay: tracks.overlay.map(strip).filter((track) => !(partTracks.has(track.id) && track.elements.length === 0)),
+		audio: tracks.audio.map(strip),
+	};
+}
+
+/**
+ * The root scene's tracks with the transition into the clip `elementId` set to `type` (replacing one it
+ * had), or the op's error. `duration` is in seconds.
+ */
+export function setClipTransition({
+	scenes,
+	sceneId,
+	elementId,
+	type,
+	duration,
+	easing,
+	canvas,
+	fps,
+}: {
+	scenes: TScene[];
+	sceneId: string;
+	elementId: string;
+	type: TransitionType;
+	duration: number;
+	easing: TransitionEasing;
+	canvas: { width: number; height: number };
+	fps: FrameRate;
+}): { tracks: SceneTracks } | { error: string } {
+	const scene = scenes.find(({ id }) => id === sceneId);
+	if (!scene) return { error: "scene not found" };
+	const cleared = withoutClipTransition({ tracks: scene.tracks, elementId, canvasWidth: canvas.width });
+	const start = cleared === scene.tracks ? scenes : scenes.map((each) => (each.id === sceneId ? { ...each, tracks: cleared } : each));
+	const outcome = computeAgentDraft({
+		scenes: start,
+		rootSceneId: sceneId,
+		ops: [{ op: "transition", match: { id: elementId }, type, duration, easing }],
+		mediaFor: () => undefined,
+		canvas,
+		fps,
+		ripple: false,
+		atomic: true,
+	});
+	const result = outcome.results[0];
+	if (!outcome.applied || !result?.ok) return { error: typeof result?.error === "string" ? result.error : "the transition could not be added" };
+	const tracks = outcome.scenes.find(({ id }) => id === sceneId)?.tracks;
+	return tracks ? { tracks } : { error: "scene not found" };
+}
