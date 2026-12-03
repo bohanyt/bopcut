@@ -1,8 +1,8 @@
 // The transition op: a transition into a clip made of editable parts (a flash or dip shape, or the
 // clip before continued on a track above, fading or sliding out).
 import type { DraftContext, OpOf } from "./context";
-import { upsertAgentKeyframe } from "../compound-content";
-import { createAgentTrack, secs } from "../elements";
+import { easeAgentKeyframe, upsertAgentKeyframe } from "../compound-content";
+import { agentEasingCurve, createAgentTrack, secs } from "../elements";
 import { getReachableScenes, orderedTracks } from "../scene-graph";
 import { assertNotStale } from "../stale";
 import { resolveAnimationPathValueAtTime } from "@/animation";
@@ -23,6 +23,11 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 	if (!TRANSITION_TYPES.includes(type)) throw new Error(`transition type must be one of ${TRANSITION_TYPES.join(", ")}`);
 	const wanted = op.duration ?? 0.5;
 	if (typeof wanted !== "number" || !Number.isFinite(wanted) || wanted <= 0 || wanted > 5) throw new Error("transition duration must be above 0 and at most 5 seconds");
+	// Checked before anything changes (an unknown easing fails the op).
+	agentEasingCurve(op.easing);
+	/** The fade or slide that starts at `time` (seconds from the element's start) takes the op's easing. */
+	const ease = <T extends TimelineElement>(element: T, propertyPath: string, time: number): T =>
+		op.easing === undefined ? element : easeAgentKeyframe(element, { propertyPath, time, easing: op.easing });
 	const frameTicks = (TICKS_PER_SECOND * fps.denominator) / fps.numerator;
 	const wholeFrames = (ticks: number) => Math.floor(ticks / frameTicks + 1e-9) * frameTicks;
 	const incoming = hit.element;
@@ -75,6 +80,8 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 		if (peak > 0) shape = upsertAgentKeyframe(shape, { propertyPath: "opacity", time: 0, value: 0 }, { strict: true });
 		shape = upsertAgentKeyframe(shape, { propertyPath: "opacity", time: peak, value: 1 }, { strict: true });
 		shape = upsertAgentKeyframe(shape, { propertyPath: "opacity", time: seconds(length), value: 0 }, { strict: true });
+		if (peak > 0) shape = ease(shape, "opacity", 0);
+		shape = ease(shape, "opacity", peak);
 		editTracks(hit.sceneId, (tracks) => placeAbove(tracks, "Transition flashes", "graphic", shape), { noRipple: true });
 		touched.push({ sceneId: hit.sceneId, elementId: shape.id });
 		address(result, "element", hit.sceneId, shape.id);
@@ -131,9 +138,11 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 		if (type === "crossfade") {
 			tail = upsertAgentKeyframe(tail, { propertyPath: "opacity", time: 0, value: ended.opacity }, { strict: true });
 			tail = upsertAgentKeyframe(tail, { propertyPath: "opacity", time: length, value: 0 }, { strict: true });
+			tail = ease(tail, "opacity", 0);
 		} else {
 			tail = upsertAgentKeyframe(tail, { propertyPath: "transform.positionX", time: 0, value: ended["transform.positionX"] }, { strict: true });
 			tail = upsertAgentKeyframe(tail, { propertyPath: "transform.positionX", time: length, value: ended["transform.positionX"] - canvas.width }, { strict: true });
+			tail = ease(tail, "transform.positionX", 0);
 		}
 		// The copy goes on a track of its kind (a title on a text track, a shape on a graphic track).
 		const trackType = previous.type === "text" ? "text" : previous.type === "graphic" || previous.type === "sticker" ? "graphic" : "video";
@@ -149,6 +158,7 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 				const x = typeof moving.params?.["transform.positionX"] === "number" ? (moving.params["transform.positionX"] as number) : 0;
 				moving = upsertAgentKeyframe(moving, { propertyPath: "transform.positionX", time: 0, value: x + canvas.width }, { strict: true });
 				moving = upsertAgentKeyframe(moving, { propertyPath: "transform.positionX", time: length, value: x }, { strict: true });
+				moving = ease(moving, "transform.positionX", 0);
 				track.elements[index] = moving;
 			}
 		}, { noRipple: true });
