@@ -1,8 +1,8 @@
 import { incrementCounter } from "@/diagnostics/render-perf";
 import type { FrameDescriptor, TextureUploadDescriptor } from "./types";
 
-/** The last transparent picture of each compound clip, by the texture id it is drawn with. */
-const pictures = new Map<string, { key: string; picture: OffscreenCanvas }>();
+/** The key of the picture each compound clip's texture holds, by texture id. */
+const pictures = new Map<string, string>();
 
 // Stable identity key for CanvasImageSource. Using a WeakMap → counter keeps
 // hash string length bounded and avoids holding sources alive.
@@ -25,24 +25,27 @@ export function identityKey(source: CanvasImageSource): string {
  * version (external) or content hash (rendered). Equal keys draw equal pictures.
  */
 export function compoundPictureKey(frame: FrameDescriptor, textures: readonly TextureUploadDescriptor[]): string {
-	return JSON.stringify([frame, textures.map((texture) => texture.kind === "external"
-		? [texture.id, identityKey(texture.source), texture.version ?? null, texture.width, texture.height]
-		: [texture.id, texture.contentHash, texture.width, texture.height, texture.isMask === true])]);
+	return JSON.stringify([frame, textures.map((texture) => {
+		if (texture.kind === "external") {
+			return [texture.id, identityKey(texture.source), texture.version ?? null, texture.width, texture.height];
+		}
+		// A compound inside this one: its own picture key.
+		if (texture.kind === "composited") return [texture.id, texture.contentKey, texture.width, texture.height];
+		return [texture.id, texture.contentHash, texture.width, texture.height, texture.isMask === true];
+	})]);
 }
 
 /**
- * The picture of the compound drawn with texture `id`: while `key` stays the same, the last one is reused
- * and nothing is drawn or read back again; otherwise `draw` makes a new one.
+ * Makes texture `id` hold the compound picture `key`: while `key` stays the same, the texture already holds
+ * it and nothing is drawn again; otherwise `draw` composites it.
  */
-export function compoundPicture({ id, key, draw }: { id: string; key: string; draw: () => OffscreenCanvas }): OffscreenCanvas {
-	const cached = pictures.get(id);
-	if (cached?.key === key) {
+export function compoundPicture({ id, key, draw }: { id: string; key: string; draw: () => void }): void {
+	if (pictures.get(id) === key) {
 		incrementCounter({ name: "compoundPictureReuse" });
-		return cached.picture;
+		return;
 	}
-	const picture = draw();
-	pictures.set(id, { key, picture });
-	return picture;
+	draw();
+	pictures.set(id, key);
 }
 
 /** Forgets the picture of a texture the compositor released (the compound left the frame). */

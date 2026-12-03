@@ -377,11 +377,12 @@ async function collectCompoundNode({
 
 	const { outputWidth: width, outputHeight: height } = renderer;
 	const textureId = `${contentPath}:source`;
-	// A compound whose contents do not change (a still picture, a title that holds) is drawn once, not
-	// drawn twice and read back on every frame.
-	const source = compoundPicture({
+	const contentKey = compoundPictureKey(frame, nestedTextures);
+	// The picture is composited on the GPU into the texture the layer below draws. A compound whose contents
+	// do not change (a still picture, a title that holds) is composited once.
+	compoundPicture({
 		id: textureId,
-		key: compoundPictureKey(frame, nestedTextures),
+		key: contentKey,
 		draw: () => {
 			if (signal) checkGraphicsContext();
 			wasmCompositor.ensureInitialized({ width, height });
@@ -389,14 +390,14 @@ async function collectCompoundNode({
 				releaseUnused: false,
 				maxTextureDimension: getRendererLimits().maxTextureDimension,
 			});
-			return wasmCompositor.renderToTransparentCanvas(frame);
+			wasmCompositor.renderToTexture(frame, textureId);
 		},
 	});
 
 	textures.set(textureId, {
-		kind: "external",
+		kind: "composited",
 		id: textureId,
-		source,
+		contentKey,
 		width,
 		height,
 	});

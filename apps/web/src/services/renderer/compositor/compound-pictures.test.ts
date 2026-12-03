@@ -34,18 +34,24 @@ test("a compound's picture key changes exactly when what it shows changes", () =
 	expect(compoundPictureKey(layer(), [external(), rendered("b")])).not.toBe(key);
 });
 
+test("a compound inside a compound changes the outer key when its own picture changes", () => {
+	const inner = (contentKey: string): TextureUploadDescriptor => ({ kind: "composited", id: "inner:compound:source", contentKey, width: 1920, height: 1080 });
+	const key = compoundPictureKey(layer(), [inner("a")]);
+	expect(compoundPictureKey(layer(), [inner("a")])).toBe(key);
+	expect(compoundPictureKey(layer(), [inner("b")])).not.toBe(key);
+});
+
 test("an unchanged compound is drawn once, and drawn again once its texture was released", () => {
-	let drawn = 0;
-	const draw = mock(() => ({ drawn: ++drawn }) as unknown as OffscreenCanvas);
+	const draw = mock(() => {});
 	const show = (key: string) => compoundPicture({ id: "c:compound:source", key, draw });
-	const first = show("still");
-	expect(show("still")).toBe(first);
-	expect(show("still")).toBe(first);
+	show("still");
+	show("still");
+	show("still");
 	expect(draw).toHaveBeenCalledTimes(1);
-	const changed = show("moved");
-	expect(changed).not.toBe(first);
+	show("moved");
+	expect(draw).toHaveBeenCalledTimes(2);
 	dropCompoundPicture("c:compound:source");
-	expect(show("moved")).not.toBe(changed);
+	show("moved");
 	expect(draw).toHaveBeenCalledTimes(3);
 });
 
@@ -67,10 +73,10 @@ test("preview frames of a compound holding a still picture draw it once", async 
 	const limits = spyOn(graphics, "getRendererLimits").mockReturnValue({ maxTextureDimension: 4096, maxSurfaceDimension: 4096 });
 	// Other test files may replace the compositor module with an empty object: stand in for its methods either way.
 	const compositor = wasmCompositor as unknown as Record<string, unknown>;
-	const methods = ["ensureInitialized", "syncTextures", "renderToTransparentCanvas"] as const;
+	const methods = ["ensureInitialized", "syncTextures", "renderToTexture"] as const;
 	const originals = methods.map((name) => Object.getOwnPropertyDescriptor(compositor, name));
-	const draw = mock(() => ({}) as OffscreenCanvas);
-	Object.assign(compositor, { ensureInitialized: () => {}, syncTextures: () => {}, renderToTransparentCanvas: draw });
+	const draw = mock(() => {});
+	Object.assign(compositor, { ensureInitialized: () => {}, syncTextures: () => {}, renderToTexture: draw });
 	try {
 		for (const [name, value] of Object.entries(globals)) Object.defineProperty(globalThis, name, { value, configurable: true });
 		const second = TICKS_PER_SECOND;
@@ -82,15 +88,16 @@ test("preview frames of a compound holding a still picture draw it once", async 
 		const compound = new CompoundNode({ ...visual, content: new RootNode({ duration: second }).add(image) });
 		const node = new RootNode({ duration: second }).add(compound);
 		const renderer = new CanvasRenderer({ width: 1920, height: 1080, fps: { numerator: 30, denominator: 1 } });
-		const sources = new Set<unknown>();
+		const pictures = new Set<unknown>();
 		for (const time of [0, 0.25, 0.5, 0.75].map((seconds) => Math.round(seconds * second))) {
 			await resolveRenderTree({ node, renderer, time });
 			const { textures } = await buildFrameDescriptor({ node, renderer });
 			const texture = textures.find(({ id }) => id.endsWith(":compound:source"));
-			sources.add(texture?.kind === "external" ? texture.source : undefined);
+			pictures.add(texture?.kind === "composited" ? texture.contentKey : undefined);
 		}
 		expect(draw).toHaveBeenCalledTimes(1);
-		expect(sources.size).toBe(1);
+		expect(pictures.size).toBe(1);
+		expect(pictures.has(undefined)).toBe(false);
 		// The picture inside fades: the frame shows something else and is drawn again.
 		image.params.opacity = 0.5;
 		await resolveRenderTree({ node, renderer, time: 0 });

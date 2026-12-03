@@ -79,6 +79,19 @@ export type RenderedTextureDescriptor = {
 	draw: TextureCanvasDrawFn;
 };
 
+/**
+ * A texture the compositor drew itself (the picture of a compound clip). It is already on the GPU, so
+ * nothing is uploaded. `contentKey` changes exactly when its pixels change.
+ */
+export type CompositedTextureDescriptor = {
+	kind: "composited";
+	id: string;
+	contentKey: string;
+	width: number;
+	height: number;
+};
+
 export type TextureUploadDescriptor =
 	| ExternalTextureDescriptor
-	| RenderedTextureDescriptor;
+	| RenderedTextureDescriptor
+	| CompositedTextureDescriptor;
