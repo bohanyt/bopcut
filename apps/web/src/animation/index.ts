@@ -19,6 +19,7 @@ export {
 	updateScalarKeyframeCurve,
 	upsertPathKeyframe,
 	setSegmentEasing,
+	setSegmentKind,
 } from "./keyframes";
 
 export {
