@@ -470,6 +470,15 @@ class StorageService {
 		return write;
 	}
 
+	/** The ids of the project's media whose files are on disk now; null when the server could not say. */
+	async storedMediaIds({ projectId, signal }: { projectId: string; signal: AbortSignal }): Promise<Set<string> | null> {
+		try {
+			return new Set(await this.projectsAdapter.storedMediaIds(projectId, signal));
+		} catch {
+			return null;
+		}
+	}
+
 	hasStoredMediaAsset({ projectId, id, signal }: { projectId: string; id: string; signal: AbortSignal }): Promise<boolean> {
 		return this.projectsAdapter.hasStoredMediaAsset(projectId, id, signal);
 	}

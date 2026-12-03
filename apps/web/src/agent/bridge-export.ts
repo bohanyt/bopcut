@@ -15,10 +15,14 @@ import { floatToFrameRate } from "@/fps/utils";
 import { type RenderFetch, type RenderTransport, readRenderRequest, renderTransport } from "./render-transport";
 import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, timelineBusy } from "./bridge-core";
 
-export function retryMissingMedia(failures?: MediaLoadFailure[]): Promise<MediaLoadFailure[]> {
+/** Looks at the project folder first (a file gone since it was read is missing then), then reads the missing media again. */
+export async function retryMissingMedia(failures?: MediaLoadFailure[]): Promise<MediaLoadFailure[]> {
 	const editor = EditorCore.getInstance();
 	const project = editor.project.getActiveOrNull();
-	return project ? editor.media.retryMissingMedia({ projectId: project.metadata.id, failures }) : Promise.resolve([]);
+	if (!project) return [];
+	const projectId = project.metadata.id;
+	await editor.media.checkStoredMedia({ projectId });
+	return editor.media.retryMissingMedia({ projectId, failures });
 }
 
 /**

@@ -664,3 +664,26 @@ describe("media thumbnails", () => {
 		expect(cache.get("fourth")).toBeDefined();
 	});
 });
+
+describe("media files on disk", () => {
+	test("the project's media files are listed by id from one look at the folder; other files are not ids", async () => {
+		const id = "files-on-disk";
+		const media = path.join(root, "projects", id, "media");
+		const list = async () => {
+			const response = await GET(new Request(`http://127.0.0.1:3021/api/storage/projects/${id}/media-files`), { params: Promise.resolve({ slug: ["projects", id, "media-files"] }) });
+			expect(response.headers.get("cache-control")).toBe("no-store");
+			return ((await response.json()) as { ids: string[] }).ids.sort();
+		};
+		// No media folder yet: nothing is there.
+		expect(await list()).toEqual([]);
+		await fs.mkdir(path.join(media, "_metadata"), { recursive: true });
+		await fs.writeFile(path.join(media, "clip-1.webm"), "x");
+		await fs.writeFile(path.join(media, "photo_2.png"), "x");
+		await fs.writeFile(path.join(media, "_metadata", "clip-1.json"), "{}");
+		await fs.writeFile(path.join(media, "notes"), "x");
+		await fs.writeFile(path.join(media, "bad name.mp4"), "x");
+		expect(await list()).toEqual(["clip-1", "photo_2"]);
+		await fs.rm(path.join(media, "clip-1.webm"));
+		expect(await list()).toEqual(["photo_2"]);
+	});
+});

@@ -34,6 +34,21 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 		setLoadingProject(isLoading);
 	}, [isLoading, setLoadingProject]);
 
+	// Files gone from the project folder (or put back) show when the tab comes back into view, as a
+	// video editor marks media offline: one look at the folder each time, never on a timer.
+	useEffect(() => {
+		const media = EditorCore.getInstance().media;
+		const check = () => {
+			if (document.visibilityState === "visible") void media.checkStoredMedia({ projectId });
+		};
+		window.addEventListener("focus", check);
+		document.addEventListener("visibilitychange", check);
+		return () => {
+			window.removeEventListener("focus", check);
+			document.removeEventListener("visibilitychange", check);
+		};
+	}, [projectId]);
+
 	useEffect(() => {
 		let cancelled = false;
 		const editor = EditorCore.getInstance();
