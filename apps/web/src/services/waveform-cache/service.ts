@@ -98,6 +98,11 @@ export class WaveformCache {
 		return promise;
 	}
 
+	/** The summary of `sourceKey` if it is cached or being built; never starts reading or decoding. */
+	peekSourceSummary(sourceKey: string): Promise<SourceWaveformSummary> | undefined {
+		return this.summaries.get(sourceKey)?.promise;
+	}
+
 	/** Reads `url` in one of the download slots; `release` frees the slot once the body is no longer needed. */
 	private async download(url: string, signal: AbortSignal): Promise<{ data: ArrayBuffer; release: () => void }> {
 		while (this.downloads.size >= DOWNLOAD_LIMIT) {

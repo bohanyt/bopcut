@@ -132,3 +132,15 @@ test("sounds dropped by a project switch free their download slots while an old 
 		audio.restore();
 	}
 }, 2000);
+
+test("peeking at a summary never starts one, and finds one that is cached or being built", async () => {
+	const buffer = { length: 0, numberOfChannels: 1, sampleRate: 48_000 } as AudioBuffer;
+	const cache = new WaveformCache();
+	expect(cache.peekSourceSummary("media:a")).toBeUndefined();
+	expect(cache.peekSourceSummary("media:a")).toBeUndefined();
+	const building = cache.getSourceSummary({ sourceKey: "media:a", audioBuffer: buffer });
+	expect(cache.peekSourceSummary("media:a")).toBe(building);
+	expect(await cache.peekSourceSummary("media:a")).toBe(await building);
+	cache.clearSource({ sourceKey: "media:a" });
+	expect(cache.peekSourceSummary("media:a")).toBeUndefined();
+}, 1000);

@@ -6,7 +6,8 @@ export type SnapPointType =
 	| "playhead"
 	| "bookmark"
 	| "keyframe"
-	| "word";
+	| "word"
+	| "silence";
 
 export interface SnapPoint {
 	time: MediaTime;
