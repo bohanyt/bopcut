@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { resolveEffectPasses } from "@/effects";
+import { buildGlowPasses } from "./glow";
 import { buildGrainPasses, grainEffectDefinition } from "./grain";
 import { buildSharpenPasses, sharpenEffectDefinition } from "./sharpen";
 
@@ -29,4 +30,19 @@ test("the effect's time reaches its passes", () => {
 	const passes = resolveEffectPasses({ definition: grainEffectDefinition, effectParams: { intensity: 50 }, ...fullHd, time: 10 });
 	expect(passes[0]?.uniforms.u_seed).toBe(240);
 	expect(resolveEffectPasses({ definition: sharpenEffectDefinition, effectParams: { intensity: 50, radius: 1 }, ...fullHd })).toHaveLength(1);
+});
+
+test("glow keeps the bright parts, blurs them by the radius and lights the image with them", () => {
+	expect(buildGlowPasses({ effectParams: { intensity: 0 }, ...fullHd })).toEqual([]);
+	const passes = buildGlowPasses({ effectParams: { intensity: 50, radius: 15, threshold: 60 }, ...fullHd });
+	expect(passes[0]).toEqual({ shader: "glow-threshold", uniforms: { u_threshold: 0.6 } });
+	expect(passes.at(-1)).toEqual({ shader: "glow-composite", uniforms: { u_amount: 1 } });
+	const blurs = passes.slice(1, -1);
+	expect(blurs.map((pass) => pass.shader)).toEqual(["gaussian-blur", "gaussian-blur"]);
+	expect(blurs.map((pass) => pass.uniforms.u_sigma)).toEqual([15, 15]);
+	// A vertical 4K frame: twice the pixels across the short side, twice the radius.
+	const vertical4k = buildGlowPasses({ effectParams: { intensity: 100, radius: 15, threshold: 0 }, width: 2160, height: 3840 });
+	expect(vertical4k[1]?.uniforms.u_sigma).toBe(30);
+	expect(vertical4k.at(-1)?.uniforms.u_amount).toBe(2);
+	expect(vertical4k[0]?.uniforms.u_threshold).toBe(0);
 });

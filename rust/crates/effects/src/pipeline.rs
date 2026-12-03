@@ -16,9 +16,15 @@ const SHARPEN_SHADER_ID: &str = "sharpen";
 const SHARPEN_SHADER_SOURCE: &str = include_str!("shaders/sharpen.wgsl");
 const GRAIN_SHADER_ID: &str = "grain";
 const GRAIN_SHADER_SOURCE: &str = include_str!("shaders/grain.wgsl");
+const GLOW_THRESHOLD_SHADER_ID: &str = "glow-threshold";
+const GLOW_THRESHOLD_SHADER_SOURCE: &str = include_str!("shaders/glow_threshold.wgsl");
+/// The last pass of a glow. It reads the chain's source next to its input, so it comes last and
+/// writes the chain's output itself.
+const GLOW_COMPOSITE_SHADER_ID: &str = "glow-composite";
+const GLOW_COMPOSITE_SHADER_SOURCE: &str = include_str!("shaders/glow_composite.wgsl");
 /// The effects whose uniforms are plain numbers (see `number_uniforms`): id, WGSL, and the labels of
 /// its shader module and pipeline.
-const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 3] = [
+const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 4] = [
     (
         COLOR_ADJUST_SHADER_ID,
         COLOR_ADJUST_SHADER_SOURCE,
@@ -36,6 +42,12 @@ const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 3] = [
         GRAIN_SHADER_SOURCE,
         "effects-grain-shader",
         "effects-grain-pipeline",
+    ),
+    (
+        GLOW_THRESHOLD_SHADER_ID,
+        GLOW_THRESHOLD_SHADER_SOURCE,
+        "effects-glow-threshold-shader",
+        "effects-glow-threshold-pipeline",
     ),
 ];
 const ALPHA_SHADER_SOURCE: &str = include_str!("shaders/alpha.wgsl");
@@ -64,7 +76,10 @@ pub struct EffectPipeline {
     premultiply_pipeline: wgpu::RenderPipeline,
     unpremultiply_pipeline: wgpu::RenderPipeline,
     downsample_pipeline: wgpu::RenderPipeline,
+    /// Shrinks passes that already ran at full size, in premultiplied color.
+    downsample_premultiplied_pipeline: wgpu::RenderPipeline,
     upsample_unpremultiply_pipeline: wgpu::RenderPipeline,
+    glow_composite_pipeline: wgpu::RenderPipeline,
     /// Most recently used first.
     scratch: Mutex<Vec<EffectScratch>>,
 }
@@ -102,6 +117,8 @@ pub enum EffectsError {
     },
     #[error("Shader '{shader}' does not support uniform '{uniform}'")]
     UnsupportedUniform { shader: String, uniform: String },
+    #[error("Shader '{shader}' must be the last pass of its chain")]
+    MisplacedPass { shader: String },
 }
 
 #[repr(C)]
@@ -163,43 +180,62 @@ impl EffectPipeline {
                     ],
                     immediate_size: 0,
                 });
+        // A pass that composites over the chain's source also binds the source, as group 2.
+        let source_pipeline_layout =
+            context
+                .device()
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("effects-source-pipeline-layout"),
+                    bind_group_layouts: &[
+                        Some(context.texture_sampler_bind_group_layout()),
+                        Some(&uniform_bind_group_layout),
+                        Some(context.texture_sampler_bind_group_layout()),
+                    ],
+                    immediate_size: 0,
+                });
+        let pipeline_with_layout = |label: &'static str,
+                                    layout: &wgpu::PipelineLayout,
+                                    module: &wgpu::ShaderModule,
+                                    entry_point: &'static str| {
+            context
+                .device()
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(layout),
+                    vertex: wgpu::VertexState {
+                        module: &vertex_shader_module,
+                        entry_point: Some("vertex_main"),
+                        buffers: &[wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &[wgpu::VertexAttribute {
+                                format: wgpu::VertexFormat::Float32x2,
+                                offset: 0,
+                                shader_location: 0,
+                            }],
+                        }],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module,
+                        entry_point: Some(entry_point),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: context.texture_format(),
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    }),
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        };
         let effect_pipeline =
             |label: &'static str, module: &wgpu::ShaderModule, entry_point: &'static str| {
-                context
-                    .device()
-                    .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                        label: Some(label),
-                        layout: Some(&pipeline_layout),
-                        vertex: wgpu::VertexState {
-                            module: &vertex_shader_module,
-                            entry_point: Some("vertex_main"),
-                            buffers: &[wgpu::VertexBufferLayout {
-                                array_stride: std::mem::size_of::<[f32; 2]>() as u64,
-                                step_mode: wgpu::VertexStepMode::Vertex,
-                                attributes: &[wgpu::VertexAttribute {
-                                    format: wgpu::VertexFormat::Float32x2,
-                                    offset: 0,
-                                    shader_location: 0,
-                                }],
-                            }],
-                            compilation_options: wgpu::PipelineCompilationOptions::default(),
-                        },
-                        fragment: Some(wgpu::FragmentState {
-                            module,
-                            entry_point: Some(entry_point),
-                            targets: &[Some(wgpu::ColorTargetState {
-                                format: context.texture_format(),
-                                blend: None,
-                                write_mask: wgpu::ColorWrites::ALL,
-                            })],
-                            compilation_options: wgpu::PipelineCompilationOptions::default(),
-                        }),
-                        primitive: wgpu::PrimitiveState::default(),
-                        depth_stencil: None,
-                        multisample: wgpu::MultisampleState::default(),
-                        multiview_mask: None,
-                        cache: None,
-                    })
+                pipeline_with_layout(label, &pipeline_layout, module, entry_point)
             };
         let gaussian_blur_pipeline = effect_pipeline(
             "effects-gaussian-blur-pipeline",
@@ -217,6 +253,24 @@ impl EffectPipeline {
             "effects-downsample-pipeline",
             &downsample_shader_module,
             "downsample_premultiply_main",
+        );
+        let downsample_premultiplied_pipeline = effect_pipeline(
+            "effects-downsample-premultiplied-pipeline",
+            &downsample_shader_module,
+            "downsample_main",
+        );
+        let glow_composite_shader_module =
+            context
+                .device()
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("effects-glow-composite-shader"),
+                    source: wgpu::ShaderSource::Wgsl(GLOW_COMPOSITE_SHADER_SOURCE.into()),
+                });
+        let glow_composite_pipeline = pipeline_with_layout(
+            "effects-glow-composite-pipeline",
+            &source_pipeline_layout,
+            &glow_composite_shader_module,
+            "fragment_main",
         );
         let mut pipelines =
             HashMap::from([(GAUSSIAN_BLUR_SHADER_ID.to_string(), gaussian_blur_pipeline)]);
@@ -300,7 +354,9 @@ impl EffectPipeline {
             premultiply_pipeline,
             unpremultiply_pipeline,
             downsample_pipeline,
+            downsample_premultiplied_pipeline,
             upsample_unpremultiply_pipeline,
+            glow_composite_pipeline,
             scratch: Mutex::new(Vec::new()),
         }
     }
@@ -408,101 +464,194 @@ impl EffectPipeline {
         if passes.is_empty() {
             return Err(EffectsError::MissingEffectPasses);
         }
-        let downsample = blur_downsample(passes);
-        let [run_width, run_height] = match downsample {
-            Some([factor_x, factor_y]) => [width.div_ceil(factor_x), height.div_ceil(factor_y)],
-            None => [width, height],
+        // A glow ends with a pass that lights the source with the chain's result.
+        let (body, composite) = match passes.split_last() {
+            Some((last, rest)) if last.shader == GLOW_COMPOSITE_SHADER_ID => (rest, Some(last)),
+            _ => (passes, None),
         };
-        let [first_scratch, second_scratch] =
-            self.scratch_textures(context, run_width, run_height)?;
+        if let Some(misplaced) = body
+            .iter()
+            .find(|pass| pass.shader == GLOW_COMPOSITE_SHADER_ID)
+        {
+            return Err(EffectsError::MisplacedPass {
+                shader: misplaced.shader.clone(),
+            });
+        }
+        // The passes before the chain's last run of blur passes run at full size (a glow keeps its
+        // bright parts before it is shrunk, so a thin bright line still glows); that run may use a
+        // smaller copy.
+        let (full_size_passes, blur_passes) = body.split_at(trailing_blur_start(body));
+        let downsample = blur_downsample(blur_passes);
+        let full_size = [width, height];
+
         // The source holds straight color, and a transparent texel is (0, 0, 0, 0). Filtering
         // straight color pulls edges towards black (a dark halo around blurred text, graphics and
         // scaled-down clips), so the passes run on premultiplied color, made straight again after.
-        if downsample.is_some() {
-            let uniforms = DownsampleUniformBuffer {
-                output_size: [run_width as f32, run_height as f32],
-                source_size: [width as f32, height as f32],
-            };
-            self.run_pass(
-                context,
-                encoder,
-                &self.downsample_pipeline,
-                source,
-                &first_scratch,
-                Some(bytemuck::bytes_of(&uniforms)),
-            );
-        } else {
-            self.run_pass(
-                context,
-                encoder,
-                &self.premultiply_pipeline,
-                source,
-                &first_scratch,
-                None,
-            );
-        }
-        let mut current_texture = &first_scratch;
-        let mut next_texture = &second_scratch;
+        let result = match downsample {
+            None => {
+                let full = self.scratch_textures(context, width, height)?;
+                self.run_pass(
+                    context,
+                    encoder,
+                    PassOptions::new(&self.premultiply_pipeline, source, &full[0]),
+                );
+                let at = self.run_passes(context, encoder, body, &full, full_size, None)?;
+                full[at].clone()
+            }
+            Some(factors) => {
+                let small_size = [width.div_ceil(factors[0]), height.div_ceil(factors[1])];
+                let uniforms = DownsampleUniformBuffer {
+                    output_size: small_size.map(|side| side as f32),
+                    source_size: [width as f32, height as f32],
+                };
+                let small = self.scratch_textures(context, small_size[0], small_size[1])?;
+                if full_size_passes.is_empty() {
+                    self.run_pass(
+                        context,
+                        encoder,
+                        PassOptions {
+                            uniforms: Some(bytemuck::bytes_of(&uniforms)),
+                            ..PassOptions::new(&self.downsample_pipeline, source, &small[0])
+                        },
+                    );
+                } else {
+                    let full = self.scratch_textures(context, width, height)?;
+                    self.run_pass(
+                        context,
+                        encoder,
+                        PassOptions::new(&self.premultiply_pipeline, source, &full[0]),
+                    );
+                    let at = self.run_passes(
+                        context,
+                        encoder,
+                        full_size_passes,
+                        &full,
+                        full_size,
+                        None,
+                    )?;
+                    self.run_pass(
+                        context,
+                        encoder,
+                        PassOptions {
+                            uniforms: Some(bytemuck::bytes_of(&uniforms)),
+                            ..PassOptions::new(
+                                &self.downsample_premultiplied_pipeline,
+                                &full[at],
+                                &small[0],
+                            )
+                        },
+                    );
+                }
+                let at = self.run_passes(
+                    context,
+                    encoder,
+                    blur_passes,
+                    &small,
+                    small_size,
+                    Some(factors),
+                )?;
+                small[at].clone()
+            }
+        };
 
+        if let Some(composite) = composite {
+            // Reads the result (stretched back if it ran smaller) and the source, and writes
+            // straight color itself.
+            let uniforms = pack_effect_uniforms(composite, width, height)?;
+            self.run_pass(
+                context,
+                encoder,
+                PassOptions {
+                    uniforms: Some(bytemuck::bytes_of(&uniforms)),
+                    source: Some(source),
+                    ..PassOptions::new(&self.glow_composite_pipeline, &result, output_texture)
+                },
+            );
+            return Ok(());
+        }
+        let finish = if downsample.is_some() {
+            &self.upsample_unpremultiply_pipeline
+        } else {
+            &self.unpremultiply_pipeline
+        };
+        self.run_pass(
+            context,
+            encoder,
+            PassOptions::new(finish, &result, output_texture),
+        );
+        Ok(())
+    }
+
+    /// Runs `passes` in turn on `pair`, starting from what `pair[0]` holds, at `size`. A blur pass is
+    /// measured in texels of a copy shrunk by `downsample`. Returns which texture holds the result.
+    fn run_passes(
+        &self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        passes: &[EffectPass],
+        pair: &[wgpu::Texture; 2],
+        [width, height]: [u32; 2],
+        downsample: Option<[u32; 2]>,
+    ) -> Result<usize, EffectsError> {
+        let mut current = 0;
         for pass in passes {
             let pipeline = self.pipelines.get(&pass.shader).ok_or_else(|| {
                 EffectsError::UnknownEffectShader {
                     shader: pass.shader.clone(),
                 }
             })?;
-            let mut uniforms = pack_effect_uniforms(pass, run_width, run_height)?;
+            let mut uniforms = pack_effect_uniforms(pass, width, height)?;
             if let Some(factors) = downsample {
                 scale_blur_uniforms(&mut uniforms, factors);
             }
             self.run_pass(
                 context,
                 encoder,
-                pipeline,
-                current_texture,
-                next_texture,
-                Some(bytemuck::bytes_of(&uniforms)),
+                PassOptions {
+                    uniforms: Some(bytemuck::bytes_of(&uniforms)),
+                    ..PassOptions::new(pipeline, &pair[current], &pair[1 - current])
+                },
             );
-            std::mem::swap(&mut current_texture, &mut next_texture);
+            current = 1 - current;
         }
-
-        let finish = if downsample.is_some() {
-            &self.upsample_unpremultiply_pipeline
-        } else {
-            &self.unpremultiply_pipeline
-        };
-        self.run_pass(context, encoder, finish, current_texture, output_texture, None);
-        Ok(())
+        Ok(current)
     }
 
-    /// Draws one full-screen pass of `pipeline` from `input` into `output`, cleared first. A pipeline
-    /// with a uniform group gets `uniforms` as group 1.
+    /// Draws one full-screen pass from `input` into `output`, cleared first.
     fn run_pass(
         &self,
         context: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        pipeline: &wgpu::RenderPipeline,
-        input: &wgpu::Texture,
-        output: &wgpu::Texture,
-        uniforms: Option<&[u8]>,
+        PassOptions {
+            pipeline,
+            input,
+            output,
+            uniforms,
+            source,
+        }: PassOptions<'_>,
     ) {
-        let input_view = input.create_view(&wgpu::TextureViewDescriptor::default());
+        let texture_bind_group = |texture: &wgpu::Texture| {
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            context
+                .device()
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("effects-texture-bind-group"),
+                    layout: context.texture_sampler_bind_group_layout(),
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(context.linear_sampler()),
+                        },
+                    ],
+                })
+        };
+        let input_bind_group = texture_bind_group(input);
+        let source_bind_group = source.map(texture_bind_group);
         let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
-        let texture_bind_group = context
-            .device()
-            .create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("effects-texture-bind-group"),
-                layout: context.texture_sampler_bind_group_layout(),
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&input_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(context.linear_sampler()),
-                    },
-                ],
-            });
         let uniform_bind_group = uniforms.map(|contents| {
             let uniform_buffer =
                 context
@@ -541,12 +690,50 @@ impl EffectPipeline {
         });
         render_pass.set_pipeline(pipeline);
         render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
-        render_pass.set_bind_group(0, &texture_bind_group, &[]);
+        render_pass.set_bind_group(0, &input_bind_group, &[]);
         if let Some(uniform_bind_group) = &uniform_bind_group {
             render_pass.set_bind_group(1, uniform_bind_group, &[]);
         }
+        if let Some(source_bind_group) = &source_bind_group {
+            render_pass.set_bind_group(2, source_bind_group, &[]);
+        }
         render_pass.draw(0..6, 0..1);
     }
+}
+
+/// One full-screen pass of an effect chain.
+struct PassOptions<'a> {
+    pipeline: &'a wgpu::RenderPipeline,
+    input: &'a wgpu::Texture,
+    output: &'a wgpu::Texture,
+    /// Group 1, for a pipeline that has uniforms.
+    uniforms: Option<&'a [u8]>,
+    /// The chain's source, as group 2, for a pass that composites over it.
+    source: Option<&'a wgpu::Texture>,
+}
+
+impl<'a> PassOptions<'a> {
+    fn new(
+        pipeline: &'a wgpu::RenderPipeline,
+        input: &'a wgpu::Texture,
+        output: &'a wgpu::Texture,
+    ) -> Self {
+        Self {
+            pipeline,
+            input,
+            output,
+            uniforms: None,
+            source: None,
+        }
+    }
+}
+
+/// Where the chain's last run of blur passes starts.
+fn trailing_blur_start(passes: &[EffectPass]) -> usize {
+    passes
+        .iter()
+        .rposition(|pass| pass.shader != GAUSSIAN_BLUR_SHADER_ID)
+        .map_or(0, |index| index + 1)
 }
 
 /// How much smaller, per side, a chain of horizontal and vertical Gaussian blur passes can run.
@@ -661,6 +848,8 @@ fn number_uniforms(shader: &str) -> Option<&'static [&'static str]> {
         ]),
         SHARPEN_SHADER_ID => Some(&["u_amount", "u_sigma"]),
         GRAIN_SHADER_ID => Some(&["u_amount", "u_size", "u_seed", "u_color"]),
+        GLOW_THRESHOLD_SHADER_ID => Some(&["u_threshold"]),
+        GLOW_COMPOSITE_SHADER_ID => Some(&["u_amount"]),
         _ => None,
     }
 }
@@ -824,6 +1013,41 @@ mod tests {
         );
         // A chain with anything but the blur keeps its full size.
         assert_eq!(blur_downsample(&[blur(40.0, 4.0, [1.0, 0.0]), sharpen]), None);
+    }
+
+    fn number_pass(shader: &str, uniforms: &[(&str, f32)]) -> EffectPass {
+        EffectPass {
+            shader: shader.to_string(),
+            uniforms: uniforms
+                .iter()
+                .map(|(name, value)| (name.to_string(), UniformValue::Number(*value)))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_glow_keeps_its_bright_parts_at_full_size_and_blurs_a_smaller_copy() {
+        let threshold = number_pass(GLOW_THRESHOLD_SHADER_ID, &[("u_threshold", 0.6)]);
+        let composite = number_pass(GLOW_COMPOSITE_SHADER_ID, &[("u_amount", 1.0)]);
+        let body = [
+            threshold.clone(),
+            blur(40.0, 4.0, [1.0, 0.0]),
+            blur(40.0, 4.0, [0.0, 1.0]),
+        ];
+        let start = trailing_blur_start(&body);
+        assert_eq!(start, 1);
+        assert_eq!(blur_downsample(&body[start..]), Some([8, 8]));
+        // A blur alone, or a pass after the blur, as before.
+        assert_eq!(trailing_blur_start(&body[1..]), 0);
+        assert_eq!(trailing_blur_start(&[blur(40.0, 4.0, [1.0, 0.0]), threshold]), 2);
+        assert_eq!(
+            pack_effect_uniforms(&body[0], 1920, 1080).unwrap().scalars,
+            [0.6, 0.0, 0.0, 0.0]
+        );
+        assert_eq!(
+            pack_effect_uniforms(&composite, 1920, 1080).unwrap().scalars,
+            [1.0, 0.0, 0.0, 0.0]
+        );
     }
 
     #[test]
