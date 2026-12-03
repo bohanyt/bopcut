@@ -212,6 +212,7 @@ function resolveEffectPassGroups({
 				effectParams: resolvedParams,
 				width,
 				height,
+				time: localTime / TICKS_PER_SECOND,
 			});
 		})
 		// An effect that changes nothing right now (for example a blur of 0) has no passes; the GPU
@@ -747,6 +748,7 @@ function resolveEffectLayerNode({
 		}),
 		width: context.renderer.outputWidth,
 		height: context.renderer.outputHeight,
+		time: clipTime / TICKS_PER_SECOND,
 	});
 	if (passes.length === 0) {
 		return null;
