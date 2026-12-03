@@ -818,20 +818,28 @@ describe("navigation and thumbnails", () => {
 		const stored = project("left", new Date(0));
 		memoryDisk([stored]);
 		stub({ saveProjectThumbnail: saving });
+		const modelTools = await (await import("@/model3d/graphics")).loadModelTools();
+		const releaseModels = spyOn(modelTools, "releaseModels");
 		try {
 			const editor = await load(stored);
 			const exiting = editor.project.prepareExit();
 			// The first frame is still being drawn, and Exit is already done.
 			expect(await Promise.race([exiting.then(() => true), wait(100).then(() => false)])).toBe(true);
 			expect(render).toHaveBeenCalled();
+			releaseModels.mockClear();
 			editor.project.closeProject();
 			expect(editor.project.getActiveOrNull()).toBeNull();
+			// Closing lets go of the parsed 3D models, and again once the card's frame (which may load
+			// them back) is drawn.
+			expect(releaseModels).toHaveBeenCalledTimes(1);
 			rendering.open();
 			await until(() => saving.mock.calls.length > 0);
+			expect(releaseModels).toHaveBeenCalledTimes(2);
 			expect(saving).toHaveBeenCalledWith({ id: "left", thumbnail: expect.any(Blob) });
 			await until(() => editor.project.getSavedProjects().find((entry) => entry.id === "left")?.thumbnail === "/api/storage/projects/left/thumbnail?v=exit");
 		} finally {
 			rendering.open();
+			releaseModels.mockRestore();
 			render.mockRestore();
 			if (originalDocument) Object.defineProperty(globalThis, "document", originalDocument);
 			else Reflect.deleteProperty(globalThis, "document");

@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { AnimationClip, Box3, BoxGeometry, Euler, Group, Mesh, MeshBasicMaterial, Quaternion, QuaternionKeyframeTrack, Texture, Vector3, VectorKeyframeTrack } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { fileRenderSize, frameKey, ModelGraphicsError, modelGraphics, poseModel, prepareModel, renderModel3d, retryModelGraphics } from "./render";
+import { cachedModel, fileRenderSize, frameKey, ModelGraphicsError, modelGraphics, modelPartNames, poseModel, prepareModel, releaseModels, renderModel3d, retryModelGraphics } from "./render";
 import { model3dState } from "./state";
 
 test("a render outside preview exposes Retry and retires cached model resources", async () => {
@@ -29,6 +29,32 @@ test("a render outside preview exposes Retry and retires cached model resources"
 	} finally {
 		unsubscribe();
 		retryModelGraphics();
+		parse.mockRestore();
+	}
+});
+
+test("closing a project lets go of its parsed models: they are disposed and parsed again when next used", async () => {
+	const scene = new Group();
+	const geometry = new BoxGeometry();
+	const texture = new Texture();
+	const arm = new Mesh(geometry, new MeshBasicMaterial({ map: texture }));
+	arm.name = "arm";
+	scene.add(arm);
+	const geometryDispose = spyOn(geometry, "dispose");
+	const textureDispose = spyOn(texture, "dispose");
+	const parse = spyOn(GLTFLoader.prototype, "parseAsync").mockResolvedValue({ scene } as GLTF);
+	const file = new File(["model"], "model.glb");
+	try {
+		expect(await modelPartNames("release-test", file)).toEqual(["arm"]);
+		expect(cachedModel("release-test", file)).toBeDefined();
+		releaseModels();
+		expect(cachedModel("release-test", file)).toBeUndefined();
+		expect(geometryDispose).toHaveBeenCalledTimes(1);
+		expect(textureDispose).toHaveBeenCalledTimes(1);
+		expect(await modelPartNames("release-test", file)).toEqual(["arm"]);
+		expect(parse).toHaveBeenCalledTimes(2);
+	} finally {
+		releaseModels();
 		parse.mockRestore();
 	}
 });

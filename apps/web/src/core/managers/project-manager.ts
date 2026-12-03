@@ -26,6 +26,7 @@ import { getProjectDurationFromScenes } from "@/timeline/scenes";
 import { buildScene } from "@/services/renderer/scene-builder";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { holdMediaUrls } from "@/media/url-release";
+import { loadedModelTools } from "@/model3d/graphics";
 import { loadFonts } from "@/fonts/google-fonts";
 import { DEFAULTS } from "@/timeline/defaults";
 import { getElementFontFamilies } from "@/timeline/element-utils";
@@ -1183,6 +1184,9 @@ export class ProjectManager {
 		} finally {
 			renderer.videoCache.clear();
 			releaseUrls?.();
+			// A 3D model loaded again for the closed project's card is let go once more, unless a project
+			// opened meanwhile (its own close releases what is left).
+			if (afterClose && !this.active) loadedModelTools()?.releaseModels();
 		}
 		const thumbnail = await new Promise<Blob | null>((resolve) =>
 			renderer.getOutputCanvas().toBlob(resolve, "image/webp", 0.78),
