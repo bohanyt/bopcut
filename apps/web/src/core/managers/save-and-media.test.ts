@@ -1883,3 +1883,35 @@ describe("project settings", () => {
 		await until(() => !editor.save.hasUnsavedChanges(), 400);
 	});
 });
+
+describe("ready for an agent while a project is opened again", () => {
+	test("the open project is not ready until a load of it has finished, also before the load's read is done", async () => {
+		const { whenAgentReady } = await import("@/agent/bridge-core");
+		const stored = project("p", new Date(0));
+		const editor = await load(stored);
+		expect(agentReadiness().ready).toBe(true);
+		// The editor page opens a project the home page just made (and made active) once more.
+		const read = Promise.withResolvers<{ project: TProject }>();
+		stub({ loadProject: () => read.promise });
+		const opening = editor.project.loadProject({ id: "p" });
+		expect(editor.project.isOpening()).toBe(true);
+		expect(agentReadiness().ready).toBe(false);
+		let resolved = false;
+		const ready = whenAgentReady({ timeoutMs: 5000 }).then((value) => { resolved = true; return value; });
+		await wait(10);
+		expect(resolved).toBe(false);
+		read.resolve({ project: structuredClone(stored) });
+		await opening;
+		expect(editor.project.isOpening()).toBe(false);
+		expect(await ready).toBe(true);
+		expect(agentReadiness().ready).toBe(true);
+	});
+
+	test("a load that fails ends the opening too", async () => {
+		const editor = await load(project("p", new Date(0)));
+		stub({ loadProject: async () => { throw new Error("read failed"); } });
+		await expect(editor.project.loadProject({ id: "p" })).rejects.toThrow("read failed");
+		expect(editor.project.isOpening()).toBe(false);
+		expect(agentReadiness().ready).toBe(true);
+	});
+});

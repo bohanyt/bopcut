@@ -1448,6 +1448,7 @@ export const en = {
 	"agentToast.allStale": "Every operation was stale. The draft was not applied.",
 	"agentToast.noOpsApplied": "No operation could be applied. Nothing was applied.",
 	"agentToast.projectSwitched": "Another project was opened before the draft ran. Nothing was applied.",
+	"agentToast.projectOpening": "The project was still opening when the draft ran. Nothing was applied; send it again.",
 	"agentToast.invalidBase": "basedOn must be the syncedAt string of a snapshot",
 	"agentToast.unknownBase": "basedOn is unknown (the editor reloaded or the snapshot is too old); re-read the snapshot and resend",
 	"agentToast.wrongBase": "basedOn belongs to a different project or root scene; re-read the snapshot and resend",
