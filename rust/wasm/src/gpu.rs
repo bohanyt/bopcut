@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use effects::EffectPipeline;
-use gpu::{GpuContext, GpuError, wgpu};
+use gpu::{CanvasUpload, GpuContext, GpuError, wgpu};
 use js_sys::{Function, Object, Reflect};
 use masks::MaskFeatherPipeline;
 use serde::Deserialize;
@@ -145,6 +145,22 @@ pub(crate) fn import_canvas_texture(
 ) -> Result<wgpu::Texture, JsValue> {
     context
         .import_offscreen_canvas_texture(canvas, width, height, premultiplied_alpha, label)
+        .map_err(gpu_error_to_js)
+}
+
+/// Like `import_canvas_texture`, but writes into `previous` when it fits (see
+/// `GpuContext::upload_offscreen_canvas_texture`).
+pub(crate) fn upload_canvas_texture(
+    context: &GpuContext,
+    canvas: &wgpu::web_sys::OffscreenCanvas,
+    width: u32,
+    height: u32,
+    premultiplied_alpha: bool,
+    label: &'static str,
+    previous: Option<&wgpu::Texture>,
+) -> Result<CanvasUpload, JsValue> {
+    context
+        .upload_offscreen_canvas_texture(canvas, width, height, premultiplied_alpha, label, previous)
         .map_err(gpu_error_to_js)
 }
 

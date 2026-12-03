@@ -2,7 +2,7 @@ mod context;
 
 use thiserror::Error;
 
-pub use context::GpuContext;
+pub use context::{CanvasUpload, GpuContext};
 pub use wgpu;
 
 pub const GPU_TEXTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
