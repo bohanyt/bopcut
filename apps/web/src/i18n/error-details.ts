@@ -38,6 +38,7 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["The 3D model file is incomplete or damaged", "media.modelDamaged"],
 	["This is not a glTF 2.0 model", "media.modelNotGltf2"],
 	["glTF resources must be embedded; use GLB or a self-contained glTF", "media.modelExternal"],
+	["The 3D model declares more geometry than can be drawn", "media.modelTooLarge"],
 	["Not enough browser storage for the file", "media.reasonStorageFull"],
 	["media could not be imported", "media.reasonNotImported"],
 	["Could not load text presets", "text.presetsLoadFailed"],

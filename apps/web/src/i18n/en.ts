@@ -1225,6 +1225,7 @@ export const en = {
 	"media.modelDamaged": "The 3D model file is incomplete or damaged. Export or download it again.",
 	"media.modelNotGltf2": "This is not a glTF 2.0 model. Export it as GLB (glTF 2.0).",
 	"media.modelExternal": "This glTF uses separate files. Use a GLB or a glTF with everything embedded.",
+	"media.modelTooLarge": "This 3D model declares more geometry than can be drawn. Simplify it (fewer polygons or animation keyframes) and export it again.",
 	"media.modelTexturesUnreadable": "{name}: {count} texture(s) could not be read, so the model shows without them. Export it again with working pictures.",
 	"canvas.fitDevice": "Canvas set to {width} × {height} to fit this graphics device.",
 	"stickers.addFailed": "Failed to add sticker to timeline",
