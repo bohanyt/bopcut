@@ -18,7 +18,10 @@ export interface Biquad {
 export interface AudioEffectDesign {
 	/** Filters in series. */
 	filters: Biquad[];
-	/** Soft clipping after the filters: tanh(drive * x) / tanh(drive), input held to -1..1. */
+	/**
+	 * Soft clipping after the filters: tanh(drive * x) / drive, input held to -1..1. A quiet sound
+	 * keeps its level and only the peaks are rounded off, so choosing the effect does not make the clip louder.
+	 */
 	drive?: number;
 	/**
 	 * A repeating echo: `wet` of a copy `delaySeconds` later, each repeat `feedback` times the last, for
@@ -66,7 +69,7 @@ export function designAudioEffect({ type, amount, sampleRate }: { type: Exclude<
 }
 
 function shape({ x, drive }: { x: number; drive: number }): number {
-	return Math.tanh(drive * Math.max(-1, Math.min(1, x))) / Math.tanh(drive);
+	return Math.tanh(drive * Math.max(-1, Math.min(1, x))) / drive;
 }
 
 /** The effect for the export mixdown: processes one stereo sample in place, in time order. */
