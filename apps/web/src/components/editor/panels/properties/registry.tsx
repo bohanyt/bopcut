@@ -83,7 +83,7 @@ export const TEXT_GROUPS: ParamGroup[] = [
 	},
 	{
 		titleKey: "text.background",
-		rows: ["background.enabled", "background.color", "background.cornerRadius", ["background.paddingX", "background.paddingY"], ["background.borderColor", "background.borderWidth"], ["background.offsetX", "background.offsetY"]],
+		rows: ["background.enabled", "background.shape", "background.color", "background.cornerRadius", ["background.paddingX", "background.paddingY"], ["background.borderColor", "background.borderWidth"], ["background.offsetX", "background.offsetY"]],
 		closedWhen: (values) => !values["background.enabled"],
 	},
 	{

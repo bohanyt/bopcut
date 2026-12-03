@@ -463,6 +463,19 @@ const textElementParams: ElementParamDefinition[] = [
 		keyframable: false,
 	},
 	{
+		key: "background.shape",
+		labelKey: "params.backgroundShape",
+		type: "select",
+		default: DEFAULTS.text.background.shape,
+		keyframable: false,
+		options: [
+			{ value: "block", labelKey: "params.backgroundShapeBlock" },
+			{ value: "line", labelKey: "params.backgroundShapeLine" },
+			{ value: "word", labelKey: "params.backgroundShapeWord" },
+		],
+		dependencies: [{ param: "background.enabled", equals: true }],
+	},
+	{
 		key: "background.color",
 		labelKey: "params.backgroundColor",
 		type: "color",

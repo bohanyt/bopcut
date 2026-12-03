@@ -1,5 +1,9 @@
 import { presetLayerAt, readPresetSettings } from "@/animation/presets";
-import { CORNER_RADIUS_MIN } from "@/text/background";
+import {
+	CORNER_RADIUS_MIN,
+	TEXT_BACKGROUND_SHAPES,
+	type TextBackgroundShape,
+} from "@/text/background";
 import { DEFAULTS } from "@/timeline/defaults";
 import type { TextElement } from "@/timeline";
 import type { TextBackground } from "@/text/background";
@@ -170,6 +174,8 @@ export function measureTextElement({
 	let top = baseRect.top;
 	let right = left + baseRect.width;
 	let bottom = top + baseRect.height;
+	const wordBoxes =
+		resolvedBackground.enabled && resolvedBackground.shape === "word";
 	if (element.caption || radius > 0 || style.shadow.opacity > 0) {
 		ctx.save();
 		ctx.font = measuredLayout.fontString;
@@ -222,6 +228,16 @@ export function measureTextElement({
 				bottom,
 				run.y + (metric.actualBoundingBoxDescent + radius) * bump + 2,
 			);
+			if (wordBoxes && bump > 1) {
+				// A word's own box grows with the word.
+				const padX = resolvedBackground.paddingX * measuredLayout.fontSizeRatio;
+				const padY = resolvedBackground.paddingY * measuredLayout.fontSizeRatio;
+				const halfHeight = measuredLayout.lineHeightPx / 2 + padY;
+				left = Math.min(left, center - (run.width / 2 + padX) * bump + resolvedBackground.offsetX);
+				right = Math.max(right, center + (run.width / 2 + padX) * bump + resolvedBackground.offsetX);
+				top = Math.min(top, run.y - halfHeight * bump + resolvedBackground.offsetY);
+				bottom = Math.max(bottom, run.y + halfHeight * bump + resolvedBackground.offsetY);
+			}
 		}
 		ctx.restore();
 	}
@@ -329,6 +345,13 @@ export function buildTextLayoutParamsFromElement({
 	};
 }
 
+/** A known box shape, or one box around the whole text. */
+export function textBackgroundShape(value: unknown): TextBackgroundShape {
+	return TEXT_BACKGROUND_SHAPES.includes(value as TextBackgroundShape)
+		? (value as TextBackgroundShape)
+		: "block";
+}
+
 export function buildTextBackgroundFromElement({
 	element,
 }: {
@@ -345,6 +368,7 @@ export function buildTextBackgroundFromElement({
 			key: "background.color",
 			fallback: DEFAULTS.text.background.color,
 		}),
+		shape: textBackgroundShape(element.params["background.shape"]),
 		cornerRadius: readNumberParam({
 			params: element.params,
 			key: "background.cornerRadius",
