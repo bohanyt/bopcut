@@ -243,6 +243,38 @@ pub fn render_frame(options: JsValue) -> Result<(), JsValue> {
     })
 }
 
+/// Composites a frame into the texture stored as `id`, for a later frame to draw as a layer (the
+/// picture of a compound clip). The picture stays on the GPU: nothing is read back.
+#[wasm_bindgen(js_name = renderFrameToTexture)]
+pub fn render_frame_to_texture(id: String, options: JsValue) -> Result<(), JsValue> {
+    let frame: FrameDescriptor = serde_wasm_bindgen::from_value(options)
+        .map_err(|error| JsValue::from_str(&format!("Invalid frame descriptor: {error}")))?;
+
+    with_gpu_runtime(|gpu_runtime| {
+        gpu_runtime.context.validate_dimensions(frame.width, frame.height).map_err(gpu_error_to_js)?;
+        COMPOSITOR_RUNTIME.with(|runtime| {
+            let mut borrow = runtime.borrow_mut();
+            let Some(runtime) = borrow.as_mut() else {
+                return Err(JsValue::from_str(
+                    "Compositor is not initialized. Call initCompositor() first.",
+                ));
+            };
+            let result = runtime
+                .compositor
+                .render_frame_into_texture(&gpu_runtime.context, &frame, &id)
+                .map_err(|error| match error {
+                    CompositorError::Gpu(error) => gpu_error_to_js(error),
+                    _ => JsValue::from_str(&error.to_string()),
+                });
+            if let Err(error) = gpu_runtime.context.check_render_result("compound compositing") {
+                runtime.compositor.discard_temporary_textures();
+                return Err(gpu_error_to_js(error));
+            }
+            result
+        })
+    })
+}
+
 #[derive(Debug)]
 struct UploadTextureOptions {
     id: String,

@@ -19,6 +19,7 @@ use crate::{
 const LAYER_SHADER_SOURCE: &str = include_str!("shaders/layer.wgsl");
 const BLEND_SHADER_SOURCE: &str = include_str!("shaders/blend.wgsl");
 const MASK_SHADER_SOURCE: &str = include_str!("shaders/mask.wgsl");
+const MATTE_SHADER_SOURCE: &str = include_str!("shaders/matte.wgsl");
 
 pub struct RenderFrameOptions<'a, 'surface> {
     pub frame: &'a FrameDescriptor,
@@ -39,6 +40,7 @@ pub struct Compositor {
     blend_pipeline: wgpu::RenderPipeline,
     mask_uniform_bind_group_layout: wgpu::BindGroupLayout,
     mask_pipeline: wgpu::RenderPipeline,
+    matte_pipeline: wgpu::RenderPipeline,
 }
 
 #[derive(Debug, Error)]
@@ -97,6 +99,10 @@ impl Compositor {
         let mask_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("compositor-mask-shader"),
             source: wgpu::ShaderSource::Wgsl(MASK_SHADER_SOURCE.into()),
+        });
+        let matte_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("compositor-matte-shader"),
+            source: wgpu::ShaderSource::Wgsl(MATTE_SHADER_SOURCE.into()),
         });
 
         let layer_uniform_bind_group_layout =
@@ -158,6 +164,15 @@ impl Compositor {
                     Some(context.texture_sampler_bind_group_layout()),
                     Some(context.texture_sampler_bind_group_layout()),
                     Some(&blend_uniform_bind_group_layout),
+                ],
+                immediate_size: 0,
+            });
+        let matte_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("compositor-matte-pipeline-layout"),
+                bind_group_layouts: &[
+                    Some(context.texture_sampler_bind_group_layout()),
+                    Some(context.texture_sampler_bind_group_layout()),
                 ],
                 immediate_size: 0,
             });
@@ -291,6 +306,40 @@ impl Compositor {
             cache: None,
         });
 
+        let matte_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("compositor-matte-pipeline"),
+            layout: Some(&matte_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &fullscreen_shader,
+                entry_point: Some("vertex_main"),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &[wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x2,
+                        offset: 0,
+                        shader_location: 0,
+                    }],
+                }],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &matte_shader,
+                entry_point: Some("fragment_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: context.texture_format(),
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
         Self {
             textures: TextureStore::default(),
             texture_pool: TexturePool::default(),
@@ -304,6 +353,7 @@ impl Compositor {
             blend_pipeline,
             mask_uniform_bind_group_layout,
             mask_pipeline,
+            matte_pipeline,
         }
     }
 
@@ -332,6 +382,157 @@ impl Compositor {
         self.effects.discard_temporary_textures();
     }
 
+    /// Composites the frame's items over `clear_color` into a texture of the frame's size.
+    fn composite(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &FrameDescriptor,
+        clear_color: [f32; 4],
+    ) -> Result<wgpu::Texture, CompositorError> {
+        let mut scene =
+            self.create_cleared_texture(context, encoder, frame.width, frame.height, clear_color)?;
+
+        for item in &frame.items {
+            match item {
+                FrameItemDescriptor::Layer(layer) if draws_over_frame(layer) => {
+                    self.draw_layer_over(context, encoder, frame, &scene, layer)?;
+                }
+                FrameItemDescriptor::Layer(layer) => {
+                    let layer_texture = self.render_layer(context, encoder, frame, layer)?;
+                    scene = self.blend_texture(
+                        context,
+                        encoder,
+                        &scene,
+                        &layer_texture,
+                        layer.blend_mode,
+                        frame.width,
+                        frame.height,
+                    )?;
+                }
+                FrameItemDescriptor::SceneEffect { effect_pass_groups } => {
+                    scene = self.apply_effect_groups(
+                        context,
+                        encoder,
+                        &scene,
+                        frame.width,
+                        frame.height,
+                        effect_pass_groups,
+                    )?;
+                }
+            }
+        }
+        Ok(scene)
+    }
+
+    /// Composites `frame` into the texture stored as `id`, premultiplied like an uploaded picture,
+    /// for an outer frame to draw as a layer: the picture of a compound clip. The items are
+    /// composited over black and over white and alpha comes from the difference (`matte.wgsl`), so
+    /// nothing is read back to the CPU.
+    pub fn render_frame_into_texture(
+        &mut self,
+        context: &GpuContext,
+        frame: &FrameDescriptor,
+        id: &str,
+    ) -> Result<(), CompositorError> {
+        self.texture_pool.recycle_frame();
+        self.feathered_masks.destroy_retired();
+        let mut encoder =
+            context
+                .device()
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("compositor-picture-encoder"),
+                });
+        let over_black = self.composite(context, &mut encoder, frame, [0.0, 0.0, 0.0, 1.0])?;
+        let over_white = self.composite(context, &mut encoder, frame, [1.0, 1.0, 1.0, 1.0])?;
+        // The picture of the previous frame is drawn over when it has the size: commands run in the
+        // order they are submitted, so an earlier frame read it before.
+        let kept = self
+            .textures
+            .get(id)
+            .map(StoredTexture::texture)
+            .filter(|texture| {
+                texture.width() == frame.width
+                    && texture.height() == frame.height
+                    && texture.format() == context.texture_format()
+                    && texture.usage().contains(
+                        wgpu::TextureUsages::RENDER_ATTACHMENT
+                            | wgpu::TextureUsages::TEXTURE_BINDING,
+                    )
+            })
+            .cloned();
+        let target = match &kept {
+            Some(texture) => texture.clone(),
+            None => context.create_render_texture(
+                frame.width,
+                frame.height,
+                "compositor-picture-texture",
+            )?,
+        };
+        self.encode_matte(context, &mut encoder, &over_black, &over_white, &target);
+        context.queue().submit([encoder.finish()]);
+        if kept.is_some() {
+            self.textures.rewritten(id);
+        } else {
+            self.textures.upsert(id.to_string(), target);
+        }
+        Ok(())
+    }
+
+    /// One pass of `matte.wgsl` into `target`.
+    fn encode_matte(
+        &self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        over_black: &wgpu::Texture,
+        over_white: &wgpu::Texture,
+        target: &wgpu::Texture,
+    ) {
+        let bind = |texture: &wgpu::Texture| {
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            context
+                .device()
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("compositor-matte-bind-group"),
+                    layout: context.texture_sampler_bind_group_layout(),
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(context.linear_sampler()),
+                        },
+                    ],
+                })
+        };
+        let black_bind_group = bind(over_black);
+        let white_bind_group = bind(over_white);
+        let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("compositor-matte-pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target_view,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            occlusion_query_set: None,
+            timestamp_writes: None,
+            multiview_mask: None,
+        });
+        render_pass.set_pipeline(&self.matte_pipeline);
+        render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
+        render_pass.set_bind_group(0, &black_bind_group, &[]);
+        render_pass.set_bind_group(1, &white_bind_group, &[]);
+        render_pass.draw(0..6, 0..1);
+    }
+
     /// Composites all frame items into a texture and returns it.
     /// Used on backends that cannot surface-render to an arbitrary canvas (e.g. WebGL).
     pub fn render_frame_to_texture(
@@ -347,43 +548,7 @@ impl Compositor {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("compositor-frame-encoder"),
                 });
-        let mut scene = self.create_cleared_texture(
-            context,
-            &mut encoder,
-            frame.width,
-            frame.height,
-            frame.clear.color,
-        )?;
-
-        for item in &frame.items {
-            match item {
-                FrameItemDescriptor::Layer(layer) if draws_over_frame(layer) => {
-                    self.draw_layer_over(context, &mut encoder, frame, &scene, layer)?;
-                }
-                FrameItemDescriptor::Layer(layer) => {
-                    let layer_texture = self.render_layer(context, &mut encoder, frame, layer)?;
-                    scene = self.blend_texture(
-                        context,
-                        &mut encoder,
-                        &scene,
-                        &layer_texture,
-                        layer.blend_mode,
-                        frame.width,
-                        frame.height,
-                    )?;
-                }
-                FrameItemDescriptor::SceneEffect { effect_pass_groups } => {
-                    scene = self.apply_effect_groups(
-                        context,
-                        &mut encoder,
-                        &scene,
-                        frame.width,
-                        frame.height,
-                        effect_pass_groups,
-                    )?;
-                }
-            }
-        }
+        let scene = self.composite(context, &mut encoder, frame, frame.clear.color)?;
 
         context.queue().submit([encoder.finish()]);
         Ok(scene)
@@ -407,43 +572,7 @@ impl Compositor {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("compositor-frame-encoder"),
                 });
-        let mut scene = self.create_cleared_texture(
-            context,
-            &mut encoder,
-            frame.width,
-            frame.height,
-            frame.clear.color,
-        )?;
-
-        for item in &frame.items {
-            match item {
-                FrameItemDescriptor::Layer(layer) if draws_over_frame(layer) => {
-                    self.draw_layer_over(context, &mut encoder, frame, &scene, layer)?;
-                }
-                FrameItemDescriptor::Layer(layer) => {
-                    let layer_texture = self.render_layer(context, &mut encoder, frame, layer)?;
-                    scene = self.blend_texture(
-                        context,
-                        &mut encoder,
-                        &scene,
-                        &layer_texture,
-                        layer.blend_mode,
-                        frame.width,
-                        frame.height,
-                    )?;
-                }
-                FrameItemDescriptor::SceneEffect { effect_pass_groups } => {
-                    scene = self.apply_effect_groups(
-                        context,
-                        &mut encoder,
-                        &scene,
-                        frame.width,
-                        frame.height,
-                        effect_pass_groups,
-                    )?;
-                }
-            }
-        }
+        let scene = self.composite(context, &mut encoder, frame, frame.clear.color)?;
 
         context.encode_texture_blit_to_view(
             &mut encoder,

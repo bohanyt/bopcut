@@ -4,6 +4,7 @@ import {
 	initCompositor,
 	releaseTexture,
 	renderFrame,
+	renderFrameToTexture,
 	resizeCompositor,
 	uploadTexture,
 } from "opencut-wasm";
@@ -19,7 +20,6 @@ import type {
 	TextureUploadDescriptor,
 } from "./types";
 import { drawRenderedTexture } from "./draw-rendered-texture";
-import { matteFromBlackAndWhite } from "./matte";
 import { clearCompoundPictures, dropCompoundPicture } from "./compound-pictures";
 import { fitSurfaceSize } from "../scale";
 
@@ -44,10 +44,15 @@ type ExternalCacheEntry = {
 	version?: number | string;
 };
 
+/** A texture the compositor drew itself; kept here so it is released once no frame uses it. */
+type CompositedCacheEntry = {
+	kind: "composited";
+};
+
 class WasmCompositor {
 	private canvas: HTMLCanvasElement | null = null;
 	private initializedSize: { width: number; height: number } | null = null;
-	private cache = new Map<string, RenderedCacheEntry | ExternalCacheEntry>();
+	private cache = new Map<string, RenderedCacheEntry | ExternalCacheEntry | CompositedCacheEntry>();
 
 	reset() {
 		this.canvas = null;
@@ -100,6 +105,8 @@ class WasmCompositor {
 		}
 
 		for (const texture of textures) {
+			// Drawn on the GPU when its frame was built (`renderToTexture`): nothing to upload.
+			if (texture.kind === "composited") continue;
 			if (texture.kind === "external") {
 				const sized = Math.max(texture.width, texture.height) > maxTextureDimension
 					? { ...texture, ...fitSurfaceSize(texture.width, texture.height, maxTextureDimension) }
@@ -121,28 +128,12 @@ class WasmCompositor {
 	}
 
 	/**
-	 * Renders a frame with a transparent background into a new canvas, so it can be used as a
-	 * texture of an outer frame (compound clips). The shared compositor canvas is overwritten.
+	 * Composites `frame` on the GPU into texture `id`, which later frames draw as a layer: the picture of a
+	 * compound clip. It stays on the GPU; the shared compositor canvas is not touched.
 	 */
-	renderToTransparentCanvas(frame: FrameDescriptor): OffscreenCanvas {
-		const { width, height } = frame;
-		const canvas = createBackingCanvas({ width, height });
-		const context = canvas.getContext("2d", { willReadFrequently: true });
-		if (!context) {
-			throw new Error("Failed to get 2d context for compound texture");
-		}
-		const readOver = (color: [number, number, number, number]) => {
-			this.render({ ...frame, clear: { color } });
-			context.clearRect(0, 0, width, height);
-			context.drawImage(this.getCanvas(), 0, 0, width, height);
-			return context.getImageData(0, 0, width, height).data;
-		};
-		const black = readOver([0, 0, 0, 1]);
-		const white = readOver([1, 1, 1, 1]);
-		const result = context.createImageData(width, height);
-		matteFromBlackAndWhite({ black, white, out: result.data });
-		context.putImageData(result, 0, 0);
-		return canvas;
+	renderToTexture(frame: FrameDescriptor, id: string) {
+		renderFrameToTexture(id, frame);
+		this.cache.set(id, { kind: "composited" });
 	}
 
 	private syncExternalTexture(texture: ExternalTextureDescriptor) {
