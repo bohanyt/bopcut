@@ -15,7 +15,7 @@ import {
 	getTrackTypeForElement,
 	validateElementTrackCompatibility,
 } from "@/timeline/placement/compatibility";
-import { resolveEffectiveAudioGain } from "@/timeline/audio-state";
+import { createAudioGainResolver, hasAnimatedVolume, resolveEffectiveAudioGain } from "@/timeline/audio-state";
 import { buildScene } from "@/services/renderer/scene-builder";
 import { CompoundNode } from "@/services/renderer/nodes/compound-node";
 import { TextNode } from "@/services/renderer/nodes/text-node";
@@ -304,6 +304,71 @@ describe("compound clip rules", () => {
 		expect(tone.params.volume).toBe(-60);
 		expect(tone.startTime).toBe(t(1));
 		expect(resolveEffectiveAudioGain({ element: tone, localTime: 0 })).toBeCloseTo(0.001, 6);
+	});
+
+	test("a compound's volume keys reach its nested audio in the mix, and nested compounds' curves add up", () => {
+		// A 4 s compound at 2 s holding a tone over all of it; a second compound of the same scene is trimmed by 1 s.
+		const inner = scene("inner", audioOnlyTracks([audio("tone", 0, 4, -3)]), { kind: "compound" });
+		const ramp = (element: CompoundElement, from: number, to: number) => ({
+			...element,
+			animations: { volume: { keys: [
+				{ id: "k0", time: t(0), value: from, segmentToNext: "linear" as const, tangentMode: "auto" as const },
+				{ id: "k1", time: element.duration, value: to, segmentToNext: "linear" as const, tangentMode: "auto" as const },
+			] } },
+		});
+		const whole = ramp(compoundEl("c-whole", "inner", 2, 4, 0), 0, -20);
+		const trimmed = ramp({ ...compoundEl("c-trimmed", "inner", 8, 2, 0), trimStart: t(1), trimEnd: t(1) }, -10, -10);
+		const host = scene("main", audioOnlyTracks([whole, trimmed]));
+		const expanded = expandCompoundAudioTracks({ tracks: host.tracks, scenes: [host, inner] });
+		const tones = allElements(expanded.audio).filter((e) => e.id.endsWith("/tone")) as AudioElement[];
+		const db = (element: AudioElement, seconds: number) =>
+			Math.round(20 * Math.log10(createAudioGainResolver({ element })(seconds)) * 100) / 100;
+		const [first, second] = tones;
+		// The tone's own -3 dB plus the ramp: 0 dB at 0 s, -10 dB at 2 s, -20 dB at 4 s.
+		expect([0, 1, 2, 4].map((s) => db(first, s))).toEqual([-3, -8, -13, -23]);
+		expect(resolveEffectiveAudioGain({ element: first, localTime: 2 })).toBeCloseTo(10 ** (-13 / 20), 6);
+		expect(hasAnimatedVolume({ element: first })).toBe(true);
+		// Trimmed by 1 s: it starts 1 s into the tone, and the compound's keys still count from its own start.
+		expect([second.startTime, second.duration]).toEqual([t(8), t(2)]);
+		expect([0, 1, 2].map((s) => db(second, s))).toEqual([-13, -13, -13]);
+
+		// One more level: an outer compound with its own ramp around the whole one.
+		const middle = scene("middle", audioOnlyTracks([whole]), { kind: "compound" });
+		const outer = ramp(compoundEl("c-outer", "middle", 0, 6, 0), 0, -6);
+		const outerHost = scene("main", audioOnlyTracks([outer]));
+		const nested = allElements(expandCompoundAudioTracks({ tracks: outerHost.tracks, scenes: [outerHost, middle, inner] }).audio)
+			.find((e) => e.id.endsWith("/tone")) as AudioElement;
+		// The tone starts 2 s into the outer compound: at its 1 s the outer ramp is at -3 dB, the inner at -5.
+		expect(nested.startTime).toBe(t(2));
+		expect(db(nested, 1)).toBe(-3 - 5 - 3);
+	});
+
+	test("ungroup bakes the compound's volume keys into its clips' volume keys", () => {
+		const created = buildCompoundFromElements({ scenes: fixture(), hostSceneId: "main", elements: refs });
+		const compound = findCompound(created.scenes);
+		const scenes = withCompound(created.scenes, "main", (e) => ({
+			...e,
+			animations: { volume: { keys: [
+				{ id: "k0", time: t(0), value: 0, segmentToNext: "bezier" as const, tangentMode: "auto" as const },
+				{ id: "k1", time: t(2), value: -12, segmentToNext: "step" as const, tangentMode: "auto" as const },
+				{ id: "k2", time: compound.duration, value: 0, segmentToNext: "linear" as const, tangentMode: "auto" as const },
+			] } },
+		}));
+		const before = allElements(expandCompoundAudioTracks({ tracks: getHost(scenes).tracks, scenes }).audio)
+			.find((e) => e.id.endsWith("/music")) as AudioElement;
+		const ungrouped = ungroupCompoundElement({ scenes, hostSceneId: "main", ref: created.compound });
+		const music = allElements(allTracks(getHost(ungrouped.scenes).tracks)).find((e) => e.id === "music") as AudioElement;
+		expect(music.startTime).toBe(before.startTime);
+		// The ungrouped clip sounds as the grouped one did: exact at keys and held segments, close along the curve.
+		const gainBefore = createAudioGainResolver({ element: before });
+		const gainAfter = createAudioGainResolver({ element: music });
+		for (let s = 0; s <= music.duration / t(1); s += 0.05) {
+			const ratio = gainAfter(s) / gainBefore(s);
+			expect(Math.abs(20 * Math.log10(ratio))).toBeLessThan(0.1);
+		}
+		// Clips that make no sound are untouched.
+		const title = allElements(allTracks(getHost(ungrouped.scenes).tracks)).find((e) => e.id === "title");
+		expect(title?.animations?.volume).toBeUndefined();
 	});
 
 	test("ungroup folds the compound's volume and mute into audio-bearing children", () => {

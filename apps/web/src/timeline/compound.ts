@@ -19,9 +19,11 @@ import { buildEmptyTrack } from "@/timeline/placement/track-factory";
 import { canPlaceTimeSpansOnTrack } from "@/timeline/placement/overlap";
 import { canElementHaveAudio, isRetimableElement } from "@/timeline/element-utils";
 import { canTrackHaveAudio, isTrackSilent } from "@/timeline/track-capabilities";
-import { keepAudioFadeTiming } from "@/timeline/audio-state";
+import { keepAudioFadeTiming, withCompoundVolume } from "@/timeline/audio-state";
 import { cloneAnimations, splitAnimationsAtTime } from "@/animation";
-import type { ElementAnimations, ScalarChannel } from "@/animation/types";
+import { isLeafChannelData } from "@/animation/channel-data";
+import { getNormalizedScalarValueAtTime, isScalarChannel, normalizeScalarChannel } from "@/animation/interpolation";
+import type { ElementAnimations, ScalarAnimationChannel, ScalarChannel } from "@/animation/types";
 import { getSourceSpanAtClipTime } from "@/retime";
 import {
 	buildDefaultParamValues,
@@ -653,7 +655,9 @@ export function ungroupCompoundElement({
 	const rangeStart = compound.trimStart;
 	const rangeEnd = (compound.trimStart + compound.duration) as MediaTime;
 	const offset = compound.startTime - compound.trimStart;
-	const gainDb = readVolumeDb(compound);
+	// Volume keys on the compound are baked into each clip's volume keys; otherwise one gain is added.
+	const volumeKeys = compoundVolumeKeys(compound);
+	const gainDb = volumeKeys ? 0 : readVolumeDb(compound);
 	const muted = compound.params.muted === true;
 
 	// Drop the compound; its track goes too if that leaves it empty (never the main track).
@@ -702,7 +706,9 @@ export function ungroupCompoundElement({
 			const id = keepNested || usedElementIds.has(element.id) ? generateUUID() : element.id;
 			usedElementIds.add(id);
 			restoredIds.set(element.id, id);
-			return [foldCompoundAudio({ element: { ...shiftElement(clipped, offset), id }, gainDb, muted })];
+			const shifted = shiftElement(clipped, offset);
+			const folded = foldCompoundAudio({ element: { ...shifted, id }, gainDb, muted });
+			return [volumeKeys ? bakeCompoundVolume(folded, { ...volumeKeys, offsetTicks: shifted.startTime - compound.startTime }) : folded];
 		});
 	const mergeInto = (target: TimelineTrack, elements: TimelineElement[]) => {
 		const merged = { ...target, elements: [...target.elements, ...elements] } as TimelineTrack;
@@ -956,6 +962,68 @@ export function assertTracksAcyclic({
 
 // --- audio ---
 
+/** The volume keys of a compound clip (normalized), with its volume as the fallback; null without keys. */
+function compoundVolumeKeys(compound: TimelineElement): { base: number; channel: ScalarAnimationChannel } | null {
+	const data = compound.animations?.volume;
+	if (!data || !isLeafChannelData(data) || !isScalarChannel(data) || data.keys.length === 0) return null;
+	return { base: readVolumeDb(compound), channel: normalizeScalarChannel({ channel: data }) };
+}
+
+/** Samples per second where a baked volume curve follows a bent or held segment. */
+const BAKE_SAMPLES_PER_SECOND = 30;
+
+/**
+ * An ungrouped clip's own volume plus the compound's volume keys (`offsetTicks` maps the clip's
+ * time to the compound's), as linear volume keys of the clip: at every key of either curve, and
+ * 30 times a second along a bent segment, with the value just before a held segment jumps.
+ */
+function bakeCompoundVolume<T extends TimelineElement>(
+	element: T,
+	{ base, channel, offsetTicks }: { base: number; channel: ScalarAnimationChannel; offsetTicks: number },
+): T {
+	if (!canElementHaveAudio(element) && !isCompoundElement(element)) return element;
+	const own = element.animations?.volume;
+	const ownChannel = own && isLeafChannelData(own) && isScalarChannel(own) && own.keys.length > 0
+		? normalizeScalarChannel({ channel: own })
+		: undefined;
+	const ownBase = readVolumeDb(element);
+	const dbAt = (ticks: number) =>
+		(ownChannel ? getNormalizedScalarValueAtTime({ channel: ownChannel, time: ticks, fallbackValue: ownBase }) : ownBase) +
+		getNormalizedScalarValueAtTime({ channel, time: Math.max(0, ticks + offsetTicks), fallbackValue: base });
+	const end = element.duration;
+	const times = new Set<number>([0, end]);
+	const step = TICKS_PER_SECOND / BAKE_SAMPLES_PER_SECOND;
+	const addCurve = (keys: readonly ScalarAnimationChannel["keys"][number][], shift: number) => {
+		keys.forEach((key, index) => {
+			const at = key.time - shift;
+			if (at >= 0 && at <= end) times.add(at);
+			const next = keys[index + 1];
+			if (!next || key.segmentToNext === "linear") return;
+			const from = Math.max(0, at);
+			const to = Math.min(end, next.time - shift);
+			if (key.segmentToNext === "step") {
+				if (to - 1 >= from) times.add(to - 1);
+				return;
+			}
+			for (let t = from + step; t < to; t += step) times.add(Math.round(t));
+		});
+	};
+	if (ownChannel) addCurve(ownChannel.keys, 0);
+	addCurve(channel.keys, offsetTicks);
+	const keys = [...times].sort((a, b) => a - b).map((time) => ({
+		id: generateUUID(),
+		time: time as MediaTime,
+		value: dbAt(time),
+		segmentToNext: "linear" as const,
+		tangentMode: "auto" as const,
+	}));
+	return {
+		...element,
+		params: { ...element.params, volume: keys[0]?.value ?? ownBase },
+		animations: { ...element.animations, volume: { keys } },
+	};
+}
+
 function shiftVolumeAnimation(
 	animations: ElementAnimations | undefined,
 	gainDb: number,
@@ -1004,7 +1072,9 @@ export function expandCompoundAudioTracks({
 				scenes,
 				stack: [...stack, nested.id],
 			});
-			const gainDb = readVolumeDb(compound);
+			// Volume keys on the compound ride along with each clip as a curve; otherwise one gain is added.
+			const volumeKeys = compoundVolumeKeys(compound);
+			const gainDb = volumeKeys ? 0 : readVolumeDb(compound);
 			const offset = compound.startTime - compound.trimStart;
 			const rangeEnd = (compound.trimStart + compound.duration) as MediaTime;
 
@@ -1019,13 +1089,12 @@ export function expandCompoundAudioTracks({
 					});
 					if (!clipped) return [];
 					const audible = keepAudioFadeTiming({ original: element, clipped });
+					const shifted = shiftElement(audible, offset);
+					const folded = foldCompoundAudio({ element: shifted, gainDb, muted: false });
 					return [
 						{
-							...foldCompoundAudio({
-								element: shiftElement(audible, offset),
-								gainDb,
-								muted: false,
-							}),
+							// The compound's keys count from its own start.
+							...(volumeKeys ? withCompoundVolume(folded, { ...volumeKeys, offsetTicks: shifted.startTime - compound.startTime }) : folded),
 							// Unique per compound instance: one nested scene can be used by several clips.
 							id: `${compound.id}/${element.id}`,
 						},
