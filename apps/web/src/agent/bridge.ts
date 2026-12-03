@@ -4,6 +4,7 @@
 // scene, edit log), bridge-drafts, bridge-export and bridge-changes.
 import { nextSnapshotTime, snapshotHistory } from "./history";
 import { createSelectionWriter } from "./selection-writer";
+import { createSnapshotWriter } from "./snapshot-writer";
 import { EditorCore } from "@/core";
 import { isFramesWorkPending, pollFrames } from "./frames";
 import { startAgentWake } from "./wake-client";
@@ -122,7 +123,6 @@ export function installAgentBridge() {
 	const editor = EditorCore.getInstance();
 	if (editor.renderOnly) return;
 	installed = true;
-	let timer: ReturnType<typeof setTimeout> | undefined;
 	const editLogger = createEditLogger(editSnapshot, () => editor.timeline.isPreviewActive(), (lines) => {
 		const body = JSON.stringify(lines);
 		fetch("/api/agent/edits", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: pageLeaving && fitsKeepalive(body) }).catch(() => {});
@@ -143,16 +143,16 @@ export function installAgentBridge() {
 	};
 	watchEditSession();
 	editor.project.subscribe(watchEditSession);
-	const sync = () => {
-		clearTimeout(timer);
-		timer = setTimeout(() => {
+	const { schedule: sync } = createSnapshotWriter({
+		readiness: agentReadiness,
+		send: () => {
 			const snap = agentSnapshot();
 			if (!snap) return;
 			// Remember what this snapshot showed, so a draft `basedOn` it can tell the user's later edits apart.
 			snapshotHistory.record(snap.syncedAt, editor.scenes.getScenes(), stateMeta(snap.sceneId));
 			fetch("/api/agent/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(snap) }).catch(() => {});
-		}, 800);
-	};
+		},
+	});
 	const push = () => {
 		editLogger.changed();
 		sync();
