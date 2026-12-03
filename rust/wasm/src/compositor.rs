@@ -3,12 +3,12 @@
 use std::cell::RefCell;
 
 use compositor::{Compositor, CompositorError, FrameDescriptor, RenderFrameOptions};
-use gpu::wgpu;
+use gpu::{CanvasUpload, wgpu};
 use js_sys::Object;
 use wasm_bindgen::{JsCast, JsValue, prelude::wasm_bindgen};
 
 use crate::gpu::{
-    gpu_error_to_js, import_canvas_texture, read_offscreen_canvas_property, read_serde_property, read_u32_property,
+    gpu_error_to_js, read_offscreen_canvas_property, read_serde_property, read_u32_property, upload_canvas_texture,
     with_gpu_runtime,
 };
 use crate::perf;
@@ -138,15 +138,20 @@ pub fn upload_texture(options: JsValue) -> Result<(), JsValue> {
                 ));
             };
 
-            let texture = import_canvas_texture(
+            // A video uploads a new frame many times a second: the frame goes into the texture
+            // already stored for it when the size still fits.
+            let upload = upload_canvas_texture(
                 &gpu_runtime.context,
                 &source,
                 width,
                 height,
                 !is_mask,
                 "compositor-upload-texture",
+                runtime.compositor.texture(&id),
             )?;
-            runtime.compositor.upsert_texture(id, texture);
+            if let CanvasUpload::New(texture) = upload {
+                runtime.compositor.upsert_texture(id, texture);
+            }
             Ok(())
         })
     })

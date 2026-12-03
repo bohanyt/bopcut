@@ -12,7 +12,7 @@ use crate::{
         LayerDescriptor,
     },
     texture_pool::TexturePool,
-    texture_store::TextureStore,
+    texture_store::{StoredTexture, TextureStore},
 };
 
 const LAYER_SHADER_SOURCE: &str = include_str!("shaders/layer.wgsl");
@@ -283,6 +283,10 @@ impl Compositor {
 
     pub fn upsert_texture(&mut self, id: String, texture: wgpu::Texture) {
         self.textures.upsert(id, texture);
+    }
+
+    pub fn texture(&self, id: &str) -> Option<&wgpu::Texture> {
+        self.textures.get(id).map(StoredTexture::texture)
     }
 
     pub fn release_texture(&mut self, id: &str) {

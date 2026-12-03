@@ -11,6 +11,20 @@ use wasm_bindgen::JsCast;
 
 use crate::{FULLSCREEN_SHADER_SOURCE, GpuError};
 
+/// The usage of textures made by `create_render_texture`: drawn into, sampled, and copied both ways.
+const RENDER_TEXTURE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
+    .union(wgpu::TextureUsages::COPY_DST)
+    .union(wgpu::TextureUsages::COPY_SRC)
+    .union(wgpu::TextureUsages::RENDER_ATTACHMENT);
+
+/// Where `upload_offscreen_canvas_texture` put the picture.
+pub enum CanvasUpload {
+    /// A new texture: the previous one, if any, is no longer needed.
+    New(wgpu::Texture),
+    /// The previous texture, overwritten.
+    Reused(wgpu::Texture),
+}
+
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
 #[derive(Debug)]
 struct WebDisplay;
@@ -412,10 +426,7 @@ impl GpuContext {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: self.texture_format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: RENDER_TEXTURE_USAGE,
             view_formats: &[],
         }))
     }
@@ -647,6 +658,27 @@ impl GpuContext {
         premultiplied_alpha: bool,
         label: &'static str,
     ) -> Result<wgpu::Texture, GpuError> {
+        self.upload_offscreen_canvas_texture(canvas, width, height, premultiplied_alpha, label, None)
+            .map(|upload| match upload {
+                CanvasUpload::New(texture) | CanvasUpload::Reused(texture) => texture,
+            })
+    }
+
+    /// Copies the canvas into a texture. When `previous` has the size and format the copy needs, the
+    /// copy overwrites it instead of making a new texture: video frames are uploaded many times a
+    /// second, and on the web a texture that is only dropped keeps its GPU memory until the page's
+    /// garbage collector runs. Overwriting is safe because the queue runs commands in order, so work
+    /// already submitted still reads the old picture.
+    #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
+    pub fn upload_offscreen_canvas_texture(
+        &self,
+        canvas: &wgpu::web_sys::OffscreenCanvas,
+        width: u32,
+        height: u32,
+        premultiplied_alpha: bool,
+        label: &'static str,
+        previous: Option<&wgpu::Texture>,
+    ) -> Result<CanvasUpload, GpuError> {
         self.validate_dimensions(width, height)?;
         if width > canvas.width() || height > canvas.height() {
             return Err(GpuError::CanvasUploadSize);
@@ -657,9 +689,26 @@ impl GpuContext {
             height,
             depth_or_array_layers: 1,
         };
+        let reusable = |format: wgpu::TextureFormat, usage: wgpu::TextureUsages| {
+            previous
+                .filter(|texture| {
+                    texture.size() == size
+                        && texture.mip_level_count() == 1
+                        && texture.sample_count() == 1
+                        && texture.dimension() == wgpu::TextureDimension::D2
+                        && texture.format() == format
+                        && texture.usage() == usage
+                })
+                .cloned()
+        };
+        let reused;
 
         if self.supports_external_texture_copies {
-            texture = self.create_render_texture(width, height, label)?;
+            reused = reusable(self.texture_format, RENDER_TEXTURE_USAGE);
+            texture = match &reused {
+                Some(texture) => texture.clone(),
+                None => self.create_render_texture(width, height, label)?,
+            };
             self.check_render_result("upload texture allocation")?;
             self.queue.copy_external_image_to_texture(
                 &wgpu::CopyExternalImageSourceInfo {
@@ -710,19 +759,28 @@ impl GpuContext {
                         ]
                     })
                     .collect::<Vec<_>>();
-                texture = self.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba16Float,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                });
+                let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+                reused = reusable(wgpu::TextureFormat::Rgba16Float, usage);
+                texture = match &reused {
+                    Some(texture) => texture.clone(),
+                    None => self.device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some(label),
+                        size,
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba16Float,
+                        usage,
+                        view_formats: &[],
+                    }),
+                };
                 (bytemuck::cast_slice(&precise_pixels), width * 8)
             } else {
-                texture = self.create_render_texture(width, height, label)?;
+                reused = reusable(self.texture_format, RENDER_TEXTURE_USAGE);
+                texture = match &reused {
+                    Some(texture) => texture.clone(),
+                    None => self.create_render_texture(width, height, label)?,
+                };
                 if self.texture_format == wgpu::TextureFormat::Bgra8Unorm {
                     for pixel in pixel_bytes.chunks_exact_mut(4) {
                         pixel.swap(0, 2);
@@ -750,7 +808,11 @@ impl GpuContext {
         }
 
         self.check_render_result("texture upload")?;
-        Ok(texture)
+        Ok(if reused.is_some() {
+            CanvasUpload::Reused(texture)
+        } else {
+            CanvasUpload::New(texture)
+        })
     }
 
     #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
