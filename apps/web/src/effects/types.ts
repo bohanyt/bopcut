@@ -21,6 +21,8 @@ export interface EffectPassTemplate {
 		effectParams: ParamValues;
 		width: number;
 		height: number;
+		/** Seconds since the clip or the adjustment layer started (grain changes with it). */
+		time: number;
 	}): Record<string, EffectUniformValue>;
 }
 
@@ -30,6 +32,8 @@ export interface EffectRendererConfig {
 		effectParams: ParamValues;
 		width: number;
 		height: number;
+		/** Seconds since the clip or the adjustment layer started (grain changes with it). */
+		time: number;
 	}) => EffectPass[];
 }
 

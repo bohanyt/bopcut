@@ -69,8 +69,10 @@ Rust maps the shader identifier to a precompiled WGSL pipeline in `EffectPipelin
 
 Effect WGSL shaders live in `rust/crates/effects/src/shaders/`. Add the shader file there, then in `rust/crates/effects/src/pipeline.rs`:
 
-- add its pipeline to the `pipelines` map in `EffectPipeline::new`;
+- add it to `NUMBER_EFFECT_SHADERS`, which builds its pipeline in `EffectPipeline::new`;
 - list its number uniforms in `number_uniforms`, in the order the shader reads them.
+
+`buildPasses` and pass templates also get `time`, the seconds since the clip or adjustment layer started, for an effect that changes over time by itself (grain draws new grain 24 times a second from it). A setting that should change over time is a keyframe instead.
 
 Every effect shader gets the input texture at `@group(0)` and this uniform block at `@group(1)`:
 

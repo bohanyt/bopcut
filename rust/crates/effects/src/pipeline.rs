@@ -12,6 +12,32 @@ const GAUSSIAN_BLUR_SHADER_ID: &str = "gaussian-blur";
 const GAUSSIAN_BLUR_SHADER_SOURCE: &str = include_str!("shaders/gaussian_blur.wgsl");
 const COLOR_ADJUST_SHADER_ID: &str = "color-adjust";
 const COLOR_ADJUST_SHADER_SOURCE: &str = include_str!("shaders/color_adjust.wgsl");
+const SHARPEN_SHADER_ID: &str = "sharpen";
+const SHARPEN_SHADER_SOURCE: &str = include_str!("shaders/sharpen.wgsl");
+const GRAIN_SHADER_ID: &str = "grain";
+const GRAIN_SHADER_SOURCE: &str = include_str!("shaders/grain.wgsl");
+/// The effects whose uniforms are plain numbers (see `number_uniforms`): id, WGSL, and the labels of
+/// its shader module and pipeline.
+const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 3] = [
+    (
+        COLOR_ADJUST_SHADER_ID,
+        COLOR_ADJUST_SHADER_SOURCE,
+        "effects-color-adjust-shader",
+        "effects-color-adjust-pipeline",
+    ),
+    (
+        SHARPEN_SHADER_ID,
+        SHARPEN_SHADER_SOURCE,
+        "effects-sharpen-shader",
+        "effects-sharpen-pipeline",
+    ),
+    (
+        GRAIN_SHADER_ID,
+        GRAIN_SHADER_SOURCE,
+        "effects-grain-shader",
+        "effects-grain-pipeline",
+    ),
+];
 const ALPHA_SHADER_SOURCE: &str = include_str!("shaders/alpha.wgsl");
 const DOWNSAMPLE_SHADER_SOURCE: &str = include_str!("shaders/downsample.wgsl");
 
@@ -192,22 +218,20 @@ impl EffectPipeline {
             &downsample_shader_module,
             "downsample_premultiply_main",
         );
-        let color_adjust_shader_module =
-            context
+        let mut pipelines =
+            HashMap::from([(GAUSSIAN_BLUR_SHADER_ID.to_string(), gaussian_blur_pipeline)]);
+        for (id, source, shader_label, pipeline_label) in NUMBER_EFFECT_SHADERS {
+            let module = context
                 .device()
                 .create_shader_module(wgpu::ShaderModuleDescriptor {
-                    label: Some("effects-color-adjust-shader"),
-                    source: wgpu::ShaderSource::Wgsl(COLOR_ADJUST_SHADER_SOURCE.into()),
+                    label: Some(shader_label),
+                    source: wgpu::ShaderSource::Wgsl(source.into()),
                 });
-        let color_adjust_pipeline = effect_pipeline(
-            "effects-color-adjust-pipeline",
-            &color_adjust_shader_module,
-            "fragment_main",
-        );
-        let pipelines = HashMap::from([
-            (GAUSSIAN_BLUR_SHADER_ID.to_string(), gaussian_blur_pipeline),
-            (COLOR_ADJUST_SHADER_ID.to_string(), color_adjust_pipeline),
-        ]);
+            pipelines.insert(
+                id.to_string(),
+                effect_pipeline(pipeline_label, &module, "fragment_main"),
+            );
+        }
 
         let alpha_shader_module =
             context
@@ -635,6 +659,8 @@ fn number_uniforms(shader: &str) -> Option<&'static [&'static str]> {
             "u_temperature",
             "u_tint",
         ]),
+        SHARPEN_SHADER_ID => Some(&["u_amount", "u_sigma"]),
+        GRAIN_SHADER_ID => Some(&["u_amount", "u_size", "u_seed", "u_color"]),
         _ => None,
     }
 }
@@ -764,6 +790,40 @@ mod tests {
             pack_effect_uniforms(&extra, 1920, 1080),
             Err(EffectsError::UnsupportedUniform { .. })
         ));
+    }
+
+    #[test]
+    fn every_number_effect_lists_its_uniforms() {
+        for (id, _, _, _) in NUMBER_EFFECT_SHADERS {
+            assert!(number_uniforms(id).is_some(), "{id} has no uniforms listed");
+        }
+        let grain = EffectPass {
+            shader: GRAIN_SHADER_ID.to_string(),
+            uniforms: HashMap::from(
+                [
+                    ("u_amount", 0.3),
+                    ("u_size", 1.5),
+                    ("u_seed", 24.0),
+                    ("u_color", 1.0),
+                ]
+                .map(|(name, value)| (name.to_string(), UniformValue::Number(value))),
+            ),
+        };
+        let uniforms = pack_effect_uniforms(&grain, 1920, 1080).unwrap();
+        assert_eq!(uniforms.scalars, [0.3, 1.5, 24.0, 1.0]);
+        let sharpen = EffectPass {
+            shader: SHARPEN_SHADER_ID.to_string(),
+            uniforms: HashMap::from(
+                [("u_amount", 1.0), ("u_sigma", 2.0)]
+                    .map(|(name, value)| (name.to_string(), UniformValue::Number(value))),
+            ),
+        };
+        assert_eq!(
+            pack_effect_uniforms(&sharpen, 1920, 1080).unwrap().scalars,
+            [1.0, 2.0, 0.0, 0.0]
+        );
+        // A chain with anything but the blur keeps its full size.
+        assert_eq!(blur_downsample(&[blur(40.0, 4.0, [1.0, 0.0]), sharpen]), None);
     }
 
     #[test]

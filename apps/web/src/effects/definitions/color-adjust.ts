@@ -38,6 +38,7 @@ export const colorAdjustEffectDefinition: EffectDefinition = {
 		min: -100,
 		max: 100,
 		step: 1,
+		slider: { detent: 0 },
 	})),
 	renderer: {
 		passes: [{
