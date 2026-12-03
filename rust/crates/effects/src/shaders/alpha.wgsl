@@ -4,7 +4,8 @@ struct VertexOutput {
 }
 
 @group(0) @binding(0) var input_texture: texture_2d<f32>;
-// Bound with the texture; these passes read the texel under each pixel directly.
+// Bound with the texture. The premultiply and unpremultiply passes read the texel under each
+// pixel directly; only the upsampling pass filters.
 @group(0) @binding(1) var input_sampler: sampler;
 
 fn texel_under(position: vec4f) -> vec4f {
@@ -22,6 +23,17 @@ fn premultiply_main(input: VertexOutput) -> @location(0) vec4f {
 @fragment
 fn unpremultiply_main(input: VertexOutput) -> @location(0) vec4f {
     let texel = texel_under(input.position);
+    if (texel.a <= 0.0) {
+        return vec4f(0.0, 0.0, 0.0, 0.0);
+    }
+    return vec4f(min(texel.rgb / texel.a, vec3f(1.0, 1.0, 1.0)), texel.a);
+}
+
+// Back to straight color from a blur that ran on a smaller copy: the result is stretched over the
+// full-size output with bilinear filtering, which is smooth because the blur is many texels wide.
+@fragment
+fn upsample_unpremultiply_main(input: VertexOutput) -> @location(0) vec4f {
+    let texel = textureSample(input_texture, input_sampler, input.tex_coord);
     if (texel.a <= 0.0) {
         return vec4f(0.0, 0.0, 0.0, 0.0);
     }

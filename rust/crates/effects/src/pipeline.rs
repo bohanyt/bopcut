@@ -11,6 +11,17 @@ use crate::{EffectPass, UniformValue};
 const GAUSSIAN_BLUR_SHADER_ID: &str = "gaussian-blur";
 const GAUSSIAN_BLUR_SHADER_SOURCE: &str = include_str!("shaders/gaussian_blur.wgsl");
 const ALPHA_SHADER_SOURCE: &str = include_str!("shaders/alpha.wgsl");
+const DOWNSAMPLE_SHADER_SOURCE: &str = include_str!("shaders/downsample.wgsl");
+
+/// A wide blur runs on a copy of its source shrunk by up to this much per side, then is stretched
+/// back. A heavy background blur used to run up to 16 passes of 61 taps over every full-size pixel.
+const MAX_BLUR_DOWNSAMPLE: u32 = 8;
+/// A side shrinks only while the chain's whole blur still spans this many texels of the copy.
+/// Stretching the result back is then off by under half a level of 255, even at a hard edge.
+const MIN_DOWNSAMPLED_SIGMA: f32 = 4.0;
+/// Scratch textures are kept for this many chain sizes: one frame can mix full-size chains with
+/// blurs that run on smaller copies.
+const KEPT_SCRATCH_SIZES: usize = 4;
 
 pub struct ApplyEffectsOptions<'a> {
     pub source: &'a wgpu::Texture,
@@ -24,11 +35,14 @@ pub struct EffectPipeline {
     pipelines: HashMap<String, wgpu::RenderPipeline>,
     premultiply_pipeline: wgpu::RenderPipeline,
     unpremultiply_pipeline: wgpu::RenderPipeline,
-    scratch: Mutex<Option<EffectScratch>>,
+    downsample_pipeline: wgpu::RenderPipeline,
+    upsample_unpremultiply_pipeline: wgpu::RenderPipeline,
+    /// Most recently used first.
+    scratch: Mutex<Vec<EffectScratch>>,
 }
 
 /// Two textures the steps of an effect chain take turns writing (the premultiplied source, then each
-/// pass), kept for the next chain of the same size. A chain used to make a new full-size texture
+/// pass), kept for the next chain of the same size (a blur on a smaller copy runs at the copy's size). A chain used to make a new full-size texture
 /// for each step on every frame, and they stayed in memory until the page's garbage collector ran.
 /// Commands run in the order they are recorded, so the next chain writes them only after the passes
 /// reading this one.
@@ -68,6 +82,13 @@ struct EffectUniformBuffer {
     resolution: [f32; 2],
     direction: [f32; 2],
     scalars: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct DownsampleUniformBuffer {
+    output_size: [f32; 2],
+    source_size: [f32; 2],
 }
 
 impl EffectPipeline {
@@ -113,42 +134,61 @@ impl EffectPipeline {
                     ],
                     immediate_size: 0,
                 });
-        let gaussian_blur_pipeline =
+        let effect_pipeline =
+            |label: &'static str, module: &wgpu::ShaderModule, entry_point: &'static str| {
+                context
+                    .device()
+                    .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &vertex_shader_module,
+                            entry_point: Some("vertex_main"),
+                            buffers: &[wgpu::VertexBufferLayout {
+                                array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &[wgpu::VertexAttribute {
+                                    format: wgpu::VertexFormat::Float32x2,
+                                    offset: 0,
+                                    shader_location: 0,
+                                }],
+                            }],
+                            compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        },
+                        fragment: Some(wgpu::FragmentState {
+                            module,
+                            entry_point: Some(entry_point),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: context.texture_format(),
+                                blend: None,
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                            compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        }),
+                        primitive: wgpu::PrimitiveState::default(),
+                        depth_stencil: None,
+                        multisample: wgpu::MultisampleState::default(),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+            };
+        let gaussian_blur_pipeline = effect_pipeline(
+            "effects-gaussian-blur-pipeline",
+            &gaussian_blur_shader_module,
+            "fragment_main",
+        );
+        let downsample_shader_module =
             context
                 .device()
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("effects-gaussian-blur-pipeline"),
-                    layout: Some(&pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &vertex_shader_module,
-                        entry_point: Some("vertex_main"),
-                        buffers: &[wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<[f32; 2]>() as u64,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &[wgpu::VertexAttribute {
-                                format: wgpu::VertexFormat::Float32x2,
-                                offset: 0,
-                                shader_location: 0,
-                            }],
-                        }],
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &gaussian_blur_shader_module,
-                        entry_point: Some("fragment_main"),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: context.texture_format(),
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    }),
-                    primitive: wgpu::PrimitiveState::default(),
-                    depth_stencil: None,
-                    multisample: wgpu::MultisampleState::default(),
-                    multiview_mask: None,
-                    cache: None,
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("effects-downsample-shader"),
+                    source: wgpu::ShaderSource::Wgsl(DOWNSAMPLE_SHADER_SOURCE.into()),
                 });
+        let downsample_pipeline = effect_pipeline(
+            "effects-downsample-pipeline",
+            &downsample_shader_module,
+            "downsample_premultiply_main",
+        );
         let pipelines =
             HashMap::from([(GAUSSIAN_BLUR_SHADER_ID.to_string(), gaussian_blur_pipeline)]);
 
@@ -208,19 +248,28 @@ impl EffectPipeline {
             alpha_pipeline("effects-premultiply-pipeline", "premultiply_main");
         let unpremultiply_pipeline =
             alpha_pipeline("effects-unpremultiply-pipeline", "unpremultiply_main");
+        let upsample_unpremultiply_pipeline = alpha_pipeline(
+            "effects-upsample-unpremultiply-pipeline",
+            "upsample_unpremultiply_main",
+        );
 
         Self {
             uniform_bind_group_layout,
             pipelines,
             premultiply_pipeline,
             unpremultiply_pipeline,
-            scratch: Mutex::new(None),
+            downsample_pipeline,
+            upsample_unpremultiply_pipeline,
+            scratch: Mutex::new(Vec::new()),
         }
     }
 
     /// Lets go of the textures kept for the next chain (after a failed frame, they may be invalid).
     pub fn discard_temporary_textures(&self) {
-        *self.scratch.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.scratch
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
     }
 
     fn scratch_textures(
@@ -230,21 +279,29 @@ impl EffectPipeline {
         height: u32,
     ) -> Result<[wgpu::Texture; 2], gpu::GpuError> {
         let mut scratch = self.scratch.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(kept) = scratch
-            .as_ref()
-            .filter(|kept| kept.width == width && kept.height == height)
+        if let Some(index) = scratch
+            .iter()
+            .position(|kept| kept.width == width && kept.height == height)
         {
-            return Ok(kept.textures.clone());
+            let kept = scratch.remove(index);
+            let textures = kept.textures.clone();
+            scratch.insert(0, kept);
+            return Ok(textures);
         }
         let textures = [
             context.create_render_texture(width, height, "effects-scratch-texture")?,
             context.create_render_texture(width, height, "effects-scratch-texture")?,
         ];
-        *scratch = Some(EffectScratch {
-            width,
-            height,
-            textures: textures.clone(),
-        });
+        scratch.insert(
+            0,
+            EffectScratch {
+                width,
+                height,
+                textures: textures.clone(),
+            },
+        );
+        // Dropped, not destroyed: commands recorded but not yet submitted may still use them.
+        scratch.truncate(KEPT_SCRATCH_SIZES);
         Ok(textures)
     }
 
@@ -310,117 +367,89 @@ impl EffectPipeline {
         if passes.is_empty() {
             return Err(EffectsError::MissingEffectPasses);
         }
-        let [first_scratch, second_scratch] = self.scratch_textures(context, width, height)?;
+        let downsample = blur_downsample(passes);
+        let [run_width, run_height] = match downsample {
+            Some([factor_x, factor_y]) => [width.div_ceil(factor_x), height.div_ceil(factor_y)],
+            None => [width, height],
+        };
+        let [first_scratch, second_scratch] =
+            self.scratch_textures(context, run_width, run_height)?;
         // The source holds straight color, and a transparent texel is (0, 0, 0, 0). Filtering
         // straight color pulls edges towards black (a dark halo around blurred text, graphics and
         // scaled-down clips), so the passes run on premultiplied color, made straight again after.
-        self.convert_alpha(
-            context,
-            encoder,
-            source,
-            &first_scratch,
-            &self.premultiply_pipeline,
-        );
+        if downsample.is_some() {
+            let uniforms = DownsampleUniformBuffer {
+                output_size: [run_width as f32, run_height as f32],
+                source_size: [width as f32, height as f32],
+            };
+            self.run_pass(
+                context,
+                encoder,
+                &self.downsample_pipeline,
+                source,
+                &first_scratch,
+                Some(bytemuck::bytes_of(&uniforms)),
+            );
+        } else {
+            self.run_pass(
+                context,
+                encoder,
+                &self.premultiply_pipeline,
+                source,
+                &first_scratch,
+                None,
+            );
+        }
         let mut current_texture = &first_scratch;
         let mut next_texture = &second_scratch;
 
         for pass in passes {
-            let input_view = current_texture.create_view(&wgpu::TextureViewDescriptor::default());
-            let output_view = next_texture.create_view(&wgpu::TextureViewDescriptor::default());
-            let texture_bind_group =
-                context
-                    .device()
-                    .create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("effects-texture-bind-group"),
-                        layout: context.texture_sampler_bind_group_layout(),
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: wgpu::BindingResource::TextureView(&input_view),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: wgpu::BindingResource::Sampler(context.linear_sampler()),
-                            },
-                        ],
-                    });
-            let uniform_buffer =
-                context
-                    .device()
-                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("effects-uniform-buffer"),
-                        contents: bytemuck::bytes_of(&pack_effect_uniforms(pass, width, height)?),
-                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    });
-            let uniform_bind_group =
-                context
-                    .device()
-                    .create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("effects-uniform-bind-group"),
-                        layout: &self.uniform_bind_group_layout,
-                        entries: &[wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: uniform_buffer.as_entire_binding(),
-                        }],
-                    });
             let pipeline = self.pipelines.get(&pass.shader).ok_or_else(|| {
                 EffectsError::UnknownEffectShader {
                     shader: pass.shader.clone(),
                 }
             })?;
-
-            {
-                let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("effects-render-pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &output_view,
-                        resolve_target: None,
-                        depth_slice: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    occlusion_query_set: None,
-                    timestamp_writes: None,
-                    multiview_mask: None,
-                });
-                render_pass.set_pipeline(pipeline);
-                render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
-                render_pass.set_bind_group(0, &texture_bind_group, &[]);
-                render_pass.set_bind_group(1, &uniform_bind_group, &[]);
-                render_pass.draw(0..6, 0..1);
+            let mut uniforms = pack_effect_uniforms(pass, run_width, run_height)?;
+            if let Some(factors) = downsample {
+                scale_blur_uniforms(&mut uniforms, factors);
             }
-
+            self.run_pass(
+                context,
+                encoder,
+                pipeline,
+                current_texture,
+                next_texture,
+                Some(bytemuck::bytes_of(&uniforms)),
+            );
             std::mem::swap(&mut current_texture, &mut next_texture);
         }
 
-        self.convert_alpha(
-            context,
-            encoder,
-            current_texture,
-            output_texture,
-            &self.unpremultiply_pipeline,
-        );
+        let finish = if downsample.is_some() {
+            &self.upsample_unpremultiply_pipeline
+        } else {
+            &self.unpremultiply_pipeline
+        };
+        self.run_pass(context, encoder, finish, current_texture, output_texture, None);
         Ok(())
     }
 
-    /// One pass of `alpha.wgsl`: premultiplies or unpremultiplies each texel of `input` into `output`.
-    fn convert_alpha(
+    /// Draws one full-screen pass of `pipeline` from `input` into `output`, cleared first. A pipeline
+    /// with a uniform group gets `uniforms` as group 1.
+    fn run_pass(
         &self,
         context: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
+        pipeline: &wgpu::RenderPipeline,
         input: &wgpu::Texture,
         output: &wgpu::Texture,
-        pipeline: &wgpu::RenderPipeline,
+        uniforms: Option<&[u8]>,
     ) {
         let input_view = input.create_view(&wgpu::TextureViewDescriptor::default());
         let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
         let texture_bind_group = context
             .device()
             .create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("effects-alpha-texture-bind-group"),
+                label: Some("effects-texture-bind-group"),
                 layout: context.texture_sampler_bind_group_layout(),
                 entries: &[
                     wgpu::BindGroupEntry {
@@ -433,29 +462,95 @@ impl EffectPipeline {
                     },
                 ],
             });
-        {
-            let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("effects-alpha-render-pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &output_view,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                occlusion_query_set: None,
-                timestamp_writes: None,
-                multiview_mask: None,
-            });
-            render_pass.set_pipeline(pipeline);
-            render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
-            render_pass.set_bind_group(0, &texture_bind_group, &[]);
-            render_pass.draw(0..6, 0..1);
+        let uniform_bind_group = uniforms.map(|contents| {
+            let uniform_buffer =
+                context
+                    .device()
+                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("effects-uniform-buffer"),
+                        contents,
+                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    });
+            context
+                .device()
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("effects-uniform-bind-group"),
+                    layout: &self.uniform_bind_group_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniform_buffer.as_entire_binding(),
+                    }],
+                })
+        });
+        let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("effects-render-pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &output_view,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            occlusion_query_set: None,
+            timestamp_writes: None,
+            multiview_mask: None,
+        });
+        render_pass.set_pipeline(pipeline);
+        render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
+        render_pass.set_bind_group(0, &texture_bind_group, &[]);
+        if let Some(uniform_bind_group) = &uniform_bind_group {
+            render_pass.set_bind_group(1, uniform_bind_group, &[]);
         }
+        render_pass.draw(0..6, 0..1);
     }
+}
+
+/// How much smaller, per side, a chain of horizontal and vertical Gaussian blur passes can run.
+/// The passes add up to one blur per direction (their variances add); a side halves while that
+/// blur still spans `MIN_DOWNSAMPLED_SIGMA` texels of the copy, up to `MAX_BLUR_DOWNSAMPLE`. `None`
+/// keeps the full size: a blur too narrow to shrink, or a pass that is not a plain horizontal or
+/// vertical Gaussian blur.
+fn blur_downsample(passes: &[EffectPass]) -> Option<[u32; 2]> {
+    let mut variance = [0.0_f32; 2];
+    for pass in passes {
+        if pass.shader != GAUSSIAN_BLUR_SHADER_ID {
+            return None;
+        }
+        let sigma = read_number_uniform(pass, "u_sigma").ok()?;
+        let axis = match read_vec2_uniform(pass, "u_direction").ok()? {
+            [x, y] if x == 1.0 && y == 0.0 => 0,
+            [x, y] if x == 0.0 && y == 1.0 => 1,
+            _ => return None,
+        };
+        if !sigma.is_finite() {
+            return None;
+        }
+        variance[axis] += sigma * sigma;
+    }
+    let factors = variance.map(|variance| {
+        let sigma = variance.sqrt();
+        let mut factor = 1;
+        while factor < MAX_BLUR_DOWNSAMPLE && sigma / (factor * 2) as f32 >= MIN_DOWNSAMPLED_SIGMA {
+            factor *= 2;
+        }
+        factor
+    });
+    (factors != [1, 1]).then_some(factors)
+}
+
+/// Measures a blur pass in texels of a copy shrunk by `factors`: its sigma and its tap spacing
+/// shrink with the side it blurs along. Taps stay at least one texel apart, as at full size.
+fn scale_blur_uniforms(uniforms: &mut EffectUniformBuffer, factors: [u32; 2]) {
+    let factor = (if uniforms.direction[0] != 0.0 {
+        factors[0]
+    } else {
+        factors[1]
+    }) as f32;
+    uniforms.scalars[0] /= factor;
+    uniforms.scalars[1] = (uniforms.scalars[1] / factor).max(1.0);
 }
 
 fn pack_effect_uniforms(
@@ -523,4 +618,66 @@ fn read_vec2_uniform(pass: &EffectPass, uniform: &str) -> Result<[f32; 2], Effec
         });
     }
     Ok([values[0], values[1]])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blur(sigma: f32, step: f32, direction: [f32; 2]) -> EffectPass {
+        EffectPass {
+            shader: GAUSSIAN_BLUR_SHADER_ID.to_string(),
+            uniforms: HashMap::from([
+                ("u_sigma".to_string(), UniformValue::Number(sigma)),
+                ("u_step".to_string(), UniformValue::Number(step)),
+                (
+                    "u_direction".to_string(),
+                    UniformValue::Vector(direction.to_vec()),
+                ),
+            ]),
+        }
+    }
+
+    #[test]
+    fn a_narrow_blur_runs_at_full_size() {
+        let passes = [blur(5.0, 1.0, [1.0, 0.0]), blur(7.5, 1.0, [0.0, 1.0])];
+        assert_eq!(blur_downsample(&passes), None);
+    }
+
+    #[test]
+    fn a_wide_blur_runs_on_a_smaller_copy_per_side() {
+        // A heavy background blur on a 1080x1920 canvas: sigma 56 across and 178 down, in 8 pairs.
+        let passes: Vec<EffectPass> = (0..8)
+            .flat_map(|_| {
+                [
+                    blur(56.25 / 8f32.sqrt(), 1.99, [1.0, 0.0]),
+                    blur(177.8 / 8f32.sqrt(), 6.29, [0.0, 1.0]),
+                ]
+            })
+            .collect();
+        assert_eq!(blur_downsample(&passes), Some([8, 8]));
+        // Sigma 9 across: halving twice would leave 2.25 texels, so it halves once.
+        let passes = [blur(9.0, 1.0, [1.0, 0.0]), blur(40.0, 4.0, [0.0, 1.0])];
+        assert_eq!(blur_downsample(&passes), Some([2, 8]));
+        let passes = [blur(40.0, 4.0, [0.0, 1.0])];
+        assert_eq!(blur_downsample(&passes), Some([1, 8]));
+    }
+
+    #[test]
+    fn other_passes_keep_the_full_size() {
+        assert_eq!(blur_downsample(&[blur(40.0, 4.0, [0.6, 0.8])]), None);
+        let mut other = blur(40.0, 4.0, [1.0, 0.0]);
+        other.shader = "other".to_string();
+        assert_eq!(blur_downsample(&[other]), None);
+    }
+
+    #[test]
+    fn a_pass_on_a_smaller_copy_is_measured_in_its_texels() {
+        let mut down = pack_effect_uniforms(&blur(40.0, 4.0, [0.0, 1.0]), 540, 240).unwrap();
+        scale_blur_uniforms(&mut down, [2, 8]);
+        assert_eq!([down.scalars[0], down.scalars[1]], [5.0, 1.0]);
+        let mut across = pack_effect_uniforms(&blur(9.0, 1.0, [1.0, 0.0]), 540, 240).unwrap();
+        scale_blur_uniforms(&mut across, [2, 8]);
+        assert_eq!([across.scalars[0], across.scalars[1]], [4.5, 1.0]);
+    }
 }
