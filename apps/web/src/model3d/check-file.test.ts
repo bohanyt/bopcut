@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { checkModelFile, MODEL_DAMAGED, MODEL_EXTERNAL, MODEL_NOT_GLTF2 } from "./check-file";
+import { checkModelData, checkModelFile, declaredAccessorBytes, MODEL_DAMAGED, MODEL_EXTERNAL, MODEL_NOT_GLTF2, MODEL_TOO_LARGE } from "./check-file";
 
 /** A GLB with a JSON chunk and a BIN chunk, laid out as the spec says (4-byte aligned chunks). */
 function glb({ json, bin = new Uint8Array(8), version = 2, magic = 0x46546c67 }: {
@@ -95,4 +95,28 @@ test("embedded pictures the browser cannot decode are counted, not refused: the 
 	} finally {
 		globalThis.createImageBitmap = original;
 	}
+});
+
+test("a model that declares more geometry than can be drawn is refused before it is loaded", async () => {
+	// 100 million VEC3 floats with no bytes behind them: a few hundred bytes of JSON asking for 1.2 GB.
+	const huge = { asset: { version: "2.0" }, accessors: [{ count: 100_000_000, type: "VEC3", componentType: 5126 }] };
+	expect(declaredAccessorBytes(huge)).toBe(1_200_000_000);
+	expect(await failure(file(glb({ json: huge, bin: null })))).toBe(MODEL_TOO_LARGE);
+	expect(await failure(file(JSON.stringify(huge), "model.gltf"))).toBe(MODEL_TOO_LARGE);
+	// Sparse values count too, and so do many accessors together.
+	const sparse = { asset: { version: "2.0" }, accessors: [{ count: 1, type: "MAT4", componentType: 5126, sparse: { count: 10_000_000 } }] };
+	expect(await failure(file(glb({ json: sparse, bin: null })))).toBe(MODEL_TOO_LARGE);
+	const many = { asset: { version: "2.0" }, accessors: Array.from({ length: 50 }, () => ({ count: 1_000_000, type: "VEC4", componentType: 5126 })) };
+	expect(await failure(file(glb({ json: many, bin: null })))).toBe(MODEL_TOO_LARGE);
+	// A detailed model passes: 3 million vertices with position, normal and texture coordinates, and indices.
+	const detailed = { asset: { version: "2.0" }, accessors: [
+		{ count: 3_000_000, type: "VEC3", componentType: 5126 }, { count: 3_000_000, type: "VEC3", componentType: 5126 },
+		{ count: 3_000_000, type: "VEC2", componentType: 5126 }, { count: 9_000_000, type: "SCALAR", componentType: 5125 },
+	] };
+	expect(await failure(file(glb({ json: detailed, bin: null })))).toBeNull();
+	// The same check runs on the bytes right before a model is drawn.
+	expect(() => checkModelData(glb({ json: huge, bin: null }).buffer, "model.glb")).toThrow(MODEL_TOO_LARGE);
+	expect(() => checkModelData(new TextEncoder().encode(JSON.stringify(huge)).buffer as ArrayBuffer, "model.gltf")).toThrow(MODEL_TOO_LARGE);
+	expect(() => checkModelData(glb({ json: detailed, bin: null }).buffer, "model.glb")).not.toThrow();
+	expect(() => checkModelData(new ArrayBuffer(8), "model.glb")).not.toThrow();
 });
