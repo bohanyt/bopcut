@@ -36,7 +36,7 @@ bun run agent assemble --script script.txt --plan plan.json --submit --project-i
 
 `status` returns the most recent timeline snapshot and its readiness at the time it synced. `selection` reports the last editor selection. `notes` lists the notes in the snapshot. A chosen project (`--project-id`) answers from its own snapshot, or from the last synced one when that is the same project. Reads stay inside the agent workspace: a link that leads out of it is refused. Read the preference files directly (see *Preferences*).
 
-The agent routes trust every request that reaches the server, so keep the server on `127.0.0.1` (as in *Running* above) and never expose its port to a network. `bun run dev`, `bun run start`, the local launcher and `docker-compose.yml` all listen on `127.0.0.1` only; a plain `next dev` without `-H 127.0.0.1` listens on every network interface. The server also answers only to requests addressed to `localhost`, `127.0.0.1` or `[::1]` (any other name in the `Host` header gets 403), and its API refuses calls made by another site's page. `BOPENCUT_ALLOWED_HOSTS` (comma-separated names) adds names, only for a server you deliberately reach by another name.
+The agent routes trust every request that reaches the server, so keep the server on `127.0.0.1` (as in *Running* above) and never expose its port to a network. `bun run dev`, `bun run start`, the local launcher and `docker-compose.yml` all listen on `127.0.0.1` only; a plain `next dev` without `-H 127.0.0.1` listens on every network interface. The server also answers only to requests addressed to `localhost`, `127.0.0.1` or `[::1]` (any other name in the `Host` header gets 403), and its API refuses calls made by another site's page. `BOPENCUT_ALLOWED_HOSTS` (comma-separated names) adds names, only for a server you deliberately reach by another name. Its pages also refuse to be shown inside another site's frame; `BOPENCUT_FRAME_ANCESTORS` (origins such as `https://studio.lan:8443`) allows ones you embed it in on purpose.
 
 Status and notes default to the last project that synced. Use `--project-id ID` to choose a project or filter the selection. Use `--url` or `BOPENCUT_URL` to change the server origin from `http://127.0.0.1:3000`. The command writes JSON to stdout and errors to stderr. Use `--timeout SECONDS` to change the 30-second request limit.
 
@@ -159,6 +159,7 @@ BOPENCUT_TTS="/path/to/tts-command"     # Optional, for `agent voice`
 GROQ_API_KEY=...                        # Optional, word timings for recorded takes (or BOPENCUT_GROQ_KEY_FILE)
 BOPENCUT_LIVE_SYNC=1                    # Experimental: tabs of one project show each other's changes live
 BOPENCUT_ALLOWED_HOSTS=studio.lan       # Optional: names besides localhost the server answers to
+BOPENCUT_FRAME_ANCESTORS=https://studio.lan:8443  # Optional: origins allowed to show its pages in a frame
 ```
 `BOPENCUT_DATA` is the parent of the `projects/` directory. Open and switch projects from the home page (`/`). `BOPENCUT_DATA` is read on each request; restart the server after changing `AGENT_WORKSPACE` or `AGENT_FILES_ROOT`. Keep private data outside the repository.
 

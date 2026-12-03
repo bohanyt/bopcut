@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { NextRequest } from "next/server";
-import { allowedHosts, refusedRequest } from "./origin";
+import { allowedHosts, frameHeaders, refusedRequest } from "./origin";
 import { proxy } from "@/proxy";
 
 const check = ({ host, fetchSite = null, path = "/api/agent/status", extraHosts }: { host: string | null; fetchSite?: string | null; path?: string; extraHosts?: string[] }) =>
@@ -42,5 +42,25 @@ describe("requests the server answers", () => {
 		expect(crossSite.status).toBe(403);
 		const local = proxy(new NextRequest("http://127.0.0.1:3000/api/agent/status", { headers: { host: "127.0.0.1:3000" } }));
 		expect(local.headers.get("x-middleware-next")).toBe("1");
+	});
+
+	test("pages may not be framed by other sites; API answers keep their own headers", () => {
+		const page = proxy(new NextRequest("http://127.0.0.1:3000/editor/p1", { headers: { host: "127.0.0.1:3000" } }));
+		expect(page.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
+		expect(page.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+		const api = proxy(new NextRequest("http://127.0.0.1:3000/api/storage/projects", { headers: { host: "127.0.0.1:3000" } }));
+		expect(api.headers.get("content-security-policy")).toBeNull();
+		expect(api.headers.get("x-frame-options")).toBeNull();
+	});
+
+	test("origins added on purpose may frame pages; anything else in the setting is ignored", () => {
+		expect(frameHeaders(undefined)).toEqual({ "Content-Security-Policy": "frame-ancestors 'self'", "X-Frame-Options": "SAMEORIGIN" });
+		expect(frameHeaders(" https://studio.lan:8443, http://[::1]:5173 ,,")).toEqual({
+			"Content-Security-Policy": "frame-ancestors 'self' https://studio.lan:8443 http://[::1]:5173",
+		});
+		expect(frameHeaders("*; script-src * https://ok.lan/path 'unsafe-inline' javascript:x")).toEqual({
+			"Content-Security-Policy": "frame-ancestors 'self'",
+			"X-Frame-Options": "SAMEORIGIN",
+		});
 	});
 });

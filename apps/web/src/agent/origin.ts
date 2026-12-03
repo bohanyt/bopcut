@@ -40,3 +40,20 @@ export function refusedRequest({ host, fetchSite, path, extraHosts = [] }: {
 	if ((path === "/api" || path.startsWith("/api/")) && fetchSite === "cross-site") return "Requests from other sites are refused.";
 	return null;
 }
+
+const FRAME_ORIGIN = /^https?:\/\/(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(:\d{1,5})?$/i;
+
+/**
+ * Headers that keep bopcut's pages out of other sites' frames, so a page elsewhere cannot lay the
+ * editor under its own buttons and trick a click (clickjacking). Its own pages may still frame it, and
+ * `extra` (BOPENCUT_FRAME_ANCESTORS: origins such as `https://studio.lan:8443`, comma- or
+ * space-separated) adds origins on purpose. Anything that is not a plain origin is ignored.
+ */
+export function frameHeaders(extra: string | undefined): Record<string, string> {
+	const origins = (extra ?? "").split(/[\s,]+/).filter((entry) => FRAME_ORIGIN.test(entry));
+	return {
+		"Content-Security-Policy": ["frame-ancestors 'self'", ...origins].join(" "),
+		// For browsers without frame-ancestors; it cannot name other origins, so only without extras.
+		...(origins.length === 0 && { "X-Frame-Options": "SAMEORIGIN" }),
+	};
+}
