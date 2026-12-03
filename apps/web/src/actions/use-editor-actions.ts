@@ -35,6 +35,8 @@ import { toggleSelectedKeyframeLanes } from "@/timeline/keyframe-lanes";
 import { isCompoundElement } from "@/timeline/compound";
 import { elementsBesidePlayhead } from "@/timeline/beside-playhead";
 import { toast } from "sonner";
+import { cutMarkedRangeInEditor, markRangeIn, markRangeOut } from "@/editing/cut-marked-range";
+import { useRangeMarksStore } from "@/editing/range-marks-store";
 import { nextShuttleRate, shuttleLabel } from "./shuttle";
 import { planPasteAttributes } from "@/clipboard/paste-attributes";
 import { freezeFrameAtPlayhead } from "@/timeline/freeze-frame-action";
@@ -312,6 +314,11 @@ export function useEditorActions() {
 		},
 		undefined,
 	);
+
+	useActionHandler("mark-in", () => markRangeIn(editor), undefined);
+	useActionHandler("mark-out", () => markRangeOut(editor), undefined);
+	useActionHandler("clear-range-marks", () => useRangeMarksStore.getState().clear(), undefined);
+	useActionHandler("cut-marked-range", () => void cutMarkedRangeInEditor(editor), undefined);
 
 	// Q, then the rest moves back to where the clip started: the hole closes without ripple editing,
 	// and nothing else moves. The playhead goes to the join, so playing on checks it.

@@ -99,6 +99,22 @@ export const ACTIONS = {
 		description: en["shortcuts.action.split-left-close"],
 		category: "editing",
 	},
+	"mark-in": {
+		description: en["shortcuts.action.mark-in"],
+		category: "editing",
+	},
+	"mark-out": {
+		description: en["shortcuts.action.mark-out"],
+		category: "editing",
+	},
+	"clear-range-marks": {
+		description: en["shortcuts.action.clear-range-marks"],
+		category: "editing",
+	},
+	"cut-marked-range": {
+		description: en["shortcuts.action.cut-marked-range"],
+		category: "editing",
+	},
 	"split-right": {
 		description: en["shortcuts.action.split-right"],
 		category: "editing",
@@ -256,6 +272,11 @@ const ACTION_DEFAULT_SHORTCUTS = [
 	// Q, then the rest moves back to close the hole: tidying a take without ripple editing.
 	["split-left-close", ["shift+q"]],
 	["split-right", ["e"]],
+	// In and Out marks, then cut the range out of every track, as in other editors.
+	["mark-in", ["i"]],
+	["mark-out", ["o"]],
+	["clear-range-marks", ["alt+x"]],
+	["cut-marked-range", ["shift+delete", "shift+backspace"]],
 	["delete-selected", ["backspace", "delete"]],
 	["copy-selected", ["ctrl+c"]],
 	["cut-selected", ["ctrl+x"]],

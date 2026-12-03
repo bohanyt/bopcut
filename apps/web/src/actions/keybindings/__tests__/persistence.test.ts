@@ -10,7 +10,9 @@ import {
 
 const ADDED_IN_15 = { "shift+]": "select-right-on-selected-tracks", "shift+[": "select-left-on-selected-tracks" };
 /** Keys later versions add to every saved set of shortcuts that has them free. */
-const ADDED_AFTER_15 = { "ctrl+shift+v": "paste-attributes", "shift+q": "split-left-close" };
+const ADDED_AFTER_17 = { i: "mark-in", o: "mark-out", "alt+x": "clear-range-marks", "shift+delete": "cut-marked-range", "shift+backspace": "cut-marked-range" };
+const ADDED_AFTER_16 = { "shift+q": "split-left-close", ...ADDED_AFTER_17 };
+const ADDED_AFTER_15 = { "ctrl+shift+v": "paste-attributes", ...ADDED_AFTER_16 };
 const ADDED_AFTER_14 = { ...ADDED_IN_15, ...ADDED_AFTER_15 };
 const ADDED_AFTER_11 = { "ctrl+x": "cut-selected", "]": "select-right-of-playhead", "[": "select-left-of-playhead", a: "deselect-all", ...ADDED_AFTER_14 };
 
@@ -298,7 +300,7 @@ describe("the paste-attributes key of version 16", () => {
 
 	test("Ctrl+Shift+V pastes attributes unless the user put that key on another action", () => {
 		expect(migrate({ "ctrl+v": "paste-copied" })).toEqual({ "ctrl+v": "paste-copied", ...ADDED_AFTER_15 });
-		expect(migrate({ "ctrl+shift+v": "redo" })).toEqual({ "ctrl+shift+v": "redo", "shift+q": "split-left-close" });
+		expect(migrate({ "ctrl+shift+v": "redo" })).toEqual({ "ctrl+shift+v": "redo", ...ADDED_AFTER_16 });
 	});
 });
 
@@ -310,7 +312,7 @@ describe("the close-the-gap key of version 17", () => {
 	);
 
 	test("Shift+Q splits, removes the left part and closes the gap, unless the user put that key on another action", () => {
-		expect(migrate({ q: "split-left" })).toEqual({ q: "split-left", "shift+q": "split-left-close" });
-		expect(migrate({ "shift+q": "undo" })).toEqual({ "shift+q": "undo" });
+		expect(migrate({ q: "split-left" })).toEqual({ q: "split-left", ...ADDED_AFTER_16 });
+		expect(migrate({ "shift+q": "undo" })).toEqual({ "shift+q": "undo", ...ADDED_AFTER_17 });
 	});
 });
