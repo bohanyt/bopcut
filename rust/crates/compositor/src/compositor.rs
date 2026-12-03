@@ -7,6 +7,7 @@ use wgpu::util::DeviceExt;
 
 use crate::{
     BlendMode,
+    feathered_masks::{FeatheredMask, FeatheredMasks},
     frame::{
         EffectPassDescriptor, EffectUniformValueDescriptor, FrameDescriptor, FrameItemDescriptor,
         LayerDescriptor, QuadTransformDescriptor,
@@ -27,6 +28,7 @@ pub struct RenderFrameOptions<'a, 'surface> {
 pub struct Compositor {
     textures: TextureStore,
     texture_pool: TexturePool,
+    feathered_masks: FeatheredMasks,
     effects: EffectPipeline,
     masks: MaskFeatherPipeline,
     layer_uniform_bind_group_layout: wgpu::BindGroupLayout,
@@ -270,6 +272,7 @@ impl Compositor {
         Self {
             textures: TextureStore::default(),
             texture_pool: TexturePool::default(),
+            feathered_masks: FeatheredMasks::default(),
             effects: EffectPipeline::new(context),
             masks: MaskFeatherPipeline::new(context),
             layer_uniform_bind_group_layout,
@@ -289,12 +292,19 @@ impl Compositor {
         self.textures.get(id).map(StoredTexture::texture)
     }
 
+    /// Notes that the texture stored for `id` was written again in place.
+    pub fn texture_rewritten(&mut self, id: &str) {
+        self.textures.rewritten(id);
+    }
+
     pub fn release_texture(&mut self, id: &str) {
         self.textures.remove(id);
+        self.feathered_masks.remove(id);
     }
 
     pub fn discard_temporary_textures(&mut self) {
         self.texture_pool = TexturePool::default();
+        self.feathered_masks.clear();
         self.masks.discard_temporary_textures();
         self.effects.discard_temporary_textures();
     }
@@ -307,6 +317,7 @@ impl Compositor {
         frame: &FrameDescriptor,
     ) -> Result<wgpu::Texture, CompositorError> {
         self.texture_pool.recycle_frame();
+        self.feathered_masks.destroy_retired();
         let mut encoder =
             context
                 .device()
@@ -359,6 +370,7 @@ impl Compositor {
     ) -> Result<(), CompositorError> {
         let frame = options.frame;
         self.texture_pool.recycle_frame();
+        self.feathered_masks.destroy_retired();
         let surface_texture = context.acquire_surface_texture(options.surface)?;
         let surface_view = surface_texture
             .texture
@@ -460,59 +472,54 @@ impl Compositor {
                 }
             })?;
             let mask_source_texture = mask_source.texture().clone();
-            // A mask drawn in the clip's own frame is placed on the frame with the clip's transform
-            // first; moving or turning the clip then only changes this pass, not the mask texture.
-            let placed_mask = match &mask.transform {
-                Some(transform) => {
-                    let placed = self.texture_pool.acquire(
-                        context,
-                        frame.width,
-                        frame.height,
-                        "compositor-placed-mask",
-                    )?;
-                    self.render_source_to_texture(
+            let mask_version = mask_source.version();
+            // A mask drawn in the clip's own frame is placed on the frame with the clip's transform;
+            // moving or turning the clip then only changes that pass, not the mask texture.
+            let mask_texture = match &mask.transform {
+                Some(transform) if mask.feather > 0.0 => {
+                    let kept = self.feathered_mask(
                         context,
                         encoder,
+                        &mask.texture_id,
                         &mask_source_texture,
-                        &placed,
-                        frame.width,
-                        frame.height,
+                        mask_version,
                         transform,
-                        1.0,
-                    );
-                    Some(placed)
+                        frame,
+                        mask.feather,
+                    )?;
+                    match kept {
+                        Some((feathered, placement)) => {
+                            self.place_mask(context, encoder, &feathered, frame, &placement)?
+                        }
+                        None => {
+                            let placed = self.place_mask(
+                                context,
+                                encoder,
+                                &mask_source_texture,
+                                frame,
+                                transform,
+                            )?;
+                            self.feather_on_frame(context, encoder, &placed, frame, mask.feather)?
+                        }
+                    }
                 }
-                None => None,
-            };
-            let mask_texture = if mask.feather > 0.0 {
-                let output = self.texture_pool.acquire(
-                    context,
-                    frame.width,
-                    frame.height,
-                    "masks-feather-output",
-                )?;
-                self.masks.apply_mask_feather_into(
+                Some(transform) => {
+                    self.place_mask(context, encoder, &mask_source_texture, frame, transform)?
+                }
+                None if mask.feather > 0.0 => self.feather_on_frame(
                     context,
                     encoder,
-                    ApplyMaskFeatherOptions {
-                        mask: placed_mask.as_ref().unwrap_or(&mask_source_texture),
-                        width: frame.width,
-                        height: frame.height,
-                        feather: mask.feather,
-                    },
-                    &output,
-                )?;
-                output
-            } else if let Some(placed) = placed_mask {
-                placed
-            } else {
-                self.copy_texture(
+                    &mask_source_texture,
+                    frame,
+                    mask.feather,
+                )?,
+                None => self.copy_texture(
                     context,
                     encoder,
                     &mask_source_texture,
                     frame.width,
                     frame.height,
-                )?
+                )?,
             };
             current = self.apply_mask(
                 context,
@@ -526,6 +533,171 @@ impl Compositor {
         }
 
         Ok(current)
+    }
+
+    /// Draws a mask texture onto a frame-sized texture with `transform`.
+    fn place_mask(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        mask: &wgpu::Texture,
+        frame: &FrameDescriptor,
+        transform: &QuadTransformDescriptor,
+    ) -> Result<wgpu::Texture, CompositorError> {
+        let placed = self.texture_pool.acquire(
+            context,
+            frame.width,
+            frame.height,
+            "compositor-placed-mask",
+        )?;
+        self.render_source_to_texture(
+            context,
+            encoder,
+            mask,
+            &placed,
+            frame.width,
+            frame.height,
+            transform,
+            1.0,
+        );
+        Ok(placed)
+    }
+
+    /// Feathers a frame-sized mask, for this frame only.
+    fn feather_on_frame(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        mask: &wgpu::Texture,
+        frame: &FrameDescriptor,
+        feather: f32,
+    ) -> Result<wgpu::Texture, CompositorError> {
+        let output = self.texture_pool.acquire(
+            context,
+            frame.width,
+            frame.height,
+            "masks-feather-output",
+        )?;
+        self.masks.apply_mask_feather_into(
+            context,
+            encoder,
+            ApplyMaskFeatherOptions {
+                mask,
+                width: frame.width,
+                height: frame.height,
+                feather,
+            },
+            &output,
+        )?;
+        Ok(output)
+    }
+
+    /// The clip's mask feathered in the clip's own frame, inside a transparent margin, and the
+    /// transform that places it. It is made again only when the mask texture or the feather changes.
+    ///
+    /// On the frame, the distance field finds the mask's outside just past the clip's edge, but not
+    /// past the frame's edge. Feathered in the clip's own frame, the margin stands for the frame
+    /// around the clip, so this is only used while the clip and its margin lie inside the frame;
+    /// `None` otherwise (for example a clip that fills the frame).
+    #[allow(clippy::too_many_arguments)]
+    fn feathered_mask(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        id: &str,
+        source: &wgpu::Texture,
+        version: u64,
+        transform: &QuadTransformDescriptor,
+        frame: &FrameDescriptor,
+        feather: f32,
+    ) -> Result<Option<(wgpu::Texture, QuadTransformDescriptor)>, CompositorError> {
+        let (width, height) = (source.width(), source.height());
+        let (clip_width, clip_height) = (transform.width.abs(), transform.height.abs());
+        if clip_width < 1.0 || clip_height < 1.0 {
+            return Ok(None);
+        }
+        // Texture pixels per frame pixel: the mask is drawn at the clip's size on the frame unless
+        // that was too large for a texture.
+        let texels_per_pixel = ((width as f32 / clip_width) * (height as f32 / clip_height)).sqrt();
+        let texture_feather = feather * texels_per_pixel;
+        // The distance field reads up to half the feather; one more pixel for rounding.
+        let padding = (texture_feather / 2.0).ceil() as u32 + 1;
+        let padded_width = width.saturating_add(padding.saturating_mul(2));
+        let padded_height = height.saturating_add(padding.saturating_mul(2));
+        let placement = QuadTransformDescriptor {
+            width: transform.width * padded_width as f32 / width as f32,
+            height: transform.height * padded_height as f32 / height as f32,
+            ..transform.clone()
+        };
+        if !quad_inside_frame(&placement, frame) || context.validate_dimensions(padded_width, padded_height).is_err() {
+            return Ok(None);
+        }
+
+        let feather_bits = texture_feather.to_bits();
+        if let Some(kept) = self.feathered_masks.get(id)
+            && kept.version == version
+            && kept.feather_bits == feather_bits
+            && kept.feathered.width() == padded_width
+            && kept.feathered.height() == padded_height
+        {
+            return Ok(Some((kept.feathered.clone(), placement)));
+        }
+
+        let (padded, feathered) = match self.feathered_masks.take(id) {
+            Some(kept)
+                if kept.padded.width() == padded_width && kept.padded.height() == padded_height =>
+            {
+                (kept.padded, kept.feathered)
+            }
+            kept => {
+                if let Some(kept) = kept {
+                    self.feathered_masks.retire(kept);
+                }
+                (
+                    context.create_render_texture(padded_width, padded_height, "compositor-feather-mask-input")?,
+                    context.create_render_texture(padded_width, padded_height, "compositor-feathered-mask")?,
+                )
+            }
+        };
+        self.render_source_to_texture(
+            context,
+            encoder,
+            source,
+            &padded,
+            padded_width,
+            padded_height,
+            &QuadTransformDescriptor {
+                center_x: padded_width as f32 / 2.0,
+                center_y: padded_height as f32 / 2.0,
+                width: width as f32,
+                height: height as f32,
+                rotation_degrees: 0.0,
+                flip_x: false,
+                flip_y: false,
+            },
+            1.0,
+        );
+        self.masks.apply_mask_feather_into(
+            context,
+            encoder,
+            ApplyMaskFeatherOptions {
+                mask: &padded,
+                width: padded_width,
+                height: padded_height,
+                feather: texture_feather,
+            },
+            &feathered,
+        )?;
+        self.feathered_masks.insert(
+            id.to_string(),
+            FeatheredMask {
+                version,
+                feather_bits,
+                padded,
+                feathered: feathered.clone(),
+            },
+        );
+        Ok(Some((feathered, placement)))
     }
 
     fn apply_effect_groups(
@@ -925,4 +1097,21 @@ fn map_effect_passes(passes: &[EffectPassDescriptor]) -> Vec<EffectPass> {
                 .collect(),
         })
         .collect()
+}
+
+/// Whether all four corners of `quad` lie inside the frame.
+fn quad_inside_frame(quad: &QuadTransformDescriptor, frame: &FrameDescriptor) -> bool {
+    let (sin, cos) = quad.rotation_degrees.to_radians().sin_cos();
+    let (half_width, half_height) = (quad.width.abs() / 2.0, quad.height.abs() / 2.0);
+    [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        .iter()
+        .all(|(sign_x, sign_y): &(f32, f32)| {
+            let (x, y) = (sign_x * half_width, sign_y * half_height);
+            let corner_x = quad.center_x + x * cos - y * sin;
+            let corner_y = quad.center_y + x * sin + y * cos;
+            corner_x >= 0.0
+                && corner_y >= 0.0
+                && corner_x <= frame.width as f32
+                && corner_y <= frame.height as f32
+        })
 }
