@@ -50,17 +50,17 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 	const seconds = (ticks: number) => ticks / TICKS_PER_SECOND;
 	/**
 	 * Puts a generated part on a track of `type` named `name` just above the clip's track: the track
-	 * there is reused when it is that kind, visible (and muted, for video) and free at that time,
-	 * else a new one is made there.
+	 * there is reused when it is that kind, visible, free at that time and, for video, muted (or not
+	 * muted, for a part that plays sound), else a new one is made there.
 	 */
-	const placeAbove = (tracks: SceneTracks, name: string, trackType: "video" | "graphic" | "text", element: TimelineElement) => {
+	const placeAbove = (tracks: SceneTracks, name: string, trackType: "video" | "graphic" | "text", element: TimelineElement, { sound = false } = {}) => {
 		const above = tracks.overlay[laneIndex - 1] as (TimelineTrack & { hidden?: boolean; muted?: boolean }) | undefined;
 		const from = element.startTime;
 		const to = element.startTime + element.duration;
-		const fits = !!above && above.name === name && above.type === trackType && !above.hidden && (trackType !== "video" || above.muted !== false)
+		const fits = !!above && above.name === name && above.type === trackType && !above.hidden && (trackType !== "video" || (above.muted === false) === sound)
 			&& !above.elements.some((e) => e.startTime < to && e.startTime + e.duration > from);
 		if (fits) (above!.elements as TimelineElement[]).push(element);
-		else tracks.overlay.splice(laneIndex, 0, { ...createAgentTrack(trackType, name), elements: [element] });
+		else tracks.overlay.splice(laneIndex, 0, { ...createAgentTrack(trackType, name, { muted: !sound }), elements: [element] });
 	};
 	if (type === "flash" || type === "dip") {
 		const color = op.color ?? (type === "flash" ? "#ffffff" : "#000000");
@@ -111,6 +111,11 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 		const param = (key: string, fallback: number) => (typeof previous.params?.[key] === "number" ? (previous.params[key] as number) : fallback);
 		// Its animation presets as drawn on that frame too (an out preset may have faded or moved it).
 		const shown = presetLayerAt(readPresetSettings(previous.params), lastFrame, previous.duration, canvas.height);
+		// The clip before keeps playing its own sound under the continuation, fading out over it: a video
+		// clip with its source audio on, not muted, on a track that is not muted, and not fading out itself.
+		const sound = previous.type === "video" && (previous as { isSourceAudioEnabled?: boolean }).isSourceAudioEnabled !== false
+			&& previous.params?.muted !== true && (lane as { muted?: boolean }).muted !== true
+			&& !(typeof previous.params?.fadeOut === "number" && previous.params.fadeOut > 0);
 		const ended: Record<string, number> = {
 			opacity: at("opacity", param("opacity", 1)) * shown.opacity,
 			"transform.positionX": at("transform.positionX", param("transform.positionX", 0)),
@@ -130,9 +135,15 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 			duration: Math.round(duration) as MediaTime,
 			trimStart: Math.round(previous.trimStart + playedSource) as MediaTime,
 			trimEnd: Math.max(0, Math.round(previous.trimEnd - duration * rate)) as MediaTime,
-			params: { ...previous.params, ...ended, fadeIn: 0, fadeOut: 0, [PRESET_PARAM.in]: "none", [PRESET_PARAM.out]: "none" },
+			params: {
+				...previous.params, ...ended,
+				// Its volume as it ended (keyframes stay with the clip), fading out over the whole part.
+				...(sound ? { volume: at("volume", param("volume", 0)) } : {}),
+				fadeIn: 0, fadeOut: sound ? duration / TICKS_PER_SECOND : 0,
+				[PRESET_PARAM.in]: "none", [PRESET_PARAM.out]: "none",
+			},
 			animations: undefined,
-			...(previous.type === "video" ? { isSourceAudioEnabled: false } : {}),
+			...(previous.type === "video" ? { isSourceAudioEnabled: sound } : {}),
 		} as TimelineElement;
 		const length = seconds(duration);
 		if (type === "crossfade") {
@@ -149,7 +160,7 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 		// slide-left also moves the clip itself in from the right: not over keyframes the user set.
 		if (type === "slide-left") assertNotStale({ base, now, sceneId: hit.sceneId, element: incoming, fields: ["keyframes"], scenes: ctx.list });
 		editTracks(hit.sceneId, (tracks) => {
-			placeAbove(tracks, "Transitions", trackType, tail);
+			placeAbove(tracks, "Transitions", trackType, tail, { sound });
 			if (type === "slide-left") {
 				const track = orderedTracks(tracks).find((t) => t.id === lane.id) as any;
 				const index = track.elements.findIndex((e: TimelineElement) => e.id === incoming.id);
