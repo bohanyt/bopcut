@@ -236,6 +236,9 @@ test("subtitles without a style of their own take the default text preset; a sty
 		insertCaptionChunksAsTextTrack({ editor, captions, preset });
 		const added = tracks().overlay[0].elements.map(({ params }) => [params.content, params.fontSize, params.color]);
 		expect(added).toEqual([["plain", 9, "#ffcc00"], ["styled", 4, "#00ff00"]]);
+		// The default changed elsewhere since (the agent API, the file, another tab): the next import reads it again (#1167).
+		read.mockImplementation((async () => Response.json({ preset: { name: "Other", style: { fontSize: 5, color: "#00aaaa" } } })) as never);
+		expect((await loadSubtitleFonts(captions))?.name).toBe("Other");
 	} finally {
 		read.mockRestore();
 		resetDefaultTextPreset();

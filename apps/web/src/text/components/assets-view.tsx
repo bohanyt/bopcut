@@ -13,7 +13,8 @@ export function TextView() {
 	const { t } = useI18n();
 	const editor = useEditor();
 	const defaultTextLabel = t("text.default");
-	// Read here, with its font, so a text dragged out of this panel already has it.
+	// Read here, with its font, so a text dragged out of this panel already has it (and again as a drag
+	// starts: the drop cannot wait for a read).
 	useEffect(() => {
 		void prepareDefaultTextPreset();
 	}, []);
@@ -59,6 +60,7 @@ export function TextView() {
 				}}
 				aspectRatio={1}
 				onAddToTimeline={handleAddToTimeline}
+				onDragStart={() => void prepareDefaultTextPreset()}
 				shouldShowLabel={false}
 			/>
 		</PanelView>
