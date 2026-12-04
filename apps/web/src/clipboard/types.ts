@@ -23,6 +23,8 @@ export interface ElementClipboardItem {
 	/** Position of the source track at copy time: 0 is the main track, above it is positive, audio is negative. */
 	layer: number;
 	element: CreateTimelineElement;
+	/** The copied element's id: a transition part copied with its clip leads into the clip's pasted copy. */
+	copiedId?: string;
 }
 
 export interface KeyframeClipboardCurvePatch {
