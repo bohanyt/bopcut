@@ -416,14 +416,14 @@ describe("replace with direct media", () => {
 });
 
 describe("a file named again in a later draft", () => {
-	/** The agent file API with each file's size and modification time, as the server sends them. */
+	/** The agent file API with each file's size and modification time, as the server sends them (no Content-Length). */
 	function filesWithTimes(backend: ReturnType<typeof fakeBackend>, modified: Map<string, number>) {
 		const fetchBackend = globalThis.fetch;
 		globalThis.fetch = (async (url: string, init?: RequestInit) => {
 			if (!String(url).startsWith("/api/agent/file")) return fetchBackend(url, init);
 			const path = decodeURIComponent(String(url).split("p=")[1]);
 			return new Response(new Blob(["png"], { type: "image/png" }), {
-				headers: { "Content-Length": "3", "X-File-Modified": String(modified.get(path) ?? 1_700_000_000_000) },
+				headers: { "X-File-Size": "3", "X-File-Modified": String(modified.get(path) ?? 1_700_000_000_000) },
 			});
 		}) as typeof fetch;
 		return backend;

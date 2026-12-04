@@ -93,6 +93,7 @@ describe("folder storage", () => {
 		expect(response.status).toBe(206);
 		expect(response.headers.get("content-type")).toBe("video/mp4");
 		expect(response.headers.get("content-length")).toBe(String(chunk + 4));
+		expect(response.headers.get("x-file-size")).toBe(String(contents.length));
 		expect(response.headers.get("content-range")).toBe(`bytes ${chunk - 1}-${contents.length - 1}/${contents.length}`);
 		expect(new Uint8Array(await response.arrayBuffer())).toEqual(contents.slice(chunk - 1));
 		const invalid = await streamMediaFile(file, "video/mp4", `bytes=${contents.length}-`);
@@ -110,6 +111,7 @@ describe("folder storage", () => {
 		expect(response.headers.get("content-type")).toBe("audio/mpeg");
 		expect(response.headers.get("cache-control")).toBe("no-store");
 		expect(response.headers.get("content-length")).toBe(String(contents.length));
+		expect(response.headers.get("x-file-size")).toBe(String(contents.length));
 		const reader = response.body!.getReader();
 		const sizes: number[] = [];
 		const received = new Uint8Array(contents.length);
