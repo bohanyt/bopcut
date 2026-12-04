@@ -47,11 +47,8 @@ export class ProjectList {
 	 * before a change made elsewhere; calls while that one runs share the next read. Archived IDs it
 	 * cannot read keep the ones known, so a failure does not show every archived project.
 	 */
-	refresh({ joinRunning = false }: {
-		/** Take the read running now instead (one that began as this page opened again, say). */
-		joinRunning?: boolean;
-	} = {}): Promise<void> {
-		if (!this.reading || joinRunning) return this.start(true);
+	refresh(): Promise<void> {
+		if (!this.reading) return this.start(true);
 		if (!this.again) {
 			const generation = this.generation;
 			const again: Promise<void> = this.reading.then(() => {

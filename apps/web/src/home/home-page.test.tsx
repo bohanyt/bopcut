@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
-import { act } from "react";
+import { StrictMode, act } from "react";
 import type { Root } from "react-dom/client";
 import type { Inbox } from "@/agent/inbox-types";
 import type { AccountsStatus, CookieCheck } from "@/accounts/types";
@@ -393,11 +393,11 @@ test("coming back to the page reads the project list again: a project another ta
 	await act(async () => { dom.dispatchEvent(new dom.Event("focus")); });
 	await settle();
 	expect(reads).toHaveBeenCalledTimes(2);
-	// The page opened again (back from a project, say): read again.
+	// The page opened again (back from a project, say): read again, once also where React opens it twice.
 	await act(async () => { root?.unmount(); });
 	const { createRoot } = await import("react-dom/client");
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
-	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><TooltipProvider><HomePage /></TooltipProvider></LocaleProvider>); });
+	await act(async () => { root?.render(<StrictMode><LocaleProvider initialLocale="en"><TooltipProvider><HomePage /></TooltipProvider></LocaleProvider></StrictMode>); });
 	await settle();
 	expect(reads).toHaveBeenCalledTimes(3);
 });

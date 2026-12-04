@@ -227,17 +227,6 @@ test("an archive answered after a read that missed the archived IDs counts in fu
 	expect(archivedNames()).toEqual(["a", "b"]);
 });
 
-test("a refresh that joins the running read reads no more (#1164)", async () => {
-	const { loading, release } = slowRead([meta("a", 1)], []);
-	expect(projectList.refresh({ joinRunning: true })).toBe(loading);
-	const reads = stub("loadProjectSummaries", [meta("b", 1)]);
-	reads.mockClear();
-	release();
-	await loading;
-	await Promise.resolve();
-	expect(reads).not.toHaveBeenCalled();
-});
-
 test("a refresh waiting on a read from before a reset does not read after it (#1164)", async () => {
 	const { release } = slowRead([meta("a", 1)], []);
 	const waiting = projectList.refresh();
