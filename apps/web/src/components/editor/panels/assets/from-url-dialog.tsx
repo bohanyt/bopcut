@@ -3,7 +3,7 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
 
 import { useI18n } from "@/i18n/provider";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
 import type { MediaImportSession } from "@/core/managers/media-manager";
 import { Button } from "@/components/ui/button";
@@ -47,8 +47,26 @@ export function FromUrlDialog({
 	const [audioOnly, setAudioOnly] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	// The fetch running now: Cancel, Escape or the close button stop it (the server stops yt-dlp when the
+	// request goes away) and the person keeps editing.
+	const running = useRef<AbortController | null>(null);
+	useEffect(() => () => running.current?.abort(), []);
+	/** Ends `controller`'s fetch here (it may still be running, aborted): the form takes a new one. */
+	const release = (controller: AbortController | null) => {
+		if (!controller || running.current !== controller) return;
+		running.current = null;
+		setBusy(false);
+	};
+	const close = () => {
+		const controller = running.current;
+		controller?.abort();
+		release(controller);
+		onOpenChange(false);
+	};
 
 	const submit = async () => {
+		// One fetch at a time, also for two submits before `busy` shows.
+		if (running.current) return;
 		const request = normalizeSectionRequest({ url: url.trim(), start: start.trim(), end: end.trim(), audioOnly }, Number.POSITIVE_INFINITY);
 		if (!request.ok) {
 			setError(request.error);
@@ -56,37 +74,46 @@ export function FromUrlDialog({
 		}
 		const session = editor.media.startImport();
 		if (!session) return;
+		const controller = new AbortController();
+		running.current = controller;
+		const signal = AbortSignal.any([session.signal, controller.signal]);
 		setBusy(true);
 		setError(null);
 		try {
 			const res = await fetch("/api/agent/retrieve", {
 				method: "POST",
-				signal: session.signal,
+				signal,
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ kind: "section", ...request.value }),
 			});
 			const body = (await res.json().catch(() => ({}))) as Retrieved;
 			if (!res.ok) throw new Error(body.error ?? `request failed (${res.status})`);
-			const file = await fetch(`/api/agent/file?p=${encodeURIComponent(body.path)}`, { signal: session.signal });
+			const file = await fetch(`/api/agent/file?p=${encodeURIComponent(body.path)}`, { signal });
 			if (!file.ok) throw new Error("the fetched file could not be read");
 			const blob = await file.blob();
-			const ext = body.path.split(".").pop() ?? "mp4";
-			await onFiles([new File([blob], `${body.name}.${ext}`, { type: blob.type })], session);
-			if (session.signal.aborted) return;
+			// Cancelled once the file arrived: nothing is added.
+			if (signal.aborted) return;
+			// The file is here: the Assets panel imports it with its own progress and errors, so the dialog
+			// closes now (a Cancel later could not stop that import).
+			release(controller);
 			onOpenChange(false);
 			setUrl("");
 			setStart("");
 			setEnd("");
+			const ext = body.path.split(".").pop() ?? "mp4";
+			Promise.resolve(onFiles([new File([blob], `${body.name}.${ext}`, { type: blob.type })], session))
+				.catch((importError) => console.error("Adding the fetched section failed:", importError));
 		} catch (e) {
-			if (!session.signal.aborted) setError(e instanceof Error ? e.message : String(e));
+			if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
 		} finally {
-			setBusy(false);
+			release(controller);
 		}
 	};
 
 	return (
-		<Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-			<DialogContent>
+		<Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
+			{/* A tap or click beside the dialog does not throw away a fetch: Cancel, Escape and the close button do. */}
+			<DialogContent onInteractOutside={(event) => busy && event.preventDefault()}>
 				{/* A form: Enter in any field adds the section. */}
 				<form
 					className="contents"
@@ -132,7 +159,7 @@ export function FromUrlDialog({
 					<p role="status" className="text-muted-foreground text-sm empty:hidden">{busy ? t("assets.fetchingSection") : null}</p>
 				</DialogBody>
 				<DialogFooter>
-					<Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+					<Button type="button" variant="outline" onClick={close}>
 						{t("common.cancel")}
 					</Button>
 					<Button type="submit" disabled={busy || !url.trim()}>
