@@ -18,7 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { projectList, useProjectList } from "@/project/project-list";
 import { formatProjectDuration } from "@/project/duration-label";
 import { loadEditor, preloadEditor } from "./load-editor";
-import { useProjectsStore } from "./projects-store";
+import { revealNewProject, useProjectsStore } from "./projects-store";
 import type {
 	TProjectMetadata,
 	TProjectSortKey,
@@ -313,7 +313,9 @@ function useCreateProject() {
 		try {
 			const editor = await loadEditor("projects.createFailed");
 			if (!editor) return;
-			const projectId = await editor.project.createNewProject({ name: t("projects.newProject"), mode: mode ?? undefined });
+			const name = t("projects.newProject");
+			const projectId = await editor.project.createNewProject({ name, mode: mode ?? undefined });
+			revealNewProject({ name, mode: mode ?? undefined });
 			router.push(`/editor/${projectId}`);
 		} catch (error) {
 			toast.error(t("projects.createFailed"), {
