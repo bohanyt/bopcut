@@ -106,6 +106,18 @@ describe("the cut draft op", () => {
 		expect(out.results[0].cutWarnings).toEqual([{ elementId: "B", edge: "end", at: 2, word: { text: "mid", start: 1.9, end: 2.2 } }]);
 	});
 
+	test("a retimed clip whose start a cut moved keeps its end, rounding aside (#1161)", () => {
+		// B plays at 1.5001× from 2 s and ends inside "tail"; the cut takes one frame of its start, so its source
+		// span is rounded to whole ticks.
+		const retimed = scenes();
+		retimed[0] = { ...retimed[0], tracks: { ...retimed[0].tracks, main: { ...retimed[0].tracks.main, elements: [el("A", "video", 0, 2), el("B", "video", 2, 4, { retime: { rate: 1.5001 } })] } } } as never;
+		const words = (id: string) => (id === "m-B" ? [{ text: "tail", start: 5.9, end: 6.1 }] : undefined);
+		const out = computeAgentDraft({ scenes: retimed, rootSceneId: "main", ops: [{ op: "cut", start: 1, end: 2 + 1 / 30 }] as never,
+			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
+		expect(out.results[0]).toMatchObject({ ok: true });
+		expect(out.results[0].cutWarnings).toBeUndefined();
+	});
+
 	test("a new piece is compared with the clip it was split off, not another clip of its media (#1161)", () => {
 		// A plays the file from 0 s on the main track; B plays it from 4 s on a video track above, from 3 s on.
 		const twoTracks = scenes();

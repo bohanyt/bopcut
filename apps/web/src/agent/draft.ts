@@ -109,8 +109,11 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 const INTERPOLATIONS: unknown[] = ["linear", "hold", "bezier"];
 const seconds = (ticks: number) => ticks / TICKS_PER_SECOND;
 const wordCutFields = ["start", "duration", "trimStart"] as const;
-/** A piece split off a clip keeps that clip's far edge to within the split's rounding (source seconds, about a tick). */
-const SPLIT_EDGE = 1e-5;
+/**
+ * A clip's end stays where it was to within this (source seconds) when only its start moved: a retimed
+ * clip's span is rounded to whole ticks. A start is compared exactly (its trim is in ticks).
+ */
+const END_ROUNDING = 0.5 / TICKS_PER_SECOND + 1e-9;
 
 function checkDraftStart({ start, agent_id, name }: { start?: number; agent_id?: string; name: string }): void {
 	if (start != null && !(start >= 0 && Number.isFinite(start))) throw new Error(`start must be 0 or more (${agent_id ?? name})`);
@@ -823,9 +826,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			});
 			// Only the cuts this op made or moved (#1161). An edge its clip already cut inside a word before the op
 			// is not this op's: the untouched start of a clip a cut only trimmed at its end, a clip it only moved
-			// (also into or out of a compound clip), the far end of a piece a cut split off. That is the same clip
-			// as it was, its edge exactly where it was, or for a new piece the clip it was split off, at the same
-			// source moment; inside a word of the words as they were. A clip of unknown origin reports its cuts.
+			// (also into or out of a compound clip), the far end of a piece a cut or freeze split off. That is the
+			// same clip as it was, or for a new piece's end the clip it was split off (its start is where it was
+			// split); its edge at the same source moment, inside a word of the words as they were. A clip of
+			// unknown origin reports its cuts.
 			const fresh = !warnings.length ? [] : (() => {
 				type Clip = TimelineElement & { mediaId?: unknown };
 				const elementsOf = (scene: TScene) => orderedTracks(scene.tracks).flatMap((track): TimelineElement[] => track.elements);
@@ -833,24 +837,28 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					const scene = saved.list.find(({ id }) => id === sceneId);
 					return (scene ? elementsOf(scene).find((e) => e.id === elementId) : undefined) as Clip | undefined;
 				};
-				const beforeAnywhere = (elementId: string) => saved.list.flatMap(elementsOf).find((e) => e.id === elementId) as Clip | undefined;
+				// Moved to another scene (ungrouped): found by its ID when no other scene has one like it.
+				const movedFrom = (elementId: string) => {
+					const found = saved.list.flatMap(elementsOf).filter((e) => e.id === elementId);
+					return found.length === 1 ? found[0] as Clip : undefined;
+				};
 				const wordsWere = new Map<string, SourceWord[] | undefined>();
-				const cutBefore = (clip: Clip, mediaId: string, edge: "start" | "end", at: number, tolerance: number) => {
+				const cutBefore = (clip: Clip, mediaId: string, edge: "start" | "end", at: number) => {
 					if ((clip.type !== "video" && clip.type !== "audio") || clip.mediaId !== mediaId) return false;
 					const span = playedSpan(clip);
 					const was = edge === "start" ? span.from : span.to;
-					if (Math.abs(was - at) > tolerance) return false;
+					if (Math.abs(was - at) > (edge === "start" ? 1e-9 : END_ROUNDING)) return false;
 					if (!wordsWere.has(mediaId)) wordsWere.set(mediaId, saved.words.get(mediaId) ?? wordsOf?.(mediaId));
 					const words = wordsWere.get(mediaId);
 					return !!words && wordInside(words, was) !== null;
 				};
 				return warnings.filter(({ sceneId, elementId, mediaId, edge, exact }) => {
 					if (typeof mediaId !== "string") return true;
-					const own = before(sceneId, elementId) ?? beforeAnywhere(elementId);
-					if (own) return !cutBefore(own, mediaId, edge, exact, 1e-9);
-					const from = lineage.get(`${sceneId}|${elementId}`);
+					const own = before(sceneId, elementId) ?? movedFrom(elementId);
+					if (own) return !cutBefore(own, mediaId, edge, exact);
+					const from = edge === "end" ? lineage.get(`${sceneId}|${elementId}`) : undefined;
 					const origin = from === undefined ? undefined : before(sceneId, from);
-					return !origin || !cutBefore(origin, mediaId, edge, exact, SPLIT_EDGE);
+					return !origin || !cutBefore(origin, mediaId, edge, exact);
 				});
 			})();
 			if (fresh.length) result.cutWarnings = fresh.map(({ sceneId: _scene, mediaId: _media, exact: _exact, ...warning }) => warning);
