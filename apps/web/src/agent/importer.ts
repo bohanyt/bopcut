@@ -112,10 +112,10 @@ export async function importAgentBundle({ onStatus }: { onStatus: (text: string)
  * Makes a bundle a new project: its media processed and saved, then its timeline. A bundle that fails
  * leaves no project behind. Also run by the hidden browser of an agent's `import_bundle` (#1158).
  */
-export async function createProjectFromBundle({ bundle, onStatus, onCreate }: {
+export async function createProjectFromBundle({ bundle, onStatus, projectId: id }: {
 	bundle: Bundle; onStatus: (text: string) => void;
-	/** Told the new project's ID before anything is saved; the import waits for it and stops if it throws. */
-	onCreate?: (projectId: string) => Promise<void>;
+	/** The new project's ID when the caller chose it (an agent's import, so its server can clean up); new otherwise. */
+	projectId?: string;
 }): Promise<string> {
 	const signal = EditorCore.getInstance().project.getSessionSignal();
 	// Captions, trims, durations and asset keys are checked first: a bad bundle fails before a project is created.
@@ -127,9 +127,8 @@ export async function createProjectFromBundle({ bundle, onStatus, onCreate }: {
 		checkAgentDuration(e);
 	}
 	checkBundleAssetKeys(bundle);
-	const project = buildNewProject({ name: bundle.name, mode: isProjectMode(bundle.mode) ? bundle.mode : undefined });
+	const project = buildNewProject({ name: bundle.name, mode: isProjectMode(bundle.mode) ? bundle.mode : undefined, id });
 	const projectId = project.metadata.id;
-	await onCreate?.(projectId);
 	const settings = { ...project.settings, ...bundleProjectSettings(bundle) };
 	const media = new Map<string, LoadedMedia>();
 	let storageTouched = false;

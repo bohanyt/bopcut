@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { forgetArchivedProject } from "./archive";
-import { atomicWrite, dataRoot, isRetiredProjectName, projectDir, safeId } from "./files";
+import { atomicWrite, dataRoot, isRetiredProjectName, projectDir, renameWithRetry, safeId } from "./files";
 
 /** A project's migration marker: `{migrated}` once its browser copy moved to the server, `{deleted}` once deleted. */
 export const projectMarker = (id: string) => path.join(dataRoot(), "migrated", `${safeId(id)}.json`);
@@ -20,7 +20,7 @@ export async function deleteProjectFiles(id: string): Promise<void> {
 	const trash = path.join(dataRoot(), "trash", `${id}-${Date.now()}`);
 	try {
 		await fs.mkdir(path.dirname(trash), { recursive: true });
-		await fs.rename(projectDir(id), trash);
+		await renameWithRetry(projectDir(id), trash);
 	} catch (error) {
 		// Already gone is fine.
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") {

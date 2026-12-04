@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { dataRoot, projectDir, withProjectLock } from "@/services/storage/server/files";
+import { dataRoot, projectDir, statFile, withProjectLock } from "@/services/storage/server/files";
 import { deleteProjectFiles } from "@/services/storage/server/project-delete";
+import { projectFile } from "@/services/storage/server/projects";
 import { readTextLimited } from "./export-server";
 import { launchBrowser, type RunningBrowser } from "./hidden-browser";
 import { fileInside } from "./inside";
@@ -11,20 +12,25 @@ import { fileInside } from "./inside";
  * Bundles made into projects with no editor tab open (#1158), for the MCP `import_bundle` tool and the
  * CLI's `import`. Each bundle waits under a key of its own, so bundles sent back to back never take each
  * other's place. A hidden browser opens /agent/import/<key>, which imports it as the home page's
- * **Import as a project** does (media processed in the browser, saved to the server) and reports the
- * new project's ID. One import runs at a time, on a browser profile of its own; the others wait.
+ * **Import as a project** does (media processed in the browser, saved to the server) under the project ID
+ * this server chose for it, and reports when it is done. One import runs at a time, on a browser profile
+ * of its own; the others wait.
  */
 
-/** The longest one import may take: the media of a long bundle can be gigabytes. */
+/** The longest one import may take, its wait for the imports ahead included: the media of a long bundle can be gigabytes. */
 export const IMPORT_TIMEOUT_MS = 30 * 60_000;
+/** The shortest and longest timeouts an import accepts. */
+export const MIN_IMPORT_TIMEOUT_MS = 1000;
+export const MAX_IMPORT_TIMEOUT_MS = 86_400_000;
 /** A bundle sent inline or read from a file is at most this large. */
 export const MAX_BUNDLE_BYTES = 32 * 1024 * 1024;
 
 type Report = { projectId: string; name: string } | { error: string };
 type Pending = {
-	bundle: Record<string, unknown>; stage(stage: string): void; settle(report: Report): void;
-	/** The new project's ID, reported before the page saves anything, so an import stopped halfway is deleted. */
-	creating?: string;
+	bundle: Record<string, unknown>;
+	/** The new project's ID, chosen here: the page saves under it, and an import stopped halfway deletes it. */
+	projectId: string;
+	stage(stage: string): void; settle(report: Report): void;
 	/** The page answered with its error: it deleted what it saved before it answered. */
 	failed?: boolean;
 };
@@ -34,7 +40,6 @@ const state = (store.__bopcutBundleImports ??= { pending: new Map(), tail: Promi
 
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const isProjectId = (value: unknown): value is string => typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 
 /** The bundle as an import takes it: a JSON object with a name and a list of assets, or why not. */
 export function checkBundle(bundle: unknown): Record<string, unknown> {
@@ -63,29 +68,33 @@ export async function readBundleFile(filesRoot: string, relative: string): Promi
 	return checkBundle(parsed);
 }
 
-/** Waits for the imports ahead of this one; returns the release for the next. */
-async function takeTurn(signal: AbortSignal | undefined, stage: (text: string) => void): Promise<() => void> {
+/** Waits for the imports ahead of this one, until `deadline`; returns the release for the next. */
+async function takeTurn({ signal, stage, deadline, late }: {
+	signal?: AbortSignal; stage(text: string): void; deadline: number; late(): Error;
+}): Promise<() => void> {
 	const ahead = state.tail;
 	let release!: () => void;
 	const mine = new Promise<void>((resolve) => { release = resolve; });
 	state.tail = ahead.then(() => mine);
 	state.waiting++;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let abort: (() => void) | undefined;
 	try {
 		if (state.waiting > 1) stage(`waiting for ${state.waiting - 1} import${state.waiting > 2 ? "s" : ""} ahead`);
 		await new Promise<void>((resolve, reject) => {
-			const abort = () => reject(signal?.reason ?? new Error("The import was cancelled."));
+			abort = () => reject(signal?.reason ?? new Error("The import was cancelled."));
 			if (signal?.aborted) return abort();
 			signal?.addEventListener("abort", abort, { once: true });
-			void ahead.then(() => {
-				signal?.removeEventListener("abort", abort);
-				resolve();
-			});
+			timer = setTimeout(() => reject(late()), Math.max(0, deadline - Date.now()));
+			void ahead.then(resolve);
 		});
 	} catch (error) {
 		// Out of the line: the next one goes on once the ones ahead are done.
 		void ahead.then(release);
 		throw error;
 	} finally {
+		clearTimeout(timer);
+		if (abort) signal?.removeEventListener("abort", abort);
 		state.waiting--;
 	}
 	return release;
@@ -93,7 +102,8 @@ async function takeTurn(signal: AbortSignal | undefined, stage: (text: string) =
 
 /**
  * Makes `bundle` a new project in a hidden browser and answers with its ID and name. Bundles sent while
- * one imports wait their turn. A failed import leaves no project behind (the page deletes what it saved).
+ * one imports wait their turn; `timeoutMs` counts that wait too. An import that fails or is stopped
+ * leaves no project behind: the page deletes what it saved when it fails, and this deletes the rest.
  */
 export async function importBundle({ bundle, origin, launch = launchBrowser, profileRoot = dataRoot(), timeoutMs = IMPORT_TIMEOUT_MS, signal, stage = () => {} }: {
 	bundle: Record<string, unknown>; origin: string;
@@ -103,93 +113,93 @@ export async function importBundle({ bundle, origin, launch = launchBrowser, pro
 	stage?: (text: string) => void;
 }): Promise<{ projectId: string; name: string }> {
 	checkBundle(bundle);
-	const release = await takeTurn(signal, stage);
+	const deadline = Date.now() + timeoutMs;
+	const limit = timeoutMs >= 60_000 ? `${Math.round(timeoutMs / 60_000)} min` : `${Math.round(timeoutMs / 1000)} s`;
+	const late = () => new Error(`The import took longer than ${limit} and was stopped.`);
+	const release = await takeTurn({ signal, stage, deadline, late });
 	const key = randomUUID();
+	const pending: Pending = { bundle, projectId: randomUUID(), stage, settle: () => {} };
 	let browser: RunningBrowser | undefined;
+	let stopping: Promise<void> | undefined;
+	const stop = () => (stopping ??= browser ? browser.stop().catch(() => {}) : Promise.resolve());
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let onAbort: (() => void) | undefined;
-	let pending: Pending | undefined;
-	let imported = false;
 	try {
 		const report = new Promise<Report>((resolve) => {
-			pending = { bundle, stage, settle: resolve };
+			pending.settle = resolve;
 			state.pending.set(key, pending);
 		});
-		stage("opening the hidden browser");
-		const profile = path.join(profileRoot, ".import-browser");
-		await fs.mkdir(profile, { recursive: true });
-		browser = launch(new URL(`/agent/import/${key}`, origin).href, profile);
-		const closed = browser.exited.then((exit) => ({
-			error: `The hidden browser closed before the import finished${exit && "error" in exit && exit.error ? `: ${exit.error}` : ""}. Import it from the home page's From the agent tab instead.`,
-		}));
-		const late = new Promise<Report>((resolve) => {
-			timer = setTimeout(() => resolve({ error: `The import took longer than ${Math.round(timeoutMs / 60_000)} min and was stopped. What it had saved is deleted.` }), timeoutMs);
+		const timedOut = new Promise<Report>((resolve) => {
+			timer = setTimeout(() => resolve({ error: late().message }), Math.max(0, deadline - Date.now()));
 		});
 		const cancelled = new Promise<Report>((resolve) => {
 			onAbort = () => resolve({ error: message(signal?.reason ?? "The import was cancelled.") });
 			if (signal?.aborted) onAbort();
 			else signal?.addEventListener("abort", onAbort, { once: true });
 		});
-		const result = await Promise.race([report, closed, late, cancelled]);
-		if ("error" in result) throw new Error(result.error);
-		imported = true;
-		return result;
+		const closed = (async (): Promise<Report> => {
+			stage("opening the hidden browser");
+			const profile = path.join(profileRoot, ".import-browser");
+			await fs.mkdir(profile, { recursive: true });
+			// Stopped while the profile was made: no browser starts.
+			if (stopping) return { error: "The import was stopped before its browser started." };
+			browser = launch(new URL(`/agent/import/${key}`, origin).href, profile);
+			const exit = await browser.exited;
+			return {
+				error: `The hidden browser closed before the import finished${exit && "error" in exit && exit.error ? `: ${exit.error}` : ""}. Import it from the home page's From the agent tab instead.`,
+			};
+		})().catch((error): Report => ({ error: `The hidden browser could not start: ${message(error)}` }));
+		const result = await Promise.race([report, closed, timedOut, cancelled]);
+		if ("projectId" in result) return result;
+		// What the page saved goes, once it can no longer write: no media are left without a project. A page
+		// that failed deleted its own before it answered; only what it could not delete is left.
+		state.pending.delete(key);
+		await stop();
+		const left = !pending.failed || await fs.stat(projectDir(pending.projectId)).then(() => true, (error) => error?.code !== "ENOENT");
+		if (left) {
+			try {
+				await withProjectLock(pending.projectId, () => deleteProjectFiles(pending.projectId));
+			} catch (cleanup) {
+				throw new Error(`${result.error} What it had saved could not be deleted (${message(cleanup)}); it stays in the data folder as projects/${pending.projectId}.`);
+			}
+		}
+		throw new Error(result.error);
 	} finally {
 		clearTimeout(timer);
 		if (onAbort) signal?.removeEventListener("abort", onAbort);
 		state.pending.delete(key);
-		await browser?.stop().catch(() => {});
-		// Stopped halfway (cancelled, timed out, closed): what the page saved goes, so no media are left
-		// without a project. A page that failed deleted its own first; only what it could not delete is left.
-		const half = imported ? undefined : pending?.creating;
-		const left = half && (!pending?.failed || await fs.stat(projectDir(half)).then(() => true, () => false));
-		if (half && left) {
-			await withProjectLock(half, () => deleteProjectFiles(half)).catch((error) => {
-				console.error(`Could not delete the unfinished import ${half}:`, error);
-			});
-		}
+		await stop();
 		release();
 	}
 }
 
-/** GET /api/agent/import/<key>: the bundle the hidden browser imports, while its import waits for it. */
+/** GET /api/agent/import/<key>: the bundle the hidden browser imports and the project ID it saves it under. */
 export function importedBundleResponse(key: string): Response {
 	const pending = state.pending.get(key);
 	if (!pending) return Response.json({ error: "No import waits under this key." }, { status: 404 });
-	return Response.json(pending.bundle, { headers: { "Cache-Control": "no-store" } });
+	return Response.json({ bundle: pending.bundle, projectId: pending.projectId }, { headers: { "Cache-Control": "no-store" } });
 }
 
-/**
- * POST /api/agent/import/<key> `{creating}` | `{stage}` | `{projectId, name}` | `{error}`: the new project's ID before
- * anything is saved, then the hidden browser's progress and answer.
- */
+/** POST /api/agent/import/<key> `{stage}` | `{projectId}` | `{error}`: the hidden browser's progress and answer. */
 export async function importReportResponse(req: Request, key: string): Promise<Response> {
 	const pending = state.pending.get(key);
 	if (!pending) return Response.json({ error: "No import waits under this key." }, { status: 404 });
 	const text = await readTextLimited(req, 64 * 1024);
 	let body: unknown = null;
 	try { body = text === null ? null : JSON.parse(text); } catch { /* answered below */ }
-	if (isObject(body) && body.creating !== undefined) {
-		// Only a project that does not exist yet: an import stopped halfway deletes it.
-		const fresh = isProjectId(body.creating) && !pending.creating
-			&& await fs.stat(projectDir(body.creating)).then(() => false, (error) => error?.code === "ENOENT");
-		if (!fresh) {
-			pending.settle({ error: "The hidden browser reported a project that is not a new one." });
-			return Response.json({ error: "Send the ID of a new project, once." }, { status: 400 });
-		}
-		pending.creating = body.creating as string;
-	} else if (isObject(body) && typeof body.stage === "string") pending.stage(body.stage.slice(0, 200));
+	if (isObject(body) && typeof body.stage === "string") pending.stage(body.stage.slice(0, 200));
 	else if (isObject(body) && body.projectId !== undefined) {
-		// An answer the import cannot use ends it: waiting would only run into the timeout.
-		if (!isProjectId(body.projectId) || (pending.creating !== undefined && body.projectId !== pending.creating)) {
-			pending.settle({ error: "The hidden browser answered without a valid project ID." });
-			return Response.json({ error: "Send a valid projectId." }, { status: 400 });
+		// Done only as the project this import chose, once its timeline is saved. An answer the import cannot
+		// use ends it: waiting would only run into the timeout.
+		if (body.projectId !== pending.projectId || !(await statFile(projectFile(pending.projectId)))) {
+			pending.settle({ error: "The hidden browser reported the import done, but its project was not saved." });
+			return Response.json({ error: "Send the projectId of this import once its project is saved." }, { status: 400 });
 		}
-		pending.settle({ projectId: body.projectId, name: typeof body.name === "string" ? body.name : String(pending.bundle.name) });
+		pending.settle({ projectId: pending.projectId, name: String(pending.bundle.name) });
 	} else if (isObject(body) && typeof body.error === "string") {
 		pending.failed = true;
 		pending.settle({ error: body.error.slice(0, 2000) || "The import failed." });
-	} else return Response.json({ error: "Send {creating}, {stage}, {projectId, name} or {error}." }, { status: 400 });
+	} else return Response.json({ error: "Send {stage}, {projectId} or {error}." }, { status: 400 });
 	return Response.json({ ok: true });
 }
 
@@ -208,8 +218,8 @@ export async function importRequestResponse(req: Request, { filesRoot, launch, p
 		return Response.json({ error: "Send {bundle} (the bundle itself) or {path} (a bundle file under AGENT_FILES_ROOT)." }, { status: 400 });
 	}
 	const { timeoutMs } = body;
-	if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || (timeoutMs as number) < 1000 || (timeoutMs as number) > 86_400_000)) {
-		return Response.json({ error: "Pass timeoutMs from 1000 to 86400000." }, { status: 400 });
+	if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || (timeoutMs as number) < MIN_IMPORT_TIMEOUT_MS || (timeoutMs as number) > MAX_IMPORT_TIMEOUT_MS)) {
+		return Response.json({ error: `Pass timeoutMs from ${MIN_IMPORT_TIMEOUT_MS} to ${MAX_IMPORT_TIMEOUT_MS}.` }, { status: 400 });
 	}
 	try {
 		const bundle = body.path !== undefined

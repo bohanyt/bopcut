@@ -74,6 +74,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	const seconds = Number(values.timeout ?? (command === "import" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" ? 120 : command === "draft-check" && values.pictures === true ? 55 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
+	if (command === "import" && seconds < 1) throw new Error("Set --timeout to at least 1 second for an import.");
 	const projectId = values["project-id"];
 	if (projectId !== undefined && !/^[a-zA-Z0-9_-]{1,128}$/.test(projectId)) throw new Error("Pass a valid project ID to --project-id.");
 	const timeoutMs = Math.round(seconds * 1000);

@@ -36,6 +36,8 @@ type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
 	controller: AbortController; finished: Promise<void>;
+	/** cancel_job asked to stop it: a job that still fails or stops is cancelled; one that finished anyway is done. */
+	cancelRequested?: boolean;
 };
 export type JobAnswer = { value: Record<string, unknown>; isError?: boolean; pictures?: string[] };
 
@@ -63,6 +65,10 @@ function track(kind: Kind, projectId: string | null, controller: AbortController
 		if (job.status === "failed") job.error = String(result.error ?? "No requested frame could be rendered.");
 	}, (error) => {
 		if (job.status !== "running") return;
+		if (job.cancelRequested) {
+			job.status = "cancelled";
+			return;
+		}
 		job.status = "failed";
 		job.error = error instanceof Error ? error.message : String(error);
 	}).finally(() => {
@@ -229,7 +235,8 @@ export async function jobStatus(args: Args, context: JobContext): Promise<JobAns
 export async function cancelJob(args: Args, context: JobContext): Promise<JobAnswer> {
 	const job = findJob(args);
 	if (job.status === "running") {
-		job.status = "cancelled";
+		// The job's own end decides its status: an import whose project is already made ends done.
+		job.cancelRequested = true;
 		job.controller.abort(new Error("Cancelled by the MCP client."));
 		await job.finished;
 	}

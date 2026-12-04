@@ -7,11 +7,11 @@ import { buildDefaultScene, getProjectDurationFromScenes } from "@/timeline/scen
 import { generateUUID } from "@/utils/id";
 import { getBrowserTranslator } from "@/i18n/browser";
 
-export function buildNewProject({ name, mode }: { name: string; mode?: ProjectMode }): TProject {
+export function buildNewProject({ name, mode, id }: { name: string; mode?: ProjectMode; id?: string }): TProject {
 	const mainScene = buildDefaultScene({ name: getBrowserTranslator()("timeline.mainSceneName"), isMain: true });
 	return {
 		metadata: {
-			id: generateUUID(),
+			id: id ?? generateUUID(),
 			name,
 			...(mode && { mode }),
 			duration: getProjectDurationFromScenes({ scenes: [mainScene] }),

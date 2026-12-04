@@ -153,6 +153,8 @@ test("import reads the bundle file and sends it, waiting up to 30 minutes by def
 		await writeFile(file, JSON.stringify({ name: "Part 2", width: 1080, height: 1920, assets: [], main: [], audio: [], overlay: [] }));
 		expect(parseArgs(["import", "--file", file])).toMatchObject({ command: "import", bundle: { name: "Part 2" }, timeoutMs: 1_800_000 });
 		expect(parseArgs(["import", "--file", file, "--timeout", "60"])).toMatchObject({ timeoutMs: 60_000 });
+		// The server takes 1 s at least.
+		expect(() => parseArgs(["import", "--file", file, "--timeout", "0.5"])).toThrow("at least 1 second");
 		await writeFile(file, "{");
 		expect(() => parseArgs(["import", "--file", file])).toThrow("Could not read the bundle");
 	} finally {
