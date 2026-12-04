@@ -24,7 +24,7 @@ export class ProjectList {
 	private reading: Promise<void> | null = null;
 	/** The read a `refresh` starts once the one running now is done. */
 	private again: Promise<void> | null = null;
-	/** Reads started so far, and the number of the latest started one that kept what it read. */
+	/** Reads started so far, and the number of the latest started one that kept the archived IDs it read. */
 	private readsStarted = 0;
 	private newestKept = 0;
 	/**
@@ -47,8 +47,11 @@ export class ProjectList {
 	 * before a change made elsewhere; calls while that one runs share the next read. Archived IDs it
 	 * cannot read keep the ones known, so a failure does not show every archived project.
 	 */
-	refresh(): Promise<void> {
-		if (!this.reading) return this.start(true);
+	refresh({ joinRunning = false }: {
+		/** Take the read running now instead (one that began as this page opened again, say). */
+		joinRunning?: boolean;
+	} = {}): Promise<void> {
+		if (!this.reading || joinRunning) return this.start(true);
 		if (!this.again) {
 			const generation = this.generation;
 			const again: Promise<void> = this.reading.then(() => {
@@ -91,7 +94,8 @@ export class ProjectList {
 			this.projects = projects;
 			this.archivedIds = archived ? new Set(archived) : this.archivedAnsweredDuringRead ?? (keepArchived ? this.archivedIds : new Set());
 			this.error = null;
-			this.newestKept = Math.max(this.newestKept, number);
+			// Only a read that has the archived IDs is newer than an archive's answer.
+			if (archived) this.newestKept = Math.max(this.newestKept, number);
 			for (const change of changes) change();
 		} catch (error) {
 			if (generation !== this.generation) return;

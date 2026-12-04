@@ -213,6 +213,31 @@ test("an archive answered after a newer read changes only its own projects (#116
 	expect(archivedNames()).toEqual(["a", "b"]);
 });
 
+test("an archive answered after a read that missed the archived IDs counts in full (#1164)", async () => {
+	await load([]);
+	let answer = () => {};
+	const late = new Promise<void>((resolve) => { answer = resolve; });
+	// Another tab archived "b"; this tab's archive of "a" answers with both.
+	stub("setProjectsArchived", []).mockImplementation(async () => { await late; return ["a", "b"]; });
+	const archiving = projectList.setArchived({ ids: ["a"], archived: true });
+	stub("loadArchivedProjectIds", new Error("Storage failed (500)"));
+	await projectList.refresh();
+	answer();
+	expect(await archiving).toBe(true);
+	expect(archivedNames()).toEqual(["a", "b"]);
+});
+
+test("a refresh that joins the running read reads no more (#1164)", async () => {
+	const { loading, release } = slowRead([meta("a", 1)], []);
+	expect(projectList.refresh({ joinRunning: true })).toBe(loading);
+	const reads = stub("loadProjectSummaries", [meta("b", 1)]);
+	reads.mockClear();
+	release();
+	await loading;
+	await Promise.resolve();
+	expect(reads).not.toHaveBeenCalled();
+});
+
 test("a refresh waiting on a read from before a reset does not read after it (#1164)", async () => {
 	const { release } = slowRead([meta("a", 1)], []);
 	const waiting = projectList.refresh();

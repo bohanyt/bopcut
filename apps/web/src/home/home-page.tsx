@@ -80,8 +80,10 @@ export function HomePage() {
 	// hidden or the window blurred) arms one read; coming back (shown or focused, which a tab switch fires
 	// both of) takes it. Never on a timer.
 	useEffect(() => {
-		void (projectList.isListed() ? projectList.refresh() : projectList.load());
-		let away = document.visibilityState !== "visible";
+		// A read running now began as this page opened (React runs this twice in development).
+		void (projectList.isListed() ? projectList.refresh({ joinRunning: true }) : projectList.load());
+		// Opened in a window that is not focused: focusing it is a return too.
+		let away = document.visibilityState !== "visible" || !document.hasFocus();
 		const leave = () => { away = true; };
 		const back = () => {
 			if (!away || document.visibilityState !== "visible") return;
