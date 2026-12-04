@@ -1,6 +1,6 @@
 // Export several projects as one video: each part through `agent export` (the editor's render queue),
 // then joined with ffmpeg without encoding again, with the loudness of each part, a check for black
-// frames at the seams, and YouTube chapters from the projects' names.
+// frames at the seams, and YouTube chapters from the projects' names and their chapter notes.
 //
 // bun apps/web/scripts/series.ts --projects ID1,ID2,... [--name NAME] [--quality Q] [--size N] [--bitrate MBPS] [--loudness LUFS]
 //   [--fps N] [--url http://127.0.0.1:3000] [--timeout SECONDS]
@@ -11,7 +11,7 @@ import { parseArgs } from "node:util";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 import { commandFromSetting } from "../src/retrieval/server";
-import { chapterLines, concatList, loudnessSpread, parseBlackSpans, parseIntegratedLoudness, partStarts, type SeriesPart } from "../src/agent/series";
+import { chapterLines, concatList, loudnessSpread, noteChapters, parseBlackSpans, parseIntegratedLoudness, partStarts, type SeriesPart } from "../src/agent/series";
 
 const PROJECT_ID = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -59,17 +59,23 @@ async function main() {
 	const workspace = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(webDir, "..", "..", "workspace"));
 	const origin = new URL(options.url ?? process.env.BOPENCUT_URL ?? "http://127.0.0.1:3000").origin;
 	const parts: (SeriesPart & { loudness?: number | null })[] = [];
+	const noteWarnings: string[] = [];
 	for (const [index, projectId] of options.projects.entries()) {
-		const project = await fetch(`${origin}/api/storage/projects/${projectId}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { metadata?: { name?: string } } | null;
+		const project = await fetch(`${origin}/api/storage/projects/${projectId}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) as
+			({ metadata?: { name?: string } } & Parameters<typeof noteChapters>[0]) | null;
 		if (!project) throw new Error(`Project ${projectId} was not found at ${origin}.`);
 		const name = project.metadata?.name?.trim() || projectId;
 		console.error(`part ${index + 1}/${options.projects.length}: ${name}`);
 		const exported = await run([process.execPath, path.join(import.meta.dir, "agent.ts"), "export", "--project-id", projectId,
 			"--name", `${options.name} part ${index + 1}`, "--url", origin, ...options.forward], { stdout: false });
 		process.stderr.write(exported.err);
-		const result = JSON.parse(exported.out.trim().split(/\r?\n/).pop() || "null") as { status?: string; file?: string; duration?: number; error?: string } | null;
+		const result = JSON.parse(exported.out.trim().split(/\r?\n/).pop() || "null") as { status?: string; file?: string; duration?: number; sceneId?: string; error?: string } | null;
 		if (exported.code !== 0 || result?.status !== "done" || !result.file) throw new Error(`Part ${index + 1} (${name}) did not export: ${result?.error ?? exported.err.trim().split(/\r?\n/).pop() ?? "unknown error"}`);
-		parts.push({ projectId, name, file: path.join(workspace, result.file), duration: result.duration ?? 0 });
+		// Chapter notes as they are now, from the scene the export rendered.
+		const rendered = await fetch(`${origin}/api/storage/projects/${projectId}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) as Parameters<typeof noteChapters>[0] | null;
+		const notes = noteChapters(rendered ?? project, result.sceneId);
+		if (!notes) noteWarnings.push(`The chapter notes of ${name} could not be read: its project did not answer with the scene the export rendered`);
+		parts.push({ projectId, name, file: path.join(workspace, result.file), duration: result.duration ?? 0, chapters: notes ?? [] });
 	}
 	const ffmpeg = commandFromSetting(process.env.BOPENCUT_FFMPEG, "ffmpeg");
 	const exports = path.join(workspace, "exports");
@@ -85,9 +91,11 @@ async function main() {
 		await fs.rm(list, { force: true });
 	}
 	const starts = partStarts(parts);
-	const chapters = chapterLines(parts);
+	const lines = chapterLines(parts);
+	const chapters = { text: lines.text, warnings: [...noteWarnings, ...lines.warnings] };
 	if (joined.code !== 0) {
-		console.log(JSON.stringify({ status: "parts-only", error: `The parts were exported but not joined: ${joined.err.trim()}`, parts: parts.map((part, i) => ({ ...part, start: starts[i] })), chapters: chapters.text }));
+		console.log(JSON.stringify({ status: "parts-only", error: `The parts were exported but not joined: ${joined.err.trim()}`, parts: parts.map((part, i) => ({ ...part, start: starts[i] })), chapters: chapters.text,
+			...(chapters.warnings.length && { chapterWarnings: chapters.warnings }) }));
 		process.exitCode = 1;
 		return;
 	}
@@ -105,7 +113,8 @@ async function main() {
 	const duration = parts.reduce((sum, part) => sum + part.duration, 0);
 	console.log(JSON.stringify({
 		status: "done", file: `exports/${file}`, duration: Math.round(duration * 1000) / 1000,
-		parts: parts.map((part, i) => ({ projectId: part.projectId, name: part.name, file: path.relative(workspace, part.file).replace(/\\/g, "/"), start: Math.round(starts[i] * 1000) / 1000, duration: part.duration, loudness: part.loudness ?? null })),
+		parts: parts.map((part, i) => ({ projectId: part.projectId, name: part.name, file: path.relative(workspace, part.file).replace(/\\/g, "/"), start: Math.round(starts[i] * 1000) / 1000, duration: part.duration, loudness: part.loudness ?? null,
+			...(part.chapters?.length && { chapters: part.chapters.map(({ at, title }) => ({ at: Math.round(at * 1000) / 1000, title })) }) })),
 		loudnessSpread: loudnessSpread(parts.map((part) => part.loudness ?? null)),
 		seams, chapters: chapters.text, ...(chapters.warnings.length && { chapterWarnings: chapters.warnings }),
 	}));
