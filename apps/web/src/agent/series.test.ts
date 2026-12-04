@@ -45,6 +45,14 @@ describe("a series of projects as one video", () => {
 		const end = chapterLines([{ name: "A", duration: 10.244, chapters: [{ at: 307 * 1001 / 30000, title: "End" }] }, { name: "B", duration: 30 }, { name: "C", duration: 30 }]);
 		expect(end.text).toBe(["0:00 A", "0:10 B", "0:40 C"].join("\n"));
 		expect(end.warnings[0]).toBe("The chapter note End at 0:10 is past the end of A");
+		// A note just before the end still counts; one at frame 989 of 29.97 fps is 0:32, not the next part's 0:33.
+		const near = chapterLines([
+			{ name: "A", duration: 33.2, chapters: [{ at: 10.499, title: "Late" }, { at: 989 * 1001 / 30000, title: "Frame 989" }] },
+			{ name: "B", duration: 30, chapters: [{ at: 0, title: "B opens" }] },
+		]);
+		expect(near.text).toBe(["0:00 A", "0:10 Late", "0:32 Frame 989", "0:33 B opens"].join("\n"));
+		expect(chapterLines([{ name: "A", duration: 10.5, chapters: [{ at: 10.499, title: "Last" }] }, { name: "B", duration: 30 }, { name: "C", duration: 30 }]).text)
+			.toContain("0:10 Last");
 		// YouTube needs three chapters.
 		expect(chapterLines([{ name: "A", duration: 30 }, { name: "B", duration: 30 }]).warnings).toEqual(["YouTube shows chapters only when there are at least 3; there are 2"]);
 	});
@@ -68,6 +76,8 @@ describe("a series of projects as one video", () => {
 		expect(noteChapters({ ...project, navigation: { currentSceneId: "inside" } } as never)).toHaveLength(2);
 		// The scene the export answered it rendered comes first.
 		expect(noteChapters(project as never, "other")).toEqual([{ at: 10, title: "Other scene" }]);
+		// Not in this copy of the project: no notes from another scene.
+		expect(noteChapters(project as never, "gone")).toBeNull();
 		// A note without a usable time is left out, as the editor drops it.
 		expect(noteChapters({ scenes: [{ id: "main", isMain: true, bookmarks: [{ time: null, note: "Chapter: Lost" }, { time: -1, note: "Chapter: Before" }] }] } as never)).toEqual([]);
 		expect(noteChapters({})).toEqual([]);

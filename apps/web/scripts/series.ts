@@ -59,6 +59,7 @@ async function main() {
 	const workspace = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(webDir, "..", "..", "workspace"));
 	const origin = new URL(options.url ?? process.env.BOPENCUT_URL ?? "http://127.0.0.1:3000").origin;
 	const parts: (SeriesPart & { loudness?: number | null })[] = [];
+	const noteWarnings: string[] = [];
 	for (const [index, projectId] of options.projects.entries()) {
 		const project = await fetch(`${origin}/api/storage/projects/${projectId}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) as
 			({ metadata?: { name?: string } } & Parameters<typeof noteChapters>[0]) | null;
@@ -72,7 +73,9 @@ async function main() {
 		if (exported.code !== 0 || result?.status !== "done" || !result.file) throw new Error(`Part ${index + 1} (${name}) did not export: ${result?.error ?? exported.err.trim().split(/\r?\n/).pop() ?? "unknown error"}`);
 		// Chapter notes as they are now, from the scene the export rendered.
 		const rendered = await fetch(`${origin}/api/storage/projects/${projectId}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) as Parameters<typeof noteChapters>[0] | null;
-		parts.push({ projectId, name, file: path.join(workspace, result.file), duration: result.duration ?? 0, chapters: noteChapters(rendered ?? project, result.sceneId) });
+		const notes = noteChapters(rendered ?? project, result.sceneId);
+		if (!notes) noteWarnings.push(`The chapter notes of ${name} could not be read: its project did not answer with the scene the export rendered`);
+		parts.push({ projectId, name, file: path.join(workspace, result.file), duration: result.duration ?? 0, chapters: notes ?? [] });
 	}
 	const ffmpeg = commandFromSetting(process.env.BOPENCUT_FFMPEG, "ffmpeg");
 	const exports = path.join(workspace, "exports");
@@ -88,9 +91,11 @@ async function main() {
 		await fs.rm(list, { force: true });
 	}
 	const starts = partStarts(parts);
-	const chapters = chapterLines(parts);
+	const lines = chapterLines(parts);
+	const chapters = { text: lines.text, warnings: [...noteWarnings, ...lines.warnings] };
 	if (joined.code !== 0) {
-		console.log(JSON.stringify({ status: "parts-only", error: `The parts were exported but not joined: ${joined.err.trim()}`, parts: parts.map((part, i) => ({ ...part, start: starts[i] })), chapters: chapters.text }));
+		console.log(JSON.stringify({ status: "parts-only", error: `The parts were exported but not joined: ${joined.err.trim()}`, parts: parts.map((part, i) => ({ ...part, start: starts[i] })), chapters: chapters.text,
+			...(chapters.warnings.length && { chapterWarnings: chapters.warnings }) }));
 		process.exitCode = 1;
 		return;
 	}
