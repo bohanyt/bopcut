@@ -1121,6 +1121,129 @@ describe("drafts belong to the project session they were queued in", () => {
 		}
 	});
 
+	test("a result posted on a retry keeps its draft from applying through a read that started before", async () => {
+		const editor = setup();
+		const store = new Map<string, string>();
+		const previousStorage = (globalThis as any).localStorage;
+		(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+		const backend = fakeBackend();
+		const realFetch = globalThis.fetch;
+		const unscoped = textDraft("first", { rev: "unscoped" });
+		let down = true;
+		const held = gate();
+		const holding = gate();
+		let qReads = 0;
+		globalThis.fetch = (async (url: string, init?: unknown) => {
+			if (String(url) === "/api/agent/applied" && down) return new Response("{}", { status: 503 });
+			if (String(url) !== "/api/agent/draft") return realFetch(url as never, init as never);
+			if (editor.project.getActive().metadata.id === "q" && ++qReads === 1) {
+				// Read while the result was not posted yet (draft.json still had it); answered after it was.
+				holding.open();
+				await held.promise;
+				return new Response(JSON.stringify(unscoped));
+			}
+			return new Response(JSON.stringify(backend.state.results.length ? null : unscoped));
+		}) as typeof fetch;
+		const ready = () => {
+			(editor.project as any).isLoading = false;
+			(editor.media as any).loadedProjectId = editor.project.getActive().metadata.id;
+			(editor.media as any).isLoading = false;
+		};
+		try {
+			ready();
+			await pollDraft();
+			otherProject(editor);
+			ready();
+			const late = pollDraft();
+			await holding.promise;
+			down = false;
+			await pollDraft(); // posts the result again: it lands
+			expect(backend.state.results.map((r) => [r.rev, r.projectId])).toEqual([["unscoped", "p"]]);
+			held.open();
+			await late;
+		} finally {
+			held.open();
+			globalThis.fetch = realFetch;
+			backend.restore();
+			(globalThis as any).localStorage = previousStorage;
+		}
+		expect(backend.state.results.map((r) => [r.rev, r.projectId])).toEqual([["unscoped", "p"]]);
+		expect(elements(editor).map((e) => e.agentId).filter(Boolean)).toEqual([]);
+	});
+
+	test("each unposted result is posted again on its own: one the server keeps refusing does not hold up the others", async () => {
+		const editor = setup();
+		const store = new Map<string, string>();
+		const previousStorage = (globalThis as any).localStorage;
+		(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+		const backend = fakeBackend();
+		const realFetch = globalThis.fetch;
+		const drafts: Record<string, unknown> = { p: textDraft("a", { rev: "a", projectId: "p" }), q: textDraft("b", { rev: "b", projectId: "q" }) };
+		let refusingA = true;
+		let bTries = 0;
+		globalThis.fetch = (async (url: string, init?: { body?: string }) => {
+			if (String(url) === "/api/agent/draft") return new Response(JSON.stringify(drafts[editor.project.getActive().metadata.id]));
+			if (String(url) === "/api/agent/applied") {
+				const { rev } = JSON.parse(init?.body ?? "{}");
+				if ((rev === "a" && refusingA) || (rev === "b" && ++bTries === 1)) return new Response("{}", { status: 503 });
+			}
+			return realFetch(url as never, init as never);
+		}) as typeof fetch;
+		const ready = () => {
+			(editor.project as any).isLoading = false;
+			(editor.media as any).loadedProjectId = editor.project.getActive().metadata.id;
+			(editor.media as any).isLoading = false;
+		};
+		try {
+			ready();
+			await pollDraft();
+			otherProject(editor);
+			ready();
+			await pollDraft();
+			await pollDraft(); // "a" is refused again, "b" lands
+			expect(backend.state.results.map((r) => r.rev)).toEqual(["b"]);
+			refusingA = false;
+			await pollDraft();
+			expect(backend.state.results.map((r) => r.rev)).toEqual(["b", "a"]);
+		} finally {
+			globalThis.fetch = realFetch;
+			backend.restore();
+			(globalThis as any).localStorage = previousStorage;
+		}
+	});
+
+	test("words put back during one load do not reach a later load, also not through another project's word update", async () => {
+		const editor = setup();
+		const projectP = editor.project.getActive();
+		const scenesP = editor.scenes.getScenes();
+		// A project switch empties the media: each load's own storage read decides the words.
+		editor.media.setAssets({ assets: [] });
+		const reads = [gate(), gate(), gate()];
+		const finishes = [gate(), gate(), gate()];
+		let loads = 0;
+		const load = spyOn(storageService, "loadAllMediaAssets").mockImplementation(async () => {
+			const i = loads++;
+			reads[i].open();
+			await finishes[i].promise;
+			return [asset("m-old", { words: [{ text: `stored-${i}`, start: 0, end: 1 }] })];
+		});
+		restore = () => load.mockRestore();
+		const first = editor.media.loadProjectMedia({ projectId: "p" });
+		await reads[0].promise;
+		editor.media.storedMediaWords({ projectId: "p", id: "m-old", words: [{ text: "put back", start: 0, end: 1 }] });
+		otherProject(editor);
+		const second = editor.media.loadProjectMedia({ projectId: "q" });
+		await reads[1].promise;
+		// A project made by duplicating "p" has the same media ids.
+		editor.media.setMediaWords({ id: "m-old", words: [{ text: "from q", start: 0, end: 1 }] });
+		editor.project.setActiveProject({ project: projectP });
+		editor.scenes.setScenes({ scenes: scenesP, activeSceneId: "main" });
+		const third = editor.media.loadProjectMedia({ projectId: "p" });
+		await reads[2].promise;
+		for (const finish of finishes) finish.open();
+		await Promise.all([first, second, third]);
+		expect(editor.media.getAssets().find(({ id }) => id === "m-old")?.words?.map(({ text }) => text)).toEqual(["stored-2"]);
+	});
 	test("a result the server could not store (an error status) is posted again before the next draft is read", async () => {
 		const editor = setup();
 		const store = new Map<string, string>();

@@ -111,8 +111,9 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	const appliedAt = new Date().toISOString();
 	const finish = async (result: Record<string, unknown>) => {
 		const answer = { rev, label: draft.label, appliedAt, projectId, sceneId: scene.id, appliedOn: "server", ...result };
-		await consumeAppliedDraft(workspace, rev);
+		// Stored before the draft is moved aside, so a reader never sees the draft gone without its result.
 		await recordDraftResult(workspace, answer);
+		await consumeAppliedDraft(workspace, rev);
 		return answer;
 	};
 	const notApplied = (error: string, extra: Record<string, unknown> = {}) => finish({

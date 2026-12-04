@@ -192,11 +192,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "applied") {
 		const result = await jsonBody(req);
 		if (!isObject(result)) return Response.json({ error: "Invalid result" }, { status: 400 });
-		// A draft is applied once: move it aside so a project opened later does not apply it again.
-		await consumeAppliedDraft(WORKSPACE, result.rev);
 		// A result that arrives late (posted again after a server restart, or from a project closed while its
 		// draft finished) does not replace the one of a later draft; it is kept under its rev.
 		await recordDraftResult(WORKSPACE, result);
+		// A draft is applied once: move it aside so a project opened later does not apply it again. Only once
+		// its result is stored, so a reader never sees the draft gone without its result.
+		await consumeAppliedDraft(WORKSPACE, result.rev);
 		return Response.json({ ok: true });
 	}
 	if (slug[0] === "music") {

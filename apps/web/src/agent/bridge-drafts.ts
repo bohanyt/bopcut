@@ -33,10 +33,11 @@ import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, mediaWords,
 /** Draft results that did not reach the server (it was restarting, or failed to store them): posted again by later polls. */
 const unpostedDrafts: Record<string, unknown>[] = [];
 
-/** Posts a result; false when it should be posted again (no server, or a server error). */
+/** Posts a result; false when it should be posted again (no server, a server error, or no answer in time). */
 async function postDraftResult(body: Record<string, unknown>): Promise<boolean> {
 	return fetch("/api/agent/applied", {
 		method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+		signal: AbortSignal.timeout(REQUEST_WAIT_MS),
 	}).then((response) => response.status < 500, () => false);
 }
 
@@ -48,8 +49,8 @@ const applyingIn = new Set<number>();
 /**
  * Revs this tab applied or is applying, in any project session. draft.json keeps a draft until its result
  * is posted, so a draft without a projectId that is still finishing in a closed project, or whose result
- * waits to be posted, must not apply again in the next one. A finished rev stays claimed until the reads
- * of draft.json that started before it finished are done: they may still hold it.
+ * waits to be posted, must not apply again in the next one. A rev whose result is posted stays claimed
+ * until the reads of draft.json that started before that are done: they may still hold it.
  */
 const claimed = new Set<string>();
 const finished = new Set<string>();
@@ -70,13 +71,22 @@ export async function pollDraft() {
 	const editor = EditorCore.getInstance();
 	if (applyingIn.has(editor.project.getSession()) || flushing) return;
 	if (unpostedDrafts.length) {
-		// Results are posted again first, but a server that keeps refusing one does not stop new drafts:
-		// the server orders results by when their drafts were queued, and an unposted rev is not applied again.
+		// Each result is posted again first, but one the server keeps refusing holds up neither the others
+		// nor new drafts: the server orders results by when their drafts were queued, and an unposted rev is
+		// not applied again.
 		flushing = true;
 		try {
-			while (unpostedDrafts.length && (await postDraftResult(unpostedDrafts[0]))) unpostedDrafts.shift();
+			for (const body of [...unpostedDrafts]) {
+				if (!(await postDraftResult(body))) continue;
+				unpostedDrafts.splice(unpostedDrafts.indexOf(body), 1);
+				if (typeof body.rev === "string") {
+					claimed.add(body.rev);
+					finished.add(body.rev);
+				}
+			}
 		} finally {
 			flushing = false;
+			releaseFinished();
 		}
 	}
 	const project = editor.project.getActiveOrNull();
@@ -110,7 +120,7 @@ async function claimDraft(projectId: string): Promise<{ draft: Draft; session: D
 	const rootSceneId = agentRootScene()?.id ?? null;
 	let draft: Draft | null = null;
 	try {
-		draft = await (await fetch("/api/agent/draft", { cache: "no-store" })).json();
+		draft = await (await fetch("/api/agent/draft", { cache: "no-store", signal: AbortSignal.timeout(REQUEST_WAIT_MS) })).json();
 	} catch {
 		return null;
 	}
