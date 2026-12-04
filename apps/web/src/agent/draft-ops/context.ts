@@ -4,7 +4,7 @@
 import type { FrameRate } from "opencut-wasm";
 import type { SourceWord } from "@/media/words";
 import type { Bookmark, SceneTracks, TScene } from "@/timeline";
-import type { DraftOp, DraftTrackRef, Touched } from "../draft";
+import type { DraftOp, DraftTrackRef, Piece, Touched } from "../draft";
 import type { AgentElement, LoadedMedia } from "../elements";
 import type { ElementHit } from "../scene-graph";
 import type { ElementRecord } from "../stale";
@@ -28,6 +28,8 @@ export type DraftContext = {
 	readonly keep: boolean;
 	/** Elements the draft changed, for the selection and the checks after each op. */
 	readonly touched: Touched[];
+	/** Clips an op cut beyond `touched`, and where a new piece was split off: for its cut warnings only. */
+	readonly pieces: Piece[];
 	/** Run once the draft is complete (result addresses against the final scenes). */
 	readonly finish: (() => void)[];
 	/** Words set by `words` ops of this draft. */

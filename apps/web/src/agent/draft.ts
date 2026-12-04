@@ -102,13 +102,15 @@ export { TRANSITION_TYPES, type TransitionType };
 /** `atomic: true`: if any op fails, the draft changes nothing. */
 export type Draft = { schema: string; rev: string; label?: string; projectId?: string; atomic?: boolean; basedOn?: string; onConflict?: ConflictPolicy; ops: DraftOp[] };
 export type Touched = { sceneId: string; elementId: string };
+/** A clip a cut or freeze left with a new cut (`from`: the clip of the same scene it was split off), for its cut warnings. */
+export type Piece = Touched & { from?: string };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const INTERPOLATIONS: unknown[] = ["linear", "hold", "bezier"];
 const seconds = (ticks: number) => ticks / TICKS_PER_SECOND;
 const wordCutFields = ["start", "duration", "trimStart"] as const;
-/** Two clip edges under this far apart in source seconds (about a tick) are the same cut. */
-const SAME_EDGE = 1e-5;
+/** A piece split off a clip keeps that clip's far edge to within the split's rounding (source seconds, about a tick). */
+const SPLIT_EDGE = 1e-5;
 
 function checkDraftStart({ start, agent_id, name }: { start?: number; agent_id?: string; name: string }): void {
 	if (start != null && !(start >= 0 && Number.isFinite(start))) throw new Error(`start must be 0 or more (${agent_id ?? name})`);
@@ -304,6 +306,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	const now = base ? fieldsMapOf(scenes) : undefined;
 	const results: any[] = [...initial];
 	const touched: Touched[] = [];
+	const pieces: Piece[] = [];
 	const finish: (() => void)[] = [];
 	const sceneOf = (sceneId: string) => {
 		const scene = list.find((s) => s.id === sceneId);
@@ -432,7 +435,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	let operation: { keep: boolean; hit?: ElementHit; fixedStartId?: string; release?: { id: string; fields: ReadonlySet<string> } };
 	// What the op handlers in draft-ops read and change.
 	const ctx: DraftContext = {
-		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, touched, finish, draftWords,
+		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, touched, pieces, finish, draftWords,
 		get list() { return list; },
 		set list(next) { list = next; },
 		get keep() { return operation.keep; },
@@ -781,7 +784,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		if (results[i]) continue;
 		const result: any = { op: op?.op };
 		if (op && "match" in op && op.match !== undefined) result.match = op.match;
-		const saved = { list, touched: touched.length, finish: finish.length, words: new Map(draftWords) };
+		const saved = { list, touched: touched.length, pieces: pieces.length, finish: finish.length, words: new Map(draftWords) };
 		operation = { keep: (op?.onConflict ?? onConflict) === "keep" };
 		try {
 			run(op, result);
@@ -806,7 +809,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			}
 			result.ok = true;
 			// Cuts this op left inside a spoken word (video and audio clips whose media has words).
-			const warnings = touched.slice(saved.touched).flatMap(({ sceneId, elementId }) => {
+			const lineage = new Map(pieces.slice(saved.pieces).map(({ sceneId, elementId, from }) => [`${sceneId}|${elementId}`, from]));
+			const cutRefs = [...touched.slice(saved.touched), ...pieces.slice(saved.pieces)]
+				.filter(({ sceneId, elementId }, index, all) => all.findIndex((ref) => ref.sceneId === sceneId && ref.elementId === elementId) === index);
+			const warnings = cutRefs.flatMap(({ sceneId, elementId }) => {
 				const element = elementIn(sceneId, elementId) as (TimelineElement & { mediaId?: unknown }) | undefined;
 				if (!element || (element.type !== "video" && element.type !== "audio")) return [];
 				const fromAsset = op?.op === "add" || op?.op === "replace" ? mediaFor(op.element as AgentElement)?.words : undefined;
@@ -815,29 +821,36 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				const span = playedSpan(element);
 				return cutWarnings(element, words).map((warning) => ({ elementId, ...warning, sceneId, mediaId: element.mediaId, exact: warning.edge === "start" ? span.from : span.to }));
 			});
-			// Only the cuts this op made or moved (#1161). An edge the clip already cut inside a word before the
-			// op is not this op's: the untouched start of a clip a cut only trimmed at its end, or a clip it only
-			// moved. That is the same clip as it was, or for a new piece (the rest of a split) a clip of the same
-			// media this op changed, cut at the same source moment inside a word of the words as they were.
+			// Only the cuts this op made or moved (#1161). An edge its clip already cut inside a word before the op
+			// is not this op's: the untouched start of a clip a cut only trimmed at its end, a clip it only moved
+			// (also into or out of a compound clip), the far end of a piece a cut split off. That is the same clip
+			// as it was, its edge exactly where it was, or for a new piece the clip it was split off, at the same
+			// source moment; inside a word of the words as they were. A clip of unknown origin reports its cuts.
 			const fresh = !warnings.length ? [] : (() => {
+				type Clip = TimelineElement & { mediaId?: unknown };
+				const elementsOf = (scene: TScene) => orderedTracks(scene.tracks).flatMap((track): TimelineElement[] => track.elements);
 				const before = (sceneId: string, elementId: string) => {
 					const scene = saved.list.find(({ id }) => id === sceneId);
-					return scene ? orderedTracks(scene.tracks).flatMap((track): TimelineElement[] => track.elements).find((e) => e.id === elementId) as (TimelineElement & { mediaId?: unknown }) | undefined : undefined;
+					return (scene ? elementsOf(scene).find((e) => e.id === elementId) : undefined) as Clip | undefined;
 				};
-				const changed = touched.slice(saved.touched).flatMap(({ sceneId, elementId }) => before(sceneId, elementId) ?? []);
+				const beforeAnywhere = (elementId: string) => saved.list.flatMap(elementsOf).find((e) => e.id === elementId) as Clip | undefined;
 				const wordsWere = new Map<string, SourceWord[] | undefined>();
-				const cutBefore = (clip: TimelineElement & { mediaId?: unknown }, mediaId: string, edge: "start" | "end", at: number) => {
+				const cutBefore = (clip: Clip, mediaId: string, edge: "start" | "end", at: number, tolerance: number) => {
 					if ((clip.type !== "video" && clip.type !== "audio") || clip.mediaId !== mediaId) return false;
 					const span = playedSpan(clip);
 					const was = edge === "start" ? span.from : span.to;
-					if (Math.abs(was - at) >= SAME_EDGE) return false;
+					if (Math.abs(was - at) > tolerance) return false;
 					if (!wordsWere.has(mediaId)) wordsWere.set(mediaId, saved.words.get(mediaId) ?? wordsOf?.(mediaId));
 					const words = wordsWere.get(mediaId);
 					return !!words && wordInside(words, was) !== null;
 				};
 				return warnings.filter(({ sceneId, elementId, mediaId, edge, exact }) => {
-					const own = before(sceneId, elementId);
-					return typeof mediaId !== "string" || !(own ? [own] : changed).some((clip) => cutBefore(clip, mediaId, edge, exact));
+					if (typeof mediaId !== "string") return true;
+					const own = before(sceneId, elementId) ?? beforeAnywhere(elementId);
+					if (own) return !cutBefore(own, mediaId, edge, exact, 1e-9);
+					const from = lineage.get(`${sceneId}|${elementId}`);
+					const origin = from === undefined ? undefined : before(sceneId, from);
+					return !origin || !cutBefore(origin, mediaId, edge, exact, SPLIT_EDGE);
 				});
 			})();
 			if (fresh.length) result.cutWarnings = fresh.map(({ sceneId: _scene, mediaId: _media, exact: _exact, ...warning }) => warning);
@@ -847,6 +860,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			// An op that fails changes nothing; the rest of the draft still applies.
 			list = saved.list;
 			touched.length = saved.touched;
+			pieces.length = saved.pieces;
 			finish.length = saved.finish;
 			for (const key of Object.keys(result)) if (key !== "op" && key !== "match" && key !== "id" && key !== "agentId" && key !== "kept") delete result[key];
 			if (op?.op === "add") result.name = op.element?.name;
