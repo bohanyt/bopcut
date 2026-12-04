@@ -257,7 +257,8 @@ async function startServer(server) {
 	const healthy = (async () => {
 		for (let attempt = 0; attempt < 100 && !running.process.exitCode && !interrupted; attempt++) {
 			try {
-				const response = await fetch(`http://${host}:${port}/projects`, { redirect: "manual", signal: AbortSignal.timeout(500) });
+				// The home page: it lists the projects (`/projects` only redirects there).
+				const response = await fetch(`http://${host}:${port}/`, { redirect: "manual", signal: AbortSignal.timeout(500) });
 				await response.body?.cancel();
 				if (response.ok) return true;
 			} catch { /* Wait for the server to start listening. */ }
@@ -343,7 +344,7 @@ async function main() {
 		} else {
 			await pruneBuilds(state, next, current);
 		}
-		console.log(`Open http://${host}:${port}/projects`);
+		console.log(`Open http://${host}:${port}/`);
 		return await running.done;
 	} finally {
 		await release();
