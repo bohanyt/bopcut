@@ -2,7 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { importBundle, importedBundleResponse, importReportResponse, importRequestResponse, readBundleFile } from "./bundle-import-server";
+import { createHash } from "node:crypto";
+import { MAX_BUNDLE_BYTES, importBundle, importedBundleResponse, importReportResponse, importRequestResponse, inlineBundle, readBundleFile } from "./bundle-import-server";
 import type { RunningBrowser } from "./hidden-browser";
 
 let root: string;
@@ -202,21 +203,31 @@ test("a bundle file is read from under AGENT_FILES_ROOT and checked", async () =
 	await fs.writeFile(path.join(root, "bundle", "part-2.json"), JSON.stringify(bundle("Part 2")));
 	await fs.writeFile(path.join(root, "bundle", "broken.json"), "{");
 	await fs.writeFile(path.join(root, "bundle", "no-assets.json"), JSON.stringify({ name: "x" }));
-	expect(await readBundleFile(root, "bundle/part-2.json")).toMatchObject({ name: "Part 2" });
+	expect(await readBundleFile(root, "bundle/part-2.json")).toMatchObject({ bundle: { name: "Part 2" }, file: await fs.realpath(path.join(root, "bundle", "part-2.json")) });
 	await expect(readBundleFile(root, "../outside.json")).rejects.toThrow("No bundle file");
 	await expect(readBundleFile(root, path.join(root, "bundle", "part-2.json"))).rejects.toThrow("relative to AGENT_FILES_ROOT");
 	await expect(readBundleFile(root, "bundle/broken.json")).rejects.toThrow("not valid JSON");
 	await expect(readBundleFile(root, "bundle/no-assets.json")).rejects.toThrow("needs assets");
+	// A bundle sent as it is has the same size limit as a file.
+	expect(() => inlineBundle({ ...bundle("x"), name: "x".repeat(MAX_BUNDLE_BYTES) })).toThrow("larger than 32 MB");
 });
 
 test("the CLI's import takes the bundle or its path and answers with the project", async () => {
 	const { pages, launch } = browsers();
 	const request = (body: unknown) => importRequestResponse(new Request(`${origin}/api/agent/cli/import`, { method: "POST", body: JSON.stringify(body) }),
-		{ filesRoot: root, launch, profileRoot: root });
+		{ filesRoot: root, workspace: root, launch, profileRoot: root });
 	expect(await (await request({ path: "bundle/part-2.json" })).json()).toEqual({ projectId: pages[0].projectId, name: "Part 2" });
+	expect(await exists(path.join(root, "bundle-imported.json"))).toBe(false);
 	expect(await (await request({ bundle: bundle("Inline") })).json()).toEqual({ projectId: pages[1].projectId, name: "Inline" });
 	expect((await request({})).status).toBe(400);
 	expect((await request({ bundle: bundle("x"), path: "bundle/part-2.json" })).status).toBe(400);
 	expect((await request({ bundle: bundle("x"), timeoutMs: 500 })).status).toBe(400);
 	expect(await (await request({ bundle: { name: "x" } })).json()).toEqual({ error: "The bundle needs assets: a list, empty when it has no media." });
+	// The workspace's bundle/bundle.json, once imported, leaves the home page as after its button: that version.
+	const inbox = JSON.stringify(bundle("Inbox"));
+	await fs.writeFile(path.join(root, "bundle", "bundle.json"), inbox);
+	const { projectId } = await (await request({ path: "bundle/bundle.json" })).json();
+	expect(projectId).toBe(pages[2].projectId);
+	expect(JSON.parse(await fs.readFile(path.join(root, "bundle-imported.json"), "utf8")))
+		.toMatchObject({ rev: createHash("sha256").update(inbox).digest("hex"), projectId });
 });

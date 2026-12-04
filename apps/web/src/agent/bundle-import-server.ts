@@ -6,6 +6,7 @@ import { deleteProjectFiles } from "@/services/storage/server/project-delete";
 import { projectFile } from "@/services/storage/server/projects";
 import { readTextLimited } from "./export-server";
 import { launchBrowser, type RunningBrowser } from "./hidden-browser";
+import { recordInboxImport, revOf } from "./inbox";
 import { fileInside } from "./inside";
 
 /**
@@ -53,20 +54,49 @@ export function checkBundle(bundle: unknown): Record<string, unknown> {
 	return bundle;
 }
 
-/** A bundle file under the files root (a path relative to it), read and checked. */
-export async function readBundleFile(filesRoot: string, relative: string): Promise<Record<string, unknown>> {
+/** A bundle file under the files root (a path relative to it), read and checked, with where it is and its version. */
+export async function readBundleFile(filesRoot: string, relative: string): Promise<{ bundle: Record<string, unknown>; file: string; rev: string }> {
 	if (!relative.trim() || path.isAbsolute(relative)) throw new Error("Pass path relative to AGENT_FILES_ROOT, for example bundle/part-2.json.");
 	const file = await fileInside(filesRoot, ...relative.split(/[\\/]/)).catch(() => null);
 	if (!file) throw new Error(`No bundle file at ${relative} under AGENT_FILES_ROOT.`);
 	const { size } = await fs.stat(file);
 	if (size > MAX_BUNDLE_BYTES) throw new Error(`${relative} is larger than ${MAX_BUNDLE_BYTES / 1024 / 1024} MB.`);
+	const bytes = await fs.readFile(file);
 	let parsed: unknown;
 	try {
-		parsed = JSON.parse(await fs.readFile(file, "utf8"));
+		parsed = JSON.parse(bytes.toString("utf8"));
 	} catch (error) {
 		throw new Error(`${relative} is not valid JSON: ${message(error)}`);
 	}
-	return checkBundle(parsed);
+	return { bundle: checkBundle(parsed), file, rev: revOf(bytes) };
+}
+
+/** A bundle sent as it is (not a file), checked and at most MAX_BUNDLE_BYTES as JSON. */
+export function inlineBundle(value: unknown): Record<string, unknown> {
+	const bundle = checkBundle(value);
+	if (Buffer.byteLength(JSON.stringify(bundle)) > MAX_BUNDLE_BYTES) throw new Error(`The bundle is larger than ${MAX_BUNDLE_BYTES / 1024 / 1024} MB.`);
+	return bundle;
+}
+
+/** The bundle an agent asked for: sent as it is, or a file under the files root (then with where it is and its version). */
+export type BundleSource = { bundle: Record<string, unknown>; file?: string; rev?: string };
+export async function requestedBundle({ bundle, path: relative, filesRoot }: { bundle?: unknown; path?: unknown; filesRoot: string }): Promise<BundleSource> {
+	if ((bundle === undefined) === (relative === undefined)) throw new Error("Pass bundle (the bundle itself) or path (a bundle file under AGENT_FILES_ROOT).");
+	return relative !== undefined ? readBundleFile(filesRoot, typeof relative === "string" ? relative : "") : { bundle: inlineBundle(bundle) };
+}
+
+/**
+ * Imports a requested bundle. When it is the workspace's bundle/bundle.json, that version leaves the home
+ * page's From the agent tab once it is a project.
+ */
+export async function importRequested({ source, workspace, ...options }: { source: BundleSource; workspace: string }
+	& Omit<Parameters<typeof importBundle>[0], "bundle">): Promise<{ projectId: string; name: string }> {
+	const result = await importBundle({ ...options, bundle: source.bundle });
+	if (source.file && source.rev) {
+		await recordInboxImport(workspace, { file: source.file, rev: source.rev }, result.projectId)
+			.catch((error) => console.error("Could not record the bundle import", error));
+	}
+	return result;
 }
 
 /** Waits for the imports ahead of this one, until `deadline`; returns the release for the next. */
@@ -231,8 +261,8 @@ export async function importReportResponse(req: Request, key: string): Promise<R
  * POST /api/agent/cli/import `{bundle}` or `{path}` (relative to AGENT_FILES_ROOT), with `timeoutMs`:
  * answers `{projectId, name}` once the bundle is a project.
  */
-export async function importRequestResponse(req: Request, { filesRoot, launch, profileRoot }: {
-	filesRoot: string; launch?: (url: string, profile: string) => RunningBrowser; profileRoot?: string;
+export async function importRequestResponse(req: Request, { filesRoot, workspace, launch, profileRoot }: {
+	filesRoot: string; workspace: string; launch?: (url: string, profile: string) => RunningBrowser; profileRoot?: string;
 }): Promise<Response> {
 	const text = await readTextLimited(req, MAX_BUNDLE_BYTES + 64 * 1024);
 	if (text === null) return Response.json({ error: `The bundle is larger than ${MAX_BUNDLE_BYTES / 1024 / 1024} MB.` }, { status: 413 });
@@ -246,10 +276,9 @@ export async function importRequestResponse(req: Request, { filesRoot, launch, p
 		return Response.json({ error: `Pass timeoutMs from ${MIN_IMPORT_TIMEOUT_MS} to ${MAX_IMPORT_TIMEOUT_MS}.` }, { status: 400 });
 	}
 	try {
-		const bundle = body.path !== undefined
-			? await readBundleFile(filesRoot, typeof body.path === "string" ? body.path : "")
-			: checkBundle(body.bundle);
-		const result = await importBundle({ bundle, origin: new URL(req.url).origin, launch, profileRoot, timeoutMs: timeoutMs as number | undefined, signal: req.signal });
+		const source = await requestedBundle({ bundle: body.bundle, path: body.path, filesRoot });
+		const result = await importRequested({ source, workspace, origin: new URL(req.url).origin, launch, profileRoot,
+			timeoutMs: timeoutMs as number | undefined, signal: req.signal });
 		return Response.json(result);
 	} catch (error) {
 		return Response.json({ error: message(error) }, { status: req.signal.aborted ? 499 : 422 });

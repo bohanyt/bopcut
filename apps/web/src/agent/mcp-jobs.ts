@@ -9,7 +9,7 @@ import { renderFailed, runRender } from "./render-client";
 import { parseFrameInput } from "./render-input";
 import { waitingForRender } from "./render-timeout";
 import { MAX_VOICE_TEXT, voiceCommand, voiceName } from "./voice";
-import { checkBundle, importBundle, readBundleFile } from "./bundle-import-server";
+import { importRequested, requestedBundle } from "./bundle-import-server";
 
 /**
  * Exports, frames, voices and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
@@ -207,14 +207,11 @@ export async function makeVoice(args: Args, context: JobContext): Promise<JobAns
  * Imports run one at a time; each bundle waits under its own key, so several can be sent back to back.
  */
 export async function importBundleJob(args: Args, context: JobContext): Promise<JobAnswer> {
-	if ((args.bundle === undefined) === (args.path === undefined)) throw new Error("Pass bundle (the bundle itself) or path (a bundle file under AGENT_FILES_ROOT).");
-	const bundle = args.path !== undefined
-		? await readBundleFile(context.filesRoot, typeof args.path === "string" ? args.path : "")
-		: checkBundle(args.bundle);
+	const source = await requestedBundle({ bundle: args.bundle, path: args.path, filesRoot: context.filesRoot });
 	const controller = new AbortController();
 	const job = track("import", null, controller, "waiting to import", async (running) => {
-		const result = await importBundle({ bundle, origin: context.origin, launch: context.launch, signal: controller.signal,
-			stage: (stage) => { running.stage = stage; } });
+		const result = await importRequested({ source, workspace: context.workspace, origin: context.origin, launch: context.launch,
+			signal: controller.signal, stage: (stage) => { running.stage = stage; } });
 		running.projectId = result.projectId;
 		return result;
 	});

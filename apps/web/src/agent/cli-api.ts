@@ -42,7 +42,7 @@ export async function handleCli(req: Request, action: string, workspace: string)
 	}
 	// A bundle made a project with no editor tab open (#1158): answers once it is one.
 	if (action === "import" && req.method === "POST") {
-		return importRequestResponse(req, { filesRoot: path.resolve(process.env.AGENT_FILES_ROOT ?? workspace) });
+		return importRequestResponse(req, { filesRoot: path.resolve(process.env.AGENT_FILES_ROOT ?? workspace), workspace });
 	}
 	if (action === "presence" && req.method === "GET") {
 		if (!requested) return json({ error: "Pass a projectId." }, 400);
