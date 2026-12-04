@@ -14,6 +14,7 @@ import { registerDefaultEffects } from "@/effects";
 import { registerDefaultMasks } from "@/masks";
 import { registerTranscriptionDiagnostics } from "@/transcription/diagnostics";
 import { VoiceOver } from "@/recording/voice-over";
+import { projectList } from "@/project/project-list";
 
 export class EditorCore {
 	private static instance: EditorCore | null = null;
@@ -96,5 +97,7 @@ export class EditorCore {
 		// A pending (or retrying) save of the old instance must not fire after the reset.
 		EditorCore.instance?.save.stop();
 		EditorCore.instance = null;
+		// The project list outlives an editor (the home page shows it without one); a reset starts it unread too.
+		projectList.reset();
 	}
 }

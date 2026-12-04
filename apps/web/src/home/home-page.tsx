@@ -4,10 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import type { Inbox } from "@/agent/inbox-types";
 import { ChangelogNotification } from "@/changelog/components/changelog-notification";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useEditor } from "@/editor/use-editor";
 import { LanguageSwitch } from "@/i18n/language-switch";
 import { useI18n } from "@/i18n/provider";
-import { MigrationDialog } from "@/project/components/migration-dialog";
+import { projectList } from "@/project/project-list";
 import { AccountsTab } from "./accounts-tab";
 import { AgentTab } from "./agent-tab";
 import { NewProjectButton, ProjectsSearchBar, ProjectsTab, ProjectsViewModes } from "./projects-tab";
@@ -60,7 +59,6 @@ function useInbox() {
 /** The first page: the person's projects, and what an agent made for them. */
 export function HomePage() {
 	const { t } = useI18n();
-	const editor = useEditor();
 	const [tab, setTab] = useState<HomeTab>("projects");
 	const { inbox, failed, refresh } = useInbox();
 
@@ -75,10 +73,11 @@ export function HomePage() {
 				if (status && status.ready === false) setTab((current) => (current === "projects" ? "setup" : current));
 			}, () => {});
 	}, []);
-	// Both tabs show projects: the agent's drafts are named after theirs.
+	// Both tabs show projects: the agent's drafts are named after theirs. Read once: the editor keeps
+	// the list current, also while the person is in a project.
 	useEffect(() => {
-		if (!editor.project.getIsInitialized()) void editor.project.loadAllProjects();
-	}, [editor.project]);
+		if (!projectList.isListed()) void projectList.load();
+	}, []);
 
 	const select = (value: string) => {
 		const next = tabFromSearch(`tab=${value}`);
@@ -93,7 +92,6 @@ export function HomePage() {
 
 	return (
 		<div className="bg-background min-h-screen">
-			<MigrationDialog />
 			<ChangelogNotification />
 			<Tabs value={tab} onValueChange={select}>
 				<header className="sticky top-0 z-20 px-4 sm:px-8 bg-background flex flex-col gap-2">

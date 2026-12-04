@@ -5,6 +5,7 @@ import type { ProjectNavigation } from "@/services/storage/types";
 import { ZoomController } from "@/timeline/controllers/zoom-controller";
 import { buildElementFromMedia } from "@/timeline/element-utils";
 import { roundMediaTime } from "@/wasm";
+import { projectList } from "@/project/project-list";
 import { toast } from "sonner";
 import { isValidElement } from "react";
 
@@ -855,7 +856,7 @@ describe("navigation and thumbnails", () => {
 			await until(() => saving.mock.calls.length > 0);
 			expect(releaseModels).toHaveBeenCalledTimes(2);
 			expect(saving).toHaveBeenCalledWith({ id: "left", thumbnail: expect.any(Blob) });
-			await until(() => editor.project.getSavedProjects().find((entry) => entry.id === "left")?.thumbnail === "/api/storage/projects/left/thumbnail?v=exit");
+			await until(() => projectList.getProjects().find((entry) => entry.id === "left")?.thumbnail === "/api/storage/projects/left/thumbnail?v=exit");
 		} finally {
 			rendering.open();
 			releaseModels.mockRestore();
@@ -908,8 +909,8 @@ describe("navigation and thumbnails", () => {
 			editor.project.closeProject();
 			const refreshed = "/api/storage/projects/4k/thumbnail?v=exit";
 			uploading.resolve(refreshed);
-			await until(() => editor.project.getSavedProjects()[0]?.thumbnail === refreshed);
-			expect(editor.project.getSavedProjects()[0]?.duration).toBe(duration);
+			await until(() => projectList.getProjects()[0]?.thumbnail === refreshed);
+			expect(projectList.getProjects()[0]?.duration).toBe(duration);
 		} finally {
 			rendering.open();
 			uploading.resolve("/api/storage/projects/4k/thumbnail");
@@ -948,17 +949,6 @@ describe("media manifest cache", () => {
 			globalThis.fetch = realFetch;
 		}
 	});
-});
-
-test("a project list that cannot be read reports why, until a later read works", async () => {
-	const editor = EditorCore.getInstance();
-	stub({ ensureMigrations: async () => {}, loadAllProjectsMetadata: async () => { throw new Error("The editor's server does not answer"); } });
-	await editor.project.loadAllProjects();
-	expect(editor.project.getIsInitialized()).toBe(true);
-	expect(editor.project.getProjectListError()).toBe("The editor's server does not answer");
-	stub({ loadAllProjectsMetadata: async () => [] });
-	await editor.project.loadAllProjects();
-	expect(editor.project.getProjectListError()).toBeNull();
 });
 
 test("two quick duplicates of one project get different numbers", async () => {

@@ -7,8 +7,6 @@ import type {
 	ProjectMode,
 	TProject,
 	TProjectMetadata,
-	TProjectSortKey,
-	TProjectSortOption,
 	TProjectSettings,
 	TTimelineViewState,
 } from "@/project/types";
@@ -35,6 +33,7 @@ import type { TScene } from "@/timeline/types";
 import { frameRateToFloat, getRaisedProjectFpsForImportedMedia } from "@/fps/utils";
 import type { MediaAsset } from "@/media/types";
 import { mediaIdsInScenes } from "./media-manager";
+import { projectList } from "@/project/project-list";
 
 /** How long a thumbnail drawn after Exit may take before it is given up. */
 const THUMBNAIL_AFTER_CLOSE_MS = 30_000;
@@ -52,11 +51,7 @@ export class ProjectManager {
 	private active: TProject | null = null;
 	/** Identifies the explicit frame-rate edit currently applied by history. */
 	private fpsEditRevision: symbol | undefined;
-	private savedProjects: TProjectMetadata[] = [];
-	/** Projects hidden from the list. Kept apart from their metadata, which their saves write. */
-	private archivedIds: ReadonlySet<string> = new Set();
 	private isLoading = true;
-	private projectListError: string | null = null;
 	/**
 	 * Changes whenever another project is opened, created or closed (not when the open project's
 	 * settings change), so async work can tell it still runs in the project session it started in.
@@ -72,7 +67,6 @@ export class ProjectManager {
 	private deleted = new Set<string>();
 	/** Renames of stored projects still being written: a load of that project waits for them. */
 	private renames = new Map<string, Promise<unknown>>();
-	private isInitialized = false;
 	private openingLoads = 0;
 	private invalidProjectIds = new Set<string>();
 	private storageMigrationPromise: Promise<void> | null = null;
@@ -203,7 +197,7 @@ export class ProjectManager {
 	private async openProject({ id, discardConflict }: { id: string; discardConflict?: () => boolean }): Promise<void> {
 		const take = this.editor.voiceOver.finishForNavigation();
 		if (take) await take;
-		if (!this.isInitialized) {
+		if (!projectList.isListed()) {
 			this.isLoading = true;
 			this.notify();
 		}
@@ -487,45 +481,6 @@ export class ProjectManager {
 		return this.exportState;
 	}
 
-	async loadAllProjects(): Promise<void> {
-		if (!this.isInitialized) {
-			this.isLoading = true;
-			this.notify();
-		}
-
-		try {
-			await this.ensureStorageMigrations();
-			try {
-				const [metadata, archived] = await Promise.all([
-					storageService.loadAllProjectsMetadata(),
-					// Without the list every project shows: nothing is hidden by mistake.
-					storageService.loadArchivedProjectIds().catch((error) => {
-						console.error("Failed to load archived projects:", error);
-						return [];
-					}),
-				]);
-				this.savedProjects = metadata;
-				this.archivedIds = new Set(archived);
-				this.projectListError = null;
-				this.notify();
-			} catch (error) {
-				console.error("Failed to load projects:", error);
-				// Shown instead of the empty library: the projects are still on disk.
-				this.projectListError = error instanceof Error ? error.message : String(error);
-			} finally {
-				// A project still loading its media keeps the loading state (its load ends it).
-				if (this.installing === null) this.isLoading = false;
-				this.isInitialized = true;
-				this.notify();
-			}
-		} catch (error) {
-			console.error("Failed to run migrations:", error);
-			if (this.installing === null) this.isLoading = false;
-			this.isInitialized = true;
-			this.notify();
-		}
-	}
-
 	async deleteProjects({ ids }: { ids: string[] }): Promise<void> {
 		const uniqueIds = Array.from(new Set(ids));
 		if (uniqueIds.length === 0) return;
@@ -556,12 +511,7 @@ export class ProjectManager {
 			);
 
 			const deletedIds = new Set(outcomes.filter((outcome) => outcome.error === null).map((outcome) => outcome.id));
-			this.savedProjects = this.savedProjects.filter(
-				(project) => !deletedIds.has(project.id),
-			);
-			if ([...deletedIds].some((id) => this.archivedIds.has(id))) {
-				this.archivedIds = new Set([...this.archivedIds].filter((id) => !deletedIds.has(id)));
-			}
+			projectList.removeProjects(deletedIds);
 			if (this.active && deletedIds.has(this.active.metadata.id)) {
 				this.advanceSession();
 				this.active = null;
@@ -865,21 +815,6 @@ export class ProjectManager {
 		});
 	}
 
-	/** Hides projects from the list, or brings them back; nothing of the projects themselves changes. */
-	async setProjectsArchived({ ids, archived }: { ids: string[]; archived: boolean }): Promise<boolean> {
-		try {
-			this.archivedIds = new Set(await storageService.setProjectsArchived({ ids, archived }));
-			this.notify();
-			return true;
-		} catch (error) {
-			console.error("Failed to change archived projects:", error);
-			toast.error(getBrowserTranslator()(archived ? "projects.archiveFailed" : "projects.restoreFailed"), {
-				description: error instanceof Error ? localizeErrorDetail(error.message, getBrowserTranslator()) : undefined,
-			});
-			return false;
-		}
-	}
-
 	/**
 	 * Sets what a project is for, or clears it (null). The open project changes in the editor and its
 	 * session saves it; a closed one is changed on its stored copy, like a rename.
@@ -914,55 +849,6 @@ export class ProjectManager {
 			});
 			return false;
 		}
-	}
-
-	isArchived({ id }: { id: string }): boolean {
-		return this.archivedIds.has(id);
-	}
-
-	getArchivedCount(): number {
-		return this.savedProjects.filter(({ id }) => this.archivedIds.has(id)).length;
-	}
-
-	getFilteredAndSortedProjects({
-		searchQuery,
-		sortOption,
-		archived = false,
-		mode = "all",
-	}: {
-		searchQuery: string;
-		sortOption: TProjectSortOption;
-		/** The archived projects instead of the others. */
-		archived?: boolean;
-		/** Only the projects of this mode. */
-		mode?: "all" | ProjectMode;
-	}): TProjectMetadata[] {
-		const filteredProjects = this.savedProjects.filter((project) =>
-			this.archivedIds.has(project.id) === archived &&
-			(mode === "all" || project.mode === mode) &&
-			project.name.toLowerCase().includes(searchQuery.toLowerCase()),
-		);
-
-		const [key, order] = sortOption.split("-") as [
-			TProjectSortKey,
-			"asc" | "desc",
-		];
-
-		const sortedProjects = [...filteredProjects].sort((a, b) => {
-			const aValue = a[key];
-			const bValue = b[key];
-
-			if (order === "asc") {
-				if (aValue < bValue) return -1;
-				if (aValue > bValue) return 1;
-				return 0;
-			}
-			if (aValue > bValue) return -1;
-			if (aValue < bValue) return 1;
-			return 0;
-		});
-
-		return sortedProjects;
 	}
 
 	isInvalidProjectId({ id }: { id: string }): boolean {
@@ -1025,21 +911,13 @@ export class ProjectManager {
 		});
 	}
 
-	getSavedProjects(): TProjectMetadata[] {
-		return this.savedProjects;
+	/** The project list, shared with the home page, which shows it without the editor (see project-list.ts). */
+	private get savedProjects(): TProjectMetadata[] {
+		return projectList.getProjects();
 	}
 
 	getIsLoading(): boolean {
 		return this.isLoading;
-	}
-
-	/** Why the project list could not be read, until a later read succeeds. */
-	getProjectListError(): string | null {
-		return this.projectListError;
-	}
-
-	getIsInitialized(): boolean {
-		return this.isInitialized;
 	}
 
 	getMigrationState(): MigrationState {
@@ -1216,8 +1094,7 @@ export class ProjectManager {
 			if (this.deleted.has(id)) return;
 			const url = await storageService.saveProjectThumbnail({ id, thumbnail });
 			if (this.deleted.has(id)) return;
-			const saved = this.savedProjects.find((entry) => entry.id === id) ?? metadata;
-			this.updateSavedMetadata({ ...saved, thumbnail: url });
+			projectList.putThumbnail(metadata, url);
 			if (this.active?.metadata.id === id) {
 				this.active = { ...this.active, metadata: { ...this.active.metadata, thumbnail: url } };
 			}
@@ -1231,23 +1108,13 @@ export class ProjectManager {
 		}
 	}
 
-	/** Project list entry only, without notifying (the editor does not show the list). */
+	/** Project list entry only, without notifying the editor (it does not show the list). */
 	private updateSavedMetadata(metadata: TProjectMetadata): void {
-		const index = this.savedProjects.findIndex((p) => p.id === metadata.id);
-		this.savedProjects = index === -1 ? [metadata, ...this.savedProjects] : this.savedProjects.with(index, metadata);
+		projectList.putProject(metadata);
 	}
 
 	private updateMetadata(project: TProject): void {
-		const index = this.savedProjects.findIndex(
-			(p) => p.id === project.metadata.id,
-		);
-
-		if (index !== -1) {
-			this.savedProjects = this.savedProjects.with(index, project.metadata);
-		} else {
-			this.savedProjects = [project.metadata, ...this.savedProjects];
-		}
-
+		projectList.putProject(project.metadata);
 		this.notify();
 	}
 

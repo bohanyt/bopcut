@@ -2,7 +2,6 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { importAgentBundle } from "./importer";
 
 /** Imports the agent's bundle as a new project and opens it; used by /agent and the home page. */
 export function useBundleImport() {
@@ -14,6 +13,8 @@ export function useBundleImport() {
 		setBusy(true);
 		setErrorDetail(null);
 		try {
+			// Loaded on use: the pages with this button do not load the editor until a bundle is imported.
+			const { importAgentBundle } = await import("./importer");
 			const id = await importAgentBundle({ onStatus: setStatus });
 			router.push(`/editor/${id}`);
 		} catch (error) {

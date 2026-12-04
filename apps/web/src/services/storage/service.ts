@@ -1,6 +1,6 @@
 import { getBrowserTranslator } from "@/i18n/browser";
 import { completeProjectSettings } from "@/project/settings-defaults";
-import { isProjectMode, type ProjectMode, type TProject, type TProjectMetadata } from "@/project/types";
+import type { ProjectMode, TProject, TProjectMetadata } from "@/project/types";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
 import type { MediaAsset, MediaLoadFailure } from "@/media/types";
 import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
@@ -22,19 +22,11 @@ import type {
 	SerializedProject,
 	SerializedScene,
 	ProjectNavigation,
-	ProjectSummary,
 } from "./types";
 import type { SavedSoundsData, SavedSound, SoundEffect } from "@/sounds/types";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { migrateProject } from "./project-migration";
-import { roundMediaTime, TICKS_PER_SECOND } from "@/wasm";
-
-const browserMigrationKey = "bopencut:browser-storage-copied";
-/**
- * The copy is done for this editor when every browser project is on disk ("1"), or when the ones left
- * can't be copied by this version (`v<project version>`): a newer editor tries those again once.
- */
-const copiedForThisVersion = `v${CURRENT_PROJECT_VERSION}`;
+import { BROWSER_COPY_KEY, BROWSER_COPY_DONE_FOR_VERSION, deserializeMetadata, deserializeSummary } from "./project-summaries";
 
 class ProjectVersionError extends Error {}
 
@@ -58,24 +50,6 @@ function readProjectVersion(raw: unknown): number {
 		throw new ProjectVersionError("This project was made with a newer version of bopcut. Update bopcut to open it.");
 	}
 	return version;
-}
-
-function deserializeMetadata(metadata: ProjectSummary["metadata"], duration = metadata.duration): TProjectMetadata {
-	const { mode, ...rest } = metadata;
-	return {
-		...rest,
-		// A value this editor does not know is left out rather than guessed.
-		...(isProjectMode(mode) && { mode }),
-		duration: roundMediaTime({ time: duration ?? 0 }),
-		createdAt: new Date(metadata.createdAt),
-		updatedAt: new Date(metadata.updatedAt),
-	};
-}
-
-function deserializeSummary({ metadata, version }: ProjectSummary): TProjectMetadata {
-	const duration = metadata.duration ?? 0;
-	// Before version 23 metadata used seconds. Listing must work before that project is opened.
-	return deserializeMetadata(metadata, version < 23 ? duration * TICKS_PER_SECOND : duration);
 }
 
 class StorageService {
@@ -118,8 +92,8 @@ class StorageService {
 	private async migrateBrowserProjects(): Promise<void> {
 		if (typeof indexedDB === "undefined") return;
 		try {
-			const done = localStorage.getItem(browserMigrationKey);
-			if (done === "1" || done === copiedForThisVersion) return;
+			const done = localStorage.getItem(BROWSER_COPY_KEY);
+			if (done === "1" || done === BROWSER_COPY_DONE_FOR_VERSION) return;
 		} catch {
 			// Storage can be unavailable in some browser contexts. The disk markers still prevent copies.
 		}
@@ -167,7 +141,7 @@ class StorageService {
 		if (failed) toast.error(getBrowserTranslator()("storage.projectsCannotCopy", { count: failed }));
 		if (!retry && !soundsFailed) {
 			try {
-				localStorage.setItem(browserMigrationKey, failed ? copiedForThisVersion : "1");
+				localStorage.setItem(BROWSER_COPY_KEY, failed ? BROWSER_COPY_DONE_FOR_VERSION : "1");
 			} catch {
 				// The next page load can still check the disk markers.
 			}
@@ -340,34 +314,9 @@ class StorageService {
 		);
 	}
 
-	async loadAllProjectsMetadata(): Promise<TProjectMetadata[]> {
-		await this.ensureMigrations();
-		const summaries = await this.projectsAdapter.summaries();
-		return summaries.map(deserializeSummary)
-			.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
-	}
-
 	async deleteProject({ id }: { id: string }): Promise<void> {
 		await this.projectsAdapter.remove(id);
 		this.forgetMediaManifest({ projectId: id });
-	}
-
-	/** IDs of the projects hidden from the project list; their files stay where they are. */
-	async loadArchivedProjectIds(): Promise<string[]> {
-		const response = await fetch("/api/storage/archived", { cache: "no-store" });
-		if (!response.ok) throw new Error(`Storage failed (${response.status}): ${await response.text()}`);
-		return (await response.json()).ids;
-	}
-
-	/** Archives or restores projects. Returns the archived IDs after the change. */
-	async setProjectsArchived({ ids, archived }: { ids: string[]; archived: boolean }): Promise<string[]> {
-		const response = await fetch("/api/storage/archived", {
-			method: "PUT",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ ids, archived }),
-		});
-		if (!response.ok) throw new Error(`Storage failed (${response.status}): ${await response.text()}`);
-		return (await response.json()).ids;
 	}
 
 	async saveMediaAsset({
