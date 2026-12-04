@@ -48,15 +48,16 @@ export class ProjectList {
 		try {
 			const [projects, archived] = await Promise.all([
 				projectListStorage.loadProjectSummaries(),
-				// Without the list every project shows: nothing is hidden by mistake.
+				// Without the list the archived IDs already known stay (the last answer, or none on the first
+				// read, so every project shows): nothing is hidden by mistake.
 				withDeadline(projectListStorage.loadArchivedProjectIds(), ARCHIVED_READ_MS).catch((error) => {
 					console.error("Failed to load archived projects:", error);
-					return [];
+					return null;
 				}),
 			]);
 			if (generation !== this.generation) return;
 			this.projects = projects;
-			this.archivedIds = new Set(archived);
+			if (archived) this.archivedIds = new Set(archived);
 			this.error = null;
 			for (const change of changes) change();
 		} catch (error) {
@@ -130,8 +131,10 @@ export class ProjectList {
 
 	/** Hides projects from the list, or brings them back; nothing of the projects themselves changes. */
 	async setArchived({ ids, archived }: { ids: string[]; archived: boolean }): Promise<boolean> {
+		const generation = this.generation;
 		try {
 			const archivedIds = new Set(await projectListStorage.setProjectsArchived({ ids, archived }));
+			if (generation !== this.generation) return true;
 			this.change(
 				() => {
 					this.archivedIds = archivedIds;
