@@ -736,6 +736,164 @@ describe("drafts belong to the project session they were queued in", () => {
 		await new Promise((resolve) => setTimeout(resolve, 5));
 		expect(backend.state.promoted).toEqual(backend.state.saved);
 	});
+
+	// #145: once a project is closed, its draft has only that project's work left (an upload to finish, the
+	// rollback, the result). Drafts for other projects stop waiting for it; drafts for the same project do not.
+	const textDraft = (agentId: string, extra: Record<string, unknown> = {}) =>
+		draft([{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: agentId, name: agentId, text: agentId, start: 0, duration: 1 } }], extra);
+	const within = (run: Promise<void>, ms: number) => Promise.race([run.then(() => true), Bun.sleep(ms).then(() => false)]);
+	/** Records the project of every removal; `started` opens at the first one. */
+	const watchDeletes = () => {
+		const projects: string[] = [];
+		const started = gate();
+		const original = storageService.deleteMediaAsset.bind(storageService);
+		const spy = spyOn(storageService, "deleteMediaAsset").mockImplementation(async (args) => {
+			projects.push(args.projectId);
+			started.open();
+			return original(args);
+		});
+		return { projects, started, restore: () => spy.mockRestore() };
+	};
+
+	test("a draft for the new project finishes while the previous project's staged upload is held; the upload is removed from its own project after its write", async () => {
+		const editor = setup();
+		const backend = fakeBackend();
+		const uploading = gate();
+		const release = gate();
+		const original = storageService.saveMediaAsset.bind(storageService);
+		const save = spyOn(storageService, "saveMediaAsset").mockImplementation(async (args) => {
+			await original(args);
+			uploading.open();
+			await release.promise;
+		});
+		const deletes = watchDeletes();
+		restore = () => { save.mockRestore(); deletes.restore(); backend.restore(); };
+		const first = applyDraft(draft([{ op: "add", track: { name: "Logos" }, element: image("slow.png", "first") }]));
+		await uploading.promise;
+		otherProject(editor);
+		const second = applyDraft(textDraft("second"));
+		try {
+			expect(await within(second, 100)).toBe(true);
+			// Nothing is removed while the upload is still being written.
+			expect(backend.state.deleted).toEqual([]);
+		} finally {
+			release.open();
+			await Promise.all([first, second]);
+		}
+		expect(backend.state.results.map((r) => [r.projectId, r.applied])).toEqual([["q", true], ["p", false]]);
+		expect(backend.state.results[1].error).toContain("another project");
+		expect(backend.state.deleted).toEqual(backend.state.saved);
+		expect(deletes.projects).toEqual(["p"]);
+		expect(elements(editor).map((e) => e.agentId).filter(Boolean)).toEqual(["second"]);
+	});
+
+	test("a draft for the new project finishes while a failed draft's rollback is still running; the rollback stays in its project and runs once", async () => {
+		const editor = setup();
+		const removal = gate();
+		const backend = fakeBackend({ slowDelete: removal.promise, missing: new Set(["gone.png"]) });
+		const deletes = watchDeletes();
+		restore = () => { deletes.restore(); backend.restore(); };
+		const first = applyDraft(draft([
+			{ op: "add", track: { name: "Logos" }, element: image("ok.png", "ok") },
+			{ op: "add", track: { name: "Logos" }, element: image("gone.png", "gone") },
+		]));
+		await deletes.started.promise;
+		otherProject(editor);
+		const second = applyDraft(textDraft("second"));
+		try {
+			expect(await within(second, 100)).toBe(true);
+		} finally {
+			removal.open();
+			await Promise.all([first, second]);
+		}
+		expect(backend.state.results.map((r) => [r.projectId, r.applied])).toEqual([["q", true], ["p", false]]);
+		expect(backend.state.results[1]).toMatchObject({ rolledBack: true });
+		expect(deletes.projects).toEqual(["p"]);
+		expect(backend.state.deleted).toEqual(backend.state.saved);
+	});
+
+	test("a draft in a project opened again waits for that project's earlier draft to finish its rollback", async () => {
+		const editor = setup();
+		const backend = fakeBackend({ missing: new Set(["gone.png"]) });
+		const restoring = gate();
+		const restoreStarted = gate();
+		const writes: unknown[] = [];
+		const words = spyOn(storageService, "setMediaWords").mockImplementation(async ({ projectId, id, words }) => {
+			writes.push([projectId, id, words?.map((word) => word.text) ?? null]);
+			// The second write is the first draft putting the old words back.
+			if (writes.length === 2) {
+				restoreStarted.open();
+				await restoring.promise;
+			}
+		});
+		restore = () => { words.mockRestore(); backend.restore(); };
+		const first = applyDraft(draft([
+			{ op: "words", mediaId: "m-old", words: [{ text: "first", start: 0, end: 1 }] },
+			{ op: "add", track: { name: "Logos" }, element: image("gone.png", "gone") },
+		]));
+		await restoreStarted.promise;
+		const p = editor.project.getActive();
+		otherProject(editor);
+		editor.project.setActiveProject({ project: p });
+		editor.scenes.setScenes({ scenes: p.scenes, activeSceneId: "main" });
+		const second = applyDraft(draft([{ op: "words", mediaId: "m-old", words: [{ text: "second", start: 0, end: 1 }] }]));
+		try {
+			expect(await within(second, 50)).toBe(false);
+		} finally {
+			restoring.open();
+			await Promise.all([first, second]);
+		}
+		expect(writes).toEqual([["p", "m-old", ["first"]], ["p", "m-old", null], ["p", "m-old", ["second"]]]);
+	});
+
+	test("the poller in another project reads and applies its draft while the previous project's draft still loads", async () => {
+		const editor = setup();
+		const store = new Map<string, string>();
+		const previousStorage = (globalThis as any).localStorage;
+		(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+		const slow = gate();
+		const backend = fakeBackend({ slow: new Map([["slow.png", slow.promise]]) });
+		const realFetch = globalThis.fetch;
+		const drafts: Record<string, unknown> = {
+			p: draft([{ op: "add", track: { name: "Logos" }, element: image("slow.png", "first") }], { rev: "for-p", projectId: "p" }),
+			q: textDraft("second", { rev: "for-q", projectId: "q" }),
+		};
+		globalThis.fetch = (async (url: string, init?: unknown) => String(url) === "/api/agent/draft"
+			? new Response(JSON.stringify(drafts[editor.project.getActive().metadata.id]))
+			: realFetch(url as never, init as never)) as typeof fetch;
+		const ready = () => {
+			(editor.project as any).isLoading = false;
+			(editor.media as any).loadedProjectId = editor.project.getActive().metadata.id;
+			(editor.media as any).isLoading = false;
+		};
+		let first: Promise<void> = Promise.resolve();
+		try {
+			ready();
+			first = pollDraft();
+			await Bun.sleep(10);
+			otherProject(editor);
+			ready();
+			expect(await within(pollDraft(), 100)).toBe(true);
+			expect(backend.state.results.map((r) => [r.rev, r.applied])).toEqual([["for-q", true]]);
+		} finally {
+			slow.open();
+			await first;
+			globalThis.fetch = realFetch;
+			backend.restore();
+			(globalThis as any).localStorage = previousStorage;
+		}
+		expect(backend.state.results.map((r) => [r.rev, r.projectId, r.applied])).toEqual([["for-q", "q", true], ["for-p", "p", false]]);
+	});
+
+	test("every result says when its draft was queued, so a late one does not replace a later draft's", async () => {
+		setup();
+		const backend = fakeBackend();
+		restore = backend.restore;
+		await applyDraft(textDraft("one"));
+		const [result] = backend.state.results;
+		expect(typeof result.startedAt).toBe("string");
+		expect(result.startedAt <= result.appliedAt).toBe(true);
+	});
 });
 
 describe("malformed element trees", () => {

@@ -39,24 +39,29 @@ async function postDraftResult(body: Record<string, unknown>): Promise<boolean> 
 	}).then(() => true, () => false);
 }
 
-let applying = false;
-async function reportDraft(body: Record<string, unknown>): Promise<void> {
-	if (!(await postDraftResult(body)) && applying) unpostedDrafts.push(body);
+/**
+ * Project sessions whose draft (read by the poller) is being applied. A poll waits only for its own
+ * session's: once another project is open, an earlier project's draft has only that project's work left.
+ */
+const applyingIn = new Set<number>();
+let flushing = false;
+async function reportResult(body: Record<string, unknown>): Promise<void> {
+	if (!(await postDraftResult(body)) && applyingIn.size) unpostedDrafts.push(body);
 }
 
 /** Picks up draft.json for the open project (every 2 s; exported for tests). */
 export async function pollDraft() {
-	if (applying) return;
+	const editor = EditorCore.getInstance();
+	if (applyingIn.has(editor.project.getSession()) || flushing) return;
 	if (unpostedDrafts.length) {
-		applying = true;
+		flushing = true;
 		try {
 			while (unpostedDrafts.length && (await postDraftResult(unpostedDrafts[0]))) unpostedDrafts.shift();
 		} finally {
-			applying = false;
+			flushing = false;
 		}
 		if (unpostedDrafts.length) return;
 	}
-	const editor = EditorCore.getInstance();
 	const project = editor.project.getActiveOrNull();
 	if (!project) return;
 	if (timelineBusy()) return; // a human is dragging: wait until release
@@ -77,18 +82,35 @@ export async function pollDraft() {
 	if (rootSceneId === (agentRootScene()?.id ?? null) && !agentReadiness().ready) return;
 	const key = `agent-draft-${project.metadata.id}`;
 	// Another poll that ran meanwhile applied a draft, or could not post its result: this one was read before that.
-	if (applying || unpostedDrafts.length || wasAnswered(key, draft.rev)) return;
+	if (!session || applyingIn.has(session.session) || flushing || unpostedDrafts.length || wasAnswered(key, draft.rev)) return;
 	markAnswered(key, draft.rev);
-	applying = true;
+	applyingIn.add(session.session);
 	try {
 		await applyDraft(draft, { session, rootSceneId });
 	} finally {
-		applying = false;
+		applyingIn.delete(session.session);
 	}
 }
 
-// Drafts run one at a time, whoever calls applyDraft (the poller or the console).
+// Drafts run one at a time, whoever calls applyDraft (the poller or the console). Once the project a draft
+// was queued in is closed, all that is left of it is that project's own work (an upload to finish, its
+// rollback, its save and result): drafts for other projects stop waiting for it then. A later draft for
+// the same project still waits for all of it, so an old rollback never runs after a newer draft there.
 let draftQueue: Promise<void> = Promise.resolve();
+const projectQueues = new Map<string, Promise<void>>();
+
+/** Resolves once `done` settles or `signal` aborts, whichever is first. */
+function releasedBy(done: Promise<void>, signal: AbortSignal): Promise<void> {
+	if (signal.aborted) return Promise.resolve();
+	return new Promise((resolve) => {
+		const release = () => resolve();
+		signal.addEventListener("abort", release, { once: true });
+		void done.then(() => {
+			signal.removeEventListener("abort", release);
+			resolve();
+		});
+	});
+}
 
 /** Elements an op builds (with compound content), whose icons and assets load before the timeline changes. */
 function elementsOf(op: DraftOp): AgentElement[] {
@@ -114,9 +136,19 @@ const opLabel = (op: DraftOp) => (op?.op === "add" ? { name: op.element?.name } 
  * `saved: true` means the change is in project.json on disk.
  */
 export function applyDraft(draft: Draft, { session = currentSession(), rootSceneId = agentRootScene()?.id ?? null }: { session?: DraftSession | null; rootSceneId?: string | null } = {}): Promise<void> {
-	// A queued draft keeps its project session and root.
-	const run = draftQueue.then(() => applyDraftNow(draft, session, rootSceneId));
-	draftQueue = run.catch(() => {});
+	// A queued draft keeps its project session and root. Its result is ordered by when it was queued.
+	const startedAt = new Date().toISOString();
+	const project = session?.projectId ?? "";
+	const run = Promise.all([draftQueue, projectQueues.get(project)]).then(() => applyDraftNow(draft, session, rootSceneId, startedAt));
+	const done = run.then(() => {}, () => {});
+	projectQueues.set(project, done);
+	void done.then(() => {
+		if (projectQueues.get(project) === done) projectQueues.delete(project);
+	});
+	// A draft queued for a session that is already closed is refused at once: nothing to release early.
+	const now = currentSession();
+	const open = session && now?.projectId === session.projectId && now.session === session.session;
+	draftQueue = open ? releasedBy(done, EditorCore.getInstance().project.getSessionSignal()) : done;
 	return run;
 }
 
@@ -150,8 +182,9 @@ export function draftSessionError({ draft, queued, now }: { draft: Pick<Draft, "
 	return null;
 }
 
-async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSceneId: string | null) {
+async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSceneId: string | null, startedAt: string) {
 	const editor = EditorCore.getInstance();
+	const reportDraft = (body: Record<string, unknown>) => reportResult({ ...body, startedAt });
 	const project = editor.project.getActiveOrNull();
 	const active = editor.scenes.getActiveSceneOrNull();
 	const refused = draftSessionError({ draft, queued: session, now: currentSession() });
@@ -348,22 +381,27 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			words ? `; the words of ${words} ${words === 1 ? "media file" : "media files"} could not be put back` : "",
 		].join("");
 	};
+	// Loading (for example a slow URL section) took a while. If another project is open now, its timeline
+	// is not the one this draft was made for, and the staged imports belong to the first project: stop here.
+	// Checked again after each wait below, since a wait can also outlast the project.
+	const switched = () => draftSessionError({ draft, queued: session, now: currentSession() }) !== null;
+	const stopSwitched = async () => {
+		const cleanup = await discard();
+		await report({ ok: false, applied: false, error: "another project was opened while the draft's assets were loading; nothing was applied" + cleanupNote(cleanup), rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
+	};
+	if (switched()) return stopSwitched();
 	// Media whose files have banned spans (asset facts), read once the draft's own imports are stored.
 	const bannedMedia = await loadBannedMedia(projectId);
+	if (switched()) return stopSwitched();
 	// The user started dragging while assets loaded: committing now would cancel the drag, so the draft
 	// waits for the release (at most a minute).
 	if (timelineBusy() && !(await whenPreviewEnds({ timeoutMs: 60000 }))) {
+		if (switched()) return stopSwitched();
 		const cleanup = await discard();
 		await report({ ok: false, applied: false, error: "the user kept dragging on the timeline; nothing was applied, resend" + cleanupNote(cleanup), rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
 		return;
 	}
-	// Loading (for example a slow URL section) took a while. If another project is open now, its timeline
-	// is not the one this draft was made for, and the staged imports belong to the first project: stop here.
-	if (draftSessionError({ draft, queued: session, now: currentSession() })) {
-		const cleanup = await discard();
-		await report({ ok: false, applied: false, error: "another project was opened while the draft's assets were loading; nothing was applied" + cleanupNote(cleanup), rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
-		return;
-	}
+	if (switched()) return stopSwitched();
 	const root = agentRootScene();
 	// Another root scene was opened while the draft loaded or waited: its ops were meant for the first one.
 	if (root && root.id !== rootBefore) {
@@ -503,5 +541,5 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 
 /** A draft is being applied, or results wait to be posted. */
 export function isDraftWorkPending(): boolean {
-	return applying || unpostedDrafts.length > 0;
+	return applyingIn.size > 0 || flushing || unpostedDrafts.length > 0;
 }

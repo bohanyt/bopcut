@@ -16,7 +16,7 @@ import { atomicWrite } from "@/services/storage/server/files";
 import { type BannedMedia, bannedMediaOf } from "./asset-facts-server";
 import { walkAgentElements } from "./compound-content";
 import { computeAgentDraft, type DraftOp } from "./draft";
-import { consumeAppliedDraft } from "./draft-store";
+import { consumeAppliedDraft, recordDraftResult } from "./draft-store";
 import type { AgentElement, LoadedMedia } from "./elements";
 import { nextSnapshotTime } from "./history";
 import { fileInside } from "./inside";
@@ -112,7 +112,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	const finish = async (result: Record<string, unknown>) => {
 		const answer = { rev, label: draft.label, appliedAt, projectId, sceneId: scene.id, appliedOn: "server", ...result };
 		await consumeAppliedDraft(workspace, rev);
-		await atomicWrite(path.join(workspace, "draft-result.json"), JSON.stringify(answer, null, 1));
+		await recordDraftResult(workspace, answer);
 		return answer;
 	};
 	const notApplied = (error: string, extra: Record<string, unknown> = {}) => finish({

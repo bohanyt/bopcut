@@ -4,6 +4,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { atomicWrite, projectDir, readJson } from "@/services/storage/server/files";
 import type { HiddenEditorState } from "./hidden-editor";
+import { draftResultFile } from "./draft-store";
 import { fileInside } from "./inside";
 import { wakeTabs } from "./wake-server";
 
@@ -126,7 +127,9 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 	let triedServer = false;
 	let missing = false;
 	for (;;) {
-		const result = await readWorkspaceJson(context.workspace, "draft-result.json");
+		// The latest result, or this draft's own one when a later draft's result came after it.
+		const latest = await readWorkspaceJson(context.workspace, "draft-result.json");
+		const result = latest?.rev === rev ? latest : await readWorkspaceJson(context.workspace, draftResultFile(rev));
 		if (result?.rev === rev) {
 			if (result.projectId !== undefined && result.projectId !== projectId) {
 				throw new Error(`Draft ${rev} belongs to project ${String(result.projectId)}.`);
@@ -170,8 +173,8 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 			}
 		} else if (missing) {
 			// Gone from draft.json without a result of its own, also after the editor had time to write one.
-			throw new Error(`Draft ${rev} is not waiting in draft.json, and draft-result.json holds another draft's result. ` +
-				"A newer draft replaced it (see drafts-applied/superseded-*.json), or a later draft's result replaced its own.");
+			throw new Error(`Draft ${rev} is not waiting in draft.json and has no result. ` +
+				"A newer draft replaced it before it applied (see drafts-applied/superseded-*.json).");
 		} else {
 			// The editor moves the draft away just before it writes the result.
 			missing = true;

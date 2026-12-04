@@ -2,6 +2,7 @@
 // draft.json moves to drafts-applied/, so no other project opened later picks it up again.
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { atomicWrite } from "@/services/storage/server/files";
 
 /** Test seams: run between the steps, to simulate an agent writing a new draft at that moment. */
 export type ConsumeHooks = { beforeClaim?: () => Promise<void>; afterClaim?: () => Promise<void> };
@@ -46,6 +47,33 @@ export async function consumeAppliedDraft(workspace: string, rev: unknown, hooks
 	}
 	await putBack(claim, file, dir);
 	return null;
+}
+
+/** Where a draft's own result is kept, relative to the workspace (`draft-result.json` holds the latest one). */
+export function draftResultFile(rev: string): string {
+	return path.join("draft-results", `${rev.replace(/[^\w-]/g, "_").slice(0, 128) || "draft"}.json`);
+}
+
+/** When a result's draft was queued in the editor (or applied, for older editors and the server). */
+const queuedAt = (result: unknown): string | null => {
+	const { startedAt, appliedAt } = (result ?? {}) as { startedAt?: unknown; appliedAt?: unknown };
+	return typeof startedAt === "string" ? startedAt : typeof appliedAt === "string" ? appliedAt : null;
+};
+
+/**
+ * Keeps a draft's result: under its rev in `draft-results/`, and in `draft-result.json` unless that holds
+ * the result of a draft queued later. Drafts of different projects can finish out of order (a closed
+ * project's draft reports once its own upload or rollback is done), and a result posted again after a
+ * server restart is older too: neither replaces the newer result, and both stay readable by rev.
+ */
+export async function recordDraftResult(workspace: string, result: Record<string, unknown>): Promise<void> {
+	const text = JSON.stringify(result, null, 1);
+	if (typeof result.rev === "string" && result.rev) await atomicWrite(path.join(workspace, draftResultFile(result.rev)), text);
+	const file = path.join(workspace, "draft-result.json");
+	const last = await fs.readFile(file, "utf8").then(JSON.parse).catch(() => null);
+	const [before, now] = [queuedAt(last), queuedAt(result)];
+	if (before && now && before > now) return;
+	await atomicWrite(file, text);
 }
 
 /** The claimed file is a newer draft: back to draft.json, unless the agent already wrote an even newer one. */

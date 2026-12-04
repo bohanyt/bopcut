@@ -11,7 +11,7 @@ import { handleSfx, libraryPreviewFile } from "@/sounds/sfx-server";
 import { MUSIC_LIBRARY, handleMusic } from "@/sounds/music-server";
 import { handleDuck } from "@/sounds/duck-server";
 import { MAX_SELECTION_BYTES, parseSelectionPayload } from "@/agent/selection-payload";
-import { consumeAppliedDraft } from "@/agent/draft-store";
+import { consumeAppliedDraft, recordDraftResult } from "@/agent/draft-store";
 import { handleWake } from "@/agent/wake-server";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { atomicWrite, streamMediaFile } from "@/services/storage/server/files";
@@ -194,11 +194,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 		if (!isObject(result)) return Response.json({ error: "Invalid result" }, { status: 400 });
 		// A draft is applied once: move it aside so a project opened later does not apply it again.
 		await consumeAppliedDraft(WORKSPACE, result.rev);
-		// A result that was posted again after a server restart does not replace the one of a later draft.
-		const file = path.join(WORKSPACE, "draft-result.json");
-		const last = await fs.readFile(file, "utf8").then(JSON.parse).catch(() => null);
-		const newer = typeof last?.appliedAt === "string" && typeof result.appliedAt === "string" && last.appliedAt > result.appliedAt;
-		if (!newer) await writeAtomic(file, JSON.stringify(result, null, 1));
+		// A result that arrives late (posted again after a server restart, or from a project closed while its
+		// draft finished) does not replace the one of a later draft; it is kept under its rev.
+		await recordDraftResult(WORKSPACE, result);
 		return Response.json({ ok: true });
 	}
 	if (slug[0] === "music") {

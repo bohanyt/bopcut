@@ -5,7 +5,7 @@ import path from "node:path";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
 import { handleCli } from "./cli-api";
-import { consumeAppliedDraft } from "./draft-store";
+import { consumeAppliedDraft, recordDraftResult } from "./draft-store";
 import { handleMcp, MCP_TOOLS, type McpOptions } from "./mcp";
 import { isPresenceSettled, PRESENCE_SETTLE_MS, renderPresence } from "./render-server";
 
@@ -39,7 +39,7 @@ const closedEditor: McpOptions = { editorOpen: async () => false, openHidden: nu
 let options = closedEditor;
 afterEach(async () => {
 	options = closedEditor;
-	for (const name of ["draft.json", "draft-result.json", "drafts-applied"]) await fs.rm(path.join(workspace, name), { recursive: true, force: true });
+	for (const name of ["draft.json", "draft-result.json", "draft-results", "drafts-applied"]) await fs.rm(path.join(workspace, name), { recursive: true, force: true });
 });
 
 const post = (body: unknown, headers: Record<string, string> = {}, url = "http://127.0.0.1:3000/api/mcp") =>
@@ -238,6 +238,17 @@ test("an open editor that has not applied the draft yet is waited for, then repo
 	await editorAnswers({ applied: true, saved: false, saveError: "disk full" });
 	expect((await waited).structuredContent).toMatchObject({ answered: true, applied: true,
 		message: `Draft ${sent.structuredContent.rev} applied as one Undo step; the project is not saved yet: disk full.` });
+});
+
+test("a draft's result is still found by its rev after a later draft's result became the latest", async () => {
+	options = { waitMs: 0, editorOpen: async () => true };
+	const sent = await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] });
+	const draft = await readWorkspace("draft.json");
+	await consumeAppliedDraft(workspace, draft.rev);
+	await recordDraftResult(workspace, { rev: draft.rev, projectId: "demo", startedAt: "2026-01-01T00:00:01.000Z", applied: false, error: "another project was opened" });
+	await recordDraftResult(workspace, { rev: "newer", projectId: "other", startedAt: "2026-01-01T00:00:02.000Z", applied: true });
+	expect((await readWorkspace("draft-result.json")).rev).toBe("newer");
+	expect((await call("get_draft_result", { projectId: "demo", rev: sent.structuredContent.rev })).structuredContent).toMatchObject({ answered: true, applied: false });
 });
 
 test("a draft that has not applied yet is kept as superseded when a new one replaces it", async () => {
