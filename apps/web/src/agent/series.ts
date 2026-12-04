@@ -12,22 +12,24 @@ export type SeriesPart = { projectId: string; name: string; file: string; durati
 const CHAPTER_NOTE = /^\s*(?:chapter|bab)\s*:\s*(\S.*?)\s*$/i;
 
 /**
- * The chapters a project's notes mark on the timeline its export renders, in order: the scene it was left
- * on, as the hidden render opens it, or the main scene when that was inside a compound clip. Notes inside
- * compound clips are left out: their times are not the export's. (Kept free of the timeline code, which
- * needs the editor's WebAssembly: the series command runs as a plain script.)
+ * The chapters a project's notes mark on the timeline its export rendered, in order: `sceneId` (the
+ * export's own answer) or else the scene it was left on, as the hidden render opens it, or the main scene
+ * when that was inside a compound clip. Notes inside compound clips are left out: their times are not the
+ * export's. (Kept free of the timeline code, which needs the editor's WebAssembly: the series command runs
+ * as a plain script.)
  */
 export function noteChapters(project: {
 	scenes?: Pick<TScene, "id" | "isMain" | "kind" | "bookmarks">[]; currentSceneId?: string; navigation?: { currentSceneId?: string };
-}): PartChapter[] {
+}, sceneId?: string): PartChapter[] {
 	const scenes = (project.scenes ?? []).filter((scene) => scene.kind !== "compound");
 	const saved = project.navigation?.currentSceneId;
 	const current = saved && (project.scenes ?? []).some((scene) => scene.id === saved) ? saved : project.currentSceneId;
-	const root = scenes.find((scene) => scene.id === current) ?? scenes.find((scene) => scene.isMain) ?? scenes[0];
+	const root = scenes.find((scene) => scene.id === sceneId) ?? scenes.find((scene) => scene.id === current) ?? scenes.find((scene) => scene.isMain) ?? scenes[0];
 	return (root?.bookmarks ?? []).flatMap((bookmark) => {
 		const title = CHAPTER_NOTE.exec((bookmark.note ?? "").split(/\r?\n/, 1)[0])?.[1];
-		const at = bookmark.time / TICKS_PER_SECOND;
-		return title && Number.isFinite(at) ? [{ at, title }] : [];
+		const time: unknown = bookmark.time;
+		// A note without a usable time is one the editor drops too.
+		return title && typeof time === "number" && Number.isFinite(time) && time >= 0 ? [{ at: time / TICKS_PER_SECOND, title }] : [];
 	}).sort((a, b) => a.at - b.at);
 }
 
@@ -40,44 +42,58 @@ export function chapterTime(seconds: number): string {
 	return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
+/** Whole milliseconds: times are added in them, so a sum never lands a hair under the second it is. */
+const ms = (seconds: number) => Math.round(seconds * 1000);
+
 /** Where each part starts in the joined video (seconds). */
 export function partStarts(parts: readonly { duration: number }[]): number[] {
 	const starts: number[] = [];
 	let at = 0;
 	for (const part of parts) {
-		starts.push(at);
-		at += part.duration;
+		starts.push(at / 1000);
+		at += ms(part.duration);
 	}
 	return starts;
 }
 
 /**
  * The chapter lines, `0:00 Name`: one per part, named after it, and one per chapter note inside it at the
- * part's start plus the note's time. A note in a part's first second names that part's chapter. YouTube
- * needs the first at 0:00 and each at least 10 s long; a shorter chapter or a note past its part's end is
- * a warning.
+ * part's start plus the note's time. YouTube reads whole seconds, so lines that show the same second are
+ * one chapter: a note names it over the part's name (a note in a part's first second names that part's
+ * chapter), and of two notes the first is kept. YouTube needs the first at 0:00, at least 3 chapters and
+ * each at least 10 s long; anything else, and a note past its part's end, is a warning.
  */
 export function chapterLines(parts: readonly { name: string; duration: number; chapters?: readonly PartChapter[] }[]): { text: string; warnings: string[] } {
-	const starts = partStarts(parts);
 	const warnings: string[] = [];
-	const lines: PartChapter[] = [];
-	parts.forEach((part, index) => {
-		const notes = part.chapters ?? [];
-		for (const note of notes) {
-			if (note.at >= part.duration) warnings.push(`The chapter note ${note.title} at ${chapterTime(note.at)} is past the end of ${part.name}`);
+	const lines: { second: number; title: string; note: boolean }[] = [];
+	const add = (second: number, title: string, note: boolean) => {
+		const same = lines.find((line) => line.second === second);
+		if (!same) lines.push({ second, title, note });
+		else if (note && !same.note) Object.assign(same, { title, note });
+		else if (note) warnings.push(`The chapter note ${title} shows the same time as ${same.title} (${chapterTime(second)}) and is left out`);
+	};
+	let start = 0;
+	for (const part of parts) {
+		const end = start + ms(part.duration);
+		const opening = Math.floor(start / 1000);
+		add(opening, part.name, false);
+		for (const note of part.chapters ?? []) {
+			// The export's duration is rounded to the millisecond: a note at its very end is past it.
+			if (ms(note.at) >= ms(part.duration) - 1) {
+				warnings.push(`The chapter note ${note.title} at ${chapterTime(note.at)} is past the end of ${part.name}`);
+				continue;
+			}
+			add(note.at < 1 ? opening : Math.floor((start + ms(note.at)) / 1000), note.title, true);
 		}
-		const inside = notes.filter((note) => note.at >= 0 && note.at < part.duration);
-		const opening = inside.find((note) => note.at < 1);
-		lines.push({ at: starts[index], title: opening?.title ?? part.name });
-		for (const note of inside) if (note !== opening) lines.push({ at: starts[index] + note.at, title: note.title });
-	});
-	// YouTube reads whole seconds, so chapters are as long as the times shown.
-	const end = starts.length ? starts[starts.length - 1] + parts[parts.length - 1].duration : 0;
+		start = end;
+	}
+	lines.sort((a, b) => a.second - b.second);
 	lines.forEach((line, index) => {
-		const next = index + 1 < lines.length ? Math.floor(lines[index + 1].at) : end;
-		if (next - Math.floor(line.at) < 10) warnings.push(`${line.title} is shorter than 10 s; YouTube needs chapters of at least 10 s`);
+		const next = index + 1 < lines.length ? lines[index + 1].second : start / 1000;
+		if (next - line.second < 10) warnings.push(`${line.title} is shorter than 10 s; YouTube needs chapters of at least 10 s`);
 	});
-	return { text: lines.map((line) => `${chapterTime(line.at)} ${line.title}`).join("\n"), warnings };
+	if (lines.length < 3) warnings.push(`YouTube shows chapters only when there are at least 3; there are ${lines.length}`);
+	return { text: lines.map((line) => `${chapterTime(line.second)} ${line.title}`).join("\n"), warnings };
 }
 
 /** The concat demuxer's list: one `file '...'` per part, quotes escaped as it expects. */

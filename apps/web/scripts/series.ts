@@ -68,9 +68,11 @@ async function main() {
 		const exported = await run([process.execPath, path.join(import.meta.dir, "agent.ts"), "export", "--project-id", projectId,
 			"--name", `${options.name} part ${index + 1}`, "--url", origin, ...options.forward], { stdout: false });
 		process.stderr.write(exported.err);
-		const result = JSON.parse(exported.out.trim().split(/\r?\n/).pop() || "null") as { status?: string; file?: string; duration?: number; error?: string } | null;
+		const result = JSON.parse(exported.out.trim().split(/\r?\n/).pop() || "null") as { status?: string; file?: string; duration?: number; sceneId?: string; error?: string } | null;
 		if (exported.code !== 0 || result?.status !== "done" || !result.file) throw new Error(`Part ${index + 1} (${name}) did not export: ${result?.error ?? exported.err.trim().split(/\r?\n/).pop() ?? "unknown error"}`);
-		parts.push({ projectId, name, file: path.join(workspace, result.file), duration: result.duration ?? 0, chapters: noteChapters(project) });
+		// Chapter notes as they are now, from the scene the export rendered.
+		const rendered = await fetch(`${origin}/api/storage/projects/${projectId}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) as Parameters<typeof noteChapters>[0] | null;
+		parts.push({ projectId, name, file: path.join(workspace, result.file), duration: result.duration ?? 0, chapters: noteChapters(rendered ?? project, result.sceneId) });
 	}
 	const ffmpeg = commandFromSetting(process.env.BOPENCUT_FFMPEG, "ffmpeg");
 	const exports = path.join(workspace, "exports");

@@ -27,6 +27,28 @@ describe("a series of projects as one video", () => {
 		]);
 	});
 
+	test("chapters show whole seconds once, add up exactly, and stop at their part's end", () => {
+		// Two notes that show the same second: the first is kept. Two in a part's first second: the first names it.
+		const same = chapterLines([
+			{ name: "Intro", duration: 60, chapters: [{ at: 0.2, title: "Cold open" }, { at: 0.7, title: "Also open" }, { at: 15.1, title: "A" }, { at: 15.8, title: "B" }, { at: 30, title: "C" }] },
+		]);
+		expect(same.text).toBe(["0:00 Cold open", "0:15 A", "0:30 C"].join("\n"));
+		expect(same.warnings).toEqual([
+			"The chapter note Also open shows the same time as Cold open (0:00) and is left out",
+			"The chapter note B shows the same time as A (0:15) and is left out",
+		]);
+		// 10.1 + 10.2 + 9.7 is 30 s, not a hair under it.
+		const sum = chapterLines([{ name: "One", duration: 10.1 }, { name: "Two", duration: 10.2 }, { name: "Three", duration: 20, chapters: [{ at: 9.7, title: "Turn" }] }]);
+		expect(sum.text).toBe(["0:00 One", "0:10 Two", "0:20 Three", "0:30 Turn"].join("\n"));
+		expect(sum.warnings).not.toContain("Three is shorter than 10 s; YouTube needs chapters of at least 10 s");
+		// The export rounds its duration to the millisecond: a note at the very end of 307 frames at 29.97 fps is past it.
+		const end = chapterLines([{ name: "A", duration: 10.244, chapters: [{ at: 307 * 1001 / 30000, title: "End" }] }, { name: "B", duration: 30 }, { name: "C", duration: 30 }]);
+		expect(end.text).toBe(["0:00 A", "0:10 B", "0:40 C"].join("\n"));
+		expect(end.warnings[0]).toBe("The chapter note End at 0:10 is past the end of A");
+		// YouTube needs three chapters.
+		expect(chapterLines([{ name: "A", duration: 30 }, { name: "B", duration: 30 }]).warnings).toEqual(["YouTube shows chapters only when there are at least 3; there are 2"]);
+	});
+
 	test("chapter notes are read from the scene the export renders, first line only", () => {
 		const t = (seconds: number) => seconds * 120_000;
 		const scene = (id: string, notes: [number, string][], extra: object = {}) => ({
@@ -44,6 +66,10 @@ describe("a series of projects as one video", () => {
 		// The scene the project was left on; inside a compound clip, the main scene.
 		expect(noteChapters({ ...project, navigation: { currentSceneId: "other" } } as never)).toEqual([{ at: 10, title: "Other scene" }]);
 		expect(noteChapters({ ...project, navigation: { currentSceneId: "inside" } } as never)).toHaveLength(2);
+		// The scene the export answered it rendered comes first.
+		expect(noteChapters(project as never, "other")).toEqual([{ at: 10, title: "Other scene" }]);
+		// A note without a usable time is left out, as the editor drops it.
+		expect(noteChapters({ scenes: [{ id: "main", isMain: true, bookmarks: [{ time: null, note: "Chapter: Lost" }, { time: -1, note: "Chapter: Before" }] }] } as never)).toEqual([]);
 		expect(noteChapters({})).toEqual([]);
 	});
 
