@@ -93,6 +93,8 @@ test("bundles sent back to back wait their turn and each is imported as itself",
 	});
 	const waiting: string[] = [];
 	const first = importBundle({ bundle: bundle("Part 1"), origin, launch, profileRoot: root });
+	// Sent while the first one runs: that one counts as ahead.
+	await new Promise((resolve) => setTimeout(resolve, 20));
 	const second = importBundle({ bundle: bundle("Part 2"), origin, launch, profileRoot: root, stage: (stage) => waiting.push(stage) });
 	await new Promise((resolve) => setTimeout(resolve, 20));
 	// One hidden browser at a time.
@@ -173,6 +175,20 @@ test("an import stopped halfway deletes what its page saved, and only that", asy
 	});
 	await expect(importBundle({ bundle: bundle("Stuck"), origin, launch: stuck.launch, profileRoot: root })).rejects.toThrow("Cleanup failed");
 	expect(await exists(folder(stuck.pages[0].projectId))).toBe(false);
+	// Its timeline saved before the cancel won: the project is made, so it is kept and answered.
+	let wrote = () => {};
+	const written = new Promise<void>((resolve) => { wrote = resolve; });
+	const late = browsers(async (page) => {
+		await page.saveMedia();
+		await fs.writeFile(path.join(folder(page.projectId), "project.json"), "{}");
+		wrote();
+	});
+	const stopLate = new AbortController();
+	const lateRun = importBundle({ bundle: bundle("Late"), origin, launch: late.launch, profileRoot: root, signal: stopLate.signal });
+	await written;
+	stopLate.abort(new Error("Cancelled by the MCP client."));
+	expect(await lateRun).toEqual({ projectId: late.pages[0].projectId, name: "Late" });
+	expect(await exists(path.join(folder(late.pages[0].projectId), "project.json"))).toBe(true);
 	// A finished import keeps its project, and other projects are never touched.
 	await fs.mkdir(folder("kept-1"), { recursive: true });
 	const whole = browsers();

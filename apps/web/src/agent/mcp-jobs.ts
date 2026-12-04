@@ -36,7 +36,7 @@ type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
 	controller: AbortController; finished: Promise<void>;
-	/** cancel_job asked to stop it: a job that still fails or stops is cancelled; one that finished anyway is done. */
+	/** cancel_job asked to stop an import: it ends cancelled if it stops, and done if its project was already made. */
 	cancelRequested?: boolean;
 };
 export type JobAnswer = { value: Record<string, unknown>; isError?: boolean; pictures?: string[] };
@@ -60,17 +60,23 @@ function track(kind: Kind, projectId: string | null, controller: AbortController
 	work: (job: Job) => Promise<Record<string, unknown>>): Job {
 	const job: Job = { id: `job-${randomUUID()}`, kind, projectId, startedAt: Date.now(), stage, status: "running", controller, finished: Promise.resolve() };
 	job.finished = work(job).then((result) => {
+		// A cancelled render, frames or voice stays cancelled even when its work came back.
+		if (job.status !== "running") return;
 		job.result = result;
 		job.status = renderFailed(kind, result) ? "failed" : "done";
 		if (job.status === "failed") job.error = String(result.error ?? "No requested frame could be rendered.");
 	}, (error) => {
 		if (job.status !== "running") return;
+		const text = error instanceof Error ? error.message : String(error);
 		if (job.cancelRequested) {
 			job.status = "cancelled";
+			// More than the cancel itself (what a stopped import could not delete) stays readable.
+			const reason = job.controller.signal.reason;
+			if (text !== (reason instanceof Error ? reason.message : String(reason))) job.error = text;
 			return;
 		}
 		job.status = "failed";
-		job.error = error instanceof Error ? error.message : String(error);
+		job.error = text;
 	}).finally(() => {
 		job.finishedAt = Date.now();
 		prune();
@@ -119,7 +125,7 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 	}
 	if (result) value.result = result;
 	if (job.status !== "done" || !result) {
-		value.message = job.status === "cancelled" ? "The job was cancelled." : `The job failed: ${job.error}`;
+		value.message = job.status === "cancelled" ? `The job was cancelled.${job.error ? ` ${job.error}` : ""}` : `The job failed: ${job.error}`;
 		return { value, isError: job.status === "failed" };
 	}
 	if (job.kind === "export") {
@@ -235,8 +241,10 @@ export async function jobStatus(args: Args, context: JobContext): Promise<JobAns
 export async function cancelJob(args: Args, context: JobContext): Promise<JobAnswer> {
 	const job = findJob(args);
 	if (job.status === "running") {
-		// The job's own end decides its status: an import whose project is already made ends done.
-		job.cancelRequested = true;
+		// An import's own end decides its status: one whose project is already made ends done. Other jobs
+		// are cancelled at once.
+		if (job.kind === "import") job.cancelRequested = true;
+		else job.status = "cancelled";
 		job.controller.abort(new Error("Cancelled by the MCP client."));
 		await job.finished;
 	}

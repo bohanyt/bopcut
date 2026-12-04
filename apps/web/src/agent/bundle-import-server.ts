@@ -35,8 +35,9 @@ type Pending = {
 	failed?: boolean;
 };
 // Route modules can be separate copies: the waiting imports are kept on the process.
-const store = globalThis as typeof globalThis & { __bopcutBundleImports?: { pending: Map<string, Pending>; tail: Promise<void>; waiting: number } };
-const state = (store.__bopcutBundleImports ??= { pending: new Map(), tail: Promise.resolve(), waiting: 0 });
+// `queued` counts the imports in line, the running one included.
+const store = globalThis as typeof globalThis & { __bopcutBundleImports?: { pending: Map<string, Pending>; tail: Promise<void>; queued: number } };
+const state = (store.__bopcutBundleImports ??= { pending: new Map(), tail: Promise.resolve(), queued: 0 });
 
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -73,14 +74,20 @@ async function takeTurn({ signal, stage, deadline, late }: {
 	signal?: AbortSignal; stage(text: string): void; deadline: number; late(): Error;
 }): Promise<() => void> {
 	const ahead = state.tail;
-	let release!: () => void;
-	const mine = new Promise<void>((resolve) => { release = resolve; });
+	let pass!: () => void;
+	const mine = new Promise<void>((resolve) => { pass = resolve; });
 	state.tail = ahead.then(() => mine);
-	state.waiting++;
+	const before = state.queued++;
+	let out = false;
+	const leave = () => {
+		if (out) return;
+		out = true;
+		state.queued--;
+	};
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let abort: (() => void) | undefined;
 	try {
-		if (state.waiting > 1) stage(`waiting for ${state.waiting - 1} import${state.waiting > 2 ? "s" : ""} ahead`);
+		if (before > 0) stage(`waiting for ${before} import${before > 1 ? "s" : ""} ahead`);
 		await new Promise<void>((resolve, reject) => {
 			abort = () => reject(signal?.reason ?? new Error("The import was cancelled."));
 			if (signal?.aborted) return abort();
@@ -88,16 +95,22 @@ async function takeTurn({ signal, stage, deadline, late }: {
 			timer = setTimeout(() => reject(late()), Math.max(0, deadline - Date.now()));
 			void ahead.then(resolve);
 		});
+		// Its turn came as its time ran out, or after it was cancelled: it does not start.
+		if (Date.now() >= deadline) throw late();
+		signal?.throwIfAborted();
 	} catch (error) {
 		// Out of the line: the next one goes on once the ones ahead are done.
-		void ahead.then(release);
+		leave();
+		void ahead.then(pass);
 		throw error;
 	} finally {
 		clearTimeout(timer);
 		if (abort) signal?.removeEventListener("abort", abort);
-		state.waiting--;
 	}
-	return release;
+	return () => {
+		leave();
+		pass();
+	};
 }
 
 /**
@@ -141,8 +154,9 @@ export async function importBundle({ bundle, origin, launch = launchBrowser, pro
 			stage("opening the hidden browser");
 			const profile = path.join(profileRoot, ".import-browser");
 			await fs.mkdir(profile, { recursive: true });
-			// Stopped while the profile was made: no browser starts.
-			if (stopping) return { error: "The import was stopped before its browser started." };
+			// Stopped, cancelled or out of time while the profile was made: no browser starts, and the cancel
+			// or the timeout answers.
+			if (stopping || signal?.aborted || Date.now() >= deadline) return new Promise<Report>(() => {});
 			browser = launch(new URL(`/agent/import/${key}`, origin).href, profile);
 			const exit = await browser.exited;
 			return {
@@ -151,18 +165,21 @@ export async function importBundle({ bundle, origin, launch = launchBrowser, pro
 		})().catch((error): Report => ({ error: `The hidden browser could not start: ${message(error)}` }));
 		const result = await Promise.race([report, closed, timedOut, cancelled]);
 		if ("projectId" in result) return result;
-		// What the page saved goes, once it can no longer write: no media are left without a project. A page
-		// that failed deleted its own before it answered; only what it could not delete is left.
+		// Settled once the page can no longer write, under the project's lock (a save that came in first is
+		// on disk; one that comes later is refused): a project whose timeline was saved is made, however the
+		// wait ended; anything less is deleted, so no media are left without a project. A page that failed
+		// deleted its own before it answered; only what it could not delete is left.
 		state.pending.delete(key);
 		await stop();
-		const left = !pending.failed || await fs.stat(projectDir(pending.projectId)).then(() => true, (error) => error?.code !== "ENOENT");
-		if (left) {
-			try {
-				await withProjectLock(pending.projectId, () => deleteProjectFiles(pending.projectId));
-			} catch (cleanup) {
-				throw new Error(`${result.error} What it had saved could not be deleted (${message(cleanup)}); it stays in the data folder as projects/${pending.projectId}.`);
-			}
-		}
+		const id = pending.projectId;
+		const made = await withProjectLock(id, async () => {
+			if (!pending.failed && await statFile(projectFile(id))) return true;
+			if (!pending.failed || await fs.stat(projectDir(id)).then(() => true, (error) => error?.code !== "ENOENT")) await deleteProjectFiles(id);
+			return false;
+		}).catch((cleanup) => {
+			throw new Error(`${result.error} What it had saved could not be deleted (${message(cleanup)}); it stays in the data folder as projects/${id}.`);
+		});
+		if (made) return { projectId: id, name: String(bundle.name) };
 		throw new Error(result.error);
 	} finally {
 		clearTimeout(timer);
@@ -191,7 +208,14 @@ export async function importReportResponse(req: Request, key: string): Promise<R
 	else if (isObject(body) && body.projectId !== undefined) {
 		// Done only as the project this import chose, once its timeline is saved. An answer the import cannot
 		// use ends it: waiting would only run into the timeout.
-		if (body.projectId !== pending.projectId || !(await statFile(projectFile(pending.projectId)))) {
+		let saved: boolean;
+		try {
+			saved = body.projectId === pending.projectId && !!(await statFile(projectFile(pending.projectId)));
+		} catch (error) {
+			pending.settle({ error: `Could not check the imported project: ${message(error)}` });
+			return Response.json({ error: message(error) }, { status: 500 });
+		}
+		if (!saved) {
 			pending.settle({ error: "The hidden browser reported the import done, but its project was not saved." });
 			return Response.json({ error: "Send the projectId of this import once its project is saved." }, { status: 400 });
 		}
