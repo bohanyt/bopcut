@@ -14,6 +14,7 @@ import type {
 	TScene,
 	TrackType,
 } from "@/timeline";
+import type { ImportedFile } from "@/services/storage/types";
 import type { MediaTime } from "@/wasm";
 
 export interface ElementClipboardItem {
@@ -47,6 +48,11 @@ export interface ElementsClipboardEntry {
 	items: ElementClipboardItem[];
 	/** Nested scenes of copied compound clips as they were at copy time; paste deep-copies them. */
 	scenes: TScene[];
+	/**
+	 * The file on disk of each media the clips use, by media id: another project that imported the same
+	 * file takes the clips with its own media.
+	 */
+	files?: Record<string, ImportedFile>;
 }
 
 export interface KeyframesClipboardEntry {

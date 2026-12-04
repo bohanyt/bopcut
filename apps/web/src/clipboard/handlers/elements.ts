@@ -3,6 +3,9 @@ import { toast } from "sonner";
 import { PasteCommand } from "@/commands/timeline";
 import { collectCompoundScenes } from "@/timeline/compound";
 import type { CreateTimelineElement, TScene } from "@/timeline";
+import { importedFileOf } from "@/media/imported-file";
+import type { MediaAsset } from "@/media/types";
+import type { ImportedFile } from "@/services/storage/types";
 import type { ClipboardHandler } from "../types";
 
 /** Media ids the copied clips use, inside copied compound clips too. */
@@ -25,6 +28,35 @@ function getReferencedMediaIds({
 		}
 	}
 	return ids;
+}
+
+/** The file an asset was made from, as chosen on disk (the original of a conversion). */
+function fileOfAsset(asset: MediaAsset): ImportedFile | undefined {
+	return asset.importedFrom ?? (asset.file ? importedFileOf(asset.file) : undefined);
+}
+
+const isSameFile = ({ file, other }: { file: ImportedFile | undefined; other: ImportedFile }) =>
+	!!file && file.name === other.name && file.size === other.size && file.lastModified === other.lastModified;
+
+function withMedia<T extends CreateTimelineElement>({ element, ids }: { element: T; ids: Map<string, string> }): T {
+	const mediaId = "mediaId" in element && typeof element.mediaId === "string" ? ids.get(element.mediaId) : undefined;
+	return mediaId ? { ...element, mediaId } : element;
+}
+
+function trackWithMedia<T extends { elements: CreateTimelineElement[] }>({ track, ids }: { track: T; ids: Map<string, string> }): T {
+	return { ...track, elements: track.elements.map((element) => withMedia({ element, ids })) };
+}
+
+function scenesWithMedia({ scenes, ids }: { scenes: TScene[]; ids: Map<string, string> }): TScene[] {
+	return scenes.map((scene) => ({
+		...scene,
+		tracks: {
+			...scene.tracks,
+			main: trackWithMedia({ track: scene.tracks.main, ids }),
+			overlay: scene.tracks.overlay.map((track) => trackWithMedia({ track, ids })),
+			audio: scene.tracks.audio.map((track) => trackWithMedia({ track, ids })),
+		},
+	}));
 }
 
 export const ElementsClipboardHandler = {
@@ -58,14 +90,17 @@ export const ElementsClipboardHandler = {
 			return null;
 		}
 
-		return {
-			type: "elements",
-			items,
-			scenes: collectCompoundScenes({
-				scenes: editor.scenes.getScenes(),
-				elements: results.map(({ element }) => element),
-			}),
-		};
+		const scenes = collectCompoundScenes({
+			scenes: editor.scenes.getScenes(),
+			elements: results.map(({ element }) => element),
+		});
+		const used = getReferencedMediaIds({ elements: items.map((item) => item.element), scenes });
+		const files: Record<string, ImportedFile> = {};
+		for (const asset of editor.media.getAssets()) {
+			const file = used.has(asset.id) ? fileOfAsset(asset) : undefined;
+			if (file) files[asset.id] = file;
+		}
+		return { type: "elements", items, scenes, files };
 	},
 
 	paste({ entry, context }) {
@@ -73,15 +108,23 @@ export const ElementsClipboardHandler = {
 			return null;
 		}
 
-		// Media is per project: clips copied in another project would paste as missing content.
-		const available = new Set(context.editor.media.getAssets().map((asset) => asset.id));
+		// Media is per project: clips copied in another project use this project's import of the same file
+		// (same name, size and modification time); without one they would paste as missing content.
+		const assets = context.editor.media.getAssets();
+		const available = new Set(assets.map((asset) => asset.id));
 		const missing = [
 			...getReferencedMediaIds({
 				elements: entry.items.map((item) => item.element),
 				scenes: entry.scenes,
 			}),
 		].filter((mediaId) => !available.has(mediaId));
-		if (missing.length > 0) {
+		const ids = new Map<string, string>();
+		for (const mediaId of missing) {
+			const file = entry.files?.[mediaId];
+			const here = file && assets.find((asset) => isSameFile({ file: fileOfAsset(asset), other: file }));
+			if (here) ids.set(mediaId, here.id);
+		}
+		if (ids.size < missing.length) {
 			toast.error(
 				getBrowserTranslator()("clipboard.missingMedia"),
 			);
@@ -90,8 +133,10 @@ export const ElementsClipboardHandler = {
 
 		return new PasteCommand({
 			time: context.time,
-			clipboardItems: entry.items,
-			scenes: entry.scenes,
+			clipboardItems: ids.size
+				? entry.items.map((item) => ({ ...item, element: withMedia({ element: item.element, ids }) }))
+				: entry.items,
+			scenes: ids.size ? scenesWithMedia({ scenes: entry.scenes, ids }) : entry.scenes,
 		});
 	},
 } satisfies ClipboardHandler<"elements">;

@@ -572,6 +572,37 @@ describe("compound clip UI: review round 2", () => {
 		expect(editor.clipboard.paste({ time: t(30) })).toBe(true);
 	});
 
+	test("clips copied in another project paste with this project's import of the same file", async () => {
+		const editor = setup();
+		const asset = (id: string, name: string, lastModified: number) =>
+			({ id, name, type: "video", file: new File(["bytes"], `${name}.mp4`, { lastModified }) }) as unknown as MediaAsset;
+		const original = [asset("media-bg", "bg", 1_700_000_000_000), asset("media-music", "music", 1_700_000_000_001)];
+		editor.media.setAssets({ assets: original });
+		const { compound } = editor.timeline.createCompound({ elements: [refs[0], refs[2]] });
+		editor.selection.setSelectedElements({ elements: [compound, { trackId: "t-main", elementId: "bg" }] });
+		expect(editor.clipboard.copy()).toBe(true);
+		const before = editor.scenes.getScenes();
+		const mediaIds = () => {
+			const ids = editor.scenes.getScenes().flatMap((s) => allElements(allTracks(s.tracks)))
+				.map((e) => ("mediaId" in e ? e.mediaId : undefined)).filter(Boolean);
+			return [...new Set(ids)].sort();
+		};
+
+		// Another project imported the music, but its bg is another file (another modification time).
+		editor.media.setAssets({ assets: [asset("b-bg", "bg", 1_700_000_000_005), asset("b-music", "music", 1_700_000_000_001)] });
+		expect(editor.clipboard.paste({ time: t(20) })).toBe(false);
+		expect(editor.scenes.getScenes()).toBe(before);
+
+		// Once it imports the same bg file, the clips paste with its own media, inside the compound clip too.
+		editor.media.setAssets({ assets: [asset("b-bg", "bg", 1_700_000_000_000), asset("b-music", "music", 1_700_000_000_001)] });
+		expect(editor.clipboard.paste({ time: t(20) })).toBe(true);
+		expect(mediaIds()).toEqual(["b-bg", "b-music", "media-bg", "media-music"]);
+		const pasted = editor.scenes.getScenes().filter((s) => !before.some((b) => b.id === s.id))
+			.flatMap((s) => allElements(allTracks(s.tracks)));
+		expect(pasted.map((e) => ("mediaId" in e ? e.mediaId : e.type)).sort()).toEqual(["b-music", "text"]);
+		expect(getHost(editor.scenes.getScenes()).tracks.main.elements.filter((e) => "mediaId" in e && e.mediaId === "b-bg")).toHaveLength(1);
+	});
+
 	test("a strip stops between frames when playback starts mid-strip", async () => {
 		const editor = setup();
 		const { compound } = editor.timeline.createCompound({ elements: refs });
