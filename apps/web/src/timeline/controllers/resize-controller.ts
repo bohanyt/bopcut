@@ -1,6 +1,7 @@
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { finishFocusedField } from "@/utils/browser";
 import type { PreviewGesture, TimelineManager } from "@/core/managers/timeline-manager";
+import { beginTimelineGesture } from "@/timeline/gesture-state";
 import { BASE_TIMELINE_PIXELS_PER_SECOND } from "@/timeline/scale";
 import {
 	addMediaTime,
@@ -181,6 +182,7 @@ function hasResizeChanges({
 export class ResizeController {
 	private session: Session = { kind: "idle" };
 	private gestureOwner: PreviewGesture | null = null;
+	private endGesture: (() => void) | null = null;
 	private readonly subscribers = new Set<() => void>();
 	private readonly configRef: ResizeConfigRef;
 
@@ -207,6 +209,8 @@ export class ResizeController {
 	destroy(): void {
 		this.subscribers.clear();
 		this.gestureOwner?.cancel();
+		this.endGesture?.();
+		this.endGesture = null;
 	}
 
 	onResizeStart({
@@ -248,6 +252,8 @@ export class ResizeController {
 
 		this.config.discardPreview();
 		this.gestureOwner = this.config.beginPreviewGesture(() => this.finishSession());
+		// From the press, not the first move: a draft applied in between would be lost on release.
+		this.endGesture ??= beginTimelineGesture();
 
 		const withoutWords: GroupResizeMember[] = [];
 		const wordPoints = new Map<string, SnapPoint[]>();
@@ -300,6 +306,8 @@ export class ResizeController {
 	private finishSession(): void {
 		this.gestureOwner?.finish();
 		this.gestureOwner = null;
+		this.endGesture?.();
+		this.endGesture = null;
 		this.session = { kind: "idle" };
 		this.deactivate();
 		this.config.onSnapPointChange?.(null);

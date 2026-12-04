@@ -132,6 +132,7 @@ export class KeyframeDragController {
 		this.subscribers.clear();
 		this.gestureOwner?.cancel();
 		this.endGesture?.();
+		this.endGesture = null;
 	}
 
 	onKeyframeMouseDown({
@@ -150,6 +151,8 @@ export class KeyframeDragController {
 			this.canceledMouseDown = true;
 			this.finishSession();
 		});
+		// From the press, not the drag threshold: a draft applied in between would be lost on release.
+		this.endGesture ??= beginTimelineGesture();
 		this.canceledMouseDown = false;
 		this.mouseDownX = event.clientX;
 
@@ -356,7 +359,6 @@ export class KeyframeDragController {
 				minDeltaTicks: -earliest,
 				maxDeltaTicks: element.duration - latest,
 			};
-			this.endGesture ??= beginTimelineGesture();
 			this.notify();
 			return;
 		}

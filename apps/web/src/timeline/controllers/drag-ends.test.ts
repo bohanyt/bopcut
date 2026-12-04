@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { EditorCore } from "@/core";
 import { fixture, getHost, t, video } from "@/timeline/__tests__/compound-fixtures";
+import { isTimelineGestureActive } from "@/timeline/gesture-state";
 import { BASE_TIMELINE_PIXELS_PER_SECOND as pps } from "@/timeline/scale";
 import { ElementInteractionController, type ElementInteractionDeps } from "./element-interaction-controller";
 import { ResizeController, type ResizeConfig } from "./resize-controller";
@@ -138,6 +139,26 @@ test.each(["secondary press", "secondary release", "window blur"] as const)("tri
 	expect(clip().duration).toBe(t(3));
 	expect(editor.command.canUndo()).toBe(false);
 	expect(editor.timeline.isPreviewActive()).toBe(interruption === "secondary release");
+});
+
+// A draft waits while a gesture runs (#1135): one applied between the press and the first move was
+// lost when the trim or move committed on release.
+test.each(["trim", "move", "click"] as const)("a %s counts as a timeline gesture from the press to the release", (kind) => {
+	const press = () => kind === "trim"
+		? resizer().onResizeStart({ event: mouseDown(2 * pps), element: clip(), track: tracks().main, side: "left" })
+		: mover().onElementMouseDown({ event: mouseDown(2 * pps + 10), element: clip(), track: tracks().main });
+	press();
+	expect(isTimelineGestureActive()).toBe(true);
+	if (kind !== "click") {
+		mouse("mousemove", 2.5 * pps + 10);
+		expect(isTimelineGestureActive()).toBe(true);
+	}
+	mouse("mouseup", kind === "click" ? 2 * pps + 10 : 2.5 * pps + 10);
+	expect(isTimelineGestureActive()).toBe(false);
+	// A press the window loses before any move ends too.
+	press();
+	dom.dispatchEvent(new dom.Event("blur"));
+	expect(isTimelineGestureActive()).toBe(false);
 });
 
 test("clip move uses the drop position under the pointer after scrolling", () => {

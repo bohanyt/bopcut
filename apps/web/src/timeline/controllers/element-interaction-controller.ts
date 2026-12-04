@@ -401,6 +401,8 @@ export class ElementInteractionController {
 	destroy(): void {
 		this.subscribers.clear();
 		this.gestureOwner?.cancel();
+		this.endGesture?.();
+		this.endGesture = null;
 	}
 
 	/** A press on a clip: its mouse down, and its pointer down too (a finger or pen drags from there). */
@@ -477,6 +479,8 @@ export class ElementInteractionController {
 			this.lastGestureWasDrag = true;
 			this.finishSession();
 		});
+		// From the press, not the drag threshold: a draft applied in between would be lost on release.
+		this.endGesture ??= beginTimelineGesture();
 		this.lastGestureWasDrag = false;
 
 		const ref = { trackId: track.id, elementId: element.id };
@@ -782,7 +786,6 @@ export class ElementInteractionController {
 
 		this.session = { kind: "dragging", mousedown, drag };
 		this.lastGestureWasDrag = true;
-		this.endGesture ??= beginTimelineGesture();
 
 		this.updateDropTarget({
 			clientX,
