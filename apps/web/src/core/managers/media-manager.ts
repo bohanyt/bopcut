@@ -856,6 +856,8 @@ export class MediaManager {
 
 	/** Sets the spoken words of a project media file in the editor (stored by storageService.setMediaWords). */
 	setMediaWords({ id, words }: { id: string; words: import("@/media/words").SourceWord[] | undefined }): void {
+		// Newer words than ones put back during the load: the load ends with these.
+		if (this.wordsDuringLoad?.words.has(id)) this.wordsDuringLoad.words.set(id, words);
 		if (!this.assets.some((asset) => asset.id === id)) return;
 		this.assets = this.assets.map((asset) => (asset.id === id ? { ...asset, words } : asset));
 		this.notify();

@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { dataRoot, readJson } from "@/services/storage/server/files";
+import { projectResultFile } from "./draft-store";
 import { launchBrowser, type RunningBrowser } from "./hidden-browser";
 
 /**
@@ -27,7 +28,8 @@ async function stillNeeded(workspace: string, projectId: string) {
 	const read = (name: string) => readJson(path.join(workspace, name)).catch(() => null) as Promise<Record<string, unknown> | null>;
 	const pending = await read("draft.json");
 	if (pending?.projectId === projectId) return true;
-	const result = await read("draft-result.json");
+	// The project's own latest result: a later draft of another project may be the latest one overall.
+	const result = (await read(projectResultFile(projectId))) ?? (await read("draft-result.json"));
 	return result?.projectId === projectId && result.applied === true && result.saved !== true;
 }
 

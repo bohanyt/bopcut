@@ -994,17 +994,131 @@ describe("drafts belong to the project session they were queued in", () => {
 		editor.project.closeProject();
 		editor.project.setActiveProject({ project });
 		editor.scenes.setScenes({ scenes: project.scenes, activeSceneId: "main" });
-		const reopening = editor.media.loadProjectMedia({ projectId: "p" });
+		let reopening = editor.media.loadProjectMedia({ projectId: "p" });
 		await loadRead.promise;
 		restoring.open();
 		await run;
 		loadFinish.open();
 		await reopening;
 		expect(editor.media.getAssets().find(({ id }) => id === "m-old")?.words).toBeUndefined();
+		// Words written after the put-back, while a load runs, are the ones the load ends with.
+		const reloadRead = gate();
+		const reloadFinish = gate();
+		load.mockImplementation(async () => {
+			reloadRead.open();
+			await reloadFinish.promise;
+			return [asset("m-old", { words: [{ text: "temporary", start: 0, end: 1 }] }), asset("m-new")];
+		});
+		reopening = editor.media.loadProjectMedia({ projectId: "p" });
+		await reloadRead.promise;
+		editor.media.storedMediaWords({ projectId: "p", id: "m-old", words: undefined });
+		editor.media.setMediaWords({ id: "m-old", words: [{ text: "newer", start: 0, end: 1 }] });
+		reloadFinish.open();
+		await reopening;
+		expect(editor.media.getAssets().find(({ id }) => id === "m-old")?.words?.map(({ text }) => text)).toEqual(["newer"]);
 		// Once loaded, words put back later reach the open project directly.
 		editor.media.storedMediaWords({ projectId: "p", id: "m-old", words: [{ text: "back", start: 0, end: 1 }] });
 		editor.media.storedMediaWords({ projectId: "other", id: "m-old", words: [] });
 		expect(editor.media.getAssets().find(({ id }) => id === "m-old")?.words?.map(({ text }) => text)).toEqual(["back"]);
+	});
+
+	test("a poll that read a draft before it finished in a closed project does not apply it in the next one", async () => {
+		const editor = setup();
+		const store = new Map<string, string>();
+		const previousStorage = (globalThis as any).localStorage;
+		(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+		const slow = gate();
+		const backend = fakeBackend({ slow: new Map([["slow.png", slow.promise]]) });
+		const realFetch = globalThis.fetch;
+		const unscoped = draft([{ op: "add", track: { name: "Logos" }, element: image("slow.png", "first") }], { rev: "unscoped" });
+		const qRead = gate();
+		const qReading = gate();
+		globalThis.fetch = (async (url: string, init?: unknown) => {
+			if (String(url) !== "/api/agent/draft") return realFetch(url as never, init as never);
+			if (editor.project.getActive().metadata.id === "q") {
+				// Read while p still applied it (draft.json still had it); the answer arrives after p finished.
+				qReading.open();
+				await qRead.promise;
+				return new Response(JSON.stringify(unscoped));
+			}
+			return new Response(JSON.stringify(backend.state.results.length ? null : unscoped));
+		}) as typeof fetch;
+		const ready = () => {
+			(editor.project as any).isLoading = false;
+			(editor.media as any).loadedProjectId = editor.project.getActive().metadata.id;
+			(editor.media as any).isLoading = false;
+		};
+		try {
+			ready();
+			const first = pollDraft();
+			await Bun.sleep(10);
+			otherProject(editor);
+			ready();
+			const late = pollDraft();
+			await qReading.promise;
+			slow.open();
+			await first;
+			expect(backend.state.results.map((r) => [r.rev, r.projectId, r.applied])).toEqual([["unscoped", "p", false]]);
+			qRead.open();
+			await late;
+		} finally {
+			slow.open();
+			qRead.open();
+			globalThis.fetch = realFetch;
+			backend.restore();
+			(globalThis as any).localStorage = previousStorage;
+		}
+		expect(backend.state.results.map((r) => [r.rev, r.projectId, r.applied])).toEqual([["unscoped", "p", false]]);
+		expect(elements(editor).map((e) => e.agentId).filter(Boolean)).toEqual([]);
+	});
+
+	test("a result the server keeps refusing does not stop the next drafts", async () => {
+		const editor = setup();
+		const store = new Map<string, string>();
+		const previousStorage = (globalThis as any).localStorage;
+		(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+		const backend = fakeBackend();
+		const realFetch = globalThis.fetch;
+		const queue = [textDraft("one", { rev: "one" }), textDraft("two", { rev: "two" })];
+		let refused = 0;
+		let refusing = true;
+		globalThis.fetch = (async (url: string, init?: { body?: string }) => {
+			if (String(url) === "/api/agent/draft") return new Response(JSON.stringify(queue[0] ?? null));
+			if (String(url) === "/api/agent/applied") {
+				const { rev } = JSON.parse(init?.body ?? "{}");
+				if (rev === "one" && refusing) { refused++; return new Response("{}", { status: 500 }); }
+				queue.shift();
+			}
+			return realFetch(url as never, init as never);
+		}) as typeof fetch;
+		const ready = () => {
+			(editor.project as any).isLoading = false;
+			(editor.media as any).loadedProjectId = editor.project.getActive().metadata.id;
+			(editor.media as any).isLoading = false;
+		};
+		try {
+			ready();
+			await pollDraft();
+			// draft.json still holds "one" (its result never landed). The next project still reads it, and
+			// does not apply it; the next draft the agent writes applies.
+			otherProject(editor);
+			ready();
+			await pollDraft();
+			expect(elements(editor).map((e) => e.agentId).filter(Boolean)).toEqual([]);
+			queue.shift();
+			await pollDraft();
+			expect(refused).toBe(3);
+			expect(backend.state.results.map((r) => r.rev)).toEqual(["two"]);
+			expect(elements(editor).map((e) => e.agentId).filter(Boolean)).toEqual(["two"]);
+			// The server stores it at last: posted then.
+			refusing = false;
+			await pollDraft();
+			expect(backend.state.results.map((r) => r.rev)).toEqual(["two", "one"]);
+		} finally {
+			globalThis.fetch = realFetch;
+			backend.restore();
+			(globalThis as any).localStorage = previousStorage;
+		}
 	});
 
 	test("a result the server could not store (an error status) is posted again before the next draft is read", async () => {
@@ -1113,7 +1227,7 @@ describe("the draft poller", () => {
 		expect(backend.state.results.map(({ rev }) => rev)).toEqual(["r1", "r2"]);
 	});
 
-	test("a result that did not reach the server is posted before the next draft is read", async () => {
+	test("a result that did not reach the server is posted again, and its draft is not applied again meanwhile, in any project", async () => {
 		const editor = setup();
 		const store = new Map<string, string>();
 		const previousStorage = (globalThis as any).localStorage;
@@ -1142,11 +1256,13 @@ describe("the draft poller", () => {
 			ready();
 			await pollDraft();
 			expect(elements(editor).some((e) => e.agentId === "box")).toBe(false);
-			await pollDraft(); // still down: nothing is read
-			expect(reads).toEqual(["down"]);
 			editor.project.setActiveProject({ project: { ...project, metadata: { ...project.metadata, id: "q" } } });
 			editor.scenes.setScenes({ scenes: project.scenes, activeSceneId: "main" });
 			ready();
+			// Still down: the next project reads the draft (draft.json keeps it), but does not apply it.
+			await pollDraft();
+			expect(reads).toEqual(["down", "down"]);
+			expect(elements(editor).some((e) => e.agentId === "box")).toBe(true);
 			down = false;
 			await pollDraft();
 		} finally {

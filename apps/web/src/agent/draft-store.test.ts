@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { consumeAppliedDraft, draftResultFile, recordDraftResult } from "./draft-store";
+import { consumeAppliedDraft, draftResultFile, projectResultFile, recordDraftResult } from "./draft-store";
 
 describe("drafts are applied once", () => {
 	let dir: string;
@@ -110,6 +110,35 @@ describe("draft results", () => {
 		resume();
 		await Promise.all([older, newer]);
 		expect((await read("draft-result.json")).rev).toBe("newer");
+	});
+
+	test("a latest result that cannot be read for a moment is read again, not taken as missing", async () => {
+		await recordDraftResult(dir, { rev: "newer", startedAt: "2026-01-01T00:00:02.000Z" });
+		const original = fs.readFile;
+		let failed = false;
+		const busy = spyOn(fs, "readFile").mockImplementation(((...args: Parameters<typeof fs.readFile>) => {
+			if (!failed && String(args[0]).endsWith("draft-result.json")) {
+				failed = true;
+				return Promise.reject(Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" }));
+			}
+			return original(...args);
+		}) as typeof fs.readFile);
+		try {
+			await recordDraftResult(dir, { rev: "older", startedAt: "2026-01-01T00:00:01.000Z" });
+		} finally {
+			busy.mockRestore();
+		}
+		expect(failed).toBe(true);
+		expect((await read("draft-result.json")).rev).toBe("newer");
+	});
+
+	test("each project keeps its own latest result", async () => {
+		await recordDraftResult(dir, { rev: "a", projectId: "p1", startedAt: "2026-01-01T00:00:01.000Z" });
+		await recordDraftResult(dir, { rev: "b", projectId: "p2", startedAt: "2026-01-01T00:00:02.000Z" });
+		await recordDraftResult(dir, { rev: "old", projectId: "p1", startedAt: "2026-01-01T00:00:00.000Z" });
+		expect((await read("draft-result.json")).rev).toBe("b");
+		expect((await read(projectResultFile("p1"))).rev).toBe("a");
+		expect((await read(projectResultFile("p2"))).rev).toBe("b");
 	});
 
 	test("every rev gets its own file inside draft-results/, also revs that differ only in case or other characters", () => {

@@ -30,7 +30,7 @@ import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, mediaWords,
 
 // An agent draft is a list of per-item operations, protecting human edits (see AGENT.md and draft.ts).
 // Times are in seconds; inside a compound clip they are relative to its content. The whole draft is one Undo step.
-/** Draft results that did not reach the server (it was restarting): posted again before the next draft is read. */
+/** Draft results that did not reach the server (it was restarting, or failed to store them): posted again by later polls. */
 const unpostedDrafts: Record<string, unknown>[] = [];
 
 /** Posts a result; false when it should be posted again (no server, or a server error). */
@@ -46,10 +46,20 @@ async function postDraftResult(body: Record<string, unknown>): Promise<boolean> 
  */
 const applyingIn = new Set<number>();
 /**
- * Revs this tab is applying, in any project session. draft.json keeps a draft until its result is posted:
- * one without a projectId, still finishing in a closed project, must not apply again in the next one.
+ * Revs this tab applied or is applying, in any project session. draft.json keeps a draft until its result
+ * is posted, so a draft without a projectId that is still finishing in a closed project, or whose result
+ * waits to be posted, must not apply again in the next one. A finished rev stays claimed until the reads
+ * of draft.json that started before it finished are done: they may still hold it.
  */
 const claimed = new Set<string>();
+const finished = new Set<string>();
+let reads = 0;
+const isClaimed = (rev: string) => claimed.has(rev) || unpostedDrafts.some((body) => body.rev === rev);
+function releaseFinished() {
+	if (reads) return;
+	for (const rev of finished) claimed.delete(rev);
+	finished.clear();
+}
 let flushing = false;
 async function reportResult(body: Record<string, unknown>): Promise<void> {
 	if (!(await postDraftResult(body)) && applyingIn.size) unpostedDrafts.push(body);
@@ -60,18 +70,40 @@ export async function pollDraft() {
 	const editor = EditorCore.getInstance();
 	if (applyingIn.has(editor.project.getSession()) || flushing) return;
 	if (unpostedDrafts.length) {
+		// Results are posted again first, but a server that keeps refusing one does not stop new drafts:
+		// the server orders results by when their drafts were queued, and an unposted rev is not applied again.
 		flushing = true;
 		try {
 			while (unpostedDrafts.length && (await postDraftResult(unpostedDrafts[0]))) unpostedDrafts.shift();
 		} finally {
 			flushing = false;
 		}
-		if (unpostedDrafts.length) return;
 	}
 	const project = editor.project.getActiveOrNull();
 	if (!project) return;
 	if (timelineBusy()) return; // a human is dragging: wait until release
 	if (!agentReadiness().ready) return; // media still loading or a save pending: the draft waits
+	reads++;
+	let claim: { draft: Draft; session: DraftSession; rootSceneId: string | null } | null;
+	try {
+		claim = await claimDraft(project.metadata.id);
+	} finally {
+		reads--;
+		releaseFinished();
+	}
+	if (!claim) return;
+	const { draft, session, rootSceneId } = claim;
+	try {
+		await applyDraft(draft, { session, rootSceneId });
+	} finally {
+		applyingIn.delete(session.session);
+		finished.add(draft.rev);
+		releaseFinished();
+	}
+}
+
+/** Reads draft.json and claims its draft for the open session, or null when there is none to apply there. */
+async function claimDraft(projectId: string): Promise<{ draft: Draft; session: DraftSession; rootSceneId: string | null } | null> {
 	// The session is taken before the fetch: a project opened while draft.json is read is not the
 	// one this poll was for, and the draft is left for the next poll (not marked seen, not refused).
 	const session = currentSession();
@@ -80,24 +112,19 @@ export async function pollDraft() {
 	try {
 		draft = await (await fetch("/api/agent/draft", { cache: "no-store" })).json();
 	} catch {
-		return;
+		return null;
 	}
-	if (!draft?.rev || (draft.projectId && draft.projectId !== project.metadata.id)) return;
-	if (draftSessionError({ draft, queued: session, now: currentSession() })) return;
+	if (!draft?.rev || (draft.projectId && draft.projectId !== projectId)) return null;
+	if (!session || draftSessionError({ draft, queued: session, now: currentSession() })) return null;
 	// A root switch can also make the editor unready. Refuse this draft before a later poll can retarget it.
-	if (rootSceneId === (agentRootScene()?.id ?? null) && !agentReadiness().ready) return;
-	const key = `agent-draft-${project.metadata.id}`;
-	// Another poll that ran meanwhile applied a draft, or could not post its result: this one was read before that.
-	if (!session || applyingIn.has(session.session) || flushing || unpostedDrafts.length || claimed.has(draft.rev) || wasAnswered(key, draft.rev)) return;
+	if (rootSceneId === (agentRootScene()?.id ?? null) && !agentReadiness().ready) return null;
+	const key = `agent-draft-${projectId}`;
+	// Another poll that ran meanwhile applied a draft, or this tab applied this one (in any project): this one was read before that.
+	if (applyingIn.has(session.session) || flushing || isClaimed(draft.rev) || wasAnswered(key, draft.rev)) return null;
 	markAnswered(key, draft.rev);
 	applyingIn.add(session.session);
 	claimed.add(draft.rev);
-	try {
-		await applyDraft(draft, { session, rootSceneId });
-	} finally {
-		applyingIn.delete(session.session);
-		claimed.delete(draft.rev);
-	}
+	return { draft, session, rootSceneId };
 }
 
 // Drafts run one at a time, whoever calls applyDraft (the poller or the console). Once the project a draft
