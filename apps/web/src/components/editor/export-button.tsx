@@ -269,7 +269,7 @@ function ExportPopover({
 	return (
 		<PopoverContent
 			aria-label={t(isExporting ? "export.exporting" : "export.project")}
-			className="bg-background flex w-80 max-w-[calc(100vw-1rem)] flex-col p-0"
+			className="bg-background flex max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] flex-col overflow-y-auto p-0"
 			onInteractOutside={(event) => {
 				// Switching languages leaves export controls and in-flight work open.
 				if (event.target instanceof Element && event.target.closest("[data-language-switch]")) {
@@ -287,16 +287,17 @@ function ExportPopover({
 				/>
 			) : (
 				<>
-					<div className="flex items-center justify-between p-3 border-b">
+					<div className="flex shrink-0 items-center justify-between p-3 border-b">
 						<h3 className="font-medium text-sm">
 							{t(isExporting ? "export.exporting" : "export.project")}
 						</h3>
 					</div>
 
-					<div className="flex flex-col gap-4">
+					{/* On a short screen (a phone on its side) the settings scroll; the title and Export stay in view. */}
+					<div className="flex min-h-0 flex-col gap-4">
 						{!isExporting && (
 							<>
-								<div className="flex flex-col">
+								<div className="flex min-h-0 flex-col overflow-y-auto">
 									<Section
 										collapsible
 										defaultOpen={false}
@@ -433,7 +434,7 @@ function ExportPopover({
 									</Section>
 								</div>
 
-								<div className="flex flex-col gap-2 p-3 pt-0">
+								<div className="flex shrink-0 flex-col gap-2 p-3 pt-0">
 									{/* Exactly what will be written, also when there is no other size to choose. */}
 									{summary && <p data-export-summary className="text-muted-foreground text-center font-mono text-xs">{summary.line}</p>}
 									{otherExportRunning && (
