@@ -72,7 +72,7 @@ export async function handleCli(req: Request, action: string, workspace: string)
 			}
 		}
 		if (action === "silence-plan" && req.method === "GET") {
-			const usage = "Use silence-plan --project-id ID [--min-gap SECONDS] [--pad SECONDS] [--keep-fillers] [--keep-lead] [--tail] [--ignore-media NAME,...].";
+			const usage = "Use silence-plan --project-id ID [--min-gap SECONDS] [--pad SECONDS] [--keep-fillers] [--keep-lead] [--tail] [--ignore-media NAME,...] [--no-audio-check].";
 			const number = (key: string, fallback: number, min: number, max: number) => {
 				const value = url.searchParams.get(key);
 				const parsed = value === null ? fallback : value.trim() ? Number(value) : NaN;
@@ -88,7 +88,7 @@ export async function handleCli(req: Request, action: string, workspace: string)
 					fillers: url.searchParams.get("fillers") !== "0",
 					lead: url.searchParams.get("lead") !== "0",
 					tail: url.searchParams.get("tail") === "1",
-				}, req.signal));
+				}, req.signal, { audioCheck: url.searchParams.get("audio") !== "0" }));
 			} catch (error) {
 				return json({ error: error instanceof Error ? error.message : "Could not plan the silence cuts." }, 400);
 			}

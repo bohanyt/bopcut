@@ -5,6 +5,8 @@ import path from "node:path";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
 import { handleCli } from "./cli-api";
+import { readSilencePlan } from "./transcript-view-server";
+import { DEFAULT_SILENCE_OPTIONS } from "./silence-plan";
 
 test("the local CLI reads the last project and filters selection without writing", async () => {
 	const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "agent-cli-test-"));
@@ -136,6 +138,54 @@ test("silence-plan reads the saved timeline and returns frame-exact cut ops, las
 		expect((await call({ projectId: "demo", pad: "-1" })).status).toBe(400);
 		expect((await call({})).status).toBe(400);
 		expect(await fs.readdir(workspace)).toEqual(["projects"]);
+	} finally {
+		if (data === undefined) delete process.env.BOPENCUT_DATA;
+		else process.env.BOPENCUT_DATA = data;
+		await fs.rm(workspace, { recursive: true, force: true });
+	}
+});
+
+test("silence-plan refines the stored words from the sound's pauses and keeps voice out of its cuts (#1159)", async () => {
+	const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "agent-cli-voice-"));
+	const data = process.env.BOPENCUT_DATA;
+	process.env.BOPENCUT_DATA = workspace;
+	try {
+		const project = path.join(workspace, "projects", "demo");
+		const metadata = path.join(project, "media", "_metadata");
+		await fs.mkdir(metadata, { recursive: true });
+		const [root] = fixture();
+		root.tracks.main.elements = [];
+		root.tracks.overlay = [];
+		const { params: _params, ...clip } = audio("voice", 0, 8);
+		const tracks = { ...root.tracks, audio: [{ ...root.tracks.audio[0], elements: [clip] }] };
+		await fs.writeFile(path.join(project, "project.json"), JSON.stringify({ version: CURRENT_PROJECT_VERSION,
+			metadata: { id: "demo", name: "Saved fixture" }, scenes: [{ ...root, tracks }], currentSceneId: root.id }));
+		// Contiguous words, as long-form recognisers give them: "hello" runs over the pause after it.
+		await fs.writeFile(path.join(metadata, "media-voice.json"), JSON.stringify({ name: "Recording", duration: 8, diskFile: "media-voice.wav",
+			words: [{ text: "hello", start: 1, end: 2.6 }, { text: "world", start: 2.6, end: 4 }] }));
+		await fs.writeFile(path.join(project, "media", "media-voice.wav"), "");
+		const read: string[] = [];
+		const options = { ...DEFAULT_SILENCE_OPTIONS, lead: false };
+		const plan = (readPauses: (file: string) => Promise<[number, number][]>, audioCheck = true) =>
+			readSilencePlan("demo", options, new AbortController().signal, { audioCheck, readPauses: async (file) => { read.push(path.basename(file)); return readPauses(file); } });
+		// The voice stops at 2.0 and starts again at 3.0: the pause between the words is cut.
+		const heard = await plan(async () => [[0, 1], [2, 3], [4, Infinity]]);
+		expect(heard.ops).toEqual([{ op: "cut", start: 63 / 30, end: 87 / 30 }]);
+		expect(heard.audio).toEqual({ checked: ["Recording"] });
+		expect(read).toEqual(["media-voice.wav"]);
+		// Words alone: no pause between them, nothing to cut.
+		const unheard = await plan(async () => [], false);
+		expect(unheard.ops).toEqual([]);
+		expect(unheard.audio).toBe("off");
+		expect(read).toHaveLength(1);
+		// A file that cannot be read is planned from its words and named.
+		const failed = await plan(async () => { throw new Error("ffmpeg failed: broken"); });
+		expect(failed.ops).toEqual([]);
+		expect(failed.audio).toEqual({ checked: [], failed: [{ media: "Recording", error: "ffmpeg failed: broken" }] });
+		// Ignored media is not read.
+		read.length = 0;
+		await readSilencePlan("demo", { ...options, ignoreMedia: ["Recording"] }, new AbortController().signal, { readPauses: async () => { read.push("x"); return []; } });
+		expect(read).toEqual([]);
 	} finally {
 		if (data === undefined) delete process.env.BOPENCUT_DATA;
 		else process.env.BOPENCUT_DATA = data;

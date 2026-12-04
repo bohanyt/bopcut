@@ -56,7 +56,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			}),
 			...(command === "transcript-view" && { media: { type: "string" }, timeline: { type: "boolean" } }),
 			...(command === "silence-plan" && { "min-gap": { type: "string" }, pad: { type: "string" }, "keep-fillers": { type: "boolean" },
-				"keep-lead": { type: "boolean" }, tail: { type: "boolean" }, "ignore-media": { type: "string" },
+				"keep-lead": { type: "boolean" }, tail: { type: "boolean" }, "ignore-media": { type: "string" }, "no-audio-check": { type: "boolean" },
 				// The answer is always JSON; the flag is accepted like on the commands that also print text.
 				json: { type: "boolean" } }),
 			...(command === "read-timeline" && { "scene-id": { type: "string" }, "track-ids": { type: "string" }, "element-ids": { type: "string" }, json: { type: "boolean" } }),
@@ -70,7 +70,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "frames" && { times: { type: "string" }, width: { type: "string" }, element: { type: "string", multiple: true }, elements: { type: "string" }, note: { type: "string" }, "scene-id": { type: "string" } }),
 		},
 	});
-	const seconds = Number(values.timeout ?? (render || command === "voice" ? 600 : command === "review" ? 180 : command === "draft-check" && values.pictures === true ? 55 : 30));
+	const seconds = Number(values.timeout ?? (render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" ? 120 : command === "draft-check" && values.pictures === true ? 55 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
 	const projectId = values["project-id"];
@@ -173,7 +173,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		} };
 	}
 	if (command === "silence-plan" && !projectId) {
-		throw new Error("Use silence-plan --project-id ID [--min-gap SECONDS] [--pad SECONDS] [--keep-fillers] [--keep-lead] [--tail] [--ignore-media NAME,...].");
+		throw new Error("Use silence-plan --project-id ID [--min-gap SECONDS] [--pad SECONDS] [--keep-fillers] [--keep-lead] [--tail] [--ignore-media NAME,...] [--no-audio-check].");
 	}
 	// The timeline's small ops, as over MCP (read_timeline, apply_ops, read_changes): needs live sync on the server.
 	if ((command === "read-timeline" || command === "apply-ops" || command === "read-changes") && !projectId) {
@@ -218,6 +218,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		...(values["keep-lead"] === true && { lead: "0" }),
 		...(values.tail === true && { tail: "1" }),
 		...(typeof values["ignore-media"] === "string" && { ignore: values["ignore-media"] }),
+		...(values["no-audio-check"] === true && { audio: "0" }),
 	} : undefined;
 	const narration = command === "narration-plan" ? { clip: values.clip, newMedia: values["new-media"],
 		json: values.json === true, from: values.from, to: values.to, all: values.all === true } : undefined;

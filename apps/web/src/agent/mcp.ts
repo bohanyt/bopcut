@@ -121,7 +121,7 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "plan_silence_cuts", title: "Plan dead-air cuts",
-		description: "Frame-exact cut ops for pauses and filler sounds, from the stored words. Clips with sound but no words block cuts unless their media is ignored. The ops run from the last cut to the first and go into one draft as they are.",
+		description: "Frame-exact cut ops for pauses and filler sounds, from the stored words. Each source's sound is read for its pauses: they refine the words' edges, and voice no word covers stays out of the cuts (listed under onVoice). Clips with sound but no words block cuts unless their media is ignored. The ops run from the last cut to the first and go into one draft as they are.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["projectId"],
 			properties: {
@@ -132,6 +132,7 @@ export const MCP_TOOLS = [
 				keepLead: { type: "boolean", description: "Keep the silence before the first word." },
 				tail: { type: "boolean", description: "Also cut the silence after the last word." },
 				ignoreMedia: { type: "array", items: { type: "string" }, maxItems: 50, description: "Media names or IDs without words that cuts may run through, such as a music bed." },
+				audioCheck: { type: "boolean", description: "Read the sources' sound for pauses and voice (default true); false plans from the words alone, faster." },
 			},
 		},
 		annotations: readOnly,
@@ -426,6 +427,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			if (args.keepFillers === true) query.fillers = "0";
 			if (args.keepLead === true) query.lead = "0";
 			if (args.tail === true) query.tail = "1";
+			if (args.audioCheck === false) query.audio = "0";
 			if (args.ignoreMedia !== undefined) {
 				if (!Array.isArray(args.ignoreMedia) || args.ignoreMedia.some((entry) => typeof entry !== "string" || entry.includes(","))) {
 					throw new Error("Pass ignoreMedia as a list of media names or IDs without commas.");
