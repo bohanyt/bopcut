@@ -2,7 +2,6 @@ use std::sync::{Mutex, PoisonError};
 
 use bytemuck::{Pod, Zeroable};
 use gpu::{FULLSCREEN_SHADER_SOURCE, GpuContext};
-use wgpu::util::DeviceExt;
 
 const JFA_INIT_SHADER_SOURCE: &str = include_str!("shaders/jfa_init.wgsl");
 const JFA_STEP_SHADER_SOURCE: &str = include_str!("shaders/jfa_step.wgsl");
@@ -144,20 +143,25 @@ impl SdfPipeline {
         height: u32,
         max_distance: f32,
     ) -> Result<SignedDistanceFieldTextures, gpu::GpuError> {
+        // A frame of its own: it submits its encoder before returning. Submit any encoder holding this
+        // context's work (`*_with_encoder`, `*_into`) before calling it (see `GpuContext::uniform_buffer`).
+        context.recycle_uniform_buffers();
         let mut encoder =
             context
                 .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("gpu-sdf-command-encoder"),
                 });
-        let textures = self.compute_signed_distance_field_with_encoder(
-            context,
-            &mut encoder,
-            source_texture,
-            width,
-            height,
-            max_distance,
-        )?;
+        let textures = self
+            .compute_signed_distance_field_with_encoder(
+                context,
+                &mut encoder,
+                source_texture,
+                width,
+                height,
+                max_distance,
+            )
+            .inspect_err(|_| context.flush_uniform_writes())?;
         context.queue().submit([encoder.finish()]);
         Ok(textures)
     }
@@ -317,13 +321,7 @@ impl SdfPipeline {
                 ],
             });
         let uniform_buffer =
-            context
-                .device()
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("gpu-sdf-uniform-buffer"),
-                    contents: uniform_buffer_bytes,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                });
+            context.uniform_buffer("gpu-sdf-uniform-buffer", uniform_buffer_bytes);
         let uniform_bind_group = context
             .device()
             .create_bind_group(&wgpu::BindGroupDescriptor {

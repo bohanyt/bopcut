@@ -9,7 +9,7 @@ use std::{
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
 use wasm_bindgen::JsCast;
 
-use crate::{FULLSCREEN_SHADER_SOURCE, GpuError};
+use crate::{FULLSCREEN_SHADER_SOURCE, GpuError, uniforms::Recycler};
 
 /// The usage of textures made by `create_render_texture`: drawn into, sampled, and copied both ways.
 const RENDER_TEXTURE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
@@ -134,6 +134,8 @@ pub struct GpuContext {
     texture_sampler_bind_group_layout: wgpu::BindGroupLayout,
     blit_pipeline: wgpu::RenderPipeline,
     supports_external_texture_copies: bool,
+    /// The uniform buffers of `uniform_buffer`, reused from frame to frame.
+    uniform_buffers: std::sync::Mutex<Recycler<wgpu::Buffer>>,
     /// The HTML canvas that the WebGL context is bound to. Only populated on the WebGL
     /// fallback path. Used by render_texture_via_gl_canvas to output frames on WebGL.
     #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
@@ -276,6 +278,7 @@ impl GpuContext {
             texture_sampler_bind_group_layout,
             blit_pipeline,
             supports_external_texture_copies,
+            uniform_buffers: Default::default(),
             #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
             gl_canvas,
             #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
@@ -445,6 +448,60 @@ impl GpuContext {
 
     pub fn queue(&self) -> &wgpu::Queue {
         &self.queue
+    }
+
+    /// A uniform buffer that holds `contents` for one pass of the frame being encoded. A pass used to
+    /// make a new buffer of its own every frame; on the web a dropped buffer keeps its memory until the
+    /// page's garbage collector runs. The buffers of earlier frames are written again instead, after
+    /// `recycle_uniform_buffers` starts a frame. A write is ordered after the commands already
+    /// submitted and before those of the next submit, and no two passes of a frame share a buffer.
+    ///
+    /// So the encoder that uses the buffer must be submitted before the next frame starts. The
+    /// compositor's frames and the pipelines' own `apply`-style calls each start a frame and submit
+    /// their encoder before they return; work encoded into a caller's encoder (`*_into`,
+    /// `*_with_encoder`) is submitted by that caller before it starts another frame, that is before it
+    /// calls one of those. A caller that holds an unsubmitted encoder across such a call lets that
+    /// call's passes take the same buffers, and its own passes then read their values.
+    pub fn uniform_buffer(&self, label: &'static str, contents: &[u8]) -> wgpu::Buffer {
+        let size = (contents.len() as u64)
+            .max(1)
+            .next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
+        let buffer = self
+            .uniform_buffers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take(size, || {
+                self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })
+            });
+        if contents.len() as u64 == size {
+            self.queue.write_buffer(&buffer, 0, contents);
+        } else {
+            let mut padded = contents.to_vec();
+            padded.resize(size as usize, 0);
+            self.queue.write_buffer(&buffer, 0, &padded);
+        }
+        buffer
+    }
+
+    /// Starts a frame: the uniform buffers handed out for earlier frames can be written again. Called
+    /// before the frame's first pass is encoded, after the earlier frames were submitted.
+    pub fn recycle_uniform_buffers(&self) {
+        self.uniform_buffers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .recycle();
+    }
+
+    /// Submits, with no commands, the uniform writes of a frame whose encoding failed. On WebGL2 a
+    /// write waits for the next submit, so a frame that kept failing before its submit would pile them
+    /// up.
+    pub fn flush_uniform_writes(&self) {
+        self.queue.submit(std::iter::empty());
     }
 
     pub fn texture_format(&self) -> wgpu::TextureFormat {

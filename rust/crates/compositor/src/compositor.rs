@@ -3,7 +3,6 @@ use effects::{ApplyEffectsOptions, EffectPass, EffectPipeline, UniformValue};
 use gpu::{FULLSCREEN_SHADER_SOURCE, GpuContext, wgpu};
 use masks::{ApplyMaskFeatherOptions, MaskFeatherPipeline};
 use thiserror::Error;
-use wgpu::util::DeviceExt;
 
 use crate::{
     BlendMode,
@@ -441,6 +440,7 @@ impl Compositor {
         id: &str,
     ) -> Result<(), CompositorError> {
         self.texture_pool.recycle_frame();
+        context.recycle_uniform_buffers();
         self.feathered_masks.destroy_retired();
         let mut encoder =
             context
@@ -448,8 +448,12 @@ impl Compositor {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("compositor-picture-encoder"),
                 });
-        let over_black = self.composite(context, &mut encoder, frame, [0.0, 0.0, 0.0, 1.0])?;
-        let over_white = self.composite(context, &mut encoder, frame, [1.0, 1.0, 1.0, 1.0])?;
+        let over_black = self
+            .composite(context, &mut encoder, frame, [0.0, 0.0, 0.0, 1.0])
+            .inspect_err(|_| context.flush_uniform_writes())?;
+        let over_white = self
+            .composite(context, &mut encoder, frame, [1.0, 1.0, 1.0, 1.0])
+            .inspect_err(|_| context.flush_uniform_writes())?;
         // The picture of the previous frame is drawn over when it has the size: commands run in the
         // order they are submitted, so an earlier frame read it before.
         let kept = self
@@ -468,11 +472,9 @@ impl Compositor {
             .cloned();
         let target = match &kept {
             Some(texture) => texture.clone(),
-            None => context.create_render_texture(
-                frame.width,
-                frame.height,
-                "compositor-picture-texture",
-            )?,
+            None => context
+                .create_render_texture(frame.width, frame.height, "compositor-picture-texture")
+                .inspect_err(|_| context.flush_uniform_writes())?,
         };
         self.encode_matte(context, &mut encoder, &over_black, &over_white, &target);
         context.queue().submit([encoder.finish()]);
@@ -546,6 +548,7 @@ impl Compositor {
         frame: &FrameDescriptor,
     ) -> Result<wgpu::Texture, CompositorError> {
         self.texture_pool.recycle_frame();
+        context.recycle_uniform_buffers();
         self.feathered_masks.destroy_retired();
         let mut encoder =
             context
@@ -553,7 +556,9 @@ impl Compositor {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("compositor-frame-encoder"),
                 });
-        let scene = self.composite(context, &mut encoder, frame, frame.clear.color)?;
+        let scene = self
+            .composite(context, &mut encoder, frame, frame.clear.color)
+            .inspect_err(|_| context.flush_uniform_writes())?;
 
         context.queue().submit([encoder.finish()]);
         Ok(scene)
@@ -566,6 +571,7 @@ impl Compositor {
     ) -> Result<(), CompositorError> {
         let frame = options.frame;
         self.texture_pool.recycle_frame();
+        context.recycle_uniform_buffers();
         self.feathered_masks.destroy_retired();
         let surface_texture = context.acquire_surface_texture(options.surface)?;
         let surface_view = surface_texture
@@ -577,7 +583,9 @@ impl Compositor {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("compositor-frame-encoder"),
                 });
-        let scene = self.composite(context, &mut encoder, frame, frame.clear.color)?;
+        let scene = self
+            .composite(context, &mut encoder, frame, frame.clear.color)
+            .inspect_err(|_| context.flush_uniform_writes())?;
 
         context.encode_texture_blit_to_view(
             &mut encoder,
@@ -1026,27 +1034,24 @@ impl Compositor {
                 ],
             });
         let uniform_buffer =
-            context
-                .device()
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("compositor-layer-uniform-buffer"),
-                    contents: bytemuck::bytes_of(&LayerUniformBuffer {
-                        resolution: [width as f32, height as f32],
-                        center: [transform.center_x, transform.center_y],
-                        size: [transform.width, transform.height],
-                        rotation_radians: transform.rotation_degrees.to_radians(),
-                        opacity,
-                        flip_x: if transform.flip_x { 1.0 } else { 0.0 },
-                        flip_y: if transform.flip_y { 1.0 } else { 0.0 },
-                        alpha_scale: if source.format() == wgpu::TextureFormat::Rgba16Float {
-                            1.0 / 255.0
-                        } else {
-                            1.0
-                        },
-                        _padding: 0.0,
-                    }),
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                });
+            context.uniform_buffer(
+                "compositor-layer-uniform-buffer",
+                bytemuck::bytes_of(&LayerUniformBuffer {
+                    resolution: [width as f32, height as f32],
+                    center: [transform.center_x, transform.center_y],
+                    size: [transform.width, transform.height],
+                    rotation_radians: transform.rotation_degrees.to_radians(),
+                    opacity,
+                    flip_x: if transform.flip_x { 1.0 } else { 0.0 },
+                    flip_y: if transform.flip_y { 1.0 } else { 0.0 },
+                    alpha_scale: if source.format() == wgpu::TextureFormat::Rgba16Float {
+                        1.0 / 255.0
+                    } else {
+                        1.0
+                    },
+                    _padding: 0.0,
+                }),
+            );
         let uniform_bind_group = context
             .device()
             .create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1148,16 +1153,13 @@ impl Compositor {
                 ],
             });
         let uniform_buffer =
-            context
-                .device()
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("compositor-mask-uniform-buffer"),
-                    contents: bytemuck::bytes_of(&MaskUniformBuffer {
-                        inverted: if inverted { 1.0 } else { 0.0 },
-                        _padding: [0.0; 3],
-                    }),
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                });
+            context.uniform_buffer(
+                "compositor-mask-uniform-buffer",
+                bytemuck::bytes_of(&MaskUniformBuffer {
+                    inverted: if inverted { 1.0 } else { 0.0 },
+                    _padding: [0.0; 3],
+                }),
+            );
         let uniform_bind_group = context
             .device()
             .create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1245,16 +1247,13 @@ impl Compositor {
                 ],
             });
         let uniform_buffer =
-            context
-                .device()
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("compositor-blend-uniform-buffer"),
-                    contents: bytemuck::bytes_of(&BlendUniformBuffer {
-                        blend_mode: blend_mode.shader_code(),
-                        _padding: [0; 3],
-                    }),
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                });
+            context.uniform_buffer(
+                "compositor-blend-uniform-buffer",
+                bytemuck::bytes_of(&BlendUniformBuffer {
+                    blend_mode: blend_mode.shader_code(),
+                    _padding: [0; 3],
+                }),
+            );
         let uniform_bind_group = context
             .device()
             .create_bind_group(&wgpu::BindGroupDescriptor {

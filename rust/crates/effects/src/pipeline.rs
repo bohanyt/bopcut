@@ -4,7 +4,6 @@ use std::sync::{Mutex, PoisonError};
 use bytemuck::{Pod, Zeroable};
 use gpu::{FULLSCREEN_SHADER_SOURCE, GpuContext};
 use thiserror::Error;
-use wgpu::util::DeviceExt;
 
 use crate::{EffectPass, UniformValue};
 
@@ -412,22 +411,27 @@ impl EffectPipeline {
             passes,
         }: ApplyEffectsOptions<'_>,
     ) -> Result<wgpu::Texture, EffectsError> {
+        // A frame of its own: it submits its encoder before returning. Submit any encoder holding this
+        // context's work (`*_with_encoder`, `*_into`) before calling it (see `GpuContext::uniform_buffer`).
+        context.recycle_uniform_buffers();
         let mut encoder =
             context
                 .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("effects-command-encoder"),
                 });
-        let output = self.apply_with_encoder(
-            context,
-            &mut encoder,
-            ApplyEffectsOptions {
-                source,
-                width,
-                height,
-                passes,
-            },
-        )?;
+        let output = self
+            .apply_with_encoder(
+                context,
+                &mut encoder,
+                ApplyEffectsOptions {
+                    source,
+                    width,
+                    height,
+                    passes,
+                },
+            )
+            .inspect_err(|_| context.flush_uniform_writes())?;
         context.queue().submit([encoder.finish()]);
         Ok(output)
     }
@@ -654,13 +658,7 @@ impl EffectPipeline {
         let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
         let uniform_bind_group = uniforms.map(|contents| {
             let uniform_buffer =
-                context
-                    .device()
-                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("effects-uniform-buffer"),
-                        contents,
-                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    });
+                context.uniform_buffer("effects-uniform-buffer", contents);
             context
                 .device()
                 .create_bind_group(&wgpu::BindGroupDescriptor {
