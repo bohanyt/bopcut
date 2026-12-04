@@ -400,7 +400,7 @@ impl Compositor {
                 }
                 FrameItemDescriptor::Layer(layer) => {
                     let layer_texture = self.render_layer(context, encoder, frame, layer)?;
-                    scene = self.blend_texture(
+                    let blended = self.blend_texture(
                         context,
                         encoder,
                         &scene,
@@ -409,9 +409,12 @@ impl Compositor {
                         frame.width,
                         frame.height,
                     )?;
+                    self.texture_pool.release(&scene);
+                    self.texture_pool.release(&layer_texture);
+                    scene = blended;
                 }
                 FrameItemDescriptor::SceneEffect { effect_pass_groups } => {
-                    scene = self.apply_effect_groups(
+                    let applied = self.apply_effect_groups(
                         context,
                         encoder,
                         &scene,
@@ -419,6 +422,8 @@ impl Compositor {
                         frame.height,
                         effect_pass_groups,
                     )?;
+                    self.texture_pool.release(&scene);
+                    scene = applied;
                 }
             }
         }
@@ -614,7 +619,7 @@ impl Compositor {
         );
 
         if !layer.effect_pass_groups.is_empty() {
-            current = self.apply_effect_groups(
+            let applied = self.apply_effect_groups(
                 context,
                 encoder,
                 &current,
@@ -622,6 +627,8 @@ impl Compositor {
                 frame.height,
                 &layer.effect_pass_groups,
             )?;
+            self.texture_pool.release(&current);
+            current = applied;
         }
 
         if let Some(mask) = &layer.mask {
@@ -658,7 +665,10 @@ impl Compositor {
                                 frame,
                                 transform,
                             )?;
-                            self.feather_on_frame(context, encoder, &placed, frame, mask.feather)?
+                            let feathered = self
+                                .feather_on_frame(context, encoder, &placed, frame, mask.feather)?;
+                            self.texture_pool.release(&placed);
+                            feathered
                         }
                     }
                 }
@@ -680,7 +690,7 @@ impl Compositor {
                     frame.height,
                 )?,
             };
-            current = self.apply_mask(
+            let masked = self.apply_mask(
                 context,
                 encoder,
                 &current,
@@ -689,6 +699,9 @@ impl Compositor {
                 frame.width,
                 frame.height,
             )?;
+            self.texture_pool.release(&current);
+            self.texture_pool.release(&mask_texture);
+            current = masked;
         }
 
         Ok(current)
@@ -887,6 +900,7 @@ impl Compositor {
                 },
                 &output,
             )?;
+            self.texture_pool.release(&current);
             current = output;
         }
         Ok(current)
