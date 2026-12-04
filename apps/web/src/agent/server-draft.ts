@@ -146,7 +146,10 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 				return notApplied(`Media not in project: ${String(element.mediaId)}; nothing was applied`);
 			}
 			const words = parseSourceWords(asset.words);
-			loaded.set(element, { id: asset.id, type: asset.type, width: asset.width, height: asset.height, duration: asset.duration, ...(words ? { words } : {}) });
+			loaded.set(element, {
+				id: asset.id, type: asset.type, width: asset.width, height: asset.height, duration: asset.duration,
+				...(typeof asset.hasAudio === "boolean" ? { hasAudio: asset.hasAudio } : {}), ...(words ? { words } : {}),
+			});
 		}
 	}
 	const banned: BannedMedia = await bannedMediaOf({ workspace, projectId }).catch(() => ({}));

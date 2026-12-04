@@ -63,18 +63,47 @@ describe("a video file on an audio track", () => {
 		for (const element of sounds) expectSound(element as never);
 	});
 
+	const scenesWith = (audio: unknown[] = []) => [{
+		id: "main", name: "main", isMain: true, bookmarks: [], createdAt: new Date(0), updatedAt: new Date(0),
+		tracks: { main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [] }, overlay: [], audio },
+	}] as unknown as TScene[];
+	const draft = (scenes: TScene[], ops: unknown[], loaded: Record<string, unknown> = media) => computeAgentDraft({
+		scenes, rootSceneId: "main", ripple: false, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 },
+		ops: ops as never, mediaFor: () => loaded as never,
+	});
+
 	test("is an audio clip of the file when a draft adds it", () => {
-		const scenes = [{
-			id: "main", name: "main", isMain: true, bookmarks: [], createdAt: new Date(0), updatedAt: new Date(0),
-			tracks: { main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [] }, overlay: [], audio: [] },
-		}] as unknown as TScene[];
-		const out = computeAgentDraft({
-			scenes, rootSceneId: "main", ripple: false, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 },
-			ops: [{ op: "add", track: { name: "Audio", type: "audio" }, element: clip("aud", sound) }] as never,
-			mediaFor: () => media as never,
-		});
+		const out = draft(scenesWith(), [{ op: "add", track: { name: "Audio", type: "audio" }, element: clip("aud", sound) }]);
 		expect(out.results[0]).toMatchObject({ ok: true });
 		expectSound(out.scenes[0].tracks.audio[0].elements[0] as never);
+	});
+
+	test("goes on the audio track a draft names without a type, and stays there when replaced", () => {
+		const added = draft(scenesWith([{ id: "t-a", name: "Audio", type: "audio", muted: false, elements: [] }]), [{ op: "add", track: { name: "Audio" }, element: clip("aud", sound) }]);
+		expect(added.results[0]).toMatchObject({ ok: true });
+		expect(added.scenes[0].tracks.overlay).toHaveLength(0);
+		expectSound(added.scenes[0].tracks.audio[0].elements[0] as never);
+		const replaced = draft(added.scenes, [{ op: "replace", match: { agentId: "aud" }, element: { asset: "clip", ...sound } }]);
+		expect(replaced.results[0]).toMatchObject({ ok: true });
+		expect(replaced.scenes[0].tracks.overlay).toHaveLength(0);
+		expect(replaced.scenes[0].tracks.audio[0].id).toBe("t-a");
+		expectSound(replaced.scenes[0].tracks.audio[0].elements[0] as never);
+		// A video track of the same name: the media decide, as before.
+		const both = scenesWith([{ id: "t-a", name: "B-roll", type: "audio", muted: false, elements: [] }]);
+		both[0].tracks.overlay.push({ id: "t-v", name: "B-roll", type: "video", muted: true, hidden: false, elements: [] } as never);
+		const video = draft(both, [{ op: "add", track: { name: "B-roll" }, element: clip("vid") }]);
+		expect(video.scenes[0].tracks.overlay[0].elements[0]).toMatchObject({ type: "video", agentId: "vid" });
+	});
+
+	test("is refused when the video has no sound", () => {
+		const silent = { ...media, hasAudio: false };
+		const out = draft(scenesWith(), [{ op: "add", track: { name: "Audio", type: "audio" }, element: clip("aud", sound) }], silent);
+		expect(out.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("the video has no sound") });
+		expect(() => buildBundleScenes({
+			bundle: { name: "t", width: 1920, height: 1080, assets: [], overlay: [], main: [], audio: [clip("aud", sound)] },
+			media: new Map([["clip", silent]]),
+			sceneId: "main",
+		})).toThrow("aud: the video has no sound, so it cannot go on an audio track");
 	});
 
 	test("stays a video clip on a video track", () => {

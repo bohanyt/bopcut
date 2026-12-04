@@ -103,7 +103,7 @@ export type AgentCompoundContent = {
 	audio?: AgentElement[];
 	elements?: (AgentElement & { track: AgentTrackRef })[];
 };
-export type LoadedMedia = { id: string; type: AgentAsset["type"]; width?: number; height?: number; duration?: number; words?: SourceWord[]; retrieved?: RetrievedAsset; sfx?: SfxFile; music?: MusicFile };
+export type LoadedMedia = { id: string; type: AgentAsset["type"]; width?: number; height?: number; duration?: number; hasAudio?: boolean; words?: SourceWord[]; retrieved?: RetrievedAsset; sfx?: SfxFile; music?: MusicFile };
 /** What the retrieve endpoint fetched for a `url` asset: its file under AGENT_FILES_ROOT and its source. */
 export type RetrievedAsset = { path: string; name: string; source: { link: string; title?: string; uploader?: string; start: number; end: number } };
 
@@ -282,6 +282,7 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	// A video file on an audio track is its sound: an audio clip of the file, as Extract audio makes one
 	// (AGENT.md: "add an audio element with the same asset"). A video clip there would export silent.
 	const sound = trackType === "audio" && media.type === "video";
+	if (sound && media.hasAudio === false) throw new Error(`${e.agent_id ?? e.name}: the video has no sound, so it cannot go on an audio track`);
 	const type = sound ? "audio" : media.type;
 	const rate = agentSpeed(e, type);
 	const trimStart = e.trimStart ?? 0;

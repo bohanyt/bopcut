@@ -55,6 +55,18 @@ function trackTypeForCompound(ctx: BuildContext, element: CompoundElement, reque
 }
 
 /**
+ * With no track type given, a video file sent to an existing audio track goes there as its sound
+ * (#1153): its own track on a replace, or an audio track of that name when no video track has it.
+ */
+function soundTrackType(tracks: SceneTracks, ref: AgentTrackRef, e: AgentElement, media?: LoadedMedia): "audio" | undefined {
+	if (media?.type !== "video" || inferTrackType(e, media) !== "video") return undefined;
+	const all = orderedTracks(tracks);
+	const own = ref.id ? all.find((t) => t.id === ref.id) : undefined;
+	if (own) return own.type === "audio" ? "audio" : undefined;
+	return findTrackByName(all, ref.name, "audio") && !findTrackByName(all, ref.name, "video") ? "audio" : undefined;
+}
+
+/**
  * Puts one element definition on a track of `tracks` (mutable copies, see cloneTracks): the track
  * named `ref.name` of the right type (Main/Utama alias), else a new one (audio appended, others
  * inserted at `ref.index`, default 0 = topmost overlay).
@@ -73,7 +85,8 @@ export function placeAgentElement({ tracks, sceneId, e, ref, ctx, prepare }: {
 		const visual = sceneHasVisualContent({ scenes: [...ctx.existing, ...ctx.created], sceneId: element.sceneId });
 		type = own?.type === "video" && (visual || !(own as { muted?: boolean }).muted) ? "video" : trackTypeForCompound(ctx, element, ref.type);
 	} else {
-		type = ref.type ?? inferTrackType(e, ctx.mediaFor(e));
+		const media = ctx.mediaFor(e);
+		type = ref.type ?? soundTrackType(tracks, ref, e, media) ?? inferTrackType(e, media);
 	}
 	// A track id (replace keeps the element's own track) wins when the type fits.
 	let track: any = (ref.id ? orderedTracks(tracks).find((t) => t.id === ref.id && t.type === type) : undefined) ?? findTrackByName(orderedTracks(tracks), ref.name, type);
