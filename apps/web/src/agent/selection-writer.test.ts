@@ -21,6 +21,32 @@ test("selection retries a transient failure without another editor notification"
 	expect(sent).toEqual(["same selection", "same selection"]);
 });
 
+test("once its editor is gone, a selection write waiting to retry reads and sends nothing more", async () => {
+	const first = Promise.withResolvers<void>();
+	let active = true;
+	let reads = 0;
+	const sent: string[] = [];
+	const writer = createSelectionWriter({
+		isScrubbing: () => false,
+		isActive: () => active,
+		readBody: () => `selection ${++reads}`,
+		send: async (body) => {
+			sent.push(body);
+			first.resolve();
+			throw new Error("Temporary failure");
+		},
+	});
+	writer.schedule();
+	await first.promise;
+	active = false;
+	await Bun.sleep(1200);
+	expect(sent).toEqual(["selection 1"]);
+	expect(reads).toBe(1);
+	writer.schedule();
+	await Bun.sleep(300);
+	expect(reads).toBe(1);
+});
+
 test("selection waits for the scrub to settle before sending", async () => {
 	let isScrubbing = false;
 	let body = "before scrub";

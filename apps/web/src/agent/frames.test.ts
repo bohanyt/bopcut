@@ -229,10 +229,15 @@ test("switching projects or leaving the page posts the last completed edit befor
 	const { editor, open } = setup();
 	const posts: unknown[] = [];
 	const outliving: boolean[] = [];
+	let failSelection: (() => never) | undefined;
+	const writes = { selection: 0, sync: 0 };
 	const globals = {
 		window: {},
 		setInterval: () => 0,
 		fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+			if (input === "/api/agent/selection") writes.selection++;
+			if (input === "/api/agent/sync") writes.sync++;
+			if (input === "/api/agent/selection" && failSelection) failSelection();
 			if (input === "/api/agent/edits") {
 				posts.push(JSON.parse(String(init?.body)));
 				outliving.push(init?.keepalive === true);
@@ -266,6 +271,22 @@ test("switching projects or leaving the page posts the last completed edit befor
 	// The prompt before leaving and the page going away both flush: the second finds nothing left.
 	logEditsBeforeLeaving();
 	expect(posts).toHaveLength(2);
+
+	// The editor goes away (as between tests) while a failed selection write waits to retry and a snapshot
+	// waits to go out: neither reads the editor again, which would make a new one, and nothing more is sent.
+	failSelection = () => { throw new TypeError("offline"); };
+	editor.selection.setSelectedElements({ elements: [{ trackId: "track-a", elementId: "clip-a" }] });
+	await Bun.sleep(400);
+	const failed = writes.selection;
+	expect(failed).toBeGreaterThan(0);
+	editor.timeline.updateElements({ updates: [{ trackId: "track-a", elementId: "clip-a", patch: { duration: T(1.25) } }] });
+	const synced = writes.sync;
+	const made = spyOn(EditorCore, "getInstance");
+	cleanups.push(() => made.mockRestore());
+	EditorCore.reset();
+	await Bun.sleep(1000);
+	expect(made).not.toHaveBeenCalled();
+	expect(writes).toEqual({ selection: failed, sync: synced });
 });
 
 const ready = () => ({ ready: true, missingMedia: [] });
