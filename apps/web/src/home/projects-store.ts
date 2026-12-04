@@ -157,3 +157,14 @@ export const useProjectsStore = create<ProjectsState>()(
 		},
 	),
 );
+
+/**
+ * A project was just made: back on the list it shows. A search, mode filter or archive view left from
+ * before that would hide it is cleared (#1165); one it matches stays.
+ */
+export function revealNewProject({ name, mode }: { name: string; mode?: ProjectMode }): void {
+	const state = useProjectsStore.getState();
+	if (!name.toLowerCase().includes(state.searchQuery.toLowerCase())) state.setSearchQuery({ query: "" });
+	if (state.modeFilter !== "all" && state.modeFilter !== mode) state.setModeFilter({ modeFilter: "all" });
+	if (state.showArchived) state.setShowArchived({ showArchived: false });
+}

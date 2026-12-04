@@ -18,6 +18,7 @@ const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { ProjectModeDialog } = await import("./project-mode-dialog");
 const { NewProjectButton } = await import("@/home/projects-tab");
+const { useProjectsStore } = await import("@/home/projects-store");
 
 const dom = new Window({ url: "http://127.0.0.1:3000/" });
 const globals = { window: dom, document: dom.document, navigator: dom.navigator, Node: dom.Node, HTMLElement: dom.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true };
@@ -46,6 +47,8 @@ const button = (label: string) => [...dom.document.querySelectorAll("button")].f
 test("a new project is made with the mode chosen for it, or none; generating cannot be chosen yet", async () => {
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
+	// Left from before: a search and a mode filter the new project would not match, and the archive view (#1165).
+	useProjectsStore.setState({ searchQuery: "zz no match", modeFilter: "creating", showArchived: true });
 	const create = spyOn(editor.project, "createNewProject").mockResolvedValue("new-id");
 	const root = await render(<NewProjectButton />);
 	try {
@@ -56,6 +59,14 @@ test("a new project is made with the mode chosen for it, or none; generating can
 		await act(async () => { button("Editing").click(); });
 		expect(create).toHaveBeenCalledWith({ name: "New project", mode: "editing" });
 		expect(pushed.at(-1)).toBe("/editor/new-id");
+		// Back on the list it shows: nothing left from before hides it.
+		expect(useProjectsStore.getState()).toMatchObject({ searchQuery: "", modeFilter: "all", showArchived: false });
+		// A search and a filter it matches stay.
+		useProjectsStore.setState({ searchQuery: "new", modeFilter: "editing" });
+		await act(async () => { button("New project").click(); });
+		await act(async () => { button("Editing").click(); });
+		expect(useProjectsStore.getState()).toMatchObject({ searchQuery: "new", modeFilter: "editing" });
+		useProjectsStore.setState({ searchQuery: "", modeFilter: "all" });
 		expect(dom.document.body.textContent).not.toContain("What is this project for?");
 
 		await act(async () => { button("New project").click(); });

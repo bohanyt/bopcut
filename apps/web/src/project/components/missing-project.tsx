@@ -7,6 +7,7 @@ import { EditorCore } from "@/core";
 import { Button } from "@/components/ui/button";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { useI18n } from "@/i18n/provider";
+import { revealNewProject } from "@/home/projects-store";
 
 /**
  * The editor's page for a project that is not there: deleted (also after Back, delete, Forward) or a
@@ -26,7 +27,9 @@ export function MissingProject() {
 	const create = async () => {
 		setCreating(true);
 		try {
-			const id = await EditorCore.getInstance().project.createNewProject({ name: t("editor.untitled") });
+			const name = t("editor.untitled");
+			const id = await EditorCore.getInstance().project.createNewProject({ name });
+			revealNewProject({ name });
 			if (shown.current) router.replace(`/editor/${id}`);
 		} catch (error) {
 			toast.error(t("projects.createFailed"), {
