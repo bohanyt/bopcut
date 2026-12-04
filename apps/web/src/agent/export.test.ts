@@ -1284,6 +1284,8 @@ describe("the export poller", () => {
 			editor.project.cancelExport();
 			const result = await Promise.race([exporting, Bun.sleep(0).then(() => "waiting for media")]);
 			expect(result).toEqual({ success: false, cancelled: true });
+			// A stopped export is not kept as a failed one for the Export panel to show (#1140).
+			expect(editor.project.getExportState()).toEqual({ isExporting: false, progress: 0, result: null });
 			expect(editor.renderer.isExportRunning()).toBe(false);
 			expect(editor.media.isLoadingMedia()).toBe(true);
 		} finally {
