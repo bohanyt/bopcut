@@ -44,6 +44,11 @@ if (label === "bad-server") {
 await writeFile(out + "/server.js", \`require("@next/env").loadEnvConfig(__dirname, false, { info() {}, error() {} });
 const http = require("node:http");
 const server = http.createServer((req, res) => {
+ // Like the editor: the projects are on the home page, and /projects only redirects there.
+ if (req.url === "/projects") {
+  res.writeHead(307, { Location: "/" });
+  return res.end();
+ }
  res.end(JSON.stringify({ label: \${JSON.stringify(label)}, data: process.env.BOPENCUT_DATA }));
  if (req.url === "/stop") server.close();
 });
@@ -87,8 +92,8 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		launch.stderr.on("data", (chunk) => { log += chunk; });
 		const exit = new Promise<number | null>((resolve) => launch.once("close", resolve));
 		try {
-			for (let attempt = 0; attempt < 250 && launch.exitCode === null && !log.includes("/projects"); attempt++) await Bun.sleep(20);
-			if (!log.includes("/projects")) throw new Error(`Editor startup failed (exit ${launch.exitCode}).\n${log}`);
+			for (let attempt = 0; attempt < 250 && launch.exitCode === null && !log.includes("Open http"); attempt++) await Bun.sleep(20);
+			if (!log.includes("Open http")) throw new Error(`Editor startup failed (exit ${launch.exitCode}).\n${log}`);
 			const response = await fetch(url);
 			expect(await response.json()).toEqual({ label, data: served });
 		} finally {
