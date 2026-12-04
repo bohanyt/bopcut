@@ -1391,6 +1391,7 @@ export const en = {
 	"media.noAudioTrack": "No audio track found",
 	"media.noVideoTrack": "No video track found in the file",
 	"media.incompleteTrack": "The track has missing packet data",
+	"media.undecodableAudio": "This sound cannot be decoded here. Convert it to WAV, MP3, M4A or FLAC.",
 	"media.noDecodedFrames": "No video frames could be decoded",
 	"media.invalidVideoDuration": "The file does not have a finite video duration",
 	"text.presetsLoadFailed": "Could not load text presets",

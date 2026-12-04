@@ -13,6 +13,38 @@ import { withFirstVideoFrame } from "./video-probe";
 const allowStorage = () => spyOn(storageService, "canStoreFile")
 	.mockResolvedValue({ canStore: true, availableBytes: null, reason: "estimate-unavailable" });
 
+/** Bun has no audio decoder: the tracks decode as in a browser that has one, each giving one sample. */
+const decodableAudio = () => [
+	spyOn(InputAudioTrack.prototype, "canDecode").mockResolvedValue(true),
+	spyOn(AudioSampleSink.prototype, "samples").mockImplementation(async function* () {
+		yield Object.create(AudioSample.prototype, { close: { value: () => {} } });
+	}),
+];
+
+/** The audio element that reads a sound file's length: `duration`, or a load error when it is null. */
+function stubAudioElement(duration: number | null) {
+	const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+	const element = {
+		duration: duration ?? Number.NaN,
+		onloadedmetadata: null as (() => void) | null,
+		onerror: null as (() => void) | null,
+		removeAttribute: () => {},
+		load() {
+			queueMicrotask(() => (duration === null ? this.onerror?.() : this.onloadedmetadata?.()));
+		},
+		set src(_value: string) {},
+	};
+	const createElement = mock(() => element);
+	Object.defineProperty(globalThis, "document", { value: { createElement }, configurable: true, writable: true });
+	return {
+		createElement,
+		restore() {
+			if (original) Object.defineProperty(globalThis, "document", original);
+			else Reflect.deleteProperty(globalThis, "document");
+		},
+	};
+}
+
 test.each([
 	["video/webm", undefined, "webm", "application/octet-stream", true],
 	["video/mp4", undefined, "mp4", "image/gif", false],
@@ -261,20 +293,8 @@ test("an audio-only MP4 or WebM, which the system calls video, is imported as au
 	await output.finalize();
 	if (!output.target.buffer) throw new Error("Missing audio test data");
 	const file = new File([output.target.buffer], "audio-only.mp4", { type: "video/mp4" });
-	// The audio element that reads the length.
-	const original = Object.getOwnPropertyDescriptor(globalThis, "document");
-	const element = {
-		duration: 2.5,
-		onloadedmetadata: null as (() => void) | null,
-		onerror: null as (() => void) | null,
-		removeAttribute: () => {},
-		load() {
-			queueMicrotask(() => this.onloadedmetadata?.());
-		},
-		set src(_value: string) {},
-	};
-	Object.defineProperty(globalThis, "document", { value: { createElement: () => element }, configurable: true, writable: true });
-	const allow = allowStorage();
+	const element = stubAudioElement(2.5);
+	const stubs = [allowStorage(), ...decodableAudio()];
 	const error = spyOn(toast, "error").mockImplementation(() => "");
 	const reasons: string[] = [];
 	try {
@@ -286,10 +306,9 @@ test("an audio-only MP4 or WebM, which the system calls video, is imported as au
 		expect(reasons).toEqual([]);
 		expect(error).not.toHaveBeenCalled();
 	} finally {
-		allow.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
 		error.mockRestore();
-		if (original) Object.defineProperty(globalThis, "document", original);
-		else Reflect.deleteProperty(globalThis, "document");
+		element.restore();
 	}
 });
 
@@ -307,19 +326,8 @@ test("an M4A cut short is refused with its reason, though the browser reports it
 	await output.finalize();
 	const whole = output.target.buffer;
 	if (!whole) throw new Error("Missing audio test data");
-	const original = Object.getOwnPropertyDescriptor(globalThis, "document");
-	const element = {
-		duration: 2.5,
-		onloadedmetadata: null as (() => void) | null,
-		onerror: null as (() => void) | null,
-		removeAttribute: () => {},
-		load() {
-			queueMicrotask(() => this.onloadedmetadata?.());
-		},
-		set src(_value: string) {},
-	};
-	Object.defineProperty(globalThis, "document", { value: { createElement: () => element }, configurable: true, writable: true });
-	const allow = allowStorage();
+	const element = stubAudioElement(2.5);
+	const stubs = [allowStorage(), ...decodableAudio()];
 	const error = spyOn(toast, "error").mockImplementation(() => "");
 	const reasons: string[] = [];
 	const imported = (bytes: ArrayBuffer) => processMediaFile({
@@ -336,10 +344,50 @@ test("an M4A cut short is refused with its reason, though the browser reports it
 		expect(asset).toMatchObject({ name: "take.m4a", type: "audio", duration: 2.5 });
 		expect(reasons).toHaveLength(1);
 	} finally {
-		allow.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
 		error.mockRestore();
-		if (original) Object.defineProperty(globalThis, "document", original);
-		else Reflect.deleteProperty(globalThis, "document");
+		element.restore();
+	}
+});
+
+test.each([
+	["a format the reader does not know (AIFF)", "aiff"],
+	["a codec the browser cannot decode", "codec"],
+	["a first packet that does not decode", "packet"],
+	["no sound track", "no track"],
+] as const)("a sound file with %s is refused with its reason, before the browser is asked its length", async (_, kind) => {
+	const file = new File(["FORM....AIFF"], "take.aiff", { type: "audio/aiff" });
+	const track: InputAudioTrack = Object.create(InputAudioTrack.prototype, {
+		canDecode: { value: async () => kind !== "codec" },
+		getFirstTimestamp: { value: async () => 0 },
+	});
+	const element = stubAudioElement(3);
+	const createUrl = spyOn(URL, "createObjectURL");
+	const error = spyOn(toast, "error").mockImplementation(() => "");
+	const stubs = [
+		allowStorage(),
+		spyOn(AudioSampleSink.prototype, "samples").mockImplementation(async function* () {}),
+		...(kind === "aiff" ? [] : [
+			spyOn(Input.prototype, "getPrimaryAudioTrack").mockResolvedValue(kind === "no track" ? null : track),
+			spyOn(Input.prototype, "getFormat").mockResolvedValue(Object.create(null)),
+		]),
+	];
+	const reasons: string[] = [];
+	try {
+		const asset = await processMediaFile({ file, signal: new AbortController().signal, onFailure: (reason) => reasons.push(reason) });
+		if (asset) releaseMediaAssetUrls(asset);
+		expect(asset).toBeNull();
+		const reason = kind === "no track" ? "No audio track found" : "This sound cannot be decoded here. Convert it to WAV, MP3, M4A or FLAC.";
+		expect(reasons).toEqual([reason]);
+		expect(error).toHaveBeenCalledWith("Couldn't process take.aiff", { description: reason });
+		// Refused before a URL or an audio element is made for it.
+		expect(createUrl).not.toHaveBeenCalled();
+		expect(element.createElement).not.toHaveBeenCalled();
+	} finally {
+		for (const stub of stubs) stub.mockRestore();
+		createUrl.mockRestore();
+		error.mockRestore();
+		element.restore();
 	}
 });
 
@@ -569,27 +617,20 @@ test("disposing a completed probe closes the decoder while its packet read is pe
 });
 
 test.each([
-	["reads the length from the file", 2.5, 2.5],
-	["is refused without a readable length", Number.NaN, null],
-] as const)("audio whose element reports an infinite duration %s", async (_, fileDuration, expected) => {
-	const original = Object.getOwnPropertyDescriptor(globalThis, "document");
-	const element = {
-		duration: Number.POSITIVE_INFINITY,
-		onloadedmetadata: null as (() => void) | null,
-		onerror: null as (() => void) | null,
-		removeAttribute: () => {},
-		load() {
-			queueMicrotask(() => this.onloadedmetadata?.());
-		},
-		set src(_value: string) {},
-	};
-	Object.defineProperty(globalThis, "document", { value: { createElement: () => element }, configurable: true, writable: true });
+	["reports an infinite duration and", "reads the length from the file", Number.POSITIVE_INFINITY, 2.5, 2.5],
+	["reports an infinite duration and", "is refused without a readable length", Number.POSITIVE_INFINITY, Number.NaN, null],
+	["cannot load the file and", "reads the length from the file", null, 2.5, 2.5],
+] as const)("audio whose element %s %s", async (_, __, elementDuration, fileDuration, expected) => {
+	const element = stubAudioElement(elementDuration);
 	const track: InputAudioTrack = Object.create(InputAudioTrack.prototype, {
 		computeDuration: { value: async () => fileDuration },
+		getFirstTimestamp: { value: async () => 0 },
 	});
 	const stubs = [
 		allowStorage(),
+		...decodableAudio(),
 		spyOn(Input.prototype, "getPrimaryAudioTrack").mockResolvedValue(track),
+		spyOn(Input.prototype, "getFormat").mockResolvedValue(Object.create(null)),
 		spyOn(toast, "error").mockImplementation(() => ""),
 		spyOn(console, "error").mockImplementation(() => {}),
 	];
@@ -600,7 +641,6 @@ test.each([
 		expect(imported?.duration ?? null).toBe(expected);
 	} finally {
 		for (const stub of stubs) stub.mockRestore();
-		if (original) Object.defineProperty(globalThis, "document", original);
-		else Reflect.deleteProperty(globalThis, "document");
+		element.restore();
 	}
 });

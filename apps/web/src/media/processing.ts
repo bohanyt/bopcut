@@ -5,7 +5,7 @@ import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER, getMediaTypeFromFile,
 import { formatStorageBytes } from "@/services/storage/quota";
 import { storageService } from "@/services/storage/service";
 import type { MediaAsset } from "@/media/types";
-import { missingAudioTail, readAudioDuration, readVideoFile } from "./mediabunny";
+import { audioFileProblem, readAudioDuration, readVideoFile } from "./mediabunny";
 import { openAudioInput } from "./audio-window";
 import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
 import { waitWithAbort } from "@/utils/abort";
@@ -260,22 +260,28 @@ export async function processMediaFile({
 			}
 		}
 		if (fileType === "audio") {
+			// Refused with its reason, instead of a clip that plays silent (a format or codec the editor
+			// cannot decode) or falls silent early (an M4A cut short).
+			const problem = await audioFileProblem({ file, signal });
+			if (problem) {
+				releaseMediaAssetUrls({ url, thumbnailUrl });
+				if (!signal.aborted) {
+					toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(problem, getBrowserTranslator()) });
+					onFailure?.(problem);
+				}
+				return null;
+			}
 			url = URL.createObjectURL(file);
-			duration = await getAudioDuration({ url, signal });
-			// A stream without a duration header (WebM/Opus, Ogg, some MP3s) reports Infinity: read the file.
+			// The browser's player reads the length, or the file itself where the player cannot: a stream
+			// without a duration header (WebM/Opus, Ogg, some MP3s) reports Infinity.
+			duration = await getAudioDuration({ url, signal }).catch((error: unknown) => {
+				signal.throwIfAborted();
+				if (error instanceof Error && error.message === "Could not load media") return Number.NaN;
+				throw error;
+			});
 			if (!Number.isFinite(duration) || duration <= 0) duration = await readAudioDuration({ file, signal });
 			if (!Number.isFinite(duration) || duration <= 0) {
 				throw new Error("The file does not have a finite audio duration");
-			}
-			// Refused like a video whose last packets are missing, instead of a clip that falls silent early.
-			const incomplete = await missingAudioTail({ file, signal });
-			if (incomplete) {
-				releaseMediaAssetUrls({ url, thumbnailUrl });
-				if (!signal.aborted) {
-					toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(incomplete, getBrowserTranslator()) });
-					onFailure?.(incomplete);
-				}
-				return null;
 			}
 		}
 

@@ -34,23 +34,35 @@ export function readAudioDuration({ file, signal }: { file: File; signal?: Abort
 	});
 }
 
+/** A sound file this editor cannot read or decode (an AIFF, a codec the browser lacks, damaged data). */
+export const UNDECODABLE_AUDIO = "This sound cannot be decoded here. Convert it to WAV, MP3, M4A or FLAC.";
+const NO_AUDIO_TRACK = "No audio track found";
+
 /**
- * Why a sound file is incomplete, or null. An MP4 or M4A cut short (a download or upload that stopped)
- * keeps its index at the start, so the browser still reports the full length while the end is missing.
- * Only that family is checked: its index lists data the file must hold. A file this reader cannot open
- * is left to the browser, as before.
+ * Why a sound file cannot be used, or null. The preview and the export read sound with this reader, not
+ * with the browser's player, so a file it cannot open or decode would play silent and then fail the
+ * export: it is refused at import, in every browser.
+ *
+ * An MP4 or M4A cut short (a download or upload that stopped) keeps its index at the start, so it still
+ * reports its full length while the end is missing. That family's packets are checked to the end, since
+ * its index lists data the file must hold.
  */
-export async function missingAudioTail({ file, signal }: { file: File; signal?: AbortSignal }): Promise<string | null> {
+export async function audioFileProblem({ file, signal }: { file: File; signal?: AbortSignal }): Promise<string | null> {
 	try {
 		return await withVideoInput(file, signal, async (input) => {
-			if (!((await input.getFormat()) instanceof IsobmffInputFormat)) return null;
 			const track = await input.getPrimaryAudioTrack();
-			if (track) await checkPacketTail(track, signal);
-			return null;
+			if (!track) return NO_AUDIO_TRACK;
+			if (!await track.canDecode()) return UNDECODABLE_AUDIO;
+			if ((await input.getFormat()) instanceof IsobmffInputFormat) await checkPacketTail(track, signal);
+			const timestamp = await track.getFirstTimestamp();
+			signal?.throwIfAborted();
+			// Some codecs consume priming packets before they emit a decoded sample.
+			const decoded = await withFirstSample(new AudioSampleSink(track).samples(timestamp), signal, Boolean);
+			return decoded ? null : UNDECODABLE_AUDIO;
 		});
 	} catch (error) {
 		signal?.throwIfAborted();
-		return error instanceof Error && error.message === INCOMPLETE_TRACK ? INCOMPLETE_TRACK : null;
+		return error instanceof Error && error.message === INCOMPLETE_TRACK ? INCOMPLETE_TRACK : UNDECODABLE_AUDIO;
 	}
 }
 

@@ -1393,6 +1393,7 @@ export const id = {
 	"media.noAudioTrack": "Trek audio tidak ditemukan",
 	"media.noVideoTrack": "Trek video tidak ditemukan di file",
 	"media.incompleteTrack": "Ada data yang hilang dari trek ini",
+	"media.undecodableAudio": "Suara ini tidak bisa dibaca di sini. Ubah ke WAV, MP3, M4A, atau FLAC.",
 	"media.noDecodedFrames": "Tidak ada frame video yang bisa didekode",
 	"media.invalidVideoDuration": "Durasi video dalam file ini tidak valid",
 	"text.presetsLoadFailed": "Preset teks gagal dimuat",
