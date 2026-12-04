@@ -119,10 +119,11 @@ test("two keyframes keep their spacing while dragging", () => {
 	expect(addMediaTime({ a: t1, b: mediaTime({ ticks: d }) }) - addMediaTime({ a: t0, b: mediaTime({ ticks: d }) })).toBe(t1 - t0);
 });
 
-test("counts as a gesture from the first move to the release", () => {
+test("counts as a gesture from the press to the release", () => {
 	const h = harness(clip(0, [30_000]), { numerator: 30, denominator: 1 });
 	h.down();
-	expect(isTimelineGestureActive()).toBe(false);
+	// A draft applied before the first move would be lost when the drag commits.
+	expect(isTimelineGestureActive()).toBe(true);
 	h.move(START + DRAG);
 	expect(isTimelineGestureActive()).toBe(true);
 	h.up();
