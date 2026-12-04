@@ -95,6 +95,20 @@ export class ProjectList {
 		});
 	}
 
+	/**
+	 * Gives a project its new thumbnail, and nothing else of `metadata` (taken when the frame was drawn,
+	 * it can be older than the list's entry). A project not in the list yet comes in with `metadata`;
+	 * over a read that does not have it, it stays out (deleted elsewhere).
+	 */
+	putThumbnail(metadata: TProjectMetadata, thumbnail: string): void {
+		const put = (orAdd: boolean) => () => {
+			const index = this.projects.findIndex(({ id }) => id === metadata.id);
+			if (index !== -1) this.projects = this.projects.with(index, { ...this.projects[index], thumbnail });
+			else if (orAdd) this.projects = [{ ...metadata, thumbnail }, ...this.projects];
+		};
+		this.change(put(true), put(false));
+	}
+
 	/** Takes deleted projects out of the list, and out of the archived ones. */
 	removeProjects(ids: ReadonlySet<string>): void {
 		if (ids.size === 0) return;
@@ -118,9 +132,21 @@ export class ProjectList {
 	async setArchived({ ids, archived }: { ids: string[]; archived: boolean }): Promise<boolean> {
 		try {
 			const archivedIds = new Set(await projectListStorage.setProjectsArchived({ ids, archived }));
-			this.change(() => {
-				this.archivedIds = archivedIds;
-			});
+			this.change(
+				() => {
+					this.archivedIds = archivedIds;
+				},
+				// Over a read: only what this change did to its projects. The read can have newer archives of
+				// other projects (another tab), which the full answer from before it would undo.
+				() => {
+					const next = new Set(this.archivedIds);
+					for (const id of ids) {
+						if (archivedIds.has(id)) next.add(id);
+						else next.delete(id);
+					}
+					this.archivedIds = next;
+				},
+			);
 			return true;
 		} catch (error) {
 			console.error("Failed to change archived projects:", error);
@@ -187,10 +213,13 @@ export class ProjectList {
 		this.notify();
 	}
 
-	/** Makes a change now, and again over the result of a read that is running (see `changesDuringRead`). */
-	private change(apply: () => void): void {
+	/**
+	 * Makes a change now, and again over the result of a read that is running (see `changesDuringRead`),
+	 * as `replay` when that differs.
+	 */
+	private change(apply: () => void, replay: () => void = apply): void {
 		apply();
-		this.changesDuringRead?.push(apply);
+		this.changesDuringRead?.push(replay);
 		this.notify();
 	}
 

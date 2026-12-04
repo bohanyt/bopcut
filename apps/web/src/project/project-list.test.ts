@@ -94,6 +94,39 @@ test("two loads at once read once, and changes made while it ran stay over what 
 	expect([read.mock.calls.length, list(false), list(true)]).toEqual([1, ["saved"], ["c"]]);
 });
 
+/** A read that answers `projects` and `archived` once `release` is called. */
+function slowRead(projects: TProjectMetadata[], archived: string[]) {
+	let release = () => {};
+	const late = new Promise<void>((resolve) => { release = resolve; });
+	stub("loadProjectSummaries", []).mockImplementation(async () => { await late; return projects; });
+	stub("loadArchivedProjectIds", []).mockImplementation(async () => { await late; return archived; });
+	return { loading: projectList.load(), release };
+}
+const archivedNames = () => projectList
+	.getFilteredAndSorted({ searchQuery: "", sortOption: "name-asc", archived: true })
+	.map(({ id }) => id);
+
+test("a restore made while the list is read keeps the archives the read has of other projects", async () => {
+	// The read still has "a" archived, and has "c", which another tab archived after this tab's restore.
+	const { loading, release } = slowRead([meta("a", 1), meta("b", 1), meta("c", 1)], ["a", "c"]);
+	stub("setProjectsArchived", []);
+	expect(await projectList.setArchived({ ids: ["a"], archived: false })).toBe(true);
+	release();
+	await loading;
+	expect(archivedNames()).toEqual(["c"]);
+});
+
+test("a thumbnail made while the list is read changes only the thumbnail of what it read", async () => {
+	const { loading, release } = slowRead([{ ...meta("a", 2), name: "renamed" }], []);
+	// Drawn from the metadata of before the rename; "gone" was deleted in another tab.
+	projectList.putThumbnail(meta("a", 1), "a.png");
+	projectList.putThumbnail(meta("gone", 1), "gone.png");
+	expect(projectList.getProjects().map(({ id, thumbnail }) => [id, thumbnail])).toEqual([["gone", "gone.png"], ["a", "a.png"]]);
+	release();
+	await loading;
+	expect(projectList.getProjects()).toEqual([{ ...meta("a", 2), name: "renamed", thumbnail: "a.png" }]);
+});
+
 test("archived IDs that do not come show every project, and the list does not wait for them", async () => {
 	jest.useFakeTimers();
 	try {

@@ -1094,8 +1094,7 @@ export class ProjectManager {
 			if (this.deleted.has(id)) return;
 			const url = await storageService.saveProjectThumbnail({ id, thumbnail });
 			if (this.deleted.has(id)) return;
-			const saved = this.savedProjects.find((entry) => entry.id === id) ?? metadata;
-			this.updateSavedMetadata({ ...saved, thumbnail: url });
+			projectList.putThumbnail(metadata, url);
 			if (this.active?.metadata.id === id) {
 				this.active = { ...this.active, metadata: { ...this.active.metadata, thumbnail: url } };
 			}
