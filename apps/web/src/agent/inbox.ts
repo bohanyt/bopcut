@@ -11,7 +11,8 @@ import { BUNDLE_REV_HEADER, type Inbox, type InboxBundle, type InboxDraft } from
 const IMPORTED_FILE = "bundle-imported.json";
 
 const bundleFile = (workspace: string) => path.join(workspace, "bundle", "bundle.json");
-const revOf = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+/** A bundle's version: the SHA-256 of its file. */
+export const revOf = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === "ENOENT";
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -111,7 +112,23 @@ export async function markBundleImported(req: Request, workspace: string): Promi
 	if (typeof body?.rev !== "string" || !/^[0-9a-f]{64}$/.test(body.rev) || typeof body.projectId !== "string" || !/^[\w-]{1,128}$/.test(body.projectId)) {
 		return Response.json({ error: "Send {rev, projectId}: the bundle's rev and the new project's id." }, { status: 400 });
 	}
-	const record = { rev: body.rev, projectId: body.projectId, importedAt: new Date().toISOString() };
-	await atomicWrite(path.join(workspace, IMPORTED_FILE), JSON.stringify(record, null, 1));
+	await recordBundleImport(workspace, body.rev, body.projectId);
 	return Response.json({ ok: true });
+}
+
+async function recordBundleImport(workspace: string, rev: string, projectId: string) {
+	const record = { rev, projectId, importedAt: new Date().toISOString() };
+	await atomicWrite(path.join(workspace, IMPORTED_FILE), JSON.stringify(record, null, 1));
+}
+
+/**
+ * An agent imported a bundle file (import_bundle, the CLI's import): when it is bundle/bundle.json, that
+ * version leaves the home page as after its button. Only while the file still holds it: a newer version
+ * written since (and maybe imported from the home page meanwhile) stays as it is.
+ */
+export async function recordInboxImport(workspace: string, { file, rev }: { file: string; rev: string }, projectId: string) {
+	const inbox = await fs.realpath(bundleFile(workspace)).catch(() => null);
+	if (!inbox || path.relative(inbox, file) !== "") return;
+	const current = await readFile(inbox);
+	if (current && revOf(current.bytes) === rev) await recordBundleImport(workspace, rev, projectId);
 }

@@ -9,6 +9,7 @@ import { readSilencePlan, readTranscriptView } from "./transcript-view-server";
 import { DEFAULT_SILENCE_OPTIONS } from "./silence-plan";
 import { readCleanTakesPlan } from "./clean-takes-server";
 import { applyTimelineOps, readChanges, readTimeline } from "./mcp-ops";
+import { importRequestResponse } from "./bundle-import-server";
 
 type Snapshot = { projectId?: string; notes?: unknown; syncedAt?: string };
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
@@ -38,6 +39,10 @@ export async function handleCli(req: Request, action: string, workspace: string)
 	const requested = url.searchParams.get("projectId");
 	if (requested !== null && !/^[a-zA-Z0-9_-]{1,128}$/.test(requested)) {
 		return json({ error: "Pass a valid --project-id or open a project in the editor." }, 400);
+	}
+	// A bundle made a project with no editor tab open (#1158): answers once it is one.
+	if (action === "import" && req.method === "POST") {
+		return importRequestResponse(req, { filesRoot: path.resolve(process.env.AGENT_FILES_ROOT ?? workspace), workspace });
 	}
 	if (action === "presence" && req.method === "GET") {
 		if (!requested) return json({ error: "Pass a projectId." }, 400);

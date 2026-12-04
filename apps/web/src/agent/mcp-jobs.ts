@@ -9,9 +9,10 @@ import { renderFailed, runRender } from "./render-client";
 import { parseFrameInput } from "./render-input";
 import { waitingForRender } from "./render-timeout";
 import { MAX_VOICE_TEXT, voiceCommand, voiceName } from "./voice";
+import { importRequested, requestedBundle } from "./bundle-import-server";
 
 /**
- * Exports, frames and voices of the MCP server run as jobs of this server. A tool starts one and answers
+ * Exports, frames, voices and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
  * after a short wait, with the result or the job's ID, and get_job reads it later, so no call blocks for
  * minutes. Renders use the render route as the CLI does: an open editor tab renders, or a hidden browser
  * this server starts.
@@ -30,11 +31,13 @@ export type JobContext = {
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
 };
-type Kind = "export" | "frames" | "voice";
+type Kind = "export" | "frames" | "voice" | "import";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
 	controller: AbortController; finished: Promise<void>;
+	/** cancel_job asked to stop an import: it ends cancelled if it stops, and done if its project was already made. */
+	cancelRequested?: boolean;
 };
 export type JobAnswer = { value: Record<string, unknown>; isError?: boolean; pictures?: string[] };
 
@@ -57,13 +60,23 @@ function track(kind: Kind, projectId: string | null, controller: AbortController
 	work: (job: Job) => Promise<Record<string, unknown>>): Job {
 	const job: Job = { id: `job-${randomUUID()}`, kind, projectId, startedAt: Date.now(), stage, status: "running", controller, finished: Promise.resolve() };
 	job.finished = work(job).then((result) => {
+		// A cancelled render, frames or voice stays cancelled even when its work came back.
+		if (job.status !== "running") return;
 		job.result = result;
 		job.status = renderFailed(kind, result) ? "failed" : "done";
 		if (job.status === "failed") job.error = String(result.error ?? "No requested frame could be rendered.");
 	}, (error) => {
 		if (job.status !== "running") return;
+		const text = error instanceof Error ? error.message : String(error);
+		if (job.cancelRequested) {
+			job.status = "cancelled";
+			// More than the cancel itself (what a stopped import could not delete) stays readable.
+			const reason = job.controller.signal.reason;
+			if (text !== (reason instanceof Error ? reason.message : String(reason))) job.error = text;
+			return;
+		}
 		job.status = "failed";
-		job.error = error instanceof Error ? error.message : String(error);
+		job.error = text;
 	}).finally(() => {
 		job.finishedAt = Date.now();
 		prune();
@@ -112,12 +125,16 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 	}
 	if (result) value.result = result;
 	if (job.status !== "done" || !result) {
-		value.message = job.status === "cancelled" ? "The job was cancelled." : `The job failed: ${job.error}`;
+		value.message = job.status === "cancelled" ? `The job was cancelled.${job.error ? ` ${job.error}` : ""}` : `The job failed: ${job.error}`;
 		return { value, isError: job.status === "failed" };
 	}
 	if (job.kind === "export") {
 		value.path = absolute(workspace, result.file);
 		value.message = `Exported ${value.path}.`;
+		return { value };
+	}
+	if (job.kind === "import") {
+		value.message = `The bundle is the project ${String(result.projectId)} (${String(result.name)}). Pass this projectId to the other tools.`;
 		return { value };
 	}
 	if (job.kind === "voice") {
@@ -185,6 +202,23 @@ export async function makeVoice(args: Args, context: JobContext): Promise<JobAns
 	return describe(job, context);
 }
 
+/**
+ * Makes a bundle (inline, or a file under AGENT_FILES_ROOT) a new project in a hidden browser (#1158).
+ * Imports run one at a time; each bundle waits under its own key, so several can be sent back to back.
+ */
+export async function importBundleJob(args: Args, context: JobContext): Promise<JobAnswer> {
+	const source = await requestedBundle({ bundle: args.bundle, path: args.path, filesRoot: context.filesRoot });
+	const controller = new AbortController();
+	const job = track("import", null, controller, "waiting to import", async (running) => {
+		const result = await importRequested({ source, workspace: context.workspace, origin: context.origin, launch: context.launch,
+			signal: controller.signal, stage: (stage) => { running.stage = stage; } });
+		running.projectId = result.projectId;
+		return result;
+	});
+	await waitFor(job, context.jobWaitMs, context.signal);
+	return describe(job, context);
+}
+
 function findJob(args: Args): Job {
 	const job = typeof args.jobId === "string" ? jobs.get(args.jobId) : undefined;
 	if (!job) throw new Error("No job with this jobId. Jobs are kept while the editor server runs; a restart forgets them.");
@@ -204,7 +238,10 @@ export async function jobStatus(args: Args, context: JobContext): Promise<JobAns
 export async function cancelJob(args: Args, context: JobContext): Promise<JobAnswer> {
 	const job = findJob(args);
 	if (job.status === "running") {
-		job.status = "cancelled";
+		// An import's own end decides its status: one whose project is already made ends done. Other jobs
+		// are cancelled at once.
+		if (job.kind === "import") job.cancelRequested = true;
+		else job.status = "cancelled";
 		job.controller.abort(new Error("Cancelled by the MCP client."));
 		await job.finished;
 	}
