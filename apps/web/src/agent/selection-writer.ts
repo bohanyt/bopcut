@@ -1,9 +1,12 @@
 export function createSelectionWriter({
 	isScrubbing,
+	isActive = () => true,
 	readBody,
 	send,
 }: {
 	isScrubbing: () => boolean;
+	/** False once the editor it writes for is gone: nothing more is read or sent, so retries end too. */
+	isActive?: () => boolean;
 	readBody: () => string;
 	/** Return false for a permanent rejection. Throw when the write can be retried. */
 	send: (body: string) => Promise<void | false>;
@@ -25,6 +28,10 @@ export function createSelectionWriter({
 
 	const flush = async () => {
 		if (!pending || sending || isScrubbing()) return;
+		if (!isActive()) {
+			pending = false;
+			return;
+		}
 		pending = false;
 		const body = readBody();
 		if (body === lastBody) return;

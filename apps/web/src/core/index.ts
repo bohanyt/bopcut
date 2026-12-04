@@ -76,6 +76,11 @@ export class EditorCore {
 		return EditorCore.instance = new EditorCore(true);
 	}
 
+	/** True while `editor` is the page's editor, without making one. */
+	static isCurrent(editor: EditorCore): boolean {
+		return EditorCore.instance === editor;
+	}
+
 	static getInstance(): EditorCore {
 		if (!EditorCore.instance) {
 			EditorCore.instance = new EditorCore();

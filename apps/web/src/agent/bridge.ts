@@ -123,7 +123,9 @@ export function installAgentBridge() {
 	const editor = EditorCore.getInstance();
 	if (editor.renderOnly) return;
 	installed = true;
-	const editLogger = createEditLogger(editSnapshot, () => editor.timeline.isPreviewActive(), (lines) => {
+	// A replaced editor (tests reset it) logs and writes nothing more: each read would make a new editor.
+	const isActive = () => EditorCore.isCurrent(editor);
+	const editLogger = createEditLogger(() => isActive() ? editSnapshot() : null, () => editor.timeline.isPreviewActive(), (lines) => {
 		const body = JSON.stringify(lines);
 		fetch("/api/agent/edits", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: pageLeaving && fitsKeepalive(body) }).catch(() => {});
 	});
@@ -145,6 +147,7 @@ export function installAgentBridge() {
 	editor.project.subscribe(watchEditSession);
 	const { schedule: sync } = createSnapshotWriter({
 		readiness: agentReadiness,
+		isActive,
 		send: () => {
 			const snap = agentSnapshot();
 			if (!snap) return;
@@ -162,6 +165,7 @@ export function installAgentBridge() {
 	// selection.json: what the user points at, written shortly after the selection or the playhead settles.
 	const { schedule: pushSelection } = createSelectionWriter({
 		isScrubbing: () => editor.playback.getIsScrubbing(),
+		isActive,
 		readBody: () => JSON.stringify(agentSelection() ?? NO_SELECTION),
 		send: async (body) => {
 			const response = await fetch("/api/agent/selection", {

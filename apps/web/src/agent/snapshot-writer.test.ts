@@ -57,3 +57,19 @@ test("a failed save is reported, and edits that keep a save pending are not held
 	await settle();
 	expect(sent).toEqual([1, 4]);
 });
+
+test("a snapshot still waiting when its editor goes away is dropped, without reading readiness", async () => {
+	let active = true;
+	let reads = 0;
+	const sent: number[] = [];
+	const snapshots = createSnapshotWriter({
+		readiness: () => { reads++; return { pendingSave: false, saveError: null }; },
+		isActive: () => active,
+		send: () => sent.push(1),
+		delayMs: 5,
+	});
+	snapshots.schedule();
+	active = false;
+	await settle();
+	expect([reads, sent]).toEqual([0, []]);
+});

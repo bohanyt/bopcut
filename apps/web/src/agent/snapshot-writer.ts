@@ -9,12 +9,15 @@ export type SaveState = { pendingSave: boolean; saveError: unknown };
  */
 export function createSnapshotWriter({
 	readiness,
+	isActive = () => true,
 	send,
 	delayMs = 800,
 	saveWaitMs = 5000,
 	now = Date.now,
 }: {
 	readiness: () => SaveState;
+	/** False once the editor it writes for is gone: a snapshot still waiting is dropped. */
+	isActive?: () => boolean;
 	send: () => void;
 	delayMs?: number;
 	saveWaitMs?: number;
@@ -27,6 +30,7 @@ export function createSnapshotWriter({
 			clearTimeout(timer);
 			timer = setTimeout(() => {
 				timer = undefined;
+				if (!isActive()) return;
 				const { pendingSave, saveError } = readiness();
 				if (pendingSave && !saveError) {
 					skippedSince ??= now();
