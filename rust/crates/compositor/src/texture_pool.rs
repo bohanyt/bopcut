@@ -93,7 +93,9 @@ impl<T: PooledTexture> TexturePool<T> {
     /// later pass of the same frame can draw into it. Passes run in the order they are encoded, so
     /// that pass still reads what was there. A frame of many blended or masked layers then takes
     /// turns with a few textures instead of holding one or more per layer. A texture the pool did not
-    /// hand out (a stored picture or a kept mask) is left alone.
+    /// hand out (a stored picture or a kept mask) is left alone. Hand a texture back once, after its
+    /// last use, and drop the handle: the pool knows a texture by identity, so a handle kept past that
+    /// names whatever pass gets the texture next.
     pub fn release(&mut self, texture: &T) {
         if let Some(index) = self.in_use.iter().position(|(_, used)| used == texture) {
             let (key, texture) = self.in_use.swap_remove(index);
@@ -221,7 +223,8 @@ mod tests {
         let kept = maker.take(&mut pool, 64, 64);
         let done = maker.take(&mut pool, 64, 64);
         pool.release(&done);
-        // Handing back twice, or a texture the pool never handed out, changes nothing.
+        // Handing back twice before the texture is handed out again, or a texture the pool never
+        // handed out, changes nothing.
         pool.release(&done);
         let stranger = Fake {
             id: 99,
