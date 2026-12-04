@@ -28,6 +28,7 @@ import { loadedModelTools } from "@/model3d/graphics";
 import { loadFonts } from "@/fonts/google-fonts";
 import { DEFAULTS } from "@/timeline/defaults";
 import { getElementFontFamilies } from "@/timeline/element-utils";
+import { ProjectNotFoundError } from "@/project/not-found";
 import { waitAtMost } from "@/utils/abort";
 import type { TScene } from "@/timeline/types";
 import { frameRateToFloat, getRaisedProjectFpsForImportedMedia } from "@/fps/utils";
@@ -243,7 +244,7 @@ export class ProjectManager {
 				await this.ensureStorageMigrations();
 				result = await storageService.loadProject({ id });
 				if (!result) {
-					throw new Error(`Project with id ${id} not found`);
+					throw new ProjectNotFoundError(id);
 				}
 				if (superseded()) return; // a newer load started meanwhile and takes over
 				this.assertOpenable(id);
@@ -970,10 +971,10 @@ export class ProjectManager {
 
 	/** Throws when a project cannot be opened because it is being deleted (or was). */
 	private assertOpenable(id: string): void {
-		// Not "not found" while the delete runs: the editor would create a new project in its place,
-		// although the delete can still fail.
+		// Not "not found" while the delete runs: the editor would show the project as gone, although the
+		// delete can still fail.
 		if (this.deleting.has(id)) throw new Error("This project is being deleted");
-		if (this.deleted.has(id)) throw new Error(`Project with id ${id} not found`);
+		if (this.deleted.has(id)) throw new ProjectNotFoundError(id);
 	}
 
 	/**

@@ -3,8 +3,7 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
 
 import { useI18n } from "@/i18n/provider";
-import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Loader2 } from "lucide-react";
 import { EditorCore } from "@/core";
 import { useEditor } from "@/editor/use-editor";
@@ -15,6 +14,8 @@ import { useEditorActions } from "@/actions/use-editor-actions";
 import { rendererDevice } from "@/services/renderer/renderer-device";
 import { useProjectSync } from "@/sync/use-project-sync";
 import { useProjectLayout } from "@/editor/project-layout";
+import { MissingProject } from "@/project/components/missing-project";
+import { ProjectNotFoundError } from "@/project/not-found";
 
 interface EditorProviderProps {
 	projectId: string;
@@ -24,11 +25,11 @@ interface EditorProviderProps {
 export function EditorProvider({ projectId, children }: EditorProviderProps) {
 	const { t } = useI18n();
 	const activeProject = useEditor((e) => e.project.getActiveOrNull());
-	const router = useRouter();
 	const [isLoading, setIsLoading] = useState(true);
-	const [error, setError] = useState<{ key: "projects.createFailed" | "projects.loadFailed"; detail?: string } | null>(null);
+	const [error, setError] = useState<{ key: "projects.loadFailed"; detail?: string } | null>(null);
+	// Not there (deleted, or a wrong link): the page says so instead of making a new project in its place.
+	const [missing, setMissing] = useState(false);
 	const { setLoadingProject } = useKeybindingsStore();
-	const getUntitledProjectName = useEffectEvent(() => t("editor.untitled"));
 
 	useEffect(() => {
 		setLoadingProject(isLoading);
@@ -56,6 +57,8 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 		const loadProject = async () => {
 			try {
 				setIsLoading(true);
+				setMissing(false);
+				setError(null);
 				void rendererDevice.start();
 				await editor.project.loadProject({ id: projectId });
 
@@ -65,21 +68,12 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 			} catch (err) {
 				if (cancelled) return;
 
-				const isNotFound =
-					err instanceof Error &&
-					(err.message.includes("not found") ||
-						err.message.includes("does not exist"));
-
-				if (isNotFound) {
-					try {
-						const newProjectId = await editor.project.createNewProject({
-							name: getUntitledProjectName(),
-						});
-						router.replace(`/editor/${newProjectId}`);
-					} catch (_createErr) {
-						setError({ key: "projects.createFailed" });
-						setIsLoading(false);
-					}
+				if (err instanceof ProjectNotFoundError) {
+					// The project open before (a move inside the app) does not stay behind this page, where an
+					// agent could still edit it; its unsaved edits are written as on Exit.
+					if (editor.project.getActiveOrNull()) editor.project.closeProject();
+					setMissing(true);
+					setIsLoading(false);
 				} else {
 					const wasmPanic = (window as Window & { __wasmPanic?: string })
 						.__wasmPanic;
@@ -103,7 +97,7 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 			}
 			if (editor.playback.getIsPlaying()) editor.playback.pause();
 		};
-	}, [projectId, router]);
+	}, [projectId]);
 
 	if (error) {
 		return (
@@ -115,6 +109,8 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 			</div>
 		);
 	}
+
+	if (missing) return <MissingProject />;
 
 	if (isLoading) {
 		return (
