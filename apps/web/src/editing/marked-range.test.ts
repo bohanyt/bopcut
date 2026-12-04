@@ -35,6 +35,16 @@ test("the marked range leaves every track, everything after it moves up, and not
 	expect(result.scene.bookmarks.map((note) => s(note.time))).toEqual([1, 3, 5]);
 });
 
+test("a piece's new agentId is none used in another scene, and the pieces keep the clip's name (#1160)", () => {
+	n = 0;
+	const base = scene();
+	const agentMade = { ...base, tracks: { ...base.tracks, main: { ...base.tracks.main, elements: base.tracks.main.elements.map((e) => ({ ...e, agentId: e.id })) } } } as TScene;
+	// B~after was grouped into a compound clip after an earlier cut.
+	const result = cutMarkedRange({ scene: agentMade, inTime: T(3), outTime: T(5), fps, newId, takenAgentIds: ["B~after"] });
+	if ("error" in result) throw new Error(result.error);
+	expect(result.scene.tracks.main.elements.map((e) => [e.agentId, e.name])).toEqual([["A", "A"], ["B", "B"], ["B~after2", "B"], ["C", "C"]]);
+});
+
 test("a transition goes with the clip it leads into when the range cuts that clip away", () => {
 	const withFlash = (overrides: Partial<TScene> = {}) => {
 		const base = scene(overrides);

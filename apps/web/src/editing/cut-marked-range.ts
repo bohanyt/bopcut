@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { AgentDraftCommand } from "@/agent/draft-command";
 import type { EditorCore } from "@/core";
 import { getBrowserTranslator } from "@/i18n/browser";
+import { agentIdsOf } from "@/timeline/range-cut";
 import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 import { cutMarkedRange } from "./marked-range";
@@ -40,6 +41,7 @@ export function cutMarkedRangeInEditor(editor: EditorCore): boolean {
 		outTime: marks.out,
 		fps: editor.project.getActive().settings.fps,
 		newId: generateUUID,
+		takenAgentIds: agentIdsOf(editor.scenes.getScenes().map((other) => other.tracks)),
 	});
 	if ("error" in result) {
 		if (result.error === "compound") toast.info(t("timeline.rangeInCompound"));

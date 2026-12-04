@@ -105,6 +105,20 @@ describe("one clip cut several times (#1160)", () => {
 		expect(out.results[1]).toMatchObject({ ok: false, error: expect.stringContaining("name") });
 		expect(out.scenes[0].tracks.main.elements.find((e) => e.agentId === "A")?.name).toBe("A");
 	});
+
+	test("with basedOn, a clip the person renamed since is not renamed again, also under keep", () => {
+		const base = fieldsMapOf(scenes());
+		const renamed = scenes();
+		renamed[0] = { ...renamed[0], tracks: { ...renamed[0].tracks, main: { ...renamed[0].tracks.main, elements: renamed[0].tracks.main.elements.map((e) => e.id === "B" ? { ...e, name: "Approved" } : e) } } } as never;
+		const draft = (onConflict?: string) => computeAgentDraft({ scenes: renamed, rootSceneId: "main", ops: [{ op: "set", match: { agentId: "B" }, name: "Intro", ...(onConflict && { onConflict }) }] as never, mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, base });
+		for (const out of [draft(), draft("keep")]) {
+			expect(out.results[0]).toMatchObject({ ok: false, stale: true });
+			expect(out.scenes[0].tracks.main.elements.find((e) => e.agentId === "B")?.name).toBe("Approved");
+		}
+		// A name nobody changed since the snapshot is renamed.
+		const fresh = computeAgentDraft({ scenes: scenes(), rootSceneId: "main", ops: [{ op: "set", match: { agentId: "B" }, name: "Intro", onConflict: "keep" }] as never, mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, base });
+		expect(fresh.scenes[0].tracks.main.elements.find((e) => e.agentId === "B")?.name).toBe("Intro");
+	});
 });
 
 describe("range cut review fixes", () => {

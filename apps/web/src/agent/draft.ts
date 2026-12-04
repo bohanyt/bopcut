@@ -516,7 +516,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				}
 				const fields = touchedFields(op);
 				const checked = keep && hit.element.agentId
-					? fields.filter((field) => field === "masks" || (field.startsWith("params.") && (hit.element.type === "effect" || !isHumanFieldPath(field))))
+					? fields.filter((field) => field === "masks" || field === "name" || (field.startsWith("params.") && (hit.element.type === "effect" || !isHumanFieldPath(field))))
 					: fields;
 				if (checked.length || !keep || !hit.element.agentId) assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: checked, scenes: list });
 				editTracks(hit.sceneId, (tracks) => {

@@ -11,6 +11,11 @@ describe("edit log", () => {
   expect(diffEdits({ projectId: "p", items: [] }, { projectId: "p", items: [{ ...item, agentId: null }] })[0].kind).toBe("add");
   expect(diffEdits(snap(0), { ...snap(2), projectId: "other" })).toEqual([]);
  });
+ test("a rename is logged; the (left) a split gives the part it keeps is not", () => {
+  const named = (name: string): EditSnapshot => ({ projectId: "p", items: [{ ...item, name }] });
+  expect(diffEdits(named("Clip"), named("Intro")).map((x) => [x.field, x.from, x.to])).toEqual([["name", "Clip", "Intro"]]);
+  expect(diffEdits(named("Clip"), named("Clip (left)"))).toEqual([]);
+ });
  test("coalesces previews and suppresses agent and undo", async () => {
   let current = snap(0); let preview = true; const sent: any[] = [];
   const logger = createEditLogger(() => current, () => preview, (lines) => sent.push(...lines));

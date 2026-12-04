@@ -169,11 +169,15 @@ export function planTightenPauses({ tracks, takes, fps, options = DEFAULT_PAUSE_
 	return { cuts, removed: Math.round(removed * 1000) / 1000, levels, skipped };
 }
 
-/** The tracks with the plan's cuts made: each on its take's own track, the latest first. */
-export function applyTightenPauses(tracks: SceneTracks, plan: PausePlan, newId: () => string): SceneTracks {
+/**
+ * The tracks with the plan's cuts made: each on its take's own track, the latest first. A piece's new
+ * agentId is none of `takenAgentIds` (those of the other scenes).
+ */
+export function applyTightenPauses(tracks: SceneTracks, plan: PausePlan, newId: () => string, takenAgentIds?: Iterable<string>): SceneTracks {
+	const taken = [...(takenAgentIds ?? [])];
 	let next = tracks;
 	for (const cut of plan.cuts) {
-		next = cutRange({ tracks: next, start: cut.start, end: cut.end, newId, trackIds: new Set([cut.trackId]) }).tracks;
+		next = cutRange({ tracks: next, start: cut.start, end: cut.end, newId, trackIds: new Set([cut.trackId]), takenAgentIds: taken }).tracks;
 	}
 	return next;
 }
