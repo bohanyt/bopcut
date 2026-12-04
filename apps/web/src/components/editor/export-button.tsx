@@ -43,6 +43,7 @@ import { DEFAULT_EXPORT_OPTIONS } from "@/export/defaults";
 import { DOWNLOAD_HOLD_MS, releaseExportFile } from "@/export/output-file";
 import { downloadBlob } from "@/utils/browser";
 import { toast } from "sonner";
+import { saveRenderPresets } from "@/text/render-presets";
 
 const FORMAT_NAMES: Record<ExportFormat, string> = { mp4: "MP4", webm: "WebM" };
 const QUALITY_NAMES: Record<ExportQuality, StaticMessageKey> = {
@@ -203,6 +204,12 @@ function ExportPopover({
 		restoreMissingMedia?: boolean;
 	} = {}) => {
 		if (!activeProject) return;
+		// The timeline as it is rendered: the styles of its text are kept once the video is done.
+		const rendered = {
+			scenes: editor.scenes.getScenes(),
+			sceneId: editor.scenes.getCompoundPath()[0]?.sceneId ?? editor.scenes.getActiveSceneOrNull()?.id,
+			base: t("export.renderPresetName", { project: activeProject.metadata.name }),
+		};
 
 		const result = await editor.project.export({
 			retryResult,
@@ -234,6 +241,11 @@ function ExportPopover({
 				filename: `${activeProject.metadata.name}${getExportFileExtension({ format })}`,
 			});
 			releaseExportFile({ file: result.file, afterMs: DOWNLOAD_HOLD_MS });
+			if (rendered.sceneId) {
+				saveRenderPresets({ scenes: rendered.scenes, sceneId: rendered.sceneId, base: rendered.base })
+					.then((count) => count > 0 && toast.success(t("export.renderPresetsSaved", { count })))
+					.catch((error) => console.warn("Text styles of the render were not saved as presets:", error));
+			}
 
 			editor.project.clearExportState();
 			onOpenChange(false);
