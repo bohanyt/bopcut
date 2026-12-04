@@ -104,6 +104,47 @@ describe("paste groups", () => {
 	});
 });
 
+describe("a transition copied with its clip (#1130)", () => {
+	const scenesWithFlash = () => {
+		const scenes = fixture();
+		getHost(scenes).tracks = {
+			overlay: [{ id: "t-flash", name: "Transition flashes", type: "graphic", hidden: false, elements: [{ ...rect("F", 2.7, 0.6), transitionOf: "B", agentId: "B~flash" }] }],
+			main: { ...getHost(scenes).tracks.main, elements: [video("A", 0, 3), video("B", 3, 3)] },
+			audio: [],
+		} as SceneTracks;
+		return scenes;
+	};
+	const copy = (tracks: SceneTracks, ids: string[]): ElementClipboardItem[] => allTracks(tracks).flatMap((track) => track.elements
+		.filter((element) => ids.includes(element.id))
+		.map(({ id, ...element }) => ({ trackId: track.id, trackType: track.type, layer: track === tracks.main ? 0 : 1, element, copiedId: id })));
+	const pasted = (tracks: SceneTracks, name: string) => allTracks(tracks).flatMap((track) => track.elements.map((element) => ({ element, track })))
+		.find(({ element }) => element.name === name && !["A", "B", "F"].includes(element.id));
+
+	test("pastes the clip at the paste time with its transition leading into the copy", () => {
+		const editor = setup(scenesWithFlash());
+		const before = editor.scenes.getActiveScene().tracks;
+		paste(editor, 10, copy(before, ["B", "F"]));
+		const tracks = editor.scenes.getActiveScene().tracks;
+		const clip = pasted(tracks, "B")!;
+		const flash = pasted(tracks, "F")!;
+		expect([clip.track.id, clip.element.startTime]).toEqual(["t-main", t(10)]);
+		expect([flash.track.id, flash.element.startTime, flash.element.transitionOf, flash.element.agentId])
+			.toEqual(["t-flash", t(9.7), clip.element.id, undefined]);
+		// The original keeps its own.
+		expect(tracks.overlay[0].elements.find(({ id }) => id === "F")?.transitionOf).toBe("B");
+		editor.command.undo();
+		editor.command.redo();
+		expect(pasted(editor.scenes.getActiveScene().tracks, "F")?.element.transitionOf).toBe(clip.element.id);
+	});
+
+	test("a transition copied without its clip pastes as a plain element", () => {
+		const editor = setup(scenesWithFlash());
+		paste(editor, 10, copy(editor.scenes.getActiveScene().tracks, ["F"]));
+		const flash = pasted(editor.scenes.getActiveScene().tracks, "F")!;
+		expect([flash.element.startTime, flash.element.transitionOf, flash.element.agentId]).toEqual([t(10), undefined, undefined]);
+	});
+});
+
 describe("duplicates", () => {
 	test("keep the order of their sources and the selection order", () => {
 		const scenes = fixture();

@@ -70,12 +70,15 @@ export class PasteCommand extends Command {
 		}
 		this.pastedElements = [];
 
-		const minStart = this.clipboardItems.reduce(
+		// A transition copied with its clip does not decide where the paste starts: the clip does, so
+		// the cut into it lands at the paste time.
+		const anchors = this.clipboardItems.filter((item) => !leadsIntoCopiedClip(item, this.clipboardItems));
+		const minStart = (anchors.length ? anchors : this.clipboardItems).reduce(
 			(earliestStartTime, item) =>
 				item.element.startTime < earliestStartTime
 					? item.element.startTime
 					: earliestStartTime,
-			this.clipboardItems[0].element.startTime,
+			(anchors[0] ?? this.clipboardItems[0]).element.startTime,
 		);
 
 		let updatedTracks = this.savedState;
@@ -93,8 +96,9 @@ export class PasteCommand extends Command {
 			// The copy-time snapshot wins over the current scenes.
 			sourceScenes: [...editor.scenes.getScenes(), ...this.scenes],
 		});
+		const pastedElements = linkPastedTransitions({ items: this.clipboardItems, pasted: deepCopy.elements });
 		const pastedByItem = new Map(
-			this.clipboardItems.map((item, index) => [item, deepCopy.elements[index]]),
+			this.clipboardItems.map((item, index) => [item, pastedElements[index]]),
 		);
 		const placed: TimelineElement[] = [];
 		const targetTrackIds = new Map<string, string>();
@@ -303,4 +307,27 @@ function buildPastedElements({
 	}
 
 	return elementsToAdd;
+}
+
+/** Whether the item is a transition part whose clip was copied with it. */
+function leadsIntoCopiedClip(item: ElementClipboardItem, items: ElementClipboardItem[]): boolean {
+	const into = item.element.transitionOf;
+	return into !== undefined && items.some(({ copiedId }) => copiedId === into);
+}
+
+/**
+ * A transition part copied with its clip leads into the clip's pasted copy (`pasted` are the copies
+ * of `items`, in order). A copy never keeps the link to the original clip, so a part copied without
+ * its clip pastes as a plain element.
+ */
+function linkPastedTransitions<T extends TimelineElement>({ items, pasted }: {
+	items: ElementClipboardItem[];
+	pasted: T[];
+}): T[] {
+	const copyOf = new Map(items.flatMap((item, index) => (item.copiedId !== undefined ? [[item.copiedId, pasted[index]?.id] as const] : [])));
+	return pasted.map((element, index) => {
+		const clip = items[index].element.transitionOf;
+		const copy = clip !== undefined ? copyOf.get(clip) : undefined;
+		return copy ? { ...element, transitionOf: copy } : element;
+	});
 }
