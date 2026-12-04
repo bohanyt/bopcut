@@ -119,6 +119,7 @@ import { type TakeWordsStatus, useTakeWordsStatus } from "@/recording/take-words
 import { useFacePick } from "@/reframe/components/face-pick";
 import { canFollowFace } from "@/reframe/apply-face-follow";
 import { TransitionMenu } from "./transition-menu";
+import { ReplaceSubtitlesMenuItem } from "@/subtitles/components/replace-subtitles-menu-item";
 import type { SelectedKeyframeRef, ElementKeyframe } from "@/animation/types";
 import { cn } from "@/utils/ui";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
@@ -708,6 +709,7 @@ function TimelineElementMenu({
 				</ActionMenuItem>
 			)}
 			<TransitionMenu element={element} track={track} />
+			<ReplaceSubtitlesMenuItem element={element} track={track} />
 			{canElementHaveAudio(element) && hasAudio && (
 				<MuteMenuItem
 					isMultipleSelected={selectedElements.length > 1}
