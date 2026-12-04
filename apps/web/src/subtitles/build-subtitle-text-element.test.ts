@@ -31,3 +31,36 @@ test("valid subtitle font sizes are unchanged", () => {
 	).toBe(0.05 * FONT_SIZE_SCALE_REFERENCE);
 	expect(resolvedFontSize({ fontSize: 40 })).toBe(40);
 });
+const caption = (duration: number) =>
+	buildSubtitleTextElement({
+		index: 0,
+		caption: {
+			text: "oke kita mulai",
+			startTime: 0.5,
+			duration,
+			words: [
+				{ text: "oke", start: 0, end: 0.28 },
+				{ text: "kita", start: 0.28, end: 0.64 },
+				{ text: "mulai", start: 0.64, end: 1.5 },
+			],
+		},
+		canvasSize: { width: 640, height: 360 },
+		ctx: null,
+	}).caption;
+
+test("a cue's word times from the file are used (#1133)", () => {
+	expect(caption(1.5)).toEqual({
+		approximate: false,
+		words: [
+			{ text: "oke", start: 0, end: 0.28 },
+			{ text: "kita", start: 0.28, end: 0.64 },
+			{ text: "mulai", start: 0.64, end: 1.5 },
+		],
+	});
+});
+
+test("a cue shortened past its last word falls back to even word times", () => {
+	const words = caption(1)?.words ?? [];
+	expect(caption(1)?.approximate).toBe(true);
+	expect(words.map(({ start, end }) => [+start.toFixed(6), +end.toFixed(6)])).toEqual([[0, 0.333333], [0.333333, 0.666667], [0.666667, 1]]);
+});

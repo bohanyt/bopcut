@@ -16,7 +16,22 @@ import type {
 	TextFontWeight,
 } from "@/text/primitives";
 import type { SubtitleCue, SubtitleStyleOverrides } from "./types";
-import { makeCaption } from "@/text/caption";
+import { type CaptionData, makeCaption } from "@/text/caption";
+
+/**
+ * The file's word times when they fit the clip, else even ones: an overlapping next cue may have
+ * shortened it past its last words, or a word may have no length.
+ */
+function captionData(caption: SubtitleCue): CaptionData {
+	if (caption.words) {
+		try {
+			return makeCaption(caption.text, caption.duration, caption.words);
+		} catch {
+			// Fall through to even times.
+		}
+	}
+	return makeCaption(caption.text, caption.duration);
+}
 
 const SUBTITLE_MAX_WIDTH_RATIO = 0.8;
 const SUBTITLE_BOTTOM_MARGIN_RATIO = 0.05;
@@ -330,7 +345,7 @@ export function buildSubtitleTextElement({
 	return {
 		...DEFAULTS.text.element,
 		name: `Caption ${index + 1}`,
-		caption: makeCaption(caption.text, caption.duration),
+		caption: captionData(caption),
 		duration: mediaTimeFromSeconds({ seconds: caption.duration }),
 		startTime: mediaTimeFromSeconds({ seconds: caption.startTime }),
 		params: {

@@ -33,3 +33,28 @@ test("a WebVTT file imports like SRT: text and timing, comments and styling left
 test("a .vtt file without the WEBVTT header gives no cues", () => {
 	expect(parseSubtitleFile({ fileName: "talk.vtt", input: "00:00:01.000 --> 00:00:02.000\nHalo" }).captions).toEqual([]);
 });
+
+const timed = (cue: string) => `WEBVTT\n\n00:00:00.500 --> 00:00:02.000\n${cue}\n`;
+
+test("inline word times are kept, from the cue's start (#1133)", () => {
+	const [caption] = parseSubtitleFile({ fileName: "talk.vtt", input: timed("oke<00:00:00.780> kita<00:00:01.140> mulai") }).captions;
+	expect(caption.text).toBe("oke kita mulai");
+	expect(caption.words?.map(({ text, start, end, approximate }) => [text, +start.toFixed(6), +end.toFixed(6), approximate])).toEqual([
+		["oke", 0, 0.28, undefined],
+		["kita", 0.28, 0.64, undefined],
+		["mulai", 0.64, 1.5, undefined],
+	]);
+});
+
+test("a timed piece of several words spreads them over its span, marked approximate", () => {
+	const [caption] = parseSubtitleFile({ fileName: "talk.vtt", input: timed("oke<00:00:01.000> kita mulai") }).captions;
+	expect(caption.words?.map(({ text, start, end, approximate }) => [text, +start.toFixed(6), +end.toFixed(6), approximate])).toEqual([
+		["oke", 0, 0.5, undefined],
+		["kita", 0.5, 1, true],
+		["mulai", 1, 1.5, true],
+	]);
+});
+
+test("a cue without inline times has no words, so they are spread evenly as before", () => {
+	expect(parseSubtitleFile({ fileName: "talk.vtt", input: timed("oke kita mulai") }).captions[0].words).toBeUndefined();
+});

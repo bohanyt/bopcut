@@ -5,6 +5,7 @@ import type {
 	TextFontStyle,
 	TextFontWeight,
 } from "@/text/primitives";
+import type { CaptionWord } from "@/text/caption";
 import type { CaptionChunk } from "@/transcription/types";
 
 export interface SubtitlePlacementStyle {
@@ -43,6 +44,8 @@ export interface SubtitleStyleOverrides {
 
 export interface SubtitleCue extends CaptionChunk {
 	style?: SubtitleStyleOverrides;
+	/** Word times from the file (seconds from the cue's start), one per word of `text`. */
+	words?: CaptionWord[];
 }
 
 export interface ParseSubtitleResult {
