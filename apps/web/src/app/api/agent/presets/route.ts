@@ -1,40 +1,9 @@
-import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { type TextStylePreset, validateTextPreset } from "@/text/presets";
-import { presetFileName } from "@/text/preset-files";
+import { presetFileName, presetsDirectory, readPresets, writeWhole } from "@/text/preset-files";
 
 const MAX_PRESET_BYTES = 256 * 1024;
-
-const directory = () =>
-	path.join(
-		path.resolve(
-			process.env.AGENT_WORKSPACE ??
-				path.join(process.cwd(), "..", "..", "workspace"),
-		),
-		"presets",
-	);
-
-/** Every readable preset file with its declared preset; unreadable or invalid files are skipped. */
-async function readPresets(): Promise<{ file: string; preset: TextStylePreset }[]> {
-	await fs.mkdir(directory(), { recursive: true });
-	const files = (await fs.readdir(directory()))
-		.filter((file) => file.endsWith(".json"))
-		.sort();
-	const entries = await Promise.all(
-		files.map(async (file) => {
-			try {
-				const preset = validateTextPreset(
-					JSON.parse(await fs.readFile(path.join(directory(), file), "utf8")),
-				);
-				return [{ file, preset }];
-			} catch {
-				return [];
-			}
-		}),
-	);
-	return entries.flat();
-}
 
 // Left out of the proxy with the other agent routes (proxy.ts): each handler makes its check first.
 export async function GET(request: Request) {
@@ -64,15 +33,7 @@ export async function POST(request: Request) {
 		const preset = validateTextPreset(JSON.parse(text));
 		// A file that already declares this exact name is replaced, whatever its file name is.
 		const existing = (await readPresets()).find((entry) => entry.preset.name === preset.name);
-		const file = path.join(directory(), existing?.file ?? presetFileName(preset.name));
-		const temporary = `${file}.${crypto.randomUUID()}.tmp`;
-		try {
-			await fs.writeFile(temporary, JSON.stringify(preset, null, 2));
-			await fs.rename(temporary, file);
-		} catch (error) {
-			await fs.rm(temporary, { force: true }).catch(() => {});
-			throw error;
-		}
+		await writeWhole(path.join(presetsDirectory(), existing?.file ?? presetFileName(preset.name)), JSON.stringify(preset, null, 2));
 		return Response.json(preset);
 	} catch (error) {
 		return Response.json(

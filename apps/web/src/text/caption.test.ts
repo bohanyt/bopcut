@@ -229,7 +229,7 @@ test("presets save only style and apply without changing content, timings, or pl
 	const preset = createTextPreset("Readable", el);
 	expect(preset.style.content).toBeUndefined();
 	expect(preset.style["transform.positionX"]).toBeUndefined();
-	const target = {
+	const target: TextElement = {
 		...el,
 		params: { ...el.params, color: "#ff0000", content: "Keep me" },
 	};

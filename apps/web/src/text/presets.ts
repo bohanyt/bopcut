@@ -1,5 +1,5 @@
 import type { ParamValues } from "@/params";
-import type { TextElement } from "@/timeline";
+import type { CreateTextElement, TextElement } from "@/timeline";
 import { pickTextStyle, TEXT_STYLE_KEYS } from "./style";
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { getBuiltInElementParams } from "@/params/registry";
@@ -88,10 +88,10 @@ export function createTextPreset(
 	return validateTextPreset({ name, style });
 }
 
-export function applyTextPreset(
-	element: TextElement,
+export function applyTextPreset<T extends CreateTextElement>(
+	element: T,
 	preset: TextStylePreset,
-): TextElement {
+): T {
 	const { style } = validateTextPreset(preset);
 	// A saved base style replaces animation for the properties it supplies.
 	const animations =

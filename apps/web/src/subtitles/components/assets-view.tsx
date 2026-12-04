@@ -10,7 +10,8 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { useId, useReducer, useRef, useState } from "react";
+import { useEffect, useId, useReducer, useRef, useState } from "react";
+import { loadDefaultTextPreset } from "@/text/default-preset";
 import { extractTimelineAudio } from "@/media/mediabunny";
 import { useEditor } from "@/editor/use-editor";
 import { TRANSCRIPTION_DIAGNOSTICS_SCOPE, TRANSCRIPTION_NO_AUDIO } from "@/transcription/diagnostics";
@@ -113,6 +114,10 @@ export function Captions() {
 	const editor = useEditor();
 
 	const isProcessing = processing.status === "processing";
+	// Read early: subtitles without a style of their own take it (#6).
+	useEffect(() => {
+		void loadDefaultTextPreset();
+	}, []);
 
 	const activeDiagnostics = useEditor((e) =>
 		e.diagnostics.getActive({ scope: TRANSCRIPTION_DIAGNOSTICS_SCOPE }),
@@ -188,6 +193,12 @@ export function Captions() {
 			}
 			dispatch({ type: "update_step", step: "captions.generating" });
 			const captionChunks = buildCaptionChunks({ segments: result.segments });
+			// The default text preset's font, when one is set: the captions are placed by measuring their lines in it.
+			await loadSubtitleFonts(captionChunks);
+			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
+				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
+				return;
+			}
 			placeCaptions({ captions: captionChunks, warnings: [] });
 		} catch (error) {
 			console.error("Transcription failed:", error);

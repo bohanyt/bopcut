@@ -1,0 +1,60 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { Canvas, GlobalFonts } from "@napi-rs/canvas";
+import { getTextMeasurementContext, measureTextElement } from "@/text/measure-element";
+import { getTextVisualRect } from "@/text/layout";
+import type { TextElement } from "@/timeline";
+import { buildSubtitleTextElement, styleSubtitleTextElement } from "./build-subtitle-text-element";
+import { replacedSubtitlePlacements } from "./replace-placement";
+
+// A font that exists on this machine: CI runners have no Arial.
+const installed = new Set(GlobalFonts.families.map((font) => font.family));
+const FONT = ["Arial", "Liberation Sans", "DejaVu Sans", "Noto Sans", "Helvetica"].find((family) => installed.has(family)) ?? GlobalFonts.families[0]?.family ?? "sans-serif";
+
+const previous = Object.getOwnPropertyDescriptor(globalThis, "OffscreenCanvas");
+beforeAll(() => Object.defineProperty(globalThis, "OffscreenCanvas", { configurable: true, writable: true, value: Canvas }));
+afterAll(() => {
+	if (previous) Object.defineProperty(globalThis, "OffscreenCanvas", previous);
+	else Reflect.deleteProperty(globalThis, "OffscreenCanvas");
+});
+
+const CANVAS = { width: 1080, height: 1920 };
+const TEXTS = ["We go again", "This one is long enough that it wraps onto a second line, and maybe a third one too", "Short"];
+const preset = (style: Record<string, string | number | boolean>) => ({
+	name: "Mine",
+	style: { fontFamily: FONT, fontSize: 9, color: "#ffcc00", "background.enabled": true, "background.paddingY": 30, ...style },
+});
+
+function importStyled(style: Record<string, string | number | boolean> = {}): TextElement[] {
+	const ctx = getTextMeasurementContext() as CanvasRenderingContext2D;
+	return TEXTS.map((text, index) => ({
+		...styleSubtitleTextElement({
+			element: buildSubtitleTextElement({ index, caption: { text, startTime: index * 2, duration: 2 }, canvasSize: CANVAS, ctx }),
+			preset: preset(style),
+			canvasSize: CANVAS,
+			ctx,
+		}),
+		id: `cue-${index}`,
+	}));
+}
+
+test("a subtitle in the default preset keeps its words and timing and sits 5% above the bottom, centred", () => {
+	const track = importStyled();
+	for (const [index, element] of track.entries()) {
+		expect([element.params.content, element.startTime, element.params.fontSize, element.params.color]).toEqual([TEXTS[index], index * 2 * 120_000, 9, "#ffcc00"]);
+		const measured = measureTextElement({ element, canvasHeight: CANVAS.height, localTime: 0, ctx: getTextMeasurementContext() });
+		const rect = getTextVisualRect({ textAlign: measured.textAlign, block: measured.block, background: measured.resolvedBackground, fontSizeRatio: measured.fontSizeRatio });
+		const y = Number(element.params["transform.positionY"]);
+		const x = Number(element.params["transform.positionX"]);
+		expect(y + rect.top + rect.height).toBeCloseTo(CANVAS.height / 2 - CANVAS.height * 0.05, 3);
+		expect(x + rect.left + rect.width / 2).toBeCloseTo(0, 3);
+	}
+	// The long one wraps in the preset's font, inside the frame's 80%.
+	expect(Number(track[1].params["caption.maxWidth"])).toBe(CANVAS.width * 0.8);
+	// The track re-placement (#1134) finds every subtitle already in place.
+	expect(replacedSubtitlePlacements({ elements: track, canvasHeight: CANVAS.height, ctx: getTextMeasurementContext() })).toEqual({ moves: [], kept: 0 });
+});
+
+test("the preset's line width is kept when narrower than the frame's 80%, and capped when wider", () => {
+	expect(importStyled({ "caption.maxWidth": 500 })[0].params["caption.maxWidth"]).toBe(500);
+	expect(importStyled({ "caption.maxWidth": 5000 })[0].params["caption.maxWidth"]).toBe(CANVAS.width * 0.8);
+});

@@ -17,6 +17,9 @@ import type {
 } from "@/text/primitives";
 import type { SubtitleCue, SubtitleStyleOverrides } from "./types";
 import { type CaptionData, makeCaption } from "@/text/caption";
+import { applyTextPreset, type TextStylePreset } from "@/text/presets";
+import { measureTextElement } from "@/text/measure-element";
+import type { TextElement } from "@/timeline";
 
 /**
  * The file's word times when they fit the clip, else even ones: an overlapping next cue may have
@@ -274,6 +277,54 @@ function resolvePositionY({
 	return (
 		canvasHeight - margin - (visualRect.top + visualRect.height) - canvasCenterY
 	);
+}
+
+/**
+ * An imported or generated subtitle in a text preset's style (the default one, #6), placed again for
+ * that style as the import places it: centred, its last line 5% above the frame's bottom. Its lines stay
+ * inside 80% of the frame's width, or the preset's narrower line width.
+ */
+export function styleSubtitleTextElement({
+	element,
+	preset,
+	canvasSize,
+	ctx,
+}: {
+	element: CreateTextElement;
+	preset: TextStylePreset;
+	canvasSize: { width: number; height: number };
+	ctx: CanvasRenderingContext2D | null;
+}): CreateTextElement {
+	const styled = applyTextPreset(element, preset);
+	const frameWidth = canvasSize.width * SUBTITLE_MAX_WIDTH_RATIO;
+	const presetWidth = Number(styled.params["caption.maxWidth"]);
+	const params = {
+		...styled.params,
+		"caption.maxWidth": presetWidth > 0 ? Math.min(presetWidth, frameWidth) : frameWidth,
+	};
+	if (!ctx) return { ...styled, params };
+	const measured = measureTextElement({
+		element: { ...styled, id: "", params } as TextElement,
+		canvasHeight: canvasSize.height,
+		localTime: 0,
+		ctx,
+	});
+	// The box the import places: whole lines and the background, as `replacedSubtitlePlacements` reads it.
+	const rect = getTextVisualRect({
+		textAlign: measured.textAlign,
+		block: measured.block,
+		background: measured.resolvedBackground,
+		fontSizeRatio: measured.fontSizeRatio,
+	});
+	return {
+		...styled,
+		params: {
+			...params,
+			"transform.positionX": -(rect.left + rect.width / 2),
+			"transform.positionY":
+				canvasSize.height / 2 - canvasSize.height * SUBTITLE_BOTTOM_MARGIN_RATIO - (rect.top + rect.height),
+		},
+	};
 }
 
 export function buildSubtitleTextElement({

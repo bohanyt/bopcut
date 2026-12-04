@@ -20,6 +20,12 @@ import {
 	saveTextPreset,
 	type TextStylePreset,
 } from "../presets";
+import {
+	loadDefaultTextPreset,
+	noteSavedTextPreset,
+	setDefaultTextPreset,
+	useDefaultTextPresetName,
+} from "../default-preset";
 
 /** Emphasis buttons shown before "Show all": about a minute of speech. */
 export const EMPHASIS_WORDS_SHOWN = 150;
@@ -48,11 +54,28 @@ export function CaptionProperties({
 	const [chosen, setChosen] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [allWords, setAllWords] = useState(false);
+	const defaultId = useId();
+	const defaultName = useDefaultTextPresetName();
+	const [settingDefault, setSettingDefault] = useState(false);
 	const report = (error: unknown) =>
 		toast.error(localizeErrorDetail(error instanceof Error ? error.message : String(error), t));
 	useEffect(() => {
 		loadTextPresets().then(setPresets).catch(report);
+		void loadDefaultTextPreset();
 	}, []);
+	/** The preset new text and subtitles take (#6), or none. */
+	const changeDefault = async (next: string | null) => {
+		setSettingDefault(true);
+		try {
+			await setDefaultTextPreset(next);
+		} catch (error) {
+			toast.error(t("text.defaultPresetFailed"), {
+				description: localizeErrorDetail(error instanceof Error ? error.message : String(error), t),
+			});
+		} finally {
+			setSettingDefault(false);
+		}
+	};
 	const patch = (patch: Partial<TextElement>) =>
 		editor.timeline.updateElements({
 			updates: [{ trackId, elementId: element.id, patch }],
@@ -74,6 +97,7 @@ export function CaptionProperties({
 				),
 			);
 			await saveTextPreset(preset);
+			noteSavedTextPreset(preset);
 			setPresets(await loadTextPresets());
 			setChosen(preset.name);
 			if (replaced) {
@@ -83,6 +107,7 @@ export function CaptionProperties({
 						label: t("shortcuts.action.undo"),
 						onClick: () => {
 							saveTextPreset(replaced)
+								.then(() => noteSavedTextPreset(replaced))
 								.then(loadTextPresets)
 								.then(setPresets)
 								.catch(report);
@@ -155,7 +180,7 @@ export function CaptionProperties({
 					<option value="">{t("text.choosePreset")}</option>
 					{presets.map((preset) => (
 						<option key={preset.name} value={preset.name}>
-							{preset.name}
+							{preset.name === defaultName ? t("text.defaultPresetOption", { name: preset.name }) : preset.name}
 						</option>
 					))}
 				</select>
@@ -163,6 +188,18 @@ export function CaptionProperties({
 					{t("text.applySelected")}
 				</Button>
 			</div>
+			<div className="flex items-center justify-between gap-2 text-sm">
+				<label htmlFor={defaultId}>{t("text.defaultPreset")}</label>
+				<Switch
+					id={defaultId}
+					checked={!!chosen && chosen === defaultName}
+					disabled={!chosen || settingDefault}
+					onCheckedChange={(on) => void changeDefault(on ? chosen : null)}
+				/>
+			</div>
+			<p role="status" className="text-muted-foreground text-xs empty:hidden">
+				{defaultName && defaultName !== chosen ? t("text.defaultPresetIs", { name: defaultName }) : null}
+			</p>
 		</>
 	);
 	const words = (element.caption ? (
