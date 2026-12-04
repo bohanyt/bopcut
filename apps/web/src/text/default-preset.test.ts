@@ -75,6 +75,22 @@ test("a read that answers after a change made here does not undo it", async () =
 	expect(getDefaultTextPreset()?.name).toBe("Mine");
 });
 
+test("a read that fails after a change made here still answers with that change", async () => {
+	let release = () => {};
+	const late = new Promise<void>((resolve) => { release = resolve; });
+	answer(() => Response.json({ preset: mine }));
+	const spy = globalThis.fetch as unknown as { mockImplementationOnce: (f: unknown) => void };
+	spy.mockImplementationOnce(async () => {
+		await late;
+		return new Response("down", { status: 500 });
+	});
+	// An Add click waits on this read while the default is set.
+	const reading = loadDefaultTextPreset();
+	await setDefaultTextPreset("Mine");
+	release();
+	expect((await reading)?.name).toBe("Mine");
+});
+
 test("a refused change says why and keeps the default", async () => {
 	answer(() => Response.json({ preset: mine }), () => Response.json({ error: "No preset named “Gone”" }, { status: 404 }));
 	await loadDefaultTextPreset();

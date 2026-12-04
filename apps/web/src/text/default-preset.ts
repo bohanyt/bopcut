@@ -42,7 +42,8 @@ export function loadDefaultTextPreset(): Promise<TextStylePreset | null> {
 				return current;
 			} catch (error) {
 				console.error("Failed to load the default text preset:", error);
-				return null;
+				// None, unless one was set here meanwhile.
+				return current;
 			}
 		})();
 		reading = attempt;
