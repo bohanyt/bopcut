@@ -26,13 +26,7 @@ import type {
 import type { SavedSoundsData, SavedSound, SoundEffect } from "@/sounds/types";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { migrateProject } from "./project-migration";
-import { BROWSER_COPY_KEY, deserializeMetadata, deserializeSummary } from "./project-summaries";
-
-/**
- * The copy is done for this editor when every browser project is on disk ("1"), or when the ones left
- * can't be copied by this version (`v<project version>`): a newer editor tries those again once.
- */
-const copiedForThisVersion = `v${CURRENT_PROJECT_VERSION}`;
+import { BROWSER_COPY_KEY, BROWSER_COPY_DONE_FOR_VERSION, deserializeMetadata, deserializeSummary } from "./project-summaries";
 
 class ProjectVersionError extends Error {}
 
@@ -99,7 +93,7 @@ class StorageService {
 		if (typeof indexedDB === "undefined") return;
 		try {
 			const done = localStorage.getItem(BROWSER_COPY_KEY);
-			if (done === "1" || done === copiedForThisVersion) return;
+			if (done === "1" || done === BROWSER_COPY_DONE_FOR_VERSION) return;
 		} catch {
 			// Storage can be unavailable in some browser contexts. The disk markers still prevent copies.
 		}
@@ -147,7 +141,7 @@ class StorageService {
 		if (failed) toast.error(getBrowserTranslator()("storage.projectsCannotCopy", { count: failed }));
 		if (!retry && !soundsFailed) {
 			try {
-				localStorage.setItem(BROWSER_COPY_KEY, failed ? copiedForThisVersion : "1");
+				localStorage.setItem(BROWSER_COPY_KEY, failed ? BROWSER_COPY_DONE_FOR_VERSION : "1");
 			} catch {
 				// The next page load can still check the disk markers.
 			}

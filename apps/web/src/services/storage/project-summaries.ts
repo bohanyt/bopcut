@@ -1,6 +1,7 @@
 import { isProjectMode, type TProjectMetadata } from "@/project/types";
 import { TICKS_PER_SECOND, roundMediaTime } from "@/wasm/ticks";
 import { fetchProjectSummaries } from "./disk-adapter";
+import { CURRENT_PROJECT_VERSION } from "./migrations/version";
 import type { ProjectSummary } from "./types";
 
 /**
@@ -10,6 +11,11 @@ import type { ProjectSummary } from "./types";
 
 /** Set once the projects of the browser's old storage are copied to disk (see `StorageService.ensureMigrations`). */
 export const BROWSER_COPY_KEY = "bopencut:browser-storage-copied";
+/**
+ * The copy is done for this editor when every browser project is on disk ("1"), or when the ones left
+ * can't be copied by this version (this value): a newer editor tries those again once.
+ */
+export const BROWSER_COPY_DONE_FOR_VERSION = `v${CURRENT_PROJECT_VERSION}`;
 
 export function deserializeMetadata(metadata: ProjectSummary["metadata"], duration = metadata.duration): TProjectMetadata {
 	const { mode, ...rest } = metadata;
@@ -40,7 +46,8 @@ const BROWSER_DATABASES = ["video-editor-projects", "video-editor-saved-sounds"]
 export async function browserProjectsToCopy(): Promise<boolean> {
 	if (typeof indexedDB === "undefined") return false;
 	try {
-		if (localStorage.getItem(BROWSER_COPY_KEY) === "1") return false;
+		const done = localStorage.getItem(BROWSER_COPY_KEY);
+		if (done === "1" || done === BROWSER_COPY_DONE_FOR_VERSION) return false;
 	} catch {
 		// Storage can be unavailable in some browser contexts: the copy checks the disk markers.
 	}

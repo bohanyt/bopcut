@@ -10,6 +10,9 @@ import { projectListStorage } from "@/services/storage/project-summaries";
  * loading the editor; the editor's ProjectManager keeps the list current (a project created, renamed,
  * duplicated or deleted, a new thumbnail), so it is right when the person comes back to it.
  */
+/** How often a read is made when the list keeps changing while it is read; the last one is kept. */
+const READ_ATTEMPTS = 3;
+
 export class ProjectList {
 	private projects: TProjectMetadata[] = [];
 	/** Projects hidden from the list. Kept apart from their metadata, which their saves write. */
@@ -17,29 +20,54 @@ export class ProjectList {
 	private error: string | null = null;
 	private listed = false;
 	private listeners = new Set<() => void>();
+	/** The read running now: a second load waits for it instead of reading again. */
+	private reading: Promise<void> | null = null;
+	/** Counts the changes made here (a save, a rename, an archive), so a read can tell it is older. */
+	private changes = 0;
+	/** Bumped by `reset`: a read from before it changes nothing. */
+	private generation = 0;
 
 	/** Reads the list from disk. A failure keeps what is shown and says why (`getError`). */
-	async load(): Promise<void> {
+	load(): Promise<void> {
+		if (!this.reading) {
+			const reading = this.read().finally(() => {
+				if (this.reading === reading) this.reading = null;
+			});
+			this.reading = reading;
+		}
+		return this.reading;
+	}
+
+	private async read(): Promise<void> {
+		const generation = this.generation;
 		try {
-			const [projects, archived] = await Promise.all([
-				projectListStorage.loadProjectSummaries(),
-				// Without the list every project shows: nothing is hidden by mistake.
-				projectListStorage.loadArchivedProjectIds().catch((error) => {
-					console.error("Failed to load archived projects:", error);
-					return [];
-				}),
-			]);
-			this.projects = projects;
-			this.archivedIds = new Set(archived);
-			this.error = null;
+			for (let attempt = 1; ; attempt++) {
+				const changes = this.changes;
+				const [projects, archived] = await Promise.all([
+					projectListStorage.loadProjectSummaries(),
+					// Without the list every project shows: nothing is hidden by mistake.
+					projectListStorage.loadArchivedProjectIds().catch((error) => {
+						console.error("Failed to load archived projects:", error);
+						return [];
+					}),
+				]);
+				if (generation !== this.generation) return;
+				// Changed here while it was read (a closed project's last save, an archive): read again, so
+				// the older copy does not replace the change. A few times only: saves can go on.
+				if (this.changes !== changes && attempt < READ_ATTEMPTS) continue;
+				this.projects = projects;
+				this.archivedIds = new Set(archived);
+				this.error = null;
+				break;
+			}
 		} catch (error) {
+			if (generation !== this.generation) return;
 			console.error("Failed to load projects:", error);
 			// Shown instead of the empty library: the projects are still on disk.
 			this.error = error instanceof Error ? error.message : String(error);
-		} finally {
-			this.listed = true;
-			this.notify();
 		}
+		this.listed = true;
+		this.notify();
 	}
 
 	/** True once a read of the list has finished, also a failed one. */
@@ -60,7 +88,7 @@ export class ProjectList {
 	setProjects(projects: TProjectMetadata[]): void {
 		if (projects === this.projects) return;
 		this.projects = projects;
-		this.notify();
+		this.changed();
 	}
 
 	/** Takes deleted projects out of the list, and out of the archived ones. */
@@ -70,7 +98,7 @@ export class ProjectList {
 		if ([...ids].some((id) => this.archivedIds.has(id))) {
 			this.archivedIds = new Set([...this.archivedIds].filter((id) => !ids.has(id)));
 		}
-		this.notify();
+		this.changed();
 	}
 
 	isArchived({ id }: { id: string }): boolean {
@@ -85,7 +113,7 @@ export class ProjectList {
 	async setArchived({ ids, archived }: { ids: string[]; archived: boolean }): Promise<boolean> {
 		try {
 			this.archivedIds = new Set(await projectListStorage.setProjectsArchived({ ids, archived }));
-			this.notify();
+			this.changed();
 			return true;
 		} catch (error) {
 			console.error("Failed to change archived projects:", error);
@@ -146,6 +174,13 @@ export class ProjectList {
 		this.archivedIds = new Set();
 		this.error = null;
 		this.listed = false;
+		this.reading = null;
+		this.generation++;
+		this.notify();
+	}
+
+	private changed(): void {
+		this.changes++;
 		this.notify();
 	}
 

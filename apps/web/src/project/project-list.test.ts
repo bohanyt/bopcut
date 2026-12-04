@@ -68,3 +68,42 @@ test("deleted projects leave the list and the archived ones, and the list tells 
 	projectList.setProjects(projectList.getProjects());
 	expect(heard).toBe(1);
 });
+
+test("two loads at once read once, and a read older than a change made meanwhile is read again", async () => {
+	stub("loadArchivedProjectIds", []);
+	let release = () => {};
+	const stale = new Promise<void>((resolve) => { release = resolve; });
+	let reads = 0;
+	const read = stub("loadProjectSummaries", []).mockImplementation(async () => {
+		// The first read answers with the copy from before the save below.
+		if (++reads === 1) {
+			await stale;
+			return [meta("a", 1)];
+		}
+		return [{ ...meta("a", 2), name: "saved" }];
+	});
+	const first = projectList.load();
+	const second = projectList.load();
+	expect(read).toHaveBeenCalledTimes(1);
+	// A closed project's last save lands while the list is read.
+	projectList.setProjects([{ ...meta("a", 2), name: "saved" }]);
+	release();
+	await Promise.all([first, second]);
+	expect([reads, projectList.getProjects().map(({ name }) => name)]).toEqual([2, ["saved"]]);
+});
+
+test("a read from before a reset changes nothing", async () => {
+	stub("loadArchivedProjectIds", []);
+	let release = () => {};
+	const late = new Promise<void>((resolve) => { release = resolve; });
+	stub("loadProjectSummaries", []).mockImplementationOnce(async () => {
+		await late;
+		return [meta("old", 1)];
+	});
+	const before = projectList.load();
+	projectList.reset();
+	await projectList.load();
+	release();
+	await before;
+	expect([projectList.isListed(), projectList.getProjects()]).toEqual([true, []]);
+});

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { BROWSER_COPY_KEY, browserProjectsToCopy } from "@/services/storage/project-summaries";
+import { BROWSER_COPY_DONE_FOR_VERSION, BROWSER_COPY_KEY, browserProjectsToCopy } from "@/services/storage/project-summaries";
 
 const originals = ["indexedDB", "localStorage"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
 afterEach(() => {
@@ -20,9 +20,14 @@ test("the old browser projects are copied only from a browser that still has the
 	expect(await browserProjectsToCopy()).toBe(true);
 	browser({ databases: async () => [{ name: "video-editor-saved-sounds" }] });
 	expect(await browserProjectsToCopy()).toBe(true);
-	// Copied already: not even listed.
-	browser({ databases: async () => { throw new Error("not listed"); }, copied: "1" });
-	expect(await browserProjectsToCopy()).toBe(false);
+	// Copied already, or left as this version cannot copy them: not even listed.
+	for (const copied of ["1", BROWSER_COPY_DONE_FOR_VERSION]) {
+		browser({ databases: async () => { throw new Error("not listed"); }, copied });
+		expect(await browserProjectsToCopy()).toBe(false);
+	}
+	// Left by an older version: this one tries them again.
+	browser({ databases: async () => [{ name: "video-editor-projects" }], copied: "v1" });
+	expect(await browserProjectsToCopy()).toBe(true);
 	// A browser that cannot list its databases leaves it to the copy, which looks for itself.
 	browser({ databases: undefined });
 	expect(await browserProjectsToCopy()).toBe(true);

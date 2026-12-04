@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 const src = path.resolve(import.meta.dir, "..");
-/** What a page that lists projects must not load before it is used: the editor's core and its wasm. */
+/** What the home page and /agent must not load before a project is opened or changed: the editor's core and its wasm. */
 const EDITOR = ["opencut-wasm", "core/index.ts", "wasm/media-time.ts"];
 
 const IMPORT = /(?:^|\n)[ \t]*(?:import|export)[ \t]+(type[ \t]+)?([^;]*?)[ \t\n]+from[ \t]+["']([^"']+)["']/g;
@@ -57,8 +57,9 @@ function editorChain(entry: string): string | null {
 	return null;
 }
 
-test("the home page and /agent list projects without loading the editor or its wasm", () => {
-	expect([editorChain("app/page.tsx"), editorChain("app/agent/page.tsx")]).toEqual([null, null]);
+test("the home page, /agent and the layout around them do not load the editor or its wasm up front", () => {
+	// Static imports only: an `import()` loads on use. The production build was measured as well (#108).
+	expect([editorChain("app/layout.tsx"), editorChain("app/page.tsx"), editorChain("app/agent/page.tsx")]).toEqual([null, null, null]);
 });
 
 test("the check finds the editor where a page does load it", () => {
