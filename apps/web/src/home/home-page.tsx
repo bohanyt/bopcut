@@ -56,8 +56,8 @@ function useInbox() {
 	return { inbox, failed, refresh };
 }
 
-/** Coming back to the page reads the project list again, but not twice in this long (a tab switch also focuses the window). */
-const REREAD_MS = 2000;
+/** A tab switch fires both events that read the project list again this close together (ms): one read. */
+const SAME_RETURN_MS = 1000;
 
 /** The first page: the person's projects, and what an agent made for them. */
 export function HomePage() {
@@ -79,14 +79,16 @@ export function HomePage() {
 	// Both tabs show projects: the agent's drafts are named after theirs. The editor keeps the list current
 	// in this tab, also while the person is in a project; another tab, window, the agent or the CLI can
 	// make, rename or delete projects too, so the list is read again when the person comes back to this
-	// tab or window (#1164), at most once in a few seconds. Never on a timer.
+	// tab or window (#1164), once per return. Never on a timer.
 	useEffect(() => {
 		if (!projectList.isListed()) void projectList.load();
-		let readAt = Date.now();
+		let returnedAt = -Infinity;
 		const again = () => {
-			if (document.visibilityState !== "visible" || Date.now() - readAt < REREAD_MS) return;
-			readAt = Date.now();
-			void projectList.load();
+			if (document.visibilityState !== "visible") return;
+			const now = Date.now();
+			const same = now - returnedAt < SAME_RETURN_MS;
+			returnedAt = now;
+			if (!same) void projectList.refresh();
 		};
 		document.addEventListener("visibilitychange", again);
 		window.addEventListener("focus", again);

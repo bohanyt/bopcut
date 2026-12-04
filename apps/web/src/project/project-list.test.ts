@@ -140,6 +140,34 @@ test("archived IDs that cannot be read: an archive answered during the read coun
 	expect(archivedNames()).toEqual([]);
 });
 
+test("a refresh while the list is read reads it again after that read, once for several calls (#1164)", async () => {
+	const { loading, release } = slowRead([meta("a", 1)], []);
+	const first = projectList.refresh();
+	const second = projectList.refresh();
+	expect(second).toBe(first);
+	// Made in another tab after the first read began.
+	const reads = stub("loadProjectSummaries", [meta("a", 1), meta("made", 2)]);
+	reads.mockClear();
+	release();
+	await loading;
+	await first;
+	expect(reads).toHaveBeenCalledTimes(1);
+	expect(projectList.getProjects().map(({ id }) => id)).toEqual(["a", "made"]);
+	// With nothing running, a refresh reads at once.
+	await projectList.refresh();
+	expect(reads).toHaveBeenCalledTimes(2);
+});
+
+test("a refresh that cannot read the archived IDs keeps the ones it knew; a load does not (#1164)", async () => {
+	await load(["c"]);
+	expect(archivedNames()).toEqual(["c"]);
+	stub("loadArchivedProjectIds", new Error("Storage failed (500)"));
+	await projectList.refresh();
+	expect(archivedNames()).toEqual(["c"]);
+	await projectList.load();
+	expect(archivedNames()).toEqual([]);
+});
+
 test("a thumbnail made while the list is read changes only the thumbnail of what it read", async () => {
 	const { loading, release } = slowRead([{ ...meta("a", 2), name: "renamed" }], []);
 	// Drawn from the metadata of before the rename; "gone" was deleted in another tab.
@@ -168,6 +196,18 @@ test("archived IDs that do not come show every project, and the list does not wa
 	await loading;
 	const shown = projectList.getFilteredAndSorted({ searchQuery: "", sortOption: "name-asc" }).map(({ id }) => id);
 	expect([projectList.isListed(), projectList.getError(), shown]).toEqual([true, null, ["a"]]);
+});
+
+test("a refresh waiting on a read from before a reset does not read after it (#1164)", async () => {
+	const { release } = slowRead([meta("a", 1)], []);
+	const waiting = projectList.refresh();
+	projectList.reset();
+	const reads = stub("loadProjectSummaries", [meta("b", 1)]);
+	reads.mockClear();
+	release();
+	await waiting;
+	expect(reads).not.toHaveBeenCalled();
+	expect(projectList.isListed()).toBe(false);
 });
 
 test("a read or an archive from before a reset changes nothing", async () => {
