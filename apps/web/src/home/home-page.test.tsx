@@ -20,6 +20,8 @@ const { LocaleProvider } = await import("@/i18n/provider");
 const { TooltipProvider } = await import("@/components/ui/tooltip");
 const { HomePage } = await import("./home-page");
 const { useProjectsStore } = await import("./projects-store");
+const { projectList } = await import("@/project/project-list");
+const { projectListStorage } = await import("@/services/storage/project-summaries");
 
 const dom = new Window({ url: "http://127.0.0.1:3000/" });
 const globals = {
@@ -79,31 +81,33 @@ afterAll(async () => {
 		else delete (globalThis as Record<string, unknown>)[key];
 	}
 });
+const spies: { mockRestore: () => void }[] = [];
 afterEach(async () => {
 	await act(async () => { root?.unmount(); });
 	root = null;
 	dom.document.body.innerHTML = "";
+	for (const spy of spies.splice(0)) spy.mockRestore();
 	EditorCore.reset();
 });
+function spy<T extends object>(target: T, key: keyof T, implementation: (...args: never[]) => unknown) {
+	const stub = spyOn(target, key as never).mockImplementation(implementation as never);
+	spies.push(stub);
+	return stub;
+}
 
-const project = { id: "p1", name: "Podcast 12", createdAt: new Date(0), updatedAt: new Date(0) };
+const project = { id: "p1", name: "Podcast 12", duration: 0, createdAt: new Date(0), updatedAt: new Date(0) };
 const bundle = { rev: "r".repeat(64), modifiedAt: "2026-11-27T01:00:00.000Z", name: "Interview cut", assets: 2, items: 5, width: 1080, height: 1920 };
 const draft = { rev: "d1", modifiedAt: "2026-11-27T02:00:00.000Z", projectId: "p1", label: "Tighten the intro", ops: 3 };
 
 /** The inbox answer, and the tab panels' animation frames. */
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 
-async function show(url: string, setup?: (editor: ReturnType<typeof EditorCore.getInstance>) => void) {
+/** Shows the home page at `url`, listing the stored `projects` (`archived`: those archived; `listing`: a read still running). */
+async function show(url: string, { projects = [project], archived = [], listing }: { projects?: object[]; archived?: string[]; listing?: Promise<never> } = {}) {
 	dom.happyDOM.setURL(url);
-	EditorCore.reset();
-	const editor = EditorCore.getInstance();
-	spyOn(editor.project, "loadAllProjects").mockResolvedValue();
-	spyOn(editor.project, "getIsInitialized").mockReturnValue(true);
-	spyOn(editor.project, "getIsLoading").mockReturnValue(false);
-	spyOn(editor.project, "getProjectListError").mockReturnValue(null);
-	spyOn(editor.project, "getSavedProjects").mockReturnValue([project] as never);
-	spyOn(editor.project, "getFilteredAndSortedProjects").mockReturnValue([]);
-	setup?.(editor);
+	projectList.reset();
+	spy(projectListStorage, "loadProjectSummaries", () => listing ?? Promise.resolve(projects));
+	spy(projectListStorage, "loadArchivedProjectIds", async () => archived);
 	const { createRoot } = await import("react-dom/client");
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
 	await act(async () => {
@@ -271,17 +275,8 @@ test("the Accounts tab chooses the cookie browser and tests it", async () => {
 
 test("archived projects have their own view, and a selection there restores them", async () => {
 	inbox = { bundle: null, draft: null };
-	// The same arrays each time, as the editor's list keeps them while nothing changes.
-	const archivedList = [{ ...project, id: "old", name: "Old cut", duration: 0 }];
-	const mainList = [{ ...project, duration: 0 }];
-	let archive: ReturnType<typeof spyOn> | undefined;
-	await show("http://127.0.0.1:3000/", (editor) => {
-		spyOn(editor.project, "getArchivedCount").mockReturnValue(1);
-		spyOn(editor.project, "isArchived").mockImplementation(({ id }: { id: string }) => id === "old");
-		spyOn(editor.project, "getFilteredAndSortedProjects").mockImplementation(({ archived }: { archived?: boolean }) =>
-			(archived ? archivedList : mainList) as never);
-		archive = spyOn(editor.project, "setProjectsArchived").mockResolvedValue(true);
-	});
+	await show("http://127.0.0.1:3000/", { projects: [project, { ...project, id: "old", name: "Old cut" }], archived: ["old"] });
+	const archive = spy(projectListStorage, "setProjectsArchived", async () => []);
 	expect(text()).toContain("Podcast 12");
 	expect(text()).not.toContain("Old cut");
 
@@ -301,13 +296,7 @@ test("projects show their mode, and the list can show one mode", async () => {
 	inbox = { bundle: null, draft: null };
 	const clip = { ...project, id: "clip", name: "Stream clip", duration: 0, mode: "editing" as const };
 	const story = { ...project, id: "story", name: "Explainer", duration: 0, mode: "creating" as const };
-	// The same arrays each time, as the editor's list keeps them while nothing changes.
-	const lists = { all: [clip, story], editing: [clip], creating: [story], generating: [] };
-	await show("http://127.0.0.1:3000/", (editor) => {
-		spyOn(editor.project, "getSavedProjects").mockReturnValue([clip, story] as never);
-		spyOn(editor.project, "getFilteredAndSortedProjects").mockImplementation(({ mode = "all" }: { mode?: "all" | "editing" | "creating" | "generating" }) =>
-			lists[mode] as never);
-	});
+	await show("http://127.0.0.1:3000/", { projects: [clip, story] });
 	const filter = dom.document.querySelector("[role='group'][aria-label='Show projects by mode']")!;
 	expect([...filter.querySelectorAll("button")].map((node) => node.textContent)).toEqual(["All", "Editing", "Creating"]);
 	expect(text()).toContain("Stream clip");
@@ -329,13 +318,7 @@ describe("the projects list when nothing shows", () => {
 
 	test("with every project archived, it says so and opens the archive", async () => {
 		inbox = { bundle: null, draft: null };
-		const archivedList = [{ ...project, id: "old", name: "Old cut", duration: 0 }];
-		await show("http://127.0.0.1:3000/", (editor) => {
-			spyOn(editor.project, "getSavedProjects").mockReturnValue(archivedList as never);
-			spyOn(editor.project, "getArchivedCount").mockReturnValue(1);
-			spyOn(editor.project, "getFilteredAndSortedProjects").mockImplementation(({ archived }: { archived?: boolean }) =>
-				(archived ? archivedList : []) as never);
-		});
+		await show("http://127.0.0.1:3000/", { projects: [{ ...project, id: "old", name: "Old cut" }], archived: ["old"] });
 		expect(text()).toContain("All your projects are archived");
 		expect(text()).not.toContain("Clear search");
 		await act(async () => { button("Show archived projects")!.click(); });
@@ -346,12 +329,8 @@ describe("the projects list when nothing shows", () => {
 		inbox = { bundle: null, draft: null };
 		const clip = { ...project, id: "clip", name: "Stream clip", duration: 0, mode: "editing" as const };
 		const story = { ...project, id: "story", name: "Explainer", duration: 0, mode: "creating" as const };
-		const lists = { all: [clip], editing: [clip], creating: [], generating: [] };
-		await show("http://127.0.0.1:3000/", (editor) => {
-			spyOn(editor.project, "getSavedProjects").mockReturnValue([clip, story] as never);
-			spyOn(editor.project, "getFilteredAndSortedProjects").mockImplementation(({ mode = "all" }: { mode?: "all" | "editing" | "creating" | "generating" }) =>
-				lists[mode] as never);
-		});
+		// The only project of that mode is archived.
+		await show("http://127.0.0.1:3000/", { projects: [clip, story], archived: ["story"] });
 		const filter = dom.document.querySelector("[role='group'][aria-label='Show projects by mode']")!;
 		await act(async () => { ([...filter.querySelectorAll("button")].find((node) => node.textContent === "Creating") as unknown as HTMLElement).click(); });
 		expect(text()).toContain("No projects in this mode");
@@ -362,9 +341,7 @@ describe("the projects list when nothing shows", () => {
 	test("while loading in list view, the placeholder is rows, not cards", async () => {
 		inbox = { bundle: null, draft: null };
 		useProjectsStore.getState().setViewMode({ viewMode: "list" });
-		await show("http://127.0.0.1:3000/", (editor) => {
-			spyOn(editor.project, "getIsLoading").mockReturnValue(true);
-		});
+		await show("http://127.0.0.1:3000/", { listing: new Promise<never>(() => {}) });
 		expect(dom.document.querySelector("[data-skeleton='list']")).not.toBeNull();
 		expect(dom.document.querySelector("[data-skeleton='grid']")).toBeNull();
 	});
@@ -386,13 +363,21 @@ test("Enter on the sort direction button leaves it to the button's click, so it 
 
 test("Enter on a project's menu button opens its menu", async () => {
 	inbox = { bundle: null, draft: null };
-	await show("http://127.0.0.1:3000/", (editor) => {
-		spyOn(editor.project, "getFilteredAndSortedProjects").mockReturnValue([{ ...project, duration: 0 }] as never);
-	});
+	await show("http://127.0.0.1:3000/");
 	const menu = dom.document.querySelector("button[aria-label='Project menu']") as unknown as HTMLElement;
 	expect(menu.className).toContain("focus-visible:opacity-100");
 	await act(async () => {
 		menu.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }) as unknown as Event);
 	});
 	expect(menu.getAttribute("aria-expanded")).toBe("true");
+});
+
+test("the projects and their lengths show without making an editor", async () => {
+	inbox = { bundle: null, draft: null };
+	const made = spy(EditorCore, "getInstance", () => { throw new Error("The list made an editor"); });
+	await show("http://127.0.0.1:3000/", { projects: [{ ...project, duration: 65 * 120_000 }, { ...project, id: "long", name: "Stream", duration: 3_725 * 120_000 }] });
+	expect(text()).toContain("Podcast 12");
+	expect(text()).toContain("01:05");
+	expect(text()).toContain("01:02:05");
+	expect(made).not.toHaveBeenCalled();
 });

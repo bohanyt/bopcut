@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import type { TProjectMetadata } from "@/project/types";
 import { formatDate } from "@/utils/date";
-import { formatTimecode, mediaTimeToSeconds } from "opencut-wasm";
+import { formatProjectDuration } from "@/project/duration-label";
 import { Button } from "@/components/ui/button";
 
 function InfoRow({
@@ -37,11 +37,7 @@ export function ProjectInfoDialog({
 	project: TProjectMetadata;
 }) {
 	const { locale, t } = useI18n();
-	const durationSeconds = mediaTimeToSeconds({ time: project.duration });
-	const durationFormatted =
-		project.duration > 0
-		? (formatTimecode({ time: project.duration, format: durationSeconds >= 3600 ? "HH:MM:SS" : "MM:SS" }) ?? "")
-		: "0:00";
+	const durationFormatted = project.duration > 0 ? formatProjectDuration(project.duration) : "0:00";
 
 	return (
 		<Dialog open={isOpen} onOpenChange={onOpenChange}>

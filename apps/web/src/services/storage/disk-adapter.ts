@@ -28,6 +28,11 @@ const serverAway = () => {
 	throw new Error(SERVER_AWAY);
 };
 
+/** The stored projects' metadata and versions, without their timelines. */
+export async function fetchProjectSummaries(): Promise<ProjectSummary[]> {
+	return (await checked(await fetch(base, { cache: "no-store" }))).json();
+}
+
 export class DiskAdapter {
 	private revisions = new Map<string, string>();
 	private loadedRevisions = new WeakMap<SerializedProject, string>();
@@ -58,8 +63,8 @@ export class DiskAdapter {
 		if (value && typeof value === "object") this.loadedRevisions.set(value, revision);
 		return { value, revision };
 	}
-	async summaries(): Promise<ProjectSummary[]> {
-		return (await checked(await fetch(base, { cache: "no-store" }))).json();
+	summaries(): Promise<ProjectSummary[]> {
+		return fetchProjectSummaries();
 	}
 	async list(): Promise<string[]> {
 		return (await this.summaries()).map((project) => project.metadata.id);

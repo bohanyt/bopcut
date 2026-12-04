@@ -8,22 +8,22 @@ import { ProjectThumbnail } from "@/project/components/project-thumbnail";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { KeyboardEvent, MouseEvent } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import type { EditorCore } from "@/core";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useEditor } from "@/editor/use-editor";
+import { projectList, useProjectList } from "@/project/project-list";
+import { formatProjectDuration } from "@/project/duration-label";
+import { loadEditor, preloadEditor } from "./load-editor";
 import { useProjectsStore } from "./projects-store";
 import type {
 	TProjectMetadata,
 	TProjectSortKey,
 	TProjectSortOption,
 } from "@/project/types";
-import { formatTimecode, mediaTimeToSeconds } from "opencut-wasm";
 import { formatDate } from "@/utils/date";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -65,19 +65,6 @@ import { RenameProjectDialog } from "@/project/components/rename-project-dialog"
 import { ProjectModeDialog, projectModeLabel } from "@/project/components/project-mode-dialog";
 import type { ProjectMode } from "@/project/types";
 import { cn } from "@/utils/ui";
-const formatProjectDuration = ({
-	duration,
-}: {
-	duration: number | undefined;
-}): string | null => {
-	if (duration === undefined) {
-		return null;
-	}
-
-	const durationSeconds = mediaTimeToSeconds({ time: duration });
-	const format = durationSeconds >= 3600 ? "HH:MM:SS" : "MM:SS";
-	return formatTimecode({ time: duration, format }) ?? "";
-};
 
 const VIEW_MODE_OPTIONS = [
 	{ mode: "grid" as const, icon: GridViewIcon, label: "projects.gridView" as const },
@@ -89,18 +76,17 @@ export function ProjectsTab() {
 	const { searchQuery, sortKey, sortOrder, viewMode, showArchived, modeFilter } = useProjectsStore();
 	const sortOption: TProjectSortOption = `${sortKey}-${sortOrder}`;
 
-	const isLoading = useEditor((e) => e.project.getIsLoading());
-	const isInitialized = useEditor((e) => e.project.getIsInitialized());
-	const listError = useEditor((e) => e.project.getProjectListError());
-	const projectsToDisplay = useEditor((e) =>
-		e.project.getFilteredAndSortedProjects({ searchQuery, sortOption, archived: showArchived, mode: modeFilter }),
+	const isListed = useProjectList((list) => list.isListed());
+	const listError = useProjectList((list) => list.getError());
+	const projectsToDisplay = useProjectList((list) =>
+		list.getFilteredAndSorted({ searchQuery, sortOption, archived: showArchived, mode: modeFilter }),
 	);
 
 	return (
 		<>
 			<ProjectsToolbar projectIds={projectsToDisplay.map((p) => p.id)} />
 			<main className="mx-auto px-4 pt-2 pb-6 flex flex-col gap-4">
-				{isLoading || !isInitialized ? (
+				{!isListed ? (
 					<ProjectsSkeleton viewMode={viewMode} />
 				) : listError && projectsToDisplay.length === 0 ? (
 					<ProjectListError detail={listError} />
@@ -269,7 +255,7 @@ export function ProjectsToolbar({ projectIds }: { projectIds: string[] }) {
 function ArchivedToggle() {
 	const { t } = useI18n();
 	const { showArchived, setShowArchived } = useProjectsStore();
-	const count = useEditor((e) => e.project.getArchivedCount());
+	const count = useProjectList((list) => list.getArchivedCount());
 	if (!showArchived && count === 0) return null;
 	return (
 		<>
@@ -291,8 +277,8 @@ function ArchivedToggle() {
 function ModeFilter() {
 	const { t } = useI18n();
 	const { modeFilter, setModeFilter } = useProjectsStore();
-	const modes = useEditor((e) => {
-		const used = new Set(e.project.getSavedProjects().flatMap(({ mode }) => (mode ? [mode] : [])));
+	const modes = useProjectList((list) => {
+		const used = new Set(list.getProjects().flatMap(({ mode }) => (mode ? [mode] : [])));
 		return (["editing", "creating", "generating"] as const).filter((mode) => used.has(mode)).join(",");
 	});
 	if (!modes && modeFilter === "all") return null;
@@ -320,12 +306,13 @@ function ModeFilter() {
 /** Asks what a new project is for, then opens it. */
 function useCreateProject() {
 	const { t } = useI18n();
-	const editor = useEditor();
 	const router = useRouter();
 	const [isChoosing, setIsChoosing] = useState(false);
 	const create = async (mode: ProjectMode | null) => {
 		setIsChoosing(false);
 		try {
+			const editor = await loadEditor("projects.createFailed");
+			if (!editor) return;
 			const projectId = await editor.project.createNewProject({ name: t("projects.newProject"), mode: mode ?? undefined });
 			router.push(`/editor/${projectId}`);
 		} catch (error) {
@@ -337,7 +324,11 @@ function useCreateProject() {
 	const dialog = (
 		<ProjectModeDialog isOpen={isChoosing} onOpenChange={setIsChoosing} purpose="new" onChoose={(mode) => void create(mode)} />
 	);
-	return { start: () => setIsChoosing(true), dialog };
+	const start = () => {
+		preloadEditor();
+		setIsChoosing(true);
+	};
+	return { start, dialog };
 }
 
 function NoArchivedProjects() {
@@ -408,41 +399,24 @@ const PROJECT_ACTIONS = [
 	},
 ] as const;
 
-async function deleteProjects({
-	editor,
-	ids,
-}: {
-	editor: EditorCore;
-	ids: string[];
-}) {
-	await editor.project.deleteProjects({ ids });
+async function deleteProjects({ ids }: { ids: string[] }) {
+	await (await loadEditor("projects.deleteFailed"))?.project.deleteProjects({ ids });
 }
 
-async function duplicateProjects({
-	editor,
-	ids,
-}: {
-	editor: EditorCore;
-	ids: string[];
-}) {
-	await editor.project.duplicateProjects({ ids });
+async function duplicateProjects({ ids }: { ids: string[] }) {
+	await (await loadEditor("projects.duplicateFailed"))?.project.duplicateProjects({ ids });
 }
 
-async function renameProject({
-	editor,
-	id,
-	name,
-}: {
-	editor: EditorCore;
-	id: string;
-	name: string;
-}) {
-	await editor.project.renameProject({ id, name });
+async function renameProject({ id, name }: { id: string; name: string }) {
+	await (await loadEditor("projects.renameFailed"))?.project.renameProject({ id, name });
+}
+
+async function setProjectMode({ id, mode }: { id: string; mode: ProjectMode | null }) {
+	await (await loadEditor("projects.modeFailed"))?.project.setProjectMode({ id, mode });
 }
 
 function ProjectActions() {
 	const { t } = useI18n();
-	const editor = useEditor();
 	const {
 		selectedProjectIds,
 		clearSelectedProjects,
@@ -450,14 +424,16 @@ function ProjectActions() {
 		showArchived,
 	} = useProjectsStore();
 	const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+	// Projects are picked for an action: the editor that runs it starts loading.
+	useEffect(preloadEditor, []);
 
-	const savedProjects = editor.project.getSavedProjects();
+	const savedProjects = useProjectList((list) => list.getProjects());
 	const selectedProjectNames = savedProjects
 		.filter((project) => selectedProjectIds.includes(project.id))
 		.map((project) => project.name);
 
 	const handleDuplicate = async () => {
-		await duplicateProjects({ editor, ids: selectedProjectIds });
+		await duplicateProjects({ ids: selectedProjectIds });
 		clearSelectedProjects();
 	};
 
@@ -467,7 +443,7 @@ function ProjectActions() {
 
 	const handleDeleteConfirm = async () => {
 		const ids = selectedProjectIds;
-		await deleteProjects({ editor, ids });
+		await deleteProjects({ ids });
 		for (const id of ids) {
 			removeProjectFromSelection({ projectId: id });
 		}
@@ -475,7 +451,7 @@ function ProjectActions() {
 	};
 
 	const handleArchive = async () => {
-		if (await editor.project.setProjectsArchived({ ids: selectedProjectIds, archived: !showArchived })) clearSelectedProjects();
+		if (await projectList.setArchived({ ids: selectedProjectIds, archived: !showArchived })) clearSelectedProjects();
 	};
 
 	const actionHandlers: Record<string, () => void> = {
@@ -618,25 +594,29 @@ function ProjectItem({
 	const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
 	const [isInfoDialogOpen, setIsInfoDialogOpen] = useState(false);
 	const [isModeDialogOpen, setIsModeDialogOpen] = useState(false);
-	const editor = useEditor();
-	const durationLabel = formatProjectDuration({ duration: project.duration });
+	const durationLabel = formatProjectDuration(project.duration);
+	// A menu of the project is open: the editor that runs its actions starts loading.
+	const openMenu = (open: boolean) => {
+		if (open) preloadEditor();
+		setIsDropdownOpen(open);
+	};
 	const isMultiSelect = selectedProjectCount > 1;
 	const isGridView = viewMode === "grid";
 
 	const handleRename = () => setIsRenameDialogOpen(true);
 	const handleDuplicate = async () => {
-		await duplicateProjects({ editor, ids: [project.id] });
+		await duplicateProjects({ ids: [project.id] });
 	};
 	const handleDeleteClick = () => setIsDeleteDialogOpen(true);
 	const handleInfoClick = () => setIsInfoDialogOpen(true);
-	const archived = useEditor((e) => e.project.isArchived({ id: project.id }));
+	const archived = useProjectList((list) => list.isArchived({ id: project.id }));
 	const handleArchive = async () => {
-		if (await editor.project.setProjectsArchived({ ids: [project.id], archived: !archived })) {
+		if (await projectList.setArchived({ ids: [project.id], archived: !archived })) {
 			removeProjectFromSelection({ projectId: project.id });
 		}
 	};
 	const handleDeleteConfirm = async () => {
-		await deleteProjects({ editor, ids: [project.id] });
+		await deleteProjects({ ids: [project.id] });
 		removeProjectFromSelection({ projectId: project.id });
 		setIsDeleteDialogOpen(false);
 	};
@@ -707,7 +687,7 @@ function ProjectItem({
 			{project.mode && <ModeBadge mode={project.mode} />}
 
 			<span className="text-muted-foreground text-sm shrink-0 hidden sm:block">
-				{durationLabel ?? "—"}
+				{durationLabel || "—"}
 			</span>
 
 			<span className="text-muted-foreground text-sm shrink-0 w-auto pl-8 text-right hidden xs:block">
@@ -743,7 +723,7 @@ function ProjectItem({
 			{!isMultiSelect && (
 				<ProjectMenu
 					isOpen={isDropdownOpen}
-					onOpenChange={setIsDropdownOpen}
+					onOpenChange={openMenu}
 					variant="list"
 					onRenameClick={handleRename}
 					onDuplicateClick={handleDuplicate}
@@ -759,7 +739,7 @@ function ProjectItem({
 
 	return (
 		<>
-			<ContextMenu>
+			<ContextMenu onOpenChange={(open) => open && preloadEditor()}>
 				<ContextMenuTrigger asChild>
 					<div className="group relative">
 						{isGridView ? (
@@ -789,7 +769,7 @@ function ProjectItem({
 								{!isMultiSelect && (
 									<ProjectMenu
 										isOpen={isDropdownOpen}
-										onOpenChange={setIsDropdownOpen}
+										onOpenChange={openMenu}
 										onRenameClick={handleRename}
 										onDuplicateClick={handleDuplicate}
 										onDeleteClick={handleDeleteClick}
@@ -821,7 +801,7 @@ function ProjectItem({
 				onOpenChange={setIsRenameDialogOpen}
 				projectName={project.name}
 				onConfirm={async (newName) => {
-					await renameProject({ editor, id: project.id, name: newName });
+					await renameProject({ id: project.id, name: newName });
 					setIsRenameDialogOpen(false);
 				}}
 			/>
@@ -846,7 +826,7 @@ function ProjectItem({
 				current={project.mode ?? null}
 				onChoose={(mode) => {
 					setIsModeDialogOpen(false);
-					void editor.project.setProjectMode({ id: project.id, mode });
+					void setProjectMode({ id: project.id, mode });
 				}}
 			/>
 		</>
@@ -1110,7 +1090,6 @@ function ProjectsSkeleton({ viewMode }: { viewMode: "grid" | "list" }) {
 
 function ProjectListError({ detail }: { detail: string }) {
 	const { t } = useI18n();
-	const editor = useEditor();
 	return (
 		<div role="alert" className="flex flex-col items-center justify-center gap-4 py-16 text-center">
 			<h3 className="text-lg font-medium">{t("projects.listFailed")}</h3>
@@ -1119,7 +1098,7 @@ function ProjectListError({ detail }: { detail: string }) {
 				<summary className="cursor-pointer">{t("common.errorDetails")}</summary>
 				<p>{localizeErrorDetail(detail, t)}</p>
 			</details>
-			<Button onClick={() => void editor.project.loadAllProjects()}>{t("common.retry")}</Button>
+			<Button onClick={() => void projectList.load()}>{t("common.retry")}</Button>
 		</div>
 	);
 }
@@ -1128,13 +1107,12 @@ function EmptyState() {
 	const { t } = useI18n();
 	const { searchQuery, setSearchQuery, modeFilter, setModeFilter, setShowArchived } = useProjectsStore();
 	const router = useRouter();
-	const editor = useEditor();
-	const savedProjects = editor.project.getSavedProjects();
+	const savedCount = useProjectList((list) => list.getProjects().length);
 
 	const { start: handleCreateProject, dialog: createDialog } = useCreateProject();
 
 	// Projects exist but none shows: say why, with the button that brings them back.
-	if (savedProjects.length > 0 && !searchQuery.trim()) {
+	if (savedCount > 0 && !searchQuery.trim()) {
 		const byMode = modeFilter !== "all";
 		return (
 			<div className="flex flex-col items-center justify-center gap-5 py-16 text-center">
@@ -1150,7 +1128,7 @@ function EmptyState() {
 		);
 	}
 
-	if (savedProjects.length > 0) {
+	if (savedCount > 0) {
 		return (
 			<div className="flex flex-col items-center justify-center gap-5 py-16 text-center">
 				<div className="flex flex-col items-center gap-8">

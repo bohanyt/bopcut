@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { GET, HEAD, POST, PUT, DELETE } from "../../../app/api/storage/[...slug]/route";
 import { StorageService } from "../service";
+import { projectListStorage } from "../project-summaries";
 import { DiskAdapter, ProjectSaveConflict } from "../disk-adapter";
 import { IndexedDBAdapter } from "../indexeddb-adapter";
 import { EditorCore } from "@/core";
@@ -201,7 +202,7 @@ test("direct loads migrate only the requested version and the listing makes one 
 		expect(paths.every((url) => url === `${base}/${id}`)).toBe(true);
 		expect(JSON.parse(await fs.readFile(projectPath(other), "utf8")).version).toBe(30);
 		paths.length = 0;
-		expect(await new StorageService().loadAllProjectsMetadata()).toContainEqual(expect.objectContaining({ id: other }));
+		expect(await projectListStorage.loadProjectSummaries()).toContainEqual(expect.objectContaining({ id: other }));
 		expect(paths).toEqual([base]);
 	} finally {
 		fetchSpy.mockRestore();
@@ -230,7 +231,7 @@ test("refuses unsupported project versions without writing and still lists their
 			await expect(storage.renameProject({ id, name: "Renamed" })).rejects.toThrow(message);
 			expect(await fs.readFile(projectPath(id), "utf8")).toBe(JSON.stringify(project));
 		}
-		expect((await storage.loadAllProjectsMetadata()).map(({ id }) => id).sort()).toEqual(versions.map(([id]) => id).sort());
+		expect((await projectListStorage.loadProjectSummaries()).map(({ id }) => id).sort()).toEqual(versions.map(([id]) => id).sort());
 		expect((await storage.loadAllProjects()).map(({ metadata, version }) => [metadata.id, version]))
 			.toEqual([["numeric-version", CURRENT_PROJECT_VERSION]]);
 	} finally {
@@ -457,7 +458,7 @@ test("a project's mode is stored with it, listed, changed and cleared; an unknow
 	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(handleFetch, { preconnect: fetch.preconnect }));
 	try {
 		const storage = new StorageService();
-		const listed = async () => Object.fromEntries((await storage.loadAllProjectsMetadata())
+		const listed = async () => Object.fromEntries((await projectListStorage.loadProjectSummaries())
 			.filter((project) => project.id === id || project.id === "odd-mode")
 			.map((project) => [project.id, project.mode ?? null]));
 		expect(await listed()).toEqual({ [id]: "creating", "odd-mode": null });

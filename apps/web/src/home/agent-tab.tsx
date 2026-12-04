@@ -7,7 +7,7 @@ import type { Inbox, InboxBundle, InboxDraft } from "@/agent/inbox-types";
 import { useBundleImport } from "@/agent/use-bundle-import";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { useEditor } from "@/editor/use-editor";
+import { useProjectList } from "@/project/project-list";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { useI18n } from "@/i18n/provider";
 import { formatDateTime } from "@/utils/date";
@@ -97,8 +97,8 @@ function BundleCard({ bundle }: { bundle: InboxBundle }) {
 function DraftCard({ draft }: { draft: InboxDraft }) {
 	const { t } = useI18n();
 	const projectId = "error" in draft ? null : draft.projectId;
-	const projectName = useEditor((e) => (projectId ? e.project.getSavedProjects().find((p) => p.id === projectId)?.name ?? null : null));
-	const listed = useEditor((e) => e.project.getIsInitialized() && !e.project.getIsLoading());
+	const projectName = useProjectList((list) => (projectId ? list.getProjects().find((p) => p.id === projectId)?.name ?? null : null));
+	const listed = useProjectList((list) => list.isListed());
 	if ("error" in draft) {
 		return (
 			<Card>

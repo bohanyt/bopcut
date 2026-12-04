@@ -1,6 +1,8 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { EditorCore } from "@/core";
 import { storageService } from "@/services/storage/service";
+import { projectListStorage } from "@/services/storage/project-summaries";
+import { projectList } from "@/project/project-list";
 import { buildNewProject } from "@/project/create";
 import type { TProjectMetadata } from "@/project/types";
 import { t } from "@/timeline/__tests__/compound-fixtures";
@@ -21,10 +23,9 @@ function spy<T extends object>(target: T, key: keyof T, implementation: (...args
 async function editorWith(projects: TProjectMetadata[]) {
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
-	spy(editor.project, "ensureStorageMigrations" as never, async () => {});
-	spy(storageService, "loadAllProjectsMetadata", async () => projects);
-	spy(storageService, "loadArchivedProjectIds", async () => []);
-	await editor.project.loadAllProjects();
+	spy(projectListStorage, "loadProjectSummaries", async () => projects);
+	spy(projectListStorage, "loadArchivedProjectIds", async () => []);
+	await projectList.load();
 	return editor;
 }
 
@@ -38,9 +39,9 @@ test("a new project can carry a mode, and a closed project's mode changes on its
 		meta(id, mode ? { mode: mode as never } : {}));
 	expect(await editor.project.setProjectMode({ id: "a", mode: "creating" })).toBe(true);
 	expect(write).toHaveBeenCalledWith({ id: "a", mode: "creating" });
-	expect(editor.project.getSavedProjects().find(({ id }) => id === "a")?.mode).toBe("creating");
+	expect(projectList.getProjects().find(({ id }) => id === "a")?.mode).toBe("creating");
 	expect(await editor.project.setProjectMode({ id: "a", mode: null })).toBe(true);
-	expect("mode" in editor.project.getSavedProjects().find(({ id }) => id === "a")!).toBe(false);
+	expect("mode" in projectList.getProjects().find(({ id }) => id === "a")!).toBe(false);
 });
 
 test("the open project's mode changes in the editor and is saved by its session", async () => {
@@ -60,13 +61,13 @@ test("a failed change says so and keeps the mode", async () => {
 	spy(editor.save, "settleProject", async () => null);
 	spy(storageService, "setProjectMode", async () => { throw new Error("Storage failed (500)"); });
 	expect(await editor.project.setProjectMode({ id: "a", mode: "creating" })).toBe(false);
-	expect(editor.project.getSavedProjects()[0].mode).toBe("editing");
+	expect(projectList.getProjects()[0].mode).toBe("editing");
 });
 
 test("the list can be narrowed to one mode", async () => {
-	const editor = await editorWith([meta("a", { mode: "editing" }), meta("b", { mode: "creating" }), meta("c")]);
-	const list = (mode?: "all" | "editing" | "creating") => editor.project
-		.getFilteredAndSortedProjects({ searchQuery: "", sortOption: "name-asc", mode })
+	await editorWith([meta("a", { mode: "editing" }), meta("b", { mode: "creating" }), meta("c")]);
+	const list = (mode?: "all" | "editing" | "creating") => projectList
+		.getFilteredAndSorted({ searchQuery: "", sortOption: "name-asc", mode })
 		.map(({ id }) => id);
 	expect([list(), list("all"), list("editing"), list("creating")]).toEqual([["a", "b", "c"], ["a", "b", "c"], ["a"], ["b"]]);
 });

@@ -1,0 +1,70 @@
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { projectList } from "@/project/project-list";
+import { projectListStorage } from "@/services/storage/project-summaries";
+import type { TProjectMetadata } from "@/project/types";
+import { t } from "@/timeline/__tests__/compound-fixtures";
+
+const restore: Array<() => void> = [];
+afterEach(() => {
+	for (const undo of restore.splice(0)) undo();
+	projectList.reset();
+});
+const meta = (id: string, minutes: number): TProjectMetadata => ({
+	id, name: id, duration: t(1), createdAt: new Date(0), updatedAt: new Date(minutes * 60_000),
+});
+function stub<K extends keyof typeof projectListStorage>(key: K, value: Awaited<ReturnType<(typeof projectListStorage)[K]>> | Error) {
+	const spy = spyOn(projectListStorage, key).mockImplementation((async () => {
+		if (value instanceof Error) throw value;
+		return value;
+	}) as never);
+	restore.push(() => spy.mockRestore());
+	return spy;
+}
+
+async function load(archived: string[] | Error) {
+	stub("loadProjectSummaries", [meta("a", 3), meta("b", 2), meta("c", 1)]);
+	stub("loadArchivedProjectIds", archived);
+	await projectList.load();
+	return (inArchive: boolean) => projectList
+		.getFilteredAndSorted({ searchQuery: "", sortOption: "updatedAt-desc", archived: inArchive })
+		.map(({ id }) => id);
+}
+
+test("archived projects leave the list for their own view and come back", async () => {
+	const list = await load(["b"]);
+	expect([list(false), list(true), projectList.getArchivedCount()]).toEqual([["a", "c"], ["b"], 1]);
+	const write = stub("setProjectsArchived", ["b", "a"]);
+	expect(await projectList.setArchived({ ids: ["a"], archived: true })).toBe(true);
+	expect(write).toHaveBeenCalledWith({ ids: ["a"], archived: true });
+	expect([list(false), list(true)]).toEqual([["c"], ["a", "b"]]);
+});
+
+test("without the archive list every project shows, and a failed change keeps the lists as they were", async () => {
+	const list = await load(new Error("Storage failed (500)"));
+	expect(list(false)).toEqual(["a", "b", "c"]);
+	stub("setProjectsArchived", new Error("Storage failed (500)"));
+	expect(await projectList.setArchived({ ids: ["a"], archived: true })).toBe(false);
+	expect([list(false), list(true)]).toEqual([["a", "b", "c"], []]);
+});
+
+test("a project list that cannot be read reports why, until a later read works", async () => {
+	stub("loadArchivedProjectIds", []);
+	const read = stub("loadProjectSummaries", new Error("The editor's server does not answer"));
+	expect(projectList.isListed()).toBe(false);
+	await projectList.load();
+	expect([projectList.isListed(), projectList.getError()]).toEqual([true, "The editor's server does not answer"]);
+	read.mockImplementation(async () => [meta("a", 1)]);
+	await projectList.load();
+	expect([projectList.getError(), projectList.getProjects().map(({ id }) => id)]).toEqual([null, ["a"]]);
+});
+
+test("deleted projects leave the list and the archived ones, and the list tells who shows it", async () => {
+	const list = await load(["b"]);
+	let heard = 0;
+	restore.push(projectList.subscribe(() => heard++));
+	projectList.removeProjects(new Set(["b", "c"]));
+	expect([list(false), list(true), projectList.getArchivedCount(), heard]).toEqual([["a"], [], 0, 1]);
+	// The same entries again: nothing changed, nobody is told.
+	projectList.setProjects(projectList.getProjects());
+	expect(heard).toBe(1);
+});
