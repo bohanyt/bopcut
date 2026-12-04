@@ -15,6 +15,7 @@ import { rendererDevice } from "@/services/renderer/renderer-device";
 import { useProjectSync } from "@/sync/use-project-sync";
 import { useProjectLayout } from "@/editor/project-layout";
 import { MissingProject } from "@/project/components/missing-project";
+import { ProjectNotFoundError } from "@/project/not-found";
 
 interface EditorProviderProps {
 	projectId: string;
@@ -67,12 +68,10 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 			} catch (err) {
 				if (cancelled) return;
 
-				const isNotFound =
-					err instanceof Error &&
-					(err.message.includes("not found") ||
-						err.message.includes("does not exist"));
-
-				if (isNotFound) {
+				if (err instanceof ProjectNotFoundError) {
+					// The project open before (a move inside the app) does not stay behind this page, where an
+					// agent could still edit it; its unsaved edits are written as on Exit.
+					if (editor.project.getActiveOrNull()) editor.project.closeProject();
 					setMissing(true);
 					setIsLoading(false);
 				} else {

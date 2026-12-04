@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { EditorCore } from "@/core";
@@ -16,17 +16,23 @@ export function MissingProject() {
 	const { t } = useI18n();
 	const router = useRouter();
 	const [creating, setCreating] = useState(false);
+	// Left meanwhile (browser Back, another link): the new project does not pull the person back in.
+	const shown = useRef(true);
+	useEffect(() => {
+		shown.current = true;
+		return () => { shown.current = false; };
+	}, []);
 
 	const create = async () => {
 		setCreating(true);
 		try {
 			const id = await EditorCore.getInstance().project.createNewProject({ name: t("editor.untitled") });
-			router.replace(`/editor/${id}`);
+			if (shown.current) router.replace(`/editor/${id}`);
 		} catch (error) {
 			toast.error(t("projects.createFailed"), {
 				description: error instanceof Error ? localizeErrorDetail(error.message, t) : t("common.tryAgain"),
 			});
-			setCreating(false);
+			if (shown.current) setCreating(false);
 		}
 	};
 
@@ -37,7 +43,8 @@ export function MissingProject() {
 				<p className="text-muted-foreground text-sm">{t("projects.notFoundDetail")}</p>
 				<div className="flex flex-wrap justify-center gap-2">
 					{/* Replace: Back and Forward do not come back to the missing project's address. */}
-					<Button variant="outline" onClick={() => router.replace("/")}>{t("projects.backToProjects")}</Button>
+					{/* Not while New project runs: its answer would open the editor after the list. */}
+					<Button variant="outline" onClick={() => router.replace("/")} disabled={creating}>{t("projects.backToProjects")}</Button>
 					<Button onClick={() => void create()} disabled={creating}>{t("projects.newProject")}</Button>
 				</div>
 			</div>
