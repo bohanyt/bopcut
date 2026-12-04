@@ -88,10 +88,9 @@ type ReuseAgentFile = (from: ImportedFile, words: SourceWord[] | undefined) => M
  * same path with the same size and time is the same file, also in a later draft.
  */
 function agentFileOf(filePath: string, headers: Headers): ImportedFile | undefined {
-	const size = Number(headers.get("Content-Length"));
-	const lastModified = Number(headers.get("X-File-Modified"));
-	const from = { name: filePath, size, lastModified };
-	return headers.get("Content-Length") !== null && isImportedFile(from) ? from : undefined;
+	const size = headers.get("X-File-Size");
+	const from = { name: filePath, size: Number(size), lastModified: Number(headers.get("X-File-Modified")) };
+	return size !== null && isImportedFile(from) ? from : undefined;
 }
 
 /** The project's asset imported from this file, unless the draft gives it other words. */

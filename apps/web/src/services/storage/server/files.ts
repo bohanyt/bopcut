@@ -436,7 +436,9 @@ export async function streamMediaFile(
 			"Content-Type": fileType || "application/octet-stream",
 			"Cache-Control": "no-store",
 			"X-Media-Revision": mediaRevision(stat),
-			// The file's modification time (ms): agent drafts tell a file they already imported by it.
+			// The file's size and modification time (ms): agent drafts tell a file they already imported by
+			// them. Size has its own header because Next.js drops Content-Length from route responses.
+			"X-File-Size": String(stat.size),
 			"X-File-Modified": String(Math.floor(stat.mtimeMs)),
 		};
 		if (range) {
