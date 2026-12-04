@@ -14,7 +14,7 @@ import { buildNewProject } from "@/project/create";
 import { isProjectMode, type TProjectSettings } from "@/project/types";
 import { storageService } from "@/services/storage/service";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
-import { type AgentAsset, type AgentElement, type LoadedMedia, buildAgentElement, checkAgentDuration, checkAgentTrim, createAgentTrack } from "./elements";
+import { type AgentAsset, type AgentElement, type AgentTrackType, type LoadedMedia, buildAgentElement, checkAgentDuration, checkAgentTrim, createAgentTrack } from "./elements";
 import { prepareBundleAsset } from "./asset-loading";
 import { type BuildContext, applyAgentKeyframes, buildAgentCompound, walkAgentElements } from "./compound-content";
 import { loadTextPresets } from "@/text/presets";
@@ -61,8 +61,8 @@ export function buildBundleScenes({ bundle, media, sceneId }: { bundle: Bundle; 
 		canvas: { width: bundle.width, height: bundle.height }, keyframes: [], created: [], existing: [],
 		mediaFor: (e) => (typeof e.asset === "string" ? media.get(e.asset) : undefined),
 	};
-	const build = (e: AgentElement, trackId: string, allowed: "video" | "audio" | null) => {
-		if (!e.compound) return buildAgentElement({ e, media: ctx.mediaFor(e), trackId, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes });
+	const build = (e: AgentElement, trackId: string, allowed: "video" | "audio" | null, trackType: AgentTrackType) => {
+		if (!e.compound) return buildAgentElement({ e, media: ctx.mediaFor(e), trackId, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType });
 		if (!allowed) throw new Error(`compound clip ${e.name} must be on the main, a video overlay, or the audio track`);
 		return buildAgentCompound({ e, hostSceneId: sceneId, ctx });
 	};
@@ -70,14 +70,14 @@ export function buildBundleScenes({ bundle, media, sceneId }: { bundle: Bundle; 
 	const mainId = generateUUID();
 	const audioId = generateUUID();
 	const tracks: SceneTracks = {
-		main: { id: mainId, name: "Main", type: "video", muted: false, hidden: false, elements: (bundle.main ?? []).map((e) => build(e, mainId, "video")) } as VideoTrack,
+		main: { id: mainId, name: "Main", type: "video", muted: false, hidden: false, elements: (bundle.main ?? []).map((e) => build(e, mainId, "video", "video")) } as VideoTrack,
 		overlay: (bundle.overlay ?? []).map((t) => {
 			// A compound's own audio plays only on an unmuted track.
 			const track = createAgentTrack(t.type, t.name, { muted: !(t.elements ?? []).some((e) => e.compound) });
-			track.elements = (t.elements ?? []).map((e) => build(e, track.id, overlayAllows(t.type)));
+			track.elements = (t.elements ?? []).map((e) => build(e, track.id, overlayAllows(t.type), t.type));
 			return track;
 		}) as OverlayTrack[],
-		audio: [{ id: audioId, name: "Audio", type: "audio", muted: false, elements: (bundle.audio ?? []).map((e) => build(e, audioId, "audio")) } as AudioTrack],
+		audio: [{ id: audioId, name: "Audio", type: "audio", muted: false, elements: (bundle.audio ?? []).map((e) => build(e, audioId, "audio", "audio")) } as AudioTrack],
 	};
 	const scenes = applyAgentKeyframes({ scenes: ctx.created, keyframes: ctx.keyframes, defaultSceneId: sceneId });
 	const [host] = applyAgentKeyframes({ scenes: [{ id: sceneId, tracks } as TScene], keyframes: ctx.keyframes, defaultSceneId: sceneId });

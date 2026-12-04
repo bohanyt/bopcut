@@ -140,6 +140,8 @@ export function createAgentTrack(type: AgentTrackType, name: string, { muted = t
  */
 export function buildAgentElement(args: {
 	e: AgentElement; media?: LoadedMedia; trackId: string; sceneId?: string; canvas: { width: number; height: number }; keyframes: PendingKeyframe[];
+	/** The type of the track it goes on: a video file on an audio track becomes that file's sound (#1153). */
+	trackType?: AgentTrackType;
 }): any {
 	const element = buildAgentElementOnly(args);
 	// Animation presets written as raw params are checked like `animate`.
@@ -222,8 +224,9 @@ export function checkAgentDuration(e: { agent_id?: string; name?: string; durati
 	if (e.duration != null && !(e.duration * TICKS_PER_SECOND > 0.5)) throw new Error(`duration must be above 0 (${e.agent_id ?? e.name})`);
 }
 
-function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: collected }: {
+function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: collected, trackType }: {
 	e: AgentElement; media?: LoadedMedia; trackId: string; sceneId?: string; canvas: { width: number; height: number }; keyframes: PendingKeyframe[];
+	trackType?: AgentTrackType;
 }): any {
 	checkAgentDuration(e);
 	const keyframes = { push: (k: PendingKeyframe) => collected.push(sceneId ? { ...k, sceneId } : k) };
@@ -276,11 +279,15 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	if (e.model3d && media?.type !== "model") throw new Error("Model asset missing for " + (e.agent_id ?? e.name));
 	if (!media) throw new Error("Asset missing for " + (e.agent_id ?? e.name));
 	checkAgentTrim(e);
-	const rate = agentSpeed(e, media.type);
+	// A video file on an audio track is its sound: an audio clip of the file, as Extract audio makes one
+	// (AGENT.md: "add an audio element with the same asset"). A video clip there would export silent.
+	const sound = trackType === "audio" && media.type === "video";
+	const type = sound ? "audio" : media.type;
+	const rate = agentSpeed(e, type);
 	const trimStart = e.trimStart ?? 0;
 	// Without a duration, audio and video play to the end of the media (e.g. a sound effect found by name).
 	const duration = typeof e.duration === "number" && e.duration > 0 ? e.duration : media.duration ? Math.max(0.01, media.duration - trimStart) / rate : 5;
-	const el: any = { ...buildElementFromMedia({ mediaId: media.id, mediaType: media.type === "model" ? "image" : media.type, name: e.name, duration: secs(duration), startTime: secs(e.start) }), id: generateUUID(), agentId: e.agent_id, groupId: e.group };
+	const el: any = { ...buildElementFromMedia({ mediaId: media.id, mediaType: type === "model" ? "image" : type, name: e.name, duration: secs(duration), startTime: secs(e.start) }), id: generateUUID(), agentId: e.agent_id, groupId: e.group };
 	if (e.model3d) Object.assign(el.params, e.model3d.params ?? {});
 	if (media.type !== "image" && media.duration) {
 		el.sourceDuration = secs(media.duration);
@@ -290,8 +297,8 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	}
 	if (e.speed !== undefined) el.retime = buildConstantRetime({ rate, maintainPitch: e.maintainPitch === true });
 	// A video's own sound is off unless asked for: clips usually bring their sound as separate audio elements.
-	if (media.type === "video") el.isSourceAudioEnabled = e.sourceAudio === true;
-	if (e.size && media.width && media.height) {
+	if (type === "video") el.isSourceAudioEnabled = e.sourceAudio === true;
+	if (!sound && e.size && media.width && media.height) {
 		const contain = Math.min(canvas.width / media.width, canvas.height / media.height);
 		const base = e.size[0] / (media.width * contain);
 		el.params["transform.scaleX"] = base;

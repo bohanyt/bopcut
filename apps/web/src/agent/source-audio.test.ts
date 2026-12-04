@@ -1,9 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
-import type { VideoElement } from "@/timeline";
+import type { TScene, VideoElement } from "@/timeline";
+import { TICKS_PER_SECOND } from "@/wasm";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { buildBundleScenes } = await import("./importer");
+const { computeAgentDraft } = await import("./draft");
 
 const clip = (agent_id: string, extra: Record<string, unknown> = {}) => ({ agent_id, name: agent_id, start: 0, duration: 2, asset: "clip", ...extra });
 
@@ -17,5 +19,70 @@ describe("a video's own sound", () => {
 		const [quiet, loud] = tracks.main.elements as VideoElement[];
 		expect(quiet.isSourceAudioEnabled).toBe(false);
 		expect(loud.isSourceAudioEnabled).toBe(true);
+	});
+});
+
+// #1153: a video file on an audio track is that file's sound, like Extract audio makes it. A video clip
+// there would export silent.
+describe("a video file on an audio track", () => {
+	const media = { id: "m", type: "video", width: 1920, height: 1080, duration: 10 } as const;
+	const sound = { start: 1, duration: 2, trimStart: 3, speed: 2, params: { fadeIn: 0.4, fadeOut: 0.4, volume: -3 }, size: [960, 540] };
+	const expectSound = (element: Record<string, any>) => {
+		expect(element).toMatchObject({ type: "audio", sourceType: "upload", mediaId: "m", agentId: "aud" });
+		expect(element.params).toMatchObject({ fadeIn: 0.4, fadeOut: 0.4, volume: -3 });
+		// No picture: no scale from `size`, no source-audio switch.
+		expect(element.params["transform.scaleX"]).toBeUndefined();
+		expect(element.isSourceAudioEnabled).toBeUndefined();
+		// Speed 2 over 2 s plays 4 s of the file from 3 s.
+		expect(element.retime).toMatchObject({ rate: 2 });
+		expect(element.trimStart).toBe(Math.round(3 * TICKS_PER_SECOND));
+		expect(element.trimEnd).toBe(Math.round(3 * TICKS_PER_SECOND));
+	};
+
+	test("is an audio clip of the file in a bundle", () => {
+		const { tracks } = buildBundleScenes({
+			bundle: { name: "t", width: 1920, height: 1080, assets: [], overlay: [], main: [clip("vid")], audio: [clip("aud", sound)] },
+			media: new Map([["clip", media]]),
+			sceneId: "main",
+		});
+		expect(tracks.main.elements[0]).toMatchObject({ type: "video", mediaId: "m" });
+		expectSound(tracks.audio[0].elements[0] as never);
+	});
+
+	test("is an audio clip of the file inside a compound", () => {
+		const content = { main: [clip("vid")], audio: [clip("aud", sound)], elements: [{ ...clip("aud", sound), track: { name: "Music", type: "audio" } }] };
+		const { scenes } = buildBundleScenes({
+			bundle: { name: "t", width: 1920, height: 1080, assets: [], audio: [], overlay: [], main: [clip("box", { compound: content })] },
+			media: new Map([["clip", media]]),
+			sceneId: "main",
+		});
+		const compound = scenes.find((s) => s.kind === "compound");
+		expect(compound?.tracks.main.elements[0]).toMatchObject({ type: "video", mediaId: "m" });
+		const sounds = (compound?.tracks.audio ?? []).flatMap((t) => t.elements);
+		expect(sounds).toHaveLength(2);
+		for (const element of sounds) expectSound(element as never);
+	});
+
+	test("is an audio clip of the file when a draft adds it", () => {
+		const scenes = [{
+			id: "main", name: "main", isMain: true, bookmarks: [], createdAt: new Date(0), updatedAt: new Date(0),
+			tracks: { main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [] }, overlay: [], audio: [] },
+		}] as unknown as TScene[];
+		const out = computeAgentDraft({
+			scenes, rootSceneId: "main", ripple: false, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 },
+			ops: [{ op: "add", track: { name: "Audio", type: "audio" }, element: clip("aud", sound) }] as never,
+			mediaFor: () => media as never,
+		});
+		expect(out.results[0]).toMatchObject({ ok: true });
+		expectSound(out.scenes[0].tracks.audio[0].elements[0] as never);
+	});
+
+	test("stays a video clip on a video track", () => {
+		const { tracks } = buildBundleScenes({
+			bundle: { name: "t", width: 1920, height: 1080, assets: [], audio: [], main: [], overlay: [{ name: "B-roll", type: "video", elements: [clip("vid", { size: [960, 540] })] }] },
+			media: new Map([["clip", media]]),
+			sceneId: "main",
+		});
+		expect(tracks.overlay[0].elements[0]).toMatchObject({ type: "video", mediaId: "m", isSourceAudioEnabled: false, params: { "transform.scaleX": 0.5 } });
 	});
 });

@@ -80,7 +80,7 @@ export function placeAgentElement({ tracks, sceneId, e, ref, ctx, prepare }: {
 	const isNew = !track;
 	// A compound's own audio plays only on an unmuted track.
 	if (isNew) track = createAgentTrack(type, ref.name, { muted: !e.compound });
-	element ??= buildAgentElement({ e, media: ctx.mediaFor(e), trackId: track.id, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes });
+	element ??= buildAgentElement({ e, media: ctx.mediaFor(e), trackId: track.id, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: type });
 	if (prepare) element = prepare(element, track);
 	if (isNew) {
 		if (type === "audio") tracks.audio.push(track);
@@ -111,7 +111,7 @@ export function buildAgentCompound({ e, hostSceneId, ctx }: { e: AgentElement; h
 				trackTypeForCompound(ctx, nested, def.type);
 				track.elements.push(nested);
 			} else {
-				track.elements.push(buildAgentElement({ e: el, media: ctx.mediaFor(el), trackId: track.id, sceneId: scene.id, canvas: ctx.canvas, keyframes: ctx.keyframes }));
+				track.elements.push(buildAgentElement({ e: el, media: ctx.mediaFor(el), trackId: track.id, sceneId: scene.id, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: def.type }));
 			}
 		}
 	}
