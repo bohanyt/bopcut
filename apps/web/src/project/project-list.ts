@@ -24,6 +24,9 @@ export class ProjectList {
 	private reading: Promise<void> | null = null;
 	/** The read a `refresh` starts once the one running now is done. */
 	private again: Promise<void> | null = null;
+	/** Reads started so far, and the number of the latest started one that kept what it read. */
+	private readsStarted = 0;
+	private newestKept = 0;
 	/**
 	 * The changes made here while that read runs (a closed project's last save, an archive). They are
 	 * applied again over what it read, which can be from before them.
@@ -69,6 +72,7 @@ export class ProjectList {
 
 	private async read(keepArchived: boolean): Promise<void> {
 		const generation = this.generation;
+		const number = ++this.readsStarted;
 		const changes: (() => void)[] = [];
 		this.changesDuringRead = changes;
 		this.archivedAnsweredDuringRead = null;
@@ -87,6 +91,7 @@ export class ProjectList {
 			this.projects = projects;
 			this.archivedIds = archived ? new Set(archived) : this.archivedAnsweredDuringRead ?? (keepArchived ? this.archivedIds : new Set());
 			this.error = null;
+			this.newestKept = Math.max(this.newestKept, number);
 			for (const change of changes) change();
 		} catch (error) {
 			if (generation !== this.generation) return;
@@ -163,25 +168,23 @@ export class ProjectList {
 	/** Hides projects from the list, or brings them back; nothing of the projects themselves changes. */
 	async setArchived({ ids, archived }: { ids: string[]; archived: boolean }): Promise<boolean> {
 		const generation = this.generation;
+		const asked = this.readsStarted;
 		try {
 			const archivedIds = new Set(await projectListStorage.setProjectsArchived({ ids, archived }));
 			if (generation !== this.generation) return true;
 			if (this.changesDuringRead) this.archivedAnsweredDuringRead = archivedIds;
-			this.change(
-				() => {
-					this.archivedIds = archivedIds;
-				},
-				// Over a read: only what this change did to its projects. The read can have newer archives of
-				// other projects (another tab), which the full answer from before it would undo.
-				() => {
-					const next = new Set(this.archivedIds);
-					for (const id of ids) {
-						if (archivedIds.has(id)) next.add(id);
-						else next.delete(id);
-					}
-					this.archivedIds = next;
-				},
-			);
+			// Over a read: only what this change did to its projects. The read can have newer archives of
+			// other projects (another tab), which the full answer from before it would undo; so can a read
+			// kept since this was asked (#1164).
+			const own = () => {
+				const next = new Set(this.archivedIds);
+				for (const id of ids) {
+					if (archivedIds.has(id)) next.add(id);
+					else next.delete(id);
+				}
+				this.archivedIds = next;
+			};
+			this.change(this.newestKept > asked ? own : () => { this.archivedIds = archivedIds; }, own);
 			return true;
 		} catch (error) {
 			console.error("Failed to change archived projects:", error);

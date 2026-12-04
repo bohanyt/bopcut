@@ -56,9 +56,6 @@ function useInbox() {
 	return { inbox, failed, refresh };
 }
 
-/** A tab switch fires both events that read the project list again this close together (ms): one read. */
-const SAME_RETURN_MS = 1000;
-
 /** The first page: the person's projects, and what an agent made for them. */
 export function HomePage() {
 	const { t } = useI18n();
@@ -79,22 +76,26 @@ export function HomePage() {
 	// Both tabs show projects: the agent's drafts are named after theirs. The editor keeps the list current
 	// in this tab, also while the person is in a project; another tab, window, the agent or the CLI can
 	// make, rename or delete projects too, so the list is read again when the person comes back to this
-	// tab or window (#1164), once per return. Never on a timer.
+	// tab or window (#1164), and each time this page opens again (from a project, say). Leaving (the tab
+	// hidden or the window blurred) arms one read; coming back (shown or focused, which a tab switch fires
+	// both of) takes it. Never on a timer.
 	useEffect(() => {
-		if (!projectList.isListed()) void projectList.load();
-		let returnedAt = -Infinity;
-		const again = () => {
-			if (document.visibilityState !== "visible") return;
-			const now = Date.now();
-			const same = now - returnedAt < SAME_RETURN_MS;
-			returnedAt = now;
-			if (!same) void projectList.refresh();
+		void (projectList.isListed() ? projectList.refresh() : projectList.load());
+		let away = document.visibilityState !== "visible";
+		const leave = () => { away = true; };
+		const back = () => {
+			if (!away || document.visibilityState !== "visible") return;
+			away = false;
+			void projectList.refresh();
 		};
-		document.addEventListener("visibilitychange", again);
-		window.addEventListener("focus", again);
+		const shown = () => (document.visibilityState === "visible" ? back() : leave());
+		document.addEventListener("visibilitychange", shown);
+		window.addEventListener("blur", leave);
+		window.addEventListener("focus", back);
 		return () => {
-			document.removeEventListener("visibilitychange", again);
-			window.removeEventListener("focus", again);
+			document.removeEventListener("visibilitychange", shown);
+			window.removeEventListener("blur", leave);
+			window.removeEventListener("focus", back);
 		};
 	}, []);
 

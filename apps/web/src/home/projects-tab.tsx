@@ -88,9 +88,13 @@ export function ProjectsTab() {
 		: null);
 	useEffect(() => {
 		if (!inView) return;
-		const { selectedProjectIds, setSelectedProjects } = useProjectsStore.getState();
+		const { selectedProjectIds, lastSelectedProjectId } = useProjectsStore.getState();
 		const held = new Set(inView);
-		if (selectedProjectIds.some((id) => !held.has(id))) setSelectedProjects({ projectIds: selectedProjectIds.filter((id) => held.has(id)) });
+		// The Shift-click range starts at the last one picked: it goes too.
+		const last = lastSelectedProjectId !== null && !held.has(lastSelectedProjectId) ? null : lastSelectedProjectId;
+		if (last !== lastSelectedProjectId || selectedProjectIds.some((id) => !held.has(id))) {
+			useProjectsStore.setState({ selectedProjectIds: selectedProjectIds.filter((id) => held.has(id)), lastSelectedProjectId: last });
+		}
 	}, [inView]);
 
 	return (

@@ -198,6 +198,21 @@ test("archived IDs that do not come show every project, and the list does not wa
 	expect([projectList.isListed(), projectList.getError(), shown]).toEqual([true, null, ["a"]]);
 });
 
+test("an archive answered after a newer read changes only its own projects (#1164)", async () => {
+	await load([]);
+	let answer = () => {};
+	const late = new Promise<void>((resolve) => { answer = resolve; });
+	stub("setProjectsArchived", []).mockImplementation(async () => { await late; return ["a"]; });
+	const archiving = projectList.setArchived({ ids: ["a"], archived: true });
+	// Another tab archived "b" once this archive was written; a refresh reads both before the answer comes.
+	stub("loadArchivedProjectIds", ["a", "b"]);
+	await projectList.refresh();
+	expect(archivedNames()).toEqual(["a", "b"]);
+	answer();
+	expect(await archiving).toBe(true);
+	expect(archivedNames()).toEqual(["a", "b"]);
+});
+
 test("a refresh waiting on a read from before a reset does not read after it (#1164)", async () => {
 	const { release } = slowRead([meta("a", 1)], []);
 	const waiting = projectList.refresh();

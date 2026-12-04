@@ -379,32 +379,40 @@ test("coming back to the page reads the project list again: a project another ta
 	expect(text()).not.toContain("Made elsewhere");
 	const reads = spy(projectListStorage, "loadProjectSummaries", async () => [{ ...project, id: "p2", name: "Made elsewhere" }, project]);
 	reads.mockClear();
-	// Also right after the page opened: the other tab can have made it since.
-	const now = Date.now();
-	const clock = spy(Date, "now", () => now);
+	// Back to the tab, also right after the page opened: shown, then focused, one read for both.
+	await act(async () => { dom.dispatchEvent(new dom.Event("blur")); });
 	await act(async () => { dom.document.dispatchEvent(new dom.Event("visibilitychange")); });
 	await settle();
 	expect(reads).toHaveBeenCalledTimes(1);
 	expect(text()).toContain("Made elsewhere");
-	// The window's focus that comes with the tab switch does not read it again; a later return does.
 	await act(async () => { dom.dispatchEvent(new dom.Event("focus")); });
 	await settle();
 	expect(reads).toHaveBeenCalledTimes(1);
-	clock.mockImplementation((() => now + 5_000) as never);
+	// Away and back again, however soon: read again.
+	await act(async () => { dom.dispatchEvent(new dom.Event("blur")); });
 	await act(async () => { dom.dispatchEvent(new dom.Event("focus")); });
 	await settle();
 	expect(reads).toHaveBeenCalledTimes(2);
+	// The page opened again (back from a project, say): read again.
+	await act(async () => { root?.unmount(); });
+	const { createRoot } = await import("react-dom/client");
+	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><TooltipProvider><HomePage /></TooltipProvider></LocaleProvider>); });
+	await settle();
+	expect(reads).toHaveBeenCalledTimes(3);
 });
 
 test("a selected project archived in another tab leaves the selection when the list is read again (#1164)", async () => {
 	inbox = { bundle: null, draft: null };
 	await show("http://127.0.0.1:3000/", { projects: [project, { ...project, id: "p2", name: "Second" }] });
-	await act(async () => { useProjectsStore.getState().setSelectedProjects({ projectIds: ["p1", "p2"] }); });
+	await act(async () => { useProjectsStore.setState({ selectedProjectIds: ["p1", "p2"], lastSelectedProjectId: "p2" }); });
 	spy(projectListStorage, "loadArchivedProjectIds", async () => ["p2"]);
-	await act(async () => { dom.document.dispatchEvent(new dom.Event("visibilitychange")); });
+	await act(async () => { dom.dispatchEvent(new dom.Event("blur")); });
+	await act(async () => { dom.dispatchEvent(new dom.Event("focus")); });
 	await settle();
 	expect(text()).not.toContain("Second");
-	expect(useProjectsStore.getState().selectedProjectIds).toEqual(["p1"]);
+	// Also as where a Shift-click range starts.
+	expect(useProjectsStore.getState()).toMatchObject({ selectedProjectIds: ["p1"], lastSelectedProjectId: null });
 	await act(async () => { useProjectsStore.getState().clearSelectedProjects(); });
 });
 
