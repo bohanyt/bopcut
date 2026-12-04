@@ -143,7 +143,8 @@ impl SdfPipeline {
         height: u32,
         max_distance: f32,
     ) -> Result<SignedDistanceFieldTextures, gpu::GpuError> {
-        // A frame of its own: it submits its encoder before returning.
+        // A frame of its own: it submits its encoder before returning. Submit any encoder holding this
+        // context's work (`*_with_encoder`, `*_into`) before calling it (see `GpuContext::uniform_buffer`).
         context.recycle_uniform_buffers();
         let mut encoder =
             context

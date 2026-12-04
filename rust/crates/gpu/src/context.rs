@@ -459,7 +459,9 @@ impl GpuContext {
     /// So the encoder that uses the buffer must be submitted before the next frame starts. The
     /// compositor's frames and the pipelines' own `apply`-style calls each start a frame and submit
     /// their encoder before they return; work encoded into a caller's encoder (`*_into`,
-    /// `*_with_encoder`) is submitted by that caller before it starts another frame.
+    /// `*_with_encoder`) is submitted by that caller before it starts another frame, that is before it
+    /// calls one of those. A caller that holds an unsubmitted encoder across such a call lets that
+    /// call's passes take the same buffers, and its own passes then read their values.
     pub fn uniform_buffer(&self, label: &'static str, contents: &[u8]) -> wgpu::Buffer {
         let size = (contents.len() as u64)
             .max(1)
