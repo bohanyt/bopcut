@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { consumeAppliedDraft } from "./draft-store";
+import { consumeAppliedDraft, draftResultFile, projectResultFile, recordDraftResult } from "./draft-store";
 
 describe("drafts are applied once", () => {
 	let dir: string;
@@ -64,5 +64,87 @@ describe("drafts are applied once", () => {
 		const moved = await consumeAppliedDraft(dir, "../../x y");
 		expect(path.dirname(moved as string)).toBe(path.join(dir, "drafts-applied"));
 		expect(path.basename(moved as string)).toMatch(/^______x_y-\d+\.json$/);
+	});
+});
+
+describe("draft results", () => {
+	let dir: string;
+	beforeEach(async () => {
+		dir = await fs.mkdtemp(path.join(os.tmpdir(), "results-"));
+	});
+	afterEach(async () => {
+		await fs.rm(dir, { recursive: true, force: true });
+	});
+	const read = async (name: string) => JSON.parse(await fs.readFile(path.join(dir, name), "utf8"));
+
+	test("a result is the latest one and is kept under its rev", async () => {
+		await recordDraftResult(dir, { rev: "r1", startedAt: "2026-01-01T00:00:01.000Z", applied: true });
+		expect((await read("draft-result.json")).rev).toBe("r1");
+		expect((await read(draftResultFile("r1"))).rev).toBe("r1");
+	});
+
+	test("a late result of a draft queued earlier does not replace the later draft's, and stays readable by rev", async () => {
+		await recordDraftResult(dir, { rev: "later", startedAt: "2026-01-01T00:00:02.000Z", appliedAt: "2026-01-01T00:00:03.000Z", applied: true });
+		// Queued first, in a project that was closed: it reports once its own upload or rollback is done.
+		await recordDraftResult(dir, { rev: "earlier", startedAt: "2026-01-01T00:00:01.000Z", appliedAt: "2026-01-01T00:00:09.000Z", applied: false });
+		expect((await read("draft-result.json")).rev).toBe("later");
+		expect((await read(draftResultFile("earlier"))).applied).toBe(false);
+	});
+
+	test("results without a queue time (older editors, the server) are ordered by when they applied", async () => {
+		await recordDraftResult(dir, { rev: "b", appliedAt: "2026-01-01T00:00:02.000Z" });
+		await recordDraftResult(dir, { rev: "a", appliedAt: "2026-01-01T00:00:01.000Z" });
+		expect((await read("draft-result.json")).rev).toBe("b");
+		await recordDraftResult(dir, { rev: "c", appliedAt: "2026-01-01T00:00:03.000Z" });
+		expect((await read("draft-result.json")).rev).toBe("c");
+	});
+
+	test("a result that read the latest one before a later draft's landed does not write over it", async () => {
+		let resume!: () => void;
+		const paused = new Promise<void>((resolve) => { resume = resolve; });
+		let markRead!: () => void;
+		const hasRead = new Promise<void>((resolve) => { markRead = resolve; });
+		const older = recordDraftResult(dir, { rev: "older", startedAt: "2026-01-01T00:00:01.000Z" }, { afterRead: async () => { markRead(); await paused; } });
+		await hasRead;
+		const newer = recordDraftResult(dir, { rev: "newer", startedAt: "2026-01-01T00:00:02.000Z" });
+		resume();
+		await Promise.all([older, newer]);
+		expect((await read("draft-result.json")).rev).toBe("newer");
+	});
+
+	test("a latest result that cannot be read for a moment is read again, not taken as missing", async () => {
+		await recordDraftResult(dir, { rev: "newer", startedAt: "2026-01-01T00:00:02.000Z" });
+		const original = fs.readFile;
+		let failed = false;
+		const busy = spyOn(fs, "readFile").mockImplementation(((...args: Parameters<typeof fs.readFile>) => {
+			if (!failed && String(args[0]).endsWith("draft-result.json")) {
+				failed = true;
+				return Promise.reject(Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" }));
+			}
+			return original(...args);
+		}) as typeof fs.readFile);
+		try {
+			await recordDraftResult(dir, { rev: "older", startedAt: "2026-01-01T00:00:01.000Z" });
+		} finally {
+			busy.mockRestore();
+		}
+		expect(failed).toBe(true);
+		expect((await read("draft-result.json")).rev).toBe("newer");
+	});
+
+	test("each project keeps its own latest result", async () => {
+		await recordDraftResult(dir, { rev: "a", projectId: "p1", startedAt: "2026-01-01T00:00:01.000Z" });
+		await recordDraftResult(dir, { rev: "b", projectId: "p2", startedAt: "2026-01-01T00:00:02.000Z" });
+		await recordDraftResult(dir, { rev: "old", projectId: "p1", startedAt: "2026-01-01T00:00:00.000Z" });
+		expect((await read("draft-result.json")).rev).toBe("b");
+		expect((await read(projectResultFile("p1"))).rev).toBe("a");
+		expect((await read(projectResultFile("p2"))).rev).toBe("b");
+	});
+
+	test("every rev gets its own file inside draft-results/, also revs that differ only in case or other characters", () => {
+		const names = ["edit_1", "edit.1", "Edit_1", "../../x y", ""].map(draftResultFile);
+		expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(names.length);
+		for (const name of names) expect(path.dirname(name)).toBe("draft-results");
+		expect(path.basename(names[3])).toMatch(/^______x_y-[0-9a-f]{16}\.json$/);
 	});
 });

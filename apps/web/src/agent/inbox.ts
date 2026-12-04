@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { atomicWrite } from "@/services/storage/server/files";
+import { draftResultFile } from "./draft-store";
 import { readTextLimited } from "./export-server";
 import { BUNDLE_REV_HEADER, type Inbox, type InboxBundle, type InboxDraft } from "./inbox-types";
 
@@ -71,8 +72,8 @@ async function readDraft(workspace: string): Promise<InboxDraft | null> {
 	// The editor skips a draft without a rev.
 	if (typeof draft.rev !== "string" || !draft.rev) return { modifiedAt: file.modifiedAt, error: "draft.json has no rev, so no editor applies it." };
 	// Answered already (an editor posted its result, but the file was not moved aside).
-	const result = await fs.readFile(path.join(workspace, "draft-result.json"), "utf8").then(JSON.parse).catch(() => null);
-	if (result?.rev === draft.rev) return null;
+	const answered = async (name: string) => (await fs.readFile(path.join(workspace, name), "utf8").then(JSON.parse).catch(() => null))?.rev === draft.rev;
+	if ((await answered("draft-result.json")) || (await answered(draftResultFile(draft.rev)))) return null;
 	return {
 		modifiedAt: file.modifiedAt, rev: draft.rev,
 		projectId: typeof draft.projectId === "string" && draft.projectId ? draft.projectId : null,

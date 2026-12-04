@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { recordDraftResult } from "./draft-store";
 import { bundleResponse, markBundleImported, readInbox } from "./inbox";
 import { BUNDLE_REV_HEADER } from "./inbox-types";
 
@@ -83,6 +84,11 @@ test("a draft is listed until an editor answers it", async () => {
 	expect((await readInbox(dir)).draft).toMatchObject({ rev: "r2", projectId: null, label: null, ops: 0 });
 	// An editor answered it, but the file was not moved aside.
 	await fs.writeFile(path.join(dir, "draft-result.json"), JSON.stringify({ rev: "r2", applied: false }));
+	expect((await readInbox(dir)).draft).toBeNull();
+	// Answered, and a later draft's result is the latest one now: its own result is kept under its rev.
+	await fs.writeFile(path.join(dir, "draft.json"), JSON.stringify({ rev: "r3", ops: [] }));
+	await recordDraftResult(dir, { rev: "r3", startedAt: "2026-01-01T00:00:01.000Z", applied: false });
+	await recordDraftResult(dir, { rev: "r4", startedAt: "2026-01-01T00:00:02.000Z", applied: true });
 	expect((await readInbox(dir)).draft).toBeNull();
 });
 

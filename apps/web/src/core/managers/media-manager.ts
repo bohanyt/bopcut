@@ -76,6 +76,8 @@ export class MediaManager {
 	private pendingPublications = new Map<string, { binChanged: boolean }>();
 	private binWrites = new Map<string, Map<string, BinWrite>>();
 	private loadingBinChanges: { projectId: string; changes: Map<string, MediaAsset | null> } | null = null;
+	/** Words written to storage during a load of the project's media (see storedMediaWords): set once it ends. */
+	private wordsDuringLoad: { generation: number; projectId: string; words: Map<string, MediaAsset["words"]> } | null = null;
 	private listeners = new Set<() => void>();
 	private thumbnails?: ThumbnailQueue<MediaAsset>;
 	private failedThumbnails = new WeakSet<File>();
@@ -468,6 +470,8 @@ export class MediaManager {
 		this.missing = [];
 		this.readFromDisk = new Set();
 		this.isLoading = true;
+		// Words written before this load are what it reads from storage.
+		this.wordsDuringLoad = null;
 		const bin = { projectId, changes: new Map<string, MediaAsset | null>() };
 		for (const [id, { asset }] of this.binWrites.get(projectId) ?? []) {
 			bin.changes.set(id, asset);
@@ -512,6 +516,8 @@ export class MediaManager {
 				if (asset && !live.has(id)) unchanged.push({ ...asset, url: URL.createObjectURL(asset.file) });
 			}
 			this.mergeAssets(unchanged);
+			const stored = this.wordsWrittenDuring({ generation, projectId });
+			if (stored) this.assets = this.assets.map((asset) => (stored.has(asset.id) ? { ...asset, words: stored.get(asset.id) } : asset));
 			this.missing = missing.filter(({ id }) => !bin.changes.has(id) && !live.has(id));
 			// Media the timeline uses but storage did not list (its removal reached the disk, the
 			// timeline's save did not) is missing too: the project must not open with silent gaps.
@@ -527,6 +533,7 @@ export class MediaManager {
 		} finally {
 			toast.dismiss(toastId);
 			if (this.loadingBinChanges === bin) this.loadingBinChanges = null;
+			if (generation === this.loadGeneration) this.wordsDuringLoad = null;
 			if (generation === this.loadGeneration) {
 				this.isLoading = false;
 				this.loadController = null;
@@ -819,6 +826,7 @@ export class MediaManager {
 		this.loadController?.abort();
 		this.loadController = null;
 		this.loadingBinChanges = null;
+		this.wordsDuringLoad = null;
 		this.loadedProjectId = null;
 		this.missing = [];
 		this.isLoading = false;
@@ -833,8 +841,33 @@ export class MediaManager {
 		this.notify();
 	}
 
+	/** Words written to storage during the load `generation` of a project's media, if any (see storedMediaWords). */
+	private wordsWrittenDuring({ generation, projectId }: { generation: number; projectId: string }): Map<string, MediaAsset["words"]> | null {
+		const during = this.wordsDuringLoad;
+		return during?.generation === generation && during.projectId === projectId ? during.words : null;
+	}
+
+	/**
+	 * Words of a project's media that were written to storage by other work than the editor's own edits
+	 * (a draft putting back words it had stored): the project, when open, shows them too, also when its
+	 * media are still loading and may have read the earlier words.
+	 */
+	storedMediaWords({ projectId, id, words }: { projectId: string; id: string; words: MediaAsset["words"] }): void {
+		if (this.editor.project.getActiveOrNull()?.metadata.id !== projectId) return;
+		if (this.isLoading) {
+			const generation = this.loadGeneration;
+			if (this.wordsDuringLoad?.generation !== generation) this.wordsDuringLoad = { generation, projectId, words: new Map() };
+			this.wordsDuringLoad.words.set(id, words);
+		}
+		this.setMediaWords({ id, words });
+	}
+
 	/** Sets the spoken words of a project media file in the editor (stored by storageService.setMediaWords). */
 	setMediaWords({ id, words }: { id: string; words: import("@/media/words").SourceWord[] | undefined }): void {
+		// Newer words than ones put back during the load running now: the load ends with these.
+		if (this.isLoading && this.wordsDuringLoad?.generation === this.loadGeneration && this.wordsDuringLoad.words.has(id)) {
+			this.wordsDuringLoad.words.set(id, words);
+		}
 		if (!this.assets.some((asset) => asset.id === id)) return;
 		this.assets = this.assets.map((asset) => (asset.id === id ? { ...asset, words } : asset));
 		this.notify();

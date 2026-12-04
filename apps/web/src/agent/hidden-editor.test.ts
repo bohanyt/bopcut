@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { RunningBrowser } from "./hidden-browser";
+import { recordDraftResult } from "./draft-store";
 import { closeHiddenEditor, hiddenEditorProject, openHiddenEditor } from "./hidden-editor";
 
 let workspace: string;
@@ -70,4 +71,18 @@ test("a browser that exits by itself is forgotten, so the next draft opens a new
 	expect(hiddenEditorProject()).toBeUndefined();
 	expect(await open("p1", 5000)).toBe("opened");
 	expect(launched).toHaveLength(2);
+});
+
+test("it stays open while its project's result is not saved, also when another project's draft reported after it", async () => {
+	await write("draft.json", { rev: "a", projectId: "p1" });
+	await open("p1");
+	await fs.rm(path.join(workspace, "draft.json"));
+	await recordDraftResult(workspace, { rev: "b", projectId: "p2", startedAt: "2026-01-01T00:00:02.000Z", applied: true, saved: true });
+	// p1's draft was queued first and reports late: draft-result.json keeps p2's.
+	await recordDraftResult(workspace, { rev: "a", projectId: "p1", startedAt: "2026-01-01T00:00:01.000Z", applied: true, saved: false });
+	await wait(100);
+	expect(launched[0].stopped).toBe(false);
+	await recordDraftResult(workspace, { rev: "a", projectId: "p1", startedAt: "2026-01-01T00:00:01.000Z", applied: true, saved: true });
+	await wait(100);
+	expect(launched[0].stopped).toBe(true);
 });
