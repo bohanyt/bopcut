@@ -7,6 +7,7 @@ import type { TimelineElement } from "@/timeline";
 import { freezeFrameTracks } from "@/timeline/freeze-frame";
 import { lockedClipError, lockedElementIds } from "@/timeline/lock";
 import { cutRange, cutRangeBookmarks } from "@/timeline/range-cut";
+import { followTransitionSources } from "@/timeline/transition-link";
 import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 
@@ -33,9 +34,12 @@ export function cutOp(ctx: DraftContext, op: OpOf<"cut">, result: any): void {
 		for (const element of out.removed) assertNotStale({ base, now, sceneId: rootSceneId, element, fields: "all", scenes: ctx.list });
 		// Trimming rewrites fades, keyframes and timing: a clip the user changed in any way is left alone.
 		for (const element of out.trimmed) assertNotStale({ base, now, sceneId: rootSceneId, element, fields: "all", scenes: ctx.list });
-		tracks.overlay = out.tracks.overlay;
-		tracks.main = out.tracks.main;
-		tracks.audio = out.tracks.audio;
+		// A transition goes with the clip it leads into, here and not only at the end of the draft: a
+		// transition added earlier in the same draft follows its clip too.
+		const followed = followTransitionSources({ before: { ...tracks }, after: out.tracks });
+		tracks.overlay = followed.overlay;
+		tracks.main = followed.main;
+		tracks.audio = followed.audio;
 		return out;
 	}, { noRipple: true });
 	setRootBookmarks(cutRangeBookmarks(bookmarksOfRoot(), start, end, Math.round(frameTicks) as MediaTime));

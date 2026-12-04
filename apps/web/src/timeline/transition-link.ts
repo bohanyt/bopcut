@@ -71,6 +71,9 @@ const shownBy = (element: TimelineElement) => [
 	"effectType" in element ? element.effectType : undefined,
 ].join("|");
 
+/** Whether two elements show the same thing (a clip and a copy or piece of it). */
+export const showsSameContent = (a: TimelineElement, b: TimelineElement) => shownBy(a) === shownBy(b);
+
 /** Whether `piece` is a part of `source` cut off by this edit (a split, or a trim to the playhead). */
 function continues({ source, piece }: { source: TimelineElement; piece: TimelineElement }): boolean {
 	if (shownBy(source) !== shownBy(piece)) return false;
