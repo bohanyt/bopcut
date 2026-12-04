@@ -30,11 +30,7 @@ export async function retryMissingMedia(failures?: MediaLoadFailure[]): Promise<
  * `exports/` folder and reports progress and the result in `export-result.json`. Exported for tests.
  */
 export async function pollExport(source?: Response, transport?: RenderTransport) {
-	if (exporting) {
-		// Woken meanwhile (graphics came back, a new request): read once more when this read ends.
-		if (!source) readAgain = true;
-		return;
-	}
+	if (exporting) return;
 	exporting = true;
 	try {
 		await answerExport(source, transport);
@@ -49,6 +45,15 @@ export async function pollExport(source?: Response, transport?: RenderTransport)
 
 let exporting = false;
 let readAgain = false;
+
+/**
+ * Graphics started, were lost or came back: the pending export is read again, to take it or to say why
+ * it waits. During a read, once that read ends (a timed read during one is not repeated).
+ */
+export function exportGraphicsChanged() {
+	if (exporting) readAgain = true;
+	else void pollExport();
+}
 /** An error answer not posted yet (the server did not answer): posted again on the next poll. */
 let unposted: {
 	key: string; rev: string; body: Record<string, unknown>; send: RenderFetch;
@@ -87,9 +92,6 @@ async function postUnposted() {
 	if (unposted === answer) unposted = null;
 }
 
-/** The request and graphics state this tab last told the asker about (see noteGraphicsWait). */
-let graphicsNote: string | null = null;
-
 function graphicsWaitMessage(status: typeof rendererDevice.status): string {
 	if (status.state === "unavailable") {
 		return `The editor's graphics are unavailable: ${status.detail} Choose Retry graphics in the editor, or reload it. The request waits until a tab with graphics takes it.`;
@@ -101,19 +103,16 @@ function graphicsWaitMessage(status: typeof rendererDevice.status): string {
 /**
  * Tells the asker of a pending export why it waits: this tab's graphics are starting, being restored or
  * unavailable. The note takes no claim and is no answer: a tab with graphics takes the request as
- * before, and its claim replaces the note. Posted once per request and graphics state.
+ * before, and its claim replaces the note. Posted at each read without graphics (a claim may have
+ * replaced it since, and been released); the server writes it only when it changes.
  */
 async function noteGraphicsWait({ key, identity, send }: {
 	key: string; identity: { rev: string; projectId: string; tab: string }; send: RenderFetch;
 }) {
 	const status = rendererDevice.status;
 	const graphics = status.state === "idle" ? "starting" : status.state;
-	const note = JSON.stringify([identity.projectId, identity.rev, graphics]);
-	if (graphicsNote === note) return;
 	const sent = await sendExportResult({ ...identity, status: "waiting", graphics, message: graphicsWaitMessage(status) }, send);
 	if (sent === "answered" && !EditorCore.getInstance().renderOnly) markAnswered(key, identity.rev);
-	// Refused while another tab exports it: posted again at a later read, in case that tab let go of it.
-	if (sent === "ok") graphicsNote = note;
 }
 
 /** The open project when it can export now: loaded and saved, no other export, no drag in progress. */
@@ -160,8 +159,6 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		if (editor.project.getSession() !== sessionBeforeRead) return;
 		return await noteGraphicsWait({ key, identity, send });
 	}
-	// The next time graphics go, the asker hears it again (a claim or its release removed the note).
-	graphicsNote = null;
 	const before = exportable();
 	if (!before || before.project.metadata.id !== projectId) {
 		if (jobSignal) await sendExportResult({ ...identity, status: "release" }, send);

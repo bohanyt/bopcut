@@ -54,6 +54,8 @@ async function stillRequested(workspace: string, result: Result): Promise<boolea
 	}
 }
 
+const sameNote = (current: Result | null, note: Result) => current?.status === "waiting" &&
+	(["rev", "projectId", "graphics", "message"] as const).every((key) => current[key] === note[key]);
 const isFinal = (result: Result | null, rev: string) => result?.rev === rev && (result.status === "done" || result.status === "error");
 const liveClaim = (current: Result | null, now: number) =>
 	current?.status === "exporting" && now - Date.parse(String(current.updatedAt)) < CLAIM_MS;
@@ -86,6 +88,8 @@ export function writeExportResult({ workspace, result, now }: { workspace: strin
 			if (liveClaim(current, time)) return { ok: false, reason: "claimed" } as const;
 			// A note that arrives late for a request since replaced must not hide the newer one's result.
 			if (!(await stillRequested(workspace, result))) return { ok: false, reason: "replaced" } as const;
+			// Tabs post their note at each read while they wait; the file changes only when the note does.
+			if (sameNote(current, result)) return { ok: true } as const;
 		} else if (result.status === "exporting" && renew !== true) {
 			if (current?.rev === result.rev && liveClaim(current, time) && !ownsClaim(current, result)) {
 				return { ok: false, reason: "claimed" } as const;

@@ -21,6 +21,7 @@ const { CLAIM_MS, handleExportFile, handleExportResult, readTextLimited, saveExp
 const { holdMediaUrls, revokeMediaUrl } = await import("@/media/url-release");
 const { EditorCore } = await import("@/core");
 const { pollExport, retryMissingMedia } = await import("./bridge");
+const { exportGraphicsChanged } = await import("./bridge-export");
 const { storageService } = await import("@/services/storage/service");
 const { CanvasRenderer } = await import("@/services/renderer/canvas-renderer");
 const { RootNode } = await import("@/services/renderer/nodes/root-node");
@@ -797,6 +798,12 @@ describe("the result file", () => {
 			expect(await write({ ...note, rev: "e3", projectId: "q" }, t0 + 8000 + CLAIM_MS)).toEqual({ ok: false, reason: "replaced" });
 			expect(await read()).toMatchObject({ rev: "e2", status: "error", error: "y" });
 			expect(await write({ ...note, rev: "e3" }, t0 + 8000 + CLAIM_MS)).toEqual({ ok: true });
+			// The same note from any tab leaves the file as it is; a changed one replaces it.
+			const stored = await read();
+			expect(await write({ ...note, rev: "e3", tab: "w2" }, t0 + 9000 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await read()).toEqual(stored);
+			expect(await write({ ...note, rev: "e3", graphics: "unavailable", message: "gone" }, t0 + 9000 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await read()).toMatchObject({ rev: "e3", graphics: "unavailable", message: "gone" });
 		}));
 
 	test("the video and its final answer are written in one request; a finished request is not saved again", () =>
@@ -1907,7 +1914,7 @@ describe("the export poller", () => {
 			expect(await log.result()).toMatchObject({ status: "done", duration: 5 });
 		}));
 
-	test("a request waits for graphics; its asker is told why, once per state, and the tab takes it when they are ready", () => {
+	test("a request waits for graphics; its asker is told why (the file changes once per state), and the tab takes it when they are ready", () => {
 		let status: Record<string, unknown> = { state: "starting" };
 		let loseOnRead = false;
 		return withServer({ request: { rev: "graphics-wait" }, onRequest: () => { if (loseOnRead) status = { state: "recovering" }; } }, async (log) => {
@@ -1915,8 +1922,10 @@ describe("the export poller", () => {
 			try {
 				await pollExport();
 				expect(await log.result()).toMatchObject({ rev: "graphics-wait", projectId: "p", status: "waiting", graphics: "starting", message: expect.stringContaining("starting") });
+				// The same note again is not written again (its tab and time would change).
+				const first = await log.result();
 				await pollExport();
-				expect(log.posts).toHaveLength(1);
+				expect(await log.result()).toEqual(first);
 				status = { state: "unavailable", detail: "No adapter." };
 				await pollExport();
 				expect(await log.result()).toMatchObject({ status: "waiting", graphics: "unavailable", message: expect.stringContaining("No adapter. Choose Retry graphics") });
@@ -1925,12 +1934,12 @@ describe("the export poller", () => {
 				loseOnRead = true;
 				await pollExport();
 				expect(await log.result()).toMatchObject({ status: "waiting", graphics: "recovering" });
-				expect(log.posts.map((post) => post.status)).toEqual(["waiting", "waiting", "waiting"]);
+				expect(log.posts.map((post) => post.status)).toEqual(["waiting", "waiting", "waiting", "waiting"]);
 				expect(log.exports).toEqual([]);
 				loseOnRead = false;
 				status = { state: "ready" };
 				await pollExport();
-				expect(log.posts.map((post) => post.status)).toEqual(["waiting", "waiting", "waiting", "exporting"]);
+				expect(log.posts.map((post) => post.status)).toEqual(["waiting", "waiting", "waiting", "waiting", "exporting"]);
 				expect(log.exports).toHaveLength(1);
 				expect(await log.result()).toMatchObject({ rev: "graphics-wait", status: "done" });
 				// Its answer stands: no note replaces it.
@@ -1957,11 +1966,35 @@ describe("the export poller", () => {
 
 	test("graphics that come back while a note is posted are acted on when that read ends", () => {
 		let status = { state: "starting" };
-		return withServer({ request: { rev: "back" }, onPost: (post) => { if (post.status === "waiting") { status = { state: "ready" }; void pollExport(); } } }, async (log) => {
+		return withServer({ request: { rev: "back" }, onPost: (post) => { if (post.status === "waiting") { status = { state: "ready" }; exportGraphicsChanged(); } } }, async (log) => {
 			Object.defineProperty(rendererDevice, "status", { configurable: true, get: () => status });
 			await pollExport();
 			expect(log.posts.map((post) => post.status)).toEqual(["waiting", "exporting"]);
 			expect(await log.result()).toMatchObject({ rev: "back", status: "done" });
+		});
+	});
+
+	test("a note a claim replaced is posted again once that claim is released, in the same graphics state", () =>
+		withServer({ request: { rev: "again" } }, async (log) => {
+			Object.defineProperty(rendererDevice, "status", { configurable: true, value: { state: "recovering" } });
+			await pollExport();
+			const post = (body: Record<string, unknown>) => handleExportResult(new Request("http://x/", { method: "POST", body: JSON.stringify({ rev: "again", projectId: "p", tab: "other", ...body }) }), log.workspace);
+			expect((await post({ status: "exporting", progress: 0 })).ok).toBe(true);
+			expect((await post({ status: "release" })).ok).toBe(true);
+			expect(await log.result()).toBeNull();
+			await pollExport();
+			expect(await log.result()).toMatchObject({ rev: "again", status: "waiting", graphics: "recovering" });
+		}));
+
+	test("a timed read during a read is not repeated after it; a graphics change is", () => {
+		let during: (() => void) | null = () => void pollExport();
+		return withServer({ request: { rev: "slow" }, onRequest: () => { const run = during; during = null; run?.(); } }, async (log) => {
+			Object.defineProperty(rendererDevice, "status", { configurable: true, value: { state: "starting" } });
+			await pollExport();
+			expect(log.gets).toBe(1);
+			during = exportGraphicsChanged;
+			await pollExport();
+			expect(log.gets).toBe(3);
 		});
 	});
 
