@@ -27,7 +27,7 @@ import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getSce
 import { updateAgentCaption, type AgentCaption } from "./captions";
 import { reconcileCaptionEdit } from "@/text/caption";
 import { type SourceWord } from "@/media/words";
-import { type WordRef, cutAtWords, cutWarnings, snapCutsToWords, sourceEnd } from "@/timeline/word-cuts";
+import { type WordRef, cutAtWords, cutWarnings, playedSpan, snapCutsToWords, sourceEnd, wordInside } from "@/timeline/word-cuts";
 import { type EvidenceOp } from "./evidence";
 import { type FreezeOp } from "./freeze";
 import { type ReplaceMediaOp } from "./replace-media-op";
@@ -107,6 +107,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 const INTERPOLATIONS: unknown[] = ["linear", "hold", "bezier"];
 const seconds = (ticks: number) => ticks / TICKS_PER_SECOND;
 const wordCutFields = ["start", "duration", "trimStart"] as const;
+/** Two clip edges under this far apart in source seconds (about a tick) are the same cut. */
+const SAME_EDGE = 1e-5;
 
 function checkDraftStart({ start, agent_id, name }: { start?: number; agent_id?: string; name: string }): void {
 	if (start != null && !(start >= 0 && Number.isFinite(start))) throw new Error(`start must be 0 or more (${agent_id ?? name})`);
@@ -809,26 +811,36 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				if (!element || (element.type !== "video" && element.type !== "audio")) return [];
 				const fromAsset = op?.op === "add" || op?.op === "replace" ? mediaFor(op.element as AgentElement)?.words : undefined;
 				const words = (typeof element.mediaId === "string" ? draftWords.get(element.mediaId) : undefined) ?? fromAsset ?? wordsFor(element.mediaId);
-				return words ? cutWarnings(element, words).map((warning) => ({ elementId, ...warning, mediaId: element.mediaId })) : [];
+				if (!words) return [];
+				const span = playedSpan(element);
+				return cutWarnings(element, words).map((warning) => ({ elementId, ...warning, sceneId, mediaId: element.mediaId, exact: warning.edge === "start" ? span.from : span.to }));
 			});
-			// Only the edges this op made or moved (#1161): a cut inside a word the timeline already had (the
-			// same media, edge and moment, with the words as they were) is not this op's, such as the untouched
-			// start of a clip a cut only trimmed at its end, or a clip it only moved.
-			const had = new Set<string>();
-			const mediaIds = new Set(warnings.map(({ mediaId }) => mediaId));
-			if (warnings.length) {
-				for (const scene of saved.list) {
-					for (const track of orderedTracks(scene.tracks)) {
-						for (const element of track.elements as (TimelineElement & { mediaId?: unknown })[]) {
-							if ((element.type !== "video" && element.type !== "audio") || typeof element.mediaId !== "string" || !mediaIds.has(element.mediaId)) continue;
-							const words = saved.words.get(element.mediaId) ?? wordsOf?.(element.mediaId);
-							for (const warning of words ? cutWarnings(element, words) : []) had.add(`${element.mediaId}|${warning.edge}|${warning.at}`);
-						}
-					}
-				}
-			}
-			const fresh = warnings.filter(({ mediaId, edge, at }) => !had.has(`${mediaId}|${edge}|${at}`)).map(({ mediaId: _media, ...warning }) => warning);
-			if (fresh.length) result.cutWarnings = fresh;
+			// Only the cuts this op made or moved (#1161). An edge the clip already cut inside a word before the
+			// op is not this op's: the untouched start of a clip a cut only trimmed at its end, or a clip it only
+			// moved. That is the same clip as it was, or for a new piece (the rest of a split) a clip of the same
+			// media this op changed, cut at the same source moment inside a word of the words as they were.
+			const fresh = !warnings.length ? [] : (() => {
+				const before = (sceneId: string, elementId: string) => {
+					const scene = saved.list.find(({ id }) => id === sceneId);
+					return scene ? orderedTracks(scene.tracks).flatMap((track): TimelineElement[] => track.elements).find((e) => e.id === elementId) as (TimelineElement & { mediaId?: unknown }) | undefined : undefined;
+				};
+				const changed = touched.slice(saved.touched).flatMap(({ sceneId, elementId }) => before(sceneId, elementId) ?? []);
+				const wordsWere = new Map<string, SourceWord[] | undefined>();
+				const cutBefore = (clip: TimelineElement & { mediaId?: unknown }, mediaId: string, edge: "start" | "end", at: number) => {
+					if ((clip.type !== "video" && clip.type !== "audio") || clip.mediaId !== mediaId) return false;
+					const span = playedSpan(clip);
+					const was = edge === "start" ? span.from : span.to;
+					if (Math.abs(was - at) >= SAME_EDGE) return false;
+					if (!wordsWere.has(mediaId)) wordsWere.set(mediaId, saved.words.get(mediaId) ?? wordsOf?.(mediaId));
+					const words = wordsWere.get(mediaId);
+					return !!words && wordInside(words, was) !== null;
+				};
+				return warnings.filter(({ sceneId, elementId, mediaId, edge, exact }) => {
+					const own = before(sceneId, elementId);
+					return typeof mediaId !== "string" || !(own ? [own] : changed).some((clip) => cutBefore(clip, mediaId, edge, exact));
+				});
+			})();
+			if (fresh.length) result.cutWarnings = fresh.map(({ sceneId: _scene, mediaId: _media, exact: _exact, ...warning }) => warning);
 			const release = operation.release;
 			if (release?.fields.size) released.set(release.id, new Set([...(released.get(release.id) ?? []), ...release.fields]));
 		} catch (error) {

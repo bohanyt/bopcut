@@ -89,6 +89,21 @@ describe("the cut draft op", () => {
 		const trimmed = computeAgentDraft({ scenes: withTrim, rootSceneId: "main", ops: [{ op: "set", match: { agentId: "B" }, trimStart: 2 }] as never,
 			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
 		expect(trimmed.results[0].cutWarnings).toMatchObject([{ edge: "start", at: 2, word: { text: "mid" } }]);
+		// Moving the start a little, still inside the same word, is a new cut too (by less than shows when rounded).
+		const nudged = computeAgentDraft({ scenes: withTrim, rootSceneId: "main", ops: [{ op: "set", match: { agentId: "B" }, trimStart: 1.0004 }] as never,
+			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
+		expect(nudged.results[0].cutWarnings).toMatchObject([{ elementId: "B", edge: "start", at: 1, word: { text: "long" } }]);
+	});
+
+	test("a cut that ends a clip where another clip of the same media already ends inside a word is still reported (#1161)", () => {
+		// B2 plays the same media as B up to 2.0 s, inside "mid"; B ends inside "tail" before any op.
+		const twins = scenes();
+		twins[0] = { ...twins[0], tracks: { ...twins[0].tracks, main: { ...twins[0].tracks.main, elements: [el("A", "video", 0, 2), el("B", "video", 2, 4), el("B2", "video", 6, 2, { mediaId: "m-B" })] } } } as never;
+		const words = (id: string) => (id === "m-B" ? [{ text: "mid", start: 1.9, end: 2.2 }, { text: "tail", start: 3.8, end: 4.2 }] : undefined);
+		const out = computeAgentDraft({ scenes: twins, rootSceneId: "main", ops: [{ op: "cut", start: 4, end: 5 }] as never,
+			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
+		// B now ends at 2.0 s too: this cut's. The rest of B still ends inside "tail" and B2 inside "mid", as before.
+		expect(out.results[0].cutWarnings).toEqual([{ elementId: "B", edge: "end", at: 2, word: { text: "mid", start: 1.9, end: 2.2 } }]);
 	});
 });
 
