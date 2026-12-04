@@ -1,5 +1,6 @@
 // Server side of the draft file: a draft is applied once. When the editor reports a draft as applied,
 // draft.json moves to drafts-applied/, so no other project opened later picks it up again.
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { atomicWrite } from "@/services/storage/server/files";
@@ -51,7 +52,10 @@ export async function consumeAppliedDraft(workspace: string, rev: unknown, hooks
 
 /** Where a draft's own result is kept, relative to the workspace (`draft-result.json` holds the latest one). */
 export function draftResultFile(rev: string): string {
-	return path.join("draft-results", `${rev.replace(/[^\w-]/g, "_").slice(0, 128) || "draft"}.json`);
+	// Readable start, and a hash of the whole rev: revs that differ only in case or in other characters
+	// get their own files, also on file systems that ignore case.
+	const hash = createHash("sha256").update(rev).digest("hex").slice(0, 16);
+	return path.join("draft-results", `${rev.replace(/[^\w-]/g, "_").slice(0, 48)}-${hash}.json`);
 }
 
 /** When a result's draft was queued in the editor (or applied, for older editors and the server). */
@@ -66,15 +70,29 @@ const queuedAt = (result: unknown): string | null => {
  * project's draft reports once its own upload or rollback is done), and a result posted again after a
  * server restart is older too: neither replaces the newer result, and both stay readable by rev.
  */
-export async function recordDraftResult(workspace: string, result: Record<string, unknown>): Promise<void> {
-	const text = JSON.stringify(result, null, 1);
-	if (typeof result.rev === "string" && result.rev) await atomicWrite(path.join(workspace, draftResultFile(result.rev)), text);
-	const file = path.join(workspace, "draft-result.json");
-	const last = await fs.readFile(file, "utf8").then(JSON.parse).catch(() => null);
-	const [before, now] = [queuedAt(last), queuedAt(result)];
-	if (before && now && before > now) return;
-	await atomicWrite(file, text);
+export function recordDraftResult(workspace: string, result: Record<string, unknown>, hooks: { afterRead?: () => Promise<void> } = {}): Promise<void> {
+	// One at a time per workspace (route modules can be separate copies: kept on the process), so a
+	// result cannot read the latest one, then write over a later result that landed in between.
+	const key = path.resolve(workspace).toLowerCase();
+	const queues = (resultStore.__bopcutDraftResults ??= new Map());
+	const run = (queues.get(key) ?? Promise.resolve()).then(async () => {
+		const text = JSON.stringify(result, null, 1);
+		if (typeof result.rev === "string" && result.rev) await atomicWrite(path.join(workspace, draftResultFile(result.rev)), text);
+		const file = path.join(workspace, "draft-result.json");
+		const last = await fs.readFile(file, "utf8").then(JSON.parse).catch(() => null);
+		await hooks.afterRead?.();
+		const [before, now] = [queuedAt(last), queuedAt(result)];
+		if (before && now && before > now) return;
+		await atomicWrite(file, text);
+	});
+	const settled = run.catch(() => {});
+	queues.set(key, settled);
+	void settled.then(() => {
+		if (queues.get(key) === settled) queues.delete(key);
+	});
+	return run;
 }
+const resultStore = globalThis as typeof globalThis & { __bopcutDraftResults?: Map<string, Promise<void>> };
 
 /** The claimed file is a newer draft: back to draft.json, unless the agent already wrote an even newer one. */
 async function putBack(claim: string, file: string, dir: string): Promise<void> {

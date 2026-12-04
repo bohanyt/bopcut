@@ -76,6 +76,8 @@ export class MediaManager {
 	private pendingPublications = new Map<string, { binChanged: boolean }>();
 	private binWrites = new Map<string, Map<string, BinWrite>>();
 	private loadingBinChanges: { projectId: string; changes: Map<string, MediaAsset | null> } | null = null;
+	/** Words written to storage while the project's media loaded (see storedMediaWords): set once it is loaded. */
+	private wordsDuringLoad: { projectId: string; words: Map<string, MediaAsset["words"]> } | null = null;
 	private listeners = new Set<() => void>();
 	private thumbnails?: ThumbnailQueue<MediaAsset>;
 	private failedThumbnails = new WeakSet<File>();
@@ -512,6 +514,10 @@ export class MediaManager {
 				if (asset && !live.has(id)) unchanged.push({ ...asset, url: URL.createObjectURL(asset.file) });
 			}
 			this.mergeAssets(unchanged);
+			if (this.wordsDuringLoad?.projectId === projectId) {
+				const stored = this.wordsDuringLoad.words;
+				this.assets = this.assets.map((asset) => (stored.has(asset.id) ? { ...asset, words: stored.get(asset.id) } : asset));
+			}
 			this.missing = missing.filter(({ id }) => !bin.changes.has(id) && !live.has(id));
 			// Media the timeline uses but storage did not list (its removal reached the disk, the
 			// timeline's save did not) is missing too: the project must not open with silent gaps.
@@ -527,6 +533,7 @@ export class MediaManager {
 		} finally {
 			toast.dismiss(toastId);
 			if (this.loadingBinChanges === bin) this.loadingBinChanges = null;
+			if (generation === this.loadGeneration) this.wordsDuringLoad = null;
 			if (generation === this.loadGeneration) {
 				this.isLoading = false;
 				this.loadController = null;
@@ -831,6 +838,20 @@ export class MediaManager {
 
 		this.assets = [];
 		this.notify();
+	}
+
+	/**
+	 * Words of a project's media that were written to storage by other work than the editor's own edits
+	 * (a draft putting back words it had stored): the project, when open, shows them too, also when its
+	 * media are still loading and may have read the earlier words.
+	 */
+	storedMediaWords({ projectId, id, words }: { projectId: string; id: string; words: MediaAsset["words"] }): void {
+		if (this.editor.project.getActiveOrNull()?.metadata.id !== projectId) return;
+		if (this.isLoading) {
+			if (this.wordsDuringLoad?.projectId !== projectId) this.wordsDuringLoad = { projectId, words: new Map() };
+			this.wordsDuringLoad.words.set(id, words);
+		}
+		this.setMediaWords({ id, words });
 	}
 
 	/** Sets the spoken words of a project media file in the editor (stored by storageService.setMediaWords). */

@@ -251,6 +251,18 @@ test("a draft's result is still found by its rev after a later draft's result be
 	expect((await call("get_draft_result", { projectId: "demo", rev: sent.structuredContent.rev })).structuredContent).toMatchObject({ answered: true, applied: false });
 });
 
+test("a draft replaced in draft.json while an editor was still applying it is waited for as long as asked", async () => {
+	options = { waitMs: 0, editorOpen: async () => true };
+	const sent = await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] });
+	const rev = sent.structuredContent.rev;
+	// The editor picked it up; a newer draft replaces it in draft.json before its result is posted.
+	await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 1, end: 1.9 }] });
+	const waited = call("get_draft_result", { projectId: "demo", rev, waitSeconds: 3 });
+	await new Promise((resolve) => setTimeout(resolve, 750));
+	await recordDraftResult(workspace, { rev, projectId: "demo", applied: true, saved: true, appliedAt: new Date().toISOString() });
+	expect((await waited).structuredContent).toMatchObject({ answered: true, applied: true });
+});
+
 test("a draft that has not applied yet is kept as superseded when a new one replaces it", async () => {
 	await fs.writeFile(path.join(workspace, "draft.json"), JSON.stringify({ schema: "opencut-agent-draft-1", rev: "older", projectId: "other", ops: [] }));
 	const sent = await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] });

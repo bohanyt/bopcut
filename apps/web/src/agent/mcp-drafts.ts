@@ -171,12 +171,14 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 			if ((!open && !loading) || Date.now() >= deadline) {
 				return waiting(rev, projectId, open, waitMs, hidden ? { ...extra, hiddenEditor: hidden } : extra);
 			}
-		} else if (missing) {
+		} else if (missing && Date.now() >= deadline) {
 			// Gone from draft.json without a result of its own, also after the editor had time to write one.
-			throw new Error(`Draft ${rev} is not waiting in draft.json and has no result. ` +
-				"A newer draft replaced it before it applied (see drafts-applied/superseded-*.json).");
+			throw new Error(`Draft ${rev} is not waiting in draft.json and has no result yet. ` +
+				"A newer draft replaced it (see drafts-applied/superseded-*.json), or an editor that picked it up " +
+				"before that has not finished: its result then appears in draft-results/.");
 		} else {
-			// The editor moves the draft away just before it writes the result.
+			// The editor moves the draft away just before it writes the result, and an editor that picked it
+			// up before a newer draft replaced it can still be finishing it: wait as long as asked.
 			missing = true;
 		}
 		await sleep(CHECK_MS, undefined, { signal: context.signal });

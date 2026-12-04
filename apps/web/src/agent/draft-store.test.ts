@@ -99,8 +99,23 @@ describe("draft results", () => {
 		expect((await read("draft-result.json")).rev).toBe("c");
 	});
 
-	test("a rev is kept to a file name inside draft-results/", () => {
-		expect(draftResultFile("../../x y")).toBe(path.join("draft-results", "______x_y.json"));
-		expect(draftResultFile("")).toBe(path.join("draft-results", "draft.json"));
+	test("a result that read the latest one before a later draft's landed does not write over it", async () => {
+		let resume!: () => void;
+		const paused = new Promise<void>((resolve) => { resume = resolve; });
+		let markRead!: () => void;
+		const hasRead = new Promise<void>((resolve) => { markRead = resolve; });
+		const older = recordDraftResult(dir, { rev: "older", startedAt: "2026-01-01T00:00:01.000Z" }, { afterRead: async () => { markRead(); await paused; } });
+		await hasRead;
+		const newer = recordDraftResult(dir, { rev: "newer", startedAt: "2026-01-01T00:00:02.000Z" });
+		resume();
+		await Promise.all([older, newer]);
+		expect((await read("draft-result.json")).rev).toBe("newer");
+	});
+
+	test("every rev gets its own file inside draft-results/, also revs that differ only in case or other characters", () => {
+		const names = ["edit_1", "edit.1", "Edit_1", "../../x y", ""].map(draftResultFile);
+		expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(names.length);
+		for (const name of names) expect(path.dirname(name)).toBe("draft-results");
+		expect(path.basename(names[3])).toMatch(/^______x_y-[0-9a-f]{16}\.json$/);
 	});
 });

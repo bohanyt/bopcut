@@ -33,10 +33,11 @@ import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, mediaWords,
 /** Draft results that did not reach the server (it was restarting): posted again before the next draft is read. */
 const unpostedDrafts: Record<string, unknown>[] = [];
 
+/** Posts a result; false when it should be posted again (no server, or a server error). */
 async function postDraftResult(body: Record<string, unknown>): Promise<boolean> {
 	return fetch("/api/agent/applied", {
 		method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-	}).then(() => true, () => false);
+	}).then((response) => response.status < 500, () => false);
 }
 
 /**
@@ -44,6 +45,11 @@ async function postDraftResult(body: Record<string, unknown>): Promise<boolean> 
  * session's: once another project is open, an earlier project's draft has only that project's work left.
  */
 const applyingIn = new Set<number>();
+/**
+ * Revs this tab is applying, in any project session. draft.json keeps a draft until its result is posted:
+ * one without a projectId, still finishing in a closed project, must not apply again in the next one.
+ */
+const claimed = new Set<string>();
 let flushing = false;
 async function reportResult(body: Record<string, unknown>): Promise<void> {
 	if (!(await postDraftResult(body)) && applyingIn.size) unpostedDrafts.push(body);
@@ -82,13 +88,15 @@ export async function pollDraft() {
 	if (rootSceneId === (agentRootScene()?.id ?? null) && !agentReadiness().ready) return;
 	const key = `agent-draft-${project.metadata.id}`;
 	// Another poll that ran meanwhile applied a draft, or could not post its result: this one was read before that.
-	if (!session || applyingIn.has(session.session) || flushing || unpostedDrafts.length || wasAnswered(key, draft.rev)) return;
+	if (!session || applyingIn.has(session.session) || flushing || unpostedDrafts.length || claimed.has(draft.rev) || wasAnswered(key, draft.rev)) return;
 	markAnswered(key, draft.rev);
 	applyingIn.add(session.session);
+	claimed.add(draft.rev);
 	try {
 		await applyDraft(draft, { session, rootSceneId });
 	} finally {
 		applyingIn.delete(session.session);
+		claimed.delete(draft.rev);
 	}
 }
 
@@ -137,19 +145,29 @@ const opLabel = (op: DraftOp) => (op?.op === "add" ? { name: op.element?.name } 
  */
 export function applyDraft(draft: Draft, { session = currentSession(), rootSceneId = agentRootScene()?.id ?? null }: { session?: DraftSession | null; rootSceneId?: string | null } = {}): Promise<void> {
 	// A queued draft keeps its project session and root. Its result is ordered by when it was queued.
-	const startedAt = new Date().toISOString();
-	const project = session?.projectId ?? "";
+	const startedAt = queueTime();
+	const now = currentSession();
+	// For a session that is closed already (or none), the draft is refused at once and changes nothing:
+	// it neither waits in the queue nor holds it up.
+	if (!session || now?.projectId !== session.projectId || now.session !== session.session) {
+		return applyDraftNow(draft, session, rootSceneId, startedAt);
+	}
+	const project = session.projectId;
 	const run = Promise.all([draftQueue, projectQueues.get(project)]).then(() => applyDraftNow(draft, session, rootSceneId, startedAt));
 	const done = run.then(() => {}, () => {});
 	projectQueues.set(project, done);
 	void done.then(() => {
 		if (projectQueues.get(project) === done) projectQueues.delete(project);
 	});
-	// A draft queued for a session that is already closed is refused at once: nothing to release early.
-	const now = currentSession();
-	const open = session && now?.projectId === session.projectId && now.session === session.session;
-	draftQueue = open ? releasedBy(done, EditorCore.getInstance().project.getSessionSignal()) : done;
+	draftQueue = releasedBy(done, EditorCore.getInstance().project.getSessionSignal());
 	return run;
+}
+
+let lastQueued = 0;
+/** When a draft was queued, strictly later than the one before it, so results order without ties. */
+function queueTime(): string {
+	lastQueued = Math.max(Date.now(), lastQueued + 1);
+	return new Date(lastQueued).toISOString();
 }
 
 const usedMediaIds = mediaIdsInScenes;
@@ -273,6 +291,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		for (const [id, words] of previousWords) {
 			try {
 				await storageService.setMediaWords({ projectId, id, words });
+				// The project may have been opened again meanwhile, and loaded the draft's words.
+				editor.media.storedMediaWords({ projectId, id, words });
 			} catch (error) {
 				failed.push({ id: `words:${id}`, error: errorText(error) });
 			}
