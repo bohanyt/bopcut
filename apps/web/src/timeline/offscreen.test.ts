@@ -43,17 +43,28 @@ describe("a selected clip's trim edges on a narrow timeline (#1168)", () => {
 		expect(clipEdgeOutOfView({ left: 0, right: 300, top: 20, bottom: 80 }, phone)).toBeNull();
 	});
 
-	test("a clip that fits the view but is cut by its side is shown whole; one out of view is left to Show selection", () => {
+	test("a clip that fits the view but is cut by its side is shown whole; one out of view across is left to Show selection", () => {
 		expect(clipEdgeOutOfView({ left: 1700, right: 1900, top: 20, bottom: 80 }, view)).toBe("whole");
 		expect(scrollToEdge({ left: 1700, right: 1900, top: 20, bottom: 80 }, "whole", view, content)).toEqual({ left: 1400, top: 0 });
 		expect(clipEdgeOutOfView({ left: 900, right: 1100, top: 20, bottom: 80 }, view)).toBe("whole");
 		expect(clipEdgeOutOfView({ left: 3000, right: 3200, top: 20, bottom: 80 }, view)).toBeNull();
-		expect(clipEdgeOutOfView({ left: 1200, right: 1300, top: 300, bottom: 350 }, view)).toBeNull();
 	});
 
-	test("the edge stays inside the content, and the clip's track comes in down", () => {
+	test("the trim row scrolled up out of view, its keyframe lanes still showing, is shown whole", () => {
+		// The clip's own row is 300–350; its lanes below it are in view, so Show selection is not offered.
+		const row = { left: 1200, right: 1300, top: 300, bottom: 350 };
+		const below = { ...view, scrollTop: 360 };
+		expect(boxInView({ ...row, bottom: 600 }, below)).toBe(true);
+		expect(clipEdgeOutOfView(row, below)).toBe("whole");
+		expect(scrollToEdge(row, "whole", below, content)).toEqual({ left: 850, top: 296 });
+	});
+
+	test("the edge stays inside the content; the clip's row comes in down, clear of the buttons over the bottom", () => {
 		expect(scrollToEdge({ left: 4000, right: 4990, top: 20, bottom: 80 }, "end", { ...view, scrollLeft: 3900 }, content)).toEqual({ left: 4200, top: 0 });
 		expect(scrollToEdge({ left: 1500, right: 2600, top: 150, bottom: 260 }, "end", view, content)).toEqual({ left: 1880, top: 64 });
+		// A row in view but low, where the buttons sit: it moves up above them.
+		expect(scrollToEdge({ left: 1500, right: 2600, top: 130, bottom: 190 }, "end", view, content, { bottomInset: 52 })).toEqual({ left: 1880, top: 46 });
+		expect(scrollToEdge({ left: 1500, right: 2600, top: 20, bottom: 80 }, "end", view, content, { bottomInset: 52 })).toEqual({ left: 1880, top: 0 });
 	});
 });
 

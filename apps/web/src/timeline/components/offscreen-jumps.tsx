@@ -16,6 +16,10 @@ import { TIMELINE_LAYERS } from "./layers";
 import { getCumulativeHeightBefore, getTrackHeight } from "./track-layout";
 
 const coarsePointer = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
+/** The clip's own row, where its trim handles are. */
+const rowOf = (box: ContentBox & { rowBottom: number }): ContentBox => ({ left: box.left, right: box.right, top: box.top, bottom: box.rowBottom });
+/** The height these buttons take over the bottom of the tracks (bottom-5 and h-7, with room). */
+const JUMPS_BAND = 52;
 
 type Props = {
 	tracksScrollRef: React.RefObject<HTMLDivElement | null>;
@@ -36,8 +40,8 @@ export function OffscreenJumps({ tracksScrollRef, zoomLevel, tracks, getTrackExp
 		return el && el.clientWidth > 0 ? { scrollLeft: el.scrollLeft, scrollTop: el.scrollTop, width: el.clientWidth, height: el.clientHeight } : null;
 	}, [tracksScrollRef]);
 
-	/** The selected clips' boxes, earliest first. */
-	const selectionBoxes = useCallback((): ContentBox[] => {
+	/** The selected clips' boxes (with their keyframe lanes), earliest first; `rowBottom` ends the clip's own row. */
+	const selectionBoxes = useCallback((): (ContentBox & { rowBottom: number })[] => {
 		if (!selectedElements.length) return [];
 		const rows = new Map(tracks.map((track, index) => [track.id, index]));
 		return editor.timeline.getElementsWithTracks({ elements: selectedElements })
@@ -47,7 +51,8 @@ export function OffscreenJumps({ tracksScrollRef, zoomLevel, tracks, getTrackExp
 				const top = TIMELINE_CONTENT_TOP_PADDING_PX + getCumulativeHeightBefore({ tracks, trackIndex: index, getExtraHeight: getTrackExpansionHeight });
 				const left = timelineTimeToPixels({ time: element.startTime, zoomLevel });
 				const right = timelineTimeToPixels({ time: (element.startTime + element.duration) as typeof element.startTime, zoomLevel });
-				return [{ left, right, top, bottom: top + getTrackHeight({ type: track.type }) + getTrackExpansionHeight(index) }];
+				const rowBottom = top + getTrackHeight({ type: track.type });
+				return [{ left, right, top, bottom: rowBottom + getTrackExpansionHeight(index), rowBottom }];
 			})
 			.sort((a, b) => a.left - b.left || a.top - b.top);
 	}, [editor, selectedElements, tracks, zoomLevel, getTrackExpansionHeight]);
@@ -62,7 +67,7 @@ export function OffscreenJumps({ tracksScrollRef, zoomLevel, tracks, getTrackExp
 		const boxes = selectionBoxes();
 		const selection = boxes.length > 0 && !boxes.some((box) => boxInView(box, view));
 		// A finger trims at the clip's edges: one it cannot see, it does not know to pan to.
-		const edge = boxes.length === 1 && coarsePointer() ? clipEdgeOutOfView(boxes[0], view) : null;
+		const edge = boxes.length === 1 && coarsePointer() ? clipEdgeOutOfView(rowOf(boxes[0]), view) : null;
 		setOff((current) => (current.playhead === playhead && current.selection === selection && current.edge === edge ? current : { playhead, selection, edge }));
 	}, [viewOf, playheadX, selectionBoxes, isPlaying]);
 
@@ -79,8 +84,12 @@ export function OffscreenJumps({ tracksScrollRef, zoomLevel, tracks, getTrackExp
 		if (el) resize?.observe(el);
 		const stopSeek = editor.playback.onSeek(schedule);
 		const stopTimeline = editor.timeline.subscribe(schedule);
+		// A mouse plugged in or taken away changes which buttons are offered.
+		const pointer = typeof window !== "undefined" ? window.matchMedia?.("(pointer: coarse)") : undefined;
+		pointer?.addEventListener?.("change", schedule);
 		return () => {
 			cancelAnimationFrame(frame.current);
+			pointer?.removeEventListener?.("change", schedule);
 			el?.removeEventListener("scroll", schedule);
 			resize?.disconnect();
 			stopSeek();
@@ -94,8 +103,9 @@ export function OffscreenJumps({ tracksScrollRef, zoomLevel, tracks, getTrackExp
 		const box = selectionBoxes()[0];
 		if (!el || !view || !box) return;
 		const content = { width: el.scrollWidth, height: el.scrollHeight };
-		const edge = off.selection ? null : clipEdgeOutOfView(box, view);
-		const { left, top } = edge ? scrollToEdge(box, edge, view, content) : scrollToShow(box, view, content);
+		const row = rowOf(box);
+		const edge = off.selection ? null : clipEdgeOutOfView(row, view);
+		const { left, top } = edge ? scrollToEdge(row, edge, view, content, { bottomInset: JUMPS_BAND }) : scrollToShow(box, view, content);
 		el.scrollLeft = left;
 		el.scrollTop = top;
 	};

@@ -35,22 +35,30 @@ export function scrollToShow(box: ContentBox, view: ContentView, content: { widt
 export type ClipEdge = "whole" | "start" | "end";
 
 /**
- * For one clip partly in view: what is out of reach for trimming (#1168). The whole clip when it fits the
- * view, else the trim edge that is out (its end first, when both are). Null when both edges are in view,
- * or when none of the clip is (the whole selection is then out of view).
+ * For one clip partly in view across: what is out of reach for trimming (#1168). `row` is the clip's own
+ * row, where its trim handles are (not its keyframe lanes). The whole clip when it fits the view, else
+ * the trim edge that is out (its end first, when both are). Null when both edges and the row are in view,
+ * or when the clip is out of view across (the whole selection is then out of view).
  */
-export function clipEdgeOutOfView(box: ContentBox, view: ContentView): ClipEdge | null {
-	if (!boxInView(box, view)) return null;
-	const startIn = box.left >= view.scrollLeft;
-	const endIn = box.right <= view.scrollLeft + view.width;
-	if (startIn && endIn) return null;
-	if (box.right - box.left <= view.width) return "whole";
+export function clipEdgeOutOfView(row: ContentBox, view: ContentView): ClipEdge | null {
+	if (!boxInView(row, view, { horizontalOnly: true })) return null;
+	const startIn = row.left >= view.scrollLeft;
+	const endIn = row.right <= view.scrollLeft + view.width;
+	if (startIn && endIn && boxInView(row, view)) return null;
+	if (row.right - row.left <= view.width) return "whole";
 	return endIn ? "start" : "end";
 }
 
-/** The scroll that brings `edge` in: the whole clip centred, or the edge a little in from its side of the view; down as scrollToShow. */
-export function scrollToEdge(box: ContentBox, edge: ClipEdge, view: ContentView, content: { width: number; height: number }): { left: number; top: number } {
-	const width = box.right - box.left;
-	const left = edge === "whole" ? box.left - (view.width - width) / 2 : edge === "start" ? box.left - view.width * 0.1 : box.right - view.width * 0.9;
-	return { left: clamp(left, content.width - view.width), top: scrollToShow(box, view, content).top };
+/**
+ * The scroll that brings `edge` of the clip's `row` in: the whole clip centred, or the edge a little in
+ * from its side of the view. Down, the row comes in clear of `bottomInset` (the buttons over the bottom
+ * of the tracks), so a handle shown is not under them.
+ */
+export function scrollToEdge(row: ContentBox, edge: ClipEdge, view: ContentView, content: { width: number; height: number }, { bottomInset = 0 } = {}): { left: number; top: number } {
+	const width = row.right - row.left;
+	const left = edge === "whole" ? row.left - (view.width - width) / 2 : edge === "start" ? row.left - view.width * 0.1 : row.right - view.width * 0.9;
+	let top = view.scrollTop;
+	if (row.top < view.scrollTop) top = row.top - 4;
+	else if (row.bottom > view.scrollTop + view.height - bottomInset) top = row.bottom - view.height + bottomInset + 4;
+	return { left: clamp(left, content.width - view.width), top: clamp(top, content.height - view.height) };
 }
