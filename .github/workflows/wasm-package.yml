@@ -53,7 +53,7 @@ jobs:
           echo "$prefix/binaryen/bin" >> "$GITHUB_PATH"
 
       - name: Test crates that do not require a GPU
-        run: cargo test --locked -p bridge -p time -p masks -p effects -p compositor
+        run: cargo test --locked -p bridge -p time -p gpu -p masks -p effects -p compositor
 
       - name: Build and pack WebAssembly
         run: |

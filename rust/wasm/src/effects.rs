@@ -42,6 +42,7 @@ pub fn apply_effect_passes(options: JsValue) -> Result<wgpu::web_sys::OffscreenC
     } = parse_apply_effect_passes_options(options)?;
 
     with_gpu_runtime(|runtime| {
+        runtime.context.recycle_uniform_buffers();
         let source_texture = import_canvas_texture(
             &runtime.context,
             &source,

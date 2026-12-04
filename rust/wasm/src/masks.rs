@@ -26,6 +26,7 @@ pub fn apply_mask_feather(options: JsValue) -> Result<wgpu::web_sys::OffscreenCa
     } = parse_apply_mask_feather_options(options)?;
 
     with_gpu_runtime(|runtime| {
+        runtime.context.recycle_uniform_buffers();
         let mask_texture = import_canvas_texture(
             &runtime.context,
             &mask,
