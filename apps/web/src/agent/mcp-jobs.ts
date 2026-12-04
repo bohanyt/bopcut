@@ -9,9 +9,10 @@ import { renderFailed, runRender } from "./render-client";
 import { parseFrameInput } from "./render-input";
 import { waitingForRender } from "./render-timeout";
 import { MAX_VOICE_TEXT, voiceCommand, voiceName } from "./voice";
+import { checkBundle, importBundle, readBundleFile } from "./bundle-import-server";
 
 /**
- * Exports, frames and voices of the MCP server run as jobs of this server. A tool starts one and answers
+ * Exports, frames, voices and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
  * after a short wait, with the result or the job's ID, and get_job reads it later, so no call blocks for
  * minutes. Renders use the render route as the CLI does: an open editor tab renders, or a hidden browser
  * this server starts.
@@ -30,7 +31,7 @@ export type JobContext = {
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
 };
-type Kind = "export" | "frames" | "voice";
+type Kind = "export" | "frames" | "voice" | "import";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -120,6 +121,10 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 		value.message = `Exported ${value.path}.`;
 		return { value };
 	}
+	if (job.kind === "import") {
+		value.message = `The bundle is the project ${String(result.projectId)} (${String(result.name)}). Pass this projectId to the other tools.`;
+		return { value };
+	}
 	if (job.kind === "voice") {
 		value.path = absolute(filesRoot, result.path);
 		value.message = `Saved ${value.path} (${String(result.duration)} s). Its asset goes into a submit_draft add op as it is.`;
@@ -180,6 +185,26 @@ export async function makeVoice(args: Args, context: JobContext): Promise<JobAns
 			if (deadline.aborted) throw new Error(`Timed out after ${VOICE_TIMEOUT_MS / 1000} s while making the voice; the previous file is unchanged.`);
 			throw error;
 		}
+	});
+	await waitFor(job, context.jobWaitMs, context.signal);
+	return describe(job, context);
+}
+
+/**
+ * Makes a bundle (inline, or a file under AGENT_FILES_ROOT) a new project in a hidden browser (#1158).
+ * Imports run one at a time; each bundle waits under its own key, so several can be sent back to back.
+ */
+export async function importBundleJob(args: Args, context: JobContext): Promise<JobAnswer> {
+	if ((args.bundle === undefined) === (args.path === undefined)) throw new Error("Pass bundle (the bundle itself) or path (a bundle file under AGENT_FILES_ROOT).");
+	const bundle = args.path !== undefined
+		? await readBundleFile(context.filesRoot, typeof args.path === "string" ? args.path : "")
+		: checkBundle(args.bundle);
+	const controller = new AbortController();
+	const job = track("import", null, controller, "waiting to import", async (running) => {
+		const result = await importBundle({ bundle, origin: context.origin, launch: context.launch, signal: controller.signal,
+			stage: (stage) => { running.stage = stage; } });
+		running.projectId = result.projectId;
+		return result;
 	});
 	await waitFor(job, context.jobWaitMs, context.signal);
 	return describe(job, context);

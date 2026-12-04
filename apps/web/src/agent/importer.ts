@@ -96,13 +96,28 @@ async function recordImport(rev: string, projectId: string) {
 	}
 }
 
+/** Imports bundle/bundle.json (the home page's **Import as a project**) and records the version it imported. */
 export async function importAgentBundle({ onStatus }: { onStatus: (text: string) => void }): Promise<string> {
-	const signal = EditorCore.getInstance().project.getSessionSignal();
 	const response = await fetch("/api/agent/bundle", { cache: "no-store" });
 	const bundle: Bundle = await response.json();
 	if (!response.ok) throw new Error((bundle as { error?: string })?.error ?? `HTTP ${response.status}`);
 	// The version read, so the home page stops offering this bundle once it is a project.
 	const rev = response.headers.get(BUNDLE_REV_HEADER);
+	const projectId = await createProjectFromBundle({ bundle, onStatus });
+	if (rev) await recordImport(rev, projectId);
+	return projectId;
+}
+
+/**
+ * Makes a bundle a new project: its media processed and saved, then its timeline. A bundle that fails
+ * leaves no project behind. Also run by the hidden browser of an agent's `import_bundle` (#1158).
+ */
+export async function createProjectFromBundle({ bundle, onStatus, onCreate }: {
+	bundle: Bundle; onStatus: (text: string) => void;
+	/** Told the new project's ID before anything is saved; the import waits for it and stops if it throws. */
+	onCreate?: (projectId: string) => Promise<void>;
+}): Promise<string> {
+	const signal = EditorCore.getInstance().project.getSessionSignal();
 	// Captions, trims, durations and asset keys are checked first: a bad bundle fails before a project is created.
 	let presets: ReturnType<typeof loadTextPresets> | undefined;
 	for (const e of walkAgentElements([...(bundle.main ?? []), ...(bundle.audio ?? []), ...(bundle.overlay ?? []).flatMap((t) => t.elements ?? [])])) {
@@ -114,6 +129,7 @@ export async function importAgentBundle({ onStatus }: { onStatus: (text: string)
 	checkBundleAssetKeys(bundle);
 	const project = buildNewProject({ name: bundle.name, mode: isProjectMode(bundle.mode) ? bundle.mode : undefined });
 	const projectId = project.metadata.id;
+	await onCreate?.(projectId);
 	const settings = { ...project.settings, ...bundleProjectSettings(bundle) };
 	const media = new Map<string, LoadedMedia>();
 	let storageTouched = false;
@@ -159,7 +175,6 @@ export async function importAgentBundle({ onStatus }: { onStatus: (text: string)
 		}
 		throw error;
 	}
-	if (rev) await recordImport(rev, projectId);
 	onStatus(getBrowserTranslator()("agentImport.done", { count: bundle.assets.length }));
 	return projectId;
 }

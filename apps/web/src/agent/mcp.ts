@@ -8,7 +8,7 @@ import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { cancelJob, exportVideo, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames } from "./mcp-jobs";
+import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { applyPendingDraftOnServer } from "./server-draft";
 import { isForeignOrigin } from "./origin";
@@ -277,9 +277,24 @@ export const MCP_TOOLS = [
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
 	},
 	{
+		name: "import_bundle", title: "Make a project from a bundle",
+		description: "Makes a bundle (bundle.json's format, see AGENT.md) a new project, with no editor tab open: a hidden browser imports it " +
+			"as the home page's Import as a project does, media included. Pass the bundle itself or the path of a bundle file. Imports run one " +
+			"at a time and each bundle waits for its turn, so several parts can be sent back to back. Runs as a job like export_video; the " +
+			"result has the new projectId.",
+		inputSchema: {
+			type: "object", additionalProperties: false,
+			properties: {
+				bundle: { type: "object", description: "The bundle: {name, width, height, fps?, mode?, assets, main, audio, overlay}." },
+				path: { type: "string", description: "Or a bundle file, relative to AGENT_FILES_ROOT (for example bundle/part-2.json)." },
+			},
+		},
+		annotations: writesFiles,
+	},
+	{
 		name: "get_job", title: "Job progress",
-		description: "The stage of an export, frames or voice job, or its result once it is done (the video's path, the frames as pictures, " +
-			"or the voice's file and asset). " +
+		description: "The stage of an export, frames, voice or import job, or its result once it is done (the video's path, the frames as pictures, " +
+			"the voice's file and asset, or the new project's ID). " +
 			"Waits up to waitSeconds for it to finish.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["jobId"],
@@ -289,7 +304,7 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "cancel_job", title: "Cancel a job",
-		description: "Stops an export or frames job that is still running; nothing is saved from it.",
+		description: "Stops a job that is still running: an export or frames job saves nothing; an import closes its hidden browser.",
 		inputSchema: { type: "object", additionalProperties: false, required: ["jobId"], properties: { jobId } },
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
 	},
@@ -460,6 +475,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "get_job": return structured(await jobStatus(args, context));
 		case "cancel_job": return structured(await cancelJob(args, context));
 		case "make_voice": return structured(await makeVoice(args, context));
+		case "import_bundle": return structured(await importBundleJob(args, context));
 		case "read_timeline": return structured(await readTimeline(args, requireProject(args)));
 		case "apply_ops": return structured(await applyTimelineOps(args, requireProject(args)));
 		case "read_changes": return structured(await readChanges(args, requireProject(args)));

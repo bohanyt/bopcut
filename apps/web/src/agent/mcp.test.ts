@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
+import { importedBundleResponse, importReportResponse } from "./bundle-import-server";
 import { handleCli } from "./cli-api";
 import { consumeAppliedDraft, recordDraftResult } from "./draft-store";
 import { handleMcp, MCP_TOOLS, type McpOptions } from "./mcp";
@@ -69,7 +70,7 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	expect((await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name));
 	expect(MCP_TOOLS.find(({ name }) => name === "make_voice")?.annotations.destructiveHint).toBe(true);
 	options = closedEditor;
-	const writers = ["add_to_brief", "set_script", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "apply_ops", "cancel_job"];
+	const writers = ["add_to_brief", "set_script", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "apply_ops", "import_bundle", "cancel_job"];
 	for (const tool of tools) {
 		expect(tool).toMatchObject({ inputSchema: { type: "object" }, annotations: { readOnlyHint: !writers.includes(tool.name) } });
 	}
@@ -327,4 +328,27 @@ test("an AI adds sources and questions to the Brief, and reads them back with ge
 	expect(await call("add_to_brief", { projectId: "missing", sources: [{ kind: "note", value: "x" }] })).toMatchObject({ isError: true, content: [{ text: "No such project." }] });
 	expect(await call("add_to_brief", { projectId: "demo", sources: [] })).toMatchObject({ isError: true });
 	await fs.rm(path.join(workspace, "briefs"), { recursive: true, force: true });
+});
+
+test("import_bundle makes a bundle a project in a hidden browser and answers with its ID (#1158)", async () => {
+	const pages: string[] = [];
+	options = { ...closedEditor, jobWaitMs: 5000, launch: (url) => {
+		pages.push(url);
+		const key = new URL(url).pathname.split("/").at(-1)!;
+		let close = () => {};
+		const exited = new Promise<void>((resolve) => { close = resolve; });
+		// The import page: it reads the bundle waiting under its key and answers with the project it made.
+		void (async () => {
+			const bundle = await importedBundleResponse(key).json();
+			await importReportResponse(new Request(`http://127.0.0.1:3000/api/agent/import/${key}`, {
+				method: "POST", body: JSON.stringify({ projectId: "imported-1", name: bundle.name }) }), key);
+		})();
+		return { exited, stop: async () => close() };
+	} };
+	const result = await call("import_bundle", { bundle: { name: "Part 1", width: 1080, height: 1920, assets: [], main: [], audio: [], overlay: [] } });
+	expect(result.structuredContent).toMatchObject({ kind: "import", status: "done", projectId: "imported-1", result: { projectId: "imported-1", name: "Part 1" } });
+	expect(pages).toHaveLength(1);
+	expect(pages[0]).toMatch(/^http:\/\/127\.0\.0\.1:3000\/agent\/import\/[0-9a-f-]{36}$/);
+	expect(await call("import_bundle", {})).toMatchObject({ isError: true });
+	expect(await call("import_bundle", { path: "missing/bundle.json" })).toMatchObject({ isError: true });
 });

@@ -3,7 +3,6 @@ import path from "node:path";
 import {
 	atomicWrite,
 	dataRoot,
-	isRetiredProjectName,
 	mediaResponse,
 	projectDir,
 	readJson,
@@ -42,10 +41,10 @@ import { refusedResponse } from "@/agent/origin";
 import { liveSyncEnabled, mergeSaveLocked } from "@/sync/op-log-server";
 import { encodeSyncJson } from "@/sync/ops";
 import {
-	forgetArchivedProject,
 	readArchivedProjectIds,
 	setProjectsArchived,
 } from "@/services/storage/server/archive";
+import { deleteProjectFiles, projectMarker } from "@/services/storage/server/project-delete";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,8 +57,7 @@ function allowed(req: Request): boolean {
 		(!origin || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin))
 	);
 }
-const marker = (id: string) =>
-	path.join(dataRoot(), "migrated", `${safeId(id)}.json`);
+const marker = projectMarker;
 const mediaEditorFields = {
 	id: true, name: true, fileName: true, fileType: true, type: true, size: true, lastModified: true,
 	width: true, height: true, duration: true, fps: true, hasVariableGifDelay: true, importedFrom: true, hasAudio: true,
@@ -190,38 +188,7 @@ async function handle(
 				});
 			if (s.length === 2 && method === "DELETE")
 				return await withProjectLock(id, async () => {
-					// The marker comes first, so a stop right after the move still refuses late uploads; a failed
-					// move puts the previous marker back, because nothing was deleted.
-					const previousMarker = await fs.readFile(marker(id), "utf8").catch(() => null);
-					await atomicWrite(marker(id), JSON.stringify({ deleted: true }));
-					// Moved out of the projects in one step first: if that fails (a file is held open), nothing of
-					// the project is removed, so a failed delete never leaves a timeline without its media.
-					const trash = path.join(dataRoot(), "trash", `${id}-${Date.now()}`);
-					try {
-						await fs.mkdir(path.dirname(trash), { recursive: true });
-						await fs.rename(projectDir(id), trash);
-					} catch (error) {
-						// Already gone is fine.
-						if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-							await (previousMarker === null
-								? fs.rm(marker(id), { force: true })
-								: atomicWrite(marker(id), previousMarker)
-							).catch((restoreError) => console.error("Could not restore the migration marker:", restoreError));
-							throw error;
-						}
-					}
-					// What cannot be removed now stays in the trash folder (the project is gone either way) and is
-					// tried again on the next delete, with other project folders left there. Only those: files of
-					// anything else in the folder are never touched.
-					const left = (await fs.readdir(path.dirname(trash)).catch(() => [] as string[])).filter(isRetiredProjectName);
-					await Promise.all(
-						left.map((name) =>
-							fs.rm(path.join(path.dirname(trash), name), { recursive: true, force: true }).catch((error) => {
-								console.error(`Deleted project files not removed yet (${name}):`, error);
-							}),
-						),
-					);
-					await forgetArchivedProject(id).catch((error) => console.error("Could not update the archive list:", error));
+					await deleteProjectFiles(id);
 					return Response.json({ ok: true });
 				});
 			if (s[2] === "migration" && s.length === 3 && method === "GET")

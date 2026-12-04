@@ -14,7 +14,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "voice", "silence-plan", "clean-takes", "read-timeline", "apply-ops", "read-changes", "assemble"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "voice", "silence-plan", "clean-takes", "read-timeline", "apply-ops", "read-changes", "assemble", "import"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
@@ -48,6 +48,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(render && command !== "view" && { "allow-missing": { type: "boolean" } }),
 			...(command === "view" && { from: { type: "string" }, to: { type: "string" }, rows: { type: "string" }, file: { type: "string" } }),
 			...(command === "review" && { file: { type: "string" }, pictures: { type: "string" } }),
+			...(command === "import" && { file: { type: "string" } }),
 			...(command === "draft-check" && {
 				from: { type: "string" }, to: { type: "string" }, json: { type: "boolean" }, all: { type: "boolean" },
 				position: { type: "string" }, scale: { type: "string" }, rotation: { type: "string" }, opacity: { type: "string" },
@@ -70,7 +71,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "frames" && { times: { type: "string" }, width: { type: "string" }, element: { type: "string", multiple: true }, elements: { type: "string" }, note: { type: "string" }, "scene-id": { type: "string" } }),
 		},
 	});
-	const seconds = Number(values.timeout ?? (render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" ? 120 : command === "draft-check" && values.pictures === true ? 55 : 30));
+	const seconds = Number(values.timeout ?? (command === "import" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" ? 120 : command === "draft-check" && values.pictures === true ? 55 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
 	const projectId = values["project-id"];
@@ -152,6 +153,17 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	if (!url || !["localhost", "127.0.0.1"].includes(url.hostname) || url.protocol !== "http:" ||
 		url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
 		throw new Error("Set --url to the local editor origin, for example http://127.0.0.1:3000.");
+	}
+	if (command === "import") {
+		// Read here, like apply-ops: the bundle's asset paths stay relative to AGENT_FILES_ROOT.
+		if (typeof values.file !== "string" || !values.file.trim()) throw new Error("Use import --file BUNDLE.json [--timeout SECONDS]: a bundle in bundle.json's format.");
+		let bundle: unknown;
+		try {
+			bundle = JSON.parse(readFileSync(values.file, "utf8"));
+		} catch (error) {
+			throw new Error(`Could not read the bundle in ${values.file}: ${error instanceof Error ? error.message : String(error)}`);
+		}
+		return { command: "import" as const, bundle, timeoutMs, origin: url.origin };
 	}
 	if (command === "assemble") {
 		const number = (flag: "gap" | "start") => {
@@ -306,6 +318,29 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 				signal: options.timeoutMs === undefined ? stop.signal : AbortSignal.any([stop.signal, AbortSignal.timeout(options.timeoutMs + 2000)]) });
 			const result = await response.json();
 			if (!response.ok) throw new Error(result?.error ?? "Could not review the export.");
+			return result;
+		} finally {
+			process.removeListener("SIGINT", cancel);
+			process.removeListener("SIGTERM", cancel);
+		}
+	}
+	if (options.command === "import") {
+		// The server waits for the hidden browser's import; Ctrl+C stops it there too.
+		const stop = new AbortController();
+		const cancel = () => stop.abort(new Error("Import interrupted."));
+		process.on("SIGINT", cancel);
+		process.on("SIGTERM", cancel);
+		try {
+			const target = new URL("/api/agent/cli/import", options.origin);
+			const response = await fetch(target, { method: "POST", redirect: "error",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ bundle: options.bundle, timeoutMs: options.timeoutMs }),
+				signal: AbortSignal.any([stop.signal, AbortSignal.timeout(options.timeoutMs + 10_000)]) }).catch((error) => {
+				if (stop.signal.aborted) throw stop.signal.reason;
+				throw new Error(`Cannot reach the editor at ${options.origin}: ${error instanceof Error ? error.message : String(error)}`);
+			});
+			const result = await response.json().catch(() => null);
+			if (!response.ok || !result) throw new Error(result?.error ?? "The server did not answer the import. Start this version of the editor and retry.");
 			return result;
 		} finally {
 			process.removeListener("SIGINT", cancel);

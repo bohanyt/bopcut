@@ -20,6 +20,7 @@ import { handleCli } from "@/agent/cli-api";
 import { inside as resolveInsideRoot } from "@/agent/inside";
 import { renderPresence, renderRequest, renderWorker } from "@/agent/render-server";
 import { bundleResponse, markBundleImported, readInbox } from "@/agent/inbox";
+import { importReportResponse, importedBundleResponse } from "@/agent/bundle-import-server";
 import { handleAccounts } from "@/accounts/server";
 import { handleScriptGet, handleScriptPut } from "@/agent/script-server";
 import { bannedMediaOf } from "@/agent/asset-facts-server";
@@ -85,6 +86,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "wake" && slug.length === 1) return handleWake(req, WORKSPACE);
 	// Whether word timings for takes can be fetched (a speech-to-text service is set up).
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
+	// A bundle an agent sent, for the hidden browser that imports it (key: its import).
+	if (slug[0] === "import" && slug.length === 2) return importedBundleResponse(slug[1]);
 	try {
 		if (slug[0] === "bundle") return await bundleResponse(WORKSPACE);
 		// The project's script for the Script panel: scripts/<projectId>.txt.
@@ -188,6 +191,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 		return Response.json({ ok: true });
 	}
 	if (slug[0] === "bundle-imported") return markBundleImported(req, WORKSPACE);
+	// That hidden browser's progress and the project it made.
+	if (slug[0] === "import" && slug.length === 2) return importReportResponse(req, slug[1]);
 	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], FILES_ROOT);
 	if (slug[0] === "applied") {
 		const result = await jsonBody(req);
