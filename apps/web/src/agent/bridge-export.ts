@@ -78,6 +78,35 @@ async function postUnposted() {
 	if (unposted === answer) unposted = null;
 }
 
+/** The request and graphics state this tab last told the asker about (see noteGraphicsWait). */
+let graphicsNote: string | null = null;
+
+function graphicsWaitMessage(status: typeof rendererDevice.status): string {
+	if (status.state === "unavailable") {
+		return `The editor's graphics are unavailable: ${status.detail} Choose Retry graphics in the editor, or reload it. The request waits until a tab with graphics takes it.`;
+	}
+	if (status.state === "recovering") return "The editor's graphics device was lost and is being restored. The export starts when it is ready.";
+	return "The editor's graphics are starting. The export starts when they are ready.";
+}
+
+/**
+ * Tells the asker of a pending export why it waits: this tab's graphics are starting, being restored or
+ * unavailable. The note takes no claim and is no answer: a tab with graphics takes the request as
+ * before, and its claim replaces the note. Posted once per request and graphics state.
+ */
+async function noteGraphicsWait({ key, identity, send }: {
+	key: string; identity: { rev: string; projectId: string; tab: string }; send: RenderFetch;
+}) {
+	const status = rendererDevice.status;
+	const graphics = status.state === "idle" ? "starting" : status.state;
+	const note = JSON.stringify([identity.projectId, identity.rev, graphics]);
+	if (graphicsNote === note) return;
+	const sent = await sendExportResult({ ...identity, status: "waiting", graphics, message: graphicsWaitMessage(status) }, send);
+	if (sent === "answered" && !EditorCore.getInstance().renderOnly) markAnswered(key, identity.rev);
+	// Refused while another tab exports: that tab speaks for the request now.
+	if (sent !== "failed") graphicsNote = note;
+}
+
 /** The open project when it can export now: loaded and saved, no other export, no drag in progress. */
 function exportable() {
 	const editor = EditorCore.getInstance();
@@ -92,7 +121,9 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	const editor = EditorCore.getInstance();
 	const projectBeforeRead = editor.project.getActiveOrNull();
 	if (!projectBeforeRead || (editor.renderOnly && !source)) return;
-	if (editor.renderer.isExportRunning() || rendererDevice.status.state !== "ready") return;
+	// Without graphics the editor still reads the request, to tell its asker why it waits; a render
+	// job's page (`source`) was opened for that job and does not.
+	if (editor.renderer.isExportRunning() || (source && rendererDevice.status.state !== "ready")) return;
 	let raw: unknown = null;
 	let response: Response;
 	try {
@@ -112,6 +143,13 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	// A new attempt gets a fresh owner token, even when it runs in the same tab.
 	const tab = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `tab-${Date.now()}-${Math.random()}`;
 	const identity = { rev, projectId, tab };
+	if (rendererDevice.status.state !== "ready") {
+		// A render job is only handed to a tab with graphics; this one lets go of it, if it had one.
+		if (jobSignal) return await sendExportResult({ ...identity, status: "release" }, send).then(() => {});
+		return await noteGraphicsWait({ key, identity, send });
+	}
+	// The next time graphics go, the asker hears it again (a claim or its release removed the note).
+	graphicsNote = null;
 	const before = exportable();
 	if (!before || before.project.metadata.id !== projectId) {
 		if (jobSignal) await sendExportResult({ ...identity, status: "release" }, send);

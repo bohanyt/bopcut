@@ -765,6 +765,28 @@ describe("the result file", () => {
 			expect(await write({ rev: "e2", status: "exporting", tab: "a" })).toEqual({ ok: true });
 		}));
 
+	test("a waiting note never replaces a running export or an answer, and the next claim replaces it", () =>
+		inTemp(async (workspace, fs, path) => {
+			const t0 = 1_000_000;
+			const write = (result: Record<string, unknown>, now?: number) => writeExportResult({ workspace, result: result as any, now });
+			const read = async () => JSON.parse(await fs.readFile(path.join(workspace, "export-result.json"), "utf8"));
+			const note = { rev: "e1", projectId: "p", tab: "w", status: "waiting", graphics: "recovering", message: "restoring" };
+			expect(await write({ rev: "e1", projectId: "p", tab: "a", status: "exporting", progress: 0 }, t0)).toEqual({ ok: true });
+			// Another tab exports this request, or an earlier one: the note waits.
+			expect(await write(note, t0 + 1000)).toEqual({ ok: false, reason: "claimed" });
+			expect(await write({ ...note, rev: "e2" }, t0 + 1000)).toEqual({ ok: false, reason: "claimed" });
+			expect(await read()).toMatchObject({ rev: "e1", status: "exporting", tab: "a" });
+			// A tab gone for a minute holds nothing.
+			expect(await write(note, t0 + 1000 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await read()).toMatchObject({ rev: "e1", status: "waiting", graphics: "recovering", message: "restoring" });
+			// The note is not a claim: the tab that wrote it cannot release it, and any tab can take the request.
+			expect(await write({ ...note, status: "release" })).toEqual({ ok: false, reason: "claimed" });
+			expect(await write({ rev: "e1", projectId: "p", tab: "b", status: "exporting", progress: 0 }, t0 + 2000 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await write({ rev: "e1", projectId: "p", tab: "b", status: "error", error: "x" }, t0 + 3000 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await write(note, t0 + 4000 + CLAIM_MS)).toEqual({ ok: false, reason: "answered" });
+			expect(await read()).toMatchObject({ rev: "e1", status: "error", tab: "b" });
+		}));
+
 	test("the video and its final answer are written in one request; a finished request is not saved again", () =>
 		inTemp(async (workspace, fs, path) => {
 			const video = { requestedMbps: 24, targetMbps: 24, measuredMbps: 4.58 };
@@ -949,7 +971,7 @@ describe("the export poller", () => {
 				if (u === "/api/agent/export-result") {
 					const post = JSON.parse(String(init?.body));
 					log.posts.push(post);
-					if (log.posts.length === 1) server.onClaim?.();
+					if (post.status === "exporting" && log.posts.filter(({ status }) => status === "exporting").length === 1) server.onClaim?.();
 					const response = await handleExportResult(new Request("http://x/", { method: "POST", body: String(init?.body) }), workspace);
 					if (post.renew && response.ok) server.onRenewal?.();
 					return response;
@@ -1869,26 +1891,35 @@ describe("the export poller", () => {
 			expect(await log.result()).toMatchObject({ status: "done", duration: 5 });
 		}));
 
-	test("does not claim a queued export until graphics are ready", () => {
-		let state = "starting";
-		let loseOnRead = true;
-		return withServer({ request: { rev: "graphics-wait" }, onRequest: () => { if (loseOnRead) state = "recovering"; } }, async (log) => {
-			Object.defineProperty(rendererDevice, "status", { configurable: true, get: () => ({ state }) });
+	test("a request waits for graphics; its asker is told why, once per state, and the tab takes it when they are ready", () => {
+		let status: Record<string, unknown> = { state: "starting" };
+		let loseOnRead = false;
+		return withServer({ request: { rev: "graphics-wait" }, onRequest: () => { if (loseOnRead) status = { state: "recovering" }; } }, async (log) => {
+			Object.defineProperty(rendererDevice, "status", { configurable: true, get: () => status });
 			try {
 				await pollExport();
-				expect(log.gets).toBe(0);
-				state = "unavailable";
-				await pollExport();
-				expect(log.gets).toBe(0);
-				state = "ready";
-				await pollExport();
-				expect(log.posts).toEqual([]);
-				expect(log.exports).toEqual([]);
-				loseOnRead = false;
-				state = "ready";
+				expect(await log.result()).toMatchObject({ rev: "graphics-wait", projectId: "p", status: "waiting", graphics: "starting", message: expect.stringContaining("starting") });
 				await pollExport();
 				expect(log.posts).toHaveLength(1);
+				status = { state: "unavailable", detail: "No adapter." };
+				await pollExport();
+				expect(await log.result()).toMatchObject({ status: "waiting", graphics: "unavailable", message: expect.stringContaining("No adapter. Choose Retry graphics") });
+				// Ready when the request was asked for, lost by the time it came.
+				status = { state: "ready" };
+				loseOnRead = true;
+				await pollExport();
+				expect(await log.result()).toMatchObject({ status: "waiting", graphics: "recovering" });
+				expect(log.posts.map((post) => post.status)).toEqual(["waiting", "waiting", "waiting"]);
+				expect(log.exports).toEqual([]);
+				loseOnRead = false;
+				status = { state: "ready" };
+				await pollExport();
+				expect(log.posts.map((post) => post.status)).toEqual(["waiting", "waiting", "waiting", "exporting"]);
 				expect(log.exports).toHaveLength(1);
+				expect(await log.result()).toMatchObject({ rev: "graphics-wait", status: "done" });
+				// Its answer stands: no note replaces it.
+				status = { state: "recovering" };
+				await pollExport();
 				expect(await log.result()).toMatchObject({ rev: "graphics-wait", status: "done" });
 			} finally {
 				Reflect.deleteProperty(rendererDevice, "status");
@@ -1904,13 +1935,19 @@ describe("the export poller", () => {
 		}));
 
 	test.each(["recovering", "unavailable"])("releases a claim when graphics becomes %s before the export", (next) => {
-		let state = "ready";
+		let state: string = next;
 		return withServer({ request: { rev: "release-on-recovery" }, onClaim: () => { state = next; } }, async (log) => {
-			Object.defineProperty(rendererDevice, "status", { configurable: true, get: () => ({ state }) });
+			Object.defineProperty(rendererDevice, "status", { configurable: true, get: () => ({ state, detail: "No adapter." }) });
 			try {
+				await pollExport();
+				expect(await log.result()).toMatchObject({ status: "waiting", graphics: next });
+				state = "ready";
 				await pollExport();
 				expect(log.exports).toHaveLength(0);
 				expect(await log.result()).toBeNull();
+				// Its asker is told again why the request waits.
+				await pollExport();
+				expect(await log.result()).toMatchObject({ status: "waiting", graphics: next });
 				state = "ready";
 				await pollExport();
 				expect(log.exports).toHaveLength(1);

@@ -15,7 +15,8 @@ export const CLAIM_MS = 60_000;
 
 const RESULT_FILE = "export-result.json";
 const REV = /^[a-zA-Z0-9_-]{1,100}$/;
-const STATUSES = new Set(["exporting", "done", "error", "release"]);
+/** "waiting": a tab without graphics says why the request waits (no claim, not an answer). */
+const STATUSES = new Set(["exporting", "done", "error", "release", "waiting"]);
 /** The fields of a final answer the editor sends along with the video. */
 const DONE_FIELDS = ["format", "quality", "width", "height", "fps", "duration", "seconds", "sceneId", "includeAudio", "range", "video", "loudness"] as const;
 
@@ -56,7 +57,9 @@ const claimRefusal = (current: Result | null, result: Result, now: number) => {
 
 /**
  * Writes an answer to the result file, unless the request already has its final answer ("answered") or
- * another tab is exporting it ("claimed"; an "exporting" answer from a tab is its claim).
+ * another tab is exporting it ("claimed"; an "exporting" answer from a tab is its claim). A "waiting"
+ * note is written only while no tab is exporting anything: it never replaces a claim or an answer, and
+ * the next claim replaces it.
  */
 export function writeExportResult({ workspace, result, now }: { workspace: string; result: Result; now?: number }): Promise<{ ok: true } | { ok: false; reason: "answered" | "claimed" }> {
 	return oneAtATime(async () => {
@@ -69,7 +72,9 @@ export function writeExportResult({ workspace, result, now }: { workspace: strin
 			return { ok: true } as const;
 		}
 		const { renew, preflight, ...stored } = result;
-		if (result.status === "exporting" && renew !== true) {
+		if (result.status === "waiting") {
+			if (liveClaim(current, time)) return { ok: false, reason: "claimed" } as const;
+		} else if (result.status === "exporting" && renew !== true) {
 			if (current?.rev === result.rev && liveClaim(current, time) && !ownsClaim(current, result)) {
 				return { ok: false, reason: "claimed" } as const;
 			}
