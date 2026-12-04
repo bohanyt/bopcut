@@ -54,7 +54,9 @@ export async function audioFileProblem({ file, signal }: { file: File; signal?: 
 			if (!track) return NO_AUDIO_TRACK;
 			if (!await track.canDecode()) return UNDECODABLE_AUDIO;
 			if ((await input.getFormat()) instanceof IsobmffInputFormat) await checkPacketTail(track, signal);
-			const timestamp = await track.getFirstTimestamp();
+			// From where the preview and the export start reading (0, or a later first packet), so a damaged
+			// pre-roll packet before 0, which they skip, does not refuse the file.
+			const timestamp = Math.max(0, await track.getFirstTimestamp());
 			signal?.throwIfAborted();
 			// Some codecs consume priming packets before they emit a decoded sample.
 			const decoded = await withFirstSample(new AudioSampleSink(track).samples(timestamp), signal, Boolean);

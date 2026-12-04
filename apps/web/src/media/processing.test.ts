@@ -624,11 +624,13 @@ test.each([
 	const element = stubAudioElement(elementDuration);
 	const track: InputAudioTrack = Object.create(InputAudioTrack.prototype, {
 		computeDuration: { value: async () => fileDuration },
-		getFirstTimestamp: { value: async () => 0 },
+		// Priming before 0, as an AAC or Opus file has: decoded from 0, where the preview and the export start.
+		getFirstTimestamp: { value: async () => -0.0213 },
 	});
+	const [canDecode, samples] = decodableAudio();
 	const stubs = [
 		allowStorage(),
-		...decodableAudio(),
+		canDecode, samples,
 		spyOn(Input.prototype, "getPrimaryAudioTrack").mockResolvedValue(track),
 		spyOn(Input.prototype, "getFormat").mockResolvedValue(Object.create(null)),
 		spyOn(toast, "error").mockImplementation(() => ""),
@@ -639,6 +641,7 @@ test.each([
 		const imported = await processMediaFile({ file, signal: new AbortController().signal });
 		if (imported) releaseMediaAssetUrls(imported);
 		expect(imported?.duration ?? null).toBe(expected);
+		expect(samples).toHaveBeenCalledWith(0);
 	} finally {
 		for (const stub of stubs) stub.mockRestore();
 		element.restore();
