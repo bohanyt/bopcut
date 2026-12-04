@@ -4,6 +4,8 @@ import {
 	getDefaultTextPreset,
 	loadDefaultTextPreset,
 	noteSavedTextPreset,
+	prepareDefaultTextPreset,
+	refreshDefaultTextPreset,
 	resetDefaultTextPreset,
 	setDefaultTextPreset,
 	withDefaultTextStyle,
@@ -56,6 +58,28 @@ test("a failed read counts as none and is tried again; setting and saving here k
 	// Known now: no read again.
 	await loadDefaultTextPreset();
 	expect(calls.length).toBe(3);
+});
+
+test("a default changed elsewhere is read again when text is added, without a reload (#1167)", async () => {
+	const other = { name: "Other", style: { fontSize: 5, color: "#00aaaa" } };
+	const calls = answer(
+		() => Response.json({ preset: mine }),
+		() => Response.json({ preset: other }),
+		() => new Response("down", { status: 500 }),
+		() => Response.json({ preset: null }),
+	);
+	expect((await loadDefaultTextPreset())?.name).toBe("Mine");
+	// Changed elsewhere (the agent API, the file, another tab). What only shows it keeps the one read...
+	expect((await loadDefaultTextPreset())?.name).toBe("Mine");
+	expect(calls.length).toBe(1);
+	// ...text added from the panel reads it again and takes it.
+	expect((await prepareDefaultTextPreset())?.name).toBe("Other");
+	expect(withDefaultTextStyle(text()).params.color).toBe("#00aaaa");
+	// A failed read keeps the last one; none set elsewhere makes new text plain again.
+	expect((await refreshDefaultTextPreset())?.name).toBe("Other");
+	expect(await refreshDefaultTextPreset()).toBeNull();
+	expect(withDefaultTextStyle(text()).params.color).toBe(text().params.color);
+	expect(calls.length).toBe(4);
 });
 
 test("a read that answers after a change made here does not undo it", async () => {

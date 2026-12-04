@@ -6,7 +6,7 @@ import { mediaTimeFromSeconds } from "@/wasm";
 import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
 import { waitAtMost } from "@/utils/abort";
 import { buildSubtitleTextElement, createSubtitleMeasurementContext, styleSubtitleTextElement } from "./build-subtitle-text-element";
-import { getDefaultTextPreset, loadDefaultTextPreset } from "@/text/default-preset";
+import { getDefaultTextPreset, refreshDefaultTextPreset } from "@/text/default-preset";
 import type { TextStylePreset } from "@/text/presets";
 import type { SubtitleCue } from "./types";
 
@@ -19,7 +19,8 @@ import type { SubtitleCue } from "./types";
  */
 export async function loadSubtitleFonts(captions: SubtitleCue[]): Promise<TextStylePreset | null> {
 	const unstyled = captions.some((caption) => !caption.style);
-	if (unstyled) await waitAtMost(loadDefaultTextPreset(), FONT_WAIT_MS);
+	// Read again: a default changed elsewhere since the panel opened applies (#1167).
+	if (unstyled) await waitAtMost(refreshDefaultTextPreset(), FONT_WAIT_MS);
 	const preset = unstyled ? getDefaultTextPreset() : null;
 	const families = new Set(captions.flatMap((caption) => caption.style?.fontFamily ?? []));
 	if (typeof preset?.style.fontFamily === "string" && preset.style.fontFamily) families.add(preset.style.fontFamily);

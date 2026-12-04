@@ -8,8 +8,10 @@ const DEFAULT_PRESET_PATH = "/api/agent/presets/default";
 
 /**
  * The text preset that new text from the editor and imported or generated subtitles take (#6), set by
- * the person (Use as default). Agent text names its own preset and does not take it. Read once per page
- * and kept current by the changes made here; a change in another tab shows after a reload.
+ * the person (Use as default). Agent text names its own preset and does not take it. Kept current by the
+ * changes made here, and read again when text or subtitles are added from the panels (and when those
+ * panels open or a text drag starts), so a default changed elsewhere (the agent API, the file, another
+ * tab) applies without a reload (#1167). One read per such action, never on a timer.
  */
 let current: TextStylePreset | null = null;
 let known = false;
@@ -32,7 +34,15 @@ async function answer(response: Response): Promise<TextStylePreset | null> {
 
 /** The default preset, read from the workspace the first time. A failed read counts as none and is tried again next time. */
 export function loadDefaultTextPreset(): Promise<TextStylePreset | null> {
-	if (known) return Promise.resolve(current);
+	return known ? Promise.resolve(current) : read();
+}
+
+/** The default preset read again from the workspace (one read for callers at once); on failure, the last one read. */
+export function refreshDefaultTextPreset(): Promise<TextStylePreset | null> {
+	return read();
+}
+
+function read(): Promise<TextStylePreset | null> {
 	if (!reading) {
 		const attempt = (async () => {
 			const at = changes;
@@ -42,7 +52,7 @@ export function loadDefaultTextPreset(): Promise<TextStylePreset | null> {
 				return current;
 			} catch (error) {
 				console.error("Failed to load the default text preset:", error);
-				// None, unless one was set here meanwhile.
+				// The last one read (none at first), or one set here meanwhile.
 				return current;
 			}
 		})();
@@ -55,11 +65,11 @@ export function loadDefaultTextPreset(): Promise<TextStylePreset | null> {
 }
 
 /**
- * The default preset with its font loaded (at most FONT_WAIT_MS), for text that is measured as it is
- * added: measured in a fallback font, it is sized or placed for other lines.
+ * The default preset read again, with its font loaded (at most FONT_WAIT_MS), for text that is measured
+ * as it is added: measured in a fallback font, it is sized or placed for other lines.
  */
 export async function prepareDefaultTextPreset(): Promise<TextStylePreset | null> {
-	const preset = await loadDefaultTextPreset();
+	const preset = await refreshDefaultTextPreset();
 	const family = preset?.style.fontFamily;
 	if (typeof family === "string" && family) await waitAtMost(loadFonts({ families: [family] }), FONT_WAIT_MS);
 	return preset;
