@@ -16,7 +16,8 @@ import { fitsKeepalive } from "@/utils/keepalive";
 import { buildAllEditItems, buildSceneSnapshot, s } from "./snapshot";
 import { NO_SELECTION, boundSelectionPayload } from "./selection-payload";
 import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, mediaNames, mediaWords, setEditLogger, stateMeta, whenAgentReady } from "./bridge-core";
-import { isExportBusy, pollExport, retryMissingMedia } from "./bridge-export";
+import { exportGraphicsChanged, isExportBusy, pollExport, retryMissingMedia } from "./bridge-export";
+import { rendererDevice } from "@/services/renderer/renderer-device";
 import { isChangesBusy, pollChanges } from "./bridge-changes";
 import { applyDraft, isDraftWorkPending, pollDraft } from "./bridge-drafts";
 
@@ -229,6 +230,10 @@ export function installAgentBridge() {
 	// without the wake stream, or while work is in flight or the editor is not ready.
 	// Frames wait for media and saves too: otherwise a frame can miss content that is still loading.
 	// Only in a real page: a stand-in window (tests) reads nothing by itself.
+	if (typeof window.addEventListener === "function") {
+		// Graphics started, lost or back: a pending export is read again, to take it or to say why it waits.
+		rendererDevice.subscribe(exportGraphicsChanged);
+	}
 	if (typeof window.addEventListener === "function") startAgentWake({
 		read: {
 			draft: () => void pollDraft(),

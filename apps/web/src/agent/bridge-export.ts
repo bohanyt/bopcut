@@ -37,9 +37,23 @@ export async function pollExport(source?: Response, transport?: RenderTransport)
 	} finally {
 		exporting = false;
 	}
+	if (readAgain) {
+		readAgain = false;
+		await pollExport();
+	}
 }
 
 let exporting = false;
+let readAgain = false;
+
+/**
+ * Graphics started, were lost or came back: the pending export is read again, to take it or to say why
+ * it waits. During a read, once that read ends (a timed read during one is not repeated).
+ */
+export function exportGraphicsChanged() {
+	if (exporting) readAgain = true;
+	else void pollExport();
+}
 /** An error answer not posted yet (the server did not answer): posted again on the next poll. */
 let unposted: {
 	key: string; rev: string; body: Record<string, unknown>; send: RenderFetch;
@@ -78,6 +92,32 @@ async function postUnposted() {
 	if (unposted === answer) unposted = null;
 }
 
+function graphicsWaitMessage(status: typeof rendererDevice.status): string {
+	if (status.state === "unavailable") {
+		return `The editor's graphics are unavailable: ${status.detail} Choose Retry graphics in the editor, or reload it. The request waits until a tab with graphics takes it.`;
+	}
+	if (status.state === "recovering") return "The editor's graphics device was lost and is being restored. The export starts when it is ready.";
+	return "The editor's graphics are starting. The export starts when they are ready.";
+}
+
+/** The tab this page's notes come from (a claim's tab is new at each attempt; a note's stays the page's). */
+const noteTab = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `tab-${Date.now()}-${Math.random()}`;
+
+/**
+ * Tells the asker of a pending export why it waits: this tab's graphics are starting, being restored or
+ * unavailable. The note takes no claim and is no answer: a tab with graphics takes the request as
+ * before, and its claim replaces the note. Posted at each read without graphics (a claim may have
+ * replaced it since, and been released); the server writes it only when it changes.
+ */
+async function noteGraphicsWait({ key, identity, send }: {
+	key: string; identity: { rev: string; projectId: string; tab: string }; send: RenderFetch;
+}) {
+	const status = rendererDevice.status;
+	const graphics = status.state === "idle" ? "starting" : status.state;
+	const sent = await sendExportResult({ ...identity, tab: noteTab, status: "waiting", graphics, message: graphicsWaitMessage(status) }, send);
+	if (sent === "answered" && !EditorCore.getInstance().renderOnly) markAnswered(key, identity.rev);
+}
+
 /** The open project when it can export now: loaded and saved, no other export, no drag in progress. */
 function exportable() {
 	const editor = EditorCore.getInstance();
@@ -91,8 +131,11 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	if (unposted) return await postUnposted();
 	const editor = EditorCore.getInstance();
 	const projectBeforeRead = editor.project.getActiveOrNull();
+	const sessionBeforeRead = editor.project.getSession();
 	if (!projectBeforeRead || (editor.renderOnly && !source)) return;
-	if (editor.renderer.isExportRunning() || rendererDevice.status.state !== "ready") return;
+	// Without graphics the editor still reads the request, to tell its asker why it waits; a render
+	// job's page (`source`) was opened for that job and does not.
+	if (editor.renderer.isExportRunning() || (source && rendererDevice.status.state !== "ready")) return;
 	let raw: unknown = null;
 	let response: Response;
 	try {
@@ -112,6 +155,13 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	// A new attempt gets a fresh owner token, even when it runs in the same tab.
 	const tab = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `tab-${Date.now()}-${Math.random()}`;
 	const identity = { rev, projectId, tab };
+	if (rendererDevice.status.state !== "ready") {
+		// A render job is only handed to a tab with graphics; this one lets go of it, if it had one.
+		if (jobSignal) return await sendExportResult({ ...identity, status: "release" }, send).then(() => {});
+		// The project the request was read for is still open (not another one, nor it reopened).
+		if (editor.project.getSession() !== sessionBeforeRead) return;
+		return await noteGraphicsWait({ key, identity, send });
+	}
 	const before = exportable();
 	if (!before || before.project.metadata.id !== projectId) {
 		if (jobSignal) await sendExportResult({ ...identity, status: "release" }, send);

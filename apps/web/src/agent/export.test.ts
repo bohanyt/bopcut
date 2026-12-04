@@ -21,6 +21,7 @@ const { CLAIM_MS, handleExportFile, handleExportResult, readTextLimited, saveExp
 const { holdMediaUrls, revokeMediaUrl } = await import("@/media/url-release");
 const { EditorCore } = await import("@/core");
 const { pollExport, retryMissingMedia } = await import("./bridge");
+const { exportGraphicsChanged } = await import("./bridge-export");
 const { storageService } = await import("@/services/storage/service");
 const { CanvasRenderer } = await import("@/services/renderer/canvas-renderer");
 const { RootNode } = await import("@/services/renderer/nodes/root-node");
@@ -765,6 +766,58 @@ describe("the result file", () => {
 			expect(await write({ rev: "e2", status: "exporting", tab: "a" })).toEqual({ ok: true });
 		}));
 
+	test("a waiting note never replaces a running export or an answer, and the next claim replaces it", () =>
+		inTemp(async (workspace, fs, path) => {
+			const t0 = 1_000_000;
+			const write = (result: Record<string, unknown>, now?: number) => writeExportResult({ workspace, result: result as any, now });
+			const read = async () => JSON.parse(await fs.readFile(path.join(workspace, "export-result.json"), "utf8"));
+			const note = { rev: "e1", projectId: "p", tab: "w", status: "waiting", graphics: "recovering", message: "restoring" };
+			const request = (value: Record<string, unknown>) => fs.writeFile(path.join(workspace, "export-request.json"), JSON.stringify(value));
+			await request({ rev: "e1" });
+			expect(await write({ rev: "e1", projectId: "p", tab: "a", status: "exporting", progress: 0 }, t0)).toEqual({ ok: true });
+			// Another tab exports this request, or an earlier one: the note waits.
+			expect(await write(note, t0 + 1000)).toEqual({ ok: false, reason: "claimed" });
+			expect(await write({ ...note, rev: "e2" }, t0 + 1000)).toEqual({ ok: false, reason: "claimed" });
+			expect(await read()).toMatchObject({ rev: "e1", status: "exporting", tab: "a" });
+			// A tab gone for a minute holds nothing.
+			expect(await write(note, t0 + 1000 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await read()).toMatchObject({ rev: "e1", status: "waiting", graphics: "recovering", message: "restoring" });
+			// The note is not a claim: the tab that wrote it cannot release it, and any tab can take the request.
+			expect(await write({ ...note, status: "release" })).toEqual({ ok: false, reason: "claimed" });
+			expect(await write({ rev: "e1", projectId: "p", tab: "b", status: "exporting", progress: 0 }, t0 + 2000 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await write({ rev: "e1", projectId: "p", tab: "b", status: "error", error: "x" }, t0 + 3000 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await write(note, t0 + 4000 + CLAIM_MS)).toEqual({ ok: false, reason: "answered" });
+			expect(await read()).toMatchObject({ rev: "e1", status: "error", tab: "b" });
+			// A note that arrives after its request was replaced, and the new one answered, leaves that answer.
+			await request({ rev: "e2", projectId: "p" });
+			expect(await write({ rev: "e2", projectId: "p", tab: "b", status: "exporting", progress: 0 }, t0 + 5000 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await write({ rev: "e2", projectId: "p", tab: "b", status: "error", error: "y" }, t0 + 6000 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await write({ ...note, rev: "e1x" }, t0 + 7000 + CLAIM_MS)).toEqual({ ok: false, reason: "replaced" });
+			expect(await write({ ...note, rev: "e2", projectId: "q" }, t0 + 7000 + CLAIM_MS)).toEqual({ ok: false, reason: "answered" });
+			await request({ rev: "e3", projectId: "p" });
+			expect(await write({ ...note, rev: "e3", projectId: "q" }, t0 + 8000 + CLAIM_MS)).toEqual({ ok: false, reason: "replaced" });
+			expect(await read()).toMatchObject({ rev: "e2", status: "error", error: "y" });
+			expect(await write({ ...note, rev: "e3" }, t0 + 8000 + CLAIM_MS)).toEqual({ ok: true });
+			// The same note from any tab leaves the file as it is; a changed one replaces it.
+			const stored = await read();
+			expect(await write({ ...note, rev: "e3", tab: "w2" }, t0 + 9000 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await read()).toEqual(stored);
+			expect(await write({ ...note, rev: "e3", graphics: "unavailable", message: "gone" }, t0 + 9000 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await read()).toMatchObject({ rev: "e3", graphics: "unavailable", message: "gone" });
+			// Two tabs whose notes differ do not take turns rewriting the file: another tab's note replaces a
+			// fresh one only when its graphics are closer to ready, and anyone's after a minute unchanged.
+			const t1 = t0 + 9000 + CLAIM_MS;
+			const other = { ...note, rev: "e3", tab: "w2" };
+			expect(await write({ ...other, graphics: "unavailable", message: "other cause" }, t1 + 100)).toEqual({ ok: false, reason: "noted" });
+			expect(await write({ ...other, graphics: "starting", message: "starting" }, t1 + 200)).toEqual({ ok: true });
+			expect(await write({ ...note, rev: "e3", graphics: "unavailable", message: "gone" }, t1 + 300)).toEqual({ ok: false, reason: "noted" });
+			expect(await write({ ...note, rev: "e3", graphics: "starting", message: "starting here" }, t1 + 300)).toEqual({ ok: false, reason: "noted" });
+			expect(await read()).toMatchObject({ tab: "w2", graphics: "starting" });
+			expect(await write({ ...other, graphics: "recovering", message: "restoring" }, t1 + 400)).toEqual({ ok: true });
+			expect(await write({ ...note, rev: "e3", graphics: "unavailable", message: "gone" }, t1 + 400 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await read()).toMatchObject({ tab: "w", graphics: "unavailable", message: "gone" });
+		}));
+
 	test("the video and its final answer are written in one request; a finished request is not saved again", () =>
 		inTemp(async (workspace, fs, path) => {
 			const video = { requestedMbps: 24, targetMbps: 24, measuredMbps: 4.58 };
@@ -902,8 +955,8 @@ describe("the export poller", () => {
 		return editor;
 	};
 
-	type Log = { exports: any[]; posts: any[]; uploads: number; gets: number; result: () => Promise<any> };
-	type Server = { request: unknown; onRequest?: () => void; onClaim?: () => void; onRenewal?: () => void; result?: Record<string, unknown>; replyLost?: boolean; duringExport?: () => void; duringUpload?: () => Promise<void>; useRenderer?: boolean };
+	type Log = { exports: any[]; posts: any[]; uploads: number; gets: number; workspace: string; result: () => Promise<any> };
+	type Server = { request: unknown; onRequest?: () => void; onClaim?: () => void; onPost?: (post: Record<string, unknown>) => void; onRenewal?: () => void; result?: Record<string, unknown>; replyLost?: boolean; duringExport?: () => void; duringUpload?: () => Promise<void>; useRenderer?: boolean };
 	/** A fresh editor with one project, a fake export, and the real server handlers on a temporary workspace. */
 	const withServer = (server: Server, run: (log: Log) => Promise<void>) =>
 		inTemp(async (workspace, fs, path) => {
@@ -912,11 +965,14 @@ describe("the export poller", () => {
 			editor.save.stop();
 			open("p");
 			if (server.result) await fs.writeFile(path.join(workspace, "export-result.json"), JSON.stringify(server.result));
+			// What the server checks a waiting note against.
+			if (server.request) await fs.writeFile(path.join(workspace, "export-request.json"), JSON.stringify(server.request));
 			const log: Log = {
 				exports: [],
 				posts: [],
 				uploads: 0,
 				gets: 0,
+				workspace,
 				result: async () => {
 					try {
 						return JSON.parse(await fs.readFile(path.join(workspace, "export-result.json"), "utf8"));
@@ -949,8 +1005,9 @@ describe("the export poller", () => {
 				if (u === "/api/agent/export-result") {
 					const post = JSON.parse(String(init?.body));
 					log.posts.push(post);
-					if (log.posts.length === 1) server.onClaim?.();
+					if (post.status === "exporting" && log.posts.filter(({ status }) => status === "exporting").length === 1) server.onClaim?.();
 					const response = await handleExportResult(new Request("http://x/", { method: "POST", body: String(init?.body) }), workspace);
+					server.onPost?.(post);
 					if (post.renew && response.ok) server.onRenewal?.();
 					return response;
 				}
@@ -1869,32 +1926,97 @@ describe("the export poller", () => {
 			expect(await log.result()).toMatchObject({ status: "done", duration: 5 });
 		}));
 
-	test("does not claim a queued export until graphics are ready", () => {
-		let state = "starting";
-		let loseOnRead = true;
-		return withServer({ request: { rev: "graphics-wait" }, onRequest: () => { if (loseOnRead) state = "recovering"; } }, async (log) => {
-			Object.defineProperty(rendererDevice, "status", { configurable: true, get: () => ({ state }) });
+	test("a request waits for graphics; its asker is told why (the file changes once per state), and the tab takes it when they are ready", () => {
+		let status: Record<string, unknown> = { state: "starting" };
+		let loseOnRead = false;
+		return withServer({ request: { rev: "graphics-wait" }, onRequest: () => { if (loseOnRead) status = { state: "recovering" }; } }, async (log) => {
+			Object.defineProperty(rendererDevice, "status", { configurable: true, get: () => status });
 			try {
 				await pollExport();
-				expect(log.gets).toBe(0);
-				state = "unavailable";
+				expect(await log.result()).toMatchObject({ rev: "graphics-wait", projectId: "p", status: "waiting", graphics: "starting", message: expect.stringContaining("starting") });
+				// The same note again is not written again (its tab and time would change).
+				const first = await log.result();
 				await pollExport();
-				expect(log.gets).toBe(0);
-				state = "ready";
+				expect(await log.result()).toEqual(first);
+				status = { state: "unavailable", detail: "No adapter." };
 				await pollExport();
-				expect(log.posts).toEqual([]);
+				expect(await log.result()).toMatchObject({ status: "waiting", graphics: "unavailable", message: expect.stringContaining("No adapter. Choose Retry graphics") });
+				// Ready when the request was asked for, lost by the time it came.
+				status = { state: "ready" };
+				loseOnRead = true;
+				await pollExport();
+				expect(await log.result()).toMatchObject({ status: "waiting", graphics: "recovering" });
+				expect(log.posts.map((post) => post.status)).toEqual(["waiting", "waiting", "waiting", "waiting"]);
 				expect(log.exports).toEqual([]);
 				loseOnRead = false;
-				state = "ready";
+				status = { state: "ready" };
 				await pollExport();
-				expect(log.posts).toHaveLength(1);
+				expect(log.posts.map((post) => post.status)).toEqual(["waiting", "waiting", "waiting", "waiting", "exporting"]);
 				expect(log.exports).toHaveLength(1);
+				expect(await log.result()).toMatchObject({ rev: "graphics-wait", status: "done" });
+				// Its answer stands: no note replaces it.
+				status = { state: "recovering" };
+				await pollExport();
 				expect(await log.result()).toMatchObject({ rev: "graphics-wait", status: "done" });
 			} finally {
 				Reflect.deleteProperty(rendererDevice, "status");
 			}
 		});
 	});
+
+	test("a note another tab's claim refused is posted again once that tab let go of the request", () =>
+		withServer({ request: { rev: "held" }, result: { rev: "held", projectId: "p", tab: "other", status: "exporting", updatedAt: new Date().toISOString() } }, async (log) => {
+			Object.defineProperty(rendererDevice, "status", { configurable: true, value: { state: "recovering" } });
+			await pollExport();
+			expect(await log.result()).toMatchObject({ status: "exporting", tab: "other" });
+			// The other tab released it before exporting.
+			await handleExportResult(new Request("http://x/", { method: "POST", body: JSON.stringify({ rev: "held", projectId: "p", tab: "other", status: "release" }) }), log.workspace);
+			await pollExport();
+			expect(await log.result()).toMatchObject({ rev: "held", status: "waiting", graphics: "recovering" });
+			expect(log.posts.map((post) => post.status)).toEqual(["waiting", "waiting"]);
+		}));
+
+	test("graphics that come back while a note is posted are acted on when that read ends", () => {
+		let status = { state: "starting" };
+		return withServer({ request: { rev: "back" }, onPost: (post) => { if (post.status === "waiting") { status = { state: "ready" }; exportGraphicsChanged(); } } }, async (log) => {
+			Object.defineProperty(rendererDevice, "status", { configurable: true, get: () => status });
+			await pollExport();
+			expect(log.posts.map((post) => post.status)).toEqual(["waiting", "exporting"]);
+			expect(await log.result()).toMatchObject({ rev: "back", status: "done" });
+		});
+	});
+
+	test("a note a claim replaced is posted again once that claim is released, in the same graphics state", () =>
+		withServer({ request: { rev: "again" } }, async (log) => {
+			Object.defineProperty(rendererDevice, "status", { configurable: true, value: { state: "recovering" } });
+			await pollExport();
+			const post = (body: Record<string, unknown>) => handleExportResult(new Request("http://x/", { method: "POST", body: JSON.stringify({ rev: "again", projectId: "p", tab: "other", ...body }) }), log.workspace);
+			expect((await post({ status: "exporting", progress: 0 })).ok).toBe(true);
+			expect((await post({ status: "release" })).ok).toBe(true);
+			expect(await log.result()).toBeNull();
+			await pollExport();
+			expect(await log.result()).toMatchObject({ rev: "again", status: "waiting", graphics: "recovering" });
+		}));
+
+	test("a timed read during a read is not repeated after it; a graphics change is", () => {
+		let during: (() => void) | null = () => void pollExport();
+		return withServer({ request: { rev: "slow" }, onRequest: () => { const run = during; during = null; run?.(); } }, async (log) => {
+			Object.defineProperty(rendererDevice, "status", { configurable: true, value: { state: "starting" } });
+			await pollExport();
+			expect(log.gets).toBe(1);
+			during = exportGraphicsChanged;
+			await pollExport();
+			expect(log.gets).toBe(3);
+		});
+	});
+
+	test("a project switch while a request is read without graphics posts no note", () =>
+		withServer({ request: { rev: "e1", projectId: "p" }, onRequest: () => open("q") }, async (log) => {
+			Object.defineProperty(rendererDevice, "status", { configurable: true, value: { state: "starting" } });
+			await pollExport();
+			expect(log.posts).toEqual([]);
+			expect(await log.result()).toBeNull();
+		}));
 
 	test("takes the editor as it is once the request is taken", () =>
 		withServer({ request: { rev: "e1" }, onClaim: () => open("p", 7) }, async (log) => {
@@ -1904,13 +2026,19 @@ describe("the export poller", () => {
 		}));
 
 	test.each(["recovering", "unavailable"])("releases a claim when graphics becomes %s before the export", (next) => {
-		let state = "ready";
+		let state: string = next;
 		return withServer({ request: { rev: "release-on-recovery" }, onClaim: () => { state = next; } }, async (log) => {
-			Object.defineProperty(rendererDevice, "status", { configurable: true, get: () => ({ state }) });
+			Object.defineProperty(rendererDevice, "status", { configurable: true, get: () => ({ state, detail: "No adapter." }) });
 			try {
+				await pollExport();
+				expect(await log.result()).toMatchObject({ status: "waiting", graphics: next });
+				state = "ready";
 				await pollExport();
 				expect(log.exports).toHaveLength(0);
 				expect(await log.result()).toBeNull();
+				// Its asker is told again why the request waits.
+				await pollExport();
+				expect(await log.result()).toMatchObject({ status: "waiting", graphics: next });
 				state = "ready";
 				await pollExport();
 				expect(log.exports).toHaveLength(1);
