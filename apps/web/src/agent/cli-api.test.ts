@@ -182,6 +182,12 @@ test("silence-plan refines the stored words from the sound's pauses and keeps vo
 		const failed = await plan(async () => { throw new Error("ffmpeg failed: broken"); });
 		expect(failed.ops).toEqual([]);
 		expect(failed.audio).toEqual({ checked: [], failed: [{ media: "Recording", error: "ffmpeg failed: broken" }] });
+		// A file that cannot be reached (here a folder in its place) is named too; the plan still comes back.
+		await fs.rm(path.join(project, "media", "media-voice.wav"));
+		await fs.mkdir(path.join(project, "media", "media-voice.wav"));
+		const refused = await plan(async () => [[0, 1], [2, 3], [4, Infinity]]);
+		expect(refused.audio).toEqual({ checked: [], failed: [{ media: "Recording", error: "not a file inside its folder" }] });
+		expect(refused.ops).toEqual([]);
 		// Ignored media is not read.
 		read.length = 0;
 		await readSilencePlan("demo", { ...options, ignoreMedia: ["Recording"] }, new AbortController().signal, { readPauses: async () => { read.push("x"); return []; } });

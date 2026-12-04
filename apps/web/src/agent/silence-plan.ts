@@ -25,7 +25,7 @@ export type SkippedSilence = Span & { kind: Kind; clips: string[] };
 /** A planned cut that held voice the words did not: `voice` was kept out of it, and `cuts` pieces of it stay. */
 export type VoicedSilence = Span & { kind: Kind; after?: string; before?: string; voice: [number, number][]; cuts: number };
 
-/** Voice inside a cut, in seconds: shorter than this in its middle is a click, not speech. Edges count at any length. */
+/** Voice inside a cut, in seconds of its source: shorter than this in its middle is a click, not speech. Edges count at any length. */
 const MIN_VOICE = 0.05;
 /** Kept on either side of voice found inside a cut (seconds). */
 const VOICE_GUARD = 0.03;
@@ -51,19 +51,22 @@ function subtract(span: Span, blocks: Span[]): Span[] {
 }
 
 /**
- * Whether silencedetect heard this recording's pauses: in most of the longer gaps between its words it
- * found one. Over a loud floor (music under the voice, room noise) it finds none, and its "voice" is
- * everywhere: such a file is not checked.
+ * Whether silencedetect heard this recording's pauses. Over a loud floor (music under the voice, room
+ * noise) it finds next to none, and its "voice" is everywhere: such a file is not checked. With three or
+ * more longer gaps between the words, most of them must be mostly quiet (a breath may split the quiet);
+ * with fewer (words given back to back), at least a twentieth of the speech must be.
  */
 export function pausesHeard(words: readonly { start: number; end: number }[], pauses: readonly Silence[]): boolean {
+	const quietIn = (span: Span) => pauses.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(to, span.end) - Math.max(from, span.start)), 0);
 	const gaps: Span[] = [];
 	for (let index = 1; index < words.length; index++) {
 		const start = words[index - 1].end, end = words[index].start;
 		if (end - start >= 0.3) gaps.push({ start, end });
 	}
-	if (gaps.length < 3) return true;
-	const heard = gaps.filter((gap) => pauses.some(([from, to]) => Math.min(to, gap.end) - Math.max(from, gap.start) >= (gap.end - gap.start) / 2));
-	return heard.length >= gaps.length / 2;
+	if (gaps.length >= 3) return gaps.filter((gap) => quietIn(gap) >= (gap.end - gap.start) / 2).length >= gaps.length / 2;
+	if (!words.length) return true;
+	const speech = { start: Math.min(...words.map((word) => word.start)), end: Math.max(...words.map((word) => word.end)) };
+	return quietIn(speech) >= (speech.end - speech.start) / 20;
 }
 
 /**
@@ -127,16 +130,19 @@ export function planSilenceCuts({ clips, duration, fps, options = DEFAULT_SILENC
 		.map((clip) => {
 			const rate = (clip.sourceEnd - clip.sourceStart) / (clip.end - clip.start) || 1;
 			const toTimeline = (seconds: number) => clip.start + (seconds - clip.sourceStart) / rate;
-			const quiet: Span[] = pauses!.get(clip.mediaId!)!.map(([from, to]) => ({ start: toTimeline(from), end: toTimeline(to) }));
+			const quiet: Span[] = pauses!.get(clip.mediaId!)!.map(([from, to]) => {
+				const [a, b] = [toTimeline(from), toTimeline(to)];
+				return { start: Math.min(a, b), end: Math.max(a, b) };
+			});
 			const fillers: Span[] = options.fillers ? clip.phrases.flatMap((phrase) => phrase.words ?? [phrase])
 				.filter((word) => isFiller(word.text)).map((word) => ({ start: word.start, end: word.end })) : [];
-			return { start: clip.start, end: clip.end, allowed: [...quiet, ...fillers] };
+			return { start: clip.start, end: clip.end, rate, allowed: [...quiet, ...fillers] };
 		});
-	/** Voice in [from, to) that no pause and no filler word covers, earliest first. */
+	/** Voice in [from, to) that no pause and no filler word covers, earliest first. A click is short in the source, whatever the speed. */
 	const voiceIn = (from: number, to: number): Span[] => heard
 		.filter((clip) => clip.start < to && clip.end > from)
-		.flatMap((clip) => subtract({ start: Math.max(from, clip.start), end: Math.min(to, clip.end) }, clip.allowed))
-		.filter((voice) => voice.end - voice.start >= MIN_VOICE || voice.start <= from + 1e-6 || voice.end >= to - 1e-6)
+		.flatMap((clip) => subtract({ start: Math.max(from, clip.start), end: Math.min(to, clip.end) }, clip.allowed)
+			.filter((voice) => (voice.end - voice.start) * Math.abs(clip.rate) >= MIN_VOICE || voice.start <= from + 1e-6 || voice.end >= to - 1e-6))
 		.sort((a, b) => a.start - b.start);
 
 	const blocks = unknown.map((clip) => ({ start: clip.start, end: clip.end, name: clip.name }));

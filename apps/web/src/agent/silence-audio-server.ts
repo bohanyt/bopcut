@@ -7,12 +7,18 @@ import { parseSilences, type Silence } from "@/transcription/hosted-words";
 /** Quieter than -40 dB (as for recorded takes) for at least 0.05 s: short pauses keep voice out of cuts; the 0.18 s ones also move word edges. */
 export const PAUSE_FILTER = "silencedetect=noise=-40dB:d=0.05";
 
-/** The pauses in silencedetect's log; one that lasts to the end of the file has a start and no end. */
+/**
+ * The pauses in silencedetect's log. One that lasts to the end of the sound has a start and no end, and
+ * past the end of the sound (a video that runs on after its audio, at ffmpeg's last `time=`) nothing is
+ * heard either.
+ */
 export function pausesFromLog(log: string): Silence[] {
 	const pauses = parseSilences(log);
 	const marks = [...log.matchAll(/silence_(start|end): (-?[\d.]+)/g)];
 	const last = marks.at(-1);
 	if (last?.[1] === "start") pauses.push([Math.max(0, Number(last[2])), Infinity]);
+	const time = [...log.matchAll(/\btime=(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/g)].at(-1);
+	if (time && pauses.at(-1)?.[1] !== Infinity) pauses.push([Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3]), Infinity]);
 	return pauses;
 }
 

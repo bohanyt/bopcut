@@ -127,13 +127,10 @@ export async function readSilencePlan(projectId: string, options: SilenceOptions
 		for (const asset of media) {
 			if (!used.has(asset.id) || ignored.has(asset.id) || ignored.has(asset.name) || !asset.words?.length || asset.hasAudio === false) continue;
 			signal.throwIfAborted();
-			const file = asset.diskFile && /^[\w-]+\.[a-z0-9]{1,10}$/.test(asset.diskFile) && asset.diskFile.startsWith(`${asset.id}.`)
-				? await fileInside(dir, "media", asset.diskFile) : null;
-			if (!file) {
-				failed.push({ media: asset.name, error: "Its file is not stored with the project." });
-				continue;
-			}
 			try {
+				const file = asset.diskFile && /^[\w-]+\.[a-z0-9]{1,10}$/.test(asset.diskFile) && asset.diskFile.startsWith(`${asset.id}.`)
+					? await fileInside(dir, "media", asset.diskFile) : null;
+				if (!file) throw new Error("Its file is not stored with the project.");
 				const pauses = await readPauses(file, signal);
 				if (pausesHeard(asset.words, pauses)) {
 					found.set(asset.id, pauses);

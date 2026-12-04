@@ -103,6 +103,8 @@ describe("with the sound's pauses, cuts stay off voice the words do not cover (#
 		const fast: TranscriptClip = { ...clip("voice", 0, 5, [["a", 0.5, 1], ["b", 2, 2.5]]), sourceStart: 10, sourceEnd: 20 };
 		expect(spans(withPauses([fast], heard([[11, 13.2], [13.4, 14]])))).toEqual([[33, 47, "gap"], [52, 57, "gap"]]);
 		expect(spans(withPauses([fast], heard([[11, 13.2], [13.4, 14]], "other")))).toEqual([[33, 57, "gap"]]);
+		// A short word is short in the source: 80 ms of it plays in 40 ms here, and still stays.
+		expect(spans(withPauses([fast], heard([[11, 13.2], [13.28, 14]])))).toEqual([[33, 47, "gap"], [51, 57, "gap"]]);
 	});
 
 	test("a recording over a loud floor has no pauses heard in its gaps, and is not checked", () => {
@@ -110,12 +112,23 @@ describe("with the sound's pauses, cuts stay off voice the words do not cover (#
 		expect(pausesHeard(gaps, [])).toBe(false);
 		expect(pausesHeard(gaps, [[1, 2], [3, 4], [5.2, 5.9]])).toBe(true);
 		expect(pausesHeard(gaps, [[1, 2]])).toBe(false);
-		expect(pausesHeard(gaps.slice(0, 2), [])).toBe(true);
+		// A breath may split the quiet of a gap.
+		expect(pausesHeard(gaps, [[1, 1.4], [1.6, 2], [3, 3.4], [3.6, 4], [5, 5.4], [5.6, 6]])).toBe(true);
+		// Words back to back: the quiet in the speech decides.
+		const contiguous = [{ start: 0, end: 4 }, { start: 4, end: 8 }, { start: 8, end: 10 }];
+		expect(pausesHeard(contiguous, [])).toBe(false);
+		expect(pausesHeard(contiguous, [[2, 2.2], [5, 5.3], [7.5, 7.7], [9, 9.4]])).toBe(true);
+		expect(pausesHeard([], [])).toBe(true);
 	});
 
 	test("silencedetect's log: a pause that lasts to the end of the file has no end", () => {
 		const log = "[silencedetect @ 0] silence_start: 0\n[silencedetect @ 0] silence_end: 1.2 | silence_duration: 1.2\n[silencedetect @ 0] silence_start: 8.5\n";
 		expect(pausesFromLog(log)).toEqual([[0, 1.2], [8.5, Infinity]]);
 		expect(pausesFromLog("silence_start: -0.01\nsilence_end: 0.4\n")).toEqual([[0, 0.4]]);
+		// A video that runs on after its sound: past ffmpeg's last time (the end of the sound) nothing is heard.
+		const short = "silence_start: 0.999977\nsilence_end: 2 | silence_duration: 1.000023\nsize=N/A time=00:00:02.00 bitrate=N/A speed= 600x\n";
+		expect(pausesFromLog(short)).toEqual([[0.999977, 2], [2, Infinity]]);
+		expect(pausesFromLog("silence_start: 3\nsize=N/A time=00:01:05.50 bitrate=N/A\n")).toEqual([[3, Infinity]]);
+		expect(pausesFromLog("size=N/A time=N/A bitrate=N/A\n")).toEqual([]);
 	});
 });
