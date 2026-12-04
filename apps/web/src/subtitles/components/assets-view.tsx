@@ -10,7 +10,9 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { useId, useReducer, useRef, useState } from "react";
+import { useEffect, useId, useReducer, useRef, useState } from "react";
+import { loadDefaultTextPreset } from "@/text/default-preset";
+import type { TextStylePreset } from "@/text/presets";
 import { extractTimelineAudio } from "@/media/mediabunny";
 import { useEditor } from "@/editor/use-editor";
 import { TRANSCRIPTION_DIAGNOSTICS_SCOPE, TRANSCRIPTION_NO_AUDIO } from "@/transcription/diagnostics";
@@ -63,14 +65,14 @@ type ProcessingState =
 	| { status: "idle"; error: PanelMessage | null; warnings: PanelMessage[] }
 	| { status: "processing"; step: ProcessingStep }
 	// The same cues are already on the timeline: ask before stacking a second identical track.
-	| { status: "duplicate"; sceneId: string; captions: SubtitleCue[]; warnings: PanelMessage[] };
+	| { status: "duplicate"; sceneId: string; captions: SubtitleCue[]; warnings: PanelMessage[]; preset: TextStylePreset | null };
 
 type ProcessingAction =
 	| { type: "start"; step: ProcessingStep }
 	| { type: "update_step"; step: ProcessingStep }
 	| { type: "succeed"; warnings: PanelMessage[] }
 	| { type: "fail"; error: PanelMessage }
-	| { type: "ask"; sceneId: string; captions: SubtitleCue[]; warnings: PanelMessage[] }
+	| { type: "ask"; sceneId: string; captions: SubtitleCue[]; warnings: PanelMessage[]; preset: TextStylePreset | null }
 	| { type: "cancel" };
 
 const IDLE_STATE: ProcessingState = {
@@ -95,7 +97,7 @@ function processingReducer(
 		case "fail":
 			return { status: "idle", error: action.error, warnings: [] };
 		case "ask":
-			return { status: "duplicate", sceneId: action.sceneId, captions: action.captions, warnings: action.warnings };
+			return { status: "duplicate", sceneId: action.sceneId, captions: action.captions, warnings: action.warnings, preset: action.preset };
 		case "cancel":
 			return IDLE_STATE;
 	}
@@ -113,6 +115,10 @@ export function Captions() {
 	const editor = useEditor();
 
 	const isProcessing = processing.status === "processing";
+	// Read early: subtitles without a style of their own take it (#6).
+	useEffect(() => {
+		void loadDefaultTextPreset();
+	}, []);
 
 	const activeDiagnostics = useEditor((e) =>
 		e.diagnostics.getActive({ scope: TRANSCRIPTION_DIAGNOSTICS_SCOPE }),
@@ -132,17 +138,20 @@ export function Captions() {
 	const placeCaptions = ({
 		captions,
 		warnings,
+		preset,
 		again = false,
 	}: {
 		captions: SubtitleCue[];
 		warnings: PanelMessage[];
+		/** The text preset for cues without a style, with its font loaded (`loadSubtitleFonts`). */
+		preset: TextStylePreset | null;
 		again?: boolean;
 	}) => {
 		if (!again && captionsAlreadyOnTimeline({ editor, captions })) {
-			dispatch({ type: "ask", sceneId: editor.scenes.getActiveScene().id, captions, warnings });
+			dispatch({ type: "ask", sceneId: editor.scenes.getActiveScene().id, captions, warnings, preset });
 			return;
 		}
-		if (insertCaptionChunksAsTextTrack({ editor, captions }) === null) {
+		if (insertCaptionChunksAsTextTrack({ editor, captions, preset }) === null) {
 			dispatch({ type: "fail", error: (t) => t("captions.noneGenerated") });
 			return;
 		}
@@ -155,7 +164,7 @@ export function Captions() {
 			dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
 			return;
 		}
-		placeCaptions({ captions: processing.captions, warnings: processing.warnings, again: true });
+		placeCaptions({ captions: processing.captions, warnings: processing.warnings, preset: processing.preset, again: true });
 	};
 
 	const handleGenerateTranscript = async () => {
@@ -188,7 +197,13 @@ export function Captions() {
 			}
 			dispatch({ type: "update_step", step: "captions.generating" });
 			const captionChunks = buildCaptionChunks({ segments: result.segments });
-			placeCaptions({ captions: captionChunks, warnings: [] });
+			// The default text preset's font, when one is set: the captions are placed by measuring their lines in it.
+			const preset = await loadSubtitleFonts(captionChunks);
+			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
+				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
+				return;
+			}
+			placeCaptions({ captions: captionChunks, warnings: [], preset });
 		} catch (error) {
 			console.error("Transcription failed:", error);
 			dispatch({
@@ -229,7 +244,7 @@ export function Captions() {
 			}
 
 			dispatch({ type: "update_step", step: "captions.importing" });
-			await loadSubtitleFonts(result.captions);
+			const preset = await loadSubtitleFonts(result.captions);
 			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
 				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
 				return;
@@ -242,7 +257,7 @@ export function Captions() {
 				);
 			}
 
-			placeCaptions({ captions: result.captions, warnings: nextWarnings });
+			placeCaptions({ captions: result.captions, warnings: nextWarnings, preset });
 		} catch (error) {
 			console.error("Subtitle import failed:", error);
 			dispatch({

@@ -17,6 +17,10 @@ import type {
 } from "@/text/primitives";
 import type { SubtitleCue, SubtitleStyleOverrides } from "./types";
 import { type CaptionData, makeCaption } from "@/text/caption";
+import { applyTextPreset, type TextStylePreset } from "@/text/presets";
+import { measureTextElement } from "@/text/measure-element";
+import { fitNewTextToCanvas } from "@/text/fit-new-text";
+import type { TextElement } from "@/timeline";
 
 /**
  * The file's word times when they fit the clip, else even ones: an overlapping next cue may have
@@ -274,6 +278,58 @@ function resolvePositionY({
 	return (
 		canvasHeight - margin - (visualRect.top + visualRect.height) - canvasCenterY
 	);
+}
+
+/**
+ * An imported or generated subtitle in a text preset's style (the default one, #6), placed again for
+ * that style as the import places it: centred, its last line 5% above the frame's bottom. Its lines wrap
+ * inside 80% of the frame's width, or the preset's narrower line width, and a cue still wider or taller
+ * than 80% of the frame (a long word, many lines) is set smaller, as new text is.
+ */
+export function styleSubtitleTextElement({
+	element,
+	preset,
+	canvasSize,
+	ctx,
+}: {
+	element: CreateTextElement;
+	preset: TextStylePreset;
+	canvasSize: { width: number; height: number };
+	ctx: CanvasRenderingContext2D | null;
+}): CreateTextElement {
+	const styled = applyTextPreset(element, preset);
+	const frameWidth = canvasSize.width * SUBTITLE_MAX_WIDTH_RATIO;
+	const presetWidth = Number(styled.params["caption.maxWidth"]);
+	let params = { ...styled.params, "caption.maxWidth": presetWidth > 0 ? Math.min(presetWidth, frameWidth) : frameWidth };
+	if (!ctx) return { ...styled, params };
+	const measure = (values: typeof params) =>
+		measureTextElement({ element: { ...styled, id: "", params: values } as TextElement, canvasHeight: canvasSize.height, localTime: 0, ctx });
+	// The box adds the background's padding and the outline to the lines: they wrap narrower by that much,
+	// so the cue keeps the preset's size.
+	const wrapped = measure(params);
+	if (wrapped.visualRect.width > frameWidth) {
+		const extra = wrapped.visualRect.width - wrapped.block.maxWidth;
+		params = { ...params, "caption.maxWidth": Math.max(1, Math.min(Number(params["caption.maxWidth"]), frameWidth - extra)) };
+	}
+	// What still does not fit (a word wider than the frame, more lines than it holds) is set smaller, as new text is.
+	params = fitNewTextToCanvas({ element: { ...styled, params }, canvas: canvasSize }).params;
+	const measured = measure(params);
+	// The box the import places: whole lines and the background, as `replacedSubtitlePlacements` reads it.
+	const rect = getTextVisualRect({
+		textAlign: measured.textAlign,
+		block: measured.block,
+		background: measured.resolvedBackground,
+		fontSizeRatio: measured.fontSizeRatio,
+	});
+	return {
+		...styled,
+		params: {
+			...params,
+			"transform.positionX": -(rect.left + rect.width / 2),
+			"transform.positionY":
+				canvasSize.height / 2 - canvasSize.height * SUBTITLE_BOTTOM_MARGIN_RATIO - (rect.top + rect.height),
+		},
+	};
 }
 
 export function buildSubtitleTextElement({

@@ -204,7 +204,9 @@ test("enabling word timings on a trimmed title starts at its first visible word"
 	};
 	try {
 		await act(async () => root.render(<CaptionProperties element={current()} trackId="captions" />));
-		await click(document.querySelector('[role="switch"]')!);
+		// The word-timings switch, not the presets' "Default for new text" one above it.
+		const timings = [...document.querySelectorAll("label")].find((label) => label.textContent === "Caption word timings");
+		await click(document.getElementById(timings!.htmlFor)!);
 		const caption = current().caption!;
 		expect(caption.words.map(({ start, end }) => [start, end])).toEqual([[1, 2], [2, 3]]);
 		expect(activeWordIndex(caption.words, 1)).toBe(0);
@@ -215,5 +217,27 @@ test("enabling word timings on a trimmed title starts at its first visible word"
 		expect(current().caption).toEqual(caption);
 	} finally {
 		fetchPresets.mockRestore();
+	}
+});
+
+test("subtitles without a style of their own take the default text preset; a styled file keeps its styles", async () => {
+	const { insertCaptionChunksAsTextTrack, loadSubtitleFonts } = await import("@/subtitles/insert");
+	const { resetDefaultTextPreset } = await import("@/text/default-preset");
+	const read = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ preset: { name: "Mine", style: { fontSize: 9, color: "#ffcc00" } } }));
+	try {
+		// The panels the tests above showed read it already (as none).
+		resetDefaultTextPreset();
+		const captions = [
+			{ text: "plain", startTime: 0, duration: 1 },
+			{ text: "styled", startTime: 1, duration: 1, style: { color: "#00ff00", fontSize: 4 } },
+		];
+		const preset = await loadSubtitleFonts(captions);
+		expect(preset?.name).toBe("Mine");
+		insertCaptionChunksAsTextTrack({ editor, captions, preset });
+		const added = tracks().overlay[0].elements.map(({ params }) => [params.content, params.fontSize, params.color]);
+		expect(added).toEqual([["plain", 9, "#ffcc00"], ["styled", 4, "#00ff00"]]);
+	} finally {
+		read.mockRestore();
+		resetDefaultTextPreset();
 	}
 });
