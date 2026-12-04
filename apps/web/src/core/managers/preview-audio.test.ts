@@ -8,7 +8,7 @@ import { clipElementToRange } from "@/timeline/compound";
 import { computeGroupResize } from "@/timeline/group-resize/compute-resize";
 import { splitElementAt } from "@/timeline/split";
 import { scene, t } from "@/timeline/__tests__/compound-fixtures";
-import { subMediaTime, TICKS_PER_SECOND } from "@/wasm";
+import { addMediaTime, subMediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -437,25 +437,27 @@ test("pitch-preserved preview seeks keep in-trim taps before the cursor", async 
 const roundedCutCases = [
 	{ nativeRate: 48_000, sampleRate: 44_100 },
 	{ nativeRate: 44_100, sampleRate: 48_000 },
-].flatMap((rates) => (["direct", "compound", "split", "frame split"] as const).map((edit) => ({ ...rates, edit })));
+].flatMap((rates) => (["direct", "compound", "split", "frame split", "many frame splits", "repeated crops"] as const).map((edit) => ({ ...rates, edit })));
 test.each(roundedCutCases)(
 	"preview and export exclude the first native sample at a rounded cut ($nativeRate to $sampleRate Hz, $edit)", async ({
 	nativeRate, sampleRate, edit,
 }) => {
-	const rate = edit === "frame split" ? 1.15 : 0.85;
-	const end = edit === "frame split" ? 0.53375 : edit === "split" ? 0.4 : 0.1;
+	const frameSplits = edit === "frame split" || edit === "many frame splits";
+	const rate = frameSplits ? 1.15 : 0.85;
+	const end = frameSplits ? 0.53375 : edit === "split" ? 0.4 : 0.1;
 	const original = uploadedClip({
 		duration: t(end / rate), sourceDuration: t(1), trimEnd: t(1 - end), retime: { rate, maintainPitch: true },
 	});
 	let element = original;
-	if (edit === "compound") {
-		const clipped = clipElementToRange({ element, rangeStart: t(0.000025), rangeEnd: element.duration });
+	// Each crop or split rounds the source by up to half a tick: many of them drift past one native sample.
+	for (let crop = 0; crop < (edit === "compound" ? 1 : edit === "repeated crops" ? 8 : 0); crop++) {
+		const clipped = clipElementToRange({ element, rangeStart: t(element.startTime / TICKS_PER_SECOND + 0.000025), rangeEnd: addMediaTime({ a: element.startTime, b: element.duration }) });
 		if (!clipped) throw new Error("Expected a visible clip");
 		element = clipped;
 	}
-	if (edit === "split" || edit === "frame split") {
-		const splitCount = edit === "frame split" ? 5 : 3;
-		const step = edit === "frame split" ? 1001 / 30_000 : 0.000025;
+	if (edit === "split" || frameSplits) {
+		const splitCount = edit === "many frame splits" ? 12 : edit === "frame split" ? 5 : 3;
+		const step = frameSplits ? 1001 / 30_000 : 0.000025;
 		for (let split = 1; split <= splitCount; split++) {
 			const parts = splitElementAt({ element, splitTime: t(split * step), rightId: `right-${split}` });
 			if (parts?.right.type !== "audio" || parts.right.sourceType !== "upload") throw new Error("Expected an audio split");

@@ -443,6 +443,13 @@ describe("speed and masks on existing clips", () => {
 		// A later duration keeps the speed: 2.5 s at 2x shows 5 s.
 		await set(editor, { match: { agentId: "clip-5" }, duration: 2.5 });
 		expect(timing(find(editor, "clip-5"))).toEqual([8, 2.5, 0, 5]);
+		// A leading trim keeps the length: 2.5 s at 2x now shows 1 s to 6 s, so 4 s are left after it.
+		await set(editor, { match: { agentId: "clip-5" }, trimStart: 1 });
+		expect(timing(find(editor, "clip-5"))).toEqual([8, 2.5, 1, 4]);
+		editor.command.undo();
+		expect(timing(find(editor, "clip-5"))).toEqual([8, 2.5, 0, 5]);
+		editor.command.redo();
+		expect(timing(find(editor, "clip-5"))).toEqual([8, 2.5, 1, 4]);
 	});
 
 	test("masks replace the clip's masks and [] removes them; speed is only for video and audio", async () => {
