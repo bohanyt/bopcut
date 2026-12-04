@@ -411,22 +411,26 @@ impl EffectPipeline {
             passes,
         }: ApplyEffectsOptions<'_>,
     ) -> Result<wgpu::Texture, EffectsError> {
+        // A frame of its own: it submits its encoder before returning.
+        context.recycle_uniform_buffers();
         let mut encoder =
             context
                 .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("effects-command-encoder"),
                 });
-        let output = self.apply_with_encoder(
-            context,
-            &mut encoder,
-            ApplyEffectsOptions {
-                source,
-                width,
-                height,
-                passes,
-            },
-        )?;
+        let output = self
+            .apply_with_encoder(
+                context,
+                &mut encoder,
+                ApplyEffectsOptions {
+                    source,
+                    width,
+                    height,
+                    passes,
+                },
+            )
+            .inspect_err(|_| context.flush_uniform_writes())?;
         context.queue().submit([encoder.finish()]);
         Ok(output)
     }

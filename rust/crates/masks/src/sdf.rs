@@ -143,20 +143,24 @@ impl SdfPipeline {
         height: u32,
         max_distance: f32,
     ) -> Result<SignedDistanceFieldTextures, gpu::GpuError> {
+        // A frame of its own: it submits its encoder before returning.
+        context.recycle_uniform_buffers();
         let mut encoder =
             context
                 .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("gpu-sdf-command-encoder"),
                 });
-        let textures = self.compute_signed_distance_field_with_encoder(
-            context,
-            &mut encoder,
-            source_texture,
-            width,
-            height,
-            max_distance,
-        )?;
+        let textures = self
+            .compute_signed_distance_field_with_encoder(
+                context,
+                &mut encoder,
+                source_texture,
+                width,
+                height,
+                max_distance,
+            )
+            .inspect_err(|_| context.flush_uniform_writes())?;
         context.queue().submit([encoder.finish()]);
         Ok(textures)
     }

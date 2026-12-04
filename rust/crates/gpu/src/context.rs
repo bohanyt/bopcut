@@ -453,8 +453,13 @@ impl GpuContext {
     /// A uniform buffer that holds `contents` for one pass of the frame being encoded. A pass used to
     /// make a new buffer of its own every frame; on the web a dropped buffer keeps its memory until the
     /// page's garbage collector runs. The buffers of earlier frames are written again instead, after
-    /// `recycle_uniform_buffers` starts a frame. That is safe because a write lands at the next
-    /// `submit`, after the commands submitted before it, and no two passes of a frame share a buffer.
+    /// `recycle_uniform_buffers` starts a frame. A write is ordered after the commands already
+    /// submitted and before those of the next submit, and no two passes of a frame share a buffer.
+    ///
+    /// So the encoder that uses the buffer must be submitted before the next frame starts. The
+    /// compositor's frames and the pipelines' own `apply`-style calls each start a frame and submit
+    /// their encoder before they return; work encoded into a caller's encoder (`*_into`,
+    /// `*_with_encoder`) is submitted by that caller before it starts another frame.
     pub fn uniform_buffer(&self, label: &'static str, contents: &[u8]) -> wgpu::Buffer {
         let size = (contents.len() as u64)
             .max(1)
@@ -488,6 +493,13 @@ impl GpuContext {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .recycle();
+    }
+
+    /// Submits, with no commands, the uniform writes of a frame whose encoding failed. On WebGL2 a
+    /// write waits for the next submit, so a frame that kept failing before its submit would pile them
+    /// up.
+    pub fn flush_uniform_writes(&self) {
+        self.queue.submit(std::iter::empty());
     }
 
     pub fn texture_format(&self) -> wgpu::TextureFormat {

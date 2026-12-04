@@ -159,22 +159,26 @@ impl MaskFeatherPipeline {
             feather,
         }: ApplyMaskFeatherOptions<'_>,
     ) -> Result<wgpu::Texture, gpu::GpuError> {
+        // A frame of its own: it submits its encoder before returning.
+        context.recycle_uniform_buffers();
         let mut encoder =
             context
                 .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("gpu-mask-distance-command-encoder"),
                 });
-        let output = self.apply_mask_feather_with_encoder(
-            context,
-            &mut encoder,
-            ApplyMaskFeatherOptions {
-                mask,
-                width,
-                height,
-                feather,
-            },
-        )?;
+        let output = self
+            .apply_mask_feather_with_encoder(
+                context,
+                &mut encoder,
+                ApplyMaskFeatherOptions {
+                    mask,
+                    width,
+                    height,
+                    feather,
+                },
+            )
+            .inspect_err(|_| context.flush_uniform_writes())?;
         context.queue().submit([encoder.finish()]);
         Ok(output)
     }

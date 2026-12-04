@@ -448,8 +448,12 @@ impl Compositor {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("compositor-picture-encoder"),
                 });
-        let over_black = self.composite(context, &mut encoder, frame, [0.0, 0.0, 0.0, 1.0])?;
-        let over_white = self.composite(context, &mut encoder, frame, [1.0, 1.0, 1.0, 1.0])?;
+        let over_black = self
+            .composite(context, &mut encoder, frame, [0.0, 0.0, 0.0, 1.0])
+            .inspect_err(|_| context.flush_uniform_writes())?;
+        let over_white = self
+            .composite(context, &mut encoder, frame, [1.0, 1.0, 1.0, 1.0])
+            .inspect_err(|_| context.flush_uniform_writes())?;
         // The picture of the previous frame is drawn over when it has the size: commands run in the
         // order they are submitted, so an earlier frame read it before.
         let kept = self
@@ -468,11 +472,9 @@ impl Compositor {
             .cloned();
         let target = match &kept {
             Some(texture) => texture.clone(),
-            None => context.create_render_texture(
-                frame.width,
-                frame.height,
-                "compositor-picture-texture",
-            )?,
+            None => context
+                .create_render_texture(frame.width, frame.height, "compositor-picture-texture")
+                .inspect_err(|_| context.flush_uniform_writes())?,
         };
         self.encode_matte(context, &mut encoder, &over_black, &over_white, &target);
         context.queue().submit([encoder.finish()]);
@@ -554,7 +556,9 @@ impl Compositor {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("compositor-frame-encoder"),
                 });
-        let scene = self.composite(context, &mut encoder, frame, frame.clear.color)?;
+        let scene = self
+            .composite(context, &mut encoder, frame, frame.clear.color)
+            .inspect_err(|_| context.flush_uniform_writes())?;
 
         context.queue().submit([encoder.finish()]);
         Ok(scene)
@@ -579,7 +583,9 @@ impl Compositor {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("compositor-frame-encoder"),
                 });
-        let scene = self.composite(context, &mut encoder, frame, frame.clear.color)?;
+        let scene = self
+            .composite(context, &mut encoder, frame, frame.clear.color)
+            .inspect_err(|_| context.flush_uniform_writes())?;
 
         context.encode_texture_blit_to_view(
             &mut encoder,
