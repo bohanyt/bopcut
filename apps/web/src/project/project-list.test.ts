@@ -121,18 +121,23 @@ test("a restore made while the list is read stays, and so do archives the read h
 	}
 });
 
-test("archived IDs that cannot be read keep the ones already known", async () => {
+test("archived IDs that cannot be read: an archive answered during the read counts, older ones do not", async () => {
+	await load(["c"]);
+	expect(archivedNames()).toEqual(["c"]);
 	let release = () => {};
 	const late = new Promise<void>((resolve) => { release = resolve; });
 	stub("loadProjectSummaries", []).mockImplementation(async () => { await late; return [meta("a", 1), meta("b", 1), meta("c", 1)]; });
 	stub("loadArchivedProjectIds", new Error("Storage failed (500)"));
 	const loading = projectList.load();
-	// Another tab archived "b" before; this tab's archive of "a" answers with both.
+	// Another tab archived "b" and restored "c"; this tab's archive of "a" answers with what is archived now.
 	stub("setProjectsArchived", ["a", "b"]);
 	expect(await projectList.setArchived({ ids: ["a"], archived: true })).toBe(true);
 	release();
 	await loading;
 	expect(archivedNames()).toEqual(["a", "b"]);
+	// A failed read with no archive during it hides nothing: "a" and "b" could have been restored elsewhere.
+	await projectList.load();
+	expect(archivedNames()).toEqual([]);
 });
 
 test("a thumbnail made while the list is read changes only the thumbnail of what it read", async () => {
@@ -161,7 +166,8 @@ test("archived IDs that do not come show every project, and the list does not wa
 	expect([projectList.isListed(), timers.map(({ ms }) => ms)]).toEqual([false, [10_000]]);
 	timers[0].run();
 	await loading;
-	expect([projectList.isListed(), projectList.getError(), projectList.getProjects().map(({ id }) => id)]).toEqual([true, null, ["a"]]);
+	const shown = projectList.getFilteredAndSorted({ searchQuery: "", sortOption: "name-asc" }).map(({ id }) => id);
+	expect([projectList.isListed(), projectList.getError(), shown]).toEqual([true, null, ["a"]]);
 });
 
 test("a read or an archive from before a reset changes nothing", async () => {

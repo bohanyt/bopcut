@@ -27,6 +27,8 @@ export class ProjectList {
 	 * applied again over what it read, which can be from before them.
 	 */
 	private changesDuringRead: (() => void)[] | null = null;
+	/** The archived IDs an archive or restore answered last while that read runs. */
+	private archivedAnsweredDuringRead: ReadonlySet<string> | null = null;
 	/** Bumped by `reset`: a read from before it changes nothing. */
 	private generation = 0;
 
@@ -45,11 +47,13 @@ export class ProjectList {
 		const generation = this.generation;
 		const changes: (() => void)[] = [];
 		this.changesDuringRead = changes;
+		this.archivedAnsweredDuringRead = null;
 		try {
 			const [projects, archived] = await Promise.all([
 				projectListStorage.loadProjectSummaries(),
-				// Without the list the archived IDs already known stay (the last answer, or none on the first
-				// read, so every project shows): nothing is hidden by mistake.
+				// Without the list, an archive answered during this read stands in for it, or none: every
+				// other project shows, so nothing is hidden by mistake. (Older known IDs could hide a project
+				// restored elsewhere.)
 				withDeadline(projectListStorage.loadArchivedProjectIds(), ARCHIVED_READ_MS).catch((error) => {
 					console.error("Failed to load archived projects:", error);
 					return null;
@@ -57,7 +61,7 @@ export class ProjectList {
 			]);
 			if (generation !== this.generation) return;
 			this.projects = projects;
-			if (archived) this.archivedIds = new Set(archived);
+			this.archivedIds = archived ? new Set(archived) : this.archivedAnsweredDuringRead ?? new Set();
 			this.error = null;
 			for (const change of changes) change();
 		} catch (error) {
@@ -66,7 +70,10 @@ export class ProjectList {
 			// Shown instead of the empty library: the projects are still on disk.
 			this.error = error instanceof Error ? error.message : String(error);
 		} finally {
-			if (this.changesDuringRead === changes) this.changesDuringRead = null;
+			if (this.changesDuringRead === changes) {
+				this.changesDuringRead = null;
+				this.archivedAnsweredDuringRead = null;
+			}
 		}
 		this.listed = true;
 		this.notify();
@@ -135,6 +142,7 @@ export class ProjectList {
 		try {
 			const archivedIds = new Set(await projectListStorage.setProjectsArchived({ ids, archived }));
 			if (generation !== this.generation) return true;
+			if (this.changesDuringRead) this.archivedAnsweredDuringRead = archivedIds;
 			this.change(
 				() => {
 					this.archivedIds = archivedIds;
@@ -212,6 +220,7 @@ export class ProjectList {
 		this.listed = false;
 		this.reading = null;
 		this.changesDuringRead = null;
+		this.archivedAnsweredDuringRead = null;
 		this.generation++;
 		this.notify();
 	}
