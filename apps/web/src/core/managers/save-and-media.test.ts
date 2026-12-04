@@ -1980,6 +1980,24 @@ describe("stored files gone or back while the project is open", () => {
 		expect(editor.media.getAssets().map(({ id }) => id)).toEqual(["new"]);
 	});
 
+	test("media imported in this session, or published from a draft, are looked for too (#1067)", async () => {
+		const editor = await load(project("p", new Date(0)));
+		stub({ saveMediaAsset: async () => {} });
+		const imported = await editor.media.addMediaAsset({ projectId: "p", asset: { name: "imported", type: "image", file: new File(["i"], "imported.png") } });
+		const staged = await editor.media.stageMediaAsset({ projectId: "p", asset: { name: "drafted", type: "image", file: new File(["d"], "drafted.png") } });
+		editor.media.publishStagedMediaAssets({ ids: [staged.id] });
+		const ids = [imported!.id, staged.id].sort();
+		expect(editor.media.getAssets().map(({ id }) => id).sort()).toEqual(ids);
+		// Both files removed from the project folder while the tab stays open.
+		stub({ storedMediaIds: async () => new Set<string>() });
+		expect((await editor.media.checkStoredMedia({ projectId: "p" })).map(({ id }) => id).sort()).toEqual(ids);
+		expect(editor.media.getAssets()).toEqual([]);
+		// Put back: read again.
+		stub({ storedMediaIds: async () => new Set(ids), loadMediaAsset: async ({ id }: { id: string }) => asset(id) });
+		expect(await editor.media.checkStoredMedia({ projectId: "p" })).toEqual([]);
+		expect(editor.media.getAssets().map(({ id }) => id).sort()).toEqual(ids);
+	});
+
 	test("looks run one at a time, and not at all when nothing was read from disk", async () => {
 		const editor = await load(project("p", new Date(0)));
 		let asked = 0;

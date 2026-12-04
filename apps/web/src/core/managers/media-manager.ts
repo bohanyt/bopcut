@@ -62,7 +62,10 @@ export class MediaManager {
 	/** Stored media of the loaded project that could not be read (see retryMissingMedia). */
 	private missing: MediaLoadFailure[] = [];
 	private retries = new Map<string, MediaRetry>();
-	/** Media read from the open project's stored files (at open or by a retry): the ones looked for on disk. */
+	/**
+	 * Media of the open project known to be in its stored files: read at open or by a retry, or saved there
+	 * by an import or a published draft import. The ones looked for on disk.
+	 */
 	private readFromDisk = new Set<string>();
 	private storedCheck: Promise<MediaLoadFailure[]> | null = null;
 	/**
@@ -371,6 +374,8 @@ export class MediaManager {
 		if (loaded) release();
 		else this.assets = [...this.assets, newAsset];
 		const published = loaded ?? newAsset;
+		// Stored now: a file removed from the project folder later is missing, as for media read at open.
+		this.readFromDisk.add(published.id);
 		if (ratchetFps) this.editor.project.ratchetFpsForImportedMedia({ importedAssets: [published] });
 		if (!loaded) this.notify();
 		return published;
@@ -390,6 +395,7 @@ export class MediaManager {
 			url: URL.createObjectURL(asset.file),
 			thumbnailUrl: asset.thumbnailUrl?.startsWith("blob:") ? undefined : asset.thumbnailUrl,
 		}];
+		this.readFromDisk.add(id);
 		if (this.missing.some(({ id }) => id === asset.id)) {
 			this.missing = this.missing.filter(({ id }) => id !== asset.id);
 			toast.dismiss(`missing-media-${projectId}`);
@@ -723,6 +729,7 @@ export class MediaManager {
 		if (assets.length === 0) return;
 		const incoming = new Set(assets.map((asset) => asset.id));
 		this.assets = [...this.assets.filter((asset) => !incoming.has(asset.id)), ...assets];
+		for (const id of incoming) this.readFromDisk.add(id);
 		this.notify();
 	}
 
