@@ -86,12 +86,12 @@ export const TransitionSpans = memo(function TransitionSpans({
 		handle.addEventListener("pointercancel", end);
 	};
 
-	const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>, span: TransitionSpan, side: Side) => {
-		const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-		if (!step) return;
+	// Like any slider, on either edge: ArrowRight makes the transition longer, ArrowLeft shorter.
+	const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>, span: TransitionSpan) => {
+		const grow = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+		if (!grow) return;
 		event.preventDefault();
 		event.stopPropagation();
-		const grow = side === "right" ? step : -step;
 		const from = span.duration / TICKS_PER_SECOND;
 		const seconds = snapped(from + grow * frameSeconds() * (centred(span) ? 2 : 1));
 		if (Math.abs(seconds - from) > frameSeconds() / 2) apply(span, seconds);
@@ -142,7 +142,7 @@ export const TransitionSpans = memo(function TransitionSpans({
 								onPointerLeave={() => setHovered((current) => (current === span.clipId ? null : current))}
 								onFocus={() => setHovered(span.clipId)}
 								onBlur={() => setHovered((current) => (current === span.clipId ? null : current))}
-								onKeyDown={(event) => onKeyDown(event, span, side)}
+								onKeyDown={(event) => onKeyDown(event, span)}
 							/>
 						))}
 					</div>
