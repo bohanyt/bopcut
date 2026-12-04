@@ -372,6 +372,31 @@ test("Enter on a project's menu button opens its menu", async () => {
 	expect(menu.getAttribute("aria-expanded")).toBe("true");
 });
 
+test("coming back to the page reads the project list again: a project another tab made shows (#1164)", async () => {
+	inbox = { bundle: null, draft: null };
+	await show("http://127.0.0.1:3000/");
+	expect(text()).toContain("Podcast 12");
+	expect(text()).not.toContain("Made elsewhere");
+	const reads = spy(projectListStorage, "loadProjectSummaries", async () => [{ ...project, id: "p2", name: "Made elsewhere" }, project]);
+	reads.mockClear();
+	// Right after the page opened: not read twice.
+	await act(async () => { dom.document.dispatchEvent(new dom.Event("visibilitychange")); });
+	expect(reads).not.toHaveBeenCalled();
+	const now = Date.now();
+	const clock = spy(Date, "now", () => now + 5_000);
+	await act(async () => { dom.document.dispatchEvent(new dom.Event("visibilitychange")); });
+	await settle();
+	expect(reads).toHaveBeenCalledTimes(1);
+	expect(text()).toContain("Made elsewhere");
+	// The window's focus right after the tab was shown does not read it again; a later one does.
+	await act(async () => { dom.dispatchEvent(new dom.Event("focus")); });
+	expect(reads).toHaveBeenCalledTimes(1);
+	clock.mockImplementation((() => now + 10_000) as never);
+	await act(async () => { dom.dispatchEvent(new dom.Event("focus")); });
+	await settle();
+	expect(reads).toHaveBeenCalledTimes(2);
+});
+
 test("the projects and their lengths show without making an editor", async () => {
 	inbox = { bundle: null, draft: null };
 	const made = spy(EditorCore, "getInstance", () => { throw new Error("The list made an editor"); });

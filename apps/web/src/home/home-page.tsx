@@ -56,6 +56,9 @@ function useInbox() {
 	return { inbox, failed, refresh };
 }
 
+/** Coming back to the page reads the project list again, but not twice in this long (a tab switch also focuses the window). */
+const REREAD_MS = 2000;
+
 /** The first page: the person's projects, and what an agent made for them. */
 export function HomePage() {
 	const { t } = useI18n();
@@ -73,10 +76,24 @@ export function HomePage() {
 				if (status && status.ready === false) setTab((current) => (current === "projects" ? "setup" : current));
 			}, () => {});
 	}, []);
-	// Both tabs show projects: the agent's drafts are named after theirs. Read once: the editor keeps
-	// the list current, also while the person is in a project.
+	// Both tabs show projects: the agent's drafts are named after theirs. The editor keeps the list current
+	// in this tab, also while the person is in a project; another tab, window, the agent or the CLI can
+	// make, rename or delete projects too, so the list is read again when the person comes back to this
+	// tab or window (#1164), at most once in a few seconds. Never on a timer.
 	useEffect(() => {
 		if (!projectList.isListed()) void projectList.load();
+		let readAt = Date.now();
+		const again = () => {
+			if (document.visibilityState !== "visible" || Date.now() - readAt < REREAD_MS) return;
+			readAt = Date.now();
+			void projectList.load();
+		};
+		document.addEventListener("visibilitychange", again);
+		window.addEventListener("focus", again);
+		return () => {
+			document.removeEventListener("visibilitychange", again);
+			window.removeEventListener("focus", again);
+		};
 	}, []);
 
 	const select = (value: string) => {
