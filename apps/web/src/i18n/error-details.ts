@@ -31,6 +31,7 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["No audio track found", "media.noAudioTrack"],
 	["No video track found in the file", "media.noVideoTrack"],
 	["The track has missing packet data", "media.incompleteTrack"],
+	["This sound cannot be decoded here. Convert it to WAV, MP3, M4A or FLAC.", "media.undecodableAudio"],
 	["No video frames could be decoded", "media.noDecodedFrames"],
 	["The file does not have a finite video duration", "media.invalidVideoDuration"],
 	["H.264 cannot be decoded in this browser. Open the editor in Chrome, Edge or Safari, or convert the file to VP9 WebM.", "media.codecUnsupportedH264"],
