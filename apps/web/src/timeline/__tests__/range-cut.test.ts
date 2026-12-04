@@ -69,6 +69,27 @@ describe("the cut draft op", () => {
 		const out = run([{ op: "cut", start: 3, end: 5 }], { wordsOf: (id: string) => (id === "m-S" ? [{ text: "mid", start: 2.9, end: 3.4 }] : undefined) });
 		expect(out.results[0].cutWarnings).toMatchObject([{ edge: "end", word: { text: "mid" } }]);
 	});
+
+	test("each cut warns only about the cuts it made, not one the clip already had (#1161)", () => {
+		// B plays its source from 1 s, inside "long": a cut the timeline had before any op.
+		const withTrim = scenes();
+		withTrim[0] = { ...withTrim[0], tracks: { ...withTrim[0].tracks, main: { ...withTrim[0].tracks.main, elements: [el("A", "video", 0, 2), el("B", "video", 2, 4, { trimStart: T(1) }), el("C", "video", 6, 2)] } } } as never;
+		const words = (id: string) => (id === "m-B" ? [{ text: "long", start: 0.8, end: 1.3 }, { text: "mid", start: 1.9, end: 2.2 }] : undefined);
+		const out = computeAgentDraft({ scenes: withTrim, rootSceneId: "main", ops: [{ op: "cut", start: 4.5, end: 5 }, { op: "cut", start: 3, end: 3.5 }] as never,
+			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
+		// The first cut (source 3.5–4) is between words; the second ends B at source 2.0, inside "mid".
+		expect(out.results[0].cutWarnings).toBeUndefined();
+		expect(out.results[1].cutWarnings).toEqual([{ elementId: "B", edge: "end", at: 2, word: { text: "mid", start: 1.9, end: 2.2 } }]);
+		// A set that only moves the clip does not repeat its start either.
+		const moved = computeAgentDraft({ scenes: withTrim, rootSceneId: "main", ops: [{ op: "set", match: { agentId: "B" }, params: { opacity: 0.5 } }] as never,
+			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
+		expect(moved.results[0]).toMatchObject({ ok: true });
+		expect(moved.results[0].cutWarnings).toBeUndefined();
+		// A set that moves the start into another word does warn.
+		const trimmed = computeAgentDraft({ scenes: withTrim, rootSceneId: "main", ops: [{ op: "set", match: { agentId: "B" }, trimStart: 2 }] as never,
+			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
+		expect(trimmed.results[0].cutWarnings).toMatchObject([{ edge: "start", at: 2, word: { text: "mid" } }]);
+	});
 });
 
 describe("one clip cut several times (#1160)", () => {

@@ -779,7 +779,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		if (results[i]) continue;
 		const result: any = { op: op?.op };
 		if (op && "match" in op && op.match !== undefined) result.match = op.match;
-		const saved = { list, touched: touched.length, finish: finish.length };
+		const saved = { list, touched: touched.length, finish: finish.length, words: new Map(draftWords) };
 		operation = { keep: (op?.onConflict ?? onConflict) === "keep" };
 		try {
 			run(op, result);
@@ -809,9 +809,26 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				if (!element || (element.type !== "video" && element.type !== "audio")) return [];
 				const fromAsset = op?.op === "add" || op?.op === "replace" ? mediaFor(op.element as AgentElement)?.words : undefined;
 				const words = (typeof element.mediaId === "string" ? draftWords.get(element.mediaId) : undefined) ?? fromAsset ?? wordsFor(element.mediaId);
-				return words ? cutWarnings(element, words).map((warning) => ({ elementId, ...warning })) : [];
+				return words ? cutWarnings(element, words).map((warning) => ({ elementId, ...warning, mediaId: element.mediaId })) : [];
 			});
-			if (warnings.length) result.cutWarnings = warnings;
+			// Only the edges this op made or moved (#1161): a cut inside a word the timeline already had (the
+			// same media, edge and moment, with the words as they were) is not this op's, such as the untouched
+			// start of a clip a cut only trimmed at its end, or a clip it only moved.
+			const had = new Set<string>();
+			const mediaIds = new Set(warnings.map(({ mediaId }) => mediaId));
+			if (warnings.length) {
+				for (const scene of saved.list) {
+					for (const track of orderedTracks(scene.tracks)) {
+						for (const element of track.elements as (TimelineElement & { mediaId?: unknown })[]) {
+							if ((element.type !== "video" && element.type !== "audio") || typeof element.mediaId !== "string" || !mediaIds.has(element.mediaId)) continue;
+							const words = saved.words.get(element.mediaId) ?? wordsOf?.(element.mediaId);
+							for (const warning of words ? cutWarnings(element, words) : []) had.add(`${element.mediaId}|${warning.edge}|${warning.at}`);
+						}
+					}
+				}
+			}
+			const fresh = warnings.filter(({ mediaId, edge, at }) => !had.has(`${mediaId}|${edge}|${at}`)).map(({ mediaId: _media, ...warning }) => warning);
+			if (fresh.length) result.cutWarnings = fresh;
 			const release = operation.release;
 			if (release?.fields.size) released.set(release.id, new Set([...(released.get(release.id) ?? []), ...release.fields]));
 		} catch (error) {
