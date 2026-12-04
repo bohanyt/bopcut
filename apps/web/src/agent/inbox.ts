@@ -123,9 +123,12 @@ async function recordBundleImport(workspace: string, rev: string, projectId: str
 
 /**
  * An agent imported a bundle file (import_bundle, the CLI's import): when it is bundle/bundle.json, that
- * version leaves the home page as after its button. A newer version written since stays offered.
+ * version leaves the home page as after its button. Only while the file still holds it: a newer version
+ * written since (and maybe imported from the home page meanwhile) stays as it is.
  */
 export async function recordInboxImport(workspace: string, { file, rev }: { file: string; rev: string }, projectId: string) {
 	const inbox = await fs.realpath(bundleFile(workspace)).catch(() => null);
-	if (inbox && path.relative(inbox, file) === "") await recordBundleImport(workspace, rev, projectId);
+	if (!inbox || path.relative(inbox, file) !== "") return;
+	const current = await readFile(inbox);
+	if (current && revOf(current.bytes) === rev) await recordBundleImport(workspace, rev, projectId);
 }

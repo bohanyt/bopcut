@@ -230,4 +230,14 @@ test("the CLI's import takes the bundle or its path and answers with the project
 	expect(projectId).toBe(pages[2].projectId);
 	expect(JSON.parse(await fs.readFile(path.join(root, "bundle-imported.json"), "utf8")))
 		.toMatchObject({ rev: createHash("sha256").update(inbox).digest("hex"), projectId });
+	// A newer version written while it imported stays offered: the record is left as it was.
+	const record = await fs.readFile(path.join(root, "bundle-imported.json"), "utf8");
+	const slow = browsers(async (page) => {
+		await fs.writeFile(path.join(root, "bundle", "bundle.json"), JSON.stringify(bundle("Newer")));
+		await page.finish();
+	});
+	const newer = (body: unknown) => importRequestResponse(new Request(`${origin}/api/agent/cli/import`, { method: "POST", body: JSON.stringify(body) }),
+		{ filesRoot: root, workspace: root, launch: slow.launch, profileRoot: root });
+	expect((await newer({ path: "bundle/bundle.json" })).status).toBe(200);
+	expect(await fs.readFile(path.join(root, "bundle-imported.json"), "utf8")).toBe(record);
 });
