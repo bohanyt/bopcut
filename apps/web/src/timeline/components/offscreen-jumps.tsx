@@ -1,18 +1,21 @@
 "use client";
 
-// "Show playhead" and "Show selection" over the tracks once the person scrolled them out of view. The
-// view is never moved for them: panning stays where it was put. Checked on scroll, seek, resize and
-// selection changes (one check per frame at most), never on a timer.
+// "Show playhead" and "Show selection" over the tracks once the person scrolled them out of view, and on
+// touch screens "Show clip end" / "Show clip start" when one selected clip is partly in view with a trim
+// edge out of reach (#1168). The view is never moved for them: panning stays where it was put. Checked
+// on scroll, seek, resize and selection changes (one check per frame at most), never on a timer.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { ElementRef, TimelineTrack } from "@/timeline";
 import { timelineTimeToPixels } from "@/timeline/pixel-utils";
-import { type ContentBox, type ContentView, boxInView, scrollToShow } from "@/timeline/offscreen";
+import { type ClipEdge, type ContentBox, type ContentView, boxInView, clipEdgeOutOfView, scrollToEdge, scrollToShow } from "@/timeline/offscreen";
 import { TIMELINE_CONTENT_TOP_PADDING_PX } from "./layout";
 import { TIMELINE_LAYERS } from "./layers";
 import { getCumulativeHeightBefore, getTrackHeight } from "./track-layout";
+
+const coarsePointer = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
 
 type Props = {
 	tracksScrollRef: React.RefObject<HTMLDivElement | null>;
@@ -26,7 +29,7 @@ export function OffscreenJumps({ tracksScrollRef, zoomLevel, tracks, getTrackExp
 	const { t } = useI18n();
 	const editor = useEditor();
 	const isPlaying = useEditor((e) => e.playback.getIsPlaying());
-	const [off, setOff] = useState({ playhead: false, selection: false });
+	const [off, setOff] = useState<{ playhead: boolean; selection: boolean; edge: ClipEdge | null }>({ playhead: false, selection: false, edge: null });
 
 	const viewOf = useCallback((): ContentView | null => {
 		const el = tracksScrollRef.current;
@@ -58,7 +61,9 @@ export function OffscreenJumps({ tracksScrollRef, zoomLevel, tracks, getTrackExp
 		const playhead = !isPlaying && !boxInView({ left: x, right: x, top: 0, bottom: 0 }, view, { horizontalOnly: true });
 		const boxes = selectionBoxes();
 		const selection = boxes.length > 0 && !boxes.some((box) => boxInView(box, view));
-		setOff((current) => (current.playhead === playhead && current.selection === selection ? current : { playhead, selection }));
+		// A finger trims at the clip's edges: one it cannot see, it does not know to pan to.
+		const edge = boxes.length === 1 && coarsePointer() ? clipEdgeOutOfView(boxes[0], view) : null;
+		setOff((current) => (current.playhead === playhead && current.selection === selection && current.edge === edge ? current : { playhead, selection, edge }));
 	}, [viewOf, playheadX, selectionBoxes, isPlaying]);
 
 	const frame = useRef(0);
@@ -88,17 +93,19 @@ export function OffscreenJumps({ tracksScrollRef, zoomLevel, tracks, getTrackExp
 		const view = viewOf();
 		const box = selectionBoxes()[0];
 		if (!el || !view || !box) return;
-		const { left, top } = scrollToShow(box, view, { width: el.scrollWidth, height: el.scrollHeight });
+		const content = { width: el.scrollWidth, height: el.scrollHeight };
+		const edge = off.selection ? null : clipEdgeOutOfView(box, view);
+		const { left, top } = edge ? scrollToEdge(box, edge, view, content) : scrollToShow(box, view, content);
 		el.scrollLeft = left;
 		el.scrollTop = top;
 	};
 
-	if (!off.playhead && !off.selection) return null;
+	if (!off.playhead && !off.selection && !off.edge) return null;
 	return (
 		<div className="pointer-events-none absolute right-4 bottom-5 flex gap-1.5" style={{ zIndex: TIMELINE_LAYERS.snapIndicator + 1 }}>
-			{off.selection && (
-				<Button type="button" size="sm" variant="secondary" data-offscreen="selection" className="pointer-events-auto h-7 rounded-full px-3 text-xs shadow-md" onClick={showSelection}>
-					{t("timeline.showSelection")}
+			{(off.selection || off.edge) && (
+				<Button type="button" size="sm" variant="secondary" data-offscreen={off.selection ? "selection" : `clip-${off.edge}`} className="pointer-events-auto h-7 rounded-full px-3 text-xs shadow-md" onClick={showSelection}>
+					{t(off.selection || off.edge === "whole" ? "timeline.showSelection" : off.edge === "start" ? "timeline.showClipStart" : "timeline.showClipEnd")}
 				</Button>
 			)}
 			{off.playhead && (

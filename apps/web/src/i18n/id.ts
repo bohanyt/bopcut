@@ -1038,6 +1038,8 @@ export const id = {
 	"timeline.splitLeftClose": "Potong kiri dan rapatkan celah",
 	"timeline.showPlayhead": "Tampilkan playhead",
 	"timeline.showSelection": "Tampilkan pilihan",
+	"timeline.showClipEnd": "Tampilkan akhir klip",
+	"timeline.showClipStart": "Tampilkan awal klip",
 	"timeline.splitRight": "Bagi dan hapus bagian kanan",
 	"timeline.switchScenes": "Beralih antar-scene dalam proyek",
 	"timeline.unmute": "Aktifkan suara",
