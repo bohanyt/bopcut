@@ -105,6 +105,8 @@ export const en = {
 	"export.loudness14": "-14 LUFS (YouTube, TikTok, Instagram)",
 	"export.loudness16": "-16 LUFS (podcasts, Apple Music)",
 	"export.loudnessDone": "Audio brought to {target} LUFS: {before} → {after} LUFS",
+	"export.renderPresetName": "From render: {project}",
+	"export.renderPresetsSaved": "Saved {count} text style(s) from this video as presets",
 	"export.summary": "{size} · {fps} fps · {format} · {quality} · {audio}",
 	"export.summaryAudio": "audio",
 	"export.summaryNoAudio": "no audio",
