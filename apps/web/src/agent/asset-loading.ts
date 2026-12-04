@@ -109,6 +109,7 @@ function sameWords(a: SourceWord[] | undefined, b: SourceWord[]): boolean {
 
 const loadedMedia = (asset: AgentAsset, media: MediaAsset, read: Awaited<ReturnType<typeof readAgentAsset>>): LoadedMedia => ({
 	id: media.id, type: asset.type === "model" ? "model" : media.type, width: media.width, height: media.height, duration: media.duration,
+	...(media.hasAudio !== undefined ? { hasAudio: media.hasAudio } : {}),
 	...(media.words ? { words: media.words } : {}),
 	...(read.retrieved ? { retrieved: read.retrieved } : {}),
 	...(read.sfx ? { sfx: read.sfx } : {}),
@@ -153,5 +154,8 @@ export async function loadAgentAsset({ session, asset, stagedIds }: {
 export function existingAgentMedia(e: AgentElement): LoadedMedia {
 	const asset = EditorCore.getInstance().media.getAssets().find((m) => m.id === e.mediaId);
 	if (!asset) throw new Error(`Media not in project: ${e.mediaId}`);
-	return { id: asset.id, type: e.model3d ? "model" : asset.type, width: asset.width, height: asset.height, duration: asset.duration, ...(asset.words ? { words: asset.words } : {}) };
+	return {
+		id: asset.id, type: e.model3d ? "model" : asset.type, width: asset.width, height: asset.height, duration: asset.duration,
+		...(asset.hasAudio !== undefined ? { hasAudio: asset.hasAudio } : {}), ...(asset.words ? { words: asset.words } : {}),
+	};
 }

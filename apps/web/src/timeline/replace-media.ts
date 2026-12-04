@@ -8,15 +8,16 @@ import { isLockedElement } from "./lock";
 import type { ImageElement, SceneTracks, TScene, TimelineElement, TimelineTrack, UploadAudioElement, VideoElement } from "./types";
 
 export type MediaClip = VideoElement | ImageElement | UploadAudioElement;
-/** The new file: its id, kind (`model` for a 3D model, shown by image clips) and length in seconds. */
-export type ReplacementMedia = { id: string; type: "video" | "image" | "audio" | "model"; duration?: number };
+/** The new file: its id, kind (`model` for a 3D model, shown by image clips), length in seconds and, for a video, whether it has sound the editor can read. */
+export type ReplacementMedia = { id: string; type: "video" | "image" | "audio" | "model"; duration?: number; hasAudio?: boolean };
 
 /** How the clip had to change to fit the new file. */
 export type ReplaceFit = "kept" | "moved-trim" | "shortened";
 
 /** Why a clip cannot show this media, or null when it can: video clips need a video, audio clips sound (audio or video), image clips a picture or model. */
-export function replaceMediaMismatch(element: MediaClip, media: Pick<ReplacementMedia, "type">): string | null {
+export function replaceMediaMismatch(element: MediaClip, media: Pick<ReplacementMedia, "type" | "hasAudio">): string | null {
 	if (element.type === "video") return media.type === "video" ? null : `a video clip needs a video file, not ${media.type === "model" ? "a 3D model" : `an ${media.type}`}`;
+	if (element.type === "audio" && media.type === "video" && media.hasAudio === false) return "an audio clip needs sound, and this video has none the editor can read";
 	if (element.type === "audio") return media.type === "audio" || media.type === "video" ? null : `an audio clip needs an audio or video file, not ${media.type === "model" ? "a 3D model" : `an ${media.type}`}`;
 	return media.type === "image" || media.type === "model" ? null : `an image clip needs an image or 3D model file, not a${media.type === "audio" ? "n" : ""} ${media.type}`;
 }
