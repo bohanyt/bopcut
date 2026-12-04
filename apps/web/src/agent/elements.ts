@@ -3,6 +3,7 @@ import { agentKeyframeValue } from "./keyframe-value";
 import { checkPresetParams } from "@/animation/presets";
 import { animateAgentElement } from "./animate";
 import { buildElementFromMedia, buildEffectElement, buildGraphicElement, buildTextElement } from "@/timeline/element-utils";
+import { fitNewTextToCanvas } from "@/text/fit-new-text";
 import { mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
 import { getGraphicDefinition } from "@/graphics";
 import type { ParamValues } from "@/params";
@@ -242,6 +243,11 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	if (e.text !== undefined) {
 		const el: any = { ...buildTextElement({ raw: { name: e.name, params: { content: e.text } }, startTime: secs(e.start) }), id: generateUUID(), agentId: e.agent_id, groupId: e.group, duration: secs(e.duration) };
 		Object.assign(el.params, e.params ?? {});
+		// A text sized by the agent keeps its size; one left at the default starts inside the frame.
+		const sizing = (path: string) => path === "fontSize" || path === "scale" || path.startsWith("transform.scale");
+		if (!Object.keys(e.params ?? {}).some(sizing) && !(e.keyframes ?? []).some((k) => sizing(k.path))) {
+			el.params = fitNewTextToCanvas({ element: el, canvas }).params;
+		}
 		for (const k of e.keyframes ?? []) {
 			const paths = k.path === "scale" ? ["transform.scaleX", "transform.scaleY"] : [k.path];
 			for (const propertyPath of paths) keyframes.push({ trackId, elementId: el.id, propertyPath, time: k.time, interpolation: k.interpolation, easing: k.easing, value: agentKeyframeValue({ params: el.params, propertyPath, keyframe: k }) });
