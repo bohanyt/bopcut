@@ -79,6 +79,8 @@ export function diffEdits(before: EditSnapshot | null, after: EditSnapshot, t = 
 		for (const key of new Set([...Object.keys(prev.params), ...Object.keys(item.params)])) add(item, "set", key, prev.params[key], item.params[key]);
 		add(item, "set", "caption", prev.caption, item.caption);
 		for (const key of new Set([...Object.keys(prev.animations), ...Object.keys(item.animations)])) add(item, "set", `keyframes.${key}`, prev.animations[key], item.animations[key]);
+		// A rename; a split naming the part it keeps "(left)" is the split, not a rename.
+		if (item.name !== `${prev.name} (left)`) add(item, "set", "name", prev.name, item.name);
 	}
 	return lines;
 }

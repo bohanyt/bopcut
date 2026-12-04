@@ -11,7 +11,7 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import { orderedTracks } from "./scene-graph";
 
 /** The comparable state of one element: timing in seconds, each param and the keyframes as JSON. */
-export type ElementFields = { start: number; duration: number; trimStart: number; params: Record<string, string>; animations: string; caption: string; retime?: string; masks?: string; unmanaged?: string; whole: string };
+export type ElementFields = { start: number; duration: number; trimStart: number; params: Record<string, string>; animations: string; caption: string; retime?: string; masks?: string; name?: string; unmanaged?: string; whole: string };
 
 /**
  * One element in a snapshot: its fields, the scene and track it is on and that track's own settings (name,
@@ -97,6 +97,7 @@ export function fieldsOf(element: TimelineElement): ElementFields {
 		caption: caption.digest,
 		retime: stableJson("retime" in element ? element.retime : undefined),
 		masks: stableJson("masks" in element ? element.masks ?? null : null),
+		name: element.name,
 		unmanaged: (() => {
 			const { startTime, duration, trimStart, trimEnd, retime, ...unmanaged } = rest as typeof rest & { retime?: unknown };
 			const untouchedChannels = Object.fromEntries(
@@ -226,7 +227,7 @@ export class StaleError extends Error {
  * Fields a set op touches: timing it sets, each param key, and keyframes. A caption update rewrites the
  * text, its words and timings and its style, so it counts as touching the whole element.
  */
-export function touchedFields(op: { start?: unknown; duration?: unknown; trimStart?: unknown; params?: Record<string, unknown>; keyframes?: unknown; keyframesMode?: unknown; caption?: unknown; cut?: unknown; startAtWord?: unknown; endAfterWord?: unknown; speed?: unknown; maintainPitch?: unknown; masks?: unknown }): string[] {
+export function touchedFields(op: { start?: unknown; duration?: unknown; trimStart?: unknown; params?: Record<string, unknown>; keyframes?: unknown; keyframesMode?: unknown; caption?: unknown; cut?: unknown; startAtWord?: unknown; endAfterWord?: unknown; speed?: unknown; maintainPitch?: unknown; masks?: unknown; name?: unknown }): string[] {
 	const fields: string[] = [];
 	// Snapping cuts to words, or cutting at named words, can move the start and change the length.
 	if (op.cut !== undefined || op.startAtWord !== undefined || op.endAfterWord !== undefined) fields.push("trimStart", "duration");
@@ -238,13 +239,14 @@ export function touchedFields(op: { start?: unknown; duration?: unknown; trimSta
 	if (op.keyframes !== undefined || op.keyframesMode !== undefined) fields.push("keyframes");
 	if (op.speed !== undefined || op.maintainPitch !== undefined) fields.push("retime");
 	if (op.masks !== undefined) fields.push("masks");
+	if (op.name !== undefined) fields.push("name");
 	return fields;
 }
 
 function differs(field: string, then: ElementRecord, now: ElementRecord): boolean {
 	if (field === "keyframes") return then.fields.animations !== now.fields.animations;
 	if (field === "caption") return then.fields.caption !== now.fields.caption;
-	if (field === "retime" || field === "masks" || field === "unmanaged") return then.fields[field] !== now.fields[field];
+	if (field === "retime" || field === "masks" || field === "name" || field === "unmanaged") return then.fields[field] !== now.fields[field];
 	// Grouped or ungrouped since the snapshot: the same start is another time on the timeline.
 	const moved = then.sceneId !== now.sceneId;
 	if (field === "start") return moved || then.fields.start !== now.fields.start;
@@ -262,6 +264,7 @@ function currentValues(fields: string[], element: TimelineElement, record: Eleme
 		if (field === "keyframes") out.keyframes = (element as { animations?: unknown }).animations ?? null;
 		else if (field === "caption") out.caption = (element as { caption?: unknown }).caption ?? null;
 		else if (field === "retime" || field === "masks") out[field] = (element as { retime?: unknown; masks?: unknown })[field] ?? null;
+		else if (field === "name") out.name = element.name;
 		else if (field === "element" || field === "unmanaged") out.element = element;
 		else if (field === "track" || field === "trackSettings") out.trackId = record.trackId; // or its settings (mute, hidden, name) changed
 		else if (field === "content") out.content = "changed";

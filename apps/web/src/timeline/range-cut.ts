@@ -21,12 +21,17 @@ export type RangeCut = {
  * Cuts [start, end) out of the tracks. A clip across a boundary is split there (the same split as the
  * editor's), a part inside the range is dropped, and everything after `end` moves `end - start`
  * earlier. A clip that starts inside the range and goes on keeps its id; a clip across the whole range
- * keeps its id on the part before and gives `newId()` to the part after. With `trackIds`, only those
- * tracks are cut; the others stay as they are.
+ * keeps its id on the part before and gives `newId()` to the part after, with an agentId of its own
+ * (`<agentId>~after`, numbered when that one is taken here or in `takenAgentIds`). The parts keep the
+ * clip's name: they show the same source. With `trackIds`, only those tracks are cut; the others stay as
+ * they are.
  */
-export function cutRange({ tracks, start, end, newId, trackIds }: {
+export function cutRange({ tracks, start, end, newId, trackIds, takenAgentIds }: {
 	tracks: SceneTracks; start: MediaTime; end: MediaTime; newId: () => string; trackIds?: ReadonlySet<string>;
+	/** AgentIds in use elsewhere (inside compound clips), besides those on `tracks`. */
+	takenAgentIds?: Iterable<string>;
 }): RangeCut {
+	const taken = agentIdsOf([tracks], new Set(takenAgentIds));
 	const length = (end - start) as MediaTime;
 	const removed: TimelineElement[] = [];
 	const trimmed: TimelineElement[] = [];
@@ -53,7 +58,7 @@ export function cutRange({ tracks, start, end, newId, trackIds }: {
 			if (element.startTime < start) {
 				const split = splitElementAt({ element, splitTime: start, rightId: newId() });
 				if (split) {
-					parts.push(split.left);
+					parts.push({ ...split.left, name: element.name });
 					rest = split.right;
 				}
 			}
@@ -63,8 +68,8 @@ export function cutRange({ tracks, start, end, newId, trackIds }: {
 					// The part after the range: the original's id when the clip started inside the range. When
 					// the part before kept the original, this one gets its own agentId, so later ops can tell them apart.
 					const tailId = rest === element ? element.id : rest.id;
-					const tail = { ...split.right, id: tailId, startTime: start };
-					parts.push(rest !== element && element.agentId ? { ...tail, agentId: `${element.agentId}~after` } : tail);
+					const tail = { ...split.right, id: tailId, startTime: start, name: element.name };
+					parts.push(rest !== element && element.agentId ? { ...tail, agentId: freeAgentId(`${element.agentId}~after`, taken) } : tail);
 				}
 			}
 			kept.push(...parts);
@@ -80,6 +85,27 @@ export function cutRange({ tracks, start, end, newId, trackIds }: {
 		kept,
 		shifted,
 	};
+}
+
+/** The agentIds of every clip on these tracks, added to `into`. */
+export function agentIdsOf(scenes: Iterable<SceneTracks>, into = new Set<string>()): Set<string> {
+	for (const tracks of scenes) {
+		for (const track of [tracks.main, ...tracks.overlay, ...tracks.audio]) {
+			for (const element of track.elements) if (element.agentId) into.add(element.agentId);
+		}
+	}
+	return into;
+}
+
+/**
+ * `wanted`, or the first of `wanted2`, `wanted3`, … not in `taken`; noted as taken, so the parts of one
+ * clip cut several times can each be addressed (#1160).
+ */
+export function freeAgentId(wanted: string, taken: Set<string>): string {
+	let id = wanted;
+	for (let n = 2; taken.has(id); n++) id = `${wanted}${n}`;
+	taken.add(id);
+	return id;
 }
 
 /**

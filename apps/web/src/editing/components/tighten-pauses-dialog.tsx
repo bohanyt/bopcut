@@ -17,6 +17,7 @@ import { frameRateToFloat } from "@/fps/utils";
 import { useI18n } from "@/i18n/provider";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { waveformCache } from "@/services/waveform-cache/service";
+import { agentIdsOf } from "@/timeline/range-cut";
 import type { ElementRef } from "@/timeline/types";
 import { generateUUID } from "@/utils/id";
 import {
@@ -71,7 +72,7 @@ async function readTakes(editor: EditorCore, takes: ElementRef[]): Promise<Pause
 export function applyPausePlan(editor: EditorCore, plan: PausePlan): boolean {
 	if (!plan.cuts.length) return false;
 	const before = editor.scenes.getActiveScene().tracks;
-	const after = applyTightenPauses(before, plan, generateUUID);
+	const after = applyTightenPauses(before, plan, generateUUID, agentIdsOf(editor.scenes.getScenes().map((scene) => scene.tracks)));
 	editor.command.execute({ command: new TracksSnapshotCommand({ before, after, ripples: false }) });
 	return true;
 }
