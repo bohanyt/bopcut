@@ -1036,6 +1036,8 @@ export const en = {
 	"timeline.splitLeftClose": "Trim left and close the gap",
 	"timeline.showPlayhead": "Show playhead",
 	"timeline.showSelection": "Show selection",
+	"timeline.showClipEnd": "Show clip end",
+	"timeline.showClipStart": "Show clip start",
 	"timeline.splitRight": "Split right",
 	"timeline.switchScenes": "Switch between scenes in your project",
 	"timeline.unmute": "Unmute",
