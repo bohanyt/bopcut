@@ -51,12 +51,22 @@ export function FromUrlDialog({
 	// request goes away) and the person keeps editing.
 	const running = useRef<AbortController | null>(null);
 	useEffect(() => () => running.current?.abort(), []);
+	/** Ends `controller`'s fetch here (it may still be running, aborted): the form takes a new one. */
+	const release = (controller: AbortController | null) => {
+		if (!controller || running.current !== controller) return;
+		running.current = null;
+		setBusy(false);
+	};
 	const close = () => {
-		running.current?.abort();
+		const controller = running.current;
+		controller?.abort();
+		release(controller);
 		onOpenChange(false);
 	};
 
 	const submit = async () => {
+		// One fetch at a time, also for two submits before `busy` shows.
+		if (running.current) return;
 		const request = normalizeSectionRequest({ url: url.trim(), start: start.trim(), end: end.trim(), audioOnly }, Number.POSITIVE_INFINITY);
 		if (!request.ok) {
 			setError(request.error);
@@ -81,22 +91,22 @@ export function FromUrlDialog({
 			const file = await fetch(`/api/agent/file?p=${encodeURIComponent(body.path)}`, { signal });
 			if (!file.ok) throw new Error("the fetched file could not be read");
 			const blob = await file.blob();
-			// Cancelled once the file arrived: nothing is added. An import already started finishes.
+			// Cancelled once the file arrived: nothing is added.
 			if (signal.aborted) return;
-			const ext = body.path.split(".").pop() ?? "mp4";
-			await onFiles([new File([blob], `${body.name}.${ext}`, { type: blob.type })], session);
-			if (signal.aborted) return;
+			// The file is here: the Assets panel imports it with its own progress and errors, so the dialog
+			// closes now (a Cancel later could not stop that import).
+			release(controller);
 			onOpenChange(false);
 			setUrl("");
 			setStart("");
 			setEnd("");
+			const ext = body.path.split(".").pop() ?? "mp4";
+			Promise.resolve(onFiles([new File([blob], `${body.name}.${ext}`, { type: blob.type })], session))
+				.catch((importError) => console.error("Adding the fetched section failed:", importError));
 		} catch (e) {
 			if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
 		} finally {
-			if (running.current === controller) {
-				running.current = null;
-				setBusy(false);
-			}
+			release(controller);
 		}
 	};
 
