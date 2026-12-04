@@ -3,6 +3,7 @@
 import type { Bookmark, SceneTracks, TimelineElement } from "@/timeline";
 import type { MediaTime } from "@/wasm";
 import { splitElementAt } from "@/timeline/split";
+import { showsSameContent, transitionPartsOf, transitionPartType } from "@/timeline/transition-link";
 
 export type RangeCut = {
 	tracks: SceneTracks;
@@ -31,9 +32,11 @@ export function cutRange({ tracks, start, end, newId, trackIds }: {
 	const trimmed: TimelineElement[] = [];
 	const kept: TimelineElement[] = [];
 	const shifted: TimelineElement[] = [];
+	const held = heldTransitionParts({ tracks, start, end, trackIds });
 	const cutTrack = <T extends { id: string; elements: TimelineElement[] }>(track: T): T => {
 		if (trackIds && !trackIds.has(track.id)) return track;
 		const elements = track.elements.flatMap((element): TimelineElement[] => {
+			if (held.has(element.id)) return [element];
 			const elementEnd = element.startTime + element.duration;
 			if (elementEnd <= start) return [element];
 			if (element.startTime >= end) {
@@ -69,13 +72,67 @@ export function cutRange({ tracks, start, end, newId, trackIds }: {
 		});
 		return { ...track, elements };
 	};
+	const cut = { ...tracks, overlay: tracks.overlay.map(cutTrack), main: cutTrack(tracks.main), audio: tracks.audio.map(cutTrack) };
 	return {
-		tracks: { ...tracks, overlay: tracks.overlay.map(cutTrack), main: cutTrack(tracks.main), audio: tracks.audio.map(cutTrack) },
+		tracks: held.size ? continueHeldParts({ tracks: cut, held, start, removed }) : cut,
 		removed,
 		trimmed,
 		kept,
 		shifted,
 	};
+}
+
+/**
+ * The transition parts into clips that start inside [start, end) and go on past it, with their clip's
+ * track. Such a clip stays, moved to `start`, so its parts are not cut with the range: they follow it
+ * there (followTransitionSources).
+ */
+function heldTransitionParts({ tracks, start, end, trackIds }: {
+	tracks: SceneTracks; start: MediaTime; end: MediaTime; trackIds?: ReadonlySet<string>;
+}): Map<string, string> {
+	const held = new Map<string, string>();
+	for (const track of [tracks.main, ...tracks.overlay]) {
+		if (trackIds && !trackIds.has(track.id)) continue;
+		for (const clip of track.elements) {
+			if (clip.startTime < start || clip.startTime >= end || clip.startTime + clip.duration <= end) continue;
+			for (const { element: part } of transitionPartsOf({ tracks, elementId: clip.id })) {
+				if (part.startTime < end && part.startTime + part.duration > start) held.set(part.id, track.id);
+			}
+		}
+	}
+	return held;
+}
+
+/**
+ * A held crossfade or slide continues the clip before the cut: it now carries on from where that clip
+ * ends at `start`. When no piece of it ends there (the range took it away), the part goes too.
+ */
+function continueHeldParts({ tracks, held, start, removed }: {
+	tracks: SceneTracks; held: Map<string, string>; start: MediaTime; removed: TimelineElement[];
+}): SceneTracks {
+	const lanes = [tracks.main, ...tracks.overlay];
+	const follow = <T extends { elements: TimelineElement[] }>(track: T): T => {
+		if (!track.elements.some(({ id }) => held.has(id))) return track;
+		const elements = track.elements.flatMap((part): TimelineElement[] => {
+			const type = held.has(part.id) ? transitionPartType(part) : undefined;
+			if (type !== "crossfade" && type !== "slide-left") return [part];
+			const lane = lanes.find(({ id }) => id === held.get(part.id));
+			const before = lane?.elements
+				.filter((element) => element.id !== part.id && Math.abs(element.startTime + element.duration - start) <= 1 && showsSameContent(element, part))
+				.at(-1);
+			if (!before) {
+				removed.push(part);
+				return [];
+			}
+			const rate = ("retime" in before && before.retime?.rate) || 1;
+			const from = Math.round(before.trimStart + before.duration * rate);
+			const back = part.trimStart - from;
+			if (back === 0) return [part];
+			return [{ ...part, trimStart: from as MediaTime, trimEnd: Math.max(0, part.trimEnd + back) as MediaTime }];
+		});
+		return { ...track, elements };
+	};
+	return { ...tracks, main: follow(tracks.main), overlay: tracks.overlay.map(follow) };
 }
 
 /**

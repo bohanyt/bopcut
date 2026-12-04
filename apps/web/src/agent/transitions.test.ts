@@ -241,4 +241,24 @@ describe("transitions: review fixes", () => {
 		expect(out.results[0]).toMatchObject({ ok: true });
 		expect((out.scenes[0].tracks.overlay.at(-1)!.elements[0] as { mediaId?: string }).mediaId).toBe("m-V");
 	});
+
+	test("a cut into the clip after a transition keeps the transition, at the clip's new start (#1131)", () => {
+		const parts = (scenes: TScene[]) => scenes[0].tracks.overlay.flatMap((track): TimelineElement[] => track.elements)
+			.map((e: TimelineElement) => [e.agentId, s(e.startTime), s(e.duration), s(e.trimStart)]);
+		// Added and cut in one draft: A 0–4 s, B 4–6 s, a flash into B, then 3–5 s cut out.
+		const one = run(scenesWith([video("A", 0, 4), video("B", 4, 2, { trimStart: T(4), trimEnd: T(4) })]), [
+			{ op: "transition", match: { agentId: "B" }, type: "flash", duration: 0.5 },
+			{ op: "cut", start: 3, end: 5 },
+		]);
+		expect(one.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, true]);
+		expect(one.scenes[0].tracks.main.elements.map((e) => [e.id, s(e.startTime), s(e.duration)])).toEqual([["A", 0, 3], ["B", 3, 1]]);
+		expect(parts(one.scenes)).toEqual([["B~flash", 2.733, 0.5, 0]]);
+		// A crossfade made in an earlier draft: it now continues A from its new end (source 3 s).
+		const faded = run(scenesWith([video("A", 0, 4), video("B", 4, 2, { trimStart: T(4), trimEnd: T(4) })]), [
+			{ op: "transition", match: { agentId: "B" }, type: "crossfade", duration: 0.5 },
+		]);
+		const cut = run(faded.scenes, [{ op: "cut", start: 3, end: 5 }]);
+		expect(cut.results[0]).toMatchObject({ ok: true });
+		expect(parts(cut.scenes)).toEqual([["B~crossfade", 3, 0.5, 3]]);
+	});
 });

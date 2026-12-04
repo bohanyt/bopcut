@@ -51,6 +51,25 @@ test("a transition goes with the clip it leads into when the range cuts that cli
 	expect(transitions(cutMarkedRange({ scene: withFlash(), inTime: T(3), outTime: T(5), fps, newId }))).toEqual([["F", 1.9, 0.2]]);
 	// A range before B moves B and its flash up together, once.
 	expect(transitions(cutMarkedRange({ scene: withFlash(), inTime: T(0.5), outTime: T(1.5), fps, newId }))).toEqual([["F", 0.9, 0.2]]);
+	// A range across the cut into B (#1131): B stays, cut to start at the range, and its flash goes along.
+	expect(transitions(cutMarkedRange({ scene: withFlash(), inTime: T(1), outTime: T(3), fps, newId }))).toEqual([["F", 0.9, 0.2]]);
+});
+
+test("a crossfade into a clip the range cuts into carries on from where the clip before now ends", () => {
+	const withCrossfade = () => {
+		const base = scene();
+		// A (0–2 s, source 0–2 s) goes on under B for half a second: its source 2–2.5 s, fading out.
+		const tail = el("X", "video", 2, 0.5, { transitionOf: "B", agentId: "B~crossfade", mediaId: "m-A", trimStart: T(2), trimEnd: T(7.5) });
+		return { ...base, tracks: { ...base.tracks, overlay: [...base.tracks.overlay, { id: "t-fx", name: "Transitions", type: "video", hidden: false, elements: [tail] }] } } as TScene;
+	};
+	const tail = (result: ReturnType<typeof cutMarkedRange>) => {
+		if ("error" in result) throw new Error(result.error);
+		return result.scene.tracks.overlay[1].elements.map((e) => [e.id, s(e.startTime), s(e.duration), s(e.trimStart), s(e.trimEnd)]);
+	};
+	// A now ends at 1 s (its source 1 s): the crossfade starts there with B and shows A's source from 1 s.
+	expect(tail(cutMarkedRange({ scene: withCrossfade(), inTime: T(1), outTime: T(3), fps, newId }))).toEqual([["X", 1, 0.5, 1, 8.5]]);
+	// A is cut away whole: nothing of it is left to fade out, so the crossfade goes.
+	expect(tail(cutMarkedRange({ scene: withCrossfade(), inTime: T(0), outTime: T(3), fps, newId }))).toEqual([]);
 });
 
 test("marks land on whole frames inward, and Out before In is the same range", () => {
