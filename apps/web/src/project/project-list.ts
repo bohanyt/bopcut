@@ -5,14 +5,14 @@ import { localizeErrorDetail } from "@/i18n/error-details";
 import type { ProjectMode, TProjectMetadata, TProjectSortKey, TProjectSortOption } from "@/project/types";
 import { projectListStorage } from "@/services/storage/project-summaries";
 
+/** How long the list waits for the archived IDs before it shows every project (as when they fail). */
+const ARCHIVED_READ_MS = 10_000;
+
 /**
  * The saved projects as the project list shows them. The home page reads and archives them without
  * loading the editor; the editor's ProjectManager keeps the list current (a project created, renamed,
  * duplicated or deleted, a new thumbnail), so it is right when the person comes back to it.
  */
-/** How often a read is made when the list keeps changing while it is read; the last one is kept. */
-const READ_ATTEMPTS = 3;
-
 export class ProjectList {
 	private projects: TProjectMetadata[] = [];
 	/** Projects hidden from the list. Kept apart from their metadata, which their saves write. */
@@ -22,8 +22,11 @@ export class ProjectList {
 	private listeners = new Set<() => void>();
 	/** The read running now: a second load waits for it instead of reading again. */
 	private reading: Promise<void> | null = null;
-	/** Counts the changes made here (a save, a rename, an archive), so a read can tell it is older. */
-	private changes = 0;
+	/**
+	 * The changes made here while that read runs (a closed project's last save, an archive). They are
+	 * applied again over what it read, which can be from before them.
+	 */
+	private changesDuringRead: (() => void)[] | null = null;
 	/** Bumped by `reset`: a read from before it changes nothing. */
 	private generation = 0;
 
@@ -40,31 +43,29 @@ export class ProjectList {
 
 	private async read(): Promise<void> {
 		const generation = this.generation;
+		const changes: (() => void)[] = [];
+		this.changesDuringRead = changes;
 		try {
-			for (let attempt = 1; ; attempt++) {
-				const changes = this.changes;
-				const [projects, archived] = await Promise.all([
-					projectListStorage.loadProjectSummaries(),
-					// Without the list every project shows: nothing is hidden by mistake.
-					projectListStorage.loadArchivedProjectIds().catch((error) => {
-						console.error("Failed to load archived projects:", error);
-						return [];
-					}),
-				]);
-				if (generation !== this.generation) return;
-				// Changed here while it was read (a closed project's last save, an archive): read again, so
-				// the older copy does not replace the change. A few times only: saves can go on.
-				if (this.changes !== changes && attempt < READ_ATTEMPTS) continue;
-				this.projects = projects;
-				this.archivedIds = new Set(archived);
-				this.error = null;
-				break;
-			}
+			const [projects, archived] = await Promise.all([
+				projectListStorage.loadProjectSummaries(),
+				// Without the list every project shows: nothing is hidden by mistake.
+				withDeadline(projectListStorage.loadArchivedProjectIds(), ARCHIVED_READ_MS).catch((error) => {
+					console.error("Failed to load archived projects:", error);
+					return [];
+				}),
+			]);
+			if (generation !== this.generation) return;
+			this.projects = projects;
+			this.archivedIds = new Set(archived);
+			this.error = null;
+			for (const change of changes) change();
 		} catch (error) {
 			if (generation !== this.generation) return;
 			console.error("Failed to load projects:", error);
 			// Shown instead of the empty library: the projects are still on disk.
 			this.error = error instanceof Error ? error.message : String(error);
+		} finally {
+			if (this.changesDuringRead === changes) this.changesDuringRead = null;
 		}
 		this.listed = true;
 		this.notify();
@@ -84,21 +85,25 @@ export class ProjectList {
 		return this.projects;
 	}
 
-	/** Replaces the list's entries (ProjectManager, when a project's metadata changes). */
-	setProjects(projects: TProjectMetadata[]): void {
-		if (projects === this.projects) return;
-		this.projects = projects;
-		this.changed();
+	/** Puts a project's metadata in the list, new or in place of its entry (ProjectManager, after a write). */
+	putProject(metadata: TProjectMetadata): void {
+		if (this.projects.find(({ id }) => id === metadata.id) === metadata) return;
+		this.change(() => {
+			const index = this.projects.findIndex(({ id }) => id === metadata.id);
+			if (this.projects[index] === metadata) return;
+			this.projects = index === -1 ? [metadata, ...this.projects] : this.projects.with(index, metadata);
+		});
 	}
 
 	/** Takes deleted projects out of the list, and out of the archived ones. */
 	removeProjects(ids: ReadonlySet<string>): void {
 		if (ids.size === 0) return;
-		this.projects = this.projects.filter((project) => !ids.has(project.id));
-		if ([...ids].some((id) => this.archivedIds.has(id))) {
-			this.archivedIds = new Set([...this.archivedIds].filter((id) => !ids.has(id)));
-		}
-		this.changed();
+		this.change(() => {
+			this.projects = this.projects.filter((project) => !ids.has(project.id));
+			if ([...ids].some((id) => this.archivedIds.has(id))) {
+				this.archivedIds = new Set([...this.archivedIds].filter((id) => !ids.has(id)));
+			}
+		});
 	}
 
 	isArchived({ id }: { id: string }): boolean {
@@ -112,8 +117,10 @@ export class ProjectList {
 	/** Hides projects from the list, or brings them back; nothing of the projects themselves changes. */
 	async setArchived({ ids, archived }: { ids: string[]; archived: boolean }): Promise<boolean> {
 		try {
-			this.archivedIds = new Set(await projectListStorage.setProjectsArchived({ ids, archived }));
-			this.changed();
+			const archivedIds = new Set(await projectListStorage.setProjectsArchived({ ids, archived }));
+			this.change(() => {
+				this.archivedIds = archivedIds;
+			});
 			return true;
 		} catch (error) {
 			console.error("Failed to change archived projects:", error);
@@ -175,12 +182,15 @@ export class ProjectList {
 		this.error = null;
 		this.listed = false;
 		this.reading = null;
+		this.changesDuringRead = null;
 		this.generation++;
 		this.notify();
 	}
 
-	private changed(): void {
-		this.changes++;
+	/** Makes a change now, and again over the result of a read that is running (see `changesDuringRead`). */
+	private change(apply: () => void): void {
+		apply();
+		this.changesDuringRead?.push(apply);
 		this.notify();
 	}
 
@@ -190,6 +200,15 @@ export class ProjectList {
 }
 
 export const projectList = new ProjectList();
+
+/** `work`, or a failure once `ms` have passed without an answer (the work itself goes on). */
+function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new Error(`No answer after ${ms / 1000} s`)), ms);
+	});
+	return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
 
 const sameItems = (a: unknown, b: unknown): boolean =>
 	Object.is(a, b) ||

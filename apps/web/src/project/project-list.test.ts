@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import { projectList } from "@/project/project-list";
 import { projectListStorage } from "@/services/storage/project-summaries";
 import type { TProjectMetadata } from "@/project/types";
@@ -64,32 +64,50 @@ test("deleted projects leave the list and the archived ones, and the list tells 
 	restore.push(projectList.subscribe(() => heard++));
 	projectList.removeProjects(new Set(["b", "c"]));
 	expect([list(false), list(true), projectList.getArchivedCount(), heard]).toEqual([["a"], [], 0, 1]);
-	// The same entries again: nothing changed, nobody is told.
-	projectList.setProjects(projectList.getProjects());
+	// The same entry again: nothing changed, nobody is told.
+	projectList.putProject(projectList.getProjects()[0]);
 	expect(heard).toBe(1);
 });
 
-test("two loads at once read once, and a read older than a change made meanwhile is read again", async () => {
-	stub("loadArchivedProjectIds", []);
+test("two loads at once read once, and changes made while it ran stay over what it read", async () => {
 	let release = () => {};
 	const stale = new Promise<void>((resolve) => { release = resolve; });
-	let reads = 0;
+	// The read answers with copies from before the changes below.
 	const read = stub("loadProjectSummaries", []).mockImplementation(async () => {
-		// The first read answers with the copy from before the save below.
-		if (++reads === 1) {
-			await stale;
-			return [meta("a", 1)];
-		}
-		return [{ ...meta("a", 2), name: "saved" }];
+		await stale;
+		return [meta("a", 1), meta("b", 1), meta("c", 1)];
 	});
+	stub("loadArchivedProjectIds", []);
 	const first = projectList.load();
 	const second = projectList.load();
 	expect(read).toHaveBeenCalledTimes(1);
-	// A closed project's last save lands while the list is read.
-	projectList.setProjects([{ ...meta("a", 2), name: "saved" }]);
+	// A closed project's last save, a delete and an archive land while the list is read.
+	projectList.putProject({ ...meta("a", 2), name: "saved" });
+	projectList.removeProjects(new Set(["b"]));
+	stub("setProjectsArchived", ["c"]);
+	expect(await projectList.setArchived({ ids: ["c"], archived: true })).toBe(true);
 	release();
 	await Promise.all([first, second]);
-	expect([reads, projectList.getProjects().map(({ name }) => name)]).toEqual([2, ["saved"]]);
+	const list = (archived: boolean) => projectList
+		.getFilteredAndSorted({ searchQuery: "", sortOption: "name-asc", archived })
+		.map(({ name }) => name);
+	expect([read.mock.calls.length, list(false), list(true)]).toEqual([1, ["saved"], ["c"]]);
+});
+
+test("archived IDs that do not come show every project, and the list does not wait for them", async () => {
+	jest.useFakeTimers();
+	try {
+		stub("loadProjectSummaries", [meta("a", 1)]);
+		stub("loadArchivedProjectIds", []).mockImplementation(() => new Promise(() => {}));
+		const loading = projectList.load();
+		await Promise.resolve();
+		expect(projectList.isListed()).toBe(false);
+		jest.advanceTimersByTime(10_000);
+		await loading;
+		expect([projectList.isListed(), projectList.getError(), projectList.getProjects().map(({ id }) => id)]).toEqual([true, null, ["a"]]);
+	} finally {
+		jest.useRealTimers();
+	}
 });
 
 test("a read from before a reset changes nothing", async () => {

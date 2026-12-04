@@ -916,10 +916,6 @@ export class ProjectManager {
 		return projectList.getProjects();
 	}
 
-	private set savedProjects(projects: TProjectMetadata[]) {
-		projectList.setProjects(projects);
-	}
-
 	getIsLoading(): boolean {
 		return this.isLoading;
 	}
@@ -1115,21 +1111,11 @@ export class ProjectManager {
 
 	/** Project list entry only, without notifying the editor (it does not show the list). */
 	private updateSavedMetadata(metadata: TProjectMetadata): void {
-		const index = this.savedProjects.findIndex((p) => p.id === metadata.id);
-		this.savedProjects = index === -1 ? [metadata, ...this.savedProjects] : this.savedProjects.with(index, metadata);
+		projectList.putProject(metadata);
 	}
 
 	private updateMetadata(project: TProject): void {
-		const index = this.savedProjects.findIndex(
-			(p) => p.id === project.metadata.id,
-		);
-
-		if (index !== -1) {
-			this.savedProjects = this.savedProjects.with(index, project.metadata);
-		} else {
-			this.savedProjects = [project.metadata, ...this.savedProjects];
-		}
-
+		projectList.putProject(project.metadata);
 		this.notify();
 	}
 
