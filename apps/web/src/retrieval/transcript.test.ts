@@ -90,7 +90,8 @@ test("automatic JSON3 ignores append events and uses offsets and the next cue bo
 	expect(result).toMatchObject({ origin: "auto", coverage: [{ start: 0, end: 12 }] });
 	expect(result.cues).toEqual([
 		{ text: "We go now", start: 1, end: 3.5, words: [{ text: "We go", start: 1.2, end: 1.95 }, { text: "now", start: 1.95, end: 3.5 }] },
-		{ text: "We go again", start: 3.5, end: 5 },
+		// The first segment has no offset, as YouTube writes it: it starts with the cue.
+		{ text: "We go again", start: 3.5, end: 5, words: [{ text: "We go", start: 3.5, end: 4 }, { text: "again", start: 4, end: 5 }] },
 		{ text: "[Music] ♪", start: 5, end: 5.5 },
 		{ text: "[Laughter] Keep going", start: 6, end: 6.5 },
 	]);
@@ -134,7 +135,7 @@ test("a caption track over 32 MB is named in the unavailable message", async () 
 
 test("ranges overlap half-open edges and preserve full cue times", async () => {
 	const result = await get({ range: { start: 4.3, end: 5 } });
-	expect(result.cues).toEqual([{ text: "We go again", start: 3.5, end: 5 }]);
+	expect(result.cues).toMatchObject([{ text: "We go again", start: 3.5, end: 5 }]);
 	expect((await get({ range: { start: 11, end: 12 } })).cues).toEqual([]);
 });
 
@@ -178,6 +179,28 @@ test("VTT accepts variable hours, fraction length, and numeric character referen
 		{ start: 3900, end: 3990.5, text: "Hello there",
 			words: [{ text: "Hello", start: 3900, end: 3901.5 }, { text: "there", start: 3901.5, end: 3990.5 }] },
 	]);
+});
+
+test("JSON3 as YouTube writes it: the first segment of a cue starts with the cue", () => {
+	const data = JSON.stringify({ wireMagic: "pb3", events: [
+		{ tStartMs: 0, dDurationMs: 9000, id: 1, wpWinPosId: 1, wsWinStyleId: 1 },
+		{ tStartMs: 1200, dDurationMs: 4000, wWinId: 1, segs: [{ utf8: "oke" }, { utf8: " kita", tOffsetMs: 280 }, { utf8: " mulai", tOffsetMs: 640 }] },
+		{ tStartMs: 2900, dDurationMs: 2300, wWinId: 1, aAppend: 1, segs: [{ utf8: "\n" }] },
+		{ tStartMs: 2910, dDurationMs: 3000, wWinId: 1, segs: [{ utf8: "lagi" }, { utf8: " lagi", tOffsetMs: 400 }] },
+		// One segment without an offset: a single word, or a whole line; no word times are made up.
+		{ tStartMs: 6000, dDurationMs: 1000, wWinId: 1, segs: [{ utf8: "[musik]" }] },
+		// An offset that goes back in time is still refused.
+		{ tStartMs: 7000, dDurationMs: 1000, wWinId: 1, segs: [{ utf8: "satu" }, { utf8: " dua", tOffsetMs: 300 }, { utf8: " tiga", tOffsetMs: 100 }] },
+	] });
+	const { cues, warnings } = parseCaptions(data, "json3", true);
+	expect(cues).toEqual([
+		{ text: "oke kita mulai", start: 1.2, end: 2.91, words: [
+			{ text: "oke", start: 1.2, end: 1.48 }, { text: "kita", start: 1.48, end: 1.84 }, { text: "mulai", start: 1.84, end: 2.91 }] },
+		{ text: "lagi lagi", start: 2.91, end: 5.91, words: [{ text: "lagi", start: 2.91, end: 3.31 }, { text: "lagi", start: 3.31, end: 5.91 }] },
+		{ text: "[musik]", start: 6, end: 7 },
+		{ text: "satu dua tiga", start: 7, end: 8 },
+	]);
+	expect(warnings).toContain("Omitted invalid word times in 1 caption cues.");
 });
 
 test("automatic VTT keeps repeated lines and reports malformed timed blocks", async () => {
