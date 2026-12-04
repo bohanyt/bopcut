@@ -22,6 +22,11 @@ export class ProjectList {
 	private listeners = new Set<() => void>();
 	/** The read running now: a second load waits for it instead of reading again. */
 	private reading: Promise<void> | null = null;
+	/** The read a `refresh` starts once the one running now is done. */
+	private again: Promise<void> | null = null;
+	/** Reads started so far, and the number of the latest started one that kept the archived IDs it read. */
+	private readsStarted = 0;
+	private newestKept = 0;
 	/**
 	 * The changes made here while that read runs (a closed project's last save, an archive). They are
 	 * applied again over what it read, which can be from before them.
@@ -34,8 +39,30 @@ export class ProjectList {
 
 	/** Reads the list from disk. A failure keeps what is shown and says why (`getError`). */
 	load(): Promise<void> {
+		return this.start(false);
+	}
+
+	/**
+	 * Reads the list again as it is now (#1164): after the read running now, if any, which can be from
+	 * before a change made elsewhere; calls while that one runs share the next read. Archived IDs it
+	 * cannot read keep the ones known, so a failure does not show every archived project.
+	 */
+	refresh(): Promise<void> {
+		if (!this.reading) return this.start(true);
+		if (!this.again) {
+			const generation = this.generation;
+			const again: Promise<void> = this.reading.then(() => {
+				if (this.again === again) this.again = null;
+				if (generation === this.generation) return this.start(true);
+			});
+			this.again = again;
+		}
+		return this.again;
+	}
+
+	private start(keepArchived: boolean): Promise<void> {
 		if (!this.reading) {
-			const reading = this.read().finally(() => {
+			const reading = this.read(keepArchived).finally(() => {
 				if (this.reading === reading) this.reading = null;
 			});
 			this.reading = reading;
@@ -43,17 +70,18 @@ export class ProjectList {
 		return this.reading;
 	}
 
-	private async read(): Promise<void> {
+	private async read(keepArchived: boolean): Promise<void> {
 		const generation = this.generation;
+		const number = ++this.readsStarted;
 		const changes: (() => void)[] = [];
 		this.changesDuringRead = changes;
 		this.archivedAnsweredDuringRead = null;
 		try {
 			const [projects, archived] = await Promise.all([
 				projectListStorage.loadProjectSummaries(),
-				// Without the list, an archive answered during this read stands in for it, or none: every
-				// other project shows, so nothing is hidden by mistake. (Older known IDs could hide a project
-				// restored elsewhere.)
+				// Without the list, an archive answered during this read stands in for it. Else a refresh keeps
+				// the IDs it knew (as if it had not read them); a load hides none, so every other project shows
+				// and nothing is hidden by mistake (older known IDs could hide a project restored elsewhere).
 				withDeadline(projectListStorage.loadArchivedProjectIds(), ARCHIVED_READ_MS).catch((error) => {
 					console.error("Failed to load archived projects:", error);
 					return null;
@@ -61,8 +89,10 @@ export class ProjectList {
 			]);
 			if (generation !== this.generation) return;
 			this.projects = projects;
-			this.archivedIds = archived ? new Set(archived) : this.archivedAnsweredDuringRead ?? new Set();
+			this.archivedIds = archived ? new Set(archived) : this.archivedAnsweredDuringRead ?? (keepArchived ? this.archivedIds : new Set());
 			this.error = null;
+			// Only a read that has the archived IDs is newer than an archive's answer.
+			if (archived) this.newestKept = Math.max(this.newestKept, number);
 			for (const change of changes) change();
 		} catch (error) {
 			if (generation !== this.generation) return;
@@ -139,25 +169,23 @@ export class ProjectList {
 	/** Hides projects from the list, or brings them back; nothing of the projects themselves changes. */
 	async setArchived({ ids, archived }: { ids: string[]; archived: boolean }): Promise<boolean> {
 		const generation = this.generation;
+		const asked = this.readsStarted;
 		try {
 			const archivedIds = new Set(await projectListStorage.setProjectsArchived({ ids, archived }));
 			if (generation !== this.generation) return true;
 			if (this.changesDuringRead) this.archivedAnsweredDuringRead = archivedIds;
-			this.change(
-				() => {
-					this.archivedIds = archivedIds;
-				},
-				// Over a read: only what this change did to its projects. The read can have newer archives of
-				// other projects (another tab), which the full answer from before it would undo.
-				() => {
-					const next = new Set(this.archivedIds);
-					for (const id of ids) {
-						if (archivedIds.has(id)) next.add(id);
-						else next.delete(id);
-					}
-					this.archivedIds = next;
-				},
-			);
+			// Over a read: only what this change did to its projects. The read can have newer archives of
+			// other projects (another tab), which the full answer from before it would undo; so can a read
+			// kept since this was asked (#1164).
+			const own = () => {
+				const next = new Set(this.archivedIds);
+				for (const id of ids) {
+					if (archivedIds.has(id)) next.add(id);
+					else next.delete(id);
+				}
+				this.archivedIds = next;
+			};
+			this.change(this.newestKept > asked ? own : () => { this.archivedIds = archivedIds; }, own);
 			return true;
 		} catch (error) {
 			console.error("Failed to change archived projects:", error);
@@ -219,6 +247,7 @@ export class ProjectList {
 		this.error = null;
 		this.listed = false;
 		this.reading = null;
+		this.again = null;
 		this.changesDuringRead = null;
 		this.archivedAnsweredDuringRead = null;
 		this.generation++;

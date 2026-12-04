@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
-import { act } from "react";
+import { StrictMode, act } from "react";
 import type { Root } from "react-dom/client";
 import type { Inbox } from "@/agent/inbox-types";
 import type { AccountsStatus, CookieCheck } from "@/accounts/types";
@@ -370,6 +370,62 @@ test("Enter on a project's menu button opens its menu", async () => {
 		menu.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }) as unknown as Event);
 	});
 	expect(menu.getAttribute("aria-expanded")).toBe("true");
+});
+
+test("coming back to the page reads the project list again: a project another tab made shows (#1164)", async () => {
+	inbox = { bundle: null, draft: null };
+	await show("http://127.0.0.1:3000/");
+	expect(text()).toContain("Podcast 12");
+	expect(text()).not.toContain("Made elsewhere");
+	const reads = spy(projectListStorage, "loadProjectSummaries", async () => [{ ...project, id: "p2", name: "Made elsewhere" }, project]);
+	reads.mockClear();
+	// Back to the tab, also right after the page opened: shown, then focused, one read for both.
+	await act(async () => { dom.dispatchEvent(new dom.Event("blur")); });
+	await act(async () => { dom.document.dispatchEvent(new dom.Event("visibilitychange")); });
+	await settle();
+	expect(reads).toHaveBeenCalledTimes(1);
+	expect(text()).toContain("Made elsewhere");
+	await act(async () => { dom.dispatchEvent(new dom.Event("focus")); });
+	await settle();
+	expect(reads).toHaveBeenCalledTimes(1);
+	// Away and back again, however soon: read again.
+	await act(async () => { dom.dispatchEvent(new dom.Event("blur")); });
+	await act(async () => { dom.dispatchEvent(new dom.Event("focus")); });
+	await settle();
+	expect(reads).toHaveBeenCalledTimes(2);
+	// The page opened again (back from a project, say): read again, once also where React opens it twice.
+	await act(async () => { root?.unmount(); });
+	const { createRoot } = await import("react-dom/client");
+	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	await act(async () => { root?.render(<StrictMode><LocaleProvider initialLocale="en"><TooltipProvider><HomePage /></TooltipProvider></LocaleProvider></StrictMode>); });
+	await settle();
+	expect(reads).toHaveBeenCalledTimes(3);
+});
+
+test("a page opened in a window without focus reads the list again when the window is focused (#1164)", async () => {
+	inbox = { bundle: null, draft: null };
+	spy(dom.document, "hasFocus", () => false);
+	await show("http://127.0.0.1:3000/");
+	const reads = spy(projectListStorage, "loadProjectSummaries", async () => [{ ...project, id: "p2", name: "Made elsewhere" }, project]);
+	reads.mockClear();
+	await act(async () => { dom.dispatchEvent(new dom.Event("focus")); });
+	await settle();
+	expect(reads).toHaveBeenCalledTimes(1);
+	expect(text()).toContain("Made elsewhere");
+});
+
+test("a selected project archived in another tab leaves the selection when the list is read again (#1164)", async () => {
+	inbox = { bundle: null, draft: null };
+	await show("http://127.0.0.1:3000/", { projects: [project, { ...project, id: "p2", name: "Second" }] });
+	await act(async () => { useProjectsStore.setState({ selectedProjectIds: ["p1", "p2"], lastSelectedProjectId: "p2" }); });
+	spy(projectListStorage, "loadArchivedProjectIds", async () => ["p2"]);
+	await act(async () => { dom.dispatchEvent(new dom.Event("blur")); });
+	await act(async () => { dom.dispatchEvent(new dom.Event("focus")); });
+	await settle();
+	expect(text()).not.toContain("Second");
+	// Also as where a Shift-click range starts.
+	expect(useProjectsStore.getState()).toMatchObject({ selectedProjectIds: ["p1"], lastSelectedProjectId: null });
+	await act(async () => { useProjectsStore.getState().clearSelectedProjects(); });
 });
 
 test("the projects and their lengths show without making an editor", async () => {

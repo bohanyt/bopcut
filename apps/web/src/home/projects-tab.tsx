@@ -81,6 +81,21 @@ export function ProjectsTab() {
 	const projectsToDisplay = useProjectList((list) =>
 		list.getFilteredAndSorted({ searchQuery, sortOption, archived: showArchived, mode: modeFilter }),
 	);
+	// A read can find a selected project deleted, archived or restored elsewhere (#1164): it leaves the
+	// selection, so an action never reaches a project this view no longer holds (the search hides none).
+	const inView = useProjectList((list) => list.isListed()
+		? list.getProjects().filter((project) => list.isArchived({ id: project.id }) === showArchived && (modeFilter === "all" || project.mode === modeFilter)).map(({ id }) => id)
+		: null);
+	useEffect(() => {
+		if (!inView) return;
+		const { selectedProjectIds, lastSelectedProjectId } = useProjectsStore.getState();
+		const held = new Set(inView);
+		// The Shift-click range starts at the last one picked: it goes too.
+		const last = lastSelectedProjectId !== null && !held.has(lastSelectedProjectId) ? null : lastSelectedProjectId;
+		if (last !== lastSelectedProjectId || selectedProjectIds.some((id) => !held.has(id))) {
+			useProjectsStore.setState({ selectedProjectIds: selectedProjectIds.filter((id) => held.has(id)), lastSelectedProjectId: last });
+		}
+	}, [inView]);
 
 	return (
 		<>

@@ -73,10 +73,36 @@ export function HomePage() {
 				if (status && status.ready === false) setTab((current) => (current === "projects" ? "setup" : current));
 			}, () => {});
 	}, []);
-	// Both tabs show projects: the agent's drafts are named after theirs. Read once: the editor keeps
-	// the list current, also while the person is in a project.
+	// Both tabs show projects: the agent's drafts are named after theirs. The editor keeps the list current
+	// in this tab, also while the person is in a project; another tab, window, the agent or the CLI can
+	// make, rename or delete projects too, so the list is read again when the person comes back to this
+	// tab or window (#1164), and each time this page opens again (from a project, say). Leaving (the tab
+	// hidden or the window blurred) arms one read; coming back (shown or focused, which a tab switch fires
+	// both of) takes it. Never on a timer.
 	useEffect(() => {
-		if (!projectList.isListed()) void projectList.load();
+		// After this task, so React's second run in development (right after cleaning up the first) reads once.
+		let opened = true;
+		queueMicrotask(() => {
+			if (opened) void (projectList.isListed() ? projectList.refresh() : projectList.load());
+		});
+		// Opened in a window that is not focused: focusing it is a return too.
+		let away = document.visibilityState !== "visible" || !document.hasFocus();
+		const leave = () => { away = true; };
+		const back = () => {
+			if (!away || document.visibilityState !== "visible") return;
+			away = false;
+			void projectList.refresh();
+		};
+		const shown = () => (document.visibilityState === "visible" ? back() : leave());
+		document.addEventListener("visibilitychange", shown);
+		window.addEventListener("blur", leave);
+		window.addEventListener("focus", back);
+		return () => {
+			opened = false;
+			document.removeEventListener("visibilitychange", shown);
+			window.removeEventListener("blur", leave);
+			window.removeEventListener("focus", back);
+		};
 	}, []);
 
 	const select = (value: string) => {
