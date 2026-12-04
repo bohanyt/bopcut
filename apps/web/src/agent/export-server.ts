@@ -56,6 +56,16 @@ async function stillRequested(workspace: string, result: Result): Promise<boolea
 
 const sameNote = (current: Result | null, note: Result) => current?.status === "waiting" &&
 	(["rev", "projectId", "graphics", "message"] as const).every((key) => current[key] === note[key]);
+/** Graphics states from the closest to exporting: a note from another tab replaces a fresh one only if closer. */
+const NOTE_RANK: Record<string, number> = { starting: 0, recovering: 1, unavailable: 2 };
+const noteRank = (note: Result) => NOTE_RANK[String(note.graphics)] ?? 2;
+/**
+ * Whether another tab's fresh note on the same request stands: tabs whose notes differ would otherwise
+ * rewrite the file at each of their reads. Its own tab updates it, and after a minute unchanged anyone may.
+ */
+const otherNoteStands = (current: Result | null, note: Result, now: number) =>
+	current?.status === "waiting" && current.rev === note.rev && current.projectId === note.projectId && current.tab !== note.tab &&
+	now - Date.parse(String(current.updatedAt)) < CLAIM_MS && noteRank(note) >= noteRank(current);
 const isFinal = (result: Result | null, rev: string) => result?.rev === rev && (result.status === "done" || result.status === "error");
 const liveClaim = (current: Result | null, now: number) =>
 	current?.status === "exporting" && now - Date.parse(String(current.updatedAt)) < CLAIM_MS;
@@ -73,7 +83,7 @@ const claimRefusal = (current: Result | null, result: Result, now: number) => {
  * note is written only while no tab is exporting anything: it never replaces a claim or an answer, and
  * the next claim replaces it.
  */
-export function writeExportResult({ workspace, result, now }: { workspace: string; result: Result; now?: number }): Promise<{ ok: true } | { ok: false; reason: "answered" | "claimed" | "replaced" }> {
+export function writeExportResult({ workspace, result, now }: { workspace: string; result: Result; now?: number }): Promise<{ ok: true } | { ok: false; reason: "answered" | "claimed" | "replaced" | "noted" }> {
 	return oneAtATime(async () => {
 		const current = await readResult(workspace);
 		const time = now ?? Date.now();
@@ -90,6 +100,7 @@ export function writeExportResult({ workspace, result, now }: { workspace: strin
 			if (!(await stillRequested(workspace, result))) return { ok: false, reason: "replaced" } as const;
 			// Tabs post their note at each read while they wait; the file changes only when the note does.
 			if (sameNote(current, result)) return { ok: true } as const;
+			if (otherNoteStands(current, result, time)) return { ok: false, reason: "noted" } as const;
 		} else if (result.status === "exporting" && renew !== true) {
 			if (current?.rev === result.rev && liveClaim(current, time) && !ownsClaim(current, result)) {
 				return { ok: false, reason: "claimed" } as const;
@@ -109,6 +120,7 @@ const REFUSALS = {
 	answered: "This request already has its answer",
 	claimed: "Another editor tab is exporting this request",
 	replaced: "A newer export request replaced this one",
+	noted: "Another editor tab already says why this request waits",
 };
 const refused = (reason: keyof typeof REFUSALS) => Response.json({ error: REFUSALS[reason], [reason]: true }, { status: 409 });
 

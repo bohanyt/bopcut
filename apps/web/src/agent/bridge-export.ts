@@ -100,6 +100,9 @@ function graphicsWaitMessage(status: typeof rendererDevice.status): string {
 	return "The editor's graphics are starting. The export starts when they are ready.";
 }
 
+/** The tab this page's notes come from (a claim's tab is new at each attempt; a note's stays the page's). */
+const noteTab = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `tab-${Date.now()}-${Math.random()}`;
+
 /**
  * Tells the asker of a pending export why it waits: this tab's graphics are starting, being restored or
  * unavailable. The note takes no claim and is no answer: a tab with graphics takes the request as
@@ -111,7 +114,7 @@ async function noteGraphicsWait({ key, identity, send }: {
 }) {
 	const status = rendererDevice.status;
 	const graphics = status.state === "idle" ? "starting" : status.state;
-	const sent = await sendExportResult({ ...identity, status: "waiting", graphics, message: graphicsWaitMessage(status) }, send);
+	const sent = await sendExportResult({ ...identity, tab: noteTab, status: "waiting", graphics, message: graphicsWaitMessage(status) }, send);
 	if (sent === "answered" && !EditorCore.getInstance().renderOnly) markAnswered(key, identity.rev);
 }
 

@@ -804,6 +804,18 @@ describe("the result file", () => {
 			expect(await read()).toEqual(stored);
 			expect(await write({ ...note, rev: "e3", graphics: "unavailable", message: "gone" }, t0 + 9000 + CLAIM_MS)).toEqual({ ok: true });
 			expect(await read()).toMatchObject({ rev: "e3", graphics: "unavailable", message: "gone" });
+			// Two tabs whose notes differ do not take turns rewriting the file: another tab's note replaces a
+			// fresh one only when its graphics are closer to ready, and anyone's after a minute unchanged.
+			const t1 = t0 + 9000 + CLAIM_MS;
+			const other = { ...note, rev: "e3", tab: "w2" };
+			expect(await write({ ...other, graphics: "unavailable", message: "other cause" }, t1 + 100)).toEqual({ ok: false, reason: "noted" });
+			expect(await write({ ...other, graphics: "starting", message: "starting" }, t1 + 200)).toEqual({ ok: true });
+			expect(await write({ ...note, rev: "e3", graphics: "unavailable", message: "gone" }, t1 + 300)).toEqual({ ok: false, reason: "noted" });
+			expect(await write({ ...note, rev: "e3", graphics: "starting", message: "starting here" }, t1 + 300)).toEqual({ ok: false, reason: "noted" });
+			expect(await read()).toMatchObject({ tab: "w2", graphics: "starting" });
+			expect(await write({ ...other, graphics: "recovering", message: "restoring" }, t1 + 400)).toEqual({ ok: true });
+			expect(await write({ ...note, rev: "e3", graphics: "unavailable", message: "gone" }, t1 + 400 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await read()).toMatchObject({ tab: "w", graphics: "unavailable", message: "gone" });
 		}));
 
 	test("the video and its final answer are written in one request; a finished request is not saved again", () =>
