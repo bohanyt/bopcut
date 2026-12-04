@@ -1,8 +1,9 @@
-import { betterAuth, type RateLimit } from "better-auth";
+import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { Redis } from "@upstash/redis";
 import { getDb } from "@/db";
 import { webEnv } from "@/env/web";
+import { redisRateLimitStorage } from "./rate-limit-storage";
 
 function createAuth() {
 	const redis = new Redis({
@@ -25,15 +26,7 @@ function createAuth() {
 		},
 		rateLimit: {
 			storage: "secondary-storage",
-			customStorage: {
-				get: async (key) => {
-					const value = await redis.get(key);
-					return value as RateLimit | undefined;
-				},
-				set: async (key, value) => {
-					await redis.set(key, value);
-				},
-			},
+			customStorage: redisRateLimitStorage(redis),
 		},
 		baseURL: webEnv.NEXT_PUBLIC_SITE_URL,
 		appName: "OpenCut",

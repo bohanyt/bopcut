@@ -99,11 +99,11 @@ test("CLI reads a large saved project without a running editor or changing its f
 			await fs.writeFile(path.join(mediaDir, `${id}.json`), JSON.stringify({ name: id, type: "audio", duration: 600, words: list }));
 		}
 		const run = async (...options: string[]) => {
-			const process = Bun.spawn([Bun.argv[0], "run", "agent", "narration-plan", "--project-id", "synthetic",
+			const child = Bun.spawn([Bun.argv[0], "run", "agent", "narration-plan", "--project-id", "synthetic",
 				"--clip", "narration", "--new-media", "new", "--url", server.url.origin, ...options], {
-				cwd: path.resolve(import.meta.dir, "../../../.."), env: { ...Bun.env, BOPENCUT_DATA: dir }, stdout: "pipe", stderr: "pipe",
+				cwd: path.resolve(import.meta.dir, "../../../.."), env: { ...process.env, BOPENCUT_DATA: dir }, stdout: "pipe", stderr: "pipe",
 			});
-			const [out, error, status] = await Promise.all([new Response(process.stdout).text(), new Response(process.stderr).text(), process.exited]);
+			const [out, error, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
 			if (status) throw new Error(error);
 			return out;
 		};
