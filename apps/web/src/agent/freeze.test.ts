@@ -66,6 +66,9 @@ describe("the freeze op", () => {
 		expect(timing(tracks.overlay[0].elements)).toEqual([["label", "text", 6, 1, 0]]);
 		const rippled = run({ scene, op: { match: { agentId: "A" }, at: 4, duration: 2 }, readAt: 5, ripple: true });
 		expect(timing(rippled.scenes[0].tracks.overlay[0].elements)).toEqual([["label", "text", 8, 1, 0]]);
+		// Frozen again, the clip's new still and part after are numbered: each can still be addressed (#1160).
+		const again = run({ scene: out.scenes[0], op: { match: { agentId: "A" }, at: 2, duration: 1 }, readAt: 3 });
+		expect(timing(again.scenes[0].tracks.main.elements).map(([id]) => id)).toEqual(["A", "A~freeze2", "A~after2", "A~freeze", "A~after", "B"]);
 	});
 
 	test("refuses a frame read for another moment, an unread frame, a locked clip and a clip that is not video", () => {

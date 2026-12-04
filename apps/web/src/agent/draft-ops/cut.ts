@@ -6,7 +6,7 @@ import { assertNotStale } from "../stale";
 import type { TimelineElement } from "@/timeline";
 import { freezeFrameTracks } from "@/timeline/freeze-frame";
 import { lockedClipError, lockedElementIds } from "@/timeline/lock";
-import { cutRange, cutRangeBookmarks } from "@/timeline/range-cut";
+import { agentIdsOf, cutRange, cutRangeBookmarks, freeAgentId } from "@/timeline/range-cut";
 import { followTransitionSources } from "@/timeline/transition-link";
 import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
@@ -24,7 +24,7 @@ export function cutOp(ctx: DraftContext, op: OpOf<"cut">, result: any): void {
 	if (end <= start) throw new Error("cut: the range is shorter than a frame");
 	let lockedShifted = 0;
 	const cut = editTracks(rootSceneId, (tracks) => {
-		const out = cutRange({ tracks, start, end, newId: generateUUID });
+		const out = cutRange({ tracks, start, end, newId: generateUUID, takenAgentIds: agentIdsOf(ctx.list.map((scene) => scene.tracks)) });
 		// A locked clip may move up with the timeline, but is never cut away or trimmed.
 		const locked = lockedElementIds(tracks);
 		const touchedLocked = [...out.removed, ...out.trimmed].find(({ id }) => locked.has(id));
@@ -74,8 +74,10 @@ export function freezeOp(ctx: DraftContext, op: OpOf<"freeze">, result: any): vo
 			tracks, trackId: hit.track.id, elementId: clip.id, at: point.at, duration: point.duration, mediaId: loaded.id, newId: generateUUID, ripple,
 		});
 		if (!out) throw new Error("freeze: the clip could not be split there");
-		// Later ops can tell the parts apart: the still and the part after get their own agentIds.
-		const ids = new Map<string, string>(clip.agentId ? [[out.stillId, `${clip.agentId}~freeze`], ...(out.afterId !== clip.id ? [[out.afterId, `${clip.agentId}~after`] as [string, string]] : [])] : []);
+		// Later ops can tell the parts apart: the still and the part after get their own agentIds, numbered
+		// when a freeze or cut of the same clip took them already.
+		const taken = agentIdsOf(ctx.list.map((scene) => scene.tracks));
+		const ids = new Map<string, string>(clip.agentId ? [[out.stillId, freeAgentId(`${clip.agentId}~freeze`, taken)], ...(out.afterId !== clip.id ? [[out.afterId, freeAgentId(`${clip.agentId}~after`, taken)] as [string, string]] : [])] : []);
 		const named = <T extends { elements: TimelineElement[] }>(track: T): T => ({ ...track, elements: track.elements.map((element) => ids.has(element.id) ? { ...element, agentId: ids.get(element.id) } : element) });
 		tracks.main = named(out.tracks.main);
 		tracks.overlay = out.tracks.overlay.map(named);

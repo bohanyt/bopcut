@@ -60,6 +60,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 		speed?: number; maintainPitch?: boolean;
 		/** Replaces the clip's masks (`[]` removes them); see AgentElement.masks. */
 		masks?: AgentMask[];
+		/** The clip's new name, as the timeline shows it. */
+		name?: string;
 	}
 	| { op: "delete"; match: AgentMatch }
 	/** Deletes the matched element and puts `element` in its place, as one op (all or nothing). */
@@ -497,6 +499,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				const mediaSize = (hit.element as { mediaId?: unknown }).mediaId;
 				const masks = op.masks === undefined ? undefined
 					: buildAgentMasks({ ...target, masks: op.masks }, hit.element.type, typeof mediaSize === "string" ? sizeOf?.(mediaSize) : undefined);
+				if (op.name !== undefined && (typeof op.name !== "string" || !op.name.trim())) throw new Error(`set: name must be text that is not empty (${hit.element.agentId ?? hit.element.name})`);
 				checkDraftStart({ ...target, start: op.start });
 				checkAgentTrim({ ...target, trimStart: op.trimStart });
 				checkAgentDuration({ ...target, duration: op.duration });
@@ -549,6 +552,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 						throw new Error(`${message(error)} (${el.agentId ?? el.name})`);
 					}
 					if (op.params) patch.params = { ...el.params, ...op.params };
+					if (op.name !== undefined) patch.name = op.name.trim();
 					if (op.caption && el.type !== "text") throw new Error(`caption can only update a text element (${el.agentId ?? el.name})`);
 					let next = { ...from, ...patch };
 					if (masks?.length) next.masks = masks;
