@@ -24,6 +24,7 @@ import { AddTrackCommand, InsertElementCommand } from "@/commands/timeline";
 import { BatchCommand } from "@/commands";
 import type { Command } from "@/commands/base-command";
 import { computeDropTarget } from "@/timeline/components/drop-target";
+import { fitNewTextToCanvas } from "@/text/fit-new-text";
 import type { TimelineDragSource } from "@/timeline/drag-source";
 import type {
 	TrackType,
@@ -47,6 +48,8 @@ export interface DragDropConfig {
 	getHeaderEl: () => HTMLElement | null;
 	getTracksScrollEl: () => HTMLDivElement | null;
 	getActiveProjectFps: () => FrameRate | null;
+	/** The project's frame, which a dropped text is sized to fit. */
+	getCanvasSize?: () => { width: number; height: number } | null;
 	startMediaImport: () => MediaImportSession | null;
 	getSceneId: () => string | null;
 	getSceneTracks: () => SceneTracks;
@@ -424,13 +427,15 @@ export class DragDropController {
 		target: DropTarget;
 		dragData: Extract<TimelineDragData, { type: "text" }>;
 	}): void {
-		const element = buildTextElement({
+		const built = buildTextElement({
 			raw: {
 				name: dragData.name ?? "",
 				params: { content: dragData.content ?? "" },
 			},
 			startTime: target.xPosition,
 		});
+		const canvas = this.config.getCanvasSize?.();
+		const element = canvas ? fitNewTextToCanvas({ element: built, canvas }) : built;
 		this.insertAtTarget({ element, target, trackType: "text" });
 	}
 

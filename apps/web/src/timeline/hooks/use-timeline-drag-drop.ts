@@ -30,6 +30,7 @@ export function useTimelineDragDrop({
 		getHeaderEl: () => headerRef?.current ?? null,
 		getTracksScrollEl: () => tracksScrollRef?.current ?? null,
 		getActiveProjectFps: () => editor.project.getActiveOrNull()?.settings.fps ?? null,
+		getCanvasSize: () => editor.project.getActiveOrNull()?.settings.canvasSize ?? null,
 		startMediaImport: () => editor.media.startImport(),
 		getSceneId: () => editor.scenes.getActiveSceneOrNull()?.id ?? null,
 		getSceneTracks: () => editor.scenes.getActiveScene().tracks,

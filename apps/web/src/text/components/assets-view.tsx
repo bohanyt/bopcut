@@ -4,6 +4,7 @@ import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import { useEditor } from "@/editor/use-editor";
 import { DEFAULTS } from "@/timeline/defaults";
 import { buildTextElement } from "@/timeline/element-utils";
+import { fitNewTextToCanvas } from "@/text/fit-new-text";
 import type { MediaTime } from "@/wasm";
 
 export function TextView() {
@@ -15,11 +16,13 @@ export function TextView() {
 		const activeScene = editor.scenes.getActiveScene();
 		if (!activeScene) return;
 
-		const element = buildTextElement({
+		const built = buildTextElement({
 			// The text the card shows, in the UI's language.
 			raw: { ...DEFAULTS.text.element, params: { ...DEFAULTS.text.element.params, content: defaultTextLabel } },
 			startTime: currentTime,
 		});
+		const canvas = editor.project.getActiveOrNull()?.settings.canvasSize;
+		const element = canvas ? fitNewTextToCanvas({ element: built, canvas }) : built;
 
 		editor.timeline.insertElement({
 			element,
