@@ -34,9 +34,11 @@ function jsonCues(data: string, auto: boolean, counts: Counts): Cue[] {
 	return timed.flatMap(({ start, end, tStartMs, text, segments }, i) => {
 		if (!text.trim()) { counts.empty++; return []; }
 		const cue = { start, end: auto ? Math.min(end, timed[i + 1]?.start ?? end) : end, text };
-		if (segments.every(({ tOffsetMs }) => typeof tOffsetMs === "number")) {
-			addWords(cue, segments.map(({ utf8, tOffsetMs }) => ({
-				text: utf8.trim(), start: (tStartMs + tOffsetMs!) / 1000,
+		// YouTube leaves the offset out on a cue's first segment: it starts with the cue.
+		const offsets = segments.map(({ tOffsetMs }, i) => tOffsetMs ?? (i === 0 && segments.length > 1 ? 0 : undefined));
+		if (offsets.every((offset) => typeof offset === "number")) {
+			addWords(cue, segments.map(({ utf8 }, i) => ({
+				text: utf8.trim(), start: (tStartMs + offsets[i]!) / 1000,
 			})), counts);
 		}
 		return [cue];
