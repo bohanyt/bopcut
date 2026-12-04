@@ -114,6 +114,8 @@ const wordCutFields = ["start", "duration", "trimStart"] as const;
  * clip's span is rounded to whole ticks. A start is compared exactly (its trim is in ticks).
  */
 const END_ROUNDING = 0.5 / TICKS_PER_SECOND + 1e-9;
+/** A piece split off a clip keeps that clip's end (a split never moves it): to within its splits' rounding, far under a frame. */
+const SPLIT_END = 1e-3;
 
 function checkDraftStart({ start, agent_id, name }: { start?: number; agent_id?: string; name: string }): void {
 	if (start != null && !(start >= 0 && Number.isFinite(start))) throw new Error(`start must be 0 or more (${agent_id ?? name})`);
@@ -837,17 +839,20 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					const scene = saved.list.find(({ id }) => id === sceneId);
 					return (scene ? elementsOf(scene).find((e) => e.id === elementId) : undefined) as Clip | undefined;
 				};
-				// Moved to another scene (ungrouped): found by its ID when no other scene has one like it.
+				// Moved to another scene (ungrouped): found by its ID in the scenes it left.
 				const movedFrom = (elementId: string) => {
-					const found = saved.list.flatMap(elementsOf).filter((e) => e.id === elementId);
+					const found = saved.list.filter((scene) => {
+						const now = list.find(({ id }) => id === scene.id);
+						return !now || !elementsOf(now).some((e) => e.id === elementId);
+					}).flatMap(elementsOf).filter((e) => e.id === elementId);
 					return found.length === 1 ? found[0] as Clip : undefined;
 				};
 				const wordsWere = new Map<string, SourceWord[] | undefined>();
-				const cutBefore = (clip: Clip, mediaId: string, edge: "start" | "end", at: number) => {
+				const cutBefore = (clip: Clip, mediaId: string, edge: "start" | "end", at: number, tolerance: number) => {
 					if ((clip.type !== "video" && clip.type !== "audio") || clip.mediaId !== mediaId) return false;
 					const span = playedSpan(clip);
 					const was = edge === "start" ? span.from : span.to;
-					if (Math.abs(was - at) > (edge === "start" ? 1e-9 : END_ROUNDING)) return false;
+					if (Math.abs(was - at) > tolerance) return false;
 					if (!wordsWere.has(mediaId)) wordsWere.set(mediaId, saved.words.get(mediaId) ?? wordsOf?.(mediaId));
 					const words = wordsWere.get(mediaId);
 					return !!words && wordInside(words, was) !== null;
@@ -855,10 +860,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return warnings.filter(({ sceneId, elementId, mediaId, edge, exact }) => {
 					if (typeof mediaId !== "string") return true;
 					const own = before(sceneId, elementId) ?? movedFrom(elementId);
-					if (own) return !cutBefore(own, mediaId, edge, exact);
+					if (own) return !cutBefore(own, mediaId, edge, exact, edge === "start" ? 1e-9 : END_ROUNDING);
 					const from = edge === "end" ? lineage.get(`${sceneId}|${elementId}`) : undefined;
 					const origin = from === undefined ? undefined : before(sceneId, from);
-					return !origin || !cutBefore(origin, mediaId, edge, exact);
+					return !origin || !cutBefore(origin, mediaId, edge, exact, SPLIT_END);
 				});
 			})();
 			if (fresh.length) result.cutWarnings = fresh.map(({ sceneId: _scene, mediaId: _media, exact: _exact, ...warning }) => warning);
