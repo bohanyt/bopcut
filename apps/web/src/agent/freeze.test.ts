@@ -71,6 +71,41 @@ describe("the freeze op", () => {
 		expect(timing(again.scenes[0].tracks.main.elements).map(([id]) => id)).toEqual(["A", "A~freeze2", "A~after2", "A~freeze", "A~after", "B"]);
 	});
 
+	test("reports the cuts it makes inside a word, not the end the clip already had (#1161)", () => {
+		const scene = sceneWith([video("A", 0, 10)]);
+		const freeze = { op: "freeze", match: { agentId: "A" }, at: 4, duration: 2 } as never;
+		const still = freezeStill(freeze);
+		still.sourceSeconds = 5;
+		// A plays its file from 1 s to 11 s: it ends inside "tail" before the freeze, which splits it inside "mid".
+		const out = computeAgentDraft({
+			scenes: [scene], rootSceneId: "root", ops: [freeze], canvas: { width: 1920, height: 1080 }, fps, ripple: false,
+			mediaFor: (element) => (element === still ? { id: "m-still", type: "image", width: 1920, height: 1080 } : undefined),
+			wordsOf: (id) => (id === "m-A" ? [{ text: "mid", start: 4.9, end: 5.2 }, { text: "tail", start: 10.9, end: 11.2 }] : undefined),
+		});
+		expect(out.results[0]).toMatchObject({ ok: true, cutWarnings: [
+			{ elementId: "A", edge: "end", at: 5, word: { text: "mid" } },
+			{ edge: "start", at: 5, word: { text: "mid" } },
+		] });
+		expect(out.results[0].cutWarnings).toHaveLength(2);
+	});
+
+	test("the part after a freeze one tick into the clip reports its new start (#1161)", () => {
+		// A starts one tick before frame 1 and plays its file from 1 s, inside "w"; the freeze at frame 1 splits it there.
+		const scene = sceneWith([video("A", 0, 10, { startTime: (T(1 / 30) - 1) as MediaTime })]);
+		const freeze = { op: "freeze", match: { agentId: "A" }, at: 1 / 30, duration: 1 } as never;
+		const still = freezeStill(freeze);
+		still.sourceSeconds = 1 + 1 / TICKS_PER_SECOND;
+		const out = computeAgentDraft({
+			scenes: [scene], rootSceneId: "root", ops: [freeze], canvas: { width: 1920, height: 1080 }, fps, ripple: false,
+			mediaFor: (element) => (element === still ? { id: "m-still", type: "image", width: 1920, height: 1080 } : undefined),
+			wordsOf: (id) => (id === "m-A" ? [{ text: "w", start: 0.9, end: 1.2 }] : undefined),
+		});
+		expect(out.results[0]).toMatchObject({ ok: true });
+		const warnings = (out.results[0].cutWarnings ?? []) as { elementId: string; edge: string }[];
+		// Both cuts of the freeze are new, the second only a tick from where A started.
+		expect(warnings.map(({ elementId, edge }) => [elementId === "A" ? "A" : "after", edge])).toEqual([["A", "end"], ["after", "start"]]);
+	});
+
 	test("refuses a frame read for another moment, an unread frame, a locked clip and a clip that is not video", () => {
 		const scene = sceneWith([video("A", 0, 10)], [text("label", 6, 1)]);
 		// The clip was trimmed while its frame was read: the frame is no longer the one at `at`.

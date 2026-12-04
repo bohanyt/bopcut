@@ -69,6 +69,79 @@ describe("the cut draft op", () => {
 		const out = run([{ op: "cut", start: 3, end: 5 }], { wordsOf: (id: string) => (id === "m-S" ? [{ text: "mid", start: 2.9, end: 3.4 }] : undefined) });
 		expect(out.results[0].cutWarnings).toMatchObject([{ edge: "end", word: { text: "mid" } }]);
 	});
+
+	test("each cut warns only about the cuts it made, not one the clip already had (#1161)", () => {
+		// B plays its source from 1 s, inside "long": a cut the timeline had before any op.
+		const withTrim = scenes();
+		withTrim[0] = { ...withTrim[0], tracks: { ...withTrim[0].tracks, main: { ...withTrim[0].tracks.main, elements: [el("A", "video", 0, 2), el("B", "video", 2, 4, { trimStart: T(1) }), el("C", "video", 6, 2)] } } } as never;
+		const words = (id: string) => (id === "m-B" ? [{ text: "long", start: 0.8, end: 1.3 }, { text: "mid", start: 1.9, end: 2.2 }] : undefined);
+		const out = computeAgentDraft({ scenes: withTrim, rootSceneId: "main", ops: [{ op: "cut", start: 4.5, end: 5 }, { op: "cut", start: 3, end: 3.5 }] as never,
+			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
+		// The first cut (source 3.5–4) is between words; the second ends B at source 2.0, inside "mid".
+		expect(out.results[0].cutWarnings).toBeUndefined();
+		expect(out.results[1].cutWarnings).toEqual([{ elementId: "B", edge: "end", at: 2, word: { text: "mid", start: 1.9, end: 2.2 } }]);
+		// A set that only moves the clip does not repeat its start either.
+		const moved = computeAgentDraft({ scenes: withTrim, rootSceneId: "main", ops: [{ op: "set", match: { agentId: "B" }, params: { opacity: 0.5 } }] as never,
+			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
+		expect(moved.results[0]).toMatchObject({ ok: true });
+		expect(moved.results[0].cutWarnings).toBeUndefined();
+		// A set that moves the start into another word does warn.
+		const trimmed = computeAgentDraft({ scenes: withTrim, rootSceneId: "main", ops: [{ op: "set", match: { agentId: "B" }, trimStart: 2 }] as never,
+			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
+		expect(trimmed.results[0].cutWarnings).toMatchObject([{ edge: "start", at: 2, word: { text: "mid" } }]);
+		// Moving the start one tick, still inside the same word, is a new cut too (by less than shows when rounded).
+		const nudged = computeAgentDraft({ scenes: withTrim, rootSceneId: "main", ops: [{ op: "set", match: { agentId: "B" }, trimStart: 1 + 1 / TICKS_PER_SECOND }] as never,
+			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
+		expect(nudged.results[0].cutWarnings).toMatchObject([{ elementId: "B", edge: "start", at: 1, word: { text: "long" } }]);
+	});
+
+	test("a cut that ends a clip where another clip of the same media already ends inside a word is still reported (#1161)", () => {
+		// B2 plays the same media as B up to 2.0 s, inside "mid"; B ends inside "tail" before any op.
+		const twins = scenes();
+		twins[0] = { ...twins[0], tracks: { ...twins[0].tracks, main: { ...twins[0].tracks.main, elements: [el("A", "video", 0, 2), el("B", "video", 2, 4), el("B2", "video", 6, 2, { mediaId: "m-B" })] } } } as never;
+		const words = (id: string) => (id === "m-B" ? [{ text: "mid", start: 1.9, end: 2.2 }, { text: "tail", start: 3.8, end: 4.2 }] : undefined);
+		const out = computeAgentDraft({ scenes: twins, rootSceneId: "main", ops: [{ op: "cut", start: 4, end: 5 }] as never,
+			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
+		// B now ends at 2.0 s too: this cut's. The rest of B still ends inside "tail" and B2 inside "mid", as before.
+		expect(out.results[0].cutWarnings).toEqual([{ elementId: "B", edge: "end", at: 2, word: { text: "mid", start: 1.9, end: 2.2 } }]);
+	});
+
+	test("a retimed clip whose start a cut moved keeps its end, rounding aside (#1161)", () => {
+		// B plays at 1.5001× from 2 s and ends inside "tail"; the cut takes one frame of its start, so its source
+		// span is rounded to whole ticks.
+		const retimed = scenes();
+		retimed[0] = { ...retimed[0], tracks: { ...retimed[0].tracks, main: { ...retimed[0].tracks.main, elements: [el("A", "video", 0, 2), el("B", "video", 2, 4, { retime: { rate: 1.5001 } })] } } } as never;
+		const words = (id: string) => (id === "m-B" ? [{ text: "tail", start: 5.9, end: 6.1 }] : undefined);
+		const out = computeAgentDraft({ scenes: retimed, rootSceneId: "main", ops: [{ op: "cut", start: 1, end: 2 + 1 / 30 }] as never,
+			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
+		expect(out.results[0]).toMatchObject({ ok: true });
+		expect(out.results[0].cutWarnings).toBeUndefined();
+	});
+
+	test("the part after a cut through a retimed clip keeps its end, rounding of both splits aside (#1161)", () => {
+		const retimed = scenes();
+		retimed[0] = { ...retimed[0], tracks: { ...retimed[0].tracks, main: { ...retimed[0].tracks.main, elements: [el("B", "video", 0, 4, { retime: { rate: 1.5001 } })] } } } as never;
+		const words = (id: string) => (id === "m-B" ? [{ text: "tail", start: 5.9, end: 6.1 }] : undefined);
+		const out = computeAgentDraft({ scenes: retimed, rootSceneId: "main", ops: [{ op: "cut", start: 1 / 30, end: 2 / 30 }] as never,
+			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
+		expect(out.results[0]).toMatchObject({ ok: true });
+		expect(out.results[0].cutWarnings).toBeUndefined();
+	});
+
+	test("a new piece is compared with the clip it was split off, not another clip of its media (#1161)", () => {
+		// A plays the file from 0 s on the main track; B plays it from 4 s on a video track above, from 3 s on.
+		const twoTracks = scenes();
+		const main = { ...twoTracks[0].tracks.main, elements: [el("A", "video", 0, 6, { mediaId: "m-X" })] };
+		const overlay = [{ id: "t-video", name: "Video", type: "video", muted: false, hidden: false, elements: [el("B", "video", 3, 4, { mediaId: "m-X", trimStart: T(4) })] }];
+		twoTracks[0] = { ...twoTracks[0], tracks: { ...twoTracks[0].tracks, main, overlay, audio: [] } } as never;
+		const words = (id: string) => (id === "m-X" ? [{ text: "w", start: 3.9, end: 4.3 }, { text: "v", start: 4.9, end: 5.2 }] : undefined);
+		const out = computeAgentDraft({ scenes: twoTracks, rootSceneId: "main", ops: [{ op: "cut", start: 2, end: 4 }] as never,
+			mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, wordsOf: words });
+		// A's part after the cut starts at 4 s of the file, where B started before: still this cut's. B now starts at 5 s.
+		const warnings = out.results[0].cutWarnings as { elementId: string; edge: string; at: number; word: { text: string } }[];
+		expect(warnings.map(({ elementId, edge, at, word }) => [elementId === "B" ? "B" : elementId === "A" ? "A" : "A's part after", edge, at, word.text]).sort())
+			.toEqual([["A's part after", "start", 4, "w"], ["B", "start", 5, "v"]]);
+	});
 });
 
 describe("one clip cut several times (#1160)", () => {

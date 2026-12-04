@@ -12,7 +12,7 @@ import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 
 export function cutOp(ctx: DraftContext, op: OpOf<"cut">, result: any): void {
-	const { rootSceneId, fps, base, now, touched, editTracks, addresses, bookmarksOfRoot, setRootBookmarks } = ctx;
+	const { rootSceneId, fps, base, now, touched, pieces, editTracks, addresses, bookmarksOfRoot, setRootBookmarks } = ctx;
 	if (typeof op.start !== "number" || typeof op.end !== "number" || !Number.isFinite(op.start) || !Number.isFinite(op.end) || op.start < 0 || op.end <= op.start) {
 		throw new Error("cut needs start and end in seconds, start < end");
 	}
@@ -45,7 +45,11 @@ export function cutOp(ctx: DraftContext, op: OpOf<"cut">, result: any): void {
 	setRootBookmarks(cutRangeBookmarks(bookmarksOfRoot(), start, end, Math.round(frameTicks) as MediaTime));
 	result.start = start / TICKS_PER_SECOND;
 	result.end = end / TICKS_PER_SECOND;
-	for (const element of cut.kept) touched.push({ sceneId: rootSceneId, elementId: element.id });
+	for (const element of cut.kept) {
+		touched.push({ sceneId: rootSceneId, elementId: element.id });
+		const from = cut.splitFrom.get(element.id);
+		if (from !== undefined) pieces.push({ sceneId: rootSceneId, elementId: element.id, from });
+	}
 	result.removed = cut.removed.length;
 	result.trimmed = cut.trimmed.length;
 	result.shifted = cut.shifted.length;
@@ -54,7 +58,7 @@ export function cutOp(ctx: DraftContext, op: OpOf<"cut">, result: any): void {
 }
 
 export function freezeOp(ctx: DraftContext, op: OpOf<"freeze">, result: any): void {
-	const { rootSceneId, fps, ripple, base, now, mediaFor, touched, editTracks, find, address } = ctx;
+	const { rootSceneId, fps, ripple, base, now, mediaFor, touched, pieces, editTracks, find, address } = ctx;
 	const hit = find(op.match);
 	if (hit.sceneId !== rootSceneId) throw new Error("freeze works on the root timeline");
 	if (hit.element.type !== "video") throw new Error("freeze needs a video clip");
@@ -85,6 +89,9 @@ export function freezeOp(ctx: DraftContext, op: OpOf<"freeze">, result: any): vo
 		return out;
 	}, { noRipple: true });
 	touched.push({ sceneId: rootSceneId, elementId: frozen.stillId });
+	// The clip now ends at the frame and the part after starts there: cuts of this op (#1161).
+	pieces.push({ sceneId: rootSceneId, elementId: clip.id });
+	if (frozen.afterId !== clip.id) pieces.push({ sceneId: rootSceneId, elementId: frozen.afterId, from: clip.id });
 	result.at = point.at / TICKS_PER_SECOND;
 	result.duration = point.duration / TICKS_PER_SECOND;
 	result.sourceTime = Math.round(point.sourceSeconds * 1000) / 1000;

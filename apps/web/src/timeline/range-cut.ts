@@ -13,6 +13,8 @@ export type RangeCut = {
 	trimmed: TimelineElement[];
 	/** The parts of trimmed elements that stay (a clip across the whole range keeps two). */
 	kept: TimelineElement[];
+	/** The new parts' ids, each with the id of the clip it was split off. */
+	splitFrom: Map<string, string>;
 	/** Elements after the range, as they were (now earlier by its length). */
 	shifted: TimelineElement[];
 };
@@ -36,6 +38,7 @@ export function cutRange({ tracks, start, end, newId, trackIds, takenAgentIds }:
 	const removed: TimelineElement[] = [];
 	const trimmed: TimelineElement[] = [];
 	const kept: TimelineElement[] = [];
+	const splitFrom = new Map<string, string>();
 	const shifted: TimelineElement[] = [];
 	const held = heldTransitionParts({ tracks, start, end, trackIds });
 	const cutTrack = <T extends { id: string; elements: TimelineElement[] }>(track: T): T => {
@@ -69,6 +72,7 @@ export function cutRange({ tracks, start, end, newId, trackIds, takenAgentIds }:
 					// the part before kept the original, this one gets its own agentId, so later ops can tell them apart.
 					const tailId = rest === element ? element.id : rest.id;
 					const tail = { ...split.right, id: tailId, startTime: start, name: element.name };
+					if (tailId !== element.id) splitFrom.set(tailId, element.id);
 					parts.push(rest !== element && element.agentId ? { ...tail, agentId: freeAgentId(`${element.agentId}~after`, taken) } : tail);
 				}
 			}
@@ -83,6 +87,7 @@ export function cutRange({ tracks, start, end, newId, trackIds, takenAgentIds }:
 		removed,
 		trimmed,
 		kept,
+		splitFrom,
 		shifted,
 	};
 }
