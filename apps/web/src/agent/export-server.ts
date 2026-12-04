@@ -44,6 +44,16 @@ async function readResult(workspace: string): Promise<Result | null> {
 	}
 }
 
+/** Whether `export-request.json` still asks for this rev (for this project, when it names one). */
+async function stillRequested(workspace: string, result: Result): Promise<boolean> {
+	try {
+		const request = JSON.parse(await fs.readFile(path.join(workspace, "export-request.json"), "utf8"));
+		return request?.rev === result.rev && (request.projectId === undefined || request.projectId === result.projectId);
+	} catch {
+		return false;
+	}
+}
+
 const isFinal = (result: Result | null, rev: string) => result?.rev === rev && (result.status === "done" || result.status === "error");
 const liveClaim = (current: Result | null, now: number) =>
 	current?.status === "exporting" && now - Date.parse(String(current.updatedAt)) < CLAIM_MS;
@@ -61,7 +71,7 @@ const claimRefusal = (current: Result | null, result: Result, now: number) => {
  * note is written only while no tab is exporting anything: it never replaces a claim or an answer, and
  * the next claim replaces it.
  */
-export function writeExportResult({ workspace, result, now }: { workspace: string; result: Result; now?: number }): Promise<{ ok: true } | { ok: false; reason: "answered" | "claimed" }> {
+export function writeExportResult({ workspace, result, now }: { workspace: string; result: Result; now?: number }): Promise<{ ok: true } | { ok: false; reason: "answered" | "claimed" | "replaced" }> {
 	return oneAtATime(async () => {
 		const current = await readResult(workspace);
 		const time = now ?? Date.now();
@@ -74,6 +84,8 @@ export function writeExportResult({ workspace, result, now }: { workspace: strin
 		const { renew, preflight, ...stored } = result;
 		if (result.status === "waiting") {
 			if (liveClaim(current, time)) return { ok: false, reason: "claimed" } as const;
+			// A note that arrives late for a request since replaced must not hide the newer one's result.
+			if (!(await stillRequested(workspace, result))) return { ok: false, reason: "replaced" } as const;
 		} else if (result.status === "exporting" && renew !== true) {
 			if (current?.rev === result.rev && liveClaim(current, time) && !ownsClaim(current, result)) {
 				return { ok: false, reason: "claimed" } as const;
@@ -89,8 +101,12 @@ export function writeExportResult({ workspace, result, now }: { workspace: strin
 	});
 }
 
-const refused = (reason: "answered" | "claimed") =>
-	Response.json({ error: reason === "answered" ? "This request already has its answer" : "Another editor tab is exporting this request", [reason]: true }, { status: 409 });
+const REFUSALS = {
+	answered: "This request already has its answer",
+	claimed: "Another editor tab is exporting this request",
+	replaced: "A newer export request replaced this one",
+};
+const refused = (reason: keyof typeof REFUSALS) => Response.json({ error: REFUSALS[reason], [reason]: true }, { status: 409 });
 
 /** POST export-result: progress or an error from the editor (see writeExportResult). */
 export async function handleExportResult(req: Request, workspace: string): Promise<Response> {

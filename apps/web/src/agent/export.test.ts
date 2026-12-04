@@ -771,6 +771,8 @@ describe("the result file", () => {
 			const write = (result: Record<string, unknown>, now?: number) => writeExportResult({ workspace, result: result as any, now });
 			const read = async () => JSON.parse(await fs.readFile(path.join(workspace, "export-result.json"), "utf8"));
 			const note = { rev: "e1", projectId: "p", tab: "w", status: "waiting", graphics: "recovering", message: "restoring" };
+			const request = (value: Record<string, unknown>) => fs.writeFile(path.join(workspace, "export-request.json"), JSON.stringify(value));
+			await request({ rev: "e1" });
 			expect(await write({ rev: "e1", projectId: "p", tab: "a", status: "exporting", progress: 0 }, t0)).toEqual({ ok: true });
 			// Another tab exports this request, or an earlier one: the note waits.
 			expect(await write(note, t0 + 1000)).toEqual({ ok: false, reason: "claimed" });
@@ -785,6 +787,16 @@ describe("the result file", () => {
 			expect(await write({ rev: "e1", projectId: "p", tab: "b", status: "error", error: "x" }, t0 + 3000 + CLAIM_MS)).toEqual({ ok: true });
 			expect(await write(note, t0 + 4000 + CLAIM_MS)).toEqual({ ok: false, reason: "answered" });
 			expect(await read()).toMatchObject({ rev: "e1", status: "error", tab: "b" });
+			// A note that arrives after its request was replaced, and the new one answered, leaves that answer.
+			await request({ rev: "e2", projectId: "p" });
+			expect(await write({ rev: "e2", projectId: "p", tab: "b", status: "exporting", progress: 0 }, t0 + 5000 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await write({ rev: "e2", projectId: "p", tab: "b", status: "error", error: "y" }, t0 + 6000 + CLAIM_MS)).toEqual({ ok: true });
+			expect(await write({ ...note, rev: "e1x" }, t0 + 7000 + CLAIM_MS)).toEqual({ ok: false, reason: "replaced" });
+			expect(await write({ ...note, rev: "e2", projectId: "q" }, t0 + 7000 + CLAIM_MS)).toEqual({ ok: false, reason: "answered" });
+			await request({ rev: "e3", projectId: "p" });
+			expect(await write({ ...note, rev: "e3", projectId: "q" }, t0 + 8000 + CLAIM_MS)).toEqual({ ok: false, reason: "replaced" });
+			expect(await read()).toMatchObject({ rev: "e2", status: "error", error: "y" });
+			expect(await write({ ...note, rev: "e3" }, t0 + 8000 + CLAIM_MS)).toEqual({ ok: true });
 		}));
 
 	test("the video and its final answer are written in one request; a finished request is not saved again", () =>
@@ -924,8 +936,8 @@ describe("the export poller", () => {
 		return editor;
 	};
 
-	type Log = { exports: any[]; posts: any[]; uploads: number; gets: number; result: () => Promise<any> };
-	type Server = { request: unknown; onRequest?: () => void; onClaim?: () => void; onRenewal?: () => void; result?: Record<string, unknown>; replyLost?: boolean; duringExport?: () => void; duringUpload?: () => Promise<void>; useRenderer?: boolean };
+	type Log = { exports: any[]; posts: any[]; uploads: number; gets: number; workspace: string; result: () => Promise<any> };
+	type Server = { request: unknown; onRequest?: () => void; onClaim?: () => void; onPost?: (post: Record<string, unknown>) => void; onRenewal?: () => void; result?: Record<string, unknown>; replyLost?: boolean; duringExport?: () => void; duringUpload?: () => Promise<void>; useRenderer?: boolean };
 	/** A fresh editor with one project, a fake export, and the real server handlers on a temporary workspace. */
 	const withServer = (server: Server, run: (log: Log) => Promise<void>) =>
 		inTemp(async (workspace, fs, path) => {
@@ -934,11 +946,14 @@ describe("the export poller", () => {
 			editor.save.stop();
 			open("p");
 			if (server.result) await fs.writeFile(path.join(workspace, "export-result.json"), JSON.stringify(server.result));
+			// What the server checks a waiting note against.
+			if (server.request) await fs.writeFile(path.join(workspace, "export-request.json"), JSON.stringify(server.request));
 			const log: Log = {
 				exports: [],
 				posts: [],
 				uploads: 0,
 				gets: 0,
+				workspace,
 				result: async () => {
 					try {
 						return JSON.parse(await fs.readFile(path.join(workspace, "export-result.json"), "utf8"));
@@ -973,6 +988,7 @@ describe("the export poller", () => {
 					log.posts.push(post);
 					if (post.status === "exporting" && log.posts.filter(({ status }) => status === "exporting").length === 1) server.onClaim?.();
 					const response = await handleExportResult(new Request("http://x/", { method: "POST", body: String(init?.body) }), workspace);
+					server.onPost?.(post);
 					if (post.renew && response.ok) server.onRenewal?.();
 					return response;
 				}
@@ -1926,6 +1942,36 @@ describe("the export poller", () => {
 			}
 		});
 	});
+
+	test("a note another tab's claim refused is posted again once that tab let go of the request", () =>
+		withServer({ request: { rev: "held" }, result: { rev: "held", projectId: "p", tab: "other", status: "exporting", updatedAt: new Date().toISOString() } }, async (log) => {
+			Object.defineProperty(rendererDevice, "status", { configurable: true, value: { state: "recovering" } });
+			await pollExport();
+			expect(await log.result()).toMatchObject({ status: "exporting", tab: "other" });
+			// The other tab released it before exporting.
+			await handleExportResult(new Request("http://x/", { method: "POST", body: JSON.stringify({ rev: "held", projectId: "p", tab: "other", status: "release" }) }), log.workspace);
+			await pollExport();
+			expect(await log.result()).toMatchObject({ rev: "held", status: "waiting", graphics: "recovering" });
+			expect(log.posts.map((post) => post.status)).toEqual(["waiting", "waiting"]);
+		}));
+
+	test("graphics that come back while a note is posted are acted on when that read ends", () => {
+		let status = { state: "starting" };
+		return withServer({ request: { rev: "back" }, onPost: (post) => { if (post.status === "waiting") { status = { state: "ready" }; void pollExport(); } } }, async (log) => {
+			Object.defineProperty(rendererDevice, "status", { configurable: true, get: () => status });
+			await pollExport();
+			expect(log.posts.map((post) => post.status)).toEqual(["waiting", "exporting"]);
+			expect(await log.result()).toMatchObject({ rev: "back", status: "done" });
+		});
+	});
+
+	test("a project switch while a request is read without graphics posts no note", () =>
+		withServer({ request: { rev: "e1", projectId: "p" }, onRequest: () => open("q") }, async (log) => {
+			Object.defineProperty(rendererDevice, "status", { configurable: true, value: { state: "starting" } });
+			await pollExport();
+			expect(log.posts).toEqual([]);
+			expect(await log.result()).toBeNull();
+		}));
 
 	test("takes the editor as it is once the request is taken", () =>
 		withServer({ request: { rev: "e1" }, onClaim: () => open("p", 7) }, async (log) => {

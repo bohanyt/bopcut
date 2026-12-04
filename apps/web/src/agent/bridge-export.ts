@@ -30,16 +30,25 @@ export async function retryMissingMedia(failures?: MediaLoadFailure[]): Promise<
  * `exports/` folder and reports progress and the result in `export-result.json`. Exported for tests.
  */
 export async function pollExport(source?: Response, transport?: RenderTransport) {
-	if (exporting) return;
+	if (exporting) {
+		// Woken meanwhile (graphics came back, a new request): read once more when this read ends.
+		if (!source) readAgain = true;
+		return;
+	}
 	exporting = true;
 	try {
 		await answerExport(source, transport);
 	} finally {
 		exporting = false;
 	}
+	if (readAgain) {
+		readAgain = false;
+		await pollExport();
+	}
 }
 
 let exporting = false;
+let readAgain = false;
 /** An error answer not posted yet (the server did not answer): posted again on the next poll. */
 let unposted: {
 	key: string; rev: string; body: Record<string, unknown>; send: RenderFetch;
@@ -103,8 +112,8 @@ async function noteGraphicsWait({ key, identity, send }: {
 	if (graphicsNote === note) return;
 	const sent = await sendExportResult({ ...identity, status: "waiting", graphics, message: graphicsWaitMessage(status) }, send);
 	if (sent === "answered" && !EditorCore.getInstance().renderOnly) markAnswered(key, identity.rev);
-	// Refused while another tab exports: that tab speaks for the request now.
-	if (sent !== "failed") graphicsNote = note;
+	// Refused while another tab exports it: posted again at a later read, in case that tab let go of it.
+	if (sent === "ok") graphicsNote = note;
 }
 
 /** The open project when it can export now: loaded and saved, no other export, no drag in progress. */
@@ -120,6 +129,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	if (unposted) return await postUnposted();
 	const editor = EditorCore.getInstance();
 	const projectBeforeRead = editor.project.getActiveOrNull();
+	const sessionBeforeRead = editor.project.getSession();
 	if (!projectBeforeRead || (editor.renderOnly && !source)) return;
 	// Without graphics the editor still reads the request, to tell its asker why it waits; a render
 	// job's page (`source`) was opened for that job and does not.
@@ -146,6 +156,8 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	if (rendererDevice.status.state !== "ready") {
 		// A render job is only handed to a tab with graphics; this one lets go of it, if it had one.
 		if (jobSignal) return await sendExportResult({ ...identity, status: "release" }, send).then(() => {});
+		// The project the request was read for is still open (not another one, nor it reopened).
+		if (editor.project.getSession() !== sessionBeforeRead) return;
 		return await noteGraphicsWait({ key, identity, send });
 	}
 	// The next time graphics go, the asker hears it again (a claim or its release removed the note).
