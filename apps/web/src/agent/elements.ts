@@ -282,7 +282,8 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	// A video file on an audio track is its sound: an audio clip of the file, as Extract audio makes one
 	// (AGENT.md: "add an audio element with the same asset"). A video clip there would export silent.
 	const sound = trackType === "audio" && media.type === "video";
-	if (sound && media.hasAudio === false) throw new Error(`${e.agent_id ?? e.name}: the video has no sound, so it cannot go on an audio track`);
+	// hasAudio is false also for a soundtrack this browser cannot decode (the import said so): the export could not play it.
+	if (sound && media.hasAudio === false) throw new Error(`${e.agent_id ?? e.name}: the video has no sound the editor can read (none, or a codec this browser cannot decode; convert its audio to AAC), so it cannot go on an audio track`);
 	const type = sound ? "audio" : media.type;
 	const rate = agentSpeed(e, type);
 	const trimStart = e.trimStart ?? 0;

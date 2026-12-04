@@ -45,7 +45,7 @@ export async function replaceMediaWithFile({ editor, fromId, clips, file }: {
 			toast.dismiss(loading);
 			return;
 		}
-		const media: ReplacementMedia = { id: imported.id, type: isModelFile(file) ? "model" : imported.type, duration: imported.duration };
+		const media: ReplacementMedia = { id: imported.id, type: isModelFile(file) ? "model" : imported.type, duration: imported.duration, hasAudio: imported.hasAudio };
 		// A dry run first: a file of the wrong kind, or only locked clips, change nothing and leave no import behind.
 		let reason: string | null = null;
 		try {

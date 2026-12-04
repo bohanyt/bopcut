@@ -32,7 +32,7 @@ export function replaceMediaOp(ctx: DraftContext, op: OpOf<"replace-media">, res
 	const reachable = new Set(getReachableScenes(ctx.list, rootSceneId).map((scene) => scene.id));
 	const { scenes: next, outcome } = replaceMediaInScenes({
 		scenes: ctx.list.filter((scene) => reachable.has(scene.id)), fromId, clips, fps,
-		media: { id: loaded.id, type: loaded.type, duration: loaded.duration },
+		media: { id: loaded.id, type: loaded.type, duration: loaded.duration, hasAudio: loaded.hasAudio },
 	});
 	// Every op that finds a clip changes it: with a locked one among them, none changes.
 	if (outcome.locked) throw new Error(`locked: ${outcome.locked} ${outcome.locked === 1 ? "clip showing this file is" : "clips showing this file are"} locked in the editor; ask the person to unlock ${outcome.locked === 1 ? "it" : "them"}, or replace the others one by one with match`);

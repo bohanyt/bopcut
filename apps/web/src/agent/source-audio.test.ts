@@ -103,7 +103,29 @@ describe("a video file on an audio track", () => {
 			bundle: { name: "t", width: 1920, height: 1080, assets: [], overlay: [], main: [], audio: [clip("aud", sound)] },
 			media: new Map([["clip", silent]]),
 			sceneId: "main",
-		})).toThrow("aud: the video has no sound, so it cannot go on an audio track");
+		})).toThrow("aud: the video has no sound the editor can read");
+		// replace-media cannot give an audio clip a silent video either.
+		const added = draft(scenesWith(), [{ op: "add", track: { name: "Audio", type: "audio" }, element: clip("aud", sound) }]);
+		const swap = { op: "replace-media", match: { agentId: "aud" }, toMediaId: "quiet" };
+		const swapped = computeAgentDraft({
+			scenes: added.scenes, rootSceneId: "main", ripple: false, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 },
+			ops: [swap] as never, mediaFor: () => ({ ...silent, id: "quiet" }) as never,
+		});
+		expect(swapped.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("an audio clip needs sound") });
+	});
+
+	test("kept on its protected audio track, a request for a video track of that name is reported", () => {
+		const added = draft(scenesWith([{ id: "t-a", name: "Audio", type: "audio", muted: false, elements: [] }]), [{ op: "add", track: { name: "Audio" }, element: clip("aud", sound) }]);
+		const audio = added.scenes[0].tracks.audio[0];
+		audio.elements = audio.elements.map((element) => ({ ...element, humanFields: ["track"] }));
+		const out = computeAgentDraft({
+			scenes: added.scenes, rootSceneId: "main", ripple: false, canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 },
+			ops: [{ op: "replace", match: { agentId: "aud" }, track: { name: "Audio", type: "video" }, element: { asset: "clip", ...sound } }] as never,
+			mediaFor: () => media as never, onConflict: "keep",
+		});
+		expect(out.results[0]).toMatchObject({ ok: true, kept: ["track"] });
+		expect(out.scenes[0].tracks.audio[0].id).toBe("t-a");
+		expectSound(out.scenes[0].tracks.audio[0].elements[0] as never);
 	});
 
 	test("stays a video clip on a video track", () => {

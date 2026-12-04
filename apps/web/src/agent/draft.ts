@@ -692,7 +692,9 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				const stale = keepReplacement ? staleFor(hit) : [];
 				const protectedFields = keepReplacement ? protection(hit, stale) : new Set<string>();
 				const keptTrack = protectedFields.has("track");
-				if (keptTrack && op.track && (op.track.id ? op.track.id !== hit.track.id : op.track.name !== hit.track.name)) kept.add("track");
+				// Another track asked for: another id, name or type (a video track named like the protected audio track).
+				if (keptTrack && op.track && (op.track.id ? op.track.id !== hit.track.id
+					: op.track.name !== hit.track.name || (op.track.type !== undefined && op.track.type !== hit.track.type))) kept.add("track");
 				// Unset fields keep the replaced element's agentId, name, and span.
 				const timing = keepTiming({
 					start: given.start ?? seconds(old.startTime),
