@@ -9,7 +9,9 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import { fileInside } from "./inside";
 import { getRootScene } from "./scene-graph";
 import { packTranscript, sourceTranscript, timelineTranscript, type TranscriptMedia } from "./packed-transcript";
-import { planSilenceCuts, type SilenceOptions } from "./silence-plan";
+import { pausesHeard, planSilenceCuts, type SilenceOptions } from "./silence-plan";
+import { ffmpegPauses, type ReadPauses } from "./silence-audio-server";
+import { refineWordEdges, type Silence } from "@/transcription/hosted-words";
 import { frameRateToFloat } from "@/fps/utils";
 
 function transcriptScenes(project: SerializedProject): TScene[] {
@@ -99,14 +101,55 @@ export async function readTranscriptView(projectId: string, name: string | null,
 		calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND);
 }
 
-/** Dead-air and filler cuts for the saved root timeline, from the words stored with its media. */
-export async function readSilencePlan(projectId: string, options: SilenceOptions, signal: AbortSignal) {
-	const { project, root, scenes, media } = await readReviewableProject(projectId, signal);
+/** Pauses shorter than this do not move a word's edge (as for recorded takes); shorter ones still keep voice out of cuts. */
+const EDGE_PAUSE = 0.18;
+
+/**
+ * Dead-air and filler cuts for the saved root timeline, from the words stored with its media. With
+ * `audioCheck` (the default), each source with words is read once for its pauses: they refine the
+ * words' edges, as recorded takes get, and voice inside a planned cut stays (#1159). A source whose
+ * pauses could not be heard (a loud floor) or read is listed under `audio` and planned from its words.
+ */
+export async function readSilencePlan(projectId: string, options: SilenceOptions, signal: AbortSignal,
+	{ audioCheck = true, readPauses = ffmpegPauses() }: { audioCheck?: boolean; readPauses?: ReadPauses } = {}) {
+	const { project, root, scenes, media, dir } = await readReviewableProject(projectId, signal);
 	if (!root) throw new Error("No timeline was saved for this project.");
 	const rate: unknown = project.settings?.fps;
 	const fps = typeof rate === "number" && rate > 0 ? rate
 		: isRecord(rate) && typeof rate.numerator === "number" && typeof rate.denominator === "number" && rate.numerator > 0 && rate.denominator > 0
 			? frameRateToFloat({ numerator: rate.numerator, denominator: rate.denominator }) : 30;
-	return planSilenceCuts({ clips: timelineTranscript(root, scenes, media, { groupWords: false }),
-		duration: calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND, fps, options });
+	const found = new Map<string, Silence[]>();
+	const checked: string[] = [], noisy: string[] = [], failed: { media: string; error: string }[] = [];
+	if (audioCheck) {
+		const ignored = new Set(options.ignoreMedia);
+		const used = new Set(timelineTranscript(root, scenes, media, { groupWords: false })
+			.flatMap((clip) => (clip.known && clip.mediaId ? [clip.mediaId] : [])));
+		for (const asset of media) {
+			if (!used.has(asset.id) || ignored.has(asset.id) || ignored.has(asset.name) || !asset.words?.length || asset.hasAudio === false) continue;
+			signal.throwIfAborted();
+			try {
+				const file = asset.diskFile && /^[\w-]+\.[a-z0-9]{1,10}$/.test(asset.diskFile) && asset.diskFile.startsWith(`${asset.id}.`)
+					? await fileInside(dir, "media", asset.diskFile) : null;
+				if (!file) throw new Error("Its file is not stored with the project.");
+				const pauses = await readPauses(file, signal);
+				if (pausesHeard(asset.words, pauses)) {
+					found.set(asset.id, pauses);
+					checked.push(asset.name);
+				} else noisy.push(asset.name);
+			} catch (error) {
+				signal.throwIfAborted();
+				failed.push({ media: asset.name, error: error instanceof Error ? error.message : String(error) });
+			}
+		}
+	}
+	const refined = media.map((asset) => {
+		const pauses = found.get(asset.id);
+		return pauses && asset.words ? { ...asset, words: refineWordEdges(asset.words, pauses.filter(([from, to]) => to - from >= EDGE_PAUSE)) } : asset;
+	});
+	const plan = planSilenceCuts({ clips: timelineTranscript(root, scenes, refined, { groupWords: false }),
+		duration: calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND, fps, options, pauses: found });
+	return {
+		...plan,
+		audio: audioCheck ? { checked, ...(noisy.length && { noisy }), ...(failed.length && { failed }) } : "off" as const,
+	};
 }

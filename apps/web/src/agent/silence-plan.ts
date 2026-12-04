@@ -1,3 +1,4 @@
+import type { Silence } from "@/transcription/hosted-words";
 import type { TranscriptClip } from "./packed-transcript";
 
 export type SilenceOptions = {
@@ -21,6 +22,15 @@ type Kind = "lead" | "gap" | "filler" | "tail";
 type Span = { start: number; end: number };
 export type SilenceCut = Span & { seconds: number; kind: Kind; after?: string; before?: string; fillers?: string[] };
 export type SkippedSilence = Span & { kind: Kind; clips: string[] };
+/** A planned cut that held voice the words did not: `voice` was kept out of it, and `cuts` pieces of it stay. */
+export type VoicedSilence = Span & { kind: Kind; after?: string; before?: string; voice: [number, number][]; cuts: number };
+
+/** Voice inside a cut, in seconds of its source: shorter than this in its middle is a click, not speech. Edges count at any length. */
+const MIN_VOICE = 0.05;
+/** Kept on either side of voice found inside a cut (seconds). */
+const VOICE_GUARD = 0.03;
+/** What is left of a cut around voice is cut only when at least this long (seconds). */
+const MIN_PIECE = 0.1;
 
 /** Hesitation sounds only, so real words are never taken for fillers (English and Indonesian). */
 const FILLER = /^(?:e+h+|e+h+m+|e+m{2,}|u+h+|u+m+|u+h+m+|h+m+|e+r+m+|a+h+m+)$/;
@@ -41,13 +51,35 @@ function subtract(span: Span, blocks: Span[]): Span[] {
 }
 
 /**
+ * Whether silencedetect heard this recording's pauses. Over a loud floor (music under the voice, room
+ * noise) it finds next to none, and its "voice" is everywhere: such a file is not checked. With three or
+ * more longer gaps between the words, most of them must be mostly quiet (a breath may split the quiet);
+ * with fewer (words given back to back), at least a twentieth of the speech must be.
+ */
+export function pausesHeard(words: readonly { start: number; end: number }[], pauses: readonly Silence[]): boolean {
+	const quietIn = (span: Span) => pauses.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(to, span.end) - Math.max(from, span.start)), 0);
+	const gaps: Span[] = [];
+	for (let index = 1; index < words.length; index++) {
+		const start = words[index - 1].end, end = words[index].start;
+		if (end - start >= 0.3) gaps.push({ start, end });
+	}
+	if (gaps.length >= 3) return gaps.filter((gap) => quietIn(gap) >= (gap.end - gap.start) / 2).length >= gaps.length / 2;
+	if (!words.length) return true;
+	const speech = { start: Math.min(...words.map((word) => word.start)), end: Math.max(...words.map((word) => word.end)) };
+	return quietIn(speech) >= (speech.end - speech.start) / 20;
+}
+
+/**
  * Cuts for dead air and filler words on the root timeline, from the words stored with the media.
  * Every clip that plays sound without stored words blocks cuts over its time, unless its media is
- * ignored, so untranscribed speech is never cut. The ops run from the last cut to the first, so the
- * times of earlier cuts stay valid while later parts of the timeline move up.
+ * ignored, so untranscribed speech is never cut. With `pauses` (each media's pauses in its source, as
+ * silencedetect heard them), voice inside a planned cut that no word covers stays: the cut is shrunk or
+ * split around it, or dropped, and listed under `onVoice`. Filler words inside a cut are cut as planned.
+ * The ops run from the last cut to the first, so the times of earlier cuts stay valid while later parts
+ * of the timeline move up.
  */
-export function planSilenceCuts({ clips, duration, fps, options = DEFAULT_SILENCE_OPTIONS }: {
-	clips: TranscriptClip[]; duration: number; fps: number; options?: SilenceOptions;
+export function planSilenceCuts({ clips, duration, fps, options = DEFAULT_SILENCE_OPTIONS, pauses }: {
+	clips: TranscriptClip[]; duration: number; fps: number; options?: SilenceOptions; pauses?: ReadonlyMap<string, readonly Silence[]>;
 }) {
 	const ignored = new Set(options.ignoreMedia);
 	const isIgnored = (clip: TranscriptClip) => ignored.has(clip.media) || (!!clip.mediaId && ignored.has(clip.mediaId));
@@ -93,16 +125,49 @@ export function planSilenceCuts({ clips, duration, fps, options = DEFAULT_SILENC
 		}
 	}
 
+	// Clips whose sound was heard: their media's pauses, mapped onto the timeline through the clip's trim and speed.
+	const heard = clips.filter((clip) => clip.known && !isIgnored(clip) && clip.mediaId && pauses?.has(clip.mediaId) && clip.end > clip.start)
+		.map((clip) => {
+			const rate = (clip.sourceEnd - clip.sourceStart) / (clip.end - clip.start) || 1;
+			const toTimeline = (seconds: number) => clip.start + (seconds - clip.sourceStart) / rate;
+			const quiet: Span[] = pauses!.get(clip.mediaId!)!.map(([from, to]) => {
+				const [a, b] = [toTimeline(from), toTimeline(to)];
+				return { start: Math.min(a, b), end: Math.max(a, b) };
+			});
+			const fillers: Span[] = options.fillers ? clip.phrases.flatMap((phrase) => phrase.words ?? [phrase])
+				.filter((word) => isFiller(word.text)).map((word) => ({ start: word.start, end: word.end })) : [];
+			return { start: clip.start, end: clip.end, rate, allowed: [...quiet, ...fillers] };
+		});
+	/** Voice in [from, to) that no pause and no filler word covers, earliest first. A click is short in the source, whatever the speed. */
+	const voiceIn = (from: number, to: number): Span[] => heard
+		.filter((clip) => clip.start < to && clip.end > from)
+		.flatMap((clip) => subtract({ start: Math.max(from, clip.start), end: Math.min(to, clip.end) }, clip.allowed)
+			.filter((voice) => (voice.end - voice.start) * Math.abs(clip.rate) >= MIN_VOICE || voice.start <= from + 1e-6 || voice.end >= to - 1e-6))
+		.sort((a, b) => a.start - b.start);
+
 	const blocks = unknown.map((clip) => ({ start: clip.start, end: clip.end, name: clip.name }));
 	const cuts: SilenceCut[] = [];
 	const skipped: SkippedSilence[] = [];
+	const onVoice: VoicedSilence[] = [];
 	const frame = (seconds: number) => seconds * fps;
+	const ms = (seconds: number) => Math.round(seconds * 1000) / 1000;
 	for (const candidate of candidates) {
 		const blockers = blocks.filter((block) => block.start < candidate.end && block.end > candidate.start);
 		if (blockers.length && candidate.end > candidate.start) {
 			skipped.push({ start: candidate.start, end: candidate.end, kind: candidate.kind, clips: [...new Set(blockers.map((block) => block.name))] });
 		}
-		for (const piece of subtract(candidate, blockers)) {
+		const pieces = subtract(candidate, blockers).flatMap((piece) => {
+			const voice = piece.end > piece.start ? voiceIn(piece.start, piece.end) : [];
+			if (!voice.length) return [piece];
+			const kept = subtract(piece, voice.map((span) => ({ start: span.start - VOICE_GUARD, end: span.end + VOICE_GUARD })))
+				.filter((rest) => rest.end - rest.start >= MIN_PIECE);
+			onVoice.push({ start: ms(piece.start), end: ms(piece.end), kind: candidate.kind,
+				...(candidate.after !== undefined && { after: candidate.after }),
+				...(candidate.before !== undefined && { before: candidate.before }),
+				voice: voice.map((span) => [ms(span.start), ms(span.end)]), cuts: kept.length });
+			return kept;
+		});
+		for (const piece of pieces) {
 			// The cut op keeps whole frames on both sides: the start rounds up and the end down.
 			const startFrame = Math.max(0, Math.ceil(frame(piece.start) - 1e-6));
 			const endFrame = Math.floor(frame(Math.min(piece.end, duration)) + 1e-6);
@@ -120,6 +185,7 @@ export function planSilenceCuts({ clips, duration, fps, options = DEFAULT_SILENC
 		words: words.length,
 		cuts, removed: Math.round(removed * 1000) / 1000,
 		...(skipped.length && { skipped }),
+		...(onVoice.length && { onVoice }),
 		...(unknown.length && { unchecked: unknown.map((clip) => ({ clip: clip.id, name: clip.name, media: clip.media, start: clip.start, end: clip.end })) }),
 		ops: [...cuts].sort((a, b) => b.start - a.start).map(({ start, end }) => ({ op: "cut" as const, start, end })),
 	};
