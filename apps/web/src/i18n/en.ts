@@ -1252,6 +1252,8 @@ export const en = {
 	"projects.renameUnsaved": "Project renamed, but not saved yet",
 	"projects.retrySave": "Saving is retried",
 	"projects.notFound": "Project not found",
+	"projects.notFoundDetail": "It may have been deleted, or the link is wrong. Nothing was opened or created.",
+	"projects.backToProjects": "Back to projects",
 	"projects.duplicateFailed": "Failed to duplicate projects",
 	"projects.raisedFps": "Project frame rate raised to {fps} fps",
 	"projects.raisedFpsDetail": "Imported media has a higher frame rate than the project ({fps} fps). Change it in project settings if needed.",

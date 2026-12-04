@@ -970,8 +970,8 @@ export class ProjectManager {
 
 	/** Throws when a project cannot be opened because it is being deleted (or was). */
 	private assertOpenable(id: string): void {
-		// Not "not found" while the delete runs: the editor would create a new project in its place,
-		// although the delete can still fail.
+		// Not "not found" while the delete runs: the editor would show the project as gone, although the
+		// delete can still fail.
 		if (this.deleting.has(id)) throw new Error("This project is being deleted");
 		if (this.deleted.has(id)) throw new Error(`Project with id ${id} not found`);
 	}

@@ -1254,6 +1254,8 @@ export const id = {
 	"projects.renameUnsaved": "Nama proyek diubah, tetapi belum tersimpan",
 	"projects.retrySave": "Penyimpanan akan dicoba lagi",
 	"projects.notFound": "Proyek tidak ditemukan",
+	"projects.notFoundDetail": "Mungkin sudah dihapus, atau tautannya salah. Tidak ada yang dibuka atau dibuat.",
+	"projects.backToProjects": "Kembali ke proyek",
 	"projects.duplicateFailed": "Proyek gagal digandakan",
 	"projects.raisedFps": "Frame rate proyek dinaikkan menjadi {fps} fps",
 	"projects.raisedFpsDetail": "Frame rate media yang diimpor lebih tinggi daripada proyek ({fps} fps). Ubah di Pengaturan proyek jika perlu.",
