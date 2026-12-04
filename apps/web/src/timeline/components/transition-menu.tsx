@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/context-menu";
 import { TracksSnapshotCommand } from "@/commands/timeline/tracks-snapshot";
 import { useEditor } from "@/editor/use-editor";
+import type { EditorCore } from "@/core";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import type { TimelineElement } from "@/timeline";
@@ -39,6 +40,54 @@ const EASINGS: Array<{ easing: TransitionEasing; labelKey: StaticMessageKey }> =
 
 /** The length and easing last chosen, for the next transition. */
 const useTransitionChoice = create<{ duration: number; easing: TransitionEasing }>(() => ({ duration: 0.5, easing: "linear" }));
+
+/**
+ * Sets the transition into the clip `elementId` (or removes it, `none`) with the transition op, as one
+ * Undo step that selects the clip. An error is shown as a toast.
+ */
+export async function applyClipTransition({
+	editor,
+	t,
+	elementId,
+	trackId,
+	type,
+	duration,
+	easing,
+}: {
+	editor: EditorCore;
+	t: ReturnType<typeof useI18n>["t"];
+	elementId: string;
+	trackId: string;
+	type: TransitionType | "none";
+	duration: number;
+	easing: TransitionEasing;
+}): Promise<void> {
+	const project = editor.project.getActiveOrNull();
+	const open = editor.scenes.getActiveSceneOrNull();
+	if (!project || !open) return;
+	const { setClipTransition, withoutClipTransition } = await import("@/agent/clip-transition");
+	// Read again after the import: the timeline may have changed meanwhile.
+	const scenes = editor.scenes.getScenes();
+	const before = scenes.find(({ id }) => id === open.id)?.tracks;
+	if (!before) return;
+	const canvas = project.settings.canvasSize;
+	let after = before;
+	if (type === "none") {
+		after = withoutClipTransition({ tracks: before, elementId, canvasWidth: canvas.width });
+	} else {
+		const result = setClipTransition({ scenes, sceneId: open.id, elementId, type, duration, easing, canvas, fps: project.settings.fps });
+		if ("error" in result) {
+			const noFootage = result.error.includes("has no footage after its end");
+			toast.error(t("transitionMenu.failed"), { description: noFootage ? t("transitionMenu.noFootage") : result.error });
+			return;
+		}
+		after = result.tracks;
+	}
+	if (after === before) return;
+	editor.command.execute({
+		command: new TracksSnapshotCommand({ before, after, ripples: false, selectedElements: [{ trackId, elementId }] }),
+	});
+}
 
 /** Unlocked clips on a video or overlay track of a timeline (not inside a compound clip), other than transition parts. */
 /** The clip's track: only its id and kind are read. */
@@ -70,36 +119,8 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 	// Of the offered lengths, the one the transition has (within a frame), else the last chosen.
 	const offered = currentSeconds === null ? choice.duration : DURATIONS.find((duration) => Math.abs(duration - currentSeconds) < 0.034);
 
-	const apply = async (next: { type: TransitionType | "none"; duration: number; easing: TransitionEasing }) => {
-		const project = editor.project.getActiveOrNull();
-		const open = editor.scenes.getActiveSceneOrNull();
-		if (!project || !open) return;
-		const { setClipTransition, withoutClipTransition } = await import("@/agent/clip-transition");
-		// Read again after the import: the timeline may have changed meanwhile.
-		const scenes = editor.scenes.getScenes();
-		const before = scenes.find(({ id }) => id === open.id)?.tracks;
-		if (!before) return;
-		const canvas = project.settings.canvasSize;
-		let after = before;
-		if (next.type === "none") {
-			after = withoutClipTransition({ tracks: before, elementId: element.id, canvasWidth: canvas.width });
-		} else {
-			const result = setClipTransition({
-				scenes, sceneId: open.id, elementId: element.id, type: next.type, duration: next.duration, easing: next.easing,
-				canvas, fps: project.settings.fps,
-			});
-			if ("error" in result) {
-				const noFootage = result.error.includes("has no footage after its end");
-				toast.error(t("transitionMenu.failed"), { description: noFootage ? t("transitionMenu.noFootage") : result.error });
-				return;
-			}
-			after = result.tracks;
-		}
-		if (after === before) return;
-		editor.command.execute({
-			command: new TracksSnapshotCommand({ before, after, ripples: false, selectedElements: [{ trackId: track.id, elementId: element.id }] }),
-		});
-	};
+	const apply = (next: { type: TransitionType | "none"; duration: number; easing: TransitionEasing }) =>
+		applyClipTransition({ editor, t, elementId: element.id, trackId: track.id, ...next });
 
 	return (
 		<ContextMenuSub>

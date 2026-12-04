@@ -6,6 +6,7 @@ mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompo
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { readClipTransition, setClipTransition, withoutClipTransition } = await import("./clip-transition");
 const { upsertAgentKeyframe } = await import("./compound-content");
+const { transitionSpansByTrack } = await import("@/timeline/transition-link");
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
 const video = (id: string, start: number, duration: number) =>
@@ -76,5 +77,30 @@ describe("transitions from the editor", () => {
 	test("a crossfade into the first clip fails with the op's reason", () => {
 		const result = setClipTransition({ scenes: scenesWith([video("B", 0, 2)]), sceneId: "main", elementId: "B", type: "crossfade", duration: 0.5, easing: "linear", canvas, fps });
 		expect(result).toMatchObject({ error: expect.stringContaining("no clip ends where this one starts") });
+	});
+});
+
+describe("transitions as the timeline shows them", () => {
+	test("a flash is centred on the cut, a crossfade runs from it into the clip, each with its easing", () => {
+		const flashed = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "flash", 0.3));
+		const [flash] = transitionSpansByTrack(flashed).get("t-main") ?? [];
+		expect(flash).toMatchObject({ clipId: "B", trackId: "t-main", type: "flash", cut: T(2), duration: T(0.3), eased: false });
+		expect(flash.start).toBeLessThan(T(2));
+		expect(flash.end).toBeGreaterThan(T(2));
+		expect(flash.end - flash.start).toBe(T(0.3));
+		// The same tracks give the same spans, without looking again.
+		expect(transitionSpansByTrack(flashed)).toBe(transitionSpansByTrack(flashed));
+
+		const faded = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "crossfade", 1, "ease-in-out"));
+		expect(transitionSpansByTrack(faded).get("t-main")).toEqual([
+			{ clipId: "B", trackId: "t-main", type: "crossfade", cut: T(2), start: T(2), end: T(3), duration: T(1), eased: true },
+		]);
+	});
+
+	test("a hidden clip's transition is not shown, and a timeline without transitions has none", () => {
+		const flashed = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "flash"));
+		const hidden = { ...flashed, main: { ...flashed.main, elements: flashed.main.elements.map((e) => (e.id === "B" ? { ...e, hidden: true } : e)) } } as SceneTracks;
+		expect(transitionSpansByTrack(hidden).size).toBe(0);
+		expect(transitionSpansByTrack(scenesWith([video("A", 0, 2), video("B", 2, 2)])[0].tracks).size).toBe(0);
 	});
 });
