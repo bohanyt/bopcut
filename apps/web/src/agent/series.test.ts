@@ -78,6 +78,8 @@ describe("a series of projects as one video", () => {
 		expect(noteChapters(project as never, "other")).toEqual([{ at: 10, title: "Other scene" }]);
 		// Not in this copy of the project: no notes from another scene.
 		expect(noteChapters(project as never, "gone")).toBeNull();
+		// A scene saved without notes has none.
+		expect(noteChapters({ scenes: [{ id: "bare", isMain: true }] } as never, "bare")).toEqual([]);
 		// A note without a usable time is left out, as the editor drops it.
 		expect(noteChapters({ scenes: [{ id: "main", isMain: true, bookmarks: [{ time: null, note: "Chapter: Lost" }, { time: -1, note: "Chapter: Before" }] }] } as never)).toEqual([]);
 		expect(noteChapters({})).toEqual([]);

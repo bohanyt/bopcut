@@ -26,7 +26,7 @@ export function noteChapters(project: {
 	if (sceneId) {
 		const rendered = scenes.find((scene) => scene.id === sceneId);
 		if (!rendered) return null;
-		return chapterNotes(rendered.bookmarks);
+		return chapterNotes(rendered.bookmarks ?? []);
 	}
 	const saved = project.navigation?.currentSceneId;
 	const current = saved && (project.scenes ?? []).some((scene) => scene.id === saved) ? saved : project.currentSceneId;
