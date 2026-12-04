@@ -149,6 +149,15 @@ export function timelineHasAudio({
 	);
 }
 
+/**
+ * How far a clip's stored source cut may sit from `trimStart + duration * rate` and still be its cut.
+ * Each split, crop or trim of a retimed clip rounds the source by up to half a tick, so many of them
+ * drift the two apart by several ticks (more than one native sample). A stale record (a duration
+ * edit that took the timeline length for the source length) is off by `duration * (rate - 1)`,
+ * far more than this.
+ */
+const STORED_CUT_DRIFT = TICKS_PER_SECOND / 1000;
+
 export function resolvePitchSourceEnd(element: AudioCapableElement, rate: number): {
 	sourceEnd: number;
 	boundSourceEnd?: boolean;
@@ -158,8 +167,7 @@ export function resolvePitchSourceEnd(element: AudioCapableElement, rate: number
 	if (element.sourceDuration !== undefined) {
 		const storedEnd = element.sourceDuration - element.trimEnd;
 		const storedSpan = storedEnd - element.trimStart;
-		// Allow timeline and source tick rounding, or one 48 kHz frame for split drift.
-		const tolerance = Math.max(rate / 2 + 1, TICKS_PER_SECOND / 48_000);
+		const tolerance = STORED_CUT_DRIFT;
 		if (sourceSpan - storedSpan > tolerance) {
 			// A short stored span can come from valid edits or stale duration metadata.
 			// Keep the original trailing reads until the timeline can distinguish them.
