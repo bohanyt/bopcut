@@ -1525,6 +1525,7 @@ export const id = {
 	"transitionMenu.failed": "Transisi tidak ditambahkan",
 	"transitionMenu.flash": "Kilat putih",
 	"transitionMenu.length": "Durasi",
+	"transitionMenu.lengthHandle": "Durasi transisi",
 	"transitionMenu.none": "Tidak ada",
 	"transitionMenu.noFootage": "Klip sebelumnya tidak punya footage setelah ujungnya untuk dilanjutkan. Pakai kilat putih atau redup ke hitam.",
 	"transitionMenu.now": "Sekarang {seconds} dtk",

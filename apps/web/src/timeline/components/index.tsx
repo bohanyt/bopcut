@@ -101,6 +101,9 @@ import { invokeAction } from "@/actions";
 import { resolveTimelineElementIntersections } from "./selection-hit-testing";
 import { cn } from "@/utils/ui";
 import { shownTrackName } from "@/timeline/placement/main-track";
+import { isCompoundScene } from "@/timeline/compound";
+import { transitionSpansByTrack } from "@/timeline/transition-link";
+import { TransitionSpans } from "./transition-spans";
 
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 
@@ -865,6 +868,12 @@ function TimelineTrackRows({
 	// Where the menu was opened, and whether its check request opened a note that keeps the focus.
 	const menuTime = useRef<MediaTime>(ZERO_MEDIA_TIME);
 	const askedAgent = useRef(false);
+	// The transitions into clips, drawn on their clips' rows (not inside a compound clip, where there are none to set).
+	const scene = useEditor((e) => e.scenes.getActiveSceneOrNull());
+	const transitionSpans = useMemo(
+		() => (scene && !isCompoundScene(scene) ? transitionSpansByTrack(scene.tracks) : null),
+		[scene],
+	);
 	const selectedByTrack = useMemo(
 		() => groupElementIds(selectedElements),
 		[selectedElements],
@@ -936,6 +945,9 @@ function TimelineTrackRows({
 										: null
 								}
 							/>
+							{transitionSpans?.get(track.id) && (
+								<TransitionSpans spans={transitionSpans.get(track.id)!} zoomLevel={zoomLevel} editable={!track.locked} />
+							)}
 						</div>
 					</TrackRowMenuTrigger>
 					<ContextMenuContent

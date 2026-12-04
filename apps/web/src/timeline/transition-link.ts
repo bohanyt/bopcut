@@ -183,3 +183,78 @@ export function partsHiddenWithTheirClip(tracks: SceneTracks): ReadonlySet<strin
 	hiddenPartsCache.set(tracks, result);
 	return result;
 }
+
+/** The transition into a clip, as the timeline shows it on the clip's row. Times are in ticks. */
+export interface TransitionSpan {
+	clipId: string;
+	trackId: string;
+	type: "crossfade" | "slide-left" | "flash" | "dip";
+	/** Where the clip starts: a flash or dip is centred on it, a crossfade or slide starts at it. */
+	cut: number;
+	/** The span the parts cover. */
+	start: number;
+	end: number;
+	/** The transition's length: its longest part. */
+	duration: number;
+	/** Whether its parts ease (slow at both ends) rather than run evenly. */
+	eased: boolean;
+}
+
+const spansCache = new WeakMap<SceneTracks, ReadonlyMap<string, TransitionSpan[]>>();
+const NO_SPANS: ReadonlyMap<string, TransitionSpan[]> = new Map();
+
+/** Whether a part's fade or slide eases: its first key leads into a curve. */
+function eases(part: TimelineElement): boolean {
+	const animations = part.animations as Record<string, { keys?: Array<{ time: number; segmentToNext?: string }> }> | undefined;
+	return ["opacity", "transform.positionX"].some((path) => {
+		const keys = animations?.[path]?.keys;
+		if (!Array.isArray(keys) || keys.length === 0) return false;
+		const first = keys.reduce((a, b) => (b.time < a.time ? b : a));
+		return first.segmentToNext === "bezier";
+	});
+}
+
+/**
+ * The transitions in `tracks` with a kind the transition op can set again, by the track of the clip
+ * they lead into. Parts of hidden clips are left out, like the parts themselves.
+ */
+export function transitionSpansByTrack(tracks: SceneTracks): ReadonlyMap<string, TransitionSpan[]> {
+	const cached = spansCache.get(tracks);
+	if (cached) return cached;
+	const hidden = partsHiddenWithTheirClip(tracks);
+	let byId: Map<string, Located> | undefined;
+	const parts = new Map<string, { source: Located; parts: TimelineElement[] }>();
+	for (const track of tracksOf(tracks)) {
+		for (const element of track.elements) {
+			if (!isPart(element) || hidden.has(element.id)) continue;
+			byId ??= indexById(tracks);
+			const source = sourceOf({ part: element, byId });
+			if (!source || source.element.id === element.id || isPart(source.element)) continue;
+			const entry = parts.get(source.element.id) ?? { source, parts: [] };
+			entry.parts.push(element);
+			parts.set(source.element.id, entry);
+		}
+	}
+	if (parts.size === 0) {
+		spansCache.set(tracks, NO_SPANS);
+		return NO_SPANS;
+	}
+	const spans = new Map<string, TransitionSpan[]>();
+	for (const { source, parts: list } of parts.values()) {
+		const type = list.map(transitionPartType).find(Boolean);
+		if (!type) continue;
+		const span: TransitionSpan = {
+			clipId: source.element.id,
+			trackId: source.track.id,
+			type,
+			cut: source.element.startTime,
+			start: Math.min(...list.map((part) => part.startTime)),
+			end: Math.max(...list.map(endOf)),
+			duration: Math.max(...list.map((part) => part.duration)),
+			eased: list.some(eases),
+		};
+		spans.set(span.trackId, [...(spans.get(span.trackId) ?? []), span]);
+	}
+	spansCache.set(tracks, spans);
+	return spans;
+}

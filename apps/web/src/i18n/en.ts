@@ -1523,6 +1523,7 @@ export const en = {
 	"transitionMenu.failed": "Transition not added",
 	"transitionMenu.flash": "White flash",
 	"transitionMenu.length": "Length",
+	"transitionMenu.lengthHandle": "Transition length",
 	"transitionMenu.none": "None",
 	"transitionMenu.noFootage": "The clip before has no footage past its end to continue. Use a flash or dip.",
 	"transitionMenu.now": "Now {seconds} s",
