@@ -453,6 +453,12 @@ export class ProjectManager {
 			releaseExportFile({ file: result.file });
 			return { success: false, cancelled: true };
 		}
+		if (result.cancelled) {
+			// Stopped (Cancel, an agent's cancel, a closed project): nothing failed, so nothing is kept to show.
+			this.resetExportState();
+			this.notify();
+			return result;
+		}
 		this.exportState = {
 			isExporting: false,
 			progress: this.exportState.progress,
