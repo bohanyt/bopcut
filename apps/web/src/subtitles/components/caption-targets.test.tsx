@@ -221,17 +221,19 @@ test("enabling word timings on a trimmed title starts at its first visible word"
 });
 
 test("subtitles without a style of their own take the default text preset; a styled file keeps its styles", async () => {
-	const { insertCaptionChunksAsTextTrack } = await import("@/subtitles/insert");
-	const { loadDefaultTextPreset, resetDefaultTextPreset } = await import("@/text/default-preset");
+	const { insertCaptionChunksAsTextTrack, loadSubtitleFonts } = await import("@/subtitles/insert");
+	const { resetDefaultTextPreset } = await import("@/text/default-preset");
 	const read = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ preset: { name: "Mine", style: { fontSize: 9, color: "#ffcc00" } } }));
 	try {
 		// The panels the tests above showed read it already (as none).
 		resetDefaultTextPreset();
-		await loadDefaultTextPreset();
-		insertCaptionChunksAsTextTrack({ editor, captions: [
+		const captions = [
 			{ text: "plain", startTime: 0, duration: 1 },
 			{ text: "styled", startTime: 1, duration: 1, style: { color: "#00ff00", fontSize: 4 } },
-		] });
+		];
+		const preset = await loadSubtitleFonts(captions);
+		expect(preset?.name).toBe("Mine");
+		insertCaptionChunksAsTextTrack({ editor, captions, preset });
 		const added = tracks().overlay[0].elements.map(({ params }) => [params.content, params.fontSize, params.color]);
 		expect(added).toEqual([["plain", 9, "#ffcc00"], ["styled", 4, "#00ff00"]]);
 	} finally {

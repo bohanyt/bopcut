@@ -58,6 +58,23 @@ test("a failed read counts as none and is tried again; setting and saving here k
 	expect(calls.length).toBe(3);
 });
 
+test("a read that answers after a change made here does not undo it", async () => {
+	let release = () => {};
+	const late = new Promise<void>((resolve) => { release = resolve; });
+	// The change's answer; the read's answer (from before the change) arrives last.
+	answer(() => Response.json({ preset: mine }));
+	const spy = globalThis.fetch as unknown as { mockImplementationOnce: (f: unknown) => void };
+	spy.mockImplementationOnce(async () => {
+		await late;
+		return Response.json({ preset: null });
+	});
+	const reading = loadDefaultTextPreset();
+	await setDefaultTextPreset("Mine");
+	release();
+	expect((await reading)?.name).toBe("Mine");
+	expect(getDefaultTextPreset()?.name).toBe("Mine");
+});
+
 test("a refused change says why and keeps the default", async () => {
 	answer(() => Response.json({ preset: mine }), () => Response.json({ error: "No preset named “Gone”" }, { status: 404 }));
 	await loadDefaultTextPreset();

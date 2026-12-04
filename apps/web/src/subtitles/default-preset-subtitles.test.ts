@@ -21,7 +21,7 @@ const CANVAS = { width: 1080, height: 1920 };
 const TEXTS = ["We go again", "This one is long enough that it wraps onto a second line, and maybe a third one too", "Short"];
 const preset = (style: Record<string, string | number | boolean>) => ({
 	name: "Mine",
-	style: { fontFamily: FONT, fontSize: 9, color: "#ffcc00", "background.enabled": true, "background.paddingY": 30, ...style },
+	style: { fontFamily: FONT, fontSize: 4, color: "#ffcc00", "background.enabled": true, "background.paddingY": 30, ...style },
 });
 
 function importStyled(style: Record<string, string | number | boolean> = {}): TextElement[] {
@@ -40,7 +40,7 @@ function importStyled(style: Record<string, string | number | boolean> = {}): Te
 test("a subtitle in the default preset keeps its words and timing and sits 5% above the bottom, centred", () => {
 	const track = importStyled();
 	for (const [index, element] of track.entries()) {
-		expect([element.params.content, element.startTime, element.params.fontSize, element.params.color]).toEqual([TEXTS[index], index * 2 * 120_000, 9, "#ffcc00"]);
+		expect([element.params.content, element.startTime, element.params.fontSize, element.params.color]).toEqual([TEXTS[index], index * 2 * 120_000, 4, "#ffcc00"]);
 		const measured = measureTextElement({ element, canvasHeight: CANVAS.height, localTime: 0, ctx: getTextMeasurementContext() });
 		const rect = getTextVisualRect({ textAlign: measured.textAlign, block: measured.block, background: measured.resolvedBackground, fontSizeRatio: measured.fontSizeRatio });
 		const y = Number(element.params["transform.positionY"]);
@@ -57,4 +57,32 @@ test("a subtitle in the default preset keeps its words and timing and sits 5% ab
 test("the preset's line width is kept when narrower than the frame's 80%, and capped when wider", () => {
 	expect(importStyled({ "caption.maxWidth": 500 })[0].params["caption.maxWidth"]).toBe(500);
 	expect(importStyled({ "caption.maxWidth": 5000 })[0].params["caption.maxWidth"]).toBe(CANVAS.width * 0.8);
+});
+
+test("a cue too big for the frame in the preset (a long word, many lines) is set smaller and stays inside it", () => {
+	const ctx = getTextMeasurementContext() as CanvasRenderingContext2D;
+	const long = [
+		"Supercalifragilisticexpialidocious",
+		"Satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas dua belas tiga belas empat belas lima belas enam belas",
+	];
+	for (const [index, text] of long.entries()) {
+		const element = {
+			...styleSubtitleTextElement({
+				element: buildSubtitleTextElement({ index, caption: { text, startTime: 0, duration: 2 }, canvasSize: CANVAS, ctx }),
+				preset: preset({ fontSize: 30 }),
+				canvasSize: CANVAS,
+				ctx,
+			}),
+			id: `big-${index}`,
+		} as TextElement;
+		expect(Number(element.params.fontSize)).toBeLessThan(30);
+		const { visualRect } = measureTextElement({ element, canvasHeight: CANVAS.height, localTime: 0, ctx: getTextMeasurementContext() });
+		const x = Number(element.params["transform.positionX"]);
+		const y = Number(element.params["transform.positionY"]);
+		expect(visualRect.width).toBeLessThanOrEqual(CANVAS.width * 0.8 + 1);
+		expect(x + visualRect.left).toBeGreaterThanOrEqual(-CANVAS.width / 2);
+		expect(x + visualRect.left + visualRect.width).toBeLessThanOrEqual(CANVAS.width / 2);
+		expect(y + visualRect.top).toBeGreaterThanOrEqual(-CANVAS.height / 2);
+		expect(y + visualRect.top + visualRect.height).toBeLessThanOrEqual(CANVAS.height / 2);
+	}
 });

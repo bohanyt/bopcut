@@ -7,30 +7,35 @@ import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
 import { waitAtMost } from "@/utils/abort";
 import { buildSubtitleTextElement, createSubtitleMeasurementContext, styleSubtitleTextElement } from "./build-subtitle-text-element";
 import { getDefaultTextPreset, loadDefaultTextPreset } from "@/text/default-preset";
+import type { TextStylePreset } from "@/text/presets";
 import type { SubtitleCue } from "./types";
 
 /**
- * Reads the default text preset when a cue has no style of its own (it takes that preset), then loads
- * the fonts the cues are set in, waiting at most FONT_WAIT_MS each. Each cue is placed by measuring its
- * lines in its font: measured in a fallback font that wraps differently, it sits a line off once its
- * font loads.
+ * Loads the fonts the cues are set in, waiting at most FONT_WAIT_MS each, and returns the text preset
+ * the cues without a style of their own take (the default one, #6; null for none), its font loaded too.
+ * Each cue is placed by measuring its lines in its font: measured in a fallback font that wraps
+ * differently, it sits a line off once its font loads. Pass the preset on to the insert, so the cues
+ * are set in the one whose font was loaded.
  */
-export async function loadSubtitleFonts(captions: SubtitleCue[]): Promise<void> {
-	if (captions.some((caption) => !caption.style)) await waitAtMost(loadDefaultTextPreset(), FONT_WAIT_MS);
-	const preset = getDefaultTextPreset();
+export async function loadSubtitleFonts(captions: SubtitleCue[]): Promise<TextStylePreset | null> {
+	const unstyled = captions.some((caption) => !caption.style);
+	if (unstyled) await waitAtMost(loadDefaultTextPreset(), FONT_WAIT_MS);
+	const preset = unstyled ? getDefaultTextPreset() : null;
 	const families = new Set(captions.flatMap((caption) => caption.style?.fontFamily ?? []));
-	if (preset && typeof preset.style.fontFamily === "string" && captions.some((caption) => !caption.style)) {
-		families.add(preset.style.fontFamily);
-	}
+	if (typeof preset?.style.fontFamily === "string" && preset.style.fontFamily) families.add(preset.style.fontFamily);
 	await waitAtMost(loadFonts({ families: [...families] }), FONT_WAIT_MS);
+	return preset;
 }
 
 export function insertCaptionChunksAsTextTrack({
 	editor,
 	captions,
+	preset,
 }: {
 	editor: EditorCore;
 	captions: SubtitleCue[];
+	/** The text preset the cues without a style of their own take, as `loadSubtitleFonts` returned it. */
+	preset?: TextStylePreset | null;
 }): string | null {
 	if (captions.length === 0) {
 		return null;
@@ -52,7 +57,6 @@ export function insertCaptionChunksAsTextTrack({
 	});
 	// Cues without a style of their own (generated, SRT, VTT) take the default text preset (#6); a styled
 	// file (ASS) keeps its styles.
-	const preset = getDefaultTextPreset();
 	const elements = fitted
 		.map(({ caption, index }) => {
 			const built = buildSubtitleTextElement({ index, caption, canvasSize, ctx });

@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { CreateTextElement } from "@/timeline";
+import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
+import { waitAtMost } from "@/utils/abort";
 import { applyTextPreset, type TextStylePreset, validateTextPreset } from "./presets";
 
 const DEFAULT_PRESET_PATH = "/api/agent/presets/default";
@@ -12,6 +14,8 @@ const DEFAULT_PRESET_PATH = "/api/agent/presets/default";
 let current: TextStylePreset | null = null;
 let known = false;
 let reading: Promise<TextStylePreset | null> | null = null;
+/** Bumped by each change made here: a read that started before one does not undo it. */
+let changes = 0;
 const listeners = new Set<() => void>();
 
 function set(preset: TextStylePreset | null): void {
@@ -31,10 +35,11 @@ export function loadDefaultTextPreset(): Promise<TextStylePreset | null> {
 	if (known) return Promise.resolve(current);
 	if (!reading) {
 		const attempt = (async () => {
+			const at = changes;
 			try {
 				const preset = await answer(await fetch(DEFAULT_PRESET_PATH, { cache: "no-store" }));
-				set(preset);
-				return preset;
+				if (at === changes) set(preset);
+				return current;
 			} catch (error) {
 				console.error("Failed to load the default text preset:", error);
 				return null;
@@ -46,6 +51,17 @@ export function loadDefaultTextPreset(): Promise<TextStylePreset | null> {
 		});
 	}
 	return reading;
+}
+
+/**
+ * The default preset with its font loaded (at most FONT_WAIT_MS), for text that is measured as it is
+ * added: measured in a fallback font, it is sized or placed for other lines.
+ */
+export async function prepareDefaultTextPreset(): Promise<TextStylePreset | null> {
+	const preset = await loadDefaultTextPreset();
+	const family = preset?.style.fontFamily;
+	if (typeof family === "string" && family) await waitAtMost(loadFonts({ families: [family] }), FONT_WAIT_MS);
+	return preset;
 }
 
 /** The default preset as last read here, without waiting. */
@@ -60,17 +76,22 @@ export async function setDefaultTextPreset(name: string | null): Promise<void> {
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ name }),
 	});
-	set(await answer(response));
+	const preset = await answer(response);
+	changes++;
+	set(preset);
 }
 
 /** A preset saved here under the default's name is the default's new style. */
 export function noteSavedTextPreset(preset: TextStylePreset): void {
-	if (current && current.name === preset.name) set(preset);
+	if (current && current.name === preset.name) {
+		changes++;
+		set(preset);
+	}
 }
 
-/** New text in the default preset's style, when one is set. */
-export function withDefaultTextStyle<T extends CreateTextElement>(element: T): T {
-	return current ? applyTextPreset(element, current) : element;
+/** New text in the default preset's style (or `preset`'s, as prepared for it), when one is set. */
+export function withDefaultTextStyle<T extends CreateTextElement>(element: T, preset: TextStylePreset | null = current): T {
+	return preset ? applyTextPreset(element, preset) : element;
 }
 
 const subscribe = (listener: () => void) => {
@@ -89,5 +110,6 @@ export function resetDefaultTextPreset(): void {
 	current = null;
 	known = false;
 	reading = null;
+	changes++;
 	for (const listener of listeners) listener();
 }
