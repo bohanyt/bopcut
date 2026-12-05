@@ -6,6 +6,7 @@
 import { type FSWatcher, watch } from "node:fs";
 import path from "node:path";
 import { isForeignOrigin } from "./origin";
+import { isDeletedProject } from "@/services/storage/server/project-delete";
 
 export type WakeKind = "draft" | "frames" | "changes" | "export";
 
@@ -103,6 +104,21 @@ export function tabChannel(id: string, projectId: string): TabChannel | null {
 	};
 }
 
+/** Sends every open tab of the project a named event on the stream it holds (a rename or delete made elsewhere). */
+export function tellProjectTabs(projectId: string, event: string, data: unknown): void {
+	for (const tab of state.tabs) if (tab.projectId === projectId) tab.send?.(event, data);
+}
+
+/**
+ * A tab whose stream (re)connects for a project deleted meanwhile hears it then: a delete made while it
+ * was loading the project or while the server was away reached no stream.
+ */
+export function tellIfDeleted(projectId: string, send: (text: string) => void): void {
+	void isDeletedProject(projectId).then((deleted) => {
+		if (deleted) send(streamEvent("project", { deleted: true }));
+	}, () => {});
+}
+
 /** One named event as a stream sends it. */
 export const streamEvent = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
@@ -196,6 +212,7 @@ export function handleWake(req: Request, workspace: string, { pingMs = PING_MS }
 			ping = setInterval(() => send(": ping\n\n"), pingMs);
 			req.signal.addEventListener("abort", stop, { once: true });
 			if (req.signal.aborted) stop();
+			tellIfDeleted(projectId, send);
 		},
 		cancel: stop,
 	});

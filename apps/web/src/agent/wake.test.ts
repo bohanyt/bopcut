@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { isProjectOpen } from "./render-server";
@@ -156,6 +156,33 @@ describe("the server's wake stream", () => {
 		channel.onClose(() => closed.push("late"));
 		expect(closed).toEqual(["a", "late"]);
 		expect(tabChannel("t1", "p1")).toBeNull();
+	});
+
+	test("a tab whose stream opens for a project deleted meanwhile hears that it is gone", async () => {
+		const data = await mkdtemp(path.join(os.tmpdir(), "bopcut-wake-deleted-"));
+		const previous = process.env.BOPENCUT_DATA;
+		process.env.BOPENCUT_DATA = data;
+		try {
+			await mkdir(path.join(data, "migrated"), { recursive: true });
+			await writeFile(path.join(data, "migrated", "gone.json"), JSON.stringify({ deleted: true }));
+			await writeFile(path.join(data, "migrated", "kept.json"), JSON.stringify({ migrated: true }));
+			const open = (projectId: string) => {
+				const controller = new AbortController();
+				return readAll(handleWake(new Request(`http://127.0.0.1:3000/api/agent/wake?projectId=${projectId}`, { signal: controller.signal }), UNWATCHED), controller);
+			};
+			const gone = open("gone");
+			const kept = open("kept");
+			expect(await until(() => gone.text().includes("event: project"))).toBe(true);
+			expect(gone.text()).toContain('event: project\ndata: {"deleted":true}\n\n');
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			expect(kept.text()).not.toContain("event: project");
+			await gone.close();
+			await kept.close();
+		} finally {
+			if (previous === undefined) delete process.env.BOPENCUT_DATA;
+			else process.env.BOPENCUT_DATA = previous;
+			await rm(data, { recursive: true, force: true });
+		}
 	});
 
 	test("a tab's live-sync stream carries other features' events too", async () => {

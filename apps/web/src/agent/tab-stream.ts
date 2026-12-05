@@ -46,8 +46,37 @@ export function onTabStreamMessage(listener: (projectId: string, event: string, 
 	return () => messageListeners.delete(listener);
 }
 
-/** The named events other features send on the stream (the wake and sync clients forward these). */
-export const TAB_STREAM_EVENTS = ["proxies"] as const;
+/**
+ * The named events other features send on the stream (the wake and sync clients forward these):
+ * `project` says the open project was renamed or deleted elsewhere (see `ProjectStreamEvent`).
+ */
+export const TAB_STREAM_EVENTS = ["proxies", "project"] as const;
+
+/**
+ * The open project changed on disk elsewhere (another tab or device, the project list, an agent):
+ * deleted, or renamed. A rename says the stored name it replaced (`was`: a tab renamed since keeps its
+ * own), the stored revision it replaced and the one it wrote, and whether it changed nothing else
+ * (`nameOnly`), so a tab whose saves were based on the replaced copy goes on from the renamed one
+ * instead of meeting a conflict.
+ */
+export type ProjectStreamEvent =
+	| { deleted: true }
+	| { name: string; was: string | null; revision: string; previous: string; nameOnly: boolean };
+
+/** The `project` event's data, or null when it is not one. */
+export function readProjectStreamEvent(data: unknown): ProjectStreamEvent | null {
+	if (typeof data !== "object" || data === null) return null;
+	const event = data as Record<string, unknown>;
+	if (event.deleted === true) return { deleted: true };
+	if (typeof event.name !== "string" || typeof event.revision !== "string" || typeof event.previous !== "string") return null;
+	return {
+		name: event.name,
+		was: typeof event.was === "string" ? event.was : null,
+		revision: event.revision,
+		previous: event.previous,
+		nameOnly: event.nameOnly === true,
+	};
+}
 
 /** Forwards the stream's named events of `TAB_STREAM_EVENTS` for `projectId`. */
 export function forwardTabStreamEvents(

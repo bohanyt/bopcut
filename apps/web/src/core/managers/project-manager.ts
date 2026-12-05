@@ -362,6 +362,8 @@ export class ProjectManager {
 	async persistProject(project: TProject, saveRevision?: ProjectSaveRevision, { keepalive = false }: { keepalive?: boolean } = {}): Promise<string | ProjectSaveConflict | null> {
 		try {
 			await storageService.saveProject({ project, saveRevision, keepalive });
+			// Renamed elsewhere while this write was on its way: the rename event came before its answer.
+			if (saveRevision && this.active?.metadata.id === project.metadata.id) this.followRenamedCopy(project.metadata.id, saveRevision);
 			const thumbnail = this.savedProjects.find(({ id }) => id === project.metadata.id)?.thumbnail;
 			this.updateSavedMetadata({ ...project.metadata, thumbnail: thumbnail ?? project.metadata.thumbnail });
 			// A project no longer in the editor (written after it closed): the project list shows it, so it
@@ -587,6 +589,58 @@ export class ProjectManager {
 					error instanceof Error ? localizeErrorDetail(error.message, getBrowserTranslator()) : getBrowserTranslator()("common.tryAgain"),
 			});
 		}
+	}
+
+	/**
+	 * The open project was renamed on disk (another tab or device, the project list, an agent, or this
+	 * tab's own save): the editor shows the new name unless it was renamed here since (its name is no
+	 * longer `was`), and its next save keeps it. When the rename changed nothing else and this tab's saves
+	 * were based on the copy it replaced, they go on from the renamed copy, so the next save is not refused
+	 * as a change made elsewhere; a save of this tab that lands on that copy later does the same.
+	 */
+	renamedElsewhere({ id, name, was, revision, previous, nameOnly }: { id: string; name: string; was: string | null; revision: string; previous: string; nameOnly: boolean }): void {
+		if (this.active?.metadata.id !== id) return;
+		if (nameOnly) {
+			this.renamedCopies = [...this.renamedCopies.filter((copy) => copy.projectId === id).slice(-7), { projectId: id, previous, revision }];
+			const session = this.editor.save.getCurrent();
+			if (session?.projectId === id) this.followRenamedCopy(id, session.storageRevision);
+		}
+		this.showStoredName({ id, name, was });
+	}
+
+	/** Name-only renames made elsewhere of the open project: the stored revision each replaced, and the one it wrote. */
+	private renamedCopies: { projectId: string; previous: string; revision: string }[] = [];
+
+	/**
+	 * A save based on a copy that was renamed (and nothing else) since goes on from the renamed copy. Each
+	 * rename is followed once: a later save that writes the old copy again (renamed back here) is not moved.
+	 */
+	private followRenamedCopy(projectId: string, saveRevision: ProjectSaveRevision): void {
+		for (;;) {
+			const renamed = this.renamedCopies.find((copy) => copy.projectId === projectId && copy.previous === saveRevision.value);
+			if (!renamed) return;
+			this.renamedCopies = this.renamedCopies.filter((copy) => copy !== renamed);
+			saveRevision.value = renamed.revision;
+		}
+	}
+
+	/**
+	 * The open project was deleted elsewhere: as when it is deleted here, what this tab has not saved is
+	 * dropped (a save would bring it back) and the project closes. True when it was the open one.
+	 */
+	deletedElsewhere(id: string): boolean {
+		if (this.active?.metadata.id !== id || this.deleting.has(id)) return false;
+		this.deleted.add(id);
+		this.editor.save.discardProject(id);
+		this.advanceSession();
+		this.supersedeLoads();
+		storageService.forgetMediaManifest({ projectId: id });
+		projectList.removeProjects(new Set([id]));
+		this.active = null;
+		this.editor.media.clearAllAssets();
+		this.editor.scenes.clearScenes();
+		this.notify();
+		return true;
 	}
 
 	private duplicateQueue: Promise<unknown> = Promise.resolve();

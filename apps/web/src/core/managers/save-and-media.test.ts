@@ -2005,3 +2005,98 @@ describe("stored files gone or back while the project is open", () => {
 		expect(asked).toBe(1);
 	});
 });
+
+describe("the open project changed elsewhere", () => {
+	/** Opens `p` as stored at revision "first"; saves after that are recorded and need revision "renamed". */
+	async function open() {
+		const editor = EditorCore.getInstance();
+		const attempts: { revision?: string; name: string; main: string | undefined }[] = [];
+		stub({
+			ensureMigrations: async () => {},
+			loadProject: async () => ({ project: project("p", new Date(0)), storageRevision: "first" }),
+			loadAllMediaAssets: async () => [],
+			saveProject: async ({ project: written, saveRevision }: { project: TProject; saveRevision: { value?: string } }) => {
+				attempts.push({ revision: saveRevision.value, name: written.metadata.name, main: mainName(written) });
+				if (saveRevision.value !== "renamed") throw new ProjectSaveConflict("renamed");
+			},
+		});
+		await editor.project.loadProject({ id: "p" });
+		return { editor, attempts };
+	}
+
+	test("a rename of the copy this tab saved shows here, and the next save goes on from the renamed copy", async () => {
+		const { editor, attempts } = await open();
+		editor.project.renamedElsewhere({ id: "p", name: "Renamed", was: "p", revision: "renamed", previous: "first", nameOnly: true });
+		expect(editor.project.getActive().metadata.name).toBe("Renamed");
+		expect(editor.save.getIsDirty()).toBe(false);
+		edit(editor, "after the rename");
+		expect(await editor.save.flush()).toBe(true);
+		expect(attempts).toEqual([{ revision: "renamed", name: "Renamed", main: "after the rename" }]);
+	});
+
+	test("a rename that changed more, or of another copy, shows the name but still meets the conflict", async () => {
+		const notify = spyOn(toast, "error");
+		try {
+			for (const change of [{ nameOnly: false, previous: "first" }, { nameOnly: true, previous: "older" }]) {
+				const { editor, attempts } = await open();
+				editor.project.renamedElsewhere({ id: "p", name: "Elsewhere", was: "p", revision: "renamed", ...change });
+				expect(editor.project.getActive().metadata.name).toBe("Elsewhere");
+				edit(editor, "here");
+				expect(await editor.save.flush()).toBe(false);
+				expect(attempts).toEqual([{ revision: "first", name: "Elsewhere", main: "here" }]);
+				EditorCore.reset();
+			}
+		} finally {
+			notify.mockRestore();
+		}
+	});
+
+	test("a rename this tab made itself, heard after it renamed again, does not take the newer name back", async () => {
+		const { editor } = await open();
+		stub({ saveProject: async () => {} });
+		await editor.project.renameProject({ id: "p", name: "Second" });
+		// The event of its first rename ("p" to "First") comes now.
+		editor.project.renamedElsewhere({ id: "p", name: "First", was: "p", revision: "renamed", previous: "first", nameOnly: true });
+		expect(editor.project.getActive().metadata.name).toBe("Second");
+	});
+
+	test("a save whose answer comes after the rename event goes on from the renamed copy", async () => {
+		const { editor, attempts } = await open();
+		let renameDuringSave = true;
+		stub({
+			saveProject: async ({ project: written, saveRevision }: { project: TProject; saveRevision: { value?: string } }) => {
+				attempts.push({ revision: saveRevision.value, name: written.metadata.name, main: mainName(written) });
+				if (!renameDuringSave) {
+					if (saveRevision.value !== "renamed") throw new ProjectSaveConflict("renamed");
+					return;
+				}
+				renameDuringSave = false;
+				// This write lands ("saved"), the project list renames that copy, and its event arrives first.
+				editor.project.renamedElsewhere({ id: "p", name: "Renamed", was: "p", revision: "renamed", previous: "saved", nameOnly: true });
+				saveRevision.value = "saved";
+			},
+		});
+		edit(editor, "first");
+		expect(await editor.save.flush()).toBe(true);
+		expect(editor.project.getActive().metadata.name).toBe("Renamed");
+		edit(editor, "second");
+		expect(await editor.save.flush()).toBe(true);
+		expect(attempts.map(({ revision, name }) => ({ revision, name }))).toEqual([
+			{ revision: "first", name: "p" },
+			{ revision: "renamed", name: "Renamed" },
+		]);
+	});
+
+	test("a delete drops what this tab has not saved and closes the project; another project is left alone", async () => {
+		const editor = await load(project("a", new Date(0)));
+		const disk = memoryDisk([project("a", new Date(0))]);
+		edit(editor, "a: unsaved");
+		expect(editor.project.deletedElsewhere("b")).toBe(false);
+		expect(editor.project.deletedElsewhere("a")).toBe(true);
+		await wait(20);
+		expect(disk.writes).toEqual([]);
+		expect(editor.save.hasUnsavedChanges()).toBe(false);
+		expect(editor.project.getActiveOrNull()).toBeNull();
+		await expect(editor.project.loadProject({ id: "a" })).rejects.toThrow();
+	});
+});

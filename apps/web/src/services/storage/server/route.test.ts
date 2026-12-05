@@ -7,6 +7,7 @@ import { GET, HEAD, PUT, POST, DELETE } from "../../../app/api/storage/[...slug]
 import { MediaThumbnailCache, mediaThumbnailReference } from "./media-thumbnails";
 import { atomicWrite, repairedThumbnailFile, withProjectLock } from "./files";
 import { StorageService } from "../service";
+import { addWakeTab } from "@/agent/wake-server";
 
 let root: string;
 let previous: string | undefined;
@@ -150,6 +151,42 @@ describe("project adapter", () => {
 		expect((await PUT(request(id, "PUT", { "if-match": "new" }, first), ctx(id))).status).toBe(404);
 		expect((await GET(request(id, "GET"), ctx(id))).status).toBe(404);
 	});
+	test("open tabs of a project hear its rename (and whether only the name changed) and its delete", async () => {
+		const id = "told-project";
+		const heard: { event: string; data: unknown }[] = [];
+		const workspace = path.join(root, "no-workspace");
+		const removeTab = addWakeTab(workspace, { projectId: id, wake: () => {}, send: (event, data) => heard.push({ event, data }) });
+		const removeOther = addWakeTab(workspace, { projectId: "other", wake: () => {}, send: (event, data) => heard.push({ event: `other ${event}`, data }) });
+		try {
+			const stored = { metadata: { id, name: "one" }, currentSceneId: "main", scenes: [{ id: "main" }] };
+			const etag = (response: Response) => response.headers.get("etag")!;
+			const first = etag(await PUT(request(id, "PUT", { "if-match": "new" }, stored), ctx(id)));
+			const part = (name: string, body: BodyInit) => [
+				new Request(`http://127.0.0.1:3021/api/storage/projects/${id}/${name}`, { method: "PUT", body }),
+				{ params: Promise.resolve({ slug: ["projects", id, name] }) },
+			] as const;
+			expect((await PUT(...part("navigation", JSON.stringify({ currentSceneId: "main" })))).status).toBe(204);
+			expect((await PUT(...part("thumbnail", new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0])))).status).toBe(204);
+			// The project list renames the stored copy as it reads it: its view and thumbnail link come along.
+			const read = await (await GET(request(id, "GET"), ctx(id))).json();
+			expect(read.navigation).toBeDefined();
+			expect(read.metadata.thumbnail).toContain("/thumbnail");
+			const second = etag(await PUT(request(id, "PUT", { "if-match": first }, { ...read, metadata: { ...read.metadata, name: "two", updatedAt: "later" } }), ctx(id)));
+			// A save that keeps the name says nothing; one that renames and changes the timeline says so.
+			const third = etag(await PUT(request(id, "PUT", { "if-match": second }, { ...stored, metadata: { id, name: "two" }, scenes: [] }), ctx(id)));
+			const fourth = etag(await PUT(request(id, "PUT", { "if-match": third }, { ...stored, metadata: { id, name: "three" } }), ctx(id)));
+			await DELETE(request(id, "DELETE"), ctx(id));
+			expect(heard).toEqual([
+				{ event: "project", data: { name: "two", was: "one", revision: second, previous: first, nameOnly: true } },
+				{ event: "project", data: { name: "three", was: "two", revision: fourth, previous: third, nameOnly: false } },
+				{ event: "project", data: { deleted: true } },
+			]);
+		} finally {
+			removeTab();
+			removeOther();
+		}
+	});
+
 	test("rejects foreign origins and traversal IDs", async () => {
 		expect(
 			(
