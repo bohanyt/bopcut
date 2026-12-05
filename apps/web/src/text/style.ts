@@ -267,6 +267,15 @@ export function wordRevealProgress(
 	});
 }
 
+/** Words a trim cut off: outside the clip's window [from, to) of untrimmed seconds, they never play. */
+export function wordsCutByTrim(
+	words: readonly { start: number; end: number }[],
+	from: number,
+	to: number,
+): boolean[] {
+	return words.map((word) => word.end <= from || word.start >= to);
+}
+
 export const TEXT_STYLE_KEYS = [
 	"fontFamily",
 	"fontSize",

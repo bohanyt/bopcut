@@ -8,7 +8,7 @@ import { DEFAULTS } from "@/timeline/defaults";
 import type { TextElement } from "@/timeline";
 import type { TextBackground } from "@/text/background";
 import { resolveNumberAtTime } from "@/animation/values";
-import { resolveTextStyle, textNumber, wordRevealProgress, type ResolvedTextStyle } from "./style";
+import { resolveTextStyle, textNumber, wordRevealProgress, wordsCutByTrim, type ResolvedTextStyle } from "./style";
 import { activeWordIndex } from "./caption";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { getTextVisualRect, setCanvasLetterSpacing } from "./layout";
@@ -38,6 +38,8 @@ export interface MeasuredTextElement extends MeasuredTextLayout {
 	emphasisWords: number[];
 	/** Per caption word, how far it has appeared (1 = shown); all 1 unless the style reveals words. */
 	wordReveal: number[];
+	/** Per caption word, whether a trim cut it off, so it never appears in this clip (words reveal only). */
+	wordCut?: boolean[];
 	/** Share of the characters shown, in reading order (1 = all; the typewriter animation). */
 	typed: number;
 }
@@ -286,6 +288,13 @@ export function measureTextElement({
 					element.trimStart / TICKS_PER_SECOND,
 				)
 			: [],
+		...(element.caption && style.reveal && {
+			wordCut: wordsCutByTrim(
+				element.caption.words,
+				element.trimStart / TICKS_PER_SECOND,
+				(element.trimStart + element.duration) / TICKS_PER_SECOND,
+			),
+		}),
 		// The typewriter param (keyframable) and the typewriter animation preset, whichever shows less.
 		typed: Math.min(
 			1,
