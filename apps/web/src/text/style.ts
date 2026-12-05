@@ -251,15 +251,17 @@ export function resolveTextStyle(
 /**
  * How far each word has appeared at `time` (0 hidden, 1 fully shown) when words reveal as they are spoken.
  * A word starts appearing at its start and is complete `fade` seconds later; without reveal, all are 1.
+ * Words that end by `from` (the clip's trimStart) were trimmed off and stay hidden.
  */
 export function wordRevealProgress(
-	words: readonly { start: number }[],
+	words: readonly { start: number; end: number }[],
 	time: number,
 	style: Pick<ResolvedTextStyle, "reveal" | "revealFade">,
+	from = 0,
 ): number[] {
 	if (!style.reveal) return words.map(() => 1);
 	return words.map((word) => {
-		if (time < word.start) return 0;
+		if (time < word.start || word.end <= from) return 0;
 		if (style.revealFade <= 0) return 1;
 		return Math.min(1, (time - word.start) / style.revealFade);
 	});

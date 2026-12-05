@@ -283,6 +283,7 @@ export function measureTextElement({
 					element.caption.words,
 					(localTime + element.trimStart) / TICKS_PER_SECOND,
 					style,
+					element.trimStart / TICKS_PER_SECOND,
 				)
 			: [],
 		// The typewriter param (keyframable) and the typewriter animation preset, whichever shows less.
