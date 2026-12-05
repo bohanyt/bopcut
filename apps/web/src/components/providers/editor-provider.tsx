@@ -16,6 +16,7 @@ import { useProjectSync } from "@/sync/use-project-sync";
 import { useProjectLayout } from "@/editor/project-layout";
 import { MissingProject } from "@/project/components/missing-project";
 import { ProjectNotFoundError } from "@/project/not-found";
+import { onTabStreamMessage, readProjectStreamEvent } from "@/agent/tab-stream";
 
 interface EditorProviderProps {
 	projectId: string;
@@ -49,6 +50,25 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 			document.removeEventListener("visibilitychange", check);
 		};
 	}, [projectId]);
+
+	// A rename or delete of this project made elsewhere (another tab or device, the project list, an
+	// agent) comes on the stream the tab already holds: the name changes here, and a deleted project
+	// shows as missing, as after a reload, instead of a timeline that can no longer be saved.
+	useEffect(
+		() =>
+			onTabStreamMessage((id, event, data) => {
+				if (id !== projectId || event !== "project") return;
+				const change = readProjectStreamEvent(data);
+				const { project } = EditorCore.getInstance();
+				if (!change) return;
+				if ("deleted" in change) {
+					const { playback } = EditorCore.getInstance();
+					if (playback.getIsPlaying()) playback.pause();
+					if (project.deletedElsewhere(projectId)) setMissing(true);
+				} else project.renamedElsewhere({ id: projectId, ...change });
+			}),
+		[projectId],
+	);
 
 	useEffect(() => {
 		let cancelled = false;

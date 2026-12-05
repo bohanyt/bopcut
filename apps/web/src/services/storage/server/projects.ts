@@ -163,6 +163,35 @@ export async function readProject(id: string) {
 	};
 }
 
+/** Equal as JSON: the same keys (a key holding undefined counts as absent) and values, in any key order. */
+function sameJson(a: unknown, b: unknown): boolean {
+	if (a === b) return true;
+	if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+	if (Array.isArray(a) || Array.isArray(b)) {
+		if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+		return a.every((value, index) => sameJson(value, b[index]));
+	}
+	const left = a as Record<string, unknown>;
+	const right = b as Record<string, unknown>;
+	const keys = Object.keys(left).filter((key) => left[key] !== undefined);
+	return keys.length === Object.keys(right).filter((key) => right[key] !== undefined).length &&
+		keys.every((key) => sameJson(left[key], right[key]));
+}
+
+/**
+ * Whether writing `value` over `current` changes nothing but the project's name (and when it was
+ * changed), as a rename from the project list does: compared as `writeProject` stores it.
+ */
+export function onlyNameChanged(value: SerializedProject, current: SerializedProject): boolean {
+	const { navigation: _navigation, ...next } = value;
+	const comparable = (project: SerializedProject) => ({
+		...project,
+		timelineViewState: project.timelineViewState ?? current.timelineViewState,
+		metadata: { ...project.metadata, name: null, updatedAt: null, thumbnail: storedThumbnail(project.metadata?.thumbnail) },
+	});
+	return sameJson(comparable(next), comparable(current));
+}
+
 /** The caller holds the project lock. Preserve an old thumbnail before removing its inline bytes. */
 export async function writeProject(id: string, value: SerializedProject, current: SerializedProject | null) {
 	const legacyThumbnail = inlineThumbnail(value.metadata.thumbnail)

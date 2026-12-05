@@ -103,6 +103,11 @@ export function tabChannel(id: string, projectId: string): TabChannel | null {
 	};
 }
 
+/** Sends every open tab of the project a named event on the stream it holds (a rename or delete made elsewhere). */
+export function tellProjectTabs(projectId: string, event: string, data: unknown): void {
+	for (const tab of state.tabs) if (tab.projectId === projectId) tab.send?.(event, data);
+}
+
 /** One named event as a stream sends it. */
 export const streamEvent = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 

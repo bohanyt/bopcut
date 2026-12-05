@@ -589,6 +589,40 @@ export class ProjectManager {
 		}
 	}
 
+	/**
+	 * The open project was renamed on disk elsewhere (another tab or device, the project list, an agent):
+	 * the editor shows the new name, and its next save keeps it. When the rename changed nothing else and
+	 * this tab's saves were based on the copy it replaced, they go on from the renamed copy, so the next
+	 * save is not refused as a change made elsewhere.
+	 */
+	renamedElsewhere({ id, name, revision, previous, nameOnly }: { id: string; name: string; revision: string; previous: string; nameOnly: boolean }): void {
+		if (this.active?.metadata.id !== id) return;
+		const session = this.editor.save.getCurrent();
+		if (nameOnly && session?.projectId === id && session.storageRevision.value === previous) session.storageRevision.value = revision;
+		if (this.active.metadata.name === name) return;
+		this.active = { ...this.active, metadata: { ...this.active.metadata, name } };
+		this.updateMetadata(this.active);
+	}
+
+	/**
+	 * The open project was deleted elsewhere: as when it is deleted here, what this tab has not saved is
+	 * dropped (a save would bring it back) and the project closes. True when it was the open one.
+	 */
+	deletedElsewhere(id: string): boolean {
+		if (this.active?.metadata.id !== id || this.deleting.has(id)) return false;
+		this.deleted.add(id);
+		this.editor.save.discardProject(id);
+		this.advanceSession();
+		this.supersedeLoads();
+		storageService.forgetMediaManifest({ projectId: id });
+		projectList.removeProjects(new Set([id]));
+		this.active = null;
+		this.editor.media.clearAllAssets();
+		this.editor.scenes.clearScenes();
+		this.notify();
+		return true;
+	}
+
 	private duplicateQueue: Promise<unknown> = Promise.resolve();
 
 	/** Duplicates run one after another, so a second duplicate sees the first's "(1)" and picks "(2)". */

@@ -19,6 +19,7 @@ import {
 	withProjectLock,
 } from "@/services/storage/server/files";
 import {
+	onlyNameChanged,
 	projectFile,
 	projectUsesMedia,
 	readProject,
@@ -45,6 +46,7 @@ import {
 	setProjectsArchived,
 } from "@/services/storage/server/archive";
 import { deleteProjectFiles, projectMarker } from "@/services/storage/server/project-delete";
+import { tellProjectTabs } from "@/agent/wake-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -178,9 +180,15 @@ async function handle(
 							status: 409,
 							...(current && { headers: { ETag: currentRevision } }),
 						});
+					const renamed = !migrating && current && typeof value.metadata.name === "string" && value.metadata.name !== current.metadata?.name;
+					// Compared before the write, which changes what it is given.
+					const nameOnly = renamed ? onlyNameChanged(value, current) : false;
 					const etag = await writeProject(id, value, current);
 					if (migrating)
 						await atomicWrite(marker(id), JSON.stringify({ migrated: true }));
+					// Its open tabs show the new name; one whose saves were based on the copy renamed goes on from this one.
+					if (renamed)
+						tellProjectTabs(id, "project", { name: value.metadata.name, revision: etag, previous: currentRevision, nameOnly });
 					return Response.json(
 						{ skipped: false },
 						{ headers: { ETag: etag } },
@@ -189,6 +197,8 @@ async function handle(
 			if (s.length === 2 && method === "DELETE")
 				return await withProjectLock(id, async () => {
 					await deleteProjectFiles(id);
+					// Its open tabs show that it is gone instead of a timeline that can no longer be saved.
+					tellProjectTabs(id, "project", { deleted: true });
 					return Response.json({ ok: true });
 				});
 			if (s[2] === "migration" && s.length === 3 && method === "GET")
