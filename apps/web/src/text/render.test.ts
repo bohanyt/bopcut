@@ -338,6 +338,27 @@ test("reveal: unspoken words are not drawn, appearing words fade in, spoken word
 	expect(firstOnly.left).toBe(both.left);
 	expect(appearing.count).toBeGreaterThan(firstOnly.count);
 	expect(appearing.count).toBeLessThan(both.count);
+
+	// Trimming the head hides words that end by trimStart: the clip starts on "world", not on both words.
+	const trimmed = { ...reveal, trimStart: time(1), duration: time(1) };
+	const inkedTrimmed = (localTime: number) => {
+		const { canvas, pixels, layout } = render(1, localTime, trimmed);
+		let left = canvas.width;
+		let count = 0;
+		for (let y = 0; y < canvas.height; y++)
+			for (let x = 0; x < canvas.width; x++)
+				if (pixels[(y * canvas.width + x) * 4 + 3] > 20) {
+					count++;
+					left = Math.min(left, x);
+				}
+		return { count, left, layout };
+	};
+	const atCut = inkedTrimmed(0.05);
+	const later = inkedTrimmed(0.5);
+	expect(atCut.layout.wordReveal[0]).toBe(0);
+	expect(later.layout.wordReveal).toEqual([0, 1]);
+	expect(later.count).toBeLessThan(both.count);
+	expect(later.left).toBeGreaterThan(both.left + 40);
 });
 
 test("typewriter: only the first share of the letters is drawn, and they stay where they are", () => {

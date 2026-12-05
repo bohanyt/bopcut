@@ -50,11 +50,11 @@ const base: TextElement = {
 	},
 };
 
-function inked(localTimeSec: number) {
+function inked(localTimeSec: number, element = base) {
 	const canvas = createCanvas(640, 360);
 	const ctx = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;
 	const layout = measureTextElement({
-		element: base,
+		element,
 		canvasHeight: 360,
 		localTime: time(localTimeSec),
 		ctx,
@@ -64,13 +64,15 @@ function inked(localTimeSec: number) {
 	const pixels = ctx.getImageData(0, 0, 640, 360).data;
 	let left = 640;
 	let right = 0;
+	let count = 0;
 	for (let y = 0; y < 360; y++)
 		for (let x = 0; x < 640; x++)
 			if (pixels[(y * 640 + x) * 4 + 3] > 20) {
+				count++;
 				left = Math.min(left, x);
 				right = Math.max(right, x);
 			}
-	return { left, right, layout };
+	return { left, right, count, layout };
 }
 
 test("underline does not span hidden unrevealed caption words", () => {
@@ -81,4 +83,20 @@ test("underline does not span hidden unrevealed caption words", () => {
 	const firstWordOnlyWidth = onlyFirst.right - onlyFirst.left;
 	expect(early.right - early.left).toBeLessThan(both.right - both.left - 30);
 	expect(early.right - early.left).toBeLessThan(firstWordOnlyWidth + 15);
+});
+
+test("a caption trimmed past its first word underlines only the words it shows", () => {
+	const trimmed = { ...base, trimStart: time(1), duration: time(1) };
+	const plain = { ...trimmed, params: { ...trimmed.params, textDecoration: "none" } };
+	const both = inked(1.5);
+	const shown = inked(0.5, trimmed);
+	const bare = inked(0.5, plain);
+	expect(shown.layout.wordReveal).toEqual([0, 1]);
+	expect(shown.layout.wordCut).toEqual([true, false]);
+	// The underline comes once the shown word is in, and stays under it, not under the cut-off word.
+	expect(shown.count).toBeGreaterThan(bare.count);
+	expect(shown.left).toBeGreaterThan(both.left + 30);
+	expect(shown.left).toBeGreaterThanOrEqual(bare.left - 1);
+	// The line ends where the full line's underline ends (the word's advance, a little past its ink).
+	expect(shown.right).toBeLessThanOrEqual(both.right + 1);
 });

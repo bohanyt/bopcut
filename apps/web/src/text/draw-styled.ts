@@ -236,9 +236,12 @@ function drawGlyphs(
 	for (const stroke of layout.style.strokes) if (stroke.width > 0) draw(stroke);
 	draw();
 	ctx.fillStyle = color;
-	// Underlines and strikes come with the whole text, not before its letters or words appear.
-	const revealing = layout.wordReveal?.some((shown) => shown < 1) ?? false;
-	if (!typing && !revealing) for (let i = 0; i < layout.lines.length; i++)
+	// Underlines and strikes come with the whole text, not before its letters or words appear. Words a
+	// trim cut off never appear: they do not hold the lines back, and the lines leave them out.
+	const cut = layout.wordCut;
+	const revealing = layout.wordReveal?.some((shown, index) => shown < 1 && !cut?.[index]) ?? false;
+	if (!typing && !revealing && layout.wordRuns && cut?.some(Boolean)) decorateShownWords(ctx, layout);
+	else if (!typing && !revealing) for (let i = 0; i < layout.lines.length; i++)
 		drawTextDecoration({
 			ctx,
 			textDecoration: layout.textDecoration,
@@ -249,6 +252,34 @@ function drawGlyphs(
 			textAlign: layout.textAlign,
 		});
 	ctx.restore();
+}
+
+/** Underlines and strikes of each caption line under the words the clip shows, from the first to the last. */
+function decorateShownWords(ctx: TextCanvasContext, layout: MeasuredTextElement) {
+	const rows = new Map<number, Span>();
+	for (const run of layout.wordRuns ?? []) {
+		if (layout.wordCut?.[run.index]) continue;
+		const line = Math.round((run.y + layout.block.visualCenterOffset) / layout.lineHeightPx);
+		const span = runSpan(ctx, layout, run, false);
+		const row = rows.get(line);
+		rows.set(line, row ? { left: Math.min(row.left, span.left), right: Math.max(row.right, span.right) } : span);
+	}
+	for (const [line, { left, right }] of rows) {
+		const metrics = layout.lineMetrics[line];
+		if (!metrics) continue;
+		ctx.save();
+		ctx.translate(left, 0);
+		drawTextDecoration({
+			ctx,
+			textDecoration: layout.textDecoration,
+			lineWidth: right - left,
+			lineY: line * layout.lineHeightPx - layout.block.visualCenterOffset,
+			metrics,
+			scaledFontSize: layout.scaledFontSize,
+			textAlign: "left",
+		});
+		ctx.restore();
+	}
 }
 
 // The first strong letter of a text decides its direction (Hebrew, Arabic and nearby scripts are right to left).
