@@ -1,10 +1,15 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { forgetArchivedProject } from "./archive";
-import { atomicWrite, dataRoot, isRetiredProjectName, projectDir, renameWithRetry, safeId } from "./files";
+import { atomicWrite, dataRoot, isRetiredProjectName, projectDir, readJson, renameWithRetry, safeId } from "./files";
 
 /** A project's migration marker: `{migrated}` once its browser copy moved to the server, `{deleted}` once deleted. */
 export const projectMarker = (id: string) => path.join(dataRoot(), "migrated", `${safeId(id)}.json`);
+
+/** Whether the project was deleted here (its marker says so; a project never made has no marker). */
+export async function isDeletedProject(id: string): Promise<boolean> {
+	return (await readJson(projectMarker(id)).catch(() => null))?.deleted === true;
+}
 
 /**
  * Deletes a project's folder (timeline and media). Run it under the project's lock (withProjectLock). The

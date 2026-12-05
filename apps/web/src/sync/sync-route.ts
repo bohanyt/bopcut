@@ -9,7 +9,7 @@ import { isForeignOrigin } from "@/agent/origin";
 import { decodeSyncJson, encodeSyncJson, type TimelineOp } from "./ops";
 import { eventsAfter, listen, liveSyncEnabled, postOps, syncHead, type SyncEvent } from "./op-log-server";
 import { onProjectActivity } from "@/agent/mcp-presence";
-import { addWakeTab, streamEvent } from "@/agent/wake-server";
+import { addWakeTab, streamEvent, tellIfDeleted } from "@/agent/wake-server";
 
 const PROJECT_ID = /^[\w-]{1,128}$/;
 const TAB = /^[\w-]{1,64}$/;
@@ -96,6 +96,7 @@ function events(req: Request, projectId: string, workspace?: string): Response {
 					send: (event, data) => send(streamEvent(event, data)),
 				})
 				: () => {};
+			if (workspace) tellIfDeleted(projectId, send);
 			const offPresence = onProjectActivity((id, activity) => {
 				if (id === projectId) send(`event: presence\ndata: ${JSON.stringify(activity)}\n\n`);
 			});

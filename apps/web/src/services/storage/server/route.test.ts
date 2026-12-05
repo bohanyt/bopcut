@@ -177,8 +177,8 @@ describe("project adapter", () => {
 			const fourth = etag(await PUT(request(id, "PUT", { "if-match": third }, { ...stored, metadata: { id, name: "three" } }), ctx(id)));
 			await DELETE(request(id, "DELETE"), ctx(id));
 			expect(heard).toEqual([
-				{ event: "project", data: { name: "two", revision: second, previous: first, nameOnly: true } },
-				{ event: "project", data: { name: "three", revision: fourth, previous: third, nameOnly: false } },
+				{ event: "project", data: { name: "two", was: "one", revision: second, previous: first, nameOnly: true } },
+				{ event: "project", data: { name: "three", was: "two", revision: fourth, previous: third, nameOnly: false } },
 				{ event: "project", data: { deleted: true } },
 			]);
 		} finally {

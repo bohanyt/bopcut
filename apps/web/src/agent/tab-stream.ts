@@ -54,13 +54,14 @@ export const TAB_STREAM_EVENTS = ["proxies", "project"] as const;
 
 /**
  * The open project changed on disk elsewhere (another tab or device, the project list, an agent):
- * deleted, or renamed. A rename says the stored revision it replaced and the one it wrote, and whether
- * it changed nothing else (`nameOnly`), so a tab whose saves were based on the replaced copy goes on
- * from the renamed one instead of meeting a conflict.
+ * deleted, or renamed. A rename says the stored name it replaced (`was`: a tab renamed since keeps its
+ * own), the stored revision it replaced and the one it wrote, and whether it changed nothing else
+ * (`nameOnly`), so a tab whose saves were based on the replaced copy goes on from the renamed one
+ * instead of meeting a conflict.
  */
 export type ProjectStreamEvent =
 	| { deleted: true }
-	| { name: string; revision: string; previous: string; nameOnly: boolean };
+	| { name: string; was: string | null; revision: string; previous: string; nameOnly: boolean };
 
 /** The `project` event's data, or null when it is not one. */
 export function readProjectStreamEvent(data: unknown): ProjectStreamEvent | null {
@@ -68,7 +69,13 @@ export function readProjectStreamEvent(data: unknown): ProjectStreamEvent | null
 	const event = data as Record<string, unknown>;
 	if (event.deleted === true) return { deleted: true };
 	if (typeof event.name !== "string" || typeof event.revision !== "string" || typeof event.previous !== "string") return null;
-	return { name: event.name, revision: event.revision, previous: event.previous, nameOnly: event.nameOnly === true };
+	return {
+		name: event.name,
+		was: typeof event.was === "string" ? event.was : null,
+		revision: event.revision,
+		previous: event.previous,
+		nameOnly: event.nameOnly === true,
+	};
 }
 
 /** Forwards the stream's named events of `TAB_STREAM_EVENTS` for `projectId`. */

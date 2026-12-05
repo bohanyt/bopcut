@@ -2026,7 +2026,7 @@ describe("the open project changed elsewhere", () => {
 
 	test("a rename of the copy this tab saved shows here, and the next save goes on from the renamed copy", async () => {
 		const { editor, attempts } = await open();
-		editor.project.renamedElsewhere({ id: "p", name: "Renamed", revision: "renamed", previous: "first", nameOnly: true });
+		editor.project.renamedElsewhere({ id: "p", name: "Renamed", was: "p", revision: "renamed", previous: "first", nameOnly: true });
 		expect(editor.project.getActive().metadata.name).toBe("Renamed");
 		expect(editor.save.getIsDirty()).toBe(false);
 		edit(editor, "after the rename");
@@ -2039,7 +2039,7 @@ describe("the open project changed elsewhere", () => {
 		try {
 			for (const change of [{ nameOnly: false, previous: "first" }, { nameOnly: true, previous: "older" }]) {
 				const { editor, attempts } = await open();
-				editor.project.renamedElsewhere({ id: "p", name: "Elsewhere", revision: "renamed", ...change });
+				editor.project.renamedElsewhere({ id: "p", name: "Elsewhere", was: "p", revision: "renamed", ...change });
 				expect(editor.project.getActive().metadata.name).toBe("Elsewhere");
 				edit(editor, "here");
 				expect(await editor.save.flush()).toBe(false);
@@ -2049,6 +2049,42 @@ describe("the open project changed elsewhere", () => {
 		} finally {
 			notify.mockRestore();
 		}
+	});
+
+	test("a rename this tab made itself, heard after it renamed again, does not take the newer name back", async () => {
+		const { editor } = await open();
+		stub({ saveProject: async () => {} });
+		await editor.project.renameProject({ id: "p", name: "Second" });
+		// The event of its first rename ("p" to "First") comes now.
+		editor.project.renamedElsewhere({ id: "p", name: "First", was: "p", revision: "renamed", previous: "first", nameOnly: true });
+		expect(editor.project.getActive().metadata.name).toBe("Second");
+	});
+
+	test("a save whose answer comes after the rename event goes on from the renamed copy", async () => {
+		const { editor, attempts } = await open();
+		let renameDuringSave = true;
+		stub({
+			saveProject: async ({ project: written, saveRevision }: { project: TProject; saveRevision: { value?: string } }) => {
+				attempts.push({ revision: saveRevision.value, name: written.metadata.name, main: mainName(written) });
+				if (!renameDuringSave) {
+					if (saveRevision.value !== "renamed") throw new ProjectSaveConflict("renamed");
+					return;
+				}
+				renameDuringSave = false;
+				// This write lands ("saved"), the project list renames that copy, and its event arrives first.
+				editor.project.renamedElsewhere({ id: "p", name: "Renamed", was: "p", revision: "renamed", previous: "saved", nameOnly: true });
+				saveRevision.value = "saved";
+			},
+		});
+		edit(editor, "first");
+		expect(await editor.save.flush()).toBe(true);
+		expect(editor.project.getActive().metadata.name).toBe("Renamed");
+		edit(editor, "second");
+		expect(await editor.save.flush()).toBe(true);
+		expect(attempts.map(({ revision, name }) => ({ revision, name }))).toEqual([
+			{ revision: "first", name: "p" },
+			{ revision: "renamed", name: "Renamed" },
+		]);
 	});
 
 	test("a delete drops what this tab has not saved and closes the project; another project is left alone", async () => {

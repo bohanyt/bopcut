@@ -188,7 +188,7 @@ async function handle(
 						await atomicWrite(marker(id), JSON.stringify({ migrated: true }));
 					// Its open tabs show the new name; one whose saves were based on the copy renamed goes on from this one.
 					if (renamed)
-						tellProjectTabs(id, "project", { name: value.metadata.name, revision: etag, previous: currentRevision, nameOnly });
+						tellProjectTabs(id, "project", { name: value.metadata.name, was: current.metadata?.name ?? null, revision: etag, previous: currentRevision, nameOnly });
 					return Response.json(
 						{ skipped: false },
 						{ headers: { ETag: etag } },
