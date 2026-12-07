@@ -30,7 +30,7 @@ const LABELS = {
 export function partParamDefinition(name: string, channel: PartChannel): ElementParamDefinition {
 	const key = partParamKey(name, channel);
 	if (channel === "scale") return { key, labelKey: LABELS.scale, type: "number", default: 1, min: 0, max: 20, step: 0.01, slider: { min: 0, max: 3, detent: 1 } };
-	if (channel.startsWith("rotation")) return { key, labelKey: LABELS[channel], type: "number", default: 0, min: -3600, max: 3600, step: 1 };
+	if (channel.startsWith("rotation")) return { key, labelKey: LABELS[channel], type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } };
 	return { key, labelKey: LABELS[channel], type: "number", default: 0, min: -1000, max: 1000, step: 0.01 };
 }
 

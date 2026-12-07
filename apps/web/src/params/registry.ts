@@ -251,22 +251,22 @@ export const model3dParams: ElementParamDefinition[] = [
 			{ value: "flat", labelKey: "params.modelShadingFlat" },
 		],
 	},
-	{ key: "flatAmbient", labelKey: "params.flatAmbient", type: "number", default: 0.5, min: 0, max: 2, step: 0.01, dependencies: [{ param: "modelShading", equals: "flat" }] },
-	{ key: "flatDiffuse", labelKey: "params.flatDiffuse", type: "number", default: 0.62, min: 0, max: 2, step: 0.01, dependencies: [{ param: "modelShading", equals: "flat" }] },
-	{ key: "flatGain", labelKey: "params.flatGain", type: "number", default: 1.06, min: 0, max: 3, step: 0.01, dependencies: [{ param: "modelShading", equals: "flat" }] },
+	{ key: "flatAmbient", labelKey: "params.flatAmbient", type: "number", default: 0.5, min: 0, max: 2, step: 0.01, slider: {}, dependencies: [{ param: "modelShading", equals: "flat" }] },
+	{ key: "flatDiffuse", labelKey: "params.flatDiffuse", type: "number", default: 0.62, min: 0, max: 2, step: 0.01, slider: {}, dependencies: [{ param: "modelShading", equals: "flat" }] },
+	{ key: "flatGain", labelKey: "params.flatGain", type: "number", default: 1.06, min: 0, max: 3, step: 0.01, slider: {}, dependencies: [{ param: "modelShading", equals: "flat" }] },
 	{ key: "flatTint", labelKey: "params.flatTint", type: "color", default: "#1a0f42", dependencies: [{ param: "modelShading", equals: "flat" }] },
-	{ key: "flatTintAmount", labelKey: "params.flatTintAmount", type: "number", default: 0.55, min: 0, max: 2, step: 0.01, dependencies: [{ param: "modelShading", equals: "flat" }] },
+	{ key: "flatTintAmount", labelKey: "params.flatTintAmount", type: "number", default: 0.55, min: 0, max: 2, step: 0.01, slider: {}, dependencies: [{ param: "modelShading", equals: "flat" }] },
 	{ key: "modelSoftEdge", labelKey: "params.modelSoftEdge", type: "number", default: 0, min: 0, max: 60, step: 0.1, slider: { max: 20 } },
-	{ key: "rotationX", labelKey: "params.rotationX", type: "number", default: 0, min: -3600, max: 3600, step: 1 },
-	{ key: "rotationY", labelKey: "params.rotationY", type: "number", default: 0, min: -3600, max: 3600, step: 1 },
-	{ key: "rotationZ", labelKey: "params.rotationZ", type: "number", default: 0, min: -3600, max: 3600, step: 1 },
+	{ key: "rotationX", labelKey: "params.rotationX", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },
+	{ key: "rotationY", labelKey: "params.rotationY", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },
+	{ key: "rotationZ", labelKey: "params.rotationZ", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },
 	{ key: "modelScale", labelKey: "params.modelScale", type: "number", default: 1, min: 0.01, max: 10, step: 0.01, slider: { min: 0.1, max: 5, detent: 1, curve: "quadratic" } },
-	{ key: "cameraDistance", labelKey: "params.cameraDistance", type: "number", default: 3.5, min: 0.1, max: 50, step: 0.1 },
+	{ key: "cameraDistance", labelKey: "params.cameraDistance", type: "number", default: 3.5, min: 0.1, max: 50, step: 0.1, slider: { max: 20, curve: "quadratic" } },
 	{ key: "cameraFov", labelKey: "params.cameraFov", type: "number", default: 45, min: 5, max: 150, step: 1, slider: { min: 15, max: 120, detent: 45 } },
 	{ key: "lightIntensity", labelKey: "params.lightIntensity", type: "number", default: 2, min: 0, max: 10, step: 0.1, slider: { detent: 2 } },
-	{ key: "lightX", labelKey: "params.lightX", type: "number", default: 3, min: -20, max: 20, step: 0.1 },
-	{ key: "lightY", labelKey: "params.lightY", type: "number", default: 4, min: -20, max: 20, step: 0.1 },
-	{ key: "lightZ", labelKey: "params.lightZ", type: "number", default: 5, min: -20, max: 20, step: 0.1 },
+	{ key: "lightX", labelKey: "params.lightX", type: "number", default: 3, min: -20, max: 20, step: 0.1, slider: { min: -10, max: 10, detent: 0 } },
+	{ key: "lightY", labelKey: "params.lightY", type: "number", default: 4, min: -20, max: 20, step: 0.1, slider: { min: -10, max: 10, detent: 0 } },
+	{ key: "lightZ", labelKey: "params.lightZ", type: "number", default: 5, min: -20, max: 20, step: 0.1, slider: { min: -10, max: 10, detent: 0 } },
 ];
 
 const audioElementParams: ElementParamDefinition[] = [
@@ -427,6 +427,7 @@ const textElementParams: ElementParamDefinition[] = [
 		default: DEFAULTS.text.letterSpacing,
 		min: -100,
 		step: 0.1,
+		slider: { min: -20, max: 100, detent: 0 },
 	},
 	{
 		key: "fontKerning",
@@ -446,6 +447,7 @@ const textElementParams: ElementParamDefinition[] = [
 		default: DEFAULTS.text.lineHeight,
 		min: 0.1,
 		step: 0.1,
+		slider: { min: 0.5, max: 3, detent: DEFAULTS.text.lineHeight },
 	},
 	{
 		// Share of the characters shown, in reading order (the typewriter animation animates it).
@@ -493,6 +495,7 @@ const textElementParams: ElementParamDefinition[] = [
 		min: CORNER_RADIUS_MIN,
 		max: CORNER_RADIUS_MAX,
 		step: 1,
+		slider: {},
 		dependencies: [{ param: "background.enabled", equals: true }],
 	},
 	{
@@ -502,6 +505,7 @@ const textElementParams: ElementParamDefinition[] = [
 		default: DEFAULTS.text.background.paddingX,
 		min: 0,
 		step: 1,
+		slider: { max: 200, curve: "quadratic" },
 		dependencies: [{ param: "background.enabled", equals: true }],
 	},
 	{
@@ -511,6 +515,7 @@ const textElementParams: ElementParamDefinition[] = [
 		default: DEFAULTS.text.background.paddingY,
 		min: 0,
 		step: 1,
+		slider: { max: 200, curve: "quadratic" },
 		dependencies: [{ param: "background.enabled", equals: true }],
 	},
 	{
@@ -528,6 +533,7 @@ const textElementParams: ElementParamDefinition[] = [
 		min: 0,
 		max: 400,
 		step: 1,
+		slider: { max: 40, curve: "quadratic" },
 		dependencies: [{ param: "background.enabled", equals: true }],
 	},
 	{
@@ -537,6 +543,7 @@ const textElementParams: ElementParamDefinition[] = [
 		default: DEFAULTS.text.background.offsetX,
 		min: -100_000,
 		step: 1,
+		slider: { min: -200, max: 200, detent: 0 },
 		dependencies: [{ param: "background.enabled", equals: true }],
 	},
 	{
@@ -546,6 +553,7 @@ const textElementParams: ElementParamDefinition[] = [
 		default: DEFAULTS.text.background.offsetY,
 		min: -100_000,
 		step: 1,
+		slider: { min: -200, max: 200, detent: 0 },
 		dependencies: [{ param: "background.enabled", equals: true }],
 	},
 ];

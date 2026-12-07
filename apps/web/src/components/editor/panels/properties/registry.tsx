@@ -60,6 +60,7 @@ export const TRANSFORM_GROUPS: ParamGroup[] = [
 const AUDIO_PARAM_KEYS = ["volume", "fadeIn", "fadeOut", "muted", "audioEffect", "audioEffectAmount"] as const;
 const strokeWidths = (values: Record<string, unknown>) =>
 	["outer", "inner"].some((layer) => Number(values[`stroke.${layer}.width`] ?? 0) > 0 || Number(values[`stroke.${layer}.widthPx`] ?? 0) > 0);
+// A setting with a slider takes a whole row, so the slider has room; colors and lists share rows.
 export const TEXT_GROUPS: ParamGroup[] = [
 	{
 		rows: [
@@ -68,22 +69,23 @@ export const TEXT_GROUPS: ParamGroup[] = [
 			["color", "textAlign"],
 			["fontWeight", "fontStyle"],
 			"textDecoration",
-			["letterSpacing", "lineHeight"],
+			"letterSpacing",
+			"lineHeight",
 		],
 	},
 	{
 		titleKey: "text.outline",
-		rows: [["stroke.outer.color", "stroke.outer.width"], "stroke.outer.widthPx", ["stroke.inner.color", "stroke.inner.width"], "stroke.inner.widthPx"],
+		rows: [["stroke.outer.color", "stroke.inner.color"], "stroke.outer.width", "stroke.inner.width", ["stroke.outer.widthPx", "stroke.inner.widthPx"]],
 		closedWhen: (values) => !strokeWidths(values),
 	},
 	{
 		titleKey: "text.shadow",
-		rows: ["shadow.color", "shadow.opacity", ["shadow.offsetX", "shadow.offsetY"], "shadow.blur"],
+		rows: ["shadow.color", "shadow.opacity", "shadow.offsetX", "shadow.offsetY", "shadow.blur"],
 		closedWhen: (values) => !values["shadow.opacity"],
 	},
 	{
 		titleKey: "text.background",
-		rows: ["background.enabled", "background.shape", "background.color", "background.cornerRadius", ["background.paddingX", "background.paddingY"], ["background.borderColor", "background.borderWidth"], ["background.offsetX", "background.offsetY"]],
+		rows: ["background.enabled", "background.shape", ["background.color", "background.borderColor"], "background.cornerRadius", "background.paddingX", "background.paddingY", "background.borderWidth", "background.offsetX", "background.offsetY"],
 		closedWhen: (values) => !values["background.enabled"],
 	},
 	{
@@ -94,9 +96,11 @@ export const TEXT_GROUPS: ParamGroup[] = [
 			"caption.wordSpacing",
 			"caption.highlightColor",
 			"caption.activeEnabled",
-			["caption.activeColor", "caption.activeScale"],
+			"caption.activeColor",
+			"caption.activeScale",
 			"caption.reveal",
-			["caption.revealFade", "caption.revealPop"],
+			"caption.revealFade",
+			"caption.revealPop",
 		],
 		closedWhen: (values) => !values["caption.activeEnabled"] && !values["caption.reveal"],
 	},

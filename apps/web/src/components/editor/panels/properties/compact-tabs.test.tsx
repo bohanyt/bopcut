@@ -16,6 +16,7 @@ const { useEditor } = await import("@/editor/use-editor");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = await import("./registry");
 const { rowKeys } = await import("./components/element-params-tab");
+const { getBuiltInElementParams } = await import("@/params/registry");
 
 const keysOf = (groups: typeof TEXT_GROUPS) => groups.flatMap((group) => group.rows.flatMap(rowKeys));
 
@@ -26,6 +27,20 @@ describe("grouped settings", () => {
 			"transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "transform.rotate",
 			"opacity", "blendMode", "shake.intensity", "shake.frequency", "shake.rotation", "shake.seed",
 		]));
+	});
+
+	test("a setting with a slider has a row of its own, so the slider is wide enough to drag", () => {
+		const squeezed = ([[TEXT_GROUPS, "text"], [TRANSFORM_GROUPS, "video"]] as const).flatMap(([groups, type]) => {
+			const params = getBuiltInElementParams({ type });
+			return groups.flatMap((group) => group.rows)
+				.filter((row): row is readonly [string, string] => Array.isArray(row))
+				.flat()
+				.filter((key) => {
+					const param = params.find((candidate) => candidate.key === key);
+					return param?.type === "number" && param.slider !== undefined;
+				});
+		});
+		expect(squeezed).toEqual([]);
 	});
 });
 
