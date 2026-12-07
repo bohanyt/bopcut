@@ -1121,6 +1121,46 @@ describe("drafts belong to the project session they were queued in", () => {
 		}
 	});
 
+	test("a draft another editor took is left alone; once it is free here it applies", async () => {
+		const editor = setup();
+		const store = new Map<string, string>();
+		const previousStorage = (globalThis as any).localStorage;
+		(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+		const backend = fakeBackend();
+		const realFetch = globalThis.fetch;
+		const claims: { rev: string; tab: string }[] = [];
+		let takenElsewhere = true;
+		globalThis.fetch = (async (url: string, init?: { body?: string }) => {
+			if (String(url) === "/api/agent/draft") return new Response(JSON.stringify(textDraft("one", { rev: "one" })));
+			if (String(url) === "/api/agent/draft-claim") {
+				claims.push(JSON.parse(init?.body ?? "{}"));
+				return Response.json({ claimed: !takenElsewhere });
+			}
+			return realFetch(url as never, init as never);
+		}) as typeof fetch;
+		try {
+			(editor.project as any).isLoading = false;
+			(editor.media as any).loadedProjectId = editor.project.getActive().metadata.id;
+			(editor.media as any).isLoading = false;
+			const before = elements(editor).map((e) => e.agentId).filter(Boolean);
+			// A hidden editor (another browser) took it: this tab neither applies nor answers it.
+			await pollDraft();
+			expect(claims.map((claim) => claim.rev)).toEqual(["one"]);
+			expect(elements(editor).map((e) => e.agentId).filter(Boolean)).toEqual(before);
+			expect(backend.state.results).toEqual([]);
+			// Given to this tab, it applies as usual.
+			takenElsewhere = false;
+			await pollDraft();
+			expect(elements(editor).map((e) => e.agentId).filter(Boolean).sort()).toEqual([...before, "one"].sort());
+			expect(backend.state.results.map((r) => r.rev)).toEqual(["one"]);
+			expect(new Set(claims.map((claim) => claim.tab)).size).toBe(1);
+		} finally {
+			globalThis.fetch = realFetch;
+			backend.restore();
+			(globalThis as any).localStorage = previousStorage;
+		}
+	});
+
 	test("a result posted on a retry keeps its draft from applying through a read that started before", async () => {
 		const editor = setup();
 		const store = new Map<string, string>();
