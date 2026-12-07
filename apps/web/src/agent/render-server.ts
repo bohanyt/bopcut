@@ -100,8 +100,8 @@ export async function renderRequest(req: Request, kind: Exclude<Kind, "view">, w
 	const job = active;
 	const projectId = renderPresence(req);
 	const tab = req.headers.get(tabHeader);
-	// The project's tab cannot take the frames yet: someone is typing in a field or dragging there.
-	if (kind === "frames" && job?.kind === kind && tab && projectId === job.projectId && req.headers.get("x-bopencut-editing") === "1") job.waitForEdit();
+	// The project's tab cannot take the render yet: someone is typing in a field or dragging there.
+	if (job?.kind === kind && tab && projectId === job.projectId && req.headers.get("x-bopencut-editing") === "1") job.waitForEdit();
 	if (job?.kind === kind && tab && projectId === job.projectId && !job.offered && !job.signal.aborted && !job.lease.signal.aborted &&
 		req.headers.get("x-bopencut-ready") === "1" && (!job.owner || job.owner === tab)) {
 		job.owner = tab;
@@ -291,7 +291,7 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 			async finish(result, signal) {
 				// The tab never got to it: the hidden browser drew the saved project, without the edit.
 				const answer = job.editing && job.owner === "hidden" && !("error" in result)
-					? { ...result, editInProgress: true, warning: editInProgressWarning } : result;
+					? { ...result, editInProgress: true, warning: editInProgressWarning(kind === "export" ? "export" : "frames") } : result;
 				await atomicWrite(path.join(scratch, `${kind}-result.json`), JSON.stringify(answer, null, 1), signal);
 				job.send({ result: answer });
 				close();

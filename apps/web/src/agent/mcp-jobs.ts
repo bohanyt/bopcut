@@ -130,7 +130,7 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 	}
 	if (job.kind === "export") {
 		value.path = absolute(workspace, result.file);
-		value.message = `Exported ${value.path}.`;
+		value.message = `Exported ${value.path}.${typeof result.warning === "string" ? ` ${result.warning}` : ""}`;
 		return { value };
 	}
 	if (job.kind === "import") {

@@ -357,6 +357,43 @@ test.each(["finished", "unfinished"] as const)("frames wait for an edit in the p
 	}
 }, 3000);
 
+test("an export asked for during an unfinished edit waits for it, then says that it left the edit out", async () => {
+	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-edit-export-"));
+	const controller = new AbortController();
+	let reader: ReadableStreamDefaultReader<string> | undefined;
+	try {
+		renderPresence(visible());
+		const response = await startRender(begin(controller.signal), workspace, async () => "project", { grace: 30, seen: 30, editWait: 60, profileRoot: workspace });
+		reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+		const next = async () => JSON.parse((await reader!.read()).value!);
+		expect(await next()).toEqual({ stage: "waiting for a tab" });
+		// The tab reads the export with an edit in progress: it does not take it.
+		expect(await (await renderRequest(new Request(url, { headers: {
+			"x-bopencut-project": "project", "x-bopencut-render-tab": "visible", "x-bopencut-ready": "0", "x-bopencut-editing": "1",
+		} }), "export", workspace)).json()).toBeNull();
+		expect(await next()).toEqual({ stage: "waiting for an edit in the editor to finish" });
+		const key = new URL((await next()).launch).pathname.split("/").at(-1);
+		const claim = await renderWorker(new Request(`${url}?key=${key}`), workspace);
+		const { rev, projectId } = await claim.json();
+		const query = new URLSearchParams({ action: "export-file", rev, projectId, name: "Cut", format: "mp4" });
+		expect((await renderWorker(new Request(`${url}?${query}`, {
+			method: "POST", headers: { [tokenHeader]: claim.headers.get(tokenHeader)! }, body: "video",
+		}), workspace)).ok).toBe(true);
+		let result;
+		for (;;) {
+			const event = await reader.read();
+			if (event.done) break;
+			result = JSON.parse(event.value).result ?? result;
+		}
+		expect(result).toMatchObject({ rev, status: "done", file: "exports/Cut.mp4", editInProgress: true });
+		expect(result.warning).toContain("this export was asked for. It shows the saved project");
+	} finally {
+		await reader?.cancel();
+		controller.abort();
+		await rm(workspace, { recursive: true, force: true });
+	}
+}, 3000);
+
 test.each(["unready", "disconnected", "expired"] as const)("the hidden worker takes over from a %s visible tab", async (state) => {
 	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-handoff-"));
 	const controller = new AbortController();

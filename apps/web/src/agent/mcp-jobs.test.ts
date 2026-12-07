@@ -103,7 +103,7 @@ test("get_frames starts the hidden browser when the route asks, and returns the 
 	expect(frames.content.slice(1)).toEqual([1, 2].map((n) => ({ type: "image", data: jpeg(n).toString("base64"), mimeType: "image/jpeg" })));
 });
 
-test("get_frames says so when the frames leave out an edit the editor had not finished", async () => {
+test("get_frames and export_video say so when they leave out an edit the editor had not finished", async () => {
 	const render = feed();
 	respond = () => render.response();
 	const warning = "The editor had an unfinished edit. Ask again once the edit is finished.";
@@ -111,6 +111,12 @@ test("get_frames says so when the frames leave out an edit the editor had not fi
 	const frames = await call("get_frames", { projectId: "demo", times: [1] }, { jobWaitMs: 5000 });
 	expect(frames.structuredContent).toMatchObject({ status: "done", result: { editInProgress: true } });
 	expect(frames.structuredContent.message).toBe(`Rendered 0 frames. They are attached as pictures. ${warning}`);
+
+	const video = feed();
+	respond = () => video.response();
+	video.send({ result: { rev: "cli-4", projectId: "demo", status: "done", file: "exports/Cut.mp4", editInProgress: true, warning } });
+	const exported = await call("export_video", { projectId: "demo", name: "Cut" }, { jobWaitMs: 5000 });
+	expect(exported.structuredContent.message).toBe(`Exported ${path.join(workspace, "exports", "Cut.mp4")}. ${warning}`);
 });
 
 test("a busy render route, a failed render and invalid input come back as tool errors", async () => {
