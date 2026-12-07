@@ -9,6 +9,7 @@ import {
 } from "@/animation";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
+import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { coerceParamValue, getParamChannelLayout, type NumberParamDefinition, type ParamValue } from "@/params";
 import { writeElementParamValue, type ElementParamDefinition } from "@/params/registry";
@@ -46,6 +47,20 @@ export function resizeUniformly({ x, y, size }: { x: number; y: number; size: nu
 }
 
 /**
+ * The scale (1 = the whole clip fits the frame) at which a picture of this size covers the whole frame,
+ * cropping what sticks out; null without the picture's size.
+ */
+export function fillScale({ media, canvas }: {
+	media?: { width?: number; height?: number } | null;
+	canvas?: { width: number; height: number } | null;
+}): number | null {
+	if (!media?.width || !media.height || !canvas?.width || !canvas.height) return null;
+	const across = canvas.width / media.width;
+	const down = canvas.height / media.height;
+	return Math.max(across, down) / Math.min(across, down);
+}
+
+/**
  * Scale as editors such as CapCut show it: one percent slider that keeps the clip's proportions, and a
  * "Uniform scale" switch that splits it into width (X) and height (Y), each with its own slider.
  */
@@ -66,6 +81,11 @@ export function ScaleFields({
 }) {
 	const { t } = useI18n();
 	const editor = useEditor();
+	// A video or photo can be sized to fit or to fill the frame in one click.
+	const fill = useEditor((e) => fillScale({
+		media: "mediaId" in element ? e.media.getAssets().find((asset) => asset.id === element.mediaId) : null,
+		canvas: e.project.getActiveOrNull()?.settings.canvasSize,
+	}));
 	const hasX = hasKeyframesForPath({ animations: element.animations, propertyPath: xParam.key });
 	const hasY = hasKeyframesForPath({ animations: element.animations, propertyPath: yParam.key });
 	const { localTime, isPlayheadWithinElementRange, getLocalTime } = useElementPlayhead({
@@ -128,6 +148,30 @@ export function ScaleFields({
 	const xKey = keyframeAt(xParam);
 	const yKey = keyframeAt(yParam);
 	const size = Math.max(Math.abs(x), Math.abs(y));
+	const resizeTo = (next: number) => {
+		editor.timeline.previewElements({
+			updates: [{ trackId, elementId: element.id, updates: updatesFor(resizeUniformly({ x, y, size: next })) }],
+		});
+		editor.timeline.commitPreview();
+	};
+	const quickSizes = fill !== null && (
+		<>
+			{([["properties.fit", "properties.fitHint", 1], ["properties.fill", "properties.fillHint", fill]] as const).map(([label, hint, target]) => (
+				<Button
+					key={label}
+					variant="text"
+					size="text"
+					className="text-muted-foreground hover:text-foreground text-xs"
+					title={t(hint)}
+					aria-label={`${t(label)}: ${t(hint)}`}
+					onClick={() => resizeTo(target)}
+				>
+					{t(label)}
+				</Button>
+			))}
+			<span aria-hidden="true" className="bg-border mx-0.5 h-3 w-px" />
+		</>
+	);
 	const sizeParam: NumberParamDefinition = { ...scaleInPercent(yParam), key: "transform.scale", labelKey: "params.scale", min: 0, default: 1 };
 
 	return (
@@ -136,7 +180,7 @@ export function ScaleFields({
 			value={size}
 			clipSeconds={element.duration / TICKS_PER_SECOND}
 			suffix="%"
-			afterLabel={uniformSwitch}
+			afterLabel={<>{quickSizes}{uniformSwitch}</>}
 			onPreview={(value: ParamValue) => {
 				editor.timeline.previewElements({
 					updates: [{ trackId, elementId: element.id, updates: updatesFor(resizeUniformly({ x, y, size: Number(value) })) }],

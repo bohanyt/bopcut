@@ -177,6 +177,31 @@ describe("a video clip's Transform tab", () => {
 		await type({ label: "Scale", text: "50" });
 		expect([stored("transform.scaleX"), stored("transform.scaleY")]).toEqual([-0.25, 0.5]);
 	});
+
+	test("Fill sizes a square video to cover a wide frame and Fit brings it back, each one Undo step", async () => {
+		const editor = await show("t-main", "bg", "transform");
+		const stored = () => {
+			const params = editor.scenes.getActiveScene().tracks.main.elements[0].params ?? {};
+			return [params["transform.scaleX"], params["transform.scaleY"]];
+		};
+		const press = (name: string) => act(async () => {
+			dom.document.querySelector(`button[aria-label^="${name}:"]`)?.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }));
+		});
+		// Without the picture's size there is nothing to fill.
+		expect(dom.document.querySelector('button[aria-label^="Fill:"]')).toBeNull();
+		await act(async () => { editor.media.setAssets({ assets: [{ id: "media-bg", name: "bg", type: "video", width: 1080, height: 1080 }] as never }); });
+
+		// A 1:1 picture fits a 1920 × 1080 frame by its height; covering it takes 1920 / 1080 of that.
+		await press("Fill");
+		expect(stored()[0]).toBeCloseTo(1920 / 1080, 6);
+		expect(stored()[1]).toBeCloseTo(1920 / 1080, 6);
+		expect(field("Scale").value).toBe("178");
+		await press("Fit");
+		expect(stored()).toEqual([1, 1]);
+		await act(async () => { editor.command.undo(); });
+		expect(stored()[0]).toBeCloseTo(1920 / 1080, 6);
+		expect(editor.timeline.isPreviewActive()).toBe(false);
+	});
 });
 
 describe("a text clip's Text tab", () => {
