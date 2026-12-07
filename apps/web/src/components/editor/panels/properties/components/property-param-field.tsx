@@ -398,6 +398,9 @@ export function ParamSlider({ label, scale, step, value, detent, format, onSlidi
 }) {
 	const { timeline } = useEditor();
 	const gesture = useRef<PreviewGesture | null>(null);
+	// True while a key press is handled: the slider reports the commit before the change then, and a
+	// key moves the value in one go, so each press is saved at once without a preview.
+	const keying = useRef(false);
 	// The panel shows the saved value while a drag previews: the slider keeps its own until release,
 	// so it moves under the pointer and reports the change on release.
 	const [sliding, setSlidingValue] = useState<number | null>(null);
@@ -420,7 +423,11 @@ export function ParamSlider({ label, scale, step, value, detent, format, onSlidi
 	return (
 		<div
 			className="relative min-w-0 flex-1"
+			onKeyDownCapture={() => {
+				keying.current = true;
+			}}
 			onKeyDown={(event) => {
+				keying.current = false;
 				if (event.key !== "Escape" || !gesture.current) return;
 				event.stopPropagation();
 				gesture.current.cancel();
@@ -444,11 +451,18 @@ export function ParamSlider({ label, scale, step, value, detent, format, onSlidi
 					});
 				}}
 				onValueChange={([next]) => {
+					// The detent helps a dragging pointer; a key step must be able to leave it.
+					if (keying.current) {
+						onSlide(fromSlider(next));
+						onCommit();
+						return;
+					}
 					const settled = settleOnDetent(fromSlider(next), detent, scale);
 					setSliding(settled);
 					onSlide(settled);
 				}}
 				onValueCommit={() => {
+					if (keying.current) return;
 					onCommit();
 					end();
 				}}

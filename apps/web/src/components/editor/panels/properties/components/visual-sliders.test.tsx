@@ -162,4 +162,29 @@ describe("a video clip's settings", () => {
 		expect(saved()["transform.positionX"] ?? 0).toBe(0);
 		expect(editor.command.canUndo()).toBe(false);
 	});
+
+	test("arrow keys and Home on a slider save the value, one Undo step per press, and leave the detent", async () => {
+		await show(["transform.rotate", "opacity"]);
+		const editor = EditorCore.getInstance();
+		const saved = () => editor.scenes.getActiveScene().tracks.main.elements[0].params;
+		const [rotate, opacity] = [...dom.document.querySelectorAll("[role=slider]")];
+		const press = ({ on, key }: { on: unknown; key: string }) => act(async () => {
+			(on as HTMLElement).focus();
+			(on as EventTarget).dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }) as never);
+		});
+
+		// Rotate's detent at 0 does not pull a key press back to it.
+		await press({ on: rotate, key: "ArrowRight" });
+		await press({ on: rotate, key: "ArrowRight" });
+		expect(saved()["transform.rotate"]).toBe(2);
+		expect(editor.timeline.isPreviewActive()).toBe(false);
+		await press({ on: opacity, key: "Home" });
+		expect(saved().opacity).toBe(0);
+		expect(opacity.getAttribute("aria-valuenow")).toBe("0");
+
+		await act(async () => { editor.command.undo(); });
+		expect(saved().opacity ?? 1).toBe(1);
+		await act(async () => { editor.command.undo(); });
+		expect(saved()["transform.rotate"]).toBe(1);
+	});
 });
