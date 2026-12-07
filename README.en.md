@@ -74,6 +74,26 @@ How an agent uses all of this is described in [AGENT.md](AGENT.md).
 
 ## Getting started
 
+### Windows: one line
+
+Open **PowerShell** (search for it in the Start menu), paste this line, and press Enter:
+
+```
+irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/install.ps1 | iex
+```
+
+The installer:
+- installs Git and Bun if they are missing, plus ffmpeg and yt-dlp, which only some features need. Windows may ask for permission.
+- downloads bopcut into a `bopcut` folder in your user folder.
+- puts a **bopcut** shortcut on the desktop and in the Start menu.
+- starts bopcut and opens it in your browser.
+
+The first start takes several minutes and about 1.7 GB of disk, because the editor is built on your computer. After that, double-click the **bopcut** shortcut. The window that opens is bopcut itself: keep it open while you edit, and close it to stop. bopcut updates itself each time it starts.
+
+Your projects are saved in `bopcut\workspace`. To remove bopcut, delete the `bopcut` folder and the shortcuts. Move your projects out first if you still need them.
+
+### By hand (Windows, macOS, Linux)
+
 You need:
 - [Bun](https://bun.sh).
 - `ffmpeg` on your PATH (optional): for turning GIFs into video and for smoother scrubbing.
@@ -112,6 +132,7 @@ The launcher (`start-local`) keeps the editor up to date:
 - It builds and starts the new version first, then advances the checkout. If the update fails, it runs the current version.
 - Turn this off with `--no-update` or `BOPENCUT_AUTO_UPDATE=0`.
 - Choose another port with `--port=3100`.
+- Add `--open` to show the editor in your browser once it runs. On Windows, `script\bopcut.cmd` does this, and it is what the shortcut starts.
 - The launcher runs one editor per checkout, and keeps the current build and the previous working build.
 - On Windows, the first start puts about 1.7 GB of files under `.git/bopencut-local` (about 1.4 GB of dependencies and 120 MB for the build).
 - It records update outcomes in `.bopencut-updates.jsonl` beside the data folder.

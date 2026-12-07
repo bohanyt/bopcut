@@ -176,3 +176,33 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		await fs.rm(root, { recursive: true, force: true });
 	}
 }, 30_000);
+
+test("--open shows an editor that is already running in the browser", async () => {
+	const root = await fs.mkdtemp(path.join(os.tmpdir(), "bopencut-open-test-"));
+	const windows = process.platform === "win32";
+	const opener = path.join(root, windows ? "opener.cmd" : "opener.sh");
+	const opened = path.join(root, "opened.txt");
+	await fs.writeFile(opener, windows ? '@echo %1> "%~dp0opened.txt"\r\n' : '#!/bin/sh\necho "$1" > "$(dirname "$0")/opened.txt"\n', { mode: 0o755 });
+	const editor = net.createServer();
+	await new Promise<void>((resolve) => editor.listen(0, "127.0.0.1", resolve));
+	const address = editor.address();
+	if (!address || typeof address === "string") throw new Error("Expected a test port");
+	const launch = (flags: string[], browser: string) => Bun.spawnSync(
+		[process.execPath, "--no-env-file", launcher, `--port=${address.port}`, ...flags],
+		{ cwd: root, env: { ...process.env, BROWSER: browser } },
+	);
+	try {
+		expect(launch([], opener).exitCode).toBe(0);
+		expect(launch(["--open"], "none").exitCode).toBe(0);
+		await Bun.sleep(300);
+		expect(await fs.readdir(root)).toEqual([path.basename(opener)]);
+		const running = launch(["--open"], opener);
+		expect(running.exitCode).toBe(0);
+		expect(running.stdout.toString()).toContain(`The editor port ${address.port} is in use`);
+		for (let attempt = 0; attempt < 100 && !(await fs.stat(opened).catch(() => null)); attempt++) await Bun.sleep(50);
+		expect((await fs.readFile(opened, "utf8")).trim()).toBe(`http://127.0.0.1:${address.port}/`);
+	} finally {
+		await new Promise<void>((resolve) => editor.close(() => resolve()));
+		await fs.rm(root, { recursive: true, force: true });
+	}
+}, 15_000);

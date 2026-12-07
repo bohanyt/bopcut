@@ -15,6 +15,7 @@ const args = process.argv.slice(2);
 const portOption = args.find((argument) => argument.startsWith("--port="));
 const port = Number(portOption?.slice(7) ?? process.env.BOPENCUT_PORT ?? 3000);
 const update = !args.includes("--no-update") && process.env.BOPENCUT_AUTO_UPDATE !== "0";
+const open = args.includes("--open");
 const childProcesses = new Set();
 let interrupted = false;
 let dataRoot = process.env.BOPENCUT_DATA
@@ -286,12 +287,39 @@ async function record(old, next, result) {
 	}
 }
 
+// Shows the editor in the person's browser. BROWSER names another program to run with the address, and "none" opens nothing.
+// Resolves once the address is handed over: a launcher that exits earlier takes the program down with it on Windows.
+async function openEditor() {
+	const url = `http://${host}:${port}/`;
+	const browser = process.env.BROWSER;
+	if (browser === "none") return;
+	const windows = processPlatform === "win32";
+	const [command, commandArgs, shell] = browser
+		? [windows ? `"${browser}"` : browser, [url], windows]
+		: windows ? ["rundll32", ["url.dll,FileProtocolHandler", url], false]
+			: [processPlatform === "darwin" ? "open" : "xdg-open", [url], false];
+	const failed = () => console.warn(`Could not open the browser. Open ${url} yourself.`);
+	try {
+		const opener = spawn(command, commandArgs, { stdio: "ignore", windowsHide: true, shell, detached: !windows });
+		opener.unref();
+		await new Promise((resolve) => {
+			const wait = setTimeout(resolve, 5000);
+			const done = () => { clearTimeout(wait); resolve(); };
+			opener.once("exit", done);
+			opener.once("error", () => { failed(); done(); });
+		});
+	} catch {
+		failed();
+	}
+}
+
 async function main() {
-	if (!Number.isInteger(port) || port < 1 || port > 65535 || args.some((arg) => arg !== "--no-update" && arg !== portOption)) {
-		throw new Error("Use start-local.mjs [--no-update] [--port=NUMBER]");
+	if (!Number.isInteger(port) || port < 1 || port > 65535 || args.some((arg) => arg !== "--no-update" && arg !== "--open" && arg !== portOption)) {
+		throw new Error("Use start-local.mjs [--no-update] [--open] [--port=NUMBER]");
 	}
 	if (await listening()) {
 		console.log(`The editor port ${port} is in use. Updates are checked after the editor closes.`);
+		if (open) await openEditor();
 		return 0;
 	}
 	const state = path.join(git(["rev-parse", "--absolute-git-dir"]), "bopencut-local");
@@ -345,6 +373,7 @@ async function main() {
 			await pruneBuilds(state, next, current);
 		}
 		console.log(`Open http://${host}:${port}/`);
+		if (open) void openEditor();
 		return await running.done;
 	} finally {
 		await release();
