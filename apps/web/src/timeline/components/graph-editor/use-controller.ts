@@ -2,6 +2,7 @@
 
 import { useI18n } from "@/i18n/provider";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { create } from "zustand";
 import { useEditor } from "@/editor/use-editor";
 import { registerCanceller } from "@/editor/cancel-interaction";
 import type { NormalizedCubicBezier } from "@/animation/types";
@@ -16,6 +17,10 @@ import {
 	type GraphEditorSelectionState,
 } from "./session";
 
+/** Whether the toolbar's graph editor is open: a keyframe's menu opens it too. */
+export const useGraphEditorOpen = create<{ open: boolean }>(() => ({ open: false }));
+const setOpen = (open: boolean) => useGraphEditorOpen.setState({ open });
+
 export function useGraphEditorController() {
 	const { t } = useI18n();
 	const editor = useEditor();
@@ -25,7 +30,7 @@ export function useGraphEditorController() {
 			currentEditor.scenes.getActiveScene().tracks,
 	);
 	const { selectedKeyframes } = useKeyframeSelection();
-	const [open, setOpen] = useState(false);
+	const open = useGraphEditorOpen((state) => state.open);
 	const [activeComponentKey, setActiveComponentKey] = useState<string | null>(
 		null,
 	);
