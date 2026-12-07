@@ -74,7 +74,7 @@ Cara agen memakai semua ini dijelaskan di [AGENT.md](AGENT.md).
 
 ## Mulai
 
-### Windows: satu baris
+### Windows: satu baris atau klik dua kali
 
 Buka **PowerShell** (cari di menu Start), tempel baris ini, lalu tekan Enter:
 
@@ -82,7 +82,9 @@ Buka **PowerShell** (cari di menu Start), tempel baris ini, lalu tekan Enter:
 irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/install.ps1 | iex
 ```
 
-Pemasang ini:
+Atau unduh [install-bopcut.cmd](https://github.com/bohanyt/bopcut/releases/download/installer-windows/install-bopcut.cmd) lalu klik dua kali. Windows menampilkan "Windows protected your PC" untuk skrip hasil unduhan: pilih **More info**, lalu **Run anyway**.
+
+Dengan cara mana pun, pemasang ini:
 - memasang Git dan Bun kalau belum ada, ditambah ffmpeg dan yt-dlp yang hanya dipakai sebagian fitur. Windows mungkin meminta izin.
 - mengunduh bopcut ke folder `bopcut` di folder penggunamu.
 - menaruh shortcut **bopcut** di desktop dan di menu Start.
