@@ -20,7 +20,8 @@ import {
 	useKeyframeDrag,
 	type KeyframeDragState,
 } from "@/timeline/hooks/element/use-keyframe-drag";
-import { useKeyframeSelection } from "@/timeline/hooks/element/use-keyframe-selection";
+import { getSelectedKeyframeId, useKeyframeSelection } from "@/timeline/hooks/element/use-keyframe-selection";
+import { KeyframeMenuItems } from "./keyframe-menu";
 import { useKeyframeBoxSelect } from "@/timeline/hooks/element/use-keyframe-box-select";
 import { SelectionBox } from "@/selection/selection-box";
 import { getElementKeyframes } from "@/animation";
@@ -167,6 +168,11 @@ function useTimelineMediaAsset(id: string | null) {
 	}, [id, media]);
 	return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
+
+type KeyframeContextMenuHandler = (params: { event: React.SyntheticEvent; keyframes: SelectedKeyframeRef[] }) => void;
+
+/** Right-clicks and presses that began on a keyframe mark: the clip's menu shows that mark's menu for them. */
+const keyframeMenuEvents = new WeakSet<Event>();
 
 interface KeyframeIndicator {
 	time: MediaTime;
@@ -331,9 +337,24 @@ export const TimelineElement = memo(function TimelineElement({
 	isDropTarget = false,
 }: TimelineElementProps) {
 	const { t } = useI18n();
+	const editor = useEditor();
 	const toggleElementExpanded = useTimelineStore((s) => s.toggleElementExpanded);
-	// The note a check request opens keeps the focus when the menu closes.
-	const askedAgent = useRef(false);
+	// The note a check request opens, or the graph editor, keeps the focus when the menu closes.
+	const keepFocusOnClose = useRef(false);
+	// The keyframes a right-click on a keyframe mark opened the menu for; null for the clip's own menu.
+	const [keyframeMenu, setKeyframeMenu] = useState<SelectedKeyframeRef[] | null>(null);
+	const openKeyframeMenu = useCallback<KeyframeContextMenuHandler>(({ event, keyframes }) => {
+		keyframeMenuEvents.add(event.nativeEvent);
+		// The selection when the mark is part of it, as for clips; else the mark, which becomes the selection.
+		const selected = editor.selection.getSelectedKeyframes();
+		const selectedIds = new Set(selected.map((keyframe) => getSelectedKeyframeId({ keyframe })));
+		if (keyframes.some((keyframe) => selectedIds.has(getSelectedKeyframeId({ keyframe })))) {
+			setKeyframeMenu(selected);
+			return;
+		}
+		editor.selection.setSelectedKeyframes({ keyframes, anchorKeyframe: keyframes[0] ?? null });
+		setKeyframeMenu(keyframes);
+	}, [editor]);
 	const displayedStartTime = draggedStartTime ?? displayElement.startTime;
 	const elementWidth = timelineTimeToPixels({
 		time: displayElement.duration,
@@ -379,6 +400,13 @@ export const TimelineElement = memo(function TimelineElement({
 			onBlur={(event) => {
 				if (!event.currentTarget.contains(event.relatedTarget))
 					onFocusChange(null);
+			}}
+			// A right-click or a finger's press outside the keyframe marks opens the clip's menu.
+			onContextMenu={(event) => {
+				if (!keyframeMenuEvents.has(event.nativeEvent)) setKeyframeMenu(null);
+			}}
+			onPointerDown={(event) => {
+				if (event.pointerType !== "mouse" && !keyframeMenuEvents.has(event.nativeEvent)) setKeyframeMenu(null);
 			}}
 		>
 			{element.groupId && (
@@ -468,6 +496,7 @@ export const TimelineElement = memo(function TimelineElement({
 							isExpanded={isExpanded}
 							isSelected={isSelected}
 							renderContent={renderContent}
+							onKeyframeContextMenu={openKeyframeMenu}
 						/>
 					) : (
 						<ContextMenuTrigger asChild>
@@ -477,17 +506,24 @@ export const TimelineElement = memo(function TimelineElement({
 					<ContextMenuContent
 						className="w-64"
 						onCloseAutoFocus={(event) => {
-							if (askedAgent.current) event.preventDefault();
-							askedAgent.current = false;
+							if (keepFocusOnClose.current) event.preventDefault();
+							keepFocusOnClose.current = false;
 						}}
 					>
-						<TimelineElementMenu
-							element={element}
-							track={track}
-							hasKeyframes={elementKeyframes.length > 0}
-							isExpanded={isExpanded}
-							onAskAgent={() => { askedAgent.current = true; }}
-						/>
+						{keyframeMenu ? (
+							<KeyframeMenuItems
+								keyframes={keyframeMenu}
+								onOpenGraphEditor={() => { keepFocusOnClose.current = true; }}
+							/>
+						) : (
+							<TimelineElementMenu
+								element={element}
+								track={track}
+								hasKeyframes={elementKeyframes.length > 0}
+								isExpanded={isExpanded}
+								onAskAgent={() => { keepFocusOnClose.current = true; }}
+							/>
+						)}
 					</ContextMenuContent>
 				</ContextMenu>
 			</ClipLeftContext.Provider>
@@ -508,10 +544,12 @@ function TimelineElementKeyframes({
 	isExpanded,
 	isSelected,
 	renderContent,
+	onKeyframeContextMenu,
 }: {
 	element: TimelineElementType;
 	/** The keys as shown now (a trim being dragged keeps them on the footage). */
 	animations: TimelineElementType["animations"];
+	onKeyframeContextMenu: KeyframeContextMenuHandler;
 	elementKeyframes: ElementKeyframe[];
 	trackId: string;
 	zoomLevel: number;
@@ -581,6 +619,7 @@ function TimelineElementKeyframes({
 				keyframeDragState={keyframeDragState}
 				onKeyframeMouseDown={handleKeyframeMouseDown}
 				onKeyframeClick={handleKeyframeClick}
+				onKeyframeContextMenu={onKeyframeContextMenu}
 				getVisualOffsetPx={getVisualOffsetPx}
 				containerRef={expandedLanesRef}
 				onLaneMouseDown={handleExpandedAreaMouseDown}
@@ -602,6 +641,7 @@ function TimelineElementKeyframes({
 				elementLeft={elementLeft}
 				onKeyframeMouseDown={handleKeyframeMouseDown}
 				onKeyframeClick={handleKeyframeClick}
+				onKeyframeContextMenu={onKeyframeContextMenu}
 				getVisualOffsetPx={getVisualOffsetPx}
 			/>
 		</div>
@@ -1071,10 +1111,13 @@ export function KeyframeIndicators({
 	elementLeft,
 	onKeyframeMouseDown,
 	onKeyframeClick,
+	onKeyframeContextMenu,
 	getVisualOffsetPx,
 }: {
 	indicators: KeyframeIndicator[];
 	dragState: KeyframeDragState;
+	/** A right-click (or a finger's press) on a mark: the menu shows its keyframes' menu. */
+	onKeyframeContextMenu?: KeyframeContextMenuHandler;
 	displayedStartTime: MediaTime;
 	elementLeft: number;
 	onKeyframeMouseDown: (params: {
@@ -1123,11 +1166,14 @@ export function KeyframeIndicators({
 				className={cn("pointer-events-auto absolute top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-grab mr-0.5", KEYFRAME_HIT_AREA)}
 				style={{ left: visualOffsetPx }}
 				onPointerDown={(event) => {
-					if (event.pointerType !== "mouse") onKeyframeMouseDown({ event, keyframes: indicator.keyframes });
+					if (event.pointerType === "mouse") return;
+					onKeyframeContextMenu?.({ event, keyframes: indicator.keyframes });
+					onKeyframeMouseDown({ event, keyframes: indicator.keyframes });
 				}}
 				onMouseDown={(event) =>
 					onKeyframeMouseDown({ event, keyframes: indicator.keyframes })
 				}
+				onContextMenu={(event) => onKeyframeContextMenu?.({ event, keyframes: indicator.keyframes })}
 				onClick={(event) =>
 					onKeyframeClick({
 						event,
@@ -1166,6 +1212,7 @@ function ExpandedKeyframeLanes({
 	keyframeDragState,
 	onKeyframeMouseDown,
 	onKeyframeClick,
+	onKeyframeContextMenu,
 	getVisualOffsetPx,
 	containerRef,
 	onLaneMouseDown,
@@ -1198,6 +1245,7 @@ function ExpandedKeyframeLanes({
 		orderedKeyframes: SelectedKeyframeRef[];
 		indicatorTime: MediaTime;
 	}) => void;
+	onKeyframeContextMenu: KeyframeContextMenuHandler;
 	getVisualOffsetPx: (params: {
 		indicatorTime: MediaTime;
 		indicatorOffsetPx: number;
@@ -1277,8 +1325,10 @@ function ExpandedKeyframeLanes({
 									onPointerDown={(event) => {
 										if (event.pointerType === "mouse") return;
 										event.stopPropagation();
+										onKeyframeContextMenu({ event, keyframes: mark.keyframes });
 										onKeyframeMouseDown({ event, keyframes: mark.keyframes });
 									}}
+									onContextMenu={(event) => onKeyframeContextMenu({ event, keyframes: mark.keyframes })}
 									onMouseDown={(event) => {
 										event.stopPropagation();
 										onKeyframeMouseDown({

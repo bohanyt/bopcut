@@ -730,6 +730,124 @@ export function applyGraphEditorSegmentPreview({
 	);
 }
 
+export interface KeyframeCurveUpdate extends GraphEditorCurvePatch {
+	trackId: string;
+	elementId: string;
+	propertyPath: AnimationPath;
+	componentKey: string;
+}
+
+interface KeyframeMenuSegment {
+	trackId: string;
+	elementId: string;
+	propertyPath: AnimationPath;
+	allContexts: ScalarGraphKeyframeContext[];
+	/** The channel that changes over the segment, which shows its curve and scales flat ones. */
+	reference: ScalarGraphKeyframeContext;
+}
+
+/**
+ * The segments a keyframe menu shapes: from each keyframe to the next one, or for a last keyframe
+ * from the one before it. A shared-easing setting (a color) is one segment over its channels. Keyframes
+ * stacked at one time leave nothing to shape, and each segment is listed once.
+ */
+function resolveKeyframeMenuSegments({
+	tracks,
+	keyframes,
+}: {
+	tracks: SceneTracks;
+	keyframes: readonly SelectedKeyframeRef[];
+}): KeyframeMenuSegment[] {
+	const segments: KeyframeMenuSegment[] = [];
+	const listed = new Set<string>();
+	for (const ref of keyframes) {
+		const found = findElementByKeyframe({ tracks, keyframe: ref });
+		const animations = found?.element.animations;
+		if (!found || !animations) continue;
+		const scalar = getEditableScalarChannels({ animations, propertyPath: ref.propertyPath });
+		if (!scalar) continue;
+		const contexts = scalar.channels.flatMap(({ componentKey }) => {
+			const own = getScalarKeyframeContext({ animations, propertyPath: ref.propertyPath, componentKey, keyframeId: ref.keyframeId });
+			const start = own?.nextKey
+				? own
+				: own?.previousKey
+					? getScalarKeyframeContext({ animations, propertyPath: ref.propertyPath, componentKey, keyframeId: own.previousKey.id })
+					: null;
+			return start?.nextKey && start.nextKey.time !== start.keyframe.time ? [start] : [];
+		});
+		const groups = scalar.easingMode === "shared" ? (contexts.length > 0 ? [contexts] : []) : contexts.map((context) => [context]);
+		for (const allContexts of groups) {
+			const key = `${found.trackId}:${found.elementId}:${ref.propertyPath}:${allContexts[0].componentKey}:${allContexts[0].keyframe.id}`;
+			if (listed.has(key)) continue;
+			listed.add(key);
+			segments.push({
+				trackId: found.trackId,
+				elementId: found.elementId,
+				propertyPath: ref.propertyPath,
+				allContexts,
+				reference: allContexts.find((context) => !keepsItsValue(context)) ?? allContexts[0],
+			});
+		}
+	}
+	return segments;
+}
+
+/**
+ * The curve updates that give the keyframes' segments one preset (`resolveKeyframeMenuSegments`). A
+ * hold segment becomes a curve. Settings that are not numbers are left as they are.
+ */
+export function buildKeyframeCurveUpdates({
+	tracks,
+	keyframes,
+	cubicBezier,
+}: {
+	tracks: SceneTracks;
+	keyframes: readonly SelectedKeyframeRef[];
+	cubicBezier: NormalizedCubicBezier;
+}): KeyframeCurveUpdate[] {
+	return resolveKeyframeMenuSegments({ tracks, keyframes }).flatMap((segment) =>
+		buildGraphEditorSegmentPatches({
+			segment: { allContexts: segment.allContexts, referenceSpanValue: getReferenceSpanValue({ context: segment.reference }) },
+			cubicBezier,
+		}).map(({ context, keyframeId, patch }) => ({
+			trackId: segment.trackId,
+			elementId: segment.elementId,
+			propertyPath: segment.propertyPath,
+			componentKey: context.componentKey,
+			keyframeId,
+			patch,
+		})),
+	);
+}
+
+/**
+ * The curve the keyframes' segments share, for the menu to mark: null when there is no segment, when
+ * they differ, or when one holds its value.
+ */
+export function getSharedKeyframeCurve({
+	tracks,
+	keyframes,
+}: {
+	tracks: SceneTracks;
+	keyframes: readonly SelectedKeyframeRef[];
+}): NormalizedCubicBezier | null {
+	let shared: NormalizedCubicBezier | null = null;
+	for (const { reference } of resolveKeyframeMenuSegments({ tracks, keyframes })) {
+		if (reference.keyframe.segmentToNext === "step" || !reference.nextKey) return null;
+		const curve = reference.keyframe.segmentToNext === "linear"
+			? GRAPH_LINEAR_CURVE
+			: getNormalizedCubicBezierForScalarSegment({
+					leftKey: reference.keyframe,
+					rightKey: reference.nextKey,
+					referenceSpanValue: getReferenceSpanValue({ context: reference }),
+				});
+		if (!curve) return null;
+		if (shared && shared.some((value, index) => Math.abs(value - curve[index]) > 1e-3)) return null;
+		shared = curve;
+	}
+	return shared;
+}
+
 /**
  * The element's animations with each selected segment of a number path bounced (`bounceSegment`), from
  * the segment's first keyframe to its next one. Other segments (a color) are left as they are.
