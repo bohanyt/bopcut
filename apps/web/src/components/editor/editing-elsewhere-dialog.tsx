@@ -1,0 +1,69 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { useEditor } from "@/editor/use-editor";
+import { useI18n } from "@/i18n/provider";
+import { useOpenTabs } from "@/agent/open-tabs";
+import { editHere } from "@/agent/editing-client";
+
+/**
+ * Shown over the editor while another tab, window or device edits the open project (one editor per
+ * project: agent/editing-client.ts). This tab saves nothing meanwhile; **Edit here** takes over.
+ */
+export function EditingElsewhereDialog() {
+	const { t } = useI18n();
+	const editor = useEditor();
+	const router = useRouter();
+	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
+	const viewOnly = useOpenTabs((state) => state.viewOnly);
+	const [taking, setTaking] = useState(false);
+	if (!projectId || viewOnly !== projectId) return null;
+
+	const back = () => {
+		router.prefetch("/");
+		editor.project.closeProject();
+		router.push("/");
+	};
+	const take = async () => {
+		if (taking) return;
+		setTaking(true);
+		// On success the page loads again and this dialog is gone with it.
+		if (await editHere({ projectId })) return;
+		setTaking(false);
+		toast.error(t("editingElsewhere.failed"));
+	};
+
+	return (
+		<Dialog open={true} onOpenChange={(open) => { if (!open) back(); }}>
+			<DialogContent
+				className="sm:max-w-md"
+				data-editing-elsewhere=""
+				onPointerDownOutside={(event) => event.preventDefault()}
+				onInteractOutside={(event) => event.preventDefault()}
+				onEscapeKeyDown={(event) => event.preventDefault()}
+			>
+				<DialogHeader>
+					<DialogTitle className="pr-8">{t("editingElsewhere.title")}</DialogTitle>
+					<DialogDescription>{t("editingElsewhere.detail")}</DialogDescription>
+				</DialogHeader>
+				<DialogFooter>
+					<Button variant="outline" onClick={back} disabled={taking}>{t("projects.backToProjects")}</Button>
+					<Button onClick={() => void take()} disabled={taking}>
+						{t(taking ? "editingElsewhere.taking" : "editingElsewhere.take")}
+					</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
+	);
+}

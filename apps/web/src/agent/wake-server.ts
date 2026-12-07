@@ -6,6 +6,7 @@
 import { type FSWatcher, watch } from "node:fs";
 import path from "node:path";
 import { isForeignOrigin } from "./origin";
+import { liveSyncEnabled } from "@/sync/op-log-server";
 import { isDeletedProject } from "@/services/storage/server/project-delete";
 
 export type WakeKind = "draft" | "frames" | "changes" | "export";
@@ -25,7 +26,19 @@ const PING_MS = 15_000;
  * A tab's open stream. With `id` and `send`, other features send the tab named events on it (see
  * `tabChannel`), so the tab needs no second stream.
  */
-type Tab = { projectId: string; wake(kind: WakeKind): void; tabs?(count: number): void; id?: string; send?(event: string, data: unknown): void };
+type Tab = {
+	projectId: string; wake(kind: WakeKind): void; tabs?(count: number, editor: string | null): void; id?: string; send?(event: string, data: unknown): void;
+	/** What the tab is for one-editor-per-project (see `takeEditing`); without it the tab takes no part. */
+	mode?: TabMode;
+};
+/**
+ * `editor`: a person's tab that edits, or would if no other tab does. `viewer`: a person's tab that
+ * found the project being edited elsewhere (it stays so until it is loaded again). `agent`: the hidden
+ * editor that applies drafts while no tab is open; it neither holds a project nor is held off.
+ */
+export type TabMode = "editor" | "viewer" | "agent";
+/** How long **Edit here** waits for the editing tab to save and let go. */
+const RELEASE_WAIT_MS = 8000;
 type WakeState = {
 	tabs: Set<Tab>;
 	/** What runs when a tab's stream goes away, for what rides on it (see `tabChannel`). */
@@ -34,6 +47,10 @@ type WakeState = {
 	watched: string | null;
 	pending: Set<WakeKind>;
 	timer: ReturnType<typeof setTimeout> | null;
+	/** The tab that edits each project: its stream id. It keeps the project while its stream reconnects. */
+	editors?: Map<string, string>;
+	/** What waits for the editing tab of a project to say it saved and let go. */
+	releases?: Map<string, Set<(tab: string) => void>>;
 };
 
 const state: WakeState = ((globalThis as { __bopcutWake?: WakeState }).__bopcutWake ??= {
@@ -51,6 +68,12 @@ export function wakeTabs(kind: WakeKind, projectId?: string): void {
  */
 export function addWakeTab(workspace: string, tab: Tab): () => void {
 	state.tabs.add(tab);
+	// The first person's tab edits the project; a later one finds it taken (and says so to the person).
+	if (tab.mode === "editor" && tab.id) {
+		const editors = (state.editors ??= new Map());
+		const editor = editors.get(tab.projectId);
+		if (!editor || editor === tab.id || !hasEditorStream({ projectId: tab.projectId, editor })) editors.set(tab.projectId, tab.id);
+	}
 	startWatching(workspace);
 	announceTabs(tab.projectId);
 	return () => {
@@ -58,6 +81,8 @@ export function addWakeTab(workspace: string, tab: Tab): () => void {
 		const closing = state.closing?.get(tab);
 		state.closing?.delete(tab);
 		for (const listener of closing ?? []) listener();
+		// The editing tab keeps the project while its stream reconnects; with no tab left, nobody has it.
+		if (![...state.tabs].some((other) => other.projectId === tab.projectId)) state.editors?.delete(tab.projectId);
 		announceTabs(tab.projectId);
 		if (!state.tabs.size) stopWatching();
 	};
@@ -65,6 +90,7 @@ export function addWakeTab(workspace: string, tab: Tab): () => void {
 
 /** The stream id a tab passes (`tab=`): letters, digits, `_` and `-`. */
 export const STREAM_TAB = /^[\w-]{1,64}$/;
+const PROJECT_ID = /^[\w-]{1,128}$/;
 
 /** Sends one tab named events on the stream it already holds, and says when that stream goes away. */
 export type TabChannel = {
@@ -122,15 +148,94 @@ export function tellIfDeleted(projectId: string, send: (text: string) => void): 
 /** One named event as a stream sends it. */
 export const streamEvent = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
-/** Tells every tab of the project how many tabs have it open (itself included): who else has it open. */
+/** Tells every tab of the project how many tabs have it open (itself included) and which one edits it. */
 function announceTabs(projectId: string) {
 	const tabs = [...state.tabs].filter((tab) => tab.projectId === projectId);
-	for (const tab of tabs) tab.tabs?.(tabs.length);
+	const editor = state.editors?.get(projectId) ?? null;
+	for (const tab of tabs) tab.tabs?.(tabs.length, editor);
+}
+
+/** Whether the tab that edits the project holds a stream now. */
+function hasEditorStream({ projectId, editor }: { projectId: string; editor: string }): boolean {
+	for (const tab of state.tabs) if (tab.projectId === projectId && tab.id === editor && tab.mode === "editor") return true;
+	return false;
+}
+
+/** The stream id of the tab that edits the project and holds its stream now, or null. */
+export function editingTab(projectId: string): string | null {
+	const editor = state.editors?.get(projectId);
+	return editor && hasEditorStream({ projectId, editor }) ? editor : null;
+}
+
+/** The editing requests of a tab: who edits a project (GET), **Edit here** and its answer (POST). */
+export async function handleEditing(req: Request): Promise<Response> {
+	if (isForeignOrigin(req) || req.headers.get("sec-fetch-site") === "cross-site") return Response.json(null, { status: 403 });
+	const headers = { "Cache-Control": "no-store" };
+	if (req.method === "GET") {
+		const projectId = new URL(req.url).searchParams.get("projectId");
+		if (!projectId || !PROJECT_ID.test(projectId)) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
+		return Response.json({ editor: editingTab(projectId) }, { headers });
+	}
+	const body: unknown = await req.json().catch(() => null);
+	const { action, projectId, tab } = (body && typeof body === "object" ? body : {}) as { action?: unknown; projectId?: unknown; tab?: unknown };
+	if (typeof projectId !== "string" || !PROJECT_ID.test(projectId) || typeof tab !== "string" || !STREAM_TAB.test(tab)) {
+		return Response.json({ error: "Pass a valid projectId and tab" }, { status: 400 });
+	}
+	if (action === "take") return Response.json(await takeEditing({ projectId, tab }), { headers });
+	if (action === "released") {
+		editingReleased({ projectId, tab });
+		return Response.json({ ok: true }, { headers });
+	}
+	return Response.json({ error: "Pass action take or released" }, { status: 400 });
+}
+
+/**
+ * **Edit here**: the tab that edits the project is asked to save and let go (`release` on its stream),
+ * and once it has (or its stream is gone, or it did not answer in time) nobody edits the project. The
+ * tab that asked then loads the saved project again and, as the next editor's stream to open, edits it.
+ * `released` is false when the editing tab did not answer: its last edits may not be on disk.
+ */
+export async function takeEditing({ projectId, tab, waitMs = RELEASE_WAIT_MS }: { projectId: string; tab: string; waitMs?: number }): Promise<{ released: boolean }> {
+	const editors = (state.editors ??= new Map());
+	const editor = editors.get(projectId);
+	if (!editor || editor === tab) return { released: true };
+	let released = true;
+	const channel = hasEditorStream({ projectId, editor }) ? tabChannel(editor, projectId) : null;
+	if (channel) {
+		released = await new Promise<boolean>((resolve) => {
+			const releases = (state.releases ??= new Map());
+			let waiting = releases.get(projectId);
+			if (!waiting) releases.set(projectId, (waiting = new Set()));
+			const list = waiting;
+			let offClose = () => {};
+			const done = (value: boolean) => {
+				clearTimeout(timer);
+				offClose();
+				list.delete(onReleased);
+				resolve(value);
+			};
+			const onReleased = (from: string) => { if (from === editor) done(true); };
+			list.add(onReleased);
+			const timer = setTimeout(() => done(false), waitMs);
+			// A tab that was closed meanwhile saved as it left.
+			offClose = channel.onClose(() => done(true));
+			channel.send("release", {});
+		});
+	}
+	if (editors.get(projectId) === editor) editors.delete(projectId);
+	announceTabs(projectId);
+	return { released };
+}
+
+/** The editing tab saved and let go (its answer to `release`). */
+export function editingReleased({ projectId, tab }: { projectId: string; tab: string }): void {
+	for (const listener of [...(state.releases?.get(projectId) ?? [])]) listener(tab);
 }
 
 /** Whether a tab of the project holds its wake stream open. */
 export function hasWakeStream(projectId: string): boolean {
-	for (const tab of state.tabs) if (tab.projectId === projectId) return true;
+	// A tab that only shows "being edited elsewhere" does no agent work: it does not count as open.
+	for (const tab of state.tabs) if (tab.projectId === projectId && tab.mode !== "viewer") return true;
 	return false;
 }
 
@@ -174,9 +279,13 @@ export function handleWake(req: Request, workspace: string, { pingMs = PING_MS }
 	if (isForeignOrigin(req) || req.headers.get("sec-fetch-site") === "cross-site") return Response.json(null, { status: 403 });
 	const params = new URL(req.url).searchParams;
 	const projectId = params.get("projectId") ?? "";
-	if (!/^[\w-]{1,128}$/.test(projectId)) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
+	if (!PROJECT_ID.test(projectId)) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
 	const tabId = params.get("tab") ?? undefined;
 	if (tabId !== undefined && !STREAM_TAB.test(tabId)) return Response.json({ error: "Pass a valid tab" }, { status: 400 });
+	const as = params.get("as");
+	// With live sync every tab edits: a tab whose live-sync stream is down for a moment holds this
+	// stream meanwhile, and must not be held off by another one.
+	const mode: TabMode | undefined = !liveSyncEnabled() && (as === "editor" || as === "viewer" || as === "agent") ? as : undefined;
 	const encoder = new TextEncoder();
 	let remove: (() => void) | undefined;
 	let ping: ReturnType<typeof setInterval> | undefined;
@@ -203,8 +312,10 @@ export function handleWake(req: Request, workspace: string, { pingMs = PING_MS }
 			remove = addWakeTab(workspace, {
 				projectId,
 				id: tabId,
+				mode,
 				wake: (kind) => send(streamEvent("wake", { kind })),
-				tabs: (count) => send(streamEvent("tabs", { count })),
+				// Only a person's tab hears who edits: an older page and the hidden editor take no part.
+				tabs: (count, editor) => send(streamEvent("tabs", mode === "editor" || mode === "viewer" ? { count, editor } : { count })),
 				send: (event, data) => send(streamEvent(event, data)),
 			});
 			// A dropped stream comes back on its own after a few seconds.
@@ -229,4 +340,6 @@ export function resetWake(): void {
 	state.pending.clear();
 	state.tabs.clear();
 	state.closing?.clear();
+	state.editors?.clear();
+	state.releases?.clear();
 }

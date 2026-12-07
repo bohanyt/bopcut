@@ -34,7 +34,7 @@ test("the project opens once in its own browser profile, and a second draft reus
 	expect(await open("p1")).toBe("opened");
 	expect(await open("p1")).toBe("running");
 	expect(launched).toHaveLength(1);
-	expect(launched[0].url).toBe("http://127.0.0.1:3000/editor/p1");
+	expect(launched[0].url).toBe("http://127.0.0.1:3000/editor/p1?as=agent");
 	expect(launched[0].profile).toBe(path.join(workspace, ".draft-browser"));
 	expect(hiddenEditorProject()).toBe("p1");
 });
@@ -60,7 +60,7 @@ test("another project waits while the open one still has a draft, and replaces i
 	expect(await open("p2", 5000)).toBe("busy");
 	await write("draft.json", { rev: "b", projectId: "p2" });
 	expect(await open("p2", 5000)).toBe("opened");
-	expect(launched.map(({ url, stopped }) => [url.split("/").pop(), stopped])).toEqual([["p1", true], ["p2", false]]);
+	expect(launched.map(({ url, stopped }) => [new URL(url).pathname.split("/").pop(), stopped])).toEqual([["p1", true], ["p2", false]]);
 });
 
 test("a browser that exits by itself is forgotten, so the next draft opens a new one", async () => {

@@ -70,7 +70,8 @@ export async function openHiddenEditor({ projectId, origin, workspace, launch = 
 	}
 	const profile = path.join(profileRoot, ".draft-browser");
 	await fs.mkdir(profile, { recursive: true });
-	const browser = launch(new URL(`/editor/${encodeURIComponent(projectId)}`, origin).href, profile);
+	// `as=agent`: it applies drafts beside whatever tab edits the project (one editor per project is for people's tabs).
+	const browser = launch(new URL(`/editor/${encodeURIComponent(projectId)}?as=agent`, origin).href, profile);
 	const session: Session = { projectId, browser, cap: setTimeout(() => void stop(session), maxMs) };
 	state.session = session;
 	void browser.exited.then(() => {
