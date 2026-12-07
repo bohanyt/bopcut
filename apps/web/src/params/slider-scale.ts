@@ -1,7 +1,7 @@
 // How a number setting maps onto a slider and onto dragging its field. Values are in the setting's
 // shown units (after `displayMultiplier`), like `min`, `max` and `step` in its definition.
 
-export type SliderCurve = "linear" | "quadratic";
+export type SliderCurve = "linear" | "quadratic" | "log";
 
 /** A slider has this many positions; the value is snapped to the setting's step afterwards. */
 export const SLIDER_POSITIONS = 1000;
@@ -17,13 +17,21 @@ const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 /** The thumb's position (0..SLIDER_POSITIONS) for a value; values past the slider's range sit at its ends. */
 export function toSliderPosition(value: number, { min, max, curve }: SliderScale): number {
 	if (!(max > min)) return 0;
+	if (curve === "log") {
+		if (!(min > 0) || !(value > 0)) return 0;
+		return Math.round(clamp01(Math.log(value / min) / Math.log(max / min)) * SLIDER_POSITIONS);
+	}
 	const share = clamp01((value - min) / (max - min));
 	return Math.round((curve === "quadratic" ? Math.sqrt(share) : share) * SLIDER_POSITIONS);
 }
 
-/** The value at a thumb position. A quadratic curve gives the low end most of the travel. */
+/**
+ * The value at a thumb position. A quadratic curve gives the low end most of the travel; a log one
+ * gives each doubling the same travel (a speed: 0.5x to 1x as far as 1x to 2x).
+ */
 export function fromSliderPosition(position: number, { min, max, curve }: SliderScale): number {
 	const share = clamp01(position / SLIDER_POSITIONS);
+	if (curve === "log") return min * (max / min) ** share;
 	return min + (max - min) * (curve === "quadratic" ? share * share : share);
 }
 
