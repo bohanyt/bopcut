@@ -363,7 +363,7 @@ export function Timeline() {
 
 	const {
 		dragState: bookmarkDragState,
-		handleBookmarkMouseDown,
+		handleBookmarkPointerDown,
 		lastMouseXRef: bookmarkLastMouseXRef,
 	} = useBookmarkDrag({
 		zoomLevel,
@@ -554,7 +554,7 @@ export function Timeline() {
 								zoomLevel={zoomLevel}
 								dynamicTimelineWidth={dynamicTimelineWidth}
 								dragState={bookmarkDragState}
-								onBookmarkMouseDown={handleBookmarkMouseDown}
+								onBookmarkPointerDown={handleBookmarkPointerDown}
 								handleWheel={handleWheel}
 								handleTimelineContentClick={handleRulerClick}
 								handleRulerTrackingPointerDown={handleRulerMouseDown}
