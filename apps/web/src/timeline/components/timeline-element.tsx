@@ -1061,7 +1061,8 @@ function keyframeSeconds(time: number, locale: string): string {
 }
 
 /** The diamond is 14 px: the hit area around it is larger, more so on touch screens. */
-const KEYFRAME_HIT_AREA = "before:absolute before:-inset-1 before:content-[''] pointer-coarse:before:-inset-2.5";
+// Larger for a finger, and a finger's drag moves the keyframe instead of panning the timeline.
+const KEYFRAME_HIT_AREA = "touch-none before:absolute before:-inset-1 before:content-[''] pointer-coarse:before:-inset-2.5";
 
 export function KeyframeIndicators({
 	indicators,
@@ -1121,6 +1122,9 @@ export function KeyframeIndicators({
 				type="button"
 				className={cn("pointer-events-auto absolute top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-grab mr-0.5", KEYFRAME_HIT_AREA)}
 				style={{ left: visualOffsetPx }}
+				onPointerDown={(event) => {
+					if (event.pointerType !== "mouse") onKeyframeMouseDown({ event, keyframes: indicator.keyframes });
+				}}
 				onMouseDown={(event) =>
 					onKeyframeMouseDown({ event, keyframes: indicator.keyframes })
 				}
@@ -1270,6 +1274,11 @@ function ExpandedKeyframeLanes({
 										isBoxSelecting && "pointer-events-none",
 									)}
 									style={{ left: visualOffset }}
+									onPointerDown={(event) => {
+										if (event.pointerType === "mouse") return;
+										event.stopPropagation();
+										onKeyframeMouseDown({ event, keyframes: mark.keyframes });
+									}}
 									onMouseDown={(event) => {
 										event.stopPropagation();
 										onKeyframeMouseDown({
