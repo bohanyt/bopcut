@@ -47,8 +47,9 @@ export function watchTouchDismiss({ doc, content, startedInside, keepsOpen, clos
 		if (element.id && target.closest(`[aria-controls="${view.CSS.escape(element.id)}"]`)) return;
 		// A message's buttons stay usable, as beside a sheet.
 		if (target.closest("[data-sonner-toaster]")) return;
-		// A menu, list or dialog on top holds the page: the touch is its own to handle.
-		if (doc.body.style.pointerEvents === "none") return;
+		// A menu, list or dialog opened over the popover holds the page and switches the popover off:
+		// the touch is its own to handle. A popover inside a sheet or dialog is not switched off.
+		if (element.style.pointerEvents === "none") return;
 		if (keepsOpen?.({ target, event: press })) return;
 
 		// The page does not hear the press (a menu button opens on it), and no mouse events follow it

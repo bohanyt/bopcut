@@ -101,10 +101,18 @@ describe("a touch outside an open popover", () => {
 		expect(log).toEqual(["press opener", "click opener", "press toast", "click toast", "press under", "click under"]);
 	});
 
-	test("a menu or dialog that holds the page handles the tap itself", () => {
+	test("a menu or dialog opened over the popover handles the tap itself", () => {
 		doc.body.style.pointerEvents = "none";
+		panel.style.pointerEvents = "none";
 		tap(under);
 		expect(log).toEqual(["press under", "click under"]);
+	});
+
+	test("inside a sheet or dialog that holds the page, a tap outside still only closes the popover", () => {
+		doc.body.style.pointerEvents = "none";
+		panel.style.pointerEvents = "auto";
+		tap(under);
+		expect(log).toEqual(["close"]);
 	});
 
 	test("a finger that goes on to scroll closes nothing, and the next click is not swallowed", async () => {
