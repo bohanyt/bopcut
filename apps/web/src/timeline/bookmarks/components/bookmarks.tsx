@@ -70,8 +70,8 @@ interface TimelineBookmarksRowProps {
 	zoomLevel: number;
 	dynamicTimelineWidth: number;
 	dragState: BookmarkDragState;
-	onBookmarkMouseDown: (params: {
-		event: React.MouseEvent;
+	onBookmarkPointerDown: (params: {
+		event: React.PointerEvent;
 		bookmark: Bookmark;
 	}) => void;
 	handleWheel: (event: React.WheelEvent) => void;
@@ -84,7 +84,7 @@ export function TimelineBookmarksRow({
 	zoomLevel,
 	dynamicTimelineWidth,
 	dragState,
-	onBookmarkMouseDown,
+	onBookmarkPointerDown,
 	handleWheel,
 	handleTimelineContentClick,
 	handleRulerTrackingPointerDown,
@@ -135,7 +135,7 @@ export function TimelineBookmarksRow({
 							bookmark={bookmark}
 							zoomLevel={zoomLevel}
 							dragState={dragState}
-							onBookmarkMouseDown={onBookmarkMouseDown}
+							onBookmarkPointerDown={onBookmarkPointerDown}
 							onAssignId={(id) => promotedKeys.current.set(id, key)}
 						/>
 					);
@@ -149,15 +149,15 @@ function TimelineBookmark({
 	bookmark,
 	zoomLevel,
 	dragState,
-	onBookmarkMouseDown,
+	onBookmarkPointerDown,
 	onAssignId,
 }: {
 	bookmark: Bookmark;
 	zoomLevel: number;
 	dragState: BookmarkDragState;
 	onAssignId: (id: string) => void;
-	onBookmarkMouseDown: (params: {
-		event: React.MouseEvent;
+	onBookmarkPointerDown: (params: {
+		event: React.PointerEvent;
 		bookmark: Bookmark;
 	}) => void;
 }) {
@@ -230,10 +230,12 @@ function TimelineBookmark({
 		if (event.key === "Enter") setIsPopoverOpen(true);
 	};
 
-	const handleMouseDown = (event: React.MouseEvent) => {
-		onBookmarkMouseDown({ event, bookmark });
-		event.preventDefault();
+	// The mouse, a finger or a pen: the bookmark drags with any of them.
+	const handlePointerDown = (event: React.PointerEvent) => {
 		event.stopPropagation();
+		if (event.button !== 0) return;
+		onBookmarkPointerDown({ event, bookmark });
+		event.preventDefault();
 	};
 
 	return (
@@ -262,8 +264,7 @@ function TimelineBookmark({
 					onPointerLeave={() => setHovered(false)}
 					onFocus={() => setHovered(true)}
 					onBlur={() => setHovered(false)}
-					onPointerDown={(event) => event.stopPropagation()}
-					onMouseDown={handleMouseDown}
+					onPointerDown={handlePointerDown}
 					onClick={handleClick}
 					onKeyDown={handleKeyDown}
 				>

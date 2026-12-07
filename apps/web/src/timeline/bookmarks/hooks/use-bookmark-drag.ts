@@ -64,6 +64,8 @@ export function useBookmarkDrag({
 	});
 	const [isPendingDrag, setIsPendingDrag] = useState(false);
 	const pendingDragRef = useRef<PendingBookmarkDrag | null>(null);
+	// The mouse, finger or pen that pressed the bookmark: another pointer does not move or drop it.
+	const dragPointerRef = useRef<number | null>(null);
 	const lastMouseXRef = useRef(0);
 	const releaseGesture = useRef<(() => void) | undefined>(undefined);
 	const release = useCallback(() => {
@@ -161,7 +163,8 @@ export function useBookmarkDrag({
 	useEffect(() => {
 		if (!dragState.isDragging && !isPendingDrag) return;
 
-		const handleMouseMove = (event: MouseEvent) => {
+		const handleMouseMove = (event: PointerEvent) => {
+			if (dragPointerRef.current !== null && event.pointerId !== dragPointerRef.current) return;
 			lastMouseXRef.current = event.clientX;
 
 			const scrollContainer = scrollRef.current;
@@ -242,8 +245,8 @@ export function useBookmarkDrag({
 			onSnapPointChange?.(snapResult.snapPoint);
 		};
 
-		document.addEventListener("mousemove", handleMouseMove);
-		return () => document.removeEventListener("mousemove", handleMouseMove);
+		document.addEventListener("pointermove", handleMouseMove);
+		return () => document.removeEventListener("pointermove", handleMouseMove);
 	}, [
 		dragState.isDragging,
 		dragState.bookmark,
@@ -260,7 +263,8 @@ export function useBookmarkDrag({
 	useEffect(() => {
 		if (!dragState.isDragging) return;
 
-		const handleMouseUp = () => {
+		const handleMouseUp = (event: PointerEvent) => {
+			if (dragPointerRef.current !== null && event.pointerId !== dragPointerRef.current) return;
 			if (!dragState.bookmark) {
 				endDrag();
 				onSnapPointChange?.(null);
@@ -280,8 +284,8 @@ export function useBookmarkDrag({
 			onSnapPointChange?.(null);
 		};
 
-		document.addEventListener("mouseup", handleMouseUp);
-		return () => document.removeEventListener("mouseup", handleMouseUp);
+		document.addEventListener("pointerup", handleMouseUp);
+		return () => document.removeEventListener("pointerup", handleMouseUp);
 	}, [
 		dragState.isDragging,
 		dragState.bookmark,
@@ -295,19 +299,22 @@ export function useBookmarkDrag({
 	useEffect(() => {
 		if (!isPendingDrag) return;
 
-		const handleMouseUp = () => {
+		const handleMouseUp = (event: PointerEvent) => {
+			if (dragPointerRef.current !== null && event.pointerId !== dragPointerRef.current) return;
 			pendingDragRef.current = null;
 			setIsPendingDrag(false);
 			onSnapPointChange?.(null);
 		};
 
-		document.addEventListener("mouseup", handleMouseUp);
-		return () => document.removeEventListener("mouseup", handleMouseUp);
+		document.addEventListener("pointerup", handleMouseUp);
+		return () => document.removeEventListener("pointerup", handleMouseUp);
 	}, [isPendingDrag, onSnapPointChange]);
 
-	const handleBookmarkMouseDown = useCallback(
-		({ event, bookmark }: { event: React.MouseEvent; bookmark: Bookmark }) => {
+	// A press with the mouse, a finger or a pen: the drag then follows that pointer.
+	const handleBookmarkPointerDown = useCallback(
+		({ event, bookmark }: { event: React.PointerEvent; bookmark: Bookmark }) => {
 			if (event.button !== 0) return;
+			dragPointerRef.current = event.pointerId;
 
 			finishFocusedField(event.currentTarget);
 			event.preventDefault();
@@ -325,7 +332,7 @@ export function useBookmarkDrag({
 
 	return {
 		dragState,
-		handleBookmarkMouseDown,
+		handleBookmarkPointerDown,
 		lastMouseXRef,
 	};
 }

@@ -15,12 +15,12 @@ function Content() {
 }
 function BookmarkTest({ zoomLevel = 1 }: { zoomLevel?: number }) {
 	const scrollRef = useRef<HTMLDivElement>(null);
-	const { handleBookmarkMouseDown } = useBookmarkDrag({ zoomLevel, scrollRef, snappingEnabled: false });
+	const { handleBookmarkPointerDown } = useBookmarkDrag({ zoomLevel, scrollRef, snappingEnabled: false });
 	return (
 		<div ref={scrollRef}>
 			<Content />
 			<input aria-label="Text field" />
-			<button onMouseDown={(event) => handleBookmarkMouseDown({ event, bookmark: { time: t(0) } })}>Bookmark</button>
+			<button onPointerDown={(event) => handleBookmarkPointerDown({ event, bookmark: { time: t(0) } })}>Bookmark</button>
 		</div>
 	);
 }
@@ -46,12 +46,17 @@ test("bookmark dragging releases the timeline gesture on drop, cancellation, and
 		act(() => root.render(<BookmarkTest />));
 		const start = () => {
 			const button = dom.document.querySelector("button")!;
-			act(() => { button.dispatchEvent(new dom.MouseEvent("mousedown", { bubbles: true, clientX: 10, button: 0 })); });
-			act(() => { dom.document.dispatchEvent(new dom.MouseEvent("mousemove", { clientX: 40 })); });
+			act(() => { button.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, clientX: 10, button: 0, pointerId: 1 })); });
+			act(() => { dom.document.dispatchEvent(new dom.PointerEvent("pointermove", { clientX: 40, pointerId: 1 })); });
 			expect(isTimelineGestureActive()).toBe(true);
 		};
 		start();
-		act(() => { dom.document.dispatchEvent(new dom.MouseEvent("mouseup")); });
+		// Another finger on the screen neither moves nor drops the bookmark.
+		act(() => { dom.document.dispatchEvent(new dom.PointerEvent("pointermove", { clientX: 400, pointerId: 2 })); });
+		act(() => { dom.document.dispatchEvent(new dom.PointerEvent("pointerup", { pointerId: 2 })); });
+		expect(isTimelineGestureActive()).toBe(true);
+		expect(move).toHaveBeenCalledTimes(0);
+		act(() => { dom.document.dispatchEvent(new dom.PointerEvent("pointerup", { pointerId: 1 })); });
 		expect(isTimelineGestureActive()).toBe(false);
 		expect(move).toHaveBeenCalledTimes(1);
 		const field = dom.document.querySelector("input")!;
@@ -77,10 +82,10 @@ test("bookmark dragging releases the timeline gesture on drop, cancellation, and
 		start();
 		const rendersInDrag = renders;
 		for (const clientX of [41, 42, 43]) {
-			act(() => { dom.document.dispatchEvent(new dom.MouseEvent("mousemove", { clientX })); });
+			act(() => { dom.document.dispatchEvent(new dom.PointerEvent("pointermove", { clientX, pointerId: 1 })); });
 		}
 		expect(renders).toBe(rendersInDrag);
-		act(() => { dom.document.dispatchEvent(new dom.MouseEvent("mousemove", { clientX: 140 })); });
+		act(() => { dom.document.dispatchEvent(new dom.PointerEvent("pointermove", { clientX: 140, pointerId: 1 })); });
 		expect(renders).toBeGreaterThan(rendersInDrag);
 		act(() => zoomed.unmount());
 	} finally {

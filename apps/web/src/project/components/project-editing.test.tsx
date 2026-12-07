@@ -523,7 +523,7 @@ test("a legacy bookmark saves each keystroke without moving focus", () => {
 		editor.scenes.setScenes({ scenes: [{ ...origin, bookmarks: [{ time: t(1) }, { time: t(1) }] }] });
 		const noop = () => {};
 		render(<TimelineBookmarksRow zoomLevel={1} dynamicTimelineWidth={1000}
-			dragState={{ isDragging: false, bookmark: null, currentTime: ZERO_MEDIA_TIME }} onBookmarkMouseDown={noop}
+			dragState={{ isDragging: false, bookmark: null, currentTime: ZERO_MEDIA_TIME }} onBookmarkPointerDown={noop}
 			handleWheel={noop} handleTimelineContentClick={noop}
 			handleRulerTrackingPointerDown={noop} handleRulerPointerDown={noop} />);
 		const marker = document.querySelector('button[aria-label^="Bookmark at"]')!;
@@ -583,7 +583,7 @@ test("Ctrl+Z in a bookmark note takes back the last saved keystroke, as the tool
 		render(
 			<EditorShortcuts>
 				<TimelineBookmarksRow zoomLevel={1} dynamicTimelineWidth={1000}
-					dragState={{ isDragging: false, bookmark: null, currentTime: ZERO_MEDIA_TIME }} onBookmarkMouseDown={noop}
+					dragState={{ isDragging: false, bookmark: null, currentTime: ZERO_MEDIA_TIME }} onBookmarkPointerDown={noop}
 					handleWheel={noop} handleTimelineContentClick={noop}
 					handleRulerTrackingPointerDown={noop} handleRulerPointerDown={noop} />
 				<input aria-label="other" />
