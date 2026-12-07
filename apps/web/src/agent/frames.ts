@@ -196,7 +196,9 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 					if (error) throw new Error(error);
 					const before = editor.media.getAssets();
 					const captured = await renderFrame({
-						request: { rev, width, attempt }, time, state, variant, box, settings: state.settings ?? settings, signal, send,
+						// A clip this browser cannot decode fails its frame, as it fails an export: the picture
+						// would be without it. `allowMissing:true` takes the picture anyway.
+						request: { rev, width, attempt, strict: request.allowMissing !== true }, time, state, variant, box, settings: state.settings ?? settings, signal, send,
 						checkMedia: () => editor.media.getAssets() === before ? null : missing(state),
 					});
 					(variant ? compared : files).push(captured.file);
@@ -247,7 +249,7 @@ export function removedMedia(state: TimelineState, onlyPreviouslyPresent = false
 
 /** Renders and saves one frame from the state chosen for this pass. */
 async function renderFrame({ request, time, state, variant, box, settings, signal, checkMedia, send }: {
-	request: { rev: string; width?: number; attempt?: string }; time: number; state: TimelineState; variant?: string;
+	request: { rev: string; width?: number; attempt?: string; strict?: boolean }; time: number; state: TimelineState; variant?: string;
 	box?: BookmarkBox; settings: NonNullable<TimelineState["settings"]>; signal: AbortSignal; checkMedia: () => string | null; send: RenderFetch;
 }): Promise<{ file: string; crop?: string }> {
 	const { scenes, rootSceneId } = state;
@@ -258,7 +260,7 @@ async function renderFrame({ request, time, state, variant, box, settings, signa
 	if (duration === 0) throw new Error("The timeline of that state is empty");
 	if (ticks > lastFrameMediaTime({ duration, fps: settings.fps })) throw new Error(`Time outside timeline: ${time}`);
 	const { maxSurfaceDimension = 4096 } = getRendererLimits();
-	const image = await captureFrame({ ticks, sceneId: root.id, scenes, settings, signal, checkMedia });
+	const image = await captureFrame({ ticks, sceneId: root.id, scenes, settings, signal, checkMedia, strict: request.strict });
 	const canvas = document.createElement("canvas");
 	let crop: HTMLCanvasElement | undefined;
 	try {
@@ -310,12 +312,14 @@ async function renderFrame({ request, time, state, variant, box, settings, signa
 	return response.json();
 }
 
-export async function captureFrame({ ticks, sceneId, scenes, settings, signal, checkMedia }: {
+export async function captureFrame({ ticks, sceneId, scenes, settings, signal, checkMedia, strict = false }: {
 	ticks: ReturnType<typeof mediaTimeFromSeconds>; sceneId: string; scenes: TimelineState["scenes"];
 	settings: NonNullable<TimelineState["settings"]>; signal: AbortSignal; checkMedia?: () => string | null;
+	/** A video that cannot be decoded fails the frame instead of being left out of it. */
+	strict?: boolean;
 }) {
 	signal.throwIfAborted();
-	const snapshot = await EditorCore.getInstance().renderer.createSnapshot({ time: ticks, sceneId, scenes, settings });
+	const snapshot = await EditorCore.getInstance().renderer.createSnapshot({ time: ticks, sceneId, scenes, settings, strictVideoDecoding: strict });
 	signal.throwIfAborted();
 	const error = checkMedia?.();
 	if (error) throw new Error(error);
