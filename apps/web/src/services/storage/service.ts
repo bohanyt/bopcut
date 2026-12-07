@@ -17,6 +17,7 @@ import { getProjectId } from "./migrations/transformers/utils";
 import type { ProjectRecord } from "./migrations/transformers/types";
 import { type StorageCapacityCheckResult, isStorageQuotaExceededError } from "./quota";
 import type {
+	ImportedFile,
 	MediaAssetData,
 	StorageConfig,
 	SerializedProject,
@@ -380,6 +381,11 @@ class StorageService {
 			const { words: _old, ...rest } = metadata;
 			return words ? { ...rest, words } : rest;
 		});
+	}
+
+	/** Records the file a stored asset was converted from (a GIF stored as video), so choosing that file again reuses the asset. */
+	async setMediaImportedFrom({ projectId, id, importedFrom }: { projectId: string; id: string; importedFrom: ImportedFile }): Promise<void> {
+		await this.updateMetadata(projectId, id, (metadata) => metadata ? { ...metadata, importedFrom } : null);
 	}
 
 	/**

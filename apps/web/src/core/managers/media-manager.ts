@@ -272,9 +272,10 @@ export class MediaManager {
 				}
 				const processed = reading.get(index);
 				reading.delete(index);
-				const asset = await this.importFile({ session, file, processed });
+				const before = new Set(this.assets.map(({ id }) => id));
+				const asset = await this.importFile({ session, file, processed, reuseConversion: true });
 				if (!this.isCurrentImport(session)) break;
-				onFile?.({ index, asset, reused: false });
+				onFile?.({ index, asset, reused: !!asset && before.has(asset.id) });
 			}
 		} finally {
 			// Read ahead but not imported (cancelled, or the same file was added meanwhile): give back their URLs.
@@ -284,7 +285,7 @@ export class MediaManager {
 		}
 	}
 
-	async importFile({ session, file, processed: reading, name, words, ratchetFps = true, stagedIds, importedFrom, onFailure }: {
+	async importFile({ session, file, processed: reading, name, words, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, onFailure }: {
 		session: MediaImportSession;
 		file: File;
 		/** `file` already being read (see importFiles). */
@@ -295,6 +296,12 @@ export class MediaManager {
 		stagedIds?: string[];
 		/** The file the asset comes from, when the caller knows it better than `file` (an agent's path). */
 		importedFrom?: ImportedFile;
+		/**
+		 * Answer with the asset already in Media when it stores the same conversion of `file` (see
+		 * adoptEarlierConversion), instead of adding a second one. Only for a caller that treats an asset
+		 * that was in Media before as reused: one that takes the answer for new would remove it on Undo.
+		 */
+		reuseConversion?: boolean;
 		/** Why `file` was not imported (see processMediaFile); only when it is read here, not with `processed`. */
 		onFailure?: (reason: string) => void;
 	}): Promise<MediaAsset | null> {
@@ -309,10 +316,48 @@ export class MediaManager {
 			releaseMediaAssetUrls(processed);
 			return null;
 		}
+		if (reuseConversion) {
+			const earlier = await this.adoptEarlierConversion({ session, processed });
+			if (earlier || !this.isCurrentImport(session)) {
+				releaseMediaAssetUrls(processed);
+				return earlier ?? null;
+			}
+		}
 		const asset = { ...processed, name: name ?? processed.name, words, ...(importedFrom && { importedFrom }) };
 		if (!stagedIds) return this.addMediaAsset({ projectId, asset, ratchetFps, session });
 		const saved = await this.stageMediaAsset({ projectId, asset, onId: (id) => stagedIds.push(id) });
 		return this.isCurrentImport(session) ? saved : null;
+	}
+
+	/**
+	 * The asset in Media that already stores `processed`'s conversion, from before a conversion recorded
+	 * the file it came from: the same GIF chosen again, which findImportedFile could not tell. It records
+	 * that file now, so the next time the GIF is reused without converting it. Only a conversion that
+	 * came out byte for byte the same counts.
+	 */
+	private async adoptEarlierConversion({ session, processed }: { session: MediaImportSession; processed: ProcessedMediaAsset }): Promise<MediaAsset | undefined> {
+		const importedFrom = processed.importedFrom;
+		if (!importedFrom) return undefined;
+		const candidates = this.assets.filter((asset) => !asset.importedFrom && !asset.ephemeral &&
+			asset.type === processed.type && asset.file.size === processed.file.size);
+		if (candidates.length === 0) return undefined;
+		const converted = new Uint8Array(await processed.file.arrayBuffer());
+		for (const candidate of candidates) {
+			const stored = new Uint8Array(await candidate.file.arrayBuffer());
+			if (!this.isCurrentImport(session)) return undefined;
+			if (stored.length !== converted.length || stored.some((byte, index) => byte !== converted[index])) continue;
+			const adopted = this.assets.find((asset) => asset.id === candidate.id && !asset.importedFrom);
+			if (!adopted) continue;
+			const updated = { ...adopted, importedFrom };
+			this.assets = this.assets.map((asset) => (asset === adopted ? updated : asset));
+			this.notify();
+			const projectId = session.projectId;
+			void storageService.setMediaImportedFrom({ projectId, id: updated.id, importedFrom })
+				.then(() => storageService.promoteMediaAssets({ projectId, ids: [updated.id] }))
+				.catch((error) => console.warn("Could not record the file a converted asset came from:", error));
+			return updated;
+		}
+		return undefined;
 	}
 
 	/**

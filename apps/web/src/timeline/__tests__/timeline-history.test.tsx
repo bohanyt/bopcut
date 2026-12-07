@@ -160,6 +160,52 @@ test("Media finds a GIF chosen again in the video it was converted to", () => {
 	expect(editor.media.findImportedFile(new window.File(["GIF!"], "loop.gif", { type: "image/gif", lastModified: when }))).toBeUndefined();
 });
 
+test("a GIF converted before conversions recorded their GIF is reused when it converts to the same bytes", async () => {
+	start();
+	const when = 1_700_000_000_000;
+	const videoFile = (bytes: string) => new window.File([bytes], "loop.mp4", { type: "video/mp4" });
+	const earlier = { id: "loop", name: "loop.mp4", type: "video", duration: 1, file: videoFile("converted video") } as MediaAsset;
+	const other = { id: "other", name: "other.mp4", type: "video", duration: 1, file: videoFile("converted VIDEO") } as MediaAsset;
+	editor.media.setAssets({ assets: [other, earlier] });
+	const gif = (lastModified: number) => new window.File(["GIF"], "loop.gif", { type: "image/gif", lastModified });
+	let convertsTo = "converted video";
+	const process = spyOn(mediaProcessing, "processMediaFile").mockImplementation(async ({ file }) => ({
+		name: "loop.mp4", type: "video", duration: 1, file: videoFile(convertsTo),
+		importedFrom: { name: file.name, size: file.size, lastModified: file.lastModified },
+	}));
+	const save = spyOn(storageService, "saveMediaAsset").mockResolvedValue();
+	const record = spyOn(storageService, "setMediaImportedFrom").mockResolvedValue();
+	const promote = spyOn(storageService, "promoteMediaAssets").mockResolvedValue();
+	cleanup.push(() => { process.mockRestore(); save.mockRestore(); record.mockRestore(); promote.mockRestore(); });
+	const session = editor.media.startImport();
+	if (!session) throw new Error("no import session");
+	const projectId = session.projectId;
+	const results: Array<{ id?: string; reused: boolean }> = [];
+	const onFile = ({ asset, reused }: { asset: MediaAsset | null; reused: boolean }) => { results.push({ id: asset?.id, reused }); };
+
+	// The same conversion is in Media already: it is reused, and now knows its GIF.
+	const importedFrom = { name: "loop.gif", size: 3, lastModified: when };
+	await editor.media.importFiles({ session, files: [gif(when)], onFile });
+	expect(results).toEqual([{ id: "loop", reused: true }]);
+	expect(save).not.toHaveBeenCalled();
+	expect(record).toHaveBeenCalledWith({ projectId, id: "loop", importedFrom });
+	expect(editor.media.getAssets()).toEqual([other, { ...earlier, importedFrom }]);
+
+	// Chosen again, it is found without converting.
+	process.mockClear();
+	await editor.media.importFiles({ session, files: [gif(when)], onFile });
+	expect(process).not.toHaveBeenCalled();
+	expect(results[1]).toEqual({ id: "loop", reused: true });
+
+	// A GIF whose conversion comes out differently is a new asset, also at the same size.
+	convertsTo = "converted v1deo";
+	await editor.media.importFiles({ session, files: [gif(when + 1)], onFile });
+	expect(save).toHaveBeenCalledTimes(1);
+	expect(results[2].reused).toBe(false);
+	expect(editor.media.getAssets()).toHaveLength(3);
+	expect(record).toHaveBeenCalledTimes(1);
+});
+
 test("Ctrl+V in a text field after copying a clip types nothing; other text still pastes", async () => {
 	main(video("bg", 0, 10));
 	start();
