@@ -13,32 +13,50 @@ It used to be called **bopencut**. The `BOPENCUT_*` settings and a few internal 
 ## What you can do
 
 **Work with an agent**
-- **Keep your changes during rewrites.** An agent draft can preserve the fields you edited on its clips, including caption corrections, color, and placement. Release them from the clip menu when you want the agent to change them again.
-- **The agent can read the timeline.** Each change is written to the workspace as JSON, including tracks, items, times, positions, and notes.
 - **The agent can edit the timeline.** It sends per-item additions, updates, and deletions. The editor applies them in about two seconds as **one Undo step** and selects the affected items.
+- **The agent can read the timeline.** Each change is written to the workspace as JSON, including tracks, items, times, positions, and notes.
+- **Keep your changes during rewrites.** An agent draft can preserve the fields you edited on its clips, including caption corrections, color, and placement. Release them from the clip menu when you want the agent to change them again.
 - **Two-way notes.** Leave a note on a range or an item, or draw a box on the preview. The agent can read, reply to, and resolve it.
 - **Frame images.** The agent can request an image of a frame at any time.
-- **Review a range.** Read saved words with `transcript-view`, preview a voice-over replacement with `narration-plan`, or use `view` to make a PNG with frames, audio peaks, words, and clip edges. The editor can stay closed. [Agent CLI](AGENT.md#agent-cli)
+- **Teach the agent your preferences.** Your changes to agent-created items are logged and summarized into suggested editing preferences.
+- **Project modes.** A project can say what it is for: **Editing** (existing footage made watchable, fast output) or **Creating** (start from a script, the agent drafts the visuals). The agent works toward the mode you choose. [Work modes](AGENT.md#work-modes)
+
+**Tools for the agent (CLI and MCP)**
 - **Connect an MCP client.** The editor server answers MCP at `/api/mcp` for apps on the same computer: list projects, read transcripts, plan dead-air cuts, send drafts that the editor applies as one Undo step, make narration, look at frames, and export the video. [MCP server](AGENT.md#mcp-server)
+- **Review a range.** Read saved words with `transcript-view`, preview a voice-over replacement with `narration-plan`, or use `view` to make a PNG with frames, audio peaks, words, and clip edges. The editor can stay closed. [Agent CLI](AGENT.md#agent-cli)
 - **Cut dead air and filler sounds.** `silence-plan` proposes frame-exact cuts for pauses and sounds like "umm" from the stored words, never through speech without words, ready to apply as one Undo step. [Agent CLI](AGENT.md#agent-cli)
 - **Review a finished export.** The agent can check the actual file and saved timeline, with time-stamped findings and filmstrips as evidence. [Agent CLI](AGENT.md#agent-cli)
-- **Word timings for recorded takes.** When the server has a speech-to-text key (`GROQ_API_KEY` or `BOPENCUT_GROQ_KEY_FILE`), every take recorded in the editor gets word timings in the background, with the take's script lines as a spelling hint. Clip edges then snap to word edges, a cut inside a word warns, and the agent's transcript tools can read the take. The take's audio is sent to that service; the key stays on the server. [Words for recorded takes](AGENT.md#words-for-recorded-takes)
 - **Draft narration with your own voice tool.** Point `BOPENCUT_TTS` at any text-to-speech command, and `voice` saves each line as a WAV with word timings, ready for the timeline, word cuts, and captions. No voice engine is bundled. [Agent CLI](AGENT.md#agent-cli)
+- **Word timings for recorded takes.** When the server has a speech-to-text key (`GROQ_API_KEY` or `BOPENCUT_GROQ_KEY_FILE`), every take recorded in the editor gets word timings in the background, with the take's script lines as a spelling hint. Clip edges then snap to word edges, a cut inside a word warns, and the agent's transcript tools can read the take. The take's audio is sent to that service; the key stays on the server. [Words for recorded takes](AGENT.md#words-for-recorded-takes)
+- **Find moments in long footage.** `footage-index.ts` shortlists the parts worth a look from scene changes, loudness, and words, including moments with no words. [Long footage](AGENT.md#finding-moments-in-long-footage)
+
+**Material from outside**
 - **Fetch a video segment from a link.** Give a link and start and end times, such as a 20-second segment from a three-hour stream. yt-dlp fetches just that segment with frame-accurate cuts. Use an agent draft, the CLI, or the link button in the Assets panel.
 - **Find sound effects by name.** Search your own sound folders and Myinstants without an account. Use the Library tab in the Sounds panel, or put `sfx: "vine boom"` in an agent draft. Downloaded sounds become part of your library.
 - **Find music by title.** Search your own music folders or fetch just the audio online through yt-dlp. Loudness is normalized on download. The agent can also duck music under speech with adjustable volume keyframes.
-- **Camera shake.** Add anything from a subtle handheld shake to a damped jolt over your existing position and zoom, with keyframeable intensity.
-- **Styled captions.** Use one element per phrase with per-word timing, double outlines, a glow or shadow, highlights for important words and the current word, and word-by-word fade or pop. Save your styles as presets.
 - **Drag images from web pages.** Drop images from Google Images or another page into Assets or the timeline, as in Photopea, or paste an image link.
-- **Teach the agent your preferences.** Your changes to agent-created items are logged and summarized into suggested editing preferences.
+
+**Style and motion**
+- **Styled captions.** Use one element per phrase with per-word timing, double outlines, a glow or shadow, highlights for important words and the current word, and word-by-word fade or pop. Save your styles as presets.
+- **Transitions between clips.** Flash, dip to black or another color, crossfade, and slide left. Each is made of ordinary parts that you can still edit, and it moves with its clip. [Transitions](AGENT.md#transitions)
+- **In and out animations.** Per-clip presets in the Animation tab: fade, pop, impact, blur, and typewriter in; fade, fall, and dissolve out. The clip's own keyframes stay as they are. [Animation presets](AGENT.md#animation-presets)
+- **Camera shake.** Add anything from a subtle handheld shake to a damped jolt over your existing position and zoom, with keyframeable intensity.
+- Motion graphics include icons from Iconify, lines, arrows and paths with a draw effect, and object groups.
+- GLB/glTF 3D models render frame by frame.
 
 **Editor**
 - **Record voice-over.** Use the timeline microphone or Shift+R, then record at the playhead and choose between takes.
 - Projects and media are saved **in folders on disk**, so any browser on the same laptop can open them.
-- Motion graphics include icons from Iconify, lines, arrows and paths with a draw effect, and object groups.
-- GLB/glTF 3D models render frame by frame.
+- **Compound clips.** Many layers become one clip; double-click it to edit inside. [Compound clips](AGENT.md#compound-clips)
+- **One tab edits at a time.** When the same project is being edited in another tab, window, or device, a new tab offers **Edit here**: the work done there is saved first, then you continue in this tab.
 - Set the preview to Full, ½, or ¼ resolution. Exports always use full resolution.
+- **Smoother scrubbing.** Project settings include **Smooth scrubbing (light copies)**. Optional FFmpeg prepares local 540p copies for pointer scrubbing; paused preview, playback, and export use the original media. The derived cache can be cleared from settings.
 - Dropped GIFs automatically become animated video.
+
+## Still experimental
+
+- **Phone layout.** The editor opens in a phone browser, but it is still rough.
+- **Live sync between tabs.** With `BOPENCUT_LIVE_SYNC=1`, each tab shows the other tabs' changes. [Live sync](AGENT.md#live-sync-between-tabs-experimental)
 
 ## Running
 
@@ -82,12 +100,9 @@ Run bopcut, open your coding agent in the repository, and ask it to **"read `AGE
 - [GOAL.md](GOAL.md) covers the goals, workflow, and stages.
 - [AGENT.md](AGENT.md) describes the workspace protocol for bundles, drafts, notes, frames, and preferences.
 - [AGENTS.md](AGENTS.md) is the entry point for agents and includes rules for code changes.
+- [docs/glossary-id.md](docs/glossary-id.md) is the glossary of Indonesian UI terms.
+- [CONTRIBUTING](.github/CONTRIBUTING.md) and [SECURITY](.github/SECURITY.md) cover contribution rules and how to report a vulnerability.
 
 ## License
 
 MIT, as with OpenCut. See [`LICENSE`](LICENSE).
-
-
-### Smoother scrubbing
-
-Project settings include **Smooth scrubbing (light copies)**. Optional FFmpeg prepares local 540p copies for pointer scrubbing. Paused preview, playback and export use the original media. The derived cache can be cleared from settings.
