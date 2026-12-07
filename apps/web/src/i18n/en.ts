@@ -1155,6 +1155,7 @@ export const en = {
 	"notes.showResolved": "Resolved ({count})",
 	"notes.none": "No open notes. Add one with the bookmark button or on the picture.",
 	"notes.jump": "Go to the note at {time}",
+	"notes.inScene": "Notes in {name}",
 	"notes.byYou": "You",
 	"notes.byAi": "AI",
 	"notes.replyYou": "You: {text}",

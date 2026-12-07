@@ -257,13 +257,15 @@ export class ScenesManager {
 		updates,
 		create,
 		bookmark,
+		sceneId,
 	}: {
 		time: MediaTime;
 		updates: Partial<Omit<Bookmark, "time">>;
 		create?: boolean;
 		bookmark?: Bookmark;
+		sceneId?: string;
 	}): Promise<void> {
-		const command = new UpdateBookmarkCommand({ time, updates, create, bookmark });
+		const command = new UpdateBookmarkCommand({ time, updates, create, bookmark, sceneId });
 		this.editor.command.execute({ command });
 	}
 

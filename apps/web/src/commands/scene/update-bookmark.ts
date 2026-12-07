@@ -18,34 +18,39 @@ export class UpdateBookmarkCommand extends Command {
 		updates,
 		create = false,
 		bookmark,
+		sceneId,
 	}: {
 		time: MediaTime;
 		updates: Partial<Omit<Bookmark, "time">>;
 		create?: boolean;
 		bookmark?: Bookmark;
+		/** The scene whose bookmark this is (default: the open one), e.g. the timeline a compound clip was opened from. */
+		sceneId?: string;
 	}) {
 		super();
 		this.time = time;
 		this.updates = updates;
 		this.create = create;
 		this.bookmark = bookmark;
+		this.sceneId = sceneId;
 	}
 
 	private time: MediaTime;
 	private updates: Partial<Omit<Bookmark, "time">>;
 	private create: boolean;
 	private bookmark?: Bookmark;
+	private sceneId?: string;
 
 	execute(): CommandResult | undefined {
 		const editor = EditorCore.getInstance();
-		const activeScene = editor.scenes.getActiveScene();
+		const scenes = editor.scenes.getScenes();
+		const activeScene = this.sceneId ? scenes.find((scene) => scene.id === this.sceneId) : editor.scenes.getActiveScene();
 		const activeProject = editor.project.getActive();
 
 		if (!activeScene || !activeProject) {
 			return;
 		}
 
-		const scenes = editor.scenes.getScenes();
 		this.savedScenes = [...scenes];
 
 		const frameTime = getFrameTime({

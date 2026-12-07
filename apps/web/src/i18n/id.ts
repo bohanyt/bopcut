@@ -1157,6 +1157,7 @@ export const id = {
 	"notes.showResolved": "Selesai ({count})",
 	"notes.none": "Tidak ada catatan terbuka. Tambahkan lewat tombol bookmark atau di gambar.",
 	"notes.jump": "Ke catatan di {time}",
+	"notes.inScene": "Catatan di {name}",
 	"notes.byYou": "Kamu",
 	"notes.byAi": "AI",
 	"notes.replyYou": "Kamu: {text}",
