@@ -128,4 +128,38 @@ describe("a video clip's settings", () => {
 		const handles = [...dom.document.querySelectorAll("button.cursor-ew-resize")];
 		expect(handles).toHaveLength(2);
 	});
+
+	test("the number and its slider follow a finger dragging the number's handle, and release saves once", async () => {
+		await show(["transform.positionX", "transform.rotate"]);
+		const editor = EditorCore.getInstance();
+		const saved = () => editor.scenes.getActiveScene().tracks.main.elements[0].params;
+		const [position, rotate] = [...dom.document.querySelectorAll("button.cursor-ew-resize")];
+		const shownIn = (handle: unknown) => (handle as HTMLElement).parentElement?.querySelector("input")?.value;
+		const pointer = ({ type, on, clientX }: { type: string; on: unknown; clientX: number }) => act(async () => {
+			(on as EventTarget).dispatchEvent(new dom.PointerEvent(type, { bubbles: true, button: 0, isPrimary: true, pointerId: 1, pointerType: "touch", clientX }) as never);
+		});
+		// A finger's handle is its own to drag: the panel behind it does not scroll.
+		expect(position.className).toContain("touch-none");
+
+		await pointer({ type: "pointerdown", on: position, clientX: 100 });
+		await pointer({ type: "pointermove", on: dom.document, clientX: 140 });
+		expect(shownIn(position)).toBe("20");
+		expect(saved()["transform.positionX"] ?? 0).toBe(0);
+		await pointer({ type: "pointerup", on: dom.document, clientX: 140 });
+		expect(shownIn(position)).toBe("20");
+		expect(saved()["transform.positionX"]).toBe(20);
+
+		await pointer({ type: "pointerdown", on: rotate, clientX: 100 });
+		await pointer({ type: "pointermove", on: dom.document, clientX: 110 });
+		const during = shownIn(rotate);
+		expect(during).not.toBe("0");
+		expect(dom.document.querySelector("[role=slider]")?.getAttribute("aria-valuenow")).toBe(during ?? "");
+		await pointer({ type: "pointercancel", on: dom.document, clientX: 110 });
+		expect(shownIn(rotate)).toBe("0");
+		expect(saved()["transform.rotate"] ?? 0).toBe(0);
+		// The whole drag was one step, and the dropped one left none.
+		await act(async () => { editor.command.undo(); });
+		expect(saved()["transform.positionX"] ?? 0).toBe(0);
+		expect(editor.command.canUndo()).toBe(false);
+	});
 });
