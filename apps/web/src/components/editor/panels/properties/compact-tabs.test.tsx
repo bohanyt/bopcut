@@ -15,8 +15,9 @@ const { EditorCore } = await import("@/core");
 const { useEditor } = await import("@/editor/use-editor");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = await import("./registry");
+const { rowKeys } = await import("./components/element-params-tab");
 
-const keysOf = (groups: typeof TEXT_GROUPS) => groups.flatMap((group) => group.rows.flatMap((row) => (typeof row === "string" ? [row] : [...row])));
+const keysOf = (groups: typeof TEXT_GROUPS) => groups.flatMap((group) => group.rows.flatMap(rowKeys));
 
 describe("grouped settings", () => {
 	test("the Text tab still offers every text setting, and Transform has opacity and blend mode", () => {
@@ -90,16 +91,37 @@ afterEach(async () => {
 });
 
 /** The fields one can reach: those in a folded section are inert until it opens. */
+const field = (label: string) => {
+	const input = dom.document.querySelector(`input[aria-label="${label}"]`);
+	if (!(input instanceof dom.HTMLInputElement)) throw new Error(`no field ${label}`);
+	return input;
+};
+/** Types into a field as a person does: focus, the text, then leaving it. */
+const type = async ({ label, text }: { label: string; text: string }) => {
+	const input = field(label);
+	await act(async () => { input.dispatchEvent(new dom.FocusEvent("focusin", { bubbles: true })); });
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")?.set?.call(input, text);
+		input.dispatchEvent(new dom.InputEvent("input", { bubbles: true }));
+	});
+	await act(async () => { input.dispatchEvent(new dom.FocusEvent("focusout", { bubbles: true })); });
+	return field(label).value;
+};
 const inputs = () => [...dom.document.querySelectorAll("input, textarea, [role=combobox], button[role=switch]")]
 	.filter((node) => !node.closest("[inert]"))
 	.map((node) => node.getAttribute("aria-label")).filter(Boolean);
 
 describe("a video clip's Transform tab", () => {
-	test("position and scale in pairs, rotate and opacity in view; shake folded while off; no Blending tab", async () => {
+	test("position in a pair, one scale slider in percent, rotate and opacity in view; shake folded while off; no Blending tab", async () => {
 		await show("t-main", "bg", "transform");
 		const pairs = [...dom.document.querySelectorAll(".grid.grid-cols-2")].map((row) => [...row.querySelectorAll("input")].map((input) => input.getAttribute("aria-label")));
-		expect(pairs).toEqual([["Position X", "Position Y"], ["Scale X", "Scale Y"]]);
-		expect(inputs()).toEqual(expect.arrayContaining(["Rotate", "Opacity"]));
+		expect(pairs).toEqual([["Position X", "Position Y"]]);
+		expect(inputs()).toEqual(expect.arrayContaining(["Scale", "Uniform scale", "Rotate", "Opacity"]));
+		expect(inputs()).not.toContain("Scale X");
+		// Scale and opacity read in percent, each with a slider.
+		expect(field("Scale").value).toBe("100");
+		expect(field("Opacity").value).toBe("100");
+		expect(dom.document.querySelectorAll('[role=slider][aria-label="Scale"], [role=slider][aria-label="Opacity"]').length).toBe(2);
 		// Camera shake has a header and starts folded: its fields are not on the page.
 		expect(dom.document.body.textContent).toContain("Camera shake");
 		expect(inputs().some((label) => String(label).startsWith("Shake"))).toBe(false);
@@ -110,29 +132,35 @@ describe("a video clip's Transform tab", () => {
 	test("a negative scale typed in mirrors the clip, as dragging an edge handle past the centre does; zero is never kept", async () => {
 		await show("t-main", "bg", "transform");
 		const stored = (key: string) => EditorCore.getInstance().scenes.getActiveScene().tracks.main.elements[0].params?.[key];
-		const type = async ({ label, text }: { label: string; text: string }) => {
-			const input = dom.document.querySelector(`input[aria-label="${label}"]`);
-			if (!(input instanceof dom.HTMLInputElement)) throw new Error(`no field ${label}`);
-			await act(async () => { input.dispatchEvent(new dom.FocusEvent("focusin", { bubbles: true })); });
-			await act(async () => {
-				Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")?.set?.call(input, text);
-				input.dispatchEvent(new dom.InputEvent("input", { bubbles: true }));
-			});
-			await act(async () => { input.dispatchEvent(new dom.FocusEvent("focusout", { bubbles: true })); });
-			return input.value;
-		};
-		expect(await type({ label: "Scale X", text: "-1" })).toBe("-1");
+		// Width and height each get a field once the scale is no longer uniform.
+		await act(async () => { dom.document.querySelector('button[role=switch][aria-label="Uniform scale"]')?.dispatchEvent(new dom.MouseEvent("click", { bubbles: true })); });
+		expect(await type({ label: "Scale X", text: "-100" })).toBe("-100");
 		expect(stored("transform.scaleX")).toBe(-1);
-		expect(await type({ label: "Scale Y", text: "-0.5" })).toBe("-0.5");
+		expect(await type({ label: "Scale Y", text: "-50" })).toBe("-50");
 		expect(stored("transform.scaleY")).toBe(-0.5);
 		// Nearer zero than the smallest scale: out to it, on the side that was typed.
 		await type({ label: "Scale X", text: "0" });
 		expect(stored("transform.scaleX")).toBe(0.01);
-		await type({ label: "Scale X", text: "-0.001" });
+		await type({ label: "Scale X", text: "-0.1" });
 		expect(stored("transform.scaleX")).toBe(-0.01);
 		// Other settings keep their floor.
 		await type({ label: "Opacity", text: "-1" });
 		expect(stored("opacity")).toBe(0);
+		await type({ label: "Opacity", text: "40" });
+		expect(stored("opacity")).toBe(0.4);
+	});
+
+	test("the uniform scale sizes both sides by one factor: a mirrored side stays mirrored", async () => {
+		await show("t-main", "bg", "transform");
+		const stored = (key: string) => EditorCore.getInstance().scenes.getActiveScene().tracks.main.elements[0].params?.[key];
+		expect(await type({ label: "Scale", text: "250" })).toBe("250");
+		expect([stored("transform.scaleX"), stored("transform.scaleY")]).toEqual([2.5, 2.5]);
+		await act(async () => { dom.document.querySelector('button[role=switch][aria-label="Uniform scale"]')?.dispatchEvent(new dom.MouseEvent("click", { bubbles: true })); });
+		await type({ label: "Scale X", text: "-125" });
+		await act(async () => { dom.document.querySelector('button[role=switch][aria-label="Uniform scale"]')?.dispatchEvent(new dom.MouseEvent("click", { bubbles: true })); });
+		expect(field("Scale").value).toBe("250");
+		await type({ label: "Scale", text: "50" });
+		expect([stored("transform.scaleX"), stored("transform.scaleY")]).toEqual([-0.25, 0.5]);
 	});
 });
 

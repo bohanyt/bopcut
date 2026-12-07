@@ -801,6 +801,7 @@ export const id = {
 	"properties.toggleEffect": "Aktifkan atau nonaktifkan {name}",
 	"properties.toggleKeyframe": "Aktifkan atau nonaktifkan keyframe untuk {property}",
 	"properties.transform": "Transformasi",
+	"properties.uniformScale": "Skala seragam",
 	"properties.typewriter": "Mesin tik",
 
 	"shapes.arrow": "Panah",

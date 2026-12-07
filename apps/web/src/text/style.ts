@@ -71,6 +71,7 @@ export const textStyleParams: ParamDefinition[] = [
 		min: 0,
 		max: 1,
 		step: 0.01,
+		unit: "percent",
 		slider: {},
 	},
 	{

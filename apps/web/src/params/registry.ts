@@ -193,6 +193,7 @@ const visualElementParams: ElementParamDefinition[] = [
 		min: 0,
 		max: 1,
 		step: 0.01,
+		unit: "percent",
 		slider: {},
 	},
 	{
@@ -364,6 +365,8 @@ const textElementParams: ElementParamDefinition[] = [
 		default: 15,
 		min: 1,
 		step: 1,
+		// Typing still goes past the slider's end.
+		slider: { max: 150, curve: "quadratic" },
 	},
 	{
 		key: "color",

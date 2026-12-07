@@ -40,12 +40,12 @@ import { OcShapesIcon } from "@/components/icons";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { AnimationTab } from "@/animation/components/animation-tab";
 
-// Position and scale in pairs, rotate and opacity in view without scrolling; camera shake folds while off.
+// Position in a pair, scale as one percent slider (or one per side), rotate and opacity in view without scrolling; camera shake folds while off.
 export const TRANSFORM_GROUPS: ParamGroup[] = [
 	{
 		rows: [
 			["transform.positionX", "transform.positionY"],
-			["transform.scaleX", "transform.scaleY"],
+			{ scale: ["transform.scaleX", "transform.scaleY"] },
 			"transform.rotate",
 			"opacity",
 			"blendMode",
@@ -64,8 +64,8 @@ export const TEXT_GROUPS: ParamGroup[] = [
 	{
 		rows: [
 			"fontFamily",
-			["fontSize", "color"],
-			"textAlign",
+			"fontSize",
+			["color", "textAlign"],
 			["fontWeight", "fontStyle"],
 			"textDecoration",
 			["letterSpacing", "lineHeight"],
