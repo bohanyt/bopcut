@@ -1,0 +1,136 @@
+// One editor per project, the tab's side (the server's side: wake-server.ts `takeEditing`).
+//
+// Without live sync, two tabs that both edit a project write over each other. So one tab edits it: the
+// first person's tab to open it. A later tab (another window, another device) is told by the server
+// that the project is being edited elsewhere: it stops saving and doing agent work, and shows a dialog
+// with **Edit here**. That asks the editing tab to save and let go, then loads the saved project again
+// in this tab, which edits it from then on. Nothing is asked of the person up front.
+//
+// A tab is editable until the server has said who edits (a moment after the project opens): what is
+// done in that moment in a tab that turns out not to edit is dropped, not saved over the other tab.
+import type { EditorCore } from "@/core";
+import { useOpenTabs } from "./open-tabs";
+import { onTabStreamMessage } from "./tab-stream";
+
+export type EditingMode = "editor" | "viewer" | "agent";
+
+/** How long the editing tab's pending save may take before it lets go anyway (the server waits a little longer). */
+const RELEASE_SAVE_MS = 6000;
+
+type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** The stream id of this page's tab (set once its bridge starts). */
+let ownTab: string | null = null;
+
+/** The hidden editor that applies drafts while no tab is open: it never holds a project and is never held off. */
+const isAgentPage = () =>
+	typeof window !== "undefined" && typeof window.location?.search === "string" &&
+	new URLSearchParams(window.location.search).get("as") === "agent";
+
+/** Whether this tab only shows its project (another tab edits it). */
+export const isViewOnly = (): boolean => useOpenTabs.getState().viewOnly !== null;
+
+const pageFetch: Fetch = (...args) => fetch(...args);
+const post = ({ fetchImpl, body }: { fetchImpl: Fetch; body: Record<string, unknown> }) =>
+	fetchImpl("/api/agent/editing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+/**
+ * Starts this tab's part: returns what the wake stream needs (`mode`, `onTabs`) and the stop.
+ * `agentPage`: the page is the hidden editor.
+ */
+export function startEditingTab({ editor, streamTab, fetchImpl = pageFetch, agentPage = isAgentPage() }: {
+	editor: EditorCore; streamTab: string; fetchImpl?: Fetch; agentPage?: boolean;
+}) {
+	ownTab = streamTab;
+	const activeId = () => editor.project.getActiveOrNull()?.metadata.id ?? null;
+	/** This tab only shows the project from now on: nothing of it is saved from here any more. */
+	const showOnly = (projectId: string) => {
+		if (editor.playback.getIsPlaying()) editor.playback.pause();
+		editor.save.discardProject(projectId);
+		useOpenTabs.setState({ viewOnly: projectId });
+	};
+	const heldBy = ({ projectId, editingTab }: { projectId: string; editingTab: unknown }) => {
+		if (agentPage || typeof editingTab !== "string" || editingTab === streamTab) return;
+		if (activeId() === projectId && useOpenTabs.getState().viewOnly !== projectId) showOnly(projectId);
+	};
+
+	/** The project whose editing tab was asked for as it opened. */
+	let asked: string | null = null;
+	const onProject = () => {
+		const id = activeId();
+		const viewOnly = useOpenTabs.getState().viewOnly;
+		// Another project (or none) is open: it starts as editable, and the server says if it is not.
+		if (viewOnly && viewOnly !== id) useOpenTabs.setState({ viewOnly: null });
+		if (id === asked) return;
+		asked = id;
+		if (!id || agentPage) return;
+		// The stream says who edits a moment after the project opens; this says it at once, so the dialog
+		// is there before the person starts editing.
+		fetchImpl(`/api/agent/editing?projectId=${encodeURIComponent(id)}`)
+			.then((res) => res.ok ? res.json() : null)
+			.then((body: { editor?: unknown } | null) => heldBy({ projectId: id, editingTab: body?.editor }))
+			.catch(() => {});
+	};
+	const offProject = editor.project.subscribe(onProject);
+	onProject();
+
+	/** Another tab pressed **Edit here**: what is unsaved is written, then this tab only shows the project. */
+	const release = async (projectId: string) => {
+		if (useOpenTabs.getState().viewOnly !== projectId) {
+			try {
+				if (activeId() === projectId) {
+					const take = editor.voiceOver.finishForNavigation();
+					if (take) await take;
+				}
+				// Twice: an edit made while the first write ran is written too.
+				for (let round = 0; round < 2 && editor.save.hasUnsavedChangesOf(projectId); round++) {
+					await editor.save.settleProject(projectId, { timeoutMs: RELEASE_SAVE_MS / 2 });
+				}
+			} catch (error) {
+				console.error("Could not save before another tab took over editing:", error);
+			}
+			if (activeId() === projectId) showOnly(projectId);
+		}
+		await post({ fetchImpl, body: { action: "released", projectId, tab: streamTab } }).catch(() => {});
+	};
+	const offStream = agentPage ? () => {} : onTabStreamMessage((projectId, event) => {
+		if (event === "release") void release(projectId);
+	});
+
+	return {
+		mode: {
+			get: (): EditingMode => agentPage ? "agent" : isViewOnly() ? "viewer" : "editor",
+			subscribe: (listener: () => void) => useOpenTabs.subscribe((state, before) => {
+				if (state.viewOnly !== before.viewOnly) listener();
+			}),
+		},
+		onTabs: (count: number, editingTab?: string | null) => {
+			useOpenTabs.setState({ count });
+			const id = activeId();
+			if (id) heldBy({ projectId: id, editingTab });
+		},
+		stop: () => {
+			offProject();
+			offStream();
+			if (ownTab === streamTab) ownTab = null;
+		},
+	};
+}
+
+/**
+ * **Edit here**: the tab that edits the project saves and lets go, then this page loads the saved
+ * project again and edits it. False when the editor's server could not be asked (nothing changed).
+ */
+export async function editHere({ projectId, fetchImpl = pageFetch, reload = () => window.location.reload() }: {
+	projectId: string; fetchImpl?: Fetch; reload?: () => void;
+}): Promise<boolean> {
+	if (!ownTab) return false;
+	try {
+		const res = await post({ fetchImpl, body: { action: "take", projectId, tab: ownTab } });
+		if (!res.ok) return false;
+	} catch {
+		return false;
+	}
+	reload();
+	return true;
+}

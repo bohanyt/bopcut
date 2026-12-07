@@ -12,7 +12,7 @@ import { MUSIC_LIBRARY, handleMusic } from "@/sounds/music-server";
 import { handleDuck } from "@/sounds/duck-server";
 import { MAX_SELECTION_BYTES, parseSelectionPayload } from "@/agent/selection-payload";
 import { consumeAppliedDraft, recordDraftResult } from "@/agent/draft-store";
-import { handleWake } from "@/agent/wake-server";
+import { handleEditing, handleWake } from "@/agent/wake-server";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { atomicWrite, streamMediaFile } from "@/services/storage/server/files";
 import { handleExportFile, handleExportResult, readTextLimited } from "@/agent/export-server";
@@ -85,6 +85,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	}
 	// An editor tab's wake-up stream: work for it (drafts, renders, change requests) and its presence.
 	if (slug[0] === "wake" && slug.length === 1) return handleWake(req, WORKSPACE);
+	// Which tab edits a project (one editor per project).
+	if (slug[0] === "editing" && slug.length === 1) return handleEditing(req);
 	// Whether word timings for takes can be fetched (a speech-to-text service is set up).
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
 	// A bundle an agent sent, for the hidden browser that imports it (key: its import).
@@ -131,6 +133,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (refused) return refused;
 	const { slug } = await params;
 	if (foreignOrigin(req)) return Response.json({ error: "Requests must come from the editor itself" }, { status: 403 });
+	// **Edit here** of a tab that found its project being edited elsewhere, and the editing tab's answer.
+	if (slug[0] === "editing" && slug.length === 1) return handleEditing(req);
 	// One editor applies each draft: the person's tab and a hidden editor are separate browsers.
 	if (slug[0] === "draft-claim" && slug.length === 1) {
 		const body: unknown = await req.json().catch(() => null);

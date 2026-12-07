@@ -33,8 +33,17 @@ export type WakeOptions = {
 	 * 2 s tick, when the reads the last tick started have long finished.
 	 */
 	busy: () => boolean;
-	/** How many tabs have the open project open, this one included (sent by the server as it changes). */
-	onTabs?: (count: number) => void;
+	/**
+	 * How many tabs have the open project open, this one included (sent by the server as it changes),
+	 * and the stream id of the tab that edits it: null when none does, undefined when the stream does
+	 * not say (live sync, where every tab edits).
+	 */
+	onTabs?: (count: number, editor?: string | null) => void;
+	/**
+	 * What this tab is to the server for one editor per project (`as=` on the stream): the stream is
+	 * opened again when it changes.
+	 */
+	mode?: { get(): "editor" | "viewer" | "agent"; subscribe(listener: () => void): () => void };
 	/** Whether the project's live-sync stream is open now (it may have opened before this started). */
 	syncOpen?: (projectId: string) => boolean;
 	now?: () => number;
@@ -53,7 +62,7 @@ const OPEN = 1;
 /** Starts reading for agent work; returns the stop. */
 export function startAgentWake(options: WakeOptions): () => void {
 	const {
-		read, projectId, onProjectChange, busy, syncOpen, onTabs, now = Date.now, streamTab = newStreamTab(),
+		read, projectId, onProjectChange, busy, syncOpen, onTabs, mode, now = Date.now, streamTab = newStreamTab(),
 		EventSourceImpl = typeof EventSource === "undefined" ? null : EventSource,
 		setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
 		target = typeof window === "undefined" ? undefined : window,
@@ -61,6 +70,7 @@ export function startAgentWake(options: WakeOptions): () => void {
 	} = options;
 	let source: EventSourceLike | null = null;
 	let sourceProject: string | null = null;
+	let sourceMode: string | null = null;
 	/** The project whose live-sync stream is open: it carries the wake-ups, and no own stream is needed. */
 	let syncProject: string | null = null;
 	/** Projects whose live sync is known to be off (no stream will carry their wake-ups). */
@@ -92,8 +102,9 @@ export function startAgentWake(options: WakeOptions): () => void {
 		clearTimer(timer);
 		if (!stopped) timer = setTimer(tick, POLL_MS);
 	};
-	const tabsFor = (count: unknown) => {
-		if (typeof count === "number" && Number.isInteger(count) && count >= 1) onTabs?.(count);
+	const tabsFor = ({ count, editor }: { count: unknown; editor?: unknown }) => {
+		if (typeof count !== "number" || !Number.isInteger(count) || count < 1) return;
+		onTabs?.(count, typeof editor === "string" || editor === null ? editor : undefined);
 	};
 	let tabsProject: string | null = null;
 	const wakeFor = (kind: unknown) => {
@@ -113,7 +124,8 @@ export function startAgentWake(options: WakeOptions): () => void {
 		}
 		if (id && syncOpen?.(id)) syncProject = id;
 		const want = id && !viaSync() && EventSourceImpl ? id : null;
-		if (want === sourceProject) return;
+		const as = mode?.get() ?? null;
+		if (want === sourceProject && (!want || as === sourceMode)) return;
 		// A project just opened: its live-sync stream, if it syncs, comes in a moment and carries the
 		// wake-ups. Until then (or once it is known not to sync) the 2 s reads go on.
 		if (want && !unsynced.has(want)) {
@@ -127,8 +139,9 @@ export function startAgentWake(options: WakeOptions): () => void {
 		}
 		closeSource();
 		sourceProject = want;
+		sourceMode = as;
 		if (!want || !EventSourceImpl) return;
-		const next = new EventSourceImpl(`/api/agent/wake?projectId=${encodeURIComponent(want)}&tab=${streamTab}`);
+		const next = new EventSourceImpl(`/api/agent/wake?projectId=${encodeURIComponent(want)}&tab=${streamTab}${as ? `&as=${as}` : ""}`);
 		source = next;
 		const stream = { projectId: want, tab: streamTab };
 		// Anything written while the stream was down is read once it is up.
@@ -150,7 +163,8 @@ export function startAgentWake(options: WakeOptions): () => void {
 		});
 		next.addEventListener("tabs", (event) => {
 			try {
-				tabsFor((JSON.parse(String(event.data)) as { count?: unknown })?.count);
+				const data = JSON.parse(String(event.data)) as { count?: unknown; editor?: unknown } | null;
+				tabsFor({ count: data?.count, editor: data?.editor });
 			} catch {
 				// A malformed event is left out.
 			}
@@ -180,7 +194,7 @@ export function startAgentWake(options: WakeOptions): () => void {
 	/** The tab count that came on the live-sync stream. */
 	const onSyncTabs = (event: Event) => {
 		const detail = (event as CustomEvent<{ projectId?: unknown; count?: unknown }>).detail;
-		if (detail?.projectId === projectId()) tabsFor(detail.count);
+		if (detail?.projectId === projectId()) tabsFor({ count: detail.count });
 	};
 	/** A wake-up that came on the live-sync stream. */
 	const onSyncWake = (event: Event) => {
@@ -191,6 +205,7 @@ export function startAgentWake(options: WakeOptions): () => void {
 	const onFocus = () => readNow();
 	const onVisible = () => { if (doc?.visibilityState === "visible") readNow(); };
 	const offProject = onProjectChange(connect);
+	const offMode = mode?.subscribe(connect);
 	target?.addEventListener("focus", onFocus);
 	target?.addEventListener("bopcut:sync-stream", onSyncStream);
 	target?.addEventListener("bopcut:wake", onSyncWake);
@@ -203,6 +218,7 @@ export function startAgentWake(options: WakeOptions): () => void {
 		clearTimer(timer);
 		if (grace) clearTimer(grace.timer);
 		offProject();
+		offMode?.();
 		target?.removeEventListener("focus", onFocus);
 		target?.removeEventListener("bopcut:sync-stream", onSyncStream);
 		target?.removeEventListener("bopcut:wake", onSyncWake);

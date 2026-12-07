@@ -9,7 +9,8 @@ import { EditorCore } from "@/core";
 import { isFramesWorkPending, pollFrames } from "./frames";
 import { startAgentWake } from "./wake-client";
 import { isSyncStreamOpen, syncSeqOf } from "@/sync/sync-client";
-import { useOpenTabs } from "./open-tabs";
+import { isViewOnly, startEditingTab } from "./editing-client";
+import { newStreamTab } from "./tab-stream";
 import { snapshotNotes } from "./notes";
 import { type EditSnapshot, createEditLogger } from "./edit-log";
 import { fitsKeepalive } from "@/utils/keepalive";
@@ -125,7 +126,8 @@ export function installAgentBridge() {
 	if (editor.renderOnly) return;
 	installed = true;
 	// A replaced editor (tests reset it) logs and writes nothing more: each read would make a new editor.
-	const isActive = () => EditorCore.isCurrent(editor);
+	// Nor does a tab that only shows its project, because another tab edits it (editing-client.ts).
+	const isActive = () => EditorCore.isCurrent(editor) && !isViewOnly();
 	const editLogger = createEditLogger(() => isActive() ? editSnapshot() : null, () => editor.timeline.isPreviewActive(), (lines) => {
 		const body = JSON.stringify(lines);
 		fetch("/api/agent/edits", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: pageLeaving && fitsKeepalive(body) }).catch(() => {});
@@ -234,17 +236,24 @@ export function installAgentBridge() {
 		// Graphics started, lost or back: a pending export is read again, to take it or to say why it waits.
 		rendererDevice.subscribe(exportGraphicsChanged);
 	}
-	if (typeof window.addEventListener === "function") startAgentWake({
+	if (typeof window.addEventListener !== "function") return;
+	const streamTab = newStreamTab();
+	// One editor per project: a tab that only shows its project does no agent work (the editing tab does).
+	const editing = startEditingTab({ editor, streamTab });
+	const unlessViewOnly = (read: () => unknown) => () => { if (!isViewOnly()) void read(); };
+	startAgentWake({
 		read: {
-			draft: () => void pollDraft(),
-			frames: () => void pollFrames(agentReadiness),
-			changes: () => void pollChanges(),
-			export: () => void pollExport(),
+			draft: unlessViewOnly(pollDraft),
+			frames: unlessViewOnly(() => pollFrames(agentReadiness)),
+			changes: unlessViewOnly(pollChanges),
+			export: unlessViewOnly(pollExport),
 		},
+		streamTab,
+		mode: editing.mode,
 		projectId: () => editor.project.getActiveOrNull()?.metadata.id ?? null,
 		onProjectChange: (listener) => editor.project.subscribe(listener),
 		syncOpen: isSyncStreamOpen,
-		onTabs: (count) => useOpenTabs.setState({ count }),
-		busy: () => !agentReadiness().ready || isExportBusy() || isChangesBusy() || isDraftWorkPending() || isFramesWorkPending(),
+		onTabs: editing.onTabs,
+		busy: () => !isViewOnly() && (!agentReadiness().ready || isExportBusy() || isChangesBusy() || isDraftWorkPending() || isFramesWorkPending()),
 	});
 }
