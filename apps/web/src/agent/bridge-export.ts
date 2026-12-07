@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { floatToFrameRate } from "@/fps/utils";
 import { type RenderFetch, type RenderTransport, readRenderRequest, renderTransport } from "./render-transport";
 import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, timelineBusy } from "./bridge-core";
+import { readWhenEditEnds } from "./edit-wait";
 
 /** Looks at the project folder first (a file gone since it was read is missing then), then reads the missing media again. */
 export async function retryMissingMedia(failures?: MediaLoadFailure[]): Promise<MediaLoadFailure[]> {
@@ -139,7 +140,11 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	let raw: unknown = null;
 	let response: Response;
 	try {
-		response = source ?? await readRenderRequest("export", projectBeforeRead.metadata.id, !!exportable(), AbortSignal.timeout(REQUEST_WAIT_MS));
+		// An unfinished edit (a field being typed in, a drag) holds this tab up: the server hears it, and
+		// the request is read again once the edit has ended and is saved (agent/edit-wait.ts).
+		const editing = !source && !editor.renderOnly && timelineBusy();
+		if (editing) readWhenEditEnds({ kind: "export", held: () => timelineBusy() || !agentReadiness().ready, read: () => void pollExport() });
+		response = source ?? await readRenderRequest("export", projectBeforeRead.metadata.id, !!exportable(), AbortSignal.timeout(REQUEST_WAIT_MS), editing);
 		raw = await response.json();
 	} catch {
 		return;

@@ -58,7 +58,7 @@ export type RenderTransport = ReturnType<typeof renderTransport>;
 /**
  * Tells the server this tab cannot take a frame request yet because an edit is unfinished in it (a
  * field being typed in, a drag): a CLI render then waits for the tab a little longer before it draws
- * the saved project in the hidden browser.
+ * the saved project in the hidden browser. An export says the same when it reads its request.
  */
 export function reportEditInProgress(projectId: string) {
 	return fetch("/api/agent/frames-request", {
@@ -67,10 +67,11 @@ export function reportEditInProgress(projectId: string) {
 	});
 }
 
-export async function readRenderRequest(kind: "export" | "frames", projectId: string, ready: boolean, signal?: AbortSignal) {
+/** `editing`: an unfinished edit in this tab keeps it from taking the request (see reportEditInProgress). */
+export async function readRenderRequest(kind: "export" | "frames", projectId: string, ready: boolean, signal?: AbortSignal, editing = false) {
 	// Headers keep the legacy request URL unchanged.
 	return fetch(`/api/agent/${kind}-request`, {
 		cache: "no-store", signal,
-		headers: { ...renderTabHeaders(projectId), "x-bopencut-ready": ready ? "1" : "0" },
+		headers: { ...renderTabHeaders(projectId), "x-bopencut-ready": ready ? "1" : "0", ...(editing && { "x-bopencut-editing": "1" }) },
 	});
 }

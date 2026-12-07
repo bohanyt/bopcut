@@ -956,7 +956,7 @@ describe("the export poller", () => {
 	};
 
 	type Log = { exports: any[]; posts: any[]; uploads: number; gets: number; workspace: string; result: () => Promise<any> };
-	type Server = { request: unknown; onRequest?: () => void; onClaim?: () => void; onPost?: (post: Record<string, unknown>) => void; onRenewal?: () => void; result?: Record<string, unknown>; replyLost?: boolean; duringExport?: () => void; duringUpload?: () => Promise<void>; useRenderer?: boolean };
+	type Server = { request: unknown; onRequest?: (headers: Headers) => void; onClaim?: () => void; onPost?: (post: Record<string, unknown>) => void; onRenewal?: () => void; result?: Record<string, unknown>; replyLost?: boolean; duringExport?: () => void; duringUpload?: () => Promise<void>; useRenderer?: boolean };
 	/** A fresh editor with one project, a fake export, and the real server handlers on a temporary workspace. */
 	const withServer = (server: Server, run: (log: Log) => Promise<void>) =>
 		inTemp(async (workspace, fs, path) => {
@@ -995,11 +995,11 @@ describe("the export poller", () => {
 			const previousStorage = (globalThis as any).localStorage;
 			(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
 			const realFetch = globalThis.fetch;
-			globalThis.fetch = (async (url: string, init?: { body?: unknown }) => {
+			globalThis.fetch = (async (url: string, init?: { body?: unknown; headers?: HeadersInit }) => {
 				const u = String(url);
 				if (u === "/api/agent/export-request") {
 					log.gets++;
-					server.onRequest?.();
+					server.onRequest?.(new Headers(init?.headers));
 					return new Response(JSON.stringify(server.request));
 				}
 				if (u === "/api/agent/export-result") {
@@ -1925,6 +1925,26 @@ describe("the export poller", () => {
 			expect(log.exports[0].duration).toBe(T(5));
 			expect(await log.result()).toMatchObject({ status: "done", duration: 5 });
 		}));
+
+	test("an export read during an unfinished edit tells the server so, and is taken when the edit ends", () => {
+		// What each read of the request says about an edit in progress.
+		const reads: (string | null)[] = [];
+		return withServer({ request: { rev: "e1" }, onRequest: (headers) => reads.push(headers.get("x-bopencut-editing")) }, async (log) => {
+			const editor = EditorCore.getInstance();
+			// A field being typed in, or a drag: the timeline shows a change that is not made yet.
+			editor.timeline.previewElements({ updates: [{ trackId: "track-main", elementId: "v", updates: { duration: T(1) } }] });
+			await pollExport();
+			expect(reads).toEqual(["1"]);
+			expect(log.exports.length).toBe(0);
+			expect(await log.result()).toBeNull();
+
+			editor.timeline.discardPreview();
+			for (let i = 0; i < 100 && (await log.result())?.status !== "done"; i++) await Bun.sleep(10);
+			expect(reads.at(-1)).toBeNull();
+			expect(log.exports.length).toBe(1);
+			expect(log.exports[0].duration).toBe(T(2));
+		});
+	});
 
 	test("a request waits for graphics; its asker is told why (the file changes once per state), and the tab takes it when they are ready", () => {
 		let status: Record<string, unknown> = { state: "starting" };
