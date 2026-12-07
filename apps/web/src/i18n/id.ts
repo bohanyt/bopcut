@@ -802,6 +802,10 @@ export const id = {
 	"properties.toggleKeyframe": "Aktifkan atau nonaktifkan keyframe untuk {property}",
 	"properties.transform": "Transformasi",
 	"properties.uniformScale": "Skala seragam",
+	"properties.fill": "Penuh",
+	"properties.fillHint": "Menutupi seluruh layar; tepi yang keluar terpotong",
+	"properties.fit": "Pas",
+	"properties.fitHint": "Tampilkan seluruh klip di dalam layar (100%)",
 	"properties.typewriter": "Mesin tik",
 
 	"shapes.arrow": "Panah",

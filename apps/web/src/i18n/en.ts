@@ -800,6 +800,10 @@ export const en = {
 	"properties.toggleKeyframe": "Toggle {property} keyframe",
 	"properties.transform": "Transform",
 	"properties.uniformScale": "Uniform scale",
+	"properties.fill": "Fill",
+	"properties.fillHint": "Cover the whole frame; the edges that stick out are cropped",
+	"properties.fit": "Fit",
+	"properties.fitHint": "Show the whole clip inside the frame (100%)",
 	"properties.typewriter": "Typewriter",
 
 	"shapes.arrow": "Arrow",
