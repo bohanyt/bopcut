@@ -1,11 +1,15 @@
-# Installs bopcut on Windows: the tools it needs, the code, and a shortcut that starts it.
+# Sets bopcut up on Windows: the code, the tools it needs, and a shortcut that starts it.
 #
 #   irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/install.ps1 | iex
 #
-# Run it again at any time: what is already there is kept.
+# Nothing is installed into Windows and no administrator permission is asked for. A tool that the
+# computer lacks is downloaded into bopcut's own tools folder. Run this again at any time: what is
+# already there is kept.
 param(
 	# Where bopcut goes. Projects are saved inside it, in the workspace folder.
 	[string]$Dir = $(if ($env:BOPCUT_DIR) { $env:BOPCUT_DIR } else { Join-Path $env:USERPROFILE "bopcut" }),
+	# Where downloaded tools go. script\bopcut.cmd looks in this default place, or in BOPCUT_TOOLS when that is set.
+	[string]$ToolsDir = $(if ($env:BOPCUT_TOOLS) { $env:BOPCUT_TOOLS } else { Join-Path $env:LOCALAPPDATA "bopcut\tools" }),
 	[string]$Repo = "https://github.com/bohanyt/bopcut",
 	# Folders that get a bopcut shortcut. The default is the desktop and the Start menu.
 	[string[]]$ShortcutDirs,
@@ -16,75 +20,179 @@ param(
 )
 
 & {
-	param($Dir, $Repo, $ShortcutDirs, $NoExtras, $NoShortcut, $NoStart)
+	param($Dir, $ToolsDir, $Repo, $ShortcutDirs, $NoExtras, $NoShortcut, $NoStart)
 	$ErrorActionPreference = "Stop"
+	$ProgressPreference = "SilentlyContinue"
+
+	$indonesian = (Get-UICulture).TwoLetterISOLanguageName -eq "id"
+	$words = if ($indonesian) {
+		@{
+			intro = "Memasang bopcut ke {0}"
+			promise = "Tidak ada yang dipasang ke Windows dan tidak perlu izin administrator."
+			tools = "1/4 Menyiapkan alat"
+			found = "  {0} sudah ada."
+			download = "  Mengunduh {0} (sekitar {1} MB)..."
+			optional = "  {0} tidak terunduh. bopcut tetap jalan tanpa itu."
+			code = "2/4 Mengunduh bopcut"
+			codeSize = "  Sekitar 60 MB..."
+			kept = "  bopcut sudah ada di {0}. Ia memperbarui dirinya sendiri setiap dijalankan."
+			occupied = "{0} sudah berisi berkas lain. Kosongkan dulu, atau pilih folder lain dengan BOPCUT_DIR."
+			cloneFailed = "bopcut tidak terunduh dari {0}. Periksa koneksi internet, lalu jalankan lagi."
+			toolFailed = "{0} tidak terunduh. Periksa koneksi internet, lalu jalankan lagi."
+			settings = "3/4 Pengaturan"
+			settingsKept = "  Pengaturanmu dipertahankan."
+			settingsNew = "  Pengaturan bawaan ditulis."
+			shortcut = "4/4 Shortcut"
+			skipped = "  Dilewati."
+			done = "bopcut sudah terpasang."
+			startWith = "Jalankan dengan shortcut bopcut, atau dengan {0}."
+			starting = "bopcut dijalankan di jendela baru. Yang pertama makan beberapa menit, karena editornya dibangun dulu."
+			keepOpen = "Browser terbuka sendiri kalau sudah siap. Biarkan jendela itu terbuka selama mengedit; tutup untuk berhenti."
+		}
+	} else {
+		@{
+			intro = "Setting bopcut up in {0}"
+			promise = "Nothing is installed into Windows and no administrator permission is needed."
+			tools = "1/4 Getting the tools"
+			found = "  {0} is already here."
+			download = "  Downloading {0} (about {1} MB)..."
+			optional = "  {0} could not be downloaded. bopcut works without it."
+			code = "2/4 Downloading bopcut"
+			codeSize = "  About 60 MB..."
+			kept = "  bopcut is already in {0}. It updates itself each time it starts."
+			occupied = "{0} already holds other files. Empty it, or choose another folder with BOPCUT_DIR."
+			cloneFailed = "bopcut could not be downloaded from {0}. Check the internet connection, then run this again."
+			toolFailed = "{0} could not be downloaded. Check the internet connection, then run this again."
+			settings = "3/4 Settings"
+			settingsKept = "  Your settings were kept."
+			settingsNew = "  The default settings were written."
+			shortcut = "4/4 Shortcut"
+			skipped = "  Skipped."
+			done = "bopcut is set up."
+			startWith = "Start it with the bopcut shortcut, or with {0}."
+			starting = "bopcut is starting in a new window. The first start takes several minutes, because the editor is built first."
+			keepOpen = "Your browser opens when it is ready. Keep that window open while you edit, and close it to stop."
+		}
+	}
 
 	function Test-Tool($name) { [bool](Get-Command $name -ErrorAction SilentlyContinue) }
 
-	# A program installed a moment ago is on the saved PATH but not yet on this window's PATH.
-	function Update-Path {
-		$known = $env:Path -split ";"
-		foreach ($scope in "Machine", "User") {
-			foreach ($entry in ([Environment]::GetEnvironmentVariable("Path", $scope) -split ";")) {
-				if ($entry -and $known -notcontains $entry) { $env:Path += ";$entry"; $known += $entry }
+	function Get-File($url, $file) {
+		$curl = Join-Path $env:SystemRoot "System32\curl.exe"
+		if (Test-Path $curl) {
+			& $curl --location --fail --progress-bar --retry 2 --output $file $url
+			if ($LASTEXITCODE -ne 0) { throw "download failed" }
+		} else {
+			[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+			Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $file
+		}
+	}
+
+	function Expand-Zip($zip, $folder) {
+		New-Item -ItemType Directory -Force $folder | Out-Null
+		$tar = Join-Path $env:SystemRoot "System32\tar.exe"
+		if (Test-Path $tar) {
+			& $tar -xf $zip -C $folder
+			if ($LASTEXITCODE -ne 0) { throw "unpacking failed" }
+		} else {
+			Expand-Archive -Path $zip -DestinationPath $folder -Force
+		}
+	}
+
+	# The newest MinGit, the copy of Git made for bundling with other programs. A fixed version stands in when the list cannot be read.
+	function Get-GitUrl {
+		try {
+			[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+			$release = Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/git-for-windows/git/releases/latest"
+			$asset = $release.assets | Where-Object { $_.name -match '^MinGit-[\d.]+-64-bit\.zip$' } | Select-Object -First 1
+			if ($asset) { return $asset.browser_download_url }
+		} catch { }
+		return "https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.1/MinGit-2.47.1-64-bit.zip"
+	}
+
+	# Each tool: the command, where its program sits under the tools folder, its size, and how to fetch it into an empty folder.
+	$tools = @(
+		@{ name = "git"; label = "Git"; bin = "git\cmd"; size = 50; needed = $true; fetch = {
+			param($work, $target)
+			Get-File (Get-GitUrl) (Join-Path $work "git.zip")
+			Expand-Zip (Join-Path $work "git.zip") $target
+		} },
+		@{ name = "bun"; label = "Bun"; bin = "bun"; size = 55; needed = $true; fetch = {
+			param($work, $target)
+			Get-File "https://github.com/oven-sh/bun/releases/latest/download/bun-windows-x64.zip" (Join-Path $work "bun.zip")
+			Expand-Zip (Join-Path $work "bun.zip") (Join-Path $work "bun")
+			New-Item -ItemType Directory -Force $target | Out-Null
+			Move-Item (Get-ChildItem (Join-Path $work "bun") -Recurse -Filter "bun.exe" | Select-Object -First 1).FullName (Join-Path $target "bun.exe")
+		} },
+		@{ name = "ffmpeg"; label = "ffmpeg"; bin = "ffmpeg\bin"; size = 120; needed = $false; fetch = {
+			param($work, $target)
+			Get-File "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" (Join-Path $work "ffmpeg.zip")
+			Expand-Zip (Join-Path $work "ffmpeg.zip") (Join-Path $work "ffmpeg")
+			Move-Item (Get-ChildItem (Join-Path $work "ffmpeg") -Directory | Select-Object -First 1).FullName $target
+		} },
+		@{ name = "yt-dlp"; label = "yt-dlp"; bin = "yt-dlp"; size = 25; needed = $false; fetch = {
+			param($work, $target)
+			New-Item -ItemType Directory -Force $target | Out-Null
+			Get-File "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" (Join-Path $target "yt-dlp.exe")
+		} }
+	)
+
+	Write-Host ""
+	Write-Host ($words.intro -f $Dir)
+	Write-Host $words.promise
+	Write-Host ""
+	Write-Host $words.tools
+	foreach ($tool in $tools) {
+		if ($NoExtras -and -not $tool.needed) { continue }
+		$bin = Join-Path $ToolsDir $tool.bin
+		$program = Join-Path $bin "$($tool.name).exe"
+		if (-not (Test-Tool $tool.name) -and -not (Test-Path $program)) {
+			Write-Host ($words.download -f $tool.label, $tool.size)
+			# The tool is built in a work folder and moved into place whole, so a download that stops halfway leaves nothing behind.
+			$target = Join-Path $ToolsDir ($tool.bin -split "\\")[0]
+			$work = Join-Path $ToolsDir ".work-$($tool.name)"
+			try {
+				foreach ($old in $work, $target) { if (Test-Path $old) { Remove-Item -Recurse -Force $old } }
+				New-Item -ItemType Directory -Force $work | Out-Null
+				& $tool.fetch $work (Join-Path $work "ready")
+				Move-Item (Join-Path $work "ready") $target
+			} catch {
+				if ($tool.needed) { throw ($words.toolFailed -f $tool.label) }
+				Write-Host ($words.optional -f $tool.label)
+				continue
+			} finally {
+				if (Test-Path $work) { Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue }
 			}
+		} else {
+			Write-Host ($words.found -f $tool.label)
 		}
+		if ((Test-Path $program) -and ($env:Path -split ";") -notcontains $bin) { $env:Path = "$bin;$env:Path" }
 	}
 
-	function Install-Tool($name, $id) {
-		if (Test-Tool $name) { Write-Host "  $name is already installed."; return $true }
-		if (-not (Test-Tool "winget")) { return $false }
-		Write-Host "  Installing $name. Windows may ask for permission."
-		winget install --id $id --exact --source winget --accept-package-agreements --accept-source-agreements | Out-Host
-		Update-Path
-		return (Test-Tool $name)
-	}
-
-	Write-Host ""
-	Write-Host "Installing bopcut into $Dir"
-	Write-Host ""
-	Write-Host "1/4 Tools"
-	if (-not (Install-Tool "git" "Git.Git")) {
-		throw "Git is missing and could not be installed. Install it from https://git-scm.com/download/win, then run this again."
-	}
-	if (-not (Install-Tool "bun" "Oven-sh.Bun")) {
-		Write-Host "  Installing bun with its own installer."
-		Invoke-RestMethod "https://bun.sh/install.ps1" | Invoke-Expression
-		$bunBin = Join-Path $env:USERPROFILE ".bun\bin"
-		if (($env:Path -split ";") -notcontains $bunBin) { $env:Path += ";$bunBin" }
-		if (-not (Test-Tool "bun")) { throw "Bun is missing and could not be installed. Install it from https://bun.sh, then run this again." }
-	}
-	if (-not $NoExtras) {
-		foreach ($extra in @(@("ffmpeg", "Gyan.FFmpeg", "GIFs become video and scrubbing is smoother"), @("yt-dlp", "yt-dlp.yt-dlp", "video segments and music come from links"))) {
-			$installed = $false
-			try { $installed = Install-Tool $extra[0] $extra[1] } catch { }
-			if (-not $installed) { Write-Host "  $($extra[0]) was not installed. bopcut works without it; with it, $($extra[2])." }
-		}
-	}
-
-	Write-Host "2/4 Code"
+	Write-Host $words.code
 	if (Test-Path (Join-Path $Dir ".git")) {
-		Write-Host "  bopcut is already in $Dir. It updates itself when it starts."
+		Write-Host ($words.kept -f $Dir)
 	} elseif ((Test-Path $Dir) -and (Get-ChildItem -Force $Dir | Select-Object -First 1)) {
-		throw "$Dir already holds other files. Empty it, or choose another folder: set BOPCUT_DIR first, or pass -Dir."
+		throw ($words.occupied -f $Dir)
 	} else {
-		git clone $Repo $Dir | Out-Host
-		if ($LASTEXITCODE -ne 0) { throw "Could not download bopcut from $Repo." }
+		Write-Host $words.codeSize
+		git clone --quiet $Repo $Dir
+		if ($LASTEXITCODE -ne 0) { throw ($words.cloneFailed -f $Repo) }
 	}
 
-	Write-Host "3/4 Settings"
+	Write-Host $words.settings
 	$settings = Join-Path $Dir "apps\web\.env.local"
 	if (Test-Path $settings) {
-		Write-Host "  Kept your settings in $settings."
+		Write-Host $words.settingsKept
 	} else {
 		Copy-Item (Join-Path $Dir "apps\web\.env.example") $settings
-		Write-Host "  Wrote the default settings to $settings."
+		Write-Host $words.settingsNew
 	}
 
-	Write-Host "4/4 Shortcut"
+	Write-Host $words.shortcut
 	$starter = Join-Path $Dir "script\bopcut.cmd"
 	if ($NoShortcut) {
-		Write-Host "  Skipped. Start bopcut with $starter."
+		Write-Host $words.skipped
 	} else {
 		if (-not $ShortcutDirs) {
 			$ShortcutDirs = @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("Programs"))
@@ -94,7 +202,7 @@ param(
 			$link = $shell.CreateShortcut((Join-Path $folder "bopcut.lnk"))
 			$link.TargetPath = $starter
 			$link.WorkingDirectory = $Dir
-			$link.Description = "bopcut video editor"
+			$link.Description = "bopcut"
 			$icon = Join-Path $Dir "apps\web\public\favicon.ico"
 			if (Test-Path $icon) { $link.IconLocation = $icon }
 			$link.Save()
@@ -103,13 +211,14 @@ param(
 	}
 
 	Write-Host ""
-	Write-Host "bopcut is installed."
+	Write-Host $words.done
 	if ($NoStart) {
-		Write-Host "Start it with the bopcut shortcut, or with $starter."
+		Write-Host ($words.startWith -f $starter)
 	} else {
-		Write-Host "Starting it in a new window. The first start takes several minutes, because the editor is built first."
-		Write-Host "Your browser opens when it is ready. Keep that window open while you edit, and close it to stop bopcut."
+		Write-Host $words.starting
+		Write-Host $words.keepOpen
+		$env:BOPCUT_TOOLS = $ToolsDir
 		Start-Process -FilePath $starter -WorkingDirectory $Dir
 	}
 	Write-Host ""
-} $Dir $Repo $ShortcutDirs $NoExtras $NoShortcut $NoStart
+} $Dir $ToolsDir $Repo $ShortcutDirs $NoExtras $NoShortcut $NoStart

@@ -85,14 +85,14 @@ irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/install.ps1 | i
 Atau unduh [install-bopcut.cmd](https://github.com/bohanyt/bopcut/releases/download/installer-windows/install-bopcut.cmd) lalu klik dua kali. Windows menampilkan "Windows protected your PC" untuk skrip hasil unduhan: pilih **More info**, lalu **Run anyway**.
 
 Dengan cara mana pun, pemasang ini:
-- memasang Git dan Bun kalau belum ada, ditambah ffmpeg dan yt-dlp yang hanya dipakai sebagian fitur. Windows mungkin meminta izin.
+- mengunduh Git dan Bun miliknya sendiri kalau komputermu belum punya, ditambah ffmpeg dan yt-dlp yang hanya dipakai sebagian fitur. Tidak ada yang dipasang ke Windows, dan tidak ada izin administrator yang diminta.
 - mengunduh bopcut ke folder `bopcut` di folder penggunamu.
 - menaruh shortcut **bopcut** di desktop dan di menu Start.
 - menjalankan bopcut dan membukanya di browser.
 
-Peluncuran pertama makan beberapa menit dan sekitar 1,7 GB ruang disk, karena editornya dibangun di komputermu. Setelah itu cukup klik dua kali shortcut **bopcut**. Jendela yang terbuka adalah bopcut itu sendiri: biarkan terbuka selama mengedit, dan tutup untuk berhenti. bopcut memperbarui dirinya sendiri setiap dijalankan.
+Peluncuran pertama makan beberapa menit dan sekitar 1,7 GB ruang disk, karena editornya dibangun di komputermu. Jangan klik di dalam jendelanya selama ia bekerja: di Windows 10, klik menjedanya sampai kamu menekan Enter. Setelah itu cukup klik dua kali shortcut **bopcut**. Jendela yang terbuka adalah bopcut itu sendiri: biarkan terbuka selama mengedit, dan tutup untuk berhenti. bopcut memperbarui dirinya sendiri setiap dijalankan.
 
-Proyekmu disimpan di `bopcut\workspace`. Untuk mencopot bopcut, hapus folder `bopcut` dan shortcut-nya. Pindahkan dulu proyekmu kalau masih perlu.
+Proyekmu disimpan di `bopcut\workspace`. Untuk mencopot bopcut, hapus folder `bopcut`, shortcut-nya, dan alat hasil unduhan di `%LOCALAPPDATA%\bopcut`. Pindahkan dulu proyekmu kalau masih perlu.
 
 ### Cara manual (Windows, macOS, Linux)
 
