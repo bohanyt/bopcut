@@ -74,6 +74,26 @@ Cara agen memakai semua ini dijelaskan di [AGENT.md](AGENT.md).
 
 ## Mulai
 
+### Windows: satu baris
+
+Buka **PowerShell** (cari di menu Start), tempel baris ini, lalu tekan Enter:
+
+```
+irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/install.ps1 | iex
+```
+
+Pemasang ini:
+- memasang Git dan Bun kalau belum ada, ditambah ffmpeg dan yt-dlp yang hanya dipakai sebagian fitur. Windows mungkin meminta izin.
+- mengunduh bopcut ke folder `bopcut` di folder penggunamu.
+- menaruh shortcut **bopcut** di desktop dan di menu Start.
+- menjalankan bopcut dan membukanya di browser.
+
+Peluncuran pertama makan beberapa menit dan sekitar 1,7 GB ruang disk, karena editornya dibangun di komputermu. Setelah itu cukup klik dua kali shortcut **bopcut**. Jendela yang terbuka adalah bopcut itu sendiri: biarkan terbuka selama mengedit, dan tutup untuk berhenti. bopcut memperbarui dirinya sendiri setiap dijalankan.
+
+Proyekmu disimpan di `bopcut\workspace`. Untuk mencopot bopcut, hapus folder `bopcut` dan shortcut-nya. Pindahkan dulu proyekmu kalau masih perlu.
+
+### Cara manual (Windows, macOS, Linux)
+
 Yang dibutuhkan:
 - [Bun](https://bun.sh).
 - `ffmpeg` di PATH (opsional): untuk mengubah GIF menjadi video dan membuat geser playhead lebih mulus.
@@ -112,6 +132,7 @@ Peluncur (`start-local`) memperbarui editor sendiri:
 - Versi baru dibangun dan dijalankan dulu, baru checkout diperbarui. Kalau pembaruan gagal, yang dijalankan adalah versi saat ini.
 - Matikan dengan `--no-update` atau `BOPENCUT_AUTO_UPDATE=0`.
 - Pilih port lain dengan `--port=3100`.
+- Tambahkan `--open` supaya editor langsung terbuka di browser begitu jalan. Di Windows, `script\bopcut.cmd` melakukan ini, dan itulah yang dijalankan shortcut-nya.
 - Peluncur menjalankan satu editor per checkout, dan menyimpan build saat ini serta build sebelumnya yang berhasil dijalankan.
 - Di Windows, peluncuran pertama menyiapkan sekitar 1,7 GB berkas di `.git/bopencut-local` (sekitar 1,4 GB dependensi dan 120 MB build).
 - Hasil pembaruan dicatat di `.bopencut-updates.jsonl` di samping folder data.
