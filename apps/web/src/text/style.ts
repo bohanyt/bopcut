@@ -85,6 +85,8 @@ export const textStyleParams: ParamDefinition[] = [
 		min: 0,
 		max: 100000,
 		step: 1,
+		// Up to a wide frame's width; typing goes further, for a bigger frame.
+		slider: { max: 2000 },
 	},
 	{
 		key: "caption.noOrphan",
