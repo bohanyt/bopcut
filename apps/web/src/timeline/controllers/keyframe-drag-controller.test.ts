@@ -59,16 +59,20 @@ function harness(element: VideoElement, fps: FrameRate, selected = [keyRef("k0")
 		else Reflect.deleteProperty(globalThis, "document");
 		before?.();
 	};
-	const down = (button = 0) => c.onKeyframeMouseDown({
-		event: { button, clientX: START, clientY: 0, metaKey: false, ctrlKey: false, shiftKey: false,
+	const press = ({ button = 0, pointer }: { button?: number; pointer?: { pointerType: string; pointerId: number } }) => c.onKeyframeMouseDown({
+		event: { button, clientX: START, clientY: 0, metaKey: false, ctrlKey: false, shiftKey: false, ...pointer,
 			preventDefault: () => {}, stopPropagation: () => {}, currentTarget: { ownerDocument: page } } as unknown as ReactMouseEvent,
 		keyframes: grabbed,
 	});
+	const down = (button = 0) => press({ button });
+	const fingerDown = (pointerId: number) => press({ pointer: { pointerType: "touch", pointerId } });
+	const finger = ({ type, x, pointerId }: { type: string; x: number; pointerId: number }) =>
+		page.dispatchEvent(Object.assign(new Event(type), { clientX: x, pointerId, button: 0 }));
 	const move = (x: number) => page.dispatchEvent(Object.assign(new Event("mousemove"), { clientX: x }));
 	const up = (button = 0) => page.dispatchEvent(Object.assign(new Event("mouseup"), { button }));
 	const drag = (x: number) => { down(); move(START + DRAG); move(x); return c.keyframeDragState.deltaTicks; };
 	const xFor = (ticks: number) => START + (ticks / TICKS_PER_SECOND) * PPS;
-	return { drag, move, down, up, view, commits, xFor, state: () => c.keyframeDragState, raw: (x: number) => Math.round(((x - START) / PPS) * TICKS_PER_SECOND) };
+	return { drag, move, down, up, finger, fingerDown, view, commits, xFor, state: () => c.keyframeDragState, raw: (x: number) => Math.round(((x - START) / PPS) * TICKS_PER_SECOND) };
 }
 
 test("grabbed key anchors frame snapping when it is not the first selected key", () => {
@@ -167,4 +171,36 @@ test("drag back to start yields zero delta", () => {
 	expect(h.state().deltaTicks).not.toBe(0);
 	h.move(START);
 	expect(h.state().deltaTicks).toBe(0);
+});
+
+test("a finger drags a keyframe with its own pointer: the mouse and another finger do not move or drop it", () => {
+	const h = harness(clip(0, [30_000]), { numerator: 30, denominator: 1 });
+	h.fingerDown(7);
+	expect(isTimelineGestureActive()).toBe(true);
+	// A finger sends no mouse moves, and a second finger is not this drag.
+	h.move(START + 200);
+	h.finger({ type: "pointermove", x: START + 200, pointerId: 8 });
+	expect(h.state().deltaTicks).toBe(0);
+	h.finger({ type: "pointermove", x: START + DRAG, pointerId: 7 });
+	h.finger({ type: "pointermove", x: h.xFor(60_000), pointerId: 7 });
+	const moved = h.state().deltaTicks;
+	expect(moved).toBeGreaterThan(0);
+	h.finger({ type: "pointerup", x: h.xFor(60_000), pointerId: 8 });
+	h.up();
+	expect(isTimelineGestureActive()).toBe(true);
+	expect(h.commits).toHaveLength(0);
+	h.finger({ type: "pointerup", x: h.xFor(60_000), pointerId: 7 });
+	expect(isTimelineGestureActive()).toBe(false);
+	expect(h.commits).toHaveLength(1);
+});
+
+test("the browser taking a finger's touch over cancels its keyframe drag", () => {
+	const h = harness(clip(0, [30_000]), { numerator: 30, denominator: 1 });
+	h.fingerDown(7);
+	h.finger({ type: "pointermove", x: START + DRAG, pointerId: 7 });
+	h.finger({ type: "pointermove", x: h.xFor(60_000), pointerId: 7 });
+	h.finger({ type: "pointercancel", x: h.xFor(60_000), pointerId: 7 });
+	expect(isTimelineGestureActive()).toBe(false);
+	h.finger({ type: "pointerup", x: h.xFor(60_000), pointerId: 7 });
+	expect(h.commits).toHaveLength(0);
 });

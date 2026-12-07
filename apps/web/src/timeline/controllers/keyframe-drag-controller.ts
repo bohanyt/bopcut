@@ -1,4 +1,4 @@
-import type { MouseEvent as ReactMouseEvent } from "react";
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { PreviewGesture, TimelineManager } from "@/core/managers/timeline-manager";
 import type { FrameRate } from "opencut-wasm";
 import { BASE_TIMELINE_PIXELS_PER_SECOND } from "@/timeline/scale";
@@ -19,7 +19,7 @@ import { RetimeKeyframesCommand } from "@/commands/timeline/element/keyframes/re
 import type { SelectedKeyframeRef } from "@/animation/types";
 import type { TimelineElement } from "@/timeline";
 import { beginTimelineGesture } from "@/timeline/gesture-state";
-import { listenForTimelineMouseDrag } from "./mouse-drag";
+import { listenForTimelineMouseDrag, touchPointerId } from "./mouse-drag";
 import type { Command } from "@/commands/base-command";
 import { finishFocusedField } from "@/utils/browser";
 
@@ -139,7 +139,7 @@ export class KeyframeDragController {
 		event,
 		keyframes,
 	}: {
-		event: ReactMouseEvent;
+		event: ReactMouseEvent | ReactPointerEvent;
 		keyframes: SelectedKeyframeRef[];
 	}): void {
 		if (event.button !== 0) return;
@@ -172,7 +172,8 @@ export class KeyframeDragController {
 			grabbedKeyframeRef: keyframes[0],
 			startMouseX: event.clientX,
 		};
-		this.activate();
+		// A finger or pen press drags with that pointer; a mouse press with the mouse.
+		this.activate("pointerId" in event ? touchPointerId(event) : undefined);
 		this.notify();
 	}
 
@@ -255,11 +256,12 @@ export class KeyframeDragController {
 		);
 	}
 
-	private activate(): void {
+	private activate(pointerId?: number): void {
 		this.stopListening = listenForTimelineMouseDrag({
 			onMove: this.handleMouseMove,
 			onRelease: this.handleMouseUp,
 			onCancel: () => this.gestureOwner?.cancel(),
+			pointerId,
 		});
 	}
 
