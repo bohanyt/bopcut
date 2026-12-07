@@ -246,6 +246,7 @@ export const splitMaskDefinition: MaskDefinition<"split"> = {
 			min: 0,
 			max: 360,
 			step: 1,
+			slider: {},
 		},
 	],
 	renderer: {

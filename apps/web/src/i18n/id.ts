@@ -792,7 +792,6 @@ export const id = {
 	"properties.removeStroke": "Hapus garis tepi",
 	"properties.selected": "{count} elemen dipilih.",
 	"properties.volumeAll": "Volume {count} klip, masing-masing dari levelnya (geser dB)",
-	"properties.spacing": "Jarak",
 	"properties.speed": "Kecepatan",
 	"properties.speedOverlap": "Kecepatan ini akan membuat klip bertumpang tindih dengan klip berikutnya. Aktifkan Ripple atau beri ruang pada trek.",
 	"properties.textOffCanvas": "Sebagian teks ini ada di luar kanvas. Perkecil, geser, atau tambahkan baris baru.",

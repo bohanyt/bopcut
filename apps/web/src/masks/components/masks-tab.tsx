@@ -682,6 +682,7 @@ const LETTER_SPACING_PARAM: NumberParamDefinition = {
 	min: -100,
 	max: 500,
 	step: 1,
+	slider: { min: -20, max: 100, detent: 0 },
 };
 
 const LINE_HEIGHT_PARAM: NumberParamDefinition = {
@@ -692,6 +693,7 @@ const LINE_HEIGHT_PARAM: NumberParamDefinition = {
 	min: 0.1,
 	max: 10,
 	step: 0.1,
+	slider: { min: 0.5, max: 3, detent: 1.2 },
 };
 
 function TextMaskFields({
@@ -767,25 +769,23 @@ function TextMaskFields({
 					onCommit={onCommit}
 				/>
 			</SectionField>
-			<SectionField label={t("properties.spacing")}>
-				<div className="flex items-start gap-2">
-					<MaskNumberField
-						className="w-1/2"
-						icon={<OcTextWidthIcon size={14} />}
-						param={LETTER_SPACING_PARAM}
-						value={mask.params.letterSpacing ?? 0}
-						onPreview={previewNumberParam("letterSpacing")}
-						onCommit={onCommit}
-					/>
-					<MaskNumberField
-						className="w-1/2"
-						icon={<OcTextHeightIcon size={14} />}
-						param={LINE_HEIGHT_PARAM}
-						value={mask.params.lineHeight ?? 1.2}
-						onPreview={previewNumberParam("lineHeight")}
-						onCommit={onCommit}
-					/>
-				</div>
+			<SectionField label={t("params.letterSpacing")}>
+				<MaskNumberField
+					icon={<OcTextWidthIcon size={14} />}
+					param={LETTER_SPACING_PARAM}
+					value={mask.params.letterSpacing ?? 0}
+					onPreview={previewNumberParam("letterSpacing")}
+					onCommit={onCommit}
+				/>
+			</SectionField>
+			<SectionField label={t("params.lineHeight")}>
+				<MaskNumberField
+					icon={<OcTextHeightIcon size={14} />}
+					param={LINE_HEIGHT_PARAM}
+					value={mask.params.lineHeight ?? 1.2}
+					onPreview={previewNumberParam("lineHeight")}
+					onCommit={onCommit}
+				/>
 			</SectionField>
 		</>
 	);
