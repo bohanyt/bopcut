@@ -74,7 +74,7 @@ How an agent uses all of this is described in [AGENT.md](AGENT.md).
 
 ## Getting started
 
-### Windows: one line
+### Windows: one line or a double-click
 
 Open **PowerShell** (search for it in the Start menu), paste this line, and press Enter:
 
@@ -82,7 +82,9 @@ Open **PowerShell** (search for it in the Start menu), paste this line, and pres
 irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/install.ps1 | iex
 ```
 
-The installer:
+Or download [install-bopcut.cmd](https://github.com/bohanyt/bopcut/releases/download/installer-windows/install-bopcut.cmd) and double-click it. Windows shows "Windows protected your PC" for a downloaded script: choose **More info**, then **Run anyway**.
+
+Either way, the installer:
 - installs Git and Bun if they are missing, plus ffmpeg and yt-dlp, which only some features need. Windows may ask for permission.
 - downloads bopcut into a `bopcut` folder in your user folder.
 - puts a **bopcut** shortcut on the desktop and in the Start menu.
