@@ -18,6 +18,7 @@ export const textStyleParams: ParamDefinition[] = [
 			min: 0,
 			max: 2,
 			step: 0.01,
+			slider: { max: 0.5, curve: "quadratic" },
 		},
 		{
 			key: `stroke.${layer}.widthPx`,
@@ -43,6 +44,7 @@ export const textStyleParams: ParamDefinition[] = [
 		min: -10000,
 		max: 10000,
 		step: 1,
+		slider: { min: -100, max: 100, detent: 0 },
 	},
 	{
 		key: "shadow.offsetY",
@@ -52,6 +54,7 @@ export const textStyleParams: ParamDefinition[] = [
 		min: -10000,
 		max: 10000,
 		step: 1,
+		slider: { min: -100, max: 100, detent: 0 },
 	},
 	{
 		key: "shadow.blur",
@@ -98,6 +101,7 @@ export const textStyleParams: ParamDefinition[] = [
 		min: 0,
 		max: 5,
 		step: 0.01,
+		slider: { max: 2 },
 	},
 	{
 		key: "caption.highlightColor",
