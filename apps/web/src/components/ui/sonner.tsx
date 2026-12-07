@@ -16,8 +16,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
 			offset={20}
 			toastOptions={{
 				classNames: {
+					// An open sheet or dialog turns pointer events off on the page; a shown toast still takes taps.
 					toast:
-						"group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
+						"group toast data-[visible=true]:pointer-events-auto group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
 					description: "group-[.toast]:text-muted-foreground",
 					actionButton:
 						"group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",

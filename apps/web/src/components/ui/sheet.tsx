@@ -69,6 +69,12 @@ const sheetVariants = cva(
 	},
 );
 
+/** Toasts show above an open sheet: tapping one (to read, close or act on it) is not a tap outside it. */
+export const keepOpenForToasts = <E extends { target: EventTarget | null; preventDefault(): void }>(handler?: (event: E) => void) => (event: E) => {
+	if (event.target instanceof Element && event.target.closest("[data-sonner-toaster]")) event.preventDefault();
+	handler?.(event);
+};
+
 interface SheetContentProps
 	extends React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content>,
 		VariantProps<typeof sheetVariants> {}
@@ -76,7 +82,7 @@ interface SheetContentProps
 const SheetContent = React.forwardRef<
 	React.ElementRef<typeof SheetPrimitive.Content>,
 	SheetContentProps
->(({ side = "right", className, children, ...props }, ref) => {
+>(({ side = "right", className, children, onInteractOutside, ...props }, ref) => {
 	const { t } = useI18n();
 	return (
 		<SheetPortal>
@@ -89,6 +95,7 @@ const SheetContent = React.forwardRef<
 					e.stopPropagation();
 				}}
 				{...props}
+				onInteractOutside={keepOpenForToasts(onInteractOutside)}
 			>
 				<SheetPrimitive.Close className="ring-offset-background focus:ring-ring data-[state=open]:bg-secondary absolute top-4 right-4 cursor-pointer rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none">
 					<X className="size-5" />
