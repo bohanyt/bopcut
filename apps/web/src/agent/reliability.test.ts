@@ -366,6 +366,29 @@ describe("speed and masks on added clips", () => {
 		expect([slow.duration, slow.trimEnd]).toEqual([T(4), T(4)]);
 	});
 
+	test("a set cannot make a sped-up clip play past the end of its file", async () => {
+		const editor = setup();
+		await withAgentApi(() => applyDraft(draft([{ op: "add", track: { name: "Footage" }, element: {
+			agent_id: "fast", name: "Fast", mediaId: "clip-b", start: 10, duration: 2, trimStart: 1, speed: 1.5,
+		} }])));
+		const before = state(editor);
+		const set = (fields: Record<string, unknown>) => withAgentApi(() => applyDraft(draft([{ op: "set", match: { agentId: "fast" }, ...fields }])));
+		// 5 s of the 6 s file are left after 1 s: at 1.5x that is 3.333 s on the timeline, not 3.5 s.
+		const longer = await set({ duration: 3.5 });
+		expect(longer.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("plays 0.25 s past the end of the media; at most 3.333 s fits (fast)") });
+		const later = await set({ trimStart: 3.5 });
+		expect(later.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("past the end of the media") });
+		expect(state(editor)).toBe(before);
+		// Up to the end of the file the stored cut follows: what plays and what is left add up to the file.
+		const whole = await set({ duration: 3.3333 });
+		expect(whole.results[0]).toMatchObject({ ok: true });
+		const fast = find(editor, "fast");
+		if (!fast) throw new Error("the clip is missing");
+		expect(fast.trimStart + Math.round(fast.duration * 1.5) + fast.trimEnd).toBeGreaterThanOrEqual(T(6) - 1);
+		expect(fast.trimStart + Math.round(fast.duration * 1.5) + fast.trimEnd).toBeLessThanOrEqual(T(6));
+		expect(fast.trimEnd).toBeLessThan(T(0.001));
+	});
+
 	test("speed and masks the editor cannot use fail the op with the reason, and nothing changes", async () => {
 		const editor = setup();
 		const before = state(editor);
