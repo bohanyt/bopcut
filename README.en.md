@@ -19,6 +19,24 @@ It is free, runs on your own computer, and needs no account.
 
 Two things always hold: you can undo every agent change, and the agent does not overwrite your edits.
 
+## See it
+
+**Pictures straight from Google.** Search from the Assets panel and Google Images opens in a new tab. Drag a picture from there onto the timeline. The recording shows the editor tab only.
+
+<p align="center"><img src="docs/readme/web-image-drop.gif" alt="A picture searched on Google lands in Assets and on the timeline" width="760"></p>
+
+**Sound effects by name.** Type a name in the Sounds panel. Results come from your own folders and from Myinstants, and one click puts the sound on the timeline.
+
+<p align="center"><img src="docs/readme/sound-search.gif" alt="Searching a sound effect by name and adding it to the timeline" width="760"></p>
+
+**3D models.** A GLB or glTF model sits on the timeline like any clip and moves with keyframes. Here an agent adds one as a single Undo step.
+
+<p align="center"><img src="docs/readme/3d-model.gif" alt="A 3D model added by an agent draft, rotating in the preview" width="760"></p>
+
+**Edit from a chat.** Connect a chat app over MCP, say what you want, and the changes land on your timeline. The recording shows the editor while a connected app adds a title, an icon, and a sound.
+
+<p align="center"><img src="docs/readme/mcp-chat.gif" alt="A connected app adds a title, an icon, and a sound to the timeline" width="760"></p>
+
 ## What you can do
 
 **Edit with an agent**
@@ -28,7 +46,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 - The agent can look at frames of the video, so it checks its own work before reporting.
 - The agent can also cut dead air, find moments in long footage, and check the exported file.
 - Your edits to the agent's work are logged, then summarized into suggested preferences for the next video.
-- A project can say what it is for (**Editing** or **Creating**), so the agent knows what comes first.
+- A project says what it is for, so the agent knows what comes first. **Editing**: footage you already have, cut into finished videos fast. **Creating**: a video that starts from a script, with visuals the agent builds and you then edit. **Generating**: video made by generation models from a script. You can already see it in the list, marked coming soon, because its tools are not built yet.
 
 **Material by name**
 - **A video segment from a link.** Give a link and start and end times, such as 20 seconds from a three-hour stream. Only that segment is downloaded. Use the link button in the Assets panel, or ask the agent.
