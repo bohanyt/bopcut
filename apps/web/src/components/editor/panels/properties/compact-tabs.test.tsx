@@ -16,6 +16,7 @@ const { useEditor } = await import("@/editor/use-editor");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = await import("./registry");
 const { rowKeys } = await import("./components/element-params-tab");
+const { frameAlignShift } = await import("./components/frame-align");
 const { getBuiltInElementParams } = await import("@/params/registry");
 
 const keysOf = (groups: typeof TEXT_GROUPS) => groups.flatMap((group) => group.rows.flatMap(rowKeys));
@@ -201,6 +202,43 @@ describe("a video clip's Transform tab", () => {
 		await act(async () => { editor.command.undo(); });
 		expect(stored()[0]).toBeCloseTo(1920 / 1080, 6);
 		expect(editor.timeline.isPreviewActive()).toBe(false);
+	});
+
+	test("the align buttons under Position move a clip to an edge or the middle of the frame, each one Undo step", async () => {
+		const editor = await show("t-main", "bg", "transform");
+		await act(async () => { editor.media.setAssets({ assets: [{ id: "media-bg", name: "bg", type: "video", width: 1080, height: 1080 }] as never }); });
+		const position = () => {
+			const params = editor.scenes.getActiveScene().tracks.main.elements[0].params ?? {};
+			return [params["transform.positionX"] ?? 0, params["transform.positionY"] ?? 0];
+		};
+		const press = (name: string) => act(async () => {
+			dom.document.querySelector(`[role=group][aria-label="Line up with the frame"] button[aria-label="${name}"]`)?.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }));
+		});
+		// A square picture fits a 1920 x 1080 frame at 1080 x 1080; at 50% it is 540 x 540 in the middle.
+		await type({ label: "Scale", text: "50" });
+		await press("Align to the left of the frame");
+		expect(position()).toEqual([-(960 - 270), 0]);
+		await press("Align to the bottom of the frame");
+		expect(position()).toEqual([-690, 1080 - 810]);
+		expect(field("Position X").value).toBe("-690");
+		await press("Center horizontally in the frame");
+		expect(position()).toEqual([0, 270]);
+		await act(async () => { editor.command.undo(); });
+		expect(position()).toEqual([-690, 270]);
+		expect(editor.timeline.isPreviewActive()).toBe(false);
+	});
+
+	test("a turned clip lines up by the box around it", () => {
+		const canvasSize = { width: 1920, height: 1080 };
+		// 200 x 100 turned a quarter: 100 wide and 200 tall on screen.
+		const bounds = { cx: 960, cy: 540, width: 200, height: 100, rotation: 90 };
+		const left = frameAlignShift({ bounds, canvasSize, align: "left" });
+		expect(left.x).toBeCloseTo(-910, 6);
+		expect(left.y).toBe(0);
+		expect(frameAlignShift({ bounds, canvasSize, align: "top" }).y).toBeCloseTo(-440, 6);
+		expect(frameAlignShift({ bounds, canvasSize, align: "right" }).x).toBeCloseTo(910, 6);
+		expect(frameAlignShift({ bounds: { ...bounds, cx: 100 }, canvasSize, align: "center" }).x).toBeCloseTo(860, 6);
+		expect(frameAlignShift({ bounds: { ...bounds, cy: 100 }, canvasSize, align: "middle" }).y).toBeCloseTo(440, 6);
 	});
 });
 

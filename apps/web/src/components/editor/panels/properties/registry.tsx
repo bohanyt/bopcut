@@ -40,11 +40,11 @@ import { OcShapesIcon } from "@/components/icons";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { AnimationTab } from "@/animation/components/animation-tab";
 
-// Position in a pair, scale as one percent slider (or one per side), rotate and opacity in view without scrolling; camera shake folds while off.
+// Position in a pair with buttons that line the clip up with the frame, scale as one percent slider (or one per side), rotate and opacity in view without scrolling; camera shake folds while off.
 export const TRANSFORM_GROUPS: ParamGroup[] = [
 	{
 		rows: [
-			["transform.positionX", "transform.positionY"],
+			{ position: ["transform.positionX", "transform.positionY"] },
 			{ scale: ["transform.scaleX", "transform.scaleY"] },
 			"transform.rotate",
 			"opacity",
