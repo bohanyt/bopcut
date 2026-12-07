@@ -5,6 +5,7 @@ import type { Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { usePropertyDraft } from "@/components/editor/panels/properties/hooks/use-property-draft";
 import { video } from "@/timeline/__tests__/compound-fixtures";
+import type { VideoElement } from "@/timeline";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -62,6 +63,47 @@ test("scrubbing previews each snapped value once, however many pointer moves lan
 	// A new scrub starts fresh: its first value is previewed even when it equals the last one.
 	draft!.scrubTo(1);
 	expect(previews).toEqual([1, 1.01, 1, 1]);
+});
+
+test("a speed slider sits beside the field: each doubling takes the same travel, and keys save the speed", async () => {
+	const { fixture } = await import("@/timeline/__tests__/compound-fixtures");
+	const { useEditor } = await import("@/editor/use-editor");
+	const { toSliderPosition, fromSliderPosition, SLIDER_POSITIONS } = await import("@/params/slider-scale");
+	const log = { min: 0.1, max: 5, curve: "log" as const };
+	const travel = (from: number, to: number) => toSliderPosition(to, log) - toSliderPosition(from, log);
+	expect(Math.abs(travel(0.5, 1) - travel(1, 2))).toBeLessThanOrEqual(1);
+	expect(fromSliderPosition(SLIDER_POSITIONS, log)).toBeCloseTo(5, 9);
+	expect(toSliderPosition(0.01, log)).toBe(0);
+
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const scenes = fixture();
+	editor.project.setActiveProject({
+		project: {
+			metadata: { id: "p", name: "p", createdAt: new Date(0), updatedAt: new Date(0) },
+			scenes,
+			currentSceneId: "main",
+			settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } },
+		} as never,
+	});
+	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
+	const clip = () => editor.scenes.getActiveScene().tracks.main.elements[0] as VideoElement;
+	const Panel = () => {
+		useEditor((e) => e.scenes.getActiveSceneOrNull());
+		return <SpeedTab element={clip()} trackId="t-main" />;
+	};
+	await act(async () => root.render(<Panel />));
+	const slider = dom.document.querySelector("[role=slider]");
+	expect(slider?.getAttribute("aria-label")).toBe("Speed");
+	expect(slider?.getAttribute("aria-valuetext")).toBe("1x");
+
+	await act(async () => {
+		(slider as unknown as HTMLElement).focus();
+		slider?.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+	});
+	expect(clip().retime?.rate).toBe(5);
+	expect(dom.document.querySelector("[role=slider]")?.getAttribute("aria-valuetext")).toBe("5x");
+	expect(editor.timeline.isPreviewActive()).toBe(false);
 });
 
 test("the speed field and the pitch switch are named", () => {

@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef, useState } from "react";
 import { useI18n } from "@/i18n/provider";
 import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
@@ -24,6 +24,8 @@ import {
 	SectionTitle,
 } from "@/components/section";
 import { usePropertyDraft } from "@/components/editor/panels/properties/hooks/use-property-draft";
+import { ParamSlider } from "@/components/editor/panels/properties/components/property-param-field";
+import type { SliderScale } from "@/params/slider-scale";
 import {
 	formatNumberForDisplay,
 	getFractionDigitsForStep,
@@ -33,6 +35,8 @@ import {
 
 const SPEED_STEP = 0.01;
 const SPEED_FRACTION_DIGITS = getFractionDigitsForStep({ step: SPEED_STEP });
+// Each doubling of speed takes the same travel, with 1x marked; typing still reaches the whole range.
+const SPEED_SLIDER: SliderScale = { min: 0.1, max: MAX_RETIME_RATE, curve: "log" };
 
 function rateToDisplay({ rate }: { rate: number }): string {
 	return formatNumberForDisplay({
@@ -41,12 +45,12 @@ function rateToDisplay({ rate }: { rate: number }): string {
 	});
 }
 
+const snapRate = ({ value }: { value: number }) =>
+	clampRetimeRate({ rate: snapToStep({ value, step: SPEED_STEP }) });
+
 function parseSpeedInput({ input }: { input: string }): number | null {
 	const parsed = parseDecimalInput({ input });
-	if (parsed === null) return null;
-	return clampRetimeRate({
-		rate: snapToStep({ value: parsed, step: SPEED_STEP }),
-	});
+	return parsed === null ? null : snapRate({ value: parsed });
 }
 
 function buildRetime({
@@ -91,6 +95,19 @@ export function SpeedTab({
 		if (result === "overlap") toast.warning(t("properties.speedOverlap"));
 	};
 
+	// The speed under the slider's thumb while it moves; the field follows it.
+	const [sliding, setSliding] = useState<number | null>(null);
+	const slid = useRef<number | null>(null);
+	const slideTo = (next: number) => {
+		const nextRate = snapRate({ value: next });
+		slid.current = nextRate;
+		editor.timeline.previewElementRetime({
+			trackId,
+			elementId: element.id,
+			retime: buildRetime({ rate: nextRate, maintainPitch }),
+		});
+	};
+
 	const speedDraft = usePropertyDraft({
 		displayValue: rateToDisplay({ rate }),
 		parse: (input) => parseSpeedInput({ input }),
@@ -113,29 +130,49 @@ export function SpeedTab({
 			<SectionContent>
 				<SectionFields>
 					<SectionField label={t("properties.speed")}>
-						<NumberField
-							icon={<HugeiconsIcon icon={DashboardSpeed02Icon} />}
-							aria-label={t("properties.speed")}
-							value={speedDraft.displayValue}
-							suffix="x"
-							scrubRanges={[
-								{ from: 0.01, to: 1, pixelsPerUnit: 160 },
-								{ from: 1, to: 5, pixelsPerUnit: 48 },
-							]}
-							scrubClamp={{ min: MIN_RETIME_RATE, max: MAX_RETIME_RATE }}
-							onFocus={speedDraft.onFocus}
-							onChange={speedDraft.onChange}
-							onBlur={speedDraft.onBlur}
-							onKeyDown={speedDraft.onKeyDown}
-							onScrub={speedDraft.scrubTo}
-							onScrubEnd={speedDraft.commitScrub}
-							onScrubCancel={speedDraft.cancelScrub}
-							beginScrubGesture={editor.timeline.beginPreviewGesture}
-							onReset={() =>
-								commitRetime({ rate: DEFAULT_RETIME_RATE, maintainPitch })
-							}
-							isDefault={rate === DEFAULT_RETIME_RATE}
-						/>
+						<div className="flex items-center gap-2">
+							<ParamSlider
+								label={t("properties.speed")}
+								scale={SPEED_SLIDER}
+								step={SPEED_STEP}
+								value={rate}
+								detent={DEFAULT_RETIME_RATE}
+								format={(next) => `${formatNumberForDisplay({ value: snapRate({ value: next }), maxFractionDigits: SPEED_FRACTION_DIGITS })}x`}
+								onSliding={setSliding}
+								onSlide={slideTo}
+								onCommit={() => {
+									const nextRate = slid.current;
+									slid.current = null;
+									if (nextRate !== null) commitRetime({ rate: nextRate, maintainPitch });
+								}}
+								onReset={() => commitRetime({ rate: DEFAULT_RETIME_RATE, maintainPitch })}
+							/>
+							<div className="w-24 shrink-0">
+								<NumberField
+									icon={<HugeiconsIcon icon={DashboardSpeed02Icon} />}
+									aria-label={t("properties.speed")}
+									value={sliding !== null ? rateToDisplay({ rate: snapRate({ value: sliding }) }) : speedDraft.displayValue}
+									suffix="x"
+									scrubRanges={[
+										{ from: 0.01, to: 1, pixelsPerUnit: 160 },
+										{ from: 1, to: 5, pixelsPerUnit: 48 },
+									]}
+									scrubClamp={{ min: MIN_RETIME_RATE, max: MAX_RETIME_RATE }}
+									onFocus={speedDraft.onFocus}
+									onChange={speedDraft.onChange}
+									onBlur={speedDraft.onBlur}
+									onKeyDown={speedDraft.onKeyDown}
+									onScrub={speedDraft.scrubTo}
+									onScrubEnd={speedDraft.commitScrub}
+									onScrubCancel={speedDraft.cancelScrub}
+									beginScrubGesture={editor.timeline.beginPreviewGesture}
+									onReset={() =>
+										commitRetime({ rate: DEFAULT_RETIME_RATE, maintainPitch })
+									}
+									isDefault={rate === DEFAULT_RETIME_RATE}
+								/>
+							</div>
+						</div>
 					</SectionField>
 					<div className="flex items-center justify-between">
 						<label htmlFor={pitchId} className="text-sm">{t("properties.changePitch")}</label>

@@ -1,6 +1,7 @@
 import type { StaticMessageKey } from "@/i18n/translate";
 import { converter, formatHex, formatHex8, parse } from "culori";
 import { clamp, snapToStep } from "@/utils/math";
+import type { SliderCurve } from "./slider-scale";
 
 export type ParamValue = number | string | boolean;
 export type ParamValues = Record<string, ParamValue>;
@@ -205,11 +206,11 @@ export interface NumberParamDefinition<TKey extends string = string>
 	scrubPerPixel?: number;
 	/**
 	 * A slider beside the field. `min`/`max` are the slider's comfortable range (typing still allows the
-	 * setting's whole range); `curve: "quadratic"` gives the low end most of the travel; `detent` is a
+	 * setting's whole range); `curve: "quadratic"` gives the low end most of the travel, `"log"` each doubling the same travel; `detent` is a
 	 * value the thumb settles on near it (marked on the track); `halfOfClip` limits it to half the
 	 * clip's length (fades).
 	 */
-	slider?: { min?: number; max?: number; detent?: number; halfOfClip?: boolean; curve?: "linear" | "quadratic" };
+	slider?: { min?: number; max?: number; detent?: number; halfOfClip?: boolean; curve?: SliderCurve };
 }
 
 export interface BooleanParamDefinition<TKey extends string = string>
