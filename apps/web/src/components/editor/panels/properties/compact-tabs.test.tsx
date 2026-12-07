@@ -43,6 +43,13 @@ describe("grouped settings", () => {
 		});
 		expect(squeezed).toEqual([]);
 	});
+
+	test("every text setting with a fixed range can be dragged on a slider; only the outline's exact pixel widths and the shake pattern are typed", () => {
+		const typedOnly = getBuiltInElementParams({ type: "text" })
+			.filter((param) => param.type === "number" && param.max !== undefined && param.slider === undefined)
+			.map((param) => param.key);
+		expect(typedOnly.sort()).toEqual(["shake.seed", "stroke.inner.widthPx", "stroke.outer.widthPx"]);
+	});
 });
 
 const dom = new Window();
