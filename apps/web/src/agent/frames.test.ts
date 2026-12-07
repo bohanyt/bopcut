@@ -306,6 +306,21 @@ test("CLI frame capture finishes while its progress response is delayed", async 
 	}
 });
 
+test("a frame whose clip this browser cannot decode says so; allowMissing takes the picture without it", async () => {
+	const { render, results } = setup({ pauseAt: "", times: [0] });
+	const reason = "H.264 cannot be decoded in this browser. Open the editor in Chrome, Edge or Safari, or convert the file to VP9 WebM.";
+	// As the renderer does: decoding strictly, the clip fails the snapshot; otherwise it is left out of the picture.
+	render.mockImplementation(async (options) => options?.strictVideoDecoding
+		? { success: false, error: reason }
+		: { success: true, blob: new Blob(["image"]), filename: "frame.png" });
+	await pollFrames(ready, Response.json({ rev: "undecodable", times: [0, 1] }));
+	expect(render.mock.calls.map(([options]) => options?.strictVideoDecoding)).toEqual([true, true]);
+	expect(results).toEqual([{ rev: "undecodable", projectId: "p", files: [], errors: [{ time: 0, error: reason }, { time: 1, error: reason }] }]);
+	await pollFrames(ready, Response.json({ rev: "anyway", times: [0], allowMissing: true }));
+	expect(render.mock.calls.at(-1)?.[0]?.strictVideoDecoding).toBe(false);
+	expect(results.at(-1)).toEqual({ rev: "anyway", projectId: "p", files: ["frame-1.jpg"] });
+});
+
 test("frames wait for the fonts their text uses, but not for a font server that does not answer", async () => {
 	const { editor, scenes, render, results } = setup({ pauseAt: "", times: [0] });
 	const title = { id: "title", name: "Title", type: "text", params: { content: "Hi", fontFamily: "Lobster" }, startTime: T(0), duration: T(2), trimStart: T(0), trimEnd: T(0) };
