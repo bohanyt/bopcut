@@ -98,6 +98,28 @@ test("the position fields say which axis they set", async () => {
 	expect(labels).toEqual(expect.arrayContaining(["Position X", "Position Y", "Width", "Height", "Feather", "Stroke width"]));
 });
 
+test("a mask's scale, rotation and feather, and a text mask's size and spacing, have a slider beside their number", async () => {
+	const sliders = () => [...dom.document.querySelectorAll("[role=slider]")];
+	await show("rectangle");
+	expect(sliders().map((slider) => slider.getAttribute("aria-label"))).toEqual(expect.arrayContaining(["Rotation", "Feather"]));
+	for (const slider of sliders()) expect(slider.closest(".flex.items-center.gap-2")?.querySelector("input")).not.toBeNull();
+	await act(async () => { root.unmount(); });
+	await show("text");
+	expect(sliders().map((slider) => slider.getAttribute("aria-label"))).toEqual(expect.arrayContaining(["Font Size", "Letter Spacing", "Line Height", "Scale", "Rotation", "Feather"]));
+});
+
+test("End on a mask's rotation slider saves the turn as one Undo step", async () => {
+	await show("rectangle");
+	const rotation = [...dom.document.querySelectorAll("[role=slider]")].find((slider) => slider.getAttribute("aria-label") === "Rotation");
+	if (!rotation) throw new Error("no Rotation slider");
+	await fire(rotation, new dom.KeyboardEvent("keydown", { key: "End", bubbles: true }));
+	const rotationOf = () => (masks()[0].params as { rotation: number }).rotation;
+	expect(rotationOf()).toBe(360);
+	await act(async () => { editor.command.undo(); });
+	expect(rotationOf()).toBe(0);
+	expect(editor.command.canUndo()).toBe(false);
+});
+
 test("Escape in a text mask's content drops what was typed, without an Undo step", async () => {
 	await show("text");
 	const before = content();

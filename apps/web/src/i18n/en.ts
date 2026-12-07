@@ -790,7 +790,6 @@ export const en = {
 	"properties.removeStroke": "Remove stroke",
 	"properties.selected": "{count} elements selected.",
 	"properties.volumeAll": "Volume of {count} clips, each from its own level (drag dB)",
-	"properties.spacing": "Spacing",
 	"properties.speed": "Speed",
 	"properties.speedOverlap": "This speed would overlap the next clip. Enable Ripple or make room on the track.",
 	"properties.textOffCanvas": "Part of this text is outside the canvas. Make it smaller, move it, or add line breaks.",

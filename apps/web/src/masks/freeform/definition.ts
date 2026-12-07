@@ -67,6 +67,7 @@ const FREEFORM_PATH_MASK_PARAMS: ParamDefinition<keyof FreeformPathMaskParams & 
 		min: 0,
 		max: 360,
 		step: 1,
+		slider: {},
 	},
 	{
 		key: "scale",
@@ -76,6 +77,7 @@ const FREEFORM_PATH_MASK_PARAMS: ParamDefinition<keyof FreeformPathMaskParams & 
 		min: 1,
 		max: 500,
 		...PERCENTAGE_DISPLAY,
+		slider: { min: 10, max: 400, detent: 100, curve: "quadratic" },
 	},
 ];
 
