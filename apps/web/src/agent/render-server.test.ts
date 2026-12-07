@@ -301,6 +301,62 @@ test("pending legacy frame requests retain both files during a CLI render", asyn
 	}
 });
 
+test.each(["finished", "unfinished"] as const)("frames wait for an edit in the project's tab: %s in time", async (edit) => {
+	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-edit-"));
+	const controller = new AbortController();
+	let reader: ReadableStreamDefaultReader<string> | undefined;
+	// The tab cannot take the frames: a field is being typed in there.
+	const editing = () => new Request(url, { headers: {
+		"x-bopencut-project": "project", "x-bopencut-render-tab": "visible", "x-bopencut-ready": "0", "x-bopencut-editing": "1",
+	} });
+	try {
+		renderPresence(visible());
+		const response = await startRender(new Request(url, {
+			method: "POST", signal: controller.signal,
+			body: JSON.stringify({ command: "frames", request: { times: [0] }, timeoutMs: 10_000 }),
+		}), workspace, async () => "project", { grace: 30, seen: 30, editWait: edit === "finished" ? 5000 : 60, profileRoot: workspace });
+		reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+		const next = async () => JSON.parse((await reader!.read()).value!);
+		expect(await next()).toEqual({ stage: "waiting for a tab" });
+		// Another project's tab does not hold these frames up.
+		await renderRequest(new Request(url, { headers: { "x-bopencut-project": "other", "x-bopencut-render-tab": "other", "x-bopencut-ready": "0", "x-bopencut-editing": "1" } }), "frames", workspace);
+		expect(await (await renderRequest(editing(), "frames", workspace)).json()).toBeNull();
+		expect(await next()).toEqual({ stage: "waiting for an edit in the editor to finish" });
+		// Said again (the tab reads on every wake-up): the wait does not start over.
+		await renderRequest(editing(), "frames", workspace);
+		let claim: Response;
+		if (edit === "finished") {
+			// Past the usual wait for a tab: the frames are still the tab's to take when the edit ends.
+			await new Promise((resolve) => setTimeout(resolve, 90));
+			claim = await renderRequest(visible(), "frames", workspace);
+		} else {
+			const key = new URL((await next()).launch).pathname.split("/").at(-1);
+			// The tab is too late: the hidden browser draws the saved project.
+			expect(await (await renderRequest(visible(), "frames", workspace)).json()).toBeNull();
+			claim = await renderWorker(new Request(`${url}?key=${key}`), workspace);
+			expect(await next()).toEqual({ stage: "loading project" });
+		}
+		const { rev } = await claim.json();
+		await renderWorker(new Request(`${url}?action=frames-result`, {
+			method: "POST", headers: { [tokenHeader]: claim.headers.get(tokenHeader)! },
+			body: JSON.stringify({ rev, projectId: "project", files: [] }),
+		}), workspace);
+		const { result } = await next();
+		expect(result.rev).toBe(rev);
+		if (edit === "finished") {
+			expect(result.editInProgress).toBeUndefined();
+			expect(result.warning).toBeUndefined();
+		} else {
+			expect(result.editInProgress).toBe(true);
+			expect(result.warning).toContain("unfinished edit");
+		}
+	} finally {
+		await reader?.cancel();
+		controller.abort();
+		await rm(workspace, { recursive: true, force: true });
+	}
+}, 3000);
+
 test.each(["unready", "disconnected", "expired"] as const)("the hidden worker takes over from a %s visible tab", async (state) => {
 	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-handoff-"));
 	const controller = new AbortController();

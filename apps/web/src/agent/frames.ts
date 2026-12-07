@@ -7,7 +7,7 @@ import { fitSurfaceSize } from "@/services/renderer/scale";
 import { getRootScene } from "./scene-graph";
 import { isForOtherProject, parseStateRef, resolveState, type TimelineState } from "./history";
 import { markAnswered, wasAnswered } from "./answered";
-import { readRenderRequest, renderTransport, type RenderFetch, type RenderTransport } from "./render-transport";
+import { readRenderRequest, renderTransport, reportEditInProgress, type RenderFetch, type RenderTransport } from "./render-transport";
 import { MAX_FRAMES } from "./render-input";
 import { noteId } from "./notes";
 import type { BookmarkBox } from "@/timeline/bookmarks/area";
@@ -59,12 +59,47 @@ async function postCancellation(cancellation: PendingCancellation) {
 	}
 }
 
+/** The wait for the edit in progress to end (a frame request is read again when it does), and its editor. */
+let editWait: { editor: EditorCore; stop: () => void } | null = null;
+/** Longer than the server waits for the edit (render-server.ts): after that the request is answered anyway. */
+const EDIT_WATCH_MS = 15_000;
+
+/**
+ * A frame request came while an edit is unfinished in this tab (a field being typed in, a drag): a
+ * frame taken now would show a half-made change that no snapshot has. The server hears that the tab
+ * is held up, and the request is read again the moment the edit has ended and its change is saved
+ * (an unsaved change keeps the tab from taking a request). No polling: the timeline and the save tell.
+ */
+function waitForEdit({ readiness, projectId }: { readiness: Parameters<typeof pollFrames>[0]; projectId: string }) {
+	void reportEditInProgress(projectId).then((response) => response.body?.cancel(), () => undefined);
+	const editor = EditorCore.getInstance();
+	if (editWait?.editor === editor) return;
+	editWait?.stop();
+	const stop = () => {
+		for (const unsubscribe of unsubscribes) unsubscribe();
+		clearTimeout(expiry);
+		if (editWait?.stop === stop) editWait = null;
+	};
+	const check = () => {
+		if (editor.timeline.isPreviewActive() || !readiness().ready) return;
+		stop();
+		void pollFrames(readiness);
+	};
+	const unsubscribes = [editor.timeline.subscribe(check), editor.save.subscribe(check)];
+	const expiry = setTimeout(stop, EDIT_WATCH_MS);
+	editWait = { editor, stop };
+}
+
 /** Reads and renders a frame request against one project session and a fixed timeline for each pass. */
 export async function pollFrames(readiness: () => { ready: boolean; missingMedia: MediaLoadFailure[] }, source?: Response, transport?: RenderTransport) {
 	const editor = EditorCore.getInstance();
 	const before = editor.project.getActiveOrNull();
 	if (busy || (editor.renderOnly && !source)) return;
-	if (!pendingCancellation && (!before || editor.timeline.isPreviewActive() || isGraphicsInitializing() || !readiness().ready)) return;
+	if (!pendingCancellation && (!before || isGraphicsInitializing() || !readiness().ready)) return;
+	if (!pendingCancellation && before && editor.timeline.isPreviewActive()) {
+		if (!editor.renderOnly) waitForEdit({ readiness, projectId: before.metadata.id });
+		return;
+	}
 	const session = editor.project.getSessionSignal();
 	busy = true;
 	try {
