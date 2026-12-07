@@ -20,7 +20,7 @@ import { noteId } from "./notes";
 import { type AgentEasing, type AgentElement, type AgentKeyframe, type AgentMask, type AgentTrackRef, type LoadedMedia, agentSpeed, buildAgentMasks, checkAgentDuration, checkAgentTrim, secs } from "./elements";
 import { applyElementUpdate } from "@/timeline/update-pipeline";
 import { isRetimableElement } from "@/timeline/element-utils";
-import { getSourceSpanAtClipTime } from "@/retime";
+import { getSourceSpanAtClipTime, getTimelineDurationForSourceSpan } from "@/retime";
 import { buildConstantRetime } from "@/retime/presets";
 import { type BuildContext, applyAgentKeyframes, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
@@ -116,6 +116,9 @@ const wordCutFields = ["start", "duration", "trimStart"] as const;
 const END_ROUNDING = 0.5 / TICKS_PER_SECOND + 1e-9;
 /** A piece split off a clip keeps that clip's end (a split never moves it): to within its splits' rounding, far under a frame. */
 const SPLIT_END = 1e-3;
+/** How far (ticks) a clip's played span may reach past its file: the rounding of its splits and speed. */
+const SOURCE_DRIFT = 1e-3 * TICKS_PER_SECOND;
+const round3 = (value: number) => Math.round(value * 1000) / 1000;
 
 function checkDraftStart({ start, agent_id, name }: { start?: number; agent_id?: string; name: string }): void {
 	if (start != null && !(start >= 0 && Number.isFinite(start))) throw new Error(`start must be 0 or more (${agent_id ?? name})`);
@@ -552,8 +555,17 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					if (timing.trimStart !== undefined) patch.trimStart = secs(timing.trimStart);
 					if (!keepSet && from.sourceDuration !== undefined && (patch.duration !== undefined || patch.trimStart !== undefined)) {
 						// A clip at another speed shows `duration * speed` of its source.
-						const span = getSourceSpanAtClipTime({ clipTime: patch.duration ?? from.duration, retime: "retime" in from ? from.retime : undefined });
-						patch.trimEnd = Math.max(0, Math.round(from.sourceDuration - (patch.trimStart ?? from.trimStart) - span));
+						const retime = "retime" in from ? from.retime : undefined;
+						const trimStart = patch.trimStart ?? from.trimStart;
+						const span = getSourceSpanAtClipTime({ clipTime: patch.duration ?? from.duration, retime });
+						const remaining = from.sourceDuration - trimStart - span;
+						// A clip cannot play past the end of its file (the editor's handles stop there too).
+						// Rounding from splits and speed (up to 1 ms, as preview and export allow) still fits.
+						if ((el.type === "video" || el.type === "audio") && remaining < -SOURCE_DRIFT) {
+							const fits = getTimelineDurationForSourceSpan({ sourceSpan: from.sourceDuration - trimStart, retime });
+							throw new Error(`set: ${round3(seconds(patch.duration ?? from.duration))} s from trimStart ${round3(seconds(trimStart))} s plays ${round3(seconds(-remaining))} s past the end of the media; at most ${Math.floor(seconds(fits) * 1000) / 1000} s fits (${hit.element.agentId ?? hit.element.name})`);
+						}
+						patch.trimEnd = Math.max(0, Math.round(remaining));
 					}
 					// Animation presets written as raw params are checked like an animate op.
 					try {
