@@ -7,7 +7,7 @@ import { parseExportRequest } from "./export";
 import { parseFrameInput } from "./render-input";
 import { MAX_RANGE_PNG, parseRangeInput } from "./range-view";
 import { isReviewRunning } from "./review-activity";
-import { renderTimeoutMessage, waitingForGraphics, waitingForRender } from "./render-timeout";
+import { editInProgressWarning, renderTimeoutMessage, waitingForEdit, waitingForGraphics, waitingForRender } from "./render-timeout";
 import { isRenderAdapterStage, renderGpuWorkaround } from "./render-gpu";
 import { isForeignOrigin } from "./origin";
 import { profileDirectory, recordOutput, recoverRenderJobs, removeRenderJob, renderJobDir, rollbackOutput } from "./render-output";
@@ -19,12 +19,20 @@ const tabHeader = "x-bopencut-render-tab";
 const tokenHeader = "x-bopencut-render-token";
 const presence = new Map<string, number>();
 const presenceMs = 6000;
+/**
+ * How long frames wait for a tab that has an unfinished edit before the hidden browser draws the saved
+ * project instead: long enough to finish typing a caption, short enough for an agent to wait.
+ */
+const EDIT_WAIT_MS = 10_000;
 
 type Job = {
 	kind: Kind; rev: string; projectId: string; token: string; launchKey: string;
 	request: Record<string, unknown>; scratch: string; signal: AbortSignal;
 	owner?: string; offered: boolean; finishing: boolean;
 	framesPromoted: boolean;
+	/** An editor tab said it has an unfinished edit: the frames wait for it a little longer. */
+	editing: boolean;
+	waitForEdit(): void;
 	lease: AbortController;
 	writes: Set<Promise<Response>>;
 	send(event: object): void; finish(result: object, signal: AbortSignal): Promise<void>;
@@ -92,9 +100,13 @@ export async function renderRequest(req: Request, kind: Exclude<Kind, "view">, w
 	const job = active;
 	const projectId = renderPresence(req);
 	const tab = req.headers.get(tabHeader);
+	// The project's tab cannot take the frames yet: someone is typing in a field or dragging there.
+	if (kind === "frames" && job?.kind === kind && tab && projectId === job.projectId && req.headers.get("x-bopencut-editing") === "1") job.waitForEdit();
 	if (job?.kind === kind && tab && projectId === job.projectId && !job.offered && !job.signal.aborted && !job.lease.signal.aborted &&
 		req.headers.get("x-bopencut-ready") === "1" && (!job.owner || job.owner === tab)) {
 		job.owner = tab;
+		// The tab has it now, edit included: nothing to warn about, also if the job moves on later.
+		job.editing = false;
 		job.heartbeat();
 		return json(job.request, { headers: { [tokenHeader]: job.token, "Cache-Control": "no-store" } });
 	}
@@ -102,7 +114,7 @@ export async function renderRequest(req: Request, kind: Exclude<Kind, "view">, w
 	return json(request, { headers: { "Cache-Control": "no-store" } });
 }
 
-type RenderOptions = { grace?: number; seen?: number; claim?: number; watchRegistration?: number; profileRoot?: string };
+type RenderOptions = { grace?: number; seen?: number; editWait?: number; claim?: number; watchRegistration?: number; profileRoot?: string };
 
 /**
  * Starts a CLI render, or puts it in the queue behind the one that runs: the queued render's stream
@@ -182,7 +194,7 @@ export async function startRender(req: Request, workspace: string, resolveProjec
 
 /** Runs a render that holds the slot (`reserved`); the slot passes on when it ends. */
 async function beginRender(req: Request, workspace: string, resolveProject: () => Promise<string>,
-	{ grace = 2500, seen = presenceMs, claim = CLAIM_MS, watchRegistration = 5000, profileRoot }: RenderOptions) {
+	{ grace = 2500, seen = presenceMs, editWait = EDIT_WAIT_MS, claim = CLAIM_MS, watchRegistration = 5000, profileRoot }: RenderOptions) {
 	let running = false;
 	try {
 		const handshake = AbortSignal.any([req.signal, AbortSignal.timeout(10_000)]);
@@ -247,6 +259,14 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 			kind, projectId, rev, request, scratch, writes, signal: controller.signal,
 			token: randomUUID(), launchKey: randomUUID(), offered: false, finishing: false, lease: new AbortController(),
 			framesPromoted: false,
+			editing: false,
+			waitForEdit() {
+				if (closed || job.owner || job.offered || job.editing) return;
+				job.editing = true;
+				clearTimeout(handoff);
+				handoff = setTimeout(() => void offer(), editWait);
+				job.reportStage(waitingForEdit);
+			},
 			send(event) {
 				if (!closed) stream.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
 			},
@@ -269,8 +289,11 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 				job.send({ stage });
 			},
 			async finish(result, signal) {
-				await atomicWrite(path.join(scratch, `${kind}-result.json`), JSON.stringify(result, null, 1), signal);
-				job.send({ result });
+				// The tab never got to it: the hidden browser drew the saved project, without the edit.
+				const answer = job.editing && job.owner === "hidden" && !("error" in result)
+					? { ...result, editInProgress: true, warning: editInProgressWarning } : result;
+				await atomicWrite(path.join(scratch, `${kind}-result.json`), JSON.stringify(answer, null, 1), signal);
+				job.send({ result: answer });
 				close();
 			},
 			awaitWatch() {

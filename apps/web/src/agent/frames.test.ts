@@ -376,6 +376,48 @@ test("agent frame resizing caps the height of a narrow portrait canvas", async (
 	expect(results).toEqual([{ rev: "frame-test", projectId: "p", files: ["frame-1.jpg"] }]);
 });
 
+test("a frame request during an unfinished edit waits for it: the server is told, and the frames are taken when the edit ends", async () => {
+	const { editor, render, results } = setup({ times: [0], pauseAt: "never" });
+	const inner = globalThis.fetch;
+	// What each read of the frame request says about an edit in progress.
+	const reads: (string | null)[] = [];
+	Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: async (input: string, init?: RequestInit) => {
+		if (input === "/api/agent/frames-request") reads.push(new Headers(init?.headers).get("x-bopencut-editing"));
+		return inner(input, init);
+	} });
+	// A field being typed in, or a drag: the timeline shows a change that is not made yet.
+	editor.timeline.previewElements({ updates: [{ trackId: "track-a", elementId: "clip-a", updates: { duration: T(0.5) } }] });
+	expect(editor.timeline.isPreviewActive()).toBe(true);
+	// The edit's change is unsaved for a moment after it ends: the tab takes no request until it is saved.
+	let saved = true;
+	const readiness = () => ({ ready: saved, missingMedia: [] });
+	await pollFrames(readiness);
+	await pollFrames(readiness);
+	await Bun.sleep(10);
+	expect(reads).toEqual(["1", "1"]);
+	expect(render).not.toHaveBeenCalled();
+	expect(results).toEqual([]);
+
+	saved = false;
+	editor.timeline.commitPreview();
+	await Bun.sleep(20);
+	expect(reads).toHaveLength(2);
+	saved = true;
+	// The save says that a write ended.
+	editor.save.discardProject("another-project");
+	for (let i = 0; i < 50 && results.length === 0; i++) await Bun.sleep(10);
+	expect(reads.at(-1)).toBeNull();
+	expect(render).toHaveBeenCalledTimes(1);
+	expect(results).toEqual([{ rev: "frame-test", projectId: "p", files: ["frame-1.jpg"] }]);
+
+	// The wait is over: a later change of the timeline reads nothing.
+	const before = reads.length;
+	editor.timeline.previewElements({ updates: [{ trackId: "track-a", elementId: "clip-a", updates: { duration: T(0.25) } }] });
+	editor.timeline.discardPreview();
+	await Bun.sleep(20);
+	expect(reads).toHaveLength(before);
+});
+
 test("a frames request remains unanswered through graphics startup and recovery", async () => {
 	const { render, results, entered, release } = setup({ pauseAt: "/api/agent/frames-request", times: [0] });
 	let state = "starting";

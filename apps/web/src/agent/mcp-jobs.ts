@@ -152,7 +152,8 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 	}
 	const errors = Array.isArray(result.errors) ? result.errors.length : 0;
 	value.message = `Rendered ${files.length} frame${files.length === 1 ? "" : "s"}${errors ? `; ${errors} could not be rendered (see result.errors)` : ""}. ` +
-		(pictures.length < files.length ? `The first ${pictures.length} are attached as pictures.` : "They are attached as pictures.");
+		(pictures.length < files.length ? `The first ${pictures.length} are attached as pictures.` : "They are attached as pictures.") +
+		(typeof result.warning === "string" ? ` ${result.warning}` : "");
 	return { value, pictures };
 }
 
