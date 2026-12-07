@@ -160,8 +160,10 @@ function NumberField({
 		if (ghostRef.current.textContent !== ghostValue) {
 			ghostRef.current.textContent = ghostValue;
 		}
+		// The input's own window: the field may render in a document other than the global one.
+		const view = inputRef.current.ownerDocument.defaultView;
 		const paddingLeft =
-			parseFloat(getComputedStyle(inputRef.current).paddingLeft) || 0;
+			parseFloat(view?.getComputedStyle(inputRef.current).paddingLeft ?? "") || 0;
 		setSuffixLeft(paddingLeft + ghostRef.current.offsetWidth);
 	}, [ghostValue, suffix]);
 

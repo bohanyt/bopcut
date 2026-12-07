@@ -7,7 +7,9 @@ import type { StaticMessageKey } from "@/i18n/translate";
 import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
 import { useKeyframedParamProperty } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
 import { PropertyParamField } from "@/components/editor/panels/properties/components/property-param-field";
-import type { ParamValue, ParamValues } from "@/params";
+import type { ParamDefinition, ParamValue, ParamValues } from "@/params";
+import type { ReactNode } from "react";
+import { ScaleFields } from "./scale-fields";
 import {
 	getElementParams,
 	readElementParamValue,
@@ -17,8 +19,11 @@ import {
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 
-/** One setting, or two side by side (X and Y). */
-export type ParamRow = string | readonly [string, string];
+/** One setting, two side by side (X and Y), or a scale's X and Y as one size (`ScaleFields`). */
+export type ParamRow = string | readonly [string, string] | { readonly scale: readonly [string, string] };
+
+/** The settings a row shows. */
+export const rowKeys = (row: ParamRow): string[] => (typeof row === "string" ? [row] : "scale" in row ? [...row.scale] : [...row]);
 
 /**
  * Settings shown together. A titled group is a section that can fold, folded by default while its
@@ -45,7 +50,7 @@ export function ElementParamsTab({
 	sectionKey: string;
 }) {
 	const { t } = useI18n();
-	const keys = groups ? groups.flatMap((group) => group.rows.flatMap((row) => (typeof row === "string" ? [row] : [...row]))) : paramKeys;
+	const keys = groups ? groups.flatMap((group) => group.rows.flatMap(rowKeys)) : paramKeys;
 	const params = getElementParams({ element }).filter(
 		(param) => !keys || keys.includes(param.key),
 	);
@@ -63,11 +68,25 @@ export function ElementParamsTab({
 		/>
 	);
 	const rows = (list: readonly ParamRow[]) => list.flatMap((row) => {
-		const present = (typeof row === "string" ? [row] : [...row]).flatMap((key) => {
+		const present = rowKeys(row).flatMap((key) => {
 			const param = shown.get(key);
 			return param ? [param] : [];
 		});
 		if (present.length === 0) return [];
+		if (typeof row !== "string" && "scale" in row && present.length === 2) {
+			const [x, y] = present;
+			return [
+				<ScaleFields
+					key={`${element.id}:scale`}
+					element={element}
+					trackId={trackId}
+					xParam={x}
+					yParam={y}
+					baseX={Number(baseValues[x.key] ?? x.default)}
+					baseY={Number(baseValues[y.key] ?? y.default)}
+				/>,
+			];
+		}
 		if (present.length === 1) return [field(present[0])];
 		return [<div key={present.map((param) => param.key).join("+")} className="grid grid-cols-2 gap-2">{present.map(field)}</div>];
 	});
@@ -113,11 +132,18 @@ export function ElementParamField({
 	trackId,
 	param,
 	baseValue,
+	shown,
+	suffix,
+	afterLabel,
 }: {
 	element: TimelineElement;
 	trackId: string;
 	param: ElementParamDefinition;
 	baseValue: ParamValue;
+	/** How the field shows the setting (in percent, with a slider), when not as stored. */
+	shown?: ParamDefinition;
+	suffix?: string;
+	afterLabel?: ReactNode;
 }) {
 	const { localTime, isPlayheadWithinElementRange, getLocalTime } = useElementPlayhead({
 		startTime: element.startTime,
@@ -147,9 +173,11 @@ export function ElementParamField({
 
 	return (
 		<PropertyParamField
-			param={param}
+			param={shown ?? param}
 			value={resolvedValue}
 			clipSeconds={element.duration / TICKS_PER_SECOND}
+			suffix={suffix}
+			afterLabel={afterLabel}
 			onPreview={animatedParam.onPreview}
 			onCommit={animatedParam.onCommit}
 			keyframe={

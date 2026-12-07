@@ -109,11 +109,11 @@ describe("a video clip's settings", () => {
 		await show(["transform.positionX", "transform.rotate", "opacity", "shake.intensity"]);
 		const sliders = [...dom.document.querySelectorAll("[role=slider]")];
 		expect(sliders).toHaveLength(3);
-		// Rotate works in degrees with a mark at 0; shake is curved, so its position is not its value.
+		// Rotate works in degrees with a mark at 0, opacity in percent; shake is curved, so its position is not its value.
 		// In the settings' own order: rotate, shake, then opacity.
 		const [rotate, shake, opacity] = sliders;
 		expect([rotate.getAttribute("aria-valuemin"), rotate.getAttribute("aria-valuemax"), rotate.getAttribute("aria-valuenow")]).toEqual(["-180", "180", "0"]);
-		expect([opacity.getAttribute("aria-valuemin"), opacity.getAttribute("aria-valuemax")]).toEqual(["0", "1"]);
+		expect([opacity.getAttribute("aria-valuemin"), opacity.getAttribute("aria-valuemax")]).toEqual(["0", "100"]);
 		expect(shake.getAttribute("aria-valuemax")).toBe(String(SLIDER_POSITIONS));
 		expect(shake.getAttribute("aria-valuetext")).toBe("0");
 		// Each slider shares a row with its number field.

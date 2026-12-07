@@ -218,11 +218,14 @@ export function SectionFields({
 export function SectionField({
 	label,
 	beforeLabel,
+	afterLabel,
 	children,
 	className,
 }: {
 	label: string;
 	beforeLabel?: React.ReactNode;
+	/** A small control at the right end of the label's line (a switch that changes the field). */
+	afterLabel?: React.ReactNode;
 	children: React.ReactNode;
 	className?: string;
 }) {
@@ -231,6 +234,7 @@ export function SectionField({
 			<div className="flex min-h-4 items-center gap-1.5">
 				{beforeLabel}
 				<Label>{label}</Label>
+				{afterLabel && <div className="ml-auto flex items-center gap-1.5">{afterLabel}</div>}
 			</div>
 			{children}
 		</div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useI18n } from "@/i18n/provider";
 import {
 	clampToNumberRange,
@@ -41,6 +41,8 @@ export function PropertyParamField({
 	onPreview,
 	onCommit,
 	keyframe,
+	afterLabel,
+	suffix,
 }: {
 	param: ParamDefinition;
 	value: ParamValue;
@@ -53,12 +55,17 @@ export function PropertyParamField({
 	};
 	/** The clip's length in seconds, for sliders limited to half of it. */
 	clipSeconds?: number;
+	/** A control at the right end of the label's line. */
+	afterLabel?: ReactNode;
+	/** The unit after a number (a percent setting shows "%" by itself). */
+	suffix?: string;
 }) {
 	const { locale, t } = useI18n();
 	const label = t(param.labelKey);
 	return (
 		<SectionField
 			label={label}
+			afterLabel={afterLabel}
 			beforeLabel={
 				keyframe && param.keyframable !== false ? (
 					<KeyframeToggle
@@ -74,6 +81,7 @@ export function PropertyParamField({
 				param={param}
 				value={value}
 				clipSeconds={clipSeconds}
+				suffix={suffix}
 				onPreview={onPreview}
 				onCommit={onCommit}
 			/>
@@ -81,16 +89,43 @@ export function PropertyParamField({
 	);
 }
 
+/**
+ * The setting as its field shows it: a percent setting (`unit`) in percent of its maximum, 0 to 100,
+ * with its slider. What is stored keeps its own range.
+ */
+export function shownNumberParam(param: NumberParamDefinition): NumberParamDefinition {
+	if (param.unit !== "percent" || param.max === undefined || param.max <= 0) return param;
+	const factor = 100 / param.max;
+	const scaled = (value: number | undefined) => (value === undefined ? undefined : value * factor);
+	return {
+		...param,
+		unit: undefined,
+		displayMultiplier: factor,
+		min: param.min * factor,
+		max: 100,
+		step: param.step * factor,
+		minMagnitude: scaled(param.minMagnitude),
+		slider: param.slider && {
+			...param.slider,
+			min: scaled(param.slider.min),
+			max: scaled(param.slider.max),
+			detent: scaled(param.slider.detent),
+		},
+	};
+}
+
 function ParamInput({
 	param,
 	value,
 	clipSeconds,
+	suffix,
 	onPreview,
 	onCommit,
 }: {
 	param: ParamDefinition;
 	value: ParamValue;
 	clipSeconds?: number;
+	suffix?: string;
 	onPreview: (value: ParamValue) => void;
 	onCommit: () => void;
 }) {
@@ -101,10 +136,11 @@ function ParamInput({
 	if (param.type === "number") {
 		return (
 			<NumberParamField
-				param={param}
+				param={shownNumberParam(param)}
 				label={label}
 				value={typeof value === "number" ? value : Number(value)}
 				clipSeconds={clipSeconds}
+				suffix={suffix ?? (param.unit === "percent" ? "%" : undefined)}
 				onPreview={onPreview}
 				onCommit={onCommit}
 			/>
@@ -249,6 +285,7 @@ function NumberParamField({
 	label,
 	value,
 	clipSeconds,
+	suffix,
 	onPreview,
 	onCommit,
 }: {
@@ -257,6 +294,7 @@ function NumberParamField({
 	label: string;
 	value: number;
 	clipSeconds?: number;
+	suffix?: string;
 	onPreview: (value: number) => void;
 	onCommit: () => void;
 }) {
@@ -303,6 +341,7 @@ function NumberParamField({
 	const field = (
 		<NumberField
 			icon={param.shortLabel}
+			suffix={suffix}
 			aria-label={label}
 			value={sliding !== null ? formatNumberForDisplay({ value: sliding, maxFractionDigits }) : draft.displayValue}
 			dragSensitivity={param.scrubPerPixel ?? scrubPerPixel({ min, max, step })}

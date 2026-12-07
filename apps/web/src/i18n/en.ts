@@ -799,6 +799,7 @@ export const en = {
 	"properties.toggleEffect": "Toggle {name}",
 	"properties.toggleKeyframe": "Toggle {property} keyframe",
 	"properties.transform": "Transform",
+	"properties.uniformScale": "Uniform scale",
 	"properties.typewriter": "Typewriter",
 
 	"shapes.arrow": "Arrow",
