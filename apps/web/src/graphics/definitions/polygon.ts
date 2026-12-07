@@ -53,6 +53,7 @@ const POLYGON_PARAMS: ParamDefinition<keyof PolygonParams & string>[] = [
 		max: 12,
 		step: 1,
 		shortLabel: "S",
+		slider: {},
 	},
 	{
 		key: "cornerRadius",
