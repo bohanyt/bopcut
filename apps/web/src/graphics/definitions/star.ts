@@ -48,6 +48,7 @@ const STAR_PARAMS: ParamDefinition<keyof StarParams & string>[] = [
 		max: 12,
 		step: 1,
 		shortLabel: "P",
+		slider: {},
 	},
 	{
 		key: "depth",

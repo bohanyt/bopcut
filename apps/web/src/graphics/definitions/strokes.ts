@@ -249,6 +249,7 @@ export const arrowGraphicDefinition: GraphicDefinition = {
 			min: 1,
 			max: 48,
 			step: 1,
+			slider: {},
 		},
 		{
 			key: "headStyle",
