@@ -695,7 +695,7 @@ Graphic elements can use `graphic:{definitionId:"line"|"arrow"|"path"|"rectangle
 Add icons with `icon:{name:"lucide:server",color:"#ffffff"}` on a `graphic` track; icon data is fetched during import and its color can be changed in the editor.
 Add text with `text:"Text"` on a `text` track; text attributes can be set through `params`.
 
-### Native styled captions
+## Native styled captions
 
 Use one text element per phrase on a normal `text` overlay track. A caption is a text element with a `caption` timing payload; text, transforms, effects, selection, copy/paste, and undo keep their normal behavior. The canonical editable text is `params.content`; snapshots also expose `caption:{text,words,approximate}`. No image assets are needed. Subtitle imports also create caption payloads with estimated word timings.
 
@@ -751,7 +751,7 @@ For a bundle, put the same `element` objects in `overlay:[{name:"Captions",type:
 
 Preview quality can be selected in the toolbar: Full, ½ (default), or ¼. The choice is stored in the browser and does not reduce export or agent frame quality.
 
-### Quote cards (native, editable)
+## Quote cards (native, editable)
 
 A quote card is a rounded box with a frame, a small source label, and two or three bold lines in different colors. Build it from native text so the person can edit it. Never draw it as a PNG.
 
