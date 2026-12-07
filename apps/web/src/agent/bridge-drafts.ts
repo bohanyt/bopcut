@@ -112,6 +112,21 @@ export async function pollDraft() {
 	}
 }
 
+const claimTab = globalThis.crypto.randomUUID();
+
+/** Whether this tab may apply the draft: no other editor took it. A server that does not answer leaves it to the tab. */
+async function claimOnServer(rev: string): Promise<boolean> {
+	try {
+		const response = await fetch("/api/agent/draft-claim", {
+			method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rev, tab: claimTab }), signal: AbortSignal.timeout(REQUEST_WAIT_MS),
+		});
+		const answer: unknown = response.ok ? await response.json() : null;
+		return !(answer && typeof answer === "object" && "claimed" in answer && answer.claimed === false);
+	} catch {
+		return true;
+	}
+}
+
 /** Reads draft.json and claims its draft for the open session, or null when there is none to apply there. */
 async function claimDraft(projectId: string): Promise<{ draft: Draft; session: DraftSession; rootSceneId: string | null } | null> {
 	// The session is taken before the fetch: a project opened while draft.json is read is not the
@@ -128,6 +143,8 @@ async function claimDraft(projectId: string): Promise<{ draft: Draft; session: D
 	if (!session || draftSessionError({ draft, queued: session, now: currentSession() })) return null;
 	// A root switch can also make the editor unready. Refuse this draft before a later poll can retarget it.
 	if (rootSceneId === (agentRootScene()?.id ?? null) && !agentReadiness().ready) return null;
+	// The person's tab and a hidden editor are separate browsers: the server hands the draft to one of them.
+	if (!(await claimOnServer(draft.rev))) return null;
 	const key = `agent-draft-${projectId}`;
 	// Another poll that ran meanwhile applied a draft, or this tab applied this one (in any project): this one was read before that.
 	if (applyingIn.has(session.session) || flushing || isClaimed(draft.rev) || wasAnswered(key, draft.rev)) return null;

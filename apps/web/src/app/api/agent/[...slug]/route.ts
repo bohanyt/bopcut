@@ -30,6 +30,7 @@ import { mcpPresence, projectActivity } from "@/agent/mcp-presence";
 import { handleBriefGet, handleBriefPost } from "@/brief/brief-route";
 import { handleFrameUpload, handleFramesResult } from "@/agent/frames-server";
 import { servedFile } from "@/retrieval/tool-scratch";
+import { claimDraftRev } from "@/agent/draft-claims";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
@@ -130,6 +131,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (refused) return refused;
 	const { slug } = await params;
 	if (foreignOrigin(req)) return Response.json({ error: "Requests must come from the editor itself" }, { status: 403 });
+	// One editor applies each draft: the person's tab and a hidden editor are separate browsers.
+	if (slug[0] === "draft-claim" && slug.length === 1) {
+		const body: unknown = await req.json().catch(() => null);
+		const { rev, tab } = (body && typeof body === "object" ? body : {}) as { rev?: unknown; tab?: unknown };
+		if (typeof rev !== "string" || !rev || rev.length > 200 || typeof tab !== "string" || !/^[\w-]{1,64}$/.test(tab)) {
+			return Response.json({ error: "Pass rev and tab" }, { status: 400 });
+		}
+		return Response.json({ claimed: claimDraftRev({ rev, tab }) }, { headers: { "Cache-Control": "no-store" } });
+	}
 	if (slug[0] === "cli" && slug[1] === "render" && slug.length === 2) {
 		return new URL(req.url).searchParams.has("action") ? renderWorker(req, WORKSPACE) : handleCli(req, "render", WORKSPACE);
 	}
