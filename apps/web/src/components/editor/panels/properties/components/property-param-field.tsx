@@ -263,7 +263,8 @@ function NumberParamField({
 	const { timeline } = useEditor();
 	const { min, step, displayMultiplier = 1 } = param;
 	const slider = param.slider;
-	// The value under a dragged slider thumb: the number beside it follows the drag.
+	// The value under a dragged slider thumb or the number's own drag handle: the number and the
+	// slider follow the drag (the panel itself shows the saved value until release).
 	const [sliding, setSliding] = useState<number | null>(null);
 	// A fade is at most half the clip, whether it is typed, dragged or slid.
 	const max = slider?.halfOfClip && clipSeconds
@@ -310,8 +311,15 @@ function NumberParamField({
 			onChange={draft.onChange}
 			onBlur={draft.onBlur}
 			onKeyDown={draft.onKeyDown}
-			onScrub={previewFromDisplay}
-			onScrubEnd={onCommit}
+			onScrub={(next) => {
+				setSliding(toFieldValue(next));
+				previewFromDisplay(next);
+			}}
+			onScrubEnd={() => {
+				setSliding(null);
+				onCommit();
+			}}
+			onScrubCancel={() => setSliding(null)}
 			beginScrubGesture={timeline.beginPreviewGesture}
 			onReset={handleReset}
 		/>
@@ -325,7 +333,7 @@ function NumberParamField({
 				label={label}
 				scale={{ min: Math.max(min, slider.min ?? min), max: sliderMax, curve: slider.curve ?? "linear" }}
 				step={step}
-				value={displayValue}
+				value={sliding ?? displayValue}
 				detent={slider.detent}
 				format={(next) => formatNumberForDisplay({ value: next, maxFractionDigits })}
 				onSliding={setSliding}

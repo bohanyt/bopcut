@@ -132,7 +132,7 @@ export const TransitionSpans = memo(function TransitionSpans({
 								aria-valuenow={Math.round(seconds * 100) / 100}
 								aria-valuetext={t("transitionMenu.seconds", { seconds: Math.round(seconds * 100) / 100 })}
 								className={cn(
-									"pointer-events-auto absolute inset-y-0 w-1.5 cursor-ew-resize bg-white/85 outline-none focus-visible:bg-primary pointer-coarse:w-3",
+									"pointer-events-auto absolute inset-y-0 w-1.5 cursor-ew-resize touch-none bg-white/85 outline-none focus-visible:bg-primary pointer-coarse:w-3",
 									side === "left" ? "left-0 rounded-l-sm" : "right-0 rounded-r-sm",
 								)}
 								onPointerDown={(event) => startDrag(event, span, side)}

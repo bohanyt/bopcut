@@ -31,9 +31,10 @@ function fixture() {
 			doc.pointerLockElement = target;
 			doc.dispatchEvent(new Event("pointerlockchange"));
 		},
-		start: () => startPointerScrub({
+		start: ({ touchX }: { touchX?: number } = {}) => startPointerScrub({
 			target: target as unknown as HTMLElement,
 			pointerId: 1,
+			touchX,
 			onMove: (delta) => moves.push(delta),
 			onCommit: () => { commits++; },
 			onCancel: () => { cancels++; },
@@ -123,3 +124,24 @@ for (const request of ["promise", "legacy"] as const) {
 		expect(f.commits()).toBe(1);
 	});
 }
+
+test("a finger scrub follows the pointer itself and locks no cursor", () => {
+	const f = fixture();
+	let requests = 0;
+	f.target.requestPointerLock = () => {
+		requests++;
+		return undefined;
+	};
+	f.start({ touchX: 100 });
+	const move = ({ clientX, pointerId = 1 }: { clientX: number; pointerId?: number }) =>
+		f.doc.dispatchEvent(Object.assign(new Event("pointermove"), { clientX, movementX: 0, pointerId }));
+	// Touch moves may report no movement delta: the distance from the press counts, from the first move.
+	move({ clientX: 104 });
+	move({ clientX: 104 });
+	move({ clientX: 300, pointerId: 2 });
+	move({ clientX: 98 });
+	f.event("pointerup");
+	expect(requests).toBe(0);
+	expect(f.moves).toEqual([4, -6]);
+	expect(f.commits()).toBe(1);
+});

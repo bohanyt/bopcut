@@ -192,6 +192,7 @@ function NumberField({
 		cancelScrub.current = startPointerScrub({
 			target: event.currentTarget,
 			pointerId: event.pointerId,
+			touchX: event.pointerType === "touch" || event.pointerType === "pen" ? event.clientX : undefined,
 			beginGesture: beginScrubGesture,
 			onEnd: () => {
 				cancelScrub.current = null;
@@ -268,7 +269,7 @@ function NumberField({
 						type="button"
 						aria-label={t("common.dragToAdjust")}
 						disabled={disabled}
-						className="text-muted-foreground [&_svg]:size-3.5! shrink-0 select-none pl-2.5 text-sm leading-none cursor-ew-resize"
+						className="text-muted-foreground [&_svg]:size-3.5! shrink-0 touch-none select-none pl-2.5 text-sm leading-none cursor-ew-resize"
 						onMouseDown={(event) => event.preventDefault()}
 						onPointerDown={handleIconPointerDown}
 					>

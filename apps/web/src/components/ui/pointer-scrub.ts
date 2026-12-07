@@ -12,9 +12,15 @@ export function startPointerScrub({
 	onCommit,
 	onCancel,
 	beginGesture,
+	touchX,
 }: {
 	target: HTMLElement;
 	pointerId: number;
+	/**
+	 * For a finger or a pen: where it pressed (clientX). The scrub then follows the pointer itself:
+	 * there is no cursor to lock, and movement deltas are not reported for every touch.
+	 */
+	touchX?: number;
 	onMove: (delta: number) => void;
 	onEnd?: () => void;
 	onCommit: () => void;
@@ -27,6 +33,7 @@ export function startPointerScrub({
 	let ownsLock = false;
 	let firstMove = true;
 	let hasValue = false;
+	let lastX = touchX;
 
 	function releaseLock() {
 		doc.removeEventListener("pointerlockchange", handleLockChange);
@@ -81,6 +88,14 @@ export function startPointerScrub({
 
 	function handleMove(event: PointerEvent) {
 		if (event.pointerId !== pointerId) return;
+		if (lastX !== undefined) {
+			const delta = event.clientX - lastX;
+			if (delta === 0) return;
+			lastX = event.clientX;
+			hasValue = true;
+			onMove(delta);
+			return;
+		}
 		// The first move after requesting lock can contain a warp delta.
 		if (firstMove) {
 			firstMove = false;
@@ -97,7 +112,7 @@ export function startPointerScrub({
 	doc.addEventListener("pointercancel", handlePointerCancel);
 	target.addEventListener("lostpointercapture", handlePointerCancel);
 	doc.defaultView?.addEventListener("blur", cancel);
-	if (target.requestPointerLock && !doc.pointerLockElement && !pendingLocks.has(doc)) {
+	if (touchX === undefined && target.requestPointerLock && !doc.pointerLockElement && !pendingLocks.has(doc)) {
 		awaitingLock = true;
 		pendingLocks.add(doc);
 		doc.addEventListener("pointerlockchange", handleLockChange);
