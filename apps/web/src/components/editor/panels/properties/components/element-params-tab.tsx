@@ -9,6 +9,7 @@ import { useKeyframedParamProperty } from "@/components/editor/panels/properties
 import { PropertyParamField } from "@/components/editor/panels/properties/components/property-param-field";
 import type { ParamDefinition, ParamValue, ParamValues } from "@/params";
 import type { ReactNode } from "react";
+import { FrameAlignButtons } from "./frame-align";
 import { ScaleFields } from "./scale-fields";
 import {
 	getElementParams,
@@ -19,11 +20,19 @@ import {
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 
-/** One setting, two side by side (X and Y), or a scale's X and Y as one size (`ScaleFields`). */
-export type ParamRow = string | readonly [string, string] | { readonly scale: readonly [string, string] };
+/**
+ * One setting, two side by side (X and Y), a scale's X and Y as one size (`ScaleFields`), or a position's X
+ * and Y with buttons that line the clip up with the frame (`FrameAlignButtons`).
+ */
+export type ParamRow =
+	| string
+	| readonly [string, string]
+	| { readonly scale: readonly [string, string] }
+	| { readonly position: readonly [string, string] };
 
 /** The settings a row shows. */
-export const rowKeys = (row: ParamRow): string[] => (typeof row === "string" ? [row] : "scale" in row ? [...row.scale] : [...row]);
+export const rowKeys = (row: ParamRow): string[] =>
+	typeof row === "string" ? [row] : "scale" in row ? [...row.scale] : "position" in row ? [...row.position] : [...row];
 
 /**
  * Settings shown together. A titled group is a section that can fold, folded by default while its
@@ -88,7 +97,23 @@ export function ElementParamsTab({
 			];
 		}
 		if (present.length === 1) return [field(present[0])];
-		return [<div key={present.map((param) => param.key).join("+")} className="grid grid-cols-2 gap-2">{present.map(field)}</div>];
+		const pair = <div key={present.map((param) => param.key).join("+")} className="grid grid-cols-2 gap-2">{present.map(field)}</div>;
+		if (typeof row !== "string" && "position" in row && present.length === 2) {
+			const [x, y] = present;
+			return [
+				pair,
+				<FrameAlignButtons
+					key={`${element.id}:align`}
+					element={element}
+					trackId={trackId}
+					xParam={x}
+					yParam={y}
+					baseX={Number(baseValues[x.key] ?? x.default)}
+					baseY={Number(baseValues[y.key] ?? y.default)}
+				/>,
+			];
+		}
+		return [pair];
 	});
 
 	if (!groups) {
