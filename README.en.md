@@ -85,14 +85,14 @@ irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/install.ps1 | i
 Or download [install-bopcut.cmd](https://github.com/bohanyt/bopcut/releases/download/installer-windows/install-bopcut.cmd) and double-click it. Windows shows "Windows protected your PC" for a downloaded script: choose **More info**, then **Run anyway**.
 
 Either way, the installer:
-- installs Git and Bun if they are missing, plus ffmpeg and yt-dlp, which only some features need. Windows may ask for permission.
+- downloads its own copies of Git and Bun if your computer lacks them, plus ffmpeg and yt-dlp, which only some features need. Nothing is installed into Windows, and no administrator permission is asked for.
 - downloads bopcut into a `bopcut` folder in your user folder.
 - puts a **bopcut** shortcut on the desktop and in the Start menu.
 - starts bopcut and opens it in your browser.
 
-The first start takes several minutes and about 1.7 GB of disk, because the editor is built on your computer. After that, double-click the **bopcut** shortcut. The window that opens is bopcut itself: keep it open while you edit, and close it to stop. bopcut updates itself each time it starts.
+The first start takes several minutes and about 1.7 GB of disk, because the editor is built on your computer. Do not click inside the window while it works: on Windows 10 a click pauses it until you press Enter. After that, double-click the **bopcut** shortcut. The window that opens is bopcut itself: keep it open while you edit, and close it to stop. bopcut updates itself each time it starts.
 
-Your projects are saved in `bopcut\workspace`. To remove bopcut, delete the `bopcut` folder and the shortcuts. Move your projects out first if you still need them.
+Your projects are saved in `bopcut\workspace`. To remove bopcut, delete the `bopcut` folder, the shortcuts, and the downloaded tools in `%LOCALAPPDATA%\bopcut`. Move your projects out first if you still need them.
 
 ### By hand (Windows, macOS, Linux)
 
