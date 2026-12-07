@@ -57,7 +57,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { OcRippleIcon } from "@/components/icons";
 import { GraphEditorPopover } from "./graph-editor/popover";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { NotesList, useSceneBookmarks } from "@/timeline/bookmarks/components/notes-list";
+import { NotesList, useRootBookmarks, useSceneBookmarks } from "@/timeline/bookmarks/components/notes-list";
 import { noteBookmarks } from "@/timeline/bookmarks/open-notes";
 import { useGraphEditorController } from "./graph-editor/use-controller";
 import { ScriptToggle, VoiceOverControl } from "@/recording/voice-over-control";
@@ -423,7 +423,9 @@ export function ToolbarRightSection({
 function NotesButton() {
 	const { t } = useI18n();
 	const bookmarks = useSceneBookmarks();
-	const open = noteBookmarks(bookmarks).length;
+	// Inside a compound clip, the root timeline's notes count too (the list shows them).
+	const root = useRootBookmarks();
+	const open = noteBookmarks(bookmarks).length + noteBookmarks(root.bookmarks).length;
 	return (
 		<Popover>
 			<ToolbarButton

@@ -153,6 +153,36 @@ describe("the notes list", () => {
 		expect(items()).toEqual(["2", "5", "7", "9"]);
 	});
 
+	test("inside a compound clip the root timeline's notes follow under its name: Resolve works there, a jump goes back there", async () => {
+		const editor = openProject(BOOKMARKS);
+		const { compound, sceneId } = editor.timeline.createCompound({ elements: [{ trackId: "t-text", elementId: "title" }] });
+		await editor.scenes.enterCompound(compound);
+		expect(editor.scenes.getActiveScene().id).toBe(sceneId);
+		await render(<NotesList />);
+		const rootList = () => dom.document.querySelector("[data-root-notes]");
+		const rootItems = () => [...(rootList()?.querySelectorAll("[data-note-time]") ?? [])].map((item) => item.getAttribute("data-note-time"));
+		expect(rootItems()).toEqual(["2", "5", "9"]);
+		expect(rootList()?.textContent).toContain("Notes in main");
+		expect(dom.document.body.textContent).not.toContain("No open notes.");
+
+		// Resolve marks the root timeline's note, and the compound clip stays open.
+		await act(async () => { (rootList()?.querySelector("[data-note-time] button:last-child") as unknown as HTMLButtonElement).click(); });
+		expect(editor.scenes.getActiveScene().id).toBe(sceneId);
+		expect(editor.scenes.getScenes().find((scene) => scene.id === "main")?.bookmarks.find((bookmark) => bookmark.id === "n1")?.resolved).toBe(true);
+		expect(rootItems()).toEqual(["5", "9"]);
+
+		// A jump leaves the compound clip for the root timeline, at the note's time.
+		await act(async () => {
+			(dom.document.querySelector('[aria-label="Go to the note at 0:09"]') as unknown as HTMLButtonElement).click();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		expect(editor.scenes.getActiveScene().id).toBe("main");
+		expect(mediaTimeToSeconds({ time: editor.playback.getCurrentTime() })).toBeCloseTo(9, 3);
+		// Back on the root timeline its notes are the list itself.
+		expect(rootList()).toBeNull();
+		expect([...dom.document.querySelectorAll("[data-note-time]")].map((item) => item.getAttribute("data-note-time"))).toEqual(["5", "9"]);
+	});
+
 	test("says so when there are none", async () => {
 		openProject([]);
 		await render(<NotesList />);
