@@ -19,6 +19,24 @@ Gratis, jalan di komputermu sendiri, dan tidak perlu akun.
 
 Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak ditimpa agen.
 
+## Lihat sendiri
+
+**Gambar langsung dari Google.** Cari dari panel Assets, lalu Google Images terbuka di tab baru. Seret gambarnya dari sana ke timeline. Rekaman ini hanya memperlihatkan tab editor.
+
+<p align="center"><img src="docs/readme/web-image-drop.gif" alt="Gambar yang dicari di Google masuk ke Assets dan timeline" width="760"></p>
+
+**Sound effect tinggal sebut.** Ketik namanya di panel Sounds. Hasilnya datang dari folder-mu sendiri dan dari Myinstants, dan satu klik menaruhnya di timeline.
+
+<p align="center"><img src="docs/readme/sound-search.gif" alt="Mencari sound effect dengan namanya lalu menaruhnya di timeline" width="760"></p>
+
+**Model 3D.** Model GLB atau glTF duduk di timeline seperti klip biasa dan bergerak dengan keyframe. Di sini agen menambahkannya sebagai satu langkah Undo.
+
+<p align="center"><img src="docs/readme/3d-model.gif" alt="Model 3D yang ditambahkan draf agen, berputar di pratinjau" width="760"></p>
+
+**Ngedit lewat chat.** Sambungkan aplikasi chat lewat MCP, bilang maumu, dan perubahannya masuk ke timeline-mu. Rekaman ini memperlihatkan editor saat aplikasi yang tersambung menambahkan judul, ikon, dan suara.
+
+<p align="center"><img src="docs/readme/mcp-chat.gif" alt="Aplikasi yang tersambung menambahkan judul, ikon, dan suara ke timeline" width="760"></p>
+
 ## Yang bisa dilakukan
 
 **Ngedit bareng agen**
@@ -28,7 +46,7 @@ Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak d
 - Agen bisa melihat frame videonya, jadi ia memeriksa hasil kerjanya sendiri sebelum melapor.
 - Agen juga bisa membuang jeda kosong, mencari momen di rekaman panjang, dan memeriksa file hasil export.
 - Editanmu pada hasil kerja agen dicatat, lalu diringkas menjadi usulan aturan selera untuk video berikutnya.
-- Tiap proyek bisa diberi tujuan (**Editing** atau **Creating**), supaya agen tahu apa yang didahulukan.
+- Tiap proyek punya tujuan, supaya agen tahu apa yang didahulukan. **Editing**: footage yang sudah ada, dipotong cepat jadi video siap tayang. **Creating**: video yang berangkat dari naskah, dengan visual yang dibuat agen lalu kamu edit. **Generating**: video yang dibuat model generasi dari naskah. Pilihannya sudah terlihat di daftar dengan tanda segera hadir, karena alatnya belum dibuat.
 
 **Bahan tinggal sebut**
 - **Potongan video dari link:** cukup link dan waktu mulai/selesai, misalnya 20 detik dari live 3 jam. Yang diunduh hanya bagian itu. Pakai tombol link di panel Assets, atau minta agen.
