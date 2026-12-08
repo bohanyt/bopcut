@@ -143,11 +143,12 @@ describe("a video clip's settings", () => {
 
 		await pointer({ type: "pointerdown", on: position, clientX: 100 });
 		await pointer({ type: "pointermove", on: dom.document, clientX: 140 });
-		expect(shownIn(position)).toBe("20");
+		// Position moves two canvas pixels per pixel dragged: crossing a frame does not take a screen's width.
+		expect(shownIn(position)).toBe("80");
 		expect(saved()["transform.positionX"] ?? 0).toBe(0);
 		await pointer({ type: "pointerup", on: dom.document, clientX: 140 });
-		expect(shownIn(position)).toBe("20");
-		expect(saved()["transform.positionX"]).toBe(20);
+		expect(shownIn(position)).toBe("80");
+		expect(saved()["transform.positionX"]).toBe(80);
 
 		await pointer({ type: "pointerdown", on: rotate, clientX: 100 });
 		await pointer({ type: "pointermove", on: dom.document, clientX: 110 });
