@@ -179,7 +179,7 @@ It used to be called **bopencut**. The `BOPENCUT_*` settings and a few internal 
 - [AGENT.md](AGENT.md) is the full reference for agents: CLI, MCP, draft format, notes, frames, and preferences.
 - [docs/glossary-id.md](docs/glossary-id.md) is the glossary of Indonesian UI terms.
 - [CONTRIBUTING](.github/CONTRIBUTING.md) and [SECURITY](.github/SECURITY.md) cover contribution rules and how to report a vulnerability.
-- [bopcut.artiberarti.com](https://bopcut.artiberarti.com/) takes feedback (what is confusing, broken or missing), with an optional screenshot. In the editor, use the **Feedback** button at the top right.
+- [bopcut.artiberarti.com](https://bopcut.artiberarti.com/) takes feedback (what is confusing, broken or missing), with an optional screenshot. In the editor, the **Feedback** button at the top right opens the same form right inside the editor, and can attach the preview picture.
 
 ## License
 
