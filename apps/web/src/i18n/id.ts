@@ -33,6 +33,8 @@ export const id = {
 
 	"editor.changeLayoutAfterExport": "Ubah tata letak setelah ekspor selesai",
 	"editor.reportProblem": "Laporkan masalah",
+	"editor.feedback": "Masukan",
+	"editor.sendFeedback": "Kirim masukan: yang bikin bingung, rusak, atau kurang (terbuka di tab baru)",
 	"editor.exitProject": "Keluar dari proyek",
 	"editor.exitingProject": "Keluar dari proyek...",
 	"editor.graphicsUnavailable": "Grafis gagal dimulai. Preview dan ekspor tidak tersedia.",

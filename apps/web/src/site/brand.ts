@@ -21,4 +21,18 @@ export const PUBLIC_SITE = {
 	home: "https://artiberarti.com/bopcut/",
 	privacy: "https://artiberarti.com/bopcut/privacy",
 	terms: "https://artiberarti.com/bopcut/terms",
+	/** Where users send feedback: a form, with an optional screenshot. */
+	feedback: "https://bopcut.artiberarti.com/",
 };
+
+/**
+ * The feedback page, told that it was opened from the editor, which build it is, and the editor's
+ * language. Nothing else from the editor goes along.
+ */
+export function feedbackUrl({ locale, version = process.env.NEXT_PUBLIC_BOPCUT_VERSION }: { locale: string; version?: string }): string {
+	const url = new URL(PUBLIC_SITE.feedback);
+	url.searchParams.set("from", "app");
+	if (version) url.searchParams.set("v", version);
+	url.searchParams.set("lang", locale === "id" ? "id" : "en");
+	return url.toString();
+}

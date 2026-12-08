@@ -1,13 +1,29 @@
 import type { NextConfig } from "next";
 import { withContentCollections } from "@content-collections/next";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { PUBLIC_SITE } from "./src/site/brand";
+import packageJson from "./package.json";
+
+/** The build's commit (short), or the package version where git is missing: sent with feedback. */
+function buildVersion(): string {
+	try {
+		const commit = execFileSync("git", ["rev-parse", "--short=8", "HEAD"], {
+			cwd: __dirname,
+			stdio: ["ignore", "pipe", "ignore"],
+			windowsHide: true,
+		}).toString().trim();
+		if (/^[0-9a-f]{8}$/.test(commit)) return commit;
+	} catch {}
+	return packageJson.version;
+}
 
 const standalone = process.env.BOPENCUT_STANDALONE === "1";
 const repositoryRoot = path.resolve(__dirname, "../..");
 
 const nextConfig: NextConfig = {
 	devIndicators: false,
+	env: { NEXT_PUBLIC_BOPCUT_VERSION: buildVersion() },
 	// The privacy and terms pages live on bopcut's public site.
 	async redirects() {
 		return [
