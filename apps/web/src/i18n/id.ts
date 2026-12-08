@@ -108,6 +108,8 @@ export const id = {
 	"export.loudness16": "-16 LUFS (podcast, Apple Music)",
 	"export.loudnessDone": "Audio diatur ke {target} LUFS: {before} → {after} LUFS",
 	"export.renderPresetName": "Dari render: {project}",
+	"export.saved": "Video terunduh: {file}",
+	"export.savedWithout": "Video terunduh tanpa {count} media yang hilang: {file}",
 	"export.renderPresetsSaved": "{count} gaya teks dari video ini disimpan sebagai preset",
 	"export.summary": "{size} · {fps} fps · {format} · {quality} · {audio}",
 	"export.summaryAudio": "audio",

@@ -13,7 +13,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 // Loaded before the globals below: some modules choose their code by the presence of a document.
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
-const { ExportButton, exportSettingsSummary } = await import("./export-button");
+const { ExportButton, exportSavedMessage, exportSettingsSummary } = await import("./export-button");
 const { createTranslator } = await import("@/i18n/translate");
 
 const dom = new Window();
@@ -113,6 +113,26 @@ describe("closing the Export panel", () => {
 		await openThenClose();
 		expect([cancelled, cleared]).toEqual([0, 0]);
 		expect(trigger().textContent).toContain("Export failed");
+	});
+});
+
+describe("a finished export", () => {
+	test("says the video was downloaded and its file name, in both languages", () => {
+		expect(exportSavedMessage({ t: createTranslator("en"), filename: "Trip.mp4", skipped: 0 })).toBe("Video downloaded: Trip.mp4");
+		expect(exportSavedMessage({ t: createTranslator("id"), filename: "Trip.mp4", skipped: 0 })).toBe("Video terunduh: Trip.mp4");
+	});
+
+	test("after Export without missing media, says how many were left out", () => {
+		expect(exportSavedMessage({ t: createTranslator("en"), filename: "Trip.webm", skipped: 2 })).toBe("Video downloaded without 2 missing media: Trip.webm");
+		expect(exportSavedMessage({ t: createTranslator("id"), filename: "Trip.webm", skipped: 1 })).toBe("Video terunduh tanpa 1 media yang hilang: Trip.webm");
+	});
+
+	test("shows it when the download starts, before the panel closes", async () => {
+		const source = await Bun.file(new URL("./export-button.tsx", import.meta.url)).text();
+		const success = source.slice(source.indexOf("if (result.success && result.file)"), source.indexOf("onOpenChange(false);"));
+		expect(success).toContain("toast.success(exportSavedMessage({ t, filename, skipped }))");
+		expect(success).toContain("downloadBlob(");
+		expect(success).toContain("const skipped = allowMissing ? retryResult?.missingMedia?.length ?? 0 : 0;");
 	});
 });
 
