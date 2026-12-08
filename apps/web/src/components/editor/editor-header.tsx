@@ -32,6 +32,7 @@ import Image from "next/image";
 import { Copy } from "lucide-react";
 import { useOpenTabs } from "@/agent/open-tabs";
 import { cn } from "@/utils/ui";
+import { FeedbackLink } from "@/components/feedback-link";
 
 export function EditorHeader() {
 	return (
@@ -44,6 +45,7 @@ export function EditorHeader() {
 				<OpenTabsNote />
 				<AiIndicator />
 				<ExportButton />
+				<FeedbackLink />
 				<LanguageSwitch />
 				<ThemeToggle />
 			</nav>

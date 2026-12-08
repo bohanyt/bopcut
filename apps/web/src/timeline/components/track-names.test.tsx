@@ -58,6 +58,8 @@ describe("the editor header", () => {
 	test("has no feedback button (it needs a database local bopcut does not run) and no layout toggle (it is under the player)", async () => {
 		const header = await Bun.file(new URL("../../components/editor/editor-header.tsx", import.meta.url)).text();
 		expect(header).not.toContain("<FeedbackPopover");
+		// Feedback goes to the hosted feedback page instead, which needs nothing local.
+		expect(header).toContain("<FeedbackLink />");
 		expect(header).not.toContain("setLayout");
 		expect(header).not.toContain("PanelRight");
 	});

@@ -31,6 +31,8 @@ export const en = {
 
 	"editor.changeLayoutAfterExport": "Change layout after export finishes",
 	"editor.reportProblem": "Report a problem",
+	"editor.feedback": "Feedback",
+	"editor.sendFeedback": "Send feedback: what is confusing, broken or missing (opens in a new tab)",
 	"editor.exitProject": "Exit project",
 	"editor.exitingProject": "Exiting project...",
 	"editor.graphicsUnavailable": "Graphics could not start. Preview and export are unavailable.",
