@@ -25,6 +25,9 @@ export const PUBLIC_SITE = {
 	feedback: "https://bopcut.artiberarti.com/",
 };
 
+/** The feedback site: the only origin the editor's feedback dialog listens to and answers. */
+export const FEEDBACK_ORIGIN = new URL(PUBLIC_SITE.feedback).origin;
+
 /**
  * The feedback page, told that it was opened from the editor, which build it is, and the editor's
  * language. Nothing else from the editor goes along.
@@ -34,5 +37,13 @@ export function feedbackUrl({ locale, version = process.env.NEXT_PUBLIC_BOPCUT_V
 	url.searchParams.set("from", "app");
 	if (version) url.searchParams.set("v", version);
 	url.searchParams.set("lang", locale === "id" ? "id" : "en");
+	return url.toString();
+}
+
+/** The same form for the editor's own feedback dialog (in an iframe), in the editor's light or dark theme. */
+export function feedbackEmbedUrl({ locale, theme, version }: { locale: string; theme: "light" | "dark"; version?: string }): string {
+	const url = new URL(feedbackUrl({ locale, version }));
+	url.pathname = "/embed";
+	url.searchParams.set("theme", theme);
 	return url.toString();
 }
