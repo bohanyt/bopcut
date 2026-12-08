@@ -104,6 +104,9 @@ const visualElementParams: ElementParamDefinition[] = [
 		default: DEFAULTS.element.transform.position.x,
 		min: -100_000,
 		step: 1,
+		// Canvas pixels per pixel dragged on the field's handle: a drag across the panel (about 300 px)
+		// moves 600 px, most of a 1080-wide frame. Dragging in the preview places a clip exactly.
+		scrubPerPixel: 2,
 	},
 	{
 		key: "transform.positionY",
@@ -112,6 +115,9 @@ const visualElementParams: ElementParamDefinition[] = [
 		default: DEFAULTS.element.transform.position.y,
 		min: -100_000,
 		step: 1,
+		// Canvas pixels per pixel dragged on the field's handle: a drag across the panel (about 300 px)
+		// moves 600 px, most of a 1080-wide frame. Dragging in the preview places a clip exactly.
+		scrubPerPixel: 2,
 	},
 	{
 		key: "transform.scaleX",
