@@ -106,6 +106,8 @@ export const en = {
 	"export.loudness16": "-16 LUFS (podcasts, Apple Music)",
 	"export.loudnessDone": "Audio brought to {target} LUFS: {before} → {after} LUFS",
 	"export.renderPresetName": "From render: {project}",
+	"export.saved": "Video downloaded: {file}",
+	"export.savedWithout": "Video downloaded without {count} missing media: {file}",
 	"export.renderPresetsSaved": "Saved {count} text style(s) from this video as presets",
 	"export.summary": "{size} · {fps} fps · {format} · {quality} · {audio}",
 	"export.summaryAudio": "audio",

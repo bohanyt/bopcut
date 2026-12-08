@@ -50,6 +50,21 @@ const QUALITY_NAMES: Record<ExportQuality, StaticMessageKey> = {
 	low: "export.qualityLow", medium: "export.qualityMedium", high: "export.qualityHigh", very_high: "export.qualityVeryHigh",
 };
 
+/**
+ * Says that the video was handed to the browser as a download, and how many missing media it left
+ * out. Without it a finished export only closes the panel, which looks like nothing happened when
+ * the browser does not show its download (a phone's download bar is easy to miss).
+ */
+export function exportSavedMessage({ t, filename, skipped }: {
+	t: ReturnType<typeof useI18n>["t"];
+	filename: string;
+	skipped: number;
+}): string {
+	return skipped > 0
+		? t("export.savedWithout", { file: filename, count: skipped })
+		: t("export.saved", { file: filename });
+}
+
 /** What an export will write, each part as shown on its section and in the summary line. */
 export function exportSettingsSummary(
 	t: ReturnType<typeof useI18n>["t"],
@@ -231,6 +246,10 @@ function ExportPopover({
 		}
 
 		if (result.success && result.file) {
+			const filename = `${activeProject.metadata.name}${getExportFileExtension({ format })}`;
+			// Only "Export without missing media" allows missing media, after a failure that listed them.
+			const skipped = allowMissing ? retryResult?.missingMedia?.length ?? 0 : 0;
+			toast.success(exportSavedMessage({ t, filename, skipped }));
 			if (result.loudness) {
 				const { before, after, target } = result.loudness;
 				toast.success(t("export.loudnessDone", { target, before: before ?? "-", after: after ?? "-" }));
@@ -238,7 +257,7 @@ function ExportPopover({
 			// The download reads the file from disk: it is removed a while later, not now.
 			downloadBlob({
 				blob: result.file.slice(0, result.file.size, getExportMimeType({ format })),
-				filename: `${activeProject.metadata.name}${getExportFileExtension({ format })}`,
+				filename,
 			});
 			releaseExportFile({ file: result.file, afterMs: DOWNLOAD_HOLD_MS });
 			if (rendered.sceneId) {
