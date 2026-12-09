@@ -1235,6 +1235,7 @@ export const id = {
 	"aiTool.brief": "membaca brief",
 	"aiTool.candidates": "mengusulkan footage",
 	"aiTool.candidatesRead": "membaca pilihan footage kamu",
+	"aiTool.mediaSearch": "mencari file kamu",
 	"aiTool.timeline": "membaca timeline",
 	"aiTool.transcript": "membaca transkrip",
 	"aiTool.notes": "membaca catatanmu",

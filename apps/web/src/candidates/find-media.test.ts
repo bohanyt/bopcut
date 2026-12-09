@@ -1,0 +1,75 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { findMedia, type MediaProbe, pathWords } from "./find-media";
+
+let root: string;
+beforeEach(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), "find-media-")); });
+afterEach(async () => { await fs.rm(root, { recursive: true, force: true }); });
+
+/** Writes files under the root with modified times in the given order (the first is the oldest). */
+async function files(...names: string[]) {
+	for (const [index, name] of names.entries()) {
+		const file = path.join(root, ...name.split("/"));
+		await fs.mkdir(path.dirname(file), { recursive: true });
+		await fs.writeFile(file, "x");
+		const time = new Date(Date.UTC(2026, 0, 1, 0, 0, index));
+		await fs.utimes(file, time, time);
+	}
+}
+
+/** Lengths without reading the files: each video is 12.5 s and 1080 × 1920, each sound 3 s. */
+const probe: MediaProbe = async (_file, type) => type === "video" ? { duration: 12.5, width: 1080, height: 1920 } : type === "audio" ? { duration: 3 } : {};
+
+test("path words are lower case, without accents, split at punctuation, camelCase and digits", () => {
+	expect(pathWords("Kerumunan_malam-Jakarta 2024")).toEqual(["kerumunan", "malam", "jakarta", "2024"]);
+	// A query is split the same way, so "ep12" still finds episode files named ep12.
+	expect(pathWords("ep12")).toEqual(["ep", "12"]);
+	expect(pathWords("crowdNight01")).toEqual(["crowd", "night", "01"]);
+	expect(pathWords("Café ÉCLAIR")).toEqual(["cafe", "eclair"]);
+	expect(pathWords("a1b2")).toEqual(["a", "1", "b", "2"]);
+});
+
+test("files whose name or folders have words starting with the query's words come first, newest first among equals", async () => {
+	await files("footage/city/crowd_night.mp4", "footage/crowd/day.mp4", "footage/beach.mov", "sfx/whoosh.wav", "notes.txt", "footage/city/night_crowd2.mp4");
+	const { results, found, truncated } = await findMedia({ filesRoot: root, input: { query: "crowd night" }, probe });
+	expect([found, truncated]).toEqual([3, false]);
+	// Both words in the file name first (the newer one first), then a word in a folder and one in the name.
+	expect(results.map(({ path, matched }) => [path, matched])).toEqual([
+		["footage/city/night_crowd2.mp4", 2], ["footage/city/crowd_night.mp4", 2], ["footage/crowd/day.mp4", 1],
+	]);
+	expect(results[0]).toMatchObject({ type: "video", size: 1, duration: 12.5, width: 1080, height: 1920, modified: "2026-01-01T00:00:05.000Z" });
+	// A folder is a tag, and a word matches the start of a word ("whoo" finds whoosh).
+	expect((await findMedia({ filesRoot: root, input: { query: "whoo" }, probe })).results).toEqual([
+		{ path: "sfx/whoosh.wav", type: "audio", size: 1, modified: "2026-01-01T00:00:03.000Z", matched: 1, duration: 3 },
+	]);
+	expect((await findMedia({ filesRoot: root, input: { query: "city" }, probe })).found).toBe(2);
+	expect((await findMedia({ filesRoot: root, input: { query: "mountain" }, probe })).results).toEqual([]);
+});
+
+test("without a query the newest media come first; type, folder and limit narrow the search", async () => {
+	await files("a.png", "clips/b.mp4", "clips/c.mp3", "clips/deep/d.mp4", "e.mp4");
+	const newest = await findMedia({ filesRoot: root, input: { limit: 3 }, probe });
+	expect(newest.results.map(({ path }) => path)).toEqual(["e.mp4", "clips/deep/d.mp4", "clips/c.mp3"]);
+	expect(newest.found).toBe(5);
+	expect(newest.results[0].matched).toBeUndefined();
+	expect((await findMedia({ filesRoot: root, input: { type: "video", folder: "clips" }, probe })).results.map(({ path }) => path)).toEqual(["clips/deep/d.mp4", "clips/b.mp4"]);
+	expect((await findMedia({ filesRoot: root, input: { type: "image" }, probe })).results).toEqual([{ path: "a.png", type: "image", size: 1, modified: "2026-01-01T00:00:00.000Z" }]);
+	await expect(findMedia({ filesRoot: root, input: { folder: "../elsewhere" }, probe })).rejects.toThrow("not under AGENT_FILES_ROOT");
+	await expect(findMedia({ filesRoot: root, input: { folder: "missing" }, probe })).rejects.toThrow("No folder missing");
+});
+
+test("hidden folders, node_modules and the workspace's own folders (frames, proxies...) are not searched", async () => {
+	await files(".cache/x.mp4", "node_modules/pkg/y.mp4", "ws/frames/f.png", "ws/proxies/p.mp4", "ws/exports/out.mp4", "ws/retrieved/clip.mp4", "ws/music/bed.mp3");
+	const { results } = await findMedia({ filesRoot: root, workspace: path.join(root, "ws"), input: {}, probe });
+	expect(results.map(({ path }) => path).sort()).toEqual(["ws/music/bed.mp3", "ws/retrieved/clip.mp4"]);
+	// Outside a workspace those names are ordinary folders.
+	expect((await findMedia({ filesRoot: root, input: { query: "frames" }, probe })).results.map(({ path }) => path)).toEqual(["ws/frames/f.png"]);
+});
+
+test("a file that cannot be read still answers, without a length", async () => {
+	await files("broken.mp4");
+	const { results } = await findMedia({ filesRoot: root, input: {} });
+	expect(results).toEqual([{ path: "broken.mp4", type: "video", size: 1, modified: "2026-01-01T00:00:00.000Z" }]);
+});
