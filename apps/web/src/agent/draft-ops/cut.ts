@@ -7,7 +7,7 @@ import type { TimelineElement } from "@/timeline";
 import { freezeFrameTracks } from "@/timeline/freeze-frame";
 import { lockedClipError, lockedElementIds } from "@/timeline/lock";
 import { agentIdsOf, cutRange, cutRangeBookmarks, freeAgentId } from "@/timeline/range-cut";
-import { followTransitionSources } from "@/timeline/transition-link";
+import { followClipLinks } from "@/timeline/caption-link";
 import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 
@@ -36,7 +36,7 @@ export function cutOp(ctx: DraftContext, op: OpOf<"cut">, result: any): void {
 		for (const element of out.trimmed) assertNotStale({ base, now, sceneId: rootSceneId, element, fields: "all", scenes: ctx.list });
 		// A transition goes with the clip it leads into, here and not only at the end of the draft: a
 		// transition added earlier in the same draft follows its clip too.
-		const followed = followTransitionSources({ before: { ...tracks }, after: out.tracks });
+		const followed = followClipLinks({ before: { ...tracks }, after: out.tracks });
 		tracks.overlay = followed.overlay;
 		tracks.main = followed.main;
 		tracks.audio = followed.audio;

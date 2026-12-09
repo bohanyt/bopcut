@@ -142,6 +142,11 @@ interface BaseTimelineElement {
 	 * it hides the part (timeline/transition-link.ts). Copies do not keep it.
 	 */
 	transitionOf?: string;
+	/**
+	 * On a caption: the id of the voice clip whose words it shows. Moving, trimming, splitting or
+	 * deleting that clip carries over to the caption (timeline/caption-link.ts). Copies do not keep it.
+	 */
+	captionOf?: string;
 	groupId?: string;
 	/** Locked: not moved, trimmed, split, deleted or changed by drafts until it is unlocked. */
 	locked?: boolean;

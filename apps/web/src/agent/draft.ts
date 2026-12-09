@@ -14,7 +14,7 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import { getGraphicDefinition } from "@/graphics";
 import { isCompoundElement, relocateVisualCompounds, sceneHasVisualContent, syncCompoundDurations } from "@/timeline/compound";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
-import { followTransitionSources } from "@/timeline/transition-link";
+import { followClipLinks } from "@/timeline/caption-link";
 import type { FrameRate } from "opencut-wasm";
 import { noteId } from "./notes";
 import { type AgentEasing, type AgentElement, type AgentKeyframe, type AgentMask, type AgentTrackRef, type LoadedMedia, agentSpeed, buildAgentMasks, checkAgentDuration, checkAgentTrim, secs } from "./elements";
@@ -371,8 +371,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			assertRippleNotStale({ base, now, sceneId, before: activeKeep ? tracks : scene.tracks, after: next,
 				startReleased: activeKeep ? (id) => !!released.get(id)?.has("start") : undefined });
 		}
-		// Transition parts follow the clips they lead into (deleted, trimmed or moved with them).
-		next = followTransitionSources({ before: scene.tracks, after: next });
+		// Transition parts and captions follow the clips they belong to (deleted, trimmed or moved with them).
+		next = followClipLinks({ before: scene.tracks, after: next });
 		replace({ ...scene, tracks: next, updatedAt: new Date() });
 		return out;
 	};
@@ -431,6 +431,15 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			if (!loaded || (loaded.type !== "video" && loaded.type !== "audio")) throw new Error(`cut: "words" is for video and audio clips (${addTag})`);
 			words = needWords(draftWords.has(loaded.id) ? draftWords.get(loaded.id) ?? undefined : loaded.words ?? wordsOf?.(loaded.id));
 		}
+		// A caption of a voice clip on the same timeline follows that clip (timeline/caption-link.ts).
+		let voiceId: string | undefined;
+		if (element.captionOf !== undefined) {
+			if (typeof element.captionOf !== "string" || !element.captionOf) throw new Error(`captionOf names a voice clip by its agent_id or id (${addTag})`);
+			const clips = orderedTracks(sceneOf(sceneId).tracks).flatMap((t): TimelineElement[] => t.elements);
+			const voice = clips.find((clip) => clip.agentId === element.captionOf) ?? clips.find((clip) => clip.id === element.captionOf);
+			if (!voice || (voice.type !== "audio" && voice.type !== "video")) throw new Error(`captionOf: no audio or video clip ${element.captionOf} on this timeline (${addTag})`);
+			voiceId = voice.id;
+		}
 		const ctx: BuildContext = { canvas, keyframes: [], mediaFor, existing: list, created: [] };
 		// Placed as usual first (defaults, track, place), then its cuts move out of words.
 		const placed = editTracks(sceneId, (tracks) => placeAgentElement({
@@ -439,7 +448,9 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				if (!canPlaceTimeSpansOnTrack({ track: target, timeSpans: [candidate] })) {
 					throw new Error(`the added clip would overlap another clip on ${target.name}`);
 				}
-				return candidate;
+				if (voiceId === undefined) return candidate;
+				if (candidate.type !== "text") throw new Error(`captionOf is for captions and text (${addTag})`);
+				return { ...candidate, captionOf: voiceId };
 			},
 		}));
 		if (words) placed.element = snapPlaced(sceneId, placed.element.id, words, atWords ? { startWord: element.startAtWord, endWord: element.endAfterWord, result } : undefined);

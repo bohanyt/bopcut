@@ -36,6 +36,7 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 			...(e.locked ? { locked: true } : {}),
 			// A transition part: the id of the clip it leads into (it follows that clip).
 			...(e.transitionOf ? { transitionOf: e.transitionOf } : {}),
+			...(e.captionOf ? { captionOf: e.captionOf } : {}),
 			...(e.type === "text" && e.caption ? { caption: { text: e.params.content, ...e.caption } } : {}),
 			// A clip's speed (`duration` is what plays on the timeline: it plays `duration × speed` of its source).
 			...(x.retime && x.retime.rate !== 1 ? { speed: x.retime.rate, ...(x.retime.maintainPitch ? { maintainPitch: true } : {}) } : {}),

@@ -5,7 +5,7 @@ import type { FrameRate } from "opencut-wasm";
 import type { TScene } from "@/timeline";
 import { lockedElementIds } from "@/timeline/lock";
 import { cutRange, cutRangeBookmarks } from "@/timeline/range-cut";
-import { followTransitionSources } from "@/timeline/transition-link";
+import { followClipLinks } from "@/timeline/caption-link";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 
 export type MarkedRangeCut =
@@ -42,7 +42,7 @@ export function cutMarkedRange({ scene, inTime, outTime, fps, newId, takenAgentI
 	if (!out.removed.length && !out.trimmed.length && !out.shifted.length && !notesMoved) return { error: "empty" };
 	return {
 		// A transition goes with the clip it leads into: cut away with it, or cut to its end.
-		scene: { ...scene, tracks: followTransitionSources({ before: scene.tracks, after: out.tracks }), bookmarks },
+		scene: { ...scene, tracks: followClipLinks({ before: scene.tracks, after: out.tracks }), bookmarks },
 		start,
 		end,
 		removed: out.removed.length,

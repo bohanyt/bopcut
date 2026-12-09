@@ -22,7 +22,7 @@ import { TimelineDragSource } from "@/timeline/drag-source";
 import { findTrackInSceneTracks } from "@/timeline/track-element-update";
 import { applyElementRetime, applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
-import { followTransitionSources } from "@/timeline/transition-link";
+import { followClipLinks } from "@/timeline/caption-link";
 import { generateUUID } from "@/utils/id";
 import { lastFrameMediaTime, type MediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import {
@@ -184,7 +184,7 @@ export class TimelineManager {
 		const recorded = pushHistory && !this.editor.command.isAgent
 			? recordHumanTrackEdit(before, after, elementId, (_, field) => field === "retime" || field === "duration") : after;
 		// Clips that ripple moved, and the retimed clip itself, take their transition parts along.
-		const followed = followTransitionSources({ before, after: recorded });
+		const followed = followClipLinks({ before, after: recorded });
 		const command = new TracksSnapshotCommand({ before, after: followed, ripples: false });
 		if (pushHistory) this.editor.command.execute({ command });
 		else command.execute();
@@ -981,7 +981,7 @@ export class TimelineManager {
 				: patchEditsHumanField(this.previewOverlay.get(id) ?? {}, field),
 		);
 		// A clip's transition parts follow it, in the same undo step.
-		const afterTracks = followTransitionSources({ before: committedTracks, after: edited });
+		const afterTracks = followClipLinks({ before: committedTracks, after: edited });
 		const command = new TracksSnapshotCommand({
 			before: committedTracks,
 			after: afterTracks,

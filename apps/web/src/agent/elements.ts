@@ -88,6 +88,8 @@ export type AgentElement = {
 	masks?: AgentMask[];
 	/** Makes this element a compound clip holding these nested tracks (times relative to the clip's content). */
 	compound?: AgentCompoundContent;
+	/** A draft `add` of a caption or text: the agent_id or id of the voice clip whose words it shows, which it then follows. */
+	captionOf?: string;
 };
 export type AgentTrackType = "video" | "audio" | "effect" | "graphic" | "text";
 export type AgentMask = { type: MaskType; params?: Record<string, unknown> };

@@ -191,7 +191,7 @@ export function assembleDraft({ lines, voices, plan = {}, options = {}, lengths 
 			? { text: spoken.map((word) => word.text).join(" "), words: spoken }
 			: { text: line.text };
 		ops.push({ op: "add", track: { name: names.captions }, element: {
-			agent_id: `cap-${line.code}`, name: line.code, start, duration,
+			agent_id: `cap-${line.code}`, name: line.code, start, duration, captionOf: `vo-${line.code}`,
 			caption: { ...caption, ...(options.captionPreset && { preset: options.captionPreset }) },
 		} });
 		// The picture lasts until the next line starts, so no gap shows black.
