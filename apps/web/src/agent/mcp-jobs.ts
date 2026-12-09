@@ -159,7 +159,7 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 
 export async function exportVideo(args: Args, projectId: string, context: JobContext): Promise<JobAnswer> {
 	const parsed = parseExportRequest({ rev: "mcp", name: args.name, format: args.format, quality: args.quality, fps: args.fps, allowMissing: args.allowMissing,
-		size: args.size, bitrate: args.bitrate, loudness: args.loudness, preview: args.preview });
+		size: args.size, bitrate: args.bitrate, loudness: args.loudness, preview: args.preview, sceneId: args.sceneId });
 	if (!parsed || typeof parsed === "string") throw new Error(parsed ?? "Invalid export.");
 	const { rev: _rev, ...request } = parsed;
 	const job = await startRender("export", projectId, request, context);

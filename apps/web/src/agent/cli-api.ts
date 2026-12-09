@@ -11,6 +11,7 @@ import { readCleanTakesPlan } from "./clean-takes-server";
 import { readMusicBeats } from "./music-beats-server";
 import { applyTimelineOps, readChanges, readTimeline } from "./mcp-ops";
 import { importRequestResponse } from "./bundle-import-server";
+import { listMixes } from "./mixes-server";
 
 type Snapshot = { projectId?: string; notes?: unknown; syncedAt?: string };
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
@@ -107,6 +108,11 @@ export async function handleCli(req: Request, action: string, workspace: string)
 			} catch (error) {
 				return json({ error: error instanceof Error ? error.message : "Could not read the music's beats." }, 400);
 			}
+		}
+		if (action === "mixes" && req.method === "GET") {
+			if (!requested) return json({ error: "Use mixes --project-id ID." }, 400);
+			const mixes = await listMixes(requested, req.signal);
+			return mixes ? json(mixes) : json({ error: "No such project." }, 404);
 		}
 		// The timeline's small ops, as MCP read_timeline, apply_ops and read_changes (see mcp-ops.ts).
 		if (action === "read-timeline" || action === "read-changes" || action === "apply-ops") {

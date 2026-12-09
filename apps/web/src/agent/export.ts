@@ -22,6 +22,8 @@ export type ExportRequest = {
 	bitrate?: number;
 	/** Integrated loudness to bring the audio to, in LUFS (unset: as mixed). */
 	loudness?: number;
+	/** The Mix (user scene) to export (unset: the root timeline of the editor). */
+	sceneId?: string;
 };
 
 /** What `preview` means: a 540-pixel shorter side at low quality, unless they are given. */
@@ -55,6 +57,7 @@ export function parseExportRequest(value: unknown): ExportRequest | string | nul
 		return `loudness must be ${EXPORT_LOUDNESS_MIN} to ${EXPORT_LOUDNESS_MAX} LUFS`;
 	}
 	if (loudness !== undefined && raw.includeAudio === false) return "loudness needs the audio (includeAudio is false)";
+	if (raw.sceneId !== undefined && (typeof raw.sceneId !== "string" || !/^[\w-]{1,128}$/.test(raw.sceneId))) return "sceneId must be the id of one of the project's scenes (list_mixes)";
 	return {
 		rev: raw.rev,
 		...(typeof raw.projectId === "string" ? { projectId: raw.projectId } : {}),
@@ -67,6 +70,7 @@ export function parseExportRequest(value: unknown): ExportRequest | string | nul
 		...(size !== undefined ? { size } : {}),
 		...(typeof bitrate === "number" ? { bitrate } : {}),
 		...(typeof loudness === "number" ? { loudness } : {}),
+		...(typeof raw.sceneId === "string" ? { sceneId: raw.sceneId } : {}),
 	};
 }
 

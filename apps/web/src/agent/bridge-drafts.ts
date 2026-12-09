@@ -30,6 +30,7 @@ import type { TProject } from "@/project/types";
 import { loadTextPresets } from "@/text/presets";
 import { resolveCaptionPreset } from "./captions";
 import { mixCanvas } from "@/timeline/mixes";
+import { getUserScenes } from "@/timeline/compound";
 import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, mediaWords, stateMeta, timelineBusy, whenPreviewEnds, withoutEditLog } from "./bridge-core";
 
 // An agent draft is a list of per-item operations, protecting human edits (see AGENT.md and draft.ts).
@@ -131,12 +132,18 @@ async function claimOnServer(rev: string): Promise<boolean> {
 	}
 }
 
+/** The timeline a draft edits: the Mix it names (`sceneId`), else the root timeline of the editor. */
+function draftRoot(draft: Draft | null | undefined) {
+	if (typeof draft?.sceneId !== "string") return agentRootScene();
+	return getUserScenes({ scenes: EditorCore.getInstance().scenes.getScenes() }).find(({ id }) => id === draft.sceneId) ?? null;
+}
+
 /** Reads draft.json and claims its draft for the open session, or null when there is none to apply there. */
 async function claimDraft(projectId: string): Promise<{ draft: Draft; session: DraftSession; rootSceneId: string | null } | null> {
 	// The session is taken before the fetch: a project opened while draft.json is read is not the
 	// one this poll was for, and the draft is left for the next poll (not marked seen, not refused).
 	const session = currentSession();
-	const rootSceneId = agentRootScene()?.id ?? null;
+	const openRoot = agentRootScene()?.id ?? null;
 	let draft: Draft | null = null;
 	try {
 		draft = await (await fetch("/api/agent/draft", { cache: "no-store", signal: AbortSignal.timeout(REQUEST_WAIT_MS) })).json();
@@ -146,7 +153,8 @@ async function claimDraft(projectId: string): Promise<{ draft: Draft; session: D
 	if (!draft?.rev || (draft.projectId && draft.projectId !== projectId)) return null;
 	if (!session || draftSessionError({ draft, queued: session, now: currentSession() })) return null;
 	// A root switch can also make the editor unready. Refuse this draft before a later poll can retarget it.
-	if (rootSceneId === (agentRootScene()?.id ?? null) && !agentReadiness().ready) return null;
+	if (openRoot === (agentRootScene()?.id ?? null) && !agentReadiness().ready) return null;
+	const rootSceneId = typeof draft.sceneId === "string" ? draft.sceneId : openRoot;
 	// The person's tab and a hidden editor are separate browsers: the server hands the draft to one of them.
 	if (!(await claimOnServer(draft.rev))) return null;
 	const key = `agent-draft-${projectId}`;
@@ -201,7 +209,7 @@ const opLabel = (op: DraftOp) => (op?.op === "add" ? { name: op.element?.name } 
  * Once applied, the project is saved before the result is written, so `draft-result.json` with
  * `saved: true` means the change is in project.json on disk.
  */
-export function applyDraft(draft: Draft, { session = currentSession(), rootSceneId = agentRootScene()?.id ?? null }: { session?: DraftSession | null; rootSceneId?: string | null } = {}): Promise<void> {
+export function applyDraft(draft: Draft, { session = currentSession(), rootSceneId = typeof draft?.sceneId === "string" ? draft.sceneId : agentRootScene()?.id ?? null }: { session?: DraftSession | null; rootSceneId?: string | null } = {}): Promise<void> {
 	// A queued draft keeps its project session and root. Its result is ordered by when it was queued.
 	const startedAt = queueTime();
 	const now = currentSession();
@@ -273,7 +281,17 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		await reportDraft({ rev: draft.rev, label: draft.label, appliedAt: new Date().toISOString(), projectId, ok: false, applied: false, error: refused, results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
 		return;
 	}
-	const rootBefore = agentRootScene()?.id;
+	const rootBefore = draftRoot(draft)?.id;
+	if (project && active && !rootBefore && typeof draft?.sceneId === "string") {
+		// The draft names a Mix this project does not have (it may have been deleted).
+		const error = `no scene ${draft.sceneId} in this project (list_mixes lists them); nothing was applied`;
+		const ops: DraftOp[] = Array.isArray(draft?.ops) ? draft.ops : [];
+		toast.error(getBrowserTranslator()("agentToast.notApplied", { name: draft.label ?? draft.rev }), {
+			description: localizeErrorDetail(error, getBrowserTranslator()),
+		});
+		await reportDraft({ rev: draft.rev, label: draft.label, appliedAt: new Date().toISOString(), projectId: project.metadata.id, ok: false, applied: false, error, results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
+		return;
+	}
 	if (!project || !active || !rootBefore) {
 		// The project is between its read and its timeline (opening): said, so the caller can resend.
 		const error = "the project was still opening when the draft ran; nothing was applied, resend";
@@ -293,7 +311,9 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	// A draft's base must describe the target timeline before anything is imported.
 	const snapshot = typeof draft.basedOn === "string" ? snapshotHistory.state(draft.basedOn) : null;
 	const base = typeof draft.basedOn === "string" ? snapshotHistory.get(draft.basedOn) : undefined;
-	if (draft.basedOn !== undefined && (!snapshot || !base || snapshot.projectId !== projectId || snapshot.rootSceneId !== rootBefore)) {
+	// A draft for a named Mix may be planned from a snapshot of another (its base covers every scene).
+	const otherRoot = snapshot?.rootSceneId !== rootBefore && typeof draft.sceneId !== "string";
+	if (draft.basedOn !== undefined && (!snapshot || !base || snapshot.projectId !== projectId || otherRoot)) {
 		const error = typeof draft.basedOn !== "string"
 			? "basedOn must be the syncedAt string of a snapshot"
 			: !snapshot || !base
@@ -520,7 +540,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		return;
 	}
 	if (switched()) return stopSwitched();
-	const root = agentRootScene();
+	const root = draftRoot(draft);
 	// Another root scene was opened while the draft loaded or waited: its ops were meant for the first one.
 	if (root && root.id !== rootBefore) {
 		const cleanup = await discard();
@@ -559,7 +579,11 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
 	});
 	// The open scene stays open unless the draft removed the compound being edited: then the root opens.
-	const openAfter = getReachableScenes(outcome.scenes, root.id).some((scene) => scene.id === openScene.id) ? openScene.id : root.id;
+	// A draft for another Mix than the open one leaves the editor where it is.
+	const stillOpen = typeof draft.sceneId === "string" && draft.sceneId !== agentRootScene()?.id
+		? outcome.scenes.some((scene) => scene.id === openScene.id)
+		: getReachableScenes(outcome.scenes, root.id).some((scene) => scene.id === openScene.id);
+	const openAfter = stillOpen ? openScene.id : root.id;
 	// Select changed or added items so they are visible on the timeline (inside history, so redo selects them again).
 	const selection = selectionInScene(outcome.scenes, openAfter, outcome.touched);
 	let error: string | null = outcome.applied ? null : "an op of this atomic draft failed; nothing was applied";

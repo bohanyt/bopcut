@@ -41,6 +41,7 @@ import type { DraftContext } from "./draft-ops/context";
 import { TRANSITION_TYPES, type TransitionType, transitionOp } from "./draft-ops/transition";
 import { splitLayoutOp } from "./draft-ops/split-layout";
 import { deleteNoteOp, noteOp, replyNoteOp, resolveNoteOp } from "./draft-ops/notes";
+import { mixOp } from "./draft-ops/mix";
 import { cutOp, freezeOp } from "./draft-ops/cut";
 import { deleteOp, groupOp, ungroupOp } from "./draft-ops/structure";
 import { audioTrackOp, evidenceOp, motionOp, replaceMediaOp, wordsOp } from "./draft-ops/media";
@@ -74,6 +75,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 	/** `review: true` stages it for the person's review: what it covers is theirs until they Keep or Reject it. */
 	| { op: "note"; text: string; start: number; end?: number; match?: AgentMatch[]; review?: boolean }
 	| { op: "resolve-note"; id: string; sceneId?: string }
+	/** A new Mix (user scene) copied from `from` (default the root), with its own frame when width and height are given (see draft-ops/mix). */
+	| { op: "mix"; name: string; from?: string; width?: number; height?: number; empty?: boolean }
 	| { op: "delete-note"; id: string; sceneId?: string }
 	| { op: "reply-note"; id: string; sceneId?: string; text: string }
 	| { op: "add"; track: DraftTrackRef; element: AgentElement }
@@ -104,7 +107,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 		& Pick<AgentElement, "params" | "keyframes" | "group"> & NonNullable<AgentElement["compound"]>));
 export { TRANSITION_TYPES, type TransitionType };
 /** `atomic: true`: if any op fails, the draft changes nothing. */
-export type Draft = { schema: string; rev: string; label?: string; projectId?: string; atomic?: boolean; basedOn?: string; onConflict?: ConflictPolicy; ops: DraftOp[] };
+/** `sceneId`: the Mix (user scene) whose timeline the draft edits, instead of the one open in the editor. */
+export type Draft = { schema: string; rev: string; label?: string; projectId?: string; sceneId?: string; atomic?: boolean; basedOn?: string; onConflict?: ConflictPolicy; ops: DraftOp[] };
 export type Touched = { sceneId: string; elementId: string };
 /** A clip a cut or freeze left with a new cut (`from`: the clip of the same scene it was split off), for its cut warnings. */
 export type Piece = Touched & { from?: string };
@@ -802,6 +806,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return resolveNoteOp(ctx, op, result);
 			case "delete-note":
 				return deleteNoteOp(ctx, op, result);
+			case "mix":
+				return mixOp(ctx, op, result);
 			default:
 				throw new Error(`unknown op: ${(op as { op?: unknown })?.op}`);
 		}
