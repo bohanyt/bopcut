@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { dropMadeUpWords, parseHostedWords, parseSilences, refineWordEdges, takeLineCodes, takeScriptPrompt } from "./hosted-words";
+import { dropMadeUpWords, dropNoSpeechWords, parseHostedWords, parseSilences, refineWordEdges, takeLineCodes, takeScriptPrompt } from "./hosted-words";
 import { checkSpeechKey, cutNear, ffmpegSpeechEncoder, handleWords, hostedWordsConfig, requestHostedWords, type SpeechEncoder, transcribeInParts } from "./hosted-words-server";
 import type { Silence } from "./hosted-words";
 
@@ -77,6 +77,24 @@ describe("word edges and the pauses in the recording", () => {
 		expect(dropMadeUpWords(words, [])).toEqual({ words, dropped: 0 });
 	});
 
+	test("words in a segment the service heard no speech in (music, noise) are left out", () => {
+		const words = [
+			{ text: "Halo", start: 0.2, end: 0.6 },
+			{ text: "Terima", start: 4, end: 4.4 },
+			{ text: "kasih.", start: 4.4, end: 4.9 },
+			{ text: "lagi", start: 7.1, end: 7.4 },
+		];
+		const answer = { segments: [
+			{ start: 0, end: 1, no_speech_prob: 0.02, avg_logprob: -0.3 },
+			// Likely silent and unsure of its words: made up over the music.
+			{ start: 3.8, end: 5, no_speech_prob: 0.85, avg_logprob: -1.4 },
+			// Likely silent but sure of its words, as a quiet voice can be: kept.
+			{ start: 7, end: 7.5, no_speech_prob: 0.7, avg_logprob: -0.4 },
+		] };
+		expect(dropNoSpeechWords(words, answer)).toEqual({ words: [words[0], words[3]], dropped: 2 });
+		expect(dropNoSpeechWords(words, { words: [] })).toEqual({ words, dropped: 0 });
+	});
+
 	test("a pause inside a word's span that does not last until the next word leaves the word as it is", () => {
 		// A short dip in the middle of a long word, with the next word right after it.
 		expect(refineWordEdges([{ text: "proyek-proyek", start: 5.7, end: 6.48 }, { text: "ngeport", start: 6.48, end: 6.92 }], [[6.0, 6.2]]))
@@ -119,7 +137,7 @@ describe("the speech-to-text service on the server", () => {
 		expect(headers.get("authorization")).toBe("Bearer secret");
 		expect(form.get("model")).toBe("whisper-large-v3");
 		expect(form.get("response_format")).toBe("verbose_json");
-		expect(form.getAll("timestamp_granularities[]")).toEqual(["word"]);
+		expect(form.getAll("timestamp_granularities[]")).toEqual(["word", "segment"]);
 		expect(form.get("language")).toBe("id");
 		expect(form.get("prompt")).toBe("Mutahar said it first.");
 	});
@@ -183,6 +201,18 @@ describe("the speech-to-text service on the server", () => {
 				workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" },
 				encode: async () => ({ audio: new Uint8Array([9]), silences: [[0.8, 5]] }),
 				fetchImpl: (async () => ok([{ word: " Rockstar", start: 0.3, end: 0.7 }, { word: " Terima", start: 2, end: 2.5 }, { word: " kasih.", start: 2.5, end: 3 }])) as unknown as typeof fetch,
+			});
+			expect(await response.json()).toEqual({ words: [{ text: "Rockstar", start: 0.3, end: 0.7 }], model: "whisper-large-v3", dropped: 2 });
+		});
+
+		test("words the service heard no speech for are left out and counted with them", async () => {
+			const response = await handleWords(post({ projectId: "p1", mediaId: "take1" }), {
+				workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" },
+				encode: async () => ({ audio: new Uint8Array([9]), silences: [] }),
+				fetchImpl: (async () => new Response(JSON.stringify({
+					words: [{ word: " Rockstar", start: 0.3, end: 0.7 }, { word: " la", start: 2, end: 2.4 }, { word: " la", start: 2.4, end: 2.8 }],
+					segments: [{ start: 0, end: 1, no_speech_prob: 0.1, avg_logprob: -0.2 }, { start: 1.5, end: 3, no_speech_prob: 0.9, avg_logprob: -1.2 }],
+				}))) as unknown as typeof fetch,
 			});
 			expect(await response.json()).toEqual({ words: [{ text: "Rockstar", start: 0.3, end: 0.7 }], model: "whisper-large-v3", dropped: 2 });
 		});

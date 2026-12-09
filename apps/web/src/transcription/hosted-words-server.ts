@@ -16,7 +16,7 @@ import type { SourceWord } from "@/media/words";
 import { toolsFromEnv } from "@/retrieval/server";
 import { storedMediaFile } from "@/services/storage/server/files";
 import { readProjectScript } from "@/agent/script-server";
-import { dropMadeUpWords, MAX_PROMPT_CHARS, parseHostedWords, parseSilences, refineWordEdges, takeScriptPrompt, type Silence } from "./hosted-words";
+import { dropMadeUpWords, dropNoSpeechWords, MAX_PROMPT_CHARS, parseHostedWords, parseSilences, refineWordEdges, takeScriptPrompt, type Silence } from "./hosted-words";
 import { fixWords, glossaryPrompt, parseGlossary } from "./glossary";
 import { readGlossary } from "./glossary-server";
 import { withJobSlot } from "@/services/jobs/job-gate";
@@ -93,13 +93,18 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, r
 	signal.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
 });
 
-/** Sends the audio and returns its words; a busy service (429) is asked again after the wait it names. */
-export async function requestHostedWords({ config, audio, prompt, fetchImpl = fetch, signal }: {
+/**
+ * Sends the audio and returns its words, without those in segments the service heard no speech in
+ * (counted in `madeUp`); a busy service (429) is asked again after the wait it names.
+ */
+export async function requestHostedWords({ config, audio, prompt, fetchImpl = fetch, signal, madeUp }: {
 	config: HostedWordsConfig;
 	audio: Uint8Array<ArrayBuffer>;
 	prompt?: string;
 	fetchImpl?: typeof fetch;
 	signal: AbortSignal;
+	/** Adds up the words left out as made up. */
+	madeUp?: { dropped: number };
 }): Promise<SourceWord[]> {
 	if (audio.byteLength > MAX_UPLOAD_BYTES) throw new Error(TOO_LONG);
 	for (let attempt = 1; ; attempt++) {
@@ -109,6 +114,8 @@ export async function requestHostedWords({ config, audio, prompt, fetchImpl = fe
 		form.append("response_format", "verbose_json");
 		form.append("temperature", "0");
 		form.append("timestamp_granularities[]", "word");
+		// Segments carry how sure the service is that there is speech at all.
+		form.append("timestamp_granularities[]", "segment");
 		if (config.language) form.append("language", config.language);
 		if (prompt) form.append("prompt", prompt);
 		const response = await fetchImpl(config.endpoint, {
@@ -127,7 +134,9 @@ export async function requestHostedWords({ config, audio, prompt, fetchImpl = fe
 		}
 		const words = parseHostedWords(body);
 		if (!words) throw new Error("The speech-to-text service sent no word timings.");
-		return words;
+		const heard = dropNoSpeechWords(words, body);
+		if (madeUp) madeUp.dropped += heard.dropped;
+		return heard.words;
 	}
 }
 
@@ -239,15 +248,16 @@ async function answerWords({ file, track, duration, projectId, name, workspace, 
 		const lines = takeScriptPrompt(name, await readProjectScript(workspace, projectId), MAX_PROMPT_CHARS - (terms ? terms.length + 1 : 0));
 		const prompt = [terms, lines].filter(Boolean).join(" ") || undefined;
 		let heard: { words: SourceWord[]; silences: Silence[] };
+		const madeUp = { dropped: 0 };
 		if (parts > 1) {
 			heard = await transcribeInParts({ file, track, duration: duration!, encode, signal,
-				transcribe: (audio) => requestHostedWords({ config, audio, prompt, fetchImpl, signal }) });
+				transcribe: (audio) => requestHostedWords({ config, audio, prompt, fetchImpl, signal, madeUp }) });
 		} else {
 			const { audio, silences } = await encode(file, signal, track);
-			heard = { words: await requestHostedWords({ config, audio, prompt, fetchImpl, signal }), silences };
+			heard = { words: await requestHostedWords({ config, audio, prompt, fetchImpl, signal, madeUp }), silences };
 		}
 		const { words, dropped } = dropMadeUpWords(heard.words, heard.silences);
-		return { ...fixWords(refineWordEdges(words, heard.silences), glossary.fixes), dropped };
+		return { ...fixWords(refineWordEdges(words, heard.silences), glossary.fixes), dropped: dropped + madeUp.dropped };
 	});
 	running = turn;
 	try {
