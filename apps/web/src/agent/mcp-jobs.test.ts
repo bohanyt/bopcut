@@ -5,6 +5,7 @@ import path from "node:path";
 import type { RunningBrowser } from "./hidden-browser";
 import { handleMcp, type McpOptions } from "./mcp";
 import { waitingForRender } from "./render-timeout";
+import { fakeVideo, writeFakeVideoTools } from "./__tests__/fake-video-tools";
 
 let workspace: string;
 let server: ReturnType<typeof Bun.serve>;
@@ -239,5 +240,32 @@ test("separate_voice splits a range of a recording into a voice and a background
 	} finally {
 		if (configured === undefined) delete process.env.BOPENCUT_FFMPEG;
 		else process.env.BOPENCUT_FFMPEG = configured;
+	}
+});
+
+test("cut_out_subject cuts the subject out of a range of a video as a job", async () => {
+	const filesRoot = path.join(workspace, "cutout-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	await fs.writeFile(path.join(filesRoot, "talk.mp4"), fakeVideo(3, { width: 64, height: 36 }));
+	const tools = await writeFakeVideoTools(workspace);
+	const configured = { ffmpeg: process.env.BOPENCUT_FFMPEG, ffprobe: process.env.BOPENCUT_FFPROBE };
+	process.env.BOPENCUT_FFMPEG = tools.ffmpeg.map((part) => `"${part}"`).join(" ");
+	process.env.BOPENCUT_FFPROBE = tools.ffprobe.map((part) => `"${part}"`).join(" ");
+	try {
+		const options = { filesRoot, cutout: tools.matting(), jobWaitMs: 20_000 };
+		const made = await call("cut_out_subject", { name: "host", path: "talk.mp4", start: 0.5, end: 1.5 }, options);
+		expect(made.isError).toBeUndefined();
+		expect(made.structuredContent).toMatchObject({ kind: "cutout", projectId: null, status: "done", path: path.join(filesRoot, "cutouts", "host.webm"),
+			message: "Saved the cutout of 0.5-1.5 s of talk.mp4 (second 0 is 0.5 s of the source). Its asset goes into a submit_draft add op as it is, on a track above the clip it was cut from.",
+			result: { duration: 1, asset: { path: "cutouts/host.webm", type: "video" } } });
+		expect(await call("cut_out_subject", { name: "host", path: "talk.mp4" }, options))
+			.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("cutouts/host.webm already exists") } });
+		expect(await call("cut_out_subject", { name: "host", path: "talk.mp4" }, { ...options, cutout: undefined }))
+			.toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Set BOPENCUT_CUTOUT") }] });
+	} finally {
+		for (const [key, value] of [["BOPENCUT_FFMPEG", configured.ffmpeg], ["BOPENCUT_FFPROBE", configured.ffprobe]] as const) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
 	}
 });

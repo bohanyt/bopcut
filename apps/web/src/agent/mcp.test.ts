@@ -64,14 +64,17 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	expect((await rpc("initialize", { protocolVersion: "1999-01-01" })).result.protocolVersion).toBe("2025-11-25");
 	expect((await rpc("ping")).result).toEqual({});
 	const { tools } = (await rpc("tools/list")).result;
-	// Narration needs a text-to-speech command and voice isolation a separation command: without
-	// BOPENCUT_TTS or BOPENCUT_SEPARATE the tool is not offered.
-	expect(tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name).filter((name) => name !== "make_voice" && name !== "separate_voice"));
+	// Narration needs a text-to-speech command, voice isolation a separation command and subject cutout a
+	// matting command: without BOPENCUT_TTS, BOPENCUT_SEPARATE or BOPENCUT_CUTOUT the tool is not offered.
+	const optional = ["make_voice", "separate_voice", "cut_out_subject"];
+	expect(tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name).filter((name) => !optional.includes(name)));
 	options = { ...closedEditor, tts: "speak" };
-	expect((await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name).filter((name) => name !== "separate_voice"));
-	options = { ...closedEditor, tts: "speak", separate: "split" };
+	expect((await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name).filter((name) => name !== "separate_voice" && name !== "cut_out_subject"));
+	options = { ...closedEditor, cutout: "matte" };
+	expect((await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name).filter((name) => name !== "make_voice" && name !== "separate_voice"));
+	options = { ...closedEditor, tts: "speak", separate: "split", cutout: "matte" };
 	expect((await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name));
-	for (const name of ["make_voice", "separate_voice"]) expect(MCP_TOOLS.find((tool) => tool.name === name)?.annotations.destructiveHint).toBe(true);
+	for (const name of optional) expect(MCP_TOOLS.find((tool) => tool.name === name)?.annotations.destructiveHint).toBe(true);
 	options = closedEditor;
 	const writers = ["add_to_brief", "set_script", "set_glossary", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "apply_ops", "import_bundle", "cancel_job"];
 	for (const tool of tools) {

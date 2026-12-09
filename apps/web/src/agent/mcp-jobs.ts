@@ -11,9 +11,10 @@ import { waitingForRender } from "./render-timeout";
 import { MAX_VOICE_TEXT, voiceCommand, voiceName } from "./voice";
 import { importRequested, requestedBundle } from "./bundle-import-server";
 import { separateCommand, separateName } from "./separate";
+import { cutoutCommand } from "./cutout";
 
 /**
- * Exports, frames, voices, voice separations and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
+ * Exports, frames, voices, voice separations, subject cutouts and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
  * after a short wait, with the result or the job's ID, and get_job reads it later, so no call blocks for
  * minutes. Renders use the render route as the CLI does: an open editor tab renders, or a hidden browser
  * this server starts.
@@ -29,12 +30,14 @@ export type JobContext = {
 	tts: string | undefined;
 	/** The voice separation command (BOPENCUT_SEPARATE). */
 	separate: string | undefined;
+	/** The subject cutout command (BOPENCUT_CUTOUT). */
+	cutout: string | undefined;
 	signal: AbortSignal;
 	launch: typeof launchBrowser;
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
 };
-type Kind = "export" | "frames" | "voice" | "separate" | "import";
+type Kind = "export" | "frames" | "voice" | "separate" | "cutout" | "import";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -151,6 +154,12 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 			"Their assets go into submit_draft add ops as they are.";
 		return { value };
 	}
+	if (job.kind === "cutout") {
+		value.path = absolute(filesRoot, result.cutout);
+		value.message = `Saved the cutout of ${String(result.start)}-${String(result.end)} s of ${String(result.source)} (second 0 is ${String(result.start)} s of the source). ` +
+			"Its asset goes into a submit_draft add op as it is, on a track above the clip it was cut from.";
+		return { value };
+	}
 	const files = Array.isArray(result.files) ? result.files.filter((file): file is string => typeof file === "string") : [];
 	value.paths = files.map((file) => absolute(workspace, file));
 	const pictures: string[] = [];
@@ -212,10 +221,18 @@ export async function makeVoice(args: Args, context: JobContext): Promise<JobAns
 	return describe(job, context);
 }
 
-/** A separation that takes longer than the CLI's default --timeout is stopped; earlier files stay. */
-const SEPARATE_TIMEOUT_MS = 1_800_000;
+/** A separation or a cutout that takes longer than the CLI's default --timeout is stopped; earlier files stay. */
+const RANGE_TOOL_TIMEOUT_MS = 1_800_000;
+const RANGE_TOOLS = {
+	separate: { stage: "separating", doing: "separating the voice", missing: "Set BOPENCUT_SEPARATE to a voice separation command first (see AGENT.md, voice isolation).", run: separateCommand },
+	cutout: { stage: "cutting out", doing: "cutting out the subject", missing: "Set BOPENCUT_CUTOUT to a subject cutout command first (see AGENT.md, subject cutout).", run: cutoutCommand },
+};
 
-export async function separateVoice(args: Args, context: JobContext): Promise<JobAnswer> {
+export const separateVoice = (args: Args, context: JobContext) => rangeToolJob("separate", args, context);
+export const cutOutSubject = (args: Args, context: JobContext) => rangeToolJob("cutout", args, context);
+
+/** A tool the person installs that reads a range of a file or a project's media (separate_voice, cut_out_subject). */
+async function rangeToolJob(kind: keyof typeof RANGE_TOOLS, args: Args, context: JobContext): Promise<JobAnswer> {
 	const { name, path: file, projectId, media, start, end, replace } = args;
 	if (typeof name !== "string" || !separateName.test(name)) throw new Error("Pass a name of 1 to 64 letters, digits, - or _.");
 	if ((file === undefined) === (media === undefined) || (file !== undefined && typeof file !== "string") ||
@@ -226,16 +243,18 @@ export async function separateVoice(args: Args, context: JobContext): Promise<Jo
 		if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) throw new Error(`Pass ${key} in seconds of the source.`);
 	}
 	if (replace !== undefined && typeof replace !== "boolean") throw new Error("Pass replace as true or false.");
-	if (!context.separate?.trim()) throw new Error("Set BOPENCUT_SEPARATE to a voice separation command first (see AGENT.md, voice isolation).");
+	const tool = RANGE_TOOLS[kind];
+	const setting = context[kind];
+	if (!setting?.trim()) throw new Error(tool.missing);
 	const controller = new AbortController();
-	const deadline = AbortSignal.timeout(SEPARATE_TIMEOUT_MS);
-	const job = track("separate", typeof media === "string" ? projectId as string : null, controller, "separating", async () => {
+	const deadline = AbortSignal.timeout(RANGE_TOOL_TIMEOUT_MS);
+	const job = track(kind, typeof media === "string" ? projectId as string : null, controller, tool.stage, async () => {
 		try {
-			return await separateCommand({ name, ...(typeof file === "string" && { file }), ...(typeof media === "string" && { projectId: projectId as string, media }),
+			return await tool.run({ name, ...(typeof file === "string" && { file }), ...(typeof media === "string" && { projectId: projectId as string, media }),
 				...(typeof start === "number" && { start }), ...(typeof end === "number" && { end }), replace: replace === true },
-			context.filesRoot, AbortSignal.any([controller.signal, deadline]), { setting: context.separate });
+			context.filesRoot, AbortSignal.any([controller.signal, deadline]), { setting });
 		} catch (error) {
-			if (deadline.aborted) throw new Error(`Timed out after ${SEPARATE_TIMEOUT_MS / 1000} s while separating the voice; earlier files are unchanged.`);
+			if (deadline.aborted) throw new Error(`Timed out after ${RANGE_TOOL_TIMEOUT_MS / 1000} s while ${tool.doing}; earlier files are unchanged.`);
 			throw error;
 		}
 	});

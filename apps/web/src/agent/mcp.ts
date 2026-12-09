@@ -8,7 +8,7 @@ import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice } from "./mcp-jobs";
+import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, cutOutSubject } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { applyPendingDraftOnServer } from "./server-draft";
 import { isForeignOrigin } from "./origin";
@@ -37,7 +37,8 @@ const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work wi
 	"Change a project with submit_draft: its ops apply in the open editor (or a hidden one when no tab is open) as one Undo step, which the person can undo. " +
 	"Put the snapshot's syncedAt from get_status in basedOn, so ops on clips the person changed since are refused. " +
 	"Look at the result with get_frames and export it with export_video; both run as jobs that get_job follows. " +
-	"make_voice, when the editor has a text-to-speech command, speaks narration for a draft, and separate_voice, when it has a voice separation command, splits a recording's voice from its background. " +
+	"make_voice, when the editor has a text-to-speech command, speaks narration for a draft, separate_voice, when it has a voice separation command, splits a recording's voice from its background, " +
+	"and cut_out_subject, when it has a subject cutout command, cuts a person out of a video so text can go behind them. " +
 	"With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
 	"they reach every open tab at once, and read_changes says what changed since a seq.";
 
@@ -53,7 +54,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const changesProject = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 /** Renders write new files into the workspace and leave the project as it is. */
 const writesFiles = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice or separate_voice returned." };
+const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice, separate_voice or cut_out_subject returned." };
 /** Pictures for a client to look at: smaller than a full frame unless asked for. */
 const MCP_FRAME_WIDTH = 960;
 
@@ -341,6 +342,26 @@ export const MCP_TOOLS = [
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
 	},
 	{
+		name: "cut_out_subject", title: "Cut out the subject",
+		description: "Cuts the subject (a person) out of a video, or a range of it, with the editor's subject cutout command (BOPENCUT_CUTOUT), " +
+			"and saves cutouts/<name>.webm, a video with a transparent background, under the agent files folder. Second 0 is `start` of the source. " +
+			"On a track above the clip it was cut from, with the clip's timing and transform, text and graphics on the tracks between the two go behind the subject. " +
+			"The result's asset goes into a submit_draft add op as it is. Runs as a job like export_video.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["name"],
+			properties: {
+				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Names the file: 1 to 64 letters, digits, - or _." },
+				path: { type: "string", description: "A video under the agent files folder (or pass projectId and media)." },
+				projectId: { type: "string", description: "The project whose stored media to cut out, with media." },
+				media: { type: "string", description: "A media name or ID of the project." },
+				start: { type: "number", minimum: 0, description: "Source seconds where the range starts (default 0)." },
+				end: { type: "number", minimum: 0, description: "Source seconds where it ends (default: the end of the file, at most 30 minutes)." },
+				replace: { type: "boolean", description: "Make a name that exists again. The old file stays until the new one is done." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+	},
+	{
 		name: "import_bundle", title: "Make a project from a bundle",
 		description: "Makes a bundle (bundle.json's format, see AGENT.md) a new project, with no editor tab open: a hidden browser imports it " +
 			"as the home page's Import as a project does, media included. Pass the bundle itself or the path of a bundle file. Imports run one " +
@@ -390,7 +411,7 @@ const DRAFT_WAIT_MS = 15_000;
 /** How long a render tool waits before it answers with its job: a short one is done by then. */
 const JOB_WAIT_MS = 20_000;
 type ToolContext = DraftContext & JobContext;
-export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate">>;
+export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout">>;
 
 /**
  * The open tabs are known to the agent routes, so they are asked over HTTP, as the CLI asks them,
@@ -576,6 +597,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "cancel_job": return structured(await cancelJob(args, context));
 		case "make_voice": return structured(await makeVoice(args, context));
 		case "separate_voice": return structured(await separateVoice(args, context));
+		case "cut_out_subject": return structured(await cutOutSubject(args, context));
 		case "import_bundle": return structured(await importBundleJob(args, context));
 		case "read_timeline": return structured(await readTimeline(args, requireProject(args)));
 		case "list_mixes": {
@@ -611,7 +633,8 @@ async function answer(message: JsonRpcMessage, context: ToolContext) {
 		case "ping": return { jsonrpc: "2.0", id, result: {} };
 		// Narration needs a text-to-speech command and voice isolation a separation command; without one the tool is not offered.
 		case "tools/list": return { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS.filter((tool) =>
-			(tool.name !== "make_voice" || context.tts?.trim()) && (tool.name !== "separate_voice" || context.separate?.trim())) } };
+			(tool.name !== "make_voice" || context.tts?.trim()) && (tool.name !== "separate_voice" || context.separate?.trim()) &&
+			(tool.name !== "cut_out_subject" || context.cutout?.trim())) } };
 		case "tools/call": {
 			const name = params.name;
 			const args = (params.arguments && typeof params.arguments === "object" ? params.arguments : {}) as Args;
@@ -665,6 +688,7 @@ export async function handleMcp(req: Request, workspace: string, options: McpOpt
 		filesRoot: options.filesRoot ?? path.resolve(process.env.AGENT_FILES_ROOT ?? workspace),
 		tts: "tts" in options ? options.tts : process.env.BOPENCUT_TTS,
 		separate: "separate" in options ? options.separate : process.env.BOPENCUT_SEPARATE,
+		cutout: "cutout" in options ? options.cutout : process.env.BOPENCUT_CUTOUT,
 	};
 	const answers = [];
 	for (const message of requests) answers.push(await answer(message, context));
