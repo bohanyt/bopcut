@@ -5,6 +5,7 @@ export { SplitElementsCommand } from "./split-elements";
 export { UpdateElementsCommand } from "./update-elements";
 export { ToggleSourceAudioSeparationCommand } from "./toggle-source-audio-separation";
 export { SeparateVoiceCommand } from "./separate-voice";
+export { CutOutSubjectCommand } from "./cut-out-subject";
 export { MoveElementCommand } from "./move-elements";
 export {
 	CreateCompoundCommand,

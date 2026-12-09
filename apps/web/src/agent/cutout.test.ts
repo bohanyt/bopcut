@@ -7,6 +7,7 @@ import type { Runner } from "@/retrieval/server";
 import { parseArgs } from "../../scripts/agent";
 import { fakeVideo, writeFakeVideoTools } from "./__tests__/fake-video-tools";
 import { cutoutCommand, type CutoutInput } from "./cutout";
+import { clipOutputName, handleToolGet, handleToolPost } from "./tool-route";
 
 let root: string;
 let data: string;
@@ -118,4 +119,27 @@ test("the CLI takes a file or a project's media, a range and a longer timeout", 
 		command: "cutout", input: { name: "host", file: "clips/a.mp4", projectId: undefined, media: undefined, start: 1.5, end: 9, replace: false }, timeoutMs: 1_800_000,
 	});
 	expect(() => parseArgs(["cutout", "--name", "host"])).toThrow("Use cutout --name NAME");
+});
+
+test("the editor's route: whether a matting command is set, and a clip's range of stored media to its cutout", async () => {
+	expect(await handleToolGet("cutout", "").json()).toEqual({ available: false });
+	expect(await handleToolGet("cutout", tools.matting()).json()).toEqual({ available: true });
+	const media = path.join(data, "projects", "editor", "media");
+	await fs.mkdir(path.join(media, "_metadata"), { recursive: true });
+	await fs.writeFile(path.join(media, "media-cam.mp4"), fakeVideo(3, { width: 64, height: 36 }));
+	await fs.writeFile(path.join(media, "_metadata", "media-cam.json"), JSON.stringify({ name: "Cam", type: "video", diskFile: "media-cam.mp4" }));
+	const post = (body: unknown, setting = tools.matting()) =>
+		handleToolPost(new Request("http://localhost/api/agent/cutout", { method: "POST", body: JSON.stringify(body) }), "cutout",
+			{ filesRoot: root, setting, runner: runProcess, ffmpeg: tools.ffmpeg, ffprobe: tools.ffprobe });
+	const clip = { projectId: "editor", mediaId: "media-cam", start: 0.5, end: 2 };
+	const done = await post(clip);
+	expect(done.status).toBe(200);
+	expect(await done.json()).toMatchObject({ cutout: `cutouts/${clipOutputName("editor", "media-cam", 0.5, 2)}.webm`, duration: 1.5, width: 64, height: 36 });
+	// The same range again replaces its file.
+	expect((await post(clip)).status).toBe(200);
+	const tooLong = await post({ ...clip, end: 31 * 60 });
+	expect(tooLong.status).toBe(400);
+	expect(await tooLong.json()).toEqual({ error: "Pass projectId, mediaId, and start and end in seconds of the source." });
+	const failed = await post(clip, tools.matting("fail"));
+	expect(await failed.json()).toEqual({ error: "The subject cutout command failed: matting model missing" });
 });

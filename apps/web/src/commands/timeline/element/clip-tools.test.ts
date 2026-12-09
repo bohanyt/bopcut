@@ -9,18 +9,20 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
 const { EditorCore } = await import("@/core");
-const { SeparateVoiceCommand } = await import("@/commands/timeline");
+const { CutOutSubjectCommand, SeparateVoiceCommand } = await import("@/commands/timeline");
 const { clipSourceRange } = await import("./separate-voice");
-const { loadSeparateAvailable, resetSeparateAvailable, separateClipVoice, useSeparateAvailable } = await import("@/editing/separate-voice");
+const { separateClipVoice } = await import("@/editing/separate-voice");
+const { cutOutClipSubject } = await import("@/editing/cut-out-subject");
+const { loadClipTool, resetClipTools, useClipTools } = await import("@/editing/clip-tool");
 const { updateElementInSceneTracks } = await import("@/timeline/track-element-update");
 
-function setup(clip: TimelineElement, onMain: boolean, music?: TimelineElement) {
+function setup(clip: TimelineElement, onMain: boolean, music?: TimelineElement, overlay: TimelineElement[] = []) {
 	EditorCore.reset();
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
 	const scenes: TScene[] = fixture();
 	const host = getHost(scenes);
-	host.tracks.overlay = [];
+	host.tracks.overlay = overlay.map((element) => ({ id: `t-${element.id}`, name: element.name, type: element.type, muted: false, hidden: false, elements: [element] }) as never);
 	host.tracks.main.elements = onMain ? [clip as VideoElement] : [];
 	host.tracks.audio = onMain ? [] : [{ id: "t-voice", name: "Voice", type: "audio", muted: false, elements: [clip] } as never];
 	if (music) host.tracks.audio.push({ id: "t-music", name: "Music", type: "audio", muted: false, elements: [music] } as never);
@@ -83,24 +85,23 @@ describe("Separate voice", () => {
 });
 
 describe("Separate voice from the editor", () => {
-	afterEach(() => resetSeparateAvailable());
+	afterEach(() => resetClipTools());
 	const names = () => tracks().audio.map((track) => track.elements.map((element) => element.name));
 
-	test("asks the server once per page whether it can separate voices", async () => {
+	test("asks the server once per page whether it can separate voices or cut out subjects", async () => {
 		const calls: string[] = [];
 		const answering = (async (url: string) => {
 			calls.push(url);
 			return Response.json({ available: true });
 		}) as unknown as typeof fetch;
-		await Promise.all([loadSeparateAvailable(answering), loadSeparateAvailable(answering)]);
-		await loadSeparateAvailable(answering);
+		await Promise.all([loadClipTool("separate", answering), loadClipTool("separate", answering)]);
+		await loadClipTool("separate", answering);
 		expect(calls).toEqual(["/api/agent/separate"]);
-		expect(useSeparateAvailable.getState().available).toBe(true);
-		resetSeparateAvailable();
-		await loadSeparateAvailable((async () => {
+		expect(useClipTools.getState()).toEqual({ separate: true, cutout: null });
+		await loadClipTool("cutout", (async () => {
 			throw new Error("offline");
 		}) as unknown as typeof fetch);
-		expect(useSeparateAvailable.getState().available).toBe(false);
+		expect(useClipTools.getState()).toEqual({ separate: true, cutout: false });
 	});
 
 	/** An editor with the clip on an audio track, a stand-in Media import and a server that `answer`s the separation. */
@@ -148,5 +149,77 @@ describe("Separate voice from the editor", () => {
 		await failed.run();
 		expect(failed.imported).toEqual([]);
 		expect(names()).toEqual([["take"]]);
+	});
+});
+
+describe("Cut out subject", () => {
+	const key = (id: string, time: number, value: number) => ({ id, time: t(time), value, segmentToNext: "linear" as const, tangentMode: "flat" as const });
+	const subject = { mediaId: "media-cut", name: "cam · subject", duration: t(10) };
+
+	test("lays the cutout on a new track right above the clip, as a copy of it that plays the cutout; one Undo takes it back", () => {
+		// At double speed, 5 s on the timeline play 2..12 s of a 20 s recording, with a fade-in key and an effect.
+		const clip = {
+			...video("cam", 3, 5), trimStart: t(2), trimEnd: t(8), sourceDuration: t(20), retime: { rate: 2, maintainPitch: true },
+			params: { opacity: 1, scale: 1.4 }, effects: [{ id: "fx", type: "blur", params: {} }], animations: { opacity: { keys: [key("a", 0, 0), key("b", 1, 1)] } },
+			agentId: "cam-1", locked: true,
+		} as unknown as VideoElement;
+		const editor = setup(clip, true, undefined, [{ ...clip, id: "title", type: "text", name: "Title" } as unknown as TimelineElement]);
+		editor.command.execute({ command: new CutOutSubjectCommand({ trackId: "t-main", elementId: "cam", cutout: subject }) });
+		// Above the main track, below the title.
+		expect(tracks().overlay.map((track) => track.elements.map((element) => element.name))).toEqual([["Title"], ["cam · subject"]]);
+		const cutout = tracks().overlay[1].elements[0] as VideoElement;
+		expect(cutout).toMatchObject({
+			type: "video", mediaId: "media-cut", startTime: t(3), duration: t(5), trimStart: t(0), trimEnd: t(0), sourceDuration: t(10),
+			retime: { rate: 2, maintainPitch: true }, params: { opacity: 1, scale: 1.4 }, effects: [{ id: "fx", type: "blur" }], isSourceAudioEnabled: false,
+		});
+		expect(cutout.id).not.toBe("cam");
+		// Its own keyframes, at the same times; not the clip's agent id or lock.
+		const keys = ((cutout.animations?.opacity as { keys?: { id: string; time: unknown; value: unknown }[] } | undefined)?.keys) ?? [];
+		expect(keys.map((each) => [each.time, each.value])).toEqual([[t(0), 0], [t(1), 1]]);
+		expect(keys.map((each) => each.id)).not.toContain("a");
+		expect(cutout).not.toHaveProperty("agentId");
+		expect(cutout).not.toHaveProperty("locked");
+		expect(tracks().main.elements.map((element) => element.id)).toEqual(["cam"]);
+		editor.command.undo();
+		expect(tracks().overlay.map((track) => track.elements.map((element) => element.name))).toEqual([["Title"]]);
+	});
+
+	test("a clip on an overlay track gets the cutout right above its own track; a longer cutout is trimmed at its end", () => {
+		const clip = { ...video("cam", 0, 4), sourceDuration: t(4) } as VideoElement;
+		const editor = setup(audio("music", 0, 4), false, undefined, [{ ...clip, id: "title", type: "text", name: "Title" } as unknown as TimelineElement, clip]);
+		editor.command.execute({ command: new CutOutSubjectCommand({ trackId: "t-cam", elementId: "cam", cutout: { ...subject, duration: t(4.04) } }) });
+		expect(tracks().overlay.map((track) => track.elements.map((element) => element.name))).toEqual([["Title"], ["cam · subject"], ["cam"]]);
+		expect(tracks().overlay[1].elements[0]).toMatchObject({ trimEnd: t(0.04), sourceDuration: t(4.04), duration: t(4) });
+	});
+
+	test("only video clips, and a clip that is gone does nothing", () => {
+		const editor = setup(audio("take", 0, 4), false);
+		for (const elementId of ["take", "missing"]) {
+			editor.command.execute({ command: new CutOutSubjectCommand({ trackId: "t-voice", elementId, cutout: subject }) });
+		}
+		expect(all().map((element) => element.id)).toEqual(["take"]);
+	});
+
+	test("from the editor: sends the clip's source range, brings the cutout into Media and lays it above the clip", async () => {
+		const clip = { ...video("cam", 3, 5), trimStart: t(2), trimEnd: t(13), sourceDuration: t(20) } as VideoElement;
+		const editor = setup(clip, true);
+		const imported: string[] = [];
+		editor.media.importFile = (async ({ file, name }: { file: File; name?: string }) => {
+			imported.push(`${file.name} | ${file.type} | ${name}`);
+			return { id: "imported-cut", duration: 5 } as MediaAsset;
+		}) as unknown as typeof editor.media.importFile;
+		const sent: unknown[] = [];
+		const fetched: string[] = [];
+		const fetchImpl = (async (url: string, init?: RequestInit) => {
+			fetched.push(url);
+			if (url !== "/api/agent/cutout") return new Response(new Uint8Array(8));
+			sent.push(JSON.parse(String(init?.body)));
+			return Response.json({ cutout: "cutouts/clip-1.webm", duration: 5 });
+		}) as unknown as typeof fetch;
+		await cutOutClipSubject({ editor, clip: { trackId: "t-main", elementId: "cam" }, fetchImpl });
+		expect(sent).toEqual([{ projectId: "p", mediaId: "media-cam", start: 2, end: 7 }]);
+		expect(fetched[1]).toBe("/api/agent/file?p=cutouts%2Fclip-1.webm");
+		expect(imported).toEqual(["cam cutout.webm | video/webm | cam · cutout"]);
+		expect(tracks().overlay.map((track) => track.elements.map((element) => (element as VideoElement).mediaId))).toEqual([["imported-cut"]]);
 	});
 });
