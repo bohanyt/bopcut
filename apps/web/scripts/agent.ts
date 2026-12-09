@@ -14,7 +14,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "assemble", "import"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "assemble", "import", "packs"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";

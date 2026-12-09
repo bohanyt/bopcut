@@ -6,6 +6,7 @@ import path from "node:path";
 import { type Runner, type RetrievalTools, RetrievalError, defaultRunner, runToolOutput, toolsFromEnv } from "@/retrieval/server";
 import { Cancelled, cacheTargets, checkCancelled, publishMedia, reusePublished, withScratch } from "@/retrieval/jobs";
 import { fetchPublic, readCapped } from "@/retrieval/net";
+import { packSoundFolders } from "@/packs/folders";
 import { SFX_SOURCES, type SfxFile, type SfxResult, type SfxSource } from "./sfx-types";
 
 const AUDIO_EXT = /\.(mp3|wav|m4a|ogg|oga|flac|aac|opus)$/i;
@@ -29,11 +30,12 @@ export const SFX_LIBRARY: LibraryKind = { folder: "sfx", envVar: "BOPENCUT_SFX_D
 
 /**
  * Library folders: `<filesRoot>/<folder>` (where fetched sounds are saved) first, then the kind's variable
- * (BOPENCUT_SFX_DIRS for sound effects), separated by the platform path delimiter: `;` on Windows, `:` elsewhere.
+ * (BOPENCUT_SFX_DIRS for sound effects), separated by the platform path delimiter: `;` on Windows, `:` elsewhere,
+ * then the same folder of each pack in `AGENT_WORKSPACE/packs/`.
  */
 export function libraryRoots(filesRoot: string, env: Record<string, string | undefined> = process.env, kind: LibraryKind = SFX_LIBRARY): string[] {
 	const extra = (env[kind.envVar] ?? "").split(path.delimiter).map((d) => d.trim()).filter(Boolean);
-	const roots = [path.join(filesRoot, kind.folder), ...extra].map((d) => path.resolve(d));
+	const roots = [path.join(filesRoot, kind.folder), ...extra, ...packSoundFolders(kind.folder, env)].map((d) => path.resolve(d));
 	return roots.filter((d, i) => roots.indexOf(d) === i);
 }
 

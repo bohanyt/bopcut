@@ -31,8 +31,9 @@ export async function POST(request: Request) {
 		if (text.length > MAX_PRESET_BYTES)
 			return Response.json({ error: "Preset too large" }, { status: 413 });
 		const preset = validateTextPreset(JSON.parse(text));
-		// A file that already declares this exact name is replaced, whatever its file name is.
-		const existing = (await readPresets()).find((entry) => entry.preset.name === preset.name);
+		// A file that already declares this exact name is replaced, whatever its file name is. A pack's preset is
+		// never written: saving its name makes the workspace's own copy, which is listed in its place.
+		const existing = (await readPresets()).find((entry) => !entry.pack && entry.preset.name === preset.name);
 		await writeWhole(path.join(presetsDirectory(), existing?.file ?? presetFileName(preset.name)), JSON.stringify(preset, null, 2));
 		return Response.json(preset);
 	} catch (error) {
