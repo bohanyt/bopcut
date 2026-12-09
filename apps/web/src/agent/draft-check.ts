@@ -4,6 +4,7 @@ import type { ScalarAnimationKey } from "@/animation/types";
 import type { CompoundElement, TimelineElement, TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { orderedTracks, toRootInterval } from "./scene-graph";
+import type { GapPlan } from "./close-gaps";
 import type { PictureFinding, PictureReport } from "./draft-check-pictures";
 
 export const draftThresholds = { position: 0.04, scale: 0.06, rotation: 10, opacity: 0.15 };
@@ -235,8 +236,9 @@ const flashFrames = 3, sliverSeconds = 0.3;
  * exactly the clips of both neighbours is skipped (the top one of them stays on screen, so nothing new shows).
  * Short clips between short states are a montage and are skipped, as are slivers next to a short state.
  */
-function pictureFlashes(pictures: Clip[], start: number, end: number, ticksPerFrame: number): Flash[] {
-	if (!pictures.length) return [];
+export function findFlashes(pictures: { from: number; to: number }[], start: number, end: number, ticksPerFrame: number) {
+	type Found = Omit<Flash, "from" | "to" | "clips" | "omittedClips"> & { from: number; to: number; touched: number[] };
+	if (!pictures.length) return [] as Found[];
 	const edges = [...new Set(pictures.flatMap(({ from, to }) => [from, to]))].sort((a, b) => a - b);
 	const order = pictures.map((clip, index) => ({ clip, index }));
 	const starts = [...order].sort((a, b) => a.clip.from - b.clip.from);
@@ -260,7 +262,7 @@ function pictureFlashes(pictures: Clip[], start: number, end: number, ticksPerFr
 		if (previous.key === state.key) previous.to = state.to;
 		else states.push(state);
 	}
-	const flashes: Flash[] = [];
+	const flashes: Found[] = [];
 	const short = (state: State) => state.to - state.from < sliverSeconds * TICKS_PER_SECOND;
 	for (let i = 1; i + 1 < states.length; i++) {
 		const [before, state, after] = [states[i - 1], states[i], states[i + 1]];
@@ -273,14 +275,19 @@ function pictureFlashes(pictures: Clip[], start: number, end: number, ticksPerFr
 		const within = (set: number[], outer: number[]) => set.length < outer.length && set.every(index => outer.includes(index));
 		const cause = inside ? "short-clip" : within(state.clips, before.clips) && within(state.clips, after.clips) ? "gap" : "overhang";
 		if ((!flash || cause === "short-clip") && (short(before) || short(after))) continue;
-		const touched = [...new Set([...before.clips, ...state.clips, ...after.clips])].map(index => pictures[index])
-			.filter(clip => (clip.from >= state.from && clip.from <= state.to) || (clip.to >= state.from && clip.to <= state.to))
-			.sort(clipOrder);
-		flashes.push({ kind: flash ? "flash" : "sliver", cause, from: seconds(state.from), to: seconds(state.to), frames,
-			shows: state.clips.length, clips: touched.slice(0, samplesPerRow).map(outputClip),
-			omittedClips: Math.max(0, touched.length - samplesPerRow) });
+		const touched = [...new Set([...before.clips, ...state.clips, ...after.clips])].filter(index => {
+			const clip = pictures[index];
+			return (clip.from >= state.from && clip.from <= state.to) || (clip.to >= state.from && clip.to <= state.to);
+		}).sort((a, b) => pictures[a].from - pictures[b].from || pictures[a].to - pictures[b].to);
+		flashes.push({ kind: flash ? "flash" : "sliver", cause, from: state.from, to: state.to, frames, shows: state.clips.length, touched });
 	}
 	return flashes;
+}
+
+function pictureFlashes(pictures: Clip[], start: number, end: number, ticksPerFrame: number): Flash[] {
+	return findFlashes(pictures, start, end, ticksPerFrame).map(({ touched, from, to, ...flash }) => ({ ...flash,
+		from: seconds(from), to: seconds(to), clips: touched.slice(0, samplesPerRow).map(index => outputClip(pictures[index])),
+		omittedClips: Math.max(0, touched.length - samplesPerRow) }));
 }
 
 export function inspectDraft({ root, scenes, media, from, to, canvas, fps, thresholds = draftThresholds, signal }: {
@@ -322,14 +329,14 @@ export function inspectDraft({ root, scenes, media, from, to, canvas, fps, thres
 
 export type DraftReport = ReturnType<typeof inspectDraft>;
 
-export function formatDraftReport(report: DraftReport, json: boolean, all = false, pictures?: PictureReport) {
+export function formatDraftReport(report: DraftReport, json: boolean, all = false, pictures?: PictureReport, closing?: GapPlan) {
 	const { sources, runs, flashes, motion, ...header } = report;
 	const omitted = { sources: 0, runs: 0, flashes: 0, motion: 0, ...(pictures && { visual: 0 }) };
 	const { findings: visual, ...pictureCoverage } = { findings: [] as PictureFinding[], ...pictures };
 	const sceneId = header.sceneId.length > 128 ? header.sceneId.slice(0, 128) + "…" : header.sceneId;
 	const singleUseSources = sources.filter(source => source.uses === 1).length;
 	const output = { ...header, sceneId, singleUseSources, sources: [] as Source[], runs: [] as Run[], flashes: [] as Flash[], motion: [] as Motion[],
-		...(pictures && { pictures: { ...pictureCoverage, findings: [] as PictureFinding[] } }), omitted };
+		...(pictures && { pictures: { ...pictureCoverage, findings: [] as PictureFinding[] } }), ...(closing && { closeGaps: closing }), omitted };
 	const title = `Draft check ${header.from}–${header.to} s in ${JSON.stringify(sceneId)}${header.incomplete ? " (partial traversal)" : ""}`;
 	const lines = [title, `Single-use sources: ${singleUseSources}`];
 	if (pictures) lines.push("Picture coverage: " + JSON.stringify(pictureCoverage));
@@ -350,6 +357,12 @@ export function formatDraftReport(report: DraftReport, json: boolean, all = fals
 	append("motion", motion, output.motion, pictures ? 4_500 : 7_500);
 	if (output.pictures) append("visual", visual, output.pictures.findings, 5_000);
 	if (json) return output;
+	if (closing) {
+		lines.push(`Close gaps: ${closing.closed.length} closed, ${closing.left.length} left${closing.missingFfmpeg ? " (FFmpeg was not found)" : ""}.`);
+		// The ops are the point of the request, so they are never cut short.
+		for (const row of [...closing.closed, ...closing.left]) lines.push(`closeGaps: ${JSON.stringify(row)}`);
+		if (closing.ops.length) lines.push(`Draft ops: ${JSON.stringify(closing.ops)}`);
+	}
 	lines.push(`Omitted rows: ${omitted.sources} sources, ${omitted.runs} runs, ${omitted.flashes} flashes, ${omitted.motion} motion${pictures ? `, ${omitted.visual} visual` : ""}.`);
 	return lines.join("\n") + "\n";
 }

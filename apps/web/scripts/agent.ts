@@ -54,6 +54,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 				position: { type: "string" }, scale: { type: "string" }, rotation: { type: "string" }, opacity: { type: "string" },
 				pictures: { type: "boolean" }, "picture-limit": { type: "string" }, "picture-distance": { type: "string" },
 				"freeze-seconds": { type: "string" }, "outlier-distance": { type: "string" }, "cut-distance": { type: "string" },
+				"close-gaps": { type: "boolean" },
 			}),
 			...(command === "transcript-view" && { media: { type: "string" }, timeline: { type: "boolean" } }),
 			...(command === "silence-plan" && { "min-gap": { type: "string" }, pad: { type: "string" }, "keep-fillers": { type: "boolean" },
@@ -72,7 +73,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "frames" && { times: { type: "string" }, width: { type: "string" }, element: { type: "string", multiple: true }, elements: { type: "string" }, note: { type: "string" }, "scene-id": { type: "string" } }),
 		},
 	});
-	const seconds = Number(values.timeout ?? (command === "import" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && values.pictures === true ? 55 : 30));
+	const seconds = Number(values.timeout ?? (command === "import" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
 	if (command === "import" && seconds < 1) throw new Error("Set --timeout to at least 1 second for an import.");
@@ -88,7 +89,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		return { command: "voice" as const, input: { name: values.name, text, textFile, replace: values.replace === true }, timeoutMs };
 	}
 	if (command === "draft-check") {
-		if (!projectId) throw new Error("Use draft-check --project-id ID [--from SECONDS] [--to SECONDS] [--json] [--all] [--pictures].");
+		if (!projectId) throw new Error("Use draft-check --project-id ID [--from SECONDS] [--to SECONDS] [--json] [--all] [--pictures] [--close-gaps].");
 		const number = (flag: "from" | "to" | keyof DraftThresholds | "picture-limit" | "picture-distance" | "freeze-seconds" | "outlier-distance" |
 			"cut-distance") => {
 			const value = values[flag];
@@ -111,7 +112,9 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			["freeze-seconds", "freezeSeconds"], ["outlier-distance", "outlierDistance"], ["cut-distance", "cutDistance"]] as const) {
 			const value = number(flag);
 			if (value === undefined) continue;
-			if (values.pictures !== true) throw new Error(`--${flag} requires --pictures.`);
+			if (values.pictures !== true && !(key === "cutDistance" && values["close-gaps"] === true)) {
+				throw new Error(`--${flag} requires --pictures${key === "cutDistance" ? " or --close-gaps" : ""}.`);
+			}
 			if (key === "limit" && (!Number.isInteger(value) || value > 300)) throw new Error("Set --picture-limit to an integer from 1 to 300.");
 			if ((key === "distance" || key === "outlierDistance" || key === "cutDistance") && value > 1) {
 				throw new Error(`Set --${flag} to a value at most 1.`);
@@ -119,7 +122,9 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			options[key] = value;
 		}
 		const pictures = values.pictures === true ? options : undefined;
-		return { command: "draft-check" as const, projectId, from, to, thresholds, json: values.json === true, all: values.all === true, timeoutMs, pictures };
+		const closeGaps = values["close-gaps"] === true ? { ...(options.cutDistance !== undefined && { cutDistance: options.cutDistance }) } : undefined;
+		return { command: "draft-check" as const, projectId, from, to, thresholds, json: values.json === true, all: values.all === true, timeoutMs, pictures,
+			...(closeGaps && { closeGaps }) };
 	}
 	const media = typeof values.media === "string" ? values.media : undefined;
 	if (command === "transcript-view" && (!projectId || (media !== undefined && (!media.trim() || values.timeline)))) {

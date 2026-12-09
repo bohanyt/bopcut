@@ -22,7 +22,7 @@ let timeline: ReturnType<typeof loadTimeline> | undefined;
 
 export async function draftCheckCommand(options: {
 	projectId: string; from: number; to?: number; json: boolean; all: boolean; thresholds: Partial<DraftThresholds>; timeoutMs: number;
-	pictures?: Partial<PictureOptions>;
+	pictures?: Partial<PictureOptions>; closeGaps?: { cutDistance?: number };
 }) {
 	const started = performance.now();
 	const webDir = path.resolve(import.meta.dir, "..");
@@ -48,17 +48,21 @@ export async function draftCheckCommand(options: {
 	}
 	const report = inspectDraft({ root, scenes, media, canvas: canvasSize, fps: fps.numerator / fps.denominator,
 		from: options.from, to, thresholds: { ...draftThresholds, ...options.thresholds }, signal });
-	if (!options.pictures) return formatDraftReport(report, options.json, options.all);
+	if (!options.pictures && !options.closeGaps) return formatDraftReport(report, options.json, options.all);
 	const interrupt = new AbortController();
 	const stop = () => interrupt.abort(new Error("Draft check interrupted."));
 	process.on("SIGINT", stop);
 	process.on("SIGTERM", stop);
 	try {
 		const { inspectDraftPictures, pictureDefaults } = await import("../src/agent/draft-check-pictures");
-		const pictures = await inspectDraftPictures({ root, scenes, media, directory, from: options.from, to,
-			options: { ...pictureDefaults, ...options.pictures }, signal: AbortSignal.any([signal, interrupt.signal]),
+		const stopped = AbortSignal.any([signal, interrupt.signal]);
+		const closing = options.closeGaps && await (await import("../src/agent/close-gaps")).planGapClosing({ root, scenes, media, directory,
+			from: options.from, to, fps: fps.numerator / fps.denominator, signal: stopped,
+			cutDistance: options.closeGaps.cutDistance ?? pictureDefaults.cutDistance });
+		const pictures = options.pictures && await inspectDraftPictures({ root, scenes, media, directory, from: options.from, to,
+			options: { ...pictureDefaults, ...options.pictures }, signal: stopped,
 			budgetMs: Math.max(1, Math.floor(options.timeoutMs - (performance.now() - started) - 1_000)) });
-		return formatDraftReport(report, options.json, options.all, pictures);
+		return formatDraftReport(report, options.json, options.all, pictures || undefined, closing || undefined);
 	} finally {
 		process.removeListener("SIGINT", stop);
 		process.removeListener("SIGTERM", stop);

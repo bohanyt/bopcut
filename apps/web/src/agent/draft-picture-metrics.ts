@@ -31,7 +31,7 @@ export function pictureFeature(rgb: Uint8Array): Feature {
 	return { variants, informative: mean >= 12 && deviation >= 7 };
 }
 
-function rms(a: ArrayLike<number>, b: ArrayLike<number>, limit = Infinity) {
+export function rms(a: ArrayLike<number>, b: ArrayLike<number>, limit = Infinity) {
 	let squared = 0;
 	const max = (255 * limit) ** 2 * a.length;
 	for (let i = 0; i < a.length; i++) {

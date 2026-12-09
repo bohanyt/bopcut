@@ -37,7 +37,8 @@ export type PictureReport = {
 	limited: number; incompleteWindows: number; omittedEvents: number; evidenceOmitted: number; timedOut: boolean;
 	missingFfmpeg: boolean;
 };
-type Media = { id: string; diskFile?: string; fileType?: string };
+export type PictureMedia = { id: string; diskFile?: string; fileType?: string };
+type Media = PictureMedia;
 
 const maxFrames = 480;
 const maxEvidence = 12;
@@ -47,9 +48,9 @@ const edgeWindow = 0.5;
 const allowedFormats = "mov,matroska,webm,avi,mpegts,mpeg,m4v,ogg,image2,png_pipe,jpeg_pipe,webp_pipe";
 const rounded = (value: number) => Number(value.toFixed(6));
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === "ENOENT";
-class MissingFfmpeg extends Error {}
+export class MissingFfmpeg extends Error {}
 
-async function mediaFile(directory: string, asset: Media) {
+export async function mediaFile(directory: string, asset: Media) {
 	const name = asset.diskFile;
 	if (name && /^[\w-]+\.[a-z0-9]{1,10}$/i.test(name) && path.parse(name).name === asset.id &&
 		/^(video|image)\//.test(asset.fileType ?? "")) return fileInside(directory, "media", name);
@@ -72,7 +73,7 @@ async function mediaFingerprint(file: string, signal: AbortSignal) {
 	} finally { await input.close(); }
 }
 
-async function decodeWindow(file: string, start: number, length: number, temp: string, root: string,
+export async function decodeWindow(file: string, start: number, length: number, temp: string, root: string,
 	signal: AbortSignal, still: boolean) {
 	const [exe, ...defaults] = toolsFromEnv().ffmpeg;
 	// Its own file: several windows decode at once.
