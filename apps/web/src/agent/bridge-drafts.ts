@@ -451,8 +451,10 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			const found = resolveMatch(editor.scenes.getScenes(), rootBefore, op.match);
 			const clip = "hit" in found && found.hit.sceneId === rootBefore && canFollowFace(found.hit.element) ? found.hit.element : null;
 			if (!clip) continue;
+			const asset = editor.media.getAssets().find(({ id }) => id === clip.mediaId);
+			const file = asset?.file;
 			follows.set(op, await followForDraft({
-				op, clip, asset: editor.media.getAssets().find(({ id }) => id === clip.mediaId), readFrames: readGrayFrames,
+				op, clip, media: asset, readFrames: file ? (request) => readGrayFrames({ ...request, file }) : null,
 				canvas: sceneCanvas({ scenes: editor.scenes.getScenes(), sceneId: rootBefore, projectCanvas: project.settings.canvasSize }),
 			}));
 			continue;

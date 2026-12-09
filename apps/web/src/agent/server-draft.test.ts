@@ -7,6 +7,8 @@ import { eventsAfter, postOps, resetSyncStates } from "@/sync/op-log-server";
 import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
 import type { CompoundElement, TScene, TimelineElement, VideoElement } from "@/timeline";
 import { fixture, t } from "@/timeline/__tests__/compound-fixtures";
+import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
+import { makePatchVideo } from "@/reframe/__tests__/patch-video";
 import { applyPendingDraftOnServer, serverDraftable } from "./server-draft";
 
 const ID = "p1";
@@ -64,7 +66,7 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect(serverDraftable([{ op: "add", track: { name: "Captions" }, element: { name: "c", caption: { text: "hi", preset: "bold" }, start: 0, duration: 1 } }])).toBe(false);
 		expect(serverDraftable([{ op: "freeze", match: { id: "bg" }, at: 1, duration: 1 }])).toBe(false);
 		expect(serverDraftable([{ op: "words", mediaId: "media-voice", words: [] }])).toBe(false);
-		expect(serverDraftable([{ op: "face-follow", match: { id: "bg" }, point: { x: 0.5, y: 0.5 } }])).toBe(false);
+		expect(serverDraftable([{ op: "face-follow", match: { id: "bg" }, point: { x: 0.5, y: 0.5 } }])).toBe(true);
 		expect(serverDraftable([{ op: "split-layout", match: { id: "bg" }, facecam: { x: 0.7, y: 0.6, width: 0.25, height: 0.35 } }])).toBe(true);
 		const title = { name: "Title", text: "Hi", start: 0, duration: 2, track: { name: "Text" } };
 		expect(serverDraftable([{ op: "compound", name: "Intro", start: 0, elements: [title] }])).toBe(true);
@@ -214,5 +216,53 @@ describe("split layouts and compound clips on the server (#799)", () => {
 		const inside = [content.tracks.main, ...content.tracks.overlay].flatMap((track): TimelineElement[] => track.elements);
 		expect(inside.map((element) => [element.agentId, element.type])).toEqual(expect.arrayContaining([["intro-bg", "video"], ["intro-title", "text"]]));
 		expect(inside.find((element) => element.agentId === "intro-bg")).toMatchObject({ mediaId: "media-bg", duration: t(3) });
+	});
+});
+
+const ffmpeg = Bun.which("ffmpeg");
+describe.skipIf(!ffmpeg)("face follows on the server, frames read with ffmpeg (#799)", () => {
+	const env = process.env.BOPENCUT_FFMPEG;
+	afterAll(() => {
+		if (env === undefined) delete process.env.BOPENCUT_FFMPEG;
+		else process.env.BOPENCUT_FFMPEG = env;
+	});
+
+	test("a landscape talking head in a 9:16 Mix fills the frame and keeps the nose centred, without the editor", async () => {
+		process.env.BOPENCUT_FFMPEG = ffmpeg!;
+		// The stored clip: a 320 × 180 picture whose "face" (a 40 × 40 patch) sways from side to side.
+		makePatchVideo(ffmpeg!, path.join(dir(), "media", "media-bg.mp4"), 10, "100+60*sin(t)");
+		await writeFile(path.join(dir(), "media", "_metadata", "media-bg.json"), JSON.stringify({
+			name: "Talk", type: "video", duration: 10, width: 320, height: 180, diskFile: "media-bg.mp4", fileType: "video/mp4",
+		}));
+		const nose = (time: number) => ({ x: (100 + 60 * Math.sin(time) + 20) / 320, y: 0.5 });
+
+		const made = await submit([{ op: "mix", name: "Short", width: 1080, height: 1920 }]);
+		const shortId = (made!.results as { sceneId: string }[])[0].sceneId;
+		const copy = (await stored()).find((scene) => scene.id === shortId)!.tracks.main.elements[0];
+		const followed = await submit([{ op: "face-follow", match: { id: copy.id }, point: nose(0) }], { sceneId: shortId });
+		expect(followed).toMatchObject({ ok: true, applied: true, appliedOn: "server", results: [{ op: "face-follow", ok: true, follow: { zoom: 1, lost: 0, fills: true } }] });
+
+		const short = (await stored()).find((scene) => scene.id === shortId)!;
+		const clip = short.tracks.main.elements[0] as VideoElement;
+		expect(Number(clip.params["transform.scaleX"])).toBeCloseTo(1920 / 607.5, 6);
+		for (const seconds of [0.5, 2, 4.7, 8]) {
+			const [entry] = getVisibleElementsWithBounds({
+				tracks: short.tracks, currentTime: t(seconds), canvasSize: { width: 1080, height: 1920 },
+				mediaAssets: [{ id: "media-bg", type: "video", width: 320, height: 180 }] as never,
+				onlyElements: [{ trackId: short.tracks.main.id, elementId: clip.id }],
+			});
+			const { cx, width } = entry.bounds;
+			const left = cx - Math.abs(width) / 2;
+			expect(left).toBeLessThanOrEqual(0.5);
+			expect(left + Math.abs(width)).toBeGreaterThanOrEqual(1079.5);
+			// Within one and a half pixels of the frames read (1/160 of the picture is 21 canvas pixels here): the
+			// video moves the patch in whole pixels, and the tracker matches in whole pixels of the frames.
+			expect(Math.abs(left + nose(seconds).x * Math.abs(width) - 540)).toBeLessThan(32);
+		}
+		expect((bg(await stored()) as VideoElement).animations).toBeUndefined();
+
+		// A flat spot fails that op alone, and says why.
+		const flat = await submit([{ op: "face-follow", match: { id: copy.id }, point: { x: 0.05, y: 0.1 } }], { sceneId: shortId });
+		expect(flat).toMatchObject({ ok: false, applied: false, results: [{ ok: false, error: "face-follow: too little detail at point to follow; point at the nose or an eye" }] });
 	});
 });

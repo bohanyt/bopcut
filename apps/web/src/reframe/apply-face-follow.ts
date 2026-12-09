@@ -3,7 +3,8 @@ import type { EditorCore } from "@/core";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import type { ElementRef, SceneTracks, TimelineTrack } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { canFollowFace, followedElement, followFrame, traceFace, type FollowFailure, type FrameReader } from "./follow-trace";
+import { canFollowFace, followedElement, followFrame, traceFace, type FollowFailure, type FrameRequest } from "./follow-trace";
+import type { GrayFrame } from "./point-track";
 import { readGrayFrames } from "./read-frames";
 
 export { canFollowFace, type FollowFailure } from "./follow-trace";
@@ -19,7 +20,7 @@ export async function followFace(editor: EditorCore, { clip, point, signal, onPr
 	point: { x: number; y: number };
 	signal?: AbortSignal;
 	onProgress?: (done: number, total: number) => void;
-	readFrames?: FrameReader;
+	readFrames?: (request: FrameRequest & { file: Blob }) => Promise<GrayFrame[]>;
 }): Promise<{ ok: true; keys: number; zoom: number; lostShare: number; inWindow: boolean } | { ok: false; reason: FollowFailure }> {
 	const canvas = editor.project.getCanvasSize();
 	const found = editor.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element;
@@ -45,7 +46,11 @@ export async function followFace(editor: EditorCore, { clip, point, signal, onPr
 	if (seed.x < allowed.x || seed.x > allowed.x + allowed.width || seed.y < allowed.y || seed.y > allowed.y + allowed.height) {
 		return { ok: false, reason: "outside" };
 	}
-	const plan = await traceFace({ element, file: asset.file, media, canvas, seed, seedLocal: (time - element.startTime) / TICKS_PER_SECOND, readFrames, signal, onProgress });
+	const file = asset.file;
+	const plan = await traceFace({
+		element, media, canvas, seed, seedLocal: (time - element.startTime) / TICKS_PER_SECOND,
+		readFrames: (request) => readFrames({ ...request, file }), signal, onProgress,
+	});
 	if (typeof plan === "string") return { ok: false, reason: plan };
 
 	// The timeline may have changed while the frames were read: the clip is replaced as it is now.

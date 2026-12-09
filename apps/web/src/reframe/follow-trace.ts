@@ -18,7 +18,9 @@ const TRANSFORM_KEYS = ["transform.positionX", "transform.positionY", "transform
 const MIN_DETAIL = 3;
 
 export type FollowFailure = "not-video" | "no-media" | "outside" | "no-detail" | "gone";
-export type FrameReader = (request: { file: Blob; crop: SourceRect; times: number[]; signal?: AbortSignal; onProgress?: (done: number, total: number) => void }) => Promise<GrayFrame[]>;
+export type FrameRequest = { crop: SourceRect; times: number[]; signal?: AbortSignal; onProgress?: (done: number, total: number) => void };
+/** Small grey frames of the clip's media: the `crop` part at each source time (seconds). */
+export type FrameReader = (request: FrameRequest) => Promise<GrayFrame[]>;
 /**
  * The clip's zoom and its position keys (clip seconds, pixels from the canvas centre). `inWindow`: it
  * moves behind a canvas-locked window; otherwise it fills the whole frame.
@@ -68,8 +70,8 @@ export function followFrame({ element, media, canvas }: { element: VideoElement;
  * outside the part the window may show or too flat to follow. A clip without a window first fills the frame
  * (cover), then moves so the point stays at the frame's centre, as far as the picture reaches.
  */
-export async function traceFace({ element, file, media, canvas, seed, seedLocal, readFrames, signal, onProgress }: {
-	element: VideoElement; file: Blob; media: { width: number; height: number }; canvas: { width: number; height: number };
+export async function traceFace({ element, media, canvas, seed, seedLocal, readFrames, signal, onProgress }: {
+	element: VideoElement; media: { width: number; height: number }; canvas: { width: number; height: number };
 	seed: { x: number; y: number }; seedLocal: number; readFrames: FrameReader; signal?: AbortSignal; onProgress?: (done: number, total: number) => void;
 }): Promise<FollowPlan | FollowFailure> {
 	const { window, shown, allowed } = followFrame({ element, media, canvas });
@@ -80,7 +82,7 @@ export async function traceFace({ element, file, media, canvas, seed, seedLocal,
 	const rate = clampRetimeRate({ rate: element.retime?.rate ?? 1 });
 	const trim = element.trimStart / TICKS_PER_SECOND;
 	const localTimes = Array.from({ length: Math.floor(duration * FOLLOW_FPS) + 1 }, (_, index) => Math.min(duration, index / FOLLOW_FPS));
-	const frames = await readFrames({ file, crop: allowed, times: localTimes.map((local) => trim + local * rate), signal, onProgress });
+	const frames = await readFrames({ crop: allowed, times: localTimes.map((local) => trim + local * rate), signal, onProgress });
 	if (!frames.length) return "no-media";
 	const { width: frameWidth, height: frameHeight } = frames[0];
 	const seedIndex = Math.max(0, Math.min(frames.length - 1, Math.round(seedLocal * FOLLOW_FPS)));

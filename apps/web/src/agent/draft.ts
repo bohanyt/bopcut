@@ -107,7 +107,7 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 	 * The matched video clip follows the face at `point` (fractions of its picture, from the top left) as
 	 * seen at `at` (root seconds, default the clip's start): behind a canvas-locked window (split-layout's
 	 * facecam) it moves inside the window, otherwise it fills the frame. See AGENT.md, *Following a face*.
-	 * Applied in the editor only.
+	 * The frames are read before the draft runs: by the editor, or by the server with ffmpeg.
 	 */
 	| { op: "face-follow"; match: AgentMatch; point: { x: number; y: number }; at?: number }
 	/** In and out animation presets on the matched clip (see agent/animate). */

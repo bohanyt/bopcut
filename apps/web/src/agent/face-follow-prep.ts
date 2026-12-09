@@ -1,5 +1,6 @@
-// Before a draft with `face-follow` ops runs, the editor reads each clip's frames and follows the point:
-// the op then writes what was found (draft-ops/face-follow), or fails alone with the reason.
+// Before a draft with `face-follow` ops runs, the editor (or the server, with ffmpeg) reads each clip's
+// frames and follows the point: the op then writes what was found (draft-ops/face-follow), or fails alone
+// with the reason.
 import type { FollowFailure, FollowPlan, FrameReader } from "@/reframe/follow-trace";
 import { traceFace } from "@/reframe/follow-trace";
 import type { VideoElement } from "@/timeline/types";
@@ -16,10 +17,13 @@ const REASONS: Record<FollowFailure, string> = {
 const round = (value: number) => Math.round(value * 1000) / 1000;
 const fraction = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
 
-/** What following the face of `op` on `clip` (a root video clip) finds, or why it cannot, as a message. */
-export async function followForDraft({ op, clip, asset, canvas, readFrames }: {
-	op: { point?: unknown; at?: unknown }; clip: VideoElement; asset: { file?: Blob; width?: number; height?: number } | undefined;
-	canvas: { width: number; height: number }; readFrames: FrameReader;
+/**
+ * What following the face of `op` on `clip` (a root video clip) finds, or why it cannot, as a message.
+ * `media` is the size of the clip's picture; `readFrames` reads its frames (null: its file is not there).
+ */
+export async function followForDraft({ op, clip, media, canvas, readFrames }: {
+	op: { point?: unknown; at?: unknown }; clip: VideoElement; media: { width?: number; height?: number } | undefined;
+	canvas: { width: number; height: number }; readFrames: FrameReader | null;
 }): Promise<FollowPlan | string> {
 	const point = op.point as { x?: unknown; y?: unknown } | undefined;
 	if (!point || typeof point !== "object" || !fraction(point.x) || !fraction(point.y)) return "point must be {x, y} in fractions of the clip's picture, from its top left";
@@ -27,10 +31,10 @@ export async function followForDraft({ op, clip, asset, canvas, readFrames }: {
 	const end = start + clip.duration / TICKS_PER_SECOND;
 	const at = op.at === undefined ? start : op.at;
 	if (typeof at !== "number" || !Number.isFinite(at) || at < start || at > end) return `at must be root timeline seconds inside the clip, from ${round(start)} to ${round(end)}`;
-	if (!asset?.file || !asset.width || !asset.height) return "the clip's media is not loaded";
+	if (!readFrames || !media?.width || !media.height) return "the clip's media is not loaded";
 	try {
 		const plan = await traceFace({
-			element: clip, file: asset.file, media: { width: asset.width, height: asset.height }, canvas,
+			element: clip, media: { width: media.width, height: media.height }, canvas,
 			seed: { x: point.x, y: point.y }, seedLocal: at - start, readFrames,
 		});
 		return typeof plan === "string" ? REASONS[plan] : plan;
