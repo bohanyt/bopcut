@@ -1,5 +1,6 @@
 import path from "node:path";
 import { promises as fs, createWriteStream } from "node:fs";
+import { audioTrackOf } from "@/media/audio-track";
 import { randomUUID, createHash } from "node:crypto";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -318,7 +319,7 @@ export async function saveMedia(
 /**
  * Cache the fields needed by range requests without retaining embedded thumbnails or spoken words.
  */
-type MediaLocation = { diskFile: string; fileType: string | undefined };
+type MediaLocation = { diskFile: string; fileType: string | undefined; audioTrack: number };
 const metadataCache = new Map<string, { mtimeMs: number; size: number; meta: MediaLocation | null }>();
 async function readMetadataCached(file: string): Promise<MediaLocation | null> {
 	let stat: { mtimeMs: number; size: number };
@@ -332,7 +333,7 @@ async function readMetadataCached(file: string): Promise<MediaLocation | null> {
 	if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.meta;
 	const stored = await readJson(file);
 	const meta = typeof stored?.diskFile === "string"
-		? { diskFile: stored.diskFile, fileType: typeof stored.fileType === "string" ? stored.fileType : undefined }
+		? { diskFile: stored.diskFile, fileType: typeof stored.fileType === "string" ? stored.fileType : undefined, audioTrack: audioTrackOf(stored) }
 		: null;
 	metadataCache.delete(file);
 	metadataCache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, meta });
@@ -340,14 +341,14 @@ async function readMetadataCached(file: string): Promise<MediaLocation | null> {
 	return meta;
 }
 
-/** The stored file of a project's media, with its type; null when the media is not stored. */
-export async function storedMediaFile(id: string, mediaId: string): Promise<{ file: string; fileType: string | undefined } | null> {
+/** The stored file of a project's media, its type, and the audio track it is heard on; null when the media is not stored. */
+export async function storedMediaFile(id: string, mediaId: string): Promise<{ file: string; fileType: string | undefined; audioTrack: number } | null> {
 	const dir = path.join(projectDir(id), "media");
 	const meta = await readMetadataCached(
 		path.join(dir, "_metadata", `${safeId(mediaId)}.json`),
 	);
 	if (!meta || !new RegExp(`^${mediaId}\\.[a-z0-9]{1,10}$`).test(meta.diskFile)) return null;
-	return { file: path.join(dir, meta.diskFile), fileType: meta.fileType };
+	return { file: path.join(dir, meta.diskFile), fileType: meta.fileType, audioTrack: meta.audioTrack };
 }
 
 export async function mediaResponse(

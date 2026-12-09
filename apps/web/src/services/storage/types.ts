@@ -49,6 +49,13 @@ export interface MediaAssetData {
 	staged?: boolean;
 	/** Spoken words of the file (source seconds), for cuts that never chop a word. */
 	words?: import("@/media/words").SourceWord[];
+	/**
+	 * The audio track that is heard (0-based among the file's audio tracks), when it is not the first:
+	 * the preview, the export, waveforms, words, silences and loudness all read it (see audioTrackOf).
+	 */
+	audioTrack?: number;
+	/** How many audio tracks the file has, when it has more than one. */
+	audioTracks?: number;
 }
 
 export type SerializedScene = Omit<TScene, "createdAt" | "updatedAt"> & {

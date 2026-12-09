@@ -1,5 +1,6 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
+import { audioTrackOf } from "@/media/audio-track";
 import { projectDir, readJson } from "@/services/storage/server/files";
 import { migrateProject } from "@/services/storage/project-migration";
 import { isRecord } from "@/services/storage/migrations/transformers/utils";
@@ -61,7 +62,7 @@ export async function readReviewableProject(projectId: string, signal: AbortSign
 		if (error.code === "ENOENT") return [];
 		throw error;
 	});
-	const media: (TranscriptMedia & { diskFile?: string; width?: number; height?: number; fileType?: string; type?: string })[] = [];
+	const media: (TranscriptMedia & { diskFile?: string; width?: number; height?: number; fileType?: string; type?: string; audioTrack: number })[] = [];
 	for (const file of files.sort()) {
 		signal.throwIfAborted();
 		if (!/^[\w-]{1,128}\.json$/.test(file)) continue;
@@ -78,6 +79,7 @@ export async function readReviewableProject(projectId: string, signal: AbortSign
 				fileType: typeof record.fileType === "string" ? record.fileType : undefined,
 					width: typeof record.width === "number" ? record.width : undefined,
 				height: typeof record.height === "number" ? record.height : undefined,
+				audioTrack: audioTrackOf(record),
 			});
 		}
 	}
@@ -131,7 +133,7 @@ export async function readSilencePlan(projectId: string, options: SilenceOptions
 				const file = asset.diskFile && /^[\w-]+\.[a-z0-9]{1,10}$/.test(asset.diskFile) && asset.diskFile.startsWith(`${asset.id}.`)
 					? await fileInside(dir, "media", asset.diskFile) : null;
 				if (!file) throw new Error("Its file is not stored with the project.");
-				const pauses = await readPauses(file, signal);
+				const pauses = await readPauses(file, signal, asset.audioTrack);
 				if (pausesHeard(asset.words, pauses)) {
 					found.set(asset.id, pauses);
 					checked.push(asset.name);

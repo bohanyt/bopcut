@@ -126,7 +126,7 @@ describe("the speech-to-text service on the server", () => {
 			const media = path.join(data, "projects", "p1", "media");
 			await mkdir(path.join(media, "_metadata"), { recursive: true });
 			await writeFile(path.join(media, "take1.wav"), "RIFF");
-			await writeFile(path.join(media, "_metadata", "take1.json"), JSON.stringify({ id: "take1", diskFile: "take1.wav", fileType: "audio/wav" }));
+			await writeFile(path.join(media, "_metadata", "take1.json"), JSON.stringify({ id: "take1", diskFile: "take1.wav", fileType: "audio/wav", audioTrack: 2 }));
 			await mkdir(path.join(data, "ws", "scripts"), { recursive: true });
 			await writeFile(path.join(data, "ws", "scripts", "p1.md"), SCRIPT);
 		});
@@ -149,7 +149,7 @@ describe("the speech-to-text service on the server", () => {
 			let prompt = null as FormDataEntryValue | null;
 			const response = await handleWords(post({ projectId: "p1", mediaId: "take1", name: "Voice 2 · A03" }), {
 				workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" },
-				encode: async (file) => { encoded.push(path.basename(file)); return { audio: new Uint8Array([9]), silences: [] }; },
+				encode: async (file, _signal, track) => { encoded.push(`${path.basename(file)} on track ${track}`); return { audio: new Uint8Array([9]), silences: [] }; },
 				fetchImpl: (async (_url: string, init: RequestInit) => {
 					prompt = (init.body as FormData).get("prompt");
 					return ok([{ word: " Rockstar", start: 0.3, end: 0.7 }]);
@@ -157,7 +157,8 @@ describe("the speech-to-text service on the server", () => {
 			});
 			expect(response.status).toBe(200);
 			expect(await response.json()).toEqual({ words: [{ text: "Rockstar", start: 0.3, end: 0.7 }], model: "whisper-large-v3" });
-			expect(encoded).toEqual(["take1.wav"]);
+			// The take is heard on the audio track chosen for it.
+			expect(encoded).toEqual(["take1.wav on track 2"]);
 			expect(prompt).toBe("Rockstar stayed quiet. Then the trailer dropped.");
 			expect((await handleWords(post({ projectId: "p1", mediaId: "nope" }), { workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" } })).status).toBe(404);
 			expect((await handleWords(post({ projectId: "../x", mediaId: "take1" }), { workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" } })).status).toBe(400);
