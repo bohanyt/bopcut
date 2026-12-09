@@ -11,6 +11,7 @@ import { editInProgressWarning, renderTimeoutMessage, waitingForEdit, waitingFor
 import { isRenderAdapterStage, renderGpuWorkaround } from "./render-gpu";
 import { isForeignOrigin } from "./origin";
 import { profileDirectory, recordOutput, recoverRenderJobs, removeRenderJob, renderJobDir, rollbackOutput } from "./render-output";
+import { enterForeground } from "@/services/jobs/job-gate";
 import { trimAgentOutputsLater } from "./output-budget";
 import { hasWakeStream, wakeTabs } from "./wake-server";
 
@@ -229,6 +230,8 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 		let stageSequence = 0;
 		let stream: ReadableStreamDefaultController<Uint8Array>;
 		let cleanup: Promise<void> | undefined;
+		// An export holds a job slot while it runs, so background work waits for it (services/jobs/job-gate).
+		let leaveForeground: (() => void) | undefined;
 		const close = () => {
 			if (closed) return cleanup;
 			closed = true;
@@ -241,6 +244,7 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 			cleanup = Promise.allSettled(writes).then(() => removeRenderJob(workspace, scratch)).catch(console.error).finally(() => {
 				active = undefined;
 				release();
+				leaveForeground?.();
 				try { stream.close(); } catch { /* Client disconnected. */ }
 			});
 			return cleanup;
@@ -337,6 +341,7 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 			},
 		};
 		active = job;
+		if (kind === "export") leaveForeground = enterForeground();
 		const body = new ReadableStream<Uint8Array>({
 			start(output) {
 				stream = output;

@@ -10,6 +10,7 @@ import type { TScene, TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { fileInside } from "./inside";
 import { readReviewableProject } from "./transcript-view-server";
+import { withJobSlot } from "@/services/jobs/job-gate";
 
 /** Only the first 20 minutes of a file are read. */
 const MAX_SECONDS = 20 * 60;
@@ -23,7 +24,7 @@ export type DecodeMusic = (file: string, signal: AbortSignal, track?: number) =>
 /** Mono samples at BEAT_SAMPLE_RATE from ffmpeg, video and other streams skipped. */
 export function ffmpegMusic(env: Record<string, string | undefined> = process.env): DecodeMusic {
 	const { ffmpeg } = toolsFromEnv(env);
-	return (file, signal, track = 0) => new Promise((resolve, reject) => {
+	return (file, signal, track = 0) => withJobSlot(signal, () => new Promise((resolve, reject) => {
 		execFile(ffmpeg[0], [...ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "error", "-i", file, ...ffmpegAudioMap(track),
 			"-t", String(MAX_SECONDS), "-ac", "1", "-ar", String(BEAT_SAMPLE_RATE), "-f", "f32le", "pipe:1"],
 		{ windowsHide: true, signal, encoding: "buffer", maxBuffer: MAX_SECONDS * BEAT_SAMPLE_RATE * 4 + 4096 }, (error, stdout, stderr) => {
@@ -37,7 +38,7 @@ export function ffmpegMusic(env: Record<string, string | undefined> = process.en
 			// A copy, so the samples start on a 4-byte boundary.
 			resolve(new Float32Array(Uint8Array.from(bytes).buffer));
 		});
-	});
+	}));
 }
 
 const cache = new Map<string, Promise<MusicAnalysis>>();

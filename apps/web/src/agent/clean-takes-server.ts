@@ -23,6 +23,7 @@ import { scriptLines } from "./script-lines";
 import { readProjectScript } from "./script-server";
 import { type FrameLoudness, frameCollector, loudnessGain, MONO_IN_STEREO, spanLoudness } from "./span-loudness";
 import { readReviewableProject } from "./transcript-view-server";
+import { withJobSlot } from "@/services/jobs/job-gate";
 
 /** The integrated loudness (LUFS) each line is brought to by default. */
 export const CLEAN_TAKES_LOUDNESS = -16;
@@ -47,7 +48,7 @@ export type Scan = (file: string, options: { loudness: boolean; track?: number }
 export const ffmpegScan: Scan = (file, { loudness, track = 0 }, signal) => {
 	const [exe, ...args] = toolsFromEnv().ffmpeg;
 	const filter = `silencedetect=noise=-40dB:d=0.1${loudness ? ",ebur128=peak=true:framelog=info" : ""}`;
-	return new Promise((resolve, reject) => {
+	return withJobSlot(signal, () => new Promise((resolve, reject) => {
 		const child = spawn(exe, [...args, "-hide_banner", "-nostats", "-loglevel", "info", "-i", file, ...ffmpegAudioMap(track), "-af", filter, "-f", "null", "-"],
 			{ windowsHide: true, signal, stdio: ["ignore", "ignore", "pipe"] });
 		const frames = frameCollector();
@@ -72,7 +73,7 @@ export const ffmpegScan: Scan = (file, { loudness, track = 0 }, signal) => {
 			if (code === 0) resolve({ pauses: parseSilences(silences), frames: loudness ? frames.result(mono ? MONO_IN_STEREO : 0) : null });
 			else reject(new Error(`ffmpeg failed: ${last}`));
 		});
-	});
+	}));
 };
 
 /** A piece of a stored recording (source seconds), heard on its `track` (the first audio track by default). */

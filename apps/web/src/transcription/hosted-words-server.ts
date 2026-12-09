@@ -17,6 +17,7 @@ import { toolsFromEnv } from "@/retrieval/server";
 import { storedMediaFile } from "@/services/storage/server/files";
 import { readProjectScript } from "@/agent/script-server";
 import { parseHostedWords, parseSilences, refineWordEdges, takeScriptPrompt, type Silence } from "./hosted-words";
+import { withJobSlot } from "@/services/jobs/job-gate";
 
 export type HostedWordsConfig = { key: string; model: string; language?: string; endpoint: string };
 
@@ -61,11 +62,11 @@ export function ffmpegSpeechEncoder(env: Record<string, string | undefined> = pr
 	return async (file, signal, track = 0) => {
 		const out = path.join(os.tmpdir(), `bopcut-words-${randomUUID()}.mp3`);
 		try {
-			const { error, log } = await new Promise<{ error: Error | null; log: string }>((resolve) => {
+			const { error, log } = await withJobSlot(signal, () => new Promise<{ error: Error | null; log: string }>((resolve) => {
 				execFile(tools.ffmpeg[0], [...tools.ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "info", "-y", "-i", file,
 					...ffmpegAudioMap(track), "-af", "silencedetect=noise=-40dB:d=0.18", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-fs", String(maxBytes + 64 * 1024), out],
 				{ windowsHide: true, signal, maxBuffer: 16 * 1024 * 1024 }, (error, _stdout, stderr) => resolve({ error, log: String(stderr) }));
-			});
+			}));
 			if (((await fs.stat(out).catch(() => null))?.size ?? 0) > maxBytes) throw new Error(TOO_LONG);
 			if (error) {
 				const code = (error as NodeJS.ErrnoException).code;
