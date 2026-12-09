@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
-import { fixture, getHost, t, video } from "@/timeline/__tests__/compound-fixtures";
+import { fixture, getHost, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import type { TScene, VideoElement } from "@/timeline";
 import type { GrayFrame } from "../point-track";
@@ -75,7 +75,7 @@ function setup() {
 	return { editor, cam, clip };
 }
 
-const plan: FollowPlan = { scale: 2, zoom: 1.2, keys: [{ time: 0, positionX: 10, positionY: 20 }, { time: 1, positionX: 30, positionY: 40 }], lostShare: 0.1 };
+const plan: FollowPlan = { scale: 2, zoom: 1.2, keys: [{ time: 0, positionX: 10, positionY: 20 }, { time: 1, positionX: 30, positionY: 40 }], lostShare: 0.1, inWindow: true };
 const run = (scenes: TScene[], op: Record<string, unknown>, followOf?: () => FollowPlan | string | undefined) => computeAgentDraft({
 	scenes, rootSceneId: "main", ops: [{ op: "face-follow", ...op }] as never, mediaFor: () => undefined, canvas,
 	fps: { numerator: 30, denominator: 1 }, ripple: false, followOf,
@@ -85,7 +85,7 @@ test("the op writes the zoom and position keys the editor found, or says why it 
 	const { editor, cam } = setup();
 	const scenes = editor.scenes.getScenes();
 	const out = run(scenes, { match: { id: cam.elementId }, point: inPicture(0) }, () => plan);
-	expect(out.results[0]).toMatchObject({ ok: true, follow: { keys: 2, zoom: 1.2, lost: 0.1 } });
+	expect(out.results[0]).toMatchObject({ ok: true, follow: { keys: 2, zoom: 1.2, lost: 0.1, fills: false } });
 	const followed = getHost(out.scenes).tracks.overlay[0].elements[0] as VideoElement;
 	expect(followed.params).toMatchObject({ "transform.scaleX": 2, "transform.scaleY": 2, "transform.rotate": 0 });
 	expect(followed.animations?.["transform.positionX"]).toBeDefined();
@@ -95,11 +95,13 @@ test("the op writes the zoom and position keys the editor found, or says why it 
 		.toMatchObject({ ok: false, error: "face-follow: too little detail at point to follow; point at the nose or an eye" });
 	// Not followed before the draft ran: the clip was made by this draft, or the server applies it.
 	expect(run(scenes, { match: { id: cam.elementId }, point: inPicture(0) }).results[0].error).toContain("must be on the timeline before this draft");
-	// A clip without a window.
+	// A clip without a window fills the frame; a clip that is not a video cannot follow.
 	const plain = fixture();
 	getHost(plain).tracks.main.elements = [{ ...video("stream", 0, 8), agentId: "stream" }];
-	expect(run(plain, { match: { agentId: "stream" }, point: { x: 0.5, y: 0.5 } }, () => plan).results[0].error)
-		.toContain("needs a video clip behind a canvas-locked window");
+	getHost(plain).tracks.overlay[0].elements = [{ ...text("title", 0, 3), agentId: "title" }];
+	expect(run(plain, { match: { agentId: "stream" }, point: { x: 0.5, y: 0.5 } }, () => ({ ...plan, zoom: 1, inWindow: false })).results[0])
+		.toMatchObject({ ok: true, follow: { zoom: 1, fills: true } });
+	expect(run(plain, { match: { agentId: "title" }, point: { x: 0.5, y: 0.5 } }, () => plan).results[0].error).toBe("face-follow needs a video clip");
 });
 
 test("following finds the face from a point in the picture, and refuses a point it cannot follow", async () => {
@@ -115,7 +117,7 @@ test("following finds the face from a point in the picture, and refuses a point 
 	expect(await reason({ point: inPicture(0), at: 9 })).toBe("at must be root timeline seconds inside the clip, from 0 to 8");
 	expect(await reason({ point: inPicture(0) }, readFrames, { ...asset, file: undefined })).toBe("the clip's media is not loaded");
 	// The game part of the picture is outside what the facecam window may show.
-	expect(await reason({ point: { x: 0.3, y: 0.3 } })).toContain("point is outside the part of the picture its window may show");
+	expect(await reason({ point: { x: 0.3, y: 0.3 } })).toContain("point is outside the part of the picture the clip may show");
 	expect(await reason({ point: inPicture(0) }, flat)).toBe("too little detail at point to follow; point at the nose or an eye");
 	expect(await reason({ point: inPicture(0) }, async () => { throw new Error("decoder closed"); })).toBe("the clip's frames could not be read: decoder closed");
 });
@@ -154,4 +156,70 @@ test("a face-follow draft reads the frames in the editor and keeps the nose cent
 	reading.mockImplementation(flat as never);
 	await applyDraft({ schema: "opencut-agent-draft-1", rev: "flat", ops: [{ op: "face-follow", match: { id: cam.elementId }, point: inPicture(0) }] } as never);
 	expect(applied.at(-1)).toMatchObject({ applied: false, results: [{ ok: false, error: "face-follow: too little detail at point to follow; point at the nose or an eye" }] });
+});
+
+/** Where a talking head's nose is at a time (seconds), in fractions of the whole picture. */
+const speaker = (time: number) => ({ x: 0.5 + 0.12 * Math.sin(time), y: 0.42 + 0.02 * Math.cos(time) });
+const readWhole = async ({ crop, times }: { crop: SourceRect; times: number[] }): Promise<GrayFrame[]> => {
+	expect(crop).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+	const width = 160, height = 90;
+	const next = random(9);
+	const background = Uint8Array.from({ length: width * height }, () => 70 + next() * 70);
+	return times.map((time) => {
+		const data = background.slice();
+		const at = speaker(time);
+		const cx = Math.round(at.x * width), cy = Math.round(at.y * height);
+		for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) data[(cy - 6 + y) * width + cx - 6 + x] = pattern[y * 13 + x];
+		return { time, width, height, data };
+	});
+};
+
+test("an agent turns a landscape talking head into a 9:16 Mix that keeps the speaker centred", async () => {
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const scenes = fixture();
+	getHost(scenes).tracks.main.elements = [{ ...video("talk", 0, 6), agentId: "talk" }];
+	getHost(scenes).tracks.overlay = [];
+	const landscape = { width: 1920, height: 1080 };
+	editor.project.setActiveProject({ project: {
+		metadata: { id: "p", name: "p", createdAt: new Date(0), updatedAt: new Date(0) },
+		scenes, currentSceneId: "main",
+		settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: landscape, background: { type: "color", color: "#000" } },
+	} as never });
+	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
+	editor.media.setAssets({ assets: [{ id: "media-talk", name: "Talk", type: "video", width: 1920, height: 1080, file: new File(["v"], "v.mp4") }] });
+	const reading = spyOn(frameReading, "readGrayFrames").mockImplementation(readWhole as never);
+	const applied: any[] = [];
+	const realFetch = globalThis.fetch;
+	globalThis.fetch = (async (url: string, init?: { body?: string }) => {
+		if (String(url) === "/api/agent/applied") applied.push(JSON.parse(init?.body ?? "{}"));
+		return new Response("{}");
+	}) as typeof fetch;
+	(storageService as any).saveProject = async () => {};
+	cleanups.push(() => { reading.mockRestore(); globalThis.fetch = realFetch; delete (storageService as any).saveProject; });
+
+	await applyDraft({ schema: "opencut-agent-draft-1", rev: "short", ops: [{ op: "mix", name: "Short", width: 1080, height: 1920 }] } as never);
+	const sceneId = applied.at(-1).results[0].sceneId as string;
+	expect(sceneId).toBeString();
+	await applyDraft({ schema: "opencut-agent-draft-1", rev: "follow", sceneId, ops: [{ op: "face-follow", match: { agentId: "talk" }, point: speaker(0) }] } as never);
+	expect(applied.at(-1)).toMatchObject({ applied: true, results: [{ ok: true, follow: { zoom: 1, lost: 0, fills: true } }] });
+
+	const short = editor.scenes.getScenes().find(({ id }) => id === sceneId)!;
+	const talk = short.tracks.main.elements[0] as VideoElement;
+	expect(Number(talk.params["transform.scaleX"])).toBeCloseTo(1920 / 607.5, 6);
+	for (const seconds of [0.5, 2, 4.7]) {
+		const [entry] = getVisibleElementsWithBounds({
+			tracks: short.tracks, currentTime: t(seconds), canvasSize: canvas, mediaAssets: editor.media.getAssets(),
+			onlyElements: [{ trackId: short.tracks.main.id, elementId: talk.id }],
+		});
+		const { cx, width } = entry.bounds;
+		const left = cx - Math.abs(width) / 2;
+		expect(left).toBeLessThanOrEqual(0.5);
+		expect(left + Math.abs(width)).toBeGreaterThanOrEqual(1079.5);
+		expect(Math.abs(left + speaker(seconds).x * Math.abs(width) - 540)).toBeLessThan(16);
+	}
+	// The landscape cut is untouched.
+	const main = getHost(editor.scenes.getScenes()).tracks.main.elements[0] as VideoElement;
+	expect(main.params["transform.scaleX"]).toBeUndefined();
+	expect(main.animations).toBeUndefined();
 });

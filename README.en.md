@@ -65,7 +65,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 
 **Editor**
 - Projects and media are saved in folders on your computer, not in the browser. Any browser on the same laptop can open them.
-- **Several cuts in one project.** A 16:9 video and a 9:16 Short from the same media. Pick **Duplicate as a new scene** in the scene switcher next to the project name, then change its aspect ratio in Settings. The other scenes keep theirs. Agents can also make, edit and export each cut.
+- **Several cuts in one project.** A 16:9 video and a 9:16 Short from the same media. Pick **Duplicate as a new scene** in the scene switcher next to the project name, then change its aspect ratio in Settings. To keep a speaker centred in the frame, pick **Follow the face…** in a clip's menu and click the nose. The other scenes keep theirs. Agents can also make, edit and export each cut.
 - When the same project is open in two places, only one edits, so the two do not overwrite each other.
 - Lower the preview quality (Full / ½ / ¼) to keep it light. Exports always use full resolution.
 - Dropped GIFs become video automatically.

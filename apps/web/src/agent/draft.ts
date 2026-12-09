@@ -104,9 +104,10 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 	/** The game on top and the facecam below, from one video clip (a vertical canvas): see AGENT.md, *Split layout*. */
 	| { op: "split-layout"; match: AgentMatch; facecam: { x: number; y: number; width: number; height: number }; split?: number; gameX?: number }
 	/**
-	 * The matched clip (behind a canvas-locked window, such as split-layout's facecam) follows the face at
-	 * `point` (fractions of its picture, from the top left) as seen at `at` (root seconds, default the clip's
-	 * start): see AGENT.md, *Split layout*. Applied in the editor only.
+	 * The matched video clip follows the face at `point` (fractions of its picture, from the top left) as
+	 * seen at `at` (root seconds, default the clip's start): behind a canvas-locked window (split-layout's
+	 * facecam) it moves inside the window, otherwise it fills the frame. See AGENT.md, *Following a face*.
+	 * Applied in the editor only.
 	 */
 	| { op: "face-follow"; match: AgentMatch; point: { x: number; y: number }; at?: number }
 	/** In and out animation presets on the matched clip (see agent/animate). */

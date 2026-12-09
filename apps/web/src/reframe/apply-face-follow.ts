@@ -12,6 +12,7 @@ export { canFollowFace, type FollowFailure } from "./follow-trace";
  * Follows the face under `point` (canvas pixels, at the playhead) through the whole clip and writes
  * the clip's zoom and position keyframes, so the face stays at the centre of its window, in one Undo
  * step. The facecam's part of the picture bounds the window, so it never shows the game around it.
+ * A clip without a window fills the frame and keeps the face at its centre, as far as the picture reaches.
  */
 export async function followFace(editor: EditorCore, { clip, point, signal, onProgress, readFrames = readGrayFrames }: {
 	clip: ElementRef;
@@ -19,10 +20,10 @@ export async function followFace(editor: EditorCore, { clip, point, signal, onPr
 	signal?: AbortSignal;
 	onProgress?: (done: number, total: number) => void;
 	readFrames?: FrameReader;
-}): Promise<{ ok: true; keys: number; zoom: number; lostShare: number } | { ok: false; reason: FollowFailure }> {
+}): Promise<{ ok: true; keys: number; zoom: number; lostShare: number; inWindow: boolean } | { ok: false; reason: FollowFailure }> {
 	const canvas = editor.project.getCanvasSize();
 	const found = editor.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element;
-	if (!canFollowFace(found)) return { ok: false, reason: "not-a-window" };
+	if (!canFollowFace(found)) return { ok: false, reason: "not-video" };
 	const element = found;
 	const asset = editor.media.getAssets().find(({ id }) => id === element.mediaId);
 	if (!asset?.file || !asset.width || !asset.height) return { ok: false, reason: "no-media" };
@@ -56,5 +57,5 @@ export async function followFace(editor: EditorCore, { clip, point, signal, onPr
 		({ ...candidate, elements: candidate.elements.map((item) => (item.id === element.id ? followed : item)) }) as T;
 	const after: SceneTracks = { overlay: scene.tracks.overlay.map(replace), main: replace(scene.tracks.main), audio: scene.tracks.audio.map(replace) };
 	editor.command.execute({ command: new TracksSnapshotCommand({ before: scene.tracks, after, ripples: false }) });
-	return { ok: true, keys: plan.keys.length, zoom: plan.zoom, lostShare: plan.lostShare };
+	return { ok: true, keys: plan.keys.length, zoom: plan.zoom, lostShare: plan.lostShare, inWindow: plan.inWindow };
 }

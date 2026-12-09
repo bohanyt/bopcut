@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, test } from "bun:test";
-import { fixture, getHost, t, video } from "@/timeline/__tests__/compound-fixtures";
+import { fixture, getHost, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import type { VideoElement } from "@/timeline";
 import type { GrayFrame } from "../point-track";
@@ -110,13 +110,87 @@ test("a click on a flat part of the picture says there is nothing to follow", as
 	expect(camClip(editor, cam.elementId).animations).toBeUndefined();
 });
 
-test("a click outside the facecam, or on a clip without a window, starts nothing", async () => {
+test("a click outside the facecam starts nothing", async () => {
 	const { editor, cam } = setup();
 	expect(await followFace(editor, { clip: cam, point: { x: 540, y: 300 }, readFrames })).toEqual({ ok: false, reason: "outside" });
-	const game = { trackId: editor.scenes.getActiveScene().tracks.main.id, elementId: "stream" };
-	(editor.scenes.getActiveScene().tracks.main.elements[0] as VideoElement).masks![0].params.canvasLocked = false;
-	expect(await followFace(editor, { clip: game, point: { x: 540, y: 500 }, readFrames })).toEqual({ ok: false, reason: "not-a-window" });
 	expect(editor.command.canUndo()).toBe(true);
 	editor.command.undo();
 	expect(editor.command.canUndo()).toBe(false);
+});
+
+/** Where a talking head's nose is at a time (seconds), in fractions of the whole picture. */
+const speaker = (time: number) => ({ x: 0.5 + 0.12 * Math.sin(time), y: 0.42 + 0.02 * Math.cos(time) });
+/** The whole picture as the editor would read it, with the nose drawn where `speaker` says. */
+const readWhole = async ({ crop, times }: { crop: SourceRect; times: number[] }): Promise<GrayFrame[]> => {
+	expect(crop).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+	const width = 160, height = 90;
+	const next = random(9);
+	const background = Uint8Array.from({ length: width * height }, () => 70 + next() * 70);
+	return times.map((time) => {
+		const data = background.slice();
+		const at = speaker(time);
+		const cx = Math.round(at.x * width), cy = Math.round(at.y * height);
+		for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) data[(cy - 6 + y) * width + cx - 6 + x] = pattern[y * 13 + x];
+		return { time, width, height, data };
+	});
+};
+
+/** A 16:9 talking head on a 9:16 frame, fitted as it lands there (black bars above and below). */
+function talkingHead(canvas = { width: 1080, height: 1920 }) {
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const scenes = fixture();
+	const host = getHost(scenes);
+	host.tracks.main.elements = [video("talk", 0, 6)];
+	host.tracks.overlay = [{ id: "t-text", name: "Text", type: "text", hidden: false, elements: [text("title", 0, 3)] }];
+	editor.project.setActiveProject({ project: {
+		metadata: { id: "p", name: "p", createdAt: new Date(0), updatedAt: new Date(0) },
+		scenes, currentSceneId: "main",
+		settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: canvas, background: { type: "color", color: "#000" } },
+	} as never });
+	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
+	editor.media.setAssets({ assets: [{ id: "media-talk", name: "Talk", type: "video", width: 1920, height: 1080, file: new File(["v"], "v.mp4") }] });
+	const talk = { trackId: host.tracks.main.id, elementId: "talk" };
+	const clip = () => editor.timeline.getElementsWithTracks({ elements: [talk] })[0].element as VideoElement;
+	return { editor, talk, clip };
+}
+
+test("a talking head without a window fills the vertical frame and keeps the nose at its centre", async () => {
+	const { editor, talk, clip } = talkingHead();
+	// Fitted: 1080 × 607.5, from y 656.25.
+	const click = { x: speaker(0).x * 1080, y: 656.25 + speaker(0).y * 607.5 };
+	const result = await followFace(editor, { clip: talk, point: click, readFrames: readWhole });
+	expect(result).toMatchObject({ ok: true, lostShare: 0, zoom: 1, inWindow: false });
+	// It covers the frame: the picture's height is the frame's, so it only moves sideways.
+	expect(Number(clip().params["transform.scaleX"])).toBeCloseTo(1920 / 607.5, 6);
+	for (const seconds of [0.5, 1.6, 3, 4.7, 5.9]) {
+		const [entry] = getVisibleElementsWithBounds({
+			tracks: editor.scenes.getActiveScene().tracks, currentTime: t(seconds), canvasSize: { width: 1080, height: 1920 },
+			mediaAssets: editor.media.getAssets(), onlyElements: [talk],
+		});
+		const { cx, cy, width, height } = entry.bounds;
+		const left = cx - Math.abs(width) / 2, top = cy - Math.abs(height) / 2;
+		expect(left).toBeLessThanOrEqual(0.5);
+		expect(left + Math.abs(width)).toBeGreaterThanOrEqual(1079.5);
+		expect(Math.abs(top)).toBeLessThan(0.5);
+		expect(Math.abs(Math.abs(height) - 1920)).toBeLessThan(0.5);
+		// Within a pixel of the frames read (1/160 of the picture is 21 canvas pixels here).
+		expect(Math.abs(left + speaker(seconds).x * Math.abs(width) - 540)).toBeLessThan(16);
+	}
+	editor.command.undo();
+	expect(clip().animations).toBeUndefined();
+	expect(clip().params["transform.scaleX"]).toBeUndefined();
+
+	// Off the picture (the black bar above it), or a clip that is not a video.
+	expect(await followFace(editor, { clip: talk, point: { x: 540, y: 300 }, readFrames: readWhole })).toEqual({ ok: false, reason: "outside" });
+	expect(await followFace(editor, { clip: { trackId: "t-text", elementId: "title" }, point: { x: 540, y: 960 }, readFrames: readWhole })).toEqual({ ok: false, reason: "not-video" });
+});
+
+test("a clip as wide as its frame zooms in a little to have room to follow", async () => {
+	const { editor, talk, clip } = talkingHead({ width: 1920, height: 1080 });
+	const result = await followFace(editor, { clip: talk, point: { x: speaker(0).x * 1920, y: speaker(0).y * 1080 }, readFrames: readWhole });
+	expect(result).toMatchObject({ ok: true, zoom: 1.15, inWindow: false });
+	expect(Number(clip().params["transform.scaleX"])).toBeCloseTo(1.15, 6);
+	const y = clip().animations?.["transform.positionY"] as unknown as { keys?: unknown[] } | undefined;
+	expect(y).toBeDefined();
 });
