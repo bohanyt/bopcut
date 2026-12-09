@@ -15,6 +15,7 @@ import { accumulatePeaks, drawRangeView, RANGE_BUCKETS, RANGE_HEADER, RANGE_ROW_
 import { decibels, finding, meanDelta, REVIEW_LIMITS as L, summarizeReview, type ReviewFinding } from "./review-findings";
 import { cutFrames, frameAt, inspectAudio, probeReviewFile, REVIEW_HEIGHT, REVIEW_WIDTH, scanReviewFile, sourceFrames, sourcePeaks, type FileScan, type Interval } from "./review-scan";
 import { inspectTimeline, reviewOpacity, reviewSourceCrop, type ReviewMedia } from "./review-timeline";
+import { trimAgentOutputsLater } from "./output-budget";
 import { readReviewableProject } from "./transcript-view-server";
 import { requireReviewScratch, reviewScratchBytes, reviewTimeout } from "./review-limits";
 
@@ -282,6 +283,7 @@ export async function writeReview({
 		if (groups.length) { await fs.rename(staged, published); promoted = true; }
 		await atomicWrite(path.join(workspace, "review.json"), JSON.stringify(report, null, 2) + "\n", active);
 		committed = true;
+		if (promoted) trimAgentOutputsLater(workspace, `reviews/${reviewId}`);
 		return { ...(sceneNotice && { sceneNotice }), ...summarizeReview("review.json", findings, skipped), ...(skipped.includes("file-integrity") ?
 			{ message: "FFmpeg and FFprobe are required for file checks. Only the saved timeline was checked." } : {}) };
 	} finally {
