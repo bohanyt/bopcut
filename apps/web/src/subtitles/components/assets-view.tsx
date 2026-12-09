@@ -33,6 +33,7 @@ import { encodeWav16, requestTimelineWords, serviceAvailable, wordsToCues } from
 import { WORDS_LANGUAGES, wordsLanguageName } from "@/accounts/types";
 import { GlossaryField, loadGlossaryFixes } from "./glossary-field";
 import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack, loadSubtitleFonts } from "@/subtitles/insert";
+import { linkCuesToSpeakers, speakerAt } from "@/subtitles/voice-link";
 import type { SubtitleCue } from "@/subtitles/types";
 import { parseSubtitleFile } from "@/subtitles/parse";
 import { Spinner } from "@/components/ui/spinner";
@@ -193,12 +194,8 @@ export function Captions() {
 		// The glossary's fixes, read while the audio is prepared: a misheard name is written as the glossary says.
 		const fixes = loadGlossaryFixes(projectId);
 		try {
-			const audioBlob = await extractTimelineAudio({
-				tracks: editor.scenes.getActiveScene().tracks,
-				mediaAssets: editor.media.getAssets(),
-				totalDuration: editor.timeline.getTotalDuration(),
-				scenes: editor.scenes.getScenes(),
-			});
+			const heard = { tracks: editor.scenes.getActiveScene().tracks, mediaAssets: editor.media.getAssets(), scenes: editor.scenes.getScenes() };
+			const audioBlob = await extractTimelineAudio({ ...heard, totalDuration: editor.timeline.getTotalDuration() });
 
 			dispatch({ type: "update_step", step: "captions.preparingAudio" });
 			const { samples } = await decodeAudioToFloat32({
@@ -238,6 +235,8 @@ export function Captions() {
 				const segments = glossary.length ? result.segments.map((segment) => ({ ...segment, text: fixText(segment.text, glossary) })) : result.segments;
 				captionChunks = buildCaptionChunks({ segments });
 			}
+			// Each caption follows the clip that speaks it, if the timeline is still the one that was heard.
+			if (editor.scenes.getActiveScene().tracks === heard.tracks) captionChunks = linkCuesToSpeakers(captionChunks, speakerAt(heard));
 			// The default text preset's font, when one is set: the captions are placed by measuring their lines in it.
 			const preset = await loadSubtitleFonts(captionChunks);
 			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {

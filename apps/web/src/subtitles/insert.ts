@@ -62,7 +62,7 @@ export function insertCaptionChunksAsTextTrack({
 		.map(({ caption, index }) => {
 			const built = buildSubtitleTextElement({ index, caption, canvasSize, ctx });
 			const element = preset && !caption.style ? styleSubtitleTextElement({ element: built, preset, canvasSize, ctx }) : built;
-			return { ...element, id: generateUUID() };
+			return { ...element, id: generateUUID(), ...(caption.captionOf && { captionOf: caption.captionOf }) };
 		})
 		.sort((a, b) => a.startTime - b.startTime);
 	const textTrack = () => buildEmptyTrack({ id: generateUUID(), type: "text" });
