@@ -111,7 +111,10 @@ export class InsertElementCommand extends Command {
 				(item: MediaAsset) => item.id === newElement.mediaId,
 			);
 
-			if (asset?.width && asset?.height) {
+			// A Mix made with its own frame (a 9:16 cut of a 16:9 project) keeps it.
+			const mix = editor.project.getActiveMix();
+			const ownFrame = !!mix && !mix.isMain && !!mix.canvasSize;
+			if (asset?.width && asset?.height && !ownFrame) {
 				const source = { width: asset.width, height: asset.height };
 				const { maxSurfaceDimension } = getRendererLimits();
 				if (isValidCanvasSize(source)) {
@@ -167,7 +170,8 @@ export class InsertElementCommand extends Command {
 	}
 
 	private setCanvasSize(editor: EditorCore, source: TCanvasSize, max: number) {
-		const { canvasSize, originalCanvasSize } = editor.project.getActive().settings;
+		const { originalCanvasSize } = editor.project.getActive().settings;
+		const canvasSize = editor.project.getCanvasSize();
 		this.savedSettings = { ...this.savedSettings, canvasSize, originalCanvasSize };
 		const next = fitSurfaceSize(source.width, source.height, max);
 		if (next.width !== source.width || next.height !== source.height) {

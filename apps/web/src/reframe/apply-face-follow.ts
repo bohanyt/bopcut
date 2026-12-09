@@ -37,7 +37,7 @@ export async function followFace(editor: EditorCore, { clip, point, signal, onPr
 	onProgress?: (done: number, total: number) => void;
 	readFrames?: (request: { file: Blob; crop: SourceRect; times: number[]; signal?: AbortSignal; onProgress?: (done: number, total: number) => void }) => Promise<GrayFrame[]>;
 }): Promise<{ ok: true; keys: number; zoom: number; lostShare: number } | { ok: false; reason: FollowFailure }> {
-	const canvas = editor.project.getActive().settings.canvasSize;
+	const canvas = editor.project.getCanvasSize();
 	const found = editor.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element;
 	if (!canFollowFace(found)) return { ok: false, reason: "not-a-window" };
 	const element = found;

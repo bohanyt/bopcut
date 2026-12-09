@@ -66,6 +66,12 @@ function completeTracks(tracks: SceneTracks): SceneTracks {
 		: { ...tracks, overlay: Array.isArray(overlay) ? overlay : [], audio: Array.isArray(audio) ? audio : [] };
 }
 
+/** A stored Mix canvas: two positive whole sides (anything else reads as the project's canvas). */
+function storedCanvas(value: unknown): boolean {
+	const { width, height } = (value ?? {}) as { width?: unknown; height?: unknown };
+	return Number.isInteger(width) && Number.isInteger(height) && (width as number) > 0 && (height as number) > 0;
+}
+
 export function scenesFromStored(stored: SerializedScene[] | undefined): TScene[] {
 	return stored?.map((scene) => ({
 		id: scene.id,
@@ -73,6 +79,7 @@ export function scenesFromStored(stored: SerializedScene[] | undefined): TScene[
 		isMain: scene.isMain,
 		...(scene.kind && { kind: scene.kind }),
 		...(scene.compoundOrigin && { compoundOrigin: scene.compoundOrigin }),
+		...(storedCanvas(scene.canvasSize) && { canvasSize: { width: scene.canvasSize!.width, height: scene.canvasSize!.height } }),
 		tracks: normalizeTrackHumanFields(completeTracks(scene.tracks)),
 		bookmarks: normalizeBookmarks({ raw: scene.bookmarks }),
 		createdAt: new Date(scene.createdAt),
@@ -87,6 +94,7 @@ export function scenesToStored(scenes: TScene[]): SerializedScene[] {
 		isMain: scene.isMain,
 		...(scene.kind && { kind: scene.kind }),
 		...(scene.compoundOrigin && { compoundOrigin: scene.compoundOrigin }),
+		...(scene.canvasSize && { canvasSize: scene.canvasSize }),
 		tracks: stripAudioBuffers(scene.tracks),
 		bookmarks: scene.bookmarks,
 		createdAt: scene.createdAt.toISOString(),

@@ -116,7 +116,7 @@ export function useMaskHandles({
 	);
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const canvasSize = useEditor(
-		(e) => e.project.getActive().settings.canvasSize,
+		(e) => e.project.getCanvasSize(),
 	);
 	const selectedElements = useEditor((e) => e.selection.getSelectedElements());
 	const selected = selectedElements.length === 1 ? selectedElements[0] : null;

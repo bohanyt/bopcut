@@ -5,10 +5,10 @@ import { previewCanvasSize } from "@/canvas/sizes";
 import { useEditor } from "@/editor/use-editor";
 import { buildScene } from "@/services/renderer/scene-builder";
 
-/** The size the preview renders at: the project's canvas size, limited for the preview. */
+/** The size the preview renders at: the open Mix's canvas size, limited for the preview. */
 export function usePreviewSize() {
 	const canvasSize = useEditor(
-		(e) => e.project.getActive()?.settings.canvasSize,
+		(e) => e.project.getCanvasSize(),
 	);
 
 	return previewCanvasSize(canvasSize);

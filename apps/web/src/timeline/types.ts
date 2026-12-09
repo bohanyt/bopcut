@@ -38,6 +38,8 @@ export interface TScene {
 	kind?: "compound";
 	/** Compound content only: where its tracks came from in the host, so ungroup can put them back. */
 	compoundOrigin?: CompoundOrigin;
+	/** A Mix's own frame (a user scene that is not the main one). Unset = the project's canvas. */
+	canvasSize?: { width: number; height: number };
 	tracks: SceneTracks;
 	bookmarks: Bookmark[];
 	createdAt: Date;

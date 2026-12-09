@@ -16,6 +16,7 @@ import { generateUUID } from "@/utils/id";
 import { waitAtMost, waitWithAbort } from "@/utils/abort";
 import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
 import { getElementFontFamilies } from "@/timeline/element-utils";
+import { mixCanvas } from "@/timeline/mixes";
 
 export { MAX_FRAMES } from "./render-input";
 
@@ -155,9 +156,9 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 		const scenes = editor.scenes.getScenes();
 		const activeSceneId = editor.scenes.getActiveSceneOrNull()?.id ?? null;
 		const assets = editor.media.getAssets();
-		const { canvasSize, background, fps } = project.settings;
-		const settings = { canvasSize, background, fps };
 		const root = getRootScene(scenes, activeSceneId);
+		const { background, fps } = project.settings;
+		const settings = { canvasSize: mixCanvas(root, project.settings.canvasSize), background, fps };
 		const times = requestedNote ? [] : (request.times as number[] ?? []);
 		if (elements) {
 			const items = root ? [...root.tracks.overlay, root.tracks.main, ...root.tracks.audio].flatMap<TimelineElement>((track) => track.elements) : [];

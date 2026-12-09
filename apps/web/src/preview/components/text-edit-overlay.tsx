@@ -37,7 +37,7 @@ export function TextEditOverlay({
 	onCancel: () => void;
 }) {
 	const { t } = useI18n();
-	const canvasSize = useEditor((editor) => editor.project.getActive().settings.canvasSize);
+	const canvasSize = useEditor((editor) => editor.project.getCanvasSize());
 	const currentTime = useEditor((editor) =>
 		element.animations ? editor.playback.getCurrentTime() : element.startTime,
 	);

@@ -34,7 +34,7 @@ export function TextView() {
 			raw: { ...DEFAULTS.text.element, params: { ...DEFAULTS.text.element.params, content: defaultTextLabel } },
 			startTime: currentTime,
 		}), preset);
-		const canvas = editor.project.getActiveOrNull()?.settings.canvasSize;
+		const canvas = editor.project.getCanvasSizeOrNull();
 		const element = canvas ? fitNewTextToCanvas({ element: built, canvas }) : built;
 
 		editor.timeline.insertElement({

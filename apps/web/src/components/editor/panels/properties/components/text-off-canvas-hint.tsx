@@ -24,7 +24,7 @@ export function TextOffCanvasHint({ element }: { element: TextElement }) {
 				})
 			: 0,
 	);
-	const canvasSize = useEditor((editor) => editor.project.getActiveOrNull()?.settings.canvasSize ?? null);
+	const canvasSize = useEditor((editor) => editor.project.getCanvasSizeOrNull() ?? null);
 	if (!canvasSize) return null;
 	const bounds = getElementBounds({ element, canvasSize, localTime });
 	if (!bounds || !boundsLeaveCanvas({ bounds, canvasSize })) return null;

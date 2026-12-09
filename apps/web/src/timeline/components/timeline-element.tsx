@@ -1887,7 +1887,7 @@ function CompoundThumbnailStrip({ element }: { element: CompoundElement }) {
 	const editor = useEditor();
 	const scenes = useEditor((e) => e.scenes.getScenes());
 	const mediaAssets = useEditor((e) => e.media.getAssets());
-	const canvasSize = useEditor((e) => e.project.getActive().settings.canvasSize);
+	const canvasSize = useEditor((e) => e.project.getCanvasSize());
 	const background = useEditor((e) => e.project.getActive().settings.background);
 	const cache = getCompoundThumbnailCache({ editor });
 	const key = useMemo(

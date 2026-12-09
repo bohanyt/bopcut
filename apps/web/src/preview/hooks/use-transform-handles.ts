@@ -28,7 +28,7 @@ export function useTransformHandles({
 			getTracks: () => editor.timeline.getPreviewTracks() ?? editor.scenes.getActiveScene().tracks,
 			getCurrentTime: () => editor.playback.getCurrentTime(),
 			getMediaAssets: () => editor.media.getAssets(),
-			getCanvasSize: () => editor.project.getActive().settings.canvasSize,
+			getCanvasSize: () => editor.project.getCanvasSize(),
 		},
 		timeline: {
 			previewElements: (updates) =>

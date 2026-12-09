@@ -5,6 +5,7 @@ import { EditorCore } from "@/core";
 import type { SourceWord } from "@/media/words";
 import { createEditLogger } from "./edit-log";
 import { getRootScene } from "./scene-graph";
+import { sceneCanvas } from "@/timeline/mixes";
 
 /** Spoken words of the project's media files, looked up by id (built once per snapshot or draft). */
 export function mediaWords(): (mediaId: string) => SourceWord[] | undefined {
@@ -99,8 +100,10 @@ export const errorText = (error: unknown) => (error instanceof Error ? error.mes
 
 /** What a kept timeline state carries besides its scenes: project, root, render settings, media names. */
 export function stateMeta(rootSceneId: string) {
-	const project = EditorCore.getInstance().project.getActive();
-	const { canvasSize, background, fps } = project.settings;
+	const editor = EditorCore.getInstance();
+	const project = editor.project.getActive();
+	const { background, fps } = project.settings;
+	const canvasSize = sceneCanvas({ scenes: editor.scenes.getScenes(), sceneId: rootSceneId, projectCanvas: project.settings.canvasSize });
 	return { projectId: project.metadata.id, rootSceneId, settings: { canvasSize, background, fps }, media: mediaNames() };
 }
 

@@ -279,6 +279,7 @@ export const id = {
 	"script.smaller": "Teks lebih kecil",
 	"script.title": "Naskah",
 	"settings.aspectRatio": "Rasio aspek",
+	"settings.sceneFrame": "Hanya untuk scene “{name}”. Scene utama tetap memakai ukurannya sendiri.",
 	"settings.background": "Latar belakang",
 	"settings.blur": "Blur",
 	"settings.blurHeavy": "Kuat",

@@ -84,7 +84,7 @@ export function ScaleFields({
 	// A video or photo can be sized to fit or to fill the frame in one click.
 	const fill = useEditor((e) => fillScale({
 		media: "mediaId" in element ? e.media.getAssets().find((asset) => asset.id === element.mediaId) : null,
-		canvas: e.project.getActiveOrNull()?.settings.canvasSize,
+		canvas: e.project.getCanvasSizeOrNull(),
 	}));
 	const hasX = hasKeyframesForPath({ animations: element.animations, propertyPath: xParam.key });
 	const hasY = hasKeyframesForPath({ animations: element.animations, propertyPath: yParam.key });
