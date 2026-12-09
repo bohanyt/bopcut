@@ -95,6 +95,7 @@ export const MCP_TOOLS = [
 				start: { type: "number", minimum: 0, description: "Root timeline seconds where the pick goes." },
 				duration: { type: "number", exclusiveMinimum: 0, description: "How long the pick plays. By default its range; an image's is 5 seconds." },
 				track: { type: "string", description: "The name of the track the pick goes on. By default a track with room." },
+				replaces: { type: "string", description: "The agent id of a placeholder the first pick takes the place of, such as todo-A03 from assemble's targets." },
 			} },
 			items: { type: "array", minItems: 1, maxItems: MAX_CANDIDATES, items: { type: "object", required: ["title", "path"], properties: {
 				title: { type: "string" }, path: { type: "string" }, why: { type: "string" },

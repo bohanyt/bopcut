@@ -34,7 +34,9 @@ import { fitSurfaceSize } from "@/services/renderer/scale";
 
 type InsertElementPlacement =
 	| { mode: "explicit"; trackId: string }
-	| { mode: "auto"; trackType?: TrackType; insertIndex?: number };
+	| { mode: "auto"; trackType?: TrackType; insertIndex?: number }
+	/** On a new track above the others of its kind, at exactly its start time. */
+	| { mode: "newTrack" };
 
 export interface InsertElementParams {
 	element: CreateTimelineElement;
@@ -331,7 +333,9 @@ export class InsertElementCommand extends Command {
 			strategy:
 				placement.mode === "explicit"
 					? { type: "explicit", trackId: placement.trackId }
-					: { type: "firstAvailable" },
+					: placement.mode === "newTrack"
+						? { type: "alwaysNew", position: "highest" }
+						: { type: "firstAvailable" },
 		});
 		if (!placementResult) {
 			if (placement.mode === "explicit") {

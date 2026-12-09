@@ -87,6 +87,8 @@ export function assembleDraft({ lines, voices, plan = {}, options = {} }: {
 	const names = { voice: "VO", captions: "Captions", visuals: "Main", placeholders: "Placeholders", ...options.tracks };
 	const ops: Record<string, unknown>[] = [];
 	const placed: { code: string; start: number; duration: number; visual: string }[] = [];
+	/** Where footage for a placeholder line goes: a `propose_candidates` target, which a pick takes the placeholder's place in. */
+	const targets: Record<string, { start: number; duration: number; track: string; replaces: string }> = {};
 	const missing: { code: string; reason: string }[] = [];
 	let time = options.start ?? 0;
 	/** Takes whose words went out already: the editor imports a file once, with the words of any reference. */
@@ -136,8 +138,9 @@ export function assembleDraft({ lines, voices, plan = {}, options = {} }: {
 				agent_id: `todo-${line.code}`, name: `${line.code} placeholder`, start, duration: shown, caption: { text: label },
 			} });
 			placed.push({ code: line.code, start, duration, visual: "placeholder" });
+			targets[line.code] = { start, duration: shown, track: names.visuals, replaces: `todo-${line.code}` };
 		}
 		time = start + duration + gap;
 	}
-	return { ops, placed, missing, duration: round(Math.max(0, time - gap - (options.start ?? 0))) };
+	return { ops, placed, targets, missing, duration: round(Math.max(0, time - gap - (options.start ?? 0))) };
 }

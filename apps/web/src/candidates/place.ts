@@ -37,15 +37,17 @@ export function candidateClip({ goal, candidate, media }: { goal: CandidateGoal;
 	} as CandidateClip;
 }
 
-/** The goal's picked clip on the timeline, if it is still there. */
-export function findSlot(tracks: SceneTracks, goalId: string): { trackId: string; element: TimelineElement } | null {
-	const agentId = goalSlot(goalId);
+/** The clip with this agent id, and its track. */
+export function findAgentElement(tracks: SceneTracks, agentId: string): { trackId: string; element: TimelineElement } | null {
 	for (const track of [...tracks.overlay, tracks.main, ...tracks.audio]) {
 		const element = track.elements.find((each) => each.agentId === agentId);
 		if (element) return { trackId: track.id, element };
 	}
 	return null;
 }
+
+/** The goal's picked clip on the timeline, if it is still there. */
+export const findSlot = (tracks: SceneTracks, goalId: string) => findAgentElement(tracks, goalSlot(goalId));
 
 /** Which of the goal's candidates its clip plays: the same file, from the same point. */
 export function placedCandidate({ goal, tracks, media }: { goal: CandidateGoal; tracks: SceneTracks; media: Pick<MediaAsset, "id" | "importedFrom">[] }): string | null {

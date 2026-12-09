@@ -99,7 +99,7 @@ export async function assembleCommand(input: AssembleInput, filesRoot: string, w
 
 	const summary = {
 		file: relative(workspace, out), lines: lines.length, voiced: voices.size,
-		placeholders: result.placed.filter(({ visual }) => visual === "placeholder").map(({ code }) => code),
+		placeholders: result.placed.filter(({ visual }) => visual === "placeholder").map(({ code }) => code), targets: result.targets,
 		missing: result.missing, duration: result.duration, ops: result.ops.length,
 	};
 	if (!input.submit) return summary;
