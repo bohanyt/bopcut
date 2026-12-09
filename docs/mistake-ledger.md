@@ -1,6 +1,6 @@
 # Mistake ledger
 
-This ledger records editing mistakes that bopcut's tools now catch or prevent. Each entry names the test that keeps the fix in place. These checks are free and deterministic: they run in `bun test` on every pull request, with no model and no real project. A change to a tool, a tool description or a model that brings a mistake back makes its test fail.
+This ledger records editing mistakes that bopcut's tools now catch or prevent. Each entry names the test that keeps the fix in place. These checks are free and deterministic: they run in `bun test` on every pull request, with no model and no real project. A change to a tool that brings a mistake back makes its test fail. A change to a prompt, a tool description or the model is compared with the [scorecard](#scorecard) instead, on real recordings.
 
 When you fix an editing mistake an agent made, or one the tools let through, add an entry in the same pull request:
 
@@ -25,3 +25,30 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L011 | Pauses, words and music were read from the game track of a multi-track recording instead of the voice. | #1241 | `apps/web/src/media/audio-track.test.ts` › pauses, loudness scans, speech and music read only the chosen track of a recording |
 | L012 | Screen-recording text on a vertical canvas was too small to read, ran off the frame, or sat under a webcam inset. | #1239 | `apps/web/src/agent/draft-check-pictures.test.ts` › a screen recording placed on a vertical canvas: small, covered and clipped text, and a blank screen |
 | L013 | A zoom kept gliding across a switch to another screen. | #1239 | `apps/web/src/agent/draft-check-pictures.test.ts` › a pan that glides across a switch to another screen is found; one that ends before it is not |
+
+## Scorecard
+
+The scorecard counts what an edit pass left behind in a saved project. Use it to compare two passes over the same recording, for example before and after a change to a prompt, a tool description or the model. It is opt-in and never runs in CI: it needs real projects on disk.
+
+```sh
+cd apps/web
+bun run agent scorecard --project-id BEFORE[,BEFORE2...] --against AFTER[,AFTER2...] [--pictures] [--usage FILE] [--json]
+```
+
+`--project-id` and `--against` take one project per recording, in the same order, so each recording is edited once by each side. With several pairs, the scorecard also adds them up. Without `--against`, it scores the projects on their own. It reads the saved files like `draft-check`, so the editor does not need to be open, and it changes nothing.
+
+| Row | What it counts |
+| --- | --- |
+| seconds, words played | The length of the edit and the words it keeps. These describe the edit and are not graded. |
+| clipped words | Clip edges that cut into a spoken word, by more than the word cuts' 0.02 s tolerance. |
+| repeats | Restarts: one to three words said again within a second, as in "I think I think". Fillers are left out. A repeat the script wants also counts, so compare the two sides rather than aim for zero. |
+| fillers | Hesitation sounds still played, as `silence-plan` finds them. |
+| dead air, dead air seconds | The pauses `silence-plan` would still cut with its default settings, from the stored words alone. |
+| sound without words | Audible clips with no stored words. Dead air under them is not checked. |
+| flashes, motion jumps | The flashes and keyframe jumps that `draft-check` reports. |
+| picture: KIND | With `--pictures`: the picture findings of `draft-check --pictures`, per kind. This decodes the footage, so it is slower. Its default timeout is 300 seconds. |
+| input tokens, output tokens, cost (USD) | With `--usage FILE`: a JSON file such as `{"PROJECT_ID": {"inputTokens": 120000, "outputTokens": 8000, "costUsd": 0.42}}`, written from the agent's own usage report. |
+
+Lower is better on every graded row. With two sides, the table shows the change and says `better` or `worse`. `--json` also lists the first places of each mistake in timeline seconds, so you can look at them.
+
+To decide whether a rule in `AGENT.md` or a tool description is still needed, edit the same recordings with and without it and compare the scorecards. A rule whose removal changes nothing can go. A mistake that comes back belongs in the ledger above, with a test.

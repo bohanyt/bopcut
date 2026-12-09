@@ -14,7 +14,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "voice", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "assemble", "import"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "assemble", "import"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
@@ -41,7 +41,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		options: {
 			"project-id": { type: "string" }, timeout: { type: "string" },
 			...(transcript && { lang: { type: "string" }, range: { type: "string" } }),
-			...(!transcript && command !== "draft-check" && command !== "voice" && { url: { type: "string" } }),
+			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && { url: { type: "string" } }),
 			...(command === "voice" && { name: { type: "string" }, text: { type: "string" }, "text-file": { type: "string" }, replace: { type: "boolean" } }),
 			...(command === "assemble" && { script: { type: "string" }, plan: { type: "string" }, voices: { type: "string" }, gap: { type: "string" },
 				start: { type: "string" }, "caption-preset": { type: "string" }, name: { type: "string" }, submit: { type: "boolean" } }),
@@ -57,6 +57,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 				"text-height": { type: "string" }, "blank-seconds": { type: "string" },
 				"close-gaps": { type: "boolean" },
 			}),
+			...(command === "scorecard" && { against: { type: "string" }, pictures: { type: "boolean" }, usage: { type: "string" }, json: { type: "boolean" } }),
 			...(command === "transcript-view" && { media: { type: "string" }, timeline: { type: "boolean" } }),
 			...(command === "silence-plan" && { "min-gap": { type: "string" }, pad: { type: "string" }, "keep-fillers": { type: "boolean" },
 				"keep-lead": { type: "boolean" }, tail: { type: "boolean" }, "ignore-media": { type: "string" }, "no-audio-check": { type: "boolean" },
@@ -74,13 +75,24 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "frames" && { times: { type: "string" }, width: { type: "string" }, element: { type: "string", multiple: true }, elements: { type: "string" }, note: { type: "string" }, "scene-id": { type: "string" } }),
 		},
 	});
-	const seconds = Number(values.timeout ?? (command === "import" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 : 30));
+	const seconds = Number(values.timeout ?? (command === "import" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
+		command === "scorecard" && values.pictures === true ? 300 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
 	if (command === "import" && seconds < 1) throw new Error("Set --timeout to at least 1 second for an import.");
 	const projectId = values["project-id"];
-	if (projectId !== undefined && !/^[a-zA-Z0-9_-]{1,128}$/.test(projectId)) throw new Error("Pass a valid project ID to --project-id.");
+	const validId = (id: string) => /^[a-zA-Z0-9_-]{1,128}$/.test(id);
 	const timeoutMs = Math.round(seconds * 1000);
+	if (command === "scorecard") {
+		const list = (value: unknown) => typeof value === "string" ? value.split(",").map((id) => id.trim()) : undefined;
+		const projects = list(projectId), against = list(values.against);
+		if (!projects || !projects.every(validId) || (against && (!against.every(validId) || against.length !== projects.length))) {
+			throw new Error("Use scorecard --project-id ID[,ID...] [--against ID[,ID...]] [--pictures] [--usage FILE] [--json]: --against lists one project per --project-id.");
+		}
+		return { command: "scorecard" as const, projects, ...(against && { against }), pictures: values.pictures === true,
+			...(typeof values.usage === "string" && { usage: values.usage }), json: values.json === true, timeoutMs };
+	}
+	if (projectId !== undefined && !validId(projectId)) throw new Error("Pass a valid project ID to --project-id.");
 	if (command === "voice") {
 		const text = typeof values.text === "string" ? values.text : undefined;
 		const textFile = typeof values["text-file"] === "string" ? values["text-file"] : undefined;
@@ -280,7 +292,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			? [...(Array.isArray(values.element) ? values.element : []), ...(typeof values.elements === "string" ? values.elements.split(",") : [])] : undefined;
 		request = parseFrameInput({ times, elements, noteId: values.note, sceneId: values["scene-id"], width: values.width === undefined ? undefined : Number(values.width), allowMissing });
 	}
-	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "voice">, projectId, timeoutMs, origin: url.origin,
+	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice">, projectId, timeoutMs, origin: url.origin,
 		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(post && { post }) }; // silence: query parameters
 }
 
@@ -318,6 +330,10 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 	if (options.command === "draft-check") {
 		const { draftCheckCommand } = await import("./agent-draft-check");
 		return draftCheckCommand(options);
+	}
+	if (options.command === "scorecard") {
+		const { scorecardCommand } = await import("./agent-scorecard");
+		return scorecardCommand(options);
 	}
 	if (options.command === "review") {
 		const target = new URL("/api/agent/cli/review", options.origin);
