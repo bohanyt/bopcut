@@ -144,3 +144,43 @@ test("shots of different files are read side by side, and the report keeps shot 
 		await fs.rm(root, { recursive: true, force: true });
 	}
 });
+
+const ffmpeg = Bun.which("ffmpeg");
+test.skipIf(!ffmpeg)("finds the stray frames of the neighbouring scenes at both edges of a decoded B-roll clip", async () => {
+	const root = await fs.mkdtemp(path.join(tmpdir(), "draft-edge-cuts-"));
+	const directory = path.join(root, "projects", "demo"), media = path.join(directory, "media");
+	await fs.mkdir(media, { recursive: true });
+	const evidence = new Set<string>();
+	try {
+		// Three red frames, two seconds of moving test pattern, then two blue frames, at 30 fps.
+		const made = Bun.spawnSync([ffmpeg!, "-hide_banner", "-loglevel", "error", "-y",
+			"-f", "lavfi", "-i", "color=c=red:s=192x108:r=30:d=0.1", "-f", "lavfi", "-i", "testsrc2=s=192x108:r=30:d=2",
+			"-f", "lavfi", "-i", "color=c=blue:s=192x108:r=30:d=0.0667", "-filter_complex", "[0][1][2]concat=n=3:v=1:a=0[v]",
+			"-map", "[v]", "-c:v", "ffv1", path.join(media, "broll.mkv")]);
+		expect(made.exitCode).toBe(0);
+		const times = (seconds: number) => mediaTimeFromSeconds({ seconds });
+		const element = (id: string, start: number, trim: number, length: number): VideoElement => ({ id, type: "video", name: id,
+			mediaId: "broll", params: {}, startTime: times(start), duration: times(length), trimStart: times(trim), trimEnd: times(0) });
+		const scene: TScene = { id: "scene", name: "scene", isMain: true, bookmarks: [], createdAt: new Date(0), updatedAt: new Date(0),
+			tracks: { main: { id: "main", type: "video", name: "main", hidden: false, muted: true,
+				elements: [element("whole", 0, 0, 2.1667), element("clean", 3, 0.1, 2)] }, overlay: [], audio: [] } };
+		const report = await inspectDraftPictures({ root: scene, scenes: [scene], directory, from: 0, to: 5,
+			media: [{ id: "broll", diskFile: "broll.mkv", fileType: "video/x-matroska" }],
+			options: pictureDefaults, signal: new AbortController().signal, budgetMs: 20_000 });
+		for (const finding of report.findings) if (finding.picture) evidence.add(path.dirname(finding.picture));
+		const cuts = report.findings.filter(finding => finding.kind === "entry-cut" || finding.kind === "exit-cut");
+		expect(cuts).toEqual([
+			expect.objectContaining({ kind: "entry-cut", from: 0, to: 0.1, frames: 3, sourceCut: 0.1 }),
+			expect.objectContaining({ kind: "exit-cut", from: 2.1, to: 2.1667, frames: 2, sourceCut: 2.1 }),
+		]);
+		// Cutting the scene at the right moment leaves the second use clean, and the range end is no clip edge.
+		const inner = await inspectDraftPictures({ root: scene, scenes: [scene], directory, from: 0, to: 2.13,
+			media: [{ id: "broll", diskFile: "broll.mkv", fileType: "video/x-matroska" }],
+			options: pictureDefaults, signal: new AbortController().signal, budgetMs: 20_000 });
+		for (const finding of inner.findings) if (finding.picture) evidence.add(path.dirname(finding.picture));
+		expect(inner.findings.filter(finding => finding.kind === "exit-cut")).toEqual([]);
+	} finally {
+		await fs.rm(root, { recursive: true, force: true });
+		for (const folder of evidence) await fs.rm(folder, { recursive: true, force: true });
+	}
+});

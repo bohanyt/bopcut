@@ -9,20 +9,21 @@ import { proxyFingerprintRegions } from "@/services/proxies/identity";
 import type { TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { outputClip, timelineItems } from "./draft-check";
-import { activePictureFrame, pictureBytes, pictureEvents, pictureFeature, pictureHeight, pictureMatch, pictureWidth, sampleFractions,
-	type PictureEvent, type PictureFrame } from "./draft-picture-metrics";
+import { activePictureFrame, edgeCuts, pictureBytes, pictureEvents, pictureFeature, pictureHeight, pictureMatch, pictureWidth,
+	sampleFractions, type EdgeCut, type PictureEvent, type PictureFrame } from "./draft-picture-metrics";
 import { fileInside } from "./inside";
 
-export const pictureDefaults = { limit: 120, distance: 0.038, freezeSeconds: 0.35, outlierDistance: 0.2 };
+export const pictureDefaults = { limit: 120, distance: 0.038, freezeSeconds: 0.35, outlierDistance: 0.2, cutDistance: 0.1 };
 export type PictureOptions = typeof pictureDefaults;
 type AddressedClip = ReturnType<typeof outputClip> & { mediaId: string };
-type Shot = { clip: AddressedClip; lane: string; from: number; to: number; rate: number; still: boolean };
-type Scan = { samples: Uint8Array[]; events: PictureEvent[]; omittedEvents: number; incomplete: boolean };
+/** `entry` and `exit` say whether the shot's first and last instants are the clip's own edges, not the range's. */
+type Shot = { clip: AddressedClip; lane: string; from: number; to: number; rate: number; still: boolean; entry: boolean; exit: boolean };
+type Scan = { samples: Uint8Array[]; events: PictureEvent[]; cuts: EdgeCut[]; omittedEvents: number; incomplete: boolean };
 type SampledShot = { shot: Shot; scan: Scan; features: ReturnType<typeof pictureFeature>[] };
 export type PictureFinding = {
-	kind: "look-alike-shots" | "look-alike-run" | "missing-picture-media" | PictureEvent["kind"]; from: number; to: number;
-	clips: AddressedClip[]; picture?: string; omittedClips?: number; rms?: number; matchingSamples?: number;
-	frames?: number; seconds?: number; uses?: number;
+	kind: "look-alike-shots" | "look-alike-run" | "missing-picture-media" | "entry-cut" | "exit-cut" | PictureEvent["kind"];
+	from: number; to: number; clips: AddressedClip[]; picture?: string; omittedClips?: number; rms?: number; matchingSamples?: number;
+	frames?: number; seconds?: number; uses?: number; sourceCut?: number;
 };
 type Finding = { finding: PictureFinding; images: Uint8Array[] };
 type Source = { file: string; key: string; size: number; mtimeMs: number };
@@ -41,6 +42,8 @@ type Media = { id: string; diskFile?: string; fileType?: string };
 const maxFrames = 480;
 const maxEvidence = 12;
 const maxEventsPerShot = 4;
+/** Source seconds read at each end of a long shot for scene cuts next to its edges. */
+const edgeWindow = 0.5;
 const allowedFormats = "mov,matroska,webm,avi,mpegts,mpeg,m4v,ogg,image2,png_pipe,jpeg_pipe,webp_pipe";
 const rounded = (value: number) => Number(value.toFixed(6));
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === "ENOENT";
@@ -109,10 +112,14 @@ async function scanShot(shot: Shot, file: string, temp: string, directory: strin
 	const duration = shot.to - shot.from;
 	const anchors = sampleFractions.map(fraction => shot.from + duration * fraction);
 	const windows = shot.still ? [{ from: 0, to: 0.1, anchors: [0, 0, 0] }] :
-		duration <= 6 ? [{ from: shot.from, to: shot.to, anchors }] :
-			anchors.map(at => ({ from: Math.max(shot.from, at - 0.6), to: Math.min(shot.to, at + 0.6), anchors: [at] }));
+		duration <= 6 ? [{ from: shot.from, to: shot.to, anchors }] : [
+			...shot.entry ? [{ from: shot.from, to: shot.from + edgeWindow, anchors: [] }] : [],
+			...anchors.map(at => ({ from: Math.max(shot.from, at - 0.6), to: Math.min(shot.to, at + 0.6), anchors: [at] })),
+			...shot.exit ? [{ from: shot.to - edgeWindow, to: shot.to, anchors: [] }] : [],
+		];
 	const samples: Uint8Array[] = [];
 	const events: PictureEvent[] = [];
+	const cuts: EdgeCut[] = [];
 	let omittedEvents = 0, incomplete = false;
 	for (const window of windows) {
 		signal.throwIfAborted();
@@ -133,13 +140,21 @@ async function scanShot(shot: Shot, file: string, temp: string, directory: strin
 		const inside = frames.filter(frame => frame.at >= window.from && frame.at < window.to);
 		const carried = activePictureFrame(frames, window.from, window.to, capped);
 		if (carried && carried.at < window.from) inside.unshift({ ...carried, at: window.from });
+		const edges = { entry: shot.entry && window.from === shot.from, exit: shot.exit && window.to === shot.to && !capped };
+		if (edges.entry || edges.exit) {
+			for (const cut of edgeCuts(inside, edges, options.cutDistance)) {
+				cuts.push({ ...cut, before: { ...cut.before, rgb: cut.before.rgb.slice() }, after: { ...cut.after, rgb: cut.after.rgb.slice() } });
+			}
+		}
+		// The edge windows of a long shot are read for cuts only; the sampled windows can overlap them.
+		if (!window.anchors.length) continue;
 		const found = pictureEvents(inside, options.freezeSeconds * shot.rate, options.outlierDistance);
 		for (const event of found) {
 			if (events.length >= maxEventsPerShot) { omittedEvents++; continue; }
 			events.push({ ...event, frame: { ...event.frame, rgb: event.frame.rgb.slice() } });
 		}
 	}
-	return { samples, events, omittedEvents, incomplete: incomplete || samples.length !== sampleFractions.length || windows.length > 1 };
+	return { samples, events, cuts, omittedEvents, incomplete: incomplete || samples.length !== sampleFractions.length || windows.length > 1 };
 }
 
 async function groupsAndRuns(sampled: SampledShot[], shots: Shot[], threshold: number, signal: AbortSignal): Promise<Finding[]> {
@@ -238,7 +253,8 @@ export async function inspectDraftPictures({ root, scenes, media, directory, fro
 		const rate = element.type === "video" ? getEffectiveRateAt({ retime: element.retime }) : 1;
 		shots.push({ clip: { ...outputClip({ ...clip, from: first, to: last }), mediaId: element.mediaId }, lane, rate,
 			from: (element.trimStart + (first - origin) * rate) / TICKS_PER_SECOND,
-			to: (element.trimStart + (last - origin) * rate) / TICKS_PER_SECOND, still: element.type === "image" });
+			to: (element.trimStart + (last - origin) * rate) / TICKS_PER_SECOND, still: element.type === "image",
+			entry: first === clip.from, exit: last === clip.to });
 	}
 	shots.sort((a, b) => a.clip.from - b.clip.from || a.clip.to - b.clip.to);
 	const report: PictureReport = { findings: [], settings: options, shots: shots.length, sampled: 0, skipped: 0,
@@ -284,7 +300,8 @@ export async function inspectDraftPictures({ root, scenes, media, directory, fro
 			const fingerprint = sourceOf(id);
 			const source = await fingerprint;
 			if (!source) return "missing";
-			const key = JSON.stringify([source.key, shot.still, shot.still ? 0 : shot.from, shot.still ? 0 : shot.to, shot.rate]);
+			const key = JSON.stringify([source.key, shot.still, shot.still ? 0 : shot.from, shot.still ? 0 : shot.to, shot.rate,
+				!shot.still && shot.entry, !shot.still && shot.exit]);
 			const cached = done.get(key);
 			if (cached) return cached;
 			const readKey = JSON.stringify([source.file, key]);
@@ -341,6 +358,13 @@ export async function inspectDraftPictures({ root, scenes, media, directory, fro
 		report.omittedEvents += result.omittedEvents;
 		if (result.samples.length === sampleFractions.length) {
 			sampled.push({ shot, scan: result, features: result.samples.map(pictureFeature) });
+		}
+		for (const cut of result.cuts) {
+			const at = rounded(shot.clip.from + (cut.cut - shot.from) / shot.rate);
+			const [from, to] = cut.edge === "entry" ? [shot.clip.from, at] : [at, shot.clip.to];
+			findings.push({ finding: { kind: cut.edge === "entry" ? "entry-cut" : "exit-cut", from, to, clips: [shot.clip],
+				frames: cut.frames, seconds: rounded(to - from), rms: rounded(cut.distance), sourceCut: rounded(cut.cut) },
+			images: [cut.before.rgb, cut.after.rgb] });
 		}
 		for (const event of result.events) {
 			const from = rounded(shot.clip.from + (event.from - shot.from) / shot.rate);

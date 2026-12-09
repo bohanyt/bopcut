@@ -18,6 +18,10 @@ type Source = {
 	share: number; clips: Clip[]; omittedClips: number;
 };
 type Run = { kind: "same-source-run"; from: number; to: number; mediaId: string; uses: number; clips: Clip[]; omittedClips: number };
+type Flash = {
+	kind: "flash" | "sliver"; cause: "gap" | "overhang" | "short-clip"; from: number; to: number; frames: number;
+	shows: number; clips: ReturnType<typeof outputClip>[]; omittedClips: number;
+};
 type Motion = {
 	kind: "keyframe-jump" | "speed-change" | "peak-speed" | "motion-at-start" | "motion-at-end";
 	at: number; clip: Clip; property: string; unit: string; change: number; threshold: number;
@@ -222,6 +226,63 @@ function motionFindings(item: Item, start: number, end: number, ticksPerFrame: n
 	return findings;
 }
 
+/** At most this many rendered frames make a flash; shorter-than-this-many-seconds states make a sliver. */
+const flashFrames = 3, sliverSeconds = 0.3;
+
+/**
+ * Brief states of the picture: the set of video and image clips on screen changes and changes again within a
+ * few frames. Equal states either side of a part no rendered frame shows are joined first. A state that holds
+ * exactly the clips of both neighbours is skipped (the top one of them stays on screen, so nothing new shows).
+ * Short clips between short states are a montage and are skipped, as are slivers next to a short state.
+ */
+function pictureFlashes(pictures: Clip[], start: number, end: number, ticksPerFrame: number): Flash[] {
+	if (!pictures.length) return [];
+	const edges = [...new Set(pictures.flatMap(({ from, to }) => [from, to]))].sort((a, b) => a - b);
+	const order = pictures.map((clip, index) => ({ clip, index }));
+	const starts = [...order].sort((a, b) => a.clip.from - b.clip.from);
+	const ends = [...order].sort((a, b) => a.clip.to - b.clip.to);
+	const active = new Set<number>();
+	type State = { from: number; to: number; clips: number[]; key: string };
+	const states: State[] = [{ from: -Infinity, to: edges[0], clips: [], key: "" }];
+	const frameAt = (at: number) => Math.ceil(at / ticksPerFrame - 1e-6);
+	for (let i = 0, s = 0, e = 0; i < edges.length; i++) {
+		const at = edges[i];
+		while (e < ends.length && ends[e].clip.to <= at) active.delete(ends[e++].index);
+		while (s < starts.length && starts[s].clip.from <= at) {
+			if (starts[s].clip.to > at) active.add(starts[s].index);
+			s++;
+		}
+		const clips = [...active].sort((a, b) => a - b);
+		const state = { from: at, to: edges[i + 1] ?? Infinity, clips, key: clips.join(",") };
+		// A part between two frame times is never drawn: the states around it meet.
+		if (Number.isFinite(state.to) && frameAt(state.to) === frameAt(state.from)) continue;
+		const previous = states.at(-1)!;
+		if (previous.key === state.key) previous.to = state.to;
+		else states.push(state);
+	}
+	const flashes: Flash[] = [];
+	const short = (state: State) => state.to - state.from < sliverSeconds * TICKS_PER_SECOND;
+	for (let i = 1; i + 1 < states.length; i++) {
+		const [before, state, after] = [states[i - 1], states[i], states[i + 1]];
+		const frames = frameAt(state.to) - frameAt(state.from);
+		const flash = frames <= flashFrames;
+		if (state.to <= start || state.from >= end || (!flash && !short(state))) continue;
+		const union = [...new Set([...before.clips, ...after.clips])].sort((a, b) => a - b).join(",");
+		if (union === state.key) continue;
+		const inside = state.clips.some(index => pictures[index].from >= state.from && pictures[index].to <= state.to);
+		const within = (set: number[], outer: number[]) => set.length < outer.length && set.every(index => outer.includes(index));
+		const cause = inside ? "short-clip" : within(state.clips, before.clips) && within(state.clips, after.clips) ? "gap" : "overhang";
+		if ((!flash || cause === "short-clip") && (short(before) || short(after))) continue;
+		const touched = [...new Set([...before.clips, ...state.clips, ...after.clips])].map(index => pictures[index])
+			.filter(clip => (clip.from >= state.from && clip.from <= state.to) || (clip.to >= state.from && clip.to <= state.to))
+			.sort(clipOrder);
+		flashes.push({ kind: flash ? "flash" : "sliver", cause, from: seconds(state.from), to: seconds(state.to), frames,
+			shows: state.clips.length, clips: touched.slice(0, samplesPerRow).map(outputClip),
+			omittedClips: Math.max(0, touched.length - samplesPerRow) });
+	}
+	return flashes;
+}
+
 export function inspectDraft({ root, scenes, media, from, to, canvas, fps, thresholds = draftThresholds, signal }: {
 	root: TScene; scenes: TScene[]; media: { id: string; width?: number; height?: number }[];
 	from: number; to: number; canvas: Canvas; fps: number; thresholds?: DraftThresholds; signal: AbortSignal;
@@ -232,8 +293,11 @@ export function inspectDraft({ root, scenes, media, from, to, canvas, fps, thres
 	const visit = { truncated: false };
 	const budget = { frames: maxCurveFrames, truncated: false };
 	const motion: Motion[] = [];
+	const pictures: Clip[] = [];
 	for (const item of timelineItems(root, scenes, signal, visit)) {
 		const { element, clip, lane } = item;
+		// Flashes compare each state with its neighbours, which can lie outside the range.
+		if (element.type === "video" || element.type === "image") pictures.push(clip);
 		if (clip.from >= end || clip.to <= start) continue;
 		const asset = "mediaId" in element ? assets.get(element.mediaId) : undefined;
 		const size = asset?.width && asset.height && asset.width > 0 && asset.height > 0 ? { width: asset.width, height: asset.height } : undefined;
@@ -251,6 +315,7 @@ export function inspectDraft({ root, scenes, media, from, to, canvas, fps, thres
 		sources: [...sources].map(([id, shots]) => sourceSummary(id, shots, end - start))
 			.sort((a, b) => b.uses - a.uses || b.seconds - a.seconds || a.from - b.from),
 		runs: [...lanes.values()].flatMap(sameSourceRuns).sort((a, b) => a.from - b.from),
+		flashes: pictureFlashes(pictures, start, end, TICKS_PER_SECOND / fps),
 		motion: motion.sort((a, b) => a.at - b.at),
 	};
 }
@@ -258,12 +323,12 @@ export function inspectDraft({ root, scenes, media, from, to, canvas, fps, thres
 export type DraftReport = ReturnType<typeof inspectDraft>;
 
 export function formatDraftReport(report: DraftReport, json: boolean, all = false, pictures?: PictureReport) {
-	const { sources, runs, motion, ...header } = report;
-	const omitted = { sources: 0, runs: 0, motion: 0, ...(pictures && { visual: 0 }) };
+	const { sources, runs, flashes, motion, ...header } = report;
+	const omitted = { sources: 0, runs: 0, flashes: 0, motion: 0, ...(pictures && { visual: 0 }) };
 	const { findings: visual, ...pictureCoverage } = { findings: [] as PictureFinding[], ...pictures };
 	const sceneId = header.sceneId.length > 128 ? header.sceneId.slice(0, 128) + "…" : header.sceneId;
 	const singleUseSources = sources.filter(source => source.uses === 1).length;
-	const output = { ...header, sceneId, singleUseSources, sources: [] as Source[], runs: [] as Run[], motion: [] as Motion[],
+	const output = { ...header, sceneId, singleUseSources, sources: [] as Source[], runs: [] as Run[], flashes: [] as Flash[], motion: [] as Motion[],
 		...(pictures && { pictures: { ...pictureCoverage, findings: [] as PictureFinding[] } }), omitted };
 	const title = `Draft check ${header.from}–${header.to} s in ${JSON.stringify(sceneId)}${header.incomplete ? " (partial traversal)" : ""}`;
 	const lines = [title, `Single-use sources: ${singleUseSources}`];
@@ -279,11 +344,12 @@ export function formatDraftReport(report: DraftReport, json: boolean, all = fals
 		}
 		omitted[key] = input.length - target.length;
 	};
-	append("sources", json || all ? sources : sources.filter(source => source.uses > 1), output.sources, pictures ? 4_500 : 6_500);
-	append("runs", runs, output.runs, pictures ? 2_500 : 4_000);
-	append("motion", motion, output.motion, pictures ? 5_000 : 8_000);
+	append("sources", json || all ? sources : sources.filter(source => source.uses > 1), output.sources, pictures ? 4_000 : 6_500);
+	append("runs", runs, output.runs, pictures ? 2_000 : 3_000);
+	append("flashes", flashes, output.flashes, pictures ? 2_000 : 3_000);
+	append("motion", motion, output.motion, pictures ? 4_500 : 7_500);
 	if (output.pictures) append("visual", visual, output.pictures.findings, 5_000);
 	if (json) return output;
-	lines.push(`Omitted rows: ${omitted.sources} sources, ${omitted.runs} runs, ${omitted.motion} motion${pictures ? `, ${omitted.visual} visual` : ""}.`);
+	lines.push(`Omitted rows: ${omitted.sources} sources, ${omitted.runs} runs, ${omitted.flashes} flashes, ${omitted.motion} motion${pictures ? `, ${omitted.visual} visual` : ""}.`);
 	return lines.join("\n") + "\n";
 }
