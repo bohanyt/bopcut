@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { withJobSlot } from "@/services/jobs/job-gate";
 import { proxyEnv, startPublicProxy } from "./egress-proxy";
 import { Cancelled, checkCancelled, withScratch } from "./jobs";
 import { PRIVATE_LINK } from "./net";
@@ -66,14 +67,16 @@ const unixSupervisor = String.raw `
 	process.stdin.on("error", stop);
 `;
 
+/** A low-priority run is background work: it waits for a job slot (services/jobs/job-gate). */
 export function runProcess(command: string, args: string[], signal?: AbortSignal, filesRoot?: string, options?: { lowPriority?: boolean }) {
-	return withToolScratch(signal, filesRoot, (temp, activeSignal) => supervise(command, args, activeSignal, temp,
+	const run = () => withToolScratch(signal, filesRoot, (temp, activeSignal) => supervise(command, args, activeSignal, temp,
 		options?.lowPriority ? { BOPENCUT_TOOL_LOW_PRIORITY: "1" } : undefined));
+	return options?.lowPriority ? withJobSlot(signal, run) : run();
 }
 
 export function runBackgroundProcess(command: string, args: string[], signal: AbortSignal, filesRoot: string) {
-	return withToolScratch(signal, filesRoot, (temp, activeSignal) =>
-		supervise(command, args, activeSignal, temp, { BOPENCUT_TOOL_BACKGROUND: "1" }));
+	return withJobSlot(signal, () => withToolScratch(signal, filesRoot, (temp, activeSignal) =>
+		supervise(command, args, activeSignal, temp, { BOPENCUT_TOOL_BACKGROUND: "1" })));
 }
 
 function positiveNumber({ value, fallback }: { value: string | undefined; fallback: number }): number {
