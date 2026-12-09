@@ -140,3 +140,12 @@ test("the same cues are found on the timeline after an import; moved or reworded
 	editor.command.undo();
 	expect(captionsAlreadyOnTimeline({ editor, captions })).toBe(false);
 });
+
+test("a cue spoken by a clip becomes a caption that follows it", () => {
+	insertCaptionChunksAsTextTrack({ editor, captions: [
+		{ text: "Linked", startTime: 1, duration: 1, captionOf: "voice" },
+		{ text: "Plain", startTime: 2, duration: 1 },
+	] });
+	const elements = editor.scenes.getActiveScene().tracks.overlay[0].elements;
+	expect(elements.map((element) => element.captionOf)).toEqual(["voice", undefined]);
+});

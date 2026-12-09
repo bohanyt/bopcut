@@ -46,6 +46,8 @@ export interface SubtitleCue extends CaptionChunk {
 	style?: SubtitleStyleOverrides;
 	/** Word times from the file (seconds from the cue's start), one per word of `text`. */
 	words?: CaptionWord[];
+	/** The id of the clip that speaks the cue, which its caption then follows (subtitles/voice-link.ts). */
+	captionOf?: string;
 }
 
 export interface ParseSubtitleResult {

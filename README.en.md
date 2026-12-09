@@ -59,7 +59,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 - **Footage picks.** Ask the agent for footage for a script line or a moment. It looks in your own folders (by file and folder names) or fetches sections and images, then shows a few candidates in the **Candidates** tab, each with why it fits. **Pick** puts one on the timeline at that moment; a later pick swaps it in the same place and keeps how you made it look. **Reject** the ones that do not fit, and the agent reads that before it proposes again. [Details](AGENT.md#footage-candidates)
 
 **Look and motion**
-- **Styled captions.** Per-word timing, double outlines, glow or shadow, colors for important words, and a highlight on the word being spoken. Save styles as presets.
+- **Styled captions.** Per-word timing, double outlines, glow or shadow, colors for important words, and a highlight on the word being spoken. Save styles as presets. Captions made from the voice follow its clip: move, trim, split or delete the clip and its captions go along, keeping only the words it still plays.
 - **Transitions between clips.** Flash, dip to black, crossfade, and slide.
 - **In and out animations** per clip, such as fade, pop, and typewriter.
 - **Camera shake**, from a subtle handheld feel to a jolt.

@@ -59,7 +59,7 @@ Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak d
 - **Pilih footage:** minta agen mencarikan footage untuk satu baris naskah atau satu momen. Agen mencari di folder kamu sendiri (lewat nama file dan folder) atau mengambil potongan dan gambar, lalu menampilkan beberapa kandidat di tab **Kandidat**, masing-masing dengan alasan kenapa cocok. **Pilih** menaruh satu di timeline pada momen itu; pilihan berikutnya menukarnya di tempat yang sama dan tampilan yang sudah kamu atur tetap. **Tolak** yang tidak cocok, dan agen membacanya sebelum mengusulkan lagi. [Detail](AGENT.md#footage-candidates)
 
 **Tampilan dan gerak**
-- **Caption bergaya:** timing per kata, outline dua lapis, glow atau bayangan, warna untuk kata penting, dan sorotan kata yang sedang diucapkan. Gaya bisa disimpan sebagai preset.
+- **Caption bergaya:** timing per kata, outline dua lapis, glow atau bayangan, warna untuk kata penting, dan sorotan kata yang sedang diucapkan. Gaya bisa disimpan sebagai preset. Caption yang dibuat dari suara ikut klipnya: kalau klip digeser, dipotong, di-split atau dihapus, caption-nya ikut, dan hanya kata yang masih terdengar yang tersisa.
 - **Transisi antar klip:** flash, dip ke hitam, crossfade, dan geser.
 - **Animasi masuk dan keluar** per klip, misalnya fade, pop, dan typewriter.
 - **Camera shake**, dari goyang tangan halus sampai hentakan.
