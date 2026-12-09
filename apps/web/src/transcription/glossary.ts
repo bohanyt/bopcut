@@ -148,17 +148,20 @@ export function fixWords(words: readonly SourceWord[], fixes: readonly GlossaryF
 	return { words: result, fixed };
 }
 
-/** A line of text with the glossary's fixes applied; the same text when nothing matched. */
+/**
+ * Text with the glossary's fixes applied; the same text when nothing matched. The spaces and line breaks
+ * between words stay, except inside a replaced phrase.
+ */
 export function fixText(text: string, fixes: readonly GlossaryFix[]): string {
-	const words = splitWords(text);
-	const found = replacements(words, fixes);
+	// Words at even places, the spaces around them at odd ones.
+	const parts = text.split(/(\s+)/);
+	const at = parts.map((part, index) => (index % 2 === 0 && part ? index : -1)).filter((index) => index >= 0);
+	const found = replacements(at.map((index) => parts[index]), fixes);
 	if (!found.length) return text;
-	const result: string[] = [];
-	let next = 0;
-	for (const { at, length, texts } of found) {
-		result.push(...words.slice(next, at), ...texts);
-		next = at + length;
+	for (const { at: first, length, texts } of found.reverse()) {
+		const from = at[first];
+		const to = at[first + length - 1];
+		parts.splice(from, to - from + 1, texts.join(" "));
 	}
-	result.push(...words.slice(next));
-	return result.join(" ");
+	return parts.join("");
 }

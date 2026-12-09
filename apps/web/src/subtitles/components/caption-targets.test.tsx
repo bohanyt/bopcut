@@ -176,6 +176,36 @@ test("the glossary is read when opened, and saved with what it holds", async () 
 	}
 });
 
+test("the saved glossary fixes the text on the timeline as one Undo step, keeping the words that stay", async () => {
+	const { GlossaryField } = await import("@/subtitles/components/glossary-field");
+	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ text: "# names\nhello -> Halo", terms: 1, fixes: 1, problems: [] })) as unknown as typeof fetch);
+	const words = [{ text: "hello", start: 1, end: 1.6 }, { text: "world", start: 1.6, end: 2.4 }];
+	editor.timeline.updateElements({ updates: [{ trackId: "captions", elementId: "hello world", patch: { caption: { approximate: false, words } } }], pushHistory: false });
+	const element = () => tracks().overlay[0].elements[0] as import("@/timeline").TextElement;
+	const button = (label: string) => [...document.querySelectorAll("button")].find((each) => each.textContent === label)!;
+	try {
+		await act(async () => root.render(<GlossaryField projectId="p" />));
+		const details = document.querySelector("details")!;
+		await act(async () => {
+			details.open = true;
+			details.dispatchEvent(new dom.Event("toggle") as unknown as Event);
+			for (let i = 0; i < 20 && !document.querySelector("textarea"); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+		});
+		await click(button("Fix captions on the timeline"));
+		expect(element().params.content).toBe("Halo world");
+		expect(element().caption?.words.map(({ text }) => text)).toEqual(["Halo", "world"]);
+		expect(element().caption?.words[1]).toMatchObject({ start: 1.6, end: 2.4 });
+		expect(document.body.textContent).toContain("Fixed 1 text clips. Undo puts them back.");
+		// Nothing left to fix the second time.
+		await click(button("Fix captions on the timeline"));
+		expect(document.body.textContent).toContain("No text on the timeline needs a fix.");
+		editor.command.undo();
+		expect(element().params.content).toBe("hello world");
+	} finally {
+		fetchSpy.mockRestore();
+	}
+});
+
 test("importing the same subtitle file again asks first instead of stacking a copy", async () => {
 	const { Captions } = await import("@/subtitles/components/assets-view");
 	const srt = `1

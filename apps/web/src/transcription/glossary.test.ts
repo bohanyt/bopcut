@@ -84,7 +84,9 @@ describe("fixing what was heard", () => {
 	});
 
 	test("a line of caption text is fixed the same way, and left alone when nothing matches", () => {
-		expect(fixText("main bareng rok star, gg  bro", fixes)).toBe("main bareng Rockstar, good game bro");
+		expect(fixText("main bareng rok star, gg  bro", fixes)).toBe("main bareng Rockstar, good game  bro");
+		// Line breaks of a caption stay where they were.
+		expect(fixText(" bu\ndi\nketemu BUDI\n", fixes)).toBe(" Budi\nketemu Budi\n");
 		expect(fixText("nothing  to   fix", fixes)).toBe("nothing  to   fix");
 	});
 });
