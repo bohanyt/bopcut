@@ -9,6 +9,9 @@ import type { BannedMedia } from "./asset-facts-server";
 import { freezePoint, freezeStill } from "./freeze";
 import { readFrameImage } from "@/timeline/freeze-frame-action";
 import { stillFileName } from "@/timeline/freeze-frame";
+import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
+import { readGrayFrames } from "@/reframe/read-frames";
+import { followForDraft } from "./face-follow-prep";
 import { EditorCore } from "@/core";
 import { storageService } from "@/services/storage/service";
 import { type SourceWord, parseSourceWords } from "@/media/words";
@@ -29,7 +32,7 @@ import type { SaveSession } from "@/core/managers/save-manager";
 import type { TProject } from "@/project/types";
 import { loadTextPresets } from "@/text/presets";
 import { resolveCaptionPreset } from "./captions";
-import { mixCanvas } from "@/timeline/mixes";
+import { mixCanvas, sceneCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
 import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, mediaWords, stateMeta, timelineBusy, whenPreviewEnds, withoutEditLog } from "./bridge-core";
 
@@ -339,6 +342,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	// Every import attempted, recorded before anything is written (also those whose save failed).
 	const staged: string[] = [];
 	const failures: (string | undefined)[] = [];
+	// What following the face of each face-follow op found, or why not (the op then fails alone).
+	const follows = new Map<DraftOp, FollowPlan | string>();
 	// Element trees are walked once, before anything is imported: a malformed tree (e.g. a null element
 	// inside a compound) fails its op instead of throwing after assets were staged.
 	const opElements = ops.map((op): AgentElement[] | Error => {
@@ -438,6 +443,18 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 					}
 				}
 			}
+			continue;
+		}
+		if (op.op === "face-follow") {
+			// The clip's frames are read and the point followed now. A match that is not such a clip is left
+			// to the op itself, which then fails alone.
+			const found = resolveMatch(editor.scenes.getScenes(), rootBefore, op.match);
+			const clip = "hit" in found && found.hit.sceneId === rootBefore && canFollowFace(found.hit.element) ? found.hit.element : null;
+			if (!clip) continue;
+			follows.set(op, await followForDraft({
+				op, clip, asset: editor.media.getAssets().find(({ id }) => id === clip.mediaId), readFrames: readGrayFrames,
+				canvas: sceneCanvas({ scenes: editor.scenes.getScenes(), sceneId: rootBefore, projectCanvas: project.settings.canvasSize }),
+			}));
 			continue;
 		}
 		if (op.op === "freeze") {
@@ -577,6 +594,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		// Also the words of media this draft imports (a later set can cut by them).
 		wordsOf: ((project) => (id: string) => loadedWords.get(id) ?? project(id))(mediaWords()),
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
+		followOf: (op) => follows.get(op),
 	});
 	// The open scene stays open unless the draft removed the compound being edited: then the root opens.
 	// A draft for another Mix than the open one leaves the editor where it is.
