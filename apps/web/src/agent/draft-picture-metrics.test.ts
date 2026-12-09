@@ -83,6 +83,10 @@ test("picture options require the opt-in and limit the number of shots", () => {
 		.toMatchObject({ pictures: { limit: 30, freezeSeconds: 0.5 }, timeoutMs: 55_000 });
 	expect(parseArgs(["draft-check", "--project-id", "demo", "--pictures", "--cut-distance", "0.2"])).toMatchObject({ pictures: { cutDistance: 0.2 } });
 	expect(() => parseArgs(["draft-check", "--project-id", "demo", "--pictures", "--cut-distance", "2"])).toThrow("at most 1");
+	expect(parseArgs(["draft-check", "--project-id", "demo", "--pictures", "--text-height", "0.03", "--blank-seconds", "2"]))
+		.toMatchObject({ pictures: { textHeight: 0.03, blankSeconds: 2 } });
+	expect(() => parseArgs(["draft-check", "--project-id", "demo", "--pictures", "--text-height", "1.5"])).toThrow("at most 1");
+	expect(() => parseArgs(["draft-check", "--project-id", "demo", "--blank-seconds", "2"])).toThrow("requires --pictures");
 	expect(() => parseArgs(["draft-check", "--project-id", "demo", "--picture-limit", "1"])).toThrow("requires --pictures");
 	expect(() => parseArgs(["draft-check", "--project-id", "demo", "--pictures", "--picture-limit", "301"])).toThrow("1 to 300");
 });

@@ -33,6 +33,8 @@ const samplesPerRow = 5;
 const maxItems = 50_000;
 const maxCurveFrames = 100_000;
 const transitionSuffix = /~(?:crossfade|slide-left|flash|dip)$/;
+/** A part a transition generated (its flash, dip, crossfade or slide), not a clip of its own. */
+export const transitionPart = (element: { agentId?: string }) => transitionSuffix.test(element.agentId ?? "");
 const rounded = (value: number) => Number(value.toFixed(6));
 const seconds = (ticks: number) => rounded(ticks / TICKS_PER_SECOND);
 const disabled = (value: object) => ("disabled" in value && value.disabled === true) || ("enabled" in value && value.enabled === false);
@@ -62,7 +64,7 @@ export function* timelineItems(root: TScene, scenes: TScene[], signal: AbortSign
 			for (const element of track.elements) {
 				signal.throwIfAborted();
 				if (++count > maxItems) { visit.truncated = true; return; }
-				if (hidden(element) || transitionSuffix.test(element.agentId ?? "")) continue;
+				if (hidden(element) || transitionPart(element)) continue;
 				const interval = toRootInterval(element.startTime, element.startTime + element.duration, chain);
 				if (!interval) continue;
 				const address = { trackId: track.id, id: element.id, ...(path.length && { path }), ...(element.agentId && { agentId: element.agentId }) };

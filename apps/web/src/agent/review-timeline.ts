@@ -22,8 +22,8 @@ import { finding, REVIEW_LIMITS as L, unusualPauses, type ReviewFinding } from "
 
 type Canvas = { width: number; height: number };
 export type ReviewMedia = TranscriptMedia & { width?: number; height?: number; fileType?: string; present?: boolean; sourceFile?: string; type?: MediaType };
-type Instance = ReturnType<typeof visibleRangeElements> extends Generator<infer T> ? T : never;
-const instanceKey = (item: Instance) => [...item.chain.map((parent) => parent.id), item.element.id].join("/");
+export type Instance = ReturnType<typeof visibleRangeElements> extends Generator<infer T> ? T : never;
+export const instanceKey = (item: Instance) => [...item.chain.map((parent) => parent.id), item.element.id].join("/");
 type Rect = { x: number; y: number; w: number; h: number };
 const normalized = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? "";
 const intersects = (a: Rect, b: Rect) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
@@ -132,6 +132,36 @@ export function reviewSourceCrop(item: Instance, canvas: Canvas, media: ReviewMe
 	if (right <= x || bottom <= y) return null;
 	return { x: transform.scaleX < 0 ? media.width - right : x, y: transform.scaleY < 0 ? media.height - bottom : y,
 		width: right - x, height: bottom - y, coverage: (x1 - x0) * (y1 - y0) / (canvas.width * canvas.height) };
+}
+
+/**
+ * Places timeline instances on the canvas at a root time (seconds): their bounds in canvas pixels through
+ * any compounds, opacity, whether they are turned or mirrored, and a text's font size in canvas pixels.
+ */
+export function instancePlacer(canvas: Canvas, assets: Map<string, { width?: number; height?: number }>) {
+	const measure = createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D;
+	return (item: Instance, at: number) => {
+		let ticks = at * TICKS_PER_SECOND;
+		const levels: ReturnType<typeof transformAt>[] = [];
+		let opacity = 1;
+		for (const parent of item.chain) {
+			const local = ticks - parent.startTime;
+			opacity *= opacityAt(parent, local, canvas.height);
+			levels.unshift(transformAt(parent, local));
+			ticks = local + parent.trimStart;
+		}
+		const element = item.element;
+		const localTime = ticks - element.startTime;
+		opacity *= opacityAt(element, localTime, canvas.height);
+		const bounds = getElementBounds({ element, canvasSize: canvas, localTime, textContext: measure,
+			mediaAsset: "mediaId" in element ? assets.get(element.mediaId) : undefined });
+		const own = transformAt(element, localTime);
+		return bounds && { at, opacity, bounds: projectBounds(bounds, canvas, levels), rotated: bounds.rotation !== 0 || levels.some((level) => level.rotate !== 0),
+			mirrored: [own, ...levels].some((level) => level.scaleX < 0 || level.scaleY < 0),
+			fontPx: element.type === "text" ? textNumber(element, "fontSize", 15, localTime) * canvas.height / FONT_SIZE_SCALE_REFERENCE *
+				Math.abs(own.scaleY) *
+				levels.reduce((scale, level) => scale * Math.abs(level.scaleY), 1) : 0 };
+	};
 }
 
 export function inspectTimeline(root: TScene, scenes: TScene[], media: ReviewMedia[], canvas: Canvas, duration: number, fps: number,
@@ -256,27 +286,7 @@ export function inspectTimeline(root: TScene, scenes: TScene[], media: ReviewMed
 		byMedia.set(element.mediaId, entries);
 	}
 
-	const measure = createCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D;
-	const sample = (item: Instance, at: number) => {
-		let ticks = at * TICKS_PER_SECOND;
-		const levels: ReturnType<typeof transformAt>[] = [];
-		let opacity = 1;
-		for (const parent of item.chain) {
-			const local = ticks - parent.startTime;
-			opacity *= opacityAt(parent, local, canvas.height);
-			levels.unshift(transformAt(parent, local));
-			ticks = local + parent.trimStart;
-		}
-		const element = item.element;
-		const localTime = ticks - element.startTime;
-		opacity *= opacityAt(element, localTime, canvas.height);
-		const bounds = getElementBounds({ element, canvasSize: canvas, localTime, textContext: measure,
-			mediaAsset: "mediaId" in element ? assets.get(element.mediaId) : undefined });
-		return bounds && { at, opacity, bounds: projectBounds(bounds, canvas, levels), rotated: bounds.rotation !== 0 || levels.some((level) => level.rotate !== 0),
-			fontPx: element.type === "text" ? textNumber(element, "fontSize", 15, localTime) * canvas.height / FONT_SIZE_SCALE_REFERENCE *
-				Math.abs(transformAt(element, localTime).scaleY) *
-				levels.reduce((scale, level) => scale * Math.abs(level.scaleY), 1) : 0 };
-	};
+	const sample = instancePlacer(canvas, assets);
 	const texts = instances.filter(({ element }) => element.type === "text");
 	for (const item of texts) {
 		if (item.element.type !== "text") continue;

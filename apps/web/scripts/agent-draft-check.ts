@@ -60,7 +60,7 @@ export async function draftCheckCommand(options: {
 			from: options.from, to, fps: fps.numerator / fps.denominator, signal: stopped,
 			cutDistance: options.closeGaps.cutDistance ?? pictureDefaults.cutDistance });
 		const pictures = options.pictures && await inspectDraftPictures({ root, scenes, media, directory, from: options.from, to,
-			options: { ...pictureDefaults, ...options.pictures }, signal: stopped,
+			options: { ...pictureDefaults, ...options.pictures }, signal: stopped, canvas: canvasSize,
 			budgetMs: Math.max(1, Math.floor(options.timeoutMs - (performance.now() - started) - 1_000)) });
 		return formatDraftReport(report, options.json, options.all, pictures || undefined, closing || undefined);
 	} finally {
