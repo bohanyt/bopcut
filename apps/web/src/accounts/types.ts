@@ -15,6 +15,15 @@ export type Accounts = {
 export const WORDS_LANGUAGE = /^[a-z]{2,3}$/;
 /** Languages offered in the Accounts tab, by code; a code from .env.local outside the list is shown too. */
 export const WORDS_LANGUAGES = ["id", "en", "ms", "jw", "su", "ja", "ko", "zh", "th", "vi", "tl", "hi", "ar", "es", "pt", "fr", "de", "ru"] as const;
+
+/** A speech-to-text language's name in the page's language; Whisper's `jw` is Javanese (`jv`). */
+export function wordsLanguageName(code: string, locale: string): string {
+	try {
+		return new Intl.DisplayNames([locale], { type: "language" }).of(code === "jw" ? "jv" : code) ?? code;
+	} catch {
+		return code;
+	}
+}
 /** A pasted speech-to-text key: printable, no spaces. */
 export const SPEECH_KEY = /^[\x21-\x7e]{10,300}$/;
 

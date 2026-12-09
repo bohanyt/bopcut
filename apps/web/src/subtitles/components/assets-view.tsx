@@ -29,6 +29,8 @@ import {
 import { decodeAudioToFloat32 } from "@/media/audio";
 import { buildCaptionChunks } from "@/transcription/caption";
 import { fixText } from "@/transcription/glossary";
+import { encodeWav16, requestTimelineWords, serviceAvailable, wordsToCues } from "@/transcription/service-captions";
+import { WORDS_LANGUAGES, wordsLanguageName } from "@/accounts/types";
 import { GlossaryField, loadGlossaryFixes } from "./glossary-field";
 import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack, loadSubtitleFonts } from "@/subtitles/insert";
 import type { SubtitleCue } from "@/subtitles/types";
@@ -106,10 +108,24 @@ function processingReducer(
 }
 /* eslint-enable opencut/prefer-object-params */
 
+/** The language chosen in Accounts (or the server's), for captions made with the service. */
+const ACCOUNTS_LANGUAGE = "accounts";
+
 export function Captions() {
-	const { t } = useI18n();
+	const { t, locale } = useI18n();
 	const [selectedLanguage, setSelectedLanguage] =
 		useState<TranscriptionLanguage>("auto");
+	// The speech-to-text service of the Accounts tab, asked once when the panel opens: with it, captions
+	// can be made by the service (its words keep their own times) instead of the model in this browser.
+	const [service, setService] = useState(false);
+	const [recognizer, setRecognizer] = useState<"service" | "browser" | null>(null);
+	const [serviceLanguage, setServiceLanguage] = useState<string>(ACCOUNTS_LANGUAGE);
+	useEffect(() => {
+		const controller = new AbortController();
+		void serviceAvailable(controller.signal).then((available) => { if (!controller.signal.aborted) setService(available); });
+		return () => controller.abort();
+	}, []);
+	const useService = service && (recognizer ?? "service") === "service";
 	const [processing, dispatch] = useReducer(processingReducer, IDLE_STATE);
 	const diagnosticsId = useId();
 	const containerRef = useRef<HTMLDivElement>(null);
@@ -190,28 +206,54 @@ export function Captions() {
 				sampleRate: DEFAULT_TRANSCRIPTION_SAMPLE_RATE,
 			});
 
-			const result = await transcriptionService.transcribe({
-				audioData: samples,
-				language: selectedLanguage === "auto" ? undefined : selectedLanguage,
-				onProgress: handleProgress,
-			});
+			let captionChunks: SubtitleCue[];
+			if (useService && projectId) {
+				// The server applies the glossary and leaves out words made up on silence.
+				dispatch({ type: "update_step", step: "captions.serviceListening" });
+				const words = await requestTimelineWords({
+					projectId,
+					audio: encodeWav16(samples, DEFAULT_TRANSCRIPTION_SAMPLE_RATE),
+					language: serviceLanguage === ACCOUNTS_LANGUAGE ? undefined : serviceLanguage,
+					signal: session,
+				});
+				if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
+					dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
+					return;
+				}
+				dispatch({ type: "update_step", step: "captions.generating" });
+				captionChunks = wordsToCues(words);
+			} else {
+				const result = await transcriptionService.transcribe({
+					audioData: samples,
+					language: selectedLanguage === "auto" ? undefined : selectedLanguage,
+					onProgress: handleProgress,
+				});
 
-			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
-				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
-				return;
+				if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
+					dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
+					return;
+				}
+				dispatch({ type: "update_step", step: "captions.generating" });
+				const glossary = await fixes;
+				const segments = glossary.length ? result.segments.map((segment) => ({ ...segment, text: fixText(segment.text, glossary) })) : result.segments;
+				captionChunks = buildCaptionChunks({ segments });
 			}
-			dispatch({ type: "update_step", step: "captions.generating" });
-			const glossary = await fixes;
-			const segments = glossary.length ? result.segments.map((segment) => ({ ...segment, text: fixText(segment.text, glossary) })) : result.segments;
-			const captionChunks = buildCaptionChunks({ segments });
 			// The default text preset's font, when one is set: the captions are placed by measuring their lines in it.
 			const preset = await loadSubtitleFonts(captionChunks);
 			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
 				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
 				return;
 			}
+			if (!captionChunks.length) {
+				dispatch({ type: "fail", error: (t) => t("captions.noneGenerated") });
+				return;
+			}
 			placeCaptions({ captions: captionChunks, warnings: [], preset });
 		} catch (error) {
+			if (session.aborted) {
+				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
+				return;
+			}
 			console.error("Transcription failed:", error);
 			dispatch({
 				type: "fail",
@@ -377,6 +419,34 @@ export function Captions() {
 			>
 				<SectionContent className="flex flex-col gap-4 h-full pt-1">
 					<SectionFields>
+						{service && (
+							<SectionField label={t("captions.recognizer")}>
+								<Select value={useService ? "service" : "browser"} onValueChange={(value) => setRecognizer(value === "browser" ? "browser" : "service")}>
+									<SelectTrigger aria-label={t("captions.recognizer")}>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="service">{t("captions.recognizerService")}</SelectItem>
+										<SelectItem value="browser">{t("captions.recognizerBrowser")}</SelectItem>
+									</SelectContent>
+								</Select>
+							</SectionField>
+						)}
+						{useService ? (
+							<SectionField label={t("captions.language")}>
+								<Select value={serviceLanguage} onValueChange={setServiceLanguage}>
+									<SelectTrigger aria-label={t("captions.language")}>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value={ACCOUNTS_LANGUAGE}>{t("captions.languageAccounts")}</SelectItem>
+										{WORDS_LANGUAGES.map((code) => (
+											<SelectItem key={code} value={code}>{wordsLanguageName(code, locale)}</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</SectionField>
+						) : (
 						<SectionField label={t("captions.language")}>
 							<Select
 								value={selectedLanguage}
@@ -395,6 +465,7 @@ export function Captions() {
 								</SelectContent>
 							</Select>
 						</SectionField>
+						)}
 					</SectionFields>
 					{projectId && <GlossaryField key={projectId} projectId={projectId} />}
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { type AccountsStatus, COOKIE_BROWSERS, type CookieBrowser, type CookieCheck, type SpeechCheck, WORDS_LANGUAGES } from "@/accounts/types";
+import { type AccountsStatus, COOKIE_BROWSERS, type CookieBrowser, type CookieCheck, type SpeechCheck, WORDS_LANGUAGES, wordsLanguageName } from "@/accounts/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { localizeErrorDetail } from "@/i18n/error-details";
@@ -168,15 +168,6 @@ function CheckResult({ check }: { check: CookieCheck | null }) {
 	);
 }
 
-/** A language's name in the page's language; Whisper's `jw` is Javanese (`jv`). */
-function languageName(code: string, locale: string): string {
-	try {
-		return new Intl.DisplayNames([locale], { type: "language" }).of(code === "jw" ? "jv" : code) ?? code;
-	} catch {
-		return code;
-	}
-}
-
 function SpeechCard({ status, onChange }: { status: AccountsStatus; onChange: (status: AccountsStatus) => void }) {
 	const { t, locale } = useI18n();
 	const [key, setKey] = useState("");
@@ -267,10 +258,10 @@ function SpeechCard({ status, onChange }: { status: AccountsStatus; onChange: (s
 						}}
 					>
 						{speech.languageSource === "env" && speech.language && (
-							<option value={FROM_ENV}>{t("accounts.languageFromEnv", { language: languageName(speech.language, locale) })}</option>
+							<option value={FROM_ENV}>{t("accounts.languageFromEnv", { language: wordsLanguageName(speech.language, locale) })}</option>
 						)}
 						<option value="">{t("accounts.languageAuto")}</option>
-						{languages.map((code) => <option key={code} value={code}>{languageName(code, locale)}</option>)}
+						{languages.map((code) => <option key={code} value={code}>{wordsLanguageName(code, locale)}</option>)}
 					</select>
 				</label>
 				{saveError !== null && (

@@ -25,7 +25,7 @@ import { importReportResponse, importedBundleResponse } from "@/agent/bundle-imp
 import { handleAccounts } from "@/accounts/server";
 import { handleScriptGet, handleScriptPut } from "@/agent/script-server";
 import { bannedMediaOf } from "@/agent/asset-facts-server";
-import { handleWords } from "@/transcription/hosted-words-server";
+import { handleTimelineWords, handleWords } from "@/transcription/hosted-words-server";
 import { handleGlossaryGet, handleGlossaryPost } from "@/transcription/glossary-server";
 import { handleSetup } from "@/setup/setup-server";
 import { mcpPresence, projectActivity } from "@/agent/mcp-presence";
@@ -158,6 +158,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "brief" && slug.length === 1) return handleBriefPost(req, WORKSPACE);
 	// Word timings of a stored take or recording, from the speech-to-text service.
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
+	// The timeline's sound (WAV) from the Captions panel, for captions made with the service.
+	if (slug[0] === "words" && slug[1] === "timeline" && slug.length === 2) return handleTimelineWords(req, { workspace: WORKSPACE });
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryPost(req, WORKSPACE);
 	// Frames for frames-request.json: each picture, then the answer (agent/frames-server.ts).
 	if (slug[0] === "frame") return handleFrameUpload(req, WORKSPACE);
