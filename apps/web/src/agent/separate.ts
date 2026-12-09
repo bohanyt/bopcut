@@ -9,8 +9,8 @@ import path from "node:path";
 import { Cancelled } from "@/retrieval/jobs";
 import { runProcess, withToolScratch } from "@/retrieval/process";
 import { commandFromSetting, type Runner, toolsFromEnv } from "@/retrieval/server";
-import { projectDir, renameWithRetry, storedMediaFile } from "@/services/storage/server/files";
-import { fileInside } from "./inside";
+import { renameWithRetry } from "@/services/storage/server/files";
+import { exists, hasOneSource, toolFailure, toolSourceFile } from "./tool-source";
 import { agentFilesFolder, relativeOut, wavDuration } from "./voice";
 
 export const separateName = /^[\w-]{1,64}$/;
@@ -18,8 +18,6 @@ export const separateName = /^[\w-]{1,64}$/;
 export const MAX_SEPARATE_SECONDS = 3 * 60 * 60;
 /** How far the two parts' lengths may be from the range's before they would not line up. */
 export const SEPARATE_LENGTH_SLACK = 0.1;
-const MEDIA_ID = /^[\w-]{1,128}$/;
-const PROJECT_ID = /^[a-zA-Z0-9_-]{1,128}$/;
 
 export type SeparateInput = {
 	/** Names the two files: separated/<name>.voice.wav and separated/<name>.background.wav. */
@@ -33,30 +31,6 @@ export type SeparateInput = {
 	end?: number;
 	replace: boolean;
 };
-
-/** The stored file and track of a project's media, named by its ID or its name in the media bin. */
-async function projectMedia(projectId: string, media: string) {
-	if (!PROJECT_ID.test(projectId)) throw new Error("Pass a valid project ID.");
-	const byId = MEDIA_ID.test(media) ? await storedMediaFile(projectId, media) : null;
-	if (byId) return { ...byId, label: media };
-	const folder = path.join(projectDir(projectId), "media", "_metadata");
-	const entries = await fs.readdir(folder).catch(() => null);
-	if (!entries) throw new Error("No such project, or it has no media.");
-	const named: string[] = [];
-	for (const entry of entries) {
-		if (!entry.endsWith(".json")) continue;
-		const meta = await fs.readFile(path.join(folder, entry), "utf8").then((text) => JSON.parse(text) as { name?: unknown }, () => null);
-		if (meta?.name === media) named.push(entry.slice(0, -".json".length));
-	}
-	if (named.length > 1) throw new Error(`${named.length} media are named ${media}: pass one of their IDs (${named.join(", ")}).`);
-	const stored = named.length && MEDIA_ID.test(named[0]) ? await storedMediaFile(projectId, named[0]) : null;
-	if (!stored) throw new Error(`The project has no stored media named ${media}.`);
-	return { ...stored, label: media };
-}
-
-async function exists(file: string) {
-	return fs.lstat(file).then(() => true, () => false);
-}
 
 /** A WAV's length from its header, or null when the file is missing, empty or no WAV. */
 async function wavSeconds(file: string): Promise<number | null> {
@@ -72,13 +46,6 @@ async function wavSeconds(file: string): Promise<number | null> {
 	}
 }
 
-function failure(tool: string, error: unknown, what: string, setting: string): Error {
-	const e = error as NodeJS.ErrnoException & { stderr?: string };
-	if (e.code === "ENOENT") return new Error(`The ${what} was not found: ${tool}. Check ${setting}.`);
-	const lines = (e.stderr || e.message || "").trim().split(/\r?\n/).filter((line) => line.trim());
-	return new Error(`The ${what} failed: ${lines.slice(-3).join(" ") || "no message"}`);
-}
-
 /**
  * Splits the voice from the rest of the sound in a range of a file with the configured command
  * (BOPENCUT_SEPARATE), called as `<BOPENCUT_SEPARATE> --in IN.wav --voice VOICE.wav --background BACKGROUND.wav`.
@@ -90,7 +57,7 @@ export async function separateCommand(input: SeparateInput, filesRoot: string, s
 	if (!separateName.test(input.name)) throw new Error("Pass --name with 1-64 letters, digits, - or _.");
 	const tool = setting?.trim() ? commandFromSetting(setting, "") : [];
 	if (!tool[0]) throw new Error("Set BOPENCUT_SEPARATE to a voice separation command first (see AGENT.md, voice isolation).");
-	if ((input.file === undefined) === (input.media === undefined) || (input.media !== undefined && input.projectId === undefined)) {
+	if (!hasOneSource(input)) {
 		throw new Error("Pass a file under AGENT_FILES_ROOT (--file), or a project's media (--project-id with --media).");
 	}
 	const start = input.start ?? 0;
@@ -99,12 +66,7 @@ export async function separateCommand(input: SeparateInput, filesRoot: string, s
 	}
 	if (input.end !== undefined && input.end - start > MAX_SEPARATE_SECONDS) throw new Error(`Separate at most ${MAX_SEPARATE_SECONDS / 3600} hours at a time: pass --start and --end.`);
 
-	let source: { file: string; audioTrack: number; label: string };
-	if (input.file !== undefined) {
-		const file = await fileInside(filesRoot, input.file);
-		if (!file) throw new Error(`No file at ${input.file} under AGENT_FILES_ROOT.`);
-		source = { file, audioTrack: 0, label: input.file };
-	} else source = await projectMedia(input.projectId!, input.media!);
+	const source = await toolSourceFile(input, filesRoot);
 
 	const { base, folder } = await agentFilesFolder(filesRoot, "separated");
 	const targets = { voice: path.join(folder, `${input.name}.voice.wav`), background: path.join(folder, `${input.name}.background.wav`) };
@@ -121,7 +83,7 @@ export async function separateCommand(input: SeparateInput, filesRoot: string, s
 				"-t", String(length), "-map", `0:a:${source.audioTrack}`, "-vn", "-c:a", "pcm_s16le", "-y", range], active, filesRoot);
 		} catch (error) {
 			if (error instanceof Cancelled || active.aborted) throw error;
-			throw failure(ffmpeg[0], error, "ffmpeg run that reads the range", "BOPENCUT_FFMPEG");
+			throw toolFailure(ffmpeg[0], error, "ffmpeg run that reads the range", "BOPENCUT_FFMPEG");
 		}
 		const seconds = await wavSeconds(range);
 		if (!seconds) throw new Error(`No sound in ${source.label}${input.start !== undefined || input.end !== undefined ? " in that range" : ""}.`);
@@ -130,7 +92,7 @@ export async function separateCommand(input: SeparateInput, filesRoot: string, s
 			await runner(tool[0], [...tool.slice(1), "--in", range, "--voice", out.voice, "--background", out.background], active, filesRoot);
 		} catch (error) {
 			if (error instanceof Cancelled || active.aborted) throw error;
-			throw failure(tool[0], error, "voice separation command", "BOPENCUT_SEPARATE");
+			throw toolFailure(tool[0], error, "voice separation command", "BOPENCUT_SEPARATE");
 		}
 		for (const part of ["voice", "background"] as const) {
 			const made = await wavSeconds(out[part]);
