@@ -58,6 +58,24 @@ describe("clean takes", () => {
 		expect(line("A01").spans).toEqual([{ clip: "c1", mediaId: "m1", media: "m1.wav", sourceStart: 2.92, sourceEnd: 5.05 }]);
 	});
 
+	test("lists every reading of a line read more than once, and uses another one when asked", () => {
+		expect(line("A01")).toMatchObject({ reading: 2, readings: [
+			{ reading: 1, at: 0, complete: false, said: "kamu pengen main" },
+			{ reading: 2, at: 3, complete: true, said: "kamu pengen main game ini" },
+		] });
+		expect(line("A02")).not.toHaveProperty("readings");
+		const first = planCleanTakes({ lines: script, clips, options: { ...DEFAULT_CLEAN_TAKES_OPTIONS, takes: { A01: 1 } } });
+		const a01 = first.lines.find((entry) => entry.code === "A01")!;
+		expect(a01).toMatchObject({ status: "partial", reading: 1, said: "kamu pengen main", missing: ["game", "ini"] });
+		expect(a01.spans[0].sourceStart).toBeLessThan(1);
+		expect(first.lines.find((entry) => entry.code === "A02")!.said).toBe(line("A02").said);
+		const pick = (takes: Record<string, number>) => () => planCleanTakes({ lines: script, clips, options: { ...DEFAULT_CLEAN_TAKES_OPTIONS, takes } });
+		expect(pick({ A99: 1 })).toThrow("The script has no line A99");
+		expect(pick({ A02: 2 })).toThrow("Line A02 has 1 reading: choose A02=1.");
+		expect(pick({ A01: 3 })).toThrow("Line A01 has 2 readings: choose A01=1 to A01=2.");
+		expect(pick({ A04: 1 })).toThrow("Line A04 has no reading in the takes.");
+	});
+
 	test("a word said twice in a row is cut to its last reading, in two spans; the script's own repeat stays", () => {
 		expect(line("A02")).toMatchObject({ said: "ternyata caranya".replace(" ", " ada "), repeats: ["ada"] });
 		expect(line("A02").spans).toHaveLength(2);
@@ -251,6 +269,11 @@ describe("clean-takes on a saved project", () => {
 			// Without captions, and refused options.
 			const plain = await (await call({ projectId: "demo", captions: "0", track: "VO clean" })).json();
 			expect(plain.ops.filter((op: { op: string }) => op.op === "add").every((op: { track: { name: string } }) => op.track.name === "VO clean")).toBe(true);
+			// Another reading of A01, chosen by its number.
+			const firstReading = await (await call({ projectId: "demo", take: "A01=1" })).json();
+			expect(firstReading.lineDetails[0]).toMatchObject({ status: "partial", reading: 1, said: "halo semua", missing: ["selamat", "datang"] });
+			expect((await (await call({ projectId: "demo", take: "A09=1" })).json()).error).toContain("no line A09");
+			for (const take of ["A01=x", "A01=0", "A01", "A01=1,A01=2"]) expect((await call({ projectId: "demo", take })).status).toBe(400);
 			expect((await call({ projectId: "demo", gap: "-1" })).status).toBe(400);
 			expect((await call({})).status).toBe(400);
 		} finally {

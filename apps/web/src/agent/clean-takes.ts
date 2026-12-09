@@ -24,6 +24,8 @@ export type CleanTakesOptions = {
 	/** The track the clean lines go on, and the captions track (empty: no captions). */
 	track: string;
 	captionsTrack: string;
+	/** The reading to use for some lines, by line code, counted from 1 in time order (default: the last complete one). */
+	takes?: Readonly<Record<string, number>>;
 };
 
 export const DEFAULT_CLEAN_TAKES_OPTIONS: CleanTakesOptions = { gap: 0.3, lead: 0.08, tail: 0.15, complete: 0.85, track: "Narration", captionsTrack: "Captions" };
@@ -39,6 +41,9 @@ export type CleanLine = {
 	status: "clean" | "partial" | "missing";
 	/** How many readings of the line were found (more than one: the earlier ones are left out). */
 	takes: number;
+	/** With more than one reading: the one used, counted from 1 in time order, and each reading (another is used with `takes`). */
+	reading?: number;
+	readings?: { reading: number; at: number; complete: boolean; said: string }[];
 	/** What the picked take says. */
 	said?: string;
 	/** Script words the picked take does not say. */
@@ -270,21 +275,34 @@ export function planCleanTakes({ lines, clips, options = DEFAULT_CLEAN_TAKES_OPT
 		return token ? [{ text: phrase.text, token, clip: index, start: phrase.start, end: phrase.end, sourceStart: phrase.sourceStart, sourceEnd: phrase.sourceEnd }] : [];
 	}));
 	if (words.length > MAX_CLEAN_TAKES_WORDS) throw new Error(`The takes hold more than ${MAX_CLEAN_TAKES_WORDS} words: plan fewer at a time (--media).`);
+	const codes = new Set(lines.map((line, index) => line.code ?? String(index + 1)));
+	const unknown = Object.keys(options.takes ?? {}).filter((code) => !codes.has(code));
+	if (unknown.length) throw new Error(`The script has no line ${unknown.join(", ")}: name a line by its code.`);
 	const result: CleanLine[] = [];
 	for (const line of lines) {
 		const code = line.code ?? String(result.length + 1);
 		const script = tokens(line.text);
 		const takes = findTakes(script, words, Math.max(1, Math.ceil(script.length * 0.5)));
+		const chosen = options.takes?.[code];
+		if (chosen !== undefined && !(Number.isInteger(chosen) && chosen >= 1 && chosen <= takes.length)) {
+			throw new Error(takes.length ? `Line ${code} has ${takes.length} reading${takes.length > 1 ? "s" : ""}: choose ${code}=1${takes.length > 1 ? ` to ${code}=${takes.length}` : ""}.` : `Line ${code} has no reading in the takes.`);
+		}
 		if (!takes.length) {
 			result.push({ code, text: line.text, status: "missing", takes: 0, spans: [] });
 			continue;
 		}
-		const complete = takes.filter((take) => take.matched.length >= Math.ceil(script.length * options.complete));
-		const take = complete.at(-1) ?? [...takes].sort((a, b) => b.matched.length - a.matched.length || b.from - a.from)[0];
+		const isComplete = (take: Take) => take.matched.length >= Math.ceil(script.length * options.complete);
+		const take = chosen !== undefined ? takes[chosen - 1]
+			: takes.filter(isComplete).at(-1) ?? [...takes].sort((a, b) => b.matched.length - a.matched.length || b.from - a.from)[0];
 		const { kept, repeats } = dropRepeats(words, take.from, take.to, script);
 		const missing = unsaid(line.text, take.matched.map((index) => words[index].token));
 		result.push({
-			code, text: line.text, status: complete.length ? "clean" : "partial", takes: takes.length,
+			code, text: line.text, status: isComplete(take) ? "clean" : "partial", takes: takes.length,
+			...(takes.length > 1 && {
+				reading: takes.indexOf(take) + 1,
+				readings: takes.map((each, index) => ({ reading: index + 1, at: round(words[each.from].start), complete: isComplete(each),
+					said: words.slice(each.from, each.to + 1).map((word) => word.text).join(" ") })),
+			}),
 			said: kept.map((index) => words[index].text).join(" "),
 			...(missing.length && { missing }),
 			...(repeats.length && { repeats }),

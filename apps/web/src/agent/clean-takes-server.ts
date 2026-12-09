@@ -174,6 +174,8 @@ export type CleanTakesRequest = Partial<Pick<CleanTakesOptions, "gap" | "track">
 	verify?: boolean;
 	/** No timeline notes for the lines to check and the splices. */
 	noNotes?: boolean;
+	/** The reading to use for some lines, by line code, counted from 1 in time order. */
+	takes?: Record<string, number>;
 };
 
 /** The text every clean-takes note starts with: a plan made again finds the last one's notes by it. */
@@ -253,6 +255,7 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 		...(request.gap !== undefined && { gap: request.gap }),
 		...(request.track && { track: request.track }),
 		...(request.noCaptions && { captionsTrack: "" }),
+		...(request.takes && { takes: request.takes }),
 	};
 	const plan = planCleanTakes({ lines, clips, options });
 	// A plan made again replaces the clean lines of the last one (same agent ids), in the same Undo step.
