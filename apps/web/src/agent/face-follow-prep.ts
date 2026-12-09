@@ -6,9 +6,9 @@ import type { VideoElement } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm";
 
 const REASONS: Record<FollowFailure, string> = {
-	"not-a-window": "the clip is not behind a canvas-locked window",
+	"not-video": "the clip is not a video",
 	"no-media": "the clip's frames could not be read",
-	outside: "point is outside the part of the picture its window may show (the facecam); look at a frame and point at the nose",
+	outside: "point is outside the part of the picture the clip may show (in a split layout, the facecam); look at a frame and point at the nose",
 	"no-detail": "too little detail at point to follow; point at the nose or an eye",
 	gone: "the clip is gone",
 };
@@ -16,7 +16,7 @@ const REASONS: Record<FollowFailure, string> = {
 const round = (value: number) => Math.round(value * 1000) / 1000;
 const fraction = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
 
-/** What following the face of `op` on `clip` (a root clip behind a canvas-locked window) finds, or why it cannot, as a message. */
+/** What following the face of `op` on `clip` (a root video clip) finds, or why it cannot, as a message. */
 export async function followForDraft({ op, clip, asset, canvas, readFrames }: {
 	op: { point?: unknown; at?: unknown }; clip: VideoElement; asset: { file?: Blob; width?: number; height?: number } | undefined;
 	canvas: { width: number; height: number }; readFrames: FrameReader;

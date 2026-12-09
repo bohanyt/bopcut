@@ -9,11 +9,11 @@ import { usePreviewViewport } from "@/preview/components/preview-viewport";
 import type { ElementRef } from "@/timeline/types";
 import { followFace, type FollowFailure } from "../apply-face-follow";
 
-/** The facecam clip waiting for a click on the nose, or null. */
+/** The clip waiting for a click on the nose, or null. */
 export const useFacePick = create<{ clip: ElementRef | null }>(() => ({ clip: null }));
 
 const FAILURES = {
-	"not-a-window": "reframe.followNotWindow",
+	"not-video": "reframe.followNotVideo",
 	"no-media": "reframe.followNoMedia",
 	outside: "reframe.followOutside",
 	"no-detail": "reframe.followNoDetail",
@@ -50,7 +50,9 @@ export function FacePickLayer() {
 				toast.error(t(FAILURES[result.reason]));
 				return;
 			}
-			toast.success(t("reframe.followed", { keys: result.keys, zoom: result.zoom.toFixed(2) }));
+			toast.success(result.inWindow
+				? t("reframe.followed", { keys: result.keys, zoom: result.zoom.toFixed(2) })
+				: t("reframe.followedFrame", { keys: result.keys }));
 			if (result.lostShare > 0.2) toast.warning(t("reframe.followLost", { percent: Math.round(result.lostShare * 100) }));
 		} catch (error) {
 			toast.dismiss(id);

@@ -1,12 +1,13 @@
 // Face follow without the editor: from a point on the face in a clip's picture, the zoom and position
-// keyframes that keep it at the centre of the clip's canvas-locked window. The editor's click (apply-face-
-// follow) and the agent's `face-follow` draft op both use it; the frames are read by the caller's reader.
+// keyframes that keep it at the centre of the clip's canvas-locked window, or, for a clip without one (a
+// talking head on a vertical frame), at the centre of the frame the clip fills. The editor's click (apply-
+// face-follow) and the agent's `face-follow` draft op both use it; the frames are read by the caller's reader.
 import { upsertAgentKeyframe } from "@/agent/compound-content";
 import { isCanvasLocked } from "@/masks/canvas-lock";
 import { clampRetimeRate } from "@/retime/rate";
 import type { VideoElement } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { planFaceFollow, sourceInWindow, type CanvasWindow, type FollowSample } from "./face-follow";
+import { FOLLOW_ZOOM, planFaceFollow, sourceInWindow, type CanvasWindow, type FollowSample } from "./face-follow";
 import { patchDetail, trackPoint, type GrayFrame } from "./point-track";
 import { framePart, type SourceRect } from "./split-layout";
 
@@ -16,25 +17,43 @@ const TRANSFORM_KEYS = ["transform.positionX", "transform.positionY", "transform
 /** Less grey-value spread than this around the point is too flat to follow. */
 const MIN_DETAIL = 3;
 
-export type FollowFailure = "not-a-window" | "no-media" | "outside" | "no-detail" | "gone";
+export type FollowFailure = "not-video" | "no-media" | "outside" | "no-detail" | "gone";
 export type FrameReader = (request: { file: Blob; crop: SourceRect; times: number[]; signal?: AbortSignal; onProgress?: (done: number, total: number) => void }) => Promise<GrayFrame[]>;
-/** The clip's zoom and its position keys (clip seconds, pixels from the canvas centre). */
-export type FollowPlan = { scale: number; zoom: number; keys: { time: number; positionX: number; positionY: number }[]; lostShare: number };
+/**
+ * The clip's zoom and its position keys (clip seconds, pixels from the canvas centre). `inWindow`: it
+ * moves behind a canvas-locked window; otherwise it fills the whole frame.
+ */
+export type FollowPlan = { scale: number; zoom: number; keys: { time: number; positionX: number; positionY: number }[]; lostShare: number; inWindow: boolean };
 
-/** Whether a clip can follow a face: a video behind a canvas-locked window (a split layout's facecam). */
-export function canFollowFace(element: { type: string; masks?: unknown[] } | undefined): element is VideoElement {
-	return element?.type === "video" && isCanvasLocked((element as VideoElement).masks?.[0]);
+/**
+ * Whether a clip can follow a face: any video. Behind a canvas-locked window (a split layout's facecam)
+ * the window stays and the picture moves inside it; any other clip fills the frame and moves in it.
+ */
+export function canFollowFace(element: { type: string } | undefined): element is VideoElement {
+	return element?.type === "video";
 }
 
-/** The clip's window on the canvas, the picture as it is fitted, and the part of the source the window may show. */
+/** Whether the clip is seen through a canvas-locked window, which a face follow keeps still. */
+export function behindWindow(element: VideoElement): boolean {
+	return isCanvasLocked(element.masks?.[0]);
+}
+
+/**
+ * The clip's window on the canvas, the picture as it is fitted, and the part of the source the window may
+ * show. A clip without a canvas-locked window has the whole frame as its window and may show all its picture.
+ */
 export function followFrame({ element, media, canvas }: { element: VideoElement; media: { width: number; height: number }; canvas: { width: number; height: number } }) {
+	const fit = Math.min(canvas.width / media.width, canvas.height / media.height);
+	const shown = { width: media.width * fit, height: media.height * fit };
+	if (!behindWindow(element)) {
+		const window: CanvasWindow = { cx: canvas.width / 2, cy: canvas.height / 2, width: canvas.width, height: canvas.height };
+		return { window, shown, allowed: { x: 0, y: 0, width: 1, height: 1 } };
+	}
 	const mask = element.masks![0].params as { centerX: number; centerY: number; width: number; height: number };
 	const window: CanvasWindow = {
 		cx: canvas.width / 2 + mask.centerX * canvas.width, cy: canvas.height / 2 + mask.centerY * canvas.height,
 		width: mask.width * canvas.width, height: mask.height * canvas.height,
 	};
-	const fit = Math.min(canvas.width / media.width, canvas.height / media.height);
-	const shown = { width: media.width * fit, height: media.height * fit };
 	const param = (key: string, fallback: number) => (typeof element.params[key] === "number" ? (element.params[key] as number) : fallback);
 	const allowed = element.reframe?.facecam ?? sourceInWindow({
 		frame: { shown, scale: param("transform.scaleX", 1), positionX: param("transform.positionX", 0), positionY: param("transform.positionY", 0) },
@@ -46,7 +65,8 @@ export function followFrame({ element, media, canvas }: { element: VideoElement;
 /**
  * Follows the point `seed` (fractions of the source picture, from its top left) from `seedLocal` seconds
  * into the clip through the whole clip, and plans the zoom and position keys. A failure when the point is
- * outside the part the window may show or too flat to follow.
+ * outside the part the window may show or too flat to follow. A clip without a window first fills the frame
+ * (cover), then moves so the point stays at the frame's centre, as far as the picture reaches.
  */
 export async function traceFace({ element, file, media, canvas, seed, seedLocal, readFrames, signal, onProgress }: {
 	element: VideoElement; file: Blob; media: { width: number; height: number }; canvas: { width: number; height: number };
@@ -74,8 +94,12 @@ export async function traceFace({ element, file, media, canvas, seed, seedLocal,
 		y: allowed.y + (sample.y / frameHeight) * allowed.height,
 		lost: sample.lost,
 	}));
-	const plan = planFaceFollow({ samples, base, allowed, window, canvas });
-	return { scale: plan.scale, zoom: plan.zoom, keys: plan.keys, lostShare: samples.filter(({ lost }) => lost).length / samples.length };
+	// A clip that fills the frame is not zoomed in when the picture is wider (or taller) than the frame, as a
+	// landscape talking head on a vertical frame is: it already has room to move. Otherwise a little zoom gives it room.
+	const inWindow = behindWindow(element);
+	const room = base.shown.width * base.scale > window.width + 1 || base.shown.height * base.scale > window.height + 1;
+	const plan = planFaceFollow({ samples, base, allowed, window, canvas, zoom: inWindow ? undefined : room ? 1 : FOLLOW_ZOOM });
+	return { scale: plan.scale, zoom: plan.zoom, keys: plan.keys, lostShare: samples.filter(({ lost }) => lost).length / samples.length, inWindow };
 }
 
 /** The clip with the plan's zoom and position keys; its other transform keyframes go, the rest stay. */
