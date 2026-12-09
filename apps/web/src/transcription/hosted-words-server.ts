@@ -16,7 +16,7 @@ import type { SourceWord } from "@/media/words";
 import { toolsFromEnv } from "@/retrieval/server";
 import { storedMediaFile } from "@/services/storage/server/files";
 import { readProjectScript } from "@/agent/script-server";
-import { MAX_PROMPT_CHARS, parseHostedWords, parseSilences, refineWordEdges, takeScriptPrompt, type Silence } from "./hosted-words";
+import { dropMadeUpWords, MAX_PROMPT_CHARS, parseHostedWords, parseSilences, refineWordEdges, takeScriptPrompt, type Silence } from "./hosted-words";
 import { fixWords, glossaryPrompt, parseGlossary } from "./glossary";
 import { readGlossary } from "./glossary-server";
 import { withJobSlot } from "@/services/jobs/job-gate";
@@ -205,7 +205,8 @@ let running: Promise<unknown> = Promise.resolve();
  * GET: `{available}`, whether a service is set up. POST `{projectId, mediaId, name?}`: `{words, model}`
  * for that stored media, with the project's glossary terms and the script lines the take's name covers as
  * the prompt. The glossary's fixes are applied to the words (`fixed`: how many changed). A recording
- * longer than ONE_REQUEST_SECONDS is sent in parts (`parts` in the answer).
+ * longer than ONE_REQUEST_SECONDS is sent in parts (`parts` in the answer). Words made up on silence are
+ * left out (`dropped`).
  */
 export async function handleWords(req: Request, { workspace, env = process.env, encode = ffmpegSpeechEncoder(env), fetchImpl = fetch }: {
 	workspace: string;
@@ -232,21 +233,21 @@ export async function handleWords(req: Request, { workspace, env = process.env, 
 		const terms = glossaryPrompt(glossary.terms);
 		const lines = takeScriptPrompt(name, await readProjectScript(workspace, projectId), MAX_PROMPT_CHARS - (terms ? terms.length + 1 : 0));
 		const prompt = [terms, lines].filter(Boolean).join(" ") || undefined;
-		let heard: SourceWord[];
+		let heard: { words: SourceWord[]; silences: Silence[] };
 		if (parts > 1) {
-			const { words, silences } = await transcribeInParts({ file: stored.file, track: stored.audioTrack, duration: duration!, encode, signal,
+			heard = await transcribeInParts({ file: stored.file, track: stored.audioTrack, duration: duration!, encode, signal,
 				transcribe: (audio) => requestHostedWords({ config, audio, prompt, fetchImpl, signal }) });
-			heard = refineWordEdges(words, silences);
 		} else {
 			const { audio, silences } = await encode(stored.file, signal, stored.audioTrack);
-			heard = refineWordEdges(await requestHostedWords({ config, audio, prompt, fetchImpl, signal }), silences);
+			heard = { words: await requestHostedWords({ config, audio, prompt, fetchImpl, signal }), silences };
 		}
-		return fixWords(heard, glossary.fixes);
+		const { words, dropped } = dropMadeUpWords(heard.words, heard.silences);
+		return { ...fixWords(refineWordEdges(words, heard.silences), glossary.fixes), dropped };
 	});
 	running = turn;
 	try {
-		const { words, fixed } = await turn;
-		return Response.json({ words, model: config.model, ...(parts > 1 && { parts }), ...(fixed > 0 && { fixed }) }, { headers: { "Cache-Control": "no-store" } });
+		const { words, fixed, dropped } = await turn;
+		return Response.json({ words, model: config.model, ...(parts > 1 && { parts }), ...(fixed > 0 && { fixed }), ...(dropped > 0 && { dropped }) }, { headers: { "Cache-Control": "no-store" } });
 	} catch (error) {
 		return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: signal.aborted ? 504 : 502 });
 	}

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { parseHostedWords, parseSilences, refineWordEdges, takeLineCodes, takeScriptPrompt } from "./hosted-words";
+import { dropMadeUpWords, parseHostedWords, parseSilences, refineWordEdges, takeLineCodes, takeScriptPrompt } from "./hosted-words";
 import { checkSpeechKey, cutNear, ffmpegSpeechEncoder, handleWords, hostedWordsConfig, requestHostedWords, type SpeechEncoder, transcribeInParts } from "./hosted-words-server";
 import type { Silence } from "./hosted-words";
 
@@ -62,6 +62,19 @@ describe("word edges and the pauses in the recording", () => {
 			{ text: "ini.", start: 7.48, end: 7.73 },
 			{ text: "Dasarnya", start: 9.72, end: 10.06 },
 		]);
+	});
+
+	test("a word deep inside a pause was made up and is left out; one near the voice stays", () => {
+		const words = [
+			{ text: "Halo", start: 0.2, end: 0.6 },
+			// Heard 0.1 s into a pause: its time is likely a little off, and it stays.
+			{ text: "semua", start: 1.1, end: 1.5 },
+			{ text: "Terima", start: 4, end: 4.4 },
+			{ text: "kasih.", start: 4.4, end: 4.9 },
+		];
+		const silences: [number, number][] = [[1, 2.5], [2.9, 6]];
+		expect(dropMadeUpWords(words, silences)).toEqual({ words: words.slice(0, 2), dropped: 2 });
+		expect(dropMadeUpWords(words, [])).toEqual({ words, dropped: 0 });
 	});
 
 	test("a pause inside a word's span that does not last until the next word leaves the word as it is", () => {
@@ -163,6 +176,15 @@ describe("the speech-to-text service on the server", () => {
 			expect(prompt).toBe("Rockstar stayed quiet. Then the trailer dropped.");
 			expect((await handleWords(post({ projectId: "p1", mediaId: "nope" }), { workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" } })).status).toBe(404);
 			expect((await handleWords(post({ projectId: "../x", mediaId: "take1" }), { workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" } })).status).toBe(400);
+		});
+
+		test("words made up on a long pause are left out and counted", async () => {
+			const response = await handleWords(post({ projectId: "p1", mediaId: "take1" }), {
+				workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" },
+				encode: async () => ({ audio: new Uint8Array([9]), silences: [[0.8, 5]] }),
+				fetchImpl: (async () => ok([{ word: " Rockstar", start: 0.3, end: 0.7 }, { word: " Terima", start: 2, end: 2.5 }, { word: " kasih.", start: 2.5, end: 3 }])) as unknown as typeof fetch,
+			});
+			expect(await response.json()).toEqual({ words: [{ text: "Rockstar", start: 0.3, end: 0.7 }], model: "whisper-large-v3", dropped: 2 });
 		});
 
 		test("the glossary's terms lead the prompt and its fixes are applied to the words", async () => {
