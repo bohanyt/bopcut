@@ -8,6 +8,8 @@ import { useEditor } from "@/editor/use-editor";
 import type { BookmarkDragState } from "../hooks/use-bookmark-drag";
 import { areaTarget, startBookmarkArea, useBookmarkArea } from "../area-state";
 import { useRequestedNote } from "../agent-check";
+import { awaitingReview } from "../review";
+import { auditionNote, ReviewAnswer, reviewLabel } from "./review-answer";
 import { DEFAULT_TIMELINE_BOOKMARK_COLOR } from "@/timeline/components/theme";
 import { TIMELINE_BOOKMARK_ROW_HEIGHT_PX } from "@/timeline/components/layout";
 import { DEFAULT_FPS } from "@/fps/defaults";
@@ -539,7 +541,10 @@ function BookmarkPopoverContent({
 				</p>
 			)}
 			{bookmark.replies?.map((reply) => <div key={reply.id} className="text-xs"><strong>{t("bookmark.author", { author: t(reply.author === "agent" ? "bookmark.agent" : "bookmark.user") })}</strong> {reply.text}</div>)}
-			{bookmark.note && <Button type="button" variant="outline" size="sm" onClick={() => editor.scenes.updateBookmark({ time, bookmark, updates: { resolved: !bookmark.resolved } })}>{bookmark.resolved ? t("bookmark.reopen") : t("bookmark.resolve")}</Button>}
+			{reviewLabel(bookmark) && <p className="text-xs font-medium" data-review={bookmark.review}>{t(reviewLabel(bookmark)!)}</p>}
+			{awaitingReview(bookmark)
+				? <ReviewAnswer bookmark={bookmark} onAnswer={(updates) => editor.scenes.updateBookmark({ time, bookmark, updates })} onPlay={() => auditionNote(editor, bookmark)} />
+				: bookmark.note && <Button type="button" variant="outline" size="sm" onClick={() => editor.scenes.updateBookmark({ time, bookmark, updates: { resolved: !bookmark.resolved } })}>{bookmark.resolved ? t("bookmark.reopen") : t("bookmark.resolve")}</Button>}
 			{bookmark.author === "agent" && <span className="text-xs">{t("bookmark.agent")}</span>}
 			<Button type="button" variant="outline" size="sm" disabled={editor.voiceOver.isCapturing()} onClick={() => {
 				onPopoverClose();

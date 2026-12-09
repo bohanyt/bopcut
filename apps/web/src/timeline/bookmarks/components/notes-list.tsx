@@ -1,7 +1,7 @@
 "use client";
 
 // The notes on this scene in one list, for coming back from the AI app: each with its time and the
-// latest reply, a jump to it, and resolve. Inside a compound clip the notes of the root timeline follow
+// latest reply, a jump to it, and resolve; a note the AI staged for review has Play, Keep and Reject. Inside a compound clip the notes of the root timeline follow
 // under its name, so they stay in reach. Read from the editor's own state (nothing is polled).
 import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,8 @@ import type { Bookmark } from "@/timeline/types";
 import { cn } from "@/utils/ui";
 import { mediaTimeToSeconds, snapSeekMediaTime } from "@/wasm";
 import { noteBookmarks } from "../open-notes";
+import { awaitingReview } from "../review";
+import { auditionNote, ReviewAnswer, reviewLabel } from "./review-answer";
 
 const NO_BOOKMARKS: Bookmark[] = [];
 
@@ -63,34 +65,55 @@ export function NotesList() {
 		jump(bookmark);
 	};
 
+	const update = (bookmark: Bookmark, updates: Partial<Bookmark>, sceneId?: string) =>
+		void editor.scenes.updateBookmark({ time: bookmark.time, bookmark, updates, sceneId });
+	// A review of the root timeline is played there.
+	const play = async (bookmark: Bookmark, sceneId?: string) => {
+		if (sceneId) await editor.scenes.switchToScene({ sceneId });
+		auditionNote(editor, bookmark);
+	};
+
 	const list = ({ items, label, onJump, sceneId }: { items: Bookmark[]; label: string; onJump: (bookmark: Bookmark) => void; sceneId?: string }) => (
 		<ul className="-mx-1 flex max-h-80 flex-col gap-1 overflow-y-auto" aria-label={label}>
 			{items.map((bookmark) => {
 				const reply = bookmark.replies?.at(-1);
 				const seconds = mediaTimeToSeconds({ time: bookmark.time });
+				const review = reviewLabel(bookmark);
+				const body = (
+					<button
+						type="button"
+						className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left"
+						aria-label={t("notes.jump", { time: formatTime(seconds) })}
+						onClick={() => onJump(bookmark)}
+					>
+						<span className="text-muted-foreground font-mono text-[11px]">
+							{formatTime(seconds)} · {t(bookmark.author === "agent" ? "notes.byAi" : "notes.byYou")}
+							{review && <span className={cn("font-sans", review === "review.needs" && "text-amber-600 dark:text-amber-400")} data-review={bookmark.review}> · {t(review)}</span>}
+						</span>
+						<span className="line-clamp-2 text-xs break-words">{bookmark.note}</span>
+						{reply && (
+							<span className="text-muted-foreground line-clamp-2 text-[11px] break-words">
+								{t(reply.author === "agent" ? "notes.replyAi" : "notes.replyYou", { text: reply.text })}
+							</span>
+						)}
+					</button>
+				);
+				if (awaitingReview(bookmark)) {
+					return (
+						<li key={bookmark.id ?? String(bookmark.time)} data-note-time={seconds} className="hover:bg-accent/60 flex flex-col items-stretch gap-1 rounded px-1 py-1.5">
+							{body}
+							<ReviewAnswer compact bookmark={bookmark} onAnswer={(updates) => update(bookmark, updates, sceneId)} onPlay={() => void play(bookmark, sceneId)} />
+						</li>
+					);
+				}
 				return (
 					<li key={bookmark.id ?? String(bookmark.time)} data-note-time={seconds} className={cn("hover:bg-accent/60 flex items-start gap-2 rounded px-1 py-1.5", bookmark.resolved && "opacity-60")}>
-						<button
-							type="button"
-							className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left"
-							aria-label={t("notes.jump", { time: formatTime(seconds) })}
-							onClick={() => onJump(bookmark)}
-						>
-							<span className="text-muted-foreground font-mono text-[11px]">
-								{formatTime(seconds)} · {t(bookmark.author === "agent" ? "notes.byAi" : "notes.byYou")}
-							</span>
-							<span className="line-clamp-2 text-xs break-words">{bookmark.note}</span>
-							{reply && (
-								<span className="text-muted-foreground line-clamp-2 text-[11px] break-words">
-									{t(reply.author === "agent" ? "notes.replyAi" : "notes.replyYou", { text: reply.text })}
-								</span>
-							)}
-						</button>
+						{body}
 						<Button
 							variant="outline"
 							size="sm"
 							className="h-6 shrink-0 px-2 text-[11px]"
-							onClick={() => void editor.scenes.updateBookmark({ time: bookmark.time, bookmark, updates: { resolved: !bookmark.resolved }, sceneId })}
+							onClick={() => update(bookmark, { resolved: !bookmark.resolved }, sceneId)}
 						>
 							{bookmark.resolved ? t("bookmark.reopen") : t("bookmark.resolve")}
 						</Button>

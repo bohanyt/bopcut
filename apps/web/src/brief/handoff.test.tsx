@@ -183,6 +183,32 @@ describe("the notes list", () => {
 		expect([...dom.document.querySelectorAll("[data-note-time]")].map((item) => item.getAttribute("data-note-time"))).toEqual(["5", "9"]);
 	});
 
+	test("a note the AI staged for review has Play, Keep and Reject in place of Resolve", async () => {
+		const editor = openProject([
+			{ id: "r1", time: at(4), note: "Tight cut after the laugh", author: "agent", review: "open", resolved: false },
+			{ id: "r2", time: at(6), note: "B-roll of the map", author: "agent", review: "open", resolved: false },
+		]);
+		await render(<NotesList />);
+		const item = (time: string) => dom.document.querySelector(`[data-note-time="${time}"]`)!;
+		expect(item("4").textContent).toContain("Needs review");
+		expect(item("4").textContent).not.toContain("Resolve");
+		// Play listens from a moment before the note.
+		const play = spyOn(editor.playback, "play").mockImplementation(() => {});
+		await act(async () => { (item("4").querySelector('[aria-label="Play from just before"]') as unknown as HTMLButtonElement).click(); });
+		expect(mediaTimeToSeconds({ time: editor.playback.getCurrentTime() })).toBeCloseTo(2.5, 3);
+		expect(play).toHaveBeenCalledTimes(1);
+		play.mockRestore();
+		// Keep resolves it; Reject leaves it open for the AI to undo the edit, with Resolve back.
+		await act(async () => { (item("4").querySelector("[data-review-keep]") as unknown as HTMLButtonElement).click(); });
+		await act(async () => { (item("6").querySelector("[data-review-reject]") as unknown as HTMLButtonElement).click(); });
+		const notes = editor.scenes.getActiveScene().bookmarks;
+		expect(notes.find((bookmark) => bookmark.id === "r1")).toMatchObject({ review: "kept", resolved: true });
+		expect(notes.find((bookmark) => bookmark.id === "r2")).toMatchObject({ review: "rejected", resolved: false });
+		expect([...dom.document.querySelectorAll("[data-note-time]")].map((entry) => entry.getAttribute("data-note-time"))).toEqual(["6"]);
+		expect(item("6").textContent).toContain("Rejected: the AI undoes it");
+		expect(item("6").querySelector("button:last-child")?.textContent).toBe("Resolve");
+	});
+
 	test("says so when there are none", async () => {
 		openProject([]);
 		await render(<NotesList />);
