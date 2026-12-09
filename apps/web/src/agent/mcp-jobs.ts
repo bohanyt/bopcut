@@ -10,9 +10,10 @@ import { parseFrameInput } from "./render-input";
 import { waitingForRender } from "./render-timeout";
 import { MAX_VOICE_TEXT, voiceCommand, voiceName } from "./voice";
 import { importRequested, requestedBundle } from "./bundle-import-server";
+import { separateCommand, separateName } from "./separate";
 
 /**
- * Exports, frames, voices and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
+ * Exports, frames, voices, voice separations and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
  * after a short wait, with the result or the job's ID, and get_job reads it later, so no call blocks for
  * minutes. Renders use the render route as the CLI does: an open editor tab renders, or a hidden browser
  * this server starts.
@@ -26,12 +27,14 @@ export type JobContext = {
 	filesRoot: string;
 	/** The text-to-speech command (BOPENCUT_TTS). */
 	tts: string | undefined;
+	/** The voice separation command (BOPENCUT_SEPARATE). */
+	separate: string | undefined;
 	signal: AbortSignal;
 	launch: typeof launchBrowser;
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
 };
-type Kind = "export" | "frames" | "voice" | "import";
+type Kind = "export" | "frames" | "voice" | "separate" | "import";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -142,6 +145,12 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 		value.message = `Saved ${value.path} (${String(result.duration)} s). Its asset goes into a submit_draft add op as it is.`;
 		return { value };
 	}
+	if (job.kind === "separate") {
+		value.paths = { voice: absolute(filesRoot, result.voice), background: absolute(filesRoot, result.background) };
+		value.message = `Saved the voice and the background of ${String(result.start)}-${String(result.end)} s of ${String(result.source)} (second 0 of each is ${String(result.start)} s of the source). ` +
+			"Their assets go into submit_draft add ops as they are.";
+		return { value };
+	}
 	const files = Array.isArray(result.files) ? result.files.filter((file): file is string => typeof file === "string") : [];
 	value.paths = files.map((file) => absolute(workspace, file));
 	const pictures: string[] = [];
@@ -196,6 +205,37 @@ export async function makeVoice(args: Args, context: JobContext): Promise<JobAns
 				AbortSignal.any([controller.signal, deadline]), context.tts);
 		} catch (error) {
 			if (deadline.aborted) throw new Error(`Timed out after ${VOICE_TIMEOUT_MS / 1000} s while making the voice; the previous file is unchanged.`);
+			throw error;
+		}
+	});
+	await waitFor(job, context.jobWaitMs, context.signal);
+	return describe(job, context);
+}
+
+/** A separation that takes longer than the CLI's default --timeout is stopped; earlier files stay. */
+const SEPARATE_TIMEOUT_MS = 1_800_000;
+
+export async function separateVoice(args: Args, context: JobContext): Promise<JobAnswer> {
+	const { name, path: file, projectId, media, start, end, replace } = args;
+	if (typeof name !== "string" || !separateName.test(name)) throw new Error("Pass a name of 1 to 64 letters, digits, - or _.");
+	if ((file === undefined) === (media === undefined) || (file !== undefined && typeof file !== "string") ||
+		(media !== undefined && (typeof media !== "string" || typeof projectId !== "string"))) {
+		throw new Error("Pass a path under the agent files folder, or a projectId with media (a media name or ID).");
+	}
+	for (const [key, value] of [["start", start], ["end", end]] as const) {
+		if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) throw new Error(`Pass ${key} in seconds of the source.`);
+	}
+	if (replace !== undefined && typeof replace !== "boolean") throw new Error("Pass replace as true or false.");
+	if (!context.separate?.trim()) throw new Error("Set BOPENCUT_SEPARATE to a voice separation command first (see AGENT.md, voice isolation).");
+	const controller = new AbortController();
+	const deadline = AbortSignal.timeout(SEPARATE_TIMEOUT_MS);
+	const job = track("separate", typeof media === "string" ? projectId as string : null, controller, "separating", async () => {
+		try {
+			return await separateCommand({ name, ...(typeof file === "string" && { file }), ...(typeof media === "string" && { projectId: projectId as string, media }),
+				...(typeof start === "number" && { start }), ...(typeof end === "number" && { end }), replace: replace === true },
+			context.filesRoot, AbortSignal.any([controller.signal, deadline]), { setting: context.separate });
+		} catch (error) {
+			if (deadline.aborted) throw new Error(`Timed out after ${SEPARATE_TIMEOUT_MS / 1000} s while separating the voice; earlier files are unchanged.`);
 			throw error;
 		}
 	});

@@ -35,17 +35,17 @@ export function wavDuration(header: Uint8Array, fileSize: number): number | null
 	return null;
 }
 
-function relativeOut(root: string, file: string) {
+export function relativeOut(root: string, file: string) {
 	return path.relative(root, file).split(path.sep).join("/");
 }
 
-/** `AGENT_FILES_ROOT/voice`, created when missing; a link that leads elsewhere is refused. */
-async function voiceFolder(filesRoot: string) {
+/** `AGENT_FILES_ROOT/<name>` (voice, separated), created when missing; a link that leads elsewhere is refused. */
+export async function agentFilesFolder(filesRoot: string, name: string) {
 	const base = await fs.realpath(filesRoot);
-	const folder = path.join(base, "voice");
+	const folder = path.join(base, name);
 	await fs.mkdir(folder, { recursive: true });
-	if (path.relative(base, await fs.realpath(folder)) !== "voice") {
-		throw new Error("AGENT_FILES_ROOT/voice must be a folder inside AGENT_FILES_ROOT, not a link.");
+	if (path.relative(base, await fs.realpath(folder)) !== name) {
+		throw new Error(`AGENT_FILES_ROOT/${name} must be a folder inside AGENT_FILES_ROOT, not a link.`);
 	}
 	return { base, folder };
 }
@@ -69,7 +69,7 @@ export async function voiceCommand(input: VoiceInput, filesRoot: string, signal:
 	text = text?.trim();
 	if (!text) throw new Error("Pass the words to speak with --text or --text-file.");
 	if (text.length > MAX_VOICE_TEXT) throw new Error(`The text is longer than ${MAX_VOICE_TEXT} characters. Split it into parts.`);
-	const { base, folder } = await voiceFolder(filesRoot);
+	const { base, folder } = await agentFilesFolder(filesRoot, "voice");
 	const target = path.join(folder, `${input.name}.wav`);
 	const sidecar = `${target}.words.json`;
 	if (!input.replace && await fs.lstat(target).then(() => true, () => false)) {

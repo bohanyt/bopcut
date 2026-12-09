@@ -189,3 +189,34 @@ test("make_voice speaks with the configured command and saves the take with its 
 	expect(await call("make_voice", { name: "intro", text: "Halo" }, { ...voice, tts: undefined }))
 		.toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Set BOPENCUT_TTS") }] });
 });
+
+test("separate_voice splits a range of a recording into a voice and a background as a job", async () => {
+	const filesRoot = path.join(workspace, "separate-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	// Two seconds of 8 kHz mono, and a stand-in for a separation tool that copies it to both parts.
+	const bytes = 32_000;
+	const clip = Buffer.alloc(44 + bytes);
+	clip.write("RIFF", 0); clip.writeUInt32LE(36 + bytes, 4); clip.write("WAVE", 8); clip.write("fmt ", 12);
+	clip.writeUInt32LE(16, 16); clip.writeUInt16LE(1, 20); clip.writeUInt16LE(1, 22); clip.writeUInt32LE(8000, 24);
+	clip.writeUInt32LE(16000, 28); clip.writeUInt16LE(2, 32); clip.writeUInt16LE(16, 34); clip.write("data", 36); clip.writeUInt32LE(bytes, 40);
+	await fs.writeFile(path.join(filesRoot, "clip.wav"), clip);
+	const tool = path.join(workspace, "separate.js");
+	await fs.writeFile(tool, `
+		const fs = require("node:fs");
+		const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
+		for (const part of ["--voice", "--background"]) fs.copyFileSync(arg("--in"), arg(part));
+	`);
+	const options = { filesRoot, separate: `"${process.execPath}" "${tool}"`, jobWaitMs: 20_000 };
+	const made = await call("separate_voice", { name: "talk", path: "clip.wav", start: 0.5, end: 1.5 }, options);
+	expect(made.isError).toBeUndefined();
+	const voice = path.join(filesRoot, "separated", "talk.voice.wav"), background = path.join(filesRoot, "separated", "talk.background.wav");
+	expect(made.structuredContent).toMatchObject({ kind: "separate", projectId: null, status: "done", paths: { voice, background },
+		message: "Saved the voice and the background of 0.5-1.5 s of clip.wav (second 0 of each is 0.5 s of the source). Their assets go into submit_draft add ops as they are.",
+		result: { duration: 1, assets: { voice: { path: "separated/talk.voice.wav", type: "audio" } } } });
+	expect(await call("separate_voice", { name: "talk", path: "clip.wav" }, options))
+		.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("separated/talk already exists") } });
+	expect(await call("separate_voice", { name: "talk" }, options)).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Pass a path") }] });
+	expect(await call("separate_voice", { name: "talk", path: "clip.wav", start: "1" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass start in seconds of the source." }] });
+	expect(await call("separate_voice", { name: "talk", path: "clip.wav" }, { ...options, separate: undefined }))
+		.toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Set BOPENCUT_SEPARATE") }] });
+});
