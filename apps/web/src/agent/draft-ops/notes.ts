@@ -3,19 +3,21 @@ import type { DraftContext, OpOf } from "./context";
 import { secs } from "../elements";
 import { noteId, validNote } from "../notes";
 import { assertNoteNotStale } from "../stale";
+import { awaitingReview } from "@/timeline/bookmarks/review";
 import { getFrameTime } from "@/timeline/bookmarks/utils";
 import { generateUUID } from "@/utils/id";
 import { roundMediaTime } from "@/wasm";
 
 export function noteOp(ctx: DraftContext, op: OpOf<"note">, result: any): void {
 	const { fps, find, bookmarksOfRoot, setRootBookmarks } = ctx;
-	if (!validNote(op.text, op.start, op.end) || (op.match !== undefined && !Array.isArray(op.match))) throw new Error("invalid note");
+	if (!validNote(op.text, op.start, op.end) || (op.match !== undefined && !Array.isArray(op.match)) ||
+		(op.review !== undefined && typeof op.review !== "boolean")) throw new Error("invalid note");
 	const bookmarks = bookmarksOfRoot();
 	const time = getFrameTime({ time: secs(op.start), fps });
 	if (bookmarks.some((b) => b.time === time)) throw new Error("bookmark already exists at this time");
 	const hits = (op.match ?? []).map(find);
 	const id = generateUUID();
-	bookmarks.push({ id, time, note: op.text, duration: op.end === undefined ? undefined : roundMediaTime({ time: Math.max(0, secs(op.end) - time) }), elementIds: hits.map((hit) => hit.element.id), author: "agent", resolved: false, createdAt: new Date().toISOString() });
+	bookmarks.push({ id, time, note: op.text, duration: op.end === undefined ? undefined : roundMediaTime({ time: Math.max(0, secs(op.end) - time) }), elementIds: hits.map((hit) => hit.element.id), author: "agent", resolved: false, ...(op.review && { review: "open" as const }), createdAt: new Date().toISOString() });
 	setRootBookmarks(bookmarks);
 	result.id = id;
 }
@@ -38,6 +40,7 @@ export function resolveNoteOp(ctx: DraftContext, op: OpOf<"resolve-note">, resul
 	const { scene, index } = findNote(op);
 	const bookmarks = [...scene.bookmarks];
 	result.id = op.id;
+	if (awaitingReview(bookmarks[index])) throw new Error("the person Keeps or Rejects a note staged for review; reply to it instead");
 	// Not a note the user reopened (or changed) since basedOn.
 	assertNoteNotStale({ base, now, sceneId: scene.id, noteId: op.id });
 	bookmarks[index] = { ...bookmarks[index], resolved: true };
@@ -53,6 +56,7 @@ export function deleteNoteOp(ctx: DraftContext, op: OpOf<"delete-note">, result:
 	if (note.author !== "agent" || note.replies?.some((reply) => reply.author !== "agent")) {
 		throw new Error("only a note the agent wrote, without the person's replies, can be deleted");
 	}
+	if (awaitingReview(note)) throw new Error("the person Keeps or Rejects a note staged for review; reply to it instead");
 	assertNoteNotStale({ base, now, sceneId: scene.id, noteId: op.id });
 	replace({ ...scene, bookmarks: scene.bookmarks.filter((_, i) => i !== index) });
 }

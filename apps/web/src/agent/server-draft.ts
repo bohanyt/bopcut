@@ -175,7 +175,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 
 	// The change goes in as the agent's ops, with the same guard as apply_ops (the person's fields stay theirs).
 	const change = diffScenes(before, outcome.scenes);
-	const posted = change.length ? await postOps(projectId, { tab: `draft-${rev}`.slice(0, 64), ops: change, actor: "agent" }) : { seq: stored.seq, refused: [] };
+	const posted = change.length ? await postOps(projectId, { tab: `draft-${rev}`.slice(0, 64), ops: change, actor: "agent", reviewed: true }) : { seq: stored.seq, refused: [] };
 	if (!posted) return notApplied("the project is gone");
 	if (posted.refused.length === change.length && change.length) {
 		return finish({ ok: false, applied: false, error: "the timeline changed while the draft applied; nothing was applied (re-read the snapshot and resend)", stale: true, results: outcome.results });

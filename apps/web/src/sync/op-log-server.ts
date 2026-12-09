@@ -8,6 +8,7 @@ import path from "node:path";
 import { projectDir, readJson, revision, withProjectLock } from "@/services/storage/server/files";
 import { projectFile, writeProject } from "@/services/storage/server/projects";
 import type { SerializedProject } from "@/services/storage/types";
+import { reviewGuard } from "@/timeline/bookmarks/review";
 import type { TScene } from "@/timeline/types";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
 import { applyOps, decodeSyncJson, diffScenes, encodeSyncJson, isSyncedOp, sameValue, type TimelineOp } from "./ops";
@@ -269,18 +270,22 @@ export async function syncHead(id: string): Promise<number | null> {
  * Applies a tab's ops to the stored timeline. The accepted ones are written to the project file,
  * logged under the next number, and sent to every listener of the project (the sender included).
  */
-export async function postOps(id: string, { tab, ops, actor = "person", force = false }: {
+export async function postOps(id: string, { tab, ops, actor = "person", force = false, reviewed = false }: {
 	tab: string;
 	ops: TimelineOp[];
-	/** An agent's ops keep the person's edits: see `agentGuard`. */
+	/** An agent's ops keep the person's edits (`agentGuard`, unless `force`) and what they staged for review (`reviewGuard`). */
 	actor?: "person" | "agent";
 	force?: boolean;
+	/** The ops come from a draft the engine already held to the open reviews, as a whole: a cut may move a held clip with its note. */
+	reviewed?: boolean;
 }): Promise<{ seq: number; refused: RefusedOp[] } | null> {
 	return withProjectLock(id, async () => {
 		const loaded = await load(id);
 		if (!loaded) return null;
 		const { project, state } = loaded;
-		const { scenes, accepted, refused } = applyEach(state.scenes, ops, actor === "agent" && !force ? agentGuard : undefined);
+		const guard = actor === "agent" ? (current: TScene[], op: TimelineOp) =>
+			(reviewed ? null : reviewGuard(current, op)) ?? (force ? null : agentGuard(current, op)) : undefined;
+		const { scenes, accepted, refused } = applyEach(state.scenes, ops, guard);
 		if (!accepted.length) return { seq: state.seq, refused };
 		await commit(id, state, project, project, scenes, tab, accepted);
 		return { seq: state.seq, refused };

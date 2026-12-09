@@ -29,6 +29,7 @@ export function normalizeBookmarks({ raw }: { raw: unknown }): Bookmark[] {
 				...(typeof obj.id === "string" && { id: obj.id }),
 				...((obj.author === "user" || obj.author === "agent") && { author: obj.author }),
 				...(typeof obj.resolved === "boolean" && { resolved: obj.resolved }),
+				...((obj.review === "open" || obj.review === "kept" || obj.review === "rejected") && { review: obj.review }),
 				...(typeof obj.createdAt === "string" && { createdAt: obj.createdAt }),
 				...(Array.isArray(obj.replies) && { replies: obj.replies.filter((r): r is NonNullable<Bookmark["replies"]>[number] => !!r && typeof r.id === "string" && typeof r.text === "string" && (r.author === "user" || r.author === "agent") && typeof r.createdAt === "string") }),
 				...(Array.isArray(obj.elementIds) && { elementIds: obj.elementIds.filter((id): id is string => typeof id === "string") }),
