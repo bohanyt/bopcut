@@ -12,6 +12,7 @@ import type { ScriptLine } from "./script-lines";
 import type { TranscriptClip } from "./packed-transcript";
 import { narrationToken } from "./narration-alignment";
 import { isFiller } from "./silence-plan";
+import type { FrameLoudness } from "./span-loudness";
 
 export type CleanTakesOptions = {
 	/** Seconds between lines on the new track. */
@@ -26,6 +27,11 @@ export type CleanTakesOptions = {
 	captionsTrack: string;
 	/** The reading to use for some lines, by line code, counted from 1 in time order (default: the last complete one). */
 	takes?: Readonly<Record<string, number>>;
+	/**
+	 * keep: a line starts with the breath right before its first word, when the takes' sound was checked;
+	 * cut (the default): it starts just before the first word.
+	 */
+	breath?: "cut" | "keep";
 };
 
 export const DEFAULT_CLEAN_TAKES_OPTIONS: CleanTakesOptions = { gap: 0.3, lead: 0.08, tail: 0.15, complete: 0.85, track: "Narration", captionsTrack: "Captions" };
@@ -53,6 +59,8 @@ export type CleanLine = {
 	spans: CleanSpan[];
 	/** Root-timeline seconds of the picked take in the takes as they are now. */
 	at?: number;
+	/** The breath kept before the first word (source seconds, in the first span's recording), with `breath: "keep"`. */
+	breath?: { at: number; seconds: number };
 	/** Sound inside the picked spans that no word covers (source seconds): often a cut-off restart. */
 	unworded?: { media: string; at: number; seconds: number }[];
 	/** The picked spans' loudness (LUFS) and true peak (dBTP), and the gain (dB) its pieces get to reach the target. */
@@ -231,9 +239,64 @@ function dropRepeats(words: Spoken[], from: number, to: number, script: string[]
 	return { kept, repeats };
 }
 
-/** The picked words as source spans, a new span where words were cut out or the clip changes. */
-function spansOf(words: Spoken[], kept: number[], clips: TranscriptClip[], { lead, tail }: CleanTakesOptions): CleanSpan[] {
+/** A take's pauses (source seconds) and its loudness every 0.1 s, from the server's sound check. */
+export type TakeSound = { pauses: readonly [number, number][]; frames: FrameLoudness | null };
+
+/**
+ * A breath kept before a line: sound of BREATH_MIN to BREATH_MAX seconds that no word covers, ending at
+ * most BREATH_REACH before the first word, with its loudest true peak BREATH_BELOW dB or more under the
+ * line's speech. Louder sound there is speech the recogniser missed (a cut-off restart): never kept.
+ */
+export const BREATH_MIN = 0.15;
+export const BREATH_MAX = 0.8;
+export const BREATH_REACH = 0.35;
+export const BREATH_BELOW = 10;
+/** Kept clear of the word before the breath, and kept before the breath (its soft start). */
+const BREATH_CLEAR = 0.15;
+const BREATH_ROOM = 0.05;
+const FRAME = 0.1;
+
+/** The true peaks of the 0.1 s frames centred inside `start..end`. */
+function framePeaks(frames: FrameLoudness, start: number, end: number): number[] {
+	return frames.times.flatMap((time, index) => time - FRAME / 2 >= start - 1e-6 && time - FRAME / 2 <= end + 1e-6 ? [frames.peaks[index]] : []);
+}
+
+/**
+ * The breath right before a word that starts at `wordStart` (source seconds), or null: the last sound
+ * after `from` (where the clip starts, or clear of the word before) that no pause and no word covers,
+ * within BREATH_MAX of the word and ending at most BREATH_REACH before it, and quiet next to the line's
+ * speech (`speechPeak`, the median true peak of its words). Sound already going at `from` is no breath.
+ */
+export function breathBefore({ wordStart, from, pauses, words, frames, speechPeak }: {
+	wordStart: number;
+	from: number;
+	pauses: readonly [number, number][];
+	words: readonly { start: number; end: number }[];
+	frames: FrameLoudness;
+	speechPeak: number;
+}): { start: number; end: number } | null {
+	const window = Math.max(from, wordStart - BREATH_MAX);
+	const piece = soundPieces({ start: window, end: wordStart }, pauses, words).at(-1);
+	if (!piece || piece.start <= window + 1e-6 || piece.end - piece.start < BREATH_MIN - 1e-6 || wordStart - piece.end > BREATH_REACH + 1e-6) return null;
+	const peaks = framePeaks(frames, piece.start, piece.end);
+	if (!peaks.length || Math.max(...peaks) > speechPeak - BREATH_BELOW) return null;
+	return { start: round(Math.max(window, piece.start - BREATH_ROOM)), end: round(piece.end) };
+}
+
+/** The median true peak of the 0.1 s frames inside `words`, or null without one. */
+function speechPeakOf(frames: FrameLoudness, words: readonly { sourceStart: number; sourceEnd: number }[]): number | null {
+	const peaks = words.flatMap((word) => framePeaks(frames, word.sourceStart, word.sourceEnd)).filter(Number.isFinite).sort((a, b) => a - b);
+	return peaks.length ? peaks[Math.floor(peaks.length / 2)] : null;
+}
+
+/**
+ * The picked words as source spans, a new span where words were cut out or the clip changes. With
+ * `breath: "keep"` and the takes' sound, the first span starts with the breath before its first word.
+ */
+function spansOf(words: Spoken[], kept: number[], clips: TranscriptClip[], { lead, tail, breath }: CleanTakesOptions,
+	sound?: ReadonlyMap<string, TakeSound>): { spans: CleanSpan[]; breath?: { at: number; seconds: number } } {
 	const spans: CleanSpan[] = [];
+	let keptBreath: { at: number; seconds: number } | undefined;
 	let open: { clip: number; first: number; last: number } | null = null;
 	const close = () => {
 		if (!open) return;
@@ -242,8 +305,21 @@ function spansOf(words: Spoken[], kept: number[], clips: TranscriptClip[], { lea
 		// Never into the word before or after in the same clip: at most halfway to it.
 		const before = open.first > 0 && words[open.first - 1].clip === open.clip ? words[open.first - 1].sourceEnd : clip.sourceStart;
 		const after = open.last + 1 < words.length && words[open.last + 1].clip === open.clip ? words[open.last + 1].sourceStart : clip.sourceEnd;
-		const start = Math.max(clip.sourceStart, first.sourceStart - lead, (before + first.sourceStart) / 2);
+		let start = Math.max(clip.sourceStart, first.sourceStart - lead, (before + first.sourceStart) / 2);
 		const end = Math.min(clip.sourceEnd, last.sourceEnd + tail, (last.sourceEnd + after) / 2);
+		const heard = breath === "keep" && !spans.length ? sound?.get(clip.mediaId!) : undefined;
+		if (heard?.frames) {
+			// Every word of the clip (fillers too) is sound that is no breath; the breath stays clear of the one before.
+			const said = clip.phrases.map((phrase) => ({ start: phrase.sourceStart, end: phrase.sourceEnd }));
+			const earlier = said.filter((phrase) => phrase.start < first.sourceStart - 1e-6).at(-1);
+			const speechPeak = speechPeakOf(heard.frames, words.slice(open.first, open.last + 1));
+			const found = speechPeak === null ? null : breathBefore({ wordStart: first.sourceStart, from: earlier ? Math.max(clip.sourceStart, earlier.end + BREATH_CLEAR) : clip.sourceStart,
+				pauses: heard.pauses, words: said, frames: heard.frames, speechPeak });
+			if (found && found.start < start) {
+				start = found.start;
+				keptBreath = { at: round(found.start), seconds: round(found.end - found.start) };
+			}
+		}
 		spans.push({ clip: clip.id, mediaId: clip.mediaId!, media: clip.media, sourceStart: round(Math.min(start, first.sourceStart)), sourceEnd: round(Math.max(end, last.sourceEnd)) });
 		open = null;
 	};
@@ -256,17 +332,19 @@ function spansOf(words: Spoken[], kept: number[], clips: TranscriptClip[], { lea
 		}
 	}
 	close();
-	return spans;
+	return { spans, ...(keptBreath && { breath: keptBreath }) };
 }
 
 /**
  * The clean-take plan for `lines` (the script's coded lines) over `clips` (the timeline's audio clips
  * with words, as the transcript reads them: kept spans only).
  */
-export function planCleanTakes({ lines, clips, options = DEFAULT_CLEAN_TAKES_OPTIONS }: {
+export function planCleanTakes({ lines, clips, options = DEFAULT_CLEAN_TAKES_OPTIONS, sound }: {
 	lines: ScriptLine[];
 	clips: TranscriptClip[];
 	options?: CleanTakesOptions;
+	/** The takes' pauses and loudness by media id, for `breath: "keep"`. */
+	sound?: ReadonlyMap<string, TakeSound>;
 }) {
 	if (lines.length > MAX_CLEAN_TAKES_LINES) throw new Error(`The script has more than ${MAX_CLEAN_TAKES_LINES} lines: plan it in parts.`);
 	const usable = clips.filter((clip) => clip.known && clip.mediaId);
@@ -296,6 +374,7 @@ export function planCleanTakes({ lines, clips, options = DEFAULT_CLEAN_TAKES_OPT
 			: takes.filter(isComplete).at(-1) ?? [...takes].sort((a, b) => b.matched.length - a.matched.length || b.from - a.from)[0];
 		const { kept, repeats } = dropRepeats(words, take.from, take.to, script);
 		const missing = unsaid(line.text, take.matched.map((index) => words[index].token));
+		const { spans, breath } = spansOf(words, kept, usable, options, sound);
 		result.push({
 			code, text: line.text, status: isComplete(take) ? "clean" : "partial", takes: takes.length,
 			...(takes.length > 1 && {
@@ -306,7 +385,8 @@ export function planCleanTakes({ lines, clips, options = DEFAULT_CLEAN_TAKES_OPT
 			said: kept.map((index) => words[index].text).join(" "),
 			...(missing.length && { missing }),
 			...(repeats.length && { repeats }),
-			spans: spansOf(words, kept, usable, options),
+			...(breath && { breath }),
+			spans,
 			at: round(words[take.from].start),
 		});
 	}
@@ -350,9 +430,12 @@ function draftOps(lines: CleanLine[], words: Spoken[], clips: TranscriptClip[], 
 		placement.end = round(time);
 		placements.push(placement);
 		if (options.captionsTrack && caption.length) {
+			// A kept breath is heard before the caption shows: it starts with the first word's lead.
+			const shift = line.breath ? Math.max(0, round(caption[0].start - options.lead)) : 0;
 			ops.push({ op: "add", track: { name: options.captionsTrack }, element: {
-				agent_id: `clean-cap-${line.code}`, name: line.code, start: round(start), duration: round(time - start),
-				caption: { text: caption.map((word) => word.text).join(" "), words: caption },
+				agent_id: `clean-cap-${line.code}`, name: line.code, start: round(start + shift), duration: round(time - start - shift),
+				caption: { text: caption.map((word) => word.text).join(" "),
+					words: shift ? caption.map((word) => ({ ...word, start: round(word.start - shift), end: round(word.end - shift) })) : caption },
 			} });
 		}
 		time += options.gap;
@@ -428,6 +511,11 @@ export function applyLineGains(ops: Record<string, unknown>[], lines: readonly C
  * Cut-off restarts ("ex—") are often dropped by speech recognition and show up here.
  */
 export function unwordedSpeech(span: { start: number; end: number }, pauses: readonly [number, number][], words: readonly { start: number; end: number }[], min = 0.15) {
+	return soundPieces(span, pauses, words).filter((piece) => piece.end - piece.start >= min).map((piece) => ({ at: round(piece.start), seconds: round(piece.end - piece.start) }));
+}
+
+/** What of `span` is outside every pause and every word (a little wider), in time order. */
+function soundPieces(span: { start: number; end: number }, pauses: readonly [number, number][], words: readonly { start: number; end: number }[]) {
 	let pieces = [{ start: span.start, end: span.end }];
 	const remove = (from: number, to: number) => {
 		pieces = pieces.flatMap((piece) => to <= piece.start || from >= piece.end ? [piece] : [
@@ -437,5 +525,5 @@ export function unwordedSpeech(span: { start: number; end: number }, pauses: rea
 	};
 	for (const [from, to] of pauses) remove(from, to);
 	for (const word of words) remove(word.start - 0.08, word.end + 0.08);
-	return pieces.filter((piece) => piece.end - piece.start >= min).map((piece) => ({ at: round(piece.start), seconds: round(piece.end - piece.start) }));
+	return pieces;
 }

@@ -17,7 +17,7 @@ import { atomicWrite, storedMediaFile } from "@/services/storage/server/files";
 import { parseSilences } from "@/transcription/hosted-words";
 import { hostedWordsConfig, requestHostedWords } from "@/transcription/hosted-words-server";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { applyLineGains, type CleanLine, type CleanTakesOptions, DEFAULT_CLEAN_TAKES_OPTIONS, type LinePlacement, planCleanTakes, splitUnheard, unwordedSpeech, VERIFY_CONTEXT, VERIFY_GAP, verifyLayout, verifyLine } from "./clean-takes";
+import { applyLineGains, type CleanLine, type CleanTakesOptions, DEFAULT_CLEAN_TAKES_OPTIONS, type LinePlacement, planCleanTakes, splitUnheard, type TakeSound, unwordedSpeech, VERIFY_CONTEXT, VERIFY_GAP, verifyLayout, verifyLine } from "./clean-takes";
 import { noteId } from "./notes";
 import { timelineTranscript } from "./packed-transcript";
 import { scriptLines } from "./script-lines";
@@ -163,7 +163,7 @@ export function hostedVerifyWords(env: Record<string, string | undefined> = proc
 	};
 }
 
-export type CleanTakesRequest = Partial<Pick<CleanTakesOptions, "gap" | "track">> & {
+export type CleanTakesRequest = Partial<Pick<CleanTakesOptions, "gap" | "track" | "breath">> & {
 	/** Only clips of these media (names or IDs) are takes; default every audio clip with words. */
 	media?: string[];
 	/** No captions track. */
@@ -256,31 +256,44 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 		...(request.track && { track: request.track }),
 		...(request.noCaptions && { captionsTrack: "" }),
 		...(request.takes && { takes: request.takes }),
+		...(request.breath && { breath: request.breath }),
 	};
-	const plan = planCleanTakes({ lines, clips, options });
-	// A plan made again replaces the clean lines of the last one (same agent ids), in the same Undo step.
-	plan.ops.unshift(...earlier.map((element) => ({ op: "delete", match: { agentId: element.agentId } })));
+	let plan = planCleanTakes({ lines, clips, options });
 
 	// Speech the words missed, inside what the clean track will play, and each line's loudness.
 	const target = request.loudness === undefined ? CLEAN_TAKES_LOUDNESS : request.loudness;
+	const keepBreaths = options.breath === "keep";
 	const checked: string[] = [];
 	/** Takes whose background is over PAUSE_LEVEL: their pauses were measured at `pauseLevel`. */
 	const noisy: { media: string; pauseLevel: number }[] = [];
+	const byMedia = new Map<string, AudioScan | null>();
 	if (scan) {
-		const byMedia = new Map<string, AudioScan | null>();
+		for (const span of plan.lines.flatMap((line) => line.spans)) {
+			if (byMedia.has(span.mediaId)) continue;
+			const stored = await storedMediaFile(projectId, span.mediaId);
+			byMedia.set(span.mediaId, stored ? await scan(stored.file, { loudness: target !== null || keepBreaths, track: stored.audioTrack }, signal).catch(() => null) : null);
+		}
+		// Breaths kept: the same readings, each line starting earlier in the same recording.
+		if (keepBreaths) {
+			const sound = new Map<string, TakeSound>([...byMedia].flatMap(([id, found]) => found ? [[id, found] as const] : []));
+			plan = planCleanTakes({ lines, clips, options, sound });
+		}
+	}
+	// A plan made again replaces the clean lines of the last one (same agent ids), in the same Undo step.
+	plan.ops.unshift(...earlier.map((element) => ({ op: "delete", match: { agentId: element.agentId } })));
+	if (scan) {
 		for (const line of plan.lines) {
-			for (const span of line.spans) {
-				if (!byMedia.has(span.mediaId)) {
-					const stored = await storedMediaFile(projectId, span.mediaId);
-					byMedia.set(span.mediaId, stored ? await scan(stored.file, { loudness: target !== null, track: stored.audioTrack }, signal).catch(() => null) : null);
-				}
+			line.spans.forEach((span, index) => {
 				const found = byMedia.get(span.mediaId);
-				if (!found) continue;
+				if (!found) return;
 				const words = parseSourceWords(audio.get(span.mediaId)?.words) ?? [];
+				const breath = index === 0 ? line.breath : undefined;
 				for (const piece of unwordedSpeech({ start: span.sourceStart, end: span.sourceEnd }, found.pauses, words)) {
+					// The breath kept before the line is sound without words on purpose.
+					if (breath && piece.at < breath.at + breath.seconds && piece.at + piece.seconds > breath.at) continue;
 					(line.unworded ??= []).push({ media: span.media, ...piece });
 				}
-			}
+			});
 			// The line as it will be heard, all its pieces together, brought to the target (a peak holds the gain back).
 			const pieces = line.spans.flatMap((span) => {
 				const frames = byMedia.get(span.mediaId)?.frames;
@@ -383,6 +396,7 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 		...(withoutWords.length && { withoutWords }),
 		...(scan && { soundChecked: checked }),
 		...(noisy.length && { noisyTakes: noisy }),
+		...(keepBreaths && scan && { breaths: plan.lines.filter((line) => line.breath).length }),
 		...(scan && target !== null && { loudness: { target, maxPeak: CLEAN_TAKES_PEAK, lines: plan.lines.filter((line) => line.loudness).length } }),
 		...(verified && { verified }),
 		...(!request.noNotes && { notes }),

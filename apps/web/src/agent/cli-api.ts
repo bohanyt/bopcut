@@ -135,7 +135,7 @@ export async function handleCli(req: Request, action: string, workspace: string)
 			return json(answer.value, answer.isError ? 400 : 200);
 		}
 		if (action === "clean-takes" && req.method === "GET") {
-			const usage = "Use clean-takes --project-id ID [--gap SECONDS] [--track NAME] [--media NAME,...] [--take LINE=N,...] [--no-captions] [--loudness LUFS|off] [--verify] [--no-notes].";
+			const usage = "Use clean-takes --project-id ID [--gap SECONDS] [--track NAME] [--media NAME,...] [--take LINE=N,...] [--no-captions] [--loudness LUFS|off] [--breath keep|cut] [--verify] [--no-notes].";
 			const gapText = url.searchParams.get("gap");
 			const gap = gapText === null ? undefined : gapText.trim() ? Number(gapText) : NaN;
 			const track = url.searchParams.get("track") ?? undefined;
@@ -143,13 +143,15 @@ export async function handleCli(req: Request, action: string, workspace: string)
 			// A loudness target in LUFS, or off to keep the takes' own levels.
 			const loudnessText = url.searchParams.get("loudness");
 			const loudness = loudnessText === null ? undefined : loudnessText.trim() === "off" ? null : loudnessText.trim() ? Number(loudnessText) : NaN;
+			// keep: each line starts with the breath before it; cut (the default): just before its first word.
+			const breath = url.searchParams.get("breath") ?? undefined;
 			// Another reading for some lines: LINE=N pairs (N counted from 1 in time order).
 			const takePairs = (url.searchParams.get("take") ?? "").split(",").map((pair) => pair.trim()).filter(Boolean);
 			const takeMatches = takePairs.map((pair) => /^([^=\s]{1,40})=([1-9]\d{0,2})$/.exec(pair));
 			const takes = Object.fromEntries(takeMatches.flatMap((match) => match ? [[match[1], Number(match[2])]] : []));
 			if (!requested || (gap !== undefined && !(gap >= 0 && gap <= 10)) || (track !== undefined && (!track.trim() || track.length > 80)) || media.length > 50 ||
 				takePairs.length > 200 || takeMatches.some((match) => !match) || Object.keys(takes).length !== takePairs.length ||
-				(typeof loudness === "number" && !(loudness >= -40 && loudness <= -5))) {
+				(typeof loudness === "number" && !(loudness >= -40 && loudness <= -5)) || (breath !== undefined && breath !== "keep" && breath !== "cut")) {
 				return json({ error: usage }, 400);
 			}
 			try {
@@ -158,6 +160,7 @@ export async function handleCli(req: Request, action: string, workspace: string)
 					...(takePairs.length && { takes }),
 					noCaptions: url.searchParams.get("captions") === "0",
 					...(loudness !== undefined && { loudness }),
+					...(breath === "keep" && { breath }),
 					verify: url.searchParams.get("verify") === "1",
 					noNotes: url.searchParams.get("notes") === "0",
 				}, req.signal));
