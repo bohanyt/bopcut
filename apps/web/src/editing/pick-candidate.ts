@@ -6,9 +6,10 @@ import type { Command } from "@/commands/base-command";
 import { BatchCommand } from "@/commands/batch-command";
 import { DeleteElementsCommand, InsertElementCommand, SwapCandidateCommand } from "@/commands/timeline";
 import { resolveTrackPlacement } from "@/timeline/placement";
+import type { PlacementStrategy } from "@/timeline/placement/types";
 import { getTrackTypeForElementType } from "@/timeline/placement/compatibility";
 import type { Candidate, CandidateGoal } from "@/candidates/candidates";
-import { candidateClip, findSlot, namedTrack } from "@/candidates/place";
+import { candidateClip, findAgentElement, findSlot, namedTrack } from "@/candidates/place";
 
 /** Why a pick placed nothing; the tab says it in the person's language. */
 export class PickError extends Error {
@@ -37,11 +38,21 @@ export async function pickCandidate({ editor, goal, candidate, load = loadAgentA
 	let command: Command;
 	if (slot && sameKind) command = new SwapCandidateCommand({ trackId: slot.trackId, elementId: slot.element.id, element: clip });
 	else {
+		// The named track when it has room there, else the first that has; never one that would move the start
+		// (the main track's first clip starts at 0), else a new track.
 		const named = namedTrack(tracks, goal.target.track);
 		const trackType = getTrackTypeForElementType({ elementType: clip.type });
-		const free = named && resolveTrackPlacement({ tracks, trackType, timeSpans: [{ startTime: clip.startTime, duration: clip.duration }], strategy: { type: "explicit", trackId: named.id } });
-		const insert = new InsertElementCommand({ element: clip, placement: free ? { mode: "explicit", trackId: named.id } : { mode: "auto" } });
-		command = slot ? new BatchCommand([new DeleteElementsCommand({ elements: [{ trackId: slot.trackId, elementId: slot.element.id }] }), insert]) : insert;
+		const fits = (strategy: PlacementStrategy) => {
+			const result = resolveTrackPlacement({ tracks, trackType, timeSpans: [{ startTime: clip.startTime, duration: clip.duration }], strategy });
+			return !!result && (result.kind === "newTrack" || result.adjustedStartTime === undefined);
+		};
+		const placement = named && fits({ type: "explicit", trackId: named.id }) ? { mode: "explicit" as const, trackId: named.id }
+			: fits({ type: "firstAvailable" }) ? { mode: "auto" as const } : { mode: "newTrack" as const };
+		const insert = new InsertElementCommand({ element: clip, placement });
+		// The goal's earlier pick of another kind goes; so does, at the first pick, the placeholder it fills.
+		const replaced = slot ?? (goal.target.replaces ? findAgentElement(tracks, goal.target.replaces) : null);
+		command = replaced && !replaced.element.locked
+			? new BatchCommand([new DeleteElementsCommand({ elements: [{ trackId: replaced.trackId, elementId: replaced.element.id }] }), insert]) : insert;
 	}
 	editor.command.execute({ command });
 	const placed = findSlot(editor.scenes.getActiveScene().tracks, goal.goalId)?.element;

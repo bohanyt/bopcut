@@ -47,7 +47,7 @@ test("lines play back to back with their captions; a line without a visual gets 
 		["A01", { path: "voice/A01.wav", duration: 2, words: [{ text: "Kamu", start: 0.1, end: 0.4 }, { text: "pengen", start: 0.5, end: 0.9 }] }],
 		["A03", { path: "voice/take.wav", duration: 1.5, start: 10, words: [{ text: "before", start: 9, end: 9.5 }, { text: "Tapi", start: 10.2, end: 10.5 }] }],
 	]);
-	const { ops, placed, missing, duration } = assembleDraft({
+	const { ops, placed, targets, missing, duration } = assembleDraft({
 		lines: parseScript(script), voices, options: { gap: 0.25, captionPreset: "reveal" },
 		plan: { A01: { visual: { kind: "news", asset: { path: "shots/a01.png", type: "image" } } }, A03: { visual: { kind: "footage", note: "a crowd" } } },
 	});
@@ -56,6 +56,8 @@ test("lines play back to back with their captions; a line without a visual gets 
 		{ code: "A01", start: 0, duration: 2, visual: "shots/a01.png" },
 		{ code: "A03", start: 2.25, duration: 1.5, visual: "placeholder" },
 	]);
+	// Where footage for the placeholder goes, as a candidates target whose first pick takes the placeholder's place.
+	expect(targets).toEqual({ A03: { start: 2.25, duration: 1.5, track: "Main", replaces: "todo-A03" } });
 	expect(duration).toBe(3.75);
 	const [vo1, cap1, vis1, vo3, cap3, todo3] = ops as { element: Record<string, any>; track: { name: string } }[];
 	expect(vo1.element).toMatchObject({ agent_id: "vo-A01", start: 0, duration: 2, trimStart: 0, asset: { path: "voice/A01.wav", type: "audio" } });
@@ -81,6 +83,7 @@ test("the command finds each line's take, writes a draft the editor applies, and
 	await fs.writeFile(path.join(root, "plan.json"), JSON.stringify({ A01: { visual: { kind: "news", asset: { path: "shots/a01.png", type: "image" } } } }));
 	const summary = await assembleCommand({ script: "naskah.txt", plan: "plan.json", name: "part 1" }, root, root);
 	expect(summary).toMatchObject({ file: "assemble/part-1.draft.json", lines: 3, voiced: 2, placeholders: ["A03"],
+		targets: { A03: { start: 2, duration: 1.25, track: "Main", replaces: "todo-A03" } },
 		missing: [{ code: "A02", reason: "no voice take" }], duration: 3.25, ops: 6 });
 	const draft = JSON.parse(await fs.readFile(path.join(root, "assemble", "part-1.draft.json"), "utf8"));
 	expect(draft).toMatchObject({ schema: "opencut-agent-draft-1", atomic: true, label: "Assemble part 1" });

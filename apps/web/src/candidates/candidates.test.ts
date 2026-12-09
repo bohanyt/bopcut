@@ -55,6 +55,8 @@ test("a proposal is checked, and an item's kind comes from its extension", () =>
 	expect(error(proposal([{ title: "Notes", path: "sections/notes.txt" }]))).toContain("pass type video, image or audio");
 	expect(error(proposal([{ title: "Still", path: "sections/skyline.jpg", start: 1 }]))).toContain("an image has no start");
 	expect(error(proposal([{ title: "Back", path: "sections/bridge.mp4", start: 5, end: 4 }]))).toContain("end must be");
+	expect(parseProposal(proposal(undefined, { target: { start: 2, track: "Main", replaces: "todo-A03" } }))).toMatchObject({ target: { start: 2, track: "Main", replaces: "todo-A03" } });
+	expect(error(proposal(undefined, { target: { start: 2, duration: 1, replaces: "a b" } }))).toContain("target.replaces");
 	// Without the goal's length, a clip needs its end.
 	expect(error(proposal([{ title: "Open", path: "sections/bridge.mp4", start: 5 }], { target: { start: 0 } }))).toContain("pass end");
 });

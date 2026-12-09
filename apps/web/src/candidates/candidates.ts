@@ -12,8 +12,11 @@ export type Candidate = {
 	momentId?: string;
 	rejected?: boolean;
 };
-/** Where a pick goes: root timeline seconds, how long it plays, and the track by name. */
-export type CandidateTarget = { start: number; duration?: number; track?: string };
+/**
+ * Where a pick goes: seconds on the Mix's timeline, how long it plays, the track by name, and the agent id of
+ * a placeholder the first pick takes the place of (the `todo-A03` that `assemble` leaves for a line without footage).
+ */
+export type CandidateTarget = { start: number; duration?: number; track?: string; replaces?: string };
 export type CandidateGoal = { goalId: string; label: string; target: CandidateTarget; proposedAt: string; candidates: Candidate[] };
 export type CandidateAction = "pick" | "reject" | "restore";
 /** What the person did, oldest first: the agent's evidence of what they like. */
@@ -24,6 +27,7 @@ export const MAX_CANDIDATES = 6;
 export const MAX_GOALS = 100;
 export const MAX_DECISIONS = 500;
 export const GOAL_ID = /^[\w-]{1,64}$/;
+const AGENT_ID = /^[\w~.:-]{1,128}$/;
 export const emptyCandidates = (): Candidates => ({ goals: [], decisions: [] });
 
 /** The agent id of the clip a goal's pick placed: a later pick swaps that clip. */
@@ -64,6 +68,7 @@ export function parseProposal(value: unknown): Proposal | { error: string } {
 	if (!finite(target.start) || target.start < 0) return { error: "Pass target.start: root timeline seconds where the pick goes." };
 	if (target.duration !== undefined && !(finite(target.duration) && target.duration > 0)) return { error: "target.duration must be seconds above 0." };
 	const track = text(target.track, 100);
+	if (target.replaces !== undefined && (typeof target.replaces !== "string" || !AGENT_ID.test(target.replaces))) return { error: "target.replaces must be the agent id of a clip, such as todo-A03." };
 	const items = raw.items;
 	if (!Array.isArray(items) || items.length === 0 || items.length > MAX_CANDIDATES) return { error: `Pass items: 1 to ${MAX_CANDIDATES} candidates.` };
 	const parsed: ProposalItem[] = [];
@@ -86,7 +91,8 @@ export function parseProposal(value: unknown): Proposal | { error: string } {
 			...(why && { why }), ...(start !== undefined && { start: start as number }), ...(end !== undefined && { end: end as number }), ...(momentId && { momentId }),
 		});
 	}
-	return { goalId, label, target: { start: target.start, ...(target.duration !== undefined && { duration: target.duration as number }), ...(track && { track }) }, items: parsed };
+	return { goalId, label, items: parsed, target: { start: target.start, ...(target.duration !== undefined && { duration: target.duration as number }), ...(track && { track }),
+		...(typeof target.replaces === "string" && { replaces: target.replaces }) } };
 }
 
 /** A stored file, checked: malformed goals and candidates are left out. */

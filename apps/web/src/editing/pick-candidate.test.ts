@@ -97,6 +97,35 @@ test("a sound in a picture's place goes on an audio track, as one Undo step", as
 	expect(slot()[0].element).toMatchObject({ type: "video", mediaId: "m:found/bridge.mp4" });
 });
 
+test("the first pick for a script line takes the place of the line's placeholder, in one Undo step", async () => {
+	const placeholder = { ...fixture()[0].tracks.overlay[0].elements[0], id: "ph", agentId: "todo-A03", startTime: t(4), duration: t(3) };
+	const editor = setup((host) => {
+		host.tracks.overlay = [{ id: "t-todo", name: "Placeholders", type: "text", hidden: false, elements: [placeholder] } as never];
+		// The line before has its picture, up to where this line starts.
+		host.tracks.main.elements = [{ ...(host.tracks.main.elements[0] as VideoElement), duration: t(4) }];
+	});
+	const line = goal([bridge, wide], { start: 4, duration: 3, track: "Main Track", replaces: "todo-A03" });
+	await pickCandidate({ editor, goal: line, candidate: bridge, load });
+	expect(slot()).toEqual([{ track: "t-main", element: expect.objectContaining({ startTime: t(4), duration: t(3) }) }]);
+	expect(tracks().overlay.some((track) => track.elements.some((element) => element.id === "ph"))).toBe(false);
+	// A later pick swaps the clip; there is no placeholder left to take.
+	await pickCandidate({ editor, goal: line, candidate: wide, load });
+	expect(slot()[0].element).toMatchObject({ mediaId: "m:found/wide.mp4" });
+	editor.command.undo();
+	editor.command.undo();
+	expect(slot()).toEqual([]);
+	expect(tracks().overlay.map((track) => track.elements.map((element) => element.id))).toEqual([["ph"]]);
+});
+
+test("a pick keeps its time: an empty main track would start it at 0, so it goes on a new track", async () => {
+	const editor = setup((host) => { host.tracks.main.elements = []; });
+	await pickCandidate({ editor, goal: goal([bridge], { start: 4, duration: 3, track: "Main Track" }), candidate: bridge, load });
+	const [{ track, element }] = slot();
+	expect(track).not.toBe("t-main");
+	expect(element.startTime).toBe(t(4));
+	expect(tracks().main.elements).toEqual([]);
+});
+
 test("a locked pick, or a range past the file's end, places nothing", async () => {
 	const editor = setup();
 	await pickCandidate({ editor, goal: goal([bridge, wide]), candidate: bridge, load });
