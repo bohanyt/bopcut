@@ -8,6 +8,7 @@ import { reserveEditorActivity, reserveReview } from "./review-activity";
 import { readSilencePlan, readTranscriptView } from "./transcript-view-server";
 import { DEFAULT_SILENCE_OPTIONS } from "./silence-plan";
 import { readCleanTakesPlan } from "./clean-takes-server";
+import { readMusicBeats } from "./music-beats-server";
 import { applyTimelineOps, readChanges, readTimeline } from "./mcp-ops";
 import { importRequestResponse } from "./bundle-import-server";
 
@@ -96,6 +97,15 @@ export async function handleCli(req: Request, action: string, workspace: string)
 				}, req.signal, { audioCheck: url.searchParams.get("audio") !== "0" }));
 			} catch (error) {
 				return json({ error: error instanceof Error ? error.message : "Could not plan the silence cuts." }, 400);
+			}
+		}
+		if (action === "beats" && req.method === "GET") {
+			const names = (url.searchParams.get("media") ?? "").split(",").map((name) => name.trim()).filter(Boolean);
+			if (!requested || names.length > 6) return json({ error: "Use beats --project-id ID [--media NAME,...] (at most 6 files)." }, 400);
+			try {
+				return json(await readMusicBeats(requested, names, req.signal));
+			} catch (error) {
+				return json({ error: error instanceof Error ? error.message : "Could not read the music's beats." }, 400);
 			}
 		}
 		// The timeline's small ops, as MCP read_timeline, apply_ops and read_changes (see mcp-ops.ts).
