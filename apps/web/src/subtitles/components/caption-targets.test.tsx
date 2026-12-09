@@ -136,6 +136,51 @@ test("Generate transcript writes misheard words as the project's glossary says",
 	}
 });
 
+test("with a speech-to-text service, Generate sends the timeline's sound to it and keeps each word's time", async () => {
+	const [media, audio, transcription, { Captions }] = await Promise.all([
+		import("@/media/mediabunny"), import("@/media/audio"),
+		import("@/services/transcription/service"), import("@/subtitles/components/assets-view"),
+	]);
+	const sent: { url: string; type: string | null; size: number }[] = [];
+	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input: string | URL | Request, init?: RequestInit) => {
+		const url = String(input);
+		if (url === "/api/agent/words") return Response.json({ available: true });
+		if (url.startsWith("/api/agent/words/timeline?")) {
+			sent.push({ url, type: new Headers(init?.headers).get("content-type"), size: (init?.body as Blob).size });
+			return Response.json({ words: [
+				{ text: "Halo", start: 0.2, end: 0.5 }, { text: "semua.", start: 0.5, end: 0.9 },
+				{ text: "Lanjut", start: 2, end: 2.4 },
+			], model: "whisper-large-v3" });
+		}
+		throw new Error("offline");
+	}) as typeof fetch);
+	const extract = spyOn(media, "extractTimelineAudio").mockResolvedValue(new Blob());
+	const decode = spyOn(audio, "decodeAudioToFloat32").mockResolvedValue({ samples: new Float32Array(16000), sampleRate: 16000 });
+	const transcribe = spyOn(transcription.transcriptionService, "transcribe");
+	try {
+		await act(async () => root.render(<Captions />));
+		await act(async () => { for (let i = 0; i < 20 && !document.body.textContent?.includes("Recognizer"); i++) await new Promise((resolve) => setTimeout(resolve, 5)); });
+		expect(document.querySelector('[aria-label="Recognizer"]')).not.toBeNull();
+		const generate = [...document.querySelectorAll("button")].find((button) => button.textContent === "Generate transcript")!;
+		await act(async () => {
+			generate.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as unknown as Event);
+			for (let i = 0; i < 40 && tracks().overlay.filter((track) => track.type === "text").length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+		});
+		// The model in this browser is not used, and the language is the one chosen in Accounts.
+		expect(transcribe).not.toHaveBeenCalled();
+		expect(sent).toEqual([{ url: "/api/agent/words/timeline?projectId=p", type: "audio/wav", size: 44 + 16000 * 2 }]);
+		const placed = tracks().overlay.find((track) => track.id !== "captions")!.elements as import("@/timeline").TextElement[];
+		expect(placed.map((element) => element.params.content)).toEqual(["Halo semua.", "Lanjut"]);
+		expect(placed[0].caption?.words).toMatchObject([{ text: "Halo", start: 0, end: 0.3 }, { text: "semua.", start: 0.3, end: 0.7 }]);
+		expect(placed[0].caption?.approximate).toBe(false);
+	} finally {
+		fetchSpy.mockRestore();
+		extract.mockRestore();
+		decode.mockRestore();
+		transcribe.mockRestore();
+	}
+});
+
 test("the glossary is read when opened, and saved with what it holds", async () => {
 	const { GlossaryField } = await import("@/subtitles/components/glossary-field");
 	const posted: string[] = [];

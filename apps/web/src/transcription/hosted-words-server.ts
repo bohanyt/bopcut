@@ -21,6 +21,7 @@ import { fixWords, glossaryPrompt, parseGlossary } from "./glossary";
 import { readGlossary } from "./glossary-server";
 import { withJobSlot } from "@/services/jobs/job-gate";
 import { speechSettings } from "@/accounts/store";
+import { WORDS_LANGUAGE } from "@/accounts/types";
 
 export type HostedWordsConfig = { key: string; model: string; language?: string; endpoint: string };
 
@@ -201,32 +202,36 @@ const ID = /^[\w-]{1,128}$/;
 /** One transcription at a time: takes come one after another, and the service limits bursts. */
 let running: Promise<unknown> = Promise.resolve();
 
-/**
- * GET: `{available}`, whether a service is set up. POST `{projectId, mediaId, name?}`: `{words, model}`
- * for that stored media, with the project's glossary terms and the script lines the take's name covers as
- * the prompt. The glossary's fixes are applied to the words (`fixed`: how many changed). A recording
- * longer than ONE_REQUEST_SECONDS is sent in parts (`parts` in the answer). Words made up on silence are
- * left out (`dropped`).
- */
-export async function handleWords(req: Request, { workspace, env = process.env, encode = ffmpegSpeechEncoder(env), fetchImpl = fetch }: {
+type WordsOptions = {
 	workspace: string;
 	env?: Record<string, string | undefined>;
 	encode?: SpeechEncoder;
 	fetchImpl?: typeof fetch;
+};
+
+const NOT_SET_UP = "Speech-to-text is not set up: paste a key in the Accounts tab of the home page, or set GROQ_API_KEY.";
+
+/**
+ * The words of one audio track of a file, in the queue (one transcription at a time), as the answer:
+ * `{words, model, parts?, fixed?, dropped?}`. The prompt is the project's glossary terms, then the script
+ * lines the take's `name` covers (or the start of the script). Words made up on silence are left out,
+ * edges are moved to the pauses, and the glossary's fixes are applied.
+ */
+async function answerWords({ file, track, duration, projectId, name, workspace, config, encode, fetchImpl, signal: asked }: {
+	file: string;
+	track?: number;
+	/** Seconds, when known: a recording longer than ONE_REQUEST_SECONDS is sent in parts. */
+	duration?: number;
+	projectId: string;
+	name: string;
+	workspace: string;
+	config: HostedWordsConfig;
+	encode: SpeechEncoder;
+	fetchImpl: typeof fetch;
+	signal: AbortSignal;
 }): Promise<Response> {
-	const config = hostedWordsConfig(env);
-	if (req.method === "GET") return Response.json({ available: config !== null }, { headers: { "Cache-Control": "no-store" } });
-	if (!config) return Response.json({ error: "Speech-to-text is not set up: paste a key in the Accounts tab of the home page, or set GROQ_API_KEY." }, { status: 409 });
-	const body = await req.json().catch(() => null) as { projectId?: unknown; mediaId?: unknown; name?: unknown } | null;
-	const projectId = typeof body?.projectId === "string" && ID.test(body.projectId) ? body.projectId : null;
-	const mediaId = typeof body?.mediaId === "string" && ID.test(body.mediaId) ? body.mediaId : null;
-	if (!projectId || !mediaId) return Response.json({ error: "projectId and mediaId are needed" }, { status: 400 });
-	const name = typeof body?.name === "string" ? body.name.slice(0, 200) : "";
-	const stored = await storedMediaFile(projectId, mediaId);
-	if (!stored) return Response.json({ error: "The media is not stored" }, { status: 404 });
-	const duration = stored.duration;
 	const parts = duration !== undefined && duration > ONE_REQUEST_SECONDS ? Math.ceil((duration - PART_MARGIN) / PART_SECONDS) : 1;
-	const signal = AbortSignal.any([req.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS * parts)]);
+	const signal = AbortSignal.any([asked, AbortSignal.timeout(REQUEST_TIMEOUT_MS * parts)]);
 	const turn = running.catch(() => {}).then(async () => {
 		const glossary = parseGlossary(await readGlossary(workspace, projectId));
 		// The terms first, so a long script never pushes them out; the script fills the rest.
@@ -235,10 +240,10 @@ export async function handleWords(req: Request, { workspace, env = process.env, 
 		const prompt = [terms, lines].filter(Boolean).join(" ") || undefined;
 		let heard: { words: SourceWord[]; silences: Silence[] };
 		if (parts > 1) {
-			heard = await transcribeInParts({ file: stored.file, track: stored.audioTrack, duration: duration!, encode, signal,
+			heard = await transcribeInParts({ file, track, duration: duration!, encode, signal,
 				transcribe: (audio) => requestHostedWords({ config, audio, prompt, fetchImpl, signal }) });
 		} else {
-			const { audio, silences } = await encode(stored.file, signal, stored.audioTrack);
+			const { audio, silences } = await encode(file, signal, track);
 			heard = { words: await requestHostedWords({ config, audio, prompt, fetchImpl, signal }), silences };
 		}
 		const { words, dropped } = dropMadeUpWords(heard.words, heard.silences);
@@ -250,5 +255,94 @@ export async function handleWords(req: Request, { workspace, env = process.env, 
 		return Response.json({ words, model: config.model, ...(parts > 1 && { parts }), ...(fixed > 0 && { fixed }), ...(dropped > 0 && { dropped }) }, { headers: { "Cache-Control": "no-store" } });
 	} catch (error) {
 		return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: signal.aborted ? 504 : 502 });
+	}
+}
+
+/**
+ * GET: `{available}`, whether a service is set up. POST `{projectId, mediaId, name?}`: the words of that
+ * stored media (see answerWords), with the script lines the take's name covers in the prompt.
+ */
+export async function handleWords(req: Request, { workspace, env = process.env, encode = ffmpegSpeechEncoder(env), fetchImpl = fetch }: WordsOptions): Promise<Response> {
+	const config = hostedWordsConfig(env);
+	if (req.method === "GET") return Response.json({ available: config !== null }, { headers: { "Cache-Control": "no-store" } });
+	if (!config) return Response.json({ error: NOT_SET_UP }, { status: 409 });
+	const body = await req.json().catch(() => null) as { projectId?: unknown; mediaId?: unknown; name?: unknown } | null;
+	const projectId = typeof body?.projectId === "string" && ID.test(body.projectId) ? body.projectId : null;
+	const mediaId = typeof body?.mediaId === "string" && ID.test(body.mediaId) ? body.mediaId : null;
+	if (!projectId || !mediaId) return Response.json({ error: "projectId and mediaId are needed" }, { status: 400 });
+	const name = typeof body?.name === "string" ? body.name.slice(0, 200) : "";
+	const stored = await storedMediaFile(projectId, mediaId);
+	if (!stored) return Response.json({ error: "The media is not stored" }, { status: 404 });
+	return answerWords({ file: stored.file, track: stored.audioTrack, duration: stored.duration, projectId, name, workspace, config, encode, fetchImpl, signal: req.signal });
+}
+
+/** The most sound the editor may send for captions: 16 kHz mono 16-bit WAV is about 115 MB an hour. */
+export const MAX_TIMELINE_AUDIO_BYTES = 512 * 1024 * 1024;
+
+/** Writes the request's body to `file`; false (and the file removed) when it holds more than `max` bytes. */
+async function saveBody(req: Request, file: string, max: number): Promise<boolean> {
+	if (Number(req.headers.get("content-length") ?? 0) > max) return false;
+	const handle = await fs.open(file, "w");
+	let size = 0;
+	try {
+		if (req.body) {
+			for await (const chunk of req.body as unknown as AsyncIterable<Uint8Array>) {
+				size += chunk.byteLength;
+				if (size > max) return false;
+				await handle.write(chunk);
+			}
+		}
+		return true;
+	} finally {
+		await handle.close();
+		if (size > max) await fs.rm(file, { force: true });
+	}
+}
+
+/** Seconds of sound in a WAV file (its data chunk over the byte rate), or null when it is not one. */
+export async function wavDuration(file: string): Promise<number | null> {
+	const handle = await fs.open(file, "r");
+	try {
+		const { size } = await handle.stat();
+		const head = Buffer.alloc(Math.min(size, 4096));
+		await handle.read(head, 0, head.length, 0);
+		if (head.length < 12 || head.toString("latin1", 0, 4) !== "RIFF" || head.toString("latin1", 8, 12) !== "WAVE") return null;
+		let byteRate = 0;
+		for (let at = 12; at + 8 <= head.length;) {
+			const id = head.toString("latin1", at, at + 4);
+			const length = head.readUInt32LE(at + 4);
+			if (id === "fmt " && at + 20 <= head.length) byteRate = head.readUInt32LE(at + 16);
+			if (id === "data") return byteRate > 0 ? Math.min(length, size - at - 8) / byteRate : null;
+			at += 8 + length + (length % 2);
+		}
+		return null;
+	} finally {
+		await handle.close();
+	}
+}
+
+/**
+ * POST `?projectId=&language=` with the sound of the editor's timeline as a WAV file: its words in
+ * timeline seconds (see answerWords), for captions made with the service. `language` (2 or 3 letters)
+ * replaces the one chosen in Accounts for this request. The file is removed when the answer is sent.
+ */
+export async function handleTimelineWords(req: Request, { workspace, env = process.env, encode = ffmpegSpeechEncoder(env), fetchImpl = fetch }: WordsOptions): Promise<Response> {
+	const config = hostedWordsConfig(env);
+	if (!config) return Response.json({ error: NOT_SET_UP }, { status: 409 });
+	const url = new URL(req.url);
+	const projectId = url.searchParams.get("projectId") ?? "";
+	if (!ID.test(projectId)) return Response.json({ error: "projectId is needed" }, { status: 400 });
+	const language = url.searchParams.get("language");
+	if (language !== null && !WORDS_LANGUAGE.test(language)) return Response.json({ error: "language must be 2 or 3 lowercase letters, such as id" }, { status: 400 });
+	const file = path.join(os.tmpdir(), `bopcut-timeline-${randomUUID()}.wav`);
+	try {
+		if (!await saveBody(req, file, MAX_TIMELINE_AUDIO_BYTES)) {
+			return Response.json({ error: `The sound is too long to send: at most ${MAX_TIMELINE_AUDIO_BYTES / 1024 / 1024} MB.` }, { status: 413 });
+		}
+		const duration = await wavDuration(file);
+		if (duration === null) return Response.json({ error: "Send the timeline's sound as a WAV file." }, { status: 400 });
+		return await answerWords({ file, duration, projectId, name: "", workspace, config: language ? { ...config, language } : config, encode, fetchImpl, signal: req.signal });
+	} finally {
+		await fs.rm(file, { force: true }).catch(() => {});
 	}
 }
