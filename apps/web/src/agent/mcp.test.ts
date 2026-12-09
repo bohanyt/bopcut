@@ -112,6 +112,9 @@ test("tool problems come back as tool errors with the CLI's messages", async () 
 	expect(await call("get_status", { projectId: "missing" })).toMatchObject({ isError: true });
 	expect(await call("plan_silence_cuts", { projectId: "demo", pad: -1 })).toMatchObject({ isError: true });
 	expect(await call("plan_silence_cuts", { projectId: "demo", ignoreMedia: ["a,b"] })).toMatchObject({ isError: true });
+	// The demo's only audio has stored words: a voice take, not music.
+	expect(await call("analyze_music", { projectId: "demo" })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("No music plays on the timeline") }] });
+	expect(await call("analyze_music", { projectId: "demo", media: ["a,b"] })).toMatchObject({ isError: true });
 	expect((await rpc("tools/call", { name: "delete_everything" })).error).toMatchObject({ code: -32602 });
 	expect((await rpc("resources/list")).error).toMatchObject({ code: -32601 });
 });

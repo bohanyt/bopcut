@@ -120,6 +120,18 @@ export const MCP_TOOLS = [
 		annotations: readOnly,
 	},
 	{
+		name: "analyze_music", title: "Beats and sections of music",
+		description: "Beats, bars (every fourth beat, assuming 4/4) and coarse energy sections (intro, build, drop, break, outro, or low/mid/high) of the music on the saved root timeline, or of the named media files. Times are seconds in the file, and under clips, seconds on the timeline for each clip that plays the file, so cuts, transitions and motion hits can go on a beat. bpm is null and beats are empty when there is no steady pulse; a beatStrength under about 0.3 means rough beats.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["projectId"],
+			properties: {
+				projectId,
+				media: { type: "array", items: { type: "string" }, maxItems: 6, description: "Media names or IDs. Without it: every audio file without stored words that a timeline clip plays." },
+			},
+		},
+		annotations: readOnly,
+	},
+	{
 		name: "plan_silence_cuts", title: "Plan dead-air cuts",
 		description: "Frame-exact cut ops for pauses and filler sounds, from the stored words. Each source's sound is read for its pauses: they refine the words' edges, and voice no word covers stays out of the cuts (listed under onVoice). Clips with sound but no words block cuts unless their media is ignored. The ops run from the last cut to the first and go into one draft as they are.",
 		inputSchema: {
@@ -431,6 +443,16 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 				query.media = args.media;
 			}
 			return cli("transcript-view", query, workspace, signal);
+		}
+		case "analyze_music": {
+			const query: Record<string, string> = { projectId: requireProject(args) };
+			if (args.media !== undefined) {
+				if (!Array.isArray(args.media) || args.media.some((entry) => typeof entry !== "string" || !entry.trim() || entry.includes(","))) {
+					throw new Error("Pass media as a list of media names or IDs without commas.");
+				}
+				query.media = args.media.join(",");
+			}
+			return cli("beats", query, workspace, signal);
 		}
 		case "plan_silence_cuts": {
 			const query: Record<string, string> = { projectId: requireProject(args) };

@@ -14,7 +14,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "voice", "silence-plan", "clean-takes", "read-timeline", "apply-ops", "read-changes", "assemble", "import"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "voice", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "assemble", "import"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
@@ -60,6 +60,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 				"keep-lead": { type: "boolean" }, tail: { type: "boolean" }, "ignore-media": { type: "string" }, "no-audio-check": { type: "boolean" },
 				// The answer is always JSON; the flag is accepted like on the commands that also print text.
 				json: { type: "boolean" } }),
+			...(command === "beats" && { media: { type: "string" }, json: { type: "boolean" } }),
 			...(command === "read-timeline" && { "scene-id": { type: "string" }, "track-ids": { type: "string" }, "element-ids": { type: "string" }, json: { type: "boolean" } }),
 			...(command === "apply-ops" && { file: { type: "string" }, force: { type: "boolean" }, json: { type: "boolean" } }),
 			...(command === "read-changes" && { after: { type: "string" }, json: { type: "boolean" } }),
@@ -71,7 +72,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "frames" && { times: { type: "string" }, width: { type: "string" }, element: { type: "string", multiple: true }, elements: { type: "string" }, note: { type: "string" }, "scene-id": { type: "string" } }),
 		},
 	});
-	const seconds = Number(values.timeout ?? (command === "import" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" ? 120 : command === "draft-check" && values.pictures === true ? 55 : 30));
+	const seconds = Number(values.timeout ?? (command === "import" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && values.pictures === true ? 55 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
 	if (command === "import" && seconds < 1) throw new Error("Set --timeout to at least 1 second for an import.");
@@ -184,6 +185,9 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(typeof values["caption-preset"] === "string" && { captionPreset: values["caption-preset"] }), ...(typeof values.name === "string" && { name: values.name }),
 			...(values.submit === true && projectId && { submit: { origin: url.origin, projectId } }),
 		} };
+	}
+	if (command === "beats" && (!projectId || (media !== undefined && !media.split(",").some((name) => name.trim())))) {
+		throw new Error("Use beats --project-id ID [--media NAME,...]: beats, bars and energy sections of the music on the timeline, or of the named files.");
 	}
 	if (command === "silence-plan" && !projectId) {
 		throw new Error("Use silence-plan --project-id ID [--min-gap SECONDS] [--pad SECONDS] [--keep-fillers] [--keep-lead] [--tail] [--ignore-media NAME,...] [--no-audio-check].");

@@ -87,6 +87,10 @@ test("silence-plan needs a project and passes its options to the server", () => 
 	expect(parseArgs(["silence-plan", "--project-id", "p", "--json"])).toMatchObject({ silence: {} });
 	expect(parseArgs(["silence-plan", "--project-id", "p", "--no-audio-check"])).toMatchObject({ silence: { audio: "0" } });
 	expect(() => parseArgs(["silence-plan"])).toThrow("Use silence-plan --project-id ID");
+	expect(parseArgs(["beats", "--project-id", "p", "--media", "Song,Bed"])).toMatchObject({ command: "beats", projectId: "p", media: "Song,Bed", timeoutMs: 120_000 });
+	expect(parseArgs(["beats", "--project-id", "p", "--json"])).toMatchObject({ command: "beats", projectId: "p" });
+	expect(() => parseArgs(["beats"])).toThrow("Use beats --project-id ID");
+	expect(() => parseArgs(["beats", "--project-id", "p", "--media", " , "])).toThrow("Use beats --project-id ID");
 });
 
 test("clean-takes needs a project and passes its options to the server", () => {
