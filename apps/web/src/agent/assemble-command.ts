@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { ALL_FORMATS, FilePathSource, Input } from "mediabunny";
 import { atomicWrite } from "@/services/storage/server/files";
-import { type AssemblePlan, assembleDraft, type LineVoice, parseScript, type VoiceWord, wavDuration } from "./assemble";
+import { type AssemblePlan, assembleDraft, checkMusicBed, checkPlanEntry, type LineVoice, type MusicBed, parseScript, type VoiceWord, wavDuration } from "./assemble";
 import { fileInside } from "./inside";
 
 const VOICE_EXTENSIONS = [".wav", ".m4a", ".mp3", ".ogg", ".flac"];
@@ -53,13 +54,52 @@ async function fileDuration(file: string, words?: VoiceWord[]): Promise<number |
 	return words?.length ? Math.max(...words.map(({ end }) => end)) + 0.2 : null;
 }
 
+/** How long a sound file plays, from its container (WAV, MP3, M4A, Ogg, FLAC...). */
+async function soundLength(file: string, label: string): Promise<number> {
+	const input = new Input({ source: new FilePathSource(file), formats: ALL_FORMATS });
+	try {
+		const seconds = await input.computeDuration();
+		if (seconds > 0) return seconds;
+	} catch {
+		// Not a file mediabunny can read: said below.
+	} finally {
+		input.dispose();
+	}
+	throw new Error(`Could not read how long ${label} is; give it a duration or convert it to WAV, MP3 or M4A.`);
+}
+
 /** Reads the script, plan and voice takes under `filesRoot`, writes the draft file and, if asked, submits it. */
 export async function assembleCommand(input: AssembleInput, filesRoot: string, workspace: string, signal?: AbortSignal) {
 	const root = await fs.realpath(filesRoot);
 	const lines = parseScript(await fs.readFile(await readInside(root, input.script, "The script"), "utf8"));
 	if (!lines.length) throw new Error("The script has no lines like \"A01. Text of the line\".");
-	const plan: AssemblePlan = input.plan ? JSON.parse(await fs.readFile(await readInside(root, input.plan, "The plan"), "utf8")) : {};
-	if (!plan || typeof plan !== "object" || Array.isArray(plan)) throw new Error("The plan must be a JSON object keyed by line code.");
+	const parsed = input.plan ? JSON.parse(await fs.readFile(await readInside(root, input.plan, "The plan"), "utf8")) : {};
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("The plan must be a JSON object keyed by line code.");
+	// `music` is the one key that is not a line: the bed under the whole draft.
+	const { music: musicEntry, ...entries } = parsed as Record<string, unknown>;
+	const plan: AssemblePlan = {};
+	for (const [code, entry] of Object.entries(entries)) {
+		checkPlanEntry(code, entry);
+		plan[code] = entry;
+	}
+
+	// Sound files are named by their path under AGENT_FILES_ROOT, and their length is read once.
+	const lengths = new Map<string, number>();
+	const sound = async (name: string, label: string, needLength: boolean) => {
+		const file = await readInside(root, name, label);
+		const at = relative(root, file);
+		if (needLength && !lengths.has(at)) lengths.set(at, await soundLength(file, label));
+		return at;
+	};
+	let music: MusicBed | undefined;
+	if (musicEntry !== undefined) {
+		checkMusicBed(musicEntry);
+		music = { ...musicEntry, path: await sound(musicEntry.path, `The music ${musicEntry.path}`, true) };
+	}
+	for (const [code, entry] of Object.entries(plan)) {
+		if (!entry.sfx) continue;
+		entry.sfx = await Promise.all(entry.sfx.map(async (effect, i) => ({ ...effect, path: await sound(effect.path, `Sound ${i + 1} of ${code} (${effect.path})`, effect.duration === undefined) })));
+	}
 
 	const voices = new Map<string, LineVoice>();
 	const folder = input.voices ?? "voice";
@@ -88,7 +128,7 @@ export async function assembleCommand(input: AssembleInput, filesRoot: string, w
 		voices.set(code, { path: relative(root, file), duration: end - start, start, words });
 	}
 
-	const result = assembleDraft({ lines, voices, plan, options: { gap: input.gap, start: input.start, captionPreset: input.captionPreset } });
+	const result = assembleDraft({ lines, voices, plan, lengths, options: { gap: input.gap, start: input.start, captionPreset: input.captionPreset, music } });
 	const title = (input.name ?? path.basename(input.script).replace(/\.[^.]+$/, "")).trim().slice(0, 80) || "draft";
 	const name = title.replace(/[^\w.-]+/g, "-");
 	const label = `Assemble ${title}`;
@@ -101,6 +141,7 @@ export async function assembleCommand(input: AssembleInput, filesRoot: string, w
 		file: relative(workspace, out), lines: lines.length, voiced: voices.size,
 		placeholders: result.placed.filter(({ visual }) => visual === "placeholder").map(({ code }) => code), targets: result.targets,
 		missing: result.missing, duration: result.duration, ops: result.ops.length,
+		...(result.sfx && { sfx: result.sfx }), ...(result.blocks && { blocks: result.blocks }), ...(result.music && { music: result.music }),
 	};
 	if (!input.submit) return summary;
 	const response = await fetch(new URL("/api/mcp", input.submit.origin), {
