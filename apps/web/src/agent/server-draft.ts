@@ -1,10 +1,10 @@
 // Drafts for a project no editor tab has open, applied by the server instead of a hidden editor (with live
 // sync on). Only drafts a timeline takes without a browser: moves, deletes, cuts, settings, clips of media
-// already in the project, text, transitions, animations and notes. The draft engine runs on the stored
-// timeline, with the stale checks of the snapshot the draft is based on; its change goes in as the agent's
-// ops, so the person's edits stay theirs; and a new snapshot is written, so the agent's next draft can be
-// based on it. Imports of new files, icons, caption presets, words, freeze frames, evidence, split layouts
-// and compound clips still open the hidden editor. With a tab open the tab applies drafts (one Undo step).
+// already in the project, text, transitions, animations, notes, Mixes, split layouts and compound clips. The
+// draft engine runs on the stored timeline, with the stale checks of the snapshot the draft is based on; its
+// change goes in as the agent's ops, so the person's edits stay theirs; and a new snapshot is written, so the
+// agent's next draft can be based on it. Imports of new files, icons, caption presets, words, freeze frames,
+// evidence and face follows still open the hidden editor. With a tab open the tab applies drafts (one Undo step).
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { parseSourceWords } from "@/media/words";
@@ -14,7 +14,7 @@ import type { TScene } from "@/timeline";
 import { getRootScene } from "./scene-graph";
 import { atomicWrite } from "@/services/storage/server/files";
 import { type BannedMedia, bannedMediaOf } from "./asset-facts-server";
-import { walkAgentElements } from "./compound-content";
+import { compoundContentElements, walkAgentElements } from "./compound-content";
 import { computeAgentDraft, type DraftOp } from "./draft";
 import { consumeAppliedDraft, recordDraftResult } from "./draft-store";
 import type { AgentElement, LoadedMedia } from "./elements";
@@ -28,12 +28,16 @@ import { mixCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
 
 /** The ops the server applies by itself; any other op in a draft sends it to the hidden editor. */
-const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix"]);
+const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix", "split-layout", "compound"]);
 
-/** The elements an add or replace builds (compound contents included). */
+/** The elements an add, replace or compound builds (compound contents included). */
 function elementsOf(op: DraftOp): AgentElement[] {
 	if (op.op === "add") return op.element ? [...walkAgentElements([op.element])] : [];
 	if (op.op === "replace") return op.element && typeof op.element === "object" ? [...walkAgentElements([op.element as AgentElement])] : [];
+	if (op.op === "compound") {
+		const { main, overlay, audio, elements } = op;
+		return [...walkAgentElements(compoundContentElements({ main, overlay, audio, elements }))];
+	}
 	return [];
 }
 
