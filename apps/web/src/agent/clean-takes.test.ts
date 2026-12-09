@@ -8,7 +8,8 @@ import { audio, fixture } from "@/timeline/__tests__/compound-fixtures";
 import { handleCli } from "./cli-api";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { CLEAN_TAKES_LOUDNESS, CLEAN_TAKES_PEAK, cleanTakesNotes, readCleanTakesPlan, renderVerifyAudio, type Scan, type VerifyWords } from "./clean-takes-server";
-import { type CleanLine, DEFAULT_CLEAN_TAKES_OPTIONS, EDGE_FADE, planCleanTakes, SPLICE_FADE, splitUnheard, unwordedSpeech, VERIFY_CONTEXT, VERIFY_GAP, verifyLayout, verifyLine } from "./clean-takes";
+import { breathBefore, type CleanLine, DEFAULT_CLEAN_TAKES_OPTIONS, EDGE_FADE, planCleanTakes, SPLICE_FADE, splitUnheard, type TakeSound, unwordedSpeech, VERIFY_CONTEXT, VERIFY_GAP, verifyLayout, verifyLine } from "./clean-takes";
+import type { FrameLoudness } from "./span-loudness";
 import { mapPhrases, type TranscriptClip } from "./packed-transcript";
 import { scriptLines } from "./script-lines";
 
@@ -19,6 +20,12 @@ function said(...parts: string[]): SourceWord[] {
 		const start = Number(at);
 		return text.split(" ").map((word, index) => ({ text: word, start: start + index * 0.4, end: start + index * 0.4 + 0.3 }));
 	});
+}
+
+/** Every 0.1 s for `seconds`: speech peaks at -6 dBTP, and `peak(time)` where it gives one (time is the frame's middle). */
+function frames(seconds: number, peak: (middle: number) => number | undefined): FrameLoudness {
+	const times = Array.from({ length: Math.round(seconds * 10) }, (_, index) => (index + 1) / 10);
+	return { times, momentary: times.map(() => -20), peaks: times.map((time) => peak(Math.round((time - 0.05) * 100) / 100) ?? -6) };
 }
 
 /** A clip on the timeline that keeps `sourceStart..sourceEnd` of its media, at `start`. */
@@ -222,6 +229,41 @@ describe("sound no word covers", () => {
 	});
 });
 
+describe("breaths", () => {
+	// A word at 2 s; a pause until 1.3 s, then sound up to the word.
+	const quiet = frames(4, (middle) => middle > 1.3 && middle < 1.95 ? -30 : undefined);
+	const word = { start: 2, end: 2.5 };
+	test("the quiet sound right before a word is a breath, kept from just before it", () => {
+		expect(breathBefore({ wordStart: 2, from: 0.65, pauses: [[0.5, 1.3]], words: [word], frames: quiet, speechPeak: -6 })).toEqual({ start: 1.25, end: 1.92 });
+	});
+	test("never sound as loud as speech (a cut-off restart), sound going since before, or sound that ends long before the word", () => {
+		const loud = frames(4, (middle) => middle > 1.3 && middle < 1.95 ? -12 : undefined);
+		expect(breathBefore({ wordStart: 2, from: 0.65, pauses: [[0.5, 1.3]], words: [word], frames: loud, speechPeak: -6 })).toBeNull();
+		// No pause in reach: the sound runs on from before (into the word before, or longer than a breath).
+		expect(breathBefore({ wordStart: 2, from: 0.65, pauses: [], words: [word], frames: quiet, speechPeak: -6 })).toBeNull();
+		expect(breathBefore({ wordStart: 2, from: 1.4, pauses: [[0.5, 1.3]], words: [word], frames: quiet, speechPeak: -6 })).toBeNull();
+		// A pause again from 1.5 s: the sound ends half a second before the word.
+		expect(breathBefore({ wordStart: 2, from: 0.65, pauses: [[0.5, 1.3], [1.5, 1.95]], words: [word], frames: quiet, speechPeak: -6 })).toBeNull();
+	});
+	test("kept: each line starts with its breath; a loud sound before a line stays out", () => {
+		const lines = scriptLines("A01. Halo semua.\nA02. Ini baris kedua.");
+		const take = [clip("c1", "m1", said("halo semua@1", "ini baris kedua@3"), { start: 0, sourceStart: 0, sourceEnd: 5 })];
+		// A breath 0.5..0.92 before A01; before A02 a sound only 4 dB under the speech.
+		const sound = new Map<string, TakeSound>([["m1", { pauses: [[0, 0.5], [1.7, 2.5]],
+			frames: frames(5, (middle) => middle > 0.5 && middle < 0.95 ? -30 : middle > 2.5 && middle < 2.95 ? -10 : undefined) }]]);
+		const kept = planCleanTakes({ lines, clips: take, options: { ...DEFAULT_CLEAN_TAKES_OPTIONS, breath: "keep" }, sound });
+		expect(kept.lines.map((line) => [line.spans[0].sourceStart, line.breath])).toEqual([[0.45, { at: 0.45, seconds: 0.47 }], [2.92, undefined]]);
+		// The caption shows with the first word (0.55 s into the line), not with the breath.
+		const caption = kept.ops.find((op) => (op.element as { agent_id: string }).agent_id === "clean-cap-A01")!.element as { start: number; duration: number; caption: { words: { start: number }[] } };
+		expect([caption.start, caption.caption.words[0].start]).toEqual([0.47, 0.08]);
+		const piece = kept.ops.find((op) => (op.element as { agent_id: string }).agent_id === "clean-A01")!.element as { duration: number };
+		expect(caption.duration).toBe(Math.round((piece.duration - 0.47) * 1000) / 1000);
+		// Cut, the default: the same sound, each line just before its first word.
+		const cut = planCleanTakes({ lines, clips: take, sound });
+		expect(cut.lines.map((line) => [line.spans[0].sourceStart, line.breath])).toEqual([[0.92, undefined], [2.92, undefined]]);
+	});
+});
+
 describe("clean-takes on a saved project", () => {
 	test("reads the script and the takes' words, writes the plan and answers ops and lines to check", async () => {
 		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "clean-takes-"));
@@ -274,6 +316,7 @@ describe("clean-takes on a saved project", () => {
 			expect(firstReading.lineDetails[0]).toMatchObject({ status: "partial", reading: 1, said: "halo semua", missing: ["selamat", "datang"] });
 			expect((await (await call({ projectId: "demo", take: "A09=1" })).json()).error).toContain("no line A09");
 			for (const take of ["A01=x", "A01=0", "A01", "A01=1,A01=2"]) expect((await call({ projectId: "demo", take })).status).toBe(400);
+			expect((await call({ projectId: "demo", breath: "maybe" })).status).toBe(400);
 			expect((await call({ projectId: "demo", gap: "-1" })).status).toBe(400);
 			expect((await call({})).status).toBe(400);
 		} finally {
@@ -439,6 +482,50 @@ describe("clean-takes on a saved project", () => {
 			// A take over a loud background: its pauses were measured over it, and the answer says at what level.
 			level = -28;
 			expect((await read({})).noisyTakes).toEqual([{ media: "Voice 1", pauseLevel: -28 }]);
+		} finally {
+			if (data === undefined) delete process.env.BOPENCUT_DATA;
+			else process.env.BOPENCUT_DATA = data;
+			await fs.rm(workspace, { recursive: true, force: true });
+		}
+	});
+
+	test("keeps each line's breath when asked, and does not list it as sound without words", async () => {
+		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "clean-takes-breath-"));
+		const data = process.env.BOPENCUT_DATA;
+		process.env.BOPENCUT_DATA = workspace;
+		try {
+			const project = path.join(workspace, "projects", "breath");
+			const metadata = path.join(project, "media", "_metadata");
+			await fs.mkdir(metadata, { recursive: true });
+			const [root] = fixture();
+			root.tracks.main.elements = [];
+			root.tracks.overlay = [];
+			const { params: _params, ...take } = audio("voice", 0, 10);
+			await fs.writeFile(path.join(project, "project.json"), JSON.stringify({ version: CURRENT_PROJECT_VERSION,
+				metadata: { id: "breath", name: "Saved fixture" }, scenes: [{ ...root, tracks: { ...root.tracks, audio: [{ ...root.tracks.audio[0], elements: [take] }] } }], currentSceneId: root.id }));
+			await fs.writeFile(path.join(project, "media", "media-voice.wav"), "");
+			await fs.writeFile(path.join(metadata, "media-voice.json"), JSON.stringify({ name: "Voice 1", type: "audio", duration: 10, diskFile: "media-voice.wav",
+				words: said("halo semua selamat datang@1", "ini baris kedua@6") }));
+			await fs.mkdir(path.join(workspace, "scripts"), { recursive: true });
+			await fs.writeFile(path.join(workspace, "scripts", "breath.md"), "A01. Halo semua, selamat datang.\nA02. Ini baris kedua.");
+			// A breath 0.5..0.92 s before A01; before A02 a sound as loud as speech (a cut-off restart).
+			const log = frames(10, (middle) => middle > 0.5 && middle < 0.95 ? -30 : middle > 5.4 && middle < 5.95 ? -8 : undefined);
+			const scans: boolean[] = [];
+			const scan: Scan = async (_file, { loudness }) => {
+				scans.push(loudness);
+				return { pauses: [[0, 0.5], [2.6, 5.4], [7.2, 10]], frames: loudness ? log : null };
+			};
+			const read = (request: Parameters<typeof readCleanTakesPlan>[2]) => readCleanTakesPlan("breath", workspace, request, AbortSignal.timeout(10_000), { scan });
+			const kept = await read({ breath: "keep", loudness: null });
+			// The loudness is measured for the breaths, though the takes keep their levels.
+			expect(scans).toEqual([true]);
+			expect(kept.lineDetails.map((line) => [line.spans[0].sourceStart, line.breath, line.unworded])).toEqual([[0.45, { at: 0.45, seconds: 0.47 }, undefined], [5.92, undefined, undefined]]);
+			expect(kept).toMatchObject({ breaths: 1, check: [] });
+			expect(kept.ops.find((op) => (op.element as { agent_id?: string } | undefined)?.agent_id === "clean-A01")).toMatchObject({ element: { trimStart: 0.45 } });
+			// Cut, the default: the line starts just before its first word, and no breath count.
+			const cut = await read({});
+			expect(cut.lineDetails[0].spans[0].sourceStart).toBe(0.92);
+			expect(cut).not.toHaveProperty("breaths");
 		} finally {
 			if (data === undefined) delete process.env.BOPENCUT_DATA;
 			else process.env.BOPENCUT_DATA = data;

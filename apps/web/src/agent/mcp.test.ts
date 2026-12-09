@@ -127,6 +127,7 @@ test("tool problems come back as tool errors with the CLI's messages", async () 
 	// The demo's only audio has stored words: a voice take, not music.
 	expect(await call("analyze_music", { projectId: "demo" })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("No music plays on the timeline") }] });
 	expect(await call("analyze_music", { projectId: "demo", media: ["a,b"] })).toMatchObject({ isError: true });
+	expect(await call("plan_clean_takes", { projectId: "demo", breath: "maybe" })).toMatchObject({ isError: true, content: [{ text: "Pass breath as keep or cut." }] });
 	expect((await rpc("tools/call", { name: "delete_everything" })).error).toMatchObject({ code: -32602 });
 	expect((await rpc("resources/list")).error).toMatchObject({ code: -32601 });
 });
