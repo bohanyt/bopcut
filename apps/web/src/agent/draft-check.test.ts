@@ -7,7 +7,7 @@ import type { ScalarAnimationKey } from "@/animation/types";
 import type { CompoundElement, TScene, VideoElement, VideoTrack } from "@/timeline";
 import { mediaTimeFromSeconds } from "@/wasm";
 import { parseArgs } from "../../scripts/agent";
-import { formatDraftReport, inspectDraft } from "./draft-check";
+import { formatDraftReport, inspectDraft, transformGlides } from "./draft-check";
 
 const ticks = (seconds: number) => mediaTimeFromSeconds({ seconds });
 const canvas = { width: 1920, height: 1080 };
@@ -198,4 +198,14 @@ test("draft-check reads the saved project directly and leaves its files alone", 
 		await rmdir(projects);
 		await rmdir(root);
 	}
+});
+
+test("a clip's glides are its moving spans of position and scale, merged, with what moves", () => {
+	const clip = shot("glide", "a", 0, 4, { animations: {
+		"transform.positionX": { keys: [key("p0", 0, 0), key("p1", 1, 0), key("p2", 2, 300)] },
+		"transform.scaleX": { keys: [key("s0", 1.5, 1), key("s1", 2.5, 1.4)] },
+		"transform.rotate": { keys: [key("r0", 3, 0), key("r1", 4, 90)] },
+	} });
+	expect(transformGlides(clip)).toEqual([{ from: ticks(1), to: ticks(2.5), properties: ["transform.positionX", "transform.scaleX"] }]);
+	expect(transformGlides(shot("still", "a", 0, 1))).toEqual([]);
 });

@@ -128,6 +128,36 @@ const properties = [
 	["opacity", "opacity", "opacity/frame"],
 ] as const;
 
+/**
+ * Where a clip's pan or zoom moves: the spans between keyframes of its position or scale whose values
+ * differ, merged, in ticks of the clip's own time, with the properties that move in each.
+ */
+export function transformGlides(element: TimelineElement): { from: number; to: number; properties: string[] }[] {
+	const spans: { from: number; to: number; properties: string[] }[] = [];
+	for (const [property] of properties.slice(0, 4)) {
+		for (const [, channel] of getChannelEntriesFromData({ data: element.animations?.[property] })) {
+			const keys = channel.keys.filter((key): key is ScalarAnimationKey =>
+				typeof key.value === "number" && Number.isFinite(key.value) && Number.isSafeInteger(key.time))
+				.sort((a, b) => a.time - b.time);
+			for (let i = 1; i < keys.length; i++) {
+				if (keys[i].time > keys[i - 1].time && Math.abs(keys[i].value - keys[i - 1].value) > 1e-6) {
+					spans.push({ from: keys[i - 1].time, to: keys[i].time, properties: [property] });
+				}
+			}
+		}
+	}
+	spans.sort((a, b) => a.from - b.from);
+	const merged: typeof spans = [];
+	for (const span of spans) {
+		const last = merged.at(-1);
+		if (last && span.from <= last.to) {
+			last.to = Math.max(last.to, span.to);
+			if (!last.properties.includes(span.properties[0])) last.properties.push(span.properties[0]);
+		} else merged.push({ ...span, properties: [...span.properties] });
+	}
+	return merged;
+}
+
 function motionFindings(item: Item, start: number, end: number, ticksPerFrame: number, canvas: Canvas,
 	media: Canvas | undefined, thresholds: DraftThresholds, budget: { frames: number; truncated: boolean }): Motion[] {
 	const { element, origin, clip, slideDuration } = item;

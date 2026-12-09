@@ -120,6 +120,7 @@ With `--pictures`, FFmpeg samples the active source frame at three times per sho
 - `clipped-text`: lines run off a canvas edge (`edges`). Lines that the recording itself cuts off do not count.
 - `under-cover`: lines are at least half hidden by a video, image, text, sticker or graphic above them (`coveredBy`).
 - `blank-screen`: a video shot shows one plain colour, at most with a spinner and no text, in all three samples. It is reported when the shot lasts at least `--blank-seconds` (1) and nothing covers half the canvas.
+- `move-across-cut`: a video clip's pan or zoom (its position or scale keyframes) glides across a hard cut in its source, so the move carries on into a different screen. `from`–`to` is the glide, `at` is the cut on the timeline, `sourceCut` its source second, and `properties` what moves. The source is read over the glide, up to 480 frames, and a cut is a jump of `--cut-distance` (0.1) that is also four times the typical frame change. Split the clip at the cut, or end the move before it. Only a clip's own keyframes are checked, not a compound's.
 
 Turned or mirrored clips and camera pictures are not read. Text in photos or game footage can be missed.
 

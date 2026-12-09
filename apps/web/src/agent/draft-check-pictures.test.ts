@@ -246,3 +246,33 @@ test.skipIf(!ffmpeg)("a screen recording placed on a vertical canvas: small, cov
 		await fs.rm(root, { recursive: true, force: true });
 	}
 }, 60_000);
+
+test.skipIf(!ffmpeg)("a pan that glides across a switch to another screen is found; one that ends before it is not", async () => {
+	const root = await fs.mkdtemp(path.join(tmpdir(), "draft-glides-"));
+	const directory = path.join(root, "projects", "demo"), media = path.join(directory, "media");
+	await fs.mkdir(media, { recursive: true });
+	try {
+		// One second of a white screen, then one of colour bars: a switch to another screen at 1 s.
+		const made = Bun.spawnSync([ffmpeg!, "-hide_banner", "-loglevel", "error", "-y",
+			"-f", "lavfi", "-i", "color=c=white:s=192x108:r=30:d=1", "-f", "lavfi", "-i", "smptebars=s=192x108:r=30:d=1",
+			"-filter_complex", "[0][1]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "ffv1", path.join(media, "demo.mkv")]);
+		expect(made.exitCode).toBe(0);
+		const times = (seconds: number) => mediaTimeFromSeconds({ seconds });
+		const key = (id: string, time: number, value: number) => ({ id, time: times(time), value, segmentToNext: "linear" as const, tangentMode: "auto" as const });
+		const pan = (id: string, start: number, keys: [number, number][]): VideoElement => ({ id, type: "video", name: id, mediaId: "demo",
+			params: {}, startTime: times(start), duration: times(2), trimStart: times(0), trimEnd: times(0),
+			animations: { "transform.positionX": { keys: keys.map(([time, value], i) => key(`${id}${i}`, time, value)) } } } as VideoElement);
+		const scene: TScene = { id: "scene", name: "scene", isMain: true, bookmarks: [], createdAt: new Date(0), updatedAt: new Date(0),
+			tracks: { main: { id: "main", type: "video", name: "main", hidden: false, muted: true,
+				elements: [pan("across", 0, [[0.2, 0], [1.8, 300]]), pan("before", 2, [[0.1, 0], [0.8, 300], [1.9, 300]])] }, overlay: [], audio: [] } };
+		const report = await inspectDraftPictures({ root: scene, scenes: [scene], directory, from: 0, to: 4,
+			media: [{ id: "demo", diskFile: "demo.mkv", fileType: "video/x-matroska" }],
+			options: pictureDefaults, signal: new AbortController().signal, budgetMs: 20_000 });
+		const glides = report.findings.filter((finding) => finding.kind === "move-across-cut");
+		expect(glides).toEqual([expect.objectContaining({ from: 0.2, to: 1.8, at: 1, sourceCut: 1, properties: ["transform.positionX"],
+			clips: [expect.objectContaining({ address: expect.objectContaining({ id: "across" }) })] })]);
+		for (const finding of report.findings) if (finding.picture) await fs.rm(path.dirname(finding.picture), { recursive: true, force: true });
+	} finally {
+		await fs.rm(root, { recursive: true, force: true });
+	}
+}, 60_000);
