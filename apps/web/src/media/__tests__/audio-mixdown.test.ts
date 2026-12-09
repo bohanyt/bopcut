@@ -462,6 +462,30 @@ test.each([44_100, 48_000])("pitch retiming ignores loud samples outside a fract
 	expect(result.getChannelData(1)).toEqual(result.getChannelData(0));
 });
 
+test("a recording's chosen audio track is the one played and mixed, under its own key", async () => {
+	installBuffer();
+	const chosen = Object.create(InputAudioTrack.prototype) as InputAudioTrack;
+	Object.defineProperty(chosen, "sampleRate", { value: sampleRate });
+	const opened: unknown[] = [];
+	const buffers = stubPackets(async function* () { yield packet(0, 2 * sampleRate, 0); });
+	buffers.mockImplementation(function (this: unknown) {
+		opened.push((this as { _audioSampleSink: { _track: unknown } })._audioSampleSink._track);
+		return (async function* () { yield packet(0, 2 * sampleRate, 0); })();
+	});
+	const all = spyOn(Input.prototype, "getAudioTracks").mockResolvedValue([Object.create(InputAudioTrack.prototype), chosen]);
+	cleanup.push(() => all.mockRestore());
+	const recording: MediaAsset = { ...asset, audioTrack: 1, audioTracks: 2 };
+	const tracks = timeline(clip("a", 0, 0, 1));
+	const [playback] = await collectAudioClips({ tracks, mediaAssets: [recording] });
+	expect(playback).toMatchObject({ sourceKey: "source#audio1", audioTrack: 1 });
+	const [block] = await Array.fromAsync(mixTimelineAudio({ tracks, mediaAssets: [recording], duration: t(1), sampleRate }));
+	expect(block.getChannelData(0)[100]).toBeCloseTo(0.5, 5);
+	expect(opened).toEqual([chosen]);
+	const [first] = await collectAudioClips({ tracks, mediaAssets: [asset] });
+	expect(first.sourceKey).toBe("source");
+	expect(first).not.toHaveProperty("audioTrack");
+});
+
 test("a clip's echo carries across mix blocks and ends with the clip", async () => {
 	installBuffer();
 	stubPackets(async function* () { yield packet(0, 8 * sampleRate, 0); });

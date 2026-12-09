@@ -1,5 +1,6 @@
 import type { Input } from "mediabunny";
 import { collectAudibleCandidates, resolvePitchSourceEnd } from "@/media/audio";
+import { audioTrackKey, audioTrackOf } from "@/media/audio-track";
 import { createStereoSampler, resamplePadding } from "@/media/audio-resample";
 import { createBlockMastering } from "@/media/audio-mastering";
 import { createAudioEffectProcessor, designAudioEffect, readAudioEffect } from "@/media/audio-effects";
@@ -46,6 +47,8 @@ interface MixSource {
 	buffer?: AudioBuffer;
 	sourceUrl?: string;
 	requiresAudio: boolean;
+	/** The file's audio track that is heard (see audioTrackOf). */
+	track: number;
 }
 
 interface WindowRequest {
@@ -141,7 +144,7 @@ export async function* mixTimelineAudio({
 		const library = element.type === "audio" && element.sourceType === "library" ? element : null;
 		const asset = mediaAsset?.file && mediaSupportsAudio({ media: mediaAsset }) ? mediaAsset : null;
 		if (!library && !asset) continue;
-		const id = library ? `library:${library.sourceUrl}` : asset?.id;
+		const id = library ? `library:${library.sourceUrl}` : asset && audioTrackKey(asset.id, audioTrackOf(asset));
 		if (!id) continue;
 		let source = sources.get(id);
 		if (!source) {
@@ -150,6 +153,7 @@ export async function* mixTimelineAudio({
 				sourceUrl: library?.sourceUrl,
 				buffer: library?.buffer,
 				requiresAudio: false,
+				track: library ? 0 : audioTrackOf(asset),
 				failure: library ? { id, name: library.name, sourceUrl: library.sourceUrl }
 					: { id, name: asset?.name ?? element.name, unreadable: true },
 			};
@@ -234,7 +238,7 @@ export async function* mixTimelineAudio({
 			const window = source.buffer ? sliceAudioWindow(source.buffer, request.start, request.end)
 				: await decodeAudioWindow({
 					input: await getInput(source), start: request.start, end: request.end,
-					requiresAudio: source.requiresAudio, signal,
+					requiresAudio: source.requiresAudio, signal, track: source.track,
 				});
 			if (window) decoded.add(request, { ...window, source });
 			else unavailable.add(source);

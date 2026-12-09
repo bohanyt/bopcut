@@ -68,6 +68,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 - When the same project is open in two places, only one edits, so the two do not overwrite each other.
 - Lower the preview quality (Full / ½ / ¼) to keep it light. Exports always use full resolution.
 - Dropped GIFs become video automatically.
+- **Recordings with several audio tracks** (OBS can keep the microphone, the game, and a call apart): right-click the file in Assets and pick **Audio track**. Its clips play, export, and draw waveforms from that track.
 - Available in English and Indonesian (the **EN / ID** button in the header).
 
 How an agent uses all of this is described in [AGENT.md](AGENT.md).

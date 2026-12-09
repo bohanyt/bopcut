@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { audioTrackOf } from "@/media/audio-track";
 import { create } from "zustand";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -60,7 +61,8 @@ async function readTakes(editor: EditorCore, takes: ElementRef[]): Promise<Pause
 		if (!element) return null;
 		const asset = element.sourceType === "upload" ? assets.find(({ id }) => id === element.mediaId) : undefined;
 		const summary = await waveformCache.getSourceSummary(element.sourceType === "upload"
-			? { sourceKey: buildWaveformSourceKey({ kind: "media", id: element.mediaId }), sourceFile: asset?.file, audioUrl: asset?.url }
+			? { sourceKey: buildWaveformSourceKey({ kind: "media", id: element.mediaId, track: audioTrackOf(asset) }), sourceFile: asset?.file,
+				audioUrl: asset?.url, audioTrack: audioTrackOf(asset) }
 			: { sourceKey: buildWaveformSourceKey({ kind: "library", id: element.sourceUrl }), audioBuffer: element.buffer, audioUrl: element.sourceUrl });
 		// The take's words, when it has them: its filler sounds can go with the pauses.
 		return { ...take, summary, ...(asset?.words?.length && { words: asset.words }) };

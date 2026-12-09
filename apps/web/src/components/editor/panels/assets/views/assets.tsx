@@ -19,8 +19,15 @@ import {
 	ContextMenu,
 	ContextMenuContent,
 	ContextMenuItem,
+	ContextMenuRadioGroup,
+	ContextMenuRadioItem,
+	ContextMenuSub,
+	ContextMenuSubContent,
+	ContextMenuSubTrigger,
 	ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { audioTrackOf } from "@/media/audio-track";
+import { chooseAudioTrack, useAudioTrackCount } from "@/media/audio-track-choice";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -371,6 +378,7 @@ function MediaItemMenu({ item, onRemove }: { item: MediaAsset; onRemove: RemoveM
 		<>
 			<GetWordsItem ids={idsToDelete} />
 			{idsToDelete.length === 1 && <ReplaceFileItem item={item} />}
+			{idsToDelete.length === 1 && <AudioTrackItem item={item} />}
 			<ContextMenuItem
 				variant="destructive"
 				onClick={(event: React.MouseEvent<HTMLDivElement>) =>
@@ -416,6 +424,38 @@ function ReplaceFileItem({ item }: { item: MediaAsset }) {
 		<ContextMenuItem data-replace-file onClick={() => pickReplacementMedia({ editor, fromId: item.id, kind: item.type })}>
 			{t("assets.replaceFile")}
 		</ContextMenuItem>
+	);
+}
+
+/**
+ * "Audio track", for a recording with several (OBS can keep the microphone, the game and a call apart):
+ * its clips are heard, drawn and given words from the chosen one. Rendered while the menu is open.
+ */
+function AudioTrackItem({ item }: { item: MediaAsset }) {
+	const { t } = useI18n();
+	const editor = useEditor();
+	const tracks = useAudioTrackCount(item);
+	if (tracks < 2) return null;
+	const track = audioTrackOf(item);
+	return (
+		<ContextMenuSub>
+			<ContextMenuSubTrigger data-audio-track>{t("assets.audioTrack")}</ContextMenuSubTrigger>
+			<ContextMenuSubContent>
+				<ContextMenuRadioGroup
+					value={String(Math.min(track, tracks - 1))}
+					onValueChange={(value) => {
+						const next = Number(value);
+						if (next !== track) void chooseAudioTrack(editor, item, next, tracks);
+					}}
+				>
+					{Array.from({ length: tracks }, (_, index) => (
+						<ContextMenuRadioItem key={index} value={String(index)} data-audio-track-choice={index}>
+							{t("assets.audioTrackN", { n: index + 1 })}
+						</ContextMenuRadioItem>
+					))}
+				</ContextMenuRadioGroup>
+			</ContextMenuSubContent>
+		</ContextMenuSub>
 	);
 }
 

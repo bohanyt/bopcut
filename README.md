@@ -68,6 +68,7 @@ Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak d
 - Kalau proyek yang sama dibuka di dua tempat, hanya satu yang mengedit, supaya tidak saling menimpa.
 - Kualitas preview bisa diturunkan (Penuh / ½ / ¼) supaya ringan. Export selalu resolusi penuh.
 - GIF yang di-drop otomatis menjadi video.
+- **Rekaman dengan beberapa track audio** (OBS bisa memisahkan mikrofon, game, dan call): klik kanan file di Assets, lalu pilih **Track audio**. Klip-klipnya diputar, diexport, dan digambar waveform-nya dari track itu.
 - Tersedia dalam bahasa Indonesia dan Inggris (tombol **EN / ID** di header).
 
 Cara agen memakai semua ini dijelaskan di [AGENT.md](AGENT.md).

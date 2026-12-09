@@ -1,16 +1,17 @@
 import { ALL_FORMATS, AudioSampleSink, BlobSource, Input } from "mediabunny";
 import { PeakAccumulator, type StreamPeaksReply } from "./stream-peaks";
+import { chosenAudioTrack } from "@/media/audio-track";
 
 /**
  * Decodes a file's sound packet by packet and answers its peaks (`StreamPeaksReply`): one packet is in
  * memory at a time, where a whole-file decode holds every sample (about 660 MB for 30 minutes of
  * 48 kHz stereo). "none" when the file has no sound this browser can decode.
  */
-self.onmessage = async ({ data }: MessageEvent<{ file: Blob }>) => {
+self.onmessage = async ({ data }: MessageEvent<{ file: Blob; track?: number }>) => {
 	const input = new Input({ source: new BlobSource(data.file), formats: ALL_FORMATS });
 	const reply = (message: StreamPeaksReply, transfer: Transferable[] = []) => self.postMessage(message, { transfer });
 	try {
-		const track = await input.getPrimaryAudioTrack();
+		const track = await chosenAudioTrack(input, data.track ?? 0);
 		if (!track || !(await track.canDecode())) {
 			reply({ type: "none" });
 			return;

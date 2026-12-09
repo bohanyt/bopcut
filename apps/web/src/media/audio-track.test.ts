@@ -6,7 +6,9 @@ import { ffmpegScan } from "@/agent/clean-takes-server";
 import { ffmpegMusic } from "@/agent/music-beats-server";
 import { ffmpegPauses } from "@/agent/silence-audio-server";
 import { ffmpegSpeechEncoder } from "@/transcription/hosted-words-server";
-import { audioTrackOf, ffmpegAudioMap } from "./audio-track";
+import { ALL_FORMATS, BufferSource, Input } from "mediabunny";
+import { buildWaveformSourceKey } from "@/media/waveform-summary";
+import { audioTrackKey, audioTrackOf, chosenAudioTrack, ffmpegAudioMap } from "./audio-track";
 
 test("the first audio track is heard unless another one is chosen", () => {
 	expect([undefined, null, {}, { audioTrack: 0 }, { audioTrack: -1 }, { audioTrack: 1.5 }, { audioTrack: "2" }].map(audioTrackOf))
@@ -14,6 +16,19 @@ test("the first audio track is heard unless another one is chosen", () => {
 	expect(audioTrackOf({ audioTrack: 2 })).toBe(2);
 	expect(ffmpegAudioMap(2)).toEqual(["-map", "0:a:2"]);
 	expect(ffmpegAudioMap(0, 3)).toEqual(["-map", "3:a:0"]);
+});
+
+test("each chosen track keeps its own decoded audio and waveform, and the first is read as before", async () => {
+	expect([audioTrackKey("m", 0), audioTrackKey("m", 2)]).toEqual(["m", "m#audio2"]);
+	expect(buildWaveformSourceKey({ kind: "media", id: "m" })).toBe("media:m");
+	expect(buildWaveformSourceKey({ kind: "media", id: "m", track: 1 })).toBe("media:m#audio1");
+	const read: string[] = [];
+	const input = {
+		getPrimaryAudioTrack: async () => (read.push("primary"), "first"),
+		getAudioTracks: async () => (read.push("all"), ["first", "second"]),
+	};
+	expect(await Promise.all([0, 1, 2].map((track) => chosenAudioTrack(input, track)))).toEqual(["first", "second", null]);
+	expect(read).toEqual(["primary", "all", "all"]);
 });
 
 const ffmpeg = Bun.which("ffmpeg");
@@ -26,6 +41,16 @@ test.skipIf(!ffmpeg)("pauses, loudness scans, speech and music read only the cho
 			"-f", "lavfi", "-i", "anullsrc=r=16000:cl=stereo", "-f", "lavfi", "-i", "sine=f=440:r=16000:d=3,volume='between(t,1,2)':eval=frame",
 			"-map", "0:a", "-map", "1:a", "-t", "3", "-c:a", "pcm_s16le", file]);
 		expect(made.exitCode).toBe(0);
+		const input = new Input({ source: new BufferSource(await fs.readFile(file)), formats: ALL_FORMATS });
+		try {
+			// The editor counts tracks as FFmpeg does: track 0 is the stereo mix, track 1 the mono microphone.
+			expect(await input.getAudioTracks()).toHaveLength(2);
+			expect((await chosenAudioTrack(input, 0))?.numberOfChannels).toBe(2);
+			expect((await chosenAudioTrack(input, 1))?.numberOfChannels).toBe(1);
+			expect(await chosenAudioTrack(input, 2)).toBeNull();
+		} finally {
+			input.dispose();
+		}
 		const signal = new AbortController().signal;
 		const pauses = ffmpegPauses();
 		expect((await pauses(file, signal))[0]).toEqual([0, 3]);

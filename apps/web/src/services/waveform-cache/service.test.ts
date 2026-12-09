@@ -184,6 +184,23 @@ test("a local file's summary is streamed when it can be, and decoded whole when 
 	}
 }, 2000);
 
+test("another audio track's waveform is streamed from that track, never decoded whole from the first", async () => {
+	const asked: (number | undefined)[] = [];
+	let streamable = true;
+	const cache = new WaveformCache({
+		streamPeaks: async (_file, _signal, track) => {
+			asked.push(track);
+			return streamable ? { sampleRate: 48_000, totalSamples: 128, amplitudes: new Float32Array([0.4]) } : null;
+		},
+	});
+	const sourceFile = new File(["x"], "take.mkv");
+	const summary = await cache.getSourceSummary({ sourceKey: "media:m#audio1", sourceFile, audioTrack: 1 });
+	expect(summary).toMatchObject({ sourceKey: "media:m#audio1", totalSamples: 128 });
+	streamable = false;
+	await expect(cache.getSourceSummary({ sourceKey: "media:m#audio2", sourceFile, audioTrack: 2 })).rejects.toThrow("Audio track 3");
+	expect(asked).toEqual([1, 2]);
+}, 2000);
+
 test("a stream cancelled by a project switch is not decoded whole afterwards", async () => {
 	const original = Object.getOwnPropertyDescriptor(globalThis, "window");
 	let decodes = 0;

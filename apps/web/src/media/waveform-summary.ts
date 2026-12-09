@@ -1,6 +1,7 @@
 "use client";
 
 import { getSourceTimeAtClipTime } from "@/retime";
+import { audioTrackKey } from "@/media/audio-track";
 import type { RetimeConfig } from "@/timeline";
 
 const RMS_ANALYSIS_WINDOW_SECONDS = 0.02;
@@ -49,11 +50,14 @@ export interface SourceWaveformSummary {
 export function buildWaveformSourceKey({
 	kind,
 	id,
+	track = 0,
 }: {
 	kind: "media" | "library";
 	id: string;
+	/** A media file's audio track (see audioTrackOf): each track has its own waveform. */
+	track?: number;
 }): string {
-	return `${kind}:${id}`;
+	return `${kind}:${audioTrackKey(id, track)}`;
 }
 
 export function buildSourceWaveformSummary({

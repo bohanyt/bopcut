@@ -17,6 +17,8 @@ export type VideoFileData = {
 	height: number;
 	fps: number;
 	hasAudio: boolean;
+	/** How many audio tracks the file has (a recording can keep the mix, the microphone and the game apart). */
+	audioTracks: number;
 	audioUnavailable: boolean;
 	/** HDR (PQ or HLG): the editor shows and exports it as 8-bit SDR, so colors can look different. */
 	hdr: boolean;
@@ -90,6 +92,8 @@ export async function readVideoFile({
 		const { displayWidth: width, displayHeight: height } = videoTrack;
 		const thumbnailUrl = await firstFrameThumbnail(videoTrack, signal);
 		const audio = await readVideoAudio(input, signal);
+		// Only counted: a file whose track list cannot be read is still imported, as one with a single track.
+		const audioTracks = await input.getAudioTracks().then((tracks) => tracks.length, () => 0);
 
 		return {
 			duration: Math.max(duration, audio.duration),
@@ -97,6 +101,7 @@ export async function readVideoFile({
 			height,
 			fps,
 			hasAudio: audio.duration > 0,
+			audioTracks,
 			audioUnavailable: audio.unavailable,
 			hdr: transfer === "pq" || transfer === "hlg",
 			thumbnailUrl,
