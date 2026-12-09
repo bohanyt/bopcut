@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { parseArgs } from "../../scripts/agent";
-import { activePictureFrame, pictureBytes, pictureEvents, pictureFeature, pictureHeight, pictureMatch, pictureWidth } from "./draft-picture-metrics";
+import { activePictureFrame, edgeCuts, pictureBytes, pictureEvents, pictureFeature, pictureHeight, pictureMatch, pictureWidth } from "./draft-picture-metrics";
 
 function pattern(offset = 0, crop = 1) {
 	const rgb = new Uint8Array(pictureBytes);
@@ -81,6 +81,30 @@ test("compares small changes to a text card on a shared background", () => {
 test("picture options require the opt-in and limit the number of shots", () => {
 	expect(parseArgs(["draft-check", "--project-id", "demo", "--pictures", "--picture-limit", "30", "--freeze-seconds", "0.5"]))
 		.toMatchObject({ pictures: { limit: 30, freezeSeconds: 0.5 }, timeoutMs: 55_000 });
+	expect(parseArgs(["draft-check", "--project-id", "demo", "--pictures", "--cut-distance", "0.2"])).toMatchObject({ pictures: { cutDistance: 0.2 } });
+	expect(() => parseArgs(["draft-check", "--project-id", "demo", "--pictures", "--cut-distance", "2"])).toThrow("at most 1");
 	expect(() => parseArgs(["draft-check", "--project-id", "demo", "--picture-limit", "1"])).toThrow("requires --pictures");
 	expect(() => parseArgs(["draft-check", "--project-id", "demo", "--pictures", "--picture-limit", "301"])).toThrow("1 to 300");
+});
+
+const clip = (values: number[]) => values.map((value, i) => ({ at: i / 30, rgb: rgb(value) }));
+const slow = (from: number, length: number) => Array.from({ length }, (_, i) => from + i);
+
+test("a cut one to three frames inside a shot's edge is an entry or exit cut, at the new scene's frame time", () => {
+	expect(edgeCuts(clip([200, ...slow(40, 12)]), { entry: true, exit: true }, 0.1)).toEqual([
+		expect.objectContaining({ edge: "entry", frames: 1, cut: 1 / 30 })]);
+	// Two foreign frames: the later cut is the one to trim past.
+	expect(edgeCuts(clip([200, 120, ...slow(40, 12)]), { entry: true, exit: false }, 0.1)).toEqual([
+		expect.objectContaining({ edge: "entry", frames: 2, cut: 2 / 30 })]);
+	const exit = edgeCuts(clip([...slow(40, 12), 200, 201, 202]), { entry: true, exit: true }, 0.1);
+	expect(exit).toEqual([expect.objectContaining({ edge: "exit", frames: 3, cut: 12 / 30 })]);
+	expect(exit[0].before.rgb[0]).toBe(51);
+	expect(edgeCuts(clip([...slow(40, 12), 200, 90]), { entry: false, exit: true }, 0.1)).toEqual([
+		expect.objectContaining({ edge: "exit", frames: 2 })]);
+	expect(edgeCuts(clip([200, 200, 200, 200, ...slow(40, 12)]), { entry: true, exit: true }, 0.1)).toEqual([]);
+	expect(edgeCuts(clip([200, ...slow(40, 12)]), { entry: false, exit: true }, 0.1)).toEqual([]);
+	expect(edgeCuts(clip([...slow(40, 6), 200, ...slow(200, 6)]), { entry: true, exit: true }, 0.1)).toEqual([]);
+	// Fast motion: every step is large, so the edge step does not stand out.
+	expect(edgeCuts(clip(Array.from({ length: 14 }, (_, i) => (i % 2 ? 40 : 90))), { entry: true, exit: true }, 0.1)).toEqual([]);
+	expect(edgeCuts(clip([60, ...slow(40, 12)]), { entry: true, exit: true }, 0.1)).toEqual([]);
 });

@@ -53,7 +53,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 				from: { type: "string" }, to: { type: "string" }, json: { type: "boolean" }, all: { type: "boolean" },
 				position: { type: "string" }, scale: { type: "string" }, rotation: { type: "string" }, opacity: { type: "string" },
 				pictures: { type: "boolean" }, "picture-limit": { type: "string" }, "picture-distance": { type: "string" },
-				"freeze-seconds": { type: "string" }, "outlier-distance": { type: "string" },
+				"freeze-seconds": { type: "string" }, "outlier-distance": { type: "string" }, "cut-distance": { type: "string" },
 			}),
 			...(command === "transcript-view" && { media: { type: "string" }, timeline: { type: "boolean" } }),
 			...(command === "silence-plan" && { "min-gap": { type: "string" }, pad: { type: "string" }, "keep-fillers": { type: "boolean" },
@@ -89,7 +89,8 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	}
 	if (command === "draft-check") {
 		if (!projectId) throw new Error("Use draft-check --project-id ID [--from SECONDS] [--to SECONDS] [--json] [--all] [--pictures].");
-		const number = (flag: "from" | "to" | keyof DraftThresholds | "picture-limit" | "picture-distance" | "freeze-seconds" | "outlier-distance") => {
+		const number = (flag: "from" | "to" | keyof DraftThresholds | "picture-limit" | "picture-distance" | "freeze-seconds" | "outlier-distance" |
+			"cut-distance") => {
 			const value = values[flag];
 			if (value === undefined) return;
 			const parsed = Number(value);
@@ -107,12 +108,14 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		}
 		const options: Partial<PictureOptions> = {};
 		for (const [flag, key] of [["picture-limit", "limit"], ["picture-distance", "distance"],
-			["freeze-seconds", "freezeSeconds"], ["outlier-distance", "outlierDistance"]] as const) {
+			["freeze-seconds", "freezeSeconds"], ["outlier-distance", "outlierDistance"], ["cut-distance", "cutDistance"]] as const) {
 			const value = number(flag);
 			if (value === undefined) continue;
 			if (values.pictures !== true) throw new Error(`--${flag} requires --pictures.`);
 			if (key === "limit" && (!Number.isInteger(value) || value > 300)) throw new Error("Set --picture-limit to an integer from 1 to 300.");
-			if ((key === "distance" || key === "outlierDistance") && value > 1) throw new Error(`Set --${flag} to a value at most 1.`);
+			if ((key === "distance" || key === "outlierDistance" || key === "cutDistance") && value > 1) {
+				throw new Error(`Set --${flag} to a value at most 1.`);
+			}
 			options[key] = value;
 		}
 		const pictures = values.pictures === true ? options : undefined;

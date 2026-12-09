@@ -118,3 +118,40 @@ export function pictureEvents(frames: PictureFrame[], freezeSeconds: number, out
 	}
 	return findings;
 }
+
+export type EdgeCut = { edge: "entry" | "exit"; frames: number; distance: number; cut: number; before: PictureFrame; after: PictureFrame };
+
+/**
+ * A hard cut in the source that leaves one to `maxFrames` frames of another scene at the start (`entry`) or
+ * end (`exit`) of a shot. `frames` start with the one on screen at the shot's first instant and end with the
+ * last one before its end. The jump must stand out from the motion around it, and the side that continues
+ * past the edge window must hold still enough to be one scene. `cut` is the first frame of the new scene.
+ */
+export function edgeCuts(frames: PictureFrame[], edges: { entry: boolean; exit: boolean }, cutDistance: number, maxFrames = 3) {
+	const changes = frames.slice(1).map((frame, i) => rms(frames[i].rgb, frame.rgb));
+	const sorted = [...changes].sort((a, b) => a - b);
+	const typical = sorted[Math.floor(sorted.length / 2)] ?? 0;
+	// The frame at `index` starts a new scene, and the change on the given side is small beside the jump.
+	const jump = (index: number, steady: number) => {
+		const change = changes[index - 1];
+		if (change === undefined || change < Math.max(cutDistance, typical * 4)) return;
+		const next = changes[steady];
+		return next !== undefined && next <= change / 3 ? change : undefined;
+	};
+	const found: EdgeCut[] = [];
+	if (edges.entry) for (let k = Math.min(maxFrames, frames.length - 2); k >= 1; k--) {
+		const distance = jump(k, k);
+		if (distance === undefined) continue;
+		found.push({ edge: "entry", frames: k, distance, cut: frames[k].at, before: frames[k - 1], after: frames[k] });
+		break;
+	}
+	if (edges.exit) for (let shown = Math.min(maxFrames, frames.length - 2); shown >= 1; shown--) {
+		const index = frames.length - shown;
+		if (found[0] && index <= found[0].frames) break;
+		const distance = jump(index, index - 2);
+		if (distance === undefined) continue;
+		found.push({ edge: "exit", frames: shown, distance, cut: frames[index].at, before: frames[index - 1], after: frames[index] });
+		break;
+	}
+	return found;
+}

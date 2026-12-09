@@ -135,6 +135,39 @@ test("reports stable byte-bounded text and JSON with omitted counts", () => {
 	expect(formatDraftReport(report, false)).toBe(output);
 });
 
+const f = (frames: number) => frames / 30;
+
+test("a 1–3 frame gap or overhang is a flash; an invisible gap and a short overlap are not", () => {
+	const gap = scene("root", [shot("a", "a", 0, 2), shot("b", "b", 2 + f(2), 4),
+		// Between two frame times: no frame shows the gap.
+		shot("c", "c", 4, 6.01), shot("d", "d", 6.02, 8)]);
+	expect(inspect(gap).flashes).toEqual([{ kind: "flash", cause: "gap", from: 2, to: 2.066667, frames: 2, shows: 0, omittedClips: 0,
+		clips: [{ from: 0, to: 2, address: { trackId: "root-main", id: "a" } }, { from: 2.066667, to: 4, address: { trackId: "root-main", id: "b" } }] }]);
+	// The upper overlay ends two frames before the one it was stacked with.
+	const stacked = scene("root", [shot("main", "m", 0, 6)], [track("top", [shot("upper", "u", 1, 3 - f(2))]), track("under", [shot("lower", "l", 1, 3)])]);
+	expect(inspect(stacked).flashes).toEqual([expect.objectContaining({ kind: "flash", cause: "overhang", from: 2.933333, to: 3, frames: 2, shows: 2 })]);
+	// Two lanes overlap by two frames: whichever is on top, one of the two neighbouring pictures shows.
+	const overlap = scene("root", [shot("a", "a", 0, 2 + f(2)), shot("later", "b", 4, 6)], [track("over", [shot("b", "b", 2, 4)])]);
+	expect(inspect(overlap).flashes).toEqual([]);
+	const overlay = scene("root", [shot("main", "m", 0, 6)], [track("over", [shot("x", "x", 1, 2), shot("y", "y", 2 + f(1), 3)])]);
+	expect(inspect(overlay).flashes).toEqual([expect.objectContaining({ cause: "gap", frames: 1, shows: 1,
+		clips: [expect.objectContaining({ address: expect.objectContaining({ id: "x" }) }), expect.objectContaining({ address: expect.objectContaining({ id: "y" }) })] })]);
+	expect(inspect(overlay, [overlay], 3, 6).flashes).toEqual([]);
+});
+
+test("a stray short clip or gap under 0.3 s is reported, a montage of short clips is not", () => {
+	const stray = scene("root", [shot("a", "a", 0, 2), shot("blip", "x", 2, 2 + f(2)), shot("b", "b", 2 + f(2), 4),
+		shot("c", "c", 4.2, 6), shot("short", "s", 6, 6.2), shot("d", "d", 6.2, 8)]);
+	expect(inspect(stray).flashes.map(({ kind, cause, from, frames }) => [kind, cause, from, frames])).toEqual([
+		["flash", "short-clip", 2, 2], ["sliver", "gap", 4, 6], ["sliver", "short-clip", 6, 6]]);
+	const montage = scene("root", [shot("a", "a", 0, 2), ...Array.from({ length: 6 }, (_, i) => shot("m" + i, "m" + i, 2 + i * f(2), 2 + (i + 1) * f(2))),
+		shot("b", "b", 2.4, 4), ...Array.from({ length: 4 }, (_, i) => shot("n" + i, "n" + i, 4 + i * 0.2, 4.2 + i * 0.2)), shot("c", "c", 4.8, 6)]);
+	expect(inspect(montage).flashes).toEqual([]);
+	// A gap inside a montage still shows a black frame.
+	const broken = scene("root", [shot("a", "a", 0, 2), shot("m0", "m0", 2, 2.2), shot("m1", "m1", 2.2 + f(1), 2.4), shot("b", "b", 2.4, 4)]);
+	expect(inspect(broken).flashes).toEqual([expect.objectContaining({ kind: "flash", cause: "gap", from: 2.2, frames: 1 })]);
+});
+
 test("draft-check reads the saved project directly and leaves its files alone", async () => {
 	expect(parseArgs(["draft-check", "--project-id", "demo", "--from", "0.5", "--to", "2.5", "--position", ".05", "--json"]))
 		.toMatchObject({ command: "draft-check", projectId: "demo", from: 0.5, to: 2.5, thresholds: { position: 0.05 }, json: true });
@@ -155,7 +188,7 @@ test("draft-check reads the saved project directly and leaves its files alone", 
 		expect(result.stderr.toString()).toBe("");
 		expect(result.exitCode).toBe(0);
 		expect(JSON.parse(result.stdout.toString())).toMatchObject({
-			from: 0.5, to: 2.5, sources: [{ mediaId: "a", uses: 1, seconds: 2, share: 1 }], motion: [], runs: [],
+			from: 0.5, to: 2.5, sources: [{ mediaId: "a", uses: 1, seconds: 2, share: 1 }], motion: [], runs: [], flashes: [],
 		});
 		expect(await readFile(file, "utf8")).toBe(saved);
 		expect(await readdir(directory)).toEqual(["project.json"]);
