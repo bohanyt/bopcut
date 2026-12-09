@@ -6,6 +6,7 @@ import { runProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
 import { parseArgs } from "../../scripts/agent";
 import { separateCommand, type SeparateInput } from "./separate";
+import { handleSeparateGet, handleSeparatePost, separatedName } from "./separate-route";
 import { wavDuration } from "./voice";
 
 /** A mono 16-bit WAV of `seconds` at 8 kHz. */
@@ -170,4 +171,39 @@ test("the CLI takes a file or a project's media, a range and a longer timeout", 
 		["--name", "talk", "--file", "a.wav", "--project-id", "demo", "--media", "Voice 1"]]) {
 		expect(() => parseArgs(["separate", ...args])).toThrow("Use separate --name NAME");
 	}
+});
+
+test("the editor's route: whether a command is set, and a clip's range of stored media to its two parts", async () => {
+	expect(await handleSeparateGet(" ").json()).toEqual({ available: false });
+	expect(await handleSeparateGet(setting()).json()).toEqual({ available: true });
+
+	const media = path.join(data, "projects", "editor", "media");
+	await fs.mkdir(path.join(media, "_metadata"), { recursive: true });
+	await fs.writeFile(path.join(media, "media-take.wav"), wav(3));
+	await fs.writeFile(path.join(media, "_metadata", "media-take.json"), JSON.stringify({ name: "Take", type: "audio", diskFile: "media-take.wav" }));
+	const post = (body: unknown, options: { setting?: string; signal?: AbortSignal } = {}) =>
+		handleSeparatePost(new Request("http://localhost/api/agent/separate", { method: "POST", body: JSON.stringify(body), signal: options.signal }),
+			{ filesRoot: root, setting: options.setting ?? setting(), runner: runProcess, ffmpeg: [process.execPath, fakeFfmpeg] });
+	const clip = { projectId: "editor", mediaId: "media-take", start: 0.5, end: 2 };
+
+	const done = await post(clip);
+	const name = separatedName("editor", "media-take", 0.5, 2);
+	expect(name).toMatch(/^clip-[0-9a-f]{16}$/);
+	expect(done.status).toBe(200);
+	expect(await done.json()).toMatchObject({ voice: `separated/${name}.voice.wav`, background: `separated/${name}.background.wav`, duration: 1.5 });
+	// The same range again replaces its files; another range gets other files.
+	expect((await post(clip)).status).toBe(200);
+	expect(separatedName("editor", "media-take", 0.5, 2.5)).not.toBe(name);
+
+	for (const body of [null, { ...clip, mediaId: "../media-take" }, { ...clip, end: 0.5 }, { ...clip, start: -1 }, { ...clip, end: 4 * 60 * 60 }]) {
+		const refused = await post(body);
+		expect(refused.status).toBe(400);
+		expect(await refused.json()).toEqual({ error: "Pass projectId, mediaId, and start and end in seconds of the source." });
+	}
+	const failed = await post(clip, { setting: setting("fail") });
+	expect(failed.status).toBe(400);
+	expect(await failed.json()).toEqual({ error: "The voice separation command failed: model weights missing" });
+	const cancel = new AbortController();
+	cancel.abort();
+	expect((await post(clip, { signal: cancel.signal })).status).toBe(499);
 });
