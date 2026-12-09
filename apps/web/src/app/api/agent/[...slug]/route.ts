@@ -31,6 +31,7 @@ import { handleBriefGet, handleBriefPost } from "@/brief/brief-route";
 import { handleFrameUpload, handleFramesResult } from "@/agent/frames-server";
 import { servedFile } from "@/retrieval/tool-scratch";
 import { claimDraftRev } from "@/agent/draft-claims";
+import { writeSyncSnapshot } from "@/agent/sync-write";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
@@ -173,12 +174,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 		return Response.json({ ok: true });
 	}
 	if (slug[0] === "sync") {
-		const body = await jsonBody(req);
-		if (!isObject(body)) return Response.json({ error: "Invalid project" }, { status: 400 });
-		const text = JSON.stringify(body, null, 1);
-		const safe = String(body.projectId ?? "tanpa-id").replace(/[^a-zA-Z0-9-]/g, "");
-		await writeAtomic(path.join(WORKSPACE, "sync", `${safe}.json`), text);
-		await writeAtomic(path.join(WORKSPACE, "project.json"), text);
+		if (!(await writeSyncSnapshot(WORKSPACE, await req.text().catch(() => "")))) return Response.json({ error: "Invalid project" }, { status: 400 });
 		return Response.json({ ok: true });
 	}
 	if (slug[0] === "edits") {

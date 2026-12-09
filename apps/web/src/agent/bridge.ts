@@ -32,13 +32,14 @@ export { pollExport, retryMissingMedia } from "./bridge-export";
 export { pollChanges } from "./bridge-changes";
 export { applyDraft, draftSessionError, pollDraft, type DraftSession } from "./bridge-drafts";
 
-export function agentSnapshot() {
+/** `given`: the root timeline's view when the caller has it (the sync's, which is kept between snapshots). */
+export function agentSnapshot(given?: ReturnType<typeof buildSceneSnapshot>) {
 	const editor = EditorCore.getInstance();
 	const project = editor.project.getActiveOrNull();
 	const active = editor.scenes.getActiveSceneOrNull();
 	const scene = agentRootScene();
 	if (!project || !active || !scene) return null;
-	const view = buildSceneSnapshot({ scenes: editor.scenes.getScenes(), rootSceneId: scene.id, mediaName: mediaNames(), wordsOf: mediaWords() });
+	const view = given ?? buildSceneSnapshot({ scenes: editor.scenes.getScenes(), rootSceneId: scene.id, mediaName: mediaNames(), wordsOf: mediaWords() });
 	const { ready, mediaLoaded, missingMedia, pendingSave, saveError, savedAt } = agentReadiness();
 	// The frame of the Mix being edited.
 	const canvas = mixCanvas(scene, project.settings.canvasSize);
@@ -61,7 +62,8 @@ export function agentSnapshot() {
 	};
 }
 
-let lastView: { scenes: TScene[]; assets: MediaAsset[]; rootSceneId: string; view: ReturnType<typeof buildSceneSnapshot> } | undefined;
+/** `json`: the view's tracks and compounds as JSON, made by the first sync that posts this view. */
+let lastView: { scenes: TScene[]; assets: MediaAsset[]; rootSceneId: string; view: ReturnType<typeof buildSceneSnapshot>; json?: string } | undefined;
 
 /**
  * The timeline as the agent sees it, built again only when the scenes or the media changed (both are
@@ -75,6 +77,22 @@ function sceneView(rootSceneId: string) {
 	const view = buildSceneSnapshot({ scenes, rootSceneId, mediaName: mediaNames(), wordsOf: mediaWords() });
 	lastView = { scenes, assets, rootSceneId, view };
 	return view;
+}
+
+/**
+ * The snapshot the sync posts, and its JSON. The timeline part is built and serialized once per
+ * timeline: a sync that only reports a save landing or media loading reuses it (#670).
+ */
+export function syncPayload() {
+	const scene = agentRootScene();
+	if (!scene) return null;
+	const view = sceneView(scene.id);
+	const snap = agentSnapshot(view);
+	if (!snap) return null;
+	if (lastView?.view !== view) return { snap, body: JSON.stringify(snap) };
+	lastView.json ??= `"tracks":${JSON.stringify(view.tracks)},"compounds":${JSON.stringify(view.compounds)}`;
+	const { tracks: _tracks, compounds: _compounds, ...rest } = snap;
+	return { snap, body: `${JSON.stringify(rest).slice(0, -1)},${lastView.json}}` };
 }
 
 /**
@@ -147,7 +165,11 @@ export function installAgentBridge() {
 		if (session === loggedSession) return;
 		loggedSession = session;
 		// The old signal aborts before the project and its scenes are replaced.
-		session.addEventListener("abort", () => editLogger.flush(), { once: true });
+		session.addEventListener("abort", () => {
+			editLogger.flush();
+			// The closed project's timeline is not kept for the next snapshot.
+			lastView = undefined;
+		}, { once: true });
 	};
 	watchEditSession();
 	editor.project.subscribe(watchEditSession);
@@ -155,11 +177,12 @@ export function installAgentBridge() {
 		readiness: agentReadiness,
 		isActive,
 		send: () => {
-			const snap = agentSnapshot();
-			if (!snap) return;
+			const synced = syncPayload();
+			if (!synced) return;
+			const { snap, body } = synced;
 			// Remember what this snapshot showed, so a draft `basedOn` it can tell the user's later edits apart.
 			snapshotHistory.record(snap.syncedAt, editor.scenes.getScenes(), stateMeta(snap.sceneId));
-			fetch("/api/agent/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(snap) }).catch(() => {});
+			fetch("/api/agent/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body }).catch(() => {});
 		},
 	});
 	const push = () => {

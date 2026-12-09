@@ -84,7 +84,7 @@ export async function writeServerSnapshot(workspace: string, projectId: string, 
 		notes: snapshotNotes(scene, stored.scenes, canvas, []),
 		tracks: view.tracks, compounds: view.compounds, selection: null,
 	};
-	const text = JSON.stringify(snapshot, null, 1);
+	const text = JSON.stringify(snapshot);
 	await atomicWrite(path.join(workspace, "sync", `${projectId.replace(/[^a-zA-Z0-9-]/g, "")}.json`), text);
 	await atomicWrite(path.join(workspace, "project.json"), text);
 	return snapshot;
