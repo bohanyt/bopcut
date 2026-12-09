@@ -54,6 +54,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 				position: { type: "string" }, scale: { type: "string" }, rotation: { type: "string" }, opacity: { type: "string" },
 				pictures: { type: "boolean" }, "picture-limit": { type: "string" }, "picture-distance": { type: "string" },
 				"freeze-seconds": { type: "string" }, "outlier-distance": { type: "string" }, "cut-distance": { type: "string" },
+				"text-height": { type: "string" }, "blank-seconds": { type: "string" },
 				"close-gaps": { type: "boolean" },
 			}),
 			...(command === "transcript-view" && { media: { type: "string" }, timeline: { type: "boolean" } }),
@@ -91,7 +92,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	if (command === "draft-check") {
 		if (!projectId) throw new Error("Use draft-check --project-id ID [--from SECONDS] [--to SECONDS] [--json] [--all] [--pictures] [--close-gaps].");
 		const number = (flag: "from" | "to" | keyof DraftThresholds | "picture-limit" | "picture-distance" | "freeze-seconds" | "outlier-distance" |
-			"cut-distance") => {
+			"cut-distance" | "text-height" | "blank-seconds") => {
 			const value = values[flag];
 			if (value === undefined) return;
 			const parsed = Number(value);
@@ -109,14 +110,15 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		}
 		const options: Partial<PictureOptions> = {};
 		for (const [flag, key] of [["picture-limit", "limit"], ["picture-distance", "distance"],
-			["freeze-seconds", "freezeSeconds"], ["outlier-distance", "outlierDistance"], ["cut-distance", "cutDistance"]] as const) {
+			["freeze-seconds", "freezeSeconds"], ["outlier-distance", "outlierDistance"], ["cut-distance", "cutDistance"],
+			["text-height", "textHeight"], ["blank-seconds", "blankSeconds"]] as const) {
 			const value = number(flag);
 			if (value === undefined) continue;
 			if (values.pictures !== true && !(key === "cutDistance" && values["close-gaps"] === true)) {
 				throw new Error(`--${flag} requires --pictures${key === "cutDistance" ? " or --close-gaps" : ""}.`);
 			}
 			if (key === "limit" && (!Number.isInteger(value) || value > 300)) throw new Error("Set --picture-limit to an integer from 1 to 300.");
-			if ((key === "distance" || key === "outlierDistance" || key === "cutDistance") && value > 1) {
+			if ((key === "distance" || key === "outlierDistance" || key === "cutDistance" || key === "textHeight") && value > 1) {
 				throw new Error(`Set --${flag} to a value at most 1.`);
 			}
 			options[key] = value;

@@ -184,3 +184,65 @@ test.skipIf(!ffmpeg)("finds the stray frames of the neighbouring scenes at both 
 		for (const folder of evidence) await fs.rm(folder, { recursive: true, force: true });
 	}
 });
+
+test.skipIf(!ffmpeg)("a screen recording placed on a vertical canvas: small, covered and clipped text, and a blank screen", async () => {
+	const { createCanvas, GlobalFonts } = await import("@napi-rs/canvas");
+	const installed = new Set(GlobalFonts.families.map((font) => font.family));
+	const font = ["Arial", "Liberation Sans", "DejaVu Sans", "Noto Sans", "Helvetica"].find((family) => installed.has(family)) ?? "sans-serif";
+	const root = await fs.mkdtemp(path.join(tmpdir(), "draft-screens-"));
+	const directory = path.join(root, "projects", "demo"), media = path.join(directory, "media");
+	await fs.mkdir(media, { recursive: true });
+	try {
+		// A 1080p desktop with two columns of 13 px interface text, and a plain webcam picture.
+		const desk = createCanvas(1920, 1080);
+		const ctx = desk.getContext("2d");
+		ctx.fillStyle = "#ffffff";
+		ctx.fillRect(0, 0, 1920, 1080);
+		ctx.fillStyle = "#333333";
+		ctx.font = `13px "${font}"`;
+		ctx.textBaseline = "top";
+		for (let row = 0; row < 10; row++) for (const x of [300, 1200]) ctx.fillText("src/agent/screen-text.ts  modified 2 minutes ago", x, 200 + row * 21);
+		await fs.writeFile(path.join(root, "desk.png"), desk.toBuffer("image/png"));
+		const cam = createCanvas(640, 480);
+		const camera = cam.getContext("2d");
+		camera.fillStyle = "#556070";
+		camera.fillRect(0, 0, 640, 480);
+		await fs.writeFile(path.join(media, "cam.png"), cam.toBuffer("image/png"));
+		for (const [input, name] of [[["-loop", "1", "-framerate", "5", "-i", path.join(root, "desk.png")], "screen"],
+			[["-f", "lavfi", "-i", "color=c=white:s=1920x1080:r=5"], "blank"]] as const) {
+			const made = Bun.spawnSync([ffmpeg!, "-hide_banner", "-loglevel", "error", "-y", ...input, "-t", "2",
+				"-pix_fmt", "yuv420p", "-c:v", "ffv1", path.join(media, `${name}.mkv`)]);
+			expect(made.exitCode).toBe(0);
+		}
+		const times = (seconds: number) => mediaTimeFromSeconds({ seconds });
+		const clip = (id: string, mediaId: string, start: number, params: Record<string, number> = {}): VideoElement => ({ id, type: "video", name: id,
+			mediaId, params, startTime: times(start), duration: times(2), trimStart: times(0), trimEnd: times(0) });
+		// The webcam sits over the left column of the desktop shown across the width of the canvas.
+		const webcam = { id: "webcam", type: "image" as const, name: "webcam", mediaId: "cam", startTime: times(0), duration: times(2),
+			trimStart: times(0), trimEnd: times(0), params: { "transform.scaleX": 0.5, "transform.scaleY": 0.5, "transform.positionX": -260, "transform.positionY": -140 } };
+		const scene: TScene = { id: "scene", name: "scene", isMain: true, bookmarks: [], createdAt: new Date(0), updatedAt: new Date(0),
+			tracks: {
+				main: { id: "main", type: "video", name: "main", hidden: false, muted: true, elements: [
+					clip("desk", "screen", 0), clip("zoom", "screen", 2, { "transform.scaleX": 2.2, "transform.scaleY": 2.2 }), clip("loading", "blank", 4)] },
+				overlay: [{ id: "cams", type: "video", name: "cams", hidden: false, muted: true, elements: [webcam] }], audio: [],
+			} };
+		const report = await inspectDraftPictures({ root: scene, scenes: [scene], directory, from: 0, to: 6,
+			media: [{ id: "screen", diskFile: "screen.mkv", fileType: "video/x-matroska", width: 1920, height: 1080 },
+				{ id: "blank", diskFile: "blank.mkv", fileType: "video/x-matroska", width: 1920, height: 1080 },
+				{ id: "cam", diskFile: "cam.png", fileType: "image/png", width: 640, height: 480 }],
+			options: pictureDefaults, signal: new AbortController().signal, budgetMs: 30_000, canvas: { width: 1080, height: 1920 } });
+		const screens = report.findings.filter((finding) => ["small-text", "clipped-text", "under-cover", "blank-screen"].includes(finding.kind))
+			.map(({ kind, from, clips, lines, textHeight, edges, coveredBy, seconds }) =>
+				({ kind, from, clip: clips[0].address.id, lines, textHeight, edges, coveredBy: coveredBy?.map(({ id }) => id), seconds }));
+		expect(screens).toEqual([
+			{ kind: "small-text", from: 0, clip: "desk", lines: 10, textHeight: expect.any(Number), edges: undefined, coveredBy: undefined, seconds: undefined },
+			{ kind: "under-cover", from: 0, clip: "desk", lines: 10, textHeight: undefined, edges: undefined, coveredBy: ["webcam"], seconds: undefined },
+			// Both columns run off the canvas once zoomed in.
+			{ kind: "clipped-text", from: 2, clip: "zoom", lines: 20, textHeight: undefined, edges: ["left", "right"], coveredBy: undefined, seconds: undefined },
+			{ kind: "blank-screen", from: 4, clip: "loading", lines: undefined, textHeight: undefined, edges: undefined, coveredBy: undefined, seconds: 2 },
+		]);
+		expect(screens[0].textHeight!).toBeLessThan(0.01);
+	} finally {
+		await fs.rm(root, { recursive: true, force: true });
+	}
+}, 60_000);
