@@ -9,6 +9,7 @@ import { assertPublicUrl, fetchPublic, readCapped } from "./net";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { MAX_VIDEO_RESULTS, searchVideos } from "./video-search";
 import {
 	type FrameRequest,
 	type SectionRequest,
@@ -451,7 +452,10 @@ async function downloadWebFile(url: string, key: string, { filesRoot, fetchImpl,
 
 }
 
-/** Body of POST /api/agent/retrieve: `{kind:"section", url, start, end|duration, height?, audioOnly?}`, `{kind:"frame", url, time, width?}` or `{kind:"file", url}`. */
+/**
+ * Body of POST /api/agent/retrieve: `{kind:"section", url, start, end|duration, height?, audioOnly?}`,
+ * `{kind:"frame", url, time, width?}`, `{kind:"file", url}` or `{kind:"search", query, limit?}`.
+ */
 export async function handleRetrieve(body: unknown, deps: RetrievalDeps): Promise<{ status: number; body: unknown }> {
 	const tools = deps.tools ?? toolsFromEnv(deps.env);
 	const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
@@ -475,7 +479,16 @@ export async function handleRetrieve(body: unknown, deps: RetrievalDeps): Promis
 			if (!isHttpUrl(input.url)) return { status: 400, body: { error: "url must be an http(s) link" } };
 			return { status: 200, body: await fetchWebFile(input.url, deps) };
 		}
-		return { status: 400, body: { error: 'kind must be "section", "frame" or "file"' } };
+		if (input.kind === "search") {
+			const query = typeof input.query === "string" ? input.query.trim() : "";
+			if (!query || query.length > 200) return { status: 400, body: { error: "query must be 1 to 200 characters" } };
+			const limit = input.limit === undefined ? undefined : Number(input.limit);
+			if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_VIDEO_RESULTS)) {
+				return { status: 400, body: { error: `limit must be a whole number from 1 to ${MAX_VIDEO_RESULTS}` } };
+			}
+			return { status: 200, body: await searchVideos(query, { ...deps, tools, limit }) };
+		}
+		return { status: 400, body: { error: 'kind must be "section", "frame", "file" or "search"' } };
 	} catch (error) {
 		if (error instanceof RetrievalError) return { status: error instanceof Cancelled ? 499 : 502, body: { error: error.message } };
 		throw error;
