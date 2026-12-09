@@ -1,4 +1,5 @@
 export { CreateSceneCommand } from "./create-scene";
+export { CopyMixCommand } from "./copy-mix";
 export { DeleteSceneCommand } from "./delete-scene";
 export { RenameSceneCommand } from "./rename-scene";
 export { ToggleBookmarkCommand } from "./toggle-bookmark";
