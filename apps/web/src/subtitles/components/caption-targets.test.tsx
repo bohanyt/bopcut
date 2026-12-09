@@ -101,6 +101,81 @@ test("Generate transcript refuses a result after switching scenes", async () => 
 	}
 });
 
+test("Generate transcript writes misheard words as the project's glossary says", async () => {
+	const [media, audio, transcription, { Captions }] = await Promise.all([
+		import("@/media/mediabunny"), import("@/media/audio"),
+		import("@/services/transcription/service"), import("@/subtitles/components/assets-view"),
+	]);
+	const asked: string[] = [];
+	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input: string | URL | Request) => {
+		const url = String(input);
+		asked.push(url);
+		if (url.startsWith("/api/agent/glossary?projectId=p")) return Response.json({ text: "Budi\nrok star -> Rockstar" });
+		throw new Error("offline");
+	}) as typeof fetch);
+	const extract = spyOn(media, "extractTimelineAudio").mockResolvedValue(new Blob());
+	const decode = spyOn(audio, "decodeAudioToFloat32").mockResolvedValue({ samples: new Float32Array(16), sampleRate: 16000 });
+	const transcribe = spyOn(transcription.transcriptionService, "transcribe").mockResolvedValue({
+		text: "main bareng rok star", language: "id", segments: [{ start: 0, end: 1, text: "main bareng rok star" }],
+	});
+	try {
+		await act(async () => root.render(<Captions />));
+		const generate = [...document.querySelectorAll("button")].find((button) => button.textContent === "Generate transcript")!;
+		await act(async () => {
+			generate.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as unknown as Event);
+			for (let i = 0; i < 40 && tracks().overlay.filter((track) => track.type === "text").length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+		});
+		expect(asked).toContain("/api/agent/glossary?projectId=p");
+		const placed = tracks().overlay.find((track) => track.id !== "captions")!;
+		expect(placed.elements.map((element) => (element as { params: { content?: unknown } }).params.content).join(" ")).toBe("main bareng Rockstar");
+	} finally {
+		fetchSpy.mockRestore();
+		extract.mockRestore();
+		decode.mockRestore();
+		transcribe.mockRestore();
+	}
+});
+
+test("the glossary is read when opened, and saved with what it holds", async () => {
+	const { GlossaryField } = await import("@/subtitles/components/glossary-field");
+	const posted: string[] = [];
+	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input: string | URL | Request, init?: RequestInit) => {
+		expect(String(input)).toBe("/api/agent/glossary?projectId=p");
+		if (init?.method === "POST") {
+			posted.push(String(init.body));
+			return Response.json({ ok: true, terms: 1, fixes: 1, problems: [{ line: 2, reason: "a fix needs…" }] });
+		}
+		return Response.json({ text: null, terms: 0, fixes: 0, problems: [] });
+	}) as typeof fetch);
+	try {
+		await act(async () => root.render(<GlossaryField projectId="p" />));
+		// Nothing is asked until the person opens it.
+		expect(fetchSpy).not.toHaveBeenCalled();
+		const details = document.querySelector("details")!;
+		await act(async () => {
+			details.open = true;
+			details.dispatchEvent(new dom.Event("toggle") as unknown as Event);
+			for (let i = 0; i < 20 && !document.querySelector("textarea"); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+		});
+		const area = document.querySelector("textarea")!;
+		const save = [...document.querySelectorAll("button")].find((button) => button.textContent === "Save glossary")!;
+		expect(save.disabled).toBe(true);
+		await act(async () => {
+			const setter = Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!;
+			setter.call(area, "bu di -> Budi\nbroken ->");
+			area.dispatchEvent(new dom.Event("input", { bubbles: true }) as unknown as Event);
+		});
+		expect(save.disabled).toBe(false);
+		await click(save);
+		await act(async () => { for (let i = 0; i < 20 && !posted.length; i++) await new Promise((resolve) => setTimeout(resolve, 5)); });
+		expect(posted).toEqual(["bu di -> Budi\nbroken ->"]);
+		expect(document.body.textContent).toContain("Saved: 1 terms, 1 fixes.");
+		expect(document.querySelector('[role="alert"]')?.textContent).toBe("Not understood, left out: line 2.");
+	} finally {
+		fetchSpy.mockRestore();
+	}
+});
+
 test("importing the same subtitle file again asks first instead of stacking a copy", async () => {
 	const { Captions } = await import("@/subtitles/components/assets-view");
 	const srt = `1

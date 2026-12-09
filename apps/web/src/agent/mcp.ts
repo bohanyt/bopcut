@@ -21,6 +21,8 @@ import { addAgentSources } from "@/brief/brief-store-server";
 import { MAX_SCRIPT_BYTES, readProjectScript, writeProjectScript } from "./script-server";
 import { duplicateCodesError, scriptLines } from "./script-lines";
 import { listMixes } from "./mixes-server";
+import { glossarySummary, readGlossary, writeGlossary } from "@/transcription/glossary-server";
+import { MAX_GLOSSARY_BYTES } from "@/transcription/glossary";
 
 /**
  * A Model Context Protocol server over Streamable HTTP, stateless with JSON answers (no event
@@ -90,6 +92,23 @@ export const MCP_TOOLS = [
 		inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "text"], properties: {
 			projectId,
 			text: { type: "string", minLength: 1, description: `The whole script, at most ${MAX_SCRIPT_BYTES / 1024} KB.` },
+		} },
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+	},
+	{
+		name: "get_glossary", title: "Read the glossary",
+		description: "The project's glossary: names, game terms and slang spellings used when words are heard. text is null when the project has none.",
+		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
+		annotations: readOnly,
+	},
+	{
+		name: "set_glossary", title: "Write the glossary",
+		description: "Replaces the project's glossary with text, one entry per line (# starts a note). A plain line of terms (Budi, GTA VI, gokil) tells speech-to-text how they are spelled; " +
+			"a fix (budi, bu di -> Budi) replaces what is heard on the left with the right, in words got from now on and in captions made in the editor. Empty text removes the glossary. " +
+			"Answers how many terms and fixes it has, and the lines that were left out.",
+		inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "text"], properties: {
+			projectId,
+			text: { type: "string", description: `The whole glossary, at most ${MAX_GLOSSARY_BYTES / 1024} KB.` },
 		} },
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
 	},
@@ -444,6 +463,21 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			const { updatedAt } = await writeProjectScript(workspace, id, text);
 			const lines = scriptLines(text);
 			return structured({ value: { lines: lines.length, coded: lines.filter((line) => line.code).length, updatedAt } });
+		}
+		case "get_glossary": {
+			const id = requireProject(args);
+			if (!await readProjectSummary(id).catch(() => null)) return failure("No such project.");
+			const text = await readGlossary(workspace, id);
+			return structured({ value: { text, ...glossarySummary(text) } });
+		}
+		case "set_glossary": {
+			const id = requireProject(args);
+			const { text } = args;
+			if (typeof text !== "string") return failure("Pass text: the whole glossary, or an empty text to remove it.");
+			if (Buffer.byteLength(text, "utf8") > MAX_GLOSSARY_BYTES) return failure(`The glossary is too long: at most ${MAX_GLOSSARY_BYTES / 1024} KB.`);
+			if (!await readProjectSummary(id).catch(() => null)) return failure("No such project.");
+			await writeGlossary(workspace, id, text);
+			return structured({ value: glossarySummary(text) });
 		}
 		case "get_status": return cli("status", { projectId: requireProject(args) }, workspace, signal);
 		case "get_notes": return cli("notes", { projectId: requireProject(args) }, workspace, signal);

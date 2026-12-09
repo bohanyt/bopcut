@@ -70,12 +70,12 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	expect((await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name));
 	expect(MCP_TOOLS.find(({ name }) => name === "make_voice")?.annotations.destructiveHint).toBe(true);
 	options = closedEditor;
-	const writers = ["add_to_brief", "set_script", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "apply_ops", "import_bundle", "cancel_job"];
+	const writers = ["add_to_brief", "set_script", "set_glossary", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "apply_ops", "import_bundle", "cancel_job"];
 	for (const tool of tools) {
 		expect(tool).toMatchObject({ inputSchema: { type: "object" }, annotations: { readOnlyHint: !writers.includes(tool.name) } });
 	}
 	const destructive = tools.filter(({ annotations }: { annotations: { destructiveHint: boolean } }) => annotations.destructiveHint);
-	expect(destructive.map(({ name }: { name: string }) => name)).toEqual(["set_script", "submit_draft", "apply_ops", "cancel_job"]);
+	expect(destructive.map(({ name }: { name: string }) => name)).toEqual(["set_script", "set_glossary", "submit_draft", "apply_ops", "cancel_job"]);
 	const notified = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
 	expect(notified.status).toBe(202);
 	const batch = await (await post([{ jsonrpc: "2.0", id: "a", method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }])).json();
@@ -89,6 +89,18 @@ test("set_script refuses a script that uses a line code twice, and saves one wit
 	const saved = await call("set_script", { projectId: "demo", text: "A01. One.\nA02. Two.\n" });
 	expect(saved.structuredContent).toMatchObject({ lines: 2, coded: 2 });
 	await fs.rm(path.join(workspace, "scripts"), { recursive: true, force: true });
+});
+
+test("set_glossary saves the glossary the Captions panel and speech-to-text read; empty text removes it", async () => {
+	expect((await call("get_glossary", { projectId: "demo" })).structuredContent).toEqual({ text: null, terms: 0, fixes: 0, problems: [] });
+	const saved = await call("set_glossary", { projectId: "demo", text: "Budi, GTA VI\nbu di -> Budi\nbroken ->" });
+	expect(saved.structuredContent).toEqual({ terms: 2, fixes: 1, problems: [{ line: 3, reason: expect.stringContaining("arrow") }] });
+	expect(await fs.readFile(path.join(workspace, "glossary", "demo.txt"), "utf8")).toBe("Budi, GTA VI\nbu di -> Budi\nbroken ->");
+	expect((await call("get_glossary", { projectId: "demo" })).structuredContent).toMatchObject({ text: "Budi, GTA VI\nbu di -> Budi\nbroken ->", terms: 2 });
+	expect((await call("set_glossary", { projectId: "missing", text: "Budi" })).content[0].text).toBe("No such project.");
+	expect((await call("set_glossary", { projectId: "demo", text: "x".repeat(32 * 1024 + 1) })).isError).toBe(true);
+	await call("set_glossary", { projectId: "demo", text: "" });
+	expect((await call("get_glossary", { projectId: "demo" })).structuredContent).toMatchObject({ text: null });
 });
 
 test("tools read projects, transcripts and silence plans of the saved timeline", async () => {

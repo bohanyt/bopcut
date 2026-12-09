@@ -16,7 +16,9 @@ import type { SourceWord } from "@/media/words";
 import { toolsFromEnv } from "@/retrieval/server";
 import { storedMediaFile } from "@/services/storage/server/files";
 import { readProjectScript } from "@/agent/script-server";
-import { parseHostedWords, parseSilences, refineWordEdges, takeScriptPrompt, type Silence } from "./hosted-words";
+import { MAX_PROMPT_CHARS, parseHostedWords, parseSilences, refineWordEdges, takeScriptPrompt, type Silence } from "./hosted-words";
+import { fixWords, glossaryPrompt, parseGlossary } from "./glossary";
+import { readGlossary } from "./glossary-server";
 import { withJobSlot } from "@/services/jobs/job-gate";
 import { speechSettings } from "@/accounts/store";
 
@@ -201,7 +203,8 @@ let running: Promise<unknown> = Promise.resolve();
 
 /**
  * GET: `{available}`, whether a service is set up. POST `{projectId, mediaId, name?}`: `{words, model}`
- * for that stored media, with the project's script lines the take's name covers as the prompt. A recording
+ * for that stored media, with the project's glossary terms and the script lines the take's name covers as
+ * the prompt. The glossary's fixes are applied to the words (`fixed`: how many changed). A recording
  * longer than ONE_REQUEST_SECONDS is sent in parts (`parts` in the answer).
  */
 export async function handleWords(req: Request, { workspace, env = process.env, encode = ffmpegSpeechEncoder(env), fetchImpl = fetch }: {
@@ -224,18 +227,26 @@ export async function handleWords(req: Request, { workspace, env = process.env, 
 	const parts = duration !== undefined && duration > ONE_REQUEST_SECONDS ? Math.ceil((duration - PART_MARGIN) / PART_SECONDS) : 1;
 	const signal = AbortSignal.any([req.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS * parts)]);
 	const turn = running.catch(() => {}).then(async () => {
-		const prompt = takeScriptPrompt(name, await readProjectScript(workspace, projectId));
+		const glossary = parseGlossary(await readGlossary(workspace, projectId));
+		// The terms first, so a long script never pushes them out; the script fills the rest.
+		const terms = glossaryPrompt(glossary.terms);
+		const lines = takeScriptPrompt(name, await readProjectScript(workspace, projectId), MAX_PROMPT_CHARS - (terms ? terms.length + 1 : 0));
+		const prompt = [terms, lines].filter(Boolean).join(" ") || undefined;
+		let heard: SourceWord[];
 		if (parts > 1) {
 			const { words, silences } = await transcribeInParts({ file: stored.file, track: stored.audioTrack, duration: duration!, encode, signal,
 				transcribe: (audio) => requestHostedWords({ config, audio, prompt, fetchImpl, signal }) });
-			return refineWordEdges(words, silences);
+			heard = refineWordEdges(words, silences);
+		} else {
+			const { audio, silences } = await encode(stored.file, signal, stored.audioTrack);
+			heard = refineWordEdges(await requestHostedWords({ config, audio, prompt, fetchImpl, signal }), silences);
 		}
-		const { audio, silences } = await encode(stored.file, signal, stored.audioTrack);
-		return refineWordEdges(await requestHostedWords({ config, audio, prompt, fetchImpl, signal }), silences);
+		return fixWords(heard, glossary.fixes);
 	});
 	running = turn;
 	try {
-		return Response.json({ words: await turn, model: config.model, ...(parts > 1 && { parts }) }, { headers: { "Cache-Control": "no-store" } });
+		const { words, fixed } = await turn;
+		return Response.json({ words, model: config.model, ...(parts > 1 && { parts }), ...(fixed > 0 && { fixed }) }, { headers: { "Cache-Control": "no-store" } });
 	} catch (error) {
 		return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: signal.aborted ? 504 : 502 });
 	}

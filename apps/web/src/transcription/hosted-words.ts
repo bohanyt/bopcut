@@ -36,7 +36,7 @@ export function takeLineCodes(name: string): [string, string] | null {
  * script: the lines the take's name covers (and the next one, a take often runs on), else the start of
  * the script. Undefined without a script.
  */
-export function takeScriptPrompt(takeName: string, script: string | null): string | undefined {
+export function takeScriptPrompt(takeName: string, script: string | null, limit = MAX_PROMPT_CHARS): string | undefined {
 	if (!script) return undefined;
 	const lines = scriptLines(script);
 	if (!lines.length) return undefined;
@@ -49,9 +49,9 @@ export function takeScriptPrompt(takeName: string, script: string | null): strin
 	}
 	const text = chosen.map((line) => line.text).join(" ").replace(/\s+/g, " ").trim();
 	if (!text) return undefined;
-	if (text.length <= MAX_PROMPT_CHARS) return text;
-	const cut = text.slice(0, MAX_PROMPT_CHARS);
-	return cut.slice(0, Math.max(cut.lastIndexOf(" "), MAX_PROMPT_CHARS / 2)).trim();
+	if (text.length <= limit) return text;
+	const cut = text.slice(0, limit);
+	return cut.slice(0, Math.max(cut.lastIndexOf(" "), limit / 2)).trim() || undefined;
 }
 
 /** A pause in the recording, in seconds: [start, end]. */

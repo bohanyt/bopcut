@@ -21,6 +21,8 @@ const TOOL_LABELS: Record<string, MessageKey> = {
 	get_notes: "aiTool.notes",
 	get_script: "aiTool.scriptRead",
 	set_script: "aiTool.script",
+	get_glossary: "aiTool.glossaryRead",
+	set_glossary: "aiTool.glossary",
 	submit_draft: "aiTool.draftSent",
 	get_draft_result: "aiTool.draftChecking",
 	apply_ops: "aiTool.editing",

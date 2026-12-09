@@ -28,6 +28,8 @@ import {
 } from "@/services/transcription/service";
 import { decodeAudioToFloat32 } from "@/media/audio";
 import { buildCaptionChunks } from "@/transcription/caption";
+import { fixText } from "@/transcription/glossary";
+import { GlossaryField, loadGlossaryFixes } from "./glossary-field";
 import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack, loadSubtitleFonts } from "@/subtitles/insert";
 import type { SubtitleCue } from "@/subtitles/types";
 import { parseSubtitleFile } from "@/subtitles/parse";
@@ -113,6 +115,7 @@ export function Captions() {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const editor = useEditor();
+	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
 
 	const isProcessing = processing.status === "processing";
 	// Read early: subtitles without a style of their own take it (#6).
@@ -171,6 +174,8 @@ export function Captions() {
 		const sceneId = editor.scenes.getActiveScene().id;
 		const session = editor.project.getSessionSignal();
 		dispatch({ type: "start", step: "captions.extractingAudio" });
+		// The glossary's fixes, read while the audio is prepared: a misheard name is written as the glossary says.
+		const fixes = loadGlossaryFixes(projectId);
 		try {
 			const audioBlob = await extractTimelineAudio({
 				tracks: editor.scenes.getActiveScene().tracks,
@@ -196,7 +201,9 @@ export function Captions() {
 				return;
 			}
 			dispatch({ type: "update_step", step: "captions.generating" });
-			const captionChunks = buildCaptionChunks({ segments: result.segments });
+			const glossary = await fixes;
+			const segments = glossary.length ? result.segments.map((segment) => ({ ...segment, text: fixText(segment.text, glossary) })) : result.segments;
+			const captionChunks = buildCaptionChunks({ segments });
 			// The default text preset's font, when one is set: the captions are placed by measuring their lines in it.
 			const preset = await loadSubtitleFonts(captionChunks);
 			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
@@ -389,6 +396,7 @@ export function Captions() {
 							</Select>
 						</SectionField>
 					</SectionFields>
+					{projectId && <GlossaryField key={projectId} projectId={projectId} />}
 
 					<Button
 						type="button"

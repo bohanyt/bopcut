@@ -165,6 +165,27 @@ describe("the speech-to-text service on the server", () => {
 			expect((await handleWords(post({ projectId: "../x", mediaId: "take1" }), { workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" } })).status).toBe(400);
 		});
 
+		test("the glossary's terms lead the prompt and its fixes are applied to the words", async () => {
+			const workspace = path.join(data, "ws");
+			await mkdir(path.join(workspace, "glossary"), { recursive: true });
+			await writeFile(path.join(workspace, "glossary", "p1.txt"), "Mutahar\nrock star -> Rockstar\n");
+			let prompt = null as FormDataEntryValue | null;
+			try {
+				const response = await handleWords(post({ projectId: "p1", mediaId: "take1", name: "Voice 2 · A03" }), {
+					workspace, env: { GROQ_API_KEY: "k" },
+					encode: async () => ({ audio: new Uint8Array([9]), silences: [] }),
+					fetchImpl: (async (_url: string, init: RequestInit) => {
+						prompt = (init.body as FormData).get("prompt");
+						return ok([{ word: " rock", start: 0.3, end: 0.5 }, { word: " star,", start: 0.5, end: 0.7 }, { word: " quiet", start: 0.8, end: 1 }]);
+					}) as unknown as typeof fetch,
+				});
+				expect(await response.json()).toEqual({ words: [{ text: "Rockstar,", start: 0.3, end: 0.7 }, { text: "quiet", start: 0.8, end: 1 }], model: "whisper-large-v3", fixed: 2 });
+				expect(prompt).toBe("Mutahar, Rockstar. Rockstar stayed quiet. Then the trailer dropped.");
+			} finally {
+				await rm(path.join(workspace, "glossary"), { recursive: true, force: true });
+			}
+		});
+
 		test("a recording over 55 minutes is sent in parts, each one request", async () => {
 			const media = path.join(data, "projects", "p1", "media");
 			await writeFile(path.join(media, "stream.mp4"), "mp4");
