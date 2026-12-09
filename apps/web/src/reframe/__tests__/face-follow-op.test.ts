@@ -1,0 +1,157 @@
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { fixture, getHost, t, video } from "@/timeline/__tests__/compound-fixtures";
+import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
+import type { TScene, VideoElement } from "@/timeline";
+import type { GrayFrame } from "../point-track";
+import type { SourceRect } from "../split-layout";
+import type { FollowPlan } from "../follow-trace";
+import * as frameReading from "../read-frames";
+
+mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
+mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
+const { EditorCore } = await import("@/core");
+const { computeAgentDraft } = await import("@/agent/draft");
+const { followForDraft } = await import("@/agent/face-follow-prep");
+const { applyDraft } = await import("@/agent/bridge");
+const { applySplitLayout } = await import("../apply-split-layout");
+const { storageService } = await import("@/services/storage/service");
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+	for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+	EditorCore.reset();
+});
+
+const facecam = { x: 0.73, y: 0.62, width: 0.25, height: 0.34 };
+const canvas = { width: 1080, height: 1920 };
+/** Where the nose is at a time (seconds), in fractions of the facecam part. */
+const nose = (time: number) => ({ x: 0.5 + 0.05 * Math.sin(time), y: 0.5 + 0.04 * Math.cos(time / 2) });
+/** The nose at a time, in fractions of the whole picture (what an agent reads off a frame). */
+const inPicture = (time: number) => ({ x: facecam.x + nose(time).x * facecam.width, y: facecam.y + nose(time).y * facecam.height });
+
+function random(seed: number) {
+	return () => {
+		seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+		return seed / 2_147_483_648;
+	};
+}
+const pattern = Array.from({ length: 13 * 13 }, (_, i) => {
+	const x = (i % 13) - 6, y = Math.floor(i / 13) - 6, r = Math.hypot(x, y);
+	return r < 2 ? 230 : r < 4 ? 40 : x > 2 && y < -2 ? 255 : 150 + 10 * Math.sin(x * y);
+});
+/** Frames of the facecam part as the editor would read them, with the nose drawn where `nose` says. */
+const readFrames = async ({ crop, times }: { crop: SourceRect; times: number[] }): Promise<GrayFrame[]> => {
+	expect(crop).toEqual(facecam);
+	const width = 160, height = Math.round((160 * crop.height * 1080) / (crop.width * 1920));
+	const next = random(5);
+	const background = Uint8Array.from({ length: width * height }, () => 70 + next() * 70);
+	return times.map((time) => {
+		const data = background.slice();
+		const at = nose(time);
+		const cx = Math.round(at.x * width), cy = Math.round(at.y * height);
+		for (let y = 0; y < 13; y++) for (let x = 0; x < 13; x++) data[(cy - 6 + y) * width + cx - 6 + x] = pattern[y * 13 + x];
+		return { time, width, height, data };
+	});
+};
+const flat = async ({ times }: { times: number[] }) => times.map((time) => ({ time, width: 160, height: 96, data: new Uint8Array(160 * 96).fill(120) }));
+
+/** A vertical project whose stream clip is split into the game and a facecam copy behind a window. */
+function setup() {
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const scenes = fixture();
+	const host = getHost(scenes);
+	host.tracks.main.elements = [{ ...video("stream", 0, 8), agentId: "stream" }];
+	host.tracks.overlay = [];
+	editor.project.setActiveProject({ project: {
+		metadata: { id: "p", name: "p", createdAt: new Date(0), updatedAt: new Date(0) },
+		scenes, currentSceneId: "main",
+		settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: canvas, background: { type: "color", color: "#000" } },
+	} as never });
+	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
+	editor.media.setAssets({ assets: [{ id: "media-stream", name: "Stream", type: "video", width: 1920, height: 1080, file: new File(["v"], "v.mp4") }] });
+	const cam = applySplitLayout(editor, { clip: { trackId: host.tracks.main.id, elementId: "stream" }, facecam })!;
+	const clip = () => getHost(editor.scenes.getScenes()).tracks.overlay[0].elements[0] as VideoElement;
+	return { editor, cam, clip };
+}
+
+const plan: FollowPlan = { scale: 2, zoom: 1.2, keys: [{ time: 0, positionX: 10, positionY: 20 }, { time: 1, positionX: 30, positionY: 40 }], lostShare: 0.1 };
+const run = (scenes: TScene[], op: Record<string, unknown>, followOf?: () => FollowPlan | string | undefined) => computeAgentDraft({
+	scenes, rootSceneId: "main", ops: [{ op: "face-follow", ...op }] as never, mediaFor: () => undefined, canvas,
+	fps: { numerator: 30, denominator: 1 }, ripple: false, followOf,
+});
+
+test("the op writes the zoom and position keys the editor found, or says why it cannot", () => {
+	const { editor, cam } = setup();
+	const scenes = editor.scenes.getScenes();
+	const out = run(scenes, { match: { id: cam.elementId }, point: inPicture(0) }, () => plan);
+	expect(out.results[0]).toMatchObject({ ok: true, follow: { keys: 2, zoom: 1.2, lost: 0.1 } });
+	const followed = getHost(out.scenes).tracks.overlay[0].elements[0] as VideoElement;
+	expect(followed.params).toMatchObject({ "transform.scaleX": 2, "transform.scaleY": 2, "transform.rotate": 0 });
+	expect(followed.animations?.["transform.positionX"]).toBeDefined();
+	expect(followed.masks).toEqual((getHost(scenes).tracks.overlay[0].elements[0] as VideoElement).masks);
+
+	expect(run(scenes, { match: { id: cam.elementId }, point: inPicture(0) }, () => "too little detail at point to follow; point at the nose or an eye").results[0])
+		.toMatchObject({ ok: false, error: "face-follow: too little detail at point to follow; point at the nose or an eye" });
+	// Not followed before the draft ran: the clip was made by this draft, or the server applies it.
+	expect(run(scenes, { match: { id: cam.elementId }, point: inPicture(0) }).results[0].error).toContain("must be on the timeline before this draft");
+	// A clip without a window.
+	const plain = fixture();
+	getHost(plain).tracks.main.elements = [{ ...video("stream", 0, 8), agentId: "stream" }];
+	expect(run(plain, { match: { agentId: "stream" }, point: { x: 0.5, y: 0.5 } }, () => plan).results[0].error)
+		.toContain("needs a video clip behind a canvas-locked window");
+});
+
+test("following finds the face from a point in the picture, and refuses a point it cannot follow", async () => {
+	const { editor, clip } = setup();
+	const asset = editor.media.getAssets()[0];
+	const found = await followForDraft({ op: { point: inPicture(2), at: 2 }, clip: clip(), asset, canvas, readFrames });
+	expect(typeof found).toBe("object");
+	expect(found).toMatchObject({ zoom: 1.15, lostShare: 0 });
+	expect((found as FollowPlan).keys.length).toBeGreaterThan(2);
+
+	const reason = (op: { point?: unknown; at?: unknown }, read = readFrames, given: { file?: Blob; width?: number; height?: number } = asset) => followForDraft({ op, clip: clip(), asset: given, canvas, readFrames: read });
+	expect(await reason({ point: { x: 1.2, y: 0.5 } })).toBe("point must be {x, y} in fractions of the clip's picture, from its top left");
+	expect(await reason({ point: inPicture(0), at: 9 })).toBe("at must be root timeline seconds inside the clip, from 0 to 8");
+	expect(await reason({ point: inPicture(0) }, readFrames, { ...asset, file: undefined })).toBe("the clip's media is not loaded");
+	// The game part of the picture is outside what the facecam window may show.
+	expect(await reason({ point: { x: 0.3, y: 0.3 } })).toContain("point is outside the part of the picture its window may show");
+	expect(await reason({ point: inPicture(0) }, flat)).toBe("too little detail at point to follow; point at the nose or an eye");
+	expect(await reason({ point: inPicture(0) }, async () => { throw new Error("decoder closed"); })).toBe("the clip's frames could not be read: decoder closed");
+});
+
+test("a face-follow draft reads the frames in the editor and keeps the nose centred, in one Undo step", async () => {
+	const { editor, cam, clip } = setup();
+	const reading = spyOn(frameReading, "readGrayFrames").mockImplementation(readFrames as never);
+	const applied: any[] = [];
+	const realFetch = globalThis.fetch;
+	globalThis.fetch = (async (url: string, init?: { body?: string }) => {
+		if (String(url) === "/api/agent/applied") applied.push(JSON.parse(init?.body ?? "{}"));
+		return new Response("{}");
+	}) as typeof fetch;
+	(storageService as any).saveProject = async () => {};
+	cleanups.push(() => { reading.mockRestore(); globalThis.fetch = realFetch; delete (storageService as any).saveProject; });
+	const before = clip();
+
+	await applyDraft({ schema: "opencut-agent-draft-1", rev: "follow", ops: [{ op: "face-follow", match: { id: cam.elementId }, point: inPicture(0) }] } as never);
+	expect(applied.at(-1)).toMatchObject({ applied: true, results: [{ ok: true, follow: { zoom: 1.15, lost: 0 } }] });
+	expect(reading).toHaveBeenCalledTimes(1);
+	for (const seconds of [0.5, 4.3, 7]) {
+		const [entry] = getVisibleElementsWithBounds({
+			tracks: editor.scenes.getActiveScene().tracks, currentTime: t(seconds), canvasSize: canvas,
+			mediaAssets: editor.media.getAssets(), onlyElements: [cam],
+		});
+		const { cx, cy, width, height } = entry.bounds;
+		const at = inPicture(seconds);
+		expect(Math.abs(cx - Math.abs(width) / 2 + at.x * Math.abs(width) - 540)).toBeLessThan(12);
+		expect(Math.abs(cy - Math.abs(height) / 2 + at.y * Math.abs(height) - 1536)).toBeLessThan(12);
+	}
+	editor.command.undo();
+	expect(clip().animations).toEqual(before.animations);
+	expect(clip().params["transform.scaleX"]).toBe(before.params["transform.scaleX"]);
+
+	// A point it cannot follow fails that op alone.
+	reading.mockImplementation(flat as never);
+	await applyDraft({ schema: "opencut-agent-draft-1", rev: "flat", ops: [{ op: "face-follow", match: { id: cam.elementId }, point: inPicture(0) }] } as never);
+	expect(applied.at(-1)).toMatchObject({ applied: false, results: [{ ok: false, error: "face-follow: too little detail at point to follow; point at the nose or an eye" }] });
+});

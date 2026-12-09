@@ -8,6 +8,7 @@ import type { DraftOp, DraftTrackRef, Piece, Touched } from "../draft";
 import type { AgentElement, LoadedMedia } from "../elements";
 import type { ElementHit } from "../scene-graph";
 import type { ElementRecord } from "../stale";
+import type { FollowPlan } from "@/reframe/follow-trace";
 
 /** The draft op with this `op` name. */
 export type OpOf<K extends DraftOp["op"]> = Extract<DraftOp, { op: K }>;
@@ -22,6 +23,8 @@ export type DraftContext = {
 	readonly now: ReadonlyMap<string, ElementRecord> | undefined;
 	readonly mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	readonly sizeOf: ((mediaId: string) => { width: number; height: number } | undefined) | undefined;
+	/** What following the face of a `face-follow` op found before the draft ran (why not, as a message). */
+	readonly followOf: ((op: DraftOp) => FollowPlan | string | undefined) | undefined;
 	/** The scenes as the draft has changed them so far. */
 	list: TScene[];
 	/** The current op keeps what the person changed (`onConflict: "keep"`). */

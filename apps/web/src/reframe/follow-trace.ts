@@ -1,0 +1,94 @@
+// Face follow without the editor: from a point on the face in a clip's picture, the zoom and position
+// keyframes that keep it at the centre of the clip's canvas-locked window. The editor's click (apply-face-
+// follow) and the agent's `face-follow` draft op both use it; the frames are read by the caller's reader.
+import { upsertAgentKeyframe } from "@/agent/compound-content";
+import { isCanvasLocked } from "@/masks/canvas-lock";
+import { clampRetimeRate } from "@/retime/rate";
+import type { VideoElement } from "@/timeline/types";
+import { TICKS_PER_SECOND } from "@/wasm";
+import { planFaceFollow, sourceInWindow, type CanvasWindow, type FollowSample } from "./face-follow";
+import { patchDetail, trackPoint, type GrayFrame } from "./point-track";
+import { framePart, type SourceRect } from "./split-layout";
+
+/** Samples a second: enough to follow a face, few enough to read a long clip quickly. */
+const FOLLOW_FPS = 10;
+const TRANSFORM_KEYS = ["transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "transform.rotate"];
+/** Less grey-value spread than this around the point is too flat to follow. */
+const MIN_DETAIL = 3;
+
+export type FollowFailure = "not-a-window" | "no-media" | "outside" | "no-detail" | "gone";
+export type FrameReader = (request: { file: Blob; crop: SourceRect; times: number[]; signal?: AbortSignal; onProgress?: (done: number, total: number) => void }) => Promise<GrayFrame[]>;
+/** The clip's zoom and its position keys (clip seconds, pixels from the canvas centre). */
+export type FollowPlan = { scale: number; zoom: number; keys: { time: number; positionX: number; positionY: number }[]; lostShare: number };
+
+/** Whether a clip can follow a face: a video behind a canvas-locked window (a split layout's facecam). */
+export function canFollowFace(element: { type: string; masks?: unknown[] } | undefined): element is VideoElement {
+	return element?.type === "video" && isCanvasLocked((element as VideoElement).masks?.[0]);
+}
+
+/** The clip's window on the canvas, the picture as it is fitted, and the part of the source the window may show. */
+export function followFrame({ element, media, canvas }: { element: VideoElement; media: { width: number; height: number }; canvas: { width: number; height: number } }) {
+	const mask = element.masks![0].params as { centerX: number; centerY: number; width: number; height: number };
+	const window: CanvasWindow = {
+		cx: canvas.width / 2 + mask.centerX * canvas.width, cy: canvas.height / 2 + mask.centerY * canvas.height,
+		width: mask.width * canvas.width, height: mask.height * canvas.height,
+	};
+	const fit = Math.min(canvas.width / media.width, canvas.height / media.height);
+	const shown = { width: media.width * fit, height: media.height * fit };
+	const param = (key: string, fallback: number) => (typeof element.params[key] === "number" ? (element.params[key] as number) : fallback);
+	const allowed = element.reframe?.facecam ?? sourceInWindow({
+		frame: { shown, scale: param("transform.scaleX", 1), positionX: param("transform.positionX", 0), positionY: param("transform.positionY", 0) },
+		window, canvas,
+	});
+	return { window, shown, allowed };
+}
+
+/**
+ * Follows the point `seed` (fractions of the source picture, from its top left) from `seedLocal` seconds
+ * into the clip through the whole clip, and plans the zoom and position keys. A failure when the point is
+ * outside the part the window may show or too flat to follow.
+ */
+export async function traceFace({ element, file, media, canvas, seed, seedLocal, readFrames, signal, onProgress }: {
+	element: VideoElement; file: Blob; media: { width: number; height: number }; canvas: { width: number; height: number };
+	seed: { x: number; y: number }; seedLocal: number; readFrames: FrameReader; signal?: AbortSignal; onProgress?: (done: number, total: number) => void;
+}): Promise<FollowPlan | FollowFailure> {
+	const { window, shown, allowed } = followFrame({ element, media, canvas });
+	if (seed.x < allowed.x || seed.x > allowed.x + allowed.width || seed.y < allowed.y || seed.y > allowed.y + allowed.height) return "outside";
+	const base = { shown, ...framePart({ part: allowed, window: { top: window.cy - window.height / 2, height: window.height }, media, canvas }) };
+
+	const duration = element.duration / TICKS_PER_SECOND;
+	const rate = clampRetimeRate({ rate: element.retime?.rate ?? 1 });
+	const trim = element.trimStart / TICKS_PER_SECOND;
+	const localTimes = Array.from({ length: Math.floor(duration * FOLLOW_FPS) + 1 }, (_, index) => Math.min(duration, index / FOLLOW_FPS));
+	const frames = await readFrames({ file, crop: allowed, times: localTimes.map((local) => trim + local * rate), signal, onProgress });
+	if (!frames.length) return "no-media";
+	const { width: frameWidth, height: frameHeight } = frames[0];
+	const seedIndex = Math.max(0, Math.min(frames.length - 1, Math.round(seedLocal * FOLLOW_FPS)));
+	const start = { index: seedIndex, x: ((seed.x - allowed.x) / allowed.width) * frameWidth, y: ((seed.y - allowed.y) / allowed.height) * frameHeight };
+	const patch = Math.max(4, Math.round(frameWidth * 0.03));
+	if (patchDetail({ frame: frames[seedIndex], x: start.x, y: start.y, half: patch }) < MIN_DETAIL) return "no-detail";
+	const track = trackPoint({ frames, seed: start, options: { patch, search: Math.max(8, Math.round(frameWidth * 0.06)) } });
+	const samples: FollowSample[] = track.map((sample, index) => ({
+		time: localTimes[index] ?? sample.time,
+		x: allowed.x + (sample.x / frameWidth) * allowed.width,
+		y: allowed.y + (sample.y / frameHeight) * allowed.height,
+		lost: sample.lost,
+	}));
+	const plan = planFaceFollow({ samples, base, allowed, window, canvas });
+	return { scale: plan.scale, zoom: plan.zoom, keys: plan.keys, lostShare: samples.filter(({ lost }) => lost).length / samples.length };
+}
+
+/** The clip with the plan's zoom and position keys; its other transform keyframes go, the rest stay. */
+export function followedElement(current: VideoElement, plan: FollowPlan): VideoElement {
+	const kept = Object.fromEntries(Object.entries(current.animations ?? {}).filter(([path]) => !TRANSFORM_KEYS.includes(path)));
+	let followed: VideoElement = {
+		...current,
+		params: { ...current.params, "transform.scaleX": plan.scale, "transform.scaleY": plan.scale, "transform.rotate": 0 },
+		animations: Object.keys(kept).length ? (kept as VideoElement["animations"]) : undefined,
+	};
+	for (const key of plan.keys) {
+		followed = upsertAgentKeyframe(followed, { propertyPath: "transform.positionX", time: key.time, value: key.positionX });
+		followed = upsertAgentKeyframe(followed, { propertyPath: "transform.positionY", time: key.time, value: key.positionY });
+	}
+	return followed;
+}

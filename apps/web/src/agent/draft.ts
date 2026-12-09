@@ -40,6 +40,8 @@ import { checkPresetParams } from "@/animation/presets";
 import type { DraftContext } from "./draft-ops/context";
 import { TRANSITION_TYPES, type TransitionType, transitionOp } from "./draft-ops/transition";
 import { splitLayoutOp } from "./draft-ops/split-layout";
+import { faceFollowOp } from "./draft-ops/face-follow";
+import type { FollowPlan } from "@/reframe/follow-trace";
 import { deleteNoteOp, noteOp, replyNoteOp, resolveNoteOp } from "./draft-ops/notes";
 import { mixOp } from "./draft-ops/mix";
 import { cutOp, freezeOp } from "./draft-ops/cut";
@@ -101,6 +103,12 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 	| { op: "transition"; match: AgentMatch; type: TransitionType; duration?: number; color?: string; easing?: AgentEasing }
 	/** The game on top and the facecam below, from one video clip (a vertical canvas): see AGENT.md, *Split layout*. */
 	| { op: "split-layout"; match: AgentMatch; facecam: { x: number; y: number; width: number; height: number }; split?: number; gameX?: number }
+	/**
+	 * The matched clip (behind a canvas-locked window, such as split-layout's facecam) follows the face at
+	 * `point` (fractions of its picture, from the top left) as seen at `at` (root seconds, default the clip's
+	 * start): see AGENT.md, *Split layout*. Applied in the editor only.
+	 */
+	| { op: "face-follow"; match: AgentMatch; point: { x: number; y: number }; at?: number }
 	/** In and out animation presets on the matched clip (see agent/animate). */
 	| { op: "animate"; match: AgentMatch; in?: AgentAnimateSide; out?: AgentAnimateSide }
 	| ({ op: "compound"; track?: DraftTrackRef; agent_id?: string; name: string; start: number; duration?: number; trimStart?: number }
@@ -212,8 +220,10 @@ function keepUntouchedElements(before: SceneTracks, tracks: SceneTracks): void {
 	}
 }
 
-export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, bannedOf }: {
+export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, bannedOf, followOf }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
+	/** What following the face of each `face-follow` op found (the editor reads the frames first), or why it could not. */
+	followOf?: (op: DraftOp) => FollowPlan | string | undefined;
 	/** The picture size of a project media file, if known. */
 	sizeOf?: (mediaId: string) => { width: number; height: number } | undefined;
 	canvas: { width: number; height: number }; fps: FrameRate; ripple: boolean; atomic?: boolean; results?: any[];
@@ -455,7 +465,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	let operation: { keep: boolean; hit?: ElementHit; fixedStartId?: string; release?: { id: string; fields: ReadonlySet<string> } };
 	// What the op handlers in draft-ops read and change.
 	const ctx: DraftContext = {
-		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, touched, pieces, finish, draftWords,
+		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, followOf, touched, pieces, finish, draftWords,
 		get list() { return list; },
 		set list(next) { list = next; },
 		get keep() { return operation.keep; },
@@ -694,6 +704,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			}
 			case "split-layout":
 				return splitLayoutOp(ctx, op, result);
+			case "face-follow":
+				return faceFollowOp(ctx, op, result);
 			case "transition":
 				return transitionOp(ctx, op, result);
 			case "cut":
