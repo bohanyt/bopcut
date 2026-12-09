@@ -2,6 +2,7 @@
 // (`bun run agent beats`, MCP analyze_music), so agents put cuts and hits on the beat (#1242). Server only:
 // ffmpeg decodes the sound once per file version; the result is kept in memory, nothing is written.
 import { execFile } from "node:child_process";
+import { ffmpegAudioMap } from "@/media/audio-track";
 import { stat } from "node:fs/promises";
 import { toolsFromEnv } from "@/retrieval/server";
 import { analyzeMusic, BEAT_SAMPLE_RATE, type MusicAnalysis, type MusicSection } from "@/sounds/beats";
@@ -16,13 +17,14 @@ const MAX_SECONDS = 20 * 60;
 const MAX_FILES = 6;
 const CACHE_SIZE = 12;
 
-export type DecodeMusic = (file: string, signal: AbortSignal) => Promise<Float32Array>;
+/** Decodes one audio track of the file (`track`, 0-based among its audio tracks). */
+export type DecodeMusic = (file: string, signal: AbortSignal, track?: number) => Promise<Float32Array>;
 
 /** Mono samples at BEAT_SAMPLE_RATE from ffmpeg, video and other streams skipped. */
 export function ffmpegMusic(env: Record<string, string | undefined> = process.env): DecodeMusic {
 	const { ffmpeg } = toolsFromEnv(env);
-	return (file, signal) => new Promise((resolve, reject) => {
-		execFile(ffmpeg[0], [...ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "error", "-i", file, "-vn", "-sn", "-dn",
+	return (file, signal, track = 0) => new Promise((resolve, reject) => {
+		execFile(ffmpeg[0], [...ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "error", "-i", file, ...ffmpegAudioMap(track),
 			"-t", String(MAX_SECONDS), "-ac", "1", "-ar", String(BEAT_SAMPLE_RATE), "-f", "f32le", "pipe:1"],
 		{ windowsHide: true, signal, encoding: "buffer", maxBuffer: MAX_SECONDS * BEAT_SAMPLE_RATE * 4 + 4096 }, (error, stdout, stderr) => {
 			if (error) {
@@ -41,16 +43,16 @@ export function ffmpegMusic(env: Record<string, string | undefined> = process.en
 const cache = new Map<string, Promise<MusicAnalysis>>();
 
 /** The analysis of one file version (path, size and change time), made once and kept for the last few files. */
-async function analysisOf(file: string, decode: DecodeMusic, signal: AbortSignal): Promise<{ analysis: MusicAnalysis; cached: boolean }> {
+async function analysisOf(file: string, track: number, decode: DecodeMusic, signal: AbortSignal): Promise<{ analysis: MusicAnalysis; cached: boolean }> {
 	const info = await stat(file);
-	const key = `${file}\0${info.size}\0${info.mtimeMs}`;
+	const key = `${file}\0${track}\0${info.size}\0${info.mtimeMs}`;
 	const kept = cache.get(key);
 	if (kept) {
 		cache.delete(key);
 		cache.set(key, kept);
 		return { analysis: await kept, cached: true };
 	}
-	const made = decode(file, signal).then(analyzeMusic);
+	const made = decode(file, signal, track).then(analyzeMusic);
 	cache.set(key, made);
 	made.catch(() => cache.delete(key));
 	while (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value as string);
@@ -124,7 +126,7 @@ export async function readMusicBeats(projectId: string, names: string[], signal:
 		const file = asset.diskFile && /^[\w-]+\.[a-z0-9]{1,10}$/.test(asset.diskFile) && asset.diskFile.startsWith(`${asset.id}.`)
 			? await fileInside(dir, "media", asset.diskFile) : null;
 		if (!file) throw new Error(`The file of ${asset.name} is not stored with the project.`);
-		const { analysis, cached } = await analysisOf(file, decode, signal);
+		const { analysis, cached } = await analysisOf(file, asset.audioTrack, decode, signal);
 		music.push({
 			media: { id: asset.id, name: asset.name }, ...analysis,
 			...(analysis.duration >= MAX_SECONDS - 0.01 && { note: "Only the first 20 minutes were read." }),

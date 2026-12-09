@@ -7,6 +7,7 @@
 // BOPENCUT_WORDS_LANGUAGE   e.g. `id`; unset lets the service detect the language
 // BOPENCUT_WORDS_ENDPOINT   default https://api.groq.com/openai/v1/audio/transcriptions
 import { execFile } from "node:child_process";
+import { ffmpegAudioMap } from "@/media/audio-track";
 import { readFileSync, promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -46,7 +47,8 @@ export function hostedWordsConfig(env: Record<string, string | undefined> = proc
 	};
 }
 
-export type SpeechEncoder = (file: string, signal: AbortSignal) => Promise<{ audio: Uint8Array<ArrayBuffer>; silences: Silence[] }>;
+/** Encodes one audio track of the file (`track`, 0-based among its audio tracks). */
+export type SpeechEncoder = (file: string, signal: AbortSignal, track?: number) => Promise<{ audio: Uint8Array<ArrayBuffer>; silences: Silence[] }>;
 
 /**
  * The file's sound as mono 16 kHz MP3 (what the recogniser listens at), small enough to upload, and
@@ -56,12 +58,12 @@ export type SpeechEncoder = (file: string, signal: AbortSignal) => Promise<{ aud
  */
 export function ffmpegSpeechEncoder(env: Record<string, string | undefined> = process.env, { maxBytes = MAX_UPLOAD_BYTES }: { maxBytes?: number } = {}): SpeechEncoder {
 	const tools = toolsFromEnv(env);
-	return async (file, signal) => {
+	return async (file, signal, track = 0) => {
 		const out = path.join(os.tmpdir(), `bopcut-words-${randomUUID()}.mp3`);
 		try {
 			const { error, log } = await new Promise<{ error: Error | null; log: string }>((resolve) => {
-				execFile(tools.ffmpeg[0], [...tools.ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "info", "-y", "-i", file, "-vn",
-					"-af", "silencedetect=noise=-40dB:d=0.18", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-fs", String(maxBytes + 64 * 1024), out],
+				execFile(tools.ffmpeg[0], [...tools.ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "info", "-y", "-i", file,
+					...ffmpegAudioMap(track), "-af", "silencedetect=noise=-40dB:d=0.18", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-fs", String(maxBytes + 64 * 1024), out],
 				{ windowsHide: true, signal, maxBuffer: 16 * 1024 * 1024 }, (error, _stdout, stderr) => resolve({ error, log: String(stderr) }));
 			});
 			if (((await fs.stat(out).catch(() => null))?.size ?? 0) > maxBytes) throw new Error(TOO_LONG);
@@ -146,7 +148,7 @@ export async function handleWords(req: Request, { workspace, env = process.env, 
 	const signal = AbortSignal.any([req.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
 	const turn = running.catch(() => {}).then(async () => {
 		const prompt = takeScriptPrompt(name, await readProjectScript(workspace, projectId));
-		const { audio, silences } = await encode(stored.file, signal);
+		const { audio, silences } = await encode(stored.file, signal, stored.audioTrack);
 		return refineWordEdges(await requestHostedWords({ config, audio, prompt, fetchImpl, signal }), silences);
 	});
 	running = turn;

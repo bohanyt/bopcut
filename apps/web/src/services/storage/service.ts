@@ -11,6 +11,7 @@ import { IndexedDBAdapter } from "./indexeddb-adapter";
 import { OPFSAdapter } from "./opfs-adapter";
 import { DiskAdapter, DiskSoundsAdapter } from "./disk-adapter";
 import { toast } from "sonner";
+import { audioTrackOf } from "@/media/audio-track";
 import { parseSourceWords } from "@/media/words";
 import { isImportedFile } from "@/media/imported-file";
 import { getProjectId } from "./migrations/transformers/utils";
@@ -29,6 +30,9 @@ import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { migrateProject } from "./project-migration";
 import { BROWSER_COPY_KEY, BROWSER_COPY_DONE_FOR_VERSION, deserializeMetadata, deserializeSummary } from "./project-summaries";
 
+
+/** A count of audio tracks worth keeping: more than one. */
+const trackCount = (count: unknown): count is number => typeof count === "number" && Number.isSafeInteger(count) && count > 1;
 class ProjectVersionError extends Error {}
 
 /** A copy that failed for a reason that can pass (the disk or the editor's server), tried again on the next load. */
@@ -365,6 +369,8 @@ class StorageService {
 			thumbnailUrl,
 			ephemeral: mediaAsset.ephemeral,
 			...(mediaAsset.words ? { words: mediaAsset.words } : {}),
+			...(audioTrackOf(mediaAsset) > 0 && { audioTrack: audioTrackOf(mediaAsset) }),
+			...(trackCount(mediaAsset.audioTracks) && { audioTracks: mediaAsset.audioTracks }),
 			...(staged ? { staged: true } : {}),
 		};
 
@@ -527,6 +533,8 @@ class StorageService {
 			thumbnailUrl: metadata.thumbnailUrl,
 			ephemeral: metadata.ephemeral,
 			...(metadata.words ? { words: parseSourceWords(metadata.words) ?? undefined } : {}),
+			...(audioTrackOf(metadata) > 0 && { audioTrack: audioTrackOf(metadata) }),
+			...(trackCount(metadata.audioTracks) && { audioTracks: metadata.audioTracks }),
 		};
 	}
 

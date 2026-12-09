@@ -192,6 +192,14 @@ test("silence-plan refines the stored words from the sound's pauses and keeps vo
 		read.length = 0;
 		await readSilencePlan("demo", { ...options, ignoreMedia: ["Recording"] }, new AbortController().signal, { readPauses: async () => { read.push("x"); return []; } });
 		expect(read).toEqual([]);
+		// A recording heard on its second audio track (a microphone apart from the mix) is read on that track.
+		await fs.rm(path.join(project, "media", "media-voice.wav"), { recursive: true });
+		await fs.writeFile(path.join(project, "media", "media-voice.wav"), "");
+		await fs.writeFile(path.join(metadata, "media-voice.json"), JSON.stringify({ name: "Recording", duration: 8, diskFile: "media-voice.wav",
+			audioTrack: 1, words: [{ text: "hello", start: 1, end: 2.6 }, { text: "world", start: 2.6, end: 4 }] }));
+		const heardOn: (number | undefined)[] = [];
+		await readSilencePlan("demo", options, new AbortController().signal, { readPauses: async (_file, _signal, track) => { heardOn.push(track); return []; } });
+		expect(heardOn).toEqual([1]);
 	} finally {
 		if (data === undefined) delete process.env.BOPENCUT_DATA;
 		else process.env.BOPENCUT_DATA = data;

@@ -4,6 +4,7 @@
 // same pass), writes the plan to the workspace, and answers with the draft ops and the lines to check
 // by ear. Asked to verify, it has speech-to-text hear the clean lines again as they will play.
 import { execFile, spawn } from "node:child_process";
+import { ffmpegAudioMap } from "@/media/audio-track";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -35,26 +36,27 @@ export const CLEAN_TAKES_PEAK = 3;
 const QUIET_GAIN = 12;
 
 export type AudioScan = { pauses: [number, number][]; frames: FrameLoudness | null };
-export type Scan = (file: string, options: { loudness: boolean }, signal: AbortSignal) => Promise<AudioScan>;
+/** Reads one audio track of the file (`track`, 0-based among its audio tracks; the first by default). */
+export type Scan = (file: string, options: { loudness: boolean; track?: number }, signal: AbortSignal) => Promise<AudioScan>;
 
 /**
  * A file's pauses (quieter than -40 dB for 0.1 s, the level the words service is given) and, when
  * asked, its loudness every 0.1 s as the editor's stereo mix hears it (a mono recording plays on both
  * channels): one ffmpeg pass, its log read line by line as it comes.
  */
-export const ffmpegScan: Scan = (file, { loudness }, signal) => {
+export const ffmpegScan: Scan = (file, { loudness, track = 0 }, signal) => {
 	const [exe, ...args] = toolsFromEnv().ffmpeg;
 	const filter = `silencedetect=noise=-40dB:d=0.1${loudness ? ",ebur128=peak=true:framelog=info" : ""}`;
 	return new Promise((resolve, reject) => {
-		const child = spawn(exe, [...args, "-hide_banner", "-nostats", "-loglevel", "info", "-i", file, "-vn", "-af", filter, "-f", "null", "-"],
+		const child = spawn(exe, [...args, "-hide_banner", "-nostats", "-loglevel", "info", "-i", file, ...ffmpegAudioMap(track), "-af", filter, "-f", "null", "-"],
 			{ windowsHide: true, signal, stdio: ["ignore", "ignore", "pipe"] });
 		const frames = frameCollector();
 		let silences = "", rest = "", last = "";
-		let mono: boolean | null = null;
+		let mono: boolean | null = null, audioStreams = 0;
 		const take = (line: string) => {
 			if (frames.line(line)) return;
-			// The first audio stream listed is the input's.
-			if (mono === null && /\bStream #.*: Audio: /.test(line)) mono = /, mono\b/.test(line);
+			// The input's audio streams are listed in order, before the output's.
+			if (mono === null && /\bStream #0:\d+.*: Audio: /.test(line) && audioStreams++ === track) mono = /, mono\b/.test(line);
 			if (line.includes("silence_")) silences += `${line}\n`;
 			else if (line.trim()) last = line.trim();
 		};
@@ -73,8 +75,8 @@ export const ffmpegScan: Scan = (file, { loudness }, signal) => {
 	});
 };
 
-/** A piece of a stored recording (source seconds). */
-export type VerifyPiece = { file: string; start: number; end: number };
+/** A piece of a stored recording (source seconds), heard on its `track` (the first audio track by default). */
+export type VerifyPiece = { file: string; start: number; end: number; track?: number };
 /**
  * Speech-to-text of the clean lines (each a list of pieces) as they will play, back to back with
  * VERIFY_GAP between lines: the words in that audio's time, and the model that heard them.
@@ -99,7 +101,7 @@ export async function renderVerifyAudio(lines: VerifyPiece[][], signal: AbortSig
 		}
 		for (const piece of pieces) {
 			args.push("-ss", String(piece.start), "-t", String(roundTime(piece.end - piece.start)), "-i", piece.file);
-			filters.push(`[${input}:a]${format}[a${input}]`);
+			filters.push(`[${input}:a:${piece.track ?? 0}]${format}[a${input}]`);
 			parts.push(`[a${input}]`);
 			input++;
 		}
@@ -247,7 +249,7 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 			for (const span of line.spans) {
 				if (!byMedia.has(span.mediaId)) {
 					const stored = await storedMediaFile(projectId, span.mediaId);
-					byMedia.set(span.mediaId, stored ? await scan(stored.file, { loudness: target !== null }, signal).catch(() => null) : null);
+					byMedia.set(span.mediaId, stored ? await scan(stored.file, { loudness: target !== null, track: stored.audioTrack }, signal).catch(() => null) : null);
 				}
 				const found = byMedia.get(span.mediaId);
 				if (!found) continue;
@@ -274,27 +276,27 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 	let verified: { model: string; lines: number } | undefined;
 	if (request.verify) {
 		const layout = verifyLayout(plan.lines);
-		const files = new Map<string, string>();
+		const files = new Map<string, { file: string; track: number }>();
 		for (const { line } of layout) {
 			for (const span of line.spans) {
 				if (files.has(span.mediaId)) continue;
 				const stored = await storedMediaFile(projectId, span.mediaId);
 				if (!stored) throw new Error(`The recording ${span.media} is not stored, so the plan cannot be heard again.`);
-				files.set(span.mediaId, stored.file);
+				files.set(span.mediaId, { file: stored.file, track: stored.audioTrack });
 			}
 		}
 		const inside = (words: SourceWord[], start: number, end: number) => words.filter((word) => {
 			const middle = (word.start + word.end) / 2;
 			return middle >= start - VERIFY_GAP / 2 && middle < end + VERIFY_GAP / 2;
 		});
-		const { words, model } = await verifyWords(layout.map(({ line }) => line.spans.map((span) => ({ file: files.get(span.mediaId)!, start: span.sourceStart, end: span.sourceEnd }))), signal);
+		const { words, model } = await verifyWords(layout.map(({ line }) => line.spans.map((span) => ({ ...files.get(span.mediaId)!, start: span.sourceStart, end: span.sourceEnd }))), signal);
 		for (const { line, start, end } of layout) line.heard = verifyLine(line.said ?? "", inside(words, start, end));
 		// A kept word not heard: heard once more with the audio around each piece, a word the cut clips is
 		// told from one the recogniser leaves out anyway (short and unstressed). One more request, only then.
 		const unsure = layout.filter(({ line }) => line.heard?.missing?.length).map(({ line }) => ({
 			line, pieces: line.spans.map((span) => {
 				const length = audio.get(span.mediaId)?.duration;
-				return { file: files.get(span.mediaId)!, start: roundTime(Math.max(0, span.sourceStart - VERIFY_CONTEXT)),
+				return { ...files.get(span.mediaId)!, start: roundTime(Math.max(0, span.sourceStart - VERIFY_CONTEXT)),
 					end: roundTime(typeof length === "number" ? Math.min(length, span.sourceEnd + VERIFY_CONTEXT) : span.sourceEnd) };
 			}),
 		}));
