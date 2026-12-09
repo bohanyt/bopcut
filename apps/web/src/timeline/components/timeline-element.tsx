@@ -108,6 +108,7 @@ import {
 	FaceIdIcon,
 	SquareLock02Icon,
 	SquareUnlock02Icon,
+	VoiceIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { uppercase } from "@/utils/string";
@@ -117,6 +118,7 @@ import type { SourceWord } from "@/media/words";
 import { requestAgentCheck } from "@/timeline/bookmarks/agent-check";
 import { useSplitLayoutRequest } from "@/reframe/components/split-layout-dialog";
 import { useTightenPausesPreview, useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
+import { isSeparableClip, loadSeparateAvailable, separateClipVoice, useSeparateAvailable } from "@/editing/separate-voice";
 import { type TakeWordsStatus, useTakeWordsStatus } from "@/recording/take-words";
 import { useFacePick } from "@/reframe/components/face-pick";
 import { canFollowFace } from "@/reframe/apply-face-follow";
@@ -791,6 +793,12 @@ function TimelineElementMenu({
 				>
 					{t("pauses.menu")}
 				</ContextMenuItem>
+			)}
+			{selectedElements.length <= 1 && isSeparableClip(element, hasAudio) && (
+				<SeparateVoiceMenuItem
+					disabled={!!(element.locked || track.locked)}
+					onSelect={() => void separateClipVoice({ editor, clip: { trackId: track.id, elementId: element.id } })}
+				/>
 			)}
 			{canElementBeHidden(element) && (
 				<VisibilityMenuItem
@@ -2049,6 +2057,29 @@ function ActionMenuItem({
 			{...props}
 		>
 			{children}
+		</ContextMenuItem>
+	);
+}
+
+/** Separate voice: shown only when the server has a voice separation command (asked once per page). */
+function SeparateVoiceMenuItem({ disabled, onSelect }: { disabled: boolean; onSelect: () => void }) {
+	const { t } = useI18n();
+	const available = useSeparateAvailable((state) => state.available);
+	useEffect(() => {
+		void loadSeparateAvailable();
+	}, []);
+	if (!available) return null;
+	return (
+		<ContextMenuItem
+			icon={<HugeiconsIcon icon={VoiceIcon} />}
+			disabled={disabled}
+			data-separate-voice
+			onClick={(event: React.MouseEvent) => {
+				event.stopPropagation();
+				onSelect();
+			}}
+		>
+			{t("separate.menu")}
 		</ContextMenuItem>
 	);
 }

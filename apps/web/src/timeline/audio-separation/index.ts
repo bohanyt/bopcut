@@ -7,6 +7,7 @@ import type {
 	CreateUploadAudioElement,
 	TimelineElement,
 	AudioElement,
+	UploadAudioElement,
 	VideoElement,
 } from "../types";
 
@@ -93,11 +94,12 @@ export function doesElementHaveEnabledAudio({
 	);
 }
 
+/** An audio clip that plays a clip's sound as it plays (its timing, speed, volume, fades and volume keys). */
 export function buildSeparatedAudioElement({
 	sourceElement,
 	keyframeIdPrefix,
 }: {
-	sourceElement: VideoElement;
+	sourceElement: VideoElement | UploadAudioElement;
 	keyframeIdPrefix?: string;
 }): CreateUploadAudioElement {
 	return {
