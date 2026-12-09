@@ -65,3 +65,29 @@ test("only font files are taken, only from the editor, and only files in the fol
 		expect((await file("missing.ttf")).status).toBe(404);
 	});
 });
+
+test("fonts in a pack's fonts/ folder are listed after the workspace's and served from the pack", async () => {
+	await inWorkspace(async (workspace) => {
+		const { ttf, woff } = garisBoldItalic();
+		const pack = path.join(workspace, "packs", "short-form");
+		await fs.mkdir(path.join(pack, "fonts", "extra"), { recursive: true });
+		await fs.writeFile(path.join(pack, "pack.json"), JSON.stringify({ name: "Short-form basics" }));
+		await fs.writeFile(path.join(pack, "fonts", "Garis-BoldItalic.ttf"), ttf);
+		// Only fonts/ itself is read, and a folder without pack.json is not a pack.
+		await fs.writeFile(path.join(pack, "fonts", "extra", "Garis-BoldItalic.woff"), woff);
+		await fs.mkdir(path.join(workspace, "packs", "loose", "fonts"), { recursive: true });
+		await fs.writeFile(path.join(workspace, "packs", "loose", "fonts", "Garis.ttf"), ttf);
+		await upload(woff, "Garis-BoldItalic.woff");
+		const listed = (await (await GET(new Request("http://localhost:3000/api/agent/fonts", { headers: { host: "localhost:3000" } }))).json()) as { file: string; family: string }[];
+		expect(listed.map((entry) => [entry.family, entry.file])).toEqual([
+			["Garis", "Garis-BoldItalic.woff"],
+			["Garis", "pack~short-form~Garis-BoldItalic.ttf"],
+		]);
+		const served = await file("pack~short-form~Garis-BoldItalic.ttf");
+		expect(served.status).toBe(200);
+		expect(new Uint8Array(await served.arrayBuffer())).toEqual(ttf);
+		for (const name of ["pack~short-form~extra/Garis-BoldItalic.woff", "pack~..~Garis.ttf", "pack~short-form~..\\pack.json", "pack~short-form~pack.json"]) {
+			expect((await file(name)).status).toBe(404);
+		}
+	});
+});
