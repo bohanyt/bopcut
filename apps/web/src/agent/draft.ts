@@ -27,6 +27,7 @@ import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getSce
 import { updateAgentCaption, type AgentCaption } from "./captions";
 import { reconcileCaptionEdit } from "@/text/caption";
 import { type SourceWord } from "@/media/words";
+import { reviewConflict } from "@/timeline/bookmarks/review";
 import { type WordRef, cutAtWords, cutWarnings, playedSpan, snapCutsToWords, sourceEnd, wordInside } from "@/timeline/word-cuts";
 import { type EvidenceOp } from "./evidence";
 import { type FreezeOp } from "./freeze";
@@ -70,7 +71,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 	| ReplaceMediaOp
 	/** A ready-made motion of a character's parts, as keyframes on the clip (see agent/motions). */
 	| (Omit<MotionOp, "match"> & { match: AgentMatch })
-	| { op: "note"; text: string; start: number; end?: number; match?: AgentMatch[] }
+	/** `review: true` stages it for the person's review: what it covers is theirs until they Keep or Reject it. */
+	| { op: "note"; text: string; start: number; end?: number; match?: AgentMatch[]; review?: boolean }
 	| { op: "resolve-note"; id: string; sceneId?: string }
 	| { op: "delete-note"; id: string; sceneId?: string }
 	| { op: "reply-note"; id: string; sceneId?: string; text: string }
@@ -813,6 +815,9 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		operation = { keep: (op?.onConflict ?? onConflict) === "keep" };
 		try {
 			run(op, result);
+			// What a note staged for review holds stays as it is until the person answers it (#1243).
+			const held = list !== saved.list && reviewConflict(saved.list, list);
+			if (held) throw new Error(held);
 			if ((op as { force?: unknown })?.force !== true) {
 				const banned = bannedPlacement(saved.list, touched.slice(saved.touched));
 				if (banned) throw new Error(banned);

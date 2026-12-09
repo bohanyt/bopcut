@@ -91,7 +91,7 @@ export function snapshotNotes(root: TScene, scenes: TScene[], canvas: { width: n
 				id: noteId(b), text: b.note, start: b.time / TICKS_PER_SECOND,
 				...(b.duration ? { end: (b.time + b.duration) / TICKS_PER_SECOND } : {}),
 				elementIds: b.elementIds ?? [], replies: b.replies ?? [], author: b.author ?? "user",
-				resolved: b.resolved ?? false, createdAt: b.createdAt ?? null,
+				resolved: b.resolved ?? false, ...(b.review && { review: b.review }), createdAt: b.createdAt ?? null,
 				...(outdated.length && { outdated }),
 				...((b.box || scene.id !== root.id) && { sceneId: scene.id }),
 				...(b.box && { box: b.box, elements }),

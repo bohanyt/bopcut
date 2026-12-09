@@ -80,6 +80,18 @@ describe("MCP tools on timeline ops", () => {
 		expect(stale.value).toMatchObject({ refused: [{ reason: "element params.content changed", current: "New" }] });
 	});
 
+	test("a clip staged for the person's review is refused even when forced, until they answer it", async () => {
+		const scenes = withAgentTitle();
+		getHost(scenes).bookmarks = [{ id: "review-1", time: t(2), note: "Needs review", author: "agent", review: "open", resolved: false, elementIds: ["title"] }];
+		await store(scenes);
+		const refused = await applyTimelineOps({ ops: [setTitle("params.content", "title", "New")], force: true }, ID);
+		expect(refused.value).toMatchObject({ applied: 0, refused: [{ index: 0, reason: "it is staged for the person's review (note review-1) until they Keep or Reject it" }] });
+		getHost(scenes).bookmarks = [{ ...getHost(scenes).bookmarks[0], review: "kept", resolved: true }];
+		await store(scenes);
+		resetSyncStates();
+		expect((await applyTimelineOps({ ops: [setTitle("params.content", "title", "New")] }, ID)).value).toMatchObject({ applied: 1, refused: [] });
+	});
+
 	test("without live sync, apply_ops points to submit_draft; bad input is explained", async () => {
 		process.env.BOPENCUT_LIVE_SYNC = "0";
 		expect(await applyTimelineOps({ ops: [setTitle("name", "title", "x")] }, ID)).toMatchObject({ isError: true, value: { error: expect.stringContaining("submit_draft") } });

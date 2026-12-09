@@ -15,6 +15,12 @@ export interface Bookmark {
 	id?: string;
 	author?: "user" | "agent";
 	resolved?: boolean;
+	/**
+	 * A note an agent staged for review (bookmarks/review.ts): "open" until the person answers it, then
+	 * "kept" (resolved) or "rejected" (left open for the agent to undo the edit). While open, agents may
+	 * not change what it covers.
+	 */
+	review?: "open" | "kept" | "rejected";
 	createdAt?: string;
 	elementIds?: string[];
 	replies?: { id: string; text: string; author: "user" | "agent"; createdAt: string }[];

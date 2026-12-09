@@ -5,7 +5,7 @@ import path from "node:path";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { eventsAfter, postOps, resetSyncStates } from "@/sync/op-log-server";
 import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
-import type { TScene } from "@/timeline";
+import type { TScene, TimelineElement } from "@/timeline";
 import { fixture, t } from "@/timeline/__tests__/compound-fixtures";
 import { applyPendingDraftOnServer, serverDraftable } from "./server-draft";
 
@@ -79,6 +79,21 @@ describe("drafts the server applies when no tab has the project open", () => {
 		const snapshot = await readJson("sync", `${ID}.json`);
 		expect(snapshot).toMatchObject({ projectId: ID, editor: "server", seq: result!.seq, pendingSave: false, sceneId: "main" });
 		expect(await readJson("project.json")).toEqual(snapshot);
+	});
+
+	test("a clip staged for review moves with its note under an earlier cut, but is not changed", async () => {
+		const scenes = fixture();
+		scenes[0].bookmarks = [{ id: "review-1", time: t(2), duration: t(1), note: "Needs review", author: "agent", review: "open", resolved: false, elementIds: ["title"] }];
+		await storeProject(scenes);
+		const cut = await submit([{ op: "cut", start: 0.5, end: 1 }]);
+		expect(cut).toMatchObject({ ok: true, applied: true, results: [{ op: "cut", ok: true }] });
+		expect(cut).not.toHaveProperty("refused");
+		const after = await stored();
+		const title = after[0].tracks.overlay.flatMap((track): TimelineElement[] => track.elements).find((element) => element.id === "title");
+		expect(title?.startTime).toBe(t(1.5));
+		expect(after[0].bookmarks[0]).toMatchObject({ id: "review-1", time: t(1.5), review: "open" });
+		const changed = await submit([{ op: "set", match: { id: "title" }, params: { opacity: 0.5 } }]);
+		expect(changed).toMatchObject({ ok: false, applied: false, results: [{ ok: false, error: expect.stringContaining("staged for the person's review") }] });
 	});
 
 	test("a clip of project media comes from its stored details; media not in the project applies nothing", async () => {
