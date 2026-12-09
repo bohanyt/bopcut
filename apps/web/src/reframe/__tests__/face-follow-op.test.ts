@@ -4,7 +4,7 @@ import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import type { TScene, VideoElement } from "@/timeline";
 import type { GrayFrame } from "../point-track";
 import type { SourceRect } from "../split-layout";
-import type { FollowPlan } from "../follow-trace";
+import type { FollowPlan, FrameReader } from "../follow-trace";
 import * as frameReading from "../read-frames";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -107,15 +107,15 @@ test("the op writes the zoom and position keys the editor found, or says why it 
 test("following finds the face from a point in the picture, and refuses a point it cannot follow", async () => {
 	const { editor, clip } = setup();
 	const asset = editor.media.getAssets()[0];
-	const found = await followForDraft({ op: { point: inPicture(2), at: 2 }, clip: clip(), asset, canvas, readFrames });
+	const found = await followForDraft({ op: { point: inPicture(2), at: 2 }, clip: clip(), media: asset, canvas, readFrames });
 	expect(typeof found).toBe("object");
 	expect(found).toMatchObject({ zoom: 1.15, lostShare: 0 });
 	expect((found as FollowPlan).keys.length).toBeGreaterThan(2);
 
-	const reason = (op: { point?: unknown; at?: unknown }, read = readFrames, given: { file?: Blob; width?: number; height?: number } = asset) => followForDraft({ op, clip: clip(), asset: given, canvas, readFrames: read });
+	const reason = (op: { point?: unknown; at?: unknown }, read: FrameReader | null = readFrames) => followForDraft({ op, clip: clip(), media: asset, canvas, readFrames: read });
 	expect(await reason({ point: { x: 1.2, y: 0.5 } })).toBe("point must be {x, y} in fractions of the clip's picture, from its top left");
 	expect(await reason({ point: inPicture(0), at: 9 })).toBe("at must be root timeline seconds inside the clip, from 0 to 8");
-	expect(await reason({ point: inPicture(0) }, readFrames, { ...asset, file: undefined })).toBe("the clip's media is not loaded");
+	expect(await reason({ point: inPicture(0) }, null)).toBe("the clip's media is not loaded");
 	// The game part of the picture is outside what the facecam window may show.
 	expect(await reason({ point: { x: 0.3, y: 0.3 } })).toContain("point is outside the part of the picture the clip may show");
 	expect(await reason({ point: inPicture(0) }, flat)).toBe("too little detail at point to follow; point at the nose or an eye");

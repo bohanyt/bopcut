@@ -1,18 +1,22 @@
 // Drafts for a project no editor tab has open, applied by the server instead of a hidden editor (with live
 // sync on). Only drafts a timeline takes without a browser: moves, deletes, cuts, settings, clips of media
-// already in the project, text, transitions, animations, notes, Mixes, split layouts and compound clips. The
-// draft engine runs on the stored timeline, with the stale checks of the snapshot the draft is based on; its
-// change goes in as the agent's ops, so the person's edits stay theirs; and a new snapshot is written, so the
-// agent's next draft can be based on it. Imports of new files, icons, caption presets, words, freeze frames,
-// evidence and face follows still open the hidden editor. With a tab open the tab applies drafts (one Undo step).
+// already in the project, text, transitions, animations, notes, Mixes, split layouts, compound clips and face
+// follows (the frames read with ffmpeg). The draft engine runs on the stored timeline, with the stale checks of
+// the snapshot the draft is based on; its change goes in as the agent's ops, so the person's edits stay theirs;
+// and a new snapshot is written, so the agent's next draft can be based on it. Imports of new files, icons,
+// caption presets, words, freeze frames and evidence still open the hidden editor. With a tab open the tab
+// applies drafts (one Undo step).
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { parseSourceWords } from "@/media/words";
 import { diffScenes } from "@/sync/ops";
 import { liveSyncEnabled, postOps, syncScenesAt, syncSnapshot } from "@/sync/op-log-server";
 import type { TScene } from "@/timeline";
-import { getRootScene } from "./scene-graph";
-import { atomicWrite } from "@/services/storage/server/files";
+import { getRootScene, resolveMatch } from "./scene-graph";
+import { atomicWrite, storedMediaFile } from "@/services/storage/server/files";
+import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
+import { ffmpegGrayFrames } from "@/reframe/read-frames-server";
+import { followForDraft } from "./face-follow-prep";
 import { type BannedMedia, bannedMediaOf } from "./asset-facts-server";
 import { compoundContentElements, walkAgentElements } from "./compound-content";
 import { computeAgentDraft, type DraftOp } from "./draft";
@@ -28,7 +32,7 @@ import { mixCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
 
 /** The ops the server applies by itself; any other op in a draft sends it to the hidden editor. */
-const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix", "split-layout", "compound"]);
+const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix", "split-layout", "compound", "face-follow"]);
 
 /** The elements an add, replace or compound builds (compound contents included). */
 function elementsOf(op: DraftOp): AgentElement[] {
@@ -170,6 +174,24 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	}
 	const banned: BannedMedia = await bannedMediaOf({ workspace, projectId }).catch(() => ({}));
 	const before: TScene[] = stored.scenes;
+	const canvas = mixCanvas(scene, project.settings.canvasSize);
+
+	// Face follows: the clip's frames are read with ffmpeg and the point followed, as the editor does. A match
+	// that is not such a clip is left to the op itself, which then fails alone.
+	const follows = new Map<DraftOp, FollowPlan | string>();
+	for (const op of ops) {
+		if (op.op !== "face-follow") continue;
+		const found = resolveMatch(before, scene.id, op.match);
+		const clip = "hit" in found && found.hit.sceneId === scene.id && canFollowFace(found.hit.element) ? found.hit.element : null;
+		if (!clip) continue;
+		const size = assets.get(clip.mediaId);
+		const file = await storedMediaFile(projectId, clip.mediaId);
+		const picture = size?.width && size.height ? { width: size.width, height: size.height } : undefined;
+		follows.set(op, await followForDraft({
+			op, clip, media: picture, canvas,
+			readFrames: file && picture ? (request) => ffmpegGrayFrames({ ...request, file: file.file, media: picture, signal: request.signal ?? signal }) : null,
+		}));
+	}
 	const outcome = computeAgentDraft({
 		scenes: before, rootSceneId: scene.id, ops, mediaFor: (element) => loaded.get(element),
 		atomic: draft.atomic === true, onConflict: draft.onConflict, base,
@@ -178,7 +200,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
 		},
 		// A freshly opened editor has ripple off: so does the server.
-		canvas: mixCanvas(scene, project.settings.canvasSize), fps: project.settings.fps, ripple: false,
+		canvas, fps: project.settings.fps, ripple: false, followOf: (op) => follows.get(op),
 		wordsOf: (id) => parseSourceWords(assets.get(id)?.words) ?? undefined,
 		bannedOf: (id) => banned[id],
 	});
