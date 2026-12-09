@@ -78,6 +78,20 @@ export function parseSilences(log: string): Silence[] {
  * starts inside a pause after the previous word starts where the pause ends. Cuts in a pause then no
  * longer read as cuts inside a word.
  */
+/** How far inside a pause a word must lie, from the voice on both sides, to count as made up. */
+export const MADE_UP_MARGIN = 0.5;
+
+/**
+ * Recognisers make up words on silence ("Terima kasih." at the end of a quiet take). A word that lies
+ * inside a pause, at least `margin` seconds from where the voice stops before it and starts again
+ * after it, was not said: it is left out. Words near a pause's edges stay, since their times can be
+ * a little off (refineWordEdges moves them).
+ */
+export function dropMadeUpWords(words: SourceWord[], silences: readonly Silence[], margin = MADE_UP_MARGIN): { words: SourceWord[]; dropped: number } {
+	const kept = words.filter((word) => !silences.some(([from, to]) => from <= word.start - margin && to >= word.end + margin));
+	return { words: kept, dropped: words.length - kept.length };
+}
+
 export function refineWordEdges(words: SourceWord[], silences: Silence[]): SourceWord[] {
 	const MIN_WORD = 0.05;
 	const refined: SourceWord[] = [];
