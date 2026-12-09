@@ -19,6 +19,8 @@ async function loadTimeline() {
 		import("../src/timeline"), import("../src/wasm")]);
 }
 let timeline: ReturnType<typeof loadTimeline> | undefined;
+/** The draft check and the saved-project reader, with the timeline's WASM module loaded for Bun. */
+export const loadAgentTimeline = () => timeline ??= loadTimeline();
 
 export async function draftCheckCommand(options: {
 	projectId: string; from: number; to?: number; json: boolean; all: boolean; thresholds: Partial<DraftThresholds>; timeoutMs: number;
@@ -30,7 +32,7 @@ export async function draftCheckCommand(options: {
 	const directory = path.resolve(webDir, process.env.BOPENCUT_DATA ?? "../../workspace", "projects", options.projectId);
 	const signal = AbortSignal.timeout(options.timeoutMs);
 	const [{ draftThresholds, formatDraftReport, inspectDraft }, { readReviewableProject }, { calculateTotalDuration }, { TICKS_PER_SECOND }] =
-		await (timeline ??= loadTimeline());
+		await loadAgentTimeline();
 	const { project, root, scenes, media } = await readReviewableProject(options.projectId, signal, { includeStaged: false, directory });
 	if (!root) throw new Error("No timeline was saved for this project.");
 	const duration = calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND;

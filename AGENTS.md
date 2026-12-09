@@ -39,6 +39,7 @@ See [AGENT.md](AGENT.md) for protocol details. Footage and assets live under `AG
 - Keep the [Indonesian README](README.md) and [English README](README.en.md) in sync.
 - The agent workspace protocol (bundles, drafts, notes, frames, preferences) is in `AGENT.md`; update it when the format changes.
 - A fix for an editing mistake (an agent's, or one the tools let through) adds an entry to the [mistake ledger](docs/mistake-ledger.md) with the test that keeps it fixed.
+- A change to a prompt, a tool description or an `AGENT.md` rule that should change how agents edit is compared on real recordings with the [scorecard](docs/mistake-ledger.md#scorecard), before and after.
 
 ## Repository layout
 
