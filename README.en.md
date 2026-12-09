@@ -161,6 +161,7 @@ cd apps/web && bunx next dev --turbopack -H 127.0.0.1 -p 3000
 
 - `BOPENCUT_DATA` points to the parent of `projects/`.
 - Git ignores `workspace/`. If you use another folder, keep it out of Git as well.
+- Disk space is capped for files bopcut can make again. Scrubbing copies get 8 GB (`BOPENCUT_PROXY_LIMIT_BYTES`). Pictures made for the agent get 2 GB (`BOPENCUT_AGENT_OUTPUT_LIMIT_BYTES`): frame captures, range views and review pictures. The oldest files go first. Projects, media and exports are never removed.
 - Old projects still saved in the browser, with their media, are copied to disk when the home page loads its project list. The browser copies stay intact.
 
 ### Optional services

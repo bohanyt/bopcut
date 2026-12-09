@@ -470,6 +470,8 @@ To capture a note, use `{rev:"note-view", noteId:"<id>", sceneId:"<scene id>"}` 
 
 Frames of the current timeline use the root, scene contents, canvas, background, and frame rate held when the request was picked up. Edits and scene switches during the batch do not change these inputs. Closing, switching, or reopening the project before the batch finishes returns an error with `files:[]`. Media removed during rendering are reported in the affected frames' errors.
 
+**Old pictures are removed.** Frame captures (`frames/`), range views (`views/`) and export review pictures (`reviews/`) in the agent workspace are kept within a disk budget, `BOPENCUT_AGENT_OUTPUT_LIMIT_BYTES` (default 2 GB; `0` keeps them all). When a new one is published, the oldest others are removed until the rest fits. The one just published always stays. Look at the pictures you asked for when they arrive, and ask again for old ones.
+
 **Frames of a past state, and before/after pairs.** A frames request can name a timeline state:
 - `state` renders that state instead of the timeline now; `compare` also renders a second state at the same times. Each is `{syncedAt:"<a snapshot's syncedAt>"}` (the timeline as that snapshot showed it) or `{draft:"<rev>", side:"before"|"after"}` (just before or just after a draft applied).
 - Example: `{rev:"check-1", times:[2.5], compare:{draft:"d-7", side:"before"}}` gives `files` (now) and `compare` (before the draft): `frames/check-1/2.5.jpg` and `frames/check-1/2.5-compare.jpg`.

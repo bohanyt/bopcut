@@ -9,6 +9,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { atomicWrite } from "@/services/storage/server/files";
 import { readBytesLimited } from "./export-server";
+import { trimAgentOutputsLater } from "./output-budget";
 
 const ATTEMPT_ID = /^[a-zA-Z0-9_-]{1,100}$/;
 const REV = /^[a-zA-Z0-9_-]{1,100}$/;
@@ -69,6 +70,7 @@ export async function closeFramesAttempt(workspace: string, rev: string, attempt
 			const target = path.join(workspace, "frames", rev);
 			await fs.mkdir(target, { recursive: true });
 			for (const name of names) await fs.rename(path.join(folder, name), path.join(target, name));
+			trimAgentOutputsLater(workspace, `frames/${rev}`);
 		}
 	}
 	await fs.rm(folder, { recursive: true, force: true });

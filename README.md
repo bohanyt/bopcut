@@ -161,6 +161,7 @@ cd apps/web && bunx next dev --turbopack -H 127.0.0.1 -p 3000
 
 - `BOPENCUT_DATA` menunjuk ke folder induk `projects/`.
 - `workspace/` tidak masuk Git. Kalau memakai folder lain, pastikan folder itu juga tidak dikomit.
+- Ruang disk dibatasi untuk file yang bisa dibuat ulang oleh bopcut. Salinan ringan untuk menggeser playhead mendapat 8 GB (`BOPENCUT_PROXY_LIMIT_BYTES`). Gambar untuk agen mendapat 2 GB (`BOPENCUT_AGENT_OUTPUT_LIMIT_BYTES`): tangkapan frame, gambar rentang dan gambar review. File paling lama dihapus duluan. Proyek, media dan hasil export tidak pernah dihapus.
 - Proyek lama yang masih tersimpan di browser, beserta medianya, disalin otomatis ke folder saat halaman utama memuat daftar proyek. Aslinya tidak dihapus.
 
 ### Layanan opsional

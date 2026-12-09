@@ -11,6 +11,7 @@ import { editInProgressWarning, renderTimeoutMessage, waitingForEdit, waitingFor
 import { isRenderAdapterStage, renderGpuWorkaround } from "./render-gpu";
 import { isForeignOrigin } from "./origin";
 import { profileDirectory, recordOutput, recoverRenderJobs, removeRenderJob, renderJobDir, rollbackOutput } from "./render-output";
+import { trimAgentOutputsLater } from "./output-budget";
 import { hasWakeStream, wakeTabs } from "./wake-server";
 
 type Kind = "export" | "frames" | "view";
@@ -513,6 +514,7 @@ async function publish(job: Job, req: Request, url: URL, workspace: string, sign
 					signal.throwIfAborted();
 					await fs.rename(source, target);
 					job.framesPromoted = true;
+					trimAgentOutputsLater(workspace, `frames/${job.rev}`);
 				}
 				await job.finish(result, signal);
 			} finally {
@@ -550,6 +552,7 @@ async function publish(job: Job, req: Request, url: URL, workspace: string, sign
 				await recordOutput(workspace, job.scratch, target, source);
 				signal.throwIfAborted();
 				await fs.rename(source, target);
+				trimAgentOutputsLater(workspace, `views/${job.rev}.png`);
 				await job.finish({ rev: job.rev, projectId: job.projectId, file: `views/${job.rev}.png`, bytes: bytes.length, ...parseRangeInput(job.request) }, signal);
 				return json({ ok: true });
 			} catch (error) {
