@@ -10,7 +10,7 @@ export function parseFrameInput({ times, elements, noteId, sceneId, width, allow
 		throw new Error("Pass up to 64 element IDs or agent IDs to --element.");
 	}
 	if (noteId !== undefined && (typeof noteId !== "string" || !noteId.trim() || noteId.length > 128)) throw new Error("Pass a note ID to --note.");
-	if (sceneId !== undefined && (noteId === undefined || typeof sceneId !== "string" || !sceneId.trim() || sceneId.length > 128)) throw new Error("Use --scene-id with --note.");
+	if (sceneId !== undefined && (typeof sceneId !== "string" || !sceneId.trim() || sceneId.length > 128)) throw new Error("Pass a scene ID to --scene-id (list them with mixes).");
 	if ([times, elements, noteId].filter((value) => value !== undefined).length !== 1) throw new Error("Use one of --times, --element, or --note.");
 	if (width !== undefined && (typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > 4096)) {
 		throw new Error("Set --width to a whole number between 1 and 4096.");

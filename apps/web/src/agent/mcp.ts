@@ -233,16 +233,16 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "get_frames", title: "Look at frames",
-		description: "Renders frames of the root timeline and returns them as JPEG pictures to look at, with their paths: at times in seconds, " +
-			"at the start of clips (elements), or at a note. Pass one of times, elements or noteId. Runs as a job like export_video.",
+		description: "Renders frames of the root timeline (or of another Mix, with sceneId) and returns them as JPEG pictures to look at, with their paths: " +
+			"at times in seconds, at the start of clips (elements), or at a note. Pass one of times, elements or noteId. Runs as a job like export_video.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["projectId"],
 			properties: {
 				projectId,
-				times: { type: "array", minItems: 1, maxItems: MAX_FRAMES, items: { type: "number", minimum: 0 }, description: "Root timeline seconds." },
+				times: { type: "array", minItems: 1, maxItems: MAX_FRAMES, items: { type: "number", minimum: 0 }, description: "Seconds on the root timeline, or on the Mix named by sceneId." },
 				elements: { type: "array", minItems: 1, maxItems: MAX_FRAMES, items: { type: "string" }, description: "Clip IDs or agent IDs from get_status." },
 				noteId: { type: "string", description: "A note from get_notes; an area note also gives a crop of its box." },
-				sceneId: { type: "string", description: "The note's scene, when its ID is shared by copies." },
+				sceneId: { type: "string", description: "With times or elements: a Mix from list_mixes, rendered at its own frame instead of the one open in the editor. With noteId: the note's scene, when its ID is shared by copies." },
 				width: { type: "integer", minimum: 1, maximum: 4096, description: `Picture width in pixels (default ${MCP_FRAME_WIDTH}).` },
 				allowMissing: { type: "boolean", description: "Render even when media files are missing." },
 			},
