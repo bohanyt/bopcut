@@ -4,6 +4,7 @@ import type { TProject } from "@/project/types";
 import type { MediaAsset } from "@/media/types";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import * as mediaProcessing from "@/media/processing";
+import * as audioTrackChoice from "@/media/audio-track-choice";
 import { EncodedPacket, EncodedPacketSink, Input, InputAudioTrack, InputVideoTrack, VideoSample, VideoSampleSink } from "mediabunny";
 import { toast } from "sonner";
 import { BUNDLE_REV_HEADER } from "./inbox-types";
@@ -1753,6 +1754,59 @@ describe("basedOn is checked before anything is imported", () => {
 		expect(backend.state.results[0]).toMatchObject({ applied: false });
 		expect(calls).toEqual([{ id: "m-old", words }, { id: "m-old", words: undefined }]);
 		expect(editor.media.getAssets().find((a) => a.id === "m-old")?.words).toBeUndefined();
+	});
+
+	test("an audio-track op chooses the heard track once the draft commits; its words go, and later ops do not cut by them", async () => {
+		const editor = setup();
+		const backend = fakeBackend();
+		const stored: unknown[] = [];
+		const words = [{ text: "hi", start: 0.2, end: 0.5 }];
+		editor.media.setAssets({ assets: [...editor.media.getAssets(), asset("rec", { type: "video", duration: 10, words } as never)] });
+		(storageService as any).setMediaAudioTrack = async ({ id, track, tracks }: Record<string, unknown>) => { stored.push({ id, track, tracks }); };
+		const count = spyOn(audioTrackChoice, "countAudioTracks").mockResolvedValue(3);
+		restore = () => {
+			backend.restore();
+			count.mockRestore();
+			delete (storageService as any).setMediaAudioTrack;
+		};
+		await applyDraft(draft([
+			{ op: "audio-track", mediaId: "rec", track: 2 },
+			{ op: "add", track: { name: "Clips", type: "video" }, element: { agent_id: "c", name: "c", mediaId: "rec", start: 20, duration: 1, cut: "words" } },
+		]));
+		expect(backend.state.results[0]).toMatchObject({ applied: true, results: [{ ok: true, mediaId: "rec", track: 2, tracks: 3 }, { ok: false }] });
+		expect(backend.state.results[0].results[1].error).toContain("needs the media's words");
+		expect(stored).toEqual([{ id: "rec", track: 2, tracks: 3 }]);
+		const shown = editor.media.getAssets().find((a) => a.id === "rec");
+		expect(shown).toMatchObject({ audioTrack: 2, audioTracks: 3 });
+		expect(shown?.words).toBeUndefined();
+		// A track the file does not have, a malformed track, or media not in the project fail the draft.
+		for (const op of [{ mediaId: "rec", track: 3 }, { mediaId: "rec", track: 1.5 }, { mediaId: "nope", track: 0 }]) {
+			await applyDraft(draft([{ op: "audio-track", ...op }]));
+		}
+		expect(backend.state.results.slice(1).map((result: { applied: boolean }) => result.applied)).toEqual([false, false, false]);
+		expect(JSON.stringify(backend.state.results[1])).toContain("has 3 audio tracks (track 3 asked; the first is 0)");
+		expect(stored.length).toBe(1);
+	});
+
+	test("an audio-track op is put back, with the words it removed, when the draft does not apply", async () => {
+		const editor = setup();
+		const backend = fakeBackend();
+		const calls: unknown[] = [];
+		const words = [{ text: "hi", start: 0.2, end: 0.5 }];
+		editor.media.setAssets({ assets: [...editor.media.getAssets(), asset("rec", { type: "video", duration: 10, words, audioTrack: 1, audioTracks: 2 } as never)] });
+		(storageService as any).setMediaAudioTrack = async ({ id, track, tracks }: Record<string, unknown>) => { calls.push(["track", id, track, tracks]); };
+		(storageService as any).setMediaWords = async ({ id, words }: Record<string, unknown>) => { calls.push(["words", id, words]); };
+		const count = spyOn(audioTrackChoice, "countAudioTracks").mockResolvedValue(2);
+		restore = () => {
+			backend.restore();
+			count.mockRestore();
+			delete (storageService as any).setMediaAudioTrack;
+			delete (storageService as any).setMediaWords;
+		};
+		await applyDraft(draft([{ op: "audio-track", mediaId: "rec", track: 0 }, { op: "set", match: { agentId: "missing" }, start: 1 }], { atomic: true }));
+		expect(backend.state.results[0]).toMatchObject({ applied: false });
+		expect(calls).toEqual([["track", "rec", 0, 2], ["track", "rec", 1, 2], ["words", "rec", words]]);
+		expect(editor.media.getAssets().find((a) => a.id === "rec")).toMatchObject({ audioTrack: 1, audioTracks: 2, words });
 	});
 
 	test("a project opened while assets load: the words of neither project are touched", async () => {

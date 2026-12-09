@@ -32,8 +32,8 @@ export type DraftContext = {
 	readonly pieces: Piece[];
 	/** Run once the draft is complete (result addresses against the final scenes). */
 	readonly finish: (() => void)[];
-	/** Words set by `words` ops of this draft. */
-	readonly draftWords: Map<string, SourceWord[]>;
+	/** Words set by `words` ops of this draft; null: removed by an `audio-track` op. */
+	readonly draftWords: Map<string, SourceWord[] | null>;
 	readonly sceneOf: (sceneId: string) => TScene;
 	readonly replace: (scene: TScene) => void;
 	/** Edits one scene's tracks; plain edits ripple like a timeline edit when ripple editing is on. */
