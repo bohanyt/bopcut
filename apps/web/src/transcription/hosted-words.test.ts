@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { parseHostedWords, parseSilences, refineWordEdges, takeLineCodes, takeScriptPrompt } from "./hosted-words";
-import { cutNear, ffmpegSpeechEncoder, handleWords, hostedWordsConfig, requestHostedWords, type SpeechEncoder, transcribeInParts } from "./hosted-words-server";
+import { checkSpeechKey, cutNear, ffmpegSpeechEncoder, handleWords, hostedWordsConfig, requestHostedWords, type SpeechEncoder, transcribeInParts } from "./hosted-words-server";
 import type { Silence } from "./hosted-words";
 
 const SCRIPT = ["# Part 1", "A01. GTA 6 finally has a date.", "A02. Mutahar said it first.", "A03. Rockstar stayed quiet.", "A04. Then the trailer dropped."].join("\n");
@@ -184,6 +184,23 @@ describe("the speech-to-text service on the server", () => {
 			expect(requests).toBe(2);
 			expect(body.words).toEqual([{ text: "hi", start: 10, end: 10.4 }, { text: "hi", start: 2405, end: 2405.4 }]);
 		});
+	});
+});
+
+describe("testing a key", () => {
+	test("asks for the model list next to the endpoint, which sends no audio", async () => {
+		const asked: { url: string; auth: string | null }[] = [];
+		const answer = (status: number) => (async (url: string, init: RequestInit) => {
+			asked.push({ url, auth: new Headers(init.headers).get("authorization") });
+			return new Response("{}", { status });
+		}) as unknown as typeof fetch;
+		const config = hostedWordsConfig({ GROQ_API_KEY: "fake-test-key-1234" })!;
+		expect(await checkSpeechKey(config, { fetchImpl: answer(200) })).toEqual({ ok: true });
+		expect(asked).toEqual([{ url: "https://api.groq.com/openai/v1/models", auth: "Bearer fake-test-key-1234" }]);
+		expect(await checkSpeechKey(config, { fetchImpl: answer(401) })).toEqual({ ok: false, error: "The service refused the key." });
+		expect(await checkSpeechKey(config, { fetchImpl: answer(503) })).toEqual({ ok: false, error: "The service answered 503." });
+		expect((await checkSpeechKey({ ...config, endpoint: "https://example.test/transcribe" }, { fetchImpl: answer(200) })).ok).toBe(false);
+		expect(asked).toHaveLength(3);
 	});
 });
 

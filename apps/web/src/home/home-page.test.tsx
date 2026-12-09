@@ -3,7 +3,7 @@ import { Window } from "happy-dom";
 import { StrictMode, act } from "react";
 import type { Root } from "react-dom/client";
 import type { Inbox } from "@/agent/inbox-types";
-import type { AccountsStatus, CookieCheck } from "@/accounts/types";
+import type { AccountsStatus, CookieCheck, SpeechCheck } from "@/accounts/types";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -44,8 +44,10 @@ const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyD
 const originalFetch = globalThis.fetch;
 let root: Root | null = null;
 let inbox: Inbox = { bundle: null, draft: null };
-let accounts: AccountsStatus = { cookies: { browser: null, source: "none" } };
+const noSpeech: AccountsStatus["speech"] = { key: "none", hint: null, language: null, languageSource: "none" };
+let accounts: AccountsStatus = { cookies: { browser: null, source: "none" }, speech: noSpeech };
 let check: CookieCheck = { ok: false, error: "not set" };
+let speechCheck: SpeechCheck = { ok: true };
 const readySetup = {
 	platform: "win32",
 	ffmpeg: { found: true, version: "7.1", command: "ffmpeg" },
@@ -64,11 +66,16 @@ beforeAll(() => {
 		if (String(url) === "/api/agent/inbox") return Response.json(inbox);
 		if (init?.method === "POST") posts.push({ url: String(url), body: JSON.parse(String(init.body)) });
 		if (String(url) === "/api/agent/accounts") {
-			const chosen = posts.at(-1)?.body as { cookiesFromBrowser?: string | null } | undefined;
-			if (init?.method === "POST") accounts = { cookies: { browser: chosen?.cookiesFromBrowser ?? null, source: "accounts" } };
+			const chosen = posts.at(-1)?.body as { cookiesFromBrowser?: string | null; speechKey?: string | null; wordsLanguage?: string | null } | undefined;
+			if (init?.method === "POST" && chosen) {
+				if ("cookiesFromBrowser" in chosen) accounts = { ...accounts, cookies: { browser: chosen.cookiesFromBrowser ?? null, source: "accounts" } };
+				if ("speechKey" in chosen) accounts = { ...accounts, speech: { ...accounts.speech, key: chosen.speechKey ? "accounts" : "none", hint: chosen.speechKey?.slice(-4) ?? null } };
+				if ("wordsLanguage" in chosen) accounts = { ...accounts, speech: { ...accounts.speech, language: chosen.wordsLanguage ?? null, languageSource: "accounts" } };
+			}
 			return Response.json(accounts);
 		}
 		if (String(url) === "/api/agent/accounts/test") return Response.json(check);
+		if (String(url) === "/api/agent/accounts/test-speech") return Response.json(speechCheck);
 		if (String(url) === "/api/agent/setup") return Response.json(setupStatus);
 		throw new Error(`Unexpected fetch ${url}`);
 	}) as typeof fetch;
@@ -230,7 +237,7 @@ test("the old link to Accounts opens Setup; with everything there it says so", a
 });
 
 test("the Accounts tab chooses the cookie browser and tests it", async () => {
-	accounts = { cookies: { browser: "chrome", source: "env" } };
+	accounts = { cookies: { browser: "chrome", source: "env" }, speech: noSpeech };
 	posts.length = 0;
 	await show("http://127.0.0.1:3000/?tab=accounts");
 	await settle();
@@ -271,6 +278,50 @@ test("the Accounts tab chooses the cookie browser and tests it", async () => {
 	await settle();
 	expect(posts.at(-1)).toEqual({ url: "/api/agent/accounts", body: { cookiesFromBrowser: null } });
 	expect(button("Test")?.disabled).toBe(true);
+});
+
+test("the Accounts tab saves a speech-to-text key without showing it, tests it and chooses the language", async () => {
+	accounts = { cookies: { browser: null, source: "none" }, speech: { key: "env", hint: "ab12", language: "id", languageSource: "env" } };
+	posts.length = 0;
+	await show("http://127.0.0.1:3000/?tab=accounts");
+	await settle();
+	expect(text()).toContain("The key from .env.local is in use, ending in ab12.");
+	const language = dom.document.querySelector("label select") as unknown as HTMLSelectElement;
+	expect(language.selectedOptions[0]?.textContent).toBe("Indonesian (from .env.local)");
+
+	const input = dom.document.querySelector("input[aria-label='Speech-to-text key']") as unknown as HTMLInputElement;
+	expect(input.type).toBe("password");
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, " fake-secretvalue9876 ");
+		input.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+	});
+	await act(async () => { button("Save key")!.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as never); });
+	await settle();
+	expect(posts.at(-1)).toEqual({ url: "/api/agent/accounts", body: { speechKey: "fake-secretvalue9876" } });
+	expect(text()).toContain("A key saved here is in use, ending in 9876.");
+	expect(input.value).toBe("");
+	expect(text()).not.toContain("secretvalue");
+
+	const speechTest = [...dom.document.querySelectorAll("button")].filter((node) => node.textContent === "Test").at(-1)!;
+	speechCheck = { ok: false, error: "The service refused the key." };
+	await act(async () => { speechTest.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as never); });
+	await settle();
+	expect(posts.at(-1)).toEqual({ url: "/api/agent/accounts/test-speech", body: {} });
+	expect(text()).toContain("The key did not work");
+
+	await act(async () => {
+		language.value = "";
+		language.dispatchEvent(new dom.Event("change", { bubbles: true }) as never);
+	});
+	await settle();
+	expect(posts.at(-1)).toEqual({ url: "/api/agent/accounts", body: { wordsLanguage: null } });
+	expect(language.selectedOptions[0]?.textContent).toBe("Detect it");
+
+	await act(async () => { button("Remove key")!.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as never); });
+	await settle();
+	expect(posts.at(-1)).toEqual({ url: "/api/agent/accounts", body: { speechKey: null } });
+	expect(text()).toContain("No key yet.");
+	speechCheck = { ok: true };
 });
 
 test("archived projects have their own view, and a selection there restores them", async () => {

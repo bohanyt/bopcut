@@ -5,10 +5,12 @@ import path from "node:path";
 import { toolsFromEnv } from "@/retrieval/server";
 import { OFFLINE_LINK, checkCookies } from "./cookie-check";
 import { handleAccounts } from "./server";
-import { cookiesFromBrowser, readAccounts, saveAccounts } from "./store";
+import { hostedWordsConfig } from "@/transcription/hosted-words-server";
+import { cookiesFromBrowser, readAccounts, saveAccounts, speechSettings } from "./store";
 
 let dir: string;
-const saved = { data: process.env.BOPENCUT_DATA, cookies: process.env.BOPENCUT_YTDLP_COOKIES_FROM_BROWSER };
+const saved = { data: process.env.BOPENCUT_DATA, cookies: process.env.BOPENCUT_YTDLP_COOKIES_FROM_BROWSER, key: process.env.GROQ_API_KEY,
+	keyFile: process.env.BOPENCUT_GROQ_KEY_FILE, language: process.env.BOPENCUT_WORDS_LANGUAGE };
 const restore = (key: string, value: string | undefined) => {
 	if (value === undefined) delete process.env[key];
 	else process.env[key] = value;
@@ -17,10 +19,16 @@ beforeEach(async () => {
 	dir = await fs.mkdtemp(path.join(os.tmpdir(), "accounts-"));
 	process.env.BOPENCUT_DATA = dir;
 	delete process.env.BOPENCUT_YTDLP_COOKIES_FROM_BROWSER;
+	delete process.env.GROQ_API_KEY;
+	delete process.env.BOPENCUT_GROQ_KEY_FILE;
+	delete process.env.BOPENCUT_WORDS_LANGUAGE;
 });
 afterEach(async () => {
 	restore("BOPENCUT_DATA", saved.data);
 	restore("BOPENCUT_YTDLP_COOKIES_FROM_BROWSER", saved.cookies);
+	restore("GROQ_API_KEY", saved.key);
+	restore("BOPENCUT_GROQ_KEY_FILE", saved.keyFile);
+	restore("BOPENCUT_WORDS_LANGUAGE", saved.language);
 	await fs.rm(dir, { recursive: true, force: true });
 });
 
@@ -30,14 +38,14 @@ const call = (method: string, action?: string, body?: unknown) =>
 test("a browser chosen in Accounts comes before .env.local, and none turns cookies off", async () => {
 	process.env.BOPENCUT_YTDLP_COOKIES_FROM_BROWSER = "chrome";
 	expect(cookiesFromBrowser()).toBe("chrome");
-	expect(await (await call("GET")).json()).toEqual({ cookies: { browser: "chrome", source: "env" } });
+	expect((await (await call("GET")).json()).cookies).toEqual({ browser: "chrome", source: "env" });
 
-	expect(await (await call("POST", undefined, { cookiesFromBrowser: "firefox" })).json()).toEqual({ cookies: { browser: "firefox", source: "accounts" } });
+	expect((await (await call("POST", undefined, { cookiesFromBrowser: "firefox" })).json()).cookies).toEqual({ browser: "firefox", source: "accounts" });
 	expect(JSON.parse(await fs.readFile(path.join(dir, "accounts.json"), "utf8"))).toEqual({ cookiesFromBrowser: "firefox" });
 	// Downloads use it at once, with no restart.
 	expect(toolsFromEnv().cookiesFromBrowser).toBe("firefox");
 
-	expect(await (await call("POST", undefined, { cookiesFromBrowser: null })).json()).toEqual({ cookies: { browser: null, source: "accounts" } });
+	expect((await (await call("POST", undefined, { cookiesFromBrowser: null })).json()).cookies).toEqual({ browser: null, source: "accounts" });
 	expect(toolsFromEnv().cookiesFromBrowser).toBeUndefined();
 	// An environment passed in explicitly is used as it is.
 	expect(toolsFromEnv({ BOPENCUT_YTDLP_COOKIES_FROM_BROWSER: "edge" }).cookiesFromBrowser).toBe("edge");
@@ -55,6 +63,34 @@ test("only a known browser or none is saved, and a damaged file counts as no cho
 	expect(readAccounts()).toEqual({});
 	expect(await saveAccounts({ cookiesFromBrowser: "brave" })).toEqual({ cookiesFromBrowser: "brave" });
 	expect((await call("GET", "test")).status).toBe(404);
+});
+
+test("a speech-to-text key saved in Accounts comes first, is never answered back, and can be removed", async () => {
+	process.env.GROQ_API_KEY = "env-key-0000000001";
+	process.env.BOPENCUT_WORDS_LANGUAGE = "en";
+	expect((await (await call("GET")).json()).speech).toEqual({ key: "env", hint: "0001", language: "en", languageSource: "env" });
+
+	const answer = await (await call("POST", undefined, { speechKey: " fake-saved-key-ab12 ", wordsLanguage: "id" })).json();
+	expect(answer.speech).toEqual({ key: "accounts", hint: "ab12", language: "id", languageSource: "accounts" });
+	expect(JSON.stringify(answer)).not.toContain("fake-saved");
+	expect(await fs.readFile(path.join(dir, "speech-to-text.key"), "utf8")).toBe("fake-saved-key-ab12");
+	expect(JSON.parse(await fs.readFile(path.join(dir, "accounts.json"), "utf8"))).toEqual({ wordsLanguage: "id" });
+	// Words use them at once; an environment passed in explicitly is used as it is.
+	expect(hostedWordsConfig()).toMatchObject({ key: "fake-saved-key-ab12", language: "id" });
+	expect(speechSettings({ GROQ_API_KEY: "other-key-12345" })).toEqual({ key: "other-key-12345", keySource: "env", languageSource: "none" });
+
+	// Detect the language: null is a choice too, over .env.local.
+	expect((await (await call("POST", undefined, { wordsLanguage: null })).json()).speech).toMatchObject({ language: null, languageSource: "accounts" });
+	expect(hostedWordsConfig()?.language).toBeUndefined();
+
+	expect((await (await call("POST", undefined, { speechKey: null })).json()).speech).toMatchObject({ key: "env", hint: "0001" });
+	expect(await fs.readdir(dir)).toEqual(["accounts.json"]);
+
+	for (const body of [{ speechKey: "short" }, { speechKey: "has space inside it" }, { speechKey: 12 }, { wordsLanguage: "Indonesian" }, { wordsLanguage: "id-ID" }]) {
+		expect((await call("POST", undefined, body)).status).toBe(400);
+	}
+	delete process.env.GROQ_API_KEY;
+	expect(await (await call("POST", "test-speech", {})).json()).toEqual({ error: "Paste a key first." });
 });
 
 test("a test needs a browser, and only a known one", async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { type AccountsStatus, COOKIE_BROWSERS, type CookieBrowser, type CookieCheck } from "@/accounts/types";
+import { type AccountsStatus, COOKIE_BROWSERS, type CookieBrowser, type CookieCheck, type SpeechCheck, WORDS_LANGUAGES } from "@/accounts/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { localizeErrorDetail } from "@/i18n/error-details";
@@ -70,6 +70,7 @@ export function AccountsTab({ active, onSkip }: { active: boolean; onSkip?: () =
 		<main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 pt-4 pb-6 sm:px-8">
 			{setup && <SetupChecklist status={setup} checking={checking} onRecheck={check} onSkip={onSkip} />}
 			<CookieBrowserCard status={status} onChange={(next) => { setStatus(next); check(); }} />
+			<SpeechCard status={status} onChange={(next) => { setStatus(next); check(); }} />
 		</main>
 	);
 }
@@ -164,5 +165,129 @@ function CheckResult({ check }: { check: CookieCheck | null }) {
 				</p>
 			)}
 		</div>
+	);
+}
+
+/** A language's name in the page's language; Whisper's `jw` is Javanese (`jv`). */
+function languageName(code: string, locale: string): string {
+	try {
+		return new Intl.DisplayNames([locale], { type: "language" }).of(code === "jw" ? "jv" : code) ?? code;
+	} catch {
+		return code;
+	}
+}
+
+function SpeechCard({ status, onChange }: { status: AccountsStatus; onChange: (status: AccountsStatus) => void }) {
+	const { t, locale } = useI18n();
+	const [key, setKey] = useState("");
+	const [saving, setSaving] = useState(false);
+	const [saveError, setSaveError] = useState<string | null>(null);
+	const [checking, setChecking] = useState(false);
+	const [check, setCheck] = useState<SpeechCheck | null>(null);
+	const { speech } = status;
+	const languages: string[] = [...WORDS_LANGUAGES];
+	if (speech.language && !languages.includes(speech.language)) languages.unshift(speech.language);
+
+	const save = async (change: { speechKey?: string | null; wordsLanguage?: string | null }) => {
+		setSaving(true);
+		setSaveError(null);
+		setCheck(null);
+		try {
+			onChange(await request<AccountsStatus>("/api/agent/accounts", change));
+			if ("speechKey" in change) setKey("");
+		} catch (error) {
+			setSaveError(error instanceof Error ? error.message : String(error));
+		} finally {
+			setSaving(false);
+		}
+	};
+	const test = async () => {
+		setChecking(true);
+		setCheck(null);
+		try {
+			setCheck(await request<SpeechCheck>("/api/agent/accounts/test-speech", {}));
+		} catch (error) {
+			setCheck({ ok: false, error: error instanceof Error ? error.message : String(error) });
+		} finally {
+			setChecking(false);
+		}
+	};
+
+	return (
+		<Card>
+			<CardContent className="flex flex-col gap-3 p-4">
+				<div className="flex flex-col gap-1">
+					<h3 className="font-medium">{t("accounts.speechTitle")}</h3>
+					<p className="text-muted-foreground text-sm">{t("accounts.speechDescription")}</p>
+				</div>
+				<p className="text-sm">
+					{speech.key === "accounts" ? t("accounts.speechKeySaved", { hint: speech.hint ?? "" })
+						: speech.key === "env" ? t("accounts.speechKeyEnv", { hint: speech.hint ?? "" })
+						: t("accounts.speechKeyNone")}
+				</p>
+				<form
+					className="flex flex-wrap items-center gap-2"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (key.trim()) void save({ speechKey: key.trim() });
+					}}
+				>
+					<input
+						type="password"
+						autoComplete="off"
+						spellCheck={false}
+						aria-label={t("accounts.speechKey")}
+						placeholder={t("accounts.speechKeyPlaceholder")}
+						className="bg-background h-9 min-w-0 flex-1 rounded border px-2 text-sm sm:min-w-64"
+						value={key}
+						disabled={saving}
+						onChange={(event) => setKey(event.target.value)}
+					/>
+					<Button type="submit" className="h-9" disabled={saving || !key.trim()}>{t("accounts.speechSave")}</Button>
+					<Button type="button" variant="outline" className="h-9" disabled={checking || saving || speech.key === "none"} onClick={() => void test()}>
+						{checking ? t("accounts.testing") : t("accounts.test")}
+					</Button>
+					{speech.key === "accounts" && (
+						<Button type="button" variant="ghost" className="h-9" disabled={saving} onClick={() => void save({ speechKey: null })}>
+							{t("accounts.speechRemove")}
+						</Button>
+					)}
+				</form>
+				<p className="text-muted-foreground text-xs">
+					<a className="underline" href="https://console.groq.com/keys" target="_blank" rel="noreferrer noopener">{t("accounts.speechGetKey")}</a>
+				</p>
+				<label className="flex flex-wrap items-center gap-2 text-sm">
+					<span>{t("accounts.speechLanguage")}</span>
+					<select
+						className="bg-background h-9 min-w-48 rounded border px-2 text-sm"
+						value={speech.languageSource === "env" ? FROM_ENV : speech.language ?? ""}
+						disabled={saving}
+						onChange={(event) => {
+							if (event.target.value !== FROM_ENV) void save({ wordsLanguage: event.target.value || null });
+						}}
+					>
+						{speech.languageSource === "env" && speech.language && (
+							<option value={FROM_ENV}>{t("accounts.languageFromEnv", { language: languageName(speech.language, locale) })}</option>
+						)}
+						<option value="">{t("accounts.languageAuto")}</option>
+						{languages.map((code) => <option key={code} value={code}>{languageName(code, locale)}</option>)}
+					</select>
+				</label>
+				{saveError !== null && (
+					<p role="alert" className="text-destructive break-words text-sm">
+						{t("accounts.saveFailed")}: {localizeErrorDetail(saveError, t)}
+					</p>
+				)}
+				<div role="status" className="flex flex-col gap-1 text-sm">
+					{check?.ok && <p>{t("accounts.speechWorks")}</p>}
+					{check && !check.ok && (
+						<>
+							<p className="text-destructive">{t("accounts.speechFailed")}</p>
+							<p className="text-muted-foreground break-words text-xs">{localizeErrorDetail(check.error, t)}</p>
+						</>
+					)}
+				</div>
+			</CardContent>
+		</Card>
 	);
 }

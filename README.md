@@ -168,7 +168,7 @@ cd apps/web && bunx next dev --turbopack -H 127.0.0.1 -p 3000
 
 ### Layanan opsional
 
-- **Timing per kata untuk rekaman suara.** Kalau server punya key layanan speech-to-text (`GROQ_API_KEY` atau `BOPENCUT_GROQ_KEY_FILE`), tiap take yang direkam mendapat timing per kata di latar belakang. Tepi klip lalu menempel ke tepi kata, dan potongan di tengah kata diberi peringatan. Audio take dikirim ke layanan itu; key tetap di server. [Detail](AGENT.md#words-for-recorded-takes)
+- **Timing per kata untuk rekaman suara.** Kalau ada key layanan speech-to-text (tempel di tab Accounts di halaman awal, atau `GROQ_API_KEY` di server), tiap take yang direkam mendapat timing per kata di latar belakang. Tepi klip lalu menempel ke tepi kata, dan potongan di tengah kata diberi peringatan. Audio take dikirim ke layanan itu; key tetap di server. [Detail](AGENT.md#words-for-recorded-takes)
 - **Narasi dengan alat suaramu sendiri.** Arahkan `BOPENCUT_TTS` ke perintah text-to-speech apa pun. Tiap kalimat disimpan sebagai WAV beserta timing per kata. Tidak ada mesin suara bawaan. [Detail](AGENT.md#agent-cli)
 - **Aplikasi MCP.** Server editor menjawab MCP di `/api/mcp` untuk aplikasi di komputer yang sama. [Detail](AGENT.md#mcp-server)
 - **Geser playhead lebih mulus.** Di pengaturan proyek ada **Penggeseran playhead mulus (salinan ringan)**: FFmpeg menyiapkan salinan lokal 540p untuk menggeser playhead. Pratinjau saat dijeda, pemutaran, dan export tetap memakai media asli. Tembolok salinan bisa dihapus dari pengaturan.
