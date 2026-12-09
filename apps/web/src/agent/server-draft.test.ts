@@ -5,7 +5,7 @@ import path from "node:path";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { eventsAfter, postOps, resetSyncStates } from "@/sync/op-log-server";
 import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
-import type { TScene, TimelineElement } from "@/timeline";
+import type { CompoundElement, TScene, TimelineElement, VideoElement } from "@/timeline";
 import { fixture, t } from "@/timeline/__tests__/compound-fixtures";
 import { applyPendingDraftOnServer, serverDraftable } from "./server-draft";
 
@@ -24,6 +24,7 @@ async function storeProject(scenes: TScene[]) {
 		version: CURRENT_PROJECT_VERSION,
 	}));
 	await writeFile(path.join(dir(), "media", "_metadata", "media-voice.json"), JSON.stringify({ name: "Voice 1", type: "audio", duration: 8 }));
+	await writeFile(path.join(dir(), "media", "_metadata", "media-bg.json"), JSON.stringify({ name: "Stream", type: "video", duration: 10, width: 1920, height: 1080 }));
 }
 const stored = async () => scenesFromStored(JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8")).scenes);
 const bg = (scenes: TScene[]) => scenes[0].tracks.main.elements[0];
@@ -63,6 +64,12 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect(serverDraftable([{ op: "add", track: { name: "Captions" }, element: { name: "c", caption: { text: "hi", preset: "bold" }, start: 0, duration: 1 } }])).toBe(false);
 		expect(serverDraftable([{ op: "freeze", match: { id: "bg" }, at: 1, duration: 1 }])).toBe(false);
 		expect(serverDraftable([{ op: "words", mediaId: "media-voice", words: [] }])).toBe(false);
+		expect(serverDraftable([{ op: "face-follow", match: { id: "bg" }, point: { x: 0.5, y: 0.5 } }])).toBe(false);
+		expect(serverDraftable([{ op: "split-layout", match: { id: "bg" }, facecam: { x: 0.7, y: 0.6, width: 0.25, height: 0.35 } }])).toBe(true);
+		const title = { name: "Title", text: "Hi", start: 0, duration: 2, track: { name: "Text" } };
+		expect(serverDraftable([{ op: "compound", name: "Intro", start: 0, elements: [title] }])).toBe(true);
+		expect(serverDraftable([{ op: "compound", name: "Intro", start: 0, elements: [title, { name: "a", asset: { path: "shots/a.mp4", type: "video" }, start: 0, track: { name: "B-roll" } }] }])).toBe(false);
+		expect(serverDraftable([{ op: "compound", name: "Intro", start: 0, overlay: [{ name: "Icons", elements: [{ name: "i", icon: { name: "star" }, start: 0, duration: 1 }] }] }])).toBe(false);
 		expect(serverDraftable([])).toBe(false);
 	});
 
@@ -163,5 +170,49 @@ describe("Mixes on the server (#1240)", () => {
 			],
 		});
 		expect(await listMixes("nope", AbortSignal.timeout(10_000))).toBeNull();
+	});
+});
+
+describe("split layouts and compound clips on the server (#799)", () => {
+	test("a 9:16 Mix gets the game and facecam split without the editor; the landscape cut is refused it", async () => {
+		const made = await submit([{ op: "mix", name: "Short", width: 1080, height: 1920 }]);
+		const shortId = (made!.results as { sceneId: string }[])[0].sceneId;
+		const copy = (await stored()).find((scene) => scene.id === shortId)!.tracks.main.elements[0];
+		const facecam = { x: 0.73, y: 0.62, width: 0.25, height: 0.34 };
+		const split = await submit([{ op: "split-layout", match: { id: copy.id }, facecam }], { sceneId: shortId });
+		expect(split).toMatchObject({ ok: true, applied: true, appliedOn: "server", sceneId: shortId, results: [{ op: "split-layout", ok: true, facecam: { trackId: expect.any(String) } }] });
+		const after = await stored();
+		const short = after.find((scene) => scene.id === shortId)!;
+		const cam = short.tracks.overlay[0].elements[0] as VideoElement;
+		expect(short.tracks.overlay[0].name).toBe("Facecam");
+		expect(cam).toMatchObject({ type: "video", mediaId: "media-bg", reframe: { facecam } });
+		expect(cam.masks?.[0].params.canvasLocked).toBe(true);
+		expect((short.tracks.main.elements[0] as VideoElement).masks?.[0].params.canvasLocked).toBe(true);
+		// The snapshot the next draft (a face follow in the editor) is based on has both clips.
+		const snapshot = await readJson("sync", `${ID}.json`);
+		expect(snapshot.seq).toBe(split!.seq);
+		expect((bg(after) as VideoElement).masks).toBeUndefined();
+
+		const landscape = await submit([{ op: "split-layout", match: { id: "bg" }, facecam }]);
+		expect(landscape).toMatchObject({ ok: false, applied: false, results: [{ ok: false, error: expect.stringContaining("needs a vertical canvas") }] });
+	});
+
+	test("a compound clip of text and project media is built on the stored timeline", async () => {
+		const result = await submit([{
+			op: "compound", agent_id: "intro", name: "Intro", start: 1, track: { name: "Intros" },
+			elements: [
+				{ agent_id: "intro-bg", name: "Stream", mediaId: "media-bg", start: 0, duration: 3, track: { name: "Picture" } },
+				{ agent_id: "intro-title", name: "Title", text: "Hi", start: 0.5, duration: 2, track: { name: "Text" } },
+			],
+		}]);
+		expect(result).toMatchObject({ ok: true, applied: true, appliedOn: "server", results: [{ op: "compound", ok: true, agentId: "intro" }] });
+		const after = await stored();
+		const intro = after[0].tracks.overlay.flatMap((track): TimelineElement[] => track.elements).find((element) => element.agentId === "intro") as CompoundElement;
+		expect(intro).toMatchObject({ type: "compound", startTime: t(1), duration: t(3) });
+		const content = after.find((scene) => scene.id === intro.sceneId)!;
+		expect(content.kind).toBe("compound");
+		const inside = [content.tracks.main, ...content.tracks.overlay].flatMap((track): TimelineElement[] => track.elements);
+		expect(inside.map((element) => [element.agentId, element.type])).toEqual(expect.arrayContaining([["intro-bg", "video"], ["intro-title", "text"]]));
+		expect(inside.find((element) => element.agentId === "intro-bg")).toMatchObject({ mediaId: "media-bg", duration: t(3) });
 	});
 });
