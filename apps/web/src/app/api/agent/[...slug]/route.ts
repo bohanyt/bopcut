@@ -8,6 +8,7 @@ import path from "node:path";
 import { handleRetrieve } from "@/retrieval/server";
 import { handleGif } from "@/media/gif-server";
 import { handleSfx, libraryPreviewFile } from "@/sounds/sfx-server";
+import { handleImages } from "@/retrieval/commons";
 import { MUSIC_LIBRARY, handleMusic } from "@/sounds/music-server";
 import { handleDuck } from "@/sounds/duck-server";
 import { MAX_SELECTION_BYTES, parseSelectionPayload } from "@/agent/selection-payload";
@@ -228,6 +229,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "sfx") {
 		// Sound effects from the library folders and myinstants.com; see AGENT.md.
 		const result = await handleSfx(await req.json().catch(() => null), { filesRoot: FILES_ROOT, signal: req.signal });
+		return Response.json(result.body, { status: result.status });
+	}
+	if (slug[0] === "images") {
+		// Free images from Wikimedia Commons, with their license and author; see AGENT.md.
+		const result = await handleImages(await req.json().catch(() => null), { filesRoot: FILES_ROOT, signal: req.signal });
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "retrieve") {
