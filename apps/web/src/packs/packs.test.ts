@@ -27,6 +27,9 @@ beforeEach(async () => {
 	await write("packs/shorts/presets/broken.json", JSON.stringify({ name: "Broken", style: { nope: 1 } }));
 	await write("packs/shorts/sfx/whoosh-fast.wav", "wav");
 	await write("packs/shorts/music/calm/loop.mp3", "mp3");
+	await write("packs/shorts/fonts/Display.otf", "otf");
+	await write("packs/shorts/fonts/old/Display.ttf", "ttf");
+	await write("packs/shorts/Stray.woff2", "woff2");
 	await write("packs/shorts/tools/setup.sh", "echo hi");
 	await write("packs/shorts/cover.psd", "layers");
 	await write("packs/shorts/README.md", "# Short-form basics");
@@ -52,7 +55,7 @@ describe("packs", () => {
 			{ file: "nameless/pack.json", problem: 'pack.json needs a "name"' },
 		]);
 		const [pack] = packs;
-		expect(pack).toMatchObject({ name: "Short-form basics", license: "CC BY 4.0", retired: ["old-hook"], presets: ["shorts: Bold"], sounds: { sfx: 1, music: 1 } });
+		expect(pack).toMatchObject({ name: "Short-form basics", license: "CC BY 4.0", retired: ["old-hook"], presets: ["shorts: Bold"], sounds: { sfx: 1, music: 1 }, fonts: 1 });
 		expect("extra" in pack).toBe(false);
 		expect(pack.skills.map(({ name, description, kind }) => ({ name, description, kind }))).toEqual([
 			{ name: "channel-look", description: "Big yellow captions, one word at a time.", kind: "style" },
@@ -63,6 +66,8 @@ describe("packs", () => {
 		const ignored = Object.fromEntries(pack.ignored.map(({ file, problem }) => [file, problem]));
 		expect(ignored["tools/setup.sh"]).toBe("code files are never run");
 		expect(ignored["cover.psd"]).toBe("not a file packs use");
+		expect(ignored["fonts/old/Display.ttf"]).toBe("fonts are read from the pack's fonts/ folder only");
+		expect(ignored["Stray.woff2"]).toBe("fonts are read from the pack's fonts/ folder only");
 		expect(ignored["presets/broken.json"]).toStartWith("not a text preset");
 		expect(ignored["README.md"]).toBeUndefined();
 		expect(ignored.LICENSE).toBeUndefined();

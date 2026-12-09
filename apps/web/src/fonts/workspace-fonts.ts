@@ -10,6 +10,7 @@ import {
 	type ReadAt,
 } from "./font-file";
 import type { CustomFont } from "./custom-font-types";
+import { PACK_ID, packFolders, packsDirectory } from "@/packs/folders";
 
 const inflateAsync = promisify(inflate);
 
@@ -56,9 +57,12 @@ async function describe(directory: string, file: string, format: FontFileFormat)
 	}
 }
 
-/** The workspace's font files that are fonts, by family and then weight. */
-export async function listWorkspaceFonts(): Promise<CustomFont[]> {
-	const directory = workspaceFontDirectory();
+/** A pack's font as the editor names it: `pack~<pack id>~<file>` (a pack id has no `~`). */
+const PACK_FONT = /^pack~([^~]+)~(.+)$/;
+export const packFontFile = (packId: string, file: string) => `pack~${packId}~${file}`;
+
+/** The fonts of one folder (its files only), each named by `label`. */
+async function fontsIn(directory: string, label: (file: string) => string): Promise<CustomFont[]> {
 	let files: string[];
 	try {
 		files = await fs.readdir(directory);
@@ -69,10 +73,35 @@ export async function listWorkspaceFonts(): Promise<CustomFont[]> {
 		files.map(async (file) => {
 			const format = fontFileFormatOfName(file);
 			if (!format || file.startsWith(".")) return null;
-			return describe(directory, file, format).catch(() => null);
+			const font = await describe(directory, file, format).catch(() => null);
+			return font && { ...font, file: label(file) };
 		}),
 	);
+	return fonts.filter((font): font is CustomFont => font !== null);
+}
+
+/**
+ * The workspace's font files that are fonts, then the fonts in each pack's `fonts/` folder (#429), by
+ * family and then weight.
+ */
+export async function listWorkspaceFonts(): Promise<CustomFont[]> {
+	const fonts = [
+		...await fontsIn(workspaceFontDirectory(), (file) => file),
+		...(await Promise.all(packFolders().map((pack) => fontsIn(path.join(pack.dir, "fonts"), (file) => packFontFile(pack.id, file))))).flat(),
+	];
 	return fonts
-		.filter((font): font is CustomFont => font !== null)
 		.sort((a, b) => a.family.localeCompare(b.family) || a.weight - b.weight || a.style.localeCompare(b.style) || a.file.localeCompare(b.file));
+}
+
+/**
+ * Where a listed font file is on disk: the workspace's fonts folder, or `fonts/` of the pack a
+ * `pack~<id>~<file>` name points at. Null for a name that is not a font file of either.
+ */
+export function fontFilePath(file: string): string | null {
+	const pack = PACK_FONT.exec(file);
+	const name = pack ? pack[2] : file;
+	if (!fontFileFormatOfName(name) || name !== path.basename(name) || name.startsWith(".") || name.includes("\\")) return null;
+	if (!pack) return path.join(workspaceFontDirectory(), name);
+	if (!PACK_ID.test(pack[1])) return null;
+	return path.join(packsDirectory(), pack[1], "fonts", name);
 }

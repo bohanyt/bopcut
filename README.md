@@ -47,7 +47,7 @@ Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak d
 - Agen bisa melihat frame videonya, jadi ia memeriksa hasil kerjanya sendiri sebelum melapor.
 - Agen juga bisa membuang jeda kosong, mencari momen di rekaman panjang, dan memeriksa file hasil export.
 - Editanmu pada hasil kerja agen dicatat, lalu diringkas menjadi usulan aturan selera untuk video berikutnya.
-- **Pack** bisa dibagikan ke kreator lain: satu folder berisi skill untuk agen, preset teks, dan sound. Taruh di `workspace/packs/`, isinya langsung bisa dipakai. Isi pack tidak pernah dijalankan sebagai kode. [Formatnya](AGENT.md#packs-shared-skills-presets-and-sounds) ada di AGENT.md.
+- **Pack** bisa dibagikan ke kreator lain: satu folder berisi skill untuk agen, preset teks, font, dan sound. Taruh di `workspace/packs/`, isinya langsung bisa dipakai. Isi pack tidak pernah dijalankan sebagai kode. [Formatnya](AGENT.md#packs-shared-skills-presets-fonts-and-sounds) ada di AGENT.md.
 - Tiap proyek punya tujuan, supaya agen tahu apa yang didahulukan. **Editing**: footage yang sudah ada, dipotong cepat jadi video siap tayang. **Creating**: video yang berangkat dari naskah, dengan visual yang dibuat agen lalu kamu edit. **Generating**: video yang dibuat model generasi dari naskah. Pilihannya sudah terlihat di daftar dengan tanda segera hadir, karena alatnya belum dibuat.
 
 **Bahan tinggal sebut**

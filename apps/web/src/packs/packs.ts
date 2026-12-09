@@ -1,6 +1,6 @@
-// Packs: plain folders that share agent skills, text style presets and sounds (#429).
-// `AGENT_WORKSPACE/packs/<id>/` holds `pack.json`, `skills/<name>/SKILL.md`, `presets/*.json`, `sfx/` and `music/`.
-// Nothing in a pack is ever run: only Markdown, JSON and media files are read, and links are not followed.
+// Packs: plain folders that share agent skills, text style presets, fonts and sounds (#429).
+// `AGENT_WORKSPACE/packs/<id>/` holds `pack.json`, `skills/<name>/SKILL.md`, `presets/*.json`, `fonts/`, `sfx/` and `music/`.
+// Nothing in a pack is ever run: only Markdown, JSON, font and media files are read, and links are not followed.
 import { type Dirent, promises as fs } from "node:fs";
 import path from "node:path";
 import { type TextStylePreset, validateTextPreset } from "@/text/presets";
@@ -24,6 +24,8 @@ export type Pack = PackManifest & {
 	/** Preset names as the editor and drafts use them: `<id>: <name>`. */
 	presets: string[];
 	sounds: { sfx: number; music: number };
+	/** Font files in `fonts/`, which the editor lists with the workspace's fonts. */
+	fonts: number;
 	/** Files the pack holds that bopcut does not use (code is never run). */
 	ignored: PackProblem[];
 };
@@ -152,13 +154,15 @@ export async function readPackPresets(env: Env = process.env): Promise<{ file: s
 }
 
 const AUDIO = /\.(mp3|wav|m4a|ogg|oga|flac|aac|opus)$/i;
-const KEPT = /\.(md|txt|json|png|jpe?g|webp|gif|avif|mp4|mov|webm|mp3|wav|m4a|ogg|oga|flac|aac|opus)$/i;
+const FONT = /\.(ttf|otf|woff2?)$/i;
+const KEPT = /\.(md|txt|json|png|jpe?g|webp|gif|avif|mp4|mov|webm|mp3|wav|m4a|ogg|oga|flac|aac|opus|ttf|otf|woff2?)$/i;
 const CODE = /\.(js|mjs|cjs|jsx|ts|mts|cts|tsx|py|pyw|sh|bash|zsh|ps1|psm1|bat|cmd|com|exe|dll|so|dylib|msi|scr|vbs|jar|wasm|html?|svg|xml|php|rb|pl|lua|app|apk|deb|rpm)$/i;
 const NOTICES = /^(license|licence|notice|copying|authors)(\.[a-z]+)?$/i;
 
-/** Walks a pack: counts its sounds and lists the files bopcut does not use. */
+/** Walks a pack: counts its sounds and fonts and lists the files bopcut does not use. */
 async function survey(pack: PackFolder, ignored: PackProblem[]) {
 	const sounds = { sfx: 0, music: 0 };
+	let fonts = 0;
 	let seen = 0;
 	const walk = async (dir: string, depth: number) => {
 		let items: Dirent[];
@@ -182,12 +186,16 @@ async function survey(pack: PackFolder, ignored: PackProblem[]) {
 			else if (AUDIO.test(item.name)) {
 				const top = rel.split("/")[0];
 				if (top === "sfx" || top === "music") sounds[top]++;
+			} else if (FONT.test(item.name)) {
+				// Fonts are read from fonts/ itself, not from folders inside it.
+				if (rel.startsWith("fonts/") && rel.split("/").length === 2) fonts++;
+				else ignored.push({ file: rel, problem: "fonts are read from the pack's fonts/ folder only" });
 			}
 		}
 	};
 	await walk(pack.dir, 0);
 	if (seen > MAX_ENTRIES) ignored.push({ file: ".", problem: `only the first ${MAX_ENTRIES} files were checked` });
-	return sounds;
+	return { sounds, fonts };
 }
 
 /** Every pack in the workspace with its skills, presets and sounds, plus folders that are not valid packs. */
@@ -198,8 +206,8 @@ export async function listPacks(env: Env = process.env): Promise<PackList> {
 		const ignored: PackProblem[] = [];
 		const { skills, retiredSkills } = await readSkills(pack, ignored);
 		const presets = (await readPresetFiles(pack, ignored)).map(({ preset }) => preset.name);
-		const sounds = await survey(pack, ignored);
-		return { id: pack.id, dir: pack.dir, ...pack.manifest, skills, retiredSkills, presets, sounds, ignored };
+		const { sounds, fonts } = await survey(pack, ignored);
+		return { id: pack.id, dir: pack.dir, ...pack.manifest, skills, retiredSkills, presets, sounds, fonts, ignored };
 	}));
 	return { dir: packsDirectory(env), packs, problems };
 }
