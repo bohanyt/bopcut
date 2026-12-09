@@ -167,7 +167,7 @@ cd apps/web && bunx next dev --turbopack -H 127.0.0.1 -p 3000
 
 ### Optional services
 
-- **Word timings for recorded voice.** When there is a speech-to-text key (pasted in the home page's Accounts tab, or `GROQ_API_KEY` on the server), every recorded take gets word timings in the background. Clip edges then snap to word edges, and a cut inside a word warns. The take's audio is sent to that service; the key stays on the server. [Details](AGENT.md#words-for-recorded-takes)
+- **Word timings for recorded voice.** When there is a speech-to-text key (pasted in the home page's Accounts tab, or `GROQ_API_KEY` on the server), every recorded take gets word timings in the background. Clip edges then snap to word edges, and a cut inside a word warns. The take's audio is sent to that service; the key stays on the server. Names, game terms and slang are written once under **Glossary** in the Captions panel (`bu di -> Budi`), then used as a spelling hint and to fix misheard words in new words and captions. **Fix captions on the timeline** applies its fixes to the text already there at once (one Undo). [Details](AGENT.md#words-for-recorded-takes)
 - **Narration with your own voice tool.** Point `BOPENCUT_TTS` at any text-to-speech command. Each line is saved as a WAV with word timings. No voice engine is bundled. [Details](AGENT.md#agent-cli)
 - **MCP apps.** The editor server answers MCP at `/api/mcp` for apps on the same computer. [Details](AGENT.md#mcp-server)
 - **Smoother scrubbing.** Project settings include **Smooth scrubbing (light copies)**: FFmpeg prepares local 540p copies for scrubbing. Paused preview, playback, and export use the original media. The derived cache can be cleared from settings.

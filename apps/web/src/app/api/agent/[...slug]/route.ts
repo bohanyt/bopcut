@@ -26,6 +26,7 @@ import { handleAccounts } from "@/accounts/server";
 import { handleScriptGet, handleScriptPut } from "@/agent/script-server";
 import { bannedMediaOf } from "@/agent/asset-facts-server";
 import { handleWords } from "@/transcription/hosted-words-server";
+import { handleGlossaryGet, handleGlossaryPost } from "@/transcription/glossary-server";
 import { handleSetup } from "@/setup/setup-server";
 import { mcpPresence, projectActivity } from "@/agent/mcp-presence";
 import { handleBriefGet, handleBriefPost } from "@/brief/brief-route";
@@ -91,6 +92,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "editing" && slug.length === 1) return handleEditing(req);
 	// Whether word timings for takes can be fetched (a speech-to-text service is set up).
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
+	// The project's glossary (names and spellings for speech-to-text): glossary/<projectId>.txt.
+	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryGet(req, WORKSPACE);
 	// A bundle an agent sent, for the hidden browser that imports it (key: its import).
 	if (slug[0] === "import" && slug.length === 2) return importedBundleResponse(slug[1]);
 	try {
@@ -155,6 +158,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "brief" && slug.length === 1) return handleBriefPost(req, WORKSPACE);
 	// Word timings of a stored take or recording, from the speech-to-text service.
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
+	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryPost(req, WORKSPACE);
 	// Frames for frames-request.json: each picture, then the answer (agent/frames-server.ts).
 	if (slug[0] === "frame") return handleFrameUpload(req, WORKSPACE);
 	if (slug[0] === "frames-result") return handleFramesResult(req, WORKSPACE);
