@@ -119,6 +119,25 @@ export function pictureEvents(frames: PictureFrame[], freezeSeconds: number, out
 	return findings;
 }
 
+/**
+ * Hard cuts inside a run of frames, away from its first and last frame: a jump that stands out from the
+ * motion around it (at least `cutDistance` and four times the typical change) with steadier frames on
+ * both sides. Each is the first frame of the new picture, with the frame before it.
+ */
+export function innerCuts(frames: PictureFrame[], cutDistance: number) {
+	const changes = frames.slice(1).map((frame, i) => rms(frames[i].rgb, frame.rgb));
+	const sorted = [...changes].sort((a, b) => a - b);
+	const typical = sorted[Math.floor(sorted.length / 2)] ?? 0;
+	const found: { at: number; distance: number; before: PictureFrame; after: PictureFrame }[] = [];
+	for (let i = 2; i < frames.length - 1; i++) {
+		const change = changes[i - 1];
+		if (change < Math.max(cutDistance, typical * 4)) continue;
+		if (changes[i - 2] > change / 3 || changes[i] > change / 3) continue;
+		found.push({ at: frames[i].at, distance: change, before: frames[i - 1], after: frames[i] });
+	}
+	return found;
+}
+
 export type EdgeCut = { edge: "entry" | "exit"; frames: number; distance: number; cut: number; before: PictureFrame; after: PictureFrame };
 
 /**

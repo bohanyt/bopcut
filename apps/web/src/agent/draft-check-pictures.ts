@@ -8,8 +8,8 @@ import { toolsFromEnv } from "@/retrieval/server";
 import { proxyFingerprintRegions } from "@/services/proxies/identity";
 import type { TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { outputClip, timelineItems } from "./draft-check";
-import { activePictureFrame, edgeCuts, pictureBytes, pictureEvents, pictureFeature, pictureHeight, pictureMatch, pictureWidth,
+import { outputClip, timelineItems, transformGlides } from "./draft-check";
+import { activePictureFrame, edgeCuts, innerCuts, pictureBytes, pictureEvents, pictureFeature, pictureHeight, pictureMatch, pictureWidth,
 	sampleFractions, type EdgeCut, type PictureEvent, type PictureFrame } from "./draft-picture-metrics";
 import { fileInside } from "./inside";
 import { screenChecks, type ScreenFinding, type ScreenRead } from "./draft-check-screens";
@@ -22,11 +22,19 @@ type AddressedClip = ReturnType<typeof outputClip> & { mediaId: string };
 /** `entry` and `exit` say whether the shot's first and last instants are the clip's own edges, not the range's. */
 type Shot = { clip: AddressedClip; lane: string; from: number; to: number; rate: number; still: boolean; entry: boolean; exit: boolean;
 	/** The source's picture size, when known: its sampled frames are then read for text too. */
-	size?: { width: number; height: number } };
-type Scan = { samples: Uint8Array[]; events: PictureEvent[]; cuts: EdgeCut[]; omittedEvents: number; incomplete: boolean; screens: ScreenRead[] };
+	size?: { width: number; height: number };
+	/** Where the clip's pan or zoom moves within the shot, in root and source seconds. */
+	glides?: Glide[] };
+type Glide = { root: [number, number]; source: [number, number]; properties: string[] };
+type GlideCut = { glide: number; at: number; distance: number; before: Uint8Array; after: Uint8Array };
+type Scan = { samples: Uint8Array[]; events: PictureEvent[]; cuts: EdgeCut[]; omittedEvents: number; incomplete: boolean; screens: ScreenRead[];
+	glideCuts: GlideCut[] };
 type SampledShot = { shot: Shot; scan: Scan; features: ReturnType<typeof pictureFeature>[] };
 export type PictureFinding = Omit<ScreenFinding, "kind"> & {
-	kind: "look-alike-shots" | "look-alike-run" | "missing-picture-media" | "entry-cut" | "exit-cut" | PictureEvent["kind"] | ScreenFinding["kind"];
+	kind: "look-alike-shots" | "look-alike-run" | "missing-picture-media" | "entry-cut" | "exit-cut" | "move-across-cut" | PictureEvent["kind"] |
+		ScreenFinding["kind"];
+	/** The transform properties that move across the cut. */
+	properties?: string[];
 	from: number; to: number; clips: AddressedClip[]; picture?: string; omittedClips?: number; rms?: number; matchingSamples?: number;
 	frames?: number; seconds?: number; uses?: number; sourceCut?: number;
 };
@@ -200,7 +208,20 @@ async function scanShot(shot: Shot, file: string, temp: string, directory: strin
 		}
 	}
 	const screens = shot.size ? await readScreens(file, anchors, shot.size, shot.still, temp, directory, signal) : [];
-	return { samples, events, cuts, omittedEvents, screens,
+	// A pan or zoom that glides across a cut in the source: the move carries on into a different picture.
+	const glideCuts: GlideCut[] = [];
+	for (const [index, glide] of (shot.still ? [] : shot.glides ?? []).entries()) {
+		signal.throwIfAborted();
+		const [from, to] = glide.source;
+		const start = Math.max(0, from - 0.25);
+		const { frames, capped } = await decodeWindow(file, start, to - start, temp, directory, signal, false);
+		if (capped) incomplete = true;
+		const inside = frames.filter((frame) => frame.at >= from && frame.at < to);
+		for (const cut of innerCuts(inside, options.cutDistance)) {
+			glideCuts.push({ glide: index, at: cut.at, distance: cut.distance, before: cut.before.rgb.slice(), after: cut.after.rgb.slice() });
+		}
+	}
+	return { samples, events, cuts, omittedEvents, screens, glideCuts,
 		incomplete: incomplete || samples.length !== sampleFractions.length || windows.length > 1 };
 }
 
@@ -301,10 +322,16 @@ export async function inspectDraftPictures({ root, scenes, media, directory, fro
 		if ((element.type !== "video" && element.type !== "image") || clip.from >= end || clip.to <= start) continue;
 		const first = Math.max(start, clip.from), last = Math.min(end, clip.to);
 		const rate = element.type === "video" ? getEffectiveRateAt({ retime: element.retime }) : 1;
+		const source = (root: number) => (element.trimStart + (root - origin) * rate) / TICKS_PER_SECOND;
+		const glides = element.type === "video" ? transformGlides(element).flatMap(({ from: a, to: b, properties }): Glide[] => {
+			const rootFrom = Math.max(first, origin + a), rootTo = Math.min(last, origin + b);
+			return rootTo > rootFrom ? [{ root: [rootFrom / TICKS_PER_SECOND, rootTo / TICKS_PER_SECOND], source: [source(rootFrom), source(rootTo)], properties }] : [];
+		}) : [];
 		shots.push({ clip: { ...outputClip({ ...clip, from: first, to: last }), mediaId: element.mediaId }, lane, rate,
 			from: (element.trimStart + (first - origin) * rate) / TICKS_PER_SECOND,
 			to: (element.trimStart + (last - origin) * rate) / TICKS_PER_SECOND, still: element.type === "image",
-			entry: first === clip.from, exit: last === clip.to, ...(canvas && sizes.has(element.mediaId) && { size: sizes.get(element.mediaId) }) });
+			entry: first === clip.from, exit: last === clip.to, ...(canvas && sizes.has(element.mediaId) && { size: sizes.get(element.mediaId) }),
+			...(glides.length && { glides }) });
 	}
 	shots.sort((a, b) => a.clip.from - b.clip.from || a.clip.to - b.clip.to);
 	const report: PictureReport = { findings: [], settings: options, shots: shots.length, sampled: 0, skipped: 0,
@@ -351,7 +378,7 @@ export async function inspectDraftPictures({ root, scenes, media, directory, fro
 			const source = await fingerprint;
 			if (!source) return "missing";
 			const key = JSON.stringify([source.key, shot.still, shot.still ? 0 : shot.from, shot.still ? 0 : shot.to, shot.rate,
-				!shot.still && shot.entry, !shot.still && shot.exit]);
+				!shot.still && shot.entry, !shot.still && shot.exit, shot.glides?.map((glide) => glide.source) ?? []]);
 			const cached = done.get(key);
 			if (cached) return cached;
 			const readKey = JSON.stringify([source.file, key]);
@@ -423,6 +450,12 @@ export async function inspectDraftPictures({ root, scenes, media, directory, fro
 			findings.push({ finding: { kind: cut.edge === "entry" ? "entry-cut" : "exit-cut", from, to, clips: [shot.clip],
 				frames: cut.frames, seconds: rounded(to - from), rms: rounded(cut.distance), sourceCut: rounded(cut.cut) },
 			images: [cut.before.rgb, cut.after.rgb] });
+		}
+		for (const cut of result.glideCuts) {
+			const glide = shot.glides![cut.glide];
+			findings.push({ finding: { kind: "move-across-cut", from: rounded(glide.root[0]), to: rounded(glide.root[1]), clips: [shot.clip],
+				at: rounded(glide.root[0] + (cut.at - glide.source[0]) / shot.rate), sourceCut: rounded(cut.at), rms: rounded(cut.distance),
+				properties: glide.properties }, images: [cut.before, cut.after] });
 		}
 		for (const event of result.events) {
 			const from = rounded(shot.clip.from + (event.from - shot.from) / shot.rate);
