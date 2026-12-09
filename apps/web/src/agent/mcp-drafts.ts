@@ -54,7 +54,7 @@ async function readWorkspaceJson(workspace: string, name: string): Promise<Recor
 }
 
 function checkDraft(args: Args) {
-	const { ops, label, basedOn, atomic, onConflict } = args;
+	const { ops, label, sceneId, basedOn, atomic, onConflict } = args;
 	if (!Array.isArray(ops) || !ops.length || ops.length > MAX_DRAFT_OPS ||
 		ops.some((op) => !op || typeof op !== "object" || Array.isArray(op) || typeof (op as Args).op !== "string")) {
 		throw new Error(`Pass ops as a list of 1 to ${MAX_DRAFT_OPS} draft ops, each with its "op".`);
@@ -65,10 +65,14 @@ function checkDraft(args: Args) {
 	if (basedOn !== undefined && (typeof basedOn !== "string" || !basedOn.trim())) {
 		throw new Error("Pass basedOn as the syncedAt of the snapshot from get_status.");
 	}
+	if (sceneId !== undefined && (typeof sceneId !== "string" || !/^[\w-]{1,128}$/.test(sceneId))) {
+		throw new Error("Pass sceneId as the id of one of the project's scenes (list_mixes).");
+	}
 	if (atomic !== undefined && typeof atomic !== "boolean") throw new Error("Pass atomic as true or false.");
 	if (onConflict !== undefined && onConflict !== "keep" && onConflict !== "refuse") throw new Error("Pass onConflict as keep or refuse.");
 	return {
 		...(typeof label === "string" && { label: label.trim() }),
+		...(typeof sceneId === "string" && { sceneId }),
 		...(basedOn !== undefined && { basedOn }),
 		...(atomic !== undefined && { atomic }),
 		...(onConflict !== undefined && { onConflict }),

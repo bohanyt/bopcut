@@ -14,7 +14,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "assemble", "import"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "assemble", "import"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
@@ -71,7 +71,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "narration-plan" && { clip: { type: "string" }, "new-media": { type: "string" },
 				json: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, all: { type: "boolean" } }),
 			...(command === "export" && { name: { type: "string" }, format: { type: "string" }, quality: { type: "string" }, fps: { type: "string" },
-				size: { type: "string" }, bitrate: { type: "string" }, loudness: { type: "string" }, preview: { type: "boolean" }, "no-audio": { type: "boolean" } }),
+				size: { type: "string" }, bitrate: { type: "string" }, loudness: { type: "string" }, preview: { type: "boolean" }, "no-audio": { type: "boolean" }, "scene-id": { type: "string" } }),
 			...(command === "frames" && { times: { type: "string" }, width: { type: "string" }, element: { type: "string", multiple: true }, elements: { type: "string" }, note: { type: "string" }, "scene-id": { type: "string" } }),
 		},
 	});
@@ -214,6 +214,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	if (command === "silence-plan" && !projectId) {
 		throw new Error("Use silence-plan --project-id ID [--min-gap SECONDS] [--pad SECONDS] [--keep-fillers] [--keep-lead] [--tail] [--ignore-media NAME,...] [--no-audio-check].");
 	}
+	if (command === "mixes" && !projectId) throw new Error("Use mixes --project-id ID.");
 	// The timeline's small ops, as over MCP (read_timeline, apply_ops, read_changes): needs live sync on the server.
 	if ((command === "read-timeline" || command === "apply-ops" || command === "read-changes") && !projectId) {
 		throw new Error(`Use ${command} --project-id ID${command === "apply-ops" ? " --file OPS.json [--force]" : command === "read-changes" ? " --after SEQ" : " [--scene-id ID] [--track-ids A,B] [--element-ids A,B]"}.`);
@@ -281,7 +282,9 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			loudness: values.loudness === undefined ? undefined : Number(values.loudness),
 			preview: values.preview === true ? true : undefined,
 			// --no-audio: a video-only file, like the export panel's audio switch and includeAudio:false.
-			includeAudio: values["no-audio"] === true ? false : undefined });
+			includeAudio: values["no-audio"] === true ? false : undefined,
+			// --scene-id: another Mix than the one open in the editor (list it with mixes).
+			sceneId: values["scene-id"] });
 		if (!parsed || typeof parsed === "string") throw new Error(parsed ?? "Invalid export.");
 		const { rev: _rev, ...options } = parsed;
 		request = options;

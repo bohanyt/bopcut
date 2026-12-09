@@ -16,6 +16,8 @@ import { type RenderFetch, type RenderTransport, readRenderRequest, renderTransp
 import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, timelineBusy } from "./bridge-core";
 import { readWhenEditEnds } from "./edit-wait";
 import { mixCanvas } from "@/timeline/mixes";
+import { getUserScenes } from "@/timeline/compound";
+import type { TScene } from "@/timeline/types";
 
 /** Looks at the project folder first (a file gone since it was read is missing then), then reads the missing media again. */
 export async function retryMissingMedia(failures?: MediaLoadFailure[]): Promise<MediaLoadFailure[]> {
@@ -180,8 +182,13 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	const request = parseExportRequest(raw);
 	if (typeof request === "string") return await answer({ status: "error", ...(!jobSignal && { preflight: true }), error: request });
 	if (!request) return;
+	// The Mix the request names, else the root timeline.
+	const target = (root: TScene) => request.sceneId === undefined ? root
+		: getUserScenes({ scenes: editor.scenes.getScenes() }).find(({ id }) => id === request.sceneId) ?? null;
+	const first = target(before.root);
+	if (!first) return await answer({ status: "error", ...(!jobSignal && { preflight: true }), error: `no scene ${request.sceneId} in this project (list_mixes lists them)` });
 	// The size the export writes, also in an error: what was asked for, resolved against the canvas.
-	const requested = exportOutputSize({ canvas: mixCanvas(before.root, before.project.settings.canvasSize), size: request.size });
+	const requested = exportOutputSize({ canvas: mixCanvas(first, before.project.settings.canvasSize), size: request.size });
 	const answerSize = { width: requested.width, height: requested.height };
 	const reportFailure = ({ cancelled, error, missingMedia, issue }: ExportResult, preflight = false) => {
 		if (missingMedia?.length) {
@@ -201,8 +208,8 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	// The same size the export uses: a scaled MP4 of an odd canvas has even sides, and a size above
 	// the canvas must fit the device before the export is claimed.
 	const preflight = editor.renderer.checkExport({
-		format: request.format, allowMissing: request.allowMissing, includeAudio: request.includeAudio, scene: before.root,
-		scenes: editor.scenes.getScenes(), canvasSize: mixCanvas(before.root, before.project.settings.canvasSize), size: request.size,
+		format: request.format, allowMissing: request.allowMissing, includeAudio: request.includeAudio, scene: first,
+		scenes: editor.scenes.getScenes(), canvasSize: mixCanvas(first, before.project.settings.canvasSize), size: request.size,
 	});
 	if (preflight) return await reportFailure(preflight, true);
 	// The request is taken first (another tab may be exporting it, or it may be answered already, for example
@@ -215,7 +222,12 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		await sendExportResult({ ...identity, status: "release" }, send);
 		return;
 	}
-	const { project, root } = now;
+	const { project } = now;
+	const root = target(now.root);
+	if (!root) {
+		await answer({ status: "error", error: `no scene ${request.sceneId} in this project (list_mixes lists them)` });
+		return;
+	}
 	const settings = project.settings;
 	// The same frame grid a project with that rate uses (29.97 is 30000/1001, not 29970/1000).
 	const fps = request.fps ? floatToFrameRate(request.fps) : settings.fps;

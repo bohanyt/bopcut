@@ -25,9 +25,10 @@ import { buildSceneSnapshot } from "./snapshot";
 import { fieldsMapOf } from "./stale";
 import { readReviewableProject } from "./transcript-view-server";
 import { mixCanvas } from "@/timeline/mixes";
+import { getUserScenes } from "@/timeline/compound";
 
 /** The ops the server applies by itself; any other op in a draft sends it to the hidden editor. */
-const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note"]);
+const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix"]);
 
 /** The elements an add or replace builds (compound contents included). */
 function elementsOf(op: DraftOp): AgentElement[] {
@@ -49,7 +50,7 @@ export function serverDraftable(ops: unknown): ops is DraftOp[] {
 }
 
 type Snapshot = { projectId?: unknown; syncedAt?: unknown; seq?: unknown; pendingSave?: unknown };
-type Draft = { rev: string; projectId: string; label?: string; basedOn?: string; atomic?: boolean; onConflict?: "keep" | "refuse"; ops: DraftOp[] };
+type Draft = { rev: string; projectId: string; label?: string; sceneId?: string; basedOn?: string; atomic?: boolean; onConflict?: "keep" | "refuse"; ops: DraftOp[] };
 
 const readSnapshot = async (workspace: string, projectId: string): Promise<Snapshot | null> => {
 	const file = await fileInside(workspace, "sync", `${projectId.replace(/[^a-zA-Z0-9-]/g, "")}.json`);
@@ -107,7 +108,17 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	const stored = await syncSnapshot(projectId);
 	if (!stored) return null;
 	const { project, root, media } = await readReviewableProject(projectId, signal);
-	const scene = root && getRootScene(stored.scenes, root.id);
+	// The Mix the draft names, else the root timeline of the saved project.
+	const named = draft.sceneId === undefined ? null : getUserScenes({ scenes: stored.scenes }).find(({ id }) => id === draft.sceneId);
+	const scene = draft.sceneId === undefined ? root && getRootScene(stored.scenes, root.id) : named;
+	if (draft.sceneId !== undefined && !scene) {
+		const error = `no scene ${String(draft.sceneId)} in this project (list_mixes lists them); nothing was applied`;
+		const answer = { rev, label: draft.label, appliedAt: new Date().toISOString(), projectId, appliedOn: "server", ok: false, applied: false, error,
+			results: ops.map((op) => ({ op: op.op, ok: false, skipped: true })) };
+		await recordDraftResult(workspace, answer);
+		await consumeAppliedDraft(workspace, rev);
+		return answer;
+	}
 	if (!scene) return null;
 	const appliedAt = new Date().toISOString();
 	const finish = async (result: Record<string, unknown>) => {

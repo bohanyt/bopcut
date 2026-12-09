@@ -133,3 +133,35 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect(bg(await stored()).params.opacity).toBeUndefined();
 	});
 });
+
+describe("Mixes on the server (#1240)", () => {
+	test("a draft makes a 9:16 Mix, a draft with its sceneId edits only it, and list_mixes lists both", async () => {
+		const { listMixes } = await import("./mixes-server");
+		const made = await submit([{ op: "mix", name: "Short", width: 1080, height: 1920 }]);
+		expect(made).toMatchObject({ ok: true, applied: true, sceneId: "main", results: [{ op: "mix", ok: true, name: "Short", canvas: { width: 1080, height: 1920 } }] });
+		const shortId = (made!.results as { sceneId: string }[])[0].sceneId;
+		const short = (await stored()).find((scene) => scene.id === shortId)!;
+		expect(short).toMatchObject({ name: "Short", isMain: false, canvasSize: { width: 1080, height: 1920 } });
+		const copy = short.tracks.main.elements[0];
+		expect(copy.id).not.toBe("bg");
+
+		const edited = await submit([{ op: "set", match: { id: copy.id }, params: { opacity: 0.4 } }], { sceneId: shortId });
+		expect(edited).toMatchObject({ ok: true, applied: true, sceneId: shortId });
+		const after = await stored();
+		expect(after.find((scene) => scene.id === shortId)!.tracks.main.elements[0].params.opacity).toBe(0.4);
+		expect(bg(after).params.opacity).toBeUndefined();
+
+		const missing = await submit([{ op: "set", match: { id: "bg" }, params: { opacity: 0.1 } }], { sceneId: "gone" });
+		expect(missing).toMatchObject({ ok: false, applied: false, error: "no scene gone in this project (list_mixes lists them); nothing was applied" });
+		expect(bg(await stored()).params.opacity).toBeUndefined();
+
+		expect(await listMixes(ID, AbortSignal.timeout(10_000))).toEqual({
+			projectId: ID,
+			mixes: [
+				{ sceneId: "main", name: "main", main: true, canvas: { width: 1920, height: 1080 }, aspect: "16:9", ownFrame: false, seconds: 10, open: true },
+				{ sceneId: shortId, name: "Short", main: false, canvas: { width: 1080, height: 1920 }, aspect: "9:16", ownFrame: true, seconds: 10, open: false },
+			],
+		});
+		expect(await listMixes("nope", AbortSignal.timeout(10_000))).toBeNull();
+	});
+});

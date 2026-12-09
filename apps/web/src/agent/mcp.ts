@@ -20,6 +20,7 @@ import { projectBrief } from "./brief-server";
 import { addAgentSources } from "@/brief/brief-store-server";
 import { MAX_SCRIPT_BYTES, readProjectScript, writeProjectScript } from "./script-server";
 import { duplicateCodesError, scriptLines } from "./script-lines";
+import { listMixes } from "./mixes-server";
 
 /**
  * A Model Context Protocol server over Streamable HTTP, stateless with JSON answers (no event
@@ -186,6 +187,7 @@ export const MCP_TOOLS = [
 					items: { type: "object", required: ["op"], properties: { op: { type: "string" } } },
 				},
 				label: { type: "string", maxLength: 200, description: "Short name the editor shows when the draft applies, such as Cut dead air." },
+				sceneId: { type: "string", description: "The Mix (scene from list_mixes) whose timeline the ops edit; default the one open in the editor. The editor stays on the scene the person has open." },
 				basedOn: { type: "string", description: "The syncedAt of the get_status snapshot the ops were planned from. Ops on clips the person changed since are refused." },
 				atomic: { type: "boolean", description: "Apply every op or none." },
 				onConflict: { type: "string", enum: ["keep", "refuse"], description: "keep: leave the fields the person changed since basedOn and apply the rest." },
@@ -224,6 +226,7 @@ export const MCP_TOOLS = [
 				bitrate: { type: "number", minimum: EXPORT_BITRATE_MIN, maximum: EXPORT_BITRATE_MAX, description: "Video bitrate in Mbps (default: from quality, size and frame rate)." },
 				loudness: { type: "number", minimum: EXPORT_LOUDNESS_MIN, maximum: EXPORT_LOUDNESS_MAX, description: "Bring the audio to this integrated loudness in LUFS, for example -14 for YouTube and TikTok: measured first (ITU BS.1770), then one gain before the peak limiter. The result's loudness has before, gainDb and after (default: as mixed)." },
 				preview: { type: "boolean", description: "A quick review copy: size 540 and quality low, unless they are given." },
+				sceneId: { type: "string", description: "The Mix (scene from list_mixes) to export, at its own frame (default: the root timeline of the editor)." },
 			},
 		},
 		annotations: writesFiles,
@@ -245,6 +248,14 @@ export const MCP_TOOLS = [
 			},
 		},
 		annotations: writesFiles,
+	},
+	{
+		name: "list_mixes", title: "List the project's mixes",
+		description: "The Mixes of a project: its scenes, each one cut of the same media (a 16:9 main cut, a 9:16 Short, another hook), " +
+			"with its sceneId, name, frame (canvas, aspect, ownFrame), length in seconds and whether it is open in the editor. " +
+			"Make one with the draft op mix; pass a sceneId to submit_draft or export_video to edit or export that Mix.",
+		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
+		annotations: readOnly,
 	},
 	{
 		name: "read_timeline", title: "Read the timeline",
@@ -499,6 +510,10 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "make_voice": return structured(await makeVoice(args, context));
 		case "import_bundle": return structured(await importBundleJob(args, context));
 		case "read_timeline": return structured(await readTimeline(args, requireProject(args)));
+		case "list_mixes": {
+			const mixes = await listMixes(requireProject(args), signal);
+			return mixes ? structured({ value: mixes }) : failure("No such project.");
+		}
 		case "apply_ops": return structured(await applyTimelineOps(args, requireProject(args)));
 		case "read_changes": return structured(await readChanges(args, requireProject(args)));
 		default: throw new UnknownTool(name);
