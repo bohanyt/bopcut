@@ -25,6 +25,12 @@ const DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions";
 /** The service takes files up to 25 MB; mono 16 kHz at 48 kbit/s is about 21 MB an hour. */
 export const MAX_UPLOAD_BYTES = 24 * 1024 * 1024;
 const TOO_LONG = "The recording is too long to transcribe in one request (about an hour at most).";
+/** A recording up to this long (seconds) goes in one request; a longer one is sent in parts. */
+export const ONE_REQUEST_SECONDS = 55 * 60;
+/** Seconds of a recording each part holds (about 15 MB at 48 kbit/s), plus its margins. */
+export const PART_SECONDS = 40 * 60;
+/** Each part reaches this far past its cuts, so a word at a cut is heard whole by both parts. */
+export const PART_MARGIN = 5;
 const REQUEST_TIMEOUT_MS = 180_000;
 const MAX_ATTEMPTS = 3;
 
@@ -48,8 +54,11 @@ export function hostedWordsConfig(env: Record<string, string | undefined> = proc
 	};
 }
 
-/** Encodes one audio track of the file (`track`, 0-based among its audio tracks). */
-export type SpeechEncoder = (file: string, signal: AbortSignal, track?: number) => Promise<{ audio: Uint8Array<ArrayBuffer>; silences: Silence[] }>;
+/**
+ * Encodes one audio track of the file (`track`, 0-based among its audio tracks), or the part of it from
+ * `range.start` to `range.end` (seconds), with pauses counted from that start.
+ */
+export type SpeechEncoder = (file: string, signal: AbortSignal, track?: number, range?: { start: number; end: number }) => Promise<{ audio: Uint8Array<ArrayBuffer>; silences: Silence[] }>;
 
 /**
  * The file's sound as mono 16 kHz MP3 (what the recogniser listens at), small enough to upload, and
@@ -59,11 +68,12 @@ export type SpeechEncoder = (file: string, signal: AbortSignal, track?: number) 
  */
 export function ffmpegSpeechEncoder(env: Record<string, string | undefined> = process.env, { maxBytes = MAX_UPLOAD_BYTES }: { maxBytes?: number } = {}): SpeechEncoder {
 	const tools = toolsFromEnv(env);
-	return async (file, signal, track = 0) => {
+	return async (file, signal, track = 0, range) => {
 		const out = path.join(os.tmpdir(), `bopcut-words-${randomUUID()}.mp3`);
 		try {
 			const { error, log } = await withJobSlot(signal, () => new Promise<{ error: Error | null; log: string }>((resolve) => {
-				execFile(tools.ffmpeg[0], [...tools.ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "info", "-y", "-i", file,
+				execFile(tools.ffmpeg[0], [...tools.ffmpeg.slice(1), "-hide_banner", "-nostats", "-loglevel", "info", "-y",
+					...(range ? ["-ss", range.start.toFixed(3)] : []), "-i", file, ...(range ? ["-t", (range.end - range.start).toFixed(3)] : []),
 					...ffmpegAudioMap(track), "-af", "silencedetect=noise=-40dB:d=0.18", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-fs", String(maxBytes + 64 * 1024), out],
 				{ windowsHide: true, signal, maxBuffer: 16 * 1024 * 1024 }, (error, _stdout, stderr) => resolve({ error, log: String(stderr) }));
 			}));
@@ -122,13 +132,64 @@ export async function requestHostedWords({ config, audio, prompt, fetchImpl = fe
 	}
 }
 
+/** Where to cut between two parts: the middle of the longest pause near `at` (absolute seconds), else `at`. */
+export function cutNear(silences: readonly Silence[], at: number, margin: number): number {
+	const lo = at - margin + 1;
+	const hi = at + margin - 1;
+	let best: Silence | undefined;
+	for (const [start, end] of silences) {
+		const from = Math.max(start, lo), to = Math.min(end, hi);
+		if (to > from && (!best || to - from > best[1] - best[0])) best = [from, to];
+	}
+	return best ? (best[0] + best[1]) / 2 : at;
+}
+
+/**
+ * Words of a recording too long for one request, heard in parts of `partSeconds` one after another.
+ * Each part reaches `margin` seconds past its cuts, and a cut falls in a pause where there is one, so a
+ * word at a cut is heard whole; each word is kept from the part its middle falls in. Times are seconds
+ * of the whole recording.
+ */
+export async function transcribeInParts({ file, track, duration, encode, transcribe, signal, partSeconds = PART_SECONDS, margin = PART_MARGIN }: {
+	file: string;
+	track?: number;
+	duration: number;
+	encode: SpeechEncoder;
+	transcribe: (audio: Uint8Array<ArrayBuffer>) => Promise<SourceWord[]>;
+	signal: AbortSignal;
+	partSeconds?: number;
+	margin?: number;
+}): Promise<{ words: SourceWord[]; silences: Silence[] }> {
+	const words: SourceWord[] = [];
+	const silences: Silence[] = [];
+	for (let from = 0; from < duration;) {
+		signal.throwIfAborted();
+		const start = Math.max(0, from - margin);
+		const nominal = from + partSeconds;
+		const last = nominal + margin >= duration;
+		const part = await encode(file, signal, track, { start, end: last ? duration : nominal + margin });
+		const heardSilences = part.silences.map(([a, b]): Silence => [a + start, b + start]);
+		const to = last ? Infinity : cutNear(heardSilences, nominal, margin);
+		const inside = (a: number, b: number) => (a + b) / 2 >= from && (a + b) / 2 < to;
+		for (const word of await transcribe(part.audio)) {
+			const shifted = { ...word, start: word.start + start, end: word.end + start };
+			if (inside(shifted.start, shifted.end)) words.push(shifted);
+		}
+		silences.push(...heardSilences.filter(([a, b]) => inside(a, b)));
+		if (last) break;
+		from = to;
+	}
+	return { words, silences };
+}
+
 const ID = /^[\w-]{1,128}$/;
 /** One transcription at a time: takes come one after another, and the service limits bursts. */
 let running: Promise<unknown> = Promise.resolve();
 
 /**
  * GET: `{available}`, whether a service is set up. POST `{projectId, mediaId, name?}`: `{words, model}`
- * for that stored media, with the project's script lines the take's name covers as the prompt.
+ * for that stored media, with the project's script lines the take's name covers as the prompt. A recording
+ * longer than ONE_REQUEST_SECONDS is sent in parts (`parts` in the answer).
  */
 export async function handleWords(req: Request, { workspace, env = process.env, encode = ffmpegSpeechEncoder(env), fetchImpl = fetch }: {
 	workspace: string;
@@ -146,15 +207,22 @@ export async function handleWords(req: Request, { workspace, env = process.env, 
 	const name = typeof body?.name === "string" ? body.name.slice(0, 200) : "";
 	const stored = await storedMediaFile(projectId, mediaId);
 	if (!stored) return Response.json({ error: "The media is not stored" }, { status: 404 });
-	const signal = AbortSignal.any([req.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+	const duration = stored.duration;
+	const parts = duration !== undefined && duration > ONE_REQUEST_SECONDS ? Math.ceil((duration - PART_MARGIN) / PART_SECONDS) : 1;
+	const signal = AbortSignal.any([req.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS * parts)]);
 	const turn = running.catch(() => {}).then(async () => {
 		const prompt = takeScriptPrompt(name, await readProjectScript(workspace, projectId));
+		if (parts > 1) {
+			const { words, silences } = await transcribeInParts({ file: stored.file, track: stored.audioTrack, duration: duration!, encode, signal,
+				transcribe: (audio) => requestHostedWords({ config, audio, prompt, fetchImpl, signal }) });
+			return refineWordEdges(words, silences);
+		}
 		const { audio, silences } = await encode(stored.file, signal, stored.audioTrack);
 		return refineWordEdges(await requestHostedWords({ config, audio, prompt, fetchImpl, signal }), silences);
 	});
 	running = turn;
 	try {
-		return Response.json({ words: await turn, model: config.model }, { headers: { "Cache-Control": "no-store" } });
+		return Response.json({ words: await turn, model: config.model, ...(parts > 1 && { parts }) }, { headers: { "Cache-Control": "no-store" } });
 	} catch (error) {
 		return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: signal.aborted ? 504 : 502 });
 	}

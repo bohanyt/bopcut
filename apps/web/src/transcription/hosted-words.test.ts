@@ -3,7 +3,8 @@ import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { parseHostedWords, parseSilences, refineWordEdges, takeLineCodes, takeScriptPrompt } from "./hosted-words";
-import { ffmpegSpeechEncoder, handleWords, hostedWordsConfig, requestHostedWords } from "./hosted-words-server";
+import { cutNear, ffmpegSpeechEncoder, handleWords, hostedWordsConfig, requestHostedWords, type SpeechEncoder, transcribeInParts } from "./hosted-words-server";
+import type { Silence } from "./hosted-words";
 
 const SCRIPT = ["# Part 1", "A01. GTA 6 finally has a date.", "A02. Mutahar said it first.", "A03. Rockstar stayed quiet.", "A04. Then the trailer dropped."].join("\n");
 
@@ -163,6 +164,66 @@ describe("the speech-to-text service on the server", () => {
 			expect((await handleWords(post({ projectId: "p1", mediaId: "nope" }), { workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" } })).status).toBe(404);
 			expect((await handleWords(post({ projectId: "../x", mediaId: "take1" }), { workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" } })).status).toBe(400);
 		});
+
+		test("a recording over 55 minutes is sent in parts, each one request", async () => {
+			const media = path.join(data, "projects", "p1", "media");
+			await writeFile(path.join(media, "stream.mp4"), "mp4");
+			await writeFile(path.join(media, "_metadata", "stream.json"), JSON.stringify({ id: "stream", diskFile: "stream.mp4", fileType: "video/mp4", duration: 4000 }));
+			const ranges: string[] = [];
+			let requests = 0;
+			const response = await handleWords(post({ projectId: "p1", mediaId: "stream" }), {
+				workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" },
+				encode: async (_file, _signal, _track, range) => { ranges.push(`${range?.start}-${range?.end}`); return { audio: new Uint8Array([1]), silences: [] }; },
+				fetchImpl: (async () => { requests++; return ok([{ word: " hi", start: 10, end: 10.4 }]); }) as unknown as typeof fetch,
+			});
+			expect(response.status).toBe(200);
+			const body = await response.json();
+			expect(body.parts).toBe(2);
+			// 40-minute parts reaching 5 s past the cut at 2400 s; each part's word is placed at its own time.
+			expect(ranges).toEqual(["0-2405", "2395-4000"]);
+			expect(requests).toBe(2);
+			expect(body.words).toEqual([{ text: "hi", start: 10, end: 10.4 }, { text: "hi", start: 2405, end: 2405.4 }]);
+		});
+	});
+});
+
+describe("a recording too long for one request", () => {
+	// 100 s of speech: word k from k + 0.2 to k + 0.7, and one pause between words 40 and 41.
+	const spoken = Array.from({ length: 100 }, (_, k) => ({ text: `w${k}`, start: k + 0.2, end: k + 0.7 }));
+	const pauses: Silence[] = [[40.75, 41.15]];
+	const fake = () => {
+		const ranges: { start: number; end: number }[] = [];
+		const encode: SpeechEncoder = async (_file, _signal, _track, range) => {
+			ranges.push(range!);
+			return { audio: new Uint8Array([ranges.length]), silences: pauses.filter(([a, b]) => a >= range!.start && b <= range!.end).map(([a, b]) => [a - range!.start, b - range!.start]) };
+		};
+		// The service hears the words whole inside the part, with times from the part's start.
+		const transcribe = async (audio: Uint8Array) => {
+			const range = ranges[audio[0] - 1];
+			return spoken.filter((word) => word.start >= range.start && word.end <= range.end).map((word) => ({ ...word, start: word.start - range.start, end: word.end - range.start }));
+		};
+		return { ranges, encode, transcribe };
+	};
+
+	test("is heard in parts that overlap at cuts in pauses, and every word comes back once, at its own time", async () => {
+		const { ranges, encode, transcribe } = fake();
+		const { words, silences } = await transcribeInParts({ file: "long.mp4", duration: 100, encode, transcribe, signal: new AbortController().signal, partSeconds: 40, margin: 5 });
+		expect(words.map((word) => word.text)).toEqual(spoken.map((word) => word.text));
+		words.forEach((word, k) => {
+			expect(word.start).toBeCloseTo(spoken[k].start, 6);
+			expect(word.end).toBeCloseTo(spoken[k].end, 6);
+		});
+		// The first cut falls in the pause (40.95), the second has none near it and stays at 80.95.
+		expect(ranges.map(({ start, end }) => [Number(start.toFixed(2)), Number(end.toFixed(2))])).toEqual([[0, 45], [35.95, 85.95], [75.95, 100]]);
+		expect(silences).toHaveLength(1);
+		expect(silences[0][0]).toBeCloseTo(40.75, 6);
+	});
+
+	test("a cut is the middle of the longest pause near it, inside the margins", () => {
+		expect(cutNear([[38, 38.5], [40.2, 41.4], [43.5, 50]], 40, 5)).toBeCloseTo(40.8, 6);
+		// A pause running past the margins counts only for its part inside them.
+		expect(cutNear([[42, 60]], 40, 5)).toBe(43);
+		expect(cutNear([], 40, 5)).toBe(40);
 	});
 });
 
@@ -181,6 +242,15 @@ describe("encoding a recording for the service", () => {
 			const { audio } = await ffmpegSpeechEncoder(env)(take, AbortSignal.timeout(30_000));
 			expect(audio.byteLength).toBeGreaterThan(20_000);
 			expect((await readdir(os.tmpdir())).filter((name) => name.startsWith("bopcut-words-")).length).toBe(before);
+			// A part: only its seconds are encoded, and its pauses count from its start.
+			const gap = path.join(dir, "gap.wav");
+			expect(Bun.spawnSync([ffmpeg!, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "aevalsrc=if(between(t\\,12\\,14)\\,0\\,0.5*sin(2*PI*440*t)):s=16000:d=20", gap]).exitCode).toBe(0);
+			const part = await ffmpegSpeechEncoder(env)(gap, AbortSignal.timeout(30_000), 0, { start: 10, end: 16 });
+			expect(part.audio.byteLength).toBeGreaterThan(25_000);
+			expect(part.audio.byteLength).toBeLessThan(50_000);
+			expect(part.silences).toHaveLength(1);
+			expect(part.silences[0][0]).toBeCloseTo(2, 1);
+			expect(part.silences[0][1]).toBeCloseTo(4, 1);
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
