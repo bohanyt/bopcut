@@ -63,6 +63,12 @@ export function startPrompt(project: { id: string; name: string } | null): strin
 		: "Use the bopcut MCP server: list the projects, then call get_brief for the one we work on and follow it.";
 }
 
+/** The prompt that asks the AI app for footage candidates per moment, learning from earlier choices. */
+export function candidatesPrompt(project: { id: string; name: string }): string {
+	return `Use the bopcut MCP server. On the project "${project.name}" (id ${project.id}), call get_brief, get_script and list_candidates (what I picked and rejected before). ` +
+		"For each line or moment that needs footage, fetch 2 or 3 fitting sections or images and show them to me with propose_candidates, each with why it fits.";
+}
+
 /** The prompt that hands the person's open notes to the AI app: do what each asks, and answer it. */
 export function notesPrompt(project: { id: string; name: string }, open: number): string {
 	return `Use the bopcut MCP server. On the project "${project.name}" (id ${project.id}), call get_notes and work through the ${open} open note${open === 1 ? "" : "s"}: ` +

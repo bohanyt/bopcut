@@ -30,6 +30,7 @@ import { handleGlossaryGet, handleGlossaryPost } from "@/transcription/glossary-
 import { handleSetup } from "@/setup/setup-server";
 import { mcpPresence, projectActivity } from "@/agent/mcp-presence";
 import { handleBriefGet, handleBriefPost } from "@/brief/brief-route";
+import { handleCandidatesGet, handleCandidatesPost } from "@/candidates/candidates-route";
 import { handleFrameUpload, handleFramesResult } from "@/agent/frames-server";
 import { servedFile } from "@/retrieval/tool-scratch";
 import { claimDraftRev } from "@/agent/draft-claims";
@@ -82,6 +83,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "setup" && slug.length === 1) return handleSetup(req);
 	// A project's Brief (what to make, and its sources), for the editor's Brief tab.
 	if (slug[0] === "brief" && slug.length === 1) return handleBriefGet(req, WORKSPACE);
+	// The agent's footage candidates per goal and the person's choices, for the editor's Candidates tab.
+	if (slug[0] === "candidates" && slug.length === 1) return handleCandidatesGet(req, WORKSPACE);
 	// The AI app connected over MCP and, for a project, what it did last (the editor's indicator).
 	if (slug[0] === "presence" && slug.length === 1) {
 		const projectId = new URL(req.url).searchParams.get("projectId") ?? "";
@@ -159,6 +162,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "script" && slug.length === 1) return handleScriptPut(req, WORKSPACE);
 	// The person's save from the Brief tab: {goal, sources, base}, merged with the agent's additions since base.
 	if (slug[0] === "brief" && slug.length === 1) return handleBriefPost(req, WORKSPACE);
+	// The person's pick, rejection or restore of a candidate: {goalId, candidateId, action}.
+	if (slug[0] === "candidates" && slug.length === 1) return handleCandidatesPost(req, WORKSPACE);
 	// Word timings of a stored take or recording, from the speech-to-text service.
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
 	// The timeline's sound (WAV) from the Captions panel, for captions made with the service.

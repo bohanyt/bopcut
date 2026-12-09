@@ -76,7 +76,7 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	expect((await rpc("tools/list")).result.tools.map(({ name }: { name: string }) => name)).toEqual(MCP_TOOLS.map(({ name }) => name));
 	for (const name of optional) expect(MCP_TOOLS.find((tool) => tool.name === name)?.annotations.destructiveHint).toBe(true);
 	options = closedEditor;
-	const writers = ["add_to_brief", "set_script", "set_glossary", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "apply_ops", "import_bundle", "cancel_job"];
+	const writers = ["add_to_brief", "propose_candidates", "set_script", "set_glossary", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "apply_ops", "import_bundle", "cancel_job"];
 	for (const tool of tools) {
 		expect(tool).toMatchObject({ inputSchema: { type: "object" }, annotations: { readOnlyHint: !writers.includes(tool.name) } });
 	}
@@ -350,6 +350,24 @@ test("an AI adds sources and questions to the Brief, and reads them back with ge
 	expect(await call("add_to_brief", { projectId: "missing", sources: [{ kind: "note", value: "x" }] })).toMatchObject({ isError: true, content: [{ text: "No such project." }] });
 	expect(await call("add_to_brief", { projectId: "demo", sources: [] })).toMatchObject({ isError: true });
 	await fs.rm(path.join(workspace, "briefs"), { recursive: true, force: true });
+});
+
+test("an AI proposes footage candidates for a moment and reads back what the person chose (#13)", async () => {
+	await fs.mkdir(path.join(workspace, "found"), { recursive: true });
+	await fs.writeFile(path.join(workspace, "found", "bridge.mp4"), "x");
+	options = { ...closedEditor, filesRoot: workspace };
+	const target = { start: 4, duration: 3 };
+	const proposed = await call("propose_candidates", { projectId: "demo", goalId: "A02", label: "The bridge", target,
+		items: [{ title: "Bridge", path: "found/bridge.mp4", start: 10, end: 13, why: "Named in the line" }] });
+	expect(proposed.isError).toBeFalsy();
+	expect(proposed.structuredContent).toEqual({ goalId: "A02", candidates: [{ id: expect.any(String), title: "Bridge" }] });
+	expect(await call("propose_candidates", { projectId: "demo", goalId: "A02", label: "The bridge", target, items: [{ title: "Gone", path: "found/gone.mp4", end: 2 }] }))
+		.toMatchObject({ isError: true, content: [{ text: "No file at found/gone.mp4 under AGENT_FILES_ROOT." }] });
+	expect(await call("propose_candidates", { projectId: "missing", goalId: "A02", label: "x", target, items: [] })).toMatchObject({ isError: true, content: [{ text: "No such project." }] });
+	const listed = (await call("list_candidates", { projectId: "demo" })).structuredContent;
+	expect(listed).toMatchObject({ goals: [{ goalId: "A02", target, candidates: [{ title: "Bridge", path: "found/bridge.mp4", type: "video", why: "Named in the line" }] }], decisions: [] });
+	await fs.rm(path.join(workspace, "candidates"), { recursive: true, force: true });
+	await fs.rm(path.join(workspace, "found"), { recursive: true, force: true });
 });
 
 test("import_bundle makes a bundle a project in a hidden browser and answers with its ID (#1158)", async () => {

@@ -12,12 +12,14 @@ import {
 	Settings01Icon,
 	ColorsIcon,
 	Idea01Icon,
+	Album02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 
 export const TAB_KEYS = [
 	"brief",
 	"media",
+	"candidates",
 	"sounds",
 	"text",
 	"stickers",
@@ -38,6 +40,10 @@ export const tabs = {
 	brief: {
 		icon: createHugeiconsIcon({ icon: Idea01Icon }),
 		labelKey: "brief.tab",
+	},
+	candidates: {
+		icon: createHugeiconsIcon({ icon: Album02Icon }),
+		labelKey: "candidates.tab",
 	},
 	media: {
 		icon: createHugeiconsIcon({ icon: Folder03Icon }),

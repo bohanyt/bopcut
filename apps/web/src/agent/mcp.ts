@@ -18,6 +18,8 @@ import { applyTimelineOps, MAX_MCP_OPS, readChanges, readTimeline } from "./mcp-
 import { mcpOutcome, noteMcpCall, noteMcpClient } from "./mcp-presence";
 import { projectBrief } from "./brief-server";
 import { addAgentSources } from "@/brief/brief-store-server";
+import { MAX_CANDIDATES } from "@/candidates/candidates";
+import { proposeCandidates, readCandidates } from "@/candidates/candidates-server";
 import { MAX_SCRIPT_BYTES, readProjectScript, writeProjectScript } from "./script-server";
 import { duplicateCodesError, scriptLines } from "./script-lines";
 import { listMixes } from "./mixes-server";
@@ -79,6 +81,34 @@ export const MCP_TOOLS = [
 			sources: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", properties: { kind: { type: "string", enum: ["link", "file", "document", "note"] }, value: { type: "string" }, note: { type: "string" } }, required: ["kind", "value"] } },
 		}, required: ["projectId", "sources"], additionalProperties: false },
 		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+	},
+	{
+		name: "propose_candidates", title: "Propose footage candidates",
+		description: "Shows the person a few files you found for one moment (a goal: a script line, a highlight) as cards in the editor's Candidates tab, each with why it fits, so they pick instead of searching. " +
+			"A pick places that file at target.start (a later pick swaps it); they can also reject cards. Read their choices with list_candidates, then propose better ones under the same goalId, which replaces that goal's cards (a card they rejected stays rejected). " +
+			`Each item: {title, path: a file under AGENT_FILES_ROOT (a fetched section, a found image), why?, start? and end? in the file's seconds, type? (video, image or audio; by default from the extension), momentId? (shared by cards of one moment that open at different points)}. 1 to ${MAX_CANDIDATES} items.`,
+		inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "goalId", "label", "target", "items"], properties: {
+			projectId,
+			goalId: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Your id for the moment, such as A03 or hook." },
+			label: { type: "string", description: "What the moment is, for the person." },
+			target: { type: "object", required: ["start"], additionalProperties: false, properties: {
+				start: { type: "number", minimum: 0, description: "Root timeline seconds where the pick goes." },
+				duration: { type: "number", exclusiveMinimum: 0, description: "How long the pick plays. By default its range; an image's is 5 seconds." },
+				track: { type: "string", description: "The name of the track the pick goes on. By default a track with room." },
+			} },
+			items: { type: "array", minItems: 1, maxItems: MAX_CANDIDATES, items: { type: "object", required: ["title", "path"], properties: {
+				title: { type: "string" }, path: { type: "string" }, why: { type: "string" },
+				start: { type: "number", minimum: 0 }, end: { type: "number", exclusiveMinimum: 0 },
+				type: { type: "string", enum: ["video", "image", "audio"] }, momentId: { type: "string" },
+			} } },
+		} },
+		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+	},
+	{
+		name: "list_candidates", title: "Read footage candidates",
+		description: "Your candidates per goal, the ones the person rejected, and their decisions oldest first (pick, reject, restore): learn what they like and propose better. A goal's pick is on the timeline with agentId candidate-<goalId>.",
+		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
+		annotations: readOnly,
 	},
 	{
 		name: "get_script", title: "Read the script",
@@ -482,6 +512,19 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			if (!await readProjectSummary(id).catch(() => null)) return failure("No such project.");
 			const brief = await addAgentSources(workspace, id, args.sources);
 			return structured({ value: { sources: brief.sources.length, updatedAt: brief.updatedAt } });
+		}
+		case "propose_candidates": {
+			const id = requireProject(args);
+			if (!await readProjectSummary(id).catch(() => null)) return failure("No such project.");
+			const { projectId: _project, ...proposal } = args;
+			const goal = await proposeCandidates(workspace, context.filesRoot, id, proposal).catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
+			if (goal instanceof Error) return failure(goal.message);
+			return structured({ value: { goalId: goal.goalId, candidates: goal.candidates.map(({ id, title, rejected }) => ({ id, title, ...(rejected && { rejected }) })) } });
+		}
+		case "list_candidates": {
+			const id = requireProject(args);
+			if (!await readProjectSummary(id).catch(() => null)) return failure("No such project.");
+			return structured({ value: await readCandidates(workspace, id) });
 		}
 		case "get_brief": {
 			const brief = await projectBrief({ workspace, projectId: requireProject(args) });

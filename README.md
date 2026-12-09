@@ -56,6 +56,7 @@ Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak d
 - **Lagu:** sebut judulnya. Diambil dari folder musikmu atau dicari online, dan kerasnya langsung disamakan. Musik bisa otomatis mengecil saat ada suara bicara.
 - **Gambar:** seret langsung dari Google Images atau halaman web mana pun ke timeline, atau tempel link-nya. Agen juga bisa mencari gambar berlisensi bebas di Wikimedia Commons atau gambar utama artikel Wikipedia, tanpa akun, lengkap dengan lisensi dan nama pembuatnya untuk kredit.
 - **Suara:** rekam langsung di timeline (Shift+R) dan pilih take terbaik.
+- **Pilih footage:** minta agen mencarikan footage untuk satu baris naskah atau satu momen. Agen mengambil beberapa kandidat dan menampilkannya di tab **Kandidat**, masing-masing dengan alasan kenapa cocok. **Pilih** menaruh satu di timeline pada momen itu; pilihan berikutnya menukarnya di tempat yang sama dan tampilan yang sudah kamu atur tetap. **Tolak** yang tidak cocok, dan agen membacanya sebelum mengusulkan lagi. [Detail](AGENT.md#footage-candidates)
 
 **Tampilan dan gerak**
 - **Caption bergaya:** timing per kata, outline dua lapis, glow atau bayangan, warna untuk kata penting, dan sorotan kata yang sedang diucapkan. Gaya bisa disimpan sebagai preset.

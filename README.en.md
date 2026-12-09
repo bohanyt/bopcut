@@ -56,6 +56,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 - **Music.** Name the title. It comes from your music folders or an online search, with loudness evened out. Music can duck under speech automatically.
 - **Images.** Drag them straight from Google Images or any web page onto the timeline, or paste a link. The agent can also search freely licensed images on Wikimedia Commons or the lead images of Wikipedia articles, without an account, with each one's license and author for the credit.
 - **Voice.** Record on the timeline (Shift+R) and choose the best take.
+- **Footage picks.** Ask the agent for footage for a script line or a moment. It fetches a few candidates and shows them in the **Candidates** tab, each with why it fits. **Pick** puts one on the timeline at that moment; a later pick swaps it in the same place and keeps how you made it look. **Reject** the ones that do not fit, and the agent reads that before it proposes again. [Details](AGENT.md#footage-candidates)
 
 **Look and motion**
 - **Styled captions.** Per-word timing, double outlines, glow or shadow, colors for important words, and a highlight on the word being spoken. Save styles as presets.
