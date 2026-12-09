@@ -14,7 +14,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "assemble", "import", "packs"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "assemble", "import", "packs"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
@@ -41,8 +41,9 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		options: {
 			"project-id": { type: "string" }, timeout: { type: "string" },
 			...(transcript && { lang: { type: "string" }, range: { type: "string" } }),
-			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && { url: { type: "string" } }),
+			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && command !== "separate" && { url: { type: "string" } }),
 			...(command === "voice" && { name: { type: "string" }, text: { type: "string" }, "text-file": { type: "string" }, replace: { type: "boolean" } }),
+			...(command === "separate" && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, start: { type: "string" }, end: { type: "string" }, replace: { type: "boolean" } }),
 			...(command === "assemble" && { script: { type: "string" }, plan: { type: "string" }, voices: { type: "string" }, gap: { type: "string" },
 				start: { type: "string" }, "caption-preset": { type: "string" }, name: { type: "string" }, submit: { type: "boolean" } }),
 			...(render && command !== "view" && { "allow-missing": { type: "boolean" } }),
@@ -75,7 +76,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "frames" && { times: { type: "string" }, width: { type: "string" }, element: { type: "string", multiple: true }, elements: { type: "string" }, note: { type: "string" }, "scene-id": { type: "string" } }),
 		},
 	});
-	const seconds = Number(values.timeout ?? (command === "import" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
+	const seconds = Number(values.timeout ?? (command === "import" || command === "separate" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
 		command === "scorecard" && values.pictures === true ? 300 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
@@ -100,6 +101,17 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			throw new Error("Use voice --name NAME (--text TEXT | --text-file PATH) [--replace] [--timeout SECONDS].");
 		}
 		return { command: "voice" as const, input: { name: values.name, text, textFile, replace: values.replace === true }, timeoutMs };
+	}
+	if (command === "separate") {
+		const file = typeof values.file === "string" ? values.file : undefined;
+		const media = typeof values.media === "string" ? values.media : undefined;
+		const time = (key: "start" | "end") => typeof values[key] === "string" ? Number(values[key]) : undefined;
+		const start = time("start"), end = time("end");
+		if (typeof values.name !== "string" || (file === undefined) === (media === undefined) || (media !== undefined && projectId === undefined) ||
+			(start !== undefined && !(start >= 0)) || (end !== undefined && !(end > (start ?? 0)))) {
+			throw new Error("Use separate --name NAME (--file PATH | --project-id ID --media NAME) [--start SECONDS] [--end SECONDS] [--replace] [--timeout SECONDS].");
+		}
+		return { command: "separate" as const, input: { name: values.name, file, projectId, media, start, end, replace: values.replace === true }, timeoutMs };
 	}
 	if (command === "draft-check") {
 		if (!projectId) throw new Error("Use draft-check --project-id ID [--from SECONDS] [--to SECONDS] [--json] [--all] [--pictures] [--close-gaps].");
@@ -297,7 +309,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			? [...(Array.isArray(values.element) ? values.element : []), ...(typeof values.elements === "string" ? values.elements.split(",") : [])] : undefined;
 		request = parseFrameInput({ times, elements, noteId: values.note, sceneId: values["scene-id"], width: values.width === undefined ? undefined : Number(values.width), allowMissing });
 	}
-	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice">, projectId, timeoutMs, origin: url.origin,
+	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate">, projectId, timeoutMs, origin: url.origin,
 		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(post && { post }) }; // silence: query parameters
 }
 
@@ -407,6 +419,29 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 		} catch (error) {
 			if (deadline.aborted) throw new Error("Timed out while making the voice. Increase --timeout and retry; the previous file is unchanged.");
 			if (interrupt.signal.aborted) throw new Error("Interrupted while making the voice; the previous file is unchanged.");
+			throw error;
+		} finally {
+			process.removeListener("SIGINT", stop);
+			process.removeListener("SIGTERM", stop);
+		}
+	}
+	if (options.command === "separate") {
+		const webDir = path.resolve(import.meta.dir, "..");
+		loadEnvLocal(path.join(webDir, ".env.local"));
+		const workspace = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(webDir, "..", "..", "workspace"));
+		// Project media are where the editor server keeps them: BOPENCUT_DATA, or workspace/ beside apps/web.
+		process.env.BOPENCUT_DATA ??= path.join(webDir, "..", "..", "workspace");
+		const interrupt = new AbortController();
+		const deadline = AbortSignal.timeout(options.timeoutMs);
+		const stop = () => interrupt.abort(new Error("Interrupted by Ctrl+C."));
+		process.on("SIGINT", stop);
+		process.on("SIGTERM", stop);
+		try {
+			const { separateCommand } = await import("../src/agent/separate");
+			return await separateCommand(options.input, path.resolve(process.env.AGENT_FILES_ROOT ?? workspace), AbortSignal.any([interrupt.signal, deadline]));
+		} catch (error) {
+			if (deadline.aborted) throw new Error("Timed out while separating the voice. Increase --timeout and retry; earlier files are unchanged.");
+			if (interrupt.signal.aborted) throw new Error("Interrupted while separating the voice; earlier files are unchanged.");
 			throw error;
 		} finally {
 			process.removeListener("SIGINT", stop);
