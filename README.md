@@ -54,7 +54,7 @@ Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak d
 - **Potongan video dari link:** cukup link dan waktu mulai/selesai, misalnya 20 detik dari live 3 jam. Yang diunduh hanya bagian itu. Pakai tombol link di panel Assets, atau minta agen. Agen juga bisa mencari video YouTube lewat kata kunci untuk menemukan link-nya.
 - **Sound effect:** sebut namanya. Dicari di folder SFX-mu dan di Myinstants, tanpa akun. Pakai tab Library di panel Sounds, atau minta agen.
 - **Lagu:** sebut judulnya. Diambil dari folder musikmu atau dicari online, dan kerasnya langsung disamakan. Musik bisa otomatis mengecil saat ada suara bicara.
-- **Gambar:** seret langsung dari Google Images atau halaman web mana pun ke timeline, atau tempel link-nya. Agen juga bisa mencari gambar berlisensi bebas di Wikimedia Commons, tanpa akun, lengkap dengan lisensi dan nama pembuatnya untuk kredit.
+- **Gambar:** seret langsung dari Google Images atau halaman web mana pun ke timeline, atau tempel link-nya. Agen juga bisa mencari gambar berlisensi bebas di Wikimedia Commons atau gambar utama artikel Wikipedia, tanpa akun, lengkap dengan lisensi dan nama pembuatnya untuk kredit.
 - **Suara:** rekam langsung di timeline (Shift+R) dan pilih take terbaik.
 
 **Tampilan dan gerak**

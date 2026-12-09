@@ -29,7 +29,7 @@ let answers: unknown[] = [];
 const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
 	const url = new URL(String(input));
 	requests.push({ url, headers: new Headers(init?.headers) });
-	if (url.hostname === "commons.wikimedia.org") return Response.json(answers.shift() ?? { query: { pages: [] } });
+	if (url.hostname === "commons.wikimedia.org" || url.hostname.endsWith(".wikipedia.org")) return Response.json(answers.shift() ?? { query: { pages: [] } });
 	return new Response(JPEG, { headers: { "content-type": "image/jpeg" } });
 }) as typeof fetch;
 const deps = () => ({ filesRoot: root, env, fetchImpl });
@@ -127,5 +127,37 @@ describe("free images from Wikimedia Commons (#13)", () => {
 		expect((await handleImages({ kind: "get", ref: "File:A|File:B" }, deps())).status).toBe(400);
 		expect((await handleImages({ kind: "get", ref: "File:A.jpg", width: 10 }, deps())).status).toBe(400);
 		expect(await handleImages({ kind: "find" }, deps())).toEqual({ status: 400, body: { error: 'kind must be "search" or "get"' } });
+	});
+	test("Wikipedia: the lead images of the articles found, free ones on Commons only, each with its article", async () => {
+		requests.length = 0;
+		const article = (title: string, index: number, pageimage?: string) =>
+			({ title, index, ns: 0, ...(pageimage && { pageimage }), fullurl: `https://id.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}` });
+		answers = [
+			{ query: { pages: [
+				article("Panda raksasa", 3, "Giant.jpg"),
+				article("Panda merah", 1, "Red_Panda_(1).jpg"),
+				article("Kebun binatang", 2, "Red_Panda_(1).jpg"),
+				article("Tanpa gambar", 4),
+			] } },
+			{ query: { pages: [
+				page("File:Red Panda (1).jpg", 0, {}, { LicenseShortName: "CC0", AttributionRequired: "false" }),
+				{ title: "File:Giant.jpg", missing: true },
+			] } },
+		];
+		const found = await handleImages({ kind: "search", query: "panda merah", source: "wikipedia", lang: "id", limit: 4 }, deps());
+		expect(found.status).toBe(200);
+		const results = (found.body as { results: { ref: string; license: string; article: { title: string; url: string } }[] }).results;
+		expect(results.map(({ ref, license, article }) => ({ ref, license, article }))).toEqual([
+			{ ref: "File:Red Panda (1).jpg", license: "CC0", article: { title: "Panda merah", url: "https://id.wikipedia.org/wiki/Panda_merah" } },
+		]);
+		const [search, files] = requests.map((request) => request.url);
+		expect(search.hostname).toBe("id.wikipedia.org");
+		expect(Object.fromEntries(["gsrsearch", "gsrlimit", "prop", "pilicense"].map((key) => [key, search.searchParams.get(key)])))
+			.toEqual({ gsrsearch: "panda merah", gsrlimit: "4", prop: "pageimages|info", pilicense: "free" });
+		expect(files.hostname).toBe("commons.wikimedia.org");
+		expect(files.searchParams.get("titles")).toBe("File:Red Panda (1).jpg|File:Giant.jpg");
+		for (const bad of [{ source: "flickr" }, { lang: "id" }, { source: "wikipedia", lang: "id.example.com" }]) {
+			expect((await handleImages({ kind: "search", query: "panda", ...bad }, deps())).status).toBe(400);
+		}
 	});
 });
