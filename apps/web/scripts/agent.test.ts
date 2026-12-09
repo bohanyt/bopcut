@@ -79,6 +79,13 @@ test("the read-only commands share project and timeout options", () => {
 	}
 });
 
+test("candidates needs a project, and --propose names a file or - for stdin", () => {
+	expect(parseArgs(["candidates", "--project-id", "p"])).toEqual({ command: "candidates", projectId: "p", timeoutMs: 30_000 });
+	expect(parseArgs(["candidates", "--project-id", "p", "--propose", "-"])).toMatchObject({ propose: "-" });
+	expect(parseArgs(["candidates", "--project-id", "p", "--propose", "ideas.json"])).toMatchObject({ propose: "ideas.json" });
+	expect(() => parseArgs(["candidates"])).toThrow("Use candidates --project-id ID");
+});
+
 test("silence-plan needs a project and passes its options to the server", () => {
 	expect(parseArgs(["silence-plan", "--project-id", "p", "--min-gap", "0.3", "--pad", "0.05", "--keep-fillers", "--tail",
 		"--ignore-media", "Music,SFX"])).toMatchObject({

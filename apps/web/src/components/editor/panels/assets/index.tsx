@@ -19,6 +19,7 @@ const EffectsView = deferPanel(() => import("@/effects/components/assets-view").
 const Captions = deferPanel(() => import("@/subtitles/components/assets-view").then((m) => m.Captions));
 const SettingsView = deferPanel(() => import("./views/settings").then((m) => m.SettingsView));
 const BriefView = deferPanel(() => import("@/brief/components/brief-view").then((m) => m.BriefView));
+const CandidatesView = deferPanel(() => import("@/candidates/components/candidates-view").then((m) => m.CandidatesView));
 
 export function AssetsPanel() {
 	const { t } = useI18n();
@@ -26,6 +27,7 @@ export function AssetsPanel() {
 
 	const viewFactories: Record<Tab, () => React.ReactNode> = {
 		brief: () => <BriefView />,
+		candidates: () => <CandidatesView />,
 		media: () => <MediaView />,
 		sounds: () => <SoundsView />,
 		text: () => <TextView />,
