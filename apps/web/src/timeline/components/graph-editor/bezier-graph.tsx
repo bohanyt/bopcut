@@ -122,24 +122,46 @@ export function BezierGraph({
 		handle: BezierHandle;
 		pointerId: number;
 		owner: PreviewGesture;
+		/** The graph's box, read once when the drag starts rather than on every move. */
+		rect: DOMRect | null;
+		/** The last value sent as a preview. */
 		value: NormalizedCubicBezier | null;
+		/** The newest value from a move, sent on the next animation frame: one preview per frame. */
+		pending: NormalizedCubicBezier | null;
+		frame: number | null;
 	} | null>(null);
 
-	useLayoutEffect(() => () => drag.current?.owner.cancel(), []);
+	useLayoutEffect(() => () => {
+		const gesture = drag.current;
+		if (gesture?.frame != null) cancelAnimationFrame(gesture.frame);
+		gesture?.owner.cancel();
+	}, []);
 
 	function getPointerPosition({
 		event,
+		rect,
 	}: {
 		event: PointerEvent;
+		rect: DOMRect | null;
 	}): { x: number; y: number } {
-		const svg = svgRef.current;
-		if (!svg) return { x: 0, y: 0 };
-		const rect = svg.getBoundingClientRect();
-		const scale = SVG_WIDTH / rect.width;
+		if (!rect || !rect.width || !rect.height) return { x: 0, y: 0 };
 		return {
-			x: (event.clientX - rect.left) * scale,
+			x: (event.clientX - rect.left) * (SVG_WIDTH / rect.width),
 			y: (event.clientY - rect.top) * (SVG_HEIGHT / rect.height),
 		};
+	}
+
+	/** Sends the newest move as the preview, if one is waiting. */
+	function flushPending() {
+		const gesture = drag.current;
+		if (!gesture) return;
+		if (gesture.frame !== null) cancelAnimationFrame(gesture.frame);
+		gesture.frame = null;
+		const next = gesture.pending;
+		if (!next) return;
+		gesture.pending = null;
+		gesture.value = next;
+		onChange?.(next);
 	}
 
 	function onHandlePointerDown({ handle }: { handle: BezierHandle }) {
@@ -150,12 +172,13 @@ export function BezierGraph({
 			finishFocusedField(event.currentTarget);
 			const { currentTarget: target, pointerId } = event;
 			const owner = timeline.beginPreviewGesture(() => {
+				if (drag.current?.frame != null) cancelAnimationFrame(drag.current.frame);
 				drag.current = null;
 				setActiveHandle(null);
 				if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
 				onCancel?.();
 			});
-			drag.current = { handle, pointerId, owner, value: null };
+			drag.current = { handle, pointerId, owner, rect: svgRef.current?.getBoundingClientRect() ?? null, value: null, pending: null, frame: null };
 			setActiveHandle(handle);
 			target.setPointerCapture(pointerId);
 		};
@@ -176,7 +199,7 @@ export function BezierGraph({
 	function onPointerMove({ event }: { event: PointerEvent<SVGSVGElement> }) {
 		const gesture = drag.current;
 		if (gesture?.pointerId !== event.pointerId) return;
-		const pointerPos = getPointerPosition({ event });
+		const pointerPos = getPointerPosition({ event, rect: gesture.rect });
 		const x = fromSvgX({ svgX: pointerPos.x });
 		const y = snap({
 			value: fromSvgY({ svgY: pointerPos.y }),
@@ -191,13 +214,16 @@ export function BezierGraph({
 			next[2] = x;
 			next[3] = y;
 		}
-		gesture.value = next;
-		onChange?.(next);
+		// Pointer moves come faster than frames: only the newest one of a frame becomes a preview.
+		gesture.pending = next;
+		gesture.frame ??= requestAnimationFrame(flushPending);
 	}
 
 	function onPointerUp(event: PointerEvent<SVGSVGElement>) {
 		const gesture = drag.current;
 		if (gesture?.pointerId !== event.pointerId) return;
+		// The last move counts even when its frame has not come yet.
+		flushPending();
 		drag.current = null;
 		gesture.owner.finish();
 		setActiveHandle(null);

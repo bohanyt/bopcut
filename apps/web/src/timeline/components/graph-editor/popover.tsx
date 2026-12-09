@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -347,7 +347,8 @@ function toThumbY({ value }: { value: number }) {
 	return THUMB_PADDING_Y + (1 - value) * (THUMB_HEIGHT - THUMB_PADDING_Y * 2);
 }
 
-function CurveThumb({ value }: { value: NormalizedCubicBezier | ((progress: number) => number) }) {
+// Memoized: dragging a handle re-renders the popover on every frame, and the preset curves do not change.
+const CurveThumb = memo(function CurveThumb({ value }: { value: NormalizedCubicBezier | ((progress: number) => number) }) {
 	const { t } = useI18n();
 	const points: string[] = [];
 	const segments = typeof value === "function" ? BOUNCE_THUMB_SEGMENTS : THUMB_SEGMENTS;
@@ -373,4 +374,4 @@ function CurveThumb({ value }: { value: NormalizedCubicBezier | ((progress: numb
 			/>
 		</svg>
 	);
-}
+});
