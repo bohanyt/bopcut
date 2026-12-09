@@ -27,6 +27,7 @@ const seconds = async (file: string) => {
 let root: string;
 let data: string;
 let tool: string;
+let fakeFfmpeg: string;
 const savedData = process.env.BOPENCUT_DATA;
 beforeAll(async () => {
 	root = await fs.mkdtemp(path.join(os.tmpdir(), "separate-files-"));
@@ -50,6 +51,20 @@ beforeAll(async () => {
 			fs.writeFileSync(arg("--background"), out);
 		} else if (mode !== "one") fs.writeFileSync(arg("--background"), input);
 	`);
+	// A stand-in for ffmpeg (CI has none): cuts -ss/-t of the 8 kHz mono test WAV given to -i.
+	fakeFfmpeg = path.join(os.tmpdir(), `${path.basename(root)}-ffmpeg.js`);
+	await fs.writeFile(fakeFfmpeg, `
+		const fs = require("node:fs");
+		const argv = process.argv.slice(2);
+		const value = (flag) => argv[argv.indexOf(flag) + 1];
+		const source = fs.readFileSync(value("-i"));
+		const data = source.subarray(44);
+		const from = Math.min(data.length, Math.round(Number(value("-ss")) * 8000) * 2);
+		const bytes = Math.min(data.length - from, Math.round(Number(value("-t")) * 8000) * 2);
+		const out = Buffer.concat([source.subarray(0, 44), data.subarray(from, from + bytes)]);
+		out.writeUInt32LE(36 + bytes, 4); out.writeUInt32LE(bytes, 40);
+		fs.writeFileSync(argv.at(-1), out);
+	`);
 	await fs.writeFile(path.join(root, "clip.wav"), wav(3));
 });
 afterAll(async () => {
@@ -58,14 +73,15 @@ afterAll(async () => {
 	await fs.rm(root, { recursive: true, force: true });
 	await fs.rm(data, { recursive: true, force: true });
 	await fs.rm(tool, { force: true });
+	await fs.rm(fakeFfmpeg, { force: true });
 });
 afterEach(async () => {
 	await fs.rm(path.join(root, "separated"), { recursive: true, force: true });
 });
 
 const setting = (mode = "ok") => `"${process.execPath}" "${tool}" ${mode}`;
-const separate = (input: Partial<SeparateInput>, options: { setting?: string; runner?: Runner } = {}) =>
-	separateCommand({ name: "talk", replace: false, ...input }, root, AbortSignal.timeout(30_000), { setting: setting(), ...options });
+const separate = (input: Partial<SeparateInput>, options: { setting?: string; runner?: Runner; ffmpeg?: string[] } = {}) =>
+	separateCommand({ name: "talk", replace: false, ...input }, root, AbortSignal.timeout(30_000), { setting: setting(), ffmpeg: [process.execPath, fakeFfmpeg], ...options });
 
 test("splits a range of a file into a voice and a background that line up with it", async () => {
 	const calls: string[][] = [];
@@ -88,6 +104,12 @@ test("splits a range of a file into a voice and a background that line up with i
 	expect(calls[1].slice(3).filter((arg) => arg.startsWith("--"))).toEqual(["--in", "--voice", "--background"]);
 	// The whole file by default.
 	expect(await separate({ file: "clip.wav", replace: true })).toMatchObject({ start: 0, end: 3, duration: 3 });
+});
+
+test.skipIf(!Bun.which("ffmpeg"))("ffmpeg itself cuts the range to a WAV of its length", async () => {
+	expect(await separate({ file: "clip.wav", start: 0.5, end: 2 }, { ffmpeg: ["ffmpeg"] })).toMatchObject({ start: 0.5, end: 2, duration: 1.5 });
+	expect(await seconds(path.join(root, "separated", "talk.background.wav"))).toBe(1.5);
+	await expect(separate({ file: "clip.wav", start: 5, replace: true }, { ffmpeg: ["ffmpeg"] })).rejects.toThrow("No sound in clip.wav in that range.");
 });
 
 test("keeps earlier files when a name exists, the tool fails, or its parts would not line up", async () => {
