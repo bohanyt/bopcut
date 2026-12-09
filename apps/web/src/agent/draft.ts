@@ -42,7 +42,7 @@ import { splitLayoutOp } from "./draft-ops/split-layout";
 import { deleteNoteOp, noteOp, replyNoteOp, resolveNoteOp } from "./draft-ops/notes";
 import { cutOp, freezeOp } from "./draft-ops/cut";
 import { deleteOp, groupOp, ungroupOp } from "./draft-ops/structure";
-import { evidenceOp, motionOp, replaceMediaOp, wordsOp } from "./draft-ops/media";
+import { audioTrackOp, evidenceOp, motionOp, replaceMediaOp, wordsOp } from "./draft-ops/media";
 
 /** `compound` = add into that compound clip's content (times relative to it). */
 export type DraftTrackRef = AgentTrackRef & { compound?: AgentMatch };
@@ -79,6 +79,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
 	| { op: "ungroup"; match: AgentMatch }
 	/** Spoken words of a project media file (source seconds), kept with it; later ops of the draft use them. */
 	| { op: "words"; mediaId: string; words: SourceWord[] }
+	/** The audio track (from 0) a project media file is heard on; its stored words go (see audio-track). */
+	| { op: "audio-track"; mediaId: string; track: number }
 	/** Cuts [start, end) (root timeline seconds) out of every track; everything after moves up. */
 	| { op: "cut"; start: number; end: number }
 	/** A screenshot zoomed to each box in turn, with a highlighter stroke across it (see agent/evidence). */
@@ -216,11 +218,15 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	onConflict?: ConflictPolicy;
 	/** Spans of a project media file that must not be shown (asset facts): an op that makes a clip play one fails, unless `force`. */
 	bannedOf?: (mediaId: string) => { name: string; banned: BannedSpan[] } | undefined;
-}): { scenes: TScene[]; results: any[]; touched: Touched[]; applied: boolean; words: Map<string, SourceWord[]> } {
+}): { scenes: TScene[]; results: any[]; touched: Touched[]; applied: boolean; words: Map<string, SourceWord[] | null> } {
 	let list = scenes;
-	// Words set by `words` ops of this draft (the bridge stores them once it commits).
-	const draftWords = new Map<string, SourceWord[]>();
-	const wordsFor = (mediaId: unknown) => (typeof mediaId === "string" ? draftWords.get(mediaId) ?? wordsOf?.(mediaId) : undefined);
+	// Words set by `words` ops of this draft (the bridge stores them once it commits); null: removed by an
+	// `audio-track` op, since they were heard on another track.
+	const draftWords = new Map<string, SourceWord[] | null>();
+	const wordsFor = (mediaId: unknown) => {
+		if (typeof mediaId !== "string") return undefined;
+		return draftWords.has(mediaId) ? draftWords.get(mediaId) ?? undefined : wordsOf?.(mediaId);
+	};
 	const elementIn = (sceneId: string, elementId: string) =>
 		orderedTracks(sceneOf(sceneId).tracks).flatMap((track): TimelineElement[] => track.elements).find((e) => e.id === elementId);
 	/**
@@ -406,7 +412,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 		if (cutWords || atWords) {
 			const loaded = mediaFor(element);
 			if (!loaded || (loaded.type !== "video" && loaded.type !== "audio")) throw new Error(`cut: "words" is for video and audio clips (${addTag})`);
-			words = needWords(draftWords.get(loaded.id) ?? loaded.words ?? wordsOf?.(loaded.id));
+			words = needWords(draftWords.has(loaded.id) ? draftWords.get(loaded.id) ?? undefined : loaded.words ?? wordsOf?.(loaded.id));
 		}
 		const ctx: BuildContext = { canvas, keyframes: [], mediaFor, existing: list, created: [] };
 		// Placed as usual first (defaults, track, place), then its cuts move out of words.
@@ -692,6 +698,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return evidenceOp(ctx, op, result);
 			case "words":
 				return wordsOp(ctx, op, result);
+			case "audio-track":
+				return audioTrackOp(ctx, op, result);
 			case "replace": {
 				const hit = find(op.match);
 				const old = hit.element;
@@ -833,7 +841,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				const element = elementIn(sceneId, elementId) as (TimelineElement & { mediaId?: unknown }) | undefined;
 				if (!element || (element.type !== "video" && element.type !== "audio")) return [];
 				const fromAsset = op?.op === "add" || op?.op === "replace" ? mediaFor(op.element as AgentElement)?.words : undefined;
-				const words = (typeof element.mediaId === "string" ? draftWords.get(element.mediaId) : undefined) ?? fromAsset ?? wordsFor(element.mediaId);
+				const words = typeof element.mediaId === "string" && draftWords.has(element.mediaId) ? wordsFor(element.mediaId) : fromAsset ?? wordsFor(element.mediaId);
 				if (!words) return [];
 				const span = playedSpan(element);
 				return cutWarnings(element, words).map((warning) => ({ elementId, ...warning, sceneId, mediaId: element.mediaId, exact: warning.edge === "start" ? span.from : span.to }));

@@ -12,6 +12,9 @@ import { stillFileName } from "@/timeline/freeze-frame";
 import { EditorCore } from "@/core";
 import { storageService } from "@/services/storage/service";
 import { type SourceWord, parseSourceWords } from "@/media/words";
+import { audioTrackOf } from "@/media/audio-track";
+import { countAudioTracks } from "@/media/audio-track-choice";
+import { isAudioTrackIndex } from "./draft-ops/media";
 import { toast } from "sonner";
 import { loadIcon } from "@/stickers/providers/iconify";
 import { type AgentElement, type LoadedMedia, assetKey } from "./elements";
@@ -340,8 +343,21 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	// store); a draft that does not apply puts the previous words back.
 	const previousWords = new Map<string, SourceWord[] | undefined>();
 	/** Puts back the words of every media whose words this draft stored; what could not be put back. */
+	// `audio-track` ops likewise, with the words they remove (in previousWords).
+	const previousTracks = new Map<string, { track: number; tracks: number }>();
+	const chosenTracks = new Map<string, { track: number; tracks: number }>();
 	const restoreWords = async () => {
 		const failed: { id: string; error: string }[] = [];
+		for (const [id, { track, tracks }] of previousTracks) {
+			try {
+				await storageService.setMediaAudioTrack({ projectId, id, track, tracks });
+				// The project may have been opened again meanwhile, and loaded the draft's track.
+				const shown = editor.project.getActiveOrNull()?.metadata.id === projectId ? editor.media.getAssets().find((asset) => asset.id === id) : undefined;
+				if (shown && audioTrackOf(shown) !== track) editor.media.setMediaAudioTrack({ id, track, tracks });
+			} catch (error) {
+				failed.push({ id: `track:${id}`, error: errorText(error) });
+			}
+		}
 		for (const [id, words] of previousWords) {
 			try {
 				await storageService.setMediaWords({ projectId, id, words });
@@ -375,6 +391,30 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 					if (!previousWords.has(target.id)) previousWords.set(target.id, before);
 				} catch (error) {
 					failures[i] = `words not stored: ${errorText(error)}`;
+				}
+			}
+			continue;
+		}
+		if (op.op === "audio-track") {
+			const target = editor.media.getAssets().find((asset) => asset.id === op.mediaId);
+			const { track } = op;
+			if (!target) failures[i] = `media not in project: ${String(op.mediaId)}`;
+			else if (!isAudioTrackIndex(track)) failures[i] = "track must be a whole number from 0 (the first audio track)";
+			else {
+				const tracks = target.type === "image" ? 0 : await countAudioTracks(target.file);
+				if (track >= tracks) failures[i] = `${target.name} has ${tracks} audio ${tracks === 1 ? "track" : "tracks"} (track ${track} asked; the first is 0)`;
+				else {
+					const before = { track: audioTrackOf(target), tracks: target.audioTracks ?? tracks };
+					const wordsBefore = previousWords.has(target.id) ? previousWords.get(target.id) : target.words;
+					try {
+						await storageService.setMediaAudioTrack({ projectId, id: target.id, track, tracks });
+						// Only what was stored is put back.
+						if (!previousTracks.has(target.id)) previousTracks.set(target.id, before);
+						if (!previousWords.has(target.id)) previousWords.set(target.id, wordsBefore);
+						chosenTracks.set(target.id, { track, tracks });
+					} catch (error) {
+						failures[i] = `audio track not stored: ${errorText(error)}`;
+					}
 				}
 			}
 			continue;
@@ -448,11 +488,14 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		return { ...cleanup, failed: [...cleanup.failed, ...wordsFailed] };
 	};
 	const cleanupNote = (cleanup: Awaited<ReturnType<typeof discard>>) => {
-		const files = cleanup?.failed.filter((entry) => !entry.id.startsWith("words:")).length ?? 0;
-		const words = (cleanup?.failed.length ?? 0) - files;
+		const failed = cleanup?.failed ?? [];
+		const words = failed.filter((entry) => entry.id.startsWith("words:")).length;
+		const tracks = failed.filter((entry) => entry.id.startsWith("track:")).length;
+		const files = failed.length - words - tracks;
 		return [
 			files ? `; ${files} imported ${files === 1 ? "file" : "files"} could not be removed from storage` : "",
 			words ? `; the words of ${words} ${words === 1 ? "media file" : "media files"} could not be put back` : "",
+			tracks ? `; the audio track of ${tracks} ${tracks === 1 ? "media file" : "media files"} could not be put back` : "",
 		].join("");
 	};
 	// Loading (for example a slow URL section) took a while. If another project is open now, its timeline
@@ -567,8 +610,13 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		await report({ sceneId: root.id, ok: false, applied: false, ...(stale ? { stale: true } : {}), error: error + cleanupNote(cleanup), rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results: outcome.results });
 		return;
 	}
-	// Words the draft set (already stored) are the media's words in the editor from now on.
-	for (const [mediaId, words] of outcome.words) editor.media.setMediaWords({ id: mediaId, words });
+	// Tracks and words the draft set (already stored) are the media's in the editor from now on.
+	for (const [id, { track, tracks }] of chosenTracks) editor.media.setMediaAudioTrack({ id, track, tracks });
+	for (const [i, op] of ops.entries()) {
+		const chosen = op?.op === "audio-track" ? chosenTracks.get(op.mediaId) : undefined;
+		if (chosen && outcome.results[i]?.ok) outcome.results[i] = { ...outcome.results[i], tracks: chosen.tracks };
+	}
+	for (const [mediaId, words] of outcome.words) editor.media.setMediaWords({ id: mediaId, words: words ?? undefined });
 	const cleanup = await discard(new Set(publish));
 
 	// Report where `url` and `sfx` assets were saved and their sources (for credits and reuse as `path`).

@@ -57,6 +57,23 @@ export function wordsOp(ctx: DraftContext, op: OpOf<"words">, result: any): void
 	result.words = words.length;
 }
 
+/** Whether `track` names an audio track: a whole number from 0, the first. */
+export function isAudioTrackIndex(track: unknown): track is number {
+	return typeof track === "number" && Number.isSafeInteger(track) && track >= 0;
+}
+
+/**
+ * The audio track a media file is heard on (the bridge checks the file has it and stores it first). Its
+ * words go, as they were heard on another track: later ops of the draft do not cut by them.
+ */
+export function audioTrackOp(ctx: DraftContext, op: OpOf<"audio-track">, result: any): void {
+	if (typeof op.mediaId !== "string") throw new Error("audio-track needs mediaId");
+	if (!isAudioTrackIndex(op.track)) throw new Error("track must be a whole number from 0 (the first audio track)");
+	ctx.draftWords.set(op.mediaId, null);
+	result.mediaId = op.mediaId;
+	result.track = op.track;
+}
+
 export function evidenceOp(ctx: DraftContext, op: OpOf<"evidence">, result: any): void {
 	const { canvas, mediaFor, finish, add } = ctx;
 	const image = evidenceImage(op);
