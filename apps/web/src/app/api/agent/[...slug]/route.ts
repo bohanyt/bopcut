@@ -34,7 +34,7 @@ import { handleFrameUpload, handleFramesResult } from "@/agent/frames-server";
 import { servedFile } from "@/retrieval/tool-scratch";
 import { claimDraftRev } from "@/agent/draft-claims";
 import { writeSyncSnapshot } from "@/agent/sync-write";
-import { handleSeparateGet, handleSeparatePost } from "@/agent/separate-route";
+import { handleToolGet, handleToolPost } from "@/agent/tool-route";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
@@ -95,8 +95,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
 	// The project's glossary (names and spellings for speech-to-text): glossary/<projectId>.txt.
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryGet(req, WORKSPACE);
-	// Whether Separate voice can run (BOPENCUT_SEPARATE is set).
-	if (slug[0] === "separate" && slug.length === 1) return handleSeparateGet();
+	// Whether Separate voice and Cut out subject can run (BOPENCUT_SEPARATE, BOPENCUT_CUTOUT are set).
+	if ((slug[0] === "separate" || slug[0] === "cutout") && slug.length === 1) return handleToolGet(slug[0]);
 	// A bundle an agent sent, for the hidden browser that imports it (key: its import).
 	if (slug[0] === "import" && slug.length === 2) return importedBundleResponse(slug[1]);
 	try {
@@ -164,8 +164,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	// The timeline's sound (WAV) from the Captions panel, for captions made with the service.
 	if (slug[0] === "words" && slug[1] === "timeline" && slug.length === 2) return handleTimelineWords(req, { workspace: WORKSPACE });
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryPost(req, WORKSPACE);
-	// Separate voice from a clip: its source range into a voice and a background (agent/separate-route.ts).
-	if (slug[0] === "separate" && slug.length === 1) return handleSeparatePost(req, { filesRoot: FILES_ROOT });
+	// Separate voice or cut out the subject of a clip: its source range through the tool (agent/tool-route.ts).
+	if ((slug[0] === "separate" || slug[0] === "cutout") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: FILES_ROOT });
 	// Frames for frames-request.json: each picture, then the answer (agent/frames-server.ts).
 	if (slug[0] === "frame") return handleFrameUpload(req, WORKSPACE);
 	if (slug[0] === "frames-result") return handleFramesResult(req, WORKSPACE);

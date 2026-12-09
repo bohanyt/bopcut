@@ -109,6 +109,7 @@ import {
 	SquareLock02Icon,
 	SquareUnlock02Icon,
 	VoiceIcon,
+	UserSquareIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { uppercase } from "@/utils/string";
@@ -118,7 +119,9 @@ import type { SourceWord } from "@/media/words";
 import { requestAgentCheck } from "@/timeline/bookmarks/agent-check";
 import { useSplitLayoutRequest } from "@/reframe/components/split-layout-dialog";
 import { useTightenPausesPreview, useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
-import { isSeparableClip, loadSeparateAvailable, separateClipVoice, useSeparateAvailable } from "@/editing/separate-voice";
+import { isSeparableClip, separateClipVoice } from "@/editing/separate-voice";
+import { cutOutClipSubject } from "@/editing/cut-out-subject";
+import { type ClipTool, loadClipTool, useClipTools } from "@/editing/clip-tool";
 import { type TakeWordsStatus, useTakeWordsStatus } from "@/recording/take-words";
 import { useFacePick } from "@/reframe/components/face-pick";
 import { canFollowFace } from "@/reframe/apply-face-follow";
@@ -795,9 +798,21 @@ function TimelineElementMenu({
 				</ContextMenuItem>
 			)}
 			{selectedElements.length <= 1 && isSeparableClip(element, hasAudio) && (
-				<SeparateVoiceMenuItem
+				<ClipToolMenuItem
+					tool="separate"
+					icon={VoiceIcon}
+					label={t("separate.menu")}
 					disabled={!!(element.locked || track.locked)}
 					onSelect={() => void separateClipVoice({ editor, clip: { trackId: track.id, elementId: element.id } })}
+				/>
+			)}
+			{selectedElements.length <= 1 && element.type === "video" && (
+				<ClipToolMenuItem
+					tool="cutout"
+					icon={UserSquareIcon}
+					label={t("cutout.menu")}
+					disabled={!!(element.locked || track.locked)}
+					onSelect={() => void cutOutClipSubject({ editor, clip: { trackId: track.id, elementId: element.id } })}
 				/>
 			)}
 			{canElementBeHidden(element) && (
@@ -2061,25 +2076,26 @@ function ActionMenuItem({
 	);
 }
 
-/** Separate voice: shown only when the server has a voice separation command (asked once per page). */
-function SeparateVoiceMenuItem({ disabled, onSelect }: { disabled: boolean; onSelect: () => void }) {
-	const { t } = useI18n();
-	const available = useSeparateAvailable((state) => state.available);
+/** Separate voice or Cut out subject: shown only when the server has the tool's command (asked once per page). */
+function ClipToolMenuItem({ tool, icon, label, disabled, onSelect }: {
+	tool: ClipTool; icon: typeof VoiceIcon; label: string; disabled: boolean; onSelect: () => void;
+}) {
+	const available = useClipTools((state) => state[tool]);
 	useEffect(() => {
-		void loadSeparateAvailable();
-	}, []);
+		void loadClipTool(tool);
+	}, [tool]);
 	if (!available) return null;
 	return (
 		<ContextMenuItem
-			icon={<HugeiconsIcon icon={VoiceIcon} />}
+			icon={<HugeiconsIcon icon={icon} />}
 			disabled={disabled}
-			data-separate-voice
+			data-clip-tool={tool}
 			onClick={(event: React.MouseEvent) => {
 				event.stopPropagation();
 				onSelect();
 			}}
 		>
-			{t("separate.menu")}
+			{label}
 		</ContextMenuItem>
 	);
 }
