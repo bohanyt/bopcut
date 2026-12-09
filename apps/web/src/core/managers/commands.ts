@@ -4,7 +4,7 @@ import type { EditorCore } from "@/core";
 import type { Command, CommandResult } from "@/commands";
 import type { EditorSelectionSnapshot } from "@/selection/editor-selection";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
-import { followTransitionSources } from "@/timeline/transition-link";
+import { followClipLinks } from "@/timeline/caption-link";
 import type { SceneTracks, TScene } from "@/timeline/types";
 import { applyOps, diffScenes, invertOps } from "@/sync/ops";
 import type { DerivedSceneChange } from "./scenes-manager";
@@ -311,7 +311,7 @@ export class CommandManager {
 	}
 
 	/**
-	 * Carries a change to a clip over to its transition parts (see followTransitionSources), in the
+	 * Carries a change to a clip over to its transition parts and captions (see followClipLinks), in the
 	 * active scene, when the caller captured its tracks before the edit. Like ripple, it is part of
 	 * the step: the command's undo restores the tracks from before both.
 	 */
@@ -323,7 +323,7 @@ export class CommandManager {
 		if (!beforeTracks) return;
 		const afterTracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
 		if (!afterTracks) return;
-		const followed = followTransitionSources({ before: beforeTracks, after: afterTracks });
+		const followed = followClipLinks({ before: beforeTracks, after: afterTracks });
 		if (followed !== afterTracks) this.editor.timeline.updateTracks(followed);
 	}
 }

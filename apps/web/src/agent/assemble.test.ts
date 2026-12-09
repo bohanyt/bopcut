@@ -130,13 +130,15 @@ test("lines that are spans of one long take read its words and length once, and 
 		opens.mockRestore();
 	}
 	const draft = JSON.parse(await fs.readFile(path.join(root, "assemble", "take.draft.json"), "utf8"));
-	type Op = { element: { agent_id: string; trimStart?: number; duration: number; asset?: { words?: unknown[] }; caption?: { text: string; words?: { text: string; start: number; end: number }[] } } };
+	type Op = { element: { agent_id: string; captionOf?: string; trimStart?: number; duration: number; asset?: { words?: unknown[] }; caption?: { text: string; words?: { text: string; start: number; end: number }[] } } };
 	const element = (id: string) => (draft.ops as Op[]).find((op) => op.element.agent_id === id)!.element;
 	// The take's words go with its first reference only; each line keeps its trim and its caption words.
 	expect(["vo-A01", "vo-A02", "vo-A03", "vo-A04"].map((id) => element(id).asset?.words?.length ?? 0)).toEqual([7, 0, 0, 0]);
 	expect(["vo-A01", "vo-A02", "vo-A03", "vo-A04"].map((id) => [element(id).trimStart, element(id).duration])).toEqual([[0, 2], [2, 2], [4, 2], [6, 4]]);
 	expect(element("cap-A02").caption).toEqual({ text: "tiga empat", words: [{ text: "tiga", start: 0.1, end: 0.6 }, { text: "empat", start: 1.1, end: 1.6 }] });
 	expect(element("cap-A04").caption?.text).toBe("tujuh");
+	// Each caption follows its line's voice clip when the human trims or moves it.
+	expect(element("cap-A02").captionOf).toBe("vo-A02");
 });
 
 test("a plan's sound effects, blocks and music bed go with their lines; effects that would overlap get a track of their own", () => {

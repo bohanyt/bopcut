@@ -150,7 +150,7 @@ Dense inspection covers source spans up to six seconds or three short windows in
   - `music`, the one key that is not a line code: a bed under the whole draft, `{"path": "music/bed.mp3", "volume"?: -10, "duck"?: -12, "trimStart"?, "fadeIn"?, "fadeOut"?, "name"?}`. `volume` is its level in dB outside speech (default -10, a starting point to set by ear) and `duck` how many dB it goes down while a line is spoken (default -12; 0 keeps it level).
 - **Draft:** one draft (`atomic`, one Undo step).
   - The lines play back to back on the `VO` audio track, from `--start` (default 0) with `--gap` seconds between them (default 0). Each clip is named by its code (`vo-<CODE>`) and keeps its words.
-  - Each line gets a caption on `Captions`, built from the words actually spoken, with their timings (else the script text), and with `--caption-preset NAME` if given.
+  - Each line gets a caption on `Captions` (`cap-<CODE>`), built from the words actually spoken, with their timings (else the script text), and with `--caption-preset NAME` if given. It is linked to the line's clip (`captionOf`, see *Native styled captions*), so trimming, splitting or moving that clip later takes its words along.
   - Each line's visual goes on the main track and lasts until the next line starts, so a gap never shows black.
   - A line without a visual gets a placeholder caption `[A03 · footage] note` on `Placeholders`, for you to replace with a `replace` op later.
   - A line without a voice take is left out and listed under `missing`, with its sound effects and blocks.
@@ -858,6 +858,14 @@ Add text with `text:"Text"` on a `text` track; text attributes can be set throug
 Use one text element per phrase on a normal `text` overlay track. A caption is a text element with a `caption` timing payload; text, transforms, effects, selection, copy/paste, and undo keep their normal behavior. The canonical editable text is `params.content`; snapshots also expose `caption:{text,words,approximate}`. No image assets are needed. Subtitle imports also create caption payloads with estimated word timings.
 
 In bundles and draft `add`, use `caption:{text,words?,preset?,style?,highlight?}` instead of `text`. Draft `set` accepts a partial `caption` object (for example, only `style` or `preset`). `words` is an ordered array of `{text,start,end,highlight?}`; times are seconds relative to the untrimmed element, intervals are half-open, and words must match the whitespace-separated text. Trimming or splitting advances the timing window using `trimStart`. Gaps are allowed; overlapping or out-of-range intervals are rejected. If omitted when creating a caption, words divide the duration evenly and are marked `approximate:true`.
+
+**Captions that follow their voice clip.** A draft `add` of a caption (or any text) can take `captionOf`: the `agent_id` or id of the audio or video clip on the same timeline whose words it shows (added earlier in the same draft or already there); anything else fails the op. The snapshot shows the link as `captionOf` (the clip's id). An edit to that clip, in a draft or in the editor, then carries over to the caption in the same step (one Undo takes back both), so the words stay on the moment of the file they caption:
+- Moving the clip moves the caption by as much, keyframes and all.
+- Trimming it drops the words it no longer plays (a word goes with the part of the file under its middle), and the caption starts at its first kept word and ends at its last; a caption left with no words goes. The kept words keep their timings and `params.content` keeps only them.
+- Splitting it splits the caption between the pieces: the piece that keeps the clip's id keeps the caption (and its `agentId`); each other piece gets a new caption without one. A clip a `replace` op swaps passes its captions to the new clip.
+- Deleting it deletes its captions.
+- A caption the same edit changed itself, and a locked one, stay as the edit left them. A text without word timings counts as one word over its whole length.
+- A caption copied together with its clip follows the copy; one copied alone is plain text. Captions made in the Captions panel are not linked.
 
 Editing text in the properties panel or through `set.params.content` preserves matching words in order (including their emphasis and timings). New or replaced word runs divide the available gap between retained words evenly and are marked approximate. If an insertion has no available gap, the whole phrase is redistributed. Punctuation and case edits preserve timings. Emphasis can be toggled per word in the text properties panel. Active-word color takes precedence over emphasis while that word is active.
 

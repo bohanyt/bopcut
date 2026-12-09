@@ -1229,14 +1229,15 @@ type WithAgentId = { agentId?: unknown };
 
 /**
  * Copy identity policy: duplicates and pastes never inherit the agent's id, so an agentId always
- * names one element (the agent addresses copies by element id). A copied transition part is a
- * plain clip: it does not follow the original's clip.
+ * names one element (the agent addresses copies by element id). A copied transition part or caption
+ * is a plain clip: it does not follow the original's clip.
  */
 function withoutAgentId<E extends TimelineElement>(element: E): E {
-	if (!("agentId" in element) && element.transitionOf === undefined) return element;
+	if (!("agentId" in element) && element.transitionOf === undefined && element.captionOf === undefined) return element;
 	const copy: E & WithAgentId = { ...element };
 	delete copy.agentId;
 	delete copy.transitionOf;
+	delete copy.captionOf;
 	delete (copy as WithAgentId & { humanFields?: string[] }).humanFields;
 	return copy;
 }

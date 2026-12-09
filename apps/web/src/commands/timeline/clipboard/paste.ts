@@ -316,9 +316,9 @@ function leadsIntoCopiedClip(item: ElementClipboardItem, items: ElementClipboard
 }
 
 /**
- * A transition part copied with its clip leads into the clip's pasted copy (`pasted` are the copies
- * of `items`, in order). A copy never keeps the link to the original clip, so a part copied without
- * its clip pastes as a plain element.
+ * A transition part or caption copied with its clip belongs to the clip's pasted copy (`pasted` are
+ * the copies of `items`, in order). A copy never keeps the link to the original clip, so a part or
+ * caption copied without its clip pastes as a plain element.
  */
 function linkPastedTransitions<T extends TimelineElement>({ items, pasted }: {
 	items: ElementClipboardItem[];
@@ -328,6 +328,8 @@ function linkPastedTransitions<T extends TimelineElement>({ items, pasted }: {
 	return pasted.map((element, index) => {
 		const clip = items[index].element.transitionOf;
 		const copy = clip !== undefined ? copyOf.get(clip) : undefined;
-		return copy ? { ...element, transitionOf: copy } : element;
+		const voice = items[index].element.captionOf;
+		const voiceCopy = voice !== undefined ? copyOf.get(voice) : undefined;
+		return copy || voiceCopy ? { ...element, ...(copy && { transitionOf: copy }), ...(voiceCopy && { captionOf: voiceCopy }) } : element;
 	});
 }
