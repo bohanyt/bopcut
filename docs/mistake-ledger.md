@@ -1,0 +1,27 @@
+# Mistake ledger
+
+This ledger records editing mistakes that bopcut's tools now catch or prevent. Each entry names the test that keeps the fix in place. These checks are free and deterministic: they run in `bun test` on every pull request, with no model and no real project. A change to a tool, a tool description or a model that brings a mistake back makes its test fail.
+
+When you fix an editing mistake an agent made, or one the tools let through, add an entry in the same pull request:
+
+- **Mistake:** what went wrong in the edit, in general terms. Leave out the project, the channel and the people.
+- **Fixed in:** the issue or pull request.
+- **Check:** the test file from the repository root, then ` › ` and the test's exact name. Write a new test with a small fixture when no test covers the mistake yet.
+
+New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails when an ID repeats or is out of order, when a checked file is missing, or when it no longer has a test of that name. Remove an entry only together with the behaviour it guards, and say why in the pull request.
+
+| ID | Mistake | Fixed in | Check |
+| --- | --- | --- | --- |
+| L001 | A cut landed inside a spoken word and clipped its start or end. | #194 | `apps/web/src/timeline/__tests__/word-cuts.test.ts` › a draft warns about a long overlapping word and moves the cut outside it on request |
+| L002 | Dead-air cuts ran through the speech of a clip that had no stored words. | #442 | `apps/web/src/agent/silence-plan.test.ts` › a clip with sound but no stored words blocks cuts over its time unless its media is ignored |
+| L003 | A filler sound right against a word stayed in, a pad's width of it left before the word. | #450 | `apps/web/src/agent/silence-plan.test.ts` › a filler right against a word is cut up to that word, not stopped a pad short inside the filler |
+| L004 | Speech-to-text word times ran over the pauses beside them, so cuts landed early or late. | #795 | `apps/web/src/transcription/hosted-words.test.ts` › a word ends where the pause after it starts, and starts where the pause before it ends |
+| L005 | A word said twice in a row (a restart) stayed in the narration. | #856 | `apps/web/src/agent/clean-takes.test.ts` › a word said twice in a row is cut to its last reading, in two spans; the script's own repeat stays |
+| L006 | A kept word the recogniser had not heard was cut off at a splice. | #873 | `apps/web/src/agent/clean-takes.test.ts` › a kept word not heard is clipped by the cut only when the audio around the piece has it |
+| L007 | A word the recogniser missed sat inside a planned dead-air cut and was cut away. | #1176 | `apps/web/src/agent/silence-plan.test.ts` › a word the recogniser missed splits the cut around it; it is listed under onVoice |
+| L008 | One to three frames of black or of the wrong clip flashed between two clips. | #1238 | `apps/web/src/agent/draft-check.test.ts` › a 1–3 frame gap or overhang is a flash; an invisible gap and a short overlap are not |
+| L009 | Stray frames of the neighbouring scene showed at the start or end of a B-roll clip. | #1238 | `apps/web/src/agent/draft-check-pictures.test.ts` › finds the stray frames of the neighbouring scenes at both edges of a decoded B-roll clip |
+| L010 | A one-frame gap between clips stayed open because no fix was written for it. | #1238 | `apps/web/src/agent/close-gaps.test.ts` › a gap closes by running the clip before it on, or else by starting the clip after it earlier |
+| L011 | Pauses, words and music were read from the game track of a multi-track recording instead of the voice. | #1241 | `apps/web/src/media/audio-track.test.ts` › pauses, loudness scans, speech and music read only the chosen track of a recording |
+| L012 | Screen-recording text on a vertical canvas was too small to read, ran off the frame, or sat under a webcam inset. | #1239 | `apps/web/src/agent/draft-check-pictures.test.ts` › a screen recording placed on a vertical canvas: small, covered and clipped text, and a blank screen |
+| L013 | A zoom kept gliding across a switch to another screen. | #1239 | `apps/web/src/agent/draft-check-pictures.test.ts` › a pan that glides across a switch to another screen is found; one that ends before it is not |
