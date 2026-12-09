@@ -382,9 +382,10 @@ describe("clean-takes on a saved project", () => {
 				log.peaks.push(i / 10 < 5 ? -12 : -4);
 			}
 			const scans: boolean[] = [];
+			let level = -40;
 			const scan: Scan = async (_file, { loudness }) => {
 				scans.push(loudness);
-				return { pauses: [], frames: loudness ? log : null };
+				return { pauses: [], frames: loudness ? log : null, pauseLevel: level };
 			};
 			const read = (request: Parameters<typeof readCleanTakesPlan>[2]) => readCleanTakesPlan("loud", workspace, request, AbortSignal.timeout(10_000), { scan });
 			const plan = await read({});
@@ -394,6 +395,7 @@ describe("clean-takes on a saved project", () => {
 			expect(volumes).toEqual([10, 7]);
 			expect(plan.ops.filter((op) => (op.track as { name: string } | undefined)?.name === "Captions").every((op) => !(op.element as { params?: unknown }).params)).toBe(true);
 			expect(plan).toMatchObject({ loudness: { target: CLEAN_TAKES_LOUDNESS, maxPeak: CLEAN_TAKES_PEAK, lines: 2 } });
+			expect(plan).not.toHaveProperty("noisyTakes");
 			expect(plan.check).toEqual([{ code: "A02", reasons: ["a peak holds it at -23 LUFS, under the -16 target: its loudest peak would need over 4 dB of limiting (a pop or a knock?)"] }]);
 			// A quieter target: the gain goes down, and a line already there gets no volume.
 			const quieter = await read({ loudness: -30 });
@@ -411,6 +413,9 @@ describe("clean-takes on a saved project", () => {
 			const quiet = await read({});
 			// A quiet take is listed: its background noise comes up with it, and a clip's volume reaches +20 dB at most.
 			expect(quiet.check.map((entry) => entry.reasons)).toEqual(Array(2).fill(["quiet take: +20 dB brings its background noise up too, and it still ends at -20 LUFS"]));
+			// A take over a loud background: its pauses were measured over it, and the answer says at what level.
+			level = -28;
+			expect((await read({})).noisyTakes).toEqual([{ media: "Voice 1", pauseLevel: -28 }]);
 		} finally {
 			if (data === undefined) delete process.env.BOPENCUT_DATA;
 			else process.env.BOPENCUT_DATA = data;

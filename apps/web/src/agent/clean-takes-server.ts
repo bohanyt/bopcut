@@ -1,8 +1,9 @@
 // `clean-takes` (CLI) and `plan_clean_takes` (MCP): the clean-take plan of a project's narration
 // takes against its script, from the saved timeline. Also checks the picked spans' audio for speech
-// the words missed (ffmpeg's silencedetect) and brings each line to a loudness target (ebur128, in the
-// same pass), writes the plan to the workspace, and answers with the draft ops and the lines to check
-// by ear. Asked to verify, it has speech-to-text hear the clean lines again as they will play.
+// the words missed (sound outside the pauses, which are measured over a noisy take's background) and
+// brings each line to a loudness target (ebur128, in the same pass), writes the plan to the workspace,
+// and answers with the draft ops and the lines to check by ear. Asked to verify, it has speech-to-text
+// hear the clean lines again as they will play.
 import { execFile, spawn } from "node:child_process";
 import { ffmpegAudioMap } from "@/media/audio-track";
 import { randomUUID } from "node:crypto";
@@ -21,6 +22,7 @@ import { noteId } from "./notes";
 import { timelineTranscript } from "./packed-transcript";
 import { scriptLines } from "./script-lines";
 import { readProjectScript } from "./script-server";
+import { PAUSE_LEVEL, PEAK_FILTERS, pauseLevel, peakCollector, quietRuns } from "./quiet-floor";
 import { type FrameLoudness, frameCollector, loudnessGain, MONO_IN_STEREO, spanLoudness } from "./span-loudness";
 import { readReviewableProject } from "./transcript-view-server";
 import { withJobSlot } from "@/services/jobs/job-gate";
@@ -36,26 +38,36 @@ export const CLEAN_TAKES_PEAK = 3;
 /** A line that needs more gain than this (dB) is listed: its background noise comes up too. */
 const QUIET_GAIN = 12;
 
-export type AudioScan = { pauses: [number, number][]; frames: FrameLoudness | null };
+/** `pauseLevel`: the level (dBFS) the pauses are under, above PAUSE_LEVEL over a louder background. */
+export type AudioScan = { pauses: [number, number][]; frames: FrameLoudness | null; pauseLevel?: number };
 /** Reads one audio track of the file (`track`, 0-based among its audio tracks; the first by default). */
 export type Scan = (file: string, options: { loudness: boolean; track?: number }, signal: AbortSignal) => Promise<AudioScan>;
 
 /**
- * A file's pauses (quieter than -40 dB for 0.1 s, the level the words service is given) and, when
- * asked, its loudness every 0.1 s as the editor's stereo mix hears it (a mono recording plays on both
- * channels): one ffmpeg pass, its log read line by line as it comes.
+ * A file's pauses of 0.1 s or more and, when asked, its loudness every 0.1 s as the editor's stereo mix
+ * hears it (a mono recording plays on both channels): one ffmpeg pass, its log read line by line as it
+ * comes. A pause is quieter than -40 dB (the level the words service is given); over a louder background
+ * (a phone in a noisy room), it is within a few dB of the take's quietest tenth (`pauseLevel`).
  */
-export const ffmpegScan: Scan = (file, { loudness, track = 0 }, signal) => {
+export const ffmpegScan: Scan = (file, options, signal) => scanOnce(file, options, signal, true).catch((error: unknown) =>
+	// An older FFmpeg lacks the peak filters' options: its pauses are under -40 dB only, as before.
+	error instanceof NoPeakFilters ? scanOnce(file, options, signal, false) : Promise.reject(error));
+
+class NoPeakFilters extends Error {}
+
+function scanOnce(file: string, { loudness, track = 0 }: { loudness: boolean; track?: number }, signal: AbortSignal, peaks: boolean): Promise<AudioScan> {
 	const [exe, ...args] = toolsFromEnv().ffmpeg;
-	const filter = `silencedetect=noise=-40dB:d=0.1${loudness ? ",ebur128=peak=true:framelog=info" : ""}`;
+	const filter = `${peaks ? `${PEAK_FILTERS},` : ""}silencedetect=noise=${PAUSE_LEVEL}dB:d=0.1${loudness ? ",ebur128=peak=true:framelog=info" : ""}`;
 	return withJobSlot(signal, () => new Promise((resolve, reject) => {
 		const child = spawn(exe, [...args, "-hide_banner", "-nostats", "-loglevel", "info", "-i", file, ...ffmpegAudioMap(track), "-af", filter, "-f", "null", "-"],
 			{ windowsHide: true, signal, stdio: ["ignore", "ignore", "pipe"] });
 		const frames = frameCollector();
+		const windows = peakCollector();
 		let silences = "", rest = "", last = "";
-		let mono: boolean | null = null, audioStreams = 0;
+		let mono: boolean | null = null, audioStreams = 0, oldAstats = false;
 		const take = (line: string) => {
-			if (frames.line(line)) return;
+			if (frames.line(line) || windows.line(line)) return;
+			if (/\bmeasure_(perchannel|overall)\b/.test(line) && /not found/i.test(line)) oldAstats = true;
 			// The input's audio streams are listed in order, before the output's.
 			if (mono === null && /\bStream #0:\d+.*: Audio: /.test(line) && audioStreams++ === track) mono = /, mono\b/.test(line);
 			if (line.includes("silence_")) silences += `${line}\n`;
@@ -70,11 +82,16 @@ export const ffmpegScan: Scan = (file, { loudness, track = 0 }, signal) => {
 		child.on("error", (error: NodeJS.ErrnoException) => reject(new Error(error.code === "ENOENT" ? "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." : error.message)));
 		child.on("close", (code) => {
 			take(rest);
-			if (code === 0) resolve({ pauses: parseSilences(silences), frames: loudness ? frames.result(mono ? MONO_IN_STEREO : 0) : null });
-			else reject(new Error(`ffmpeg failed: ${last}`));
+			if (code !== 0) return reject(peaks && oldAstats ? new NoPeakFilters(last) : new Error(`ffmpeg failed: ${last}`));
+			const level = peaks ? pauseLevel(windows.result().peaks) : undefined;
+			resolve({
+				pauses: level !== undefined && level > PAUSE_LEVEL ? quietRuns(windows.result(), level) : parseSilences(silences),
+				...(level !== undefined && { pauseLevel: level }),
+				frames: loudness ? frames.result(mono ? MONO_IN_STEREO : 0) : null,
+			});
 		});
 	}));
-};
+}
 
 /** A piece of a stored recording (source seconds), heard on its `track` (the first audio track by default). */
 export type VerifyPiece = { file: string; start: number; end: number; track?: number };
@@ -244,6 +261,8 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 	// Speech the words missed, inside what the clean track will play, and each line's loudness.
 	const target = request.loudness === undefined ? CLEAN_TAKES_LOUDNESS : request.loudness;
 	const checked: string[] = [];
+	/** Takes whose background is over PAUSE_LEVEL: their pauses were measured at `pauseLevel`. */
+	const noisy: { media: string; pauseLevel: number }[] = [];
 	if (scan) {
 		const byMedia = new Map<string, AudioScan | null>();
 		for (const line of plan.lines) {
@@ -270,6 +289,9 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 			if (measured.integrated !== null && gain !== null) line.loudness = { integrated: measured.integrated, truePeak: measured.truePeak, gain };
 		}
 		checked.push(...[...byMedia].filter(([, found]) => found).map(([id]) => audio.get(id)?.name ?? id));
+		for (const [id, found] of byMedia) {
+			if (found?.pauseLevel !== undefined && found.pauseLevel > PAUSE_LEVEL) noisy.push({ media: audio.get(id)?.name ?? id, pauseLevel: found.pauseLevel });
+		}
 		applyLineGains(plan.ops, plan.lines, options.track);
 	}
 
@@ -357,6 +379,7 @@ export async function readCleanTakesPlan(projectId: string, workspace: string, r
 		projectId, file: path.relative(workspace, file).split(path.sep).join("/"), ...summary, check,
 		...(withoutWords.length && { withoutWords }),
 		...(scan && { soundChecked: checked }),
+		...(noisy.length && { noisyTakes: noisy }),
 		...(scan && target !== null && { loudness: { target, maxPeak: CLEAN_TAKES_PEAK, lines: plan.lines.filter((line) => line.loudness).length } }),
 		...(verified && { verified }),
 		...(!request.noNotes && { notes }),
