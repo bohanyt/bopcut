@@ -38,6 +38,7 @@ See [AGENT.md](AGENT.md) for protocol details. Footage and assets live under `AG
 - Add user-visible UI text to both the English and Indonesian dictionaries in `apps/web/src/i18n/`. Use the [Indonesian UI glossary](docs/glossary-id.md) for consistent editing terms.
 - Keep the [Indonesian README](README.md) and [English README](README.en.md) in sync.
 - The agent workspace protocol (bundles, drafts, notes, frames, preferences) is in `AGENT.md`; update it when the format changes.
+- A fix for an editing mistake (an agent's, or one the tools let through) adds an entry to the [mistake ledger](docs/mistake-ledger.md) with the test that keeps it fixed.
 
 ## Repository layout
 
