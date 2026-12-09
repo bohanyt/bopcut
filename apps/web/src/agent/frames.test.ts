@@ -7,7 +7,7 @@ import { startBookmarkArea, useBookmarkArea } from "@/timeline/bookmarks/area-st
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { EditorCore } = await import("@/core");
-const { pollFrames } = await import("./frames");
+const { pollFrames, rootedAt } = await import("./frames");
 const { installAgentBridge, logEditsBeforeLeaving, pollExport } = await import("./bridge");
 const { snapshotHistory } = await import("./history");
 const graphics = await import("@/services/renderer/renderer-device");
@@ -164,6 +164,56 @@ test("an area note captures its own scene and uploads the annotated frame and cl
 	expect(uploads[0].get("crop")).toBeInstanceOf(Blob);
 	expect(drawImage.mock.calls[1].slice(1)).toEqual([480, 270, 960, 270, 0, 0, 768, 216]);
 	expect(results).toEqual([{ rev: "area-frame", projectId: "p", files: ["frame-1.jpg"], crop: "note-crop.jpg", box }]);
+});
+
+test("frames of another Mix render its timeline at its own frame, as does a note on it and a past state of it", async () => {
+	const { editor, scenes, results, render } = setup({ pauseAt: "" });
+	const vertical = { width: 1080, height: 1920 };
+	const short = { ...scenes[1], canvasSize: vertical, bookmarks: [{ id: "hook", note: "Bigger", time: T(1) }] };
+	editor.scenes.setScenes({ scenes: [scenes[0], short], activeSceneId: "a" });
+	editor.media.setAssets({ assets: [{ id: "image", type: "image", name: "Image", file: new File([], "image.png") }] });
+	const ready = () => ({ ready: true, missingMedia: [] });
+	// 2.5 s is past the open (main) timeline's end, within the Short's.
+	await pollFrames(ready, Response.json({ rev: "mix-frame", sceneId: "b", times: [2.5] }));
+	await pollFrames(ready, Response.json({ rev: "note-frame", noteId: "hook" }));
+	snapshotHistory.record("before-short", [scenes[0], { ...short, canvasSize: { width: 1080, height: 1350 } }], { projectId: "p", rootSceneId: "a", settings });
+	await pollFrames(ready, Response.json({ rev: "past-frame", sceneId: "b", times: [0], state: { syncedAt: "before-short" } }));
+	expect(render.mock.calls.map(([args]) => [args?.sceneId, args?.time, args?.settings?.canvasSize])).toEqual([
+		["b", T(2.5), vertical], ["b", T(1), vertical], ["b", T(0), { width: 1080, height: 1350 }],
+	]);
+	expect(results).toEqual([
+		{ rev: "mix-frame", projectId: "p", files: ["frame-1.jpg"] },
+		{ rev: "note-frame", projectId: "p", files: ["frame-2.jpg"] },
+		{ rev: "past-frame", projectId: "p", files: ["frame-3.jpg"] },
+	]);
+
+	await pollFrames(ready, Response.json({ rev: "no-mix", sceneId: "nope", times: [0] }));
+	snapshotHistory.record("before-mix", [scenes[0]], { projectId: "p", rootSceneId: "a", settings });
+	await pollFrames(ready, Response.json({ rev: "no-mix-then", sceneId: "b", times: [0], state: { syncedAt: "before-mix" } }));
+	expect(results.slice(3)).toEqual([
+		{ rev: "no-mix", projectId: "p", files: [], error: "no scene nope in this project (list_mixes lists them)" },
+		{ rev: "no-mix-then", projectId: "p", files: [], error: "no scene b in that state of the project" },
+	]);
+	expect(render).toHaveBeenCalledTimes(3);
+});
+
+test("a state rendered from another scene takes the frame of the Mix that scene is in", () => {
+	const project = { ...settings, canvasSize: { width: 1280, height: 720 } };
+	const main = scene("a", 2);
+	const short = { ...scene("b", 2), canvasSize: { width: 1080, height: 1920 } };
+	const plain = scene("c", 2);
+	const inner = { ...scene("inner", 1), kind: "compound" as const };
+	short.tracks.overlay = [{ id: "o", name: "O", type: "video", muted: false, hidden: false, elements: [{ id: "cc", name: "Compound", type: "compound", sceneId: "inner", params: {}, startTime: T(0), duration: T(1), trimStart: T(0), trimEnd: T(0) } as never] }];
+	const scenes = [main, short, plain, inner];
+	// Recorded with the main scene open: its settings hold the project's frame then.
+	const fromMain = { projectId: "p", scenes, rootSceneId: "a", settings };
+	expect(rootedAt(fromMain, "b", project).settings?.canvasSize).toEqual({ width: 1080, height: 1920 });
+	expect(rootedAt(fromMain, "c", project).settings?.canvasSize).toEqual(settings.canvasSize);
+	expect(rootedAt(fromMain, "inner", project).settings?.canvasSize).toEqual({ width: 1080, height: 1920 });
+	// Recorded with the Short open: its settings hold the Short's frame, so the project's is today's.
+	const fromShort = { ...fromMain, rootSceneId: "b", settings: { ...settings, canvasSize: { width: 1080, height: 1920 } } };
+	expect(rootedAt(fromShort, "a", project).settings?.canvasSize).toEqual(project.canvasSize);
+	expect(rootedAt(fromShort, "a", project)).toMatchObject({ rootSceneId: "a", settings: { fps: settings.fps, background: settings.background } });
 });
 
 test("creating an area note is one undoable edit and old bookmarks still load", async () => {

@@ -16,7 +16,9 @@ import { generateUUID } from "@/utils/id";
 import { waitAtMost, waitWithAbort } from "@/utils/abort";
 import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
 import { getElementFontFamilies } from "@/timeline/element-utils";
-import { mixCanvas } from "@/timeline/mixes";
+import { mixCanvas, sceneCanvas } from "@/timeline/mixes";
+import { getUserScenes } from "@/timeline/compound";
+import type { TProjectSettings } from "@/project/types";
 
 export { MAX_FRAMES } from "./render-input";
 
@@ -156,7 +158,10 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 		const scenes = editor.scenes.getScenes();
 		const activeSceneId = editor.scenes.getActiveSceneOrNull()?.id ?? null;
 		const assets = editor.media.getAssets();
-		const root = getRootScene(scenes, activeSceneId);
+		// Another Mix than the open one, when the request names it (a note's scene is found below).
+		const mixId = !requestedNote && typeof request.sceneId === "string" ? request.sceneId : undefined;
+		const root = mixId === undefined ? getRootScene(scenes, activeSceneId) : getUserScenes({ scenes }).find(({ id }) => id === mixId);
+		if (!root && mixId !== undefined) return await refuse(`no scene ${mixId} in this project (list_mixes lists them)`);
 		const { background, fps } = project.settings;
 		const settings = { canvasSize: mixCanvas(root, project.settings.canvasSize), background, fps };
 		const times = requestedNote ? [] : (request.times as number[] ?? []);
@@ -171,6 +176,15 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 		let live: TimelineState | null = root ? { projectId, scenes, rootSceneId: root.id, settings, media: new Map(assets.map((asset) => [asset.id, asset.name])) } : null;
 		let primary = states.state ?? live;
 		if (!primary) return await refuse("No scene");
+		let compare = states.compare;
+		if (mixId !== undefined) {
+			// A past state shows the same Mix, at the frame it had then (the live timeline is rooted there already).
+			for (const state of [primary, compare]) {
+				if (state && !getUserScenes({ scenes: state.scenes }).some(({ id }) => id === mixId)) return await refuse(`no scene ${mixId} in that state of the project`);
+			}
+			if (primary !== live) primary = rootedAt(primary, mixId, project.settings);
+			if (compare) compare = rootedAt(compare, mixId, project.settings);
+		}
 		let box: BookmarkBox | undefined;
 		if (requestedNote) {
 			if (request.times || elements || states.compare) return await refuse("Use noteId without times, elements or compare");
@@ -179,7 +193,8 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 			if (candidates.length !== 1) return await refuse("Expected one note matching noteId; use sceneId to disambiguate");
 			const [{ scene, bookmark }] = candidates;
 			if (scene.id !== primary.rootSceneId) {
-				const scoped = { ...primary, rootSceneId: scene.id };
+				// The note's scene, at the frame of the Mix it is in.
+				const scoped = rootedAt(primary, scene.id, project.settings);
 				if (primary === live) live = scoped;
 				primary = scoped;
 			}
@@ -187,7 +202,7 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 			box = bookmark.box;
 		}
 		const passes: [TimelineState, "compare"?][] = [[primary]];
-		if (states.compare) passes.push([states.compare, "compare"]);
+		if (compare) passes.push([compare, "compare"]);
 		if (times.length * passes.length > MAX_FRAMES) return await refuse(`at most ${MAX_FRAMES} frames per request (times x states)`);
 		const missing = (state: TimelineState) => {
 			if (state === live && editor.media.getAssets() === assets) return null;
@@ -233,9 +248,22 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 			}
 		}
 		if (signal.aborted) return await cancel();
-		await finish({ files, ...(crop && { crop, box }), ...(states.compare ? { compare: compared } : {}), ...(errors.length ? { errors } : {}) });
+		await finish({ files, ...(crop && { crop, box }), ...(compare ? { compare: compared } : {}), ...(errors.length ? { errors } : {}) });
 	} catch (error) { console.error("Agent frame failed:", error); }
 	finally { busy = false; }
+}
+
+/**
+ * `state` rendered from `sceneId` (another Mix, or the scene a note is on), at the frame that scene renders
+ * at: its Mix's own, else the project's. The project's frame is the one the state was recorded with,
+ * unless its root was a Mix with a frame of its own; then it is the project's now (`project`).
+ */
+export function rootedAt(state: TimelineState, sceneId: string, project: Pick<TProjectSettings, "canvasSize" | "background" | "fps">): TimelineState {
+	const root = state.scenes.find(({ id }) => id === state.rootSceneId);
+	const ownFrame = !!root && !root.isMain && !!root.canvasSize;
+	const projectCanvas = state.settings && !ownFrame ? state.settings.canvasSize : project.canvasSize;
+	const { background, fps } = state.settings ?? project;
+	return { ...state, rootSceneId: sceneId, settings: { canvasSize: sceneCanvas({ scenes: state.scenes, sceneId, projectCanvas }), background, fps } };
 }
 
 /**
