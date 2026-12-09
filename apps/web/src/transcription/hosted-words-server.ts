@@ -2,13 +2,13 @@
 // transcription endpoint (Groq's Whisper by default). Server only: the key never reaches the browser,
 // and the audio is sent to that service.
 //
-// GROQ_API_KEY, or BOPENCUT_GROQ_KEY_FILE (a file holding the key)   turns it on
+// A key saved in the Accounts tab, GROQ_API_KEY, or BOPENCUT_GROQ_KEY_FILE (a file holding the key)   turns it on
 // BOPENCUT_WORDS_MODEL      default whisper-large-v3
-// BOPENCUT_WORDS_LANGUAGE   e.g. `id`; unset lets the service detect the language
+// BOPENCUT_WORDS_LANGUAGE   e.g. `id`; unset lets the service detect the language (Accounts can choose it too)
 // BOPENCUT_WORDS_ENDPOINT   default https://api.groq.com/openai/v1/audio/transcriptions
 import { execFile } from "node:child_process";
 import { ffmpegAudioMap } from "@/media/audio-track";
-import { readFileSync, promises as fs } from "node:fs";
+import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -18,6 +18,7 @@ import { storedMediaFile } from "@/services/storage/server/files";
 import { readProjectScript } from "@/agent/script-server";
 import { parseHostedWords, parseSilences, refineWordEdges, takeScriptPrompt, type Silence } from "./hosted-words";
 import { withJobSlot } from "@/services/jobs/job-gate";
+import { speechSettings } from "@/accounts/store";
 
 export type HostedWordsConfig = { key: string; model: string; language?: string; endpoint: string };
 
@@ -34,18 +35,13 @@ export const PART_MARGIN = 5;
 const REQUEST_TIMEOUT_MS = 180_000;
 const MAX_ATTEMPTS = 3;
 
-/** The service's settings, or null when no key is set up. The key is read on each use, never logged. */
+/**
+ * The service's settings, or null when no key is set up: the key and language saved in Accounts, else
+ * the environment's. The key is read on each use, never logged.
+ */
 export function hostedWordsConfig(env: Record<string, string | undefined> = process.env): HostedWordsConfig | null {
-	let key = env.GROQ_API_KEY?.trim();
-	if (!key && env.BOPENCUT_GROQ_KEY_FILE?.trim()) {
-		try {
-			key = readFileSync(env.BOPENCUT_GROQ_KEY_FILE.trim(), "utf8").trim();
-		} catch {
-			key = undefined;
-		}
-	}
+	const { key, language } = speechSettings(env);
 	if (!key) return null;
-	const language = env.BOPENCUT_WORDS_LANGUAGE?.trim();
 	return {
 		key,
 		model: env.BOPENCUT_WORDS_MODEL?.trim() || "whisper-large-v3",
@@ -182,6 +178,23 @@ export async function transcribeInParts({ file, track, duration, encode, transcr
 	return { words, silences };
 }
 
+/**
+ * Whether the service takes the key: its model list (the OpenAI-style `/models` next to the transcription
+ * endpoint) is asked for, which sends no audio and costs nothing.
+ */
+export async function checkSpeechKey(config: HostedWordsConfig, { fetchImpl = fetch, signal }: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {}): Promise<{ ok: true } | { ok: false; error: string }> {
+	const models = config.endpoint.replace(/\/audio\/transcriptions\/?$/, "/models");
+	if (models === config.endpoint) return { ok: false, error: "This endpoint cannot be tested; get words for a file to try it." };
+	try {
+		const response = await fetchImpl(models, { headers: { Authorization: `Bearer ${config.key}` }, signal: AbortSignal.any([AbortSignal.timeout(15_000), ...(signal ? [signal] : [])]) });
+		await response.body?.cancel();
+		if (response.ok) return { ok: true };
+		return { ok: false, error: response.status === 401 || response.status === 403 ? "The service refused the key." : `The service answered ${response.status}.` };
+	} catch (error) {
+		return { ok: false, error: `Could not reach the service: ${error instanceof Error ? error.message : String(error)}` };
+	}
+}
+
 const ID = /^[\w-]{1,128}$/;
 /** One transcription at a time: takes come one after another, and the service limits bursts. */
 let running: Promise<unknown> = Promise.resolve();
@@ -199,7 +212,7 @@ export async function handleWords(req: Request, { workspace, env = process.env, 
 }): Promise<Response> {
 	const config = hostedWordsConfig(env);
 	if (req.method === "GET") return Response.json({ available: config !== null }, { headers: { "Cache-Control": "no-store" } });
-	if (!config) return Response.json({ error: "Speech-to-text is not set up: set GROQ_API_KEY or BOPENCUT_GROQ_KEY_FILE." }, { status: 409 });
+	if (!config) return Response.json({ error: "Speech-to-text is not set up: paste a key in the Accounts tab of the home page, or set GROQ_API_KEY." }, { status: 409 });
 	const body = await req.json().catch(() => null) as { projectId?: unknown; mediaId?: unknown; name?: unknown } | null;
 	const projectId = typeof body?.projectId === "string" && ID.test(body.projectId) ? body.projectId : null;
 	const mediaId = typeof body?.mediaId === "string" && ID.test(body.mediaId) ? body.mediaId : null;
