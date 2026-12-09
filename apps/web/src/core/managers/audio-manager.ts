@@ -1,5 +1,6 @@
 import { getBrowserTranslator } from "@/i18n/browser";
 import { toast } from "sonner";
+import { chosenAudioTrack } from "@/media/audio-track";
 import type { EditorCore } from "@/core";
 import { clampRetimeRate, shouldMaintainPitch } from "@/retime/rate";
 import type { AudioClipSource, LibraryAudioRequest } from "@/media/audio";
@@ -415,7 +416,7 @@ export class AudioManager {
 		const input = openAudioInput(clip.file);
 		try {
 			const read = createPitchReader({
-				readWindow: (start, end) => decodeAudioWindow({ input, start, end, signal }),
+				readWindow: (start, end) => decodeAudioWindow({ input, start, end, signal, track: clip.audioTrack }),
 				sourceStart: clip.trimStart,
 				...resolvePitchSourceEnd(clip.timelineElement, rate),
 				readStart: clip.trimStart + firstFrame / sampleRate * rate,
@@ -543,7 +544,7 @@ export class AudioManager {
 			formats: ALL_FORMATS,
 		});
 		this.inputs.set(clip.sourceKey, input);
-		const pending = this.openAudioSink({ input, sourceKey: clip.sourceKey });
+		const pending = this.openAudioSink({ input, sourceKey: clip.sourceKey, track: clip.audioTrack ?? 0 });
 		this.sinks.set(clip.sourceKey, pending);
 		return pending;
 	}
@@ -551,12 +552,14 @@ export class AudioManager {
 	private async openAudioSink({
 		input,
 		sourceKey,
+		track: index,
 	}: {
 		input: Input;
 		sourceKey: string;
+		track: number;
 	}): Promise<AudioBufferSink | null> {
 		try {
-			const track = await input.getPrimaryAudioTrack();
+			const track = await chosenAudioTrack(input, index);
 			if (this.inputs.get(sourceKey) !== input) return null;
 			if (track) return new AudioBufferSink(track);
 		} catch (error) {

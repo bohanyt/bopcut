@@ -918,6 +918,17 @@ export class MediaManager {
 		this.notify();
 	}
 
+	/** The audio track a media file is heard on, as stored by storageService.setMediaAudioTrack (its words go). */
+	setMediaAudioTrack({ id, track, tracks }: { id: string; track: number; tracks: number }): void {
+		if (!this.assets.some((asset) => asset.id === id)) return;
+		this.assets = this.assets.map((asset) => {
+			if (asset.id !== id) return asset;
+			const { words: _words, audioTrack: _track, audioTracks: _tracks, ...rest } = asset;
+			return { ...rest, ...(track > 0 && { audioTrack: track }), ...(tracks > 1 && { audioTracks: tracks }) };
+		});
+		this.notify();
+	}
+
 	getAssets(): MediaAsset[] {
 		return this.assets;
 	}

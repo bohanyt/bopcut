@@ -193,6 +193,7 @@ export async function processMediaFile({
 	let height: number | undefined;
 	let fps: number | undefined;
 	let hasAudio: boolean | undefined;
+	let audioTracks: number | undefined;
 
 	try {
 		if (isModelFile(file)) {
@@ -229,6 +230,7 @@ export async function processMediaFile({
 				const sourceFps = gifSourceFps ?? videoData.fps;
 				fps = Number.isFinite(sourceFps) && sourceFps > 0 ? sourceFps : undefined;
 				hasAudio = videoData.hasAudio;
+				if (videoData.audioTracks > 1) audioTracks = videoData.audioTracks;
 				thumbnailUrl = videoData.thumbnailUrl ?? undefined;
 
 				if (videoData.hdr) {
@@ -295,6 +297,7 @@ export async function processMediaFile({
 			name: file.name, type: fileType, file, url, thumbnailUrl, duration, width, height, fps, hasAudio,
 			...(hasVariableGifDelay && { hasVariableGifDelay }),
 			...(importedFrom && { importedFrom }),
+			...(audioTracks && { audioTracks }),
 		};
 	} catch (error) {
 		releaseMediaAssetUrls({ url, thumbnailUrl });

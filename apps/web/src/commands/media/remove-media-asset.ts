@@ -55,12 +55,12 @@ export class RemoveMediaAssetCommand extends Command {
 
 		releaseMediaAssetUrls(this.removedAsset);
 
-		waveformCache.clearSource({
-			sourceKey: buildWaveformSourceKey({
-				kind: "media",
-				id: this.assetId,
-			}),
-		});
+		// Each audio track has its own waveform.
+		for (let track = 0; track < Math.max(1, this.removedAsset.audioTracks ?? 1); track++) {
+			waveformCache.clearSource({
+				sourceKey: buildWaveformSourceKey({ kind: "media", id: this.assetId, track }),
+			});
+		}
 
 		editor.media.setAssets({
 			assets: assets.filter((media) => media.id !== this.assetId),

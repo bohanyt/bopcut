@@ -1,5 +1,6 @@
 import { ALL_FORMATS, AudioBufferSink, BlobSource, Input, type WrappedAudioBuffer } from "mediabunny";
 import { waitWithAbort } from "@/utils/abort";
+import { chosenAudioTrack } from "@/media/audio-track";
 
 export const STEREO_CHANNELS = 2;
 
@@ -118,29 +119,31 @@ export function sliceAudioWindow(source: AudioBuffer, start: number, end: number
 
 /** Assemble only the requested window. The buffer origin stays on the native sample grid. */
 export async function decodeAudioWindow({
-	input, start, end, signal, requiresAudio = true,
+	input, start, end, signal, requiresAudio = true, track = 0,
 }: {
 	input: Input;
 	start: number;
 	end: number;
 	signal?: AbortSignal;
 	requiresAudio?: boolean;
+	/** The audio track to read (see audioTrackOf): the first by default. */
+	track?: number;
 }): Promise<DecodedAudioWindow | null> {
 	signal?.throwIfAborted();
 	const dispose = () => input.dispose();
 	signal?.addEventListener("abort", dispose, { once: true });
 	let packets: AsyncGenerator<WrappedAudioBuffer, void, unknown> | undefined;
 	try {
-		const track = await waitWithAbort(input.getPrimaryAudioTrack(), signal);
-		if (!track) {
+		const audio = await waitWithAbort(chosenAudioTrack(input, track), signal);
+		if (!audio) {
 			if (requiresAudio) throw new Error("No audio track found");
 			return null;
 		}
 
 		// Keep the pre-roll needed by a packet that straddles the first sample.
 		const seek = Math.max(0, start - 1 / 8000);
-		if (end <= 0) return createWindow(start, end, track.sampleRate);
-		packets = new AudioBufferSink(track).buffers(seek, end);
+		if (end <= 0) return createWindow(start, end, audio.sampleRate);
+		packets = new AudioBufferSink(audio).buffers(seek, end);
 		let window: DecodedAudioWindow | undefined;
 		let deadline = performance.now() + 8;
 		while (true) {
@@ -155,7 +158,7 @@ export async function decodeAudioWindow({
 				deadline = performance.now() + 8;
 			}
 		}
-		return window ?? createWindow(start, end, track.sampleRate);
+		return window ?? createWindow(start, end, audio.sampleRate);
 	} finally {
 		signal?.removeEventListener("abort", dispose);
 		// An aborted iterator can still be unwinding its pending next(). The

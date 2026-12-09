@@ -389,6 +389,18 @@ class StorageService {
 		});
 	}
 
+	/**
+	 * Sets the audio track a media file is heard on (`track` 0 is the first) and how many it has. Its stored
+	 * words go: they were heard on the track before.
+	 */
+	async setMediaAudioTrack({ projectId, id, track, tracks }: { projectId: string; id: string; track: number; tracks: number }): Promise<void> {
+		await this.updateMetadata(projectId, id, (metadata) => {
+			if (!metadata) throw new Error(`Media ${id} is not stored`);
+			const { words: _words, audioTrack: _track, audioTracks: _tracks, ...rest } = metadata;
+			return { ...rest, ...(track > 0 && { audioTrack: track }), ...(trackCount(tracks) && { audioTracks: tracks }) };
+		});
+	}
+
 	/** Records the file a stored asset was converted from (a GIF stored as video), so choosing that file again reuses the asset. */
 	async setMediaImportedFrom({ projectId, id, importedFrom }: { projectId: string; id: string; importedFrom: ImportedFile }): Promise<void> {
 		await this.updateMetadata(projectId, id, (metadata) => metadata ? { ...metadata, importedFrom } : null);

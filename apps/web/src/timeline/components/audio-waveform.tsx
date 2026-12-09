@@ -107,6 +107,8 @@ export const WAVEFORM_NEAR_MARGIN = "50% 100%";
 interface AudioWaveformProps {
 	sourceKey: string;
 	sourceFile?: File;
+	/** The audio track of `sourceFile` to draw (see audioTrackOf). */
+	audioTrack?: number;
 	audioUrl?: string;
 	audioBuffer?: AudioBuffer;
 	gainSamples?: number[];
@@ -125,6 +127,7 @@ interface AudioWaveformProps {
 export function AudioWaveform({
 	sourceKey,
 	sourceFile,
+	audioTrack,
 	audioUrl,
 	audioBuffer,
 	gainSamples,
@@ -405,6 +408,7 @@ export function AudioWaveform({
 				audioBuffer,
 				sourceFile,
 				audioUrl,
+				audioTrack,
 			})
 			.then((summary) => {
 				if (isCancelled) {
@@ -424,7 +428,7 @@ export function AudioWaveform({
 		return () => {
 			isCancelled = true;
 		};
-	}, [audioBuffer, audioUrl, clearCanvas, drawVisible, near, sourceFile, sourceKey]);
+	}, [audioBuffer, audioTrack, audioUrl, clearCanvas, drawVisible, near, sourceFile, sourceKey]);
 
 	useLayoutEffect(() => {
 		drawVisible();

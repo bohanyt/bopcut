@@ -7,6 +7,7 @@ import type {
 	TScene,
 } from "@/timeline";
 import { expandCompoundAudioTracks } from "@/timeline/compound";
+import { audioTrackKey, audioTrackOf } from "@/media/audio-track";
 import type { MediaAsset } from "@/media/types";
 import type { AudioCapableElement } from "@/timeline/audio-state";
 import {
@@ -189,11 +190,14 @@ interface AudioMixSource {
 	trimEnd: number;
 	volume: number;
 	retime?: RetimeConfig;
+	/** The file's audio track that is heard, when it is not the first (see audioTrackOf). */
+	audioTrack?: number;
 }
 
 export interface AudioClipSource {
 	timelineElement: AudioCapableElement;
 	id: string;
+	/** One per file and audio track: clips of the same track share a decoder. */
 	sourceKey: string;
 	file: File;
 	startTime: number;
@@ -203,6 +207,7 @@ export interface AudioClipSource {
 	volume: number;
 	muted: boolean;
 	retime?: RetimeConfig;
+	audioTrack?: number;
 }
 
 async function fetchLibraryAudioSource({
@@ -276,6 +281,7 @@ function collectMediaAudioSource({
 		trimEnd: element.trimEnd / TICKS_PER_SECOND,
 		volume,
 		retime: element.retime,
+		...(audioTrackOf(mediaAsset) > 0 && { audioTrack: audioTrackOf(mediaAsset) }),
 	};
 }
 
@@ -293,7 +299,7 @@ function collectMediaAudioClip({
 	return {
 		...collectMediaAudioSource({ element, mediaAsset, volume }),
 		id: element.id,
-		sourceKey: mediaAsset.id,
+		sourceKey: audioTrackKey(mediaAsset.id, audioTrackOf(mediaAsset)),
 		muted,
 	};
 }

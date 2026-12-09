@@ -1,6 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
+import { audioTrackOf } from "@/media/audio-track";
 import {
 	createContext,
 	memo,
@@ -1478,9 +1479,10 @@ function AudioElementContent({
 		element.sourceType === "library" ? element.sourceUrl : mediaAsset?.url;
 	const sourceFile =
 		element.sourceType === "upload" ? mediaAsset?.file : undefined;
+	const audioTrack = element.sourceType === "upload" ? audioTrackOf(mediaAsset) : 0;
 	const sourceKey =
 		element.sourceType === "upload"
-			? buildWaveformSourceKey({ kind: "media", id: element.mediaId })
+			? buildWaveformSourceKey({ kind: "media", id: element.mediaId, track: audioTrack })
 			: buildWaveformSourceKey({ kind: "library", id: element.sourceUrl });
 	const mediaLabel = mediaAsset?.name ?? element.name;
 	const gainSamples = useMemo(
@@ -1514,6 +1516,7 @@ function AudioElementContent({
 					<AudioWaveform
 						sourceKey={sourceKey}
 						sourceFile={sourceFile}
+						audioTrack={audioTrack}
 						audioBuffer={audioBuffer}
 						audioUrl={audioUrl}
 						gainSamples={gainSamples}
