@@ -12,6 +12,7 @@ import { readMusicBeats } from "./music-beats-server";
 import { applyTimelineOps, readChanges, readTimeline } from "./mcp-ops";
 import { importRequestResponse } from "./bundle-import-server";
 import { listMixes } from "./mixes-server";
+import { listPacks } from "@/packs/packs";
 
 type Snapshot = { projectId?: string; notes?: unknown; syncedAt?: string };
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
@@ -52,6 +53,8 @@ export async function handleCli(req: Request, action: string, workspace: string)
 		// settled: false just after the server started, while open tabs may still be connecting again.
 		return json({ projectId: requested, open, settled: open || isPresenceSettled() });
 	}
+	// The workspace's packs (#429): read fresh, so a pack dropped in counts at once.
+	if (action === "packs" && req.method === "GET") return json(await listPacks({ ...process.env, AGENT_WORKSPACE: workspace }));
 	try {
 		if (action === "review" && req.method === "POST") {
 			const options = await req.json();

@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { readPackPresets } from "@/packs/packs";
 import { type TextStylePreset, validateTextPreset } from "./presets";
 
 /** The preset that new text and subtitles take, by name (#6). Not a `.json` file: it is not a preset. */
@@ -31,8 +32,11 @@ export function presetFileName(name: string): string {
 	return `${stem}-${digest}.json`;
 }
 
-/** Every readable preset file with its declared preset; unreadable or invalid files are skipped. */
-export async function readPresets(): Promise<{ file: string; preset: TextStylePreset }[]> {
+/**
+ * Every readable preset file with its declared preset; unreadable or invalid files are skipped. The workspace's own
+ * presets come first, then the packs' presets (`pack` set, named `<pack id>: <name>`), which are never written.
+ */
+export async function readPresets(): Promise<{ file: string; preset: TextStylePreset; pack?: string }[]> {
 	await fs.mkdir(presetsDirectory(), { recursive: true });
 	const files = (await fs.readdir(presetsDirectory()))
 		.filter((file) => file.endsWith(".json"))
@@ -49,7 +53,7 @@ export async function readPresets(): Promise<{ file: string; preset: TextStylePr
 			}
 		}),
 	);
-	return entries.flat();
+	return [...entries.flat(), ...(await readPackPresets())];
 }
 
 /** The preset listed under `name`: the first file that declares it, as the list shows it. */

@@ -47,6 +47,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 - The agent can look at frames of the video, so it checks its own work before reporting.
 - The agent can also cut dead air, find moments in long footage, and check the exported file.
 - Your edits to the agent's work are logged, then summarized into suggested preferences for the next video.
+- **Packs** can be shared with other creators: one folder of agent skills, text presets and sounds. Put it in `workspace/packs/` and it is ready to use. Nothing in a pack runs as code. The [format](AGENT.md#packs-shared-skills-presets-and-sounds) is in AGENT.md.
 - A project says what it is for, so the agent knows what comes first. **Editing**: footage you already have, cut into finished videos fast. **Creating**: a video that starts from a script, with visuals the agent builds and you then edit. **Generating**: video made by generation models from a script. You can already see it in the list, marked coming soon, because its tools are not built yet.
 
 **Material by name**
