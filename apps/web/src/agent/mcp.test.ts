@@ -370,6 +370,21 @@ test("an AI proposes footage candidates for a moment and reads back what the per
 	await fs.rm(path.join(workspace, "found"), { recursive: true, force: true });
 });
 
+test("find_media finds files under AGENT_FILES_ROOT by the words of their name and folders (#13)", async () => {
+	await fs.mkdir(path.join(workspace, "footage", "crowd"), { recursive: true });
+	await fs.writeFile(path.join(workspace, "footage", "crowd", "night.mp4"), "x");
+	await fs.writeFile(path.join(workspace, "footage", "beach.png"), "x");
+	options = { ...closedEditor, filesRoot: workspace };
+	const found = await call("find_media", { query: "crowd" });
+	expect(found.isError).toBeFalsy();
+	expect(found.structuredContent).toMatchObject({ found: 1, truncated: false, results: [{ path: "footage/crowd/night.mp4", type: "video", matched: 1 }] });
+	expect((await call("find_media", { type: "image" })).structuredContent.results).toMatchObject([{ path: "footage/beach.png" }]);
+	expect(await call("find_media", { folder: "../up" })).toMatchObject({ isError: true, content: [{ text: "The folder ../up is not under AGENT_FILES_ROOT." }] });
+	expect(await call("find_media", { type: "gif" })).toMatchObject({ isError: true, content: [{ text: "type must be video, image or audio." }] });
+	expect(await call("find_media", { limit: 0 })).toMatchObject({ isError: true });
+	await fs.rm(path.join(workspace, "footage"), { recursive: true, force: true });
+});
+
 test("import_bundle makes a bundle a project in a hidden browser and answers with its ID (#1158)", async () => {
 	const pages: string[] = [];
 	let stopped = () => {};

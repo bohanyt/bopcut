@@ -79,6 +79,14 @@ test("the read-only commands share project and timeout options", () => {
 	}
 });
 
+test("find-media takes words, a type, a folder and a limit, and needs no project", () => {
+	expect(parseArgs(["find-media", "--query", "crowd night", "--type", "video", "--folder", "footage", "--limit", "5"]))
+		.toEqual({ command: "find-media", search: { query: "crowd night", type: "video", folder: "footage", limit: 5 }, timeoutMs: 30_000 });
+	expect(parseArgs(["find-media"])).toMatchObject({ command: "find-media", search: {} });
+	expect(() => parseArgs(["find-media", "--type", "gif"])).toThrow("Use find-media");
+	expect(() => parseArgs(["find-media", "--limit", "0"])).toThrow("Use find-media");
+});
+
 test("candidates needs a project, and --propose names a file or - for stdin", () => {
 	expect(parseArgs(["candidates", "--project-id", "p"])).toEqual({ command: "candidates", projectId: "p", timeoutMs: 30_000 });
 	expect(parseArgs(["candidates", "--project-id", "p", "--propose", "-"])).toMatchObject({ propose: "-" });
