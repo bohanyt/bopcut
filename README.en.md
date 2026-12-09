@@ -53,7 +53,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 - **A video segment from a link.** Give a link and start and end times, such as 20 seconds from a three-hour stream. Only that segment is downloaded. Use the link button in the Assets panel, or ask the agent.
 - **Sound effects.** Name one. It is searched in your own sound folders and on Myinstants, without an account. Use the Library tab in the Sounds panel, or ask the agent.
 - **Music.** Name the title. It comes from your music folders or an online search, with loudness evened out. Music can duck under speech automatically.
-- **Images.** Drag them straight from Google Images or any web page onto the timeline, or paste a link.
+- **Images.** Drag them straight from Google Images or any web page onto the timeline, or paste a link. The agent can also search freely licensed images on Wikimedia Commons, without an account, with each one's license and author for the credit.
 - **Voice.** Record on the timeline (Shift+R) and choose the best take.
 
 **Look and motion**

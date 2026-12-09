@@ -297,6 +297,14 @@ Links must point at public addresses. Links to this machine or the local network
 
 Users are responsible for having the rights to the media they fetch.
 
+## Images from Wikimedia Commons
+
+Freely licensed pictures (photos, scans, paintings, maps; no SVG) come from Wikimedia Commons, with no account or key.
+
+- **Search:** `bun apps/web/scripts/images.ts search <query> [--limit N]` (at most 50, default 12), or `POST /api/agent/images` `{kind:"search", query, limit?}`. It answers `{results:[{ref, title, width, height, mime, previewUrl, pageUrl, license, licenseUrl?, author?, description?, attributionRequired, credit}]}`, the most relevant first. `previewUrl` is a small rendering to look at; `credit` is a ready line such as `Ann Example, CC BY-SA 4.0, via Wikimedia Commons`.
+- **Get one:** `images.ts get <ref> [--width PIXELS]` or `{kind:"get", ref, width?}`, with `ref` the file title from the search (`File:Red Panda.JPG`). It saves the picture under `retrieved/web/`, as a dropped web image is saved (the same checks and cache), at most `width` pixels wide (default 2560, at most 4096): the original when it is that small and a PNG, JPEG, WebP or GIF, otherwise Commons' rendering at that width (a JPEG). The answer has the asset `path` for drafts and bundles, `credit`, `source.pageUrl` (the file page) and `image` (the search fields).
+- **Credit what you use.** Most licenses (CC BY, CC BY-SA) require the author's name and the license wherever the video is published: put each `credit` line in the description or the end credits, and tell the person which images need it (`attributionRequired`). Public-domain and CC0 images need none, though a credit is still courteous. Wikimedia's search sometimes sheds load; a busy answer is asked again once, then reported.
+
 ## Sound effects
 
 Sounds come from two sources:
