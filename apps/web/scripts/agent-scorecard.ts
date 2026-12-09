@@ -24,6 +24,7 @@ export async function scorecardCommand(options: {
 		const signal = AbortSignal.any([AbortSignal.timeout(options.timeoutMs), interrupt.signal]);
 		const [, { readReviewableProject }, { calculateTotalDuration }, { TICKS_PER_SECOND }] = await loadAgentTimeline();
 		const { formatScoreTable, parseUsage, scoreTimeline, totalScore } = await import("../src/agent/scorecard");
+		const { mixCanvas } = await import("../src/timeline/mixes");
 		const usage = options.usage ? parseUsage(await readFile(options.usage, "utf8"), options.usage) : undefined;
 		const ids = [...new Set([...options.projects, ...options.against ?? []])];
 		const scored = new Map<string, Scored>();
@@ -31,7 +32,8 @@ export async function scorecardCommand(options: {
 			const directory = path.resolve(webDir, process.env.BOPENCUT_DATA ?? "../../workspace", "projects", projectId);
 			const { project, root, scenes, media } = await readReviewableProject(projectId, signal, { includeStaged: false, directory });
 			if (!root) throw new Error(`No timeline was saved for project ${projectId}.`);
-			const { canvasSize, fps = { numerator: 30, denominator: 1 } } = project.settings;
+			const { fps = { numerator: 30, denominator: 1 } } = project.settings;
+			const canvasSize = mixCanvas(root, project.settings.canvasSize);
 			if (!canvasSize || ![canvasSize.width, canvasSize.height, fps.numerator, fps.denominator].every(value => Number.isFinite(value) && value > 0)) {
 				throw new Error(`The saved canvas size or frame rate of project ${projectId} is invalid.`);
 			}

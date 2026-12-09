@@ -38,7 +38,7 @@ export function TransformHandles({
 }) {
 	const viewport = usePreviewViewport();
 	const { t } = useI18n();
-	const canvasSize = useEditor((editor) => editor.project.getActiveOrNull()?.settings.canvasSize ?? null);
+	const canvasSize = useEditor((editor) => editor.project.getCanvasSizeOrNull() ?? null);
 	const {
 		selectedWithBounds,
 		hasVisualSelection,

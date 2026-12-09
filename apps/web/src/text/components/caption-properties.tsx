@@ -258,7 +258,7 @@ export function CaptionProperties({
 									params: {
 										...element.params,
 										"caption.maxWidth":
-											editor.project.getActive().settings.canvasSize.width *
+											editor.project.getCanvasSize().width *
 											0.8,
 									},
 								})

@@ -28,7 +28,7 @@ export function applySplitLayout(editor: EditorCore, { clip, facecam, split, gam
 	const asset = editor.media.getAssets().find(({ id }) => id === element.mediaId);
 	if (!asset?.width || !asset.height) return null;
 
-	const current = project.settings.canvasSize;
+	const current = editor.project.getCanvasSize();
 	const canvas = layoutCanvas(current);
 	const t = getBrowserTranslator();
 	const media = { width: asset.width, height: asset.height };

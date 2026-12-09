@@ -44,7 +44,9 @@ export async function draftCheckCommand(options: {
 		(rangeStart === rangeEnd && (duration > 0 || options.from !== 0 || options.to !== undefined))) {
 		throw new Error(`Choose a nonempty range within the saved timeline (0 to ${duration.toFixed(6)} seconds).`);
 	}
-	const { canvasSize, fps = { numerator: 30, denominator: 1 } } = project.settings;
+	const { mixCanvas } = await import("../src/timeline/mixes");
+	const { fps = { numerator: 30, denominator: 1 } } = project.settings;
+	const canvasSize = mixCanvas(root, project.settings.canvasSize);
 	if (!canvasSize || ![canvasSize.width, canvasSize.height, fps.numerator, fps.denominator].every(value => Number.isFinite(value) && value > 0)) {
 		throw new Error("The saved canvas size or frame rate is invalid.");
 	}

@@ -277,6 +277,7 @@ export const en = {
 	"script.smaller": "Smaller text",
 	"script.title": "Script",
 	"settings.aspectRatio": "Aspect ratio",
+	"settings.sceneFrame": "Only for the scene “{name}”. The main scene keeps its own size.",
 	"settings.background": "Background",
 	"settings.blur": "Blur",
 	"settings.blurHeavy": "Heavy",

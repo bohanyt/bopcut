@@ -29,6 +29,7 @@ import type { SaveSession } from "@/core/managers/save-manager";
 import type { TProject } from "@/project/types";
 import { loadTextPresets } from "@/text/presets";
 import { resolveCaptionPreset } from "./captions";
+import { mixCanvas } from "@/timeline/mixes";
 import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, mediaWords, stateMeta, timelineBusy, whenPreviewEnds, withoutEditLog } from "./bridge-core";
 
 // An agent draft is a list of per-item operations, protecting human edits (see AGENT.md and draft.ts).
@@ -552,7 +553,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			const asset = editor.media.getAssets().find(({ id }) => id === mediaId);
 			return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
 		},
-		canvas: project.settings.canvasSize, fps: project.settings.fps, ripple: editor.command.isRippleEnabled, base,
+		canvas: mixCanvas(root, project.settings.canvasSize), fps: project.settings.fps, ripple: editor.command.isRippleEnabled, base,
 		// Also the words of media this draft imports (a later set can cut by them).
 		wordsOf: ((project) => (id: string) => loadedWords.get(id) ?? project(id))(mediaWords()),
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,

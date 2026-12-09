@@ -15,6 +15,7 @@ import { floatToFrameRate } from "@/fps/utils";
 import { type RenderFetch, type RenderTransport, readRenderRequest, renderTransport } from "./render-transport";
 import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, timelineBusy } from "./bridge-core";
 import { readWhenEditEnds } from "./edit-wait";
+import { mixCanvas } from "@/timeline/mixes";
 
 /** Looks at the project folder first (a file gone since it was read is missing then), then reads the missing media again. */
 export async function retryMissingMedia(failures?: MediaLoadFailure[]): Promise<MediaLoadFailure[]> {
@@ -180,7 +181,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	if (typeof request === "string") return await answer({ status: "error", ...(!jobSignal && { preflight: true }), error: request });
 	if (!request) return;
 	// The size the export writes, also in an error: what was asked for, resolved against the canvas.
-	const requested = exportOutputSize({ canvas: before.project.settings.canvasSize, size: request.size });
+	const requested = exportOutputSize({ canvas: mixCanvas(before.root, before.project.settings.canvasSize), size: request.size });
 	const answerSize = { width: requested.width, height: requested.height };
 	const reportFailure = ({ cancelled, error, missingMedia, issue }: ExportResult, preflight = false) => {
 		if (missingMedia?.length) {
@@ -201,7 +202,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	// the canvas must fit the device before the export is claimed.
 	const preflight = editor.renderer.checkExport({
 		format: request.format, allowMissing: request.allowMissing, includeAudio: request.includeAudio, scene: before.root,
-		scenes: editor.scenes.getScenes(), canvasSize: before.project.settings.canvasSize, size: request.size,
+		scenes: editor.scenes.getScenes(), canvasSize: mixCanvas(before.root, before.project.settings.canvasSize), size: request.size,
 	});
 	if (preflight) return await reportFailure(preflight, true);
 	// The request is taken first (another tab may be exporting it, or it may be answered already, for example
@@ -272,7 +273,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		}
 		if (!result.success || !exported) return await reportFailure(result);
 		// The server writes the final answer together with the file.
-		const output = exportOutputSize({ canvas: settings.canvasSize, size: request.size });
+		const output = exportOutputSize({ canvas: mixCanvas(root, settings.canvasSize), size: request.size });
 		const done = {
 			format: request.format, quality: request.quality, width: output.width, height: output.height,
 			sceneId: root.id, includeAudio: request.includeAudio,

@@ -111,7 +111,12 @@ export function SettingsView() {
 		? FPS_PRESETS
 		: [...FPS_PRESETS, fpsOption];
 	const { canvasPresets } = useEditorStore();
-	const currentCanvasSize = activeProject.settings.canvasSize;
+	const currentCanvasSize = useEditor((e) => e.project.getCanvasSize());
+	// Another scene than the main one has its own frame: the size set here is that scene's.
+	const sceneName = useEditor((e) => {
+		const mix = e.project.getActiveMix();
+		return mix && !mix.isMain ? mix.name : null;
+	});
 	const canvasSizeMode = activeProject.settings.canvasSizeMode ?? "preset";
 	const lastCustomCanvasSize =
 		activeProject.settings.lastCustomCanvasSize ?? null;
@@ -305,6 +310,11 @@ export function SettingsView() {
 							<SectionTitle className="flex-1">{t("settings.aspectRatio")}</SectionTitle>
 						</SectionHeader>
 						<SectionContent className="px-2 flex flex-col gap-1 pb-2">
+							{sceneName && (
+								<p className="px-1 pb-1 text-xs text-muted-foreground" data-scene-frame>
+									{t("settings.sceneFrame", { name: sceneName })}
+								</p>
+							)}
 							{presetItems.map((preset) => (
 								<AspectRatioItem
 									key={preset.id}

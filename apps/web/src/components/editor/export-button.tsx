@@ -200,7 +200,8 @@ function ExportPopover({
 	const [chosenSize, setSize] = useState<number | undefined>(undefined);
 	// Integrated loudness (LUFS) to bring the audio to; unset keeps the mix as it is.
 	const [loudness, setLoudness] = useState<number | undefined>(undefined);
-	const canvas = activeProject?.settings.canvasSize;
+	// The frame of the Mix being exported (the open one).
+	const canvas = useEditor((e) => e.project.getCanvasSizeOrNull()) ?? undefined;
 	const resolutions = canvas ? exportResolutionChoices(canvas) : [];
 	// A size chosen before the canvas grew past it no longer applies (the popover stays mounted).
 	const size = offeredExportSize(canvas, chosenSize);

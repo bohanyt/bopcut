@@ -10,6 +10,7 @@ import { accumulatePeaks, drawRangeView, rangeRows, RANGE_BUCKETS, RANGE_FRAME_W
 import { rangeFontFamilies, visibleRangeElements } from "./range-view-project";
 import type { RenderTransport } from "./render-transport";
 import { getRootScene } from "./scene-graph";
+import { mixCanvas } from "@/timeline/mixes";
 
 export async function renderRangeView(input: RangeInput, job: RenderTransport) {
 	const editor = EditorCore.getInstance();
@@ -28,7 +29,7 @@ export async function renderRangeView(input: RangeInput, job: RenderTransport) {
 	for (const [index, row] of rangeRows(input).entries()) {
 		job.reportStage?.(`rendering frame ${index + 1}/${input.rows}`);
 		const time = mediaTimeFromSeconds({ seconds: row.time });
-		const image = await captureFrame({ ticks: time > last ? last : time, scenes, sceneId: root.id, settings: project.settings, signal });
+		const image = await captureFrame({ ticks: time > last ? last : time, scenes, sceneId: root.id, settings: { ...project.settings, canvasSize: mixCanvas(root, project.settings.canvasSize) }, signal });
 		try {
 			const tile = document.createElement("canvas");
 			tile.width = RANGE_FRAME_WIDTH;

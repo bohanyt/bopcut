@@ -24,6 +24,7 @@ import { applyDraft, isDraftWorkPending, pollDraft } from "./bridge-drafts";
 
 import type { TScene } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
+import { mixCanvas } from "@/timeline/mixes";
 
 export type { Draft, DraftOp } from "./draft";
 export { agentReadiness, agentRootScene, whenAgentReady, withoutEditLog } from "./bridge-core";
@@ -39,6 +40,8 @@ export function agentSnapshot() {
 	if (!project || !active || !scene) return null;
 	const view = buildSceneSnapshot({ scenes: editor.scenes.getScenes(), rootSceneId: scene.id, mediaName: mediaNames(), wordsOf: mediaWords() });
 	const { ready, mediaLoaded, missingMedia, pendingSave, saveError, savedAt } = agentReadiness();
+	// The frame of the Mix being edited.
+	const canvas = mixCanvas(scene, project.settings.canvasSize);
 	return {
 		schema: "opencut-agent-sync-1", projectId: project.metadata.id, projectName: project.metadata.name,
 		// What the project is for (AGENT.md, *Work modes*); null when the person has not said.
@@ -48,10 +51,10 @@ export function agentSnapshot() {
 		// The live-sync event this timeline is (null without live sync): with nothing left to save, the server
 		// can apply a draft based on this snapshot once no tab has the project open.
 		seq: syncSeqOf(project.metadata.id),
-		canvas: project.settings.canvasSize, fps: project.settings.fps,
+		canvas, fps: project.settings.fps,
 		note: "Times are in seconds. transform.positionX/Y = pixels from the canvas center. Overlay index 0 = topmost. Inside compounds, start/end are relative to the compound's content; visible = intervals in the root timeline.",
 		sceneId: scene.id, activeSceneId: active.id,
-		notes: snapshotNotes(scene, editor.scenes.getScenes(), project.settings.canvasSize, editor.media.getAssets()),
+		notes: snapshotNotes(scene, editor.scenes.getScenes(), canvas, editor.media.getAssets()),
 		tracks: view.tracks,
 		compounds: view.compounds,
 		selection: agentSelection(view),

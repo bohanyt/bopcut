@@ -162,7 +162,7 @@ export function MasksTab({ element, trackId }: MasksTabProps) {
 		const [entry] = getVisibleElementsWithBounds({
 			tracks: editor.timeline.getPreviewTracks() ?? editor.scenes.getActiveScene().tracks,
 			currentTime: clampedTime,
-			canvasSize: editor.project.getActive().settings.canvasSize,
+			canvasSize: editor.project.getCanvasSize(),
 			mediaAssets: editor.media.getAssets(),
 			onlyElements: [{ trackId, elementId: element.id }],
 		});
@@ -309,7 +309,7 @@ function MaskItem({
 	const toggleCanvasLock = () => {
 		const bounds = getBounds();
 		if (!bounds) return;
-		const canvas = editor.project.getActive().settings.canvasSize;
+		const canvas = editor.project.getCanvasSize();
 		const params = locked
 			? maskInElementSpace({ mask, frame: bounds, canvas }).params
 			: paramsLockedToCanvas({ params: mask.params as RectangleMaskParams, frame: bounds, canvas });

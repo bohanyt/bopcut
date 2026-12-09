@@ -18,6 +18,7 @@ import { inspectTimeline, reviewOpacity, reviewSourceCrop, type ReviewMedia } fr
 import { trimAgentOutputsLater } from "./output-budget";
 import { readReviewableProject } from "./transcript-view-server";
 import { requireReviewScratch, reviewScratchBytes, reviewTimeout } from "./review-limits";
+import { mixCanvas } from "@/timeline/mixes";
 
 const missingTool = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 const frameBytes = REVIEW_WIDTH * REVIEW_HEIGHT;
@@ -52,7 +53,8 @@ export async function writeReview({
 	const timelineStart = profile?.range?.from ?? 0, timelineEnd = profile?.range?.to ?? fullDuration;
 	const duration = timelineEnd - timelineStart;
 	const sceneNotice = profile?.sceneId ? undefined : "Export scene unknown. Using the current saved scene.";
-	const { canvasSize, fps = { numerator: 30, denominator: 1 } } = project.settings;
+	const { fps = { numerator: 30, denominator: 1 } } = project.settings;
+	const canvasSize = mixCanvas(root, project.settings.canvasSize);
 	if (!canvasSize?.width || !canvasSize.height || !(fps.numerator > 0 && fps.denominator > 0)) throw new Error("The saved export settings are incomplete.");
 	const assets: ReviewMedia[] = [];
 	for (const asset of media) {

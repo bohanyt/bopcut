@@ -70,7 +70,7 @@ export async function applyClipTransition({
 	const scenes = editor.scenes.getScenes();
 	const before = scenes.find(({ id }) => id === open.id)?.tracks;
 	if (!before) return;
-	const canvas = project.settings.canvasSize;
+	const canvas = editor.project.getCanvasSize();
 	let after = before;
 	if (type === "none") {
 		after = withoutClipTransition({ tracks: before, elementId, canvasWidth: canvas.width });

@@ -24,6 +24,7 @@ import { snapshotNotes } from "./notes";
 import { buildSceneSnapshot } from "./snapshot";
 import { fieldsMapOf } from "./stale";
 import { readReviewableProject } from "./transcript-view-server";
+import { mixCanvas } from "@/timeline/mixes";
 
 /** The ops the server applies by itself; any other op in a draft sends it to the hidden editor. */
 const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note"]);
@@ -71,7 +72,7 @@ export async function writeServerSnapshot(workspace: string, projectId: string, 
 		return parsed ? [[asset.id, parsed] as const] : [];
 	}));
 	const view = buildSceneSnapshot({ scenes: stored.scenes, rootSceneId: scene.id, mediaName: new Map(media.map((asset) => [asset.id, asset.name])), wordsOf: (id) => words.get(id) });
-	const canvas = project.settings.canvasSize;
+	const canvas = mixCanvas(scene, project.settings.canvasSize);
 	const snapshot = {
 		schema: "opencut-agent-sync-1", projectId, projectName: project.metadata.name, projectMode: project.metadata.mode ?? null,
 		editor: "server", ready: true, mediaLoaded: true, mediaCount: media.length, missingMedia: [], pendingSave: false, saveError: null,
@@ -162,7 +163,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
 		},
 		// A freshly opened editor has ripple off: so does the server.
-		canvas: project.settings.canvasSize, fps: project.settings.fps, ripple: false,
+		canvas: mixCanvas(scene, project.settings.canvasSize), fps: project.settings.fps, ripple: false,
 		wordsOf: (id) => parseSourceWords(assets.get(id)?.words) ?? undefined,
 		bannedOf: (id) => banned[id],
 	});

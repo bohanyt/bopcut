@@ -79,7 +79,7 @@ export function FrameAlignButtons({ element, trackId, xParam, yParam, baseX, bas
 
 	// Read at the click, so the buttons do not follow the playhead.
 	const alignTo = (align: FrameAlign) => {
-		const canvasSize = editor.project.getActiveOrNull()?.settings.canvasSize;
+		const canvasSize = editor.project.getCanvasSizeOrNull();
 		if (!canvasSize) return;
 		const time = editor.playback.getCurrentTime();
 		const localTime = mediaTime({

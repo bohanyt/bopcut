@@ -5,6 +5,7 @@ import { sameValue } from "@/sync/ops";
 import type { EditorCore } from "@/core";
 import type {
 	ProjectMode,
+	TCanvasSize,
 	TProject,
 	TProjectMetadata,
 	TProjectSettings,
@@ -31,6 +32,7 @@ import { getElementFontFamilies } from "@/timeline/element-utils";
 import { ProjectNotFoundError } from "@/project/not-found";
 import { waitAtMost } from "@/utils/abort";
 import type { TScene } from "@/timeline/types";
+import { mixCanvas, mixOf } from "@/timeline/mixes";
 import { frameRateToFloat, getRaisedProjectFpsForImportedMedia } from "@/fps/utils";
 import type { MediaAsset } from "@/media/types";
 import { mediaIdsInScenes } from "./media-manager";
@@ -927,6 +929,20 @@ export class ProjectManager {
 		return this.active;
 	}
 
+	/** The Mix being edited: the open scene, or the user scene holding the open compound clip. */
+	getActiveMix(): TScene | null {
+		return mixOf(this.editor.scenes.getScenes(), this.editor.scenes.getActiveSceneOrNull()?.id);
+	}
+
+	/** The frame the open timeline renders in: the canvas of the Mix being edited. */
+	getCanvasSize(): TCanvasSize {
+		return mixCanvas(this.getActiveMix(), this.getActive().settings.canvasSize);
+	}
+
+	getCanvasSizeOrNull(): TCanvasSize | null {
+		return this.active ? this.getCanvasSize() : null;
+	}
+
 	/**
 	 * for agents:
 	 * in most cases, the project is guaranteed to be active, in which getActive() should be used instead.
@@ -1095,7 +1111,7 @@ export class ProjectManager {
 		const mediaAssets = this.editor.media.getAssets();
 		const duration = this.editor.timeline.getTotalDuration();
 		const { background } = this.active.settings;
-		const canvasSize = previewCanvasSize(this.active.settings.canvasSize);
+		const canvasSize = previewCanvasSize(mixCanvas(mixOf(this.editor.scenes.getScenes(), activeScene.id), this.active.settings.canvasSize));
 
 		const scene = buildScene({
 			tracks,

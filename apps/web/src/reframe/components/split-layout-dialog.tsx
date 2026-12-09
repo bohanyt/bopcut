@@ -32,7 +32,7 @@ export function SplitLayoutHost() {
 		const element = e.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element;
 		return element?.type === "video" ? e.media.getAssets().find(({ id }) => id === element.mediaId) ?? null : null;
 	});
-	const canvas = useEditor((e) => e.project.getActiveOrNull()?.settings.canvasSize ?? null);
+	const canvas = useEditor((e) => e.project.getCanvasSizeOrNull() ?? null);
 	const { t } = useI18n();
 	if (!clip || !asset?.width || !asset.height) return null;
 	const close = () => useSplitLayoutRequest.setState({ clip: null });

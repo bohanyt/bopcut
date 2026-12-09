@@ -36,6 +36,7 @@ import { describeCanvasSizeIssue, getCanvasSizeIssue, getRendererLimits, rendere
 import { verifyVideoFile } from "@/media/video-probe";
 import { waitAtMost, waitWithAbort } from "@/utils/abort";
 import { FONT_WAIT_MS } from "@/fonts/google-fonts";
+import { sceneCanvas } from "@/timeline/mixes";
 
 type SnapshotResult =
 	| { success: true; blob: Blob; filename: string }
@@ -125,7 +126,10 @@ export class RendererManager {
 				return { success: false, error: "Project is empty" };
 			}
 
-			const { canvasSize, fps, background } = settings ?? activeProject.settings;
+			const { canvasSize, fps, background } = settings ?? {
+				...activeProject.settings,
+				canvasSize: sceneCanvas({ scenes, sceneId: scene.id, projectCanvas: activeProject.settings.canvasSize }),
+			};
 			const renderTree = buildScene({
 				tracks: isOpen ? (this.editor.timeline.getPreviewTracks() ?? active.tracks) : scene.tracks,
 				mediaAssets: this.editor.media.getAssets(),
@@ -329,7 +333,8 @@ export class RendererManager {
 			await waitWithAbort(waitAtMost(this.editor.project.loadSceneFonts(), FONT_WAIT_MS), signal);
 
 			const exportFps = fps ?? activeProject.settings.fps;
-			const { canvasSize, background } = activeProject.settings;
+			const { background } = activeProject.settings;
+			const canvasSize = sceneCanvas({ scenes, sceneId: exported.id, projectCanvas: activeProject.settings.canvasSize });
 
 			const { media } = this.editor;
 			if (media.isLoadingMedia()) {

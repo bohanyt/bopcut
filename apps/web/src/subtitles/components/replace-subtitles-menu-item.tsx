@@ -39,7 +39,7 @@ export function ReplaceSubtitlesMenuItem({ element, track }: { element: Timeline
 		if (!project || !before || !current) return;
 		const { moves, kept } = replacedSubtitlePlacements({
 			elements: subtitlesOf(current.elements),
-			canvasHeight: project.settings.canvasSize.height,
+			canvasHeight: editor.project.getCanvasSize().height,
 			ctx: getTextMeasurementContext(),
 		});
 		const keptNote = kept ? { description: t("captions.replaceKept", { count: kept }) } : undefined;

@@ -42,7 +42,7 @@ export function insertCaptionChunksAsTextTrack({
 		return null;
 	}
 
-	const canvasSize = editor.project.getActive().settings.canvasSize;
+	const canvasSize = editor.project.getCanvasSize();
 	const ctx = createSubtitleMeasurementContext();
 	// Clips on one track cannot overlap. Rolling captions overlap the next cue a little: such a cue
 	// ends where the next one starts, before its words are spread. Cues that start together (two
