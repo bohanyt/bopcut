@@ -24,6 +24,29 @@ export function parseHostedWords(json: unknown): SourceWord[] | null {
 	return words.sort((a, b) => a.start - b.start);
 }
 
+/** Whisper's own test for a segment with no speech in it: silence likely, and its words unsure. */
+const NO_SPEECH_PROB = 0.6;
+const UNSURE_LOGPROB = -1;
+
+/**
+ * The words of a `verbose_json` answer that lie in a segment the model heard no speech in: one it rates
+ * as likely silent (`no_speech_prob` above 0.6) and whose words it is unsure of (`avg_logprob` below
+ * -1), the test Whisper itself skips segments by. Over music or noise it writes made-up lines there,
+ * which a pause in the sound does not show. A word goes by its middle. Without segments, none are.
+ */
+export function dropNoSpeechWords(words: SourceWord[], json: unknown): { words: SourceWord[]; dropped: number } {
+	const list = (json as { segments?: unknown } | null)?.segments;
+	if (!Array.isArray(list)) return { words, dropped: 0 };
+	const spans: [number, number][] = [];
+	for (const segment of list) {
+		const { start, end, no_speech_prob: silent, avg_logprob: sure } = (segment ?? {}) as Record<string, unknown>;
+		if (typeof start !== "number" || typeof end !== "number" || typeof silent !== "number" || typeof sure !== "number") continue;
+		if (silent > NO_SPEECH_PROB && sure < UNSURE_LOGPROB) spans.push([start, end]);
+	}
+	const kept = words.filter((word) => !spans.some(([from, to]) => (word.start + word.end) / 2 >= from && (word.start + word.end) / 2 < to));
+	return { words: kept, dropped: words.length - kept.length };
+}
+
 /** The script line codes in a take's name: `Voice 3 · A03–A05` -> ["A03", "A05"], `Voice 3 · A03` -> ["A03", "A03"]. */
 export function takeLineCodes(name: string): [string, string] | null {
 	const match = /·\s*([A-Za-z]{1,4}\d{1,4}[a-z]?)(?:\s*[–-]\s*([A-Za-z]{1,4}\d{1,4}[a-z]?))?\s*$/.exec(name);
