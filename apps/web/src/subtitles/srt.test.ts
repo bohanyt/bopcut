@@ -33,10 +33,17 @@ describe("SRT import", () => {
 			"",
 			"2", "00:00:01,000 --> 00:00:02,000", "{\\an8}<font color=\"#ffff00\" size=\"28\">At the top</font>", "<i></i>", "{\\an8} <u>second</u> <s>line</s>",
 			"",
-			"3", "00:00:02,000 --> 00:00:03,000", "I <3 you, a < b > c",
+			"3", "00:00:02,000 --> 00:00:03,000", "I <3 you, a < b > c", "Aku <b and c> setuju, {name}",
 			"",
-			"4", "00:00:03,000 --> 00:00:04,000", "<i></i>{\\an8}",
-		].join("\n"))).toEqual({ skipped: 1, cues: [["Hello world", 0, 1], ["At the top\nsecond line", 1, 1], ["I <3 you, a < b > c", 2, 1]] });
+			"4", "00:00:03,000 --> 00:00:04,000", "<i></i>{ \\an8 }",
+			"",
+			"5", "00:00:04,000 --> 00:00:05,000", "x<i >y</i> <FONT FACE=\"Arial\">z</font >",
+		].join("\n"))).toEqual({ skipped: 1, cues: [
+			["Hello world", 0, 1],
+			["At the top\nsecond line", 1, 1],
+			["I <3 you, a < b > c\nAku <b and c> setuju, {name}", 2, 1],
+			["xy z", 4, 1],
+		] });
 	});
 
 	test("a number that is not followed by a timestamp stays text, and broken blocks count as skipped", () => {

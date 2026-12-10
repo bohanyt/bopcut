@@ -6,8 +6,9 @@ const TIMESTAMP_PATTERN = new RegExp(String.raw`^(${TIMESTAMP})\s*-->\s*(${TIMES
 const INDEX_PATTERN = /^\d+$/;
 // Formatting that SubRip files carry (<i>, <b>, <u>, <s>, <font color=…>) and the ASS overrides some
 // players read in them ({\an8} for a line at the top): the caption keeps the words, its look comes from
-// the caption style. Other text in angle brackets (`<3`) stays.
-const FORMATTING_PATTERN = /<\/?(?:[ibus]|font)(?:\s[^>]*)?>|\{\\[^}]*\}/gi;
+// the caption style. Only <font> takes attributes, so other text in angle brackets (`<3`, `<b and c>`) and
+// braces without a backslash (`{name}`) stay.
+const FORMATTING_PATTERN = /<\/?(?:[ibus]|font(?:\s[^>]*)?)\s*>|\{\s*\\[^}]*\}/gi;
 
 /**
  * Reads SubRip line by line: a timestamp line starts a cue, an index line right before one is dropped, and
