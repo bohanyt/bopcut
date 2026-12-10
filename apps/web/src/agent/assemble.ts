@@ -150,9 +150,12 @@ export function assembleDraft({ lines, voices, plan = {}, options = {}, lengths 
 	let time = options.start ?? 0;
 	/** Takes whose words went out already: the editor imports a file once, with the words of any reference. */
 	const sentWords = new Set<string>();
+	const hasTake = (code: string) => (voices.get(code)?.duration ?? 0) > 0;
+	/** The last line with a take: nothing follows it in the draft, so its picture has no gap after it. */
+	const lastVoiced = lines.findLastIndex((line) => hasTake(line.code));
 	for (const [index, line] of lines.entries()) {
 		const voice = voices.get(line.code);
-		if (!voice || !(voice.duration > 0)) {
+		if (!voice || !hasTake(line.code)) {
 			missing.push({ code: line.code, reason: "no voice take" });
 			continue;
 		}
@@ -179,9 +182,8 @@ export function assembleDraft({ lines, voices, plan = {}, options = {}, lengths 
 			agent_id: `cap-${line.code}`, name: line.code, start, duration, captionOf: `vo-${line.code}`,
 			caption: { ...caption, ...(options.captionPreset && { preset: options.captionPreset }) },
 		} });
-		// The picture lasts until the next line starts, so no gap shows black.
-		const last = index === lines.length - 1;
-		const shown = round(duration + (last ? 0 : gap));
+		// The picture lasts until the next line starts, so no gap shows black; the last ends with the draft.
+		const shown = round(duration + (index === lastVoiced ? 0 : gap));
 		const visual = plan[line.code]?.visual;
 		if (visual?.asset) {
 			ops.push({ op: "add", track: { name: names.visuals, type: "video" }, element: {

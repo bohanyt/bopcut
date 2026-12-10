@@ -79,6 +79,22 @@ test("lines play back to back with their captions; a line without a visual gets 
 	expect(todo3).toMatchObject({ track: { name: "Placeholders" }, element: { duration: 1.5, caption: { text: "[A03 · footage] a crowd" } } });
 });
 
+test("the last line with a take ends with the draft, also before script lines without one; a block lasts as its line's picture (#1308)", () => {
+	const voices = new Map<string, LineVoice>([["A01", { path: "voice/A01.wav", duration: 2 }], ["A02", { path: "voice/A02.wav", duration: 1 }]]);
+	const title = { track: { name: "Titles", type: "text" }, element: { text: "Judul" } };
+	const { ops, duration } = assembleDraft({
+		lines: parseScript("A01. Satu.\nA02. Dua.\nA03. Tiga."), voices, options: { gap: 0.5 },
+		plan: { A01: { blocks: [title] }, A02: { visual: { asset: { path: "shots/a02.png", type: "image" } }, blocks: [title] } },
+	});
+	const element = (id: string) => (ops as { element: Record<string, any> }[]).find((op) => op.element.agent_id === id)!.element;
+	expect(duration).toBe(3.5);
+	// A01's picture and title stay through the gap until A02 starts.
+	expect([element("todo-A01").duration, element("blk-A01-1").duration]).toEqual([2.5, 2.5]);
+	// A02 is the last line with a take (A03 has none): its picture and title end with the draft.
+	expect(element("vis-A02")).toMatchObject({ start: 2.5, duration: 1 });
+	expect(element("blk-A02-1")).toMatchObject({ start: 2.5, duration: 1 });
+});
+
 let root: string;
 beforeEach(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), "assemble-")); });
 afterEach(async () => { await fs.rm(root, { recursive: true, force: true }); });
