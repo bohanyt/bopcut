@@ -51,6 +51,11 @@ export function SplitLayoutHost() {
 		/>
 	);
 }
+
+/** The picture's CSS width: the dialog's width, or narrower so a tall source is at most half the window high. */
+export function pictureWidth(aspect: number): string {
+	return `min(100%, ${Math.round(50 * aspect * 100) / 100}vh)`;
+}
 
 export function SplitLayoutDialog({ still, aspect, canvas, makesVertical, onCancel, onConfirm }: {
 	still?: string;
@@ -79,18 +84,19 @@ export function SplitLayoutDialog({ still, aspect, canvas, makesVertical, onCanc
 
 	return (
 		<Dialog open onOpenChange={(open) => { if (!open) onCancel(); }}>
-			<DialogContent className="sm:max-w-2xl">
+			{/* A tall source fits the window too: the picture is at most half its height, and the rest scrolls. */}
+			<DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
 				<DialogHeader>
 					<DialogTitle>{t("reframe.title")}</DialogTitle>
 					<DialogDescription>{t("reframe.drawFacecam")}</DialogDescription>
 				</DialogHeader>
-				<DialogBody className="gap-4">
+				<DialogBody className="min-h-0 gap-4 overflow-y-auto">
 					<div
 						ref={picture}
 						role="application"
 						aria-label={t("reframe.facecamArea")}
-						className="bg-muted relative w-full cursor-crosshair touch-none overflow-hidden rounded-md select-none"
-						style={{ aspectRatio: String(aspect) }}
+						className="bg-muted relative mx-auto shrink-0 cursor-crosshair touch-none overflow-hidden rounded-md select-none"
+						style={{ aspectRatio: String(aspect), width: pictureWidth(aspect) }}
 						onPointerDown={(event) => {
 							if (event.button !== 0 || !event.isPrimary) return;
 							event.preventDefault();
