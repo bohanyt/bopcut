@@ -264,7 +264,7 @@ describe("a text clip's Text tab", () => {
 describe("a video clip's Audio tab", () => {
 	test("while the clip's own sound is off, a note says its sound settings change nothing and Recover audio brings the sound back", async () => {
 		const editor = await show("t-main", "bg", "audio");
-		const note = () => dom.document.querySelector("[role=status]");
+		const note = () => dom.document.querySelector("[role=note]");
 		const video = () => editor.scenes.getActiveScene().tracks.main.elements[0] as { isSourceAudioEnabled?: boolean };
 		const separated = () => editor.scenes.getActiveScene().tracks.audio.flatMap((track) => track.elements).length;
 		const before = separated();
@@ -277,6 +277,7 @@ describe("a video clip's Audio tab", () => {
 		expect(video().isSourceAudioEnabled).toBe(false);
 		expect(separated()).toBe(before + 1);
 		expect(note()?.textContent).toContain("This clip's own sound is off");
+		expect(note()?.textContent).toContain("removes that audio clip");
 		// The settings stay where they were.
 		expect(inputs()).toContain("Volume");
 
@@ -287,5 +288,7 @@ describe("a video clip's Audio tab", () => {
 		expect(note()).toBeNull();
 		await act(async () => { editor.command.undo(); });
 		expect(video().isSourceAudioEnabled).toBe(false);
+		expect(separated()).toBe(before + 1);
+		expect(note()).not.toBeNull();
 	});
 });
