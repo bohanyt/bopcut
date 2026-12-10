@@ -73,6 +73,29 @@ function roleOf(element: Element): string {
 	return "";
 }
 
+/** Elements whose focus came from a key (Tab, arrows, a key that moved it), in followed documents. */
+const focusedByKey = new WeakSet<Element>();
+const followedDocuments = new WeakSet<Document>();
+
+/**
+ * Starts following, in `doc`, whether each focus came from a key or from a pointer. Browsers make a
+ * clicked button match :focus-visible as soon as a key is pressed on it, so at that key the
+ * pseudo-class can no longer tell a click from Tab.
+ */
+export function followFocusOrigin(doc: Document): void {
+	if (followedDocuments.has(doc)) return;
+	followedDocuments.add(doc);
+	let lastByKey = false;
+	doc.addEventListener("keydown", () => { lastByKey = true; }, true);
+	doc.addEventListener("pointerdown", () => { lastByKey = false; }, true);
+	doc.addEventListener("focusin", (event) => {
+		const target = event.target as Element | null;
+		if (!target) return;
+		if (lastByKey) focusedByKey.add(target);
+		else focusedByKey.delete(target);
+	}, true);
+}
+
 /**
  * Whether a key without modifiers belongs to the focused control, so an editor shortcut leaves it:
  * Space and Enter press a button, and open or choose in a list; arrows move in a list, slider or
@@ -81,7 +104,8 @@ function roleOf(element: Element): string {
  */
 export function isKeyForFocusedControl({ element, key }: { element: Element; key: string }): boolean {
 	let byKeyboard = false;
-	try { byKeyboard = element.matches(":focus-visible"); } catch { return false; }
+	if (followedDocuments.has(element.ownerDocument)) byKeyboard = focusedByKey.has(element);
+	else try { byKeyboard = element.matches(":focus-visible"); } catch { return false; }
 	if (!byKeyboard) return false;
 	const role = roleOf(element);
 	if (CHOOSING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key) || /^[a-z0-9]$/.test(key);
