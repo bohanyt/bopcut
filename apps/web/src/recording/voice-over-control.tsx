@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { Circle, Mic, ScrollText, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { usePortalContainer } from "@/components/ui/portal-container";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { COUNT_IN_CHOICES, type CountIn, type VoiceOver } from "./voice-over";
@@ -16,6 +17,8 @@ export function VoiceOverControl() {
 	useEditor((editor) => editor.scenes.getActiveSceneOrNull()?.id);
 	const state = useSyncExternalStore(voiceOver.subscribe, voiceOver.getSnapshot, voiceOver.getServerSnapshot);
 	const { phase, preferences } = state;
+	// Shift+R records in a full-screen preview too: the take's panel shows there.
+	const fullscreen = usePortalContainer();
 	const label = t("shortcuts.action.record-voice-over");
 	const capturing = voiceOver.isCapturing();
 	const open = phase === "setup";
@@ -173,7 +176,7 @@ export function VoiceOverControl() {
 						</>
 					)}
 				</div>,
-				document.body,
+				fullscreen ?? document.body,
 			)}
 		</>
 	);

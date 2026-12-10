@@ -5,6 +5,7 @@ import { Menubar as MenubarPrimitive } from "radix-ui";
 import { Check, ChevronRight, Circle } from "lucide-react";
 
 import { cn } from "@/utils/ui";
+import { usePortalContainer } from "./portal-container";
 
 const MenubarMenu = MenubarPrimitive.Menu;
 
@@ -90,7 +91,7 @@ const MenubarContent = React.forwardRef<
 		{ className, align = "start", alignOffset = -4, sideOffset = 8, ...props },
 		ref,
 	) => (
-		<MenubarPrimitive.Portal>
+		<MenubarPrimitive.Portal container={usePortalContainer()}>
 			<MenubarPrimitive.Content
 				ref={ref}
 				align={align}
