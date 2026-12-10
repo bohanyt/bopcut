@@ -9,6 +9,7 @@ import type {
 import { expandCompoundAudioTracks } from "@/timeline/compound";
 import { audioTrackKey, audioTrackOf } from "@/media/audio-track";
 import type { MediaAsset } from "@/media/types";
+import type { MediaFile } from "@/media/media-file";
 import type { AudioCapableElement } from "@/timeline/audio-state";
 import {
 	isElementMuted,
@@ -183,7 +184,7 @@ export function resolvePitchSourceEnd(element: AudioCapableElement, rate: number
 
 interface AudioMixSource {
 	timelineElement: AudioCapableElement;
-	file: File;
+	file: MediaFile;
 	startTime: number;
 	duration: number;
 	trimStart: number;
@@ -199,7 +200,7 @@ export interface AudioClipSource {
 	id: string;
 	/** One per file and audio track: clips of the same track share a decoder. */
 	sourceKey: string;
-	file: File;
+	file: MediaFile;
 	startTime: number;
 	duration: number;
 	trimStart: number;

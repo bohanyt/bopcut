@@ -4,6 +4,7 @@ import { releaseMediaAssetUrls } from "@/media/url-release";
 import { generateImageThumbnail, processMediaFile, type ProcessedMediaAsset } from "@/media/processing";
 import { readVideoThumbnail } from "@/media/mediabunny";
 import { isModelFile } from "@/media/media-utils";
+import { mediaFileUrl, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { thumbnailActivity } from "@/media/thumbnail-activity";
 import { ThumbnailQueue } from "@/media/thumbnail-queue";
 import type { EditorCore } from "@/core";
@@ -80,7 +81,7 @@ export class MediaManager {
 	private wordsDuringLoad: { generation: number; projectId: string; words: Map<string, MediaAsset["words"]> } | null = null;
 	private listeners = new Set<() => void>();
 	private thumbnails?: ThumbnailQueue<MediaAsset>;
-	private failedThumbnails = new WeakSet<File>();
+	private failedThumbnails = new WeakSet<MediaFile>();
 	private thumbnailListeners = new Map<string, Set<() => void>>();
 
 	constructor(private editor: EditorCore) {}
@@ -111,9 +112,11 @@ export class MediaManager {
 				if (asset.type === "video") {
 					thumbnail = await readVideoThumbnail(asset.file, signal);
 				} else {
-					const url = URL.createObjectURL(asset.file);
+					// An image is small and read whole.
+					const file = await wholeMediaFile(asset.file, signal);
+					const url = URL.createObjectURL(file);
 					try {
-						thumbnail = (await generateImageThumbnail({ url, file: asset.file, signal })).thumbnailUrl;
+						thumbnail = (await generateImageThumbnail({ url, file, signal })).thumbnailUrl;
 					} finally {
 						URL.revokeObjectURL(url);
 					}
@@ -341,9 +344,9 @@ export class MediaManager {
 		const candidates = this.assets.filter((asset) => !asset.importedFrom && !asset.ephemeral &&
 			asset.type === processed.type && asset.file.size === processed.file.size);
 		if (candidates.length === 0) return undefined;
-		const converted = new Uint8Array(await processed.file.arrayBuffer());
+		const converted = new Uint8Array(await (await wholeMediaFile(processed.file, session.signal)).arrayBuffer());
 		for (const candidate of candidates) {
-			const stored = new Uint8Array(await candidate.file.arrayBuffer());
+			const stored = new Uint8Array(await (await wholeMediaFile(candidate.file, session.signal)).arrayBuffer());
 			if (!this.isCurrentImport(session)) return undefined;
 			if (stored.length !== converted.length || stored.some((byte, index) => byte !== converted[index])) continue;
 			const adopted = this.assets.find((asset) => asset.id === candidate.id && !asset.importedFrom);
@@ -439,7 +442,7 @@ export class MediaManager {
 		if (!stored || !this.isCurrentImport(session) || pending.binChanged || this.assets.some((current) => current.id === id)) return;
 		this.assets = [...this.assets, {
 			...asset,
-			url: URL.createObjectURL(asset.file),
+			url: mediaFileUrl(asset.file),
 			thumbnailUrl: asset.thumbnailUrl?.startsWith("blob:") ? undefined : asset.thumbnailUrl,
 		}];
 		this.readFromDisk.add(id);
@@ -558,7 +561,7 @@ export class MediaManager {
 			const live = new Map(this.assets.map((asset) => [asset.id, asset]));
 			const unchanged = mediaAssets.filter(({ id }) => !bin.changes.has(id)).map((asset) => live.get(asset.id) ?? asset);
 			for (const [id, asset] of bin.changes) {
-				if (asset && !live.has(id)) unchanged.push({ ...asset, url: URL.createObjectURL(asset.file) });
+				if (asset && !live.has(id)) unchanged.push({ ...asset, url: mediaFileUrl(asset.file) });
 			}
 			this.mergeAssets(unchanged);
 			const stored = this.wordsWrittenDuring({ generation, projectId });
@@ -866,7 +869,7 @@ export class MediaManager {
 
 	clearAllAssets(): void {
 		this.thumbnails?.clear();
-		this.failedThumbnails = new WeakSet<File>();
+		this.failedThumbnails = new WeakSet<MediaFile>();
 		this.loadGeneration++;
 		this.loadController?.abort();
 		this.loadController = null;

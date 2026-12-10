@@ -7,6 +7,7 @@ import {
 import { EXPORT_SAMPLE_RATE as SAMPLE_RATE, mixTimelineAudio } from "@/media/audio-mixdown";
 import type { SceneTracks, TScene } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
+import type { MediaFile } from "@/media/media-file";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { renderThumbnailDataUrl } from "./thumbnail";
 import { INCOMPLETE_TRACK, checkPacketTail, estimateFrameRate, getDecodableVideoTrack, withFirstSample, withFirstVideoFrame, withVideoInput } from "./video-probe";
@@ -122,7 +123,7 @@ function firstFrameThumbnail(track: InputVideoTrack, signal?: AbortSignal) {
 	});
 }
 
-export function readVideoThumbnail(file: File, signal: AbortSignal): Promise<string | null> {
+export function readVideoThumbnail(file: MediaFile, signal: AbortSignal): Promise<string | null> {
 	return withVideoInput(file, signal, async (input) =>
 		firstFrameThumbnail(await getDecodableVideoTrack(input), signal),
 	);

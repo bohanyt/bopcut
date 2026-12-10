@@ -6,6 +6,7 @@ import {
 } from "@/commands/base-command";
 import { EditorCore } from "@/core";
 import type { MediaAsset } from "@/media/types";
+import { mediaFileUrl } from "@/media/media-file";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { waveformCache } from "@/services/waveform-cache/service";
 import { hasMediaId } from "@/timeline/element-utils";
@@ -123,7 +124,7 @@ export class RemoveMediaAssetCommand extends Command {
 		if (this.removedAsset && !assets.some((asset) => asset.id === this.assetId)) {
 			const restoredAsset: MediaAsset = {
 				...this.removedAsset,
-				url: URL.createObjectURL(this.removedAsset.file),
+				url: mediaFileUrl(this.removedAsset.file),
 				thumbnailUrl: this.removedAsset.thumbnailUrl?.startsWith("blob:") ? undefined : this.removedAsset.thumbnailUrl,
 			};
 

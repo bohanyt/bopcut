@@ -2,10 +2,11 @@
 import { create } from "zustand";
 import { useEffect } from "react";
 import type { EditorCore } from "@/core";
-import { ALL_FORMATS, BlobSource, Input } from "mediabunny";
+import { ALL_FORMATS, Input } from "mediabunny";
 import type { ProxyInfo, ProxyUpdate } from "./mapping";
 import { proxyFingerprintRegions, proxyProfile } from "./identity";
 import { currentTabStream, onTabStream, onTabStreamMessage, type TabStream } from "@/agent/tab-stream";
+import { mediaSource, readMediaBytes, type MediaFile } from "@/media/media-file";
 
 type Preferences = { enabled?: boolean; software: boolean; retry?: number };
 const settingsKey = "bopencut-scrub-proxies";
@@ -16,7 +17,7 @@ function preferences(): Preferences {
 type State = {
 	settings: Preferences;
 	update?: ProxyUpdate;
-	ready: Map<string, { info: ProxyInfo; file: File }>;
+	ready: Map<string, { info: ProxyInfo; file: MediaFile }>;
 	missing?: { key: string; ids: string[] };
 	save: (settings: Preferences) => void;
 	clear: () => Promise<void>;
@@ -42,17 +43,18 @@ export const useProxyStore = create<State>((set, get) => ({
 	},
 }));
 
-const hashes = new WeakMap<File, Promise<string>>();
-function fingerprint(file: File) {
+const hashes = new WeakMap<MediaFile, Promise<string>>();
+function fingerprint(file: MediaFile) {
 	let cached = hashes.get(file);
 	if (!cached) {
 		cached = (async () => {
-			const pieces = proxyFingerprintRegions(file.size).map(({ start, end }) => file.slice(start, end));
+			const pieces = await Promise.all(proxyFingerprintRegions(file.size).map(({ start, end }) => readMediaBytes(file, start, end)));
 			const data = await new Blob([String(file.size), ...pieces]).arrayBuffer();
 			const sha = await crypto.subtle.digest("SHA-256", data);
 			return Array.from(new Uint8Array(sha), x => x.toString(16).padStart(2, "0")).join("");
 		})();
 		hashes.set(file, cached);
+		cached.catch(() => { if (hashes.get(file) === cached) hashes.delete(file); });
 	}
 	return cached;
 }
@@ -166,7 +168,7 @@ export function useProxySession(editor: EditorCore, project: string) {
 			}
 			if (media && file) void fingerprint(file).then(async hash => {
 				if (controller.signal.aborted || media.info.key !== hash + "-" + proxyProfile) return;
-				const source = new Input({ formats: ALL_FORMATS, source: new BlobSource(file, { maxCacheSize: 1024 * 1024 }) });
+				const source = new Input({ formats: ALL_FORMATS, source: mediaSource(file, { maxCacheSize: 1024 * 1024 }) });
 				try {
 					const track = await source.getPrimaryVideoTrack();
 					if (!track || track.displayWidth !== media.info.width || track.displayHeight !== media.info.height ||

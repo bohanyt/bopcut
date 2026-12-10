@@ -3,6 +3,7 @@ import { completeProjectSettings } from "@/project/settings-defaults";
 import type { ProjectMode, TProject, TProjectMetadata } from "@/project/types";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
 import type { MediaAsset, MediaLoadFailure } from "@/media/types";
+import { wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
 export { normalizeBookmarks } from "@/sync/stored-scenes";
 import { mediaFileVersion, recordMediaFileVersion } from "./media-file-version";
@@ -68,7 +69,7 @@ class StorageService {
 	 * MB with thumbnails).
 	 */
 	private manifests = new Map<string, Map<string, MediaAssetData>>();
-	private removedThumbnails = new WeakMap<File, Map<string, string | undefined>>();
+	private removedThumbnails = new WeakMap<MediaFile, Map<string, string | undefined>>();
 	/** Manifests kept at once (the open project and the one before it); older ones are dropped. */
 	private static readonly MANIFEST_LIMIT = 2;
 	/**
@@ -374,7 +375,9 @@ class StorageService {
 			...(staged ? { staged: true } : {}),
 		};
 
-		const stored = await this.projectsAdapter.saveMedia(projectId, metadata, mediaAsset.file, restore);
+		// A file read from the server is uploaded whole: to another project, or back after a removal.
+		const file = await wholeMediaFile(mediaAsset.file);
+		const stored = await this.projectsAdapter.saveMedia(projectId, metadata, file, restore);
 		this.manifests.get(projectId)?.set(stored.id, stored);
 		onThumbnailStored?.(stored.thumbnailUrl);
 		if (restore) onRestored?.(stored);

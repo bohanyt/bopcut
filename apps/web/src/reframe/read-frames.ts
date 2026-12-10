@@ -1,4 +1,5 @@
-import { ALL_FORMATS, BlobSource, CanvasSink, Input } from "mediabunny";
+import { ALL_FORMATS, CanvasSink, Input } from "mediabunny";
+import { mediaSource, type MediaFile } from "@/media/media-file";
 import type { GrayFrame } from "./point-track";
 import type { SourceRect } from "./split-layout";
 
@@ -8,14 +9,14 @@ import type { SourceRect } from "./split-layout";
  * which the tracker treats as lost.
  */
 export async function readGrayFrames({ file, crop, times, width = 240, signal, onProgress }: {
-	file: Blob;
+	file: MediaFile;
 	crop: SourceRect;
 	times: number[];
 	width?: number;
 	signal?: AbortSignal;
 	onProgress?: (done: number, total: number) => void;
 }): Promise<GrayFrame[]> {
-	const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+	const input = new Input({ source: mediaSource(file), formats: ALL_FORMATS });
 	try {
 		const track = await input.getPrimaryVideoTrack();
 		if (!track) throw new Error("The clip has no picture to follow a face in");

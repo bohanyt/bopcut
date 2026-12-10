@@ -24,7 +24,7 @@ async function* metered(blocks: AsyncGenerator<AudioBuffer, void, unknown>, mete
 		yield block;
 	}
 }
-import type { MediaLoadFailure, MediaType } from "@/media/types";
+import type { MediaAsset, MediaLoadFailure, MediaType } from "@/media/types";
 import { formatTimecode } from "opencut-wasm";
 import { downloadBlob } from "@/utils/browser";
 import { calculateTotalDuration, type TScene } from "@/timeline";
@@ -362,7 +362,7 @@ export class RendererManager {
 			const assetsById = new Map(mediaAssets.map((asset) => [asset.id, asset]));
 			const videoIds = new Set(collectVisibleMedia({ tracks, scenes, duration })
 				.filter(({ type }) => type === "video").map(({ mediaId }) => mediaId));
-			const videoProbes = new Map<File, MediaLoadFailure["error"] | undefined>();
+			const videoProbes = new Map<MediaAsset["file"], MediaLoadFailure["error"] | undefined>();
 			let checked = 0;
 			let lastVideoReport = -Infinity;
 			for (const id of videoIds) {

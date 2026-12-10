@@ -7,6 +7,7 @@ import { createAudioEffectProcessor, designAudioEffect, readAudioEffect } from "
 import { createAudioCheckpoint, decodeAudioWindow, openAudioInput, sliceAudioWindow, STEREO_CHANNELS, yieldAudioTask, type DecodedAudioWindow } from "@/media/audio-window";
 import { mediaSupportsAudio } from "@/media/media-utils";
 import type { MediaAsset, MediaLoadFailure } from "@/media/types";
+import type { MediaFile } from "@/media/media-file";
 import { createPitchReader, shouldMaintainPitch, clampRetimeRate, MAX_RETIME_RATE } from "@/retime";
 import type { AudioCapableElement } from "@/timeline/audio-state";
 import { createAudioGainResolver, hasAnimatedVolume, isElementMuted, resolveEffectiveAudioGain } from "@/timeline/audio-state";
@@ -43,7 +44,7 @@ interface MixClip {
 
 interface MixSource {
 	failure: Omit<MediaLoadFailure, "error">;
-	file?: Blob;
+	file?: MediaFile | Blob;
 	buffer?: AudioBuffer;
 	sourceUrl?: string;
 	requiresAudio: boolean;

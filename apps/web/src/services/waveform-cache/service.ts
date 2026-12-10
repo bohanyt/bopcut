@@ -5,6 +5,7 @@ import { yieldAudioTask } from "@/media/audio-window";
 import type { SourceWaveformSummary } from "@/media/waveform-summary";
 import { IndexedDBAdapter } from "@/services/storage/indexeddb-adapter";
 import { mediaFileVersion } from "@/services/storage/media-file-version";
+import { mediaFileHandle, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { waitWithAbort } from "@/utils/abort";
 import { waveformPeaks, WAVEFORM_BUCKET_SIZE } from "./peaks";
 import type { StreamedPeaks, StreamPeaksReply } from "./stream-peaks";
@@ -12,7 +13,7 @@ import type { StreamedPeaks, StreamPeaksReply } from "./stream-peaks";
 interface GetSourceWaveformSummaryArgs {
 	sourceKey: string;
 	audioBuffer?: AudioBuffer;
-	sourceFile?: File;
+	sourceFile?: MediaFile;
 	audioUrl?: string;
 	/** The audio track of `sourceFile` to draw (see audioTrackOf); `sourceKey` must name it too. */
 	audioTrack?: number;
@@ -31,13 +32,13 @@ const LIMIT_ENTRIES = 64;
 const DOWNLOAD_LIMIT = 3;
 
 /** Reads a file's peaks without holding its decoded sound; null when it cannot (the file is then decoded whole). */
-export type StreamPeaks = (file: Blob, signal: AbortSignal, track?: number) => Promise<StreamedPeaks | null>;
+export type StreamPeaks = (file: MediaFile, signal: AbortSignal, track?: number) => Promise<StreamedPeaks | null>;
 
 /**
  * Decodes a file packet by packet in a worker (`stream-peaks.worker.ts`). Null for a file with no sound
  * the browser can decode there.
  */
-export function streamPeaksInWorker(file: Blob, signal: AbortSignal, track = 0): Promise<StreamedPeaks | null> {
+export function streamPeaksInWorker(file: MediaFile, signal: AbortSignal, track = 0): Promise<StreamedPeaks | null> {
 	signal.throwIfAborted();
 	const worker = new Worker(new URL("./stream-peaks.worker.ts", import.meta.url), { type: "module" });
 	let abort = () => {};
@@ -53,7 +54,7 @@ export function streamPeaksInWorker(file: Blob, signal: AbortSignal, track = 0):
 			event.preventDefault();
 			reject(new Error(event.message || "The waveform worker failed"));
 		};
-		worker.postMessage({ file, track });
+		worker.postMessage({ file: mediaFileHandle(file), track });
 	}).finally(() => {
 		signal.removeEventListener("abort", abort);
 		worker.terminate();
@@ -64,7 +65,7 @@ export function streamPeaksInWorker(file: Blob, signal: AbortSignal, track = 0):
 const defaultStreamPeaks: StreamPeaks | null =
 	typeof Worker !== "undefined" && typeof AudioDecoder !== "undefined" ? streamPeaksInWorker : null;
 
-function sourceFileVersion(file: File): string {
+function sourceFileVersion(file: MediaFile): string {
 	return JSON.stringify([file.name, file.size, file.lastModified, mediaFileVersion(file)]);
 }
 
@@ -221,7 +222,7 @@ export class WaveformCache {
 				if (cached) return cached;
 			}
 
-			const data = sourceFile ? await sourceFile.arrayBuffer() : remoteData;
+			const data = sourceFile ? await (await wholeMediaFile(sourceFile, signal)).arrayBuffer() : remoteData;
 			if (!data) throw new Error(`No waveform source available for ${sourceKey}`);
 			signal.throwIfAborted();
 			// Web Audio decodes off the main thread and takes ownership of the input bytes.
@@ -240,7 +241,7 @@ export class WaveformCache {
 	 * The summary of a local file read packet by packet, at the file's own sample rate and with packets
 	 * placed by their timestamps, as playback reads them. Null when the file cannot be streamed.
 	 */
-	private async streamSummary(sourceKey: string, file: File, version: string | undefined, signal: AbortSignal, track: number): Promise<SourceWaveformSummary | null> {
+	private async streamSummary(sourceKey: string, file: MediaFile, version: string | undefined, signal: AbortSignal, track: number): Promise<SourceWaveformSummary | null> {
 		// Kept apart from whole-file decodes (key 1), whose rate is the audio device's.
 		const key = sourceKey.startsWith("media:") && JSON.stringify([2, sourceKey, version]);
 		if (key) {
