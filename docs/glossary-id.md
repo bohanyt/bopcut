@@ -24,6 +24,7 @@ names, user-entered text, and saved names as written.
 | Compound clip | Klip gabungan |
 | Scene | Scene |
 | Playhead | Playhead |
+| Bookmark | Penanda |
 | Keyframe | Keyframe |
 | Preset | Preset |
 | Caption | Caption |
