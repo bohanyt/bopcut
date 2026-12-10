@@ -622,9 +622,10 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	if (!error && outcome.results.length > 0 && !outcome.results.some((result) => result?.ok)) {
 		error = stale ? "every op was stale; nothing was applied (re-read the snapshot and resend)" : "no op could be applied; nothing was applied";
 	}
-	// Media reused by `mediaId` must still be in the project (the human may have deleted it while assets loaded).
+	// Media reused (by `mediaId`, or a file named again) must still be in the project (the human may have
+	// deleted it while assets loaded); the draft's own imports are staged, not in the bin yet.
 	const present = new Set(editor.media.getAssets().map((asset) => asset.id));
-	const gone = [...media.entries()].filter(([e, loaded]) => e.mediaId !== undefined && !present.has(loaded.id)).map(([e]) => e.mediaId);
+	const gone = [...new Set([...media.values()].map(({ id }) => id))].filter((id) => !present.has(id) && !staged.includes(id));
 	if (!error && gone.length) error = `media no longer in the project: ${gone.join(", ")}; nothing was applied`;
 	// Staged imports the result uses; the others (only used by failed ops) are removed.
 	const used = usedMediaIds(outcome.scenes);

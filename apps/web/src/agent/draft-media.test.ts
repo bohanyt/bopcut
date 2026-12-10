@@ -478,6 +478,62 @@ describe("project media whose saved file can no longer be read (#157)", () => {
 		await applyDraft(draft([{ op: "add", track: { name: "Clips" }, element: { agent_id: "c", name: "c", mediaId: "m-lost", start: 3, duration: 1 } }]));
 		expect(backend.state.results[0].error).toContain("Media Interview (m-lost) could not be read when the project opened: not in storage");
 	});
+
+	/** The bin's m-vid was imported from the agent's clips/intro.mp4, which the agent file API still serves unchanged. */
+	function namedAgain(editor: ReturnType<typeof setup>) {
+		const from = { name: "clips/intro.mp4", size: 3, lastModified: 1_700_000_000_000 };
+		editor.media.setAssets({ assets: [asset("m-old"), { ...saved("m-vid"), importedFrom: from }] });
+		const served = globalThis.fetch;
+		globalThis.fetch = (async (url: string, init?: RequestInit) => String(url).startsWith("/api/agent/file")
+			? new Response(new Blob(["mp4"], { type: "video/mp4" }), { headers: { "X-File-Size": "3", "X-File-Modified": String(from.lastModified) } })
+			: served(url, init)) as typeof fetch;
+	}
+	const intro = { op: "add", track: { name: "Clips" }, element: { agent_id: "v", name: "v", asset: { path: "clips/intro.mp4", type: "video", name: "intro" }, start: 3, duration: 1 } };
+	const introId = (editor: ReturnType<typeof setup>) => (elements(editor).find((e) => e.agentId === "v") as VideoElement | undefined)?.mediaId;
+
+	test("a file the agent names again reuses its media while the saved copy can be read", async () => {
+		const { editor, backend, asked } = serving(() => new Response(new Uint8Array([1]), { status: 206, headers: { "Content-Range": "bytes 0-0/4" } }));
+		namedAgain(editor);
+		await applyDraft(draft([intro]));
+		expect(backend.state.results[0]).toMatchObject({ applied: true });
+		expect(asked).toEqual(["/api/projects/p/media/m-vid bytes=0-0"]);
+		expect(backend.state.saved).toEqual([]);
+		expect(introId(editor)).toBe("m-vid");
+	});
+
+	test("a file the agent names again is imported anew when the saved copy is gone from the server", async () => {
+		const { editor, backend } = serving(() => new Response(null, { status: 404 }));
+		namedAgain(editor);
+		await applyDraft(draft([intro]));
+		expect(backend.state.results[0]).toMatchObject({ applied: true });
+		expect(backend.state.saved).toHaveLength(1);
+		expect(introId(editor)).toBe(backend.state.saved[0]);
+	});
+
+	test("a file named again whose media is removed from the bin while the draft loads stops the draft", async () => {
+		const editor = setup();
+		const from = { name: "shots/logo.png", size: 3, lastModified: 1_700_000_000_000 };
+		editor.media.setAssets({ assets: [asset("m-old"), asset("m-logo", { importedFrom: from })] });
+		const slow = gate();
+		const backend = fakeBackend({ slow: new Map([["slow.png", slow.promise]]) });
+		const files = globalThis.fetch;
+		globalThis.fetch = (async (url: string, init?: RequestInit) => String(url) === "/api/agent/file?p=shots%2Flogo.png"
+			? new Response(new Blob(["png"], { type: "image/png" }), { headers: { "X-File-Size": "3", "X-File-Modified": String(from.lastModified) } })
+			: files(url, init)) as typeof fetch;
+		restore = backend.restore;
+		const run = applyDraft(draft([
+			{ op: "add", track: { name: "Logos" }, element: image("shots/logo.png", "reuse") },
+			{ op: "add", track: { name: "Logos" }, element: image("slow.png", "slow") },
+		]));
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		editor.media.setAssets({ assets: [asset("m-old")] });
+		slow.open();
+		await run;
+		expect(backend.state.results[0]).toMatchObject({ applied: false });
+		expect(backend.state.results[0].error).toContain("media no longer in the project: m-logo");
+		expect(elements(editor).some((e) => e.agentId === "reuse" || e.agentId === "slow")).toBe(false);
+		expect(backend.state.deleted).toEqual(backend.state.saved);
+	});
 });
 
 describe("a file named again in a later draft", () => {

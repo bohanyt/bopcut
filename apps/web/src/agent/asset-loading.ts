@@ -72,13 +72,25 @@ async function readAgentAsset(asset: AgentAsset, signal: AbortSignal, reuse?: Re
 	const read = { filePath, name: asset.name || retrieved?.name || sfx?.name || music?.name || fileName, retrieved, sfx, music, words };
 	const importedFrom = agentFileOf(filePath, res.headers);
 	const existing = importedFrom && reuse?.(importedFrom, words);
-	if (existing) {
+	// A saved copy the server no longer has (or that changed there) is not reused: the file is imported again.
+	if (existing && await stillReadable(existing.file, signal)) {
 		void res.body?.cancel().catch(() => {});
 		return { ...read, existing };
 	}
 	const blob = await res.blob();
 	const file = new File([blob], fileName, { type: blob.type, ...(importedFrom && { lastModified: importedFrom.lastModified }) });
 	return { ...read, file, importedFrom };
+}
+
+/** Whether a media file can still be read (see checkMediaFileReadable); an aborted read still throws. */
+async function stillReadable(file: MediaAsset["file"], signal: AbortSignal): Promise<boolean> {
+	try {
+		await checkMediaFileReadable(file, signal);
+		return true;
+	} catch {
+		signal.throwIfAborted();
+		return false;
+	}
 }
 
 /** Media already in the project for a file the agent names again, so it is not stored twice. */
