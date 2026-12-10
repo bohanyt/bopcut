@@ -14,6 +14,7 @@ import {
 	collectCompoundScenes,
 	deepCopyCompoundElements,
 } from "@/timeline/compound";
+import { linksBetweenCopies } from "@/timeline/transition-link";
 
 interface DuplicateElementsParams {
 	elements: { trackId: string; elementId: string }[];
@@ -68,13 +69,12 @@ export class DuplicateElementsCommand extends Command {
 		const copyId = new Map(
 			sources.map((element, index) => [element.id, deepCopy.elements[index].id]),
 		);
+		const linksOf = linksBetweenCopies(this.savedState);
 		const duplicateOf = new Map(
-			sources.map((element, index) => {
-				const copy = deepCopy.elements[index];
-				const clip = element.transitionOf !== undefined ? copyId.get(element.transitionOf) : undefined;
-				const voice = element.captionOf !== undefined ? copyId.get(element.captionOf) : undefined;
-				return [element, clip || voice ? { ...copy, ...(clip && { transitionOf: clip }), ...(voice && { captionOf: voice }) } : copy];
-			}),
+			sources.map((element, index) => [
+				element,
+				{ ...deepCopy.elements[index], ...linksOf({ element, copyOf: (id) => copyId.get(id) }) },
+			]),
 		);
 		const placed: TimelineElement[] = [];
 

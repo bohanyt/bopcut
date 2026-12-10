@@ -11,6 +11,8 @@ const { DeleteElementsCommand, DuplicateElementsCommand, SplitElementsCommand, T
 const { computeAgentDraft } = await import("@/agent/draft");
 const { collectVisibleMedia } = await import("@/services/renderer/scene-builder");
 const { followTransitionSources, partsHiddenWithTheirClip } = await import("../transition-link");
+const { copyClipboardEntry } = await import("@/clipboard");
+const { PasteCommand } = await import("@/commands/timeline/clipboard");
 
 const T = (seconds: number) => mediaTime({ ticks: Math.round(seconds * TICKS_PER_SECOND) });
 const s = (ticks: number) => Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000;
@@ -178,8 +180,10 @@ describe("in the editor", () => {
 		expect(left.map((element) => element.id)).toEqual([copy.id]);
 	});
 
-	test("a part duplicated together with its clip belongs to the clip's copy, as with Paste (#1305)", () => {
-		const editor = load(withTransition("flash"));
+	test.each([["linked", false], ["made before the link (found by its agentId)", true]] as const)("a part (%s) duplicated together with its clip belongs to the clip's copy, as with Paste (#1305)", (_, legacy) => {
+		const scenes = withTransition("flash");
+		if (legacy) for (const element of elementsOf(scenes[0].tracks)) delete element.transitionOf;
+		const editor = load(scenes);
 		const part = partIn(tracksNow());
 		const track = tracksNow().overlay.find((candidate) => candidate.elements.some((element) => element.id === part?.id));
 		if (!part || !track) throw new Error("no flash");
@@ -188,7 +192,23 @@ describe("in the editor", () => {
 		const partCopy = elementsOf(tracksNow()).find((element) => element.type === "graphic" && element.id !== part.id);
 		if (!clipCopy || !partCopy) throw new Error("no copies");
 		expect(partCopy.transitionOf).toBe(clipCopy.id);
-		expect(part.transitionOf).toBe("B");
+		expect(part.transitionOf).toBe(legacy ? undefined : "B");
+	});
+
+	test("a part made before the link, copied and pasted together with its clip, belongs to the clip's paste", () => {
+		const scenes = withTransition("flash");
+		for (const element of elementsOf(scenes[0].tracks)) delete element.transitionOf;
+		const editor = load(scenes);
+		const part = partIn(tracksNow());
+		const track = tracksNow().overlay.find((candidate) => candidate.elements.some((element) => element.id === part?.id));
+		if (!part || !track) throw new Error("no flash");
+		const entry = copyClipboardEntry({ context: { editor, selectedElements: [B, { trackId: track.id, elementId: part.id }], selectedKeyframes: [] } });
+		if (entry?.type !== "elements") throw new Error("nothing copied");
+		editor.command.execute({ command: new PasteCommand({ time: T(10), clipboardItems: entry.items, scenes: entry.scenes }) });
+		const clipCopy = elementsOf(tracksNow()).find((element) => element.type === "video" && element.id !== "A" && element.id !== "B");
+		const partCopy = elementsOf(tracksNow()).find((element) => element.type === "graphic" && element.id !== part.id);
+		if (!clipCopy || !partCopy) throw new Error("no copies");
+		expect(partCopy.transitionOf).toBe(clipCopy.id);
 	});
 });
 

@@ -44,6 +44,30 @@ function sourceOf({ part, byId }: { part: TimelineElement; byId: Map<string, Loc
 	return byIdHit;
 }
 
+/** The id of the clip the transition part `part` leads into, among `tracks`; undefined for another element. */
+export function transitionSourceId({ tracks, part }: { tracks: SceneTracks; part: TimelineElement }): string | undefined {
+	return isPart(part) ? sourceOf({ part, byId: indexById(tracks) })?.element.id : undefined;
+}
+
+/**
+ * For elements of `tracks` being copied: the links a copy keeps to the copies of the clips it belongs
+ * to (`copyOf` gives a copy's id, or undefined when that clip is not copied). That is the clip a
+ * transition part leads into (also a part named before the link existed) and the voice clip a
+ * caption follows; a link to a clip that is not copied is left out, so the copy is a plain element.
+ */
+export function linksBetweenCopies(tracks: SceneTracks) {
+	let byId: Map<string, Located> | undefined;
+	return ({ element, copyOf }: { element: TimelineElement; copyOf: (id: string) => string | undefined }): {
+		transitionOf?: string;
+		captionOf?: string;
+	} => {
+		const clip = isPart(element) ? sourceOf({ part: element, byId: (byId ??= indexById(tracks)) })?.element.id : undefined;
+		const transitionOf = clip !== undefined ? copyOf(clip) : undefined;
+		const captionOf = element.captionOf !== undefined ? copyOf(element.captionOf) : undefined;
+		return { ...(transitionOf !== undefined && { transitionOf }), ...(captionOf !== undefined && { captionOf }) };
+	};
+}
+
 /** The transition parts that lead into the clip `elementId`, with their tracks. */
 export function transitionPartsOf({ tracks, elementId }: { tracks: SceneTracks; elementId: string }): Located[] {
 	let byId: Map<string, Located> | undefined;

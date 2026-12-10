@@ -30,6 +30,7 @@ import {
 	getBuiltInElementParams,
 } from "@/params/registry";
 import { generateUUID } from "@/utils/id";
+import { linksBetweenCopies } from "@/timeline/transition-link";
 import { type MediaTime, roundFrameTime, roundMediaTime, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { createTranslator } from "@/i18n/translate";
@@ -1290,10 +1291,25 @@ export function deepCopyCompoundElements<T extends TimelineElement>({
 			return { ...track, id, elements: track.elements.map(copyElement) } as K;
 		};
 		const now = new Date();
-		const tracks: SceneTracks = {
+		const copied: SceneTracks = {
 			overlay: source.tracks.overlay.map(copyTrack),
 			main: copyTrack(source.tracks.main),
 			audio: source.tracks.audio.map(copyTrack),
+		};
+		// Transition parts and captions inside belong to the copies of their clips, as at the top level.
+		const linksOf = linksBetweenCopies(source.tracks);
+		const relink = <K extends TimelineTrack>(sourceTrack: K, track: K): K =>
+			({
+				...track,
+				elements: track.elements.map((element, index) => ({
+					...element,
+					...linksOf({ element: sourceTrack.elements[index], copyOf: (id) => elementIds.get(id) }),
+				})),
+			}) as K;
+		const tracks: SceneTracks = {
+			overlay: copied.overlay.map((track, index) => relink(source.tracks.overlay[index], track)),
+			main: relink(source.tracks.main, copied.main),
+			audio: copied.audio.map((track, index) => relink(source.tracks.audio[index], track)),
 		};
 		const copy: TScene = {
 			...source,
