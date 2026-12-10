@@ -9,6 +9,7 @@ import { thumbnailActivity } from "@/media/thumbnail-activity";
 import { ThumbnailQueue } from "@/media/thumbnail-queue";
 import type { EditorCore } from "@/core";
 import { toast } from "sonner";
+import { dismissToast } from "@/utils/toast";
 import type { MediaAsset, MediaLoadFailure, MediaType } from "@/media/types";
 import { storageService } from "@/services/storage/service";
 import { parseMediaThumbnailReference } from "@/services/storage/media-thumbnail-reference";
@@ -590,7 +591,8 @@ export class MediaManager {
 			if (generation === this.loadGeneration)
 				console.error("Failed to load media assets:", error);
 		} finally {
-			toast.dismiss(toastId);
+			// The last progress toast is shown in this same task; a plain dismiss would come before it.
+			dismissToast(toastId);
 			if (this.loadingBinChanges === bin) this.loadingBinChanges = null;
 			if (generation === this.loadGeneration) this.wordsDuringLoad = null;
 			if (generation === this.loadGeneration) {

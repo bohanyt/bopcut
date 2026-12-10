@@ -4,6 +4,7 @@
 // editing meanwhile; the notice can cancel the run.
 import { create } from "zustand";
 import { toast } from "sonner";
+import { dismissToast } from "@/utils/toast";
 import type { Command } from "@/commands/base-command";
 import { clipSourceRange, type SeparableClip } from "@/commands/timeline/element/separate-voice";
 import type { EditorCore } from "@/core";
@@ -107,7 +108,7 @@ export async function runClipTool<Answer extends { duration: number }>({ editor,
 		toast.success(say.done, { id, duration: 6000, action: undefined });
 	} catch (error) {
 		if (signal.aborted) {
-			if (sessionSignal.aborted) toast.dismiss(id);
+			if (sessionSignal.aborted) dismissToast(id);
 			else toast.info(say.cancelled, { id, duration: 4000, action: undefined });
 			return;
 		}

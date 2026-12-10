@@ -11,6 +11,7 @@ import { calculateTotalDuration } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { rendererDevice } from "@/services/renderer/renderer-device";
 import { toast } from "sonner";
+import { dismissToast } from "@/utils/toast";
 import { floatToFrameRate } from "@/fps/utils";
 import { type RenderFetch, type RenderTransport, readRenderRequest, renderTransport } from "./render-transport";
 import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, timelineBusy } from "./bridge-core";
@@ -272,7 +273,8 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		} catch (error) {
 			result = { success: false, error: errorText(error) };
 		} finally {
-			toast.dismiss(toastId);
+			// An export already running answers at once, before the loading toast is even added.
+			dismissToast(toastId);
 		}
 		exported = result.file;
 		await posting;
