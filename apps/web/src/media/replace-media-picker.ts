@@ -2,6 +2,7 @@
 // imported, and the clips show it instead (keeping their place, length, trim, keyframes and effects),
 // as one Undo step with the import.
 import { toast } from "sonner";
+import { dismissToast } from "@/utils/toast";
 import { AddMediaAssetCommand, BatchCommand, ReplaceClipMediaCommand } from "@/commands";
 import type { EditorCore } from "@/core";
 import { getBrowserTranslator } from "@/i18n/browser";
@@ -42,7 +43,7 @@ export async function replaceMediaWithFile({ editor, fromId, clips, file }: {
 		const existing = editor.media.reuseImportedFile({ session, file });
 		const imported = existing ?? await editor.media.importFile({ session, file, ratchetFps: false });
 		if (!imported || session.signal.aborted || !editor.media.getAssets().some(({ id }) => id === imported.id)) {
-			toast.dismiss(loading);
+			dismissToast(loading);
 			return;
 		}
 		const media: ReplacementMedia = { id: imported.id, type: isModelFile(file) ? "model" : imported.type, duration: imported.duration, hasAudio: imported.hasAudio };

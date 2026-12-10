@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { dismissToast } from "@/utils/toast";
 import { Button } from "@/components/ui/button";
 import { CopyButton, candidatesPrompt } from "@/agent/components/connect-ai";
 import { useEditor } from "@/editor/use-editor";
@@ -60,7 +61,7 @@ export function CandidatesView() {
 			toast.success(t(swapped ? "candidates.swapped" : "candidates.picked", { name: candidate.title, time: clock(goal.target.start) }), { id, duration: 5000 });
 			if (!await decide(goal, candidate, "pick")) toast.warning(t("candidates.saveFailed"), { duration: 6000 });
 		} catch (error) {
-			if (EditorCore.getInstance().project.getSessionSignal().aborted) return toast.dismiss(id);
+			if (EditorCore.getInstance().project.getSessionSignal().aborted) return dismissToast(id);
 			const reason = error instanceof PickError ? t(`candidates.${error.reason}`) : localizeErrorDetail(error instanceof Error ? error.message : String(error), t);
 			toast.error(t("candidates.failed"), { id, duration: 10_000, description: reason });
 		} finally {

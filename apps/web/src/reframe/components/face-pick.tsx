@@ -45,18 +45,18 @@ export function FacePickLayer() {
 				clip, point,
 				onProgress: (done, total) => toast.loading(t("reframe.following", { percent: Math.round((done / total) * 100) }), { id }),
 			});
-			toast.dismiss(id);
+			// The result takes the progress toast's place: a refused click answers in the same task, before
+			// sonner has even shown the progress toast, so dismissing it here would leave it on screen.
 			if (!result.ok) {
-				toast.error(t(FAILURES[result.reason]));
+				toast.error(t(FAILURES[result.reason]), { id });
 				return;
 			}
 			toast.success(result.inWindow
 				? t("reframe.followed", { keys: result.keys, zoom: result.zoom.toFixed(2) })
-				: t("reframe.followedFrame", { keys: result.keys }));
+				: t("reframe.followedFrame", { keys: result.keys }), { id });
 			if (result.lostShare > 0.2) toast.warning(t("reframe.followLost", { percent: Math.round(result.lostShare * 100) }));
 		} catch (error) {
-			toast.dismiss(id);
-			toast.error(t("reframe.followNoMedia"), { description: error instanceof Error ? error.message : String(error) });
+			toast.error(t("reframe.followNoMedia"), { id, description: error instanceof Error ? error.message : String(error) });
 		}
 	};
 
