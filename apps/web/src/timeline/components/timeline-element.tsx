@@ -1056,7 +1056,11 @@ function ElementInner({
 	);
 }
 
-/** The trim edge of the clip's own row: the keyframe lanes below it stay free for their diamonds (a keyframe at the clip's start sits under it). */
+/**
+ * The trim edge of the clip's own row: the keyframe lanes below it stay free for their diamonds. On the row
+ * it sits above the keyframe marks, so a keyframe at the clip's start or end (a trim leaves one there) does
+ * not take the drag meant for the edge.
+ */
 export function ResizeHandle({
 	side,
 	element,
@@ -1079,7 +1083,7 @@ export function ResizeHandle({
 			type="button"
 			className={cn(
 				// Wider for a finger, and it trims instead of panning the timeline.
-				"absolute top-0 w-2 touch-none pointer-coarse:w-5",
+				"absolute top-0 z-10 w-2 touch-none pointer-coarse:w-5",
 				isLeft ? "-left-1 cursor-w-resize pointer-coarse:-left-2.5" : "-right-1 cursor-e-resize pointer-coarse:-right-2.5",
 			)}
 			style={{ height: `${height}px` }}

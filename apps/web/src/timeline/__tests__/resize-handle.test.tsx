@@ -44,3 +44,25 @@ test("the trim handles cover the clip's own row, not its keyframe lanes (a keyfr
 	}
 	await act(async () => root.unmount());
 });
+
+test("the trim handles sit above the keyframe marks on the clip's row (a keyframe at the clip's end leaves the edge draggable)", async () => {
+	const { createRoot } = await import("react-dom/client");
+	const host = dom.document.body.appendChild(dom.document.createElement("div"));
+	const root = createRoot(host as never);
+	const element = { id: "box", type: "graphic" } as never;
+	await act(async () => {
+		root.render(
+			<LocaleProvider initialLocale="en">
+				<ResizeHandle side="left" element={element} height={40} onResizeStart={() => {}} />
+				<ResizeHandle side="right" element={element} height={40} onResizeStart={() => {}} />
+			</LocaleProvider>,
+		);
+	});
+	const layer = (className: string) => Math.max(0, ...[...className.matchAll(/(?<![\w-])z-(\d+)(?![\w-])/g)].map((match) => Number(match[1])));
+	// The marks come after the handles in the clip, so a handle needs a higher layer to stay on top.
+	const source = await Bun.file(new URL("../components/timeline-element.tsx", import.meta.url)).text();
+	const marks = source.slice(source.indexOf("export function KeyframeIndicators"), source.indexOf("aria-pressed={isIndicatorSelected}"));
+	const markLayer = layer(marks.match(/className=\{cn\("([^"]*cursor-grab[^"]*)"/)![1]);
+	for (const handle of dom.document.querySelectorAll("button")) expect(layer(handle.className)).toBeGreaterThan(markLayer);
+	await act(async () => root.unmount());
+});
