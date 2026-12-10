@@ -15,9 +15,10 @@ import { useKeybindingsStore } from "@/actions/keybindings-store";
 import { EditableTimecode } from "@/components/editable-timecode";
 import { EditableProjectName } from "@/components/editor/editor-header";
 import { useBackgroundColorPreview } from "@/components/editor/panels/assets/views/settings/background";
-import { ColorPicker } from "@/components/ui/color-picker";
+import { ColorPicker, ColorPickerContent, colorOfFieldText } from "@/components/ui/color-picker";
+import { formatColorValue } from "@/utils/color";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { PopoverContent } from "@/components/ui/popover";
+import { Popover, PopoverContent } from "@/components/ui/popover";
 import { CompoundTab } from "@/components/editor/panels/properties/components/compound-tab";
 import { ElementParamsTab } from "@/components/editor/panels/properties/components/element-params-tab";
 import { SettingsView } from "@/components/editor/panels/assets/views/settings";
@@ -399,6 +400,109 @@ test("Enter commits an inline color once", () => {
 	typeValue(input, "abcdef");
 	pressKey(input, "Enter");
 	expect(onChangeEnd.mock.calls).toEqual([["abcdef"]]);
+});
+
+test.each([
+	{ typed: "", finish: "blur", name: "untouched" },
+	{ typed: "12ab56", finish: "Enter", name: "lower case" },
+	{ typed: "#12AB56", finish: "blur", name: "with #" },
+])("an inline color left the same ($name, $finish) is no edit", ({ typed, finish }) => {
+	const onChange = mock<(color: string) => void>(() => {});
+	const onChangeEnd = mock<(color: string) => void>(() => {});
+	render(<ColorPicker value="12AB56" onChange={onChange} onChangeEnd={onChangeEnd} />);
+	const input = document.querySelector("input")!;
+	act(() => input.focus());
+	if (typed) typeValue(input, typed);
+	if (finish === "Enter") pressKey(input, "Enter");
+	else act(() => input.blur());
+	expect(onChange).not.toHaveBeenCalled();
+	expect(onChangeEnd).not.toHaveBeenCalled();
+});
+
+test("the color field in the picker commits only a changed color", () => {
+	const inlinePopover = spyOn(PopoverContent as unknown as {
+		render: (props: React.ComponentProps<typeof PopoverContent>) => ReactNode;
+	}, "render").mockImplementation(({ children }) => <div>{children}</div>);
+	try {
+		const onChangeEnd = mock<(color: string) => void>(() => {});
+		render(<ColorPicker value="12AB56" onChangeEnd={onChangeEnd} />);
+		const field = document.querySelectorAll("input")[1];
+		act(() => field.focus());
+		act(() => field.blur());
+		expect(onChangeEnd).not.toHaveBeenCalled();
+		act(() => field.focus());
+		typeValue(field, "abcdef");
+		act(() => field.blur());
+		expect(onChangeEnd.mock.calls).toEqual([["abcdef"]]);
+	} finally {
+		render(null);
+		inlinePopover.mockRestore();
+	}
+});
+
+test("an inline color typed the same shows it again with its alpha", () => {
+	const commit = mock<(color: string) => void>(() => {});
+	render(<ColorPicker value="12AB5680" onChangeEnd={commit} />);
+	const input = document.querySelector("input")!;
+	act(() => input.focus());
+	typeValue(input, "12ab56");
+	act(() => input.blur());
+	expect(commit).not.toHaveBeenCalled();
+	expect(input.value).toBe("12AB5680");
+});
+
+test("a picker showing a color not in use applies that color when it is typed, not when left untouched", () => {
+	const inlinePopover = spyOn(PopoverContent as unknown as {
+		render: (props: React.ComponentProps<typeof PopoverContent>) => ReactNode;
+	}, "render").mockImplementation(({ children }) => <div>{children}</div>);
+	try {
+		const commit = mock<(color: string) => void>(() => {});
+		render(
+			<Popover>
+				<ColorPickerContent value="000000" valueInUse={false} onChangeEnd={commit}
+					readDragBaseline={() => ({ color: "000000", restore: () => {} })} />
+			</Popover>,
+		);
+		const field = document.querySelector("input")!;
+		act(() => field.focus());
+		act(() => field.blur());
+		expect(commit).not.toHaveBeenCalled();
+		act(() => field.focus());
+		// Typed over itself: React sees a change only once the text differs, as each key a person presses makes it.
+		typeValue(field, "0");
+		typeValue(field, "000000");
+		pressKey(field, "Enter");
+		expect(commit.mock.calls).toEqual([["000000"]]);
+	} finally {
+		render(null);
+		inlinePopover.mockRestore();
+	}
+});
+
+test.each(["hsl", "hsv", "rgb", "hex"] as const)("the picker's field left with the %s text it showed is no edit, though read back it can round", (format) => {
+	const shown = formatColorValue({ hex: "12AB5680", format });
+	expect(colorOfFieldText({ text: shown, format, value: "12AB5680" })).toBeNull();
+	// Over a background that is not a color the shown color is only a start: typed, it is applied.
+	expect(colorOfFieldText({ text: shown, format, value: "12AB5680", valueInUse: false })).toMatch(/^[0-9a-f]{6}80$/i);
+	expect(colorOfFieldText({ text: "abcdef", format: "hex", value: "12AB5680" })).toBe("abcdef80");
+	expect(colorOfFieldText({ text: "not a color", format, value: "12AB5680" })).toBeNull();
+});
+
+test("a clip's color field left the same adds no undo step", () => {
+	const editor = setupEditingProject();
+	editor.save.stop();
+	const textTrack = editor.scenes.getActiveScene().tracks.overlay.find((track) => track.id === "t-text")!;
+	try {
+		render(<ElementParamsTab element={textTrack.elements[0]} trackId={textTrack.id} sectionKey="text" paramKeys={["color"]} />);
+		const input = document.querySelector("input")!;
+		act(() => input.focus());
+		act(() => input.blur());
+		expect(editor.timeline.isPreviewActive()).toBe(false);
+		expect(editor.command.canUndo()).toBe(false);
+	} finally {
+		render(null);
+		EditorCore.reset();
+	}
 });
 
 function setupEditingProject({ customCanvas = false } = {}) {

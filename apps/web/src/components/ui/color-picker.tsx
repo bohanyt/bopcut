@@ -60,6 +60,33 @@ function getDisplayHue(hue: number, saturation: number, internalHue: number): nu
 	return saturation === 0 || isSameHueWrapped ? internalHue : hue;
 }
 
+/** Whether two hex colors (any case, with or without "#") are the same color, alpha included. */
+function sameColor(a: string, b: string): boolean {
+	const left = parseHexAlpha({ hex: a.replace("#", "") });
+	const right = parseHexAlpha({ hex: b.replace("#", "") });
+	return left.rgb === right.rgb && left.alpha === right.alpha;
+}
+
+/**
+ * The color the picker's field commits when it is left with `text` in it, or null for none: text that is
+ * not a color, or, while `value` is in use, the text as the field showed it (an RGB, HSL or HSV value read
+ * back can round to a nearby color). Without its own alpha, the color keeps the alpha of `value`.
+ */
+export function colorOfFieldText({ text, format, value, valueInUse = true }: {
+	text: string;
+	format: ColorFormat;
+	value: string;
+	valueInUse?: boolean;
+}): string | null {
+	if (valueInUse && text === formatColorValue({ hex: value, format })) return null;
+	const { alpha } = parseHexAlpha({ hex: value });
+	const parsed = parseColorInput({ input: text, format });
+	if (parsed) return appendAlpha({ rgbHex: parsed, alpha });
+	const extracted = extractColorFromText({ text });
+	if (!extracted) return null;
+	return extracted.length > 6 ? extracted : appendAlpha({ rgbHex: extracted, alpha });
+}
+
 function blurOnEnter(event: React.KeyboardEvent<HTMLInputElement>) {
 	if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
 	event.preventDefault();
@@ -74,6 +101,11 @@ interface ColorPickerContentProps {
 	readDragBaseline: () => ColorDragBaseline;
 	side?: ComponentProps<typeof PopoverContent>["side"];
 	align?: ComponentProps<typeof PopoverContent>["align"];
+	/**
+	 * Whether `value` is the color in use (the default). False when it only shows a starting color, as the
+	 * custom background swatch does over a blur: entering that same color then still applies it.
+	 */
+	valueInUse?: boolean;
 }
 
 function ColorPickerContent({
@@ -84,6 +116,7 @@ function ColorPickerContent({
 	readDragBaseline,
 	side = "left",
 	align = "center",
+	valueInUse = true,
 }: ColorPickerContentProps) {
 	const { t } = useI18n();
 	const drag = useRef<{ target: HTMLButtonElement; cancel: () => void } | null>(null);
@@ -91,6 +124,11 @@ function ColorPickerContent({
 	const [internalHue, setInternalHue] = useState(0);
 	const [inputValue, setInputValue] = useState(value);
 	const [colorFormat, setColorFormat] = useState<ColorFormat>("hex");
+	// Read after an await (the eyedropper), when the render's `value` may be old.
+	const latestValue = useCommittedRef(value);
+	// Typed in since the field last showed the color: leaving it untouched is no edit (an RGB, HSL or
+	// HSV value read back could round to a nearby color).
+	const typed = useRef(false);
 
 	// The popover can unmount its buttons while this component stays mounted.
 	const trackDragButton = useCallback((target: HTMLButtonElement | null) => {
@@ -111,8 +149,20 @@ function ColorPickerContent({
 	const displayHue = getDisplayHue(h, s, internalHue);
 
 	useEffect(() => {
+		typed.current = false;
 		setInputValue(formatColorValue({ hex: value, format: colorFormat }));
 	}, [value, colorFormat]);
+
+	/** Typed, pasted or picked: the color in use again is no edit (no undo step of its own). */
+	const commitEntered = (hex: string) => {
+		typed.current = false;
+		const unchanged = valueInUse && sameColor(hex, latestValue.current);
+		// The field shows what is now in use, also when the value it was given stays the same.
+		setInputValue(formatColorValue({ hex: unchanged ? latestValue.current : hex, format: colorFormat }));
+		if (unchanged) return;
+		onChange?.(hex);
+		onChangeEnd?.(hex);
+	};
 
 	const handleEyeDropper = async () => {
 		if (!isEyeDropperSupported || !EyeDropper) return;
@@ -120,9 +170,7 @@ function ColorPickerContent({
 			const dropper = new EyeDropper();
 			const result = await dropper.open();
 			const hex = result.sRGBHex.replace("#", "").toLowerCase();
-			const finalHex = appendAlpha({ rgbHex: hex, alpha });
-			onChange?.(finalHex);
-			onChangeEnd?.(finalHex);
+			commitEntered(appendAlpha({ rgbHex: hex, alpha }));
 		} catch {
 			// user cancelled the picker
 		}
@@ -173,6 +221,7 @@ function ColorPickerContent({
 	};
 
 	const handleInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+		typed.current = true;
 		setInputValue(
 			colorFormat === "hex"
 				? event.target.value.replace("#", "")
@@ -181,23 +230,10 @@ function ColorPickerContent({
 	};
 
 	const commitInputValue = () => {
-		const parsed = parseColorInput({ input: inputValue, format: colorFormat });
-		if (parsed) {
-			const nextHex = appendAlpha({ rgbHex: parsed, alpha });
-			onChange?.(nextHex);
-			onChangeEnd?.(nextHex);
-			return;
-		}
-
-		const extracted = extractColorFromText({ text: inputValue });
-		if (extracted) {
-			const hasExplicitAlpha = extracted.length > 6;
-			const finalHex = hasExplicitAlpha
-				? extracted
-				: appendAlpha({ rgbHex: extracted, alpha });
-			onChange?.(finalHex);
-			onChangeEnd?.(finalHex);
-		}
+		if (!typed.current) return;
+		typed.current = false;
+		const hex = colorOfFieldText({ text: inputValue, format: colorFormat, value: latestValue.current, valueInUse });
+		if (hex) commitEntered(hex);
 	};
 
 	const handleInputBlur = () => commitInputValue();
@@ -209,11 +245,9 @@ function ColorPickerContent({
 
 		event.preventDefault();
 		const hasExplicitAlpha = extractedHex.length > 6;
-		const finalHex = hasExplicitAlpha
+		commitEntered(hasExplicitAlpha
 			? extractedHex
-			: appendAlpha({ rgbHex: extractedHex, alpha });
-		onChange?.(finalHex);
-		onChangeEnd?.(finalHex);
+			: appendAlpha({ rgbHex: extractedHex, alpha }));
 	};
 
 	const saturationStyle = {
@@ -407,23 +441,30 @@ const ColorPicker = forwardRef<HTMLDivElement, ColorPickerProps>(
 			setInputValue(value);
 		}, [value]);
 
+		/** Typed or pasted: the same color again is no edit (no undo step of its own). */
+		const commitEntered = (hex: string) => {
+			if (sameColor(hex, value)) {
+				// The field shows the color as it is, with its alpha.
+				setInputValue(value);
+				return;
+			}
+			onChange?.(hex);
+			commitColor(hex);
+		};
+
 		const commitInputValue = (raw: string) => {
 			const input = raw.replace("#", "");
 			const parsed = parseColorInput({ input, format: "hex" });
 			if (parsed) {
-				const nextHex = appendAlpha({ rgbHex: parsed, alpha });
-				onChange?.(nextHex);
-				commitColor(nextHex);
+				commitEntered(appendAlpha({ rgbHex: parsed, alpha }));
 				return;
 			}
 			const extracted = extractColorFromText({ text: input });
 			if (extracted) {
 				const hasExplicitAlpha = extracted.length > 6;
-				const finalHex = hasExplicitAlpha
+				commitEntered(hasExplicitAlpha
 					? extracted
-					: appendAlpha({ rgbHex: extracted, alpha });
-				onChange?.(finalHex);
-				commitColor(finalHex);
+					: appendAlpha({ rgbHex: extracted, alpha }));
 			}
 		};
 
@@ -439,11 +480,9 @@ const ColorPicker = forwardRef<HTMLDivElement, ColorPickerProps>(
 			if (!extractedHex) return;
 			event.preventDefault();
 			const hasExplicitAlpha = extractedHex.length > 6;
-			const finalHex = hasExplicitAlpha
+			commitEntered(hasExplicitAlpha
 				? extractedHex
-				: appendAlpha({ rgbHex: extractedHex, alpha });
-			onChange?.(finalHex);
-			commitColor(finalHex);
+				: appendAlpha({ rgbHex: extractedHex, alpha }));
 		};
 
 		return (

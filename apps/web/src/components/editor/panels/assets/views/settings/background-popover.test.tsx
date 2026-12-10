@@ -272,6 +272,31 @@ test("canceling a background color drag restores the color without history", asy
 	}
 });
 
+test("over a blur the picker's starting black applies only when typed", async () => {
+	const restorePreviews = stubPreviews();
+	const editor = setupProject(BLUR);
+	const getBackground = () => editor.project.getActive()!.settings.background;
+	try {
+		const untouched = await openCustomColorPopover();
+		act(() => untouched.input.focus());
+		act(() => pointer(document.body, "pointerdown", 900, 900));
+		expect(getBackground()).toEqual(BLUR);
+		expect(editor.command.canUndo()).toBe(false);
+
+		const { input } = await openCustomColorPopover();
+		act(() => {
+			input.focus();
+			// React sees a change only once the text differs, as each key a person presses makes it.
+			typeInto(input, "0");
+			typeInto(input, "000000");
+		});
+		act(() => pointer(document.body, "pointerdown", 900, 900));
+		expect(getBackground()).toEqual({ type: "color", color: "#000000" });
+	} finally {
+		restorePreviews();
+	}
+});
+
 test("pressing outside the focused color input commits the typed color once and closes the popover", async () => {
 	const restorePreviews = stubPreviews();
 	const editor = setupProject(BLUR);
