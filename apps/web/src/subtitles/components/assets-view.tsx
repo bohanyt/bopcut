@@ -15,7 +15,7 @@ import { loadDefaultTextPreset } from "@/text/default-preset";
 import type { TextStylePreset } from "@/text/presets";
 import { extractTimelineAudio } from "@/media/mediabunny";
 import { useEditor } from "@/editor/use-editor";
-import { TRANSCRIPTION_DIAGNOSTICS_SCOPE, TRANSCRIPTION_NO_AUDIO } from "@/transcription/diagnostics";
+import { TRANSCRIPTION_DIAGNOSTICS_SCOPE, TRANSCRIPTION_NO_AUDIO, TRANSCRIPTION_SOUND_OFF } from "@/transcription/diagnostics";
 import { DEFAULT_TRANSCRIPTION_SAMPLE_RATE } from "@/transcription/audio";
 import { TRANSCRIPTION_LANGUAGES } from "@/transcription/supported-languages";
 import type {
@@ -347,9 +347,11 @@ export function Captions() {
 
 	const error = processing.status === "idle" ? processing.error : null;
 	const warnings = processing.status === "idle" ? processing.warnings : [];
-	const diagnosticMessages = activeDiagnostics.map((diagnostic) => diagnostic.id === TRANSCRIPTION_NO_AUDIO
-		? t("captions.noAudio")
-		: diagnostic.message);
+	const diagnosticMessage = (diagnostic: { id: string; message: string }) =>
+		diagnostic.id === TRANSCRIPTION_NO_AUDIO ? t("captions.noAudio")
+		: diagnostic.id === TRANSCRIPTION_SOUND_OFF ? t("captions.soundOff")
+		: diagnostic.message;
+	const diagnosticMessages = activeDiagnostics.map(diagnosticMessage);
 	const processingLabel = processing.status !== "processing" ? ""
 		: typeof processing.step === "string" ? t(processing.step)
 		: t("captions.loadingModel", { progress: processing.step.modelProgress });
@@ -368,9 +370,7 @@ export function Captions() {
 					<div className="flex items-center gap-1.5">
 						{!isProcessing &&
 							activeDiagnostics.map((diagnostic) => {
-								const message = diagnostic.id === TRANSCRIPTION_NO_AUDIO
-									? t("captions.noAudio")
-									: diagnostic.message;
+								const message = diagnosticMessage(diagnostic);
 								return (
 									<Tooltip key={diagnostic.id}>
 										<TooltipTrigger asChild>

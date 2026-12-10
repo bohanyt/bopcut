@@ -6,7 +6,7 @@ import type {
 	SceneTracks,
 	TScene,
 } from "@/timeline";
-import { expandCompoundAudioTracks } from "@/timeline/compound";
+import { expandCompoundAudioTracks, isCompoundElement } from "@/timeline/compound";
 import { audioTrackKey, audioTrackOf } from "@/media/audio-track";
 import type { MediaAsset } from "@/media/types";
 import type { MediaFile } from "@/media/media-file";
@@ -149,6 +149,45 @@ export function timelineHasAudio({
 	return collectAudibleCandidates({ tracks, mediaAssets, scenes }).some(
 		({ element }) => !isElementMuted({ element }),
 	);
+}
+
+/**
+ * Whether a clip with sound sits on the timeline, heard or not: muted, on a muted or hidden track, a
+ * video whose own sound is off, or inside a compound clip that is any of these. Where
+ * {@link timelineHasAudio} is false, this tells a timeline with nothing to hear from one whose sound
+ * is there but switched off. A compound clip counts its whole content, also the part trimmed away.
+ */
+export function timelineHasSoundSource({
+	tracks,
+	mediaAssets,
+	scenes = [],
+}: {
+	tracks: SceneTracks;
+	mediaAssets: Pick<MediaAsset, "id" | "hasAudio">[];
+	scenes?: TScene[];
+}): boolean {
+	const mediaMap = new Map(mediaAssets.map((asset) => [asset.id, asset]));
+	const open = new Set<string>();
+	const hasSound = (sceneTracks: SceneTracks): boolean =>
+		[...sceneTracks.overlay, sceneTracks.main, ...sceneTracks.audio].some((track) => track.elements.some((element) => {
+			if (element.duration <= 0) return false;
+			if (isCompoundElement(element)) {
+				const nested = scenes.find((scene) => scene.id === element.sceneId);
+				// A compound inside itself is a broken project; its sound is counted once.
+				if (!nested || open.has(nested.id)) return false;
+				open.add(nested.id);
+				try {
+					return hasSound(nested.tracks);
+				} finally {
+					open.delete(nested.id);
+				}
+			}
+			if (!canElementHaveAudio(element)) return false;
+			if (element.type === "audio") return true;
+			const mediaAsset = hasMediaId(element) ? mediaMap.get(element.mediaId) : undefined;
+			return mediaAsset !== undefined && mediaAsset.hasAudio !== false;
+		}));
+	return hasSound(tracks);
 }
 
 /**
