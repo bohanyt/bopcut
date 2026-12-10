@@ -97,7 +97,7 @@ function pasteKeyframesIntoElement({
  * outside the clip goes onto the clip's nearer end. When several keys of one property land on one time there,
  * only the one nearest to it is pasted, so a pasted key never replaces another; the rest are counted.
  */
-export function placePastedKeyframes<T extends KeyframeClipboardItem>({
+function placePastedKeyframes<T extends KeyframeClipboardItem>({
 	element,
 	time,
 	clipboardItems,
@@ -109,7 +109,14 @@ export function placePastedKeyframes<T extends KeyframeClipboardItem>({
 	// Keyframe times count from the start of the clip.
 	const localTime = subMediaTime({ a: time, b: element.startTime });
 	const best = new Map<string, { item: T; time: MediaTime; distance: number }>();
+	// Two copies of one key (same property and time) are one key: neither is counted as left out.
+	const seen = new Set<string>();
+	let unique = 0;
 	for (const item of clipboardItems) {
+		const copyKey = `${item.propertyPath}\u0000${item.timeOffset}`;
+		if (seen.has(copyKey)) continue;
+		seen.add(copyKey);
+		unique++;
 		const wanted = addMediaTime({ a: localTime, b: item.timeOffset });
 		const placedTime = maxMediaTime({
 			a: ZERO_MEDIA_TIME,
@@ -125,7 +132,7 @@ export function placePastedKeyframes<T extends KeyframeClipboardItem>({
 		const placedTime = timeOf.get(item);
 		return placedTime === undefined ? [] : [{ item, time: placedTime }];
 	});
-	return { placed, dropped: clipboardItems.length - placed.length };
+	return { placed, dropped: unique - placed.length };
 }
 
 export class PasteKeyframesCommand extends Command {
@@ -184,7 +191,7 @@ export class PasteKeyframesCommand extends Command {
 		// Said once, not again on redo.
 		if (dropped > 0 && !this.told) {
 			this.told = true;
-			toast.info(getBrowserTranslator()("clipboard.keyframesOutside", { count: dropped }));
+			toast.warning(getBrowserTranslator()("clipboard.keyframesOutside", { count: dropped }));
 		}
 		if (!changed) return { changed: false };
 		editor.timeline.updateTracks(updatedTracks);

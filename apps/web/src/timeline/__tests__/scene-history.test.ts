@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { toast } from "sonner";
 import type { TScene, TextElement } from "@/timeline";
 import type { TProject } from "@/project/types";
 import type { MediaAsset } from "@/media/types";
@@ -31,7 +32,6 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { BatchCommand } = await import("@/commands");
 const { PasteCommand, PasteKeyframesCommand } = await import("@/commands/timeline/clipboard");
-const { placePastedKeyframes } = await import("@/commands/timeline/clipboard/paste-keyframes");
 const { RemoveMediaAssetCommand } = await import("@/commands/media");
 const { applyDraft } = await import("@/agent/bridge");
 const { CreateCompoundCommand, DeleteElementsCommand, InsertElementCommand, SplitElementsCommand } = await import(
@@ -1014,25 +1014,42 @@ describe("generated ids in history", () => {
 		const items = [{ offset: 0, value: 1 }, { offset: 1, value: 0.8 }].map(({ offset, value }) => ({
 			propertyPath, timeOffset: t(offset), value, interpolation: "linear" as const, curvePatches: [],
 		}));
-		// Clip b runs from 2 s to 4 s.
-		const pasteAt = (time: number) => {
-			const { editor, second, main, keyAt } = setupSplitHistory();
-			const { dropped } = placePastedKeyframes({ element: main()[1], time: t(time), clipboardItems: items });
-			editor.command.execute({ command: new PasteKeyframesCommand({ ...second, time: t(time), clipboardItems: items }) });
-			const keys = [0, 0.5, 1, 1.5, 2].flatMap((at) => {
-				const key = keyAt(propertyPath, at, 1);
-				return key ? [[at, key.value]] : [];
-			});
-			return { keys, dropped };
-		};
-		// Over the clip: at the playhead.
-		expect(pasteAt(2.5)).toEqual({ keys: [[0.5, 1], [1.5, 0.8]], dropped: 0 });
-		// Both before the start: the key nearest to it is pasted, the other is counted.
-		expect(pasteAt(0)).toEqual({ keys: [[0, 0.8]], dropped: 1 });
-		// Both past the end: the key nearest to it (the second one used to replace it).
-		expect(pasteAt(5)).toEqual({ keys: [[2, 1]], dropped: 1 });
-		// One inside and one past the end: each has a time of its own.
-		expect(pasteAt(3.5)).toEqual({ keys: [[1.5, 1], [2, 0.8]], dropped: 0 });
+		const warnings = spyOn(toast, "warning");
+		try {
+			// Clip b runs from 2 s to 4 s; the playhead is at `time` on the timeline.
+			const pasteAt = (time: number, clipboardItems = items) => {
+				warnings.mockClear();
+				const { editor, second, main } = setupSplitHistory();
+				editor.command.execute({ command: new PasteKeyframesCommand({ ...second, time: t(time), clipboardItems }) });
+				const keys = ((main()[1].animations?.[propertyPath] as { keys?: { time: number; value: number }[] } | undefined)?.keys ?? [])
+					.map((key) => [key.time / t(1), key.value]);
+				const told = warnings.mock.calls.map(([message]) => String(message));
+				return { editor, keys, told };
+			};
+			// Playhead inside the clip: both keys where the playhead puts them, nothing said.
+			expect(pasteAt(2.5)).toMatchObject({ keys: [[0.5, 1], [1.5, 0.8]], told: [] });
+			// Both before the start: the key nearest to the start is pasted, and one is left out.
+			const before = pasteAt(0);
+			expect(before.keys).toEqual([[0, 0.8]]);
+			expect(before.told).toHaveLength(1);
+			expect(before.told[0]).toEndWith(": 1");
+			// Both past the end: the key nearest to the end (before, the farther one replaced it).
+			const past = pasteAt(5);
+			expect(past.keys).toEqual([[2, 1]]);
+			expect(past.told).toHaveLength(1);
+			// Said once: not again on redo.
+			past.editor.command.undo();
+			past.editor.command.redo();
+			expect(warnings).toHaveBeenCalledTimes(1);
+			// One exactly on the end and one past it: the one on the end stays.
+			expect(pasteAt(4)).toMatchObject({ keys: [[2, 1]], told: [expect.stringMatching(/: 1$/)] });
+			// One inside and one past the end: each has a time of its own.
+			expect(pasteAt(3.5)).toMatchObject({ keys: [[1.5, 1], [2, 0.8]], told: [] });
+			// Two copies of one key are one key, not one left out.
+			expect(pasteAt(5, [items[0], { ...items[0] }])).toMatchObject({ keys: [[2, 1]], told: [] });
+		} finally {
+			warnings.mockRestore();
+		}
 	});
 
 	test("redo preserves new keyframe ids in both the source and the split boundary", () => {
