@@ -440,6 +440,72 @@ test("the color field in the picker commits only a changed color", () => {
 	}
 });
 
+test("Escape in the picker's color field drops what was typed", () => {
+	const inlinePopover = spyOn(PopoverContent as unknown as {
+		render: (props: React.ComponentProps<typeof PopoverContent>) => ReactNode;
+	}, "render").mockImplementation(({ children }) => <div>{children}</div>);
+	try {
+		const onChangeEnd = mock<(color: string) => void>(() => {});
+		render(<ColorPicker value="12AB56" onChangeEnd={onChangeEnd} />);
+		const field = document.querySelectorAll("input")[1];
+		const shown = field.value;
+		act(() => field.focus());
+		typeValue(field, "abcdef");
+		pressKey(field, "Escape");
+		expect(field.value).toBe(shown);
+		// Back in the field (the popover opened again) and out: still no edit.
+		act(() => field.focus());
+		act(() => field.blur());
+		expect(onChangeEnd).not.toHaveBeenCalled();
+	} finally {
+		render(null);
+		inlinePopover.mockRestore();
+	}
+});
+
+test("Escape that closes the picker before its field sees the key still drops what was typed", () => {
+	let escape: ((event: KeyboardEvent) => void) | undefined;
+	const inlinePopover = spyOn(PopoverContent as unknown as {
+		render: (props: React.ComponentProps<typeof PopoverContent>) => ReactNode;
+	}, "render").mockImplementation(({ children, onEscapeKeyDown }) => {
+		escape = onEscapeKeyDown;
+		return <div>{children}</div>;
+	});
+	try {
+		const onChangeEnd = mock<(color: string) => void>(() => {});
+		render(<ColorPicker value="12AB56" onChangeEnd={onChangeEnd} />);
+		const field = document.querySelectorAll("input")[1];
+		const shown = field.value;
+		act(() => field.focus());
+		typeValue(field, "abcdef");
+		act(() => escape?.(new window.KeyboardEvent("keydown", { key: "Escape" }) as unknown as KeyboardEvent));
+		expect(field.value).toBe(shown);
+		expect(document.activeElement).not.toBe(field);
+		act(() => field.focus());
+		act(() => field.blur());
+		expect(onChangeEnd).not.toHaveBeenCalled();
+	} finally {
+		render(null);
+		inlinePopover.mockRestore();
+	}
+});
+
+test("Escape in an inline color field drops what was typed and leaves the field", () => {
+	const onChange = mock<(color: string) => void>(() => {});
+	const onChangeEnd = mock<(color: string) => void>(() => {});
+	render(<ColorPicker value="12AB56" onChange={onChange} onChangeEnd={onChangeEnd} />);
+	const input = document.querySelector("input")!;
+	act(() => input.focus());
+	typeValue(input, "abcdef");
+	pressKey(input, "Escape");
+	expect(input.value).toBe("12AB56");
+	expect(document.activeElement).not.toBe(input);
+	act(() => input.focus());
+	act(() => input.blur());
+	expect(onChange).not.toHaveBeenCalled();
+	expect(onChangeEnd).not.toHaveBeenCalled();
+});
+
 test("an inline color typed the same shows it again with its alpha", () => {
 	const commit = mock<(color: string) => void>(() => {});
 	render(<ColorPicker value="12AB5680" onChangeEnd={commit} />);
