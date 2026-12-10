@@ -798,7 +798,7 @@ export const en = {
 	"properties.animationOutLength": "Out length",
 	"properties.animationSeconds": "{label} in seconds",
 	"properties.blending": "Blending",
-	"properties.changePitch": "Pitch follows speed",
+	"properties.pitchFollowsSpeed": "Pitch follows speed",
 	"properties.compound": "Compound clip",
 	"properties.compoundHint": "Double-click the clip to edit inside it. Volume applies to all nested audio and cannot be keyframed.",
 	"properties.compoundName": "Compound clip name",

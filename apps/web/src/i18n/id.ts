@@ -800,7 +800,7 @@ export const id = {
 	"properties.animationOutLength": "Durasi keluar",
 	"properties.animationSeconds": "{label} dalam detik",
 	"properties.blending": "Pencampuran",
-	"properties.changePitch": "Pitch ikut kecepatan",
+	"properties.pitchFollowsSpeed": "Pitch ikut kecepatan",
 	"properties.compound": "Klip gabungan",
 	"properties.compoundHint": "Klik dua kali klip untuk mengedit isinya. Volume berlaku untuk semua audio di dalamnya dan tidak bisa diberi keyframe.",
 	"properties.compoundName": "Nama klip gabungan",

@@ -78,7 +78,7 @@ export function SpeedTab({
 		rate: element.retime?.rate ?? DEFAULT_RETIME_RATE,
 	});
 	const isPitchPreserveAvailable = canMaintainPitch({ rate });
-	const maintainPitch = element.retime?.maintainPitch ?? false;
+	const maintainPitch = element.retime?.maintainPitch === true;
 
 	const commitRetime = ({
 		rate: nextRate,
@@ -175,7 +175,7 @@ export function SpeedTab({
 						</div>
 					</SectionField>
 					<div className="flex items-center justify-between">
-						<label htmlFor={pitchId} className="text-sm">{t("properties.changePitch")}</label>
+						<label htmlFor={pitchId} className="text-sm">{t("properties.pitchFollowsSpeed")}</label>
 						<Switch
 							id={pitchId}
 							checked={!maintainPitch}
