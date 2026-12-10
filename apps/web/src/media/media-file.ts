@@ -76,13 +76,19 @@ export function mediaSource(file: Blob | RemoteMediaFile | MediaFileHandle, { ma
 	});
 }
 
-/** Asks again (as retryDelay says) when the network failed; a server's answer is final. */
+/** A server's answer about a saved file (such as that it is missing): final, never asked again. */
+class MediaAnswer extends Error {}
+
+/**
+ * Asks again (as retryDelay says) when the read failed on the way; a server's answer is final.
+ * (Browsers fail a fetch with a TypeError, other runtimes with their own errors.)
+ */
 async function withRetries<T>(read: () => Promise<T>): Promise<T> {
 	for (let attempts = 1; ; attempts++) {
 		try {
 			return await read();
 		} catch (error) {
-			const delay = error instanceof TypeError ? retryDelay(attempts) : null;
+			const delay = error instanceof MediaAnswer ? null : retryDelay(attempts);
 			if (delay === null) throw error;
 			await new Promise((resolve) => setTimeout(resolve, delay * 1000));
 		}
@@ -94,7 +100,7 @@ async function readRange(file: RemoteMediaFile, start: number, end: number, sign
 	const response = await fetch(file.url, { headers: { Range: `bytes=${start}-${end - 1}` }, cache: "no-store", signal });
 	if (response.status !== 206 && response.status !== 200) {
 		await response.body?.cancel().catch(() => {});
-		throw new Error(`Media ${file.name} cannot be read (${response.status})`);
+		throw new MediaAnswer(`Media ${file.name} cannot be read (${response.status})`);
 	}
 	const bytes = new Uint8Array(await response.arrayBuffer());
 	// A server that ignored the range sent the whole file.

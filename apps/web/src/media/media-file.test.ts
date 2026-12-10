@@ -167,6 +167,7 @@ test("a missing saved file fails its read at once, and a server that cannot be r
 	// Tried again after half a second and a second, then given up.
 	expect(performance.now() - started).toBeGreaterThan(1400);
 	// A saved file read through the shared blocks gives up the same way.
+	const fetches = spyOn(globalThis, "fetch");
 	const savedStarted = performance.now();
 	const saved = new Input({
 		source: mediaSource(new RemoteMediaFile({ name: "gone.mp4", type: "video/mp4", size: 16, lastModified: 0, url })),
@@ -174,8 +175,10 @@ test("a missing saved file fails its read at once, and a server that cannot be r
 	});
 	try {
 		await expect(saved.getFormat()).rejects.toThrow();
+		expect(fetches).toHaveBeenCalledTimes(3);
 	} finally {
 		saved.dispose();
+		fetches.mockRestore();
 	}
 	expect(performance.now() - savedStarted).toBeGreaterThan(1400);
 }, 15_000);
