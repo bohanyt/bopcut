@@ -79,6 +79,27 @@ test("lines play back to back with their captions; a line without a visual gets 
 	expect(todo3).toMatchObject({ track: { name: "Placeholders" }, element: { duration: 1.5, caption: { text: "[A03 · footage] a crowd" } } });
 });
 
+test("the last line with a take ends with the draft, also before script lines without one; a block lasts as its line's picture (#1308)", () => {
+	const voices = new Map<string, LineVoice>([["A01", { path: "voice/A01.wav", duration: 2 }], ["A02", { path: "voice/A02.wav", duration: 1 }]]);
+	const title = { track: { name: "Titles", type: "text" }, element: { text: "Judul" } };
+	const { ops, duration } = assembleDraft({
+		lines: parseScript("A01. Satu.\nA02. Dua.\nA03. Tiga."), voices, options: { gap: 0.5 },
+		plan: {
+			A01: { blocks: [title] },
+			A02: { visual: { asset: { path: "shots/a02.png", type: "image" } }, blocks: [title, { ...title, element: { text: "Lalu", start: 0.25 } }] },
+		},
+	});
+	const element = (id: string) => (ops as { element: Record<string, any> }[]).find((op) => op.element.agent_id === id)!.element;
+	expect(duration).toBe(3.5);
+	// A01's picture and title stay through the gap until A02 starts.
+	expect([element("todo-A01").duration, element("blk-A01-1").duration]).toEqual([2.5, 2.5]);
+	// A02 is the last line with a take (A03 has none): its picture and title end with the draft.
+	expect(element("vis-A02")).toMatchObject({ start: 2.5, duration: 1 });
+	expect(element("blk-A02-1")).toMatchObject({ start: 2.5, duration: 1 });
+	// A block that starts later in its line still ends there.
+	expect(element("blk-A02-2")).toMatchObject({ start: 2.75, duration: 0.75 });
+});
+
 let root: string;
 beforeEach(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), "assemble-")); });
 afterEach(async () => { await fs.rm(root, { recursive: true, force: true }); });
@@ -174,8 +195,8 @@ test("a plan's sound effects, blocks and music bed go with their lines; effects 
 	// The whoosh leads into the line from 0 (it cannot start earlier); the ding plays while it still sounds, so on SFX 2.
 	expect(byId("sfx-A01-1")).toMatchObject({ track: { name: "SFX", type: "audio" }, element: { start: 0, duration: 1.5, asset: { path: "sfx/whoosh.wav", type: "audio", name: "whoosh.wav" } } });
 	expect(byId("sfx-A01-2")).toMatchObject({ track: { name: "SFX 2" }, element: { start: 1, duration: 0.4, params: { volume: -6 } } });
-	// A block starts after its line starts and lasts the line unless it says otherwise.
-	expect(byId("blk-A01-1")).toMatchObject({ track: { name: "Titles", type: "text" }, element: { text: "Judul", start: 0.5, duration: 2 } });
+	// A block starts after its line starts and ends with the line's picture unless it says otherwise.
+	expect(byId("blk-A01-1")).toMatchObject({ track: { name: "Titles", type: "text" }, element: { text: "Judul", start: 0.5, duration: 1.5 } });
 	expect(byId("card")).toMatchObject({ track: { name: "Cards" }, element: { start: 3, duration: 1.5 } });
 	expect(ops.some((op) => (op as { element: { text?: string } }).element.text === "never")).toBe(false);
 	// The bed runs under the whole draft and goes down while A01's word and all of A03 (no words) are spoken.
