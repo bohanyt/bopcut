@@ -451,10 +451,20 @@ export const TimelineElement = memo(function TimelineElement({
 				expandedContent={expandedContent}
 				onElementClick={onElementClick}
 				onElementMouseDown={onElementMouseDown}
-				onResizeStart={onResizeStart}
 				isDropTarget={isDropTarget}
 			/>
 			{indicators}
+			{isSelected && (
+				// After the keyframe marks, so a key at the clip's start or end (a trim leaves one there) does not
+				// take the drag meant for the edge; without a layer of its own, a neighbouring clip keeps its edge.
+				<div
+					className="pointer-events-none absolute top-0 bottom-0"
+					style={{ left: `${ELEMENT_RING_WIDTH_PX}px`, right: `${ELEMENT_RING_WIDTH_PX}px` }}
+				>
+					<ResizeHandle side="left" element={element} height={baseTrackHeight} onResizeStart={onResizeStart} />
+					<ResizeHandle side="right" element={element} height={baseTrackHeight} onResizeStart={onResizeStart} />
+				</div>
+			)}
 		</div>
 	);
 
@@ -917,7 +927,6 @@ function ElementInner({
 	expandedContent,
 	onElementClick,
 	onElementMouseDown,
-	onResizeStart,
 	isDropTarget = false,
 }: {
 	element: TimelineElementType;
@@ -934,11 +943,6 @@ function ElementInner({
 	onElementMouseDown: (params: {
 		event: React.MouseEvent;
 		element: TimelineElementType;
-	}) => void;
-	onResizeStart: (params: {
-		event: React.MouseEvent;
-		element: TimelineElementType;
-		side: "left" | "right";
 	}) => void;
 	isDropTarget?: boolean;
 }) {
@@ -1035,28 +1039,14 @@ function ElementInner({
 					</button>
 				</div>
 			</div>
-
-			{isSelected && (
-				<>
-					<ResizeHandle
-						side="left"
-						element={element}
-						height={baseTrackHeight}
-						onResizeStart={onResizeStart}
-					/>
-					<ResizeHandle
-						side="right"
-						element={element}
-						height={baseTrackHeight}
-						onResizeStart={onResizeStart}
-					/>
-				</>
-			)}
 		</div>
 	);
 }
 
-/** The trim edge of the clip's own row: the keyframe lanes below it stay free for their diamonds (a keyframe at the clip's start sits under it). */
+/**
+ * The trim edge of the clip's own row: the keyframe lanes below it stay free for their diamonds. On the row
+ * it comes after the keyframe marks, so it is above a keyframe at the clip's start or end.
+ */
 export function ResizeHandle({
 	side,
 	element,
@@ -1079,7 +1069,7 @@ export function ResizeHandle({
 			type="button"
 			className={cn(
 				// Wider for a finger, and it trims instead of panning the timeline.
-				"absolute top-0 w-2 touch-none pointer-coarse:w-5",
+				"pointer-events-auto absolute top-0 w-2 touch-none pointer-coarse:w-5",
 				isLeft ? "-left-1 cursor-w-resize pointer-coarse:-left-2.5" : "-right-1 cursor-e-resize pointer-coarse:-right-2.5",
 			)}
 			style={{ height: `${height}px` }}

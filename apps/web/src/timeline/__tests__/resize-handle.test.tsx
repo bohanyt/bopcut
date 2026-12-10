@@ -44,3 +44,32 @@ test("the trim handles cover the clip's own row, not its keyframe lanes (a keyfr
 	}
 	await act(async () => root.unmount());
 });
+
+test("the trim handles come after the keyframe marks in the clip, with no layer of their own", async () => {
+	// Painted in the clip's order, they are above a keyframe at the clip's start or end (a trim leaves one
+	// there), while a neighbouring clip, later on the track, still keeps its own edge.
+	const source = await Bun.file(new URL("../components/timeline-element.tsx", import.meta.url)).text();
+	const clip = source.slice(source.indexOf("const renderContent = ("), source.indexOf("<PixelsPerSecondContext.Provider"));
+	expect(clip.indexOf("{indicators}")).toBeGreaterThan(-1);
+	expect(clip.indexOf("<ResizeHandle side=\"left\"")).toBeGreaterThan(clip.indexOf("{indicators}"));
+	expect(clip.indexOf("<ResizeHandle side=\"right\"")).toBeGreaterThan(clip.indexOf("{indicators}"));
+	expect(source.match(/<ResizeHandle\b/g)).toHaveLength(2);
+
+	const { createRoot } = await import("react-dom/client");
+	const host = dom.document.body.appendChild(dom.document.createElement("div"));
+	const root = createRoot(host as never);
+	const element = { id: "box", type: "graphic" } as never;
+	await act(async () => {
+		root.render(
+			<LocaleProvider initialLocale="en">
+				<ResizeHandle side="left" element={element} height={40} onResizeStart={() => {}} />
+				<ResizeHandle side="right" element={element} height={40} onResizeStart={() => {}} />
+			</LocaleProvider>,
+		);
+	});
+	for (const handle of dom.document.querySelectorAll("button")) {
+		expect(handle.className).not.toMatch(/(?<![\w-])z-/);
+		expect(handle.className.split(/\s+/)).toContain("pointer-events-auto");
+	}
+	await act(async () => root.unmount());
+});
