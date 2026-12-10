@@ -123,6 +123,11 @@ export function useEditorActions() {
 	useActionHandler(
 		"stop-playback",
 		() => {
+			// As Space and Escape do while a voice-over records: the take ends, the playhead stays where it is.
+			if (editor.voiceOver.isCapturing()) {
+				void editor.voiceOver.stop();
+				return;
+			}
 			if (editor.playback.getIsPlaying()) {
 				editor.playback.toggle();
 			}

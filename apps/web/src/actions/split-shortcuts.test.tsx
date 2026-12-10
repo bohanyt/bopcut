@@ -178,6 +178,25 @@ describe("shortcut recording", () => {
 	});
 });
 
+describe("a held key", () => {
+	test("a switch given a key in Shortcuts flips once per press, not on the key's repeats", async () => {
+		const { useKeybindingsStore } = await import("./keybindings-store");
+		try {
+			// In act: the listener reads the keys from its last render.
+			await act(async () => { useKeybindingsStore.getState().updateKeybinding({ key: "m", action: "toggle-bookmark" }); });
+			await press("m");
+			// A repeat that ran would take the bookmark away again.
+			await press("m", dom.document.body, true);
+			expect(editor.scenes.getActiveScene().bookmarks).toHaveLength(1);
+			await act(async () => { editor.command.undo(); });
+			expect(editor.scenes.getActiveScene().bookmarks).toHaveLength(0);
+			expect(editor.command.canUndo()).toBe(false);
+		} finally {
+			useKeybindingsStore.getState().resetToDefaults();
+		}
+	});
+});
+
 describe("split shortcuts", () => {
 	test.each(["q", "w", "e"])("%s does nothing without a selection or beside the selected clip", async (key) => {
 		await press(key);
