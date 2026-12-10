@@ -28,6 +28,8 @@ import {
 } from "@hugeicons/core-free-icons";
 import { ElementParamsTab, type ParamGroup } from "./components/element-params-tab";
 import { TextOffCanvasHint } from "./components/text-off-canvas-hint";
+import { SourceAudioOffHint } from "./components/source-audio-off-hint";
+import { isSourceAudioEnabled } from "@/timeline/audio-separation";
 import { CompoundTab } from "./components/compound-tab";
 import { ClipEffectsTab, StandaloneEffectTab } from "@/effects/components/effects-tab";
 import { MasksTab } from "@/masks/components/masks-tab";
@@ -167,6 +169,7 @@ function buildAudioTab({
 		icon: <HugeiconsIcon icon={MusicNote03Icon} size={16} />,
 		content: ({ trackId }) => (
 			<>
+				{element.type === "video" && !isSourceAudioEnabled({ element }) && <SourceAudioOffHint trackId={trackId} elementId={element.id} />}
 				<ElementParamsTab
 					element={element}
 					trackId={trackId}

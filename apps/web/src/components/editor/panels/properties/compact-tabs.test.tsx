@@ -260,3 +260,35 @@ describe("a text clip's Text tab", () => {
 		expect(dom.document.querySelector('input[aria-label="Preset name"]')?.closest("[inert]")).not.toBeNull();
 	});
 });
+
+describe("a video clip's Audio tab", () => {
+	test("while the clip's own sound is off, a note says its sound settings change nothing and Recover audio brings the sound back", async () => {
+		const editor = await show("t-main", "bg", "audio");
+		const note = () => dom.document.querySelector("[role=note]");
+		const video = () => editor.scenes.getActiveScene().tracks.main.elements[0] as { isSourceAudioEnabled?: boolean };
+		const separated = () => editor.scenes.getActiveScene().tracks.audio.flatMap((track) => track.elements).length;
+		const before = separated();
+		expect(note()).toBeNull();
+
+		await act(async () => {
+			editor.media.setAssets({ assets: [{ id: "media-bg", name: "bg", type: "video", hasAudio: true }] as never });
+			editor.timeline.toggleSourceAudioSeparation({ trackId: "t-main", elementId: "bg" });
+		});
+		expect(video().isSourceAudioEnabled).toBe(false);
+		expect(separated()).toBe(before + 1);
+		expect(note()?.textContent).toContain("This clip's own sound is off");
+		expect(note()?.textContent).toContain("removes that audio clip");
+		// The settings stay where they were.
+		expect(inputs()).toContain("Volume");
+
+		const recover = [...note()?.querySelectorAll("button") ?? []].find((button) => button.textContent === "Recover audio");
+		await act(async () => { recover?.dispatchEvent(new dom.MouseEvent("click", { bubbles: true })); });
+		expect(video().isSourceAudioEnabled).toBe(true);
+		expect(separated()).toBe(before);
+		expect(note()).toBeNull();
+		await act(async () => { editor.command.undo(); });
+		expect(video().isSourceAudioEnabled).toBe(false);
+		expect(separated()).toBe(before + 1);
+		expect(note()).not.toBeNull();
+	});
+});
