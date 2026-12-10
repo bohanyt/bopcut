@@ -70,6 +70,7 @@ export function ScenesView({ children }: { children: React.ReactNode }) {
 	};
 
 	const handleDeleteSelected = async () => {
+		const sceneIds: string[] = [];
 		for (const sceneId of selectedScenes) {
 			const scene = scenes.find((scene) => scene.id === sceneId);
 			if (!scene) {
@@ -81,12 +82,15 @@ export function ScenesView({ children }: { children: React.ReactNode }) {
 				toast.error(reason ? localizeErrorDetail(reason, t) : t("timeline.sceneDeleteFailed"));
 				continue;
 			}
+			sceneIds.push(sceneId);
+		}
 
-			try {
-				await editor.scenes.deleteScene({ sceneId });
-			} catch (error) {
-				console.error("Failed to delete scene:", error);
-			}
+		// One step: one Undo brings back every scene deleted here.
+		try {
+			await editor.scenes.deleteScenes({ sceneIds });
+		} catch (error) {
+			console.error("Failed to delete scenes:", error);
+			toast.error(error instanceof Error && error.message ? localizeErrorDetail(error.message, t) : t("timeline.sceneDeleteFailed"));
 		}
 		setSelectedScenes(new Set());
 		setIsSelectMode(false);
@@ -141,6 +145,9 @@ export function ScenesView({ children }: { children: React.ReactNode }) {
 							/>
 						)}
 					</div>
+					{isSelectMode && isMainSceneSelected && (
+						<p className="text-muted-foreground -mt-2 text-xs">{t("timeline.cannotDeleteMain")}</p>
+					)}
 					{scenes.length === 0 ? (
 						<div className="text-muted-foreground text-sm">
 							{t("timeline.emptyScenes")}

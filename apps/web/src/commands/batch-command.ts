@@ -15,6 +15,19 @@ export class BatchCommand extends Command {
 		return this.runAll(context, (command) => command.execute(context));
 	}
 
+	// A batch that deletes the open scene (deleting several scenes) brings it back on undo, like one delete does.
+	override restoresScene(target: { sceneId: string; direction: "undo" | "redo" }): boolean {
+		return this.commands.some((command) => command.restoresScene(target));
+	}
+
+	override getBlockedReason(target: { direction: "undo" | "redo" }): string | null {
+		for (const command of this.commands) {
+			const reason = command.getBlockedReason(target);
+			if (reason) return reason;
+		}
+		return null;
+	}
+
 	undo(): void {
 		for (const command of [...this.commands].reverse()) {
 			command.undo();

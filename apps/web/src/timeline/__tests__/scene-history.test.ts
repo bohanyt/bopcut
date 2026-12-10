@@ -1128,6 +1128,38 @@ describe("scene-bound history", () => {
 		expect(editor.scenes.getScenes().some((s) => s.id === sceneId)).toBe(true);
 	});
 
+	test("deleting several scenes, the open one among them, is one step: one Undo brings them all back", async () => {
+		const editor = setup();
+		const a = await editor.scenes.createScene({ name: "A", isMain: false });
+		const b = await editor.scenes.createScene({ name: "B", isMain: false });
+		await editor.scenes.switchToScene({ sceneId: a });
+		const has = (id: string) => editor.scenes.getScenes().some((s) => s.id === id);
+
+		await editor.scenes.deleteScenes({ sceneIds: [a, b] });
+		expect([has(a), has(b)]).toEqual([false, false]);
+		expect(editor.scenes.getActiveScene().id).toBe("main");
+
+		editor.command.undo();
+		expect([has(a), has(b)]).toEqual([true, true]);
+		expect(editor.scenes.getActiveScene().id).toBe(a);
+
+		editor.command.redo();
+		expect([has(a), has(b)]).toEqual([false, false]);
+		editor.command.undo();
+		expect([has(a), has(b)]).toEqual([true, true]);
+		// The two creations are still the steps before it.
+		editor.command.undo();
+		expect([has(a), has(b)]).toEqual([true, false]);
+	});
+
+	test("deleting several scenes deletes none when one of them cannot go", async () => {
+		const editor = setup();
+		const a = await editor.scenes.createScene({ name: "A", isMain: false });
+
+		await expect(editor.scenes.deleteScenes({ sceneIds: [a, "main"] })).rejects.toThrow("Cannot delete main scene");
+		expect(editor.scenes.getScenes().some((s) => s.id === a)).toBe(true);
+	});
+
 	test("undo in another scene shows it at its own playhead; the open scene keeps its playhead", async () => {
 		const editor = setup();
 		const { sceneId } = editor.timeline.createCompound({ elements: refs }); // nested scene is 4 s

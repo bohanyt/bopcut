@@ -21,6 +21,7 @@ import {
 	ToggleBookmarkCommand,
 	UpdateBookmarkCommand,
 } from "@/commands/scene";
+import { BatchCommand } from "@/commands/batch-command";
 import { type MediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import {
 	assertTracksAcyclic,
@@ -71,26 +72,34 @@ export class ScenesManager {
 	}
 
 	async deleteScene({ sceneId }: { sceneId: string }): Promise<void> {
-		const sceneToDelete = this.list.find((s) => s.id === sceneId);
+		await this.deleteScenes({ sceneIds: [sceneId] });
+	}
 
-		if (!sceneToDelete) {
-			throw new Error("Scene not found");
-		}
+	/** Deletes the scenes as one step, so one Undo brings them all back. If one cannot go, none is deleted. */
+	async deleteScenes({ sceneIds }: { sceneIds: string[] }): Promise<void> {
+		for (const sceneId of sceneIds) {
+			const sceneToDelete = this.list.find((s) => s.id === sceneId);
 
-		const { canDelete, reason } = canDeleteScene({
-			scene: sceneToDelete,
-			scenes: this.list,
-		});
-		if (!canDelete) {
-			throw new Error(reason);
+			if (!sceneToDelete) {
+				throw new Error("Scene not found");
+			}
+
+			const { canDelete, reason } = canDeleteScene({
+				scene: sceneToDelete,
+				scenes: this.list,
+			});
+			if (!canDelete) {
+				throw new Error(reason);
+			}
 		}
+		if (sceneIds.length === 0) return;
 
 		if (!this.editor.project.getActive()) {
 			throw new Error("No active project");
 		}
 
-		const command = new DeleteSceneCommand(sceneId);
-		this.editor.command.execute({ command });
+		const commands = sceneIds.map((sceneId) => new DeleteSceneCommand(sceneId));
+		this.editor.command.execute({ command: commands.length === 1 ? commands[0] : new BatchCommand(commands) });
 	}
 
 	async renameScene({
