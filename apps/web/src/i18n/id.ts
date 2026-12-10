@@ -831,7 +831,7 @@ export const id = {
 	"reframe.followLost": "Wajah tidak ketemu di {percent}% klip: cek bagian itu.",
 	"reframe.followNotVideo": "Ikuti wajah berlaku untuk klip video.",
 	"reframe.followNoMedia": "Video klip ini tidak bisa dibaca untuk mengikuti wajah.",
-	"reframe.followOutside": "Klik wajah di dalam klip (di layout game dan facecam, di dalam facecam).",
+	"reframe.followOutside": "Klik wajah di dalam klip (di layout game dan facecam, di dalam kotak facecam).",
 	"reframe.followGone": "Klip berubah saat wajah diikuti: coba lagi.",
 	"reframe.failed": "Klip ini tidak bisa dipisah",
 	"reframe.facecamTrack": "Facecam",
