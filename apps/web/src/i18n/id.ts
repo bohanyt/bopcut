@@ -858,6 +858,7 @@ export const id = {
 	"properties.volumeAll": "Volume {count} klip, masing-masing dari levelnya (geser dB)",
 	"properties.speed": "Kecepatan",
 	"properties.speedOverlap": "Kecepatan ini akan membuat klip bertumpang tindih dengan klip berikutnya. Aktifkan Ripple atau beri ruang pada trek.",
+	"properties.sourceAudioOff": "Suara asli klip ini mati, jadi pengaturan di bawah tidak mengubah apa pun sekarang. Kalau Ekstrak audio memindahkannya, volume dan fade-nya ada di klip audio yang dibuatnya.",
 	"properties.textOffCanvas": "Sebagian teks ini ada di luar kanvas. Perkecil, geser, atau tambahkan baris baru.",
 	"properties.captionOffCanvas": "Sebagian teks ini ada di luar kanvas. Perkecil, geser, atau isi lebar baris maksimum agar terbungkus.",
 	"properties.stroke": "Garis tepi",
