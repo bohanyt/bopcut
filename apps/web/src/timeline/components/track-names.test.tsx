@@ -139,4 +139,27 @@ describe("a track's name in the header", () => {
 		await act(async () => { root?.render(<LocaleProvider initialLocale="id"><TrackName name="Main" onRename={() => {}} /></LocaleProvider>); });
 		expect(button().textContent).toBe("Main");
 	});
+
+	test("a new track's default name shows in the interface language too (#1326)", async () => {
+		const renamed: string[] = [];
+		const { createRoot } = await import("react-dom/client");
+		root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+		const show = async (name: string) => {
+			await act(async () => { root?.render(<LocaleProvider initialLocale="id"><TrackName name={name} onRename={(next) => renamed.push(next)} /></LocaleProvider>); });
+		};
+		const button = () => dom.document.querySelector("button")!;
+		await show("Video track");
+		expect(button().textContent).toBe("Video");
+		await show("Text track");
+		expect(button().textContent).toBe("Teks");
+		await show("Effect track");
+		expect(button().textContent).toBe("Efek");
+		// Kept as shown, the saved name stays.
+		await show("Audio track");
+		await act(async () => { button().dispatchEvent(new dom.MouseEvent("dblclick", { bubbles: true }) as never); });
+		const input = dom.document.querySelector("input") as unknown as HTMLInputElement;
+		expect(input.value).toBe("Audio");
+		await act(async () => { input.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as never); });
+		expect(renamed).toEqual([]);
+	});
 });
