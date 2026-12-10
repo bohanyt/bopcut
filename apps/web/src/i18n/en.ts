@@ -1648,6 +1648,7 @@ export const en = {
 	"agentToast.wrongBase": "basedOn belongs to a different project or root scene; re-read the snapshot and resend",
 	"agentToast.mediaGone": "Media is no longer in the project: {ids}. The draft was not applied.",
 	"agentToast.wrongProject": "The draft is for project {id}. Open that project and resend the draft.",
+	"agentToast.sceneGone": "The scene this draft is for is not in this project (it may have been deleted). The draft was not applied.",
 
 	"preview.canvasContextFailed": "Failed to get target canvas context",
 	"timeline.noActiveScene": "No active scene.",

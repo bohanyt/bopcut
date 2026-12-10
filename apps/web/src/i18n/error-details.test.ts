@@ -31,6 +31,13 @@ test("localizes snapshot and draft errors without dropping what the user can do 
 		.toBe(t("settings.canvasOverLimit", { width: 9000, height: 1080, max: 8192 }));
 });
 
+test("a draft for a scene the project no longer has says so, without the agent's tool name", () => {
+	const shown = localizeErrorDetail("no scene 3f2a in this project (list_mixes lists them); nothing was applied", t);
+	expect(shown).toBe("Scene untuk draf ini tidak ada di proyek ini (mungkin sudah dihapus). Draf gagal diterapkan.");
+	expect(localizeErrorDetail("no scene 3f2a in this project (list_mixes lists them); nothing was applied", createTranslator("en")))
+		.toBe("The scene this draft is for is not in this project (it may have been deleted). The draft was not applied.");
+});
+
 test("a bundle asset that could not be imported is shown with its translated reason", () => {
 	expect(localizeErrorDetail("Failed to save asset: hunt-media/clip.mp4: H.264 cannot be decoded in this browser. Open the editor in Chrome, Edge or Safari, or convert the file to VP9 WebM.", t))
 		.toBe("Gagal mengimpor hunt-media/clip.mp4: H.264 tidak bisa didekode di browser ini. Buka editor di Chrome, Edge, atau Safari, atau ubah file ke VP9 WebM.");

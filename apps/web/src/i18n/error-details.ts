@@ -187,6 +187,10 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^the draft is for project (.+), not the open one; nothing was applied$/.exec(detail))) {
 		return t("agentToast.wrongProject", { id: match[1] });
 	}
+	// For the agent the reason names list_mixes; the person is told what happened.
+	if (/^no scene .+ in this project \(list_mixes lists them\); nothing was applied$/.test(detail)) {
+		return t("agentToast.sceneGone");
+	}
 
 	if ((match = /^Preview and export are unavailable\. Retry graphics initialization\.(?: ([\s\S]+))?$/.exec(detail))) {
 		return [t("export.graphicsUnavailable"), match[1] ? localizeErrorDetail(match[1], t) : null].filter(Boolean).join(" ");
