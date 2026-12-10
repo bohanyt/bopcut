@@ -24,7 +24,7 @@ import {
 	DialogFooter,
 	DialogTrigger,
 } from "@/components/ui/dialog";
-import { canDeleteScene, getMainScene } from "@/timeline/scenes";
+import { canDeleteScene } from "@/timeline/scenes";
 import { getUserScenes } from "@/timeline/compound";
 import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
@@ -70,32 +70,29 @@ export function ScenesView({ children }: { children: React.ReactNode }) {
 	};
 
 	const handleDeleteSelected = async () => {
-		for (const sceneId of selectedScenes) {
-			const scene = scenes.find((scene) => scene.id === sceneId);
-			if (!scene) {
-				continue;
-			}
-
-			const { canDelete, reason } = canDeleteScene({ scene, scenes: allScenes });
-			if (!canDelete) {
-				toast.error(reason ? localizeErrorDetail(reason, t) : t("timeline.sceneDeleteFailed"));
-				continue;
-			}
-
-			try {
-				await editor.scenes.deleteScene({ sceneId });
-			} catch (error) {
-				console.error("Failed to delete scene:", error);
-			}
+		// One step: one Undo brings back every scene deleted here. Delete is off while one of them cannot go.
+		try {
+			await editor.scenes.deleteScenes({
+				sceneIds: [...selectedScenes].filter((sceneId) => scenes.some((scene) => scene.id === sceneId)),
+			});
+		} catch (error) {
+			console.error("Failed to delete scenes:", error);
+			toast.error(error instanceof Error && error.message ? localizeErrorDetail(error.message, t) : t("timeline.sceneDeleteFailed"));
 		}
 		setSelectedScenes(new Set());
 		setIsSelectMode(false);
 	};
 
-	const isMainSceneSelected = (() => {
-		const mainScene = getMainScene({ scenes });
-		return Boolean(mainScene?.id && selectedScenes.has(mainScene.id));
+	// Why the selected scenes cannot be deleted (the main scene, or one a compound clip uses), or null.
+	const blockedReason = (() => {
+		for (const scene of scenes) {
+			if (!selectedScenes.has(scene.id)) continue;
+			const { canDelete, reason } = canDeleteScene({ scene, scenes: allScenes });
+			if (!canDelete) return reason ? localizeErrorDetail(reason, t) : t("timeline.sceneDeleteFailed");
+		}
+		return null;
 	})();
+	const deleteDisabled = selectedScenes.size === 0 || blockedReason !== null;
 
 	return (
 		<Sheet>
@@ -126,12 +123,12 @@ export function ScenesView({ children }: { children: React.ReactNode }) {
 							<DeleteDialog
 								count={selectedScenes.size}
 								onDelete={handleDeleteSelected}
-								disabled={isMainSceneSelected}
+								disabled={deleteDisabled}
 								trigger={
 									<Button
 										className="rounded-md"
 										variant="destructive"
-										disabled={isMainSceneSelected}
+										disabled={deleteDisabled}
 										size="sm"
 									>
 										<Trash2 />
@@ -141,6 +138,9 @@ export function ScenesView({ children }: { children: React.ReactNode }) {
 							/>
 						)}
 					</div>
+					{isSelectMode && blockedReason && (
+						<p className="text-muted-foreground -mt-2 text-xs">{blockedReason}</p>
+					)}
 					{scenes.length === 0 ? (
 						<div className="text-muted-foreground text-sm">
 							{t("timeline.emptyScenes")}
