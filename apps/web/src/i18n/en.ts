@@ -116,6 +116,8 @@ export const en = {
 	"export.loudnessDone": "Audio brought to {target} LUFS: {before} → {after} LUFS",
 	"export.renderPresetName": "From render: {project}",
 	"export.saved": "Video downloaded: {file}",
+	"export.secondsLeft": "About {count} s left",
+	"export.minutesLeft": "About {count} min left",
 	"export.savedWithout": "Video downloaded without {count} missing media: {file}",
 	"export.renderPresetsSaved": "Saved {count} text style(s) from this video as presets",
 	"export.summary": "{size} · {fps} fps · {format} · {quality} · {audio}",

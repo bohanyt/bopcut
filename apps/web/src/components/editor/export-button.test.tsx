@@ -13,7 +13,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 // Loaded before the globals below: some modules choose their code by the presence of a document.
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
-const { ExportButton, exportSavedMessage, exportSettingsSummary } = await import("./export-button");
+const { ExportButton, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportTimeLeftMessage } = await import("./export-button");
 const { createTranslator } = await import("@/i18n/translate");
 
 const dom = new Window();
@@ -133,6 +133,40 @@ describe("a finished export", () => {
 		expect(success).toContain("toast.success(exportSavedMessage({ t, filename, skipped }))");
 		expect(success).toContain("downloadBlob(");
 		expect(success).toContain("const skipped = allowMissing ? retryResult?.missingMedia?.length ?? 0 : 0;");
+	});
+});
+
+describe("a running export's time left", () => {
+	test("comes from its pace since the panel first saw it, also when opened again partway", () => {
+		const start = { time: 1_000, progress: 0 };
+		// 10% in 5 s: the other 90% takes 45 s more.
+		expect(exportSecondsLeft({ start, now: 6_000, progress: 0.1 })).toBe(45);
+		// Opened again at 40%: 10% more in 5 s leaves 50% for 25 s.
+		expect(exportSecondsLeft({ start: { time: 0, progress: 0.4 }, now: 5_000, progress: 0.5 })).toBe(25);
+		// Almost done never reads 0.
+		expect(exportSecondsLeft({ start, now: 60_000, progress: 0.999 })).toBe(1);
+	});
+
+	test("is not guessed before the export has run 2 s and moved 2%, or once it is done", () => {
+		const start = { time: 0, progress: 0.3 };
+		expect(exportSecondsLeft({ start, now: 1_500, progress: 0.5 })).toBeNull();
+		expect(exportSecondsLeft({ start, now: 10_000, progress: 0.31 })).toBeNull();
+		expect(exportSecondsLeft({ start, now: 10_000, progress: 1 })).toBeNull();
+	});
+
+	test("reads in seconds, then in minutes from a minute and a half, in both languages", () => {
+		expect(exportTimeLeftMessage({ t: createTranslator("en"), seconds: 45 })).toBe("About 45 s left");
+		expect(exportTimeLeftMessage({ t: createTranslator("id"), seconds: 45 })).toBe("Sekitar 45 detik lagi");
+		expect(exportTimeLeftMessage({ t: createTranslator("en"), seconds: 200 })).toBe("About 3 min left");
+		expect(exportTimeLeftMessage({ t: createTranslator("id"), seconds: 89 })).toBe("Sekitar 89 detik lagi");
+		expect(exportTimeLeftMessage({ t: createTranslator("id"), seconds: 90 })).toBe("Sekitar 2 menit lagi");
+	});
+
+	test("shows next to the percentage in place of a fixed 100%", async () => {
+		const source = await Bun.file(new URL("./export-button.tsx", import.meta.url)).text();
+		const panel = source.slice(source.indexOf("{isExporting && ("), source.indexOf("<Progress value="));
+		expect(panel).toContain("exportTimeLeftMessage({ t, seconds: secondsLeft })");
+		expect(panel).not.toContain(">100%<");
 	});
 });
 

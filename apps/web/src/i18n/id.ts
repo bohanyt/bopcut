@@ -118,6 +118,8 @@ export const id = {
 	"export.loudnessDone": "Audio diatur ke {target} LUFS: {before} → {after} LUFS",
 	"export.renderPresetName": "Dari render: {project}",
 	"export.saved": "Video terunduh: {file}",
+	"export.secondsLeft": "Sekitar {count} detik lagi",
+	"export.minutesLeft": "Sekitar {count} menit lagi",
 	"export.savedWithout": "Video terunduh tanpa {count} media yang hilang: {file}",
 	"export.renderPresetsSaved": "{count} gaya teks dari video ini disimpan sebagai preset",
 	"export.summary": "{size} · {fps} fps · {format} · {quality} · {audio}",
