@@ -208,9 +208,11 @@ export function assembleDraft({ lines, voices, plan = {}, options = {}, lengths 
 		}
 		for (const [index, block] of (plan[line.code]?.blocks ?? []).entries()) {
 			const element = block.element;
+			const after = (element.start as number | undefined) ?? 0;
+			// Without its own duration, a block ends when the line's picture does (the next line starts).
 			ops.push({ op: "add", track: block.track, element: {
 				...element, agent_id: element.agent_id ?? `blk-${line.code}-${index + 1}`,
-				start: round(start + ((element.start as number | undefined) ?? 0)), duration: (element.duration as number | undefined) ?? shown,
+				start: round(start + after), duration: (element.duration as number | undefined) ?? round(Math.max(0, shown - after)),
 			} });
 			blocks++;
 		}
