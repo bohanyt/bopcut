@@ -10,6 +10,8 @@ import { fixture, t } from "@/timeline/__tests__/compound-fixtures";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
 import { makePatchVideo } from "@/reframe/__tests__/patch-video";
 import { applyPendingDraftOnServer, serverDraftable } from "./server-draft";
+import { localizeErrorDetail } from "@/i18n/error-details";
+import { createTranslator } from "@/i18n/translate";
 
 const ID = "p1";
 let data: string;
@@ -176,6 +178,8 @@ describe("Mixes on the server (#1240)", () => {
 
 		const missing = await submit([{ op: "set", match: { id: "bg" }, params: { opacity: 0.1 } }], { sceneId: "gone" });
 		expect(missing).toMatchObject({ ok: false, applied: false, error: "no scene gone in this project (list_mixes lists them); nothing was applied" });
+		// The person sees it in plain words (home page agent tab).
+		expect(localizeErrorDetail(String(missing?.error), createTranslator("en"))).toStartWith("The scene this draft is for is not in this project");
 		expect(bg(await stored()).params.opacity).toBeUndefined();
 
 		expect(await listMixes(ID, AbortSignal.timeout(10_000))).toEqual({

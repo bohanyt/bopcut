@@ -1650,6 +1650,7 @@ export const id = {
 	"agentToast.wrongBase": "Snapshot berasal dari proyek atau scene utama lain. Baca ulang snapshot lalu kirim ulang draf.",
 	"agentToast.mediaGone": "Media sudah tidak ada di proyek: {ids}. Draf gagal diterapkan.",
 	"agentToast.wrongProject": "Draf ini untuk proyek {id}. Buka proyek tersebut lalu kirim ulang draf.",
+	"agentToast.sceneGone": "Scene untuk draf ini tidak ada di proyek ini (mungkin sudah dihapus). Draf gagal diterapkan. Minta agen mengirim ulang draf untuk scene yang ada.",
 
 	"preview.canvasContextFailed": "Konteks kanvas gagal diakses",
 	"timeline.noActiveScene": "Tidak ada scene yang aktif.",
