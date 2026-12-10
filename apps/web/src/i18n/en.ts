@@ -1665,6 +1665,8 @@ export const en = {
 	"transitionMenu.flash": "White flash",
 	"transitionMenu.length": "Length",
 	"transitionMenu.lengthHandle": "Transition length",
+	"transitionMenu.lengthNext": "Length of the next transition",
+	"transitionMenu.needsClipBefore": "Crossfade and slide left need a clip on this track that ends where this one starts",
 	"transitionMenu.none": "None",
 	"transitionMenu.noFootage": "The clip before has no footage past its end to continue. Use a flash or dip.",
 	"transitionMenu.now": "Now {seconds} s",

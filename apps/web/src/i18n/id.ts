@@ -1667,6 +1667,8 @@ export const id = {
 	"transitionMenu.flash": "Kilat putih",
 	"transitionMenu.length": "Durasi",
 	"transitionMenu.lengthHandle": "Durasi transisi",
+	"transitionMenu.lengthNext": "Durasi transisi berikutnya",
+	"transitionMenu.needsClipBefore": "Crossfade dan geser ke kiri perlu klip di trek ini yang berakhir tepat saat klip ini mulai",
 	"transitionMenu.none": "Tidak ada",
 	"transitionMenu.noFootage": "Klip sebelumnya tidak punya footage setelah ujungnya untuk dilanjutkan. Pakai kilat putih atau redup ke hitam.",
 	"transitionMenu.now": "Sekarang {seconds} dtk",
