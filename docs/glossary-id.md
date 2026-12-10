@@ -29,4 +29,5 @@ names, user-entered text, and saved names as written.
 | Caption | Caption |
 | Snapping | Snapping |
 | Ripple editing | Ripple editing |
+| Split | Bagi |
 | Undo / Redo | Undo / Redo |
