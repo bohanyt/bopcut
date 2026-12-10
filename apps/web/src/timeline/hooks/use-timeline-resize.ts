@@ -16,6 +16,7 @@ import type { SnapPoint } from "@/timeline/snapping";
 import type { ElementRef } from "@/timeline";
 import { showMainStartHint } from "@/timeline/main-start";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
+import { audioTrackOf } from "@/media/audio-track";
 import { waveformCache } from "@/services/waveform-cache/service";
 import { soundSpans } from "@/timeline/sound-edges";
 
@@ -62,9 +63,13 @@ export function useTimelineResize({
 		},
 		getSounds: (ref) => {
 			const element = findElement(ref) as { mediaId?: unknown; sourceType?: unknown; sourceUrl?: unknown } | undefined;
+			const mediaId = typeof element?.mediaId === "string" ? element.mediaId : null;
 			const sourceKey = element?.sourceType === "library" && typeof element.sourceUrl === "string"
 				? buildWaveformSourceKey({ kind: "library", id: element.sourceUrl })
-				: typeof element?.mediaId === "string" ? buildWaveformSourceKey({ kind: "media", id: element.mediaId }) : null;
+				: mediaId !== null
+					// The levels of the audio track the clip plays, as its waveform on screen.
+					? buildWaveformSourceKey({ kind: "media", id: mediaId, track: audioTrackOf(editor.media.getAssets().find((asset) => asset.id === mediaId)) })
+					: null;
 			// Only levels already read for a waveform on screen: a trim never starts a decode.
 			return sourceKey ? waveformCache.peekSourceSummary(sourceKey)?.then(soundSpans) : undefined;
 		},
