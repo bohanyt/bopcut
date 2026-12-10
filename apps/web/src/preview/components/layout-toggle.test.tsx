@@ -54,6 +54,6 @@ describe("the layout toggle under the player", () => {
 
 	test("sits with the view controls, right before full screen, and not in full screen", async () => {
 		const toolbar = await Bun.file(new URL("./toolbar.tsx", import.meta.url)).text();
-		expect(toolbar).toMatch(/\{!isFullscreen && <PreviewLayoutToggle \/>\}\s*<Button[^>]*onClick=\{onToggleFullscreen\}/);
+		expect(toolbar).toMatch(/\{!isFullscreen && <PreviewLayoutToggle \/>\}\s*<IconTooltip[^>]*>\s*<Button[^>]*onClick=\{onToggleFullscreen\}/);
 	});
 });
