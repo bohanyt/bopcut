@@ -42,6 +42,20 @@ const EASINGS: Array<{ easing: TransitionEasing; labelKey: StaticMessageKey }> =
 const useTransitionChoice = create<{ duration: number; easing: TransitionEasing }>(() => ({ duration: 0.5, easing: "linear" }));
 
 /**
+ * Why the menu could not add a transition, in the person's language. The op's errors are written for
+ * agents, in English; one the menu does not expect gets a plain sentence instead of that text.
+ */
+export function transitionErrorMessage({ t, error }: { t: ReturnType<typeof useI18n>["t"]; error: string }): string {
+	if (error.includes("has no footage after its end")) return t("transitionMenu.noFootage");
+	if (error.includes("shorter than two frames")) return t("transitionMenu.tooShort");
+	if (error.includes("on a hidden track") || error.includes("is a hidden clip")) return t("transitionMenu.hidden");
+	if (error.includes("no clip ends where this one starts")) return t("transitionMenu.needsClipBefore");
+	if (error.includes("already animates its position")) return t("transitionMenu.slideMoves");
+	if (error.includes("work on the root timeline")) return t("transitionMenu.rootOnly");
+	return t("transitionMenu.notAdded");
+}
+
+/**
  * Sets the transition into the clip `elementId` (or removes it, `none`) with the transition op, as one
  * Undo step that selects the clip. An error is shown as a toast.
  */
@@ -78,8 +92,7 @@ export async function applyClipTransition({
 	} else {
 		const result = setClipTransition({ scenes, sceneId: open.id, elementId, type, duration, easing, canvas, fps: project.settings.fps });
 		if ("error" in result) {
-			const noFootage = result.error.includes("has no footage after its end");
-			toast.error(t("transitionMenu.failed"), { description: noFootage ? t("transitionMenu.noFootage") : result.error });
+			toast.error(t("transitionMenu.failed"), { description: transitionErrorMessage({ t, error: result.error }) });
 			return;
 		}
 		after = result.tracks;

@@ -7,6 +7,8 @@ mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initia
 const { readClipTransition, setClipTransition, withoutClipTransition } = await import("./clip-transition");
 const { upsertAgentKeyframe } = await import("./compound-content");
 const { clipTransitionOf, nextTransition, transitionSpansByTrack } = await import("@/timeline/transition-link");
+const { transitionErrorMessage } = await import("@/timeline/components/transition-menu");
+const { createTranslator } = await import("@/i18n/translate");
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
 const video = (id: string, start: number, duration: number) =>
@@ -141,6 +143,34 @@ describe("transitions from the editor", () => {
 	test("a crossfade into the first clip fails with the op's reason", () => {
 		const result = setClipTransition({ scenes: scenesWith([video("B", 0, 2)]), sceneId: "main", elementId: "B", type: "crossfade", duration: 0.5, easing: "linear", canvas, fps });
 		expect(result).toMatchObject({ error: expect.stringContaining("no clip ends where this one starts") });
+	});
+});
+
+describe("a transition the menu cannot add", () => {
+	test("says why in the person's language, from the op's own errors", () => {
+		const errorOf = (scenes: TScene[], type: "flash" | "crossfade" | "slide-left") => {
+			const result = set(scenes, type);
+			if (!("error" in result)) throw new Error("expected the op to refuse");
+			return result.error;
+		};
+		const hidden = { ...video("B", 2, 2), hidden: true } as unknown as TimelineElement;
+		const noFootage = { ...video("A", 0, 2), trimEnd: T(0), sourceDuration: T(2) } as unknown as TimelineElement;
+		const cases = [
+			[errorOf(scenesWith([video("A", 0, 2), video("B", 2, 1 / 30)]), "flash"), "transitionMenu.tooShort"],
+			[errorOf(scenesWith([video("A", 0, 2), hidden]), "flash"), "transitionMenu.hidden"],
+			[errorOf(scenesWith([video("A", 0, 1), video("B", 2, 2)]), "crossfade"), "transitionMenu.needsClipBefore"],
+			[errorOf(scenesWith([noFootage, video("B", 2, 2)]), "crossfade"), "transitionMenu.noFootage"],
+			["an error the menu does not know", "transitionMenu.notAdded"],
+		] as const;
+		for (const locale of ["en", "id"] as const) {
+			const t = createTranslator(locale);
+			for (const [error, key] of cases) {
+				const message = transitionErrorMessage({ t, error });
+				expect(message).toBe(t(key));
+				expect(message).not.toContain(error);
+			}
+		}
+		expect(transitionErrorMessage({ t: createTranslator("id"), error: cases[0][0] })).toBe("Klip ini lebih pendek dari dua frame, terlalu pendek untuk transisi.");
 	});
 });
 
