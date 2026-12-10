@@ -3,8 +3,9 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { ALL_FORMATS, FilePathSource, Input } from "mediabunny";
 import { atomicWrite } from "@/services/storage/server/files";
-import { type AssemblePlan, assembleDraft, checkMusicBed, checkPlanEntry, type LineVoice, type MusicBed, parseScript, type VoiceWord, wavDuration } from "./assemble";
+import { type AssemblePlan, assembleDraft, checkMusicBed, checkPlanEntry, type LineVoice, type MusicBed, parseScript, type VoiceWord } from "./assemble";
 import { fileInside } from "./inside";
+import { wavDuration } from "./voice";
 
 const VOICE_EXTENSIONS = [".wav", ".m4a", ".mp3", ".ogg", ".flac"];
 /** Enough of a WAV file to reach its data chunk. */
@@ -44,7 +45,8 @@ async function fileDuration(file: string, words?: VoiceWord[]): Promise<number |
 		try {
 			const buffer = new Uint8Array(WAV_HEADER_BYTES);
 			const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-			const fromHeader = wavDuration(buffer.subarray(0, bytesRead));
+			// The audio runs to the data chunk's end, which the file's size bounds (not the part read here).
+			const fromHeader = wavDuration(buffer.subarray(0, bytesRead), (await handle.stat()).size);
 			if (fromHeader) return fromHeader;
 		} finally {
 			await handle.close();

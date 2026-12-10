@@ -121,21 +121,6 @@ export function parseScript(text: string): ScriptLine[] {
 	return lines;
 }
 
-/** The duration of a PCM WAV file from its header, or null when it is not one. */
-export function wavDuration(bytes: Uint8Array): number | null {
-	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
-	if (bytes.length < 12 || tag(0) !== "RIFF" || tag(8) !== "WAVE") return null;
-	let byteRate = 0;
-	for (let at = 12; at + 8 <= bytes.length;) {
-		const id = tag(at), size = view.getUint32(at + 4, true);
-		if (id === "fmt " && at + 16 <= bytes.length) byteRate = view.getUint32(at + 16, true);
-		if (id === "data") return byteRate > 0 ? Math.min(size, bytes.length - at - 8) / byteRate : null;
-		at += 8 + size + (size % 2);
-	}
-	return null;
-}
-
 const round = (value: number) => Math.round(value * 1000) / 1000;
 const fileName = (file: string) => file.split(/[\\/]/).pop() || file;
 

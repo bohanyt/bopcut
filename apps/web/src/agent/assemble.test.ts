@@ -5,7 +5,8 @@ import path from "node:path";
 import { buildDefaultScene } from "@/timeline/scenes";
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { assembleDraft, checkMusicBed, checkPlanEntry, type LineVoice, parseScript, wavDuration } from "./assemble";
+import { assembleDraft, checkMusicBed, checkPlanEntry, type LineVoice, parseScript } from "./assemble";
+import { wavDuration } from "./voice";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
@@ -38,8 +39,8 @@ test("a script's coded lines are read in order, and a repeated code is an error"
 });
 
 test("a WAV file's length comes from its header", () => {
-	expect(wavDuration(wav(1.5))).toBe(1.5);
-	expect(wavDuration(new Uint8Array([1, 2, 3]))).toBeNull();
+	expect(wavDuration(wav(1.5), wav(1.5).length)).toBe(1.5);
+	expect(wavDuration(new Uint8Array([1, 2, 3]), 3)).toBeNull();
 });
 
 test("lines play back to back with their captions; a line without a visual gets a placeholder, one without a voice is left out", () => {
