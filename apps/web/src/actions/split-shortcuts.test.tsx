@@ -150,15 +150,39 @@ describe("split shortcuts", () => {
 		expect(editor.command.canUndo()).toBe(false);
 	});
 
-	test.each(["q", "w", "e"])("%s without a selection says to select the clips first", async (key) => {
+	test.each([
+		["q", "q", "KeyQ", false],
+		["w", "w", "KeyW", false],
+		["e", "e", "KeyE", false],
+		["shift+q", "Q", "KeyQ", true],
+	] as const)("%s without a selection says to select the clips first", async (_name, key, code, shiftKey) => {
 		const info = spyOn(toast, "info");
 		try {
-			await press(key);
+			await pressKey(key, code, { shiftKey });
 			expect(clips()).toEqual(whole);
 			expect(info).toHaveBeenCalledTimes(1);
-			expect(info.mock.calls[0]).toEqual(["Select the clips to split first. S splits every clip under the playhead.", { id: "split-nothing" }]);
+			expect(info.mock.calls[0]).toEqual(["Select the clips to split first, or press S to split the clips under the playhead.", { id: "split-nothing" }]);
 		} finally {
 			info.mockRestore();
+		}
+	});
+
+	test("the message names the key the person set for splitting at the playhead, or none", async () => {
+		const { useKeybindingsStore } = await import("./keybindings-store");
+		const info = spyOn(toast, "info");
+		try {
+			useKeybindingsStore.getState().removeKeybinding("s");
+			useKeybindingsStore.getState().updateKeybinding({ key: "y", action: "split" });
+			await press("w");
+			useKeybindingsStore.getState().removeKeybinding("y");
+			await press("w");
+			expect(info.mock.calls.map(([message]) => message)).toEqual([
+				"Select the clips to split first, or press Y to split the clips under the playhead.",
+				"Select the clips to split first.",
+			]);
+		} finally {
+			info.mockRestore();
+			useKeybindingsStore.getState().resetToDefaults();
 		}
 	});
 
