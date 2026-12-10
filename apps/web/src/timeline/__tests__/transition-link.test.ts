@@ -177,6 +177,19 @@ describe("in the editor", () => {
 		const left = elementsOf(tracksNow()).filter((element) => element.type === "graphic");
 		expect(left.map((element) => element.id)).toEqual([copy.id]);
 	});
+
+	test("a part duplicated together with its clip belongs to the clip's copy, as with Paste (#1305)", () => {
+		const editor = load(withTransition("flash"));
+		const part = partIn(tracksNow());
+		const track = tracksNow().overlay.find((candidate) => candidate.elements.some((element) => element.id === part?.id));
+		if (!part || !track) throw new Error("no flash");
+		editor.command.execute({ command: new DuplicateElementsCommand({ elements: [B, { trackId: track.id, elementId: part.id }] }) });
+		const clipCopy = elementsOf(tracksNow()).find((element) => element.type === "video" && element.id !== "B");
+		const partCopy = elementsOf(tracksNow()).find((element) => element.type === "graphic" && element.id !== part.id);
+		if (!clipCopy || !partCopy) throw new Error("no copies");
+		expect(partCopy.transitionOf).toBe(clipCopy.id);
+		expect(part.transitionOf).toBe("B");
+	});
 });
 
 describe("followTransitionSources", () => {
