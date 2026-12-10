@@ -1061,7 +1061,7 @@ export const en = {
 	"timeline.freezeFailed": "The frame could not be frozen. Try again, or check that the clip's file is available.",
 	"timeline.freezeNoClip": "Select a video clip under the playhead to freeze its frame.",
 	"timeline.freezeFrame": "Freeze frame: hold the frame at the playhead",
-	"timeline.grouped": "Grouped: a click in the preview selects the whole group (Ctrl+Shift+G ungroups)",
+	"timeline.grouped": "Grouped: in the preview, a click selects the whole group and a double-click one clip (Ctrl+Shift+G ungroups)",
 	"timeline.hide": "Hide",
 	"timeline.hideTrack": "Hide track and its sound",
 	"timeline.leftResizeHandle": "Left resize handle",

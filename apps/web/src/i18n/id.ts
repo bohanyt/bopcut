@@ -1063,7 +1063,7 @@ export const id = {
 	"timeline.freezeFailed": "Frame tidak bisa dibekukan. Coba lagi, atau pastikan file klipnya tersedia.",
 	"timeline.freezeNoClip": "Pilih klip video di bawah playhead untuk membekukan framenya.",
 	"timeline.freezeFrame": "Bekukan frame: tahan frame di playhead",
-	"timeline.grouped": "Dalam grup: klik di preview memilih seluruh grup (Ctrl+Shift+G memisahkan grup)",
+	"timeline.grouped": "Dalam grup: di preview, klik memilih seluruh grup dan klik dua kali satu klip (Ctrl+Shift+G memisahkan grup)",
 	"timeline.hide": "Sembunyikan",
 	"timeline.hideTrack": "Sembunyikan trek dan suaranya",
 	"timeline.leftResizeHandle": "Pegangan pengubah ukuran kiri",
