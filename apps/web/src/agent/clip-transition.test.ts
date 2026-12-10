@@ -106,6 +106,22 @@ describe("transitions from the editor", () => {
 		}
 	});
 
+	test("a flash at the start with an odd length or a cut between frames reads at most a frame and a half short, once", () => {
+		const frame = 1 / 30;
+		for (const [cut, wanted] of [[0, 0.5], [0.225, 1]]) {
+			let tracks = tracksOf(set(scenesWith([video("B", cut, 2)]), "flash", wanted));
+			const part = () => tracks.overlay[0].elements[0];
+			const shape = { start: part().startTime, duration: part().duration };
+			const first = clipTransitionOf({ tracks, elementId: "B" })!.duration;
+			expect(wanted - first).toBeLessThanOrEqual(1.5 * frame + 1e-9);
+			for (let pick = 0; pick < 3; pick++) {
+				tracks = tracksOf(set(withTracks(tracks), "flash", clipTransitionOf({ tracks, elementId: "B" })!.duration));
+				expect(clipTransitionOf({ tracks, elementId: "B" })!.duration).toBeCloseTo(first, 9);
+				expect({ start: part().startTime, duration: part().duration }).toEqual(shape);
+			}
+		}
+	});
+
 	test("a pick in the menu keeps the transition's own length and easing apart from the one picked; a new one takes the last chosen", () => {
 		// A 1 s smooth crossfade; meanwhile 0.2 s and Even were picked on another clip.
 		const last = { duration: 0.2, easing: "linear" as const };
@@ -140,6 +156,8 @@ describe("transitions as the timeline shows them", () => {
 		expect(transitionSpansByTrack(flashed)).toBe(transitionSpansByTrack(flashed));
 
 		const faded = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "crossfade", 1, "ease-in-out"));
+		const outFaded = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "crossfade", 1, [0, 0, 0.58, 1]));
+		expect(transitionSpansByTrack(outFaded).get("t-main")?.[0].easing).toEqual([0, 0, 0.58, 1]);
 		expect(transitionSpansByTrack(faded).get("t-main")).toEqual([
 			{ clipId: "B", trackId: "t-main", type: "crossfade", cut: T(2), start: T(2), end: T(3), duration: T(1), easing: "ease-in-out" },
 		]);

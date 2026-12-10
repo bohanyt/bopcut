@@ -84,6 +84,9 @@ export function transitionPartsOf({ tracks, elementId }: { tracks: SceneTracks; 
 	return parts;
 }
 
+const rateOf = (element: TimelineElement) => ("retime" in element && element.retime?.rate) || 1;
+const endOf = (element: TimelineElement) => element.startTime + element.duration;
+
 /**
  * How a transition moves: evenly, slow at both ends (the editor's Even and Smooth), or another curve
  * an agent gave it, as [x1, y1, x2, y2].
@@ -114,14 +117,16 @@ function curveOf(part: TimelineElement): TransitionCurve | null {
 /**
  * What the transition op was given for the parts of a transition at `cut`: its length (ticks) and
  * curve. A flash or dip is centred on the cut; at the timeline's start only the half after the cut is
- * left, so its length is twice that half, not the shorter part.
+ * left, so its length is twice that half, not the shorter part. There an odd number of frames (or a
+ * cut between frames) reads up to a frame and a half short: the op leaves the same part for both
+ * lengths, so applying the shorter one again changes nothing and the reading holds from then on.
  */
 function settingsOfParts({ type, cut, parts }: { type: string | undefined; cut: number; parts: TimelineElement[] }): { duration: number; easing: TransitionCurve } {
 	const start = Math.min(...parts.map((part) => part.startTime));
 	const end = Math.max(...parts.map(endOf));
 	const centred = type === "flash" || type === "dip";
 	const duration = centred && cut - start < end - cut ? 2 * (end - cut) : Math.max(...parts.map((part) => part.duration));
-	return { duration, easing: parts.map(curveOf).find((curve) => curve !== null) ?? "linear" };
+	return { duration, easing: parts.map(curveOf).find((curve): curve is TransitionCurve => curve !== null) ?? "linear" };
 }
 
 /**
@@ -131,7 +136,7 @@ function settingsOfParts({ type, cut, parts }: { type: string | undefined; cut: 
 export function clipTransitionOf({ tracks, elementId }: { tracks: SceneTracks; elementId: string }): { type: "crossfade" | "slide-left" | "flash" | "dip"; duration: number; easing: TransitionCurve } | null {
 	const parts = transitionPartsOf({ tracks, elementId });
 	if (parts.length === 0) return null;
-	const clip = indexById(tracks).get(elementId)?.element;
+	const clip = tracksOf(tracks).flatMap<TimelineElement>((track) => track.elements).find((element) => element.id === elementId);
 	const type = parts.map(({ element }) => transitionPartType(element)).find(Boolean) ?? "flash";
 	const { duration, easing } = settingsOfParts({ type, cut: clip?.startTime ?? 0, parts: parts.map(({ element }) => element) });
 	return { type, duration: duration / TICKS_PER_SECOND, easing };
@@ -151,8 +156,6 @@ export function nextTransition({ own, last, pick = {} }: {
 	return { duration: Math.min(MAX_TRANSITION_SECONDS, duration), easing: pick.easing ?? own?.easing ?? last.easing };
 }
 
-const rateOf = (element: TimelineElement) => ("retime" in element && element.retime?.rate) || 1;
-const endOf = (element: TimelineElement) => element.startTime + element.duration;
 
 /** What a clip shows (its kind, and its file, shape, sticker or nested scene); split pieces share it. */
 const shownBy = (element: TimelineElement) => [
