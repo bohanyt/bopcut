@@ -1695,9 +1695,10 @@ function VideoWaveformStrip({ element, mediaAsset }: { element: VideoElement; me
 			style={{ height: VIDEO_WAVEFORM_STRIP_PX }}
 		>
 			<AudioWaveform
-				sourceKey={buildWaveformSourceKey({ kind: "media", id: element.mediaId })}
+				sourceKey={buildWaveformSourceKey({ kind: "media", id: element.mediaId, track: audioTrackOf(mediaAsset) })}
 				sourceFile={mediaAsset.file}
 				audioUrl={mediaAsset.url}
+				audioTrack={audioTrackOf(mediaAsset)}
 				gainSamples={gainSamples}
 				pixelsPerSecond={pixelsPerSecond}
 				timelineLeft={timelineLeft}
