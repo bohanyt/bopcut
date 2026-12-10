@@ -9,7 +9,7 @@ const { EditorCore } = await import("@/core");
 const { StorageService, storageService } = await import("./service");
 const mediaProcessing = await import("@/media/processing");
 const urlRelease = await import("@/media/url-release");
-const { RemoteMediaFile } = await import("@/media/media-file");
+const { RemoteMediaFile, mediaReadLimits } = await import("@/media/media-file");
 const { mediaFileVersion } = await import("./media-file-version");
 
 const metadata = (n: number) => ({ id: `m${n}`, name: `m${n}`, type: "image", fileName: `m${n}.png`, fileType: "image/png", size: 1, lastModified: 0 });
@@ -497,4 +497,88 @@ describe("frame rate on import", () => {
 			write.mockRestore();
 		}
 	});
+});
+
+describe("a saved file that stops arriving while the project opens (#1304)", () => {
+	const realFetch = globalThis.fetch;
+	const limit = mediaReadLimits.stalledMs;
+	// Also after a test that timed out, so later tests get the real fetch.
+	afterEach(() => {
+		globalThis.fetch = realFetch;
+		mediaReadLimits.stalledMs = limit;
+	});
+	/** Runs the project's media load with reads given up after 150 ms without a byte: the ids reported missing, and the media read. */
+	async function loadWhileServing(listed: object, answer: (signal?: AbortSignal) => Promise<Response>, signal?: AbortSignal) {
+		mediaReadLimits.stalledMs = 150;
+		const asked: string[] = [];
+		globalThis.fetch = (async (url: string, init?: { signal?: AbortSignal }) => {
+			if (/\/media$/.test(String(url))) return new Response(JSON.stringify([listed]));
+			asked.push(String(url));
+			return answer(init?.signal);
+		}) as unknown as typeof fetch;
+		const failed: string[] = [];
+		const assets = await new StorageService().loadAllMediaAssets({ projectId: "p", onFailed: ({ id }) => failed.push(id), signal });
+		return { failed, asked, assets };
+	}
+	/** A request that never answers, until it is stopped, as fetch does. */
+	const never = (signal?: AbortSignal) => new Promise<Response>((_, reject) => {
+		if (signal?.aborted) return reject(signal.reason);
+		signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+	});
+
+	test("an image whose reply starts and then stops is given up, asked again twice, and the load ends with it missing", async () => {
+		const { failed, asked } = await loadWhileServing(
+			{ id: "m0", name: "still", type: "image", fileName: "still.png", fileType: "image/png", size: 4, lastModified: 0 },
+			async () => new Response(new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(2)); } })),
+		);
+		expect(failed).toEqual(["m0"]);
+		expect(asked).toHaveLength(3);
+	}, 15_000);
+
+	test("a video whose one-byte check never answers is given up, and the load ends with it missing", async () => {
+		const { failed, asked } = await loadWhileServing(
+			{ id: "m1", name: "take", type: "video", fileName: "take.mp4", fileType: "video/mp4", size: 16, lastModified: 0 },
+			never,
+		);
+		expect(failed).toEqual(["m1"]);
+		expect(asked).toHaveLength(3);
+	}, 15_000);
+
+	test("a check that answers on the second try opens the file", async () => {
+		let tries = 0;
+		const { failed, assets } = await loadWhileServing(
+			{ id: "m2", name: "take", type: "video", fileName: "take.mp4", fileType: "video/mp4", size: 16, lastModified: 0 },
+			async (signal) => (++tries === 1 ? never(signal) : new Response(new Uint8Array(1), { status: 206, headers: { "Content-Range": "bytes 0-0/16" } })),
+		);
+		expect(failed).toEqual([]);
+		expect(tries).toBe(2);
+		expect(assets.map(({ id, file }) => [id, file.size])).toEqual([["m2", 16]]);
+	}, 15_000);
+
+	test("an image read whole keeps the type the server gave it when the project did not record one", async () => {
+		const { assets } = await loadWhileServing(
+			{ id: "m3", name: "still", type: "image", fileName: "still.png", size: 4, lastModified: 0 },
+			async () => new Response(new Uint8Array(4), { headers: { "Content-Type": "image/png" } }),
+		);
+		expect(assets.map(({ file }) => file.type)).toEqual(["image/png"]);
+	});
+
+	test("a project switch while a stalled check waits to be asked again ends the load at once, asking no more", async () => {
+		const stop = new AbortController();
+		const asked: string[] = [];
+		const loading = loadWhileServing(
+			{ id: "m4", name: "take", type: "video", fileName: "take.mp4", fileType: "video/mp4", size: 16, lastModified: 0 },
+			(signal) => {
+				asked.push("check");
+				return never(signal);
+			},
+			stop.signal,
+		);
+		// The first check is given up at 150 ms and asked again 500 ms later: the switch comes between.
+		setTimeout(() => stop.abort(), 250);
+		const started = Date.now();
+		await expect(loading).rejects.toBeDefined();
+		expect(Date.now() - started).toBeLessThan(550);
+		expect(asked).toEqual(["check"]);
+	}, 15_000);
 });
