@@ -169,7 +169,7 @@ export function buildAgentMasks(e: Pick<AgentElement, "agent_id" | "name" | "mas
 	if (!MASKABLE.has(type)) throw new Error(`masks are for video, image and graphic clips (${label})`);
 	// The preview and export apply only a clip's first mask (its Masks tab holds one), so a second would be dropped unseen.
 	if (e.masks.length > 1) {
-		throw new Error(`masks takes one mask, as a clip shows only its first (${label}); for another shape, add a copy of the clip with its own mask`);
+		throw new Error(`masks takes one mask, got ${e.masks.length} (${label}): a clip shows only its first; for another shape, add a copy of the clip with its own mask`);
 	}
 	registerDefaultMasks();
 	return e.masks.map((mask, index) => {

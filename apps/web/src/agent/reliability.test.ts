@@ -402,7 +402,7 @@ describe("speed and masks on added clips", () => {
 			[{ mediaId: "song", masks: [{ type: "rectangle" }] }, "masks are for video, image and graphic clips"],
 			[{ masks: { type: "rectangle" } }, "masks must be a list"],
 			// Only the first would show in the preview and export.
-			[{ masks: [{ type: "rectangle" }, { type: "ellipse" }] }, "masks takes one mask, as a clip shows only its first (x)"],
+			[{ masks: [{ type: "rectangle" }, { type: "ellipse" }] }, "masks takes one mask, got 2 (x): a clip shows only its first"],
 			[{ masks: [{ type: "hexagon" }] }, "masks[0] of x: type must be one of"],
 			[{ masks: [{ type: "rectangle", params: { radius: 2 } }] }, "masks[0] of x: rectangle has no param radius"],
 			[{ masks: [{ type: "rectangle", params: { width: "50%" } }] }, "masks[0] of x: width must be a number"],
@@ -481,8 +481,13 @@ describe("speed and masks on existing clips", () => {
 		const editor = setup();
 		await set(editor, { match: { agentId: "clip-3" }, masks: [{ type: "rectangle", params: { width: 0.5 } }] });
 		expect((find(editor, "clip-3") as VideoElement).masks?.map((mask) => mask.type)).toEqual(["rectangle"]);
-		const two = await set(editor, { match: { agentId: "clip-3" }, masks: [{ type: "star" }, { type: "ellipse" }] });
-		expect(two.results[0]).toMatchObject({ ok: false });
+		const twoMasks = [{ type: "star" }, { type: "ellipse" }];
+		const { ok, error } = (await set(editor, { match: { agentId: "clip-3" }, masks: twoMasks })).results[0];
+		expect([ok, error]).toEqual([false, expect.stringContaining("masks takes one mask, got 2 (clip-3)")]);
+		const replaced = (await withAgentApi(() => applyDraft(draft([
+			{ op: "replace", match: { agentId: "clip-3" }, element: { agent_id: "clip-3", name: "X", mediaId: "clip-b", masks: twoMasks } },
+		])))).results[0];
+		expect([replaced.ok, replaced.error]).toEqual([false, expect.stringContaining("masks takes one mask, got 2")]);
 		expect((find(editor, "clip-3") as VideoElement).masks?.map((mask) => mask.type)).toEqual(["rectangle"]);
 		await set(editor, { match: { agentId: "clip-3" }, masks: [{ type: "star" }] });
 		expect((find(editor, "clip-3") as VideoElement).masks?.map((mask) => mask.type)).toEqual(["star"]);
