@@ -1,0 +1,92 @@
+# Agent guide: 3D models
+
+Part of the [bopcut agent guide](../../AGENT.md): GLB/glTF models, their parts and their animation.
+
+## 3D models
+Assets with `type:"model"` accept GLB or glTF with embedded resources. A file that is cut off or damaged, is not glTF 2.0, or points to separate files is refused at import with that reason (`The 3D model file is incomplete or damaged`, `This is not a glTF 2.0 model`, or the embedded-resources message), so it never reaches the timeline. An embedded picture (texture) the browser cannot decode does not stop the import: the editor warns, and the model is drawn without it. On an element, use `model3d:{params:{rotationY:0,modelScale:1,cameraDistance:3.5,cameraFov:45,lightIntensity:2,lightX:3,lightY:4,lightZ:5}}`; `rotationX/Y/Z` are in degrees. Numeric parameters can be animated through `keyframes` (e.g. `path:"rotationY"`). Transform and opacity work as for image elements. `modelPlacement` says where the model sits:
+- `"fit"` (default): centred on its bounding box and scaled to fill a square in the middle, turning around its middle.
+- `"file"`: as stored in the file, with its own units, position and origin, drawn over the whole canvas. Models placed this way with the same `cameraDistance` and `cameraFov` line up as in the scene they came from. `rotationX/Y/Z` and `modelScale` turn and scale the file's single top node around that node's own origin (with several top nodes, around the scene's origin). Export each object of a scene as its own GLB, its top node at the object's place and its origin at the object's pivot, so every object is its own clip that can be moved, turned and keyframed.
+
+A model's own glTF animations play with the clip: second 0 of the animation at the clip's start, each animation once, holding its last frame. `modelAnimation: "still"` holds the first frame instead. The params apply on top of the animation, so an animated object can still be turned and scaled. Bake moving parts (a character's arms, a shaking lock) into the GLB's animation, or move them on the clip as parts (below).
+
+**Parts.** Every named node of the file (a character's arm, a lock's shackle, a fan's blades) can be moved on its own with clip params `part.<node>.<channel>`. They take keyframes like any other param.
+- **Channels:**
+  - `positionX/Y/Z`: an offset in the node's parent space, in the file's units;
+  - `rotationX/Y/Z`: degrees, about the node's own axes and its origin, so put each part's origin at its pivot, such as a shoulder or a hinge;
+  - `scale`: default 1.
+- **Order:** they apply on top of the file's own animation and pose. A clip that stops setting a part puts it back as stored.
+- **Node names** are the file's, as three.js reads them: spaces become `_`; `.`, `:`, `/`, `[` and `]` are dropped; a repeated name gets `_1`, `_2`.
+- **In the editor:** the 3D tab has a Parts section. Pick a part (parts that move are marked •), then use Move, Rotation and Scale.
+- **Posing in the preview:** the Parts section's **Pose in the preview** turns on pose mode for that clip.
+  - Clicking the model picks the part under the pointer. On a rigged mesh it picks the bone that moves that spot most.
+  - Dragging turns the part about its pivot: like a clock hand in the screen's plane, or with Shift like a trackball (a drag across the clip's height is half a turn).
+  - The drag writes the part's `rotationX/Y/Z`: as values, or as keyframes at the playhead when that channel already has keyframes. Each drag is one Undo step.
+
+```json
+{"op":"add","track":{"name":"Chef","type":"video"},"element":{"agent_id":"chef","name":"Chef","asset":{"path":"models/chef.glb","type":"model","name":"Chef"},"start":3,"duration":4,
+  "model3d":{"params":{"modelPlacement":"file"}},
+  "keyframes":[{"path":"part.ArmL.rotationZ","time":0,"value":0},{"path":"part.ArmL.rotationZ","time":0.4,"value":35,"easing":"out-back"},
+               {"path":"part.Head.rotationY","time":0,"value":-15},{"path":"part.Head.rotationY","time":1,"value":15,"easing":"ease-in-out"}]}}
+```
+
+**Flat light (a flat motion-graphics look).** `modelShading:"flat"` gives each face one color from a single light. It is computed in sRGB like a 2D painter, with no tone mapping and no physically based lighting:
+- `lum = flatAmbient + flatDiffuse × max(0, n·l)`;
+- `color = clamp(base × lum × flatGain + flatTint × (1 − lum) × flatTintAmount)`.
+
+What goes into it:
+- **The light:** `l` points from the model toward `lightX/Y/Z` (x right, y up, z toward the camera). `lightIntensity` does not apply.
+- **The face:** `n` is the face's own normal facing the camera, so every triangle is flat and the file needs no normals.
+- **The base color:** the material's color, texture and vertex colors, read as sRGB.
+
+The defaults are a common flat look: `flatAmbient` 0.5, `flatDiffuse` 0.62, `flatGain` 1.06, `flatTint` `#1a0f42` (purple in the shade), `flatTintAmount` 0.55. Turning the model relights it, so put plain, unshaded base colors in the GLB (unlit materials are fine). Colors already shaded per face would be shaded twice. `"file"` (default) keeps the file's own materials and lights.
+
+**Pixel textures.** `modelTexture:"pixel"` samples every texture of the model at its nearest texel, with no blending and no mipmaps, so small pixel-art textures (a 16 × 16 block face, a 64 × 64 character skin) keep hard pixel edges at any size. `"smooth"` (default) keeps the file's own filtering. Blockbench exports blocky models with their pixel textures and pivots as GLB.
+
+**Blocky characters from a skin.** `bun apps/web/scripts/blocky-character.ts --skin skin.png --out character.glb [--slim]` builds a character GLB from a skin picture in the common 64 × 64 box layout (or the older 64 × 32 one, whose left limbs reuse the right ones). A skin PNG that is cut off or has no picture data is refused.
+- **Size:** in skin pixels, the head is 8 × 8 × 8, the body 8 × 12 × 4, the arms 4 × 12 × 4 (3 wide with `--slim`) and the legs 4 × 12 × 4. One pixel is 1/16 unit, the feet stand at 0, and the character faces the camera.
+- **Outer layer:** each part has one (hat, jacket, sleeves, trousers), slightly larger and see-through where the skin is.
+- **Parts:** `Body` (turning at the hips, with `Head`, `ArmR` and `ArmL` attached), `Head` (neck), `ArmR`/`ArmL` (shoulders) and `LegR`/`LegL` (hips). `R` and `L` are the character's own right and left. So `part.ArmR.rotationX: -90` raises the right arm forward, and the parts can be posed in the preview.
+- **Look:** the skin is embedded with nearest sampling, so it stays crisp. Use it with `modelShading:"flat"` for a lit blocky look.
+- **Use your own skins,** not a game's built-in characters.
+
+**Ready-made motions.** `{op:"motion", match, motion, start?, duration?, intensity?, speed?, side?, parts?}` puts a motion of a character's parts on the clip as ordinary keyframes on `part.<node>.*`, merged with its other keys, so everything stays editable.
+- **Motions:**
+  - `wave`: an arm swings up and out and waves at the top. Right arm by default; `side:"left"` for the left.
+  - `nod`: the head nods.
+  - `walk`: legs swing against each other, arms against the legs, and the figure bobs.
+  - `jump`: a crouch, a spring up with the arms thrown up, the landing.
+  - `talk`: small head bobs and turns on a speaking rhythm, and a hand gesture.
+  - `talk` with `voice:<match of a voice clip>` speaks that clip's words: a nod on every word (bigger for long words), still in the pauses, a glance aside now and then, and the right hand opening each phrase (after a pause of 0.45 s or more).
+    - The words are the voice media's own (from a `words` op, `asset.words`, or Get words in the editor), placed through the voice clip's start, trim and speed. Words the voice clip cuts off are left out.
+    - Without `start` and `duration`, the motion spans the spoken words. With them, only the words inside that window are used.
+    - The voice clip must be in the character's scene. It is only read, so a locked one is fine.
+    - A voice without words is refused.
+- **Timing:** `start` is in seconds into the clip (default 0). `duration` has a default per motion (wave, walk and talk 2 s; nod and jump 1 s). `intensity` (0–3) scales the moves, and `speed` (0.25–4) the tempo.
+- **At rest at both ends:** every motion starts and ends at rest, so motions in a row join cleanly.
+- **Part names:** the defaults are the blocky character's (`Character` for the whole figure, `Body`, `Head`, `ArmR`, `ArmL`, `LegR`, `LegL`). `parts:{head:"Kepala", armR:"Lengan_kanan", ...}` maps them onto another rig. The limbs are `character`, `body`, `head`, `armR`, `armL`, `legR` and `legL`.
+- **The result:** `motion` and the number of `keyframes` added.
+
+```json
+[{"op":"motion","match":{"agentId":"boc"},"motion":"wave","start":0.3,"duration":2},
+ {"op":"motion","match":{"agentId":"boc"},"motion":"talk","start":2.4,"duration":2},
+ {"op":"motion","match":{"agentId":"boc"},"motion":"jump","start":4.6}]
+```
+
+**Keeping baked colors under flat light.** A material whose glTF `extras` has `"flatLight": false` keeps its own colors when the clip uses flat light, for parts whose shading is already in their colors (a gradient baked into a cylinder). The other materials of the model are still lit.
+
+**Soft edge.** `modelSoftEdge` (canvas pixels, full width, 0 = none) draws the model's picture a little larger in its own colors, as if every face were also stroked with its own color: the silhouette grows by half the width on every side and its corners round off.
+- It works on the rendered picture, so edges between faces inside the model do not change.
+- Where two faces meet at the silhouette, the edge takes one of their colors.
+- For a renderer that strokes faces with `soft × 1.8` px, give that number (for example 5.4 for `soft` 3).
+
+**Per-face transparency.** Use the material's alpha (`alphaMode:"BLEND"`) rather than the clip's opacity. Faces then blend over one another (the loader turns off depth writes for blended materials), so overlapping faces look denser, as in a painter that draws each face with its alpha. The clip's opacity fades the finished picture as one layer.
+
+**Blending.** The compositor blends layers on their sRGB values (8-bit textures, no linear conversion), like 2D painters and most editors. Stacked translucent shapes (a glow made of rings, a soft shadow made of discs) add up as they do there.
+
+Lines, arrows and paths take `lineCap` (`round`, `butt`, `square`) and `lineJoin` (`round` by default, `miter` for sharp corners, `bevel`). Shapes that should add up like light (a neon line drawn as many overlapping strokes, stacked glows) go on separate elements with `blendMode:"plus-lighter"`: each adds its light to what is under it, as additive painters do.
+Text takes `fontKerning:"none"` to turn the font's kerning off, so every letter keeps its own advance plus `letterSpacing`: for matching typesetting that uses fixed spacing.
+
+Graphic elements can use `graphic:{definitionId:"line"|"arrow"|"path"|"rectangle"|"ellipse"|"polygon"|"star",params:{...}}` on a `graphic` track. `path.params.d` accepts an SVG path; `path.params.viewBox` is an optional `"minX minY width height"` string, otherwise path bounds are calculated automatically. `drawProgress` (0–1) on lines, arrows, and paths can be animated through `keyframes` with `path:"drawProgress"`. `size:[w,h]` sets display size in pixels.
+
+Add icons with `icon:{name:"lucide:server",color:"#ffffff"}` on a `graphic` track; icon data is fetched during import and its color can be changed in the editor.
+Add text with `text:"Text"` on a `text` track; text attributes can be set through `params`.

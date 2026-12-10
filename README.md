@@ -56,7 +56,7 @@ Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak d
 - **Lagu:** sebut judulnya. Diambil dari folder musikmu atau dicari online, dan kerasnya langsung disamakan. Musik bisa otomatis mengecil saat ada suara bicara.
 - **Gambar:** seret langsung dari Google Images atau halaman web mana pun ke timeline, atau tempel link-nya. Agen juga bisa mencari gambar berlisensi bebas di Wikimedia Commons atau gambar utama artikel Wikipedia, tanpa akun, lengkap dengan lisensi dan nama pembuatnya untuk kredit.
 - **Suara:** rekam langsung di timeline (Shift+R) dan pilih take terbaik.
-- **Pilih footage:** minta agen mencarikan footage untuk satu baris naskah atau satu momen. Agen mencari di folder kamu sendiri (lewat nama file dan folder) atau mengambil potongan dan gambar, lalu menampilkan beberapa kandidat di tab **Kandidat**, masing-masing dengan alasan kenapa cocok. **Pilih** menaruh satu di timeline pada momen itu; pilihan berikutnya menukarnya di tempat yang sama dan tampilan yang sudah kamu atur tetap. **Tolak** yang tidak cocok, dan agen membacanya sebelum mengusulkan lagi. [Detail](AGENT.md#footage-candidates)
+- **Pilih footage:** minta agen mencarikan footage untuk satu baris naskah atau satu momen. Agen mencari di folder kamu sendiri (lewat nama file dan folder) atau mengambil potongan dan gambar, lalu menampilkan beberapa kandidat di tab **Kandidat**, masing-masing dengan alasan kenapa cocok. **Pilih** menaruh satu di timeline pada momen itu; pilihan berikutnya menukarnya di tempat yang sama dan tampilan yang sudah kamu atur tetap. **Tolak** yang tidak cocok, dan agen membacanya sebelum mengusulkan lagi. [Detail](docs/agent/media.md#footage-candidates)
 
 **Tampilan dan gerak**
 - **Caption bergaya:** timing per kata, outline dua lapis, glow atau bayangan, warna untuk kata penting, dan sorotan kata yang sedang diucapkan. Gaya bisa disimpan sebagai preset. Caption yang dibuat dari suara ikut klipnya: kalau klip digeser, dipotong, di-split atau dihapus, caption-nya ikut, dan hanya kata yang masih terdengar yang tersisa.
@@ -104,7 +104,7 @@ Proyekmu disimpan di `bopcut\workspace`. Untuk mencopot bopcut, hapus folder `bo
 Yang dibutuhkan:
 - [Bun](https://bun.sh).
 - `ffmpeg` di PATH (opsional): untuk mengubah GIF menjadi video dan membuat geser playhead lebih mulus.
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp) (opsional): untuk mengambil potongan video dan lagu dari link. [Pengaturannya](AGENT.md#media-from-links-sections-not-whole-videos) ada di AGENT.md.
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) (opsional): untuk mengambil potongan video dan lagu dari link. [Pengaturannya](docs/agent/media.md#media-from-links-sections-not-whole-videos) ada di panduan agen.
 
 Tidak perlu akun, database, atau Docker.
 
@@ -128,7 +128,7 @@ Berikan link, artikel, dokumen, atau folder footage. Agen merangkum isinya, bert
 ## Masih percobaan
 
 - **Layout untuk HP:** editor bisa dibuka di browser HP, tetapi masih kasar.
-- **Sinkron langsung antar tab:** dengan `BOPENCUT_LIVE_SYNC=1`, tiap tab melihat perubahan tab lain. [Detail](AGENT.md#live-sync-between-tabs-experimental)
+- **Sinkron langsung antar tab:** dengan `BOPENCUT_LIVE_SYNC=1`, tiap tab melihat perubahan tab lain. [Detail](docs/agent/notes.md#live-sync-between-tabs-experimental)
 
 ## Detail teknis
 
@@ -169,11 +169,11 @@ cd apps/web && bunx next dev --turbopack -H 127.0.0.1 -p 3000
 
 ### Layanan opsional
 
-- **Timing per kata untuk rekaman suara.** Kalau ada key layanan speech-to-text (tempel di tab Accounts di halaman awal, atau `GROQ_API_KEY` di server), tiap take yang direkam mendapat timing per kata di latar belakang. Tepi klip lalu menempel ke tepi kata, dan potongan di tengah kata diberi peringatan. Audio take dikirim ke layanan itu; key tetap di server. Nama, istilah game dan slang ditulis sekali di **Glosarium** panel Captions (`bu di -> Budi`), lalu dipakai sebagai petunjuk ejaan dan untuk membetulkan kata yang salah dengar di kata dan caption baru. **Betulkan caption di timeline** menerapkan perbaikannya ke teks yang sudah ada sekaligus (satu Undo). Dengan key itu, **Buat transkrip** di panel Captions memakai layanan yang sama (bisa bahasa Indonesia), dan tiap kata caption memakai waktunya sendiri. [Detail](AGENT.md#words-for-recorded-takes)
-- **Narasi dengan alat suaramu sendiri.** Arahkan `BOPENCUT_TTS` ke perintah text-to-speech apa pun. Tiap kalimat disimpan sebagai WAV beserta timing per kata. Tidak ada mesin suara bawaan. [Detail](AGENT.md#agent-cli)
-- **Pisahkan suara dari musik atau game.** Arahkan `BOPENCUT_SEPARATE` ke alat pemisah suara yang kamu pasang sendiri. Sebuah rekaman, atau sebagian rentangnya, dipisah jadi file suara dan file latar yang pas sejajar dengan aslinya. Di editor, klik kanan klip lalu **Pisahkan suara**: kedua bagian masuk Media dan track baru di bawah klip, klipnya dibisukan, dan satu Undo membatalkannya. Tidak ada model bawaan. [Detail](AGENT.md#voice-isolation)
-- **Potong orang dari latarnya.** Arahkan `BOPENCUT_CUTOUT` ke alat pemotong latar (matting) yang kamu pasang sendiri. Sebuah video, atau sebagian rentangnya, jadi WebM berlatar transparan yang pas sejajar dengan aslinya. Taruh di track atas klip asli, dan teks di antara keduanya tampil di belakang orangnya. Di editor, klik kanan klip video lalu **Potong subjek**: potongannya masuk Media dan track baru tepat di atas klip, dan satu Undo membatalkannya. Tidak ada model bawaan. [Detail](AGENT.md#subject-cutout)
-- **Aplikasi MCP.** Server editor menjawab MCP di `/api/mcp` untuk aplikasi di komputer yang sama. [Detail](AGENT.md#mcp-server)
+- **Timing per kata untuk rekaman suara.** Kalau ada key layanan speech-to-text (tempel di tab Accounts di halaman awal, atau `GROQ_API_KEY` di server), tiap take yang direkam mendapat timing per kata di latar belakang. Tepi klip lalu menempel ke tepi kata, dan potongan di tengah kata diberi peringatan. Audio take dikirim ke layanan itu; key tetap di server. Nama, istilah game dan slang ditulis sekali di **Glosarium** panel Captions (`bu di -> Budi`), lalu dipakai sebagai petunjuk ejaan dan untuk membetulkan kata yang salah dengar di kata dan caption baru. **Betulkan caption di timeline** menerapkan perbaikannya ke teks yang sudah ada sekaligus (satu Undo). Dengan key itu, **Buat transkrip** di panel Captions memakai layanan yang sama (bisa bahasa Indonesia), dan tiap kata caption memakai waktunya sendiri. [Detail](docs/agent/audio.md#words-for-recorded-takes)
+- **Narasi dengan alat suaramu sendiri.** Arahkan `BOPENCUT_TTS` ke perintah text-to-speech apa pun. Tiap kalimat disimpan sebagai WAV beserta timing per kata. Tidak ada mesin suara bawaan. [Detail](docs/agent/cli.md#agent-cli)
+- **Pisahkan suara dari musik atau game.** Arahkan `BOPENCUT_SEPARATE` ke alat pemisah suara yang kamu pasang sendiri. Sebuah rekaman, atau sebagian rentangnya, dipisah jadi file suara dan file latar yang pas sejajar dengan aslinya. Di editor, klik kanan klip lalu **Pisahkan suara**: kedua bagian masuk Media dan track baru di bawah klip, klipnya dibisukan, dan satu Undo membatalkannya. Tidak ada model bawaan. [Detail](docs/agent/audio.md#voice-isolation)
+- **Potong orang dari latarnya.** Arahkan `BOPENCUT_CUTOUT` ke alat pemotong latar (matting) yang kamu pasang sendiri. Sebuah video, atau sebagian rentangnya, jadi WebM berlatar transparan yang pas sejajar dengan aslinya. Taruh di track atas klip asli, dan teks di antara keduanya tampil di belakang orangnya. Di editor, klik kanan klip video lalu **Potong subjek**: potongannya masuk Media dan track baru tepat di atas klip, dan satu Undo membatalkannya. Tidak ada model bawaan. [Detail](docs/agent/visuals.md#subject-cutout)
+- **Aplikasi MCP.** Server editor menjawab MCP di `/api/mcp` untuk aplikasi di komputer yang sama. [Detail](docs/agent/mcp.md#mcp-server)
 - **Geser playhead lebih mulus.** Di pengaturan proyek ada **Penggeseran playhead mulus (salinan ringan)**: FFmpeg menyiapkan salinan lokal 540p untuk menggeser playhead. Pratinjau saat dijeda, pemutaran, dan export tetap memakai media asli. Tembolok salinan bisa dihapus dari pengaturan.
 
 ### Nama lama
@@ -184,7 +184,7 @@ Dulu namanya **bopencut**. Nama setting `BOPENCUT_*` dan beberapa nama folder in
 
 - [GOAL.md](GOAL.md): tujuan, alur kerja, dan tahapan.
 - [AGENTS.md](AGENTS.md): titik masuk untuk agen (cara kerja di bopcut, dan aturan kalau mengubah kodenya).
-- [AGENT.md](AGENT.md): rujukan lengkap untuk agen (CLI, MCP, format draf, catatan, frame, selera).
+- [AGENT.md](AGENT.md): panduan agen. Indeksnya menunjuk ke rincian per topik di `docs/agent/` (CLI, MCP, format draf, catatan, frame, selera).
 - [docs/glossary-id.md](docs/glossary-id.md): glosarium istilah UI bahasa Indonesia.
 - [CONTRIBUTING](.github/CONTRIBUTING.md) dan [SECURITY](.github/SECURITY.md): aturan kontribusi dan cara melaporkan celah keamanan.
 - [bopcut.artiberarti.com](https://bopcut.artiberarti.com/): kirim masukan (yang bikin bingung, rusak, atau kurang), boleh dengan screenshot. Di editor, tombol **Masukan** di kanan atas membuka form yang sama langsung di editor, dan bisa melampirkan gambar preview.
