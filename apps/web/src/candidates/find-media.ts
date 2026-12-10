@@ -113,6 +113,10 @@ export async function findMedia({ filesRoot, workspace, input, probe = probeMedi
 		if (inside.startsWith("..") || path.isAbsolute(inside)) throw new Error(`The folder ${input.folder} is not under AGENT_FILES_ROOT.`);
 		const real = await fs.realpath(folder).catch(() => null);
 		if (!real || !(await fs.stat(real)).isDirectory()) throw new Error(`No folder ${input.folder} under AGENT_FILES_ROOT.`);
+		// Where it really is counts, as for the walk (which leaves links out): a linked folder must lead
+		// to a folder under the root too.
+		const really = path.relative(root, real);
+		if (really.startsWith("..") || path.isAbsolute(really)) throw new Error(`The folder ${input.folder} is not under AGENT_FILES_ROOT.`);
 		start = real;
 	}
 	const skip = new Set<string>();
