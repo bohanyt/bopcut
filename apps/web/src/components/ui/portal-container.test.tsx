@@ -22,7 +22,8 @@ afterAll(async () => {
 	}
 });
 
-test("menus and dialogs open inside the preview while it is full screen, and in the page otherwise", async () => {
+test("the place to open is the full-screen element while there is one, and the page body otherwise", async () => {
+	// The shared wrappers' Radix portals do not mount in happy-dom: a real browser check covers them.
 	const { usePortalContainer } = await import("./portal-container");
 	const { createRoot } = await import("react-dom/client");
 	const seen: (HTMLElement | undefined)[] = [];
@@ -50,14 +51,21 @@ test("menus and dialogs open inside the preview while it is full screen, and in 
 	expect(seen.at(-1)).toBeUndefined();
 });
 
-test("every shared menu, picker, popover, sheet and dialog asks where to open", () => {
+test("every shared menu, picker, popover, sheet and dialog opens where the hook says", () => {
 	// Opened in the page body while the preview is full screen, it would be open but unseen.
 	const here = import.meta.dir;
+	const portals: string[] = [];
 	const missing: string[] = [];
 	for (const file of readdirSync(here).filter((name) => name.endsWith(".tsx") && !name.endsWith(".test.tsx"))) {
-		for (const match of readFileSync(path.join(here, file), "utf8").matchAll(/<([\w.]*Portal)\b([^>]*)>/g)) {
-			if (!match[2].includes("container=")) missing.push(`${file}: <${match[1]}${match[2]}>`);
+		// The opening tag, up to its first ">" (an arrow function's "=>" stays inside).
+		for (const match of readFileSync(path.join(here, file), "utf8").matchAll(/<([\w.]*Portal)\b((?:=>|[^>])*)>/g)) {
+			portals.push(`${file}: ${match[1]}`);
+			if (!/container=\{[^}]*(?:usePortalContainer\(\)|\bfullscreen\b)/.test(match[2])) missing.push(`${file}: <${match[1]}${match[2]}>`);
 		}
 	}
+	// Dropdown menu, context menu, menubar, popover, select, dialog, sheet and alert dialog.
+	expect(portals.length).toBeGreaterThanOrEqual(8);
 	expect(missing).toEqual([]);
+	// The voice-over take's panel (Shift+R works in full screen too) opens there as well.
+	expect(readFileSync(path.join(here, "../../recording/voice-over-control.tsx"), "utf8")).toContain("fullscreen ?? document.body");
 });

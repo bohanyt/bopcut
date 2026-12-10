@@ -16,7 +16,8 @@ export function fullscreenHost(): HTMLElement | null {
 /**
  * Where a menu, picker, popover or dialog opens: inside the element shown full screen while there is
  * one (only it is on screen then, so anything opened in the page body would be open but unseen), else
- * the page body.
+ * the page body. One left open while full screen starts or ends moves there anew: React mounts it
+ * again, so a value typed into it and not yet kept is lost.
  */
 export function usePortalContainer(): HTMLElement | undefined {
 	return useSyncExternalStore(subscribe, fullscreenHost, () => null) ?? undefined;
