@@ -337,6 +337,7 @@ function MaskItem({
 								variant="ghost"
 								size="icon"
 								aria-label={t("properties.removeMaskPoints")}
+								title={t("properties.removeMaskPoints")}
 								onClick={() =>
 									editor.timeline.deleteFreeformPathMaskPoints({
 										trackId,
@@ -366,6 +367,7 @@ function MaskItem({
 							variant="ghost"
 							size="icon"
 							aria-label={t("properties.invertMask", { name: t(definition.nameKey) })}
+							title={t("properties.invertMask", { name: t(definition.nameKey) })}
 							aria-pressed={Boolean(mask.params.inverted)}
 							onClick={() =>
 								editor.timeline.toggleMaskInverted({
@@ -383,6 +385,7 @@ function MaskItem({
 							variant="ghost"
 							size="icon"
 							aria-label={t("properties.removeMask", { name: t(definition.nameKey) })}
+							title={t("properties.removeMask", { name: t(definition.nameKey) })}
 							onClick={() =>
 								editor.timeline.removeMask({
 									trackId,

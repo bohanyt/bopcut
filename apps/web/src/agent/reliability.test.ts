@@ -401,6 +401,8 @@ describe("speed and masks on added clips", () => {
 			[{ maintainPitch: true }, "maintainPitch goes with speed"],
 			[{ mediaId: "song", masks: [{ type: "rectangle" }] }, "masks are for video, image and graphic clips"],
 			[{ masks: { type: "rectangle" } }, "masks must be a list"],
+			// Only the first would show in the preview and export.
+			[{ masks: [{ type: "rectangle" }, { type: "ellipse" }] }, "masks takes one mask, as a clip shows only its first (x)"],
 			[{ masks: [{ type: "hexagon" }] }, "masks[0] of x: type must be one of"],
 			[{ masks: [{ type: "rectangle", params: { radius: 2 } }] }, "masks[0] of x: rectangle has no param radius"],
 			[{ masks: [{ type: "rectangle", params: { width: "50%" } }] }, "masks[0] of x: width must be a number"],
@@ -421,13 +423,13 @@ describe("speed and masks on added clips", () => {
 		const editor = setup();
 		const result = await withAgentApi(() => applyDraft(draft([
 			{ op: "add", track: { name: "Footage" }, element: { agent_id: "cam", name: "Cam", mediaId: "clip-b", start: 10, duration: 2,
-				masks: [{ type: "rectangle", params: { ...window, canvasLocked: true } }, { type: "ellipse", params: { inverted: true } }] } },
-			{ op: "add", track: { name: "Logos" }, element: { agent_id: "logo", name: "Logo", mediaId: "logo-a", start: 0, duration: 1, masks: [{ type: "heart" }] } },
+				masks: [{ type: "rectangle", params: { ...window, canvasLocked: true } }] } },
+			{ op: "add", track: { name: "Logos" }, element: { agent_id: "logo", name: "Logo", mediaId: "logo-a", start: 0, duration: 1, masks: [{ type: "heart", params: { inverted: true } }] } },
 		])));
 		expect(result.results.map((r: any) => r.ok)).toEqual([true, true]);
 		const cam = find(editor, "cam") as VideoElement;
-		expect(cam.masks?.map((mask) => [mask.type, (mask.params as { canvasLocked?: boolean }).canvasLocked, mask.params.inverted])).toEqual([["rectangle", true, false], ["ellipse", undefined, true]]);
-		expect((find(editor, "logo") as any).masks.map((mask: { type: string }) => mask.type)).toEqual(["heart"]);
+		expect(cam.masks?.map((mask) => [mask.type, (mask.params as { canvasLocked?: boolean }).canvasLocked, mask.params.inverted])).toEqual([["rectangle", true, false]]);
+		expect((find(editor, "logo") as any).masks.map((mask: { type: string; params: { inverted: boolean } }) => [mask.type, mask.params.inverted])).toEqual([["heart", true]]);
 	});
 });
 
@@ -477,8 +479,11 @@ describe("speed and masks on existing clips", () => {
 
 	test("masks replace the clip's masks and [] removes them; speed is only for video and audio", async () => {
 		const editor = setup();
-		await set(editor, { match: { agentId: "clip-3" }, masks: [{ type: "rectangle", params: { width: 0.5 } }, { type: "ellipse" }] });
-		expect((find(editor, "clip-3") as VideoElement).masks?.map((mask) => mask.type)).toEqual(["rectangle", "ellipse"]);
+		await set(editor, { match: { agentId: "clip-3" }, masks: [{ type: "rectangle", params: { width: 0.5 } }] });
+		expect((find(editor, "clip-3") as VideoElement).masks?.map((mask) => mask.type)).toEqual(["rectangle"]);
+		const two = await set(editor, { match: { agentId: "clip-3" }, masks: [{ type: "star" }, { type: "ellipse" }] });
+		expect(two.results[0]).toMatchObject({ ok: false });
+		expect((find(editor, "clip-3") as VideoElement).masks?.map((mask) => mask.type)).toEqual(["rectangle"]);
 		await set(editor, { match: { agentId: "clip-3" }, masks: [{ type: "star" }] });
 		expect((find(editor, "clip-3") as VideoElement).masks?.map((mask) => mask.type)).toEqual(["star"]);
 		await set(editor, { match: { agentId: "clip-3" }, masks: [] });

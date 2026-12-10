@@ -92,6 +92,13 @@ for (const maskType of ["rectangle", "text"] as const) {
 	});
 }
 
+test("the icon buttons in a mask's header show their name on hover", async () => {
+	await show("rectangle");
+	for (const name of ["Toggle Rectangle mask inversion", "Remove Rectangle mask"]) {
+		expect(dom.document.querySelector(`button[aria-label='${name}']`)?.getAttribute("title")).toBe(name);
+	}
+});
+
 test("the position fields say which axis they set", async () => {
 	await show("rectangle");
 	const labels = [...dom.document.querySelectorAll("input")].map((input) => input.getAttribute("aria-label"));

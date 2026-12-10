@@ -84,7 +84,7 @@ export type AgentElement = {
 	speed?: number;
 	/** With `speed`: the sound keeps its pitch. */
 	maintainPitch?: boolean;
-	/** Video, image and graphic clips: masks in the order they apply, each a shape and its params over the shape's defaults. */
+	/** Video, image and graphic clips: one mask, a shape and its params over the shape's defaults (a list of one: the editor applies a clip's first mask only). */
 	masks?: AgentMask[];
 	/** Makes this element a compound clip holding these nested tracks (times relative to the clip's content). */
 	compound?: AgentCompoundContent;
@@ -167,6 +167,10 @@ export function buildAgentMasks(e: Pick<AgentElement, "agent_id" | "name" | "mas
 	const label = e.agent_id ?? e.name;
 	if (!Array.isArray(e.masks)) throw new Error(`masks must be a list (${label})`);
 	if (!MASKABLE.has(type)) throw new Error(`masks are for video, image and graphic clips (${label})`);
+	// The preview and export apply only a clip's first mask (its Masks tab holds one), so a second would be dropped unseen.
+	if (e.masks.length > 1) {
+		throw new Error(`masks takes one mask, as a clip shows only its first (${label}); for another shape, add a copy of the clip with its own mask`);
+	}
 	registerDefaultMasks();
 	return e.masks.map((mask, index) => {
 		const where = `masks[${index}] of ${label}`;
