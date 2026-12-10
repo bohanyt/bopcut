@@ -541,9 +541,11 @@ class StorageService {
 			await response.body?.cancel().catch(() => {});
 			const size = Number(response.headers.get("X-File-Size") ?? response.headers.get("Content-Range")?.split("/")[1]);
 			if (!Number.isSafeInteger(size) || size <= 0) throw new Error(`Media ${id} cannot be read`);
+			const modified = Number(response.headers.get("X-File-Modified") ?? Number.NaN);
 			file = new RemoteMediaFile({
 				name, type: metadata.fileType ?? response.headers.get("Content-Type") ?? "", size,
 				lastModified: metadata.lastModified, url, ...(revision && { revision }),
+				...(Number.isFinite(modified) && { modified }),
 			});
 		} else {
 			// A server that ignored the range sent the whole file.

@@ -14,14 +14,20 @@ export class RemoteMediaFile {
 	readonly url: string;
 	/** The server's revision of the file when it was opened (`X-Media-Revision`), when known. */
 	readonly revision?: string;
+	/**
+	 * When the file on the server was last written (ms, `X-File-Modified`) at the time it was opened,
+	 * when known. A read that finds another time, or another size, is of a file changed since.
+	 */
+	readonly modified?: number;
 
-	constructor({ name, type, size, lastModified, url, revision }: {
+	constructor({ name, type, size, lastModified, url, revision, modified }: {
 		name: string;
 		type: string;
 		size: number;
 		lastModified: number;
 		url: string;
 		revision?: string;
+		modified?: number;
 	}) {
 		this.name = name;
 		this.type = type;
@@ -29,6 +35,7 @@ export class RemoteMediaFile {
 		this.lastModified = lastModified;
 		this.url = url;
 		this.revision = revision;
+		this.modified = modified;
 	}
 }
 
@@ -95,16 +102,81 @@ async function withRetries<T>(read: () => Promise<T>): Promise<T> {
 	}
 }
 
+/**
+ * How long a read from the server may go without a byte before it counts as stalled and is given up
+ * (and, for playback and export, asked again): an export waits at most about three times this on a
+ * file the server stopped sending. Tests shorten it.
+ */
+export const mediaReadLimits = { stalledMs: 10_000 };
+
+/** Saved files found changed on the server since they were opened, and the error their reads fail with. */
+const changedFiles = new WeakMap<RemoteMediaFile, MediaAnswer>();
+
+/**
+ * Fails when the reply is of a file other than the one opened (replaced or rewritten on the server
+ * since), so a reader never gets part of the old file and part of the new; every later read then
+ * fails at once. Opening the project again opens the file as it is now.
+ */
+function checkUnchanged(file: RemoteMediaFile, response: Response): void {
+	const size = response.headers.get("X-File-Size") ?? response.headers.get("Content-Range")?.split("/")[1];
+	const modified = response.headers.get("X-File-Modified");
+	if ((size == null || size === "*" || Number(size) === file.size) &&
+		(modified == null || file.modified === undefined || Number(modified) === file.modified)) return;
+	const error = new MediaAnswer(`Media ${file.name} changed on the server since the project was opened. Open the project again.`);
+	changedFiles.set(file, error);
+	throw error;
+}
+
 /** Bytes [start, end) of the saved file, which must lie within it. */
 async function readRange(file: RemoteMediaFile, start: number, end: number, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
-	const response = await fetch(file.url, { headers: { Range: `bytes=${start}-${end - 1}` }, cache: "no-store", signal });
-	if (response.status !== 206 && response.status !== 200) {
-		await response.body?.cancel().catch(() => {});
-		throw new MediaAnswer(`Media ${file.name} cannot be read (${response.status})`);
+	const changed = changedFiles.get(file);
+	if (changed) throw changed;
+	const stalled = new AbortController();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const waitForBytes = () => {
+		clearTimeout(timer);
+		timer = setTimeout(() => stalled.abort(), mediaReadLimits.stalledMs);
+	};
+	waitForBytes();
+	try {
+		const response = await fetch(file.url, {
+			headers: { Range: `bytes=${start}-${end - 1}` },
+			cache: "no-store",
+			signal: signal ? AbortSignal.any([signal, stalled.signal]) : stalled.signal,
+		});
+		if (response.status !== 206 && response.status !== 200) {
+			await response.body?.cancel().catch(() => {});
+			throw new MediaAnswer(`Media ${file.name} cannot be read (${response.status})`);
+		}
+		// A server that ignored the range sends the whole file: only the part asked for is kept, and
+		// the rest is not waited for.
+		const whole = response.status === 200;
+		const reader = response.body?.getReader();
+		const bytes = new Uint8Array(end - start);
+		let at = whole ? 0 : start;
+		try {
+			checkUnchanged(file, response);
+			while (reader) {
+				waitForBytes();
+				const { done, value } = await reader.read();
+				if (done) break;
+				const from = Math.max(at, start);
+				const to = Math.min(at + value.length, end);
+				if (to > from) bytes.set(value.subarray(from - at, to - at), from - start);
+				at += value.length;
+				if (whole && at >= end) break;
+			}
+		} finally {
+			if (whole || at < end) void reader?.cancel().catch(() => {});
+		}
+		if (at < end) throw new MediaAnswer(`Media ${file.name} cannot be read (its reply was cut short)`);
+		return bytes;
+	} catch (error) {
+		if (stalled.signal.aborted && !signal?.aborted) throw new Error(`Media ${file.name} stopped arriving from the server`);
+		throw error;
+	} finally {
+		clearTimeout(timer);
 	}
-	const bytes = new Uint8Array(await response.arrayBuffer());
-	// A server that ignored the range sent the whole file.
-	return response.status === 200 ? bytes.slice(start, end) : bytes;
 }
 
 /** Bytes [start, end) of the file (fewer at its end). */
