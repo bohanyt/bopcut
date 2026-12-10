@@ -33,9 +33,11 @@ test("localizes snapshot and draft errors without dropping what the user can do 
 
 test("a draft for a scene the project no longer has says so, without the agent's tool name", () => {
 	const shown = localizeErrorDetail("no scene 3f2a in this project (list_mixes lists them); nothing was applied", t);
-	expect(shown).toBe("Scene untuk draf ini tidak ada di proyek ini (mungkin sudah dihapus). Draf gagal diterapkan.");
+	expect(shown).toBe("Scene untuk draf ini tidak ada di proyek ini (mungkin sudah dihapus). Draf gagal diterapkan. Minta agen mengirim ulang draf untuk scene yang ada.");
 	expect(localizeErrorDetail("no scene 3f2a in this project (list_mixes lists them); nothing was applied", createTranslator("en")))
-		.toBe("The scene this draft is for is not in this project (it may have been deleted). The draft was not applied.");
+		.toBe("The scene this draft is for is not in this project (it may have been deleted). The draft was not applied. Ask the agent to send it again for a scene that exists.");
+	// Answers to the agent (exports, frames) are not draft refusals and stay as they are.
+	expect(localizeErrorDetail("no scene 3f2a in this project (list_mixes lists them)", t)).toBe("no scene 3f2a in this project (list_mixes lists them)");
 });
 
 test("a bundle asset that could not be imported is shown with its translated reason", () => {
