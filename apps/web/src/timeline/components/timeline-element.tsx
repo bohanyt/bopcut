@@ -104,6 +104,7 @@ import {
 	FaceIdIcon,
 	SquareLock02Icon,
 	SquareUnlock02Icon,
+	GroupItemsIcon,
 	VoiceIcon,
 	UserSquareIcon,
 } from "@hugeicons/core-free-icons";
@@ -369,11 +370,7 @@ export const TimelineElement = memo(function TimelineElement({
 		<div
 			className="absolute top-0 select-none"
 			data-timeline-element-id={element.id}
-			title={
-				element.groupId
-					? t("timeline.group", { id: element.groupId })
-					: undefined
-			}
+			title={element.groupId ? t("timeline.grouped") : undefined}
 			style={{
 				left: `${elementLeft}px`,
 				width: `${elementWidth}px`,
@@ -399,14 +396,7 @@ export const TimelineElement = memo(function TimelineElement({
 				if (event.pointerType !== "mouse" && !keyframeMenuEvents.has(event.nativeEvent)) setKeyframeMenu(null);
 			}}
 		>
-			{element.groupId && (
-				<span
-					className="pointer-events-none absolute right-1 top-0 z-10 text-xs"
-					title={t("timeline.group", { id: element.groupId })}
-				>
-					?
-				</span>
-			)}
+			{element.groupId ? <GroupMark label={t("timeline.grouped")} locked={!!(element.locked || track.locked)} /> : null}
 			{elementKeyframes.length > 0 && elementWidth >= KEYFRAME_TOGGLE_MIN_WIDTH_PX ? (
 				// The keyframe lanes for touch and keyboard too (the menu needs a right click, U a selection).
 				<button
@@ -419,7 +409,7 @@ export const TimelineElement = memo(function TimelineElement({
 						"absolute top-0.5 z-20 flex size-4 items-center justify-center rounded-sm bg-black/40 text-white hover:bg-black/60",
 						"focus-visible:ring-primary focus-visible:ring-1 focus-visible:outline-none pointer-coarse:size-8",
 						isExpanded && "bg-primary/80 hover:bg-primary",
-						element.groupId || element.locked || track.locked ? "right-5" : "right-1",
+						cornerSlots({ locked: !!(element.locked || track.locked), grouped: !!element.groupId }).keyframeToggle,
 					)}
 					// Pressing it never starts a clip drag or a box selection.
 					onPointerDown={(event) => event.stopPropagation()}
@@ -1111,6 +1101,29 @@ function keyframeSeconds(time: number, locale: string): string {
 /** The diamond is 14 px: the hit area around it is larger, more so on touch screens. */
 // Larger for a finger, and a finger's drag moves the keyframe instead of panning the timeline.
 const KEYFRAME_HIT_AREA = "touch-none before:absolute before:-inset-1 before:content-[''] pointer-coarse:before:-inset-2.5";
+
+/**
+ * Where the marks in a clip's top-right corner sit, right to left: the lock mark, the group mark, then the
+ * keyframe toggle, each in the first place the ones before it leave free.
+ */
+export function cornerSlots({ locked, grouped }: { locked: boolean; grouped: boolean }) {
+	const slots = ["right-1", "right-5", "right-9"] as const;
+	return { group: slots[locked ? 1 : 0], keyframeToggle: slots[(locked ? 1 : 0) + (grouped ? 1 : 0)] };
+}
+
+/** The mark on a grouped clip: an icon, left of the lock mark when both show. */
+export function GroupMark({ label, locked }: { label: string; locked: boolean }) {
+	return (
+		<span
+			className={cn("pointer-events-none absolute top-1 z-10 leading-none", cornerSlots({ locked, grouped: true }).group)}
+			data-grouped
+			aria-label={label}
+			role="img"
+		>
+			<HugeiconsIcon icon={GroupItemsIcon} className="size-3 text-white drop-shadow" />
+		</span>
+	);
+}
 
 export function KeyframeIndicators({
 	indicators,
