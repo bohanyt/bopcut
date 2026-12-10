@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { invokeAction } from "@/actions";
 import { useEditor } from "@/editor/use-editor";
 import { useKeybindingsStore } from "@/actions/keybindings-store";
-import { EDITOR_UNDO_FIELD, hasSelectableText, isKeyForFocusedControl, isTypableDOMElement } from "@/utils/browser";
+import { EDITOR_UNDO_FIELD, followFocusOrigin, hasSelectableText, isKeyForFocusedControl, isTypableDOMElement } from "@/utils/browser";
 
 /** Edits that run once per key press: a held key's repeats would repeat the edit. */
 const ONE_SHOT_ACTIONS: ReadonlySet<string> = new Set([
@@ -34,6 +34,8 @@ export function useKeybindingsListener() {
 	} = useKeybindingsStore();
 
 	useEffect(() => {
+		// Whether the focused control was reached with a key, for keys it takes over (see isKeyForFocusedControl).
+		followFocusOrigin(document);
 		const eventOptions: AddEventListenerOptions = { capture: true };
 		const handleKeyDown = (ev: KeyboardEvent) => {
 			if (ev.isComposing) return;

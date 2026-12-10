@@ -46,7 +46,10 @@ function setup() {
 	editor.playback.toggle = () => { toggles++; };
 }
 
-/** A focused control, reached with the keyboard (Tab) or with a click. */
+/**
+ * A focused control, reached with the keyboard (Tab) or with a click. As in a browser, it matches
+ * :focus-visible either way once a key is pressed on it, so only how it got focus tells them apart.
+ */
 function focused(html: string, { byKeyboard }: { byKeyboard: boolean }) {
 	const holder = dom.document.createElement("div");
 	dom.document.body.appendChild(holder);
@@ -54,8 +57,10 @@ function focused(html: string, { byKeyboard }: { byKeyboard: boolean }) {
 	const element = holder.firstElementChild as unknown as HTMLElement;
 	const matches = element.matches.bind(element);
 	Object.defineProperty(element, "matches", {
-		value: (selector: string) => (selector === ":focus-visible" ? byKeyboard : matches(selector)),
+		value: (selector: string) => (selector === ":focus-visible" ? true : matches(selector)),
 	});
+	if (byKeyboard) dom.document.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Tab", code: "Tab", bubbles: true }));
+	else element.dispatchEvent(new dom.Event("pointerdown", { bubbles: true }) as unknown as Event);
 	element.focus();
 	expect(dom.document.activeElement as unknown).toBe(element);
 	return element;
@@ -115,6 +120,14 @@ describe("keys of a control reached with the keyboard", () => {
 	test("after a click on a button, Space still plays", async () => {
 		const button = focused("<button>Export</button>", { byKeyboard: false });
 		await press(" ", button);
+		expect(toggles).toBe(1);
+	});
+
+	test("a clip reached with the keyboard, then clicked, plays on Space", async () => {
+		const clip = focused('<button tabindex="-1">clip</button>', { byKeyboard: true });
+		// The click moves no focus: the clip has it already.
+		clip.dispatchEvent(new dom.Event("pointerdown", { bubbles: true }) as unknown as Event);
+		await press(" ", clip);
 		expect(toggles).toBe(1);
 	});
 });
