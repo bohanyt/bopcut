@@ -34,6 +34,7 @@ import { Copy } from "lucide-react";
 import { useOpenTabs } from "@/agent/open-tabs";
 import { cn } from "@/utils/ui";
 import { FeedbackButton } from "@/components/feedback-button";
+import { IconTooltip } from "@/components/ui/icon-tooltip";
 
 export function EditorHeader() {
 	return (
@@ -147,17 +148,19 @@ export function ProjectDropdown() {
 	return (
 		<>
 			<DropdownMenu onOpenChange={(open) => { if (open) prefetchHome(); }}>
-				<DropdownMenuTrigger asChild>
-					<Button ref={menuTriggerRef} variant="ghost" size="icon" className="p-1 rounded-sm size-8 shrink-0" aria-label={t("projects.menu")}>
-						<Image
-							src={DEFAULT_LOGO_URL}
-							alt=""
-							width={32}
-							height={32}
-							className="size-5 rounded-[3px]"
-						/>
-					</Button>
-				</DropdownMenuTrigger>
+				<IconTooltip label={t("projects.menu")}>
+					<DropdownMenuTrigger asChild>
+						<Button ref={menuTriggerRef} variant="ghost" size="icon" className="p-1 rounded-sm size-8 shrink-0" aria-label={t("projects.menu")}>
+							<Image
+								src={DEFAULT_LOGO_URL}
+								alt=""
+								width={32}
+								height={32}
+								className="size-5 rounded-[3px]"
+							/>
+						</Button>
+					</DropdownMenuTrigger>
+				</IconTooltip>
 				<DropdownMenuContent align="start" className="z-100 min-w-44">
 					<DropdownMenuItem
 						onClick={handleExit}

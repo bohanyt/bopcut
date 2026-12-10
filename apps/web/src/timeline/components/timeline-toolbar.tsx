@@ -22,7 +22,7 @@ import { TIMELINE_ZOOM_MAX } from "@/timeline/scale";
 import { sliderToZoom, zoomToSlider } from "@/timeline/zoom-utils";
 import { ScenesView } from "@/components/editor/scenes-view";
 import { type TActionWithOptionalArgs, invokeAction } from "@/actions";
-import { useActionShortcut } from "@/actions/shortcut-label";
+import { IconTooltip, ShortcutHint } from "@/components/ui/icon-tooltip";
 import {
 	canToggleSourceAudio,
 	isSourceAudioSeparated,
@@ -352,9 +352,11 @@ function SceneSelector() {
 				<SplitButtonLeft>{currentScene?.name || t("timeline.noScene")}</SplitButtonLeft>
 				<SplitButtonSeparator />
 				<ScenesView>
-					<SplitButtonRight aria-label={t("timeline.scenes")} onClick={() => {}}>
-						<HugeiconsIcon icon={Layers01Icon} className="size-4" />
-					</SplitButtonRight>
+					<IconTooltip label={t("timeline.scenes")}>
+						<SplitButtonRight aria-label={t("timeline.scenes")} onClick={() => {}}>
+							<HugeiconsIcon icon={Layers01Icon} className="size-4" />
+						</SplitButtonRight>
+					</IconTooltip>
 				</ScenesView>
 			</SplitButton>
 		</div>
@@ -403,14 +405,16 @@ export function ToolbarRightSection({
 			<div className="bg-border mx-1 h-6 w-px" />
 
 			<div className="flex items-center gap-1">
-				<Button
-					variant="text"
-					size="icon"
-					aria-label={t("timeline.zoomOut")}
-					onClick={() => onZoom({ direction: "out" })}
-				>
-					<HugeiconsIcon icon={SearchMinusIcon} />
-				</Button>
+				<IconTooltip label={t("timeline.zoomOut")}>
+					<Button
+						variant="text"
+						size="icon"
+						aria-label={t("timeline.zoomOut")}
+						onClick={() => onZoom({ direction: "out" })}
+					>
+						<HugeiconsIcon icon={SearchMinusIcon} />
+					</Button>
+				</IconTooltip>
 				<Slider
 					className="w-28"
 					aria-label={t("timeline.zoom")}
@@ -422,14 +426,16 @@ export function ToolbarRightSection({
 					max={1}
 					step={0.005}
 				/>
-				<Button
-					variant="text"
-					size="icon"
-					aria-label={t("timeline.zoomIn")}
-					onClick={() => onZoom({ direction: "in" })}
-				>
-					<HugeiconsIcon icon={SearchAddIcon} />
-				</Button>
+				<IconTooltip label={t("timeline.zoomIn")}>
+					<Button
+						variant="text"
+						size="icon"
+						aria-label={t("timeline.zoomIn")}
+						onClick={() => onZoom({ direction: "in" })}
+					>
+						<HugeiconsIcon icon={SearchAddIcon} />
+					</Button>
+				</IconTooltip>
 			</div>
 		</div>
 	);
@@ -520,10 +526,4 @@ function ToolbarButton({
 			</TooltipContent>
 		</Tooltip>
 	);
-}
-
-/** The key set now for a button's action, after its name in the tooltip (nothing when it has no key). */
-function ShortcutHint({ action }: { action: TActionWithOptionalArgs }) {
-	const shortcut = useActionShortcut(action);
-	return shortcut ? <span className="text-muted-foreground ml-2">{shortcut}</span> : null;
 }
