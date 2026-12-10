@@ -127,7 +127,7 @@ import type { SelectedKeyframeRef, ElementKeyframe } from "@/animation/types";
 import { cn } from "@/utils/ui";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
 import { useTimelineStore } from "@/timeline/timeline-store";
-import { selectClipForMenu } from "@/timeline/clip-menu-selection";
+import { selectClipOnMenuOpen } from "@/timeline/clip-menu-selection";
 import { KEYFRAME_LANE_HEIGHT_PX, VIDEO_WAVEFORM_STRIP_PX } from "./layout";
 import { showsVideoWaveform } from "./video-waveform";
 import {
@@ -335,8 +335,9 @@ export const TimelineElement = memo(function TimelineElement({
 	const keepFocusOnClose = useRef(false);
 	// The keyframes a right-click on a keyframe mark opened the menu for; null for the clip's own menu.
 	const [keyframeMenu, setKeyframeMenu] = useState<SelectedKeyframeRef[] | null>(null);
-	// The same, set in the press that opens the menu (before the state above is drawn): a keyframe mark's menu
-	// keeps the keyframe selection, so opening it does not select the clip.
+	// Whether the menu about to open is a keyframe mark's, read when it opens (the state above is not drawn yet then).
+	// Set where a mark's menu starts: its contextmenu event, and on touch its press. Cleared by a contextmenu or a touch
+	// press elsewhere on the clip, which come before the clip's menu opens.
 	const keyframeMenuPressed = useRef(false);
 	const openKeyframeMenu = useCallback<KeyframeContextMenuHandler>(({ event, keyframes }) => {
 		keyframeMenuEvents.add(event.nativeEvent);
@@ -483,9 +484,12 @@ export const TimelineElement = memo(function TimelineElement({
 				<ContextMenu
 					onOpenChange={(open) => {
 						// A finger's long press opens the menu without selecting the clip; its items act on the selection.
-						if (open && !keyframeMenuPressed.current) {
-							selectClipForMenu(editor.selection, { trackId: track.id, elementId: element.id });
-						}
+						selectClipOnMenuOpen({
+							open,
+							forKeyframes: keyframeMenuPressed.current,
+							selection: editor.selection,
+							ref: { trackId: track.id, elementId: element.id },
+						});
 						onMenuChange(element.id, open);
 					}}
 				>

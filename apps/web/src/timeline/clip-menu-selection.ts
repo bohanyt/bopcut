@@ -16,3 +16,21 @@ export function selectClipForMenu(selection: MenuSelection, ref: ElementRef): vo
 	if (selected.some((item) => item.trackId === ref.trackId && item.elementId === ref.elementId)) return;
 	selection.setSelectedElements({ elements: [ref] });
 }
+
+/**
+ * A clip menu's `onOpenChange`: opening selects the clip (`selectClipForMenu`), unless a keyframe mark opened it.
+ * That menu acts on the keyframe selection, which selecting the clip would clear.
+ */
+export function selectClipOnMenuOpen({
+	open,
+	forKeyframes,
+	selection,
+	ref,
+}: {
+	open: boolean;
+	forKeyframes: boolean;
+	selection: MenuSelection;
+	ref: ElementRef;
+}): void {
+	if (open && !forKeyframes) selectClipForMenu(selection, ref);
+}
