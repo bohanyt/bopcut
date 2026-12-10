@@ -453,7 +453,7 @@ test("Escape in the picker's color field drops what was typed", () => {
 		typeValue(field, "abcdef");
 		pressKey(field, "Escape");
 		expect(field.value).toBe(shown);
-		// Back in the field (the popover opened again) and out: still no edit.
+		// Back in the field and out again: still no edit (reopening the popover is checked in the browser).
 		act(() => field.focus());
 		act(() => field.blur());
 		expect(onChangeEnd).not.toHaveBeenCalled();
