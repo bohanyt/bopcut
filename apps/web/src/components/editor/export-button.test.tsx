@@ -1,6 +1,6 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
 import { fixture } from "@/timeline/__tests__/compound-fixtures";
 
@@ -13,7 +13,8 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 // Loaded before the globals below: some modules choose their code by the presence of a document.
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
-const { ExportButton, exportSavedMessage, exportSettingsSummary } = await import("./export-button");
+const { ExportButton, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportTimeLeftMessage, nextExportPace } = await import("./export-button");
+const { PopoverContent } = await import("@/components/ui/popover");
 const { createTranslator } = await import("@/i18n/translate");
 
 const dom = new Window();
@@ -133,6 +134,87 @@ describe("a finished export", () => {
 		expect(success).toContain("toast.success(exportSavedMessage({ t, filename, skipped }))");
 		expect(success).toContain("downloadBlob(");
 		expect(success).toContain("const skipped = allowMissing ? retryResult?.missingMedia?.length ?? 0 : 0;");
+	});
+});
+
+describe("a running export's time left", () => {
+	test("comes from its pace since it started to count", () => {
+		const start = { time: 1_000, progress: 0 };
+		// 10% in 5 s: the other 90% takes 45 s more.
+		expect(exportSecondsLeft({ start, now: 6_000, progress: 0.1 })).toBe(45);
+		// Counted from 40%: 10% more in 5 s leaves 50% for 25 s.
+		expect(exportSecondsLeft({ start: { time: 0, progress: 0.4 }, now: 5_000, progress: 0.5 })).toBe(25);
+		// Almost done never reads 0.
+		expect(exportSecondsLeft({ start, now: 60_000, progress: 0.98 })).toBe(1);
+	});
+
+	test("is not guessed before 2 s and 2% since then, or from 99% on while the file is finished", () => {
+		const start = { time: 0, progress: 0.3 };
+		expect(exportSecondsLeft({ start, now: 1_500, progress: 0.5 })).toBeNull();
+		expect(exportSecondsLeft({ start, now: 10_000, progress: 0.31 })).toBeNull();
+		expect(exportSecondsLeft({ start, now: 10_000, progress: 0.99 })).toBeNull();
+		expect(exportSecondsLeft({ start, now: 10_000, progress: 1 })).toBeNull();
+	});
+
+	test("starts at the first progress, keeps its start, and a finished export clears it for the next", () => {
+		// 15 s measuring loudness without progress does not count.
+		let pace = nextExportPace(null, { isExporting: true, now: 0, progress: 0 });
+		pace = nextExportPace(pace.start, { isExporting: true, now: 15_000, progress: 0 });
+		expect(pace).toEqual({ start: null, secondsLeft: null });
+		pace = nextExportPace(pace.start, { isExporting: true, now: 15_000, progress: 0.05 });
+		expect(pace).toEqual({ start: { time: 15_000, progress: 0.05 }, secondsLeft: null });
+		pace = nextExportPace(pace.start, { isExporting: true, now: 20_000, progress: 0.15 });
+		expect(pace).toEqual({ start: { time: 15_000, progress: 0.05 }, secondsLeft: 43 });
+		// The export ends: the next one counts from its own first progress.
+		pace = nextExportPace(pace.start, { isExporting: false, now: 80_000, progress: 1 });
+		expect(pace).toEqual({ start: null, secondsLeft: null });
+		pace = nextExportPace(pace.start, { isExporting: true, now: 90_000, progress: 0.1 });
+		expect(pace.start).toEqual({ time: 90_000, progress: 0.1 });
+	});
+
+	test("reads in seconds, then in minutes from a minute and a half, in both languages", () => {
+		expect(exportTimeLeftMessage({ t: createTranslator("en"), seconds: 45 })).toBe("About 45 s left");
+		expect(exportTimeLeftMessage({ t: createTranslator("id"), seconds: 45 })).toBe("Sekitar 45 detik lagi");
+		expect(exportTimeLeftMessage({ t: createTranslator("en"), seconds: 200 })).toBe("About 3 min left");
+		expect(exportTimeLeftMessage({ t: createTranslator("id"), seconds: 89 })).toBe("Sekitar 89 detik lagi");
+		expect(exportTimeLeftMessage({ t: createTranslator("id"), seconds: 90 })).toBe("Sekitar 2 menit lagi");
+	});
+
+	test("shows in the open panel next to the percentage, from the first progress until the file is finished", async () => {
+		setup({ isExporting: true });
+		const editor = EditorCore.getInstance();
+		let state = { isExporting: true, progress: 0, result: null };
+		editor.project.getExportState = () => state;
+		let now = 0;
+		const update = async (next: { now: number; progress: number }) => {
+			now = next.now;
+			state = { ...state, progress: next.progress };
+			await act(async () => { (editor.project as unknown as { notify(): void }).notify(); });
+		};
+		const clock = spyOn(performance, "now").mockImplementation(() => now);
+		// Render the real panel without a portal in happy-dom.
+		const portal = spyOn(
+			PopoverContent as unknown as { render: (props: { children?: ReactNode }) => ReactNode },
+			"render",
+		).mockImplementation(({ children }) => <div>{children}</div>);
+		try {
+			await render();
+			await act(async () => { trigger().click(); });
+			const shown = () => dom.document.body.textContent ?? "";
+			expect(shown()).toContain("0%");
+			expect(shown()).not.toContain("100%");
+			await update({ now: 15_000, progress: 0 });
+			await update({ now: 15_000, progress: 0.05 });
+			expect(shown()).not.toMatch(/About \d+ (s|min) left/);
+			await update({ now: 20_000, progress: 0.15 });
+			expect(shown()).toContain("15%");
+			expect(shown()).toContain("About 43 s left");
+			await update({ now: 60_000, progress: 0.995 });
+			expect(shown()).not.toMatch(/About \d+ (s|min) left/);
+		} finally {
+			portal.mockRestore();
+			clock.mockRestore();
+		}
 	});
 });
 

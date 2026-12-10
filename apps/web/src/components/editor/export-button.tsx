@@ -65,6 +65,49 @@ export function exportSavedMessage({ t, filename, skipped }: {
 		: t("export.saved", { file: filename });
 }
 
+/** Where a running export was when its pace started to count: a time in milliseconds and its progress. */
+export type ExportPaceStart = { time: number; progress: number };
+
+/**
+ * The seconds an export still needs, at the pace it kept since `start`. Null until it has run 2 s and moved
+ * 2% since then, and from 99% on, while the file is finished and no more frames count.
+ */
+export function exportSecondsLeft({ start, now, progress }: {
+	start: ExportPaceStart;
+	/** Milliseconds, on the clock of `start.time`. */
+	now: number;
+	progress: number;
+}): number | null {
+	const done = progress - start.progress;
+	const elapsed = (now - start.time) / 1000;
+	if (elapsed < 2 || done < 0.02 || progress >= 0.99) return null;
+	return Math.max(1, Math.round((elapsed * (1 - progress)) / done));
+}
+
+/**
+ * The panel's next reading of a running export, from the start it kept (`start`) and what the export says
+ * now. The pace starts at the first progress the panel sees: work before any progress (measuring loudness)
+ * does not count, and the panel can be closed and opened again partway. A finished export clears it, so
+ * the next one starts afresh.
+ */
+export function nextExportPace(start: ExportPaceStart | null, { isExporting, now, progress }: {
+	isExporting: boolean;
+	now: number;
+	progress: number;
+}): { start: ExportPaceStart | null; secondsLeft: number | null } {
+	if (!isExporting) return { start: null, secondsLeft: null };
+	if (progress <= 0) return { start, secondsLeft: null };
+	const from = start ?? { time: now, progress };
+	return { start: from, secondsLeft: exportSecondsLeft({ start: from, now, progress }) };
+}
+
+/** The time left of an export, in seconds up to a minute and a half, then in minutes. */
+export function exportTimeLeftMessage({ t, seconds }: { t: ReturnType<typeof useI18n>["t"]; seconds: number }): string {
+	return seconds < 90
+		? t("export.secondsLeft", { count: seconds })
+		: t("export.minutesLeft", { count: Math.round(seconds / 60) });
+}
+
 /** What an export will write, each part as shown on its section and in the summary line. */
 export function exportSettingsSummary(
 	t: ReturnType<typeof useI18n>["t"],
@@ -206,6 +249,14 @@ function ExportPopover({
 	// A size chosen before the canvas grew past it no longer applies (the popover stays mounted).
 	const size = offeredExportSize(canvas, chosenSize);
 	const [isRetrying, setIsRetrying] = useState(false);
+	// Where the running export's pace starts, and the time it still needs from there.
+	const paceStart = useRef<ExportPaceStart | null>(null);
+	const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+	useEffect(() => {
+		const next = nextExportPace(paceStart.current, { isExporting, now: performance.now(), progress });
+		paceStart.current = next.start;
+		setSecondsLeft(next.secondsLeft);
+	}, [isExporting, progress]);
 	const summary = canvas && activeProject
 		? exportSettingsSummary(t, { canvas, size, fps: activeProject.settings.fps, format, quality, includeAudio: shouldIncludeAudio })
 		: null;
@@ -481,7 +532,9 @@ function ExportPopover({
 										<p className="text-muted-foreground text-sm">
 											{Math.round(progress * 100)}%
 										</p>
-										<p className="text-muted-foreground text-sm">100%</p>
+										{secondsLeft !== null && (
+											<p className="text-muted-foreground text-sm">{exportTimeLeftMessage({ t, seconds: secondsLeft })}</p>
+										)}
 									</div>
 									<Progress value={progress * 100} aria-label={t("export.exporting")} className="w-full" />
 									<p className="text-muted-foreground text-xs">{t("export.keepsRunning")}</p>
