@@ -616,6 +616,7 @@ export const en = {
 	"graph.deletePreset": "Delete preset {name}",
 	"graph.presetDeleted": "Preset {name} deleted",
 	"graph.presets": "Presets",
+	"graph.showAllPresets": "Show all presets",
 	"graph.sameElement": "Selected keyframes must be on the same element.",
 	"graph.sameTime": "Cannot edit a segment where both keyframes are at the same time.",
 	"graph.selectKeyframe": "Select a keyframe to edit its curve.",

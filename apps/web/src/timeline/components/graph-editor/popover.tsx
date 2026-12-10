@@ -147,6 +147,7 @@ export function GraphEditorPopover({
 							isExpanded={isExpanded}
 							shouldExpand={BUILTIN_PRESETS.length + 1 > COLLAPSED_MAX}
 							onExpand={() => setIsExpanded(true)}
+							expandLabel={t("graph.showAllPresets")}
 						>
 							{BUILTIN_PRESETS.map((preset) => (
 								<PresetItem
@@ -227,16 +228,19 @@ function GraphEditorEmptyState({ message }: { message: string }) {
 	);
 }
 
-function ExpandableGrid({
+export function ExpandableGrid({
 	children,
 	isExpanded,
 	shouldExpand,
 	onExpand,
+	expandLabel,
 }: {
 	children: React.ReactNode;
 	isExpanded: boolean;
 	shouldExpand: boolean;
 	onExpand: () => void;
+	/** Names the arrow that shows the presets below the first rows (Bounce is among them). */
+	expandLabel: string;
 }) {
 	const gridStyle = shouldExpand
 		? isExpanded
@@ -255,6 +259,8 @@ function ExpandableGrid({
 						variant="ghost"
 						size="icon"
 						className="size-5"
+						aria-label={expandLabel}
+						title={expandLabel}
 						onClick={onExpand}
 					>
 						<HugeiconsIcon

@@ -618,6 +618,7 @@ export const id = {
 	"graph.deletePreset": "Hapus preset {name}",
 	"graph.presetDeleted": "Preset {name} dihapus",
 	"graph.presets": "Preset",
+	"graph.showAllPresets": "Tampilkan semua preset",
 	"graph.sameElement": "Keyframe yang dipilih harus berada di elemen yang sama.",
 	"graph.sameTime": "Segmen dengan dua keyframe pada waktu yang sama tidak bisa diedit.",
 	"graph.selectKeyframe": "Pilih keyframe untuk mengedit kurvanya.",
