@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { AnimationTab } from "@/animation/components/animation-tab";
 import { applyAnimationPresets, readPresetSettings } from "@/animation/presets";
 import { PreviewFramingProvider, usePreviewViewportState } from "@/preview/components/preview-viewport";
+import { HANDLE_HIT_AREA_SIZE } from "@/preview/components/handle-primitives";
 import { fixture, scene, t, video } from "@/timeline/__tests__/compound-fixtures";
 import { SpeedTab } from "@/speed/components/speed-tab";
 import { useKeybindingsListener } from "@/actions/use-keybindings";
@@ -716,11 +717,12 @@ function ViewportSample({ width, height }: { width: number; height: number }) {
 }
 
 test("changing preview parents preserves zoom and clamps the displayed center for each layout", () => {
+	// Each viewport fits the canvas at 40% inside its handle room.
 	const layout = (right: boolean) => render(
 		<PreviewFramingProvider canvasWidth={1000} canvasHeight={1000}>
 			{right
-				? <aside><ViewportSample width={600} height={400} /></aside>
-				: <section><ViewportSample width={400} height={400} /></section>}
+				? <aside><ViewportSample width={618} height={418} /></aside>
+				: <section><ViewportSample width={418} height={418} /></section>}
 		</PreviewFramingProvider>,
 	);
 	const sample = () => document.querySelector("button")!;
@@ -730,9 +732,34 @@ test("changing preview parents preserves zoom and clamps the displayed center fo
 	act(() => sample().click());
 	expect(framing()).toEqual([80, 675]);
 	layout(true);
-	expect(framing()).toEqual([80, 625]);
+	const [scale, center] = framing();
+	expect(scale).toBe(80);
+	expect(center).toBeCloseTo(1000 - 309 / 0.8);
 	layout(false);
 	expect(framing()).toEqual([80, 675]);
+});
+
+function FittedScene({ width, height, canvasWidth, canvasHeight }: { width: number; height: number; canvasWidth: number; canvasHeight: number }) {
+	const viewport = usePreviewViewportState({ canvasWidth, canvasHeight, viewportWidth: width, viewportHeight: height, viewportRef });
+	return <output data-box={[viewport.sceneLeft, viewport.sceneTop, viewport.sceneWidth, viewport.sceneHeight].join(" ")} />;
+}
+
+test.each([
+	{ width: 800, height: 420, canvasWidth: 1280, canvasHeight: 720 },
+	{ width: 360, height: 640, canvasWidth: 1080, canvasHeight: 1920 },
+	{ width: 500, height: 500, canvasWidth: 1000, canvasHeight: 1000 },
+])("a fitted $canvasWidth x $canvasHeight canvas leaves its edge handles room in a $width x $height preview", ({ width, height, canvasWidth, canvasHeight }) => {
+	render(
+		<PreviewFramingProvider canvasWidth={canvasWidth} canvasHeight={canvasHeight}>
+			<FittedScene width={width} height={height} canvasWidth={canvasWidth} canvasHeight={canvasHeight} />
+		</PreviewFramingProvider>,
+	);
+	const [left, top, sceneWidth, sceneHeight] = document.querySelector("output")!.dataset.box!.split(" ").map(Number);
+	const room = HANDLE_HIT_AREA_SIZE / 2;
+	expect(Math.min(left, top)).toBeGreaterThanOrEqual(room - 1e-9);
+	expect(Math.min(width - left - sceneWidth, height - top - sceneHeight)).toBeGreaterThanOrEqual(room - 1e-9);
+	// It still uses the preview: the margin is no larger than the room.
+	expect(Math.min(left, top)).toBeCloseTo(room);
 });
 
 test("Escape still blurs an ordinary field and runs its shortcut outside the field", () => {

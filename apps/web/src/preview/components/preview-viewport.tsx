@@ -194,6 +194,12 @@ function clampViewportCenter({
 	};
 }
 
+/**
+ * Room kept around the canvas when it fits the preview: half of a handle's hit area (HANDLE_HIT_AREA_SIZE
+ * in handle-primitives.tsx), so the handles on a full-frame clip's edges stay inside the clipped viewport.
+ */
+export const PREVIEW_FIT_MARGIN = 9;
+
 function getFitScale({
 	canvasHeight,
 	canvasWidth,
@@ -214,7 +220,9 @@ function getFitScale({
 		return 1;
 	}
 
-	return Math.min(viewportWidth / canvasWidth, viewportHeight / canvasHeight);
+	// A preview too small for the room uses all of it.
+	const room = (size: number) => size > 4 * PREVIEW_FIT_MARGIN ? size - 2 * PREVIEW_FIT_MARGIN : size;
+	return Math.min(room(viewportWidth) / canvasWidth, room(viewportHeight) / canvasHeight);
 }
 
 function getClampedZoom({ zoom }: { zoom: number }): number {
