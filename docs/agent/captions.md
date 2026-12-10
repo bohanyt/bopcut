@@ -1,0 +1,68 @@
+# Agent guide: Captions
+
+Part of the [bopcut agent guide](../../AGENT.md): native styled captions.
+
+## Native styled captions
+
+Use one text element per phrase on a normal `text` overlay track. A caption is a text element with a `caption` timing payload; text, transforms, effects, selection, copy/paste, and undo keep their normal behavior. The canonical editable text is `params.content`; snapshots also expose `caption:{text,words,approximate}`. No image assets are needed. Subtitle imports also create caption payloads with estimated word timings.
+
+In bundles and draft `add`, use `caption:{text,words?,preset?,style?,highlight?}` instead of `text`. Draft `set` accepts a partial `caption` object (for example, only `style` or `preset`). `words` is an ordered array of `{text,start,end,highlight?}`; times are seconds relative to the untrimmed element, intervals are half-open, and words must match the whitespace-separated text. Trimming or splitting advances the timing window using `trimStart`. Gaps are allowed; overlapping or out-of-range intervals are rejected. If omitted when creating a caption, words divide the duration evenly and are marked `approximate:true`.
+
+**Captions that follow their voice clip.** A draft `add` of a caption (or any text) can take `captionOf`: the `agent_id` or id of the audio or video clip on the same timeline whose words it shows (added earlier in the same draft or already there); anything else fails the op. The snapshot shows the link as `captionOf` (the clip's id). An edit to that clip, in a draft or in the editor, then carries over to the caption in the same step (one Undo takes back both), so the words stay on the moment of the file they caption:
+- Moving the clip moves the caption by as much, keyframes and all.
+- Trimming it drops the words it no longer plays (a word goes with the part of the file under its middle), and the caption starts at its first kept word and ends at its last; a caption left with no words goes. The kept words keep their timings and `params.content` keeps only them.
+- Splitting it splits the caption between the pieces: the piece that keeps the clip's id keeps the caption (and its `agentId`); each other piece gets a new caption without one. A clip a `replace` op swaps passes its captions to the new clip.
+- Deleting it deletes its captions.
+- A caption the same edit changed itself, and a locked one, stay as the edit left them. A text without word timings counts as one word over its whole length.
+- A caption copied together with its clip follows the copy; one copied alone is plain text.
+- **Generate transcript** in the Captions panel links its captions too. The transcript is of the timeline's mix, so each word goes to the clip clearly loudest when it is spoken (at least 6 dB above every other clip playing then, counting volume, keyframes and fades): a voice over a music bed set lower links to the voice; a voice over a video's own sound at about the same level, or a clip inside a compound clip, is not linked. A caption whose words come from two clips is split where the speaker changes. Without word timings (the model in the browser), a caption is linked when one clip speaks throughout it. Nothing is linked when the timeline changed while the transcript was made. Imported subtitle files are not linked.
+
+Editing text in the properties panel or through `set.params.content` preserves matching words in order (including their emphasis and timings). New or replaced word runs divide the available gap between retained words evenly and are marked approximate. If an insertion has no available gap, the whole phrase is redistributed. Punctuation and case edits preserve timings. Emphasis can be toggled per word in the text properties panel. Active-word color takes precedence over emphasis while that word is active.
+
+`style` uses the same flat parameter keys as `params`. All numeric controls below, including font size, letter spacing, and line height, are keyframable using their parameter names:
+
+- `stroke.inner.color`, `stroke.inner.width`, `stroke.outer.color`, `stroke.outer.width`: two round-join outline rings. Widths are outward radii in em (font-size multiples), not Canvas line widths; the outer radius should exceed the inner radius. Rendering order is outer, inner, fill across the whole phrase.
+- `stroke.inner.widthPx`, `stroke.outer.widthPx`: pixel aliases. A positive px value overrides em. Zero uses em unless the px parameter has a keyframe channel, in which case the animated px value (including zero) wins. Remove that channel to return to em.
+- `shadow.color`, `shadow.offsetX`, `shadow.offsetY`, `shadow.blur`, `shadow.opacity`: one shadow of the combined outlined text. Offsets and blur are project pixels; opacity is 0–1. Shadow opacity defaults to zero. Text transforms scale both strokes and shadows. Preview quality scales the complete result; export and agent frames remain full resolution.
+- `caption.maxWidth`: wrapping width in project pixels; zero disables automatic wrapping. Captions default to 80% of the canvas width. Explicit newlines are preserved. The limit measures glyph advances and spacing; rings and shadows can extend beyond it. A word wider than the limit is kept intact.
+- `caption.noOrphan`: move a word from the preceding line to avoid a final one-word line when the pair fits. Explicit paragraph breaks and the width limit take precedence.
+- `caption.wordSpacing`: additional space between words in em; `caption.highlightColor`: fill for words flagged `highlight:true`.
+- `caption.activeEnabled`, `caption.activeColor`, `caption.activeScale`: active-word fill and optional scale bump (1 = no bump). The bump is centered on the word and does not reflow lines. Active highlighting is off by default.
+- `caption.reveal`, `caption.revealFade`, `caption.revealPop`: words stay hidden until they are spoken, then appear over `revealFade` seconds (default 0.12) and stay. The phrase layout is fixed, so nothing moves as words appear. `revealPop` scales an appearing word from that size to 1 (1 = no pop, 1.3 = a pop from 130%). Reveal is off by default and combines with the active-word highlight.
+- `background.shape`: `"block"` (default) puts one box around the whole text; `"line"` gives each line its own box, as wide as that line; `"word"` gives each word its own box. The other `background.*` params (color, padding, corner radius, border, offset) apply to every box. A line's box covers only the words shown so far, so it widens as words are revealed or typed, and a word's box fades and pops in with its word and grows with the active word. Where boxes overlap, a see-through color is laid on once. Presets keep the shape.
+
+The `highlight` shorthand is `{color,emphasisColor?,scale?,enabled?}`. It enables active highlighting unless `enabled:false`, uses `color` for the active word, defaults emphasis to that color, and defaults scale to 1. They are applied in this order, and the later one wins: element `params`, preset style, inline `style`, `highlight`. Existing `fontSize` units remain unchanged: pixel font size = `fontSize * canvasHeight / 90`. A text with no `fontSize` and no scale (in `params` or keyframes) starts at 15, made smaller when that would take more than 80% of the frame's width or height, as on a vertical frame; set `fontSize` to choose the size yourself.
+
+**Presets.** In text properties, enter a name and choose **Save** to capture the style at the playhead. Choose a saved preset and **Apply to selected** to update all selected text/caption elements in one Undo step (also available with multiple elements selected). Applying a preset leaves text, timings, emphasis flags, and placement intact and replaces animation on the style properties supplied by the preset. Saving an existing name replaces that workspace preset. Presets are private JSON files in `AGENT_WORKSPACE/presets/*.json`, each `{ "name": "Readable", "style": { ... } }`. Names are case-sensitive; agents can create these files directly with any file name. `GET /api/agent/presets` lists them and skips files that are not valid presets; after them come the presets of [packs](../../AGENT.md#packs-shared-skills-presets-fonts-and-sounds), named `<pack id>: <name>`. `POST` saves one; the body must be `application/json` and browser requests must come from the editor's own origin. A save replaces the file that already declares that exact name, and otherwise creates `<name>-<digest>.json`, so names that differ only in case never share a file. A preset is resolved once during bundle/draft preparation and its values are copied into the element, so later changes to the preset do not change existing elements. Missing or invalid presets report an error; a bundle import checks presets and captions before it creates the project. A finished export from the editor's Export button also saves the text styles shown in the video that no preset has yet (at most 8, the most used first; not the plain default style), named `From render: <project>` (`Dari render: …` in Indonesian), then `(2)`, `(3)`; it never replaces a preset. New text still starts in the default style. No presets or font files are bundled with the repository.
+
+**Font files.** Put `.ttf`, `.otf`, `.woff` or `.woff2` files in `AGENT_WORKSPACE/fonts/`, or choose **Add font file…** in the font picker, which saves the file there and applies its family. Each file is one face of the family it names inside (its typographic family), with its own weight and italic, so a family's files share one `fontFamily`; a narrow or wide face keeps its own family name, and a WOFF2 file is named after its file name. Use that family as `fontFamily`. These fonts are listed first in the font picker under **Your fonts**. The preview, exports and agent frames load them from the workspace, and their names are never sent to Google Fonts. `GET /api/agent/fonts` lists them as `{family, weight, style, file, version}`. Font collections (`.ttc`) are not read.
+
+For example, after saving a preset named `Readable`, this draft creates two phrases on the same track and adjusts one phrase without replacing it:
+
+```json
+{
+  "schema": "opencut-agent-draft-1",
+  "rev": "captions-1",
+  "ops": [
+    {"op":"add","track":{"name":"Captions","type":"text"},"element":{
+      "agent_id":"phrase-1","name":"Caption 1","start":0,"duration":3,
+      "caption":{"text":"Keep text editable","preset":"Readable",
+        "words":[{"text":"Keep","start":0,"end":0.7},{"text":"text","start":0.7,"end":1.5,"highlight":true},{"text":"editable","start":1.5,"end":3}],
+        "highlight":{"color":"#ffcc00","scale":1.05}}
+    }},
+    {"op":"add","track":{"name":"Captions"},"element":{
+      "agent_id":"phrase-2","name":"Caption 2","start":3,"duration":3,
+      "caption":{"text":"One element per phrase","preset":"Readable"}
+    }},
+    {"op":"set","match":{"agentId":"phrase-2"},"caption":{
+      "text":"One editable element per phrase","style":{"caption.maxWidth":1000}
+    }}
+  ]
+}
+```
+
+For a bundle, put the same `element` objects in `overlay:[{name:"Captions",type:"text",elements:[...]}]`. Seventy phrases are seventy elements on one text track, not seventy tracks or one element per word.
+
+`group` is stored and reported as `groupId`. Click selects a group, double-click selects a member, and Ctrl+G / Ctrl+Shift+G groups or ungroups.
+
+Preview quality can be selected in the toolbar: Full, ½ (default), or ¼. The choice is stored in the browser and does not reduce export or agent frame quality.

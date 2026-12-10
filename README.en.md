@@ -56,7 +56,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 - **Music.** Name the title. It comes from your music folders or an online search, with loudness evened out. Music can duck under speech automatically.
 - **Images.** Drag them straight from Google Images or any web page onto the timeline, or paste a link. The agent can also search freely licensed images on Wikimedia Commons or the lead images of Wikipedia articles, without an account, with each one's license and author for the credit.
 - **Voice.** Record on the timeline (Shift+R) and choose the best take.
-- **Footage picks.** Ask the agent for footage for a script line or a moment. It looks in your own folders (by file and folder names) or fetches sections and images, then shows a few candidates in the **Candidates** tab, each with why it fits. **Pick** puts one on the timeline at that moment; a later pick swaps it in the same place and keeps how you made it look. **Reject** the ones that do not fit, and the agent reads that before it proposes again. [Details](AGENT.md#footage-candidates)
+- **Footage picks.** Ask the agent for footage for a script line or a moment. It looks in your own folders (by file and folder names) or fetches sections and images, then shows a few candidates in the **Candidates** tab, each with why it fits. **Pick** puts one on the timeline at that moment; a later pick swaps it in the same place and keeps how you made it look. **Reject** the ones that do not fit, and the agent reads that before it proposes again. [Details](docs/agent/media.md#footage-candidates)
 
 **Look and motion**
 - **Styled captions.** Per-word timing, double outlines, glow or shadow, colors for important words, and a highlight on the word being spoken. Save styles as presets. Captions made from the voice follow its clip: move, trim, split or delete the clip and its captions go along, keeping only the words it still plays.
@@ -103,7 +103,7 @@ Your projects are saved in `bopcut\workspace`. To remove bopcut, delete the `bop
 You need:
 - [Bun](https://bun.sh).
 - `ffmpeg` on your PATH (optional): for turning GIFs into video and for smoother scrubbing.
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp) (optional): for fetching video segments and music from links. Its [configuration](AGENT.md#media-from-links-sections-not-whole-videos) is in AGENT.md.
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) (optional): for fetching video segments and music from links. Its [configuration](docs/agent/media.md#media-from-links-sections-not-whole-videos) is in the agent guide.
 
 No account, database, or Docker is required.
 
@@ -127,7 +127,7 @@ Share links, articles, documents, or a footage folder. The agent summarizes what
 ## Still experimental
 
 - **Phone layout.** The editor opens in a phone browser, but it is still rough.
-- **Live sync between tabs.** With `BOPENCUT_LIVE_SYNC=1`, each tab shows the other tabs' changes. [Details](AGENT.md#live-sync-between-tabs-experimental)
+- **Live sync between tabs.** With `BOPENCUT_LIVE_SYNC=1`, each tab shows the other tabs' changes. [Details](docs/agent/notes.md#live-sync-between-tabs-experimental)
 
 ## Technical details
 
@@ -168,11 +168,11 @@ cd apps/web && bunx next dev --turbopack -H 127.0.0.1 -p 3000
 
 ### Optional services
 
-- **Word timings for recorded voice.** When there is a speech-to-text key (pasted in the home page's Accounts tab, or `GROQ_API_KEY` on the server), every recorded take gets word timings in the background. Clip edges then snap to word edges, and a cut inside a word warns. The take's audio is sent to that service; the key stays on the server. Names, game terms and slang are written once under **Glossary** in the Captions panel (`bu di -> Budi`), then used as a spelling hint and to fix misheard words in new words and captions. **Fix captions on the timeline** applies its fixes to the text already there at once (one Undo). With that key, **Generate transcript** in the Captions panel uses the same service (Indonesian included), and each caption word keeps its own time. [Details](AGENT.md#words-for-recorded-takes)
-- **Narration with your own voice tool.** Point `BOPENCUT_TTS` at any text-to-speech command. Each line is saved as a WAV with word timings. No voice engine is bundled. [Details](AGENT.md#agent-cli)
-- **Voice apart from music or game sound.** Point `BOPENCUT_SEPARATE` at a separation tool you install. A recording, or a range of it, becomes a voice file and a background file that line up with the original. In the editor, right-click a clip and choose **Separate voice**: both parts come into Media and onto new tracks under the clip, the clip is muted, and one Undo takes it back. No model is bundled. [Details](AGENT.md#voice-isolation)
-- **Subject cutout.** Point `BOPENCUT_CUTOUT` at a matting tool you install. A video, or a range of it, becomes a WebM with a transparent background that lines up with the original. On a track above the original clip, text placed between the two shows behind the person. In the editor, right-click a video clip and choose **Cut out subject**: the cutout comes into Media and onto a new track right above the clip, and one Undo takes it back. No model is bundled. [Details](AGENT.md#subject-cutout)
-- **MCP apps.** The editor server answers MCP at `/api/mcp` for apps on the same computer. [Details](AGENT.md#mcp-server)
+- **Word timings for recorded voice.** When there is a speech-to-text key (pasted in the home page's Accounts tab, or `GROQ_API_KEY` on the server), every recorded take gets word timings in the background. Clip edges then snap to word edges, and a cut inside a word warns. The take's audio is sent to that service; the key stays on the server. Names, game terms and slang are written once under **Glossary** in the Captions panel (`bu di -> Budi`), then used as a spelling hint and to fix misheard words in new words and captions. **Fix captions on the timeline** applies its fixes to the text already there at once (one Undo). With that key, **Generate transcript** in the Captions panel uses the same service (Indonesian included), and each caption word keeps its own time. [Details](docs/agent/audio.md#words-for-recorded-takes)
+- **Narration with your own voice tool.** Point `BOPENCUT_TTS` at any text-to-speech command. Each line is saved as a WAV with word timings. No voice engine is bundled. [Details](docs/agent/cli.md#agent-cli)
+- **Voice apart from music or game sound.** Point `BOPENCUT_SEPARATE` at a separation tool you install. A recording, or a range of it, becomes a voice file and a background file that line up with the original. In the editor, right-click a clip and choose **Separate voice**: both parts come into Media and onto new tracks under the clip, the clip is muted, and one Undo takes it back. No model is bundled. [Details](docs/agent/audio.md#voice-isolation)
+- **Subject cutout.** Point `BOPENCUT_CUTOUT` at a matting tool you install. A video, or a range of it, becomes a WebM with a transparent background that lines up with the original. On a track above the original clip, text placed between the two shows behind the person. In the editor, right-click a video clip and choose **Cut out subject**: the cutout comes into Media and onto a new track right above the clip, and one Undo takes it back. No model is bundled. [Details](docs/agent/visuals.md#subject-cutout)
+- **MCP apps.** The editor server answers MCP at `/api/mcp` for apps on the same computer. [Details](docs/agent/mcp.md#mcp-server)
 - **Smoother scrubbing.** Project settings include **Smooth scrubbing (light copies)**: FFmpeg prepares local 540p copies for scrubbing. Paused preview, playback, and export use the original media. The derived cache can be cleared from settings.
 
 ### Old name
@@ -183,7 +183,7 @@ It used to be called **bopencut**. The `BOPENCUT_*` settings and a few internal 
 
 - [GOAL.md](GOAL.md) covers the goals, workflow, and stages.
 - [AGENTS.md](AGENTS.md) is the entry point for agents and includes rules for code changes.
-- [AGENT.md](AGENT.md) is the full reference for agents: CLI, MCP, draft format, notes, frames, and preferences.
+- [AGENT.md](AGENT.md) is the agent guide. Its index points to the details by topic under `docs/agent/`: CLI, MCP, draft format, notes and frames. Preferences are in AGENT.md itself.
 - [docs/glossary-id.md](docs/glossary-id.md) is the glossary of Indonesian UI terms.
 - [CONTRIBUTING](.github/CONTRIBUTING.md) and [SECURITY](.github/SECURITY.md) cover contribution rules and how to report a vulnerability.
 - [bopcut.artiberarti.com](https://bopcut.artiberarti.com/) takes feedback (what is confusing, broken or missing), with an optional screenshot. In the editor, the **Feedback** button at the top right opens the same form right inside the editor, and can attach the preview picture.
