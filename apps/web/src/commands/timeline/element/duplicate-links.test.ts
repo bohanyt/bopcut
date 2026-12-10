@@ -31,7 +31,7 @@ const tracksWith = (): SceneTracks => ({
 	audio: [{ id: "t-voice", name: "Voice", type: "audio", muted: false, elements: [voice()] }],
 });
 const allTracks = (tracks: SceneTracks) => [...tracks.overlay, tracks.main, ...tracks.audio];
-const elementsOf = (tracks: SceneTracks): TimelineElement[] => allTracks(tracks).flatMap((track) => track.elements);
+const elementsOf = (tracks: SceneTracks): TimelineElement[] => allTracks(tracks).flatMap((track): TimelineElement[] => track.elements);
 
 function load(tracks: SceneTracks, nested: TScene[] = []) {
 	EditorCore.reset();
