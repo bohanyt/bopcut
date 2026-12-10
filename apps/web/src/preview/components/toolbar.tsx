@@ -43,6 +43,7 @@ import type { PreviewOverlayControl } from "@/preview/overlays";
 import { changeGroup } from "@/preview/group-actions";
 import { usePreviewSnapshotActions } from "./context-menu";
 import { cn } from "@/utils/ui";
+import { IconTooltip } from "@/components/ui/icon-tooltip";
 
 /** On touch screens, controls of at least 36 px (32 px is the floor); a mouse keeps the compact look. */
 export const TOUCH_TARGET = "pointer-coarse:size-9";
@@ -97,9 +98,11 @@ export function PreviewToolbar({
 					</Button>
 				</GridPopover> */}
 				{!isFullscreen && <PreviewLayoutToggle />}
-				<Button variant="text" className={TOUCH_TARGET} onClick={onToggleFullscreen} aria-label={t("preview.fullscreen")}>
-					<HugeiconsIcon icon={FullScreenIcon} />
-				</Button>
+				<IconTooltip label={t("preview.fullscreen")}>
+					<Button variant="text" className={TOUCH_TARGET} onClick={onToggleFullscreen} aria-label={t("preview.fullscreen")}>
+						<HugeiconsIcon icon={FullScreenIcon} />
+					</Button>
+				</IconTooltip>
 			</div>
 		</div>
 	);
@@ -319,14 +322,16 @@ function PlayPauseButton() {
 	const isPlaying = useEditor((e) => e.playback.getIsPlaying());
 
 	return (
-		<Button
-			variant="text"
-			size="icon"
-			className={TOUCH_TARGET}
-			aria-label={t(isPlaying ? "preview.pause" : "preview.play")}
-			onClick={() => invokeAction("toggle-play")}
-		>
-			<HugeiconsIcon icon={isPlaying ? PauseIcon : PlayIcon} />
-		</Button>
+		<IconTooltip label={t(isPlaying ? "preview.pause" : "preview.play")} action="toggle-play">
+			<Button
+				variant="text"
+				size="icon"
+				className={TOUCH_TARGET}
+				aria-label={t(isPlaying ? "preview.pause" : "preview.play")}
+				onClick={() => invokeAction("toggle-play")}
+			>
+				<HugeiconsIcon icon={isPlaying ? PauseIcon : PlayIcon} />
+			</Button>
+		</IconTooltip>
 	);
 }
