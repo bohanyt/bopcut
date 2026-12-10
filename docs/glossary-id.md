@@ -31,3 +31,12 @@ names, user-entered text, and saved names as written.
 | Ripple editing | Ripple editing |
 | Split | Bagi |
 | Undo / Redo | Undo / Redo |
+
+## Words not to use
+
+A test (`apps/web/src/repo-rules.test.ts`) keeps these out of the Indonesian UI
+text, as it keeps out the English words of the table above.
+
+| Not | Use |
+| --- | --- |
+| Belah | Bagi |
