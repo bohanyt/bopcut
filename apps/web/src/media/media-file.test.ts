@@ -10,10 +10,21 @@ const asked: { path: string; range: string | null }[] = [];
 let server: ReturnType<typeof Bun.serve>;
 /** Requests to "/flaky" so far: its first reply stalls. */
 let flaky = 0;
+/** Ends the replies held open below, once the tests are done: a server waits for them to stop. */
+const held: (() => void)[] = [];
 /** A reply that sends two bytes of the sixteen it promises, then nothing more. */
-const stalling = () => new Response(new ReadableStream({ start: (controller) => controller.enqueue(body.slice(0, 2)) }), {
-	status: 206, headers: { "Content-Range": "bytes 0-15/16" },
-});
+const stalling = () => new Response(new ReadableStream({
+	start(controller) {
+		controller.enqueue(body.slice(0, 2));
+		held.push(() => {
+			try {
+				controller.close();
+			} catch {
+				// Its reader gave up on it already.
+			}
+		});
+	},
+}), { status: 206, headers: { "Content-Range": "bytes 0-15/16" } });
 
 beforeAll(() => {
 	server = Bun.serve({
@@ -24,7 +35,7 @@ beforeAll(() => {
 			asked.push({ path: pathname, range });
 			if (pathname === "/missing") return new Response("gone", { status: 404 });
 			// "/silent" never answers; "/stall" stops sending; "/short" sends less than it says.
-			if (pathname === "/silent") return new Promise<Response>(() => {});
+			if (pathname === "/silent") return new Promise<Response>((resolve) => held.push(() => resolve(new Response(null, { status: 503 }))));
 			if (pathname === "/stall" || (pathname === "/flaky" && flaky++ === 0)) return stalling();
 			if (pathname === "/short") return new Response(body.slice(0, 8), { status: 206, headers: { "Content-Range": "bytes 0-15/16" } });
 			const bytes = pathname === "/big" ? big : body;
@@ -43,7 +54,10 @@ beforeAll(() => {
 	});
 });
 
-afterAll(() => server.stop(true));
+afterAll(() => {
+	for (const end of held) end();
+	void server.stop(true);
+});
 
 const remote = (path: string, revision?: string) => new RemoteMediaFile({
 	name: "take.mp4", type: "video/mp4", size: body.length, lastModified: 1234, url: `${server.url.origin}${path}`, revision,
