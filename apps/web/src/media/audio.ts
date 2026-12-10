@@ -152,6 +152,30 @@ export function timelineHasAudio({
 }
 
 /**
+ * Whether a clip with sound sits on the timeline, heard or not: muted, on a muted or hidden track, or
+ * a video whose own sound is off. Where {@link timelineHasAudio} is false, this tells a timeline with
+ * nothing to hear from one whose sound is there but switched off.
+ */
+export function timelineHasSoundSource({
+	tracks,
+	mediaAssets,
+	scenes = [],
+}: {
+	tracks: SceneTracks;
+	mediaAssets: Pick<MediaAsset, "id" | "hasAudio">[];
+	scenes?: TScene[];
+}): boolean {
+	const expanded = expandCompoundAudioTracks({ tracks, scenes });
+	const mediaMap = new Map(mediaAssets.map((asset) => [asset.id, asset]));
+	return [...expanded.overlay, expanded.main, ...expanded.audio].some((track) => track.elements.some((element) => {
+		if (!canElementHaveAudio(element) || element.duration <= 0) return false;
+		if (element.type === "audio") return true;
+		const mediaAsset = hasMediaId(element) ? mediaMap.get(element.mediaId) : undefined;
+		return mediaAsset !== undefined && mediaAsset.hasAudio !== false;
+	}));
+}
+
+/**
  * How far a clip's stored source cut may sit from `trimStart + duration * rate` and still be its cut.
  * Each split, crop or trim of a retimed clip rounds the source by up to half a tick, so many of them
  * drift the two apart by several ticks (more than one native sample). A stale record (a duration
