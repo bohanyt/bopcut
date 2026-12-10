@@ -60,6 +60,28 @@ test("without a query the newest media come first; type, folder and limit narrow
 	await expect(findMedia({ filesRoot: root, input: { folder: "missing" }, probe })).rejects.toThrow("No folder missing");
 });
 
+test("a folder given as a link is searched only when it leads to a folder under the root", async () => {
+	await files("clips/b.mp4");
+	const outside = await fs.mkdtemp(path.join(os.tmpdir(), "find-media-outside-"));
+	await fs.writeFile(path.join(outside, "c.mp4"), "x");
+	const out = path.join(root, "out");
+	const alias = path.join(root, "alias");
+	await fs.symlink(outside, out, "junction");
+	await fs.symlink(path.join(root, "clips"), alias, "junction");
+	try {
+		await expect(findMedia({ filesRoot: root, input: { folder: "out" }, probe })).rejects.toThrow("The folder out is not under AGENT_FILES_ROOT.");
+		expect((await findMedia({ filesRoot: root, input: { folder: "alias" }, probe })).results.map(({ path }) => path)).toEqual(["clips/b.mp4"]);
+		// A folder whose name starts with two dots is still under the root.
+		await files("..cache/d.mp4");
+		expect((await findMedia({ filesRoot: root, input: { folder: "..cache" }, probe })).results.map(({ path }) => path)).toEqual(["..cache/d.mp4"]);
+	} finally {
+		// The links go first, so removing the root never walks into the folders they lead to.
+		await fs.unlink(out).catch(() => fs.rmdir(out)).catch(() => {});
+		await fs.unlink(alias).catch(() => fs.rmdir(alias)).catch(() => {});
+		await fs.rm(outside, { recursive: true, force: true });
+	}
+});
+
 test("hidden folders, node_modules and the workspace's own folders (frames, proxies...) are not searched", async () => {
 	await files(".cache/x.mp4", "node_modules/pkg/y.mp4", "ws/frames/f.png", "ws/proxies/p.mp4", "ws/exports/out.mp4", "ws/retrieved/clip.mp4", "ws/music/bed.mp3");
 	const { results } = await findMedia({ filesRoot: root, workspace: path.join(root, "ws"), input: {}, probe });
