@@ -279,7 +279,19 @@ export function getKeyframeIndicators({
 	return mergeOverlappingIndicators([...keyframesByTime.values()].sort((a, b) => a.time - b.time));
 }
 
-type ClipTrack = Pick<TimelineTrack, "id" | "type" | "locked">;
+type ClipTrack = Pick<TimelineTrack, "id" | "type" | "locked"> & { hidden?: boolean };
+
+/**
+ * A clip is drawn dimmed while the preview leaves it out (the clip or its whole track is hidden), and while
+ * it is the target of a drop.
+ */
+export function isClipDimmed({ element, track, isDropTarget = false }: {
+	element: TimelineElementType;
+	track: ClipTrack;
+	isDropTarget?: boolean;
+}): boolean {
+	return (canElementBeHidden(element) && !!element.hidden) || !!track.hidden || isDropTarget;
+}
 
 interface TimelineElementProps {
 	element: TimelineElementType;
@@ -952,9 +964,7 @@ function ElementInner({
 		readPresetSettings(visibleElement.params),
 		visibleElement.duration,
 	);
-	const isReducedOpacity =
-		(canElementBeHidden(visibleElement) && visibleElement.hidden) ||
-		isDropTarget;
+	const isReducedOpacity = isClipDimmed({ element: visibleElement, track, isDropTarget });
 	return (
 		<div
 			className="absolute top-0 bottom-0"
