@@ -29,7 +29,7 @@ export function TextOffCanvasHint({ element }: { element: TextElement }) {
 	const bounds = getElementBounds({ element, canvasSize, localTime });
 	if (!bounds || !boundsLeaveCanvas({ bounds, canvasSize })) return null;
 	return (
-		<p role="status" className="px-4 pb-2 text-xs text-amber-600 dark:text-amber-400">
+		<p role="status" className="px-4 pb-2 text-xs text-amber-700 dark:text-amber-400">
 			{t(element.caption ? "properties.captionOffCanvas" : "properties.textOffCanvas")}
 		</p>
 	);

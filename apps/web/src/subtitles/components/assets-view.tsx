@@ -488,7 +488,7 @@ export function Captions() {
 					)}
 					{processing.status === "duplicate" && (
 						<div role="alert" className="rounded-md border border-amber-500/20 bg-amber-500/10 p-3">
-							<p className="text-sm text-amber-700">{t("captions.alreadyOnTimeline")}</p>
+							<p className="text-sm text-amber-700 dark:text-amber-400">{t("captions.alreadyOnTimeline")}</p>
 							<div className="mt-2 flex gap-2">
 								<Button type="button" size="sm" onClick={handleImportAgain}>
 									{t("captions.importAgain")}
@@ -501,7 +501,7 @@ export function Captions() {
 					)}
 					{warnings.length > 0 && (
 						<div role="status" className="rounded-md border border-amber-500/20 bg-amber-500/10 p-3">
-							<ul className="space-y-1 text-sm text-amber-700">
+							<ul className="space-y-1 text-sm text-amber-700 dark:text-amber-400">
 								{warnings.map(localizeMessage).map((warning) => (
 									<li key={warning}>{warning}</li>
 								))}

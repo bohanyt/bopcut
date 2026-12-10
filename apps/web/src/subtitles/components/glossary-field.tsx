@@ -106,7 +106,7 @@ export function GlossaryField({ projectId }: { projectId: string }) {
 							</Button>
 						</div>
 						{state === "saveFailed" && <p role="alert" className="text-destructive text-xs">{t("captions.glossarySaveFailed")}</p>}
-						{leftOut.length > 0 && !edited && <p role="alert" className="text-xs text-amber-700">{t("captions.glossaryLeftOut", { lines: leftOut.join(", ") })}</p>}
+						{leftOut.length > 0 && !edited && <p role="alert" className="text-xs text-amber-700 dark:text-amber-400">{t("captions.glossaryLeftOut", { lines: leftOut.join(", ") })}</p>}
 					</>
 				)}
 			</div>

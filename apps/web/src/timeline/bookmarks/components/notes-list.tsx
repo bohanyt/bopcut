@@ -88,7 +88,7 @@ export function NotesList() {
 					>
 						<span className="text-muted-foreground font-mono text-[11px]">
 							{formatTime(seconds)} · {t(bookmark.author === "agent" ? "notes.byAi" : "notes.byYou")}
-							{review && <span className={cn("font-sans", review === "review.needs" && "text-amber-600 dark:text-amber-400")} data-review={bookmark.review}> · {t(review)}</span>}
+							{review && <span className={cn("font-sans", review === "review.needs" && "text-amber-700 dark:text-amber-400")} data-review={bookmark.review}> · {t(review)}</span>}
 						</span>
 						<span className="line-clamp-2 text-xs break-words">{bookmark.note}</span>
 						{reply && (
