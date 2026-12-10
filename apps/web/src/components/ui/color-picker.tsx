@@ -67,6 +67,26 @@ function sameColor(a: string, b: string): boolean {
 	return left.rgb === right.rgb && left.alpha === right.alpha;
 }
 
+/**
+ * The color the picker's field commits when it is left with `text` in it, or null for none: text that is
+ * not a color, or, while `value` is in use, the text as the field showed it (an RGB, HSL or HSV value read
+ * back can round to a nearby color). Without its own alpha, the color keeps the alpha of `value`.
+ */
+export function colorOfFieldText({ text, format, value, valueInUse = true }: {
+	text: string;
+	format: ColorFormat;
+	value: string;
+	valueInUse?: boolean;
+}): string | null {
+	if (valueInUse && text === formatColorValue({ hex: value, format })) return null;
+	const { alpha } = parseHexAlpha({ hex: value });
+	const parsed = parseColorInput({ input: text, format });
+	if (parsed) return appendAlpha({ rgbHex: parsed, alpha });
+	const extracted = extractColorFromText({ text });
+	if (!extracted) return null;
+	return extracted.length > 6 ? extracted : appendAlpha({ rgbHex: extracted, alpha });
+}
+
 function blurOnEnter(event: React.KeyboardEvent<HTMLInputElement>) {
 	if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
 	event.preventDefault();
@@ -135,10 +155,11 @@ function ColorPickerContent({
 
 	/** Typed, pasted or picked: the color in use again is no edit (no undo step of its own). */
 	const commitEntered = (hex: string) => {
-		if (valueInUse && sameColor(hex, latestValue.current)) {
-			setInputValue(formatColorValue({ hex: latestValue.current, format: colorFormat }));
-			return;
-		}
+		typed.current = false;
+		const unchanged = valueInUse && sameColor(hex, latestValue.current);
+		// The field shows what is now in use, also when the value it was given stays the same.
+		setInputValue(formatColorValue({ hex: unchanged ? latestValue.current : hex, format: colorFormat }));
+		if (unchanged) return;
 		onChange?.(hex);
 		onChangeEnd?.(hex);
 	};
@@ -211,19 +232,8 @@ function ColorPickerContent({
 	const commitInputValue = () => {
 		if (!typed.current) return;
 		typed.current = false;
-		const parsed = parseColorInput({ input: inputValue, format: colorFormat });
-		if (parsed) {
-			commitEntered(appendAlpha({ rgbHex: parsed, alpha }));
-			return;
-		}
-
-		const extracted = extractColorFromText({ text: inputValue });
-		if (extracted) {
-			const hasExplicitAlpha = extracted.length > 6;
-			commitEntered(hasExplicitAlpha
-				? extracted
-				: appendAlpha({ rgbHex: extracted, alpha }));
-		}
+		const hex = colorOfFieldText({ text: inputValue, format: colorFormat, value: latestValue.current, valueInUse });
+		if (hex) commitEntered(hex);
 	};
 
 	const handleInputBlur = () => commitInputValue();

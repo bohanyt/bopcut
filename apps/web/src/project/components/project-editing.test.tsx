@@ -14,7 +14,8 @@ import { useKeybindingsStore } from "@/actions/keybindings-store";
 import { EditableTimecode } from "@/components/editable-timecode";
 import { EditableProjectName } from "@/components/editor/editor-header";
 import { useBackgroundColorPreview } from "@/components/editor/panels/assets/views/settings/background";
-import { ColorPicker, ColorPickerContent } from "@/components/ui/color-picker";
+import { ColorPicker, ColorPickerContent, colorOfFieldText } from "@/components/ui/color-picker";
+import { formatColorValue } from "@/utils/color";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { CompoundTab } from "@/components/editor/panels/properties/components/compound-tab";
@@ -466,7 +467,7 @@ test("a picker showing a color not in use applies that color when it is typed, n
 		act(() => field.blur());
 		expect(commit).not.toHaveBeenCalled();
 		act(() => field.focus());
-		// Typed over itself one key at a time, as a person does.
+		// Typed over itself: React sees a change only once the text differs, as each key a person presses makes it.
 		typeValue(field, "0");
 		typeValue(field, "000000");
 		pressKey(field, "Enter");
@@ -475,6 +476,15 @@ test("a picker showing a color not in use applies that color when it is typed, n
 		render(null);
 		inlinePopover.mockRestore();
 	}
+});
+
+test.each(["hsl", "hsv", "rgb", "hex"] as const)("the picker's field left with the %s text it showed is no edit, though read back it can round", (format) => {
+	const shown = formatColorValue({ hex: "12AB5680", format });
+	expect(colorOfFieldText({ text: shown, format, value: "12AB5680" })).toBeNull();
+	// Over a background that is not a color the shown color is only a start: typed, it is applied.
+	expect(colorOfFieldText({ text: shown, format, value: "12AB5680", valueInUse: false })).toMatch(/^[0-9a-f]{6}80$/i);
+	expect(colorOfFieldText({ text: "abcdef", format: "hex", value: "12AB5680" })).toBe("abcdef80");
+	expect(colorOfFieldText({ text: "not a color", format, value: "12AB5680" })).toBeNull();
 });
 
 test("a clip's color field left the same adds no undo step", () => {
