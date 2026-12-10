@@ -59,7 +59,7 @@ function focused(html: string, { byKeyboard }: { byKeyboard: boolean }) {
 	Object.defineProperty(element, "matches", {
 		value: (selector: string) => (selector === ":focus-visible" ? true : matches(selector)),
 	});
-	if (byKeyboard) dom.document.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Tab", code: "Tab", bubbles: true }) as unknown as Event);
+	if (byKeyboard) dom.document.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Tab", code: "Tab", bubbles: true }));
 	else element.dispatchEvent(new dom.Event("pointerdown", { bubbles: true }) as unknown as Event);
 	element.focus();
 	expect(dom.document.activeElement as unknown).toBe(element);
