@@ -29,23 +29,25 @@ test("a loading toast closed in the task that showed it goes away (sonner alone 
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
 	await act(async () => { root?.render(<Toaster />); });
 	const shown = () => [...dom.document.querySelectorAll("[data-sonner-toast]")]
-		.filter((node) => node.getAttribute("data-removed") !== "true")
-		.map((node) => node.textContent);
+		.filter((node) => node.getAttribute("data-removed") !== "true");
+	const find = (words: string) => shown().find((node) => node.textContent?.includes(words));
 
 	// What a quick refusal or a load's last progress step did: show, then dismiss in the same task.
+	// This control shows sonner's own behaviour (1.7.4): if a sonner update fixes it, this line fails and
+	// the helper may no longer be needed.
 	await act(async () => {
 		toast.loading("Plain dismiss", { id: "plain" });
 		toast.dismiss("plain");
 	});
 	await wait(400);
-	expect(shown()).toContain("Plain dismiss");
+	expect(find("Plain dismiss")).toBeDefined();
 
 	await act(async () => {
 		toast.loading("Helper dismiss", { id: "helper" });
 		dismissToast("helper");
 	});
 	await wait(400);
-	expect(shown()).not.toContain("Helper dismiss");
+	expect(find("Helper dismiss")).toBeUndefined();
 
 	// Replacing the loading toast by its id (as the face follow does with its result) leaves no loading toast either.
 	await act(async () => {
@@ -53,6 +55,11 @@ test("a loading toast closed in the task that showed it goes away (sonner alone 
 		toast.error("Click on the face", { id: "follow" });
 	});
 	await wait(100);
-	expect(shown()).not.toContain("Following");
-	expect(shown()).toContain("Click on the face");
+	expect(find("Following")).toBeUndefined();
+	expect(find("Click on the face")?.getAttribute("data-type")).toBe("error");
+
+	// Close every toast while the page is still here, so none of sonner's timers runs after the test.
+	await act(async () => { toast.dismiss(); });
+	await wait(400);
+	expect(shown()).toEqual([]);
 });
