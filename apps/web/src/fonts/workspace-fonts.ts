@@ -10,7 +10,7 @@ import {
 	type ReadAt,
 } from "./font-file";
 import type { CustomFont } from "./custom-font-types";
-import { PACK_ID, packFolders, packsDirectory } from "@/packs/folders";
+import { packFolder, packFolders } from "@/packs/folders";
 
 const inflateAsync = promisify(inflate);
 
@@ -95,13 +95,15 @@ export async function listWorkspaceFonts(): Promise<CustomFont[]> {
 
 /**
  * Where a listed font file is on disk: the workspace's fonts folder, or `fonts/` of the pack a
- * `pack~<id>~<file>` name points at. Null for a name that is not a font file of either.
+ * `pack~<id>~<file>` name points at. Null for a name that is not a font file of either, also of a
+ * folder that is not a listed pack.
  */
 export function fontFilePath(file: string): string | null {
 	const pack = PACK_FONT.exec(file);
 	const name = pack ? pack[2] : file;
 	if (!fontFileFormatOfName(name) || name !== path.basename(name) || name.startsWith(".") || name.includes("\\")) return null;
 	if (!pack) return path.join(workspaceFontDirectory(), name);
-	if (!PACK_ID.test(pack[1])) return null;
-	return path.join(packsDirectory(), pack[1], "fonts", name);
+	// Only a pack the font list reads from: a folder without a valid pack.json, or a linked one, is not a pack.
+	const folder = packFolder(pack[1]);
+	return folder && path.join(folder.dir, "fonts", name);
 }

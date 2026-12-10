@@ -1,6 +1,6 @@
 // Pack folders: `AGENT_WORKSPACE/packs/<id>/` with a valid `pack.json` (#429). Kept free of editor modules,
 // so the sound library can find the packs' sound folders cheaply.
-import { type Dirent, readFileSync, readdirSync, statSync } from "node:fs";
+import { type Dirent, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 export type Env = Record<string, string | undefined>;
@@ -103,6 +103,21 @@ export function packFolders(env: Env = process.env, problems?: PackProblem[]): P
 		}
 	}
 	return folders;
+}
+
+/**
+ * The pack `id` as packFolders lists it (a folder, not linked, with a valid `pack.json`), or null.
+ * Reads only that pack, for a request that names one.
+ */
+export function packFolder(id: string, env: Env = process.env): PackFolder | null {
+	if (!PACK_ID.test(id)) return null;
+	const dir = path.join(packsDirectory(env), id);
+	try {
+		if (!lstatSync(dir).isDirectory()) return null;
+		return { id, dir, manifest: readManifest(dir) };
+	} catch {
+		return null;
+	}
 }
 
 /** Folders of the packs' sounds of one kind (`sfx` or `music`), for the sound library. */

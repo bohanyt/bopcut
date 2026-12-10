@@ -77,6 +77,8 @@ test("fonts in a pack's fonts/ folder are listed after the workspace's and serve
 		await fs.writeFile(path.join(pack, "fonts", "extra", "Garis-BoldItalic.woff"), woff);
 		await fs.mkdir(path.join(workspace, "packs", "loose", "fonts"), { recursive: true });
 		await fs.writeFile(path.join(workspace, "packs", "loose", "fonts", "Garis.ttf"), ttf);
+		// Nor is a linked folder (here to a pack inside this workspace).
+		await fs.symlink(pack, path.join(workspace, "packs", "linked"), "junction");
 		await upload(woff, "Garis-BoldItalic.woff");
 		const listed = (await (await GET(new Request("http://localhost:3000/api/agent/fonts", { headers: { host: "localhost:3000" } }))).json()) as { file: string; family: string }[];
 		expect(listed.map((entry) => [entry.family, entry.file])).toEqual([
@@ -86,7 +88,11 @@ test("fonts in a pack's fonts/ folder are listed after the workspace's and serve
 		const served = await file("pack~short-form~Garis-BoldItalic.ttf");
 		expect(served.status).toBe(200);
 		expect(new Uint8Array(await served.arrayBuffer())).toEqual(ttf);
-		for (const name of ["pack~short-form~extra/Garis-BoldItalic.woff", "pack~..~Garis.ttf", "pack~short-form~..\\pack.json", "pack~short-form~pack.json"]) {
+		// Not served either (#1310): a font of a folder that is not a listed pack.
+		for (const name of [
+			"pack~short-form~extra/Garis-BoldItalic.woff", "pack~..~Garis.ttf", "pack~short-form~..\\pack.json", "pack~short-form~pack.json",
+			"pack~loose~Garis.ttf", "pack~linked~Garis-BoldItalic.ttf",
+		]) {
 			expect((await file(name)).status).toBe(404);
 		}
 	});
