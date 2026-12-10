@@ -60,7 +60,7 @@ function getDisplayHue(hue: number, saturation: number, internalHue: number): nu
 	return saturation === 0 || isSameHueWrapped ? internalHue : hue;
 }
 
-/** Whether two hex colors (any case, with or without "#" and alpha) are the same color. */
+/** Whether two hex colors (any case, with or without "#") are the same color, alpha included. */
 function sameColor(a: string, b: string): boolean {
 	const left = parseHexAlpha({ hex: a.replace("#", "") });
 	const right = parseHexAlpha({ hex: b.replace("#", "") });
@@ -81,6 +81,11 @@ interface ColorPickerContentProps {
 	readDragBaseline: () => ColorDragBaseline;
 	side?: ComponentProps<typeof PopoverContent>["side"];
 	align?: ComponentProps<typeof PopoverContent>["align"];
+	/**
+	 * Whether `value` is the color in use (the default). False when it only shows a starting color, as the
+	 * custom background swatch does over a blur: entering that same color then still applies it.
+	 */
+	valueInUse?: boolean;
 }
 
 function ColorPickerContent({
@@ -91,6 +96,7 @@ function ColorPickerContent({
 	readDragBaseline,
 	side = "left",
 	align = "center",
+	valueInUse = true,
 }: ColorPickerContentProps) {
 	const { t } = useI18n();
 	const drag = useRef<{ target: HTMLButtonElement; cancel: () => void } | null>(null);
@@ -98,6 +104,11 @@ function ColorPickerContent({
 	const [internalHue, setInternalHue] = useState(0);
 	const [inputValue, setInputValue] = useState(value);
 	const [colorFormat, setColorFormat] = useState<ColorFormat>("hex");
+	// Read after an await (the eyedropper), when the render's `value` may be old.
+	const latestValue = useCommittedRef(value);
+	// Typed in since the field last showed the color: leaving it untouched is no edit (an RGB, HSL or
+	// HSV value read back could round to a nearby color).
+	const typed = useRef(false);
 
 	// The popover can unmount its buttons while this component stays mounted.
 	const trackDragButton = useCallback((target: HTMLButtonElement | null) => {
@@ -118,12 +129,16 @@ function ColorPickerContent({
 	const displayHue = getDisplayHue(h, s, internalHue);
 
 	useEffect(() => {
+		typed.current = false;
 		setInputValue(formatColorValue({ hex: value, format: colorFormat }));
 	}, [value, colorFormat]);
 
-	/** Typed, pasted or picked: the same color again is no edit (no undo step of its own). */
+	/** Typed, pasted or picked: the color in use again is no edit (no undo step of its own). */
 	const commitEntered = (hex: string) => {
-		if (sameColor(hex, value)) return;
+		if (valueInUse && sameColor(hex, latestValue.current)) {
+			setInputValue(formatColorValue({ hex: latestValue.current, format: colorFormat }));
+			return;
+		}
 		onChange?.(hex);
 		onChangeEnd?.(hex);
 	};
@@ -185,6 +200,7 @@ function ColorPickerContent({
 	};
 
 	const handleInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+		typed.current = true;
 		setInputValue(
 			colorFormat === "hex"
 				? event.target.value.replace("#", "")
@@ -193,8 +209,8 @@ function ColorPickerContent({
 	};
 
 	const commitInputValue = () => {
-		// Text left as shown is no edit: an RGB, HSL or HSV value read back can round to a nearby color.
-		if (inputValue === formatColorValue({ hex: value, format: colorFormat })) return;
+		if (!typed.current) return;
+		typed.current = false;
 		const parsed = parseColorInput({ input: inputValue, format: colorFormat });
 		if (parsed) {
 			commitEntered(appendAlpha({ rgbHex: parsed, alpha }));
@@ -417,7 +433,11 @@ const ColorPicker = forwardRef<HTMLDivElement, ColorPickerProps>(
 
 		/** Typed or pasted: the same color again is no edit (no undo step of its own). */
 		const commitEntered = (hex: string) => {
-			if (sameColor(hex, value)) return;
+			if (sameColor(hex, value)) {
+				// The field shows the color as it is, with its alpha.
+				setInputValue(value);
+				return;
+			}
 			onChange?.(hex);
 			commitColor(hex);
 		};

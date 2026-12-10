@@ -14,9 +14,9 @@ import { useKeybindingsStore } from "@/actions/keybindings-store";
 import { EditableTimecode } from "@/components/editable-timecode";
 import { EditableProjectName } from "@/components/editor/editor-header";
 import { useBackgroundColorPreview } from "@/components/editor/panels/assets/views/settings/background";
-import { ColorPicker } from "@/components/ui/color-picker";
+import { ColorPicker, ColorPickerContent } from "@/components/ui/color-picker";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { PopoverContent } from "@/components/ui/popover";
+import { Popover, PopoverContent } from "@/components/ui/popover";
 import { CompoundTab } from "@/components/editor/panels/properties/components/compound-tab";
 import { ElementParamsTab } from "@/components/editor/panels/properties/components/element-params-tab";
 import { SettingsView } from "@/components/editor/panels/assets/views/settings";
@@ -432,6 +432,45 @@ test("the color field in the picker commits only a changed color", () => {
 		typeValue(field, "abcdef");
 		act(() => field.blur());
 		expect(onChangeEnd.mock.calls).toEqual([["abcdef"]]);
+	} finally {
+		render(null);
+		inlinePopover.mockRestore();
+	}
+});
+
+test("an inline color typed the same shows it again with its alpha", () => {
+	const commit = mock<(color: string) => void>(() => {});
+	render(<ColorPicker value="12AB5680" onChangeEnd={commit} />);
+	const input = document.querySelector("input")!;
+	act(() => input.focus());
+	typeValue(input, "12ab56");
+	act(() => input.blur());
+	expect(commit).not.toHaveBeenCalled();
+	expect(input.value).toBe("12AB5680");
+});
+
+test("a picker showing a color not in use applies that color when it is typed, not when left untouched", () => {
+	const inlinePopover = spyOn(PopoverContent as unknown as {
+		render: (props: React.ComponentProps<typeof PopoverContent>) => ReactNode;
+	}, "render").mockImplementation(({ children }) => <div>{children}</div>);
+	try {
+		const commit = mock<(color: string) => void>(() => {});
+		render(
+			<Popover>
+				<ColorPickerContent value="000000" valueInUse={false} onChangeEnd={commit}
+					readDragBaseline={() => ({ color: "000000", restore: () => {} })} />
+			</Popover>,
+		);
+		const field = document.querySelector("input")!;
+		act(() => field.focus());
+		act(() => field.blur());
+		expect(commit).not.toHaveBeenCalled();
+		act(() => field.focus());
+		// Typed over itself one key at a time, as a person does.
+		typeValue(field, "0");
+		typeValue(field, "000000");
+		pressKey(field, "Enter");
+		expect(commit.mock.calls).toEqual([["000000"]]);
 	} finally {
 		render(null);
 		inlinePopover.mockRestore();

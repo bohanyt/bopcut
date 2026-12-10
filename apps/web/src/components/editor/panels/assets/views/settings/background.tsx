@@ -207,9 +207,12 @@ export function useBackgroundColorPreview() {
 
 function CustomColorPreview({
 	currentBackgroundColor,
+	isColorBackground,
 	isSelected,
 }: {
 	currentBackgroundColor: string;
+	/** False over a blur or gradient: the picker then starts from a default color that is not in use. */
+	isColorBackground: boolean;
 	isSelected: boolean;
 }) {
 	const { t } = useI18n();
@@ -242,6 +245,7 @@ function CustomColorPreview({
 				value={currentBackgroundColor.replace(/^#/, "").toUpperCase()}
 				onChange={previewColor}
 				onChangeEnd={commitColor}
+				valueInUse={isColorBackground}
 			/>
 		</Popover>
 	);
@@ -335,6 +339,7 @@ export function BackgroundContent() {
 							{section.showCustomPicker ? (
 								<CustomColorPreview
 									currentBackgroundColor={currentBackgroundColor}
+									isColorBackground={isColorBackground}
 									isSelected={isColorBackground && !hasPresetColorMatch}
 								/>
 							) : null}
