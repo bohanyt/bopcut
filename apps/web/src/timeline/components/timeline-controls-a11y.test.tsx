@@ -7,7 +7,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
 const { TrackToggleIcon } = await import("./index");
-const { PresetItem } = await import("./graph-editor/popover");
+const { ExpandableGrid, PresetItem } = await import("./graph-editor/popover");
 const { removePreset, restorePreset, savePreset, useCustomPresets } = await import("./graph-editor/custom-presets-store");
 
 const store = new Map<string, string>();
@@ -49,6 +49,14 @@ test("a saved preset's delete button is named, sits next to the preset button an
 	expect(deleteStart).toBeGreaterThan(presetEnd);
 	expect(html).toContain("pointer-coarse:flex");
 	expect(html).toContain("group-focus-within:flex");
+});
+
+test("the arrow that shows the rest of the curve presets is named", () => {
+	const html = renderToStaticMarkup(
+		<ExpandableGrid isExpanded={false} shouldExpand onExpand={() => {}} expandLabel="Show all presets"><span /></ExpandableGrid>,
+	);
+	expect(html).toContain('aria-label="Show all presets"');
+	expect(html).toContain('title="Show all presets"');
 });
 
 test("a deleted preset can be put back at its place", () => {
