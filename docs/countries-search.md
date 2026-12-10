@@ -2,7 +2,7 @@
 
 ## Structure
 
-Each country entry in `apps/web/public/countries.json` follows this shape:
+Each country entry in `COUNTRIES` (`apps/web/src/stickers/providers/countries-data.ts`) follows this shape:
 
 ```json
 {

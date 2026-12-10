@@ -4,43 +4,54 @@ Actions are the trigger layer for user-initiated operations. They connect keyboa
 
 ## Adding a New Action
 
-### 1. Define the action — `src/lib/actions/definitions.ts`
+### 1. Define the action — `apps/web/src/actions/definitions.ts`
 
-Add an entry to the `ACTIONS` object:
+Add an entry to the `ACTIONS` object. The Shortcuts dialog shows `t("shortcuts.action.<id>")` in the UI language, so first add `shortcuts.action.my-action` to `apps/web/src/i18n/en.ts` and `id.ts` (`id.ts` must have every key `en.ts` has). The entry's `description` is the English text:
 
 ```typescript
 "my-action": {
-    description: "What it does",
-    category: "editing",           // playback | navigation | editing | selection | history | timeline | controls
-    defaultShortcuts: ["ctrl+m"],  // optional
+    description: en["shortcuts.action.my-action"],
+    category: "editing",           // playback | navigation | editing | selection | history | timeline | controls | assets
     args: { someValue: "number" }, // optional, only if it takes args
 },
 ```
 
-**If your shortcut uses a special key** (not a letter/digit), check `getPressedKey` in `src/stores/keybindings-store.ts` and add a case if it's missing:
+A default key goes in `ACTION_DEFAULT_SHORTCUTS` in the same file:
 
 ```typescript
-if (key === "escape") return "escape";
+["my-action", ["ctrl+m"]],
 ```
 
-**If your action has a `defaultShortcuts`**, also add a keybindings migration so existing users get it (keybindings are persisted in localStorage — new defaults only apply to fresh installs):
-
-1. Create `src/stores/keybindings/migrations/vN-to-vN+1.ts`:
+**If your shortcut uses a key that is not a letter or digit**, it must be in `KEYS` in `apps/web/src/actions/keybinding.ts`. When the browser's `event.key` for it has another name, map it in `getPressedKey` in `apps/web/src/actions/keybindings-store.ts`, as the arrows are:
 
 ```typescript
+if (raw === "arrowup") return "up";
+```
+
+**If your action has a default key**, also add a keybindings migration so existing users get it (keybindings are persisted in localStorage — new defaults only apply to fresh installs):
+
+1. Create `apps/web/src/actions/keybindings/migrations/vN-to-vN+1.ts`:
+
+```typescript
+import { getPersistedKeybindingsState } from "../persisted-state";
+
 export function vNToVN1({ state }: { state: unknown }): unknown {
-    const s = state as { keybindings: Record<string, string>; isCustomized: boolean };
-    const keybindings = { ...s.keybindings };
-    if (!keybindings["my-key"]) {
-        keybindings["my-key"] = "my-action";
-    }
-    return { ...s, keybindings };
+    const previous = getPersistedKeybindingsState({ state });
+    if (!previous) return state;
+    const keybindings = { ...previous.keybindings };
+    // Only on a key the person has not put on another action.
+    if (!keybindings["ctrl+m"]) keybindings["ctrl+m"] = "my-action";
+    return { ...previous, keybindings };
 }
 ```
 
-2. Register it in `src/stores/keybindings/migrations/index.ts` and bump `CURRENT_VERSION`.
+`v17-to-v18.ts` is a real one.
 
-### 2. Register the handler — `src/hooks/actions/use-editor-actions.ts`
+2. Add it to the `migrations` map in `apps/web/src/actions/keybindings/migrations/index.ts` under the version it starts from (for example `18: v18ToV19`), and bump `CURRENT_VERSION`.
+
+### 2. Register the handler — `apps/web/src/actions/use-editor-actions.ts`
+
+`useActionHandler` comes from `@/actions/use-action-handler`.
 
 ```typescript
 useActionHandler(
@@ -52,7 +63,7 @@ useActionHandler(
 );
 ```
 
-### 3. Register arg types (if needed) — `src/lib/actions/types.ts`
+### 3. Register arg types (if needed) — `apps/web/src/actions/types.ts`
 
 Only required if your action accepts arguments:
 
@@ -63,12 +74,14 @@ export type TActionArgsMap = {
 };
 ```
 
+An action whose arguments are required (no `| undefined`) also goes in `ACTIONS_REQUIRING_ARGS` in `definitions.ts`. No key can start it, so it has no default key and is not in the Shortcuts dialog.
+
 ## Invoking Actions
 
 Use `invokeAction` for any user-triggered operation (buttons, context menus, etc.):
 
 ```typescript
-import { invokeAction } from "@/lib/actions";
+import { invokeAction } from "@/actions";
 
 invokeAction("my-action");
 invokeAction("seek-forward", { seconds: 5 });
