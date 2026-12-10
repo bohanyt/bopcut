@@ -117,8 +117,11 @@ export function repairedThumbnailFile(projectId: string, mediaId: string): strin
 	return path.join(projectDir(projectId), "media", "_thumbnails", `${safeId(mediaId)}.json`);
 }
 
-export async function checkedRepairedThumbnailFile(projectId: string, mediaId: string, create = false) {
-	const file = repairedThumbnailFile(projectId, mediaId);
+/**
+ * `file`, kept in a folder of its own in the project's media, unless that folder or the file is a link
+ * (a write must stay inside the project). With `create`, the folder is made and a missing file answered.
+ */
+async function checkedSideFile(file: string, create: boolean) {
 	const dir = path.dirname(file);
 	const lstat = (target: string) => fs.lstat(target).catch((error: NodeJS.ErrnoException) => {
 		if (error.code === "ENOENT") return undefined;
@@ -134,6 +137,95 @@ export async function checkedRepairedThumbnailFile(projectId: string, mediaId: s
 	if (!folder?.isDirectory() || folder.isSymbolicLink()) return;
 	const entry = await lstat(file);
 	if (entry ? entry.isFile() && !entry.isSymbolicLink() && entry.nlink === 1 : create) return file;
+}
+
+export function checkedRepairedThumbnailFile(projectId: string, mediaId: string, create = false) {
+	return checkedSideFile(repairedThumbnailFile(projectId, mediaId), create);
+}
+
+/** Most bytes a saved waveform summary holds: 4 per 128 frames, so over 12 hours of 48 kHz sound. */
+export const MAX_WAVEFORM_BYTES = 64 * 1024 * 1024;
+
+/** How a waveform summary's peaks are laid out: one 32-bit float per `bucketSize` frames of the track. */
+export type WaveformShape = { sampleRate: number; totalSamples: number; bucketSize: number };
+
+/** A saved summary's first line: its shape, and the revision and size of the file it was made from. */
+type WaveformHeader = WaveformShape & { revision: string; size: number };
+
+export const waveformBytes = ({ totalSamples, bucketSize }: WaveformShape) =>
+	4 * Math.max(1, Math.ceil(totalSamples / bucketSize));
+
+export function isWaveformShape({ sampleRate, totalSamples, bucketSize }: WaveformShape): boolean {
+	return Number.isInteger(sampleRate) && sampleRate > 0 && sampleRate <= 768_000 &&
+		Number.isSafeInteger(totalSamples) && totalSamples >= 0 &&
+		Number.isInteger(bucketSize) && bucketSize > 0 && bucketSize <= 65_536 &&
+		waveformBytes({ sampleRate, totalSamples, bucketSize }) <= MAX_WAVEFORM_BYTES;
+}
+
+/** The saved sound waveform summary of one audio track of a media file (see media-waveforms.ts). */
+function mediaWaveformFile(projectId: string, mediaId: string, track: number): string {
+	return path.join(projectDir(projectId), "media", "_waveforms", `${safeId(mediaId)}.${track}.bin`);
+}
+
+export function checkedMediaWaveformFile(projectId: string, mediaId: string, track: number, create = false) {
+	return checkedSideFile(mediaWaveformFile(projectId, mediaId, track), create);
+}
+
+export function encodeMediaWaveform(header: WaveformHeader, peaks: Uint8Array): Buffer {
+	const { revision, size, sampleRate, totalSamples, bucketSize } = header;
+	return Buffer.concat([Buffer.from(`${JSON.stringify({ revision, size, sampleRate, totalSamples, bucketSize })}\n`), peaks]);
+}
+
+/** A saved summary: a line of JSON (its header), then its peaks. Null for anything else. */
+export function decodeMediaWaveform(data: Buffer): { header: WaveformHeader; peaks: Buffer } | null {
+	const end = data.indexOf(10);
+	if (end < 0 || end > 4096) return null;
+	let header: WaveformHeader;
+	try {
+		header = JSON.parse(data.subarray(0, end).toString("utf8"));
+	} catch {
+		return null;
+	}
+	if (typeof header?.revision !== "string" || !Number.isSafeInteger(header.size) || !isWaveformShape(header)) return null;
+	const peaks = data.subarray(end + 1);
+	return peaks.byteLength === waveformBytes(header) ? { header, peaks } : null;
+}
+
+/** The saved waveform summaries of a media file, one per audio track that was drawn. */
+async function mediaWaveformFiles(projectId: string, mediaId: string): Promise<string[]> {
+	const dir = path.dirname(mediaWaveformFile(projectId, mediaId, 0));
+	const folder = await fs.lstat(dir).catch(() => undefined);
+	if (!folder?.isDirectory() || folder.isSymbolicLink()) return [];
+	const own = new RegExp(`^${safeId(mediaId)}\\.\\d{1,2}\\.bin$`);
+	return (await fs.readdir(dir)).filter((name) => own.test(name)).map((name) => path.join(dir, name));
+}
+
+async function removeMediaWaveforms(projectId: string, mediaId: string) {
+	try {
+		for (const file of await mediaWaveformFiles(projectId, mediaId)) await retryTransient(() => fs.rm(file, { force: true }));
+	} catch (error) {
+		console.warn("Could not remove saved waveforms", error);
+	}
+}
+
+/**
+ * Undo of a removal uploads the same file again, under a new revision: the summaries kept while the
+ * removal could be undone are of it, so they are saved under that revision (any of another size is dropped).
+ */
+async function restoreMediaWaveforms(projectId: string, mediaId: string, source: import("node:fs").Stats) {
+	try {
+		for (const file of await mediaWaveformFiles(projectId, mediaId)) {
+			const entry = await fs.lstat(file);
+			const saved = entry.isFile() && entry.nlink === 1 ? decodeMediaWaveform(await fs.readFile(file)) : null;
+			if (saved?.header.size === source.size) {
+				await atomicWrite(file, encodeMediaWaveform({ ...saved.header, revision: mediaRevision(source) }, saved.peaks));
+			} else {
+				await retryTransient(() => fs.rm(file, { force: true }));
+			}
+		}
+	} catch (error) {
+		console.warn("Could not restore saved waveforms", error);
+	}
 }
 
 async function removeRepairedThumbnail(projectId: string, mediaId: string) {
@@ -294,6 +386,8 @@ export async function commitMedia(
 	});
 	await removeRepairedThumbnail(id, mediaId);
 	const stat = await statFile(path.join(dir, fileName));
+	if (restore && !old && stat) await restoreMediaWaveforms(id, mediaId, stat);
+	else await removeMediaWaveforms(id, mediaId);
 	return stat ? mediaRevision(stat) : undefined;
 }
 
@@ -499,7 +593,9 @@ export async function removeMedia(id: string, mediaId: string, preserveForUndo =
 		? [meta.diskFile as string]
 		: (await fs.readdir(dir).catch(() => [] as string[])).filter((name) => own.test(name));
 	const undoFile = undoMediaMetadataPath(id, mediaId);
-	if (preserveForUndo && typeof meta?.name === "string") {
+	// Its waveform summaries stay with the metadata kept for Undo (see restoreMediaWaveforms).
+	const preserve = preserveForUndo && typeof meta?.name === "string";
+	if (preserve) {
 		await fs.mkdir(path.dirname(undoFile), { recursive: true });
 		await atomicWrite(undoFile, JSON.stringify(meta));
 	} else if (!preserveForUndo) {
@@ -508,4 +604,5 @@ export async function removeMedia(id: string, mediaId: string, preserveForUndo =
 	for (const name of files) await retryTransient(() => fs.rm(path.join(dir, name), { force: true }));
 	await retryTransient(() => fs.rm(metaFile, { force: true }));
 	await removeRepairedThumbnail(id, mediaId);
+	if (!preserve) await removeMediaWaveforms(id, mediaId);
 }

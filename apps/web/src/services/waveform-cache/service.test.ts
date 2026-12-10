@@ -223,3 +223,34 @@ test("a stream cancelled by a project switch is not decoded whole afterwards", a
 		else Reflect.deleteProperty(globalThis, "window");
 	}
 }, 2000);
+
+test("a summary saved on the server is drawn without reading the file, and one read from the file is saved there", async () => {
+	const saved = { sampleRate: 44_100, totalSamples: 256, bucketSize: 128, amplitudes: new Float32Array([0.7, 0.8]) };
+	const asked: number[] = [];
+	const shared: [string, number, number][] = [];
+	let streams = 0;
+	const cache = new WaveformCache({
+		streamPeaks: async () => {
+			streams++;
+			return { sampleRate: 48_000, totalSamples: 128, amplitudes: new Float32Array([0.4]) };
+		},
+		shared: {
+			read: async (file, track) => {
+				asked.push(track);
+				return (file as File).name === "saved.mp4" ? saved : null;
+			},
+			share: async (file, track, peaks) => {
+				shared.push([(file as File).name, track, peaks.totalSamples]);
+				return true;
+			},
+		},
+	});
+	const fromServer = await cache.getSourceSummary({ sourceKey: "media:a", sourceFile: new File(["x"], "saved.mp4") });
+	expect(fromServer).toMatchObject({ sourceKey: "media:a", sampleRate: 44_100, totalSamples: 256, bucketSize: 128 });
+	expect(streams).toBe(0);
+	const built = await cache.getSourceSummary({ sourceKey: "media:b#audio1", sourceFile: new File(["x"], "new.mp4"), audioTrack: 1 });
+	expect(built).toMatchObject({ sourceKey: "media:b#audio1", sampleRate: 48_000, totalSamples: 128 });
+	expect(streams).toBe(1);
+	expect(asked).toEqual([0, 1]);
+	expect(shared).toEqual([["new.mp4", 1, 128]]);
+}, 2000);
