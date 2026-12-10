@@ -19,7 +19,7 @@ export function SourceAudioOffHint({ trackId, elementId }: { trackId: string; el
 		if (shown && canRecoverSourceAudio(shown.element)) editor.timeline.toggleSourceAudioSeparation({ trackId, elementId });
 	};
 	return (
-		<div role="note" className="flex flex-col items-start gap-2 px-4 pt-3 pb-1 text-xs text-amber-600 dark:text-amber-400">
+		<div role="note" className="flex flex-col items-start gap-2 px-4 pt-3 pb-1 text-xs text-amber-700 dark:text-amber-400">
 			<p>{t("properties.sourceAudioOff")}</p>
 			<Button variant="outline" size="sm" onClick={recover}>
 				{t("timeline.recoverAudio")}
