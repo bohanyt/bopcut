@@ -4,7 +4,7 @@ import { releaseMediaAssetUrls } from "@/media/url-release";
 import { generateImageThumbnail, processMediaFile, type ProcessedMediaAsset } from "@/media/processing";
 import { readVideoThumbnail } from "@/media/mediabunny";
 import { isModelFile } from "@/media/media-utils";
-import { isRemoteMediaFile, keepMediaFileCopy, mediaFileUrl, wholeMediaFile, type MediaFile } from "@/media/media-file";
+import { forgetSharedReads, isRemoteMediaFile, keepMediaFileCopy, mediaFileUrl, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { thumbnailActivity } from "@/media/thumbnail-activity";
 import { ThumbnailQueue } from "@/media/thumbnail-queue";
 import type { EditorCore } from "@/core";
@@ -890,6 +890,7 @@ export class MediaManager {
 		this.missing = [];
 		this.isLoading = false;
 		waveformCache.clearAll();
+		forgetSharedReads();
 		// Parsed 3D models keep their geometry and textures until released; none loads before the tools do.
 		loadedModelTools()?.releaseModels();
 
