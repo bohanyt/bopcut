@@ -92,4 +92,18 @@ describe("split at the playhead tells the person when nothing was cut", () => {
 		expect(info).toHaveBeenCalledTimes(1);
 		expect(info.mock.calls[0][0]).toContain("Unlock them first");
 	});
+
+	test("a refusal repeated on a locked clip replaces its message instead of stacking copies", () => {
+		const editor = setup();
+		editor.timeline.setElementsLocked({ elements: take("take1"), locked: true });
+		const info = spyOn(toast, "info");
+		for (const seconds of [1, 2, 3]) pressS(editor, seconds);
+		editor.timeline.deleteElements({ elements: take("take1") });
+		expect(voice(editor)).toBe(2);
+		expect(info).toHaveBeenCalledTimes(4);
+		for (const [message, options] of info.mock.calls) {
+			expect(message).toContain("Unlock them first");
+			expect(options).toEqual({ id: "locked-clips" });
+		}
+	});
 });

@@ -1,5 +1,3 @@
-import { toast } from "sonner";
-import { getBrowserTranslator } from "@/i18n/browser";
 import { isLockedElement } from "@/timeline/lock";
 import { useCallback, useEffect, useReducer, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
@@ -19,6 +17,7 @@ import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { audioTrackOf } from "@/media/audio-track";
 import { waveformCache } from "@/services/waveform-cache/service";
 import { soundSpans } from "@/timeline/sound-edges";
+import { toastLockedClips } from "@/timeline/locked-toast";
 
 const NO_RESIZE_PINS: readonly ElementRef[] = [];
 
@@ -81,7 +80,7 @@ export function useTimelineResize({
 	const handleResizeStart = useCallback<ResizeController["onResizeStart"]>(
 		(args) => {
 			if (isLockedElement(args.track, args.element)) {
-				toast.info(getBrowserTranslator()("timeline.lockedClips", { count: 1 }));
+				toastLockedClips(1);
 				return;
 			}
 			controller.onResizeStart(args);
