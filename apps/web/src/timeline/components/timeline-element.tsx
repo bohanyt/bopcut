@@ -76,12 +76,8 @@ import { buildWaveformGainSamples, isElementMuted } from "@/timeline/audio-state
 import { getTimelinePixelsPerSecond } from "@/timeline";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
-import {
-	getActionDefinition,
-	type TAction,
-	type TActionWithOptionalArgs,
-	invokeAction,
-} from "@/actions";
+import { type TActionWithOptionalArgs, invokeAction } from "@/actions";
+import { useActionShortcut } from "@/actions/shortcut-label";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
 import { resolveStickerId } from "@/stickers";
 import { buildGraphicPreviewUrl } from "@/graphics";
@@ -112,7 +108,6 @@ import {
 	UserSquareIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { uppercase } from "@/utils/string";
 import { useMemo, type ComponentProps, type ReactNode } from "react";
 import { type CutWarning, cutWarnings } from "@/timeline/word-cuts";
 import type { SourceWord } from "@/media/words";
@@ -281,17 +276,6 @@ export function getKeyframeIndicators({
 	}
 
 	return mergeOverlappingIndicators([...keyframesByTime.values()].sort((a, b) => a.time - b.time));
-}
-
-export function getDisplayShortcut({ action }: { action: TAction }) {
-	const defaultShortcuts = getActionDefinition({ action }).defaultShortcuts;
-	if (!defaultShortcuts?.length) {
-		return "";
-	}
-
-	return uppercase({
-		string: defaultShortcuts[0].replace("+", " "),
-	});
 }
 
 type ClipTrack = Pick<TimelineTrack, "id" | "type" | "locked">;
@@ -2063,13 +2047,14 @@ function ActionMenuItem({
 	action: TActionWithOptionalArgs;
 	children: ReactNode;
 }) {
+	const shortcut = useActionShortcut(action);
 	return (
 		<ContextMenuItem
 			onClick={(event: React.MouseEvent) => {
 				event.stopPropagation();
 				invokeAction(action);
 			}}
-			textRight={getDisplayShortcut({ action })}
+			textRight={shortcut}
 			{...props}
 		>
 			{children}

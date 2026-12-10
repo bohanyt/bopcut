@@ -22,6 +22,7 @@ import { TIMELINE_ZOOM_MAX } from "@/timeline/scale";
 import { sliderToZoom, zoomToSlider } from "@/timeline/zoom-utils";
 import { ScenesView } from "@/components/editor/scenes-view";
 import { type TActionWithOptionalArgs, invokeAction } from "@/actions";
+import { useActionShortcut } from "@/actions/shortcut-label";
 import {
 	canToggleSourceAudio,
 	isSourceAudioSeparated,
@@ -169,6 +170,8 @@ function ToolbarLeftSection() {
 
 	const canUndo = useEditor((e) => e.command.canUndo());
 	const canRedo = useEditor((e) => e.command.canRedo());
+	// With a selection, Split cuts only the selected clips (as W does); without, every clip (as S does).
+	const splitAction = selectedElements.length > 0 ? "split-selected" : "split";
 
 	const handleAction = ({
 		action,
@@ -190,12 +193,14 @@ function ToolbarLeftSection() {
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={Undo02Icon} />}
 					tooltip={t("shortcuts.action.undo")}
+					action="undo"
 					disabled={!canUndo}
 					onClick={({ event }) => handleAction({ action: "undo", event })}
 				/>
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={Redo02Icon} />}
 					tooltip={t("shortcuts.action.redo")}
+					action="redo"
 					disabled={!canRedo}
 					onClick={({ event }) => handleAction({ action: "redo", event })}
 				/>
@@ -205,12 +210,14 @@ function ToolbarLeftSection() {
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={ScissorIcon} />}
 					tooltip={t("timeline.splitElement")}
-					onClick={({ event }) => handleAction({ action: selectedElements.length > 0 ? "split-selected" : "split", event })}
+					action={splitAction}
+					onClick={({ event }) => handleAction({ action: splitAction, event })}
 				/>
 
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={AlignLeftIcon} />}
 					tooltip={t("timeline.splitLeft")}
+					action="split-left"
 					disabled={selectedElements.length === 0}
 					onClick={({ event }) => handleAction({ action: "split-left", event })}
 				/>
@@ -218,6 +225,7 @@ function ToolbarLeftSection() {
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={AlignRightIcon} />}
 					tooltip={t("timeline.splitRight")}
+					action="split-right"
 					disabled={selectedElements.length === 0}
 					onClick={({ event }) =>
 						handleAction({ action: "split-right", event })
@@ -227,6 +235,7 @@ function ToolbarLeftSection() {
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={ArrowLeftDoubleIcon} />}
 					tooltip={t("timeline.splitLeftClose")}
+					action="split-left-close"
 					disabled={selectedElements.length === 0}
 					onClick={({ event }) => handleAction({ action: "split-left-close", event })}
 				/>
@@ -248,6 +257,7 @@ function ToolbarLeftSection() {
 						/>
 					}
 					tooltip={t(isSelectedSourceAudioSeparated ? "timeline.recoverAudio" : "timeline.extractAudio")}
+					action="toggle-source-audio"
 					disabled={!canToggleSelectedSourceAudio}
 					onClick={({ event }) =>
 						handleAction({ action: "toggle-source-audio", event })
@@ -257,6 +267,7 @@ function ToolbarLeftSection() {
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={Copy01Icon} />}
 					tooltip={t("timeline.duplicateElement")}
+					action="duplicate-selected"
 					onClick={({ event }) =>
 						handleAction({ action: "duplicate-selected", event })
 					}
@@ -265,12 +276,14 @@ function ToolbarLeftSection() {
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={SnowIcon} />}
 					tooltip={t("timeline.freezeFrame")}
+					action="freeze-frame"
 					onClick={({ event }) => handleAction({ action: "freeze-frame", event })}
 				/>
 
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={Delete02Icon} />}
 					tooltip={t("timeline.deleteElement")}
+					action="delete-selected"
 					onClick={({ event }) =>
 						handleAction({ action: "delete-selected", event })
 					}
@@ -283,6 +296,7 @@ function ToolbarLeftSection() {
 						icon={<HugeiconsIcon icon={Bookmark02Icon} />}
 						isActive={isCurrentlyBookmarked}
 						tooltip={isCurrentlyBookmarked ? t("timeline.removeBookmark") : t("timeline.addBookmark")}
+						action="toggle-bookmark"
 						onClick={({ event }) =>
 							handleAction({ action: "toggle-bookmark", event })
 						}
@@ -372,6 +386,7 @@ export function ToolbarRightSection({
 					isActive={snappingEnabled}
 					pressed={snappingEnabled}
 					tooltip={t("timeline.snapping")}
+					action="toggle-snapping"
 					onClick={() => toggleSnapping()}
 				/>
 
@@ -380,6 +395,7 @@ export function ToolbarRightSection({
 					isActive={rippleEditingEnabled}
 					pressed={rippleEditingEnabled}
 					tooltip={t("timeline.ripple")}
+					action="toggle-ripple-editing"
 					onClick={() => toggleRippleEditing()}
 				/>
 			</TooltipProvider>
@@ -444,6 +460,7 @@ function NotesButton() {
 function ToolbarButton({
 	icon,
 	tooltip,
+	action,
 	onClick,
 	disabled,
 	isActive,
@@ -453,6 +470,8 @@ function ToolbarButton({
 }: {
 	icon: React.ReactNode;
 	tooltip: string;
+	/** The action the button runs: the tooltip shows the key set for it. */
+	action?: TActionWithOptionalArgs;
 	onClick?: ({ event }: { event: React.MouseEvent }) => void;
 	disabled?: boolean;
 	isActive?: boolean;
@@ -495,7 +514,16 @@ function ToolbarButton({
 	return (
 		<Tooltip delayDuration={200}>
 			<TooltipTrigger asChild>{trigger}</TooltipTrigger>
-			<TooltipContent>{tooltip}</TooltipContent>
+			<TooltipContent>
+				{tooltip}
+				{action ? <ShortcutHint action={action} /> : null}
+			</TooltipContent>
 		</Tooltip>
 	);
+}
+
+/** The key set now for a button's action, after its name in the tooltip (nothing when it has no key). */
+function ShortcutHint({ action }: { action: TActionWithOptionalArgs }) {
+	const shortcut = useActionShortcut(action);
+	return shortcut ? <span className="text-muted-foreground ml-2">{shortcut}</span> : null;
 }
