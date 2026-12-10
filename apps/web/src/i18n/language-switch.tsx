@@ -25,7 +25,7 @@ export function LanguageSwitch({ refreshOnChange = false }: { refreshOnChange?: 
 					<span className="hidden sm:inline">{t(locale === "en" ? "language.enShort" : "language.idShort")}</span>
 				</Button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent data-language-switch align="end" className="z-100">
+			<DropdownMenuContent data-language-switch align="end">
 				<DropdownMenuRadioGroup
 					value={locale}
 					onValueChange={(value) => {

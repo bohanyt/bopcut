@@ -161,7 +161,7 @@ export function ProjectDropdown() {
 						</Button>
 					</DropdownMenuTrigger>
 				</IconTooltip>
-				<DropdownMenuContent align="start" className="z-100 min-w-44">
+				<DropdownMenuContent align="start" className="min-w-44">
 					<DropdownMenuItem
 						onClick={handleExit}
 						disabled={isExiting}
