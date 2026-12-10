@@ -5,7 +5,8 @@ import path from "node:path";
 import { buildDefaultScene } from "@/timeline/scenes";
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { assembleDraft, checkMusicBed, checkPlanEntry, type LineVoice, parseScript, wavDuration } from "./assemble";
+import { assembleDraft, checkMusicBed, checkPlanEntry, type LineVoice, parseScript } from "./assemble";
+import { wavDuration } from "./voice";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
@@ -38,8 +39,16 @@ test("a script's coded lines are read in order, and a repeated code is an error"
 });
 
 test("a WAV file's length comes from its header", () => {
-	expect(wavDuration(wav(1.5))).toBe(1.5);
-	expect(wavDuration(new Uint8Array([1, 2, 3]))).toBeNull();
+	expect(wavDuration(wav(1.5), wav(1.5).length)).toBe(1.5);
+	expect(wavDuration(new Uint8Array([1, 2, 3]), 3)).toBeNull();
+	// The old 14-byte fmt chunk (no bits-per-sample field) still has its byte rate.
+	const old = new Uint8Array(42 + 16000);
+	const view = new DataView(old.buffer);
+	const tag = (at: number, text: string) => [...text].forEach((char, i) => { old[at + i] = char.charCodeAt(0); });
+	tag(0, "RIFF"); view.setUint32(4, 34 + 16000, true); tag(8, "WAVE");
+	tag(12, "fmt "); view.setUint32(16, 14, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, 8000, true); view.setUint32(28, 16000, true); view.setUint16(32, 2, true);
+	tag(34, "data"); view.setUint32(38, 16000, true);
+	expect(wavDuration(old, old.length)).toBe(1);
 });
 
 test("lines play back to back with their captions; a line without a visual gets a placeholder, one without a voice is left out", () => {

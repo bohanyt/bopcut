@@ -23,7 +23,8 @@ export function wavDuration(header: Uint8Array, fileSize: number): number | null
 	for (let offset = 12; offset + 8 <= header.length;) {
 		const id = tag(offset);
 		const size = view.getUint32(offset + 4, true);
-		if (id === "fmt " && size >= 16 && offset + 20 <= header.length) byteRate = view.getUint32(offset + 16, true);
+		// The byte rate sits 8 bytes into the fmt chunk, also in its old 14-byte form.
+		if (id === "fmt " && size >= 12 && offset + 20 <= header.length) byteRate = view.getUint32(offset + 16, true);
 		if (id === "data") {
 			// Streaming writers leave the size unset; the rest of the file is then the audio.
 			const available = fileSize - offset - 8;
