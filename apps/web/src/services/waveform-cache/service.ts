@@ -9,7 +9,7 @@ import { mediaFileHandle, wholeMediaFile, type MediaFile } from "@/media/media-f
 import { waitWithAbort } from "@/utils/abort";
 import { waveformPeaks, WAVEFORM_BUCKET_SIZE } from "./peaks";
 import { serverWaveforms, type SharedWaveforms, type WaveformPeaks } from "./shared-summary";
-import type { StreamedPeaks, StreamPeaksReply } from "./stream-peaks";
+import { UnreadableSource, type StreamedPeaks, type StreamPeaksReply } from "./stream-peaks";
 
 interface GetSourceWaveformSummaryArgs {
 	sourceKey: string;
@@ -35,7 +35,10 @@ const LIMIT_ENTRIES = 64;
 /** Downloaded sounds read or waiting to be decoded at once: their whole bodies are in memory. */
 const DOWNLOAD_LIMIT = 3;
 
-/** Reads a file's peaks without holding its decoded sound; null when it cannot (the file is then decoded whole). */
+/**
+ * Reads a file's peaks without holding its decoded sound; null when it cannot (the file is then decoded
+ * whole). Fails with UnreadableSource when the file itself cannot be read.
+ */
 export type StreamPeaks = (file: MediaFile, signal: AbortSignal, track?: number) => Promise<StreamedPeaks | null>;
 
 /**
@@ -52,7 +55,7 @@ export function streamPeaksInWorker(file: MediaFile, signal: AbortSignal, track 
 		worker.onmessage = ({ data }: MessageEvent<StreamPeaksReply>) => {
 			if (data.type === "done") resolve({ sampleRate: data.sampleRate, totalSamples: data.totalSamples, amplitudes: data.amplitudes });
 			else if (data.type === "none") resolve(null);
-			else reject(new Error(data.message));
+			else reject(data.unreadable ? new UnreadableSource(data.message) : new Error(data.message));
 		};
 		worker.onerror = (event) => {
 			event.preventDefault();
@@ -283,8 +286,10 @@ export class WaveformCache {
 		let streamed: StreamedPeaks | null = null;
 		try {
 			streamed = await this.streamPeaks?.(file, signal, track) ?? null;
-		} catch {
-			// A file the stream cannot read is decoded whole instead.
+		} catch (error) {
+			// A file the stream cannot decode is decoded whole instead; one that cannot be read is not
+			// read whole (all of a saved video, into memory) to fail again.
+			if (error instanceof UnreadableSource) throw error;
 		}
 		signal.throwIfAborted();
 		if (!streamed) return null;

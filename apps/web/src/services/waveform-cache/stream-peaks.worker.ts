@@ -1,7 +1,7 @@
 import { ALL_FORMATS, AudioSampleSink, Input } from "mediabunny";
 import { PeakAccumulator, type StreamPeaksReply } from "./stream-peaks";
 import { chosenAudioTrack } from "@/media/audio-track";
-import { mediaSource, type MediaFileHandle } from "@/media/media-file";
+import { MediaReadError, mediaSource, type MediaFileHandle } from "@/media/media-file";
 
 /**
  * Decodes a file's sound packet by packet and answers its peaks (`StreamPeaksReply`): one packet is in
@@ -42,7 +42,11 @@ self.onmessage = async ({ data }: MessageEvent<{ file: MediaFileHandle; track?: 
 		const result = peaks.result(sampleRate);
 		reply({ type: "done", ...result }, [result.amplitudes.buffer]);
 	} catch (error) {
-		reply({ type: "error", message: error instanceof Error ? error.message : String(error) });
+		reply({
+			type: "error",
+			message: error instanceof Error ? error.message : String(error),
+			unreadable: error instanceof MediaReadError,
+		});
 	} finally {
 		input.dispose();
 	}

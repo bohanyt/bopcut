@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { WaveformCache } from "./service";
+import { UnreadableSource } from "./stream-peaks";
 
 test("a pending library download leaves the decode queue available", async () => {
 	const original = globalThis.fetch;
@@ -199,6 +200,25 @@ test("another audio track's waveform is streamed from that track, never decoded 
 	streamable = false;
 	await expect(cache.getSourceSummary({ sourceKey: "media:m#audio2", sourceFile, audioTrack: 2 })).rejects.toThrow("Audio track 3");
 	expect(asked).toEqual([1, 2]);
+}, 2000);
+
+test("a file the stream cannot read is not read whole to be decoded", async () => {
+	const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+	let decodes = 0;
+	Object.defineProperty(globalThis, "window", { configurable: true, value: { AudioContext: class { async decodeAudioData() { decodes++; return { length: 0, numberOfChannels: 1, sampleRate: 48_000 }; } async close() {} } } });
+	const cache = new WaveformCache({
+		streamPeaks: async () => {
+			throw new UnreadableSource("Media take.mp4 stopped arriving from the server");
+		},
+		shared: null,
+	});
+	try {
+		await expect(cache.getSourceSummary({ sourceKey: "s", sourceFile: new File(["x"], "take.mp4") })).rejects.toThrow("stopped arriving");
+		expect(decodes).toBe(0);
+	} finally {
+		if (original) Object.defineProperty(globalThis, "window", original);
+		else Reflect.deleteProperty(globalThis, "window");
+	}
 }, 2000);
 
 test("a stream cancelled by a project switch is not decoded whole afterwards", async () => {
