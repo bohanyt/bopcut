@@ -84,13 +84,17 @@ export async function readMediaBytes(file: MediaFile, start: number, end: number
 	return response.status === 200 ? bytes.slice(from, to) : bytes;
 }
 
+const kept = new WeakMap<RemoteMediaFile, File>();
+
 /**
  * The whole file in memory, for the few readers that need all of it at once (comparing two files
  * byte for byte, decoding a sound whole, a 3D model). A saved file is fetched again on every call and
- * nothing keeps the copy: the caller holds it only as long as it needs it.
+ * nothing keeps the copy, unless it was kept (keepMediaFileCopy).
  */
 export async function wholeMediaFile(file: MediaFile, signal?: AbortSignal): Promise<File> {
 	if (!isRemoteMediaFile(file)) return file;
+	const copy = kept.get(file);
+	if (copy) return copy;
 	const response = await fetch(file.url, { cache: "no-store", signal });
 	if (!response.ok) {
 		await response.body?.cancel().catch(() => {});
@@ -99,6 +103,19 @@ export async function wholeMediaFile(file: MediaFile, signal?: AbortSignal): Pro
 	const blob = await response.blob();
 	return new File([blob], file.name, { type: file.type || blob.type, lastModified: file.lastModified });
 }
+
+/**
+ * Reads a saved file whole and keeps the copy as long as `file` lives, for when the server is about
+ * to delete it but the editor may still need it: Undo of a removal uploads the file again.
+ */
+export async function keepMediaFileCopy(file: MediaFile, signal?: AbortSignal): Promise<void> {
+	if (!isRemoteMediaFile(file) || kept.has(file)) return;
+	const copy = await wholeMediaFile(file, signal);
+	kept.set(file, copy);
+}
+
+/** The copy kept of `file` (keepMediaFileCopy), else `file` itself. */
+export const keptMediaFile = (file: MediaFile): MediaFile => (isRemoteMediaFile(file) && kept.get(file)) || file;
 
 /**
  * A URL an `<img>`, `<video>` or `fetch` reads the file by: the server's for a saved file (nothing to

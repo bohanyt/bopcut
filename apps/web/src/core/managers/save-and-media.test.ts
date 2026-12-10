@@ -22,6 +22,7 @@ const { beginTimelineGesture } = await import("@/timeline/gesture-state");
 const fonts = await import("@/fonts/google-fonts");
 const abortUtils = await import("@/utils/abort");
 const { OPEN_FONT_WAIT_MS } = await import("./project-manager");
+const { RemoteMediaFile } = await import("@/media/media-file");
 
 const asset = (id: string) => ({ id, name: id, type: "image", file: new File([id], `${id}.png`) }) as MediaAsset;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -476,6 +477,84 @@ describe("removing used media", () => {
 			restoring.open();
 			await editor.media.settleBinWrites("a");
 		}
+	});
+
+	describe("read from the server", () => {
+		const served = (id: string) => new RemoteMediaFile({ name: `${id}.mp4`, type: "video/mp4", size: 4, lastModified: 7, url: `/media/${id}` });
+		/** Serves each file's bytes (the id), after `gate` opens; `missing` answers 404. */
+		function serve({ gate: opened, missing = false }: { gate?: Promise<void>; missing?: boolean } = {}) {
+			const reads: string[] = [];
+			const realFetch = globalThis.fetch;
+			globalThis.fetch = (async (url: string) => {
+				reads.push(String(url));
+				await opened;
+				return missing ? new Response(null, { status: 404 }) : new Response(String(url).split("/").pop());
+			}) as unknown as typeof fetch;
+			return { reads, restore: () => { globalThis.fetch = realFetch; } };
+		}
+		async function setupServed() {
+			const context = await setup();
+			const file = served("clip");
+			context.editor.media.setAssets({ assets: [...context.editor.media.getAssets(), { ...asset("clip"), type: "video", file }] });
+			return { ...context, file };
+		}
+
+		test("its bytes are copied before the server deletes them, and Undo brings back the copy", async () => {
+			const { editor, remove, restore, file } = await setupServed();
+			const server = serve();
+			try {
+				editor.media.removeMediaAsset({ projectId: "a", id: "clip" });
+				await until(() => remove.mock.calls.length === 1);
+				expect(server.reads).toEqual(["/media/clip"]);
+				editor.command.undo();
+				const back = editor.media.getAssets().find(({ id }) => id === "clip")?.file;
+				expect(back).toBeInstanceOf(File);
+				expect(back).not.toBe(file);
+				expect(await (back as File).text()).toBe("clip");
+				expect({ name: back?.name, type: back?.type, lastModified: back?.lastModified }).toEqual({ name: "clip.mp4", type: "video/mp4", lastModified: 7 });
+				await until(() => restore.mock.calls.length === 1);
+				expect((restore.mock.calls[0] as unknown as [{ mediaAsset: MediaAsset }])[0].mediaAsset.file).toBe(back as File);
+				expect(server.reads).toHaveLength(1);
+			} finally {
+				server.restore();
+				await editor.media.settleBinWrites("a");
+			}
+		});
+
+		test("an Undo while the bytes are copied keeps the file on the server", async () => {
+			const { editor, remove, restore, file } = await setupServed();
+			const reading = gate();
+			const server = serve({ gate: reading.promise });
+			try {
+				editor.media.removeMediaAsset({ projectId: "a", id: "clip" });
+				await until(() => server.reads.length === 1);
+				editor.command.undo();
+				// The copy is not done: the restored asset still reads the server's file, which stays.
+				expect(editor.media.getAssets().find(({ id }) => id === "clip")?.file).toBe(file);
+				reading.open();
+				await editor.media.settleBinWrites("a");
+				expect(remove).not.toHaveBeenCalled();
+				expect(restore).toHaveBeenCalledTimes(1);
+			} finally {
+				reading.open();
+				server.restore();
+			}
+		});
+
+		test("a file that cannot be copied is not deleted", async () => {
+			const { editor, remove } = await setupServed();
+			const server = serve({ missing: true });
+			const logged = spyOn(console, "error").mockImplementation(() => {});
+			try {
+				editor.media.removeMediaAsset({ projectId: "a", id: "clip" });
+				await until(() => logged.mock.calls.some(([message]) => message === "Failed to delete media item:"));
+				expect(remove).not.toHaveBeenCalled();
+			} finally {
+				logged.mockRestore();
+				server.restore();
+				await editor.media.settleBinWrites("a");
+			}
+		});
 	});
 });
 /** Resolves once `check` holds, checking every few ms (test helper only). */

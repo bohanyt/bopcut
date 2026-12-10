@@ -3,7 +3,7 @@ import { completeProjectSettings } from "@/project/settings-defaults";
 import type { ProjectMode, TProject, TProjectMetadata } from "@/project/types";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
 import type { MediaAsset, MediaLoadFailure } from "@/media/types";
-import { wholeMediaFile, type MediaFile } from "@/media/media-file";
+import { RemoteMediaFile, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
 export { normalizeBookmarks } from "@/sync/stored-scenes";
 import { mediaFileVersion, recordMediaFileVersion } from "./media-file-version";
@@ -526,11 +526,31 @@ class StorageService {
 	}): Promise<MediaAsset> {
 		const id = metadata.id;
 		const url = this.projectsAdapter.mediaUrl(projectId, id);
-		const response = await fetch(url, { signal });
-		if (!response.ok) throw new Error(`Media ${id} cannot be read`);
-		const blob = await response.blob();
-		const file = new File([blob], metadata.fileName ?? metadata.name, { type: metadata.fileType ?? blob.type, lastModified: metadata.lastModified });
-		recordMediaFileVersion(file, response.headers.get("X-Media-Revision"));
+		const name = metadata.fileName ?? metadata.name;
+		// Video and sound are read from the server in parts as they are played, drawn or exported: a
+		// one-byte read checks the file is there. Images and 3D models are small and read whole.
+		const inParts = metadata.type === "video" || metadata.type === "audio";
+		const response = await fetch(url, { signal, ...(inParts && { headers: { Range: "bytes=0-0" }, cache: "no-store" }) });
+		if (!response.ok) {
+			await response.body?.cancel().catch(() => {});
+			throw new Error(`Media ${id} cannot be read`);
+		}
+		let file: MediaFile;
+		const revision = response.headers.get("X-Media-Revision");
+		if (response.status === 206) {
+			await response.body?.cancel().catch(() => {});
+			const size = Number(response.headers.get("X-File-Size") ?? response.headers.get("Content-Range")?.split("/")[1]);
+			if (!Number.isSafeInteger(size) || size <= 0) throw new Error(`Media ${id} cannot be read`);
+			file = new RemoteMediaFile({
+				name, type: metadata.fileType ?? response.headers.get("Content-Type") ?? "", size,
+				lastModified: metadata.lastModified, url, ...(revision && { revision }),
+			});
+		} else {
+			// A server that ignored the range sent the whole file.
+			const blob = await response.blob();
+			file = new File([blob], name, { type: metadata.fileType ?? blob.type, lastModified: metadata.lastModified });
+			recordMediaFileVersion(file, revision);
+		}
 
 		return {
 			id: metadata.id,

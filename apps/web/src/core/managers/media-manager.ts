@@ -4,7 +4,7 @@ import { releaseMediaAssetUrls } from "@/media/url-release";
 import { generateImageThumbnail, processMediaFile, type ProcessedMediaAsset } from "@/media/processing";
 import { readVideoThumbnail } from "@/media/mediabunny";
 import { isModelFile } from "@/media/media-utils";
-import { mediaFileUrl, wholeMediaFile, type MediaFile } from "@/media/media-file";
+import { isRemoteMediaFile, keepMediaFileCopy, mediaFileUrl, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { thumbnailActivity } from "@/media/thumbnail-activity";
 import { ThumbnailQueue } from "@/media/thumbnail-queue";
 import type { EditorCore } from "@/core";
@@ -165,7 +165,7 @@ export class MediaManager {
 		const pending = projectWrites.get(id);
 		const previous = pending?.started;
 		const started = asset || reference || previous || ifMissing ? Promise.withResolvers<void>() : undefined;
-		const send = () => {
+		const sendNow = () => {
 			try {
 				return asset
 					? storageService.saveMediaAsset({
@@ -188,6 +188,17 @@ export class MediaManager {
 				if (!asset) started?.resolve();
 			}
 		};
+		// The server deletes a removed file's bytes; a file read from there is copied first, for Undo to
+		// upload again. If it cannot be copied, it is not deleted, nor when Undo came while it was copied.
+		const send = () => !asset && removedAsset && isRemoteMediaFile(removedAsset.file)
+			? keepMediaFileCopy(removedAsset.file).then(
+				() => projectWrites.get(id)?.done === done ? sendNow() : started?.resolve(),
+				(error: unknown) => {
+					started?.resolve();
+					throw error;
+				},
+			)
+			: sendNow();
 		// Capture a projected thumbnail before its metadata disappears. Undo can start before
 		// a delete response arrives; Redo waits for the restore upload so it cannot overtake it.
 		const write = (): Promise<void> => {
