@@ -87,7 +87,12 @@ export function followFocusOrigin(doc: Document): void {
 	followedDocuments.add(doc);
 	let lastByKey = false;
 	doc.addEventListener("keydown", () => { lastByKey = true; }, true);
-	doc.addEventListener("pointerdown", () => { lastByKey = false; }, true);
+	doc.addEventListener("pointerdown", () => {
+		lastByKey = false;
+		// A press may move no focus (on the focused control itself, or where the page keeps focus).
+		// The focused control then counts as clicked.
+		if (doc.activeElement) focusedByKey.delete(doc.activeElement);
+	}, true);
 	doc.addEventListener("focusin", (event) => {
 		const target = event.target as Element | null;
 		if (!target) return;

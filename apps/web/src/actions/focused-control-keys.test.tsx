@@ -122,4 +122,12 @@ describe("keys of a control reached with the keyboard", () => {
 		await press(" ", button);
 		expect(toggles).toBe(1);
 	});
+
+	test("a clip reached with the keyboard, then clicked, plays on Space", async () => {
+		const clip = focused('<button tabindex="-1">clip</button>', { byKeyboard: true });
+		// The click moves no focus: the clip has it already.
+		clip.dispatchEvent(new dom.Event("pointerdown", { bubbles: true }) as unknown as Event);
+		await press(" ", clip);
+		expect(toggles).toBe(1);
+	});
 });
