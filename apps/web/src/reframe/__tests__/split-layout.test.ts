@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { buildSplitLayout, framePart, gameCrop, gameCropWidth, gameCropX, type SourceRect } from "../split-layout";
+import { buildSplitLayout, framePart, gameCrop, gameCropWidth, gameCropX, pictureWidth, type SourceRect } from "../split-layout";
 import { fixture, getHost, text, video } from "@/timeline/__tests__/compound-fixtures";
 import type { RectangleMaskParams } from "@/masks/types";
 import type { VideoElement } from "@/timeline";
@@ -92,4 +92,18 @@ test("the game's crop keeps the whole height and moves away from a facecam it wo
 	expect(gameCrop({ media, canvas, split: 0.3, facecam: { x: 0.73, y: 0.65, width: 0.25, height: 0.33 } })).toEqual({ x: 0, y: 0, width: 1, height: 1 });
 	// A chosen start wins, kept inside the picture.
 	expect(gameCrop({ media, canvas, split: 0.6, facecam: { x: 0.73, y: 0.65, width: 0.25, height: 0.33 }, gameX: 0.9 }).x).toBeCloseTo(1 - width, 9);
+});
+
+test("the facecam picture is at most half the window high, whatever the source's shape, so the dialog's buttons stay in view", () => {
+	const height = (aspect: number) => {
+		const match = /^min\(100%, ([\d.]+)dvh\)$/.exec(pictureWidth(aspect));
+		if (!match) throw new Error(pictureWidth(aspect));
+		return Number(match[1]) / aspect;
+	};
+	// 9:16 phone video, 16:9 game capture, a square clip and an ultrawide one.
+	for (const aspect of [9 / 16, 16 / 9, 1, 21 / 9]) {
+		expect(height(aspect)).toBeLessThanOrEqual(50);
+		expect(height(aspect)).toBeGreaterThan(49.9);
+	}
+	expect(pictureWidth(9 / 16)).toBe("min(100%, 28.12dvh)");
 });

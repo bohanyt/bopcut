@@ -13,6 +13,14 @@ export interface SourceRect {
 /** Shares of the canvas height the game may take: the rest is the facecam. */
 export const SPLIT_LIMITS = { min: 0.3, max: 0.8, default: 0.6 } as const;
 
+/**
+ * The CSS width of the picture the facecam box is drawn on: the dialog's width, or narrower so a tall
+ * source is at most half the window high (dvh: the height a phone shows between its browser bars).
+ */
+export function pictureWidth(aspect: number): string {
+	return `min(100%, ${Math.floor(50 * aspect * 100) / 100}dvh)`;
+}
+
 const clampShare = (split: number) => Math.min(SPLIT_LIMITS.max, Math.max(SPLIT_LIMITS.min, split));
 
 /**

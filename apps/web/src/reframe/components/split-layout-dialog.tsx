@@ -9,7 +9,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { ElementRef } from "@/timeline/types";
 import { applySplitLayout, layoutCanvas } from "../apply-split-layout";
-import { gameCropWidth, gameCropX, SPLIT_LIMITS, type SourceRect } from "../split-layout";
+import { gameCropWidth, gameCropX, pictureWidth, SPLIT_LIMITS, type SourceRect } from "../split-layout";
 
 /** The clip whose split layout is being set up, or null. */
 export const useSplitLayoutRequest = create<{ clip: ElementRef | null }>(() => ({ clip: null }));
@@ -79,18 +79,19 @@ export function SplitLayoutDialog({ still, aspect, canvas, makesVertical, onCanc
 
 	return (
 		<Dialog open onOpenChange={(open) => { if (!open) onCancel(); }}>
-			<DialogContent className="sm:max-w-2xl">
+			{/* A tall source fits the window too: the picture is at most half its height, and the rest scrolls. */}
+			<DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
 				<DialogHeader>
 					<DialogTitle>{t("reframe.title")}</DialogTitle>
 					<DialogDescription>{t("reframe.drawFacecam")}</DialogDescription>
 				</DialogHeader>
-				<DialogBody className="gap-4">
+				<DialogBody className="min-h-0 gap-4 overflow-y-auto">
 					<div
 						ref={picture}
 						role="application"
 						aria-label={t("reframe.facecamArea")}
-						className="bg-muted relative w-full cursor-crosshair touch-none overflow-hidden rounded-md select-none"
-						style={{ aspectRatio: String(aspect) }}
+						className="bg-muted relative mx-auto shrink-0 cursor-crosshair touch-none overflow-hidden rounded-md select-none"
+						style={{ aspectRatio: String(aspect), width: pictureWidth(aspect) }}
 						onPointerDown={(event) => {
 							if (event.button !== 0 || !event.isPrimary) return;
 							event.preventDefault();
