@@ -5,6 +5,7 @@ import { Popover as PopoverPrimitive } from "radix-ui";
 import { cn } from "@/utils/ui";
 import { useOverlayOpenChange } from "./use-overlay-open-change";
 import { watchTouchDismiss } from "./touch-dismiss";
+import { usePortalContainer } from "./portal-container";
 
 /** Closes the popover the content is in; null outside this file's `Popover`. */
 const PopoverCloseContext = React.createContext<(() => void) | null>(null);
@@ -93,7 +94,7 @@ const PopoverContent = React.forwardRef<
 		else if (ref) ref.current = node;
 	}, [ref]);
 	return (
-		<PopoverPrimitive.Portal>
+		<PopoverPrimitive.Portal container={usePortalContainer()}>
 			<PopoverPrimitive.Content
 				ref={setRefs}
 				align={align}

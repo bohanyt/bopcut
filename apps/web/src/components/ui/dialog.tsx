@@ -6,6 +6,7 @@ import { Dialog as DialogPrimitive } from "radix-ui";
 import { X } from "lucide-react";
 import { cn } from "@/utils/ui";
 import { useOverlayOpenChange } from "./use-overlay-open-change";
+import { usePortalContainer } from "./portal-container";
 
 function Dialog({
 	open,
@@ -56,8 +57,9 @@ const DialogContent = React.forwardRef<
 	}
 >(({ className, overlayClassName, children, ...props }, ref) => {
 	const { t } = useI18n();
+	const fullscreen = usePortalContainer();
 	return (
-		<DialogPortal>
+		<DialogPortal container={fullscreen}>
 			<DialogOverlay className={overlayClassName} />
 			<DialogPrimitive.Content
 				ref={ref}

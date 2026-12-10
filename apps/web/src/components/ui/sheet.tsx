@@ -8,6 +8,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 import { cn } from "@/utils/ui";
 import { useOverlayOpenChange } from "./use-overlay-open-change";
+import { usePortalContainer } from "./portal-container";
 
 function Sheet({
 	open,
@@ -84,8 +85,9 @@ const SheetContent = React.forwardRef<
 	SheetContentProps
 >(({ side = "right", className, children, onInteractOutside, ...props }, ref) => {
 	const { t } = useI18n();
+	const fullscreen = usePortalContainer();
 	return (
-		<SheetPortal>
+		<SheetPortal container={fullscreen}>
 			<SheetOverlay />
 			<SheetPrimitive.Content
 				ref={ref}

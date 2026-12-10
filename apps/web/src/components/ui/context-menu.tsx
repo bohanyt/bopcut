@@ -11,6 +11,7 @@ import {
 	CircleIcon,
 } from "@hugeicons/core-free-icons";
 import { useOverlayOpenChange } from "./use-overlay-open-change";
+import { usePortalContainer } from "./portal-container";
 
 function ContextMenu({
 	onOpenChange,
@@ -106,18 +107,21 @@ const ContextMenuContent = React.forwardRef<
 	React.ComponentPropsWithoutRef<typeof ContextMenuPrimitive.Content> & {
 		container?: HTMLElement | null;
 	}
->(({ className, container, ...props }, ref) => (
-	<ContextMenuPrimitive.Portal container={container ?? undefined}>
-		<ContextMenuPrimitive.Content
-			ref={ref}
-			className={cn(
-				"bg-popover text-popover-foreground z-300 min-w-48 overflow-hidden rounded-md border shadow-xl p-1",
-				className,
-			)}
-			{...props}
-		/>
-	</ContextMenuPrimitive.Portal>
-));
+>(({ className, container, ...props }, ref) => {
+	const fullscreen = usePortalContainer();
+	return (
+		<ContextMenuPrimitive.Portal container={container ?? fullscreen}>
+			<ContextMenuPrimitive.Content
+				ref={ref}
+				className={cn(
+					"bg-popover text-popover-foreground z-300 min-w-48 overflow-hidden rounded-md border shadow-xl p-1",
+					className,
+				)}
+				{...props}
+			/>
+		</ContextMenuPrimitive.Portal>
+	);
+});
 ContextMenuContent.displayName = ContextMenuPrimitive.Content.displayName;
 
 const ContextMenuItem = React.forwardRef<
