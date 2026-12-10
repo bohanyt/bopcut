@@ -1,6 +1,7 @@
 // Agent drafts: reads `draft.json`, loads its assets, applies it as one Undo step and reports the result.
 import { getDraftRejectionDescription, localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
+import { appliedSummary, changedOutOfView } from "./applied-summary";
 import { draftHistory, snapshotHistory } from "./history";
 import { markAnswered, wasAnswered } from "./answered";
 import { evidenceImage } from "./evidence";
@@ -633,6 +634,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	let saveSession: SaveSession | null = null;
 	let revision = 0;
 	let written: Promise<TProject | null> = Promise.resolve(null);
+	let changedSceneIds: string[] = [];
 	if (!error) {
 		try {
 			const command = new AgentDraftCommand({ before, after: outcome.scenes, selection, openBefore: openScene.id, openAfter, wrap: withoutEditLog });
@@ -640,7 +642,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			// pick them up first, and the timeline never shows clips without their media.
 			editor.media.publishStagedMediaAssets({ ids: publish });
 			try {
-				if (command.getChangedSceneIds().length) editor.command.asAgent(() => editor.command.execute({ command }));
+				changedSceneIds = command.getChangedSceneIds();
+				if (changedSceneIds.length) editor.command.asAgent(() => editor.command.execute({ command }));
 				// What the draft changed, for changes and before/after frames (`{draft: rev}`).
 				draftHistory.record(draft.rev, { ...stateMeta(root.id), scenes: before }, { ...stateMeta(root.id), scenes: editor.scenes.getScenes() });
 			} catch (e) {
@@ -707,9 +710,11 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	const saved = await ownSession.settle(revision);
 	if (saved) await promotion;
 	const failed = outcome.results.filter((r) => !r?.ok).length;
-	const description = failed
-		? getBrowserTranslator()("agentToast.partialSummary", { count: outcome.results.length - failed, failed })
-		: getBrowserTranslator()("agentToast.appliedSummary", { count: outcome.results.length });
+	// Changes that are not on the open timeline (another Mix, or the Mix around an open compound clip): the toast names where they went.
+	const elsewhere = changedOutOfView({ scenes: outcome.scenes, openSceneId: openAfter, changedSceneIds });
+	const description = appliedSummary({
+		count: outcome.results.length - failed, failed, selected: selection.length > 0, scene: elsewhere ? root.name : null,
+	}, getBrowserTranslator());
 	const saveError = saved ? null : (ownSession.lastError ?? (!editor.save.isRunning() ? "saving is off" : ownSession.isLoading() ? "the project is still loading" : editor.save.getCurrent() === ownSession ? "save did not finish" : "save did not finish; it is retried in the background"));
 	if (!saved) toast.error(getBrowserTranslator()("agentToast.notSaved", { name: draft.label ?? draft.rev }), { description: saveError ? localizeErrorDetail(saveError, getBrowserTranslator()) : undefined });
 	else if (failed) toast.warning(getBrowserTranslator()("agentToast.partlyApplied", { name: draft.label ?? draft.rev }), { description });
