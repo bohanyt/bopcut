@@ -148,9 +148,12 @@ const SET_FIELDS: Record<keyof SetOp, true> = {
 const SET_INSTEAD: Record<string, string> = {
 	end: "send duration: end = start + duration",
 	trimEnd: "trimEnd follows from trimStart and duration",
-	sourceAudio: "a clip's own sound changes only with replace",
+	sourceAudio: "a clip's own sound changes only with replace, which takes it from its element: on with sourceAudio: true, else off",
 	mediaId: "another file: replace-media",
 	media: "another file: replace-media",
+	asset: "another file: replace-media",
+	text: "send params.content, or caption.text for a caption",
+	effectParams: "an effect's settings go in params",
 	type: "another kind of clip: replace",
 	effectType: "another kind of clip: replace",
 	id: "name the clip in match",

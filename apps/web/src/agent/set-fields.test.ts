@@ -22,7 +22,7 @@ describe("set fields", () => {
 		const out = run([{ op: "set", match: { agentId: "A" }, duration: 1, sourceAudio: true }]);
 		const { ok, error } = out.results[0];
 		expect(ok).toBe(false);
-		expect(error).toContain("set: unknown field sourceAudio (a clip's own sound changes only with replace); set takes ");
+		expect(error).toContain("set: unknown field sourceAudio (a clip's own sound changes only with replace, which takes it from its element: on with sourceAudio: true, else off); set takes ");
 		expect(error).toEndWith("(A)");
 		expect(clipA(out).duration).toBe(T(2));
 	});
@@ -35,6 +35,13 @@ describe("set fields", () => {
 		expect(error).toContain("send duration: end = start + duration");
 		expect(error).toContain("set takes ");
 		expect(error).toContain("trimStart");
+	});
+
+	test("text and effect settings point to where they go", () => {
+		const error = run([{ op: "set", match: { agentId: "A" }, text: "hi", effectParams: { intensity: 60 } }]).results[0].error as string;
+		expect(error).toContain("unknown fields text, effectParams");
+		expect(error).toContain("send params.content, or caption.text for a caption");
+		expect(error).toContain("an effect's settings go in params");
 	});
 
 	test("known fields still apply, also with force and onConflict, and other ops go on", () => {
