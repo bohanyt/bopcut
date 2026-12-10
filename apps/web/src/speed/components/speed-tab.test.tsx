@@ -112,5 +112,10 @@ test("the speed field and the pitch switch are named", () => {
 	const switchId = /<button[^>]*role="switch"[^>]*id="([^"]+)"|<button[^>]*id="([^"]+)"[^>]*role="switch"/.exec(html);
 	const id = switchId?.[1] ?? switchId?.[2];
 	expect(id).toBeTruthy();
-	expect(html).toContain(`<label for="${id}" class="text-sm">Change pitch</label>`);
+	expect(html).toContain(`<label for="${id}" class="text-sm">Pitch follows speed</label>`);
+	// On by default: a faster clip sounds higher. Off keeps the voice at its own pitch.
+	const isOn = (markup: string) => /<button[^>]*role="switch"[^>]*aria-checked="(true|false)"|<button[^>]*aria-checked="(true|false)"[^>]*role="switch"/.exec(markup)?.slice(1).find(Boolean);
+	expect(isOn(html)).toBe("true");
+	const kept = { ...video("clip", 0, 2), retime: { rate: 2, maintainPitch: true } } as VideoElement;
+	expect(isOn(renderToStaticMarkup(<SpeedTab element={kept} trackId="main" />))).toBe("false");
 });
