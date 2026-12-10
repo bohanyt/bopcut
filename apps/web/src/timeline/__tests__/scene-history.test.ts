@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { toast } from "sonner";
 import type { TScene, TextElement } from "@/timeline";
 import type { TProject } from "@/project/types";
 import type { MediaAsset } from "@/media/types";
@@ -1006,6 +1007,49 @@ describe("generated ids in history", () => {
 		editor.command.undo();
 		editor.command.redo();
 		expect([keyAt(propertyPath, 0), keyAt(propertyPath, 1)]).toEqual(pasted);
+	});
+
+	test("keyframes pasted off the clip go onto its nearer end, and a pasted key never replaces another", () => {
+		const propertyPath = "opacity";
+		const items = [{ offset: 0, value: 1 }, { offset: 1, value: 0.8 }].map(({ offset, value }) => ({
+			propertyPath, timeOffset: t(offset), value, interpolation: "linear" as const, curvePatches: [],
+		}));
+		const warnings = spyOn(toast, "warning");
+		try {
+			// Clip b runs from 2 s to 4 s; the playhead is at `time` on the timeline.
+			const pasteAt = (time: number, clipboardItems = items) => {
+				warnings.mockClear();
+				const { editor, second, main } = setupSplitHistory();
+				editor.command.execute({ command: new PasteKeyframesCommand({ ...second, time: t(time), clipboardItems }) });
+				const keys = ((main()[1].animations?.[propertyPath] as { keys?: { time: number; value: number }[] } | undefined)?.keys ?? [])
+					.map((key) => [key.time / t(1), key.value]);
+				const told = warnings.mock.calls.map(([message]) => String(message));
+				return { editor, keys, told };
+			};
+			// Playhead inside the clip: both keys where the playhead puts them, nothing said.
+			expect(pasteAt(2.5)).toMatchObject({ keys: [[0.5, 1], [1.5, 0.8]], told: [] });
+			// Both before the start: the key nearest to the start is pasted, and one is left out.
+			const before = pasteAt(0);
+			expect(before.keys).toEqual([[0, 0.8]]);
+			expect(before.told).toHaveLength(1);
+			expect(before.told[0]).toEndWith(": 1");
+			// Both past the end: the key nearest to the end (before, the farther one replaced it).
+			const past = pasteAt(5);
+			expect(past.keys).toEqual([[2, 1]]);
+			expect(past.told).toHaveLength(1);
+			// Said once: not again on redo.
+			past.editor.command.undo();
+			past.editor.command.redo();
+			expect(warnings).toHaveBeenCalledTimes(1);
+			// One exactly on the end and one past it: the one on the end stays.
+			expect(pasteAt(4)).toMatchObject({ keys: [[2, 1]], told: [expect.stringMatching(/: 1$/)] });
+			// One inside and one past the end: each has a time of its own.
+			expect(pasteAt(3.5)).toMatchObject({ keys: [[1.5, 1], [2, 0.8]], told: [] });
+			// Two copies of one key are one key, not one left out.
+			expect(pasteAt(5, [items[0], { ...items[0] }])).toMatchObject({ keys: [[2, 1]], told: [] });
+		} finally {
+			warnings.mockRestore();
+		}
 	});
 
 	test("redo preserves new keyframe ids in both the source and the split boundary", () => {
