@@ -4,6 +4,10 @@ const TIMESTAMP = String.raw`\d+:\d{2}:\d{2}[,.]\d{1,3}`;
 // Positioning may follow the end time (`position:50% line:90%`, legacy `X1:… Y2:…`); it is ignored.
 const TIMESTAMP_PATTERN = new RegExp(String.raw`^(${TIMESTAMP})\s*-->\s*(${TIMESTAMP})(?:\s+.*)?$`);
 const INDEX_PATTERN = /^\d+$/;
+// Formatting that SubRip files carry (<i>, <b>, <u>, <s>, <font color=…>) and the ASS overrides some
+// players read in them ({\an8} for a line at the top): the caption keeps the words, its look comes from
+// the caption style. Other text in angle brackets (`<3`) stays.
+const FORMATTING_PATTERN = /<\/?(?:[ibus]|font)(?:\s[^>]*)?>|\{\\[^}]*\}/gi;
 
 /**
  * Reads SubRip line by line: a timestamp line starts a cue, an index line right before one is dropped, and
@@ -30,7 +34,7 @@ export function parseSrt({ input }: { input: string }): ParseSubtitleResult {
 		if (!current) return;
 		const cue = current;
 		current = null;
-		const text = cue.text.join("\n").trim();
+		const text = cue.text.map((line) => line.replace(FORMATTING_PATTERN, "").trim()).filter(Boolean).join("\n");
 		const startTime = parseSrtTimestamp({ input: cue.start });
 		const endTime = parseSrtTimestamp({ input: cue.end });
 		const duration = endTime - startTime;
