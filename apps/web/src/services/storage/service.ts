@@ -3,7 +3,7 @@ import { completeProjectSettings } from "@/project/settings-defaults";
 import type { ProjectMode, TProject, TProjectMetadata } from "@/project/types";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
 import type { MediaAsset, MediaLoadFailure } from "@/media/types";
-import { RemoteMediaFile, wholeMediaFile, type MediaFile } from "@/media/media-file";
+import { openSavedMedia, RemoteMediaFile, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
 export { normalizeBookmarks } from "@/sync/stored-scenes";
 import { mediaFileVersion, recordMediaFileVersion } from "./media-file-version";
@@ -529,16 +529,16 @@ class StorageService {
 		const name = metadata.fileName ?? metadata.name;
 		// Video and sound are read from the server in parts as they are played, drawn or exported: a
 		// one-byte read checks the file is there. Images and 3D models are small and read whole.
+		// A reply that stops arriving is given up as for every read of a saved file, so a project's media
+		// load always ends (the file is then missing).
 		const inParts = metadata.type === "video" || metadata.type === "audio";
-		const response = await fetch(url, { signal, ...(inParts && { headers: { Range: "bytes=0-0" }, cache: "no-store" }) });
-		if (!response.ok) {
-			await response.body?.cancel().catch(() => {});
-			throw new Error(`Media ${id} cannot be read`);
-		}
+		const response = await openSavedMedia({ url, name, range: inParts, signal }).catch((error) => {
+			if (signal?.aborted) throw error;
+			throw new Error(`Media ${id} cannot be read`, { cause: error });
+		});
 		let file: MediaFile;
 		const revision = response.headers.get("X-Media-Revision");
-		if (response.status === 206) {
-			await response.body?.cancel().catch(() => {});
+		if (response.status === 206 || !response.body) {
 			const size = Number(response.headers.get("X-File-Size") ?? response.headers.get("Content-Range")?.split("/")[1]);
 			if (!Number.isSafeInteger(size) || size <= 0) throw new Error(`Media ${id} cannot be read`);
 			const modified = Number(response.headers.get("X-File-Modified") ?? Number.NaN);
@@ -548,8 +548,8 @@ class StorageService {
 				...(Number.isFinite(modified) && { modified }),
 			});
 		} else {
-			// A server that ignored the range sent the whole file.
-			const blob = await response.blob();
+			// A small file read whole, or a server that ignored the range and sent all of it.
+			const blob = response.body;
 			file = new File([blob], name, { type: metadata.fileType ?? blob.type, lastModified: metadata.lastModified });
 			recordMediaFileVersion(file, revision, url);
 		}

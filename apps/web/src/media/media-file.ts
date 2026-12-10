@@ -97,14 +97,16 @@ export class MediaReadError extends Error {}
 class MediaAnswer extends MediaReadError {}
 
 /**
- * Asks again (as retryDelay says) when the read failed on the way; a server's answer is final.
- * (Browsers fail a fetch with a TypeError, other runtimes with their own errors.)
+ * Asks again (as retryDelay says) when the read failed on the way; a server's answer is final, and so
+ * is the caller's `signal` stopping it. (Browsers fail a fetch with a TypeError, other runtimes with
+ * their own errors.)
  */
-async function withRetries<T>(read: () => Promise<T>): Promise<T> {
+async function withRetries<T>(read: () => Promise<T>, signal?: AbortSignal): Promise<T> {
 	for (let attempts = 1; ; attempts++) {
 		try {
 			return await read();
 		} catch (error) {
+			if (signal?.aborted) throw error;
 			const delay = error instanceof MediaAnswer ? null : retryDelay(attempts);
 			if (delay === null) {
 				throw error instanceof MediaReadError ? error : new MediaReadError(error instanceof Error ? error.message : String(error), { cause: error });
@@ -144,7 +146,7 @@ function checkUnchanged(file: RemoteMediaFile, response: Response): void {
  * `waitForBytes` starts the wait again as bytes arrive, `signal` (with the caller's) stops the read, and
  * `failure` is the error the read then ends with.
  */
-function watchForStall(file: RemoteMediaFile, signal: AbortSignal | undefined) {
+function watchForStall(file: { name: string }, signal: AbortSignal | undefined) {
 	const stalled = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const waitForBytes = () => {
@@ -221,7 +223,46 @@ export async function readMediaBytes(file: MediaFile, start: number, end: number
  */
 export async function checkMediaFileReadable(file: MediaFile, signal?: AbortSignal): Promise<void> {
 	if (!isRemoteMediaFile(file) || file.size === 0) return;
-	await withRetries(() => readRange(file, 0, 1, signal));
+	await withRetries(() => readRange(file, 0, 1, signal), signal);
+}
+
+/**
+ * The editor's first read of a saved file, when a project opens: one byte of a video or sound file
+ * (`range`), which tells its size and revision, or a small file (an image, a 3D model) whole. Bounded
+ * as every other read of a saved file: a reply that goes mediaReadLimits.stalledMs without a byte is
+ * given up and the request is asked again twice; a server's answer that is not ok is final. `body`
+ * is there when the server sent the file whole (for a range read, a server that ignored the range).
+ */
+export async function openSavedMedia({ url, name, range, signal }: {
+	url: string; name: string; range: boolean; signal?: AbortSignal;
+}): Promise<{ status: number; headers: Headers; body?: Blob }> {
+	return withRetries(async () => {
+		const stall = watchForStall({ name }, signal);
+		try {
+			const response = await fetch(url, { signal: stall.signal, ...(range && { headers: { Range: "bytes=0-0" }, cache: "no-store" as const }) });
+			if (!response.ok) {
+				await response.body?.cancel().catch(() => {});
+				throw new MediaAnswer(`Media ${name} cannot be read (${response.status})`);
+			}
+			if (response.status === 206) {
+				await response.body?.cancel().catch(() => {});
+				return { status: response.status, headers: response.headers };
+			}
+			// Only the count of arriving bytes is watched; the browser keeps them, as for any download. A
+			// stall ends the body's reading too, whether or not the fetch stops its body when aborted.
+			const body = response.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+				transform(chunk, controller) {
+					stall.waitForBytes();
+					controller.enqueue(chunk);
+				},
+			}), { signal: stall.signal });
+			return { status: response.status, headers: response.headers, body: await new Response(body).blob() };
+		} catch (error) {
+			throw stall.failure(error);
+		} finally {
+			stall.done();
+		}
+	}, signal);
 }
 
 // What the sources of saved files read, in blocks shared by all sources of one file: the decoders of
