@@ -127,6 +127,7 @@ import type { SelectedKeyframeRef, ElementKeyframe } from "@/animation/types";
 import { cn } from "@/utils/ui";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
 import { useTimelineStore } from "@/timeline/timeline-store";
+import { selectClipForMenu } from "@/timeline/clip-menu-selection";
 import { KEYFRAME_LANE_HEIGHT_PX, VIDEO_WAVEFORM_STRIP_PX } from "./layout";
 import { showsVideoWaveform } from "./video-waveform";
 import {
@@ -334,8 +335,12 @@ export const TimelineElement = memo(function TimelineElement({
 	const keepFocusOnClose = useRef(false);
 	// The keyframes a right-click on a keyframe mark opened the menu for; null for the clip's own menu.
 	const [keyframeMenu, setKeyframeMenu] = useState<SelectedKeyframeRef[] | null>(null);
+	// The same, set in the press that opens the menu (before the state above is drawn): a keyframe mark's menu
+	// keeps the keyframe selection, so opening it does not select the clip.
+	const keyframeMenuPressed = useRef(false);
 	const openKeyframeMenu = useCallback<KeyframeContextMenuHandler>(({ event, keyframes }) => {
 		keyframeMenuEvents.add(event.nativeEvent);
+		keyframeMenuPressed.current = true;
 		// The selection when the mark is part of it, as for clips; else the mark, which becomes the selection.
 		const selected = editor.selection.getSelectedKeyframes();
 		const selectedIds = new Set(selected.map((keyframe) => getSelectedKeyframeId({ keyframe })));
@@ -390,10 +395,14 @@ export const TimelineElement = memo(function TimelineElement({
 			}}
 			// A right-click or a finger's press outside the keyframe marks opens the clip's menu.
 			onContextMenu={(event) => {
-				if (!keyframeMenuEvents.has(event.nativeEvent)) setKeyframeMenu(null);
+				if (keyframeMenuEvents.has(event.nativeEvent)) return;
+				keyframeMenuPressed.current = false;
+				setKeyframeMenu(null);
 			}}
 			onPointerDown={(event) => {
-				if (event.pointerType !== "mouse" && !keyframeMenuEvents.has(event.nativeEvent)) setKeyframeMenu(null);
+				if (event.pointerType === "mouse" || keyframeMenuEvents.has(event.nativeEvent)) return;
+				keyframeMenuPressed.current = false;
+				setKeyframeMenu(null);
 			}}
 		>
 			{element.groupId ? <GroupMark label={t("timeline.grouped")} locked={!!(element.locked || track.locked)} /> : null}
@@ -471,7 +480,15 @@ export const TimelineElement = memo(function TimelineElement({
 	return (
 		<PixelsPerSecondContext.Provider value={timelinePixelsPerSecond}>
 			<ClipLeftContext.Provider value={elementLeft}>
-				<ContextMenu onOpenChange={(open) => onMenuChange(element.id, open)}>
+				<ContextMenu
+					onOpenChange={(open) => {
+						// A finger's long press opens the menu without selecting the clip; its items act on the selection.
+						if (open && !keyframeMenuPressed.current) {
+							selectClipForMenu(editor.selection, { trackId: track.id, elementId: element.id });
+						}
+						onMenuChange(element.id, open);
+					}}
+				>
 					{elementKeyframes.length > 0 ? (
 						<TimelineElementKeyframes
 							element={element}
