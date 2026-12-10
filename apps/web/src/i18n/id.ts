@@ -572,7 +572,7 @@ export const id = {
 	"captions.transcriptionCancelled": "Transkrip dibatalkan.",
 	"captions.unknownModel": "Model tidak dikenal: {model}",
 	"captions.noAudio": "Audio tidak terdeteksi. Tambahkan klip dengan audio ke timeline terlebih dahulu.",
-	"captions.soundOff": "Klip di sini punya suara, tapi tidak ada yang terdengar: dibisukan, treknya disembunyikan, atau suara asli videonya mati (Pulihkan audio menyalakannya lagi). Nyalakan suaranya untuk membuat transkrip.",
+	"captions.soundOff": "Klip di timeline punya suara, tapi tidak ada yang terdengar. Aktifkan suara klip atau trek, tampilkan trek yang disembunyikan, atau pakai Pulihkan audio untuk video yang suara aslinya dimatikan.",
 
 	"common.add": "Tambah",
 	"common.all": "Semua",

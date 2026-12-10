@@ -570,7 +570,7 @@ export const en = {
 	"captions.transcriptionCancelled": "Transcription cancelled",
 	"captions.unknownModel": "Unknown model: {model}",
 	"captions.noAudio": "No audio detected. Add a clip with audio to the timeline first.",
-	"captions.soundOff": "The clips here have sound, but none of it plays: it is muted, on a hidden track, or a video's own sound is off (Recover audio turns it back on). Turn the sound on to transcribe.",
+	"captions.soundOff": "Clips on the timeline have sound, but none of it plays. Unmute the clip or track, show a hidden track, or use Recover audio on a video whose own sound is off.",
 
 	"common.add": "Add",
 	"common.all": "All",

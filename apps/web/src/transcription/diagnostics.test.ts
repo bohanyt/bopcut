@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DiagnosticsManager } from "@/core/managers/diagnostics-manager";
-import type { SceneTracks, TScene } from "@/timeline";
-import { audio, scene, video } from "@/timeline/__tests__/compound-fixtures";
+import type { CompoundElement, SceneTracks, TScene } from "@/timeline";
+import { audio, scene, t, video } from "@/timeline/__tests__/compound-fixtures";
 import { registerTranscriptionDiagnostics, TRANSCRIPTION_DIAGNOSTICS_SCOPE, TRANSCRIPTION_NO_AUDIO, TRANSCRIPTION_SOUND_OFF } from "./diagnostics";
 
 const media = [
@@ -11,7 +11,7 @@ const media = [
 ];
 
 /** The transcription notes the Captions panel shows for a timeline. */
-function notes(tracks: Partial<SceneTracks>): string[] {
+function notes(tracks: Partial<SceneTracks>, nested: TScene[] = []): string[] {
 	const open: TScene = scene("main", {
 		overlay: [],
 		main: { id: "main", name: "Main", type: "video", muted: false, hidden: false, elements: [] },
@@ -19,7 +19,7 @@ function notes(tracks: Partial<SceneTracks>): string[] {
 		...tracks,
 	});
 	const editor = {
-		scenes: { getActiveSceneOrNull: () => open, getScenes: () => [open] },
+		scenes: { getActiveSceneOrNull: () => open, getScenes: () => [open, ...nested] },
 		media: { getAssets: () => media },
 	};
 	const diagnostics = new DiagnosticsManager(editor as never);
@@ -51,5 +51,24 @@ describe("what the Captions panel says when there is nothing to transcribe", () 
 		expect(notes(main([video("clip", 0, 4)], { hidden: true }))).toEqual([TRANSCRIPTION_SOUND_OFF]);
 		// A video without sound beside a switched-off one is still switched-off sound.
 		expect(notes(main([video("silent", 0, 4), soundOff("clip")]))).toEqual([TRANSCRIPTION_SOUND_OFF]);
+	});
+
+	test("the same inside a compound clip: muted, on a hidden track, or with a hidden track inside", () => {
+		const inner = (hidden = false) => scene("inner", {
+			overlay: [],
+			main: { id: "inner-main", name: "Cam", type: "video", muted: false, hidden, elements: [video("clip", 0, 4)] },
+			audio: [],
+		});
+		const compound = (params: Record<string, boolean> = {}) => ({
+			id: "comp", type: "compound", name: "comp", sceneId: "inner", startTime: t(0), duration: t(4), trimStart: t(0), trimEnd: t(0), params,
+		}) as unknown as CompoundElement;
+		const holding = (element: CompoundElement, hidden = false) => main([element as never], { hidden });
+		expect(notes(holding(compound()), [inner()])).toEqual([]);
+		expect(notes(holding(compound({ muted: true })), [inner()])).toEqual([TRANSCRIPTION_SOUND_OFF]);
+		expect(notes(holding(compound(), true), [inner()])).toEqual([TRANSCRIPTION_SOUND_OFF]);
+		expect(notes(holding(compound()), [inner(true)])).toEqual([TRANSCRIPTION_SOUND_OFF]);
+		// A compound clip of a video without sound has nothing to switch on.
+		const silentInner = scene("inner", { overlay: [], main: { id: "inner-main", name: "Cam", type: "video", muted: false, hidden: false, elements: [video("silent", 0, 4)] }, audio: [] });
+		expect(notes(holding(compound({ muted: true })), [silentInner])).toEqual([TRANSCRIPTION_NO_AUDIO]);
 	});
 });
