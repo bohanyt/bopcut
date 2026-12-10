@@ -3,8 +3,10 @@
 // found by their agentId, `<the clip's agentId or id>~<type>`. Deleting, trimming or moving the
 // clip carries over to its parts, and a hidden clip (or one on a hidden track) hides them (pure).
 import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
+import type { ScalarAnimationKey } from "@/animation/types";
+import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
-import { mediaTime } from "@/wasm";
+import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 const LEGACY_PART = /^(.+)~(?:crossfade|slide-left|flash|dip)$/;
 const PART_TYPE = /~(crossfade|slide-left|flash|dip)$/;
@@ -82,21 +84,71 @@ export function transitionPartsOf({ tracks, elementId }: { tracks: SceneTracks; 
 	return parts;
 }
 
-/** Whether a segment of these animations bends: a fade or slide made with an easing curve. */
-function bends(value: unknown): boolean {
-	if (!value || typeof value !== "object") return false;
-	if ((value as { segmentToNext?: unknown }).segmentToNext === "bezier") return true;
-	return Object.values(value).some(bends);
+/**
+ * How a transition moves: evenly, slow at both ends (the editor's Even and Smooth), or another curve
+ * an agent gave it, as [x1, y1, x2, y2].
+ */
+export type TransitionCurve = "linear" | "ease-in-out" | [number, number, number, number];
+
+/** The transition op's longest transition, in seconds. */
+export const MAX_TRANSITION_SECONDS = 5;
+
+const EASE_IN_OUT = [0.42, 0, 0.58, 1];
+
+/** How a part's own fade or slide moves: the segment from its first opacity or position key. */
+function curveOf(part: TimelineElement): TransitionCurve | null {
+	const animations = part.animations as Record<string, { keys?: ScalarAnimationKey[] }> | undefined;
+	for (const path of ["opacity", "transform.positionX"]) {
+		const keys = animations?.[path]?.keys;
+		if (!Array.isArray(keys) || keys.length < 2) continue;
+		const [left, right] = [...keys].sort((a, b) => a.time - b.time);
+		const curve = left.segmentToNext === "bezier" && getNormalizedCubicBezierForScalarSegment({ leftKey: left, rightKey: right });
+		if (!curve) return "linear";
+		if (curve.every((value, index) => Math.abs(value - EASE_IN_OUT[index]) < 0.01)) return "ease-in-out";
+		// Rounded, so a curve read back and applied again stays the same.
+		return curve.map((value) => Math.round(value * 10_000) / 10_000) as [number, number, number, number];
+	}
+	return null;
 }
 
 /**
- * How the transition into the clip `elementId` moves: `ease-in-out` (the editor's Smooth) when its
- * fade or slide bends, `linear` when it goes straight, null when the clip has no transition.
+ * What the transition op was given for the parts of a transition at `cut`: its length (ticks) and
+ * curve. A flash or dip is centred on the cut; at the timeline's start only the half after the cut is
+ * left, so its length is twice that half, not the shorter part.
  */
-export function transitionEasingOf({ tracks, elementId }: { tracks: SceneTracks; elementId: string }): "linear" | "ease-in-out" | null {
+function settingsOfParts({ type, cut, parts }: { type: string | undefined; cut: number; parts: TimelineElement[] }): { duration: number; easing: TransitionCurve } {
+	const start = Math.min(...parts.map((part) => part.startTime));
+	const end = Math.max(...parts.map(endOf));
+	const centred = type === "flash" || type === "dip";
+	const duration = centred && cut - start < end - cut ? 2 * (end - cut) : Math.max(...parts.map((part) => part.duration));
+	return { duration, easing: parts.map(curveOf).find((curve) => curve !== null) ?? "linear" };
+}
+
+/**
+ * The transition into the clip `elementId` as the op would set it again: its kind, length (in seconds)
+ * and curve; null when the clip has none. A kind the parts do not say is read as a flash.
+ */
+export function clipTransitionOf({ tracks, elementId }: { tracks: SceneTracks; elementId: string }): { type: "crossfade" | "slide-left" | "flash" | "dip"; duration: number; easing: TransitionCurve } | null {
 	const parts = transitionPartsOf({ tracks, elementId });
 	if (parts.length === 0) return null;
-	return parts.some(({ element }) => bends(element.animations)) ? "ease-in-out" : "linear";
+	const clip = indexById(tracks).get(elementId)?.element;
+	const type = parts.map(({ element }) => transitionPartType(element)).find(Boolean) ?? "flash";
+	const { duration, easing } = settingsOfParts({ type, cut: clip?.startTime ?? 0, parts: parts.map(({ element }) => element) });
+	return { type, duration: duration / TICKS_PER_SECOND, easing };
+}
+
+/**
+ * The length (seconds) and curve a pick in the clip's Transition in menu applies: a transition the
+ * clip has keeps its own (`own`), apart from the one picked; a new one takes the last chosen. Never
+ * longer than the op allows.
+ */
+export function nextTransition({ own, last, pick = {} }: {
+	own: { duration: number; easing: TransitionCurve } | null;
+	last: { duration: number; easing: TransitionCurve };
+	pick?: { duration?: number; easing?: TransitionCurve };
+}): { duration: number; easing: TransitionCurve } {
+	const duration = pick.duration ?? own?.duration ?? last.duration;
+	return { duration: Math.min(MAX_TRANSITION_SECONDS, duration), easing: pick.easing ?? own?.easing ?? last.easing };
 }
 
 const rateOf = (element: TimelineElement) => ("retime" in element && element.retime?.rate) || 1;
@@ -238,25 +290,14 @@ export interface TransitionSpan {
 	/** The span the parts cover. */
 	start: number;
 	end: number;
-	/** The transition's length: its longest part. */
+	/** The transition's length, as the op was given it (see `settingsOfParts`). */
 	duration: number;
-	/** Whether its parts ease (slow at both ends) rather than run evenly. */
-	eased: boolean;
+	/** How its fade or slide moves. */
+	easing: TransitionCurve;
 }
 
 const spansCache = new WeakMap<SceneTracks, ReadonlyMap<string, TransitionSpan[]>>();
 const NO_SPANS: ReadonlyMap<string, TransitionSpan[]> = new Map();
-
-/** Whether a part's fade or slide eases: its first key leads into a curve. */
-function eases(part: TimelineElement): boolean {
-	const animations = part.animations as Record<string, { keys?: Array<{ time: number; segmentToNext?: string }> }> | undefined;
-	return ["opacity", "transform.positionX"].some((path) => {
-		const keys = animations?.[path]?.keys;
-		if (!Array.isArray(keys) || keys.length === 0) return false;
-		const first = keys.reduce((a, b) => (b.time < a.time ? b : a));
-		return first.segmentToNext === "bezier";
-	});
-}
 
 /**
  * The transitions in `tracks` with a kind the transition op can set again, by the track of the clip
@@ -287,15 +328,15 @@ export function transitionSpansByTrack(tracks: SceneTracks): ReadonlyMap<string,
 	for (const { source, parts: list } of parts.values()) {
 		const type = list.map(transitionPartType).find(Boolean);
 		if (!type) continue;
+		const cut = source.element.startTime;
 		const span: TransitionSpan = {
 			clipId: source.element.id,
 			trackId: source.track.id,
 			type,
-			cut: source.element.startTime,
+			cut,
 			start: Math.min(...list.map((part) => part.startTime)),
 			end: Math.max(...list.map(endOf)),
-			duration: Math.max(...list.map((part) => part.duration)),
-			eased: list.some(eases),
+			...settingsOfParts({ type, cut, parts: list }),
 		};
 		spans.set(span.trackId, [...(spans.get(span.trackId) ?? []), span]);
 	}

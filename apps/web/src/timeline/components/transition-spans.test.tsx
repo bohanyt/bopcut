@@ -14,7 +14,7 @@ const span = (over: Partial<TransitionSpan>): TransitionSpan => ({
 	start: 2 * TICKS_PER_SECOND,
 	end: 3 * TICKS_PER_SECOND,
 	duration: TICKS_PER_SECOND,
-	eased: false,
+	easing: "linear",
 	...over,
 } as TransitionSpan);
 

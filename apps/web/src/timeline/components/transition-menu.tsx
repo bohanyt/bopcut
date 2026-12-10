@@ -22,7 +22,7 @@ import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import type { TimelineElement } from "@/timeline";
 import { isCompoundScene } from "@/timeline/compound";
-import { isTransitionPart, transitionEasingOf, transitionPartType, transitionPartsOf } from "@/timeline/transition-link";
+import { clipTransitionOf, isTransitionPart, nextTransition, type TransitionCurve } from "@/timeline/transition-link";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { TransitionEasing, TransitionType } from "@/agent/clip-transition";
 
@@ -40,18 +40,6 @@ const EASINGS: Array<{ easing: TransitionEasing; labelKey: StaticMessageKey }> =
 
 /** The length and easing last chosen, for the next transition. */
 const useTransitionChoice = create<{ duration: number; easing: TransitionEasing }>(() => ({ duration: 0.5, easing: "linear" }));
-
-/**
- * The length and easing a pick in the menu applies: a transition the clip has keeps its own (`own`),
- * except the one picked; a new transition takes the last chosen.
- */
-export function transitionSettings({ own, last, pick = {} }: {
-	own: { duration: number; easing: TransitionEasing } | null;
-	last: { duration: number; easing: TransitionEasing };
-	pick?: { duration?: number; easing?: TransitionEasing };
-}): { duration: number; easing: TransitionEasing } {
-	return { duration: pick.duration ?? own?.duration ?? last.duration, easing: pick.easing ?? own?.easing ?? last.easing };
-}
 
 /**
  * Sets the transition into the clip `elementId` (or removes it, `none`) with the transition op, as one
@@ -72,7 +60,8 @@ export async function applyClipTransition({
 	trackId: string;
 	type: TransitionType | "none";
 	duration: number;
-	easing: TransitionEasing;
+	/** Even, Smooth, or the curve an agent gave the transition (kept when another kind or length is picked). */
+	easing: TransitionCurve;
 }): Promise<void> {
 	const project = editor.project.getActiveOrNull();
 	const open = editor.scenes.getActiveSceneOrNull();
@@ -115,15 +104,13 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 	const choice = useTransitionChoice();
 	const scene = editor.scenes.getActiveSceneOrNull();
 	if (!scene || !canHaveTransition({ element, track, sceneIsCompound: isCompoundScene(scene) })) return null;
-	const parts = transitionPartsOf({ tracks: scene.tracks, elementId: element.id });
-	const current: TransitionType | "none" = parts.length
-		? (parts.map(({ element: part }) => transitionPartType(part)).find(Boolean) ?? "flash")
-		: "none";
-	// The transition's own length, in seconds, and easing, when it has one.
-	const currentSeconds = parts.length ? Math.max(...parts.map(({ element: part }) => part.duration)) / TICKS_PER_SECOND : null;
-	const currentEasing = transitionEasingOf({ tracks: scene.tracks, elementId: element.id });
-	const own = currentSeconds !== null && currentEasing ? { duration: currentSeconds, easing: currentEasing } : null;
-	const settings = (pick?: { duration?: number; easing?: TransitionEasing }) => transitionSettings({ own, last: choice, pick });
+	// The transition the clip has: its kind, length (seconds) and easing.
+	const own = clipTransitionOf({ tracks: scene.tracks, elementId: element.id });
+	const current: TransitionType | "none" = own?.type ?? "none";
+	const currentSeconds = own?.duration ?? null;
+	// What a pick applies: a transition the clip has keeps its own length and easing, apart from the one picked.
+	const settings = (pick?: { duration?: number; easing?: TransitionCurve }) => nextTransition({ own, last: choice, pick });
+	const shownEasing = settings().easing;
 	// Crossfade and slide continue the clip that ends where this one starts, on its track.
 	const fps = editor.project.getActiveOrNull()?.settings.fps;
 	const frame = fps ? (TICKS_PER_SECOND * fps.denominator) / fps.numerator : TICKS_PER_SECOND / 30;
@@ -134,7 +121,7 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 	// Of the offered lengths, the one the transition has (within a frame), else the last chosen.
 	const offered = currentSeconds === null ? choice.duration : DURATIONS.find((duration) => Math.abs(duration - currentSeconds) < 0.034);
 
-	const apply = (next: { type: TransitionType | "none"; duration: number; easing: TransitionEasing }) =>
+	const apply = (next: { type: TransitionType | "none"; duration: number; easing: TransitionCurve }) =>
 		applyClipTransition({ editor, t, elementId: element.id, trackId: track.id, ...next });
 
 	return (
@@ -180,8 +167,8 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 				</ContextMenuRadioGroup>
 				<ContextMenuSeparator />
 				<ContextMenuRadioGroup
-					// The transition's own easing; without one, the easing picked for the next.
-					value={settings().easing}
+					// The transition's own easing (none of the two for an agent's other curve); without one, the easing picked for the next.
+					value={typeof shownEasing === "string" ? shownEasing : ""}
 					onValueChange={(value) => {
 						const easing = value as TransitionEasing;
 						useTransitionChoice.setState({ easing });
