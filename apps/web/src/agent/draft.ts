@@ -51,7 +51,8 @@ import { audioTrackOp, evidenceOp, motionOp, replaceMediaOp, wordsOp } from "./d
 /** `compound` = add into that compound clip's content (times relative to it). */
 export type DraftTrackRef = AgentTrackRef & { compound?: AgentMatch };
 type ConflictPolicy = "keep" | "refuse";
-export type DraftOp = { onConflict?: ConflictPolicy; take?: string[] } & (
+/** `force: true`: the op may make a clip play a banned span (the person agreed; see bannedOf). */
+export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: boolean } & (
 	| {
 		op: "set"; match: AgentMatch; start?: number; duration?: number; trimStart?: number; params?: Record<string, unknown>; caption?: Partial<AgentCaption>;
 		/** `"words"`: after the change, a start or end inside a spoken word moves out of it (see word-cuts). */
@@ -136,6 +137,38 @@ const SPLIT_END = 1e-3;
 /** How far (ticks) a clip's played span may reach past its file: the rounding of its splits and speed. */
 const SOURCE_DRIFT = 1e-3 * TICKS_PER_SECOND;
 const round3 = (value: number) => Math.round(value * 1000) / 1000;
+
+type SetOp = Extract<DraftOp, { op: "set" }>;
+/** Every field a `set` op reads (the type keeps this list complete). */
+const SET_FIELDS: Record<keyof SetOp, true> = {
+	op: true, match: true, onConflict: true, take: true, force: true, start: true, duration: true, trimStart: true, name: true, params: true, caption: true,
+	keyframes: true, keyframesMode: true, speed: true, maintainPitch: true, masks: true, cut: true, startAtWord: true, endAfterWord: true,
+};
+/** What to send instead, for snapshot fields that a `set` does not change. */
+const SET_INSTEAD: Record<string, string> = {
+	end: "send duration: end = start + duration",
+	trimEnd: "trimEnd follows from trimStart and duration",
+	sourceAudio: "a clip's own sound changes only with replace",
+	mediaId: "another file: replace-media",
+	media: "another file: replace-media",
+	type: "another kind of clip: replace",
+	effectType: "another kind of clip: replace",
+	id: "name the clip in match",
+	agentId: "name the clip in match",
+	agent_id: "name the clip in match",
+};
+
+/** A field a `set` does not read fails the op, so a typo or a snapshot-only field is never dropped unnoticed. */
+function checkSetFields(op: SetOp, element: TimelineElement): void {
+	const unknown = Object.keys(op).filter((key) => !Object.hasOwn(SET_FIELDS, key));
+	if (!unknown.length) return;
+	const hints = unknown.flatMap((key) => {
+		if (Object.hasOwn(SET_INSTEAD, key)) return [SET_INSTEAD[key]];
+		return Object.hasOwn(element.params, key) ? [`${key} goes in params: params.${key}`] : [];
+	});
+	const takes = Object.keys(SET_FIELDS).filter((key) => key !== "op" && key !== "match").join(", ");
+	throw new Error(`set: unknown field${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")}${hints.length ? ` (${hints.join("; ")})` : ""}; set takes ${takes} (${element.agentId ?? element.name})`);
+}
 
 function checkDraftStart({ start, agent_id, name }: { start?: number; agent_id?: string; name: string }): void {
 	if (start != null && !(start >= 0 && Number.isFinite(start))) throw new Error(`start must be 0 or more (${agent_id ?? name})`);
@@ -534,6 +567,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			case "set": {
 				const cutWords = checkCut(op.cut);
 				const hit = find(op.match);
+				checkSetFields(op, hit.element);
 				const keepSet = keep && !!hit.element.agentId;
 				activeKeep = keepSet;
 				if (keepSet) operation.hit = hit;
@@ -848,7 +882,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			// What a note staged for review holds stays as it is until the person answers it (#1243).
 			const held = list !== saved.list && reviewConflict(saved.list, list);
 			if (held) throw new Error(held);
-			if ((op as { force?: unknown })?.force !== true) {
+			if (op?.force !== true) {
 				const banned = bannedPlacement(saved.list, touched.slice(saved.touched));
 				if (banned) throw new Error(banned);
 			}
