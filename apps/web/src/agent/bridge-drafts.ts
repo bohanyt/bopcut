@@ -338,8 +338,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	// Load icons and assets first (async), then change the timeline at once.
 	const media = new Map<AgentElement, LoadedMedia>();
 	const byPath = new Map<string, Promise<LoadedMedia>>();
-	// Project media a draft places again: whether each one's file can still be read.
-	const readable = new Map<string, Promise<void>>();
+	// Project media a draft places again: why each one's file can no longer be read (null when it can).
+	const unreadable = new Map<string, Promise<Error | null>>();
 	let presets: ReturnType<typeof loadTextPresets> | undefined;
 	// Every import attempted, recorded before anything is written (also those whose save failed).
 	const staged: string[] = [];
@@ -365,6 +365,11 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		if (walked instanceof Error) continue;
 		for (const e of walked) {
 			if (e?.asset && typeof e.asset !== "string" && e.asset.words !== undefined && !wordsByAsset.has(assetKey(e.asset))) wordsByAsset.set(assetKey(e.asset), e.asset.words);
+			// The file of each project media placed is asked for once, all of them together.
+			const id = e?.mediaId;
+			if (typeof id === "string" && !unreadable.has(id)) {
+				unreadable.set(id, checkExistingMediaReadable(id).then(() => null, (error) => (error instanceof Error ? error : new Error(String(error)))));
+			}
 		}
 	}
 	// `words` ops are stored before the timeline changes (then a draft never reports words it could not
@@ -504,9 +509,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 				if (e.mediaId !== undefined) {
 					if (typeof e.mediaId !== "string") throw new Error("mediaId must be a string");
 					const loaded = existingAgentMedia(e);
-					// Its file is asked for once per draft, however many elements use it.
-					if (!readable.has(loaded.id)) readable.set(loaded.id, checkExistingMediaReadable(loaded.id));
-					await readable.get(loaded.id);
+					const failed = await unreadable.get(loaded.id);
+					if (failed) throw failed;
 					media.set(e, loaded);
 				} else if (e.asset && typeof e.asset !== "string") {
 					const asset = e.asset;
