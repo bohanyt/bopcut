@@ -239,7 +239,7 @@ export function ExpandableGrid({
 	isExpanded: boolean;
 	shouldExpand: boolean;
 	onExpand: () => void;
-	/** Names the arrow that shows the presets below the first rows (Bounce is among them). */
+	/** The accessible name and tooltip of the arrow that shows the presets below the first rows. */
 	expandLabel: string;
 }) {
 	const gridStyle = shouldExpand
