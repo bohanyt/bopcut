@@ -11,10 +11,10 @@ import { connectAudioEffect, designAudioEffect, readAudioEffect } from "@/media/
 import { createPitchReader } from "@/retime";
 import { decodeAudioWindow, downmixToStereo, openAudioInput } from "@/media/audio-window";
 import { TICKS_PER_SECOND } from "@/wasm";
+import { mediaSource } from "@/media/media-file";
 import {
 	ALL_FORMATS,
 	AudioBufferSink,
-	BlobSource,
 	Input,
 	type WrappedAudioBuffer,
 } from "mediabunny";
@@ -540,7 +540,7 @@ export class AudioManager {
 		if (existing) return existing;
 
 		const input = new Input({
-			source: new BlobSource(clip.file),
+			source: mediaSource(clip.file),
 			formats: ALL_FORMATS,
 		});
 		this.inputs.set(clip.sourceKey, input);

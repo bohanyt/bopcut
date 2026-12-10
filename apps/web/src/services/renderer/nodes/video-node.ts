@@ -3,10 +3,11 @@ import {
 	type ResolvedVisualSourceNodeState,
 	type VisualNodeParams,
 } from "./visual-node";
+import type { MediaFile } from "@/media/media-file";
 
 export interface VideoNodeParams extends VisualNodeParams {
 	url: string;
-	file: File;
+	file: MediaFile;
 	mediaId: string;
 }
 

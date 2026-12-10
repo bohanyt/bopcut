@@ -1,11 +1,12 @@
 import type { EffectPass } from "@/effects/types";
 import type { RetimeConfig } from "@/timeline";
 import { BaseNode } from "./base-node";
+import type { MediaFile } from "@/media/media-file";
 
 export type BlurBackgroundNodeParams = {
 	mediaId: string;
 	url: string;
-	file: File;
+	file: MediaFile;
 	mediaType: "video" | "image";
 	duration: number;
 	timeOffset: number;

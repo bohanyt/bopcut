@@ -14,6 +14,7 @@ import type { SourceWord } from "@/media/words";
 import { getClipTimeAtSourceTime, getSourceTimeAtClipTime } from "@/retime/resolve";
 import { getBarFractionFromOutputAmplitude } from "@/timeline/audio-display";
 import { waveformCache } from "@/services/waveform-cache/service";
+import type { MediaFile } from "@/media/media-file";
 import { findScrollParent } from "@/utils/browser";
 import { cn } from "@/utils/ui";
 
@@ -106,7 +107,7 @@ export const WAVEFORM_NEAR_MARGIN = "50% 100%";
 
 interface AudioWaveformProps {
 	sourceKey: string;
-	sourceFile?: File;
+	sourceFile?: MediaFile;
 	/** The audio track of `sourceFile` to draw (see audioTrackOf). */
 	audioTrack?: number;
 	audioUrl?: string;

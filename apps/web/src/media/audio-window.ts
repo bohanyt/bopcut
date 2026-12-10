@@ -1,4 +1,5 @@
-import { ALL_FORMATS, AudioBufferSink, BlobSource, Input, type WrappedAudioBuffer } from "mediabunny";
+import { ALL_FORMATS, AudioBufferSink, Input, type WrappedAudioBuffer } from "mediabunny";
+import { mediaSource, type MediaFile } from "@/media/media-file";
 import { waitWithAbort } from "@/utils/abort";
 import { chosenAudioTrack } from "@/media/audio-track";
 
@@ -88,8 +89,8 @@ export function downmixToStereo(buffer: AudioBuffer): AudioBuffer {
 	return stereo;
 }
 
-export function openAudioInput(file: Blob): Input {
-	return new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+export function openAudioInput(file: MediaFile | Blob): Input {
+	return new Input({ source: mediaSource(file), formats: ALL_FORMATS });
 }
 
 function createWindow(start: number, end: number, sampleRate: number): DecodedAudioWindow {

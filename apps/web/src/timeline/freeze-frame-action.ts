@@ -1,6 +1,7 @@
 "use client";
 
-import { ALL_FORMATS, BlobSource, CanvasSink, Input } from "mediabunny";
+import { ALL_FORMATS, CanvasSink, Input } from "mediabunny";
+import { mediaSource, type MediaFile } from "@/media/media-file";
 import { TracksSnapshotCommand } from "@/commands/timeline/tracks-snapshot";
 import type { EditorCore } from "@/core";
 import { frameRateToFloat } from "@/fps/utils";
@@ -10,8 +11,8 @@ import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 import { DEFAULT_FREEZE_SECONDS, findVideoClip, freezeFrameTracks, stillFileName } from "./freeze-frame";
 
 /** The frame a video shows at `time` (seconds of the file), at its full size, as a PNG. */
-export async function readFrameImage({ file, time }: { file: Blob; time: number }): Promise<Blob> {
-	const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+export async function readFrameImage({ file, time }: { file: MediaFile; time: number }): Promise<Blob> {
+	const input = new Input({ source: mediaSource(file), formats: ALL_FORMATS });
 	try {
 		const track = await input.getPrimaryVideoTrack();
 		if (!track) throw new Error("The clip has no picture to freeze");

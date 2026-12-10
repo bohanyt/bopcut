@@ -1,4 +1,5 @@
 import type { MediaAssetData } from "@/services/storage/types";
+import type { MediaFile } from "@/media/media-file";
 
 export type MediaType = "image" | "video" | "audio";
 
@@ -17,6 +18,7 @@ export type MediaLoadFailure = {
 
 export interface MediaAsset
 	extends Omit<MediaAssetData, "size" | "lastModified"> {
-	file: File;
+	/** The file in memory, or a saved one read from the server in parts (see media/media-file.ts). */
+	file: MediaFile;
 	url?: string;
 }

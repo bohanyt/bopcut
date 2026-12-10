@@ -56,12 +56,13 @@ import type {
 	ResolvedVisualSourceNodeState,
 	VisualNodeParams,
 } from "./nodes/visual-node";
+import type { MediaFile } from "@/media/media-file";
 
 type ResolveContext = {
 	renderer: CanvasRenderer;
 	time: number;
 	signal?: AbortSignal;
-	proxies?: ReadonlyMap<string, { info: ProxyInfo; file: File }>;
+	proxies?: ReadonlyMap<string, { info: ProxyInfo; file: MediaFile }>;
 	onProxyUnavailable?: (key: string) => void;
 };
 
@@ -91,7 +92,7 @@ export function visibleVideoNodes(root: AnyBaseNode, time: number): Set<AnyBaseN
 export async function preparePreviewOriginals(
 	node: AnyBaseNode, time: number, cache: VideoCache, signal: AbortSignal, proxies: NonNullable<ResolveContext["proxies"]>,
 ) {
-	const seeks: { file: File; time: number }[] = [];
+	const seeks: { file: MediaFile; time: number }[] = [];
 	let hasProxy = false;
 	visitVisibleVideos(node, time, (video, at) => {
 		const { params } = video;
@@ -407,7 +408,7 @@ async function resolveVideoNode({
 }
 
 function readVideoFrame(
-	{ mediaId, file }: { mediaId: string; file: File },
+	{ mediaId, file }: { mediaId: string; file: MediaFile },
 	seconds: number,
 	context: ResolveContext,
 	getScale: (source: { width: number; height: number }) => number,

@@ -5,6 +5,7 @@ import type { ElementRef, SceneTracks, TimelineTrack } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { canFollowFace, followedElement, followFrame, traceFace, type FollowFailure, type FrameRequest } from "./follow-trace";
 import type { GrayFrame } from "./point-track";
+import type { MediaFile } from "@/media/media-file";
 import { readGrayFrames } from "./read-frames";
 
 export { canFollowFace, type FollowFailure } from "./follow-trace";
@@ -20,7 +21,7 @@ export async function followFace(editor: EditorCore, { clip, point, signal, onPr
 	point: { x: number; y: number };
 	signal?: AbortSignal;
 	onProgress?: (done: number, total: number) => void;
-	readFrames?: (request: FrameRequest & { file: Blob }) => Promise<GrayFrame[]>;
+	readFrames?: (request: FrameRequest & { file: MediaFile }) => Promise<GrayFrame[]>;
 }): Promise<{ ok: true; keys: number; zoom: number; lostShare: number; inWindow: boolean } | { ok: false; reason: FollowFailure }> {
 	const canvas = editor.project.getCanvasSize();
 	const found = editor.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element;

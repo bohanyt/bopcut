@@ -14,6 +14,7 @@ import {
 	measureSpanSync,
 	onRenderPerfFrameComplete,
 } from "@/diagnostics/render-perf";
+import type { MediaFile } from "@/media/media-file";
 
 export type CanvasRendererParams = {
 	width: number;
@@ -35,7 +36,7 @@ export type CanvasRendererParams = {
 // The WASM compositor and its textures are shared by all renderers.
 let renderQueue: Promise<void> = Promise.resolve();
 type PreviewRender = {
-	proxies?: ReadonlyMap<string, { info: ProxyInfo; file: File }>;
+	proxies?: ReadonlyMap<string, { info: ProxyInfo; file: MediaFile }>;
 	onProxyUnavailable?: (key: string) => void;
 	originals?: VideoCache;
 	valid: () => boolean;

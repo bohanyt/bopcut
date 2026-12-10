@@ -1,6 +1,5 @@
 import {
 	ALL_FORMATS,
-	BlobSource,
 	type EncodedPacket,
 	EncodedPacketSink,
 	Input,
@@ -10,14 +9,15 @@ import {
 	type VideoSample,
 } from "mediabunny";
 import { waitWithAbort } from "@/utils/abort";
+import { mediaSource, type MediaFile } from "@/media/media-file";
 
 export async function withVideoInput<T>(
-	file: File,
+	file: MediaFile,
 	signal: AbortSignal | undefined,
 	read: (input: Input) => Promise<T>,
 ): Promise<T> {
 	signal?.throwIfAborted();
-	const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+	const input = new Input({ source: mediaSource(file), formats: ALL_FORMATS });
 	try {
 		return await waitWithAbort(read(input), signal);
 	} finally {
@@ -94,7 +94,7 @@ export async function withFirstVideoFrame<T>(
 	});
 }
 
-export function verifyVideoFile(file: File, signal: AbortSignal): Promise<void> {
+export function verifyVideoFile(file: MediaFile, signal: AbortSignal): Promise<void> {
 	return withVideoInput(file, signal, async (input) => {
 		const track = await getDecodableVideoTrack(input);
 		await checkPacketTail(track, signal);

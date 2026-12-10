@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ParamValues } from "@/params";
 import { model3dState, type Model3dState } from "./state";
 import { checkModelData } from "./check-file";
+import { wholeMediaFile, type MediaFile } from "@/media/media-file";
 import {
 	ModelGraphicsError, isModelContextLost, modelGraphicsGeneration, onModelGraphicsRetry, setModelContextLost,
 } from "./graphics";
@@ -30,7 +31,7 @@ export type PreparedModel = {
 	/** Nodes the last pose moved as parts, put back as stored before the next one. */
 	moved: Set<string>;
 };
-type CachedModel = { file: File; promise: Promise<PreparedModel>; model?: PreparedModel };
+type CachedModel = { file: MediaFile; promise: Promise<PreparedModel>; model?: PreparedModel };
 const models = new Map<string, CachedModel>();
 let renderer: THREE.WebGLRenderer | undefined;
 
@@ -162,12 +163,12 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 }
 
 /** The names of a model's parts (its named nodes), in the file's order. */
-export async function modelPartNames(id: string, file: File): Promise<string[]> {
+export async function modelPartNames(id: string, file: MediaFile): Promise<string[]> {
 	return [...(await loadModel(id, file)).parts.keys()];
 }
 
 /** A model already loaded for this file (for picking parts in the preview), or undefined. */
-export function cachedModel(id: string, file: File): PreparedModel | undefined {
+export function cachedModel(id: string, file: MediaFile): PreparedModel | undefined {
 	const entry = models.get(id);
 	return entry?.file === file ? entry.model : undefined;
 }
@@ -222,11 +223,12 @@ export function poseModel(model: PreparedModel, state: Model3dState, time = 0): 
 	return model.fit;
 }
 
-async function loadModel(id: string, file: File): Promise<PreparedModel> {
+async function loadModel(id: string, file: MediaFile): Promise<PreparedModel> {
 	const cached = models.get(id);
 	if (cached?.file === file) return cached.promise;
 	const promise = (async () => {
-		const data = await file.arrayBuffer();
+		// A model is parsed whole.
+		const data = await (await wholeMediaFile(file)).arrayBuffer();
 		// External resources cannot be read from a single file, and declared geometry is bounded first.
 		checkModelData(data, file.name);
 		const gltf = await new GLTFLoader().parseAsync(data, "");
@@ -243,7 +245,7 @@ async function loadModel(id: string, file: File): Promise<PreparedModel> {
 }
 
 export async function renderModel3d({ id, file, params, width, height, time = 0, pixelScale = 1, signal }: {
-	id: string; file: File; params: ParamValues; width: number; height: number;
+	id: string; file: MediaFile; params: ParamValues; width: number; height: number;
 	/** Seconds into the clip, for the file's own animation. */
 	time?: number;
 	/** Rendered pixels per canvas pixel, for widths given in canvas pixels (the soft edge). */

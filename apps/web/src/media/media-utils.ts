@@ -13,7 +13,7 @@ export function mediaSupportsAudio({
 	return SUPPORTS_AUDIO.includes(media.type);
 }
 
-export const isModelFile = (file: File): boolean => /\.(glb|gltf)$/i.test(file.name);
+export const isModelFile = (file: { name: string }): boolean => /\.(glb|gltf)$/i.test(file.name);
 
 const MEDIA_EXTENSIONS: Record<MediaType, RegExp> = {
 	video: /\.(mp4|m4v|mov|webm|mkv|ts|m2ts)$/i,

@@ -81,7 +81,7 @@ test.each([
 			expect(imported?.hasVariableGifDelay).toBe(variableDelay ? true : undefined);
 			// The GIF as chosen, so choosing it again reuses this asset without converting it again.
 			expect(imported?.importedFrom).toEqual({ name: "overlay.GIF", size: 3, lastModified: 1234 });
-			expect(await imported?.file.text()).toBe("converted");
+			expect(await (imported?.file as File | undefined)?.text()).toBe("converted");
 			if (imported) {
 				expect(getRaisedProjectFpsForImportedMedia({
 					currentFps: { numerator: 30, denominator: 1 },

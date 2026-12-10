@@ -1,6 +1,5 @@
 import {
 	ALL_FORMATS,
-	BlobSource,
 	EncodedPacketSink,
 	Input,
 	UrlSource,
@@ -9,6 +8,7 @@ import {
 	type VideoSample,
 } from "mediabunny";
 import { getDecodableVideoTrack } from "@/media/video-probe";
+import { mediaSource, type MediaFile } from "@/media/media-file";
 import { fitSurfaceSize } from "@/services/renderer/scale";
 import { waitWithAbort } from "@/utils/abort";
 
@@ -20,7 +20,7 @@ type VideoFrame = {
 	sourceHeight: number;
 };
 type VideoRequest = { cursor: VideoCursor; sample: Promise<VideoSample | null> };
-type VideoSeek = { file: File | string; time: number; throwOnSeekError?: boolean; signal?: AbortSignal };
+type VideoSeek = { file: MediaFile | string; time: number; throwOnSeekError?: boolean; signal?: AbortSignal };
 type VideoSource = {
 	input: Input;
 	track: Promise<InputVideoTrack>;
@@ -174,8 +174,8 @@ class VideoCursor {
 
 /** Video samples and surfaces belong to one renderer. A cursor serves one source time per frame. */
 export class VideoCache {
-	private sources = new Map<File | string, VideoSource>();
-	private failedSources = new WeakMap<File, { error: unknown }>();
+	private sources = new Map<MediaFile | string, VideoSource>();
+	private failedSources = new WeakMap<MediaFile, { error: unknown }>();
 
 	async getFrameAt({
 		getScale,
@@ -288,12 +288,12 @@ export class VideoCache {
 		return { sample, track, cursor: request.cursor };
 	}
 
-	private getSource(file: File | string): VideoSource {
+	private getSource(file: MediaFile | string): VideoSource {
 		const existing = this.sources.get(file);
 		if (existing) return existing;
 
 		const input = new Input({
-			source: typeof file === "string" ? new UrlSource(file, { getRetryDelay: () => null }) : new BlobSource(file),
+			source: typeof file === "string" ? new UrlSource(file, { getRetryDelay: () => null }) : mediaSource(file),
 			formats: ALL_FORMATS,
 		});
 		const track = getDecodableVideoTrack(input).catch((error) => {
@@ -310,7 +310,7 @@ export class VideoCache {
 		return source;
 	}
 
-	discardSource(file: File | string) {
+	discardSource(file: MediaFile | string) {
 		const source = this.sources.get(file);
 		if (!source) return;
 		this.sources.delete(file);
