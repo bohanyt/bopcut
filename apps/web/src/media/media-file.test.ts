@@ -1,13 +1,30 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { ALL_FORMATS, BlobSource, Input, StreamSource, UrlSource } from "mediabunny";
 import { mediaFileVersion } from "@/services/storage/media-file-version";
-import { forgetSharedReads, isRemoteMediaFile, mediaFileHandle, mediaFileUrl, mediaSource, readMediaBytes, readShared, RemoteMediaFile, SHARED_BLOCK_BYTES, SHARED_CACHE_BLOCKS, wholeMediaFile } from "./media-file";
+import { forgetSharedReads, isRemoteMediaFile, mediaFileHandle, mediaFileUrl, mediaReadLimits, mediaSource, readMediaBytes, readShared, RemoteMediaFile, SHARED_BLOCK_BYTES, SHARED_CACHE_BLOCKS, wholeMediaFile } from "./media-file";
 
 const body = new TextEncoder().encode("0123456789abcdef");
 /** Ten and a half blocks, each byte its position's low bits. */
 const big = Uint8Array.from({ length: 10.5 * SHARED_BLOCK_BYTES }, (_, index) => index % 251);
 const asked: { path: string; range: string | null }[] = [];
 let server: ReturnType<typeof Bun.serve>;
+/** Requests to "/flaky" so far: its first reply stalls. */
+let flaky = 0;
+/** Ends the replies held open below, once the tests are done: a server waits for them to stop. */
+const held: (() => void)[] = [];
+/** A reply that sends two bytes of the sixteen it promises, then nothing more. */
+const stalling = () => new Response(new ReadableStream({
+	start(controller) {
+		controller.enqueue(body.slice(0, 2));
+		held.push(() => {
+			try {
+				controller.close();
+			} catch {
+				// Its reader gave up on it already.
+			}
+		});
+	},
+}), { status: 206, headers: { "Content-Range": "bytes 0-15/16" } });
 
 beforeAll(() => {
 	server = Bun.serve({
@@ -17,21 +34,30 @@ beforeAll(() => {
 			const range = request.headers.get("Range");
 			asked.push({ path: pathname, range });
 			if (pathname === "/missing") return new Response("gone", { status: 404 });
+			// "/silent" never answers; "/stall" stops sending; "/short" sends less than it says.
+			if (pathname === "/silent") return new Promise<Response>((resolve) => held.push(() => resolve(new Response(null, { status: 503 }))));
+			if (pathname === "/stall" || (pathname === "/flaky" && flaky++ === 0)) return stalling();
+			if (pathname === "/short") return new Response(body.slice(0, 8), { status: 206, headers: { "Content-Range": "bytes 0-15/16" } });
 			const bytes = pathname === "/big" ? big : body;
 			const match = /^bytes=(\d+)-(\d*)$/.exec(range ?? "");
+			// The file on disk was last written at 1000 (ms).
+			const headers = { "Content-Type": "video/mp4", "X-File-Modified": "1000" };
 			// "/whole" ignores ranges, as a plain file server may.
-			if (!match || pathname === "/whole") return new Response(bytes, { headers: { "Content-Type": "video/mp4" } });
+			if (!match || pathname === "/whole") return new Response(bytes, { headers });
 			const start = Number(match[1]);
 			const end = match[2] ? Math.min(Number(match[2]), bytes.length - 1) : bytes.length - 1;
 			return new Response(bytes.slice(start, end + 1), {
 				status: 206,
-				headers: { "Content-Range": `bytes ${start}-${end}/${bytes.length}`, "Content-Type": "video/mp4" },
+				headers: { ...headers, "Content-Range": `bytes ${start}-${end}/${bytes.length}` },
 			});
 		},
 	});
 });
 
-afterAll(() => server.stop(true));
+afterAll(() => {
+	for (const end of held) end();
+	void server.stop(true);
+});
 
 const remote = (path: string, revision?: string) => new RemoteMediaFile({
 	name: "take.mp4", type: "video/mp4", size: body.length, lastModified: 1234, url: `${server.url.origin}${path}`, revision,
@@ -128,6 +154,51 @@ test("bytes of a saved file are asked for as a range, and cut from a whole reply
 	expect(asked).toEqual([]);
 	expect(decode(await readMediaBytes(new File([body], "take.mp4"), 4, 8))).toBe("4567");
 	await expect(readMediaBytes(remote("/missing"), 0, 4)).rejects.toThrow("404");
+});
+
+test("a saved file changed on the server since it was opened fails its reads, and nothing more is asked for", async () => {
+	const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+	const opened = (modified: number, size = body.length) => new RemoteMediaFile({
+		name: "take.mp4", type: "video/mp4", size, lastModified: 0, url: `${server.url.origin}/media`, modified,
+	});
+	expect(decode(await readMediaBytes(opened(1000), 0, 4))).toBe("0123");
+	expect(decode(await readShared(opened(1000), 4, 8))).toBe("4567");
+	// Written again since (another time), or another size now.
+	for (const file of [opened(999), opened(1000, 17)]) {
+		asked.length = 0;
+		await expect(readMediaBytes(file, 0, 4)).rejects.toThrow("changed on the server since the project was opened");
+		await expect(readShared(file, 0, 4)).rejects.toThrow("changed on the server");
+		await expect(readMediaBytes(file, 8, 12)).rejects.toThrow("changed on the server");
+		expect(asked).toHaveLength(1);
+	}
+	// A reply with less than it says is not taken as the file, nor asked for again.
+	asked.length = 0;
+	await expect(readShared(remote("/short"), 0, 16)).rejects.toThrow("cut short");
+	expect(asked).toHaveLength(1);
+});
+
+test("a read the server stops sending is given up, and asked for again by the shared blocks", async () => {
+	const limit = mediaReadLimits.stalledMs;
+	mediaReadLimits.stalledMs = 150;
+	try {
+		// No reply at all, and a reply that stops partway.
+		for (const path of ["/silent", "/stall"]) {
+			const started = performance.now();
+			await expect(readMediaBytes(remote(path), 0, 16)).rejects.toThrow("stopped arriving from the server");
+			expect(performance.now() - started).toBeGreaterThan(140);
+		}
+		flaky = 0;
+		asked.length = 0;
+		expect(await readShared(remote("/flaky"), 0, 16)).toEqual(body);
+		expect(asked).toHaveLength(2);
+		// A read its caller stops is stopped, not stalled.
+		const controller = new AbortController();
+		const read = readMediaBytes(remote("/silent"), 0, 16, controller.signal).catch((error: Error) => error);
+		controller.abort();
+		expect((await read as Error).name).toBe("AbortError");
+	} finally {
+		mediaReadLimits.stalledMs = limit;
+	}
 });
 
 test("a whole saved file is fetched for each caller and kept by none", async () => {
