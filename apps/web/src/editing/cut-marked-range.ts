@@ -17,6 +17,9 @@ function frameAt(editor: EditorCore, time: MediaTime): MediaTime {
 	return Math.round(Math.round(time / frame) * frame) as MediaTime;
 }
 
+/** The range cut's refusals show one at a time: pressing the key again replaces the message instead of stacking it. */
+export const RANGE_CUT_TOAST_ID = "range-cut";
+
 export function markRangeIn(editor: EditorCore, time = editor.playback.getCurrentTime()): void {
 	const scene = editor.scenes.getActiveSceneOrNull();
 	if (scene) useRangeMarksStore.getState().markIn(scene.id, frameAt(editor, time));
@@ -32,7 +35,7 @@ export function cutMarkedRangeInEditor(editor: EditorCore): boolean {
 	const scene = editor.scenes.getActiveSceneOrNull();
 	const marks = marksOf(useRangeMarksStore.getState().marks, scene?.id);
 	if (!scene || marks?.in === undefined || marks.out === undefined) {
-		toast.info(t("timeline.rangeNeedsMarks"));
+		toast.info(t("timeline.rangeNeedsMarks"), { id: RANGE_CUT_TOAST_ID });
 		return false;
 	}
 	const result = cutMarkedRange({
@@ -44,10 +47,11 @@ export function cutMarkedRangeInEditor(editor: EditorCore): boolean {
 		takenAgentIds: agentIdsOf(editor.scenes.getScenes().map((other) => other.tracks)),
 	});
 	if ("error" in result) {
-		if (result.error === "compound") toast.info(t("timeline.rangeInCompound"));
-		else if (result.error === "locked") toast.error(t("timeline.rangeLocked", { name: result.name ?? "" }));
-		else if (result.error === "short") toast.info(t("timeline.rangeTooShort"));
-		else toast.info(t("timeline.rangeEmpty"));
+		const options = { id: RANGE_CUT_TOAST_ID };
+		if (result.error === "compound") toast.info(t("timeline.rangeInCompound"), options);
+		else if (result.error === "locked") toast.error(t("timeline.rangeLocked", { name: result.name ?? "" }), options);
+		else if (result.error === "short") toast.info(t("timeline.rangeTooShort"), options);
+		else toast.info(t("timeline.rangeEmpty"), options);
 		return false;
 	}
 	const before = editor.scenes.getScenes();

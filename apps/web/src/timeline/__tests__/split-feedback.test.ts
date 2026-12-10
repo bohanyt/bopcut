@@ -11,6 +11,8 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { getElementsAtTime } = await import("@/timeline/element-utils");
 const { splitWithFeedback } = await import("@/timeline/split-at-playhead");
+const { cutMarkedRangeInEditor, markRangeIn, markRangeOut } = await import("@/editing/cut-marked-range");
+const { useRangeMarksStore } = await import("@/editing/range-marks-store");
 
 /** A voice track with two takes back to back: 0–4 s and 4–6 s. */
 function setup() {
@@ -46,6 +48,7 @@ const pressS = (editor: ReturnType<typeof setup>, seconds: number) => splitWithF
 
 afterEach(() => {
 	mock.restore();
+	useRangeMarksStore.getState().clear();
 	EditorCore.reset();
 });
 
@@ -91,5 +94,42 @@ describe("split at the playhead tells the person when nothing was cut", () => {
 		expect(voice(editor)).toBe(2);
 		expect(info).toHaveBeenCalledTimes(1);
 		expect(info.mock.calls[0][0]).toContain("Unlock them first");
+	});
+
+});
+
+// A toast with an id already shown replaces that toast (sonner), so a refusal repeated shows once.
+describe("a refusal shows under one toast id, so pressing again does not stack copies", () => {
+	test("splits and a delete refused on a locked clip all use the locked-clips id", () => {
+		const editor = setup();
+		editor.timeline.setElementsLocked({ elements: take("take1"), locked: true });
+		const info = spyOn(toast, "info");
+		for (const seconds of [1, 2, 3]) pressS(editor, seconds);
+		editor.timeline.deleteElements({ elements: take("take1") });
+		expect(voice(editor)).toBe(2);
+		expect(info).toHaveBeenCalledTimes(4);
+		for (const [message, options] of info.mock.calls) {
+			expect(message).toContain("Unlock them first");
+			expect(options).toEqual({ id: "locked-clips" });
+		}
+	});
+
+	test("the range cut's refusals all use the range-cut id: over a locked clip, and with no marks", () => {
+		const editor = setup();
+		editor.timeline.setElementsLocked({ elements: take("take1"), locked: true });
+		const error = spyOn(toast, "error");
+		const info = spyOn(toast, "info");
+		markRangeIn(editor, t(1));
+		markRangeOut(editor, t(3));
+		for (let i = 0; i < 3; i++) expect(cutMarkedRangeInEditor(editor)).toBe(false);
+		expect(voice(editor)).toBe(2);
+		expect(error).toHaveBeenCalledTimes(3);
+		for (const [message, options] of error.mock.calls) {
+			expect(message).toBe("Not cut: take1 is locked");
+			expect(options).toEqual({ id: "range-cut" });
+		}
+		useRangeMarksStore.getState().clear();
+		expect(cutMarkedRangeInEditor(editor)).toBe(false);
+		expect(info.mock.calls).toEqual([["Mark In and Out first (I and O)", { id: "range-cut" }]]);
 	});
 });

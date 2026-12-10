@@ -1,5 +1,3 @@
-import { toast } from "sonner";
-import { getBrowserTranslator } from "@/i18n/browser";
 import { useCallback, useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
@@ -13,6 +11,7 @@ import {
 import type { SnapPoint } from "@/timeline/snapping";
 import type { ElementDragView } from "@/timeline";
 import { showMainStartHint } from "@/timeline/main-start";
+import { toastLockedClips } from "@/timeline/locked-toast";
 
 interface UseElementInteractionProps {
 	zoomLevel: number;
@@ -66,7 +65,7 @@ export function useElementInteraction({
 		timeline: {
 			moveElements: (args) => editor.timeline.moveElements(args),
 			beginPreviewGesture: editor.timeline.beginPreviewGesture,
-			onLocked: (count) => toast.info(getBrowserTranslator()("timeline.lockedClips", { count })),
+			onLocked: (count) => toastLockedClips(count),
 			onHeldAtMainStart: () => showMainStartHint("move"),
 		},
 		snap: {

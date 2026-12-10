@@ -1,7 +1,5 @@
 import { patchEditsHumanField, recordHumanTrackEdit } from "@/timeline/human-fields";
 import { lockedRefs } from "@/timeline/lock";
-import { getBrowserTranslator } from "@/i18n/browser";
-import { toast } from "sonner";
 import { ToggleTrackLockCommand } from "@/commands/timeline/track/toggle-track-lock";
 import { RenameTrackCommand } from "@/commands/timeline/track/rename-track";
 import type { EditorCore } from "@/core";
@@ -79,6 +77,7 @@ import type {
 	PlannedElementMove,
 	PlannedTrackCreation,
 } from "@/timeline/group-move";
+import { toastLockedClips } from "@/timeline/locked-toast";
 
 export interface PreviewGesture {
 	finish(): void;
@@ -224,7 +223,7 @@ export class TimelineManager {
 		if (!locked.length) return [...updates];
 		if (!this.lockedPreviewNotified) {
 			this.lockedPreviewNotified = true;
-			toast.info(getBrowserTranslator()("timeline.lockedClips", { count: locked.length }));
+			toastLockedClips(locked.length);
 		}
 		return updates.filter((update) => !locked.some((item) => item.trackId === update.trackId && item.elementId === update.elementId));
 	}
@@ -234,7 +233,7 @@ export class TimelineManager {
 		if (!tracks) return [...refs];
 		const locked = lockedRefs(tracks, refs);
 		if (!locked.length) return [...refs];
-		toast.info(getBrowserTranslator()("timeline.lockedClips", { count: locked.length }));
+		toastLockedClips(locked.length);
 		return refs.filter((ref) => !locked.some((item) => item.trackId === ref.trackId && item.elementId === ref.elementId));
 	}
 
