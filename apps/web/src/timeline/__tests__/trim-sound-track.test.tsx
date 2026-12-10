@@ -7,6 +7,7 @@ import { audio, fixture, getHost, t } from "@/timeline/__tests__/compound-fixtur
 import { useTimelineResize } from "@/timeline/hooks/use-timeline-resize";
 import { waveformCache } from "@/services/waveform-cache/service";
 import type { MediaAsset } from "@/media/types";
+import type { UploadAudioElement } from "@/timeline";
 
 let dom: Window;
 let root: Root;
@@ -52,7 +53,7 @@ afterEach(async () => {
 test("trimming an audio clip reads the sound edges of the track the clip plays (#1306)", async () => {
 	const date = new Date(0);
 	const host = getHost(scenes);
-	const clip = audio("sound", 0, 4);
+	const clip = { ...audio("sound", 0, 4), sourceType: "upload", mediaId: "m" } as UploadAudioElement;
 	host.tracks = { ...host.tracks, overlay: [], main: { ...host.tracks.main, elements: [] }, audio: [{ ...host.tracks.audio[0], elements: [clip] }] };
 	editor.project.setActiveProject({ project: {
 		metadata: { id: "p", name: "Project", duration: t(10), createdAt: date, updatedAt: date },
@@ -65,7 +66,6 @@ test("trimming an audio clip reads the sound edges of the track the clip plays (
 		duration: 10, hasAudio: true, audioTrack: 1, audioTracks: 2,
 	} as unknown as MediaAsset;
 	editor.media.setAssets({ assets: [asset] });
-	clip.mediaId = "m";
 
 	// The waveform on screen for this clip is the one of its track: `media:m#audio1`.
 	const peek = spyOn(waveformCache, "peekSourceSummary").mockReturnValue(undefined);
