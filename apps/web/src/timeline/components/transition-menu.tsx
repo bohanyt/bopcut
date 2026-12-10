@@ -43,15 +43,15 @@ const useTransitionChoice = create<{ duration: number; easing: TransitionEasing 
 
 /**
  * Why the menu could not add a transition, in the person's language. The op's errors are written for
- * agents, in English; one the menu does not expect gets a plain sentence instead of that text.
+ * agents, in English, and some name a clip: each is told by its fixed ending, so a clip's name cannot pick
+ * another sentence. One the menu does not expect gets a plain sentence instead of that text.
  */
 export function transitionErrorMessage({ t, error }: { t: ReturnType<typeof useI18n>["t"]; error: string }): string {
-	if (error.includes("has no footage after its end")) return t("transitionMenu.noFootage");
-	if (error.includes("shorter than two frames")) return t("transitionMenu.tooShort");
-	if (error.includes("on a hidden track") || error.includes("is a hidden clip")) return t("transitionMenu.hidden");
-	if (error.includes("no clip ends where this one starts")) return t("transitionMenu.needsClipBefore");
-	if (error.includes("already animates its position")) return t("transitionMenu.slideMoves");
-	if (error.includes("work on the root timeline")) return t("transitionMenu.rootOnly");
+	if (error.endsWith("(use flash or dip)")) return t("transitionMenu.noFootage");
+	if (error.endsWith(" is shorter than two frames")) return t("transitionMenu.tooShort");
+	if (error.endsWith("(slide-left would replace it)")) return t("transitionMenu.slideMoves");
+	if (error === "transition: the source is on a hidden track" || error === "transition: the incoming clip is a hidden clip") return t("transitionMenu.hidden");
+	if (error === "transition: no clip ends where this one starts on its track") return t("transitionMenu.needsClipBefore");
 	return t("transitionMenu.notAdded");
 }
 

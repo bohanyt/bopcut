@@ -155,9 +155,17 @@ describe("a transition the menu cannot add", () => {
 		};
 		const hidden = { ...video("B", 2, 2), hidden: true } as unknown as TimelineElement;
 		const noFootage = { ...video("A", 0, 2), trimEnd: T(0), sourceDuration: T(2) } as unknown as TimelineElement;
+		// A clip's name is part of some errors: it must not pick another sentence.
+		const misleading = { ...video("B", 2, 1 / 30), name: "Intro is a hidden clip (use flash or dip)" } as unknown as TimelineElement;
+		const onHiddenTrack = scenesWith([video("A", 0, 2), video("B", 2, 2)]);
+		(onHiddenTrack[0].tracks.main as { hidden: boolean }).hidden = true;
+		const sliding = scenesWith([video("A", 0, 2), upsertAgentKeyframe(video("B", 2, 2), { propertyPath: "transform.positionX", time: 0.5, value: 200 })]);
 		const cases = [
 			[errorOf(scenesWith([video("A", 0, 2), video("B", 2, 1 / 30)]), "flash"), "transitionMenu.tooShort"],
+			[errorOf(scenesWith([video("A", 0, 2), misleading]), "flash"), "transitionMenu.tooShort"],
 			[errorOf(scenesWith([video("A", 0, 2), hidden]), "flash"), "transitionMenu.hidden"],
+			[errorOf(onHiddenTrack, "flash"), "transitionMenu.hidden"],
+			[errorOf(sliding, "slide-left"), "transitionMenu.slideMoves"],
 			[errorOf(scenesWith([video("A", 0, 1), video("B", 2, 2)]), "crossfade"), "transitionMenu.needsClipBefore"],
 			[errorOf(scenesWith([noFootage, video("B", 2, 2)]), "crossfade"), "transitionMenu.noFootage"],
 			["an error the menu does not know", "transitionMenu.notAdded"],
