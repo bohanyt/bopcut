@@ -131,17 +131,17 @@ test("a run whose background cannot be put in place keeps the earlier voice with
 	const folder = path.join(root, "separated");
 	const voice = path.join(folder, "talk.voice.wav");
 	const background = path.join(folder, "talk.background.wav");
-	// The background cannot be written over (a folder at its name fails as a locked file would): the new
-	// voice goes in first, then the background fails.
+	// The background cannot be written over (a folder at its name: the rename fails, as it would for a
+	// file another program holds on Windows): the new voice goes in first, then the background fails.
 	await fs.rm(background);
 	await fs.mkdir(background);
-	await expect(separate({ file: "clip.wav", end: 2, replace: true })).rejects.toThrow();
+	await expect(separate({ file: "clip.wav", end: 2, replace: true })).rejects.toThrow(/EISDIR|EPERM/);
 	expect(await seconds(voice)).toBe(1);
 	expect((await fs.readdir(folder)).sort()).toEqual(["talk.background.wav", "talk.voice.wav"]);
 
 	// With no earlier voice, the new one is taken out again.
 	await fs.rm(voice);
-	await expect(separate({ file: "clip.wav", end: 2, replace: true })).rejects.toThrow();
+	await expect(separate({ file: "clip.wav", end: 2, replace: true })).rejects.toThrow(/EISDIR|EPERM/);
 	expect(await fs.readdir(folder)).toEqual(["talk.background.wav"]);
 }, 20_000); // A failed rename is tried again for about 2.5 s where the system counts it as a lock.
 
