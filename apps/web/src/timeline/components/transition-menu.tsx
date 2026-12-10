@@ -137,11 +137,18 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 						</ContextMenuRadioItem>
 					))}
 				</ContextMenuRadioGroup>
+				{hasClipBefore ? null : (
+					// Why two of the types are off: a disabled item shows no tooltip.
+					<ContextMenuLabel className="max-w-56 text-xs font-normal text-muted-foreground">
+						{t("transitionMenu.needsClipBefore")}
+					</ContextMenuLabel>
+				)}
 				<ContextMenuSeparator />
 				<ContextMenuLabel className="text-xs text-muted-foreground">
 					{currentSeconds !== null && offered === undefined
 						? `${t("transitionMenu.length")} · ${t("transitionMenu.now", { seconds: Math.round(currentSeconds * 100) / 100 })}`
-						: t("transitionMenu.length")}
+						// Without a transition, the length picked is kept for the next one.
+						: t(current === "none" ? "transitionMenu.lengthNext" : "transitionMenu.length")}
 				</ContextMenuLabel>
 				<ContextMenuRadioGroup
 					value={offered === undefined ? "" : String(offered)}
