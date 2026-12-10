@@ -111,9 +111,25 @@ async function withRetries<T>(read: () => Promise<T>, signal?: AbortSignal): Pro
 			if (delay === null) {
 				throw error instanceof MediaReadError ? error : new MediaReadError(error instanceof Error ? error.message : String(error), { cause: error });
 			}
-			await new Promise((resolve) => setTimeout(resolve, delay * 1000));
+			await pause(delay * 1000, signal);
+			if (signal?.aborted) throw error;
 		}
 	}
+}
+
+/** Waits `ms`, or less when `signal` stops it first. */
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+	return new Promise((resolve) => {
+		const stop = () => {
+			clearTimeout(timer);
+			resolve();
+		};
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", stop);
+			resolve();
+		}, ms);
+		signal?.addEventListener("abort", stop, { once: true });
+	});
 }
 
 /**
@@ -250,6 +266,7 @@ export async function openSavedMedia({ url, name, range, signal }: {
 			}
 			// Only the count of arriving bytes is watched; the browser keeps them, as for any download. A
 			// stall ends the body's reading too, whether or not the fetch stops its body when aborted.
+			stall.waitForBytes();
 			const body = response.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
 				transform(chunk, controller) {
 					stall.waitForBytes();

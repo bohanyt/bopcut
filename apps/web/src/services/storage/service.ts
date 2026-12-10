@@ -549,8 +549,9 @@ class StorageService {
 			});
 		} else {
 			// A small file read whole, or a server that ignored the range and sent all of it.
-			const blob = response.body;
-			file = new File([blob], name, { type: metadata.fileType ?? blob.type, lastModified: metadata.lastModified });
+			file = new File([response.body], name, {
+				type: metadata.fileType ?? response.headers.get("Content-Type") ?? "", lastModified: metadata.lastModified,
+			});
 			recordMediaFileVersion(file, revision, url);
 		}
 
