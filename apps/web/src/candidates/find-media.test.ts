@@ -71,6 +71,9 @@ test("a folder given as a link is searched only when it leads to a folder under 
 	try {
 		await expect(findMedia({ filesRoot: root, input: { folder: "out" }, probe })).rejects.toThrow("The folder out is not under AGENT_FILES_ROOT.");
 		expect((await findMedia({ filesRoot: root, input: { folder: "alias" }, probe })).results.map(({ path }) => path)).toEqual(["clips/b.mp4"]);
+		// A folder whose name starts with two dots is still under the root.
+		await files("..cache/d.mp4");
+		expect((await findMedia({ filesRoot: root, input: { folder: "..cache" }, probe })).results.map(({ path }) => path)).toEqual(["..cache/d.mp4"]);
 	} finally {
 		// The links go first, so removing the root never walks into the folders they lead to.
 		await fs.unlink(out).catch(() => fs.rmdir(out)).catch(() => {});

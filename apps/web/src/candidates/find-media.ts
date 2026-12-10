@@ -108,15 +108,18 @@ export async function findMedia({ filesRoot, workspace, input, probe = probeMedi
 	const root = await fs.realpath(filesRoot);
 	let start = root;
 	if (input.folder) {
+		/** Whether `target` is the root or under it (a folder may be named `..cache`). */
+		const underRoot = (target: string) => {
+			const relative = path.relative(root, target);
+			return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+		};
 		const folder = path.resolve(root, input.folder);
-		const inside = path.relative(root, folder);
-		if (inside.startsWith("..") || path.isAbsolute(inside)) throw new Error(`The folder ${input.folder} is not under AGENT_FILES_ROOT.`);
+		if (!underRoot(folder)) throw new Error(`The folder ${input.folder} is not under AGENT_FILES_ROOT.`);
 		const real = await fs.realpath(folder).catch(() => null);
 		if (!real || !(await fs.stat(real)).isDirectory()) throw new Error(`No folder ${input.folder} under AGENT_FILES_ROOT.`);
 		// Where it really is counts, as for the walk (which leaves links out): a linked folder must lead
 		// to a folder under the root too.
-		const really = path.relative(root, real);
-		if (really.startsWith("..") || path.isAbsolute(really)) throw new Error(`The folder ${input.folder} is not under AGENT_FILES_ROOT.`);
+		if (!underRoot(real)) throw new Error(`The folder ${input.folder} is not under AGENT_FILES_ROOT.`);
 		start = real;
 	}
 	const skip = new Set<string>();
