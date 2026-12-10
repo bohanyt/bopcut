@@ -439,6 +439,7 @@ export const id = {
 	"shortcuts.conflict": "Tombol \"{key}\" sudah dipakai untuk \"{action}\"",
 	"shortcuts.edit": "Klik untuk mengubah pintasan",
 	"shortcuts.or": "atau",
+	"shortcuts.notSet": "Belum diatur",
 	"shortcuts.pressKeys": "Tekan kombinasi tombol...",
 	"shortcuts.title": "Pintasan keyboard",
 

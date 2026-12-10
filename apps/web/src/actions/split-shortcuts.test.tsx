@@ -139,6 +139,43 @@ describe("shortcut recording", () => {
 		await press("s");
 		expect(clips().bg).toEqual([[0, 1], [1, 4]]);
 	});
+
+	test("an action with no key is listed as not set, and can get one", async () => {
+		const plain = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
+		const realDialog = { ...(await import("@/components/ui/dialog")) };
+		mock.module("@/components/ui/dialog", () => ({
+			Dialog: ({ open, children }: { open: boolean; children?: React.ReactNode }) => (open ? <div>{children}</div> : null),
+			DialogBody: plain, DialogContent: plain, DialogFooter: plain, DialogHeader: plain, DialogTitle: plain,
+		}));
+		const { ShortcutsDialog } = await import("./components/shortcuts-dialog");
+		const { useKeybindingsStore } = await import("./keybindings-store");
+		const { ACTIONS, isActionWithOptionalArgs } = await import("./definitions");
+		const { createRoot } = await import("react-dom/client");
+		const dialogRoot = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+		await act(async () => { dialogRoot.render(<ShortcutsDialog isOpen onOpenChange={() => {}} />); });
+		try {
+			const rows = [...dom.document.querySelectorAll("span.text-sm")].map((span) => span.textContent);
+			// Every action a key can start is listed once; the two that need a media id are not.
+			expect(rows).toHaveLength(Object.keys(ACTIONS).filter(isActionWithOptionalArgs).length);
+			expect(rows).toContain("Freeze the frame at the playhead");
+			expect(rows).not.toContain("Remove media asset");
+			const row = [...dom.document.querySelectorAll("span.text-sm")]
+				.find((span) => span.textContent === "Freeze the frame at the playhead")
+				?.parentElement?.parentElement;
+			const chip = [...(row?.querySelectorAll("button") ?? [])].find((button) => button.textContent === "Not set");
+			if (!chip) throw new Error("Expected the Not set chip on the freeze frame row");
+			await act(async () => { (chip as unknown as HTMLButtonElement).click(); });
+			expect(useKeybindingsStore.getState().isRecording).toBe(true);
+			await press("f");
+			expect(useKeybindingsStore.getState().isRecording).toBe(false);
+			expect(useKeybindingsStore.getState().keybindings.get("f")).toBe("freeze-frame");
+			expect([...(row?.querySelectorAll("button") ?? [])].map((button) => button.textContent)).toEqual(["F"]);
+		} finally {
+			await act(async () => { dialogRoot.unmount(); });
+			mock.module("@/components/ui/dialog", () => realDialog);
+			useKeybindingsStore.getState().resetToDefaults();
+		}
+	});
 });
 
 describe("split shortcuts", () => {
