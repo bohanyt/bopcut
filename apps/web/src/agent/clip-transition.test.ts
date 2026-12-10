@@ -6,7 +6,8 @@ mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompo
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { readClipTransition, setClipTransition, withoutClipTransition } = await import("./clip-transition");
 const { upsertAgentKeyframe } = await import("./compound-content");
-const { transitionSpansByTrack } = await import("@/timeline/transition-link");
+const { transitionEasingOf, transitionSpansByTrack } = await import("@/timeline/transition-link");
+const { transitionSettings } = await import("@/timeline/components/transition-menu");
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
 const video = (id: string, start: number, duration: number) =>
@@ -72,6 +73,35 @@ describe("transitions from the editor", () => {
 		expect(keys[0].segmentToNext).toBe("bezier");
 		const even = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "crossfade"));
 		expect((even.overlay[0].elements[0].animations?.opacity as { keys: { segmentToNext: string }[] }).keys[0].segmentToNext).toBe("linear");
+	});
+
+	test("each kind reads back the easing it was made with", () => {
+		for (const type of ["flash", "dip", "crossfade", "slide-left"] as const) {
+			for (const easing of ["linear", "ease-in-out"] as const) {
+				const tracks = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), type, 0.5, easing));
+				expect(`${type} ${transitionEasingOf({ tracks, elementId: "B" })}`).toBe(`${type} ${easing}`);
+			}
+		}
+		expect(transitionEasingOf({ tracks: scenesWith([video("A", 0, 2), video("B", 2, 2)])[0].tracks, elementId: "B" })).toBeNull();
+	});
+
+	test("in the menu, another kind or easing keeps the transition's own length, and another kind keeps its easing", () => {
+		// A 1 s smooth crossfade; meanwhile 0.2 s and Even were picked on another clip.
+		const last = { duration: 0.2, easing: "linear" as const };
+		const crossfaded = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "crossfade", 1, "ease-in-out"));
+		const ownOf = (tracks: SceneTracks) => ({
+			duration: readClipTransition({ tracks, elementId: "B" })!.duration,
+			easing: transitionEasingOf({ tracks, elementId: "B" })!,
+		});
+		const own = ownOf(crossfaded);
+		expect(own).toEqual({ duration: 1, easing: "ease-in-out" });
+		const next = transitionSettings({ own, last });
+		const flashed = tracksOf(set(withTracks(crossfaded), "flash", next.duration, next.easing));
+		expect(ownOf(flashed)).toEqual({ duration: 1, easing: "ease-in-out" });
+		expect(transitionSettings({ own, last, pick: { easing: "linear" } })).toEqual({ duration: 1, easing: "linear" });
+		expect(transitionSettings({ own, last, pick: { duration: 0.3 } })).toEqual({ duration: 0.3, easing: "ease-in-out" });
+		// A clip without a transition takes the last chosen.
+		expect(transitionSettings({ own: null, last })).toEqual(last);
 	});
 
 	test("a crossfade into the first clip fails with the op's reason", () => {

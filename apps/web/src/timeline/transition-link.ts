@@ -82,6 +82,23 @@ export function transitionPartsOf({ tracks, elementId }: { tracks: SceneTracks; 
 	return parts;
 }
 
+/** Whether a segment of these animations bends: a fade or slide made with an easing curve. */
+function bends(value: unknown): boolean {
+	if (!value || typeof value !== "object") return false;
+	if ((value as { segmentToNext?: unknown }).segmentToNext === "bezier") return true;
+	return Object.values(value).some(bends);
+}
+
+/**
+ * How the transition into the clip `elementId` moves: `ease-in-out` (the editor's Smooth) when its
+ * fade or slide bends, `linear` when it goes straight, null when the clip has no transition.
+ */
+export function transitionEasingOf({ tracks, elementId }: { tracks: SceneTracks; elementId: string }): "linear" | "ease-in-out" | null {
+	const parts = transitionPartsOf({ tracks, elementId });
+	if (parts.length === 0) return null;
+	return parts.some(({ element }) => bends(element.animations)) ? "ease-in-out" : "linear";
+}
+
 const rateOf = (element: TimelineElement) => ("retime" in element && element.retime?.rate) || 1;
 const endOf = (element: TimelineElement) => element.startTime + element.duration;
 

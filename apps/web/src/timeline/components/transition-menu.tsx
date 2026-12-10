@@ -22,7 +22,7 @@ import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import type { TimelineElement } from "@/timeline";
 import { isCompoundScene } from "@/timeline/compound";
-import { isTransitionPart, transitionPartType, transitionPartsOf } from "@/timeline/transition-link";
+import { isTransitionPart, transitionEasingOf, transitionPartType, transitionPartsOf } from "@/timeline/transition-link";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { TransitionEasing, TransitionType } from "@/agent/clip-transition";
 
@@ -40,6 +40,18 @@ const EASINGS: Array<{ easing: TransitionEasing; labelKey: StaticMessageKey }> =
 
 /** The length and easing last chosen, for the next transition. */
 const useTransitionChoice = create<{ duration: number; easing: TransitionEasing }>(() => ({ duration: 0.5, easing: "linear" }));
+
+/**
+ * The length and easing a pick in the menu applies: a transition the clip has keeps its own (`own`),
+ * except the one picked; a new transition takes the last chosen.
+ */
+export function transitionSettings({ own, last, pick = {} }: {
+	own: { duration: number; easing: TransitionEasing } | null;
+	last: { duration: number; easing: TransitionEasing };
+	pick?: { duration?: number; easing?: TransitionEasing };
+}): { duration: number; easing: TransitionEasing } {
+	return { duration: pick.duration ?? own?.duration ?? last.duration, easing: pick.easing ?? own?.easing ?? last.easing };
+}
 
 /**
  * Sets the transition into the clip `elementId` (or removes it, `none`) with the transition op, as one
@@ -107,8 +119,11 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 	const current: TransitionType | "none" = parts.length
 		? (parts.map(({ element: part }) => transitionPartType(part)).find(Boolean) ?? "flash")
 		: "none";
-	// The transition's own length, in seconds, when it has one.
+	// The transition's own length, in seconds, and easing, when it has one.
 	const currentSeconds = parts.length ? Math.max(...parts.map(({ element: part }) => part.duration)) / TICKS_PER_SECOND : null;
+	const currentEasing = transitionEasingOf({ tracks: scene.tracks, elementId: element.id });
+	const own = currentSeconds !== null && currentEasing ? { duration: currentSeconds, easing: currentEasing } : null;
+	const settings = (pick?: { duration?: number; easing?: TransitionEasing }) => transitionSettings({ own, last: choice, pick });
 	// Crossfade and slide continue the clip that ends where this one starts, on its track.
 	const fps = editor.project.getActiveOrNull()?.settings.fps;
 	const frame = fps ? (TICKS_PER_SECOND * fps.denominator) / fps.numerator : TICKS_PER_SECOND / 30;
@@ -128,7 +143,7 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 			<ContextMenuSubContent>
 				<ContextMenuRadioGroup
 					value={current}
-					onValueChange={(value) => void apply({ type: value as TransitionType | "none", duration: choice.duration, easing: choice.easing })}
+					onValueChange={(value) => void apply({ type: value as TransitionType | "none", ...settings() })}
 				>
 					<ContextMenuRadioItem value="none">{t("transitionMenu.none")}</ContextMenuRadioItem>
 					{TYPES.map(({ type, labelKey }) => (
@@ -156,7 +171,7 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 						const duration = Number(value);
 						useTransitionChoice.setState({ duration });
 						// A transition the clip already has takes the new length.
-						if (current !== "none") void apply({ type: current, duration, easing: choice.easing });
+						if (current !== "none") void apply({ type: current, ...settings({ duration }) });
 					}}
 				>
 					{DURATIONS.map((duration) => (
@@ -165,11 +180,12 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 				</ContextMenuRadioGroup>
 				<ContextMenuSeparator />
 				<ContextMenuRadioGroup
-					value={choice.easing}
+					// The transition's own easing; without one, the easing picked for the next.
+					value={settings().easing}
 					onValueChange={(value) => {
 						const easing = value as TransitionEasing;
 						useTransitionChoice.setState({ easing });
-						if (current !== "none") void apply({ type: current, duration: choice.duration, easing });
+						if (current !== "none") void apply({ type: current, ...settings({ easing }) });
 					}}
 				>
 					{EASINGS.map(({ easing, labelKey }) => (
