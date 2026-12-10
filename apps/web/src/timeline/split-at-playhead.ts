@@ -19,3 +19,8 @@ export function splitWithFeedback(editor: EditorCore, args: SplitArgs): ElementR
 	if (!allLocked) toast.info(getBrowserTranslator()("timeline.splitNothing"), { id: "split-nothing" });
 	return right;
 }
+
+/** The keys that split only the selected clips (W, Q, E), with none selected: says so instead of doing nothing. */
+export function splitNeedsSelection(): void {
+	toast.info(getBrowserTranslator()("timeline.splitSelectFirst"), { id: "split-nothing" });
+}

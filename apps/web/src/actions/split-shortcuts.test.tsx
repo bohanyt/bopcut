@@ -1,7 +1,8 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
+import { toast } from "sonner";
 import type { ElementRef } from "@/timeline";
 import { allTracks, audio, fixture, getHost, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 
@@ -147,6 +148,18 @@ describe("split shortcuts", () => {
 		await press(key);
 		expect(clips()).toEqual(whole);
 		expect(editor.command.canUndo()).toBe(false);
+	});
+
+	test.each(["q", "w", "e"])("%s without a selection says to select the clips first", async (key) => {
+		const info = spyOn(toast, "info");
+		try {
+			await press(key);
+			expect(clips()).toEqual(whole);
+			expect(info).toHaveBeenCalledTimes(1);
+			expect(info.mock.calls[0]).toEqual(["Select the clips to split first. S splits every clip under the playhead.", { id: "split-nothing" }]);
+		} finally {
+			info.mockRestore();
+		}
 	});
 
 	test.each([

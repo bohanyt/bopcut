@@ -41,7 +41,7 @@ import { nextShuttleRate, shuttleLabel } from "./shuttle";
 import { planPasteAttributes } from "@/clipboard/paste-attributes";
 import { planPasteEasing } from "@/clipboard/paste-easing";
 import { freezeFrameAtPlayhead } from "@/timeline/freeze-frame-action";
-import { splitWithFeedback } from "@/timeline/split-at-playhead";
+import { splitNeedsSelection, splitWithFeedback } from "@/timeline/split-at-playhead";
 
 export function useEditorActions() {
 	const editor = useEditor();
@@ -283,7 +283,7 @@ export function useEditorActions() {
 	useActionHandler(
 		"split-selected",
 		() => {
-			if (selectedElements.length === 0) return;
+			if (selectedElements.length === 0) return splitNeedsSelection();
 
 			splitWithFeedback(editor, {
 				elements: selectedElements,
@@ -296,7 +296,7 @@ export function useEditorActions() {
 	useActionHandler(
 		"split-left",
 		() => {
-			if (selectedElements.length === 0) return;
+			if (selectedElements.length === 0) return splitNeedsSelection();
 
 			const rightSideElements = splitWithFeedback(editor, {
 				elements: selectedElements,
@@ -326,7 +326,7 @@ export function useEditorActions() {
 	useActionHandler(
 		"split-left-close",
 		() => {
-			if (selectedElements.length === 0) return;
+			if (selectedElements.length === 0) return splitNeedsSelection();
 
 			const rightSideElements = splitWithFeedback(editor, {
 				elements: selectedElements,
@@ -357,7 +357,7 @@ export function useEditorActions() {
 	useActionHandler(
 		"split-right",
 		() => {
-			if (selectedElements.length === 0) return;
+			if (selectedElements.length === 0) return splitNeedsSelection();
 
 			splitWithFeedback(editor, {
 				elements: selectedElements,
