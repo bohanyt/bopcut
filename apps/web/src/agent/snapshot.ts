@@ -3,6 +3,7 @@
 import type { CompoundElement, TScene, TimelineElement, TimelineTrack } from "@/timeline";
 import { calculateTotalDuration } from "@/timeline";
 import { isCompoundElement, isCompoundScene } from "@/timeline/compound";
+import { isSourceAudioEnabled } from "@/timeline/audio-separation";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { SourceWord } from "@/media/words";
 import { cutWarnings } from "@/timeline/word-cuts";
@@ -38,6 +39,8 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 			...(e.transitionOf ? { transitionOf: e.transitionOf } : {}),
 			...(e.captionOf ? { captionOf: e.captionOf } : {}),
 			...(e.type === "text" && e.caption ? { caption: { text: e.params.content, ...e.caption } } : {}),
+			// Whether a video clip plays its file's own sound (false once separated, or added without `sourceAudio: true`).
+			...(e.type === "video" ? { sourceAudio: isSourceAudioEnabled({ element: e }) } : {}),
 			// A clip's speed (`duration` is what plays on the timeline: it plays `duration × speed` of its source).
 			...(x.retime && x.retime.rate !== 1 ? { speed: x.retime.rate, ...(x.retime.maintainPitch ? { maintainPitch: true } : {}) } : {}),
 			...(Array.isArray(x.masks) && x.masks.length ? { masks: x.masks.map(({ type, params }: { type: string; params: unknown }) => ({ type, params })) } : {}),

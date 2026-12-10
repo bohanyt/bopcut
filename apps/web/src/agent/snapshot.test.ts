@@ -30,3 +30,17 @@ test("a snapshot shows a clip's speed and masks, and nothing for a clip at norma
 	expect(slow).not.toHaveProperty("masks");
 	for (const key of ["speed", "maintainPitch", "masks"]) expect(plain).not.toHaveProperty(key);
 });
+
+test("a snapshot says whether each video clip plays its own sound", () => {
+	const view = buildSceneSnapshot({
+		rootSceneId: "main", mediaName: new Map([["m", "stream.mp4"]]),
+		scenes: [rootScene([
+			clip("default", 0),
+			clip("on", 2, { isSourceAudioEnabled: true }),
+			clip("separated", 4, { isSourceAudioEnabled: false }),
+		])],
+	});
+	expect(view.tracks[0].elements.map((element) => [element.id, element.sourceAudio])).toEqual([
+		["default", true], ["on", true], ["separated", false],
+	]);
+});
