@@ -29,7 +29,7 @@
   --destructive-foreground: hsl(0, 0%, 100%);
   --constructive: hsl(141, 71%, 48%);
   --constructive-foreground: hsl(0, 0%, 100%);
-  --caution: hsl(38, 92%, 50%);
+  --caution: hsl(38, 92%, 36%);
   --caution-foreground: hsl(0, 0%, 10%);
   --border: hsl(0 0% 91%);
   --input: hsl(0, 0%, 100%);
