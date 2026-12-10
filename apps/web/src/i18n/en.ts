@@ -1495,6 +1495,10 @@ export const en = {
 	"agentToast.cleanupFailed": "Some imported files or captions could not be restored or removed.",
 	"agentToast.partialSummary": "{count} changes applied and {failed} failed · changed items selected · Ctrl+Z to undo",
 	"agentToast.appliedSummary": "{count} changes applied · changed items selected · Ctrl+Z to undo",
+	"agentToast.appliedSummaryPlain": "{count} changes applied · Ctrl+Z to undo",
+	"agentToast.partialSummaryPlain": "{count} changes applied and {failed} failed · Ctrl+Z to undo",
+	"agentToast.appliedSummaryInScene": "{count} changes applied in {scene} · open that scene to see them · Ctrl+Z to undo",
+	"agentToast.partialSummaryInScene": "{count} changes applied in {scene} and {failed} failed · open that scene to see them · Ctrl+Z to undo",
 
 	"retrieval.url": "url must be an http(s) link",
 	"retrieval.startRequired": "start is required (seconds, 1:02:03, or a link with t=)",

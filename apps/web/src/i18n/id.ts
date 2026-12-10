@@ -1497,6 +1497,10 @@ export const id = {
 	"agentToast.cleanupFailed": "Beberapa file atau caption yang diimpor gagal dipulihkan atau dihapus.",
 	"agentToast.partialSummary": "{count} perubahan diterapkan dan {failed} gagal · item yang diubah dipilih · Ctrl+Z untuk Undo",
 	"agentToast.appliedSummary": "{count} perubahan diterapkan · item yang diubah dipilih · Ctrl+Z untuk Undo",
+	"agentToast.appliedSummaryPlain": "{count} perubahan diterapkan · Ctrl+Z untuk Undo",
+	"agentToast.partialSummaryPlain": "{count} perubahan diterapkan dan {failed} gagal · Ctrl+Z untuk Undo",
+	"agentToast.appliedSummaryInScene": "{count} perubahan diterapkan di {scene} · buka scene itu untuk melihatnya · Ctrl+Z untuk Undo",
+	"agentToast.partialSummaryInScene": "{count} perubahan diterapkan di {scene} dan {failed} gagal · buka scene itu untuk melihatnya · Ctrl+Z untuk Undo",
 
 	"retrieval.url": "Gunakan tautan HTTP atau HTTPS.",
 	"retrieval.startRequired": "Isi waktu mulai (detik, 1:02:03, atau tautan dengan t=).",

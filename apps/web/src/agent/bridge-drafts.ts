@@ -1,6 +1,7 @@
 // Agent drafts: reads `draft.json`, loads its assets, applies it as one Undo step and reports the result.
 import { getDraftRejectionDescription, localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
+import { appliedSummary } from "./applied-summary";
 import { draftHistory, snapshotHistory } from "./history";
 import { markAnswered, wasAnswered } from "./answered";
 import { evidenceImage } from "./evidence";
@@ -707,9 +708,11 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	const saved = await ownSession.settle(revision);
 	if (saved) await promotion;
 	const failed = outcome.results.filter((r) => !r?.ok).length;
-	const description = failed
-		? getBrowserTranslator()("agentToast.partialSummary", { count: outcome.results.length - failed, failed })
-		: getBrowserTranslator()("agentToast.appliedSummary", { count: outcome.results.length });
+	// A draft for another Mix than the open one changes nothing in view: the toast names where it went.
+	const elsewhere = !getReachableScenes(outcome.scenes, root.id).some((scene) => scene.id === openAfter);
+	const description = appliedSummary({
+		count: outcome.results.length - failed, failed, selected: selection.length > 0, scene: elsewhere ? root.name : null,
+	}, getBrowserTranslator());
 	const saveError = saved ? null : (ownSession.lastError ?? (!editor.save.isRunning() ? "saving is off" : ownSession.isLoading() ? "the project is still loading" : editor.save.getCurrent() === ownSession ? "save did not finish" : "save did not finish; it is retried in the background"));
 	if (!saved) toast.error(getBrowserTranslator()("agentToast.notSaved", { name: draft.label ?? draft.rev }), { description: saveError ? localizeErrorDetail(saveError, getBrowserTranslator()) : undefined });
 	else if (failed) toast.warning(getBrowserTranslator()("agentToast.partlyApplied", { name: draft.label ?? draft.rev }), { description });
