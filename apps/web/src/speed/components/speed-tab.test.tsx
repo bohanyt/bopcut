@@ -104,13 +104,28 @@ test("a speed slider sits beside the field: each doubling takes the same travel,
 	expect(clip().retime?.rate).toBe(5);
 	expect(dom.document.querySelector("[role=slider]")?.getAttribute("aria-valuetext")).toBe("5x");
 	expect(editor.timeline.isPreviewActive()).toBe(false);
+
+	// Pitch follows speed: on by default; turning it off keeps the clip's own pitch, and back on lets it follow again.
+	const pitch = () => dom.document.querySelector("[role=switch]");
+	expect(pitch()?.getAttribute("aria-checked")).toBe("true");
+	await act(async () => { pitch()?.dispatchEvent(new dom.MouseEvent("click", { bubbles: true })); });
+	expect(clip().retime).toEqual({ rate: 5, maintainPitch: true });
+	expect(pitch()?.getAttribute("aria-checked")).toBe("false");
+	await act(async () => { pitch()?.dispatchEvent(new dom.MouseEvent("click", { bubbles: true })); });
+	expect(clip().retime?.maintainPitch).toBe(false);
+	expect(pitch()?.getAttribute("aria-checked")).toBe("true");
 });
 
-test("the speed field and the pitch switch are named", () => {
+test("the speed field and the pitch switch are named, and the switch shows whether the pitch follows the speed", () => {
 	const html = renderToStaticMarkup(<SpeedTab element={video("clip", 0, 2)} trackId="main" />);
 	expect(html).toContain('aria-label="Speed"');
 	const switchId = /<button[^>]*role="switch"[^>]*id="([^"]+)"|<button[^>]*id="([^"]+)"[^>]*role="switch"/.exec(html);
 	const id = switchId?.[1] ?? switchId?.[2];
 	expect(id).toBeTruthy();
-	expect(html).toContain(`<label for="${id}" class="text-sm">Change pitch</label>`);
+	expect(html).toContain(`<label for="${id}" class="text-sm">Pitch follows speed</label>`);
+	// On by default: a faster clip sounds higher. Off keeps the voice at its own pitch.
+	const isOn = (markup: string) => /<button[^>]*role="switch"[^>]*aria-checked="(true|false)"|<button[^>]*aria-checked="(true|false)"[^>]*role="switch"/.exec(markup)?.slice(1).find(Boolean);
+	expect(isOn(html)).toBe("true");
+	const kept = { ...video("clip", 0, 2), retime: { rate: 2, maintainPitch: true } } as VideoElement;
+	expect(isOn(renderToStaticMarkup(<SpeedTab element={kept} trackId="main" />))).toBe("false");
 });
