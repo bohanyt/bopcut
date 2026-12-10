@@ -2,7 +2,7 @@
 // and read from there in parts (`RemoteMediaFile`), so opening a project does not copy every video
 // into the browser (#54). Code that only describes a file reads `name`, `type`, `size` and
 // `lastModified`, which both have; code that reads its bytes goes through the helpers here.
-import { BlobSource, StreamSource, UrlSource, type Source } from "mediabunny";
+import { BlobSource, StreamSource, type Source } from "mediabunny";
 
 /** A saved media file the editor reads from the server with HTTP range requests instead of holding a copy. */
 export class RemoteMediaFile {
@@ -53,12 +53,17 @@ const retryDelay = (attempts: number): number | null => attempts < 3 ? attempts 
  * Where a reader of the file gets its bytes, in the form a worker can receive: the server's URL (made
  * absolute, as a worker resolves paths against its own script), or the file in memory.
  */
-export type MediaFileHandle = { url: string; size: number } | { blob: Blob };
+export type MediaFileHandle = { url: string; size: number; name: string; modified?: number } | { blob: Blob };
 
 export function mediaFileHandle(file: Blob | RemoteMediaFile): MediaFileHandle {
 	if (!isRemoteMediaFile(file)) return { blob: file };
 	const base = globalThis.location?.href;
-	return { url: base ? new URL(file.url, base).href : file.url, size: file.size };
+	return {
+		url: base ? new URL(file.url, base).href : file.url,
+		size: file.size,
+		name: file.name,
+		...(file.modified !== undefined && { modified: file.modified }),
+	};
 }
 
 /**
@@ -76,15 +81,20 @@ export function mediaSource(file: Blob | RemoteMediaFile | MediaFileHandle, { ma
 	}
 	const handle = file instanceof Blob ? mediaFileHandle(file) : file;
 	if ("blob" in handle) return new BlobSource(handle.blob, maxCacheSize === undefined ? undefined : { maxCacheSize });
-	return new UrlSource(handle.url, {
-		getRetryDelay: retryDelay,
-		requestInit: { cache: "no-store" },
-		...(maxCacheSize !== undefined && { maxCacheSize }),
-	});
+	// In a worker: read as in the editor, with the same retries and stall limit.
+	const { url, size, name, modified } = handle;
+	return mediaSource(new RemoteMediaFile({ name, type: "", size, lastModified: 0, url, modified }), { maxCacheSize });
 }
 
+/**
+ * A saved file could not be read (after any retries): the server answered that it cannot be, the
+ * reply stopped or was cut short, or the server could not be reached. Reading the file another way
+ * would fail the same way.
+ */
+export class MediaReadError extends Error {}
+
 /** A server's answer about a saved file (such as that it is missing): final, never asked again. */
-class MediaAnswer extends Error {}
+class MediaAnswer extends MediaReadError {}
 
 /**
  * Asks again (as retryDelay says) when the read failed on the way; a server's answer is final.
@@ -96,7 +106,9 @@ async function withRetries<T>(read: () => Promise<T>): Promise<T> {
 			return await read();
 		} catch (error) {
 			const delay = error instanceof MediaAnswer ? null : retryDelay(attempts);
-			if (delay === null) throw error;
+			if (delay === null) {
+				throw error instanceof MediaReadError ? error : new MediaReadError(error instanceof Error ? error.message : String(error), { cause: error });
+			}
 			await new Promise((resolve) => setTimeout(resolve, delay * 1000));
 		}
 	}
@@ -127,10 +139,12 @@ function checkUnchanged(file: RemoteMediaFile, response: Response): void {
 	throw error;
 }
 
-/** Bytes [start, end) of the saved file, which must lie within it. */
-async function readRange(file: RemoteMediaFile, start: number, end: number, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
-	const changed = changedFiles.get(file);
-	if (changed) throw changed;
+/**
+ * Gives up a read of `file` from the server once it goes mediaReadLimits.stalledMs without a byte:
+ * `waitForBytes` starts the wait again as bytes arrive, `signal` (with the caller's) stops the read, and
+ * `failure` is the error the read then ends with.
+ */
+function watchForStall(file: RemoteMediaFile, signal: AbortSignal | undefined) {
 	const stalled = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const waitForBytes = () => {
@@ -138,11 +152,25 @@ async function readRange(file: RemoteMediaFile, start: number, end: number, sign
 		timer = setTimeout(() => stalled.abort(), mediaReadLimits.stalledMs);
 	};
 	waitForBytes();
+	return {
+		signal: signal ? AbortSignal.any([signal, stalled.signal]) : stalled.signal,
+		waitForBytes,
+		failure: (error: unknown) =>
+			stalled.signal.aborted && !signal?.aborted ? new MediaReadError(`Media ${file.name} stopped arriving from the server`) : error,
+		done: () => clearTimeout(timer),
+	};
+}
+
+/** Bytes [start, end) of the saved file, which must lie within it. */
+async function readRange(file: RemoteMediaFile, start: number, end: number, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+	const changed = changedFiles.get(file);
+	if (changed) throw changed;
+	const stall = watchForStall(file, signal);
 	try {
 		const response = await fetch(file.url, {
 			headers: { Range: `bytes=${start}-${end - 1}` },
 			cache: "no-store",
-			signal: signal ? AbortSignal.any([signal, stalled.signal]) : stalled.signal,
+			signal: stall.signal,
 		});
 		if (response.status !== 206 && response.status !== 200) {
 			await response.body?.cancel().catch(() => {});
@@ -157,7 +185,7 @@ async function readRange(file: RemoteMediaFile, start: number, end: number, sign
 		try {
 			checkUnchanged(file, response);
 			while (reader) {
-				waitForBytes();
+				stall.waitForBytes();
 				const { done, value } = await reader.read();
 				if (done) break;
 				const from = Math.max(at, start);
@@ -172,10 +200,9 @@ async function readRange(file: RemoteMediaFile, start: number, end: number, sign
 		if (at < end) throw new MediaAnswer(`Media ${file.name} cannot be read (its reply was cut short)`);
 		return bytes;
 	} catch (error) {
-		if (stalled.signal.aborted && !signal?.aborted) throw new Error(`Media ${file.name} stopped arriving from the server`);
-		throw error;
+		throw stall.failure(error);
 	} finally {
-		clearTimeout(timer);
+		stall.done();
 	}
 }
 
@@ -282,19 +309,40 @@ const kept = new WeakMap<RemoteMediaFile, File>();
 /**
  * The whole file in memory, for the few readers that need all of it at once (comparing two files
  * byte for byte, decoding a sound whole, a 3D model). A saved file is fetched again on every call and
- * nothing keeps the copy, unless it was kept (keepMediaFileCopy).
+ * nothing keeps the copy, unless it was kept (keepMediaFileCopy). A reply that stops (see
+ * mediaReadLimits), is cut short, or is of the file changed since it was opened fails the read.
  */
 export async function wholeMediaFile(file: MediaFile, signal?: AbortSignal): Promise<File> {
 	if (!isRemoteMediaFile(file)) return file;
 	const copy = kept.get(file);
 	if (copy) return copy;
-	const response = await fetch(file.url, { cache: "no-store", signal });
-	if (!response.ok) {
-		await response.body?.cancel().catch(() => {});
-		throw new Error(`Media ${file.name} cannot be read (${response.status})`);
+	const changed = changedFiles.get(file);
+	if (changed) throw changed;
+	const stall = watchForStall(file, signal);
+	try {
+		const response = await fetch(file.url, { cache: "no-store", signal: stall.signal });
+		if (!response.ok) {
+			await response.body?.cancel().catch(() => {});
+			throw new MediaAnswer(`Media ${file.name} cannot be read (${response.status})`);
+		}
+		checkUnchanged(file, response);
+		let received = 0;
+		// The browser keeps the bytes as they arrive, as for any download; only their count is watched.
+		const body = response.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+			transform(chunk, controller) {
+				stall.waitForBytes();
+				received += chunk.byteLength;
+				controller.enqueue(chunk);
+			},
+		}));
+		const blob = await new Response(body).blob();
+		if (received !== file.size) throw new MediaAnswer(`Media ${file.name} cannot be read (its reply was cut short)`);
+		return new File([blob], file.name, { type: file.type || blob.type, lastModified: file.lastModified });
+	} catch (error) {
+		throw stall.failure(error);
+	} finally {
+		stall.done();
 	}
-	const blob = await response.blob();
-	return new File([blob], file.name, { type: file.type || blob.type, lastModified: file.lastModified });
 }
 
 /**

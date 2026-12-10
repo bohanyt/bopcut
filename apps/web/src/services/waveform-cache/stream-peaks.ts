@@ -7,11 +7,17 @@ export interface StreamedPeaks {
 	amplitudes: Float32Array<ArrayBuffer>;
 }
 
-/** The stream worker's answer: the peaks, "none" for a file with no sound it can decode, or an error. */
+/**
+ * The stream worker's answer: the peaks, "none" for a file with no sound it can decode, or an error
+ * (`unreadable` when the file itself could not be read, see MediaReadError).
+ */
 export type StreamPeaksReply =
 	| ({ type: "done" } & StreamedPeaks)
 	| { type: "none" }
-	| { type: "error"; message: string };
+	| { type: "error"; message: string; unreadable?: boolean };
+
+/** The file a summary is made from could not be read: decoding it whole would read it the same way. */
+export class UnreadableSource extends Error {}
 
 const INITIAL_BUCKETS = 1 << 14;
 

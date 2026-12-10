@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { ALL_FORMATS, BlobSource, Input, StreamSource, UrlSource } from "mediabunny";
+import { ALL_FORMATS, BlobSource, Input, StreamSource } from "mediabunny";
 import { mediaFileVersion } from "@/services/storage/media-file-version";
-import { forgetSharedReads, isRemoteMediaFile, mediaFileHandle, mediaFileUrl, mediaReadLimits, mediaSource, readMediaBytes, readShared, RemoteMediaFile, SHARED_BLOCK_BYTES, SHARED_CACHE_BLOCKS, wholeMediaFile } from "./media-file";
+import { forgetSharedReads, isRemoteMediaFile, mediaFileHandle, mediaFileUrl, MediaReadError, mediaReadLimits, mediaSource, readMediaBytes, readShared, RemoteMediaFile, SHARED_BLOCK_BYTES, SHARED_CACHE_BLOCKS, wholeMediaFile } from "./media-file";
 
 const body = new TextEncoder().encode("0123456789abcdef");
 /** Ten and a half blocks, each byte its position's low bits. */
@@ -80,9 +80,9 @@ test("a file in memory is read from memory, a saved file from the server", () =>
 	expect(mediaSource(remote("/media"))).toBeInstanceOf(StreamSource);
 	// What a worker receives: plain data, rebuilt into the same kind of source there.
 	expect(mediaFileHandle(local)).toEqual({ blob: local });
-	expect(mediaFileHandle(remote("/media"))).toEqual({ url: `${server.url.origin}/media`, size: 16 });
+	expect(mediaFileHandle(remote("/media"))).toEqual({ url: `${server.url.origin}/media`, size: 16, name: "take.mp4" });
 	expect(mediaSource({ blob: local })).toBeInstanceOf(BlobSource);
-	expect(mediaSource({ url: `${server.url.origin}/media`, size: 16 })).toBeInstanceOf(UrlSource);
+	expect(mediaSource({ url: `${server.url.origin}/media`, size: 16, name: "take.mp4" })).toBeInstanceOf(StreamSource);
 });
 
 const bigFile = () => new RemoteMediaFile({ name: "big.mp4", type: "video/mp4", size: big.length, lastModified: 0, url: `${server.url.origin}/big` });
@@ -133,8 +133,8 @@ test("a worker gets the server's address whole, as it resolves paths against its
 	const original = Object.getOwnPropertyDescriptor(globalThis, "location");
 	Object.defineProperty(globalThis, "location", { configurable: true, value: { href: "http://editor.test/projects/p" } });
 	try {
-		const file = new RemoteMediaFile({ name: "a.mp4", type: "video/mp4", size: 1, lastModified: 0, url: "/api/projects/p/media/a" });
-		expect(mediaFileHandle(file)).toEqual({ url: "http://editor.test/api/projects/p/media/a", size: 1 });
+		const file = new RemoteMediaFile({ name: "a.mp4", type: "video/mp4", size: 1, lastModified: 0, url: "/api/projects/p/media/a", modified: 7 });
+		expect(mediaFileHandle(file)).toEqual({ url: "http://editor.test/api/projects/p/media/a", size: 1, name: "a.mp4", modified: 7 });
 	} finally {
 		if (original) Object.defineProperty(globalThis, "location", original);
 		else Reflect.deleteProperty(globalThis, "location");
@@ -201,6 +201,30 @@ test("a read the server stops sending is given up, and asked for again by the sh
 	}
 });
 
+test("a whole read and a worker's read stop when the server stops sending, and a whole read checks what it got", async () => {
+	const limit = mediaReadLimits.stalledMs;
+	mediaReadLimits.stalledMs = 150;
+	try {
+		await expect(wholeMediaFile(remote("/stall"))).rejects.toThrow("stopped arriving from the server");
+		await expect(wholeMediaFile(remote("/short"))).rejects.toThrow("cut short");
+		const changed = new RemoteMediaFile({
+			name: "take.mp4", type: "video/mp4", size: body.length, lastModified: 0, url: `${server.url.origin}/media`, modified: 999,
+		});
+		await expect(wholeMediaFile(changed)).rejects.toThrow("changed on the server");
+		// A worker (drawing a waveform) reads with the same limit and retries, so it cannot wait forever.
+		const input = new Input({ source: mediaSource({ url: `${server.url.origin}/stall`, size: 16, name: "take.mp4" }), formats: ALL_FORMATS });
+		try {
+			const error = await input.getFormat().catch((error: unknown) => error);
+			expect(error).toBeInstanceOf(MediaReadError);
+			expect((error as Error).message).toContain("stopped arriving from the server");
+		} finally {
+			input.dispose();
+		}
+	} finally {
+		mediaReadLimits.stalledMs = limit;
+	}
+}, 10_000);
+
 test("a whole saved file is fetched for each caller and kept by none", async () => {
 	const local = new File([body], "take.mp4");
 	expect(await wholeMediaFile(local)).toBe(local);
@@ -225,31 +249,20 @@ test("a missing saved file fails its read at once, and a server that cannot be r
 	const closed = Bun.serve({ port: 0, fetch: () => new Response() });
 	const url = `${closed.url.origin}/media`;
 	closed.stop(true);
-	const retried = spyOn(console, "error").mockImplementation(() => {});
-	const started = performance.now();
-	const unreachable = new Input({ source: mediaSource({ url, size: 16 }), formats: ALL_FORMATS });
-	try {
-		await expect(unreachable.getFormat()).rejects.toThrow();
-		expect(retried).toHaveBeenCalledTimes(2);
-	} finally {
-		unreachable.dispose();
-		retried.mockRestore();
-	}
-	// Tried again after half a second and a second, then given up.
-	expect(performance.now() - started).toBeGreaterThan(1400);
-	// A saved file read through the shared blocks gives up the same way.
 	const fetches = spyOn(globalThis, "fetch");
-	const savedStarted = performance.now();
+	const started = performance.now();
 	const saved = new Input({
 		source: mediaSource(new RemoteMediaFile({ name: "gone.mp4", type: "video/mp4", size: 16, lastModified: 0, url })),
 		formats: ALL_FORMATS,
 	});
 	try {
-		await expect(saved.getFormat()).rejects.toThrow();
+		const error = await saved.getFormat().catch((error: unknown) => error);
+		expect(error).toBeInstanceOf(MediaReadError);
 		expect(fetches).toHaveBeenCalledTimes(3);
 	} finally {
 		saved.dispose();
 		fetches.mockRestore();
 	}
-	expect(performance.now() - savedStarted).toBeGreaterThan(1400);
+	// Tried again after half a second and a second, then given up.
+	expect(performance.now() - started).toBeGreaterThan(1400);
 }, 15_000);
