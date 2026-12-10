@@ -223,6 +223,7 @@ export const id = {
 	"projects.loadFailed": "Gagal memuat proyek",
 	"projects.menu": "Menu proyek",
 	"projects.modified": "Diubah",
+	"projects.modifiedOn": "Diubah {date}",
 	"projects.new": "Baru",
 	"projects.newName": "Nama baru",
 	"projects.newProject": "Proyek baru",

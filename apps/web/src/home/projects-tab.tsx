@@ -599,10 +599,15 @@ function ProjectItem({
 	const {
 		selectedProjectIds,
 		viewMode,
+		sortKey,
 		setProjectSelected,
 		selectProjectRange,
 		removeProjectFromSelection,
 	} = useProjectsStore();
+	// The date follows the sort: when sorted by creation, the creation date; otherwise the last change.
+	const showsCreated = sortKey === "createdAt";
+	const shownDate = formatDate({ date: showsCreated ? project.createdAt : project.updatedAt, locale });
+	const dateLabel = t(showsCreated ? "projects.createdOn" : "projects.modifiedOn", { date: shownDate });
 	const selectedProjectIdSet = new Set(selectedProjectIds);
 	const isSelected = selectedProjectIdSet.has(project.id);
 	const selectedProjectCount = selectedProjectIds.length;
@@ -679,7 +684,7 @@ function ProjectItem({
 				{project.mode && <ModeBadge mode={project.mode} />}
 				<div className="text-muted-foreground flex items-center gap-1.5 text-sm">
 					<HugeiconsIcon icon={Calendar04Icon} className="size-4" />
-					<span>{t("projects.createdOn", { date: formatDate({ date: project.createdAt, locale }) })}</span>
+					<span>{dateLabel}</span>
 				</div>
 			</CardContent>
 		</Card>
@@ -707,8 +712,8 @@ function ProjectItem({
 				{durationLabel || "—"}
 			</span>
 
-			<span className="text-muted-foreground text-sm shrink-0 w-auto pl-8 text-right hidden xs:block">
-				{formatDate({ date: project.createdAt, locale })}
+			<span className="text-muted-foreground text-sm shrink-0 w-auto pl-8 text-right hidden xs:block" title={dateLabel}>
+				{shownDate}
 			</span>
 		</div>
 	);

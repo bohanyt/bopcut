@@ -398,6 +398,30 @@ describe("the projects list when nothing shows", () => {
 	});
 });
 
+test("a project's date follows the sort: the last change, or the creation date when sorted by it", async () => {
+	inbox = { bundle: null, draft: null };
+	const store = useProjectsStore.getState();
+	const { sortKey, viewMode } = store;
+	store.setSortKey({ sortKey: "updatedAt" });
+	store.setViewMode({ viewMode: "grid" });
+	try {
+		const dated = { ...project, createdAt: new Date(2026, 0, 2, 12), updatedAt: new Date(2026, 11, 9, 12) };
+		await show("http://127.0.0.1:3000/", { projects: [dated] });
+		expect(text()).toContain("Modified Dec 9, 2026");
+		expect(text()).not.toContain("Created");
+		await act(async () => { useProjectsStore.getState().setSortKey({ sortKey: "createdAt" }); });
+		expect(text()).toContain("Created Jan 2, 2026");
+		// In list view the date has no column header, so it says what it is on hover.
+		await act(async () => { useProjectsStore.getState().setViewMode({ viewMode: "list" }); });
+		expect(dom.document.querySelector("span[title='Created Jan 2, 2026']")?.textContent).toBe("Jan 2, 2026");
+		await act(async () => { useProjectsStore.getState().setSortKey({ sortKey: "updatedAt" }); });
+		expect(dom.document.querySelector("span[title='Modified Dec 9, 2026']")?.textContent).toBe("Dec 9, 2026");
+	} finally {
+		useProjectsStore.getState().setSortKey({ sortKey });
+		useProjectsStore.getState().setViewMode({ viewMode });
+	}
+});
+
 test("Enter on the sort direction button leaves it to the button's click, so it turns once", async () => {
 	inbox = { bundle: null, draft: null };
 	await show("http://127.0.0.1:3000/");

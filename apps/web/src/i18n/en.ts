@@ -221,6 +221,7 @@ export const en = {
 	"projects.loadFailed": "Failed to load project",
 	"projects.menu": "Project menu",
 	"projects.modified": "Modified",
+	"projects.modifiedOn": "Modified {date}",
 	"projects.new": "New",
 	"projects.newName": "New name",
 	"projects.newProject": "New project",
