@@ -2,6 +2,8 @@
 // either edge; when nothing is cut (on an edge, at the end of the timeline, or off every clip) the person is told
 // so instead of the key doing nothing.
 import { toast } from "sonner";
+import { useKeybindingsStore } from "@/actions/keybindings-store";
+import { shortcutOf } from "@/actions/shortcut-label";
 import type { EditorCore } from "@/core";
 import { getBrowserTranslator } from "@/i18n/browser";
 import type { ElementRef } from "@/timeline";
@@ -18,4 +20,14 @@ export function splitWithFeedback(editor: EditorCore, args: SplitArgs): ElementR
 	const allLocked = args.elements.length > 0 && lockedRefs(before, args.elements).length === args.elements.length;
 	if (!allLocked) toast.info(getBrowserTranslator()("timeline.splitNothing"), { id: "split-nothing" });
 	return right;
+}
+
+/**
+ * The keys that split only the selected clips (W, Q, Shift+Q, E), with none selected: says so instead of doing
+ * nothing, with the key that splits the clips under the playhead as the person set it (none when it has no key).
+ */
+export function splitNeedsSelection(): void {
+	const t = getBrowserTranslator();
+	const key = shortcutOf({ keybindings: useKeybindingsStore.getState().keybindings, action: "split" });
+	toast.info(key ? t("timeline.splitSelectFirstKey", { key }) : t("timeline.splitSelectFirst"), { id: "split-nothing" });
 }
