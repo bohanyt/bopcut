@@ -8,13 +8,11 @@ import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { cn } from "@/utils/ui";
 import { getTimelinePixelsPerSecond } from "@/timeline";
-import type { TransitionSpan } from "@/timeline/transition-link";
+import { MAX_TRANSITION_SECONDS, type TransitionSpan } from "@/timeline/transition-link";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { TIMELINE_LAYERS } from "./layers";
 import { applyClipTransition } from "./transition-menu";
 
-/** The op's longest transition, in seconds. */
-const MAX_SECONDS = 5;
 /** Narrower than this (px), a span has no handles: they would cover the clips' trim handles at the cut. */
 const MIN_HANDLE_SPAN_PX = 14;
 
@@ -50,12 +48,11 @@ export const TransitionSpans = memo(function TransitionSpans({
 	// A length in seconds on whole frames, at least two and at most the op's longest.
 	const snapped = (seconds: number) => {
 		const frame = frameSeconds();
-		return Math.min(Math.floor(MAX_SECONDS / frame + 1e-9) * frame, Math.max(2 * frame, Math.round(seconds / frame) * frame));
+		return Math.min(Math.floor(MAX_TRANSITION_SECONDS / frame + 1e-9) * frame, Math.max(2 * frame, Math.round(seconds / frame) * frame));
 	};
 	const apply = (span: TransitionSpan, seconds: number) =>
 		void applyClipTransition({
-			editor, t, elementId: span.clipId, trackId: span.trackId, type: span.type, duration: seconds,
-			easing: span.eased ? "ease-in-out" : "linear",
+			editor, t, elementId: span.clipId, trackId: span.trackId, type: span.type, duration: seconds, easing: span.easing,
 		});
 
 	const startDrag = (event: React.PointerEvent<HTMLDivElement>, span: TransitionSpan, side: Side) => {
@@ -128,7 +125,7 @@ export const TransitionSpans = memo(function TransitionSpans({
 								aria-label={t("transitionMenu.lengthHandle")}
 								aria-orientation="horizontal"
 								aria-valuemin={0}
-								aria-valuemax={MAX_SECONDS}
+								aria-valuemax={MAX_TRANSITION_SECONDS}
 								aria-valuenow={Math.round(seconds * 100) / 100}
 								aria-valuetext={t("transitionMenu.seconds", { seconds: Math.round(seconds * 100) / 100 })}
 								className={cn(

@@ -90,7 +90,8 @@ export function setClipTransition({
 	elementId: string;
 	type: TransitionType;
 	duration: number;
-	easing: TransitionEasing;
+	/** Even, Smooth, or another curve as [x1, y1, x2, y2] (one an agent gave it). */
+	easing: TransitionEasing | [number, number, number, number];
 	canvas: { width: number; height: number };
 	fps: FrameRate;
 }): { tracks: SceneTracks } | { error: string } {

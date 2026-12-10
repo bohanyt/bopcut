@@ -6,7 +6,7 @@ mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompo
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { readClipTransition, setClipTransition, withoutClipTransition } = await import("./clip-transition");
 const { upsertAgentKeyframe } = await import("./compound-content");
-const { transitionSpansByTrack } = await import("@/timeline/transition-link");
+const { clipTransitionOf, nextTransition, transitionSpansByTrack } = await import("@/timeline/transition-link");
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
 const video = (id: string, start: number, duration: number) =>
@@ -17,7 +17,7 @@ const scenesWith = (main: TimelineElement[]): TScene[] => [{
 } as TScene];
 const canvas = { width: 1080, height: 1920 };
 const fps = { numerator: 30, denominator: 1 };
-const set = (scenes: TScene[], type: "flash" | "dip" | "crossfade" | "slide-left", duration = 0.5, easing: "linear" | "ease-in-out" = "linear") =>
+const set = (scenes: TScene[], type: "flash" | "dip" | "crossfade" | "slide-left", duration = 0.5, easing: "linear" | "ease-in-out" | [number, number, number, number] = "linear") =>
 	setClipTransition({ scenes, sceneId: "main", elementId: "B", type, duration, easing, canvas, fps });
 const tracksOf = (result: ReturnType<typeof set>) => {
 	if ("error" in result) throw new Error(result.error);
@@ -74,6 +74,70 @@ describe("transitions from the editor", () => {
 		expect((even.overlay[0].elements[0].animations?.opacity as { keys: { segmentToNext: string }[] }).keys[0].segmentToNext).toBe("linear");
 	});
 
+	test("each kind reads back the length and easing it was made with", () => {
+		for (const type of ["flash", "dip", "crossfade", "slide-left"] as const) {
+			for (const easing of ["linear", "ease-in-out"] as const) {
+				const tracks = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), type, 0.5, easing));
+				expect(clipTransitionOf({ tracks, elementId: "B" })).toEqual({ type, duration: 0.5, easing });
+			}
+		}
+		expect(clipTransitionOf({ tracks: scenesWith([video("A", 0, 2), video("B", 2, 2)])[0].tracks, elementId: "B" })).toBeNull();
+	});
+
+	test("an agent's other curve reads back as that curve, and another kind keeps it", () => {
+		const outFaded = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "crossfade", 0.5, [0, 0, 0.58, 1]));
+		const own = clipTransitionOf({ tracks: outFaded, elementId: "B" })!;
+		expect(own.easing).toEqual([0, 0, 0.58, 1]);
+		const next = nextTransition({ own, last: { duration: 0.2, easing: "linear" } });
+		const flashed = tracksOf(set(withTracks(outFaded), "flash", next.duration, next.easing));
+		expect(clipTransitionOf({ tracks: flashed, elementId: "B" })).toEqual({ type: "flash", duration: 0.5, easing: [0, 0, 0.58, 1] });
+	});
+
+	test("a flash at the timeline's start keeps its length through repeated picks", () => {
+		// Only the half after the cut is left there, so the part is shorter than the flash.
+		for (const cut of [0, 0.2]) {
+			let tracks = tracksOf(set(scenesWith([video("B", cut, 2)]), "flash", 1));
+			for (let pick = 0; pick < 3; pick++) {
+				const own = clipTransitionOf({ tracks, elementId: "B" })!;
+				expect(`${cut}: ${own.duration}`).toBe(`${cut}: 1`);
+				const next = nextTransition({ own, last: { duration: 0.2, easing: "linear" }, pick: { easing: pick % 2 ? "linear" : "ease-in-out" } });
+				tracks = tracksOf(set(withTracks(tracks), "flash", next.duration, next.easing));
+			}
+		}
+	});
+
+	test("a flash at the start with an odd length or a cut between frames reads at most a frame and a half short, once", () => {
+		const frame = 1 / 30;
+		for (const [cut, wanted] of [[0, 0.5], [0.225, 1]]) {
+			let tracks = tracksOf(set(scenesWith([video("B", cut, 2)]), "flash", wanted));
+			const part = () => tracks.overlay[0].elements[0];
+			const shape = { start: part().startTime, duration: part().duration };
+			const first = clipTransitionOf({ tracks, elementId: "B" })!.duration;
+			expect(wanted - first).toBeLessThanOrEqual(1.5 * frame + 1e-9);
+			for (let pick = 0; pick < 3; pick++) {
+				tracks = tracksOf(set(withTracks(tracks), "flash", clipTransitionOf({ tracks, elementId: "B" })!.duration));
+				expect(clipTransitionOf({ tracks, elementId: "B" })!.duration).toBeCloseTo(first, 9);
+				expect({ start: part().startTime, duration: part().duration }).toEqual(shape);
+			}
+		}
+	});
+
+	test("a pick in the menu keeps the transition's own length and easing apart from the one picked; a new one takes the last chosen", () => {
+		// A 1 s smooth crossfade; meanwhile 0.2 s and Even were picked on another clip.
+		const last = { duration: 0.2, easing: "linear" as const };
+		const crossfaded = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "crossfade", 1, "ease-in-out"));
+		const own = clipTransitionOf({ tracks: crossfaded, elementId: "B" });
+		expect(own).toEqual({ type: "crossfade", duration: 1, easing: "ease-in-out" });
+		const next = nextTransition({ own, last });
+		const flashed = tracksOf(set(withTracks(crossfaded), "flash", next.duration, next.easing));
+		expect(clipTransitionOf({ tracks: flashed, elementId: "B" })).toEqual({ type: "flash", duration: 1, easing: "ease-in-out" });
+		expect(nextTransition({ own, last, pick: { easing: "linear" } })).toEqual({ duration: 1, easing: "linear" });
+		expect(nextTransition({ own, last, pick: { duration: 0.3 } })).toEqual({ duration: 0.3, easing: "ease-in-out" });
+		expect(nextTransition({ own: null, last })).toEqual(last);
+		// A part made longer by hand than the op allows is applied at the op's longest.
+		expect(nextTransition({ own: { duration: 7, easing: "linear" }, last }).duration).toBe(5);
+	});
+
 	test("a crossfade into the first clip fails with the op's reason", () => {
 		const result = setClipTransition({ scenes: scenesWith([video("B", 0, 2)]), sceneId: "main", elementId: "B", type: "crossfade", duration: 0.5, easing: "linear", canvas, fps });
 		expect(result).toMatchObject({ error: expect.stringContaining("no clip ends where this one starts") });
@@ -84,7 +148,7 @@ describe("transitions as the timeline shows them", () => {
 	test("a flash is centred on the cut, a crossfade runs from it into the clip, each with its easing", () => {
 		const flashed = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "flash", 0.3));
 		const [flash] = transitionSpansByTrack(flashed).get("t-main") ?? [];
-		expect(flash).toMatchObject({ clipId: "B", trackId: "t-main", type: "flash", cut: T(2), duration: T(0.3), eased: false });
+		expect(flash).toMatchObject({ clipId: "B", trackId: "t-main", type: "flash", cut: T(2), duration: T(0.3), easing: "linear" });
 		expect(flash.start).toBeLessThan(T(2));
 		expect(flash.end).toBeGreaterThan(T(2));
 		expect(flash.end - flash.start).toBe(T(0.3));
@@ -92,8 +156,10 @@ describe("transitions as the timeline shows them", () => {
 		expect(transitionSpansByTrack(flashed)).toBe(transitionSpansByTrack(flashed));
 
 		const faded = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "crossfade", 1, "ease-in-out"));
+		const outFaded = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "crossfade", 1, [0, 0, 0.58, 1]));
+		expect(transitionSpansByTrack(outFaded).get("t-main")?.[0].easing).toEqual([0, 0, 0.58, 1]);
 		expect(transitionSpansByTrack(faded).get("t-main")).toEqual([
-			{ clipId: "B", trackId: "t-main", type: "crossfade", cut: T(2), start: T(2), end: T(3), duration: T(1), eased: true },
+			{ clipId: "B", trackId: "t-main", type: "crossfade", cut: T(2), start: T(2), end: T(3), duration: T(1), easing: "ease-in-out" },
 		]);
 	});
 
