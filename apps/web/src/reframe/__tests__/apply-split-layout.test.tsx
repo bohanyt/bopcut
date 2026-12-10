@@ -6,7 +6,7 @@ import type { VideoElement } from "@/timeline";
 
 // The Radix dialog does not render in happy-dom: a plain stand-in shows its content while open.
 const realDialog = { ...(await import("@/components/ui/dialog")) };
-const plain = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
+const plain = ({ children, className }: { children?: ReactNode; className?: string }) => <div className={className}>{children}</div>;
 mock.module("@/components/ui/dialog", () => ({
 	...realDialog,
 	Dialog: ({ open, children }: { open: boolean; children?: ReactNode }) => (open ? <div>{children}</div> : null),
@@ -92,6 +92,8 @@ test("the dialog takes the facecam box drawn on the still and the game's height"
 	try {
 		expect(dom.document.body.textContent).toContain("The canvas becomes 9:16");
 		const picture = dom.document.querySelector("[role='application']") as unknown as HTMLElement;
+		// A tall source keeps the dialog in the window: the body around the picture scrolls (its width cap, pictureWidth, is in split-layout.test.ts).
+		expect(picture.parentElement?.className).toContain("overflow-y-auto");
 		picture.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 225, right: 400, bottom: 225, x: 0, y: 0, toJSON() {} });
 		const pointer = (type: string, x: number, y: number) => new dom.PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: 1, isPrimary: true, button: 0 });
 		await act(async () => { picture.dispatchEvent(pointer("pointerdown", 300, 20) as never); });

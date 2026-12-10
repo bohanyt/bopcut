@@ -9,7 +9,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { ElementRef } from "@/timeline/types";
 import { applySplitLayout, layoutCanvas } from "../apply-split-layout";
-import { gameCropWidth, gameCropX, SPLIT_LIMITS, type SourceRect } from "../split-layout";
+import { gameCropWidth, gameCropX, pictureWidth, SPLIT_LIMITS, type SourceRect } from "../split-layout";
 
 /** The clip whose split layout is being set up, or null. */
 export const useSplitLayoutRequest = create<{ clip: ElementRef | null }>(() => ({ clip: null }));
@@ -50,11 +50,6 @@ export function SplitLayoutHost() {
 			}}
 		/>
 	);
-}
-
-/** The picture's CSS width: the dialog's width, or narrower so a tall source is at most half the window high. */
-export function pictureWidth(aspect: number): string {
-	return `min(100%, ${Math.round(50 * aspect * 100) / 100}vh)`;
 }
 
 export function SplitLayoutDialog({ still, aspect, canvas, makesVertical, onCancel, onConfirm }: {
