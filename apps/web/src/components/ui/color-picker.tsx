@@ -60,6 +60,13 @@ function getDisplayHue(hue: number, saturation: number, internalHue: number): nu
 	return saturation === 0 || isSameHueWrapped ? internalHue : hue;
 }
 
+/** Whether two hex colors (any case, with or without "#" and alpha) are the same color. */
+function sameColor(a: string, b: string): boolean {
+	const left = parseHexAlpha({ hex: a.replace("#", "") });
+	const right = parseHexAlpha({ hex: b.replace("#", "") });
+	return left.rgb === right.rgb && left.alpha === right.alpha;
+}
+
 function blurOnEnter(event: React.KeyboardEvent<HTMLInputElement>) {
 	if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
 	event.preventDefault();
@@ -114,15 +121,20 @@ function ColorPickerContent({
 		setInputValue(formatColorValue({ hex: value, format: colorFormat }));
 	}, [value, colorFormat]);
 
+	/** Typed, pasted or picked: the same color again is no edit (no undo step of its own). */
+	const commitEntered = (hex: string) => {
+		if (sameColor(hex, value)) return;
+		onChange?.(hex);
+		onChangeEnd?.(hex);
+	};
+
 	const handleEyeDropper = async () => {
 		if (!isEyeDropperSupported || !EyeDropper) return;
 		try {
 			const dropper = new EyeDropper();
 			const result = await dropper.open();
 			const hex = result.sRGBHex.replace("#", "").toLowerCase();
-			const finalHex = appendAlpha({ rgbHex: hex, alpha });
-			onChange?.(finalHex);
-			onChangeEnd?.(finalHex);
+			commitEntered(appendAlpha({ rgbHex: hex, alpha }));
 		} catch {
 			// user cancelled the picker
 		}
@@ -181,22 +193,20 @@ function ColorPickerContent({
 	};
 
 	const commitInputValue = () => {
+		// Text left as shown is no edit: an RGB, HSL or HSV value read back can round to a nearby color.
+		if (inputValue === formatColorValue({ hex: value, format: colorFormat })) return;
 		const parsed = parseColorInput({ input: inputValue, format: colorFormat });
 		if (parsed) {
-			const nextHex = appendAlpha({ rgbHex: parsed, alpha });
-			onChange?.(nextHex);
-			onChangeEnd?.(nextHex);
+			commitEntered(appendAlpha({ rgbHex: parsed, alpha }));
 			return;
 		}
 
 		const extracted = extractColorFromText({ text: inputValue });
 		if (extracted) {
 			const hasExplicitAlpha = extracted.length > 6;
-			const finalHex = hasExplicitAlpha
+			commitEntered(hasExplicitAlpha
 				? extracted
-				: appendAlpha({ rgbHex: extracted, alpha });
-			onChange?.(finalHex);
-			onChangeEnd?.(finalHex);
+				: appendAlpha({ rgbHex: extracted, alpha }));
 		}
 	};
 
@@ -209,11 +219,9 @@ function ColorPickerContent({
 
 		event.preventDefault();
 		const hasExplicitAlpha = extractedHex.length > 6;
-		const finalHex = hasExplicitAlpha
+		commitEntered(hasExplicitAlpha
 			? extractedHex
-			: appendAlpha({ rgbHex: extractedHex, alpha });
-		onChange?.(finalHex);
-		onChangeEnd?.(finalHex);
+			: appendAlpha({ rgbHex: extractedHex, alpha }));
 	};
 
 	const saturationStyle = {
@@ -407,23 +415,26 @@ const ColorPicker = forwardRef<HTMLDivElement, ColorPickerProps>(
 			setInputValue(value);
 		}, [value]);
 
+		/** Typed or pasted: the same color again is no edit (no undo step of its own). */
+		const commitEntered = (hex: string) => {
+			if (sameColor(hex, value)) return;
+			onChange?.(hex);
+			commitColor(hex);
+		};
+
 		const commitInputValue = (raw: string) => {
 			const input = raw.replace("#", "");
 			const parsed = parseColorInput({ input, format: "hex" });
 			if (parsed) {
-				const nextHex = appendAlpha({ rgbHex: parsed, alpha });
-				onChange?.(nextHex);
-				commitColor(nextHex);
+				commitEntered(appendAlpha({ rgbHex: parsed, alpha }));
 				return;
 			}
 			const extracted = extractColorFromText({ text: input });
 			if (extracted) {
 				const hasExplicitAlpha = extracted.length > 6;
-				const finalHex = hasExplicitAlpha
+				commitEntered(hasExplicitAlpha
 					? extracted
-					: appendAlpha({ rgbHex: extracted, alpha });
-				onChange?.(finalHex);
-				commitColor(finalHex);
+					: appendAlpha({ rgbHex: extracted, alpha }));
 			}
 		};
 
@@ -439,11 +450,9 @@ const ColorPicker = forwardRef<HTMLDivElement, ColorPickerProps>(
 			if (!extractedHex) return;
 			event.preventDefault();
 			const hasExplicitAlpha = extractedHex.length > 6;
-			const finalHex = hasExplicitAlpha
+			commitEntered(hasExplicitAlpha
 				? extractedHex
-				: appendAlpha({ rgbHex: extractedHex, alpha });
-			onChange?.(finalHex);
-			commitColor(finalHex);
+				: appendAlpha({ rgbHex: extractedHex, alpha }));
 		};
 
 		return (
