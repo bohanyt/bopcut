@@ -21,7 +21,7 @@ import { isAudioTrackIndex } from "./draft-ops/media";
 import { toast } from "sonner";
 import { loadIcon } from "@/stickers/providers/iconify";
 import { type AgentElement, type LoadedMedia, assetKey } from "./elements";
-import { existingAgentMedia, loadAgentAsset } from "./asset-loading";
+import { checkExistingMediaReadable, existingAgentMedia, loadAgentAsset } from "./asset-loading";
 import { assetFailureReport } from "./asset-failures";
 import { walkAgentElements } from "./compound-content";
 import { type Draft, type DraftOp, computeAgentDraft } from "./draft";
@@ -338,6 +338,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	// Load icons and assets first (async), then change the timeline at once.
 	const media = new Map<AgentElement, LoadedMedia>();
 	const byPath = new Map<string, Promise<LoadedMedia>>();
+	// Project media a draft places again: why each one's file can no longer be read (null when it can).
+	const unreadable = new Map<string, Promise<Error | null>>();
 	let presets: ReturnType<typeof loadTextPresets> | undefined;
 	// Every import attempted, recorded before anything is written (also those whose save failed).
 	const staged: string[] = [];
@@ -363,6 +365,11 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		if (walked instanceof Error) continue;
 		for (const e of walked) {
 			if (e?.asset && typeof e.asset !== "string" && e.asset.words !== undefined && !wordsByAsset.has(assetKey(e.asset))) wordsByAsset.set(assetKey(e.asset), e.asset.words);
+			// The file of each project media placed is asked for once, all of them together.
+			const id = e?.mediaId;
+			if (typeof id === "string" && !unreadable.has(id)) {
+				unreadable.set(id, checkExistingMediaReadable(id).then(() => null, (error) => (error instanceof Error ? error : new Error(String(error)))));
+			}
 		}
 	}
 	// `words` ops are stored before the timeline changes (then a draft never reports words it could not
@@ -501,7 +508,10 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 				if (e.icon) e.icon = { ...e.icon, svg: await loadIcon(e.icon.name) };
 				if (e.mediaId !== undefined) {
 					if (typeof e.mediaId !== "string") throw new Error("mediaId must be a string");
-					media.set(e, existingAgentMedia(e));
+					const loaded = existingAgentMedia(e);
+					const failed = await unreadable.get(loaded.id);
+					if (failed) throw failed;
+					media.set(e, loaded);
 				} else if (e.asset && typeof e.asset !== "string") {
 					const asset = e.asset;
 					const key = assetKey(asset);
@@ -612,9 +622,10 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	if (!error && outcome.results.length > 0 && !outcome.results.some((result) => result?.ok)) {
 		error = stale ? "every op was stale; nothing was applied (re-read the snapshot and resend)" : "no op could be applied; nothing was applied";
 	}
-	// Media reused by `mediaId` must still be in the project (the human may have deleted it while assets loaded).
+	// Media reused (by `mediaId`, or a file named again) must still be in the project (the human may have
+	// deleted it while assets loaded); the draft's own imports are staged, not in the bin yet.
 	const present = new Set(editor.media.getAssets().map((asset) => asset.id));
-	const gone = [...media.entries()].filter(([e, loaded]) => e.mediaId !== undefined && !present.has(loaded.id)).map(([e]) => e.mediaId);
+	const gone = [...new Set([...media.values()].map(({ id }) => id))].filter((id) => !present.has(id) && !staged.includes(id));
 	if (!error && gone.length) error = `media no longer in the project: ${gone.join(", ")}; nothing was applied`;
 	// Staged imports the result uses; the others (only used by failed ops) are removed.
 	const used = usedMediaIds(outcome.scenes);

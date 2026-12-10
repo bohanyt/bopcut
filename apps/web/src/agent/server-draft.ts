@@ -13,7 +13,7 @@ import { diffScenes } from "@/sync/ops";
 import { liveSyncEnabled, postOps, syncScenesAt, syncSnapshot } from "@/sync/op-log-server";
 import type { TScene } from "@/timeline";
 import { getRootScene, resolveMatch } from "./scene-graph";
-import { atomicWrite, storedMediaFile } from "@/services/storage/server/files";
+import { atomicWrite, statFile, storedMediaFile } from "@/services/storage/server/files";
 import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
 import { ffmpegGrayFrames } from "@/reframe/read-frames-server";
 import { followForDraft } from "./face-follow-prep";
@@ -158,6 +158,9 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 	// Clips of project media: the media as the editor would load it (from its stored details).
 	const assets = new Map(media.map((asset) => [asset.id, asset]));
 	const loaded = new Map<AgentElement, LoadedMedia>();
+	// Whether each media's file is in the project folder, asked once per draft: a clip of a file that is
+	// gone would show and play nothing.
+	const onDisk = new Map<string, boolean>();
 	for (const op of ops) {
 		for (const element of elementsOf(op)) {
 			if (element.mediaId === undefined) continue;
@@ -165,6 +168,11 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			if (!asset || (asset.type !== "video" && asset.type !== "audio" && asset.type !== "image")) {
 				return notApplied(`Media not in project: ${String(element.mediaId)}; nothing was applied`);
 			}
+			if (!onDisk.has(asset.id)) {
+				const file = await storedMediaFile(projectId, asset.id);
+				onDisk.set(asset.id, !!file && !!(await statFile(file.file).catch(() => null)));
+			}
+			if (!onDisk.get(asset.id)) return notApplied(`Media ${asset.name} (${asset.id}) has no file in the project folder; nothing was applied`);
 			const words = parseSourceWords(asset.words);
 			loaded.set(element, {
 				id: asset.id, type: asset.type, width: asset.width, height: asset.height, duration: asset.duration,

@@ -25,8 +25,11 @@ async function storeProject(scenes: TScene[]) {
 		settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } },
 		version: CURRENT_PROJECT_VERSION,
 	}));
-	await writeFile(path.join(dir(), "media", "_metadata", "media-voice.json"), JSON.stringify({ name: "Voice 1", type: "audio", duration: 8 }));
-	await writeFile(path.join(dir(), "media", "_metadata", "media-bg.json"), JSON.stringify({ name: "Stream", type: "video", duration: 10, width: 1920, height: 1080 }));
+	await writeFile(path.join(dir(), "media", "_metadata", "media-voice.json"), JSON.stringify({ name: "Voice 1", type: "audio", duration: 8, diskFile: "media-voice.m4a" }));
+	await writeFile(path.join(dir(), "media", "_metadata", "media-bg.json"), JSON.stringify({ name: "Stream", type: "video", duration: 10, width: 1920, height: 1080, diskFile: "media-bg.mp4" }));
+	// The files themselves: a draft places only media whose file is in the project folder.
+	await writeFile(path.join(dir(), "media", "media-voice.m4a"), "voice");
+	await writeFile(path.join(dir(), "media", "media-bg.mp4"), "stream");
 }
 const stored = async () => scenesFromStored(JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8")).scenes);
 const bg = (scenes: TScene[]) => scenes[0].tracks.main.elements[0];
@@ -112,6 +115,17 @@ describe("drafts the server applies when no tab has the project open", () => {
 		expect(voice).toMatchObject({ type: "audio", mediaId: "media-voice", startTime: t(1), duration: t(2) });
 		const missing = await submit([{ op: "add", track: { name: "Voice", type: "audio" }, element: { agent_id: "vo-2", name: "vo", mediaId: "media-gone", start: 4, duration: 1 } }]);
 		expect(missing).toMatchObject({ ok: false, applied: false, error: expect.stringContaining("Media not in project: media-gone") });
+	});
+
+	test("media whose file is gone from the project folder applies nothing (#157)", async () => {
+		await rm(path.join(dir(), "media", "media-voice.m4a"));
+		const before = await stored();
+		const answer = await submit([
+			{ op: "add", track: { name: "Voice", type: "audio" }, element: { agent_id: "vo-1", name: "vo", mediaId: "media-voice", start: 1, duration: 2 } },
+			{ op: "add", track: { name: "Voice", type: "audio" }, element: { agent_id: "vo-2", name: "vo", mediaId: "media-voice", start: 4, duration: 1 } },
+		]);
+		expect(answer).toMatchObject({ ok: false, applied: false, error: "Media Voice 1 (media-voice) has no file in the project folder; nothing was applied" });
+		expect(await stored()).toEqual(before);
 	});
 
 	test("based on the server's snapshot it keeps the person's later edits; another basedOn is refused and the snapshot made new", async () => {
