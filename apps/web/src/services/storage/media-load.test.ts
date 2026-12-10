@@ -9,6 +9,8 @@ const { EditorCore } = await import("@/core");
 const { StorageService, storageService } = await import("./service");
 const mediaProcessing = await import("@/media/processing");
 const urlRelease = await import("@/media/url-release");
+const { RemoteMediaFile } = await import("@/media/media-file");
+const { mediaFileVersion } = await import("./media-file-version");
 
 const metadata = (n: number) => ({ id: `m${n}`, name: `m${n}`, type: "image", fileName: `m${n}.png`, fileType: "image/png", size: 1, lastModified: 0 });
 
@@ -107,6 +109,64 @@ describe("loading project media", () => {
 		await expect(load).rejects.toBeDefined();
 		await new Promise((resolve) => setTimeout(resolve, 30));
 		expect(api.stats.files).toBeLessThan(40);
+	});
+
+	test("saved video and sound are read from the server in parts, after a one-byte read; images are read whole", async () => {
+		const list = [
+			{ ...metadata(0), type: "video", fileName: "take.mp4", fileType: "video/mp4", size: 5, lastModified: 3 },
+			{ ...metadata(1), type: "audio", fileName: "song.m4a", fileType: "audio/mp4", size: 9, lastModified: 4 },
+			metadata(2),
+			// A server that ignores ranges sends the whole file, which is then kept as it is.
+			{ ...metadata(3), type: "video", fileName: "plain.mp4", fileType: "video/mp4", size: 5, lastModified: 5 },
+		];
+		const asked: { id: string; range: string | null; cache?: RequestCache }[] = [];
+		const realFetch = globalThis.fetch;
+		restore = () => { globalThis.fetch = realFetch; };
+		globalThis.fetch = (async (url: string, init?: RequestInit) => {
+			if (/\/media$/.test(String(url))) return new Response(JSON.stringify(list));
+			const id = decodeURIComponent(String(url).split("/").pop() ?? "");
+			const range = new Headers(init?.headers).get("Range");
+			asked.push({ id, range, cache: init?.cache });
+			const size = { m0: 5, m1: 9 }[id];
+			if (!range || !size) return new Response(id, { headers: { "X-Media-Revision": `rev-${id}` } });
+			return new Response(id[0], { status: 206, headers: {
+				"Content-Range": `bytes 0-0/${size}`, "X-File-Size": String(size), "X-Media-Revision": `rev-${id}`,
+			} });
+		}) as unknown as typeof fetch;
+		const [video, sound, image, plain] = await new StorageService().loadAllMediaAssets({ projectId: "p", concurrency: 1 });
+		expect(asked).toEqual([
+			{ id: "m0", range: "bytes=0-0", cache: "no-store" },
+			{ id: "m1", range: "bytes=0-0", cache: "no-store" },
+			{ id: "m2", range: null, cache: undefined },
+			{ id: "m3", range: "bytes=0-0", cache: "no-store" },
+		]);
+		expect(video.file).toBeInstanceOf(RemoteMediaFile);
+		expect({ ...video.file }).toEqual({ name: "take.mp4", type: "video/mp4", size: 5, lastModified: 3, url: video.url ?? "", revision: "rev-m0" });
+		expect(video.url).toEndWith("/p/media/m0");
+		expect(mediaFileVersion(video.file)).toBe("rev-m0");
+		expect(sound.file).toMatchObject({ name: "song.m4a", type: "audio/mp4", size: 9, revision: "rev-m1" });
+		expect(sound.file).toBeInstanceOf(RemoteMediaFile);
+		for (const whole of [image, plain]) {
+			expect(whole.file).toBeInstanceOf(File);
+			expect(await (whole.file as File).text()).toBe(whole.id);
+			expect(mediaFileVersion(whole.file)).toBe(`rev-${whole.id}`);
+		}
+	});
+
+	test("a saved video the server does not have is reported", async () => {
+		const realFetch = globalThis.fetch;
+		restore = () => { globalThis.fetch = realFetch; };
+		globalThis.fetch = (async (url: string) => /\/media$/.test(String(url))
+			? new Response(JSON.stringify([{ ...metadata(0), type: "video", fileType: "video/mp4" }]))
+			: new Response(null, { status: 404 })) as unknown as typeof fetch;
+		const failed: string[] = [];
+		const logged = spyOn(console, "error").mockImplementation(() => {});
+		try {
+			expect(await new StorageService().loadAllMediaAssets({ projectId: "p", onFailed: ({ id }) => failed.push(id) })).toEqual([]);
+		} finally {
+			logged.mockRestore();
+		}
+		expect(failed).toEqual(["m0"]);
 	});
 });
 
