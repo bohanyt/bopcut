@@ -35,6 +35,17 @@ export function fromSliderPosition(position: number, { min, max, curve }: Slider
 	return min + (max - min) * (curve === "quadratic" ? share * share : share);
 }
 
+/**
+ * The value a key press moves a curved slider to. One of its positions can be less than the setting's
+ * step, and snapping to the step would then put the value back: a press moves it by at least one step.
+ */
+export function keyedSliderValue({ value, position, scale, step }: { value: number; position: number; scale: SliderScale; step: number }): number {
+	const next = fromSliderPosition(position, scale);
+	const direction = Math.sign(position - toSliderPosition(value, scale));
+	if (direction === 0 || Math.abs(next - value) >= step) return next;
+	return Math.min(scale.max, Math.max(scale.min, value + direction * step));
+}
+
 /** A value close to the detent becomes the detent. */
 export function settleOnDetent(value: number, detent: number | undefined, { min, max }: SliderScale): number {
 	return detent !== undefined && Math.abs(value - detent) <= (max - min) * DETENT_PULL ? detent : value;

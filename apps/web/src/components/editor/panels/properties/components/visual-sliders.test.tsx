@@ -3,7 +3,7 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { fixture } from "@/timeline/__tests__/compound-fixtures";
-import { fromSliderPosition, scrubPerPixel, settleOnDetent, SLIDER_POSITIONS, toSliderPosition } from "@/params/slider-scale";
+import { fromSliderPosition, keyedSliderValue, scrubPerPixel, settleOnDetent, SLIDER_POSITIONS, toSliderPosition } from "@/params/slider-scale";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -15,6 +15,7 @@ const { EditorCore } = await import("@/core");
 const { useEditor } = await import("@/editor/use-editor");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { ElementParamsTab } = await import("./element-params-tab");
+const { ParamSlider } = await import("./property-param-field");
 
 describe("slider scale", () => {
 	test("a linear slider maps the range evenly; a quadratic one gives the low end most of the travel", () => {
@@ -27,6 +28,20 @@ describe("slider scale", () => {
 		// Typed values past the slider's range sit at its ends.
 		expect(toSliderPosition(400, quadratic)).toBe(SLIDER_POSITIONS);
 		expect(toSliderPosition(-5, linear)).toBe(0);
+	});
+
+	test("a key press moves a curved slider by at least one step, which one position may not reach", () => {
+		const scale = { min: 0, max: 100, curve: "quadratic" as const };
+		const at15 = toSliderPosition(15, scale);
+		// One position from 15 is about 15.04: snapped to the step of 1, it would stay 15.
+		expect(fromSliderPosition(at15 + 1, scale)).toBeLessThan(15.5);
+		expect(keyedSliderValue({ value: 15, position: at15 + 1, scale, step: 1 })).toBe(16);
+		expect(keyedSliderValue({ value: 15, position: at15 - 1, scale, step: 1 })).toBe(14);
+		// A move of more than a step (Page Up, End) keeps the slider's own value.
+		expect(keyedSliderValue({ value: 15, position: SLIDER_POSITIONS, scale, step: 1 })).toBe(100);
+		// At the ends it stays inside the range.
+		expect(keyedSliderValue({ value: 0, position: 0, scale, step: 1 })).toBe(0);
+		expect(keyedSliderValue({ value: 99.9, position: SLIDER_POSITIONS, scale, step: 1 })).toBe(100);
 	});
 
 	test("near the detent the value settles on it", () => {
@@ -162,6 +177,29 @@ describe("a video clip's settings", () => {
 		await act(async () => { editor.command.undo(); });
 		expect(saved()["transform.positionX"] ?? 0).toBe(0);
 		expect(editor.command.canUndo()).toBe(false);
+	});
+
+	test("arrow keys move a curved slider, as a blur's intensity has, by its step", async () => {
+		EditorCore.reset();
+		EditorCore.getInstance().save.stop();
+		const slid: number[] = [];
+		const { createRoot } = await import("react-dom/client");
+		root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+		await act(async () => {
+			root?.render(
+				<ParamSlider label="Intensity" scale={{ min: 0, max: 100, curve: "quadratic" }} step={1} value={15} format={String}
+					onSliding={() => {}} onSlide={(next) => slid.push(next)} onCommit={() => {}} onReset={() => {}} />,
+			);
+		});
+		const slider = dom.document.querySelector("[role=slider]") as unknown as HTMLElement;
+		const press = (key: string) => act(async () => {
+			slider.focus();
+			slider.dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }) as never);
+		});
+		await press("ArrowRight");
+		expect(slid.at(-1)).toBe(16);
+		await press("ArrowLeft");
+		expect(slid.at(-1)).toBe(14);
 	});
 
 	test("arrow keys and Home on a slider save the value, one Undo step per press, and leave the detent", async () => {

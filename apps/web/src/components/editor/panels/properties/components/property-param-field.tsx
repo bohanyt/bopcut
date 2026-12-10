@@ -28,7 +28,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { usePropertyDraft } from "../hooks/use-property-draft";
-import { fromSliderPosition, scrubPerPixel, settleOnDetent, SLIDER_POSITIONS, toSliderPosition, type SliderScale } from "@/params/slider-scale";
+import { fromSliderPosition, keyedSliderValue, scrubPerPixel, settleOnDetent, SLIDER_POSITIONS, toSliderPosition, type SliderScale } from "@/params/slider-scale";
 import { KeyframeToggle } from "./keyframe-toggle";
 import { Textarea } from "@/components/ui/textarea";
 import { useEditor } from "@/editor/use-editor";
@@ -453,7 +453,7 @@ export function ParamSlider({ label, scale, step, value, detent, format, onSlidi
 				onValueChange={([next]) => {
 					// The detent helps a dragging pointer; a key step must be able to leave it.
 					if (keying.current) {
-						onSlide(fromSlider(next));
+						onSlide(curved ? keyedSliderValue({ value: shown, position: next, scale, step }) : fromSlider(next));
 						onCommit();
 						return;
 					}
