@@ -87,10 +87,15 @@ export function colorOfFieldText({ text, format, value, valueInUse = true }: {
 	return extracted.length > 6 ? extracted : appendAlpha({ rgbHex: extracted, alpha });
 }
 
-function blurOnEnter(event: React.KeyboardEvent<HTMLInputElement>) {
-	if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-	event.preventDefault();
-	event.currentTarget.blur();
+/** Enter leaves the field and commits it; Escape drops what was typed (as in number fields) and leaves it. */
+function fieldKeys(dropTyped: () => void) {
+	return (event: React.KeyboardEvent<HTMLInputElement>) => {
+		if (event.nativeEvent.isComposing) return;
+		if (event.key === "Escape") dropTyped();
+		else if (event.key === "Enter") event.preventDefault();
+		else return;
+		event.currentTarget.blur();
+	};
 }
 
 interface ColorPickerContentProps {
@@ -238,6 +243,11 @@ function ColorPickerContent({
 
 	const handleInputBlur = () => commitInputValue();
 
+	const dropTyped = () => {
+		typed.current = false;
+		setInputValue(formatColorValue({ hex: latestValue.current, format: colorFormat }));
+	};
+
 	const handlePaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
 		const pastedText = event.clipboardData.getData("text");
 		const extractedHex = extractColorFromText({ text: pastedText });
@@ -277,6 +287,12 @@ function ColorPickerContent({
 					return;
 				}
 				// Pointer-down can dismiss the popover before the browser blurs the input.
+				const input = inputRef.current;
+				if (input && input.ownerDocument.activeElement === input) input.blur();
+			}}
+			onEscapeKeyDown={() => {
+				// Escape closes the popover before the field sees the key: what was typed is dropped, not committed.
+				dropTyped();
 				const input = inputRef.current;
 				if (input && input.ownerDocument.activeElement === input) input.blur();
 			}}
@@ -390,7 +406,7 @@ function ColorPickerContent({
 						value={inputValue}
 						onChange={handleInputChange}
 						onBlur={handleInputBlur}
-						onKeyDown={blurOnEnter}
+						onKeyDown={fieldKeys(dropTyped)}
 						onPaste={handlePaste}
 					/>
 				</div>
@@ -431,6 +447,8 @@ const ColorPicker = forwardRef<HTMLDivElement, ColorPickerProps>(
 		const { alpha } = parseHexAlpha({ hex: value });
 
 		const [inputValue, setInputValue] = useState(value);
+		// Typed in since the field last showed the color (Escape drops it).
+		const typed = useRef(false);
 		const committedColor = useCommittedRef(value);
 		const commitColor = (hex: string) => {
 			committedColor.current = hex;
@@ -438,6 +456,7 @@ const ColorPicker = forwardRef<HTMLDivElement, ColorPickerProps>(
 		};
 
 		useEffect(() => {
+			typed.current = false;
 			setInputValue(value);
 		}, [value]);
 
@@ -469,10 +488,20 @@ const ColorPicker = forwardRef<HTMLDivElement, ColorPickerProps>(
 		};
 
 		const handleInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+			typed.current = true;
 			setInputValue(event.target.value.replace("#", ""));
 		};
 
-		const handleInputBlur = () => commitInputValue(inputValue);
+		const handleInputBlur = () => {
+			if (!typed.current) return;
+			typed.current = false;
+			commitInputValue(inputValue);
+		};
+
+		const dropTyped = () => {
+			typed.current = false;
+			setInputValue(value);
+		};
 
 		const handlePaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
 			const pastedText = event.clipboardData.getData("text");
@@ -520,7 +549,7 @@ const ColorPicker = forwardRef<HTMLDivElement, ColorPickerProps>(
 							value={inputValue}
 							onChange={handleInputChange}
 							onBlur={handleInputBlur}
-							onKeyDown={blurOnEnter}
+							onKeyDown={fieldKeys(dropTyped)}
 							onPaste={handlePaste}
 						/>
 					</div>
