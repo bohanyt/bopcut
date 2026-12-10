@@ -101,16 +101,43 @@ export async function separateCommand(input: SeparateInput, filesRoot: string, s
 				throw new Error(`The voice separation command wrote ${Math.round(made * 100) / 100} s of ${part} for ${Math.round(seconds * 100) / 100} s of sound: the parts would not line up with the source.`);
 			}
 		}
-		// Into the files root only now, so a failed or cancelled run leaves the earlier files in place.
-		const staged = { voice: `${targets.voice}.${randomUUID()}.tmp`, background: `${targets.background}.${randomUUID()}.tmp` };
+		// Into the files root only now, so a failed or cancelled run leaves the earlier files in place. The
+		// two parts go in one after the other: the earlier voice is kept aside until the background is in
+		// too, and put back when it is not, so the voice and background on disk always belong together.
+		const id = randomUUID();
+		const staged = { voice: `${targets.voice}.${id}.tmp`, background: `${targets.background}.${id}.tmp` };
+		const earlierVoice = `${targets.voice}.${id}.earlier`;
+		let keptAside = false;
+		let voiceIn = false;
 		try {
 			await fs.copyFile(out.voice, staged.voice);
 			await fs.copyFile(out.background, staged.background);
+			// Only a voice that is not there is not kept aside: any other failure ends the run here.
+			keptAside = await renameWithRetry(targets.voice, earlierVoice, active).then(() => true, (error) => {
+				if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+				throw error;
+			});
 			await renameWithRetry(staged.voice, targets.voice, active);
+			voiceIn = true;
 			await renameWithRetry(staged.background, targets.background, active);
+		} catch (error) {
+			// Put back even when the run was cancelled: the signal is not passed.
+			if (keptAside) {
+				keptAside = false;
+				const putBack = await renameWithRetry(earlierVoice, targets.voice).then(() => true, () => false);
+				if (!putBack) {
+					// The new voice does not stay beside the earlier background; the earlier voice is named.
+					await fs.rm(targets.voice, { force: true }).catch(() => {});
+					const message = error instanceof Error ? error.message : String(error);
+					throw new Error(`${message} The earlier voice could not be put back: it is ${relativeOut(base, earlierVoice)}.`, { cause: error });
+				}
+			} else if (voiceIn) await fs.rm(targets.voice, { force: true }).catch(() => {});
+			throw error;
 		} finally {
-			await fs.rm(staged.voice, { force: true });
-			await fs.rm(staged.background, { force: true });
+			await fs.rm(staged.voice, { force: true }).catch(() => {});
+			await fs.rm(staged.background, { force: true }).catch(() => {});
+			// The run is done once both parts are in: the earlier voice is let go of as well as can be.
+			if (keptAside) await fs.rm(earlierVoice, { force: true }).catch(() => {});
 		}
 		const voice = relativeOut(base, targets.voice), background = relativeOut(base, targets.background);
 		const round = (value: number) => Math.round(value * 1000) / 1000;
