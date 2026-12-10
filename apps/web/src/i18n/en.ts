@@ -1369,6 +1369,7 @@ export const en = {
 	"clipboard.easingNothing": "The selected keyframes have no next keyframe with a different value: there is no easing to change.",
 	"clipboard.easingPasted": "Easing pasted onto {pasted} keyframes",
 	"clipboard.easingSkipped": "{skipped} skipped: the last keyframe of a property, or one whose value does not change",
+	"clipboard.keyframesOutside": "Keyframes outside the clip go onto its nearer end. {count} more would land on the same time there and were not pasted.",
 	"clipboard.missingMedia": "Cannot paste: the copied clips use media that is not in this project. Import the media here first.",
 	"storage.unsupported": "Storage not fully supported. Some features may not work.",
 	"storage.conflict": "Another tab changed the saved project. Your unsaved edits are still in this tab.",

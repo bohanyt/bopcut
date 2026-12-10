@@ -1371,6 +1371,7 @@ export const id = {
 	"clipboard.easingNothing": "Keyframe terpilih tidak punya keyframe berikutnya dengan nilai berbeda, jadi tidak ada easing yang diubah.",
 	"clipboard.easingPasted": "Easing ditempel ke {pasted} keyframe",
 	"clipboard.easingSkipped": "{skipped} dilewati: keyframe terakhir sebuah properti, atau yang nilainya tidak berubah",
+	"clipboard.keyframesOutside": "Keyframe di luar klip dipindah ke ujung klip yang terdekat. {count} lainnya akan jatuh di waktu yang sama dan tidak ditempel.",
 	"clipboard.missingMedia": "Tidak bisa menempel klip karena medianya belum ada di proyek ini. Impor medianya terlebih dahulu.",
 	"storage.unsupported": "Penyimpanan tidak didukung sepenuhnya. Beberapa fitur mungkin tidak berfungsi.",
 	"storage.conflict": "Tab lain mengubah proyek yang tersimpan. Edit yang belum disimpan masih ada di tab ini.",
