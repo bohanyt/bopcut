@@ -188,7 +188,7 @@ test("once a saved file is found changed, blocks of it read before fail too, wit
 		// A block not read yet finds the change.
 		await expect(readShared(file, 9 * block, 9 * block + 4)).rejects.toThrow("changed on the server");
 		asked.length = 0;
-		await expect(readShared(file, 0, 4)).rejects.toThrow("changed on the server");
+		await expect(Promise.resolve(readShared(file, 0, 4))).rejects.toThrow("changed on the server");
 		expect(asked).toHaveLength(0);
 	} finally {
 		modifiedAt = "1000";

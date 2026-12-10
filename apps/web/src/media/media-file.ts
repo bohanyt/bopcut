@@ -136,6 +136,7 @@ function checkUnchanged(file: RemoteMediaFile, response: Response): void {
 		(modified == null || file.modified === undefined || Number(modified) === file.modified)) return;
 	const error = new MediaAnswer(`Media ${file.name} changed on the server since the project was opened. Open the project again.`);
 	changedFiles.set(file, error);
+	forgetBlocksOf(file);
 	throw error;
 }
 
@@ -314,6 +315,9 @@ export function readShared(file: RemoteMediaFile, start: number, end: number): B
 	const first = Math.floor(start / SHARED_BLOCK_BYTES);
 	const blocks = Array.from({ length: Math.floor((end - 1) / SHARED_BLOCK_BYTES) - first + 1 }, (_, n) => sharedBlock(file, first + n));
 	const join = (parts: Bytes[]) => {
+		// Blocks that arrived after the change was found by another read are not answered either.
+		const changedSince = changedFiles.get(file);
+		if (changedSince) throw changedSince;
 		if (parts.length === 1) return parts[0].slice(start - first * SHARED_BLOCK_BYTES, end - first * SHARED_BLOCK_BYTES);
 		const bytes = new Uint8Array(end - start);
 		for (const [n, part] of parts.entries()) {
