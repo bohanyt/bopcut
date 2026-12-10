@@ -1158,6 +1158,9 @@ describe("scene-bound history", () => {
 
 		await expect(editor.scenes.deleteScenes({ sceneIds: [a, "main"] })).rejects.toThrow("Cannot delete main scene");
 		expect(editor.scenes.getScenes().some((s) => s.id === a)).toBe(true);
+		// No step was recorded: the next Undo takes back the scene's creation.
+		editor.command.undo();
+		expect(editor.scenes.getScenes().some((s) => s.id === a)).toBe(false);
 	});
 
 	test("undo in another scene shows it at its own playhead; the open scene keeps its playhead", async () => {

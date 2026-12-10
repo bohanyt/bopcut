@@ -20,14 +20,6 @@ export class BatchCommand extends Command {
 		return this.commands.some((command) => command.restoresScene(target));
 	}
 
-	override getBlockedReason(target: { direction: "undo" | "redo" }): string | null {
-		for (const command of this.commands) {
-			const reason = command.getBlockedReason(target);
-			if (reason) return reason;
-		}
-		return null;
-	}
-
 	undo(): void {
 		for (const command of [...this.commands].reverse()) {
 			command.undo();
