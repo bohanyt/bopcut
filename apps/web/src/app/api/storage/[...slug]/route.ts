@@ -37,6 +37,7 @@ import {
 	resolveMediaThumbnailReference,
 	storeMissingMediaThumbnail,
 } from "@/services/storage/server/media-thumbnails";
+import { readMediaWaveform, storeMediaWaveform } from "@/services/storage/server/media-waveforms";
 import type { MediaAssetData } from "@/services/storage/types";
 import { refusedResponse } from "@/agent/origin";
 import { liveSyncEnabled, mergeSaveLocked } from "@/sync/op-log-server";
@@ -277,6 +278,11 @@ async function handle(
 			}
 			if (s[2] === "media" && s[3] && s[4] === "thumbnail" && s.length === 5 && method === "POST") {
 				return await storeMissingMediaThumbnail(id, safeId(s[3]), req.headers.get("x-media-revision"), await req.text(), req.signal);
+			}
+			// The sound waveform summary of one audio track of a saved video or sound (see media-waveforms.ts).
+			if (s[2] === "media" && s[3] && s[4] === "waveform" && s.length === 6) {
+				if (method === "GET") return await readMediaWaveform(id, safeId(s[3]), s[5], req.headers.get("x-media-revision"));
+				if (method === "PUT") return await storeMediaWaveform(id, safeId(s[3]), s[5], req);
 			}
 			if (s[2] === "media" && s[3] && s.length === 4) {
 				const mediaId = safeId(s[3]);

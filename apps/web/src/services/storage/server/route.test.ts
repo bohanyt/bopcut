@@ -744,3 +744,90 @@ describe("media files on disk", () => {
 		expect(await list()).toEqual(["photo_2"]);
 	});
 });
+
+describe("media waveforms", () => {
+	async function call(url: string, method = "GET", headers?: Record<string, string>, body?: BodyInit) {
+		const req = new Request(`http://127.0.0.1:3021${url}`, { method, headers, body });
+		const slug = new URL(req.url).pathname.slice("/api/storage/".length).split("/");
+		const handler = method === "DELETE" ? DELETE : method === "PUT" ? PUT : GET;
+		return handler(req, { params: Promise.resolve({ slug }) });
+	}
+
+	async function savedVideo(id: string) {
+		const dir = path.join(root, "projects", id, "media");
+		await fs.mkdir(path.join(dir, "_metadata"), { recursive: true });
+		await fs.writeFile(path.join(dir, "..", "project.json"), JSON.stringify({ metadata: { id, name: id } }));
+		const metadata = { id: "m", name: "video", type: "video", fileType: "video/mp4", diskFile: "m.mp4" };
+		await fs.writeFile(path.join(dir, "_metadata", "m.json"), JSON.stringify(metadata));
+		await fs.writeFile(path.join(dir, "m.mp4"), "original");
+		const source = `/api/storage/projects/${id}/media/m`;
+		return { dir, source, url: `${source}/waveform/0`, file: path.join(dir, "_waveforms", "m.0.bin"), revision: await revisionOf(source) };
+	}
+
+	async function revisionOf(source: string) {
+		const response = await call(source);
+		await response.text();
+		return response.headers.get("X-Media-Revision")!;
+	}
+
+	const peaks = new Float32Array([0.25, 0.5, 1]);
+	// 300 frames in buckets of 128 frames: three peaks.
+	const shape = { "X-Waveform-Sample-Rate": "48000", "X-Waveform-Total-Samples": "300", "X-Waveform-Bucket-Size": "128" };
+	const store = (url: string, revision: string, body: Float32Array<ArrayBuffer> = peaks) =>
+		call(url, "PUT", { ...shape, "X-Media-Revision": revision }, body);
+	async function read(url: string, revision: string) {
+		const response = await call(url, "GET", { "X-Media-Revision": revision });
+		if (!response.ok) return response.status;
+		return { headers: Object.fromEntries(response.headers), peaks: [...new Float32Array(await response.arrayBuffer())] };
+	}
+
+	test("a summary saved for the file as it is is read back, the first one is kept, and none is for another revision", async () => {
+		const { dir, source, url, file, revision } = await savedVideo("waveform-saved");
+		expect(await read(url, revision)).toBe(404);
+		expect((await store(url, "stale")).status).toBe(409);
+		expect((await store(url, revision, new Float32Array([0.25, 0.5]))).status).toBe(400);
+		expect((await store(url, revision, new Float32Array([0.25, Number.NaN, 1]))).status).toBe(400);
+		expect((await store(`${source}/waveform/x`, revision)).status).toBe(400);
+		expect(await fs.stat(file).catch(() => null)).toBeNull();
+
+		expect((await store(url, revision)).status).toBe(204);
+		expect(await read(url, revision)).toEqual({
+			headers: expect.objectContaining({
+				"x-waveform-sample-rate": "48000", "x-waveform-total-samples": "300", "x-waveform-bucket-size": "128",
+			}),
+			peaks: [...peaks],
+		});
+		const before = await fs.stat(file);
+		expect((await store(url, revision, new Float32Array([1, 1, 1]))).status).toBe(204);
+		expect(await fs.stat(file)).toMatchObject({ ino: before.ino, mtimeMs: before.mtimeMs });
+		expect(await read(`${source}/waveform/1`, revision)).toBe(404);
+		expect(await read(url, "another")).toBe(404);
+
+		// A file changed outside bopcut has another revision: the summary of the old one is not used.
+		await fs.writeFile(path.join(dir, "m.mp4"), "changed outside");
+		expect(await read(url, await revisionOf(source))).toBe(404);
+	});
+
+	test("removing a file removes its summaries, Undo brings them back, and another file under its id drops them", async () => {
+		const { dir, source, url, file, revision } = await savedVideo("waveform-removed");
+		expect((await store(url, revision)).status).toBe(204);
+		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		expect(await read(url, revision)).toBe(404);
+
+		const upload = (body: string, headers: Record<string, string> = {}) => call(source, "PUT", {
+			...headers,
+			"X-Media-Metadata": encodeURIComponent(JSON.stringify({ id: "m", fileName: "video.mp4", fileType: "video/mp4" })),
+		}, body);
+		const restored = await upload("original", { "X-Media-Restore": "1" });
+		expect(restored.ok).toBe(true);
+		expect(await read(url, restored.headers.get("X-Media-Revision")!)).toMatchObject({ peaks: [...peaks] });
+
+		await fs.rm(path.join(dir, "m.mp4"));
+		const replaced = await upload("replacement");
+		expect(replaced.ok).toBe(true);
+		expect(await fs.stat(file).catch(() => null)).toBeNull();
+		expect((await store(url, replaced.headers.get("X-Media-Revision")!)).status).toBe(204);
+		expect((await call(source, "DELETE")).ok).toBe(true);
+		expect(await fs.stat(file).catch(() => null)).toBeNull();
+	});
+});

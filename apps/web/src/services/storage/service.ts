@@ -551,7 +551,7 @@ class StorageService {
 			// A server that ignored the range sent the whole file.
 			const blob = await response.blob();
 			file = new File([blob], name, { type: metadata.fileType ?? blob.type, lastModified: metadata.lastModified });
-			recordMediaFileVersion(file, revision);
+			recordMediaFileVersion(file, revision, url);
 		}
 
 		return {

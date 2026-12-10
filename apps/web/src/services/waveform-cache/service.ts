@@ -8,6 +8,7 @@ import { mediaFileVersion } from "@/services/storage/media-file-version";
 import { mediaFileHandle, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { waitWithAbort } from "@/utils/abort";
 import { waveformPeaks, WAVEFORM_BUCKET_SIZE } from "./peaks";
+import { serverWaveforms, type SharedWaveforms, type WaveformPeaks } from "./shared-summary";
 import type { StreamedPeaks, StreamPeaksReply } from "./stream-peaks";
 
 interface GetSourceWaveformSummaryArgs {
@@ -25,6 +26,9 @@ type Entry = {
 	version?: string;
 	bytes?: number;
 };
+
+/** A summary kept in this browser; `shared` once the server has it too (see SharedWaveforms). */
+type PersistedSummary = SourceWaveformSummary & { shared?: boolean };
 
 const LIMIT_BYTES = 8 * 1024 * 1024;
 const LIMIT_ENTRIES = 64;
@@ -73,15 +77,20 @@ export class WaveformCache {
 	private summaries = new Map<string, Entry>();
 	private queue: Promise<unknown> = Promise.resolve();
 	private downloads = new Set<Promise<unknown>>();
-	private persisted = new IndexedDBAdapter<SourceWaveformSummary>({
+	private persisted = new IndexedDBAdapter<PersistedSummary>({
 		dbName: "bopencut-waveform-cache",
 		storeName: "summaries",
 		keepOpen: true,
 	});
 	private streamPeaks: StreamPeaks | null;
+	private shared: SharedWaveforms | null;
 
-	constructor({ streamPeaks = defaultStreamPeaks }: { streamPeaks?: StreamPeaks | null } = {}) {
+	constructor({ streamPeaks = defaultStreamPeaks, shared = serverWaveforms }: {
+		streamPeaks?: StreamPeaks | null;
+		shared?: SharedWaveforms | null;
+	} = {}) {
 		this.streamPeaks = streamPeaks;
+		this.shared = shared;
 	}
 
 	getSourceSummary(args: GetSourceWaveformSummaryArgs): Promise<SourceWaveformSummary> {
@@ -203,9 +212,9 @@ export class WaveformCache {
 		audioTrack = 0,
 	}: GetSourceWaveformSummaryArgs, version: string | undefined, signal: AbortSignal, remoteData?: ArrayBuffer): Promise<SourceWaveformSummary> {
 		if (audioBuffer) return summarizeAudio(sourceKey, audioBuffer, signal);
-		if (sourceFile && this.streamPeaks) {
-			const streamed = await this.streamSummary(sourceKey, sourceFile, version, signal, audioTrack);
-			if (streamed) return streamed;
+		if (sourceFile) {
+			const summary = await this.fileSummary(sourceKey, sourceFile, version, signal, audioTrack);
+			if (summary) return summary;
 		}
 		// A whole-file decode hears only the file's first track: another one is drawn by streaming or not at all.
 		if (audioTrack > 0) throw new Error(`Audio track ${audioTrack + 1} of ${sourceKey} cannot be read here`);
@@ -238,17 +247,39 @@ export class WaveformCache {
 	}
 
 	/**
-	 * The summary of a local file read packet by packet, at the file's own sample rate and with packets
-	 * placed by their timestamps, as playback reads them. Null when the file cannot be streamed.
+	 * The summary of a file at the file's own sample rate, with packets placed by their timestamps, as
+	 * playback reads them: kept in this browser, saved on the server by another one, or read from the
+	 * file packet by packet (and then saved on the server). Null when none is saved and the file cannot
+	 * be streamed.
 	 */
-	private async streamSummary(sourceKey: string, file: MediaFile, version: string | undefined, signal: AbortSignal, track: number): Promise<SourceWaveformSummary | null> {
+	private async fileSummary(sourceKey: string, file: MediaFile, version: string | undefined, signal: AbortSignal, track: number): Promise<SourceWaveformSummary | null> {
 		// Kept apart from whole-file decodes (key 1), whose rate is the audio device's.
 		const key = sourceKey.startsWith("media:") && JSON.stringify([2, sourceKey, version]);
+		const keep = (summary: SourceWaveformSummary, shared: boolean) => {
+			if (key) void this.persisted.set({ key, value: { ...summary, shared } }).catch(() => undefined);
+		};
+		const share = (summary: SourceWaveformSummary) => {
+			void this.shared?.share(file, track, summary).then((done) => {
+				if (done) keep(summary, true);
+			});
+		};
 		if (key) {
 			const cached = await this.persisted.get(key).catch(() => null);
 			signal.throwIfAborted();
-			if (cached) return cached;
+			if (cached) {
+				// Kept before summaries were saved on the server, or while it could not take one.
+				if (!cached.shared) share(cached);
+				return cached;
+			}
 		}
+		const saved: WaveformPeaks | null = await this.shared?.read(file, track, signal) ?? null;
+		signal.throwIfAborted();
+		if (saved) {
+			const summary = { ...saved, sourceKey };
+			keep(summary, true);
+			return summary;
+		}
+		if (!this.streamPeaks) return null;
 		let streamed: StreamedPeaks | null = null;
 		try {
 			streamed = await this.streamPeaks?.(file, signal, track) ?? null;
@@ -258,7 +289,8 @@ export class WaveformCache {
 		signal.throwIfAborted();
 		if (!streamed) return null;
 		const summary: SourceWaveformSummary = { sourceKey, bucketSize: WAVEFORM_BUCKET_SIZE, ...streamed };
-		if (key) void this.persisted.set({ key, value: summary }).catch(() => undefined);
+		keep(summary, false);
+		share(summary);
 		return summary;
 	}
 }

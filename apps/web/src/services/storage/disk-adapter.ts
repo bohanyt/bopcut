@@ -262,7 +262,7 @@ export class DiskAdapter {
 		let upload = await uploadFile();
 		if (restore && upload.status === 409) upload = await uploadFile();
 		await checked(upload);
-		recordMediaFileVersion(file, upload.headers.get("X-Media-Revision"));
+		recordMediaFileVersion(file, upload.headers.get("X-Media-Revision"), url);
 		const response = await checked(
 			await fetch(url, {
 				method: "POST",
