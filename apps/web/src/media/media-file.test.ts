@@ -8,6 +8,8 @@ const body = new TextEncoder().encode("0123456789abcdef");
 const big = Uint8Array.from({ length: 10.5 * SHARED_BLOCK_BYTES }, (_, index) => index % 251);
 const asked: { path: string; range: string | null }[] = [];
 let server: ReturnType<typeof Bun.serve>;
+/** When the server's files were last written (ms). */
+let modifiedAt = "1000";
 /** Requests to "/flaky" so far: its first reply stalls. */
 let flaky = 0;
 /** Ends the replies held open below, once the tests are done: a server waits for them to stop. */
@@ -40,8 +42,8 @@ beforeAll(() => {
 			if (pathname === "/short") return new Response(body.slice(0, 8), { status: 206, headers: { "Content-Range": "bytes 0-15/16" } });
 			const bytes = pathname === "/big" ? big : body;
 			const match = /^bytes=(\d+)-(\d*)$/.exec(range ?? "");
-			// The file on disk was last written at 1000 (ms).
-			const headers = { "Content-Type": "video/mp4", "X-File-Modified": "1000" };
+			// The file on disk was last written at 1000 (ms), unless a test wrote it again.
+			const headers = { "Content-Type": "video/mp4", "X-File-Modified": modifiedAt };
 			// "/whole" ignores ranges, as a plain file server may.
 			if (!match || pathname === "/whole") return new Response(bytes, { headers });
 			const start = Number(match[1]);
@@ -175,6 +177,22 @@ test("a saved file changed on the server since it was opened fails its reads, an
 	asked.length = 0;
 	await expect(readShared(remote("/short"), 0, 16)).rejects.toThrow("cut short");
 	expect(asked).toHaveLength(1);
+});
+
+test("once a saved file is found changed, blocks of it read before fail too, without asking the server (#1309)", async () => {
+	const file = new RemoteMediaFile({ name: "take.mp4", type: "video/mp4", size: big.length, lastModified: 0, url: `${server.url.origin}/big`, modified: 1000 });
+	const block = SHARED_BLOCK_BYTES;
+	expect(await readShared(file, 0, 4)).toEqual(big.slice(0, 4));
+	modifiedAt = "2000";
+	try {
+		// A block not read yet finds the change.
+		await expect(readShared(file, 9 * block, 9 * block + 4)).rejects.toThrow("changed on the server");
+		asked.length = 0;
+		await expect(Promise.resolve(readShared(file, 0, 4))).rejects.toThrow("changed on the server");
+		expect(asked).toHaveLength(0);
+	} finally {
+		modifiedAt = "1000";
+	}
 });
 
 test("a read the server stops sending is given up, and asked for again by the shared blocks", async () => {

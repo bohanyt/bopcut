@@ -154,6 +154,7 @@ function checkUnchanged(file: RemoteMediaFile, response: Response): void {
 		(modified == null || file.modified === undefined || Number(modified) === file.modified)) return;
 	const error = new MediaAnswer(`Media ${file.name} changed on the server since the project was opened. Open the project again.`);
 	changedFiles.set(file, error);
+	forgetBlocksOf(file);
 	throw error;
 }
 
@@ -356,6 +357,15 @@ function sharedBlock(file: RemoteMediaFile, index: number): Bytes | Promise<Byte
 	return block;
 }
 
+/** Lets go of the shared blocks of one file. */
+function forgetBlocksOf(file: RemoteMediaFile): void {
+	const fileKey = fileKeys.get(file);
+	if (fileKey === undefined) return;
+	fileKeys.delete(file);
+	const prefix = `${fileKey}:`;
+	for (const key of sharedBlocks.keys()) if (key.startsWith(prefix)) sharedBlocks.delete(key);
+}
+
 /** Lets go of every shared block, when the project's media are let go of. */
 export function forgetSharedReads(): void {
 	sharedBlocks.clear();
@@ -366,9 +376,19 @@ export function forgetSharedReads(): void {
  * they mostly are for a reader going through the file in order.
  */
 export function readShared(file: RemoteMediaFile, start: number, end: number): Bytes | Promise<Bytes> {
+	// A file found changed on the server fails at once, also where its blocks were read before, so a
+	// reader never gets part of the old file after the change is known.
+	const changed = changedFiles.get(file);
+	if (changed) {
+		forgetBlocksOf(file);
+		return Promise.reject(changed);
+	}
 	const first = Math.floor(start / SHARED_BLOCK_BYTES);
 	const blocks = Array.from({ length: Math.floor((end - 1) / SHARED_BLOCK_BYTES) - first + 1 }, (_, n) => sharedBlock(file, first + n));
 	const join = (parts: Bytes[]) => {
+		// Blocks that arrived after the change was found by another read are not answered either.
+		const changedSince = changedFiles.get(file);
+		if (changedSince) throw changedSince;
 		if (parts.length === 1) return parts[0].slice(start - first * SHARED_BLOCK_BYTES, end - first * SHARED_BLOCK_BYTES);
 		const bytes = new Uint8Array(end - start);
 		for (const [n, part] of parts.entries()) {
