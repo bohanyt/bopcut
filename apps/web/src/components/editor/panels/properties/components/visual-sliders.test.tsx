@@ -37,8 +37,20 @@ describe("slider scale", () => {
 		expect(fromSliderPosition(at15 + 1, scale)).toBeLessThan(15.5);
 		expect(keyedSliderValue({ value: 15, position: at15 + 1, scale, step: 1 })).toBe(16);
 		expect(keyedSliderValue({ value: 15, position: at15 - 1, scale, step: 1 })).toBe(14);
-		// A move of more than a step (Page Up, End) keeps the slider's own value.
+		// From a value between two steps (a keyframed value at the playhead), the next one that way, not two.
+		expect(keyedSliderValue({ value: 15.6, position: toSliderPosition(15.6, scale) + 1, scale, step: 1 })).toBe(16);
+		expect(keyedSliderValue({ value: 15.2, position: toSliderPosition(15.2, scale) - 1, scale, step: 1 })).toBe(15);
+		// A Page key where ten positions are still less than a step goes one step too.
+		expect(keyedSliderValue({ value: 5, position: toSliderPosition(5, scale) + 10, scale, step: 1 })).toBe(6);
+		// A move of a step or more (End, Page Up higher up) keeps the slider's own value.
 		expect(keyedSliderValue({ value: 15, position: SLIDER_POSITIONS, scale, step: 1 })).toBe(100);
+		expect(keyedSliderValue({ value: 80, position: toSliderPosition(80, scale) + 10, scale, step: 1 }))
+			.toBe(fromSliderPosition(toSliderPosition(80, scale) + 10, scale));
+		// Speed: a log slider with a step of 0.01 leaves 1x both ways.
+		const speed = { min: 0.1, max: 5, curve: "log" as const };
+		expect(keyedSliderValue({ value: 1, position: toSliderPosition(1, speed) + 1, scale: speed, step: 0.01 })).toBe(1.01);
+		expect(keyedSliderValue({ value: 1, position: toSliderPosition(1, speed) - 1, scale: speed, step: 0.01 })).toBe(0.99);
+		expect(keyedSliderValue({ value: 0.99, position: toSliderPosition(0.99, speed) + 1, scale: speed, step: 0.01 })).toBe(1);
 		// At the ends it stays inside the range.
 		expect(keyedSliderValue({ value: 0, position: 0, scale, step: 1 })).toBe(0);
 		expect(keyedSliderValue({ value: 99.9, position: SLIDER_POSITIONS, scale, step: 1 })).toBe(100);
@@ -182,24 +194,28 @@ describe("a video clip's settings", () => {
 	test("arrow keys move a curved slider, as a blur's intensity has, by its step", async () => {
 		EditorCore.reset();
 		EditorCore.getInstance().save.stop();
-		const slid: number[] = [];
+		// The panel saves each press and shows the saved value again, as ElementParamsTab does.
+		let value = 15;
+		let commits = 0;
 		const { createRoot } = await import("react-dom/client");
 		root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
-		await act(async () => {
-			root?.render(
-				<ParamSlider label="Intensity" scale={{ min: 0, max: 100, curve: "quadratic" }} step={1} value={15} format={String}
-					onSliding={() => {}} onSlide={(next) => slid.push(next)} onCommit={() => {}} onReset={() => {}} />,
-			);
-		});
+		const draw = () => root?.render(
+			<ParamSlider label="Intensity" scale={{ min: 0, max: 100, curve: "quadratic" }} step={1} value={value} format={String}
+				onSliding={() => {}} onSlide={(next) => { value = Math.round(next); }} onCommit={() => { commits++; }} onReset={() => {}} />,
+		);
+		await act(async () => { draw(); });
 		const slider = dom.document.querySelector("[role=slider]") as unknown as HTMLElement;
 		const press = (key: string) => act(async () => {
 			slider.focus();
 			slider.dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }) as never);
+			draw();
 		});
-		await press("ArrowRight");
-		expect(slid.at(-1)).toBe(16);
+		for (const _ of [1, 2, 3]) await press("ArrowRight");
+		expect(value).toBe(18);
 		await press("ArrowLeft");
-		expect(slid.at(-1)).toBe(14);
+		expect(value).toBe(17);
+		// Each press is saved by itself.
+		expect(commits).toBe(4);
 	});
 
 	test("arrow keys and Home on a slider save the value, one Undo step per press, and leave the detent", async () => {
