@@ -14,6 +14,7 @@ import {
 	collectCompoundScenes,
 	deepCopyCompoundElements,
 } from "@/timeline/compound";
+import { linksBetweenCopies } from "@/timeline/transition-link";
 
 interface DuplicateElementsParams {
 	elements: { trackId: string; elementId: string }[];
@@ -63,8 +64,17 @@ export class DuplicateElementsCommand extends Command {
 			),
 			sourceScenes: editor.scenes.getScenes(),
 		});
+		// A transition part or caption duplicated with its clip belongs to the clip's copy, as with
+		// Paste; one duplicated without its clip is a plain element.
+		const copyId = new Map(
+			sources.map((element, index) => [element.id, deepCopy.elements[index].id]),
+		);
+		const linksOf = linksBetweenCopies(this.savedState);
 		const duplicateOf = new Map(
-			sources.map((element, index) => [element, deepCopy.elements[index]]),
+			sources.map((element, index) => [
+				element,
+				{ ...deepCopy.elements[index], ...linksOf({ element, copyOf: (id) => copyId.get(id) }) },
+			]),
 		);
 		const placed: TimelineElement[] = [];
 
