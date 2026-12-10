@@ -500,25 +500,25 @@ describe("frame rate on import", () => {
 });
 
 describe("a saved file that stops arriving while the project opens (#1304)", () => {
+	const realFetch = globalThis.fetch;
+	const limit = mediaReadLimits.stalledMs;
+	// Also after a test that timed out, so later tests get the real fetch.
+	afterEach(() => {
+		globalThis.fetch = realFetch;
+		mediaReadLimits.stalledMs = limit;
+	});
 	/** Runs the project's media load with reads given up after 150 ms without a byte: the ids reported missing, and the media read. */
 	async function loadWhileServing(listed: object, answer: (signal?: AbortSignal) => Promise<Response>, signal?: AbortSignal) {
-		const limit = mediaReadLimits.stalledMs;
 		mediaReadLimits.stalledMs = 150;
-		const realFetch = globalThis.fetch;
 		const asked: string[] = [];
 		globalThis.fetch = (async (url: string, init?: { signal?: AbortSignal }) => {
 			if (/\/media$/.test(String(url))) return new Response(JSON.stringify([listed]));
 			asked.push(String(url));
 			return answer(init?.signal);
 		}) as unknown as typeof fetch;
-		try {
-			const failed: string[] = [];
-			const assets = await new StorageService().loadAllMediaAssets({ projectId: "p", onFailed: ({ id }) => failed.push(id), signal });
-			return { failed, asked, assets };
-		} finally {
-			globalThis.fetch = realFetch;
-			mediaReadLimits.stalledMs = limit;
-		}
+		const failed: string[] = [];
+		const assets = await new StorageService().loadAllMediaAssets({ projectId: "p", onFailed: ({ id }) => failed.push(id), signal });
+		return { failed, asked, assets };
 	}
 	/** A request that never answers, until it is stopped, as fetch does. */
 	const never = (signal?: AbortSignal) => new Promise<Response>((_, reject) => {

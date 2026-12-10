@@ -265,15 +265,28 @@ export async function openSavedMedia({ url, name, range, signal }: {
 				return { status: response.status, headers: response.headers };
 			}
 			// Only the count of arriving bytes is watched; the browser keeps them, as for any download. A
-			// stall ends the body's reading too, whether or not the fetch stops its body when aborted.
+			// stall ends the body's reading too, whether or not the fetch stops its body when aborted (the
+			// counting step fails; a pipe's own signal is not honoured by every runtime).
 			stall.waitForBytes();
-			const body = response.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+			let fail: ((reason: unknown) => void) | undefined;
+			const counted = new TransformStream<Uint8Array, Uint8Array>({
+				start(controller) {
+					fail = (reason) => controller.error(reason);
+				},
 				transform(chunk, controller) {
 					stall.waitForBytes();
 					controller.enqueue(chunk);
 				},
-			}), { signal: stall.signal });
-			return { status: response.status, headers: response.headers, body: await new Response(body).blob() };
+			});
+			const stop = () => fail?.(stall.signal.reason);
+			stall.signal.addEventListener("abort", stop, { once: true });
+			if (stall.signal.aborted) stop();
+			try {
+				const body = response.body?.pipeThrough(counted);
+				return { status: response.status, headers: response.headers, body: await new Response(body).blob() };
+			} finally {
+				stall.signal.removeEventListener("abort", stop);
+			}
 		} catch (error) {
 			throw stall.failure(error);
 		} finally {
