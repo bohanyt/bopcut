@@ -21,7 +21,7 @@ import { isAudioTrackIndex } from "./draft-ops/media";
 import { toast } from "sonner";
 import { loadIcon } from "@/stickers/providers/iconify";
 import { type AgentElement, type LoadedMedia, assetKey } from "./elements";
-import { existingAgentMedia, loadAgentAsset } from "./asset-loading";
+import { checkExistingMediaReadable, existingAgentMedia, loadAgentAsset } from "./asset-loading";
 import { assetFailureReport } from "./asset-failures";
 import { walkAgentElements } from "./compound-content";
 import { type Draft, type DraftOp, computeAgentDraft } from "./draft";
@@ -338,6 +338,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	// Load icons and assets first (async), then change the timeline at once.
 	const media = new Map<AgentElement, LoadedMedia>();
 	const byPath = new Map<string, Promise<LoadedMedia>>();
+	// Project media a draft places again: whether each one's file can still be read.
+	const readable = new Map<string, Promise<void>>();
 	let presets: ReturnType<typeof loadTextPresets> | undefined;
 	// Every import attempted, recorded before anything is written (also those whose save failed).
 	const staged: string[] = [];
@@ -501,7 +503,11 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 				if (e.icon) e.icon = { ...e.icon, svg: await loadIcon(e.icon.name) };
 				if (e.mediaId !== undefined) {
 					if (typeof e.mediaId !== "string") throw new Error("mediaId must be a string");
-					media.set(e, existingAgentMedia(e));
+					const loaded = existingAgentMedia(e);
+					// Its file is asked for once per draft, however many elements use it.
+					if (!readable.has(loaded.id)) readable.set(loaded.id, checkExistingMediaReadable(loaded.id));
+					await readable.get(loaded.id);
+					media.set(e, loaded);
 				} else if (e.asset && typeof e.asset !== "string") {
 					const asset = e.asset;
 					const key = assetKey(asset);

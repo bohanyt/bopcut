@@ -215,6 +215,15 @@ export async function readMediaBytes(file: MediaFile, start: number, end: number
 	return readRange(file, from, to, signal);
 }
 
+/**
+ * Fails as a read of the file would when it can no longer be read: a saved file removed from the
+ * server, or changed there since it was opened. One byte is asked for; a file in memory always passes.
+ */
+export async function checkMediaFileReadable(file: MediaFile, signal?: AbortSignal): Promise<void> {
+	if (!isRemoteMediaFile(file) || file.size === 0) return;
+	await withRetries(() => readRange(file, 0, 1, signal));
+}
+
 // What the sources of saved files read, in blocks shared by all sources of one file: the decoders of
 // a video's picture and of its sound move through the file together (in playback and export), and
 // the second finds what the first read. The least recently read blocks of all files go first.

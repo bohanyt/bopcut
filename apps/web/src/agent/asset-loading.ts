@@ -10,6 +10,7 @@ import type { SfxFile } from "@/sounds/sfx-types";
 import type { MusicFile } from "@/sounds/music-types";
 import { parseSourceWords, type SourceWord } from "@/media/words";
 import { isImportedFile } from "@/media/imported-file";
+import { checkMediaFileReadable } from "@/media/media-file";
 import type { ImportedFile } from "@/services/storage/types";
 import type { AgentAsset, AgentElement, LoadedMedia, RetrievedAsset } from "./elements";
 
@@ -151,10 +152,30 @@ export async function loadAgentAsset({ session, asset, stagedIds }: {
 
 /** Media already in the project, for an element with `mediaId` (`model3d` elements use it as a model). */
 export function existingAgentMedia(e: AgentElement): LoadedMedia {
-	const asset = EditorCore.getInstance().media.getAssets().find((m) => m.id === e.mediaId);
-	if (!asset) throw new Error(`Media not in project: ${e.mediaId}`);
+	const media = EditorCore.getInstance().media;
+	const asset = media.getAssets().find((m) => m.id === e.mediaId);
+	if (!asset) {
+		const missing = media.getMissingMedia().find(({ id }) => id === e.mediaId);
+		if (missing) throw new Error(`Media ${missing.name} (${missing.id}) could not be read when the project opened: ${missing.error}`);
+		throw new Error(`Media not in project: ${e.mediaId}`);
+	}
 	return {
 		id: asset.id, type: e.model3d ? "model" : asset.type, width: asset.width, height: asset.height, duration: asset.duration,
 		...(asset.hasAudio !== undefined ? { hasAudio: asset.hasAudio } : {}), ...(asset.words ? { words: asset.words } : {}),
 	};
+}
+
+/**
+ * Fails when the file of project media `id` can no longer be read. A saved file is read from the
+ * server as it plays, so one removed or changed there since the project opened would leave clips that
+ * show and play nothing; a draft that would place it is refused before the timeline changes.
+ */
+export async function checkExistingMediaReadable(id: string): Promise<void> {
+	const asset = EditorCore.getInstance().media.getAssets().find((m) => m.id === id);
+	if (!asset) return;
+	try {
+		await checkMediaFileReadable(asset.file);
+	} catch (error) {
+		throw new Error(`Media ${asset.name} (${id}) cannot be used: ${error instanceof Error ? error.message : String(error)}`);
+	}
 }
