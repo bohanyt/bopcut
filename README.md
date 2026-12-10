@@ -184,7 +184,7 @@ Dulu namanya **bopencut**. Nama setting `BOPENCUT_*` dan beberapa nama folder in
 
 - [GOAL.md](GOAL.md): tujuan, alur kerja, dan tahapan.
 - [AGENTS.md](AGENTS.md): titik masuk untuk agen (cara kerja di bopcut, dan aturan kalau mengubah kodenya).
-- [AGENT.md](AGENT.md): panduan agen. Indeksnya menunjuk ke rincian per topik di `docs/agent/` (CLI, MCP, format draf, catatan, frame, selera).
+- [AGENT.md](AGENT.md): panduan agen. Indeksnya menunjuk ke rincian per topik di `docs/agent/` (CLI, MCP, format draf, catatan, frame). Selera ada di AGENT.md sendiri.
 - [docs/glossary-id.md](docs/glossary-id.md): glosarium istilah UI bahasa Indonesia.
 - [CONTRIBUTING](.github/CONTRIBUTING.md) dan [SECURITY](.github/SECURITY.md): aturan kontribusi dan cara melaporkan celah keamanan.
 - [bopcut.artiberarti.com](https://bopcut.artiberarti.com/): kirim masukan (yang bikin bingung, rusak, atau kurang), boleh dengan screenshot. Di editor, tombol **Masukan** di kanan atas membuka form yang sama langsung di editor, dan bisa melampirkan gambar preview.
