@@ -1,8 +1,8 @@
-import { localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { loadIcon } from "@/stickers/providers/iconify";
 import { toast } from "sonner";
-import { fetchWebMedia, hasWebMedia, mediaGroupsOf } from "@/media/web-drop";
+import { hasWebMedia, mediaGroupsOf } from "@/media/web-drop";
+import { fetchDroppedMedia } from "@/media/web-drop-import";
 import { parseStickerId } from "@/stickers/sticker-id";
 import type { DragEvent } from "react";
 import type { MediaImportSession, MediaManager } from "@/core/managers/media-manager";
@@ -286,18 +286,8 @@ export class DragDropController {
 			if (!session || !sceneId) return;
 			if (!hasFiles) {
 				void (async () => {
-					const files: File[] = [];
-					let lastError: string | undefined;
-					for (const group of webGroups) {
-						const { file, error } = await fetchWebMedia(group, session.signal);
-						if (session.signal.aborted) return;
-						if (file) files.push(file);
-						else lastError = error;
-					}
-					if (files.length < webGroups.length) {
-						toast.error(webGroups.length === 1 ? getBrowserTranslator()("media.dropFailed") : getBrowserTranslator()("media.dropManyFailed", { count: webGroups.length - files.length, total: webGroups.length }), { description: lastError ? localizeErrorDetail(lastError, getBrowserTranslator()) : undefined });
-					}
-					if (files.length) await this.executeFileDrop({ session, sceneId, files, mouseX: coords.mouseX, mouseY: coords.mouseY });
+					const files = await fetchDroppedMedia({ groups: webGroups, signal: session.signal, kind: "drop" });
+					if (!session.signal.aborted && files.length) await this.executeFileDrop({ session, sceneId, files, mouseX: coords.mouseX, mouseY: coords.mouseY });
 				})().catch((error) => console.error("Failed to process web drop:", error));
 				return;
 			}
