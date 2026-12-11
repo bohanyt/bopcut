@@ -85,6 +85,7 @@ import { buildGraphicPreviewUrl } from "@/graphics";
 import Image from "next/image";
 import {
 	ScissorIcon,
+	Scissor01Icon,
 	Delete02Icon,
 	Copy01Icon,
 	ViewIcon,
@@ -767,6 +768,10 @@ function TimelineElementMenu({
 				[
 					<ActionMenuItem key="split" action="split-selected" icon={<HugeiconsIcon icon={ScissorIcon} />}>
 						{t("timeline.split")}
+					</ActionMenuItem>,
+					// Cut and Copy: with a mouse only, or on a phone, Ctrl+X is not there.
+					<ActionMenuItem key="cut" action="cut-selected" icon={<HugeiconsIcon icon={Scissor01Icon} />}>
+						{t("common.cut")}
 					</ActionMenuItem>,
 					<CopyMenuItem key="copy" />,
 					selectedElements.length === 1 && (

@@ -51,12 +51,14 @@ test("the clip menu keeps scissors for Split only and offers Group and Ungroup b
 	const menu = source.slice(source.indexOf("function TimelineElementMenu("), source.indexOf("export function MenuSections("));
 	expect(menu.match(/icon=\{ScissorIcon\}/g)).toHaveLength(1);
 	expect(menu).toContain("isElementSourceAudioSeparated ? Undo02Icon : AudioWave01Icon");
+	// Cut is there for a mouse or a phone, not only as Ctrl+X.
+	expect(menu).toContain('action="cut-selected"');
 	expect(menu).toContain('t("timeline.group")');
 	expect(menu).toContain('t("timeline.ungroup")');
 	// Every item the menu had stays, and the two render-null ones are gated where they are placed.
 	const items = [...menu.matchAll(/key="([a-z-]+)"/g)].map(([, key]) => key);
 	expect(items).toEqual([
-		"split", "copy", "duplicate",
+		"split", "cut", "copy", "duplicate",
 		"group", "ungroup", "compound", "open-compound", "break-apart",
 		"mute", "source-audio", "pauses", "separate",
 		"transition", "visibility", "split-layout", "follow-face", "cutout", "subtitles", "keyframes",

@@ -629,6 +629,7 @@ export const id = {
 	"common.audio": "Audio",
 	"common.color": "Warna",
 	"common.copy": "Salin",
+	"common.cut": "Potong",
 	"common.duration": "Durasi",
 	"common.height": "Tinggi",
 	"common.open": "Buka",
