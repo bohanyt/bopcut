@@ -1,4 +1,4 @@
-import { isLockedElement } from "@/timeline/lock";
+import { isLockedElement, lockedRefs } from "@/timeline/lock";
 import { useCallback, useEffect, useReducer, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
@@ -79,6 +79,7 @@ export function useTimelineResize({
 		useState<readonly ElementRef[]>(NO_RESIZE_PINS);
 	const handleResizeStart = useCallback<ResizeController["onResizeStart"]>(
 		(args) => {
+			// The edge under the pointer is locked: it cannot follow the pointer, so nothing trims (the selection included).
 			if (isLockedElement(args.track, args.element)) {
 				toastLockedClips(1);
 				return;
@@ -87,10 +88,15 @@ export function useTimelineResize({
 			if (!controller.isResizing) return;
 			const { track, element } = args;
 			const selection = configRef.current.selectedElements;
+			const grabbedIsSelected = selection.some(
+				(ref) => ref.trackId === track.id && ref.elementId === element.id,
+			);
+			// Locked clips elsewhere in the selection keep their edges while the others trim (each edge trims on its own,
+			// unlike a move, which keeps the group together and so stops whole); say so once.
+			const locked = grabbedIsSelected ? lockedRefs(configRef.current.getSceneTracks(), selection).length : 0;
+			if (locked > 0) toastLockedClips(locked);
 			setResizePins(
-				selection.some(
-					(ref) => ref.trackId === track.id && ref.elementId === element.id,
-				)
+				grabbedIsSelected
 					? selection
 					: [{ trackId: track.id, elementId: element.id }],
 			);
