@@ -37,12 +37,22 @@ test("a style's word replaces bopcut's whole words, plurals too, in the same cas
 	// Other words that start the same stay.
 	expect(withStylePhrases("Bookmarked, compound clipboard", premiere)).toBe("Bookmarked, compound clipboard");
 	expect(withStylePhrases("penandaan, klip gabungannya", STYLE_PHRASES.premiere.id)).toBe("penandaan, klip gabungannya");
+	// A placeholder keeps its name, and a longer phrase wins over the word inside it.
+	expect(withStylePhrases("In {scene}, open that scene's compound scene", premiere)).toBe("In {scene}, open that sequence's nested sequence");
+	expect(withStylePhrases("Scene klip gabungan, scene, adegan", STYLE_PHRASES["after-effects"].id)).toBe("Pre-comp, composition, composition");
 });
 
 test("a style's words reach every other text, after its names, keeping the placeholders", () => {
 	const premiere = createTranslator("en", "premiere");
 	expect(premiere("timeline.compoundNotFound")).toBe("Nested sequence not found");
-	expect(premiere("timeline.compoundCycle", { id: "s1" })).toBe("Nested sequence cycle: scene s1 would contain itself (directly or through nested sequences).");
+	expect(premiere("timeline.compoundCycle", { id: "s1" })).toBe("Nested sequence cycle: sequence s1 would contain itself (directly or through nested sequences).");
+	// A name put in a placeholder stays as the person wrote it.
+	expect(premiere("agentToast.appliedSummaryInScene", { count: 2, scene: "Bookmark scene" }))
+		.toBe("2 changes applied in Bookmark scene · open that sequence to see them · Ctrl+Z to undo");
+	expect(createTranslator("en", "after-effects")("timeline.mainSceneName")).toBe("Main composition");
+	expect(createTranslator("id", "premiere")("timeline.compoundSceneIdNotFound", { id: "s1" })).toBe("Nested sequence tidak ditemukan: s1");
+	expect(createTranslator("id", "premiere")("captions.importTargetChanged")).toBe("Anda membuka sequence atau proyek lain. Subtitle tidak diimpor.");
+	expect(createTranslator("en", "filmora")("timeline.sceneNotFound")).toBe(en["timeline.sceneNotFound"]);
 	expect(premiere("notes.none")).toBe("No open notes. Add one with the marker button or on the picture.");
 	expect(premiere("timeline.createCompound")).toBe("Nest");
 	expect(createTranslator("id", "premiere")("bookmark.delete")).toBe("Hapus marker");
@@ -53,8 +63,8 @@ test("a style's words reach every other text, after its names, keeping the place
 	expect(premiere("timeline.compoundSceneIdNotFound", { id: "s1" })).toBe("Nested sequence not found: s1");
 
 	const gone: Record<string, Record<"en" | "id", RegExp | null>> = {
-		premiere: { en: /compound (clip|scene)|bookmark|nested nested/i, id: /klip gabungan|penanda/i },
-		"after-effects": { en: /compound (clip|scene)|bookmark/i, id: /klip gabungan|penanda/i },
+		premiere: { en: /compound (clip|scene)|bookmark|nested nested|scene/i, id: /klip gabungan|penanda|scene|adegan|sequence nested/i },
+		"after-effects": { en: /compound (clip|scene)|bookmark|scene/i, id: /klip gabungan|penanda|scene|adegan|composition pre-comp/i },
 		filmora: { en: /bookmark/i, id: /klip gabungan|penanda/i },
 		capcut: { en: /bookmark/i, id: null },
 	};
@@ -66,7 +76,7 @@ test("a style's words reach every other text, after its names, keeping the place
 				expect(placeholders(result), where).toEqual(placeholders(text));
 				expect(gone[style], `${style} needs its words listed here`).toBeDefined();
 				const word = gone[style][locale];
-				if (word) expect(result, where).not.toMatch(word);
+				if (word) expect(result.replace(placeholderPattern, ""), where).not.toMatch(word);
 			}
 		}
 	}
