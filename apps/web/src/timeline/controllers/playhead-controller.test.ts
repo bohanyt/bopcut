@@ -237,7 +237,11 @@ test("playback draws the live time during a scrub without centering the viewport
 	// Space while the playhead is held plays again.
 	scrub.play();
 	scrub.controller.handlePlaybackUpdate(time(9), true);
+	const seeks = scrub.seek.length;
 	scrub.controller.handleScroll(time(9));
+	// A scroll meanwhile (edge scrolling, a wheel) does not pin playback to the pointer.
+	scrub.frame();
+	expect(scrub.seek.length).toBe(seeks);
 	expect(scrub.lineTime()).toBe(playheadAriaValue(time(9)));
 	expect(scrub.rulerViewport.scrollLeft).toBe(0);
 	scrub.controller.handlePlaybackUpdate(time(9), false);

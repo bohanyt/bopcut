@@ -36,7 +36,7 @@ interface ScrubSession {
 	kind: "scrubbing";
 	/** True when scrub started from a ruler click (not the playhead handle). */
 	didStartFromRuler: boolean;
-	/** True once the pointer has moved since the press. */
+	/** True once the pointer has moved since the press, or the ruler scrolled under it. */
 	hasMoved: boolean;
 	pointerId: number;
 	captureTarget: Element;
@@ -205,8 +205,9 @@ export class PlayheadController {
 	handleScroll(time: MediaTime): void {
 		this.updatePlayheadPosition(time);
 		// The ruler scrolled under a held pointer (edge scrolling, a wheel): the playhead follows the time
-		// now under it, also when the pointer itself has not moved since the press.
-		if (this.session.kind === "scrubbing") {
+		// now under it, also when the pointer itself has not moved since the press. Not while playback runs
+		// (Space during the scrub): it draws the live time.
+		if (this.session.kind === "scrubbing" && !this.config.getIsPlaying()) {
 			this.session.hasMoved = true;
 			this.scheduleScrub();
 		}

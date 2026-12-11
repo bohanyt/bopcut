@@ -152,8 +152,7 @@ test("a dragged clip follows the tracks scrolling under a still pointer, not onl
 	expect(controller.view.kind).toBe("idle");
 	// The timeline runs it on every scroll of the tracks while a clip is dragged.
 	const hook = await Bun.file(new URL("../hooks/element/use-element-interaction.ts", import.meta.url)).text();
-	expect(hook).toMatch(/if \(!isElementDragging \|\| !scrollEl\) return;\s*const follow = \(\) => controller\.followScroll\(\);\s*scrollEl\.addEventListener\("scroll", follow/);
-	expect(hook).toContain('return () => scrollEl.removeEventListener("scroll", follow);');
+	expect(hook).toMatch(/if \(!isElementDragging \|\| !scrollEl\) return;\s*const follow = \(\) => controller\.followScroll\(\);\s*scrollEl\.addEventListener\("scroll", follow, \{ passive: true \}\);\s*return \(\) => scrollEl\.removeEventListener\("scroll", follow\);\s*\}, \[isElementDragging, controller, tracksScrollRef\]\);/);
 });
 
 test.each(["secondary press", "secondary release", "window blur"] as const)("trim does not commit on %s", (interruption) => {
