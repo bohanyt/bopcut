@@ -6,6 +6,7 @@ import type { AnimationPath } from "@/animation/types";
 import type { ImageElement, SceneTracks, TimelineElement, VideoElement } from "@/timeline";
 import { splitElementAt } from "@/timeline/split";
 import { followTransitionSources } from "@/timeline/transition-link";
+import { isLockedElement } from "@/timeline/lock";
 import type { MediaTime } from "@/wasm";
 
 /** The still's file name: the clip's name without the parts that splits add, and the moment frozen. */
@@ -67,6 +68,8 @@ export function freezeFrameTracks({ tracks, trackId, elementId, at, duration, me
 }): { tracks: SceneTracks; stillId: string; afterId: string } | null {
 	const clip = findVideoClip(tracks, trackId, elementId);
 	if (!clip || at < clip.startTime || at >= clip.startTime + clip.duration || duration <= 0) return null;
+	// A locked clip (or one on a locked track) is not split. Clips after it may still move, as ripple moves them.
+	if (isLockedElement([...tracks.overlay, tracks.main, ...tracks.audio].find((track) => track.id === trackId), clip)) return null;
 	const split = at > clip.startTime ? splitElementAt({ element: clip, splitTime: at, rightId: newId() }) : null;
 	if (at > clip.startTime && !split) return null;
 	const left = split?.left as VideoElement | undefined;

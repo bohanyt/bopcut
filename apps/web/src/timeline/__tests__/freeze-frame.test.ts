@@ -72,6 +72,14 @@ describe("freeze frame", () => {
 		expect(freezeFrameTracks({ tracks: before, trackId: "t-main", elementId: "missing", at: T(1), duration: T(2), mediaId: "m", newId })).toBeNull();
 	});
 
+	test("a locked clip, or one on a locked track, is not frozen", () => {
+		const locked = tracks([video("A", 0, 4, { locked: true })]);
+		expect(freezeFrameTracks({ tracks: locked, trackId: "t-main", elementId: "A", at: T(1), duration: T(2), mediaId: "m", newId })).toBeNull();
+		const onLockedTrack = tracks([video("A", 0, 4)]);
+		onLockedTrack.main = { ...onLockedTrack.main, locked: true };
+		expect(freezeFrameTracks({ tracks: onLockedTrack, trackId: "t-main", elementId: "A", at: T(1), duration: T(2), mediaId: "m", newId })).toBeNull();
+	});
+
 	test("the still looks like the frame: keyframed values fixed at that moment, no sound, no in or out animation", () => {
 		const zoom = {
 			"transform.scaleX": { keys: [
@@ -112,6 +120,7 @@ describe("freeze frame", () => {
 		const actions = await Bun.file(new URL("../../actions/use-editor-actions.ts", import.meta.url)).text();
 		expect(actions).toContain('"freeze-frame",');
 		expect(actions).toContain("freezeFrameAtPlayhead(editor)");
+		expect(actions).toContain('else if (outcome === "locked") toastLockedClips(1);');
 		const { ACTIONS } = await import("@/actions/definitions");
 		expect(ACTIONS["freeze-frame"].category).toBe("editing");
 	});

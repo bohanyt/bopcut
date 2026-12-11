@@ -9,6 +9,7 @@ import { getSourceTimeAtClipTime } from "@/retime";
 import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 import { DEFAULT_FREEZE_SECONDS, findVideoClip, freezeFrameTracks, stillFileName } from "./freeze-frame";
+import { isLockedElement } from "./lock";
 
 /** The frame a video shows at `time` (seconds of the file), at its full size, as a PNG. */
 export async function readFrameImage({ file, time }: { file: MediaFile; time: number }): Promise<Blob> {
@@ -28,7 +29,7 @@ export async function readFrameImage({ file, time }: { file: MediaFile; time: nu
 	}
 }
 
-export type FreezeOutcome = "done" | "noClip" | "failed";
+export type FreezeOutcome = "done" | "noClip" | "locked" | "failed";
 
 /**
  * Freezes the frame at the playhead of the selected video clip: the still is saved as image media and
@@ -44,6 +45,7 @@ export async function freezeFrameAtPlayhead(editor: EditorCore, { seconds = DEFA
 		.find(({ clip }) => clip && at >= clip.startTime && at < clip.startTime + clip.duration);
 	if (!target?.clip) return "noClip";
 	const { ref, clip } = target;
+	if (isLockedElement([...scene.tracks.overlay, scene.tracks.main, ...scene.tracks.audio].find((track) => track.id === ref.trackId), clip)) return "locked";
 	const asset = editor.media.getAssets().find(({ id }) => id === clip.mediaId);
 	if (!asset?.file) return "failed";
 	const session = editor.media.startImport();
