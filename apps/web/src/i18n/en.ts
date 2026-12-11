@@ -101,6 +101,8 @@ export const en = {
 	"export.mp4": "MP4 (H.264) - Better compatibility",
 	"export.noBuffer": "Export failed to produce buffer",
 	"export.diskFull": "Not enough storage space to write the video. Free up disk space and export again.",
+	"export.pausedInBackground": "The export paused while this page was in the background (another app or tab, or the screen off). Keep the page open until it finishes, and export again.",
+	"export.keepPageOpen": "Keep this page open until the export finishes: switching apps or turning the screen off pauses it. Cancel stops it.",
 	"export.noProject": "No active project",
 	"export.otherRunning": "A video for the agent is exporting. Export again when it is done.",
 	"export.project": "Export project",

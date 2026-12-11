@@ -116,6 +116,9 @@ export function exportTimeLeftMessage({ t, seconds }: { t: ReturnType<typeof use
 		: t("export.minutesLeft", { count: Math.round(seconds / 60) });
 }
 
+/** A phone or tablet, where switching apps pauses the page. */
+const touchScreen = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
+
 /**
  * What a running export is doing, under its bar: its stage, or before any (reading the media) that it is
  * getting ready. None while the frames are being encoded: the percent says it then.
@@ -580,7 +583,8 @@ function ExportPopover({
 									<Progress value={measured ? progress * 100 : null} aria-label={t("export.exporting")} className="w-full" />
 									{/* Always there, so a screen reader hears each new stage. */}
 									<p role="status" data-export-stage="" className="text-sm empty:hidden">{stageMessage ?? ""}</p>
-									<p className="text-muted-foreground text-xs">{t("export.keepsRunning")}</p>
+									{/* On a touch device another app or the screen turning off pauses the page, and the export with it. */}
+									<p className="text-muted-foreground text-xs">{t(touchScreen() ? "export.keepPageOpen" : "export.keepsRunning")}</p>
 								</div>
 
 								<Button

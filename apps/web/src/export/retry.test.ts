@@ -10,7 +10,7 @@ describe("trying an export again", () => {
 	test("Retry is offered only where the same export can work on another try", () => {
 		const repeats: Array<ExportIssue["kind"]> = ["canvasInvalid", "canvasOverLimit", "evenDimensions", "sizeOverLimit", "encoderUnsupported", "empty", "sceneNotFound", "noProject"];
 		for (const kind of repeats) expect([kind, exportRetryHelps(failed(kind))]).toEqual([kind, false]);
-		const helps: Array<ExportIssue["kind"]> = ["alreadyRunning", "reviewRunning", "noBuffer", "diskFull", "graphicsUnavailable", "graphicsLost", "graphicsNotReady", "graphicsSurface", "graphicsModel"];
+		const helps: Array<ExportIssue["kind"]> = ["alreadyRunning", "reviewRunning", "noBuffer", "diskFull", "pausedInBackground", "graphicsUnavailable", "graphicsLost", "graphicsNotReady", "graphicsSurface", "graphicsModel"];
 		for (const kind of helps) expect([kind, exportRetryHelps(failed(kind))]).toEqual([kind, true]);
 		// An error with no kind, and missing media (which comes with none), keep Retry.
 		expect(exportRetryHelps(failed())).toBe(true);

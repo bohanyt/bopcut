@@ -104,6 +104,8 @@ export const id = {
 	"export.mp4": "MP4 (H.264) - Lebih kompatibel",
 	"export.noBuffer": "Ekspor tidak menghasilkan video",
 	"export.diskFull": "Ruang penyimpanan tidak cukup untuk menulis video. Kosongkan ruang disk lalu ekspor lagi.",
+	"export.pausedInBackground": "Ekspor terjeda karena halaman ini sempat di belakang (aplikasi atau tab lain, atau layar mati). Biarkan halaman terbuka sampai selesai, lalu ekspor lagi.",
+	"export.keepPageOpen": "Biarkan halaman ini terbuka sampai ekspor selesai: pindah aplikasi atau mematikan layar akan menjedanya. Batal menghentikannya.",
 	"export.noProject": "Tidak ada proyek aktif",
 	"export.otherRunning": "Video untuk agen sedang diekspor. Coba lagi setelah selesai.",
 	"export.project": "Ekspor proyek",

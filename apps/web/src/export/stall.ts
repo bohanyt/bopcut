@@ -13,21 +13,47 @@ export class ExportStalled extends Error {
 		readonly stage: ExportStage,
 		readonly waitedMs: number,
 		readonly frame?: { index: number; seconds: number },
+		/**
+		 * The page was in the background while the step waited (another app or tab, the screen off): the
+		 * browser pauses a hidden page, so the clips are not the likely cause.
+		 */
+		readonly background = false,
 	) {
 		const where = frame ? ` at frame ${frame.index + 1} (${frame.seconds.toFixed(2)} s)` : "";
-		super(
-			`The export stalled${where}: ${stage} did not finish in ${Math.round(waitedMs / 1000)} s. Export again; ` +
-			"if it stops at the same place, check the clips there (a video that does not decode, a 3D model, a very large picture).",
-		);
+		super(background
+			? `The export paused${where} while this page was in the background (another app or tab, or the screen off). ` +
+				"Keep the page open until it finishes, and export again."
+			: `The export stalled${where}: ${stage} did not finish in ${Math.round(waitedMs / 1000)} s. Export again; ` +
+				"if it stops at the same place, check the clips there (a video that does not decode, a 3D model, a very large picture).");
 		this.name = "ExportStalled";
 	}
 }
 
-/** `step`, or an ExportStalled error (from `stalled`) when it has not settled within `ms`. */
-export function guardStall<T>(step: Promise<T>, ms: number, stalled: () => ExportStalled): Promise<T> {
+/** When the page last went into the background, by `performance.now()`; one listener for the page's life. */
+let lastHidden = -Infinity;
+let watchedDocument: Document | null = null;
+const pageHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+
+function watchVisibility(): void {
+	// No page to watch (a worker, a server, a stand-in document): nothing counts as background.
+	if (typeof document === "undefined" || typeof document.addEventListener !== "function" || watchedDocument === document) return;
+	watchedDocument = document;
+	document.addEventListener("visibilitychange", () => {
+		if (pageHidden()) lastHidden = performance.now();
+	});
+}
+
+/**
+ * `step`, or an ExportStalled error (from `stalled`) when it has not settled within `ms`. `background`
+ * says whether the page was hidden at any time while it waited.
+ */
+export function guardStall<T>(step: Promise<T>, ms: number, stalled: (wait: { background: boolean }) => ExportStalled): Promise<T> {
+	watchVisibility();
+	const started = performance.now();
+	const hiddenAtStart = pageHidden();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const limit = new Promise<never>((_, reject) => {
-		timer = setTimeout(() => reject(stalled()), ms);
+		timer = setTimeout(() => reject(stalled({ background: hiddenAtStart || pageHidden() || lastHidden >= started })), ms);
 	});
 	return Promise.race([step, limit]).finally(() => clearTimeout(timer));
 }

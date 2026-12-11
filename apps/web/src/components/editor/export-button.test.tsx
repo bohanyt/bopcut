@@ -210,6 +210,32 @@ describe("a running export's time left", () => {
 		expect(exportStageMessage({ t: en, stage: undefined, encoding: true })).toBeNull();
 	});
 
+	test("on a touch screen the open panel says to keep the page open, since another app pauses it (#1444)", async () => {
+		setup({ isExporting: true });
+		const editor = EditorCore.getInstance();
+		const portal = spyOn(
+			PopoverContent as unknown as { render: (props: { children?: ReactNode }) => ReactNode },
+			"render",
+		).mockImplementation(({ children }) => <div>{children}</div>);
+		const media = spyOn(dom, "matchMedia").mockImplementation(((query: string) => ({ matches: query === "(pointer: coarse)" })) as never);
+		try {
+			await render();
+			await act(async () => { trigger().click(); });
+			const shown = () => dom.document.body.textContent ?? "";
+			expect(shown()).toContain("Keep this page open until the export finishes");
+			expect(shown()).not.toContain("Closing this panel keeps the export going");
+			// With a mouse, closing the panel is what to know.
+			media.mockRestore();
+			const next = { isExporting: true, progress: 0.5, result: null };
+			editor.project.getExportState = () => next;
+			await act(async () => { (editor.project as unknown as { notify(): void }).notify(); });
+			expect(shown()).toContain("Closing this panel keeps the export going");
+		} finally {
+			media.mockRestore();
+			portal.mockRestore();
+		}
+	});
+
 	test("the open panel says the stage under a bar with no value until there is progress (#1443)", async () => {
 		setup({ isExporting: true });
 		const editor = EditorCore.getInstance();
