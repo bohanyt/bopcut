@@ -116,6 +116,69 @@ describe("transactional drafts", () => {
 		expect(all(mainScene(editor)).some((e) => e.agentId === "title") || editor.scenes.getActiveScene().tracks.overlay.some((t) => t.elements.some((e) => e.agentId === "title"))).toBe(true);
 	});
 
+	test("only fonts that new text is fitted in are awaited, nested ones too", async () => {
+		setup();
+		const asked: string[][] = [];
+		const fonts = await import("@/fonts/google-fonts");
+		const loading = spyOn(fonts, "loadFonts").mockImplementation(async ({ families }) => { asked.push([...families].sort()); });
+		try {
+			const result = await withAgentApi(() => applyDraft(draft([
+				{ op: "compound", agent_id: "card", name: "Card", start: 0, track: { name: "Cards" }, elements: [
+					{ agent_id: "inner", name: "Inner", text: "In", start: 0, duration: 1, track: { name: "Inner text", type: "text" }, params: { fontFamily: "Lobster" } },
+				] },
+				// Sized by the agent: kept at its size, so nothing measures its font.
+				{ op: "add", track: { name: "Sized", type: "text" }, element: { agent_id: "sized", name: "Sized", text: "Big", start: 0, duration: 1, params: { fontFamily: "Pacifico", fontSize: 90 } } },
+			])));
+			expect(result.applied).toBe(true);
+			expect(asked).toEqual([["Lobster"]]);
+		} finally {
+			loading.mockRestore();
+		}
+	});
+
+	test("a project opened while the font loads stops the draft", async () => {
+		const editor = setup();
+		const fonts = await import("@/fonts/google-fonts");
+		const loading = spyOn(fonts, "loadFonts").mockImplementation(async () => {
+			const other = { ...editor.project.getActive(), metadata: { ...editor.project.getActive().metadata, id: "other" } };
+			editor.project.setActiveProject({ project: other });
+		});
+		try {
+			const result = await withAgentApi(() => applyDraft(draft([
+				{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "title", name: "Title", text: "Hi", start: 0, duration: 1, params: { fontFamily: "Lobster" } } },
+			])));
+			expect(result.applied).toBe(false);
+			expect(result.error).toContain("another project was opened");
+		} finally {
+			loading.mockRestore();
+		}
+		expect(all(mainScene(editor)).some((e) => e.agentId === "title")).toBe(false);
+	});
+
+	test("a bundle's new text is fitted after its font has come in", async () => {
+		setup();
+		const order: string[] = [];
+		const fonts = await import("@/fonts/google-fonts");
+		const loading = spyOn(fonts, "loadFonts").mockImplementation(async ({ families }) => { order.push(`fonts ${families.join(",")}`); });
+		const fitting = await import("@/text/fit-new-text");
+		const fit = spyOn(fitting, "fitNewTextToCanvas");
+		fit.mockImplementation((args) => { order.push("fit"); fit.mockRestore(); return fitting.fitNewTextToCanvas(args); });
+		const saving = spyOn(storageService, "saveProject").mockResolvedValue(undefined);
+		try {
+			const { createProjectFromBundle } = await import("./importer");
+			await createProjectFromBundle({ onStatus: () => {}, bundle: {
+				name: "b", width: 1080, height: 1920, assets: [], main: [], audio: [],
+				overlay: [{ name: "Titles", type: "text", elements: [{ agent_id: "t", name: "T", text: "Hi", start: 0, duration: 1, params: { fontFamily: "Lobster" } }] }],
+			} });
+			expect(order).toEqual(["fonts Lobster", "fit"]);
+			expect(saving).toHaveBeenCalledTimes(1);
+		} finally {
+			loading.mockRestore();
+			fit.mockRestore();
+			saving.mockRestore();
+		}
+	});
+
 	test("a missing mediaId fails the whole draft before anything changes", async () => {
 		const editor = setup();
 		const before = state(editor);
