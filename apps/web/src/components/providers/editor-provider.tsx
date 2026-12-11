@@ -35,7 +35,7 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 	const [missing, setMissing] = useState(false);
 	// Raised by Retry after a failed load: the project loads again.
 	const [attempt, setAttempt] = useState(0);
-	const { setLoadingProject } = useKeybindingsStore();
+	const setLoadingProject = useKeybindingsStore((state) => state.setLoadingProject);
 
 	useEffect(() => {
 		setLoadingProject(isLoading);

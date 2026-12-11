@@ -8,7 +8,10 @@ export function useOverlayOpenChange({
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
 }) {
-	const { openOverlay, closeOverlay } = useKeybindingsStore();
+	// Only the two functions (they never change): taking the whole store re-rendered every menu, popover and
+	// dialog root on the page each time any overlay opened or closed.
+	const openOverlay = useKeybindingsStore((state) => state.openOverlay);
+	const closeOverlay = useKeybindingsStore((state) => state.closeOverlay);
 	const isTrackedRef = useRef(false);
 	const isControlled = typeof open === "boolean";
 	const overlayId = useId();
