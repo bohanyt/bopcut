@@ -10,28 +10,47 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/ui";
 import {
-	TAB_KEYS,
-	tabs,
+	type RailEntry,
+	railEntryOf,
+	railFor,
 	useAssetsPanelStore,
 } from "@/components/editor/panels/assets/assets-panel-store";
+import { useEditor } from "@/editor/use-editor";
+import { useWaitingCandidates } from "@/candidates/waiting";
+
+/** Footage goals waiting for a pick in the open project: a badge where the candidates are. */
+function useCandidatesBadge(): number {
+	return useWaitingCandidates(useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null));
+}
+
+/** The tab a rail place opens: the one last open there, else its first. */
+function tabToOpen(entry: RailEntry, last: string | undefined) {
+	return entry.tabs.find((tab) => tab === last) ?? entry.tabs[0];
+}
 
 export function TabBar() {
-	const { t } = useI18n();
-	const { activeTab, setActiveTab } = useAssetsPanelStore();
+	const { t, style } = useI18n();
+	const { activeTab, setActiveTab, lastInPlace } = useAssetsPanelStore();
 	const [showTopFade, setShowTopFade] = useState(false);
 	const [showBottomFade, setShowBottomFade] = useState(false);
 	const scrollRef = useRef<HTMLDivElement>(null);
-	// Arrow keys, Home and End move between the tabs and open the one they land on.
+	const waiting = useCandidatesBadge();
+	const rail = railFor(style);
+	const current = railEntryOf(rail, activeTab);
+	const open = (entry: RailEntry) => {
+		if (entry !== current) setActiveTab(tabToOpen(entry, lastInPlace[entry.key]));
+	};
+	// Arrow keys, Home and End move between the rail's places and open the one they land on.
 	const onTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-		const index = TAB_KEYS.indexOf(activeTab);
-		const next = event.key === "ArrowDown" ? (index + 1) % TAB_KEYS.length
-			: event.key === "ArrowUp" ? (index - 1 + TAB_KEYS.length) % TAB_KEYS.length
+		const index = rail.indexOf(current);
+		const next = event.key === "ArrowDown" ? (index + 1) % rail.length
+			: event.key === "ArrowUp" ? (index - 1 + rail.length) % rail.length
 			: event.key === "Home" ? 0
-			: event.key === "End" ? TAB_KEYS.length - 1
+			: event.key === "End" ? rail.length - 1
 			: -1;
 		if (next < 0) return;
 		event.preventDefault();
-		setActiveTab(TAB_KEYS[next]);
+		open(rail[next]);
 		scrollRef.current?.querySelectorAll<HTMLElement>("[role='tab']")[next]?.focus();
 	};
 
@@ -70,27 +89,30 @@ export function TabBar() {
 				onKeyDown={onTabKeyDown}
 				className="scrollbar-hidden relative flex size-full p-1 flex-col items-center justify-start gap-0.5 overflow-y-auto"
 			>
-				{TAB_KEYS.map((tabKey) => {
-					const tab = tabs[tabKey];
-					const label = t(tab.labelKey);
+				{rail.map((entry) => {
+					const label = t(entry.labelKey);
+					const selected = entry === current;
+					const badge = entry.tabs.includes("candidates") ? waiting : 0;
 					return (
-						<Tooltip key={tabKey} delayDuration={10}>
+						<Tooltip key={entry.key} delayDuration={10}>
 							<TooltipTrigger asChild>
 								<Button
-									variant={activeTab === tabKey ? "secondary" : "ghost"}
+									variant={selected ? "secondary" : "ghost"}
 									size="icon"
 									role="tab"
-									aria-selected={activeTab === tabKey}
-									tabIndex={activeTab === tabKey ? 0 : -1}
-									aria-label={label}
+									aria-selected={selected}
+									tabIndex={selected ? 0 : -1}
+									aria-label={badge ? `${label}, ${t("candidates.waiting", { count: badge })}` : label}
+									data-rail={entry.key}
 									className={cn(
-										"shrink-0",
+										"relative shrink-0",
 										"h-8 w-8",
-										activeTab !== tabKey && "text-muted-foreground",
+										!selected && "text-muted-foreground",
 									)}
-									onClick={() => setActiveTab(tabKey)}
+									onClick={() => open(entry)}
 								>
-									<tab.icon />
+									<entry.icon />
+									{badge > 0 && <CountBadge count={badge} className="absolute -top-0.5 -right-0.5" />}
 								</Button>
 							</TooltipTrigger>
 							<TooltipContent
@@ -111,6 +133,19 @@ export function TabBar() {
 			<FadeOverlay direction="top" show={showTopFade} />
 			<FadeOverlay direction="bottom" show={showBottomFade} />
 		</div>
+	);
+}
+
+/** A small count over a tab: footage goals waiting for a pick. */
+export function CountBadge({ count, className }: { count: number; className?: string }) {
+	return (
+		<span
+			aria-hidden
+			data-count-badge
+			className={cn("bg-primary text-primary-foreground pointer-events-none min-w-3.5 rounded-full px-1 text-center text-[0.6rem] leading-3.5 font-medium tabular-nums", className)}
+		>
+			{count > 9 ? "9+" : count}
+		</span>
 	);
 }
 

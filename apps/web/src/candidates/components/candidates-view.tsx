@@ -13,6 +13,7 @@ import { cn } from "@/utils/ui";
 import { pickCandidate, PickError } from "@/editing/pick-candidate";
 import { type Candidate, type CandidateAction, type CandidateGoal, type Candidates, candidateSeconds, clock, emptyCandidates } from "../candidates";
 import { placedCandidate } from "../place";
+import { candidatesListOpened, noteCandidates } from "@/candidates/waiting";
 
 const fileUrl = (path: string) => `/api/agent/file?p=${encodeURIComponent(path)}`;
 
@@ -29,20 +30,41 @@ export function CandidatesView() {
 	const media = useEditor((e) => e.media.getAssets());
 	const [candidates, setCandidates] = useState<Candidates>(emptyCandidates);
 	const [loaded, setLoaded] = useState(false);
+	// The list last read: the badge counts only what was read for the project open now.
+	const [readFrom, setReadFrom] = useState<string | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
 
 	const url = projectId && `/api/agent/candidates?projectId=${encodeURIComponent(projectId)}`;
-	const load = useCallback(async () => {
+	// A read that answers after another project opened is dropped.
+	const load = useCallback(async (live: () => boolean) => {
 		if (!url) return;
 		const response = await fetch(url, { cache: "no-store" }).catch(() => null);
-		if (response?.ok) setCandidates(await response.json() as Candidates);
+		const read = response?.ok ? await response.json().catch(() => null) as Candidates | null : null;
+		if (!live()) return;
+		if (read) {
+			setCandidates(read);
+			setReadFrom(url);
+		}
 		setLoaded(true);
 	}, [url]);
 	useEffect(() => {
-		void load();
-		window.addEventListener("focus", load);
-		return () => window.removeEventListener("focus", load);
+		let live = true;
+		const again = () => void load(() => live);
+		const closed = candidatesListOpened();
+		setCandidates(emptyCandidates());
+		setLoaded(false);
+		again();
+		window.addEventListener("focus", again);
+		return () => {
+			live = false;
+			closed();
+			window.removeEventListener("focus", again);
+		};
 	}, [load]);
+	// The rail's badge counts what this list shows.
+	useEffect(() => {
+		if (projectId && url && readFrom === url) noteCandidates(projectId, candidates);
+	}, [projectId, url, readFrom, candidates]);
 
 	const decide = async (goal: CandidateGoal, candidate: Candidate, action: CandidateAction) => {
 		if (!url) return false;
