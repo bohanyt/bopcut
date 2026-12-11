@@ -57,10 +57,17 @@ export function savePersonBrief(workspace: string, projectId: string, save: { go
 		const goal = typeof save.goal === "string" ? save.goal : "";
 		const baseGoal = typeof save.baseGoal === "string" ? save.baseGoal : null;
 		const brief = mergePersonSave(stored, { goal, sources, base: typeof save.base === "string" ? save.base : null, baseGoal }, now);
+		// The tab adds up to MAX_SOURCES; a client sending far more new sources is refused. Saves that only
+		// remove sources or change the goal always pass, so a full Brief never blocks the person.
+		const added = sources.filter((source) => !known.has(source.id)).length;
+		if (added > 0 && brief.sources.length > SAVE_CEILING) throw new BriefFullError(stored.sources.length, added);
 		await atomicWrite(file, JSON.stringify(brief, null, 1));
 		return mergeGoal(stored.goal, goal, baseGoal).conflict ? { ...brief, goalConflict: true } : brief;
 	});
 }
+
+/** No save adds sources past this; above MAX_SOURCES only to leave room for a save racing an agent's addition. */
+const SAVE_CEILING = 2 * MAX_SOURCES;
 
 /** An addition that would take the Brief past MAX_SOURCES: nothing of it is added. */
 export class BriefFullError extends Error {

@@ -131,6 +131,16 @@ describe("the Brief on disk", () => {
 		await expect(addAgentSources(workspace, "race", notes.slice(0, 1))).rejects.toBeInstanceOf(BriefFullError);
 	});
 
+	test("a save adding far more sources than the tab can is refused; removing still works on a full Brief", async () => {
+		const many = (count: number, prefix: string) => Array.from({ length: count }, (_, index) => ({ id: `${prefix}${index}`, kind: "note", value: `${prefix}${index}` }));
+		await expect(savePersonBrief(workspace, "flood", { goal: "", sources: many(401, "f"), base: null })).rejects.toBeInstanceOf(BriefFullError);
+		expect((await readBrief(workspace, "flood")).sources).toHaveLength(0);
+		const full = await savePersonBrief(workspace, "flood", { goal: "", sources: many(400, "f"), base: null });
+		expect(full.sources).toHaveLength(400);
+		// Over the cap already: a save that only removes, or changes the goal, goes through.
+		expect((await savePersonBrief(workspace, "flood", { goal: "new goal", sources: full.sources.slice(1), base: full.updatedAt })).sources).toHaveLength(399);
+	});
+
 	test("an addition with no usable source is refused and writes nothing", async () => {
 		const before = await addAgentSources(workspace, "bad-only", [{ kind: "note", value: "keep" }]);
 		await expect(addAgentSources(workspace, "bad-only", [{ kind: "image", value: "x" }, { kind: "note", value: "" }])).rejects.toBeInstanceOf(BriefSourcesError);

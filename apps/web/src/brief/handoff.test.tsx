@@ -321,7 +321,7 @@ describe("the Brief", () => {
 				input!.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
 			});
 			expect(button("Add source")!.disabled).toBe(true);
-			expect(dom.document.body.textContent).toContain("The Brief holds up to 200 sources");
+			expect(dom.document.body.textContent).toContain("The Brief is full.");
 			await act(async () => { input!.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as never); });
 			expect(dom.document.querySelectorAll('[aria-label="Sources"] > li')).toHaveLength(200);
 			const remove = dom.document.querySelector('[aria-label="Sources"] > li button') as unknown as HTMLButtonElement;

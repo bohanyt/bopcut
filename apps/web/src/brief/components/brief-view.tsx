@@ -153,7 +153,7 @@ export function BriefView() {
 		setValue("");
 	};
 
-	// The Brief keeps up to MAX_SOURCES: past that, an addition would be lost when it is saved.
+	// The Brief takes new sources up to MAX_SOURCES (it can hold a few more after a save that raced the AI).
 	const full = brief.sources.length >= MAX_SOURCES;
 	const add = () => {
 		if (!value.trim() || full) return;
@@ -260,7 +260,7 @@ export function BriefView() {
 						</div>
 						<Button type="button" size="sm" className="h-8 shrink-0" disabled={!value.trim() || full} onClick={add}>{t("brief.add")}</Button>
 					</div>
-					{full && <p className="text-muted-foreground text-xs" role="status">{t("brief.full", { count: MAX_SOURCES })}</p>}
+					{full && <p className="text-muted-foreground text-xs" role="status">{t("brief.full")}</p>}
 					{showRemark || note
 						? <Input value={note} autoFocus={showRemark && !note} placeholder={t("brief.remarkPlaceholder")} onChange={(event) => setNote(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") add(); }} aria-label={t("brief.remark")} />
 						: <Button type="button" variant="link" size="sm" className="text-muted-foreground h-6 self-start px-0 text-xs" onClick={() => setShowRemark(true)}>{t("brief.addRemark")}</Button>}

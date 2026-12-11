@@ -1272,7 +1272,7 @@ export const en = {
 	"brief.chooseFile": "Choose a file from this project's media",
 	"brief.noMedia": "This project has no media yet: import files in Media first.",
 	"brief.add": "Add source",
-	"brief.full": "The Brief holds up to {count} sources. Remove some to add more.",
+	"brief.full": "The Brief is full. Remove some sources to add more.",
 	"connectAi.intro": "Your AI app works on the video through this editor's MCP server. Add it once, then ask your AI to work on a project.",
 	"connectAi.apps": "AI apps",
 	"connectAi.codexWhere": "Run this once. The CLI, the IDE extension and the desktop app share the setting (~/.codex/config.toml).",

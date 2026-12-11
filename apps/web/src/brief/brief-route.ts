@@ -1,7 +1,7 @@
 // The editor's Brief tab: GET /api/agent/brief?projectId= reads the Brief, POST saves the person's
 // {goal, sources, base, baseGoal}, merged with what the agent added since base (see brief-store-server.ts).
 import { readTextLimited } from "@/agent/export-server";
-import { readBrief, savePersonBrief } from "./brief-store-server";
+import { BriefFullError, readBrief, savePersonBrief } from "./brief-store-server";
 
 const PROJECT_ID = /^[\w-]{1,128}$/;
 /** Documents pasted as sources make a Brief large; anything past this is not a Brief. */
@@ -31,5 +31,8 @@ export async function handleBriefPost(req: Request, workspace: string): Promise<
 		body = null;
 	}
 	if (!body || typeof body !== "object" || Array.isArray(body)) return Response.json({ error: "Send the brief as JSON" }, { status: 400 });
-	return Response.json(await savePersonBrief(workspace, projectId, { goal: body.goal, sources: body.sources, base: body.base, baseGoal: body.baseGoal }), { headers: noStore });
+	const saved = await savePersonBrief(workspace, projectId, { goal: body.goal, sources: body.sources, base: body.base, baseGoal: body.baseGoal })
+		.catch((error: unknown) => { if (error instanceof BriefFullError) return error; throw error; });
+	if (saved instanceof BriefFullError) return Response.json({ error: saved.message }, { status: 413, headers: noStore });
+	return Response.json(saved, { headers: noStore });
 }
