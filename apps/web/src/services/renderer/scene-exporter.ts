@@ -238,8 +238,8 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			const stall = new AbortController();
 			const workSignal = signal ? AbortSignal.any([signal, stall.signal]) : stall.signal;
 			const step = <T>(stage: ExportStage, work: Promise<T>) =>
-				guardStall(waitWithAbort(work, signal), this.stallMs, () => {
-					const stalled = new ExportStalled(stage, this.stallMs, frame);
+				guardStall(waitWithAbort(work, signal), this.stallMs, ({ background }) => {
+					const stalled = new ExportStalled(stage, this.stallMs, frame, background);
 					stall.abort(stalled);
 					return stalled;
 				});

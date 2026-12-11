@@ -12,10 +12,10 @@ import type { ElementRef, TimelineTrack } from "@/timeline";
 import { timelineTimeToPixels } from "@/timeline/pixel-utils";
 import { type ClipEdge, type ContentBox, type ContentView, boxInView, clipEdgeOutOfView, scrollToEdge, scrollToShow } from "@/timeline/offscreen";
 import { TIMELINE_CONTENT_TOP_PADDING_PX } from "./layout";
+import { isCoarsePointer } from "@/utils/platform";
 import { TIMELINE_LAYERS } from "./layers";
 import { getCumulativeHeightBefore, getTrackHeight } from "./track-layout";
 
-const coarsePointer = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
 /** The clip's own row, where its trim handles are. */
 const rowOf = (box: ContentBox & { rowBottom: number }): ContentBox => ({ left: box.left, right: box.right, top: box.top, bottom: box.rowBottom });
 /** The height these buttons take over the bottom of the tracks (bottom-5 and h-7, with room). */
@@ -67,7 +67,7 @@ export function OffscreenJumps({ tracksScrollRef, zoomLevel, tracks, getTrackExp
 		const boxes = selectionBoxes();
 		const selection = boxes.length > 0 && !boxes.some((box) => boxInView(box, view));
 		// A finger trims at the clip's edges: one it cannot see, it does not know to pan to.
-		const edge = boxes.length === 1 && coarsePointer() ? clipEdgeOutOfView(rowOf(boxes[0]), view) : null;
+		const edge = boxes.length === 1 && isCoarsePointer() ? clipEdgeOutOfView(rowOf(boxes[0]), view) : null;
 		setOff((current) => (current.playhead === playhead && current.selection === selection && current.edge === edge ? current : { playhead, selection, edge }));
 	}, [viewOf, playheadX, selectionBoxes, isPlaying]);
 

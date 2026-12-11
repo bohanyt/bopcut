@@ -50,6 +50,7 @@ const LOUDNESS_NAMES: Record<(typeof EXPORT_LOUDNESS_TARGETS)[number], StaticMes
 };
 import { DOWNLOAD_HOLD_MS, releaseExportFile } from "@/export/output-file";
 import { downloadBlob } from "@/utils/browser";
+import { isCoarsePointer } from "@/utils/platform";
 import { toast } from "sonner";
 import { saveRenderPresets } from "@/text/render-presets";
 
@@ -580,7 +581,8 @@ function ExportPopover({
 									<Progress value={measured ? progress * 100 : null} aria-label={t("export.exporting")} className="w-full" />
 									{/* Always there, so a screen reader hears each new stage. */}
 									<p role="status" data-export-stage="" className="text-sm empty:hidden">{stageMessage ?? ""}</p>
-									<p className="text-muted-foreground text-xs">{t("export.keepsRunning")}</p>
+									{/* On a touch device another app or the screen turning off pauses the page, and the export with it. */}
+									<p className="text-muted-foreground text-xs">{t(isCoarsePointer() ? "export.keepPageOpen" : "export.keepsRunning")}</p>
 								</div>
 
 								<Button

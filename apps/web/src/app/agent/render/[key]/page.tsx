@@ -11,6 +11,7 @@ import { renderAdapterStage, renderGpuWorkaround } from "@/agent/render-gpu";
 import { waitingForGraphics } from "@/agent/render-timeout";
 import { renderTransport } from "@/agent/render-transport";
 import { EditorCore } from "@/core";
+import { pageKeepsRunningHidden } from "@/export/stall";
 import { mediaIdsInScenes } from "@/core/managers/media-manager";
 import { getRendererAdapter, rendererDevice } from "@/services/renderer/renderer-device";
 
@@ -36,6 +37,8 @@ async function render(key: string) {
 				body: JSON.stringify({ action: "pause", id: crypto.randomUUID() }),
 			}).then(response => response.text()).catch(() => {});
 		}
+		// Launched with timer throttling and renderer backgrounding off: a stall here is never a background pause.
+		pageKeepsRunningHidden();
 		const editor = EditorCore.createRenderOnly();
 		await editor.project.loadForRender(projectId, async () => { await send("stage", { stage: "loading media" }); }, { skipFonts: !!range });
 		const scenes = editor.scenes.getScenes();
