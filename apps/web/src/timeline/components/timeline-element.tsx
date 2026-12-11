@@ -128,6 +128,7 @@ import { cn } from "@/utils/ui";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
 import { useTimelineStore } from "@/timeline/timeline-store";
 import { selectClipOnMenuOpen } from "@/timeline/clip-menu-selection";
+import { isTransitionPart, transitionPartType } from "@/timeline/transition-link";
 import { KEYFRAME_LANE_HEIGHT_PX, VIDEO_WAVEFORM_STRIP_PX } from "./layout";
 import { showsVideoWaveform } from "./video-waveform";
 import {
@@ -144,6 +145,20 @@ const KEYFRAME_INDICATOR_MIN_WIDTH_PX = 40;
  */
 export const KEYFRAME_MIN_GAP_PX = 8;
 const ELEMENT_RING_WIDTH_PX = 1.5;
+/** Diagonal stripes over a transition part (static: nothing moves on the timeline). */
+const TRANSITION_PART_STRIPES = "repeating-linear-gradient(135deg, rgba(255,255,255,0.22) 0 4px, transparent 4px 9px)";
+const TRANSITION_PART_LABELS = {
+	crossfade: "transitionMenu.crossfade",
+	"slide-left": "transitionMenu.slideLeft",
+	flash: "transitionMenu.flash",
+	dip: "transitionMenu.dip",
+} as const;
+
+/** A transition part's name on the timeline: "Transition · Crossfade", or just "Transition" when its kind is unknown. */
+export function transitionPartLabel({ element, t }: { element: TimelineElementType; t: ReturnType<typeof useI18n>["t"] }): string {
+	const type = transitionPartType(element);
+	return type ? t("timeline.transitionPart", { type: t(TRANSITION_PART_LABELS[type]) }) : t("timeline.transitionPartPlain");
+}
 
 const PixelsPerSecondContext = createContext<number | null>(null);
 const ClipLeftContext = createContext(0);
@@ -1045,6 +1060,10 @@ function ElementInner({
 							<div className="flex flex-1 min-h-0 h-full items-center overflow-hidden">
 								<ElementContent element={visibleElement} track={track} />
 							</div>
+							{isTransitionPart(element) && (
+								// Striped, so a transition's copy of the clip before does not read as a duplicated clip.
+								<span aria-hidden="true" data-transition-part="" className="pointer-events-none absolute inset-0" style={{ backgroundImage: TRANSITION_PART_STRIPES }} />
+							)}
 							{inTicks > 0 && (
 								<span
 									aria-hidden="true"
@@ -1069,6 +1088,10 @@ function ElementInner({
 						{expandedContent}
 					</button>
 				</div>
+				{isSelected && (
+					// A white line inside the blue ring, so the selection shows on any thumbnail or clip colour.
+					<span aria-hidden="true" data-selection-line="" className="pointer-events-none absolute inset-0 rounded-sm shadow-[inset_0_0_0_2px_#fff]" />
+				)}
 			</div>
 		</div>
 	);
@@ -1110,7 +1133,9 @@ export function ResizeHandle({
 			aria-label={t(
 				isLeft ? "timeline.leftResizeHandle" : "timeline.rightResizeHandle",
 			)}
-		></button>
+		>
+			<span aria-hidden="true" className="pointer-events-none absolute top-1/2 left-1/2 h-1/2 max-h-7 min-h-3 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.45)]" />
+		</button>
 	);
 }
 
@@ -1649,6 +1674,7 @@ function TiledMediaContent({
 	element: VideoElement | ImageElement;
 	track: ClipTrack;
 }) {
+	const { t } = useI18n();
 	const mediaAsset = useTimelineMediaAsset(element.mediaId);
 	const { ref, thumbnailUrl } = useVisibleThumbnail(mediaAsset);
 	const imageUrl = thumbnailUrl ?? getClipThumbnailUrl(element, mediaAsset);
@@ -1682,7 +1708,7 @@ function TiledMediaContent({
 			/>
 			{showWaveform && element.type === "video" && mediaAsset && <VideoWaveformStrip element={element} mediaAsset={mediaAsset} />}
 			<MediaElementHeader
-				name={mediaAsset?.name}
+				name={isTransitionPart(element) ? transitionPartLabel({ element, t }) : mediaAsset?.name}
 				leading={
 					hasElementEffects({ element }) || warnings.length ? (
 						<span className="flex items-start gap-1">
@@ -1806,7 +1832,8 @@ function MediaElementHeader({
 		>
 			{leading && <div className="pl-1">{leading}</div>}
 			{name && (
-				<span className="truncate px-1.5 text-[0.6rem] leading-tight text-white/75">
+				// On a dark chip, readable over any thumbnail or clip colour.
+				<span className="mx-1 min-w-0 truncate rounded-sm bg-black/55 px-1 text-[0.625rem] leading-3.5 text-white">
 					{name}
 				</span>
 			)}

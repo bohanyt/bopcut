@@ -1078,6 +1078,8 @@ export const id = {
 	"timeline.renameTrackHint": "klik dua kali untuk mengganti nama",
 	"timeline.locked": "Terkunci",
 	"timeline.lockedClips": "Klip terkunci tetap seperti semula ({count}). Buka kuncinya dulu.",
+	"timeline.transitionPart": "Transisi · {type}",
+	"timeline.transitionPartPlain": "Transisi",
 	"timeline.unlock": "Buka kunci",
 	"timeline.unlockTrack": "Buka kunci trek",
 	"timeline.addBookmark": "Tambah penanda",

@@ -1076,6 +1076,8 @@ export const en = {
 	"timeline.renameTrackHint": "double-click to rename",
 	"timeline.locked": "Locked",
 	"timeline.lockedClips": "Locked clips stay as they are ({count}). Unlock them first.",
+	"timeline.transitionPart": "Transition · {type}",
+	"timeline.transitionPartPlain": "Transition",
 	"timeline.unlock": "Unlock",
 	"timeline.unlockTrack": "Unlock track",
 	"timeline.addBookmark": "Add bookmark",
