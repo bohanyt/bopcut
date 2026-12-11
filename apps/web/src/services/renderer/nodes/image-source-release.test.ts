@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cachedImageSourceCount, loadImageSource } from "./image-node";
+import { cachedImageSourceBytes, cachedImageSourceCount, loadImageSource } from "./image-node";
 import { loadStickerSource } from "./sticker-node";
 import { holdMediaUrls, revokeMediaUrl } from "@/media/url-release";
 
@@ -17,8 +17,9 @@ class FakeImage {
 		failNext = false;
 		queueMicrotask(() => {
 			if (fail) return this.onerror?.();
-			this.naturalWidth = 40;
-			this.naturalHeight = 30;
+			// A "big" photo decodes to 5200 × 5200 pixels (about 103 MiB).
+			this.naturalWidth = url.includes("big") ? 5200 : 40;
+			this.naturalHeight = url.includes("big") ? 5200 : 30;
 			this.onload?.();
 		});
 	}
@@ -62,6 +63,36 @@ describe("decoded image sources and their media URLs", () => {
 		release();
 		expect(cachedImageSourceCount()).toBe(before - 1);
 		expect(revoked).toContain("blob:test/held");
+	});
+
+	test("large decoded images are let go least recently used first, to fit the device's budget", async () => {
+		const memory = Object.getOwnPropertyDescriptor(navigator, "deviceMemory");
+		// 2 GB of memory: the 96 MiB floor, under one big photo.
+		Object.defineProperty(navigator, "deviceMemory", { configurable: true, value: 2 });
+		try {
+			loads = 0;
+			const small = await loadImageSource({ url: "blob:test/small" });
+			await loadImageSource({ url: "blob:test/big-1" });
+			await Promise.resolve();
+			// The newest stays even past the budget; the small one went first.
+			expect(cachedImageSourceBytes()).toBe(5200 * 5200 * 4);
+			expect(await loadImageSource({ url: "blob:test/big-1" })).toBeDefined();
+			expect(loads).toBe(2);
+			expect(await loadImageSource({ url: "blob:test/small" })).not.toBe(small);
+			expect(loads).toBe(3);
+			// A second big photo pushes out the first, which is decoded again when drawn again.
+			await loadImageSource({ url: "blob:test/big-2" });
+			await Promise.resolve();
+			await loadImageSource({ url: "blob:test/big-1" });
+			expect(loads).toBe(5);
+		} finally {
+			if (memory) Object.defineProperty(navigator, "deviceMemory", memory);
+			else Reflect.deleteProperty(navigator, "deviceMemory");
+			revokeMediaUrl("blob:test/small");
+			revokeMediaUrl("blob:test/big-1");
+			revokeMediaUrl("blob:test/big-2");
+		}
+		expect(cachedImageSourceBytes()).toBeLessThan(5200 * 5200 * 4);
 	});
 
 	test("a sticker that failed to load is tried again instead of staying failed", async () => {

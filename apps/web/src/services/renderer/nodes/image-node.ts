@@ -20,18 +20,50 @@ export interface CachedImageSource {
 	naturalHeight: number;
 }
 
+/** Decoded images by URL and size, least recently used first. */
 const imageSourceCache = new Map<string, Promise<CachedImageSource>>();
+/** The decoded size in bytes of each loaded entry (one still loading has none yet). */
+const imageSourceBytes = new Map<string, number>();
+let cachedImageBytes = 0;
 const cacheKeyOf = (url: string, maxSourceSize?: number) => `${url}::${maxSourceSize ?? "full"}`;
+const MIB = 1024 * 1024;
+
+/**
+ * Bytes of decoded images kept: 48 MiB per GiB of device memory, from 96 MiB to 384 MiB. A few large
+ * photos at an export's full size are enough to fill it on a phone, so the least recently drawn go first.
+ */
+function imageCacheBudget(): number {
+	const memory = typeof navigator === "undefined" ? undefined : (navigator as { deviceMemory?: number }).deviceMemory;
+	return Math.min(384 * MIB, Math.max(96 * MIB, (memory ?? 8) * 48 * MIB));
+}
+
+function forgetImageSource(key: string): void {
+	imageSourceCache.delete(key);
+	const bytes = imageSourceBytes.get(key);
+	if (bytes === undefined) return;
+	imageSourceBytes.delete(key);
+	cachedImageBytes -= bytes;
+}
+
+/** Lets go of the least recently used loaded images until the cache fits its budget; `keep` stays. */
+function trimImageSources(keep: string): void {
+	const budget = imageCacheBudget();
+	for (const key of imageSourceCache.keys()) {
+		if (cachedImageBytes <= budget) return;
+		if (key !== keep && imageSourceBytes.has(key)) forgetImageSource(key);
+	}
+}
 
 // A revoked URL can never load again, so its decoded (and resized) pixels are dropped with it: on a
 // project switch or when the image is removed. Undo gives the restored image a new URL.
 onMediaUrlRevoked((url) => {
 	const prefix = `${url}::`;
-	for (const key of imageSourceCache.keys()) if (key.startsWith(prefix)) imageSourceCache.delete(key);
+	for (const key of imageSourceCache.keys()) if (key.startsWith(prefix)) forgetImageSource(key);
 });
 
-/** How many decoded image sources are kept (for tests). */
+/** How many decoded image sources are kept, and their bytes (for tests). */
 export const cachedImageSourceCount = () => imageSourceCache.size;
+export const cachedImageSourceBytes = () => cachedImageBytes;
 
 export function loadImageSource({
 	url,
@@ -43,7 +75,12 @@ export function loadImageSource({
 	const cacheKey = cacheKeyOf(url, maxSourceSize);
 
 	const cached = imageSourceCache.get(cacheKey);
-	if (cached) return cached;
+	if (cached) {
+		// Used again: moved to the end, so it is let go last.
+		imageSourceCache.delete(cacheKey);
+		imageSourceCache.set(cacheKey, cached);
+		return cached;
+	}
 
 	const promise = (async (): Promise<CachedImageSource> => {
 		const image = new Image();
@@ -70,9 +107,18 @@ export function loadImageSource({
 	})();
 
 	imageSourceCache.set(cacheKey, promise);
-	void promise.catch(() => {
-		if (imageSourceCache.get(cacheKey) === promise) imageSourceCache.delete(cacheKey);
-	});
+	void promise.then(
+		({ width, height }) => {
+			if (imageSourceCache.get(cacheKey) !== promise) return;
+			const bytes = width * height * 4;
+			imageSourceBytes.set(cacheKey, bytes);
+			cachedImageBytes += bytes;
+			trimImageSources(cacheKey);
+		},
+		() => {
+			if (imageSourceCache.get(cacheKey) === promise) imageSourceCache.delete(cacheKey);
+		},
+	);
 	return promise;
 }
 
