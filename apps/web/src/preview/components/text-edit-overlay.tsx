@@ -25,6 +25,21 @@ export function editedText(innerText: string): string {
 	return innerText === "\n" ? "" : innerText;
 }
 
+/**
+ * The text typed in the field. `innerText` returns text after CSS `text-transform`, and the field shows the clip's
+ * case that way, so it is read with the case off: the typed letters stay as typed.
+ */
+export function typedFieldText(field: HTMLElement): string {
+	const shownCase = field.style.textTransform;
+	if (!shownCase || shownCase === "none") return editedText(field.innerText);
+	field.style.textTransform = "none";
+	try {
+		return editedText(field.innerText);
+	} finally {
+		field.style.textTransform = shownCase;
+	}
+}
+
 export function TextEditOverlay({
 	element,
 	onPreview,
@@ -58,7 +73,7 @@ export function TextEditOverlay({
 	const handleInput = useCallback(() => {
 		const div = divRef.current;
 		if (!div) return;
-		onPreview(editedText(div.innerText));
+		onPreview(typedFieldText(div));
 	}, [onPreview]);
 
 	const handleKeyDown = useCallback(
@@ -92,7 +107,9 @@ export function TextEditOverlay({
 	});
 
 	const { x: displayScaleX } = viewport.getDisplayScale();
-	const textParams = buildTextLayoutParamsFromElement({ element });
+	// The field edits the typed text; CSS shows it in the clip's case, as the canvas draws it.
+	const textParams = buildTextLayoutParamsFromElement({ element, asTyped: true });
+	const textCase = element.params.textCase === "upper" ? "uppercase" : element.params.textCase === "lower" ? "lowercase" : undefined;
 	const resolvedTextLayout = resolveTextLayout({
 		text: textParams,
 		canvasHeight: canvasSize.height,
@@ -138,6 +155,7 @@ export function TextEditOverlay({
 					fontStyle: textParams.fontStyle === "italic" ? "italic" : "normal",
 					textAlign: textParams.textAlign,
 					letterSpacing: `${canvasLetterSpacing}px`,
+					textTransform: textCase,
 					lineHeight,
 					color: "transparent",
 					caretColor:

@@ -71,7 +71,7 @@ export const TEXT_GROUPS: ParamGroup[] = [
 			"fontSize",
 			["color", "textAlign"],
 			["fontWeight", "fontStyle"],
-			"textDecoration",
+			["textDecoration", "textCase"],
 			"letterSpacing",
 			"lineHeight",
 		],

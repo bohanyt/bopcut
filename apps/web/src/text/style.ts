@@ -291,6 +291,7 @@ export const TEXT_STYLE_KEYS = [
 	"fontWeight",
 	"fontStyle",
 	"textDecoration",
+	"textCase",
 	"letterSpacing",
 	"lineHeight",
 	"background.enabled",

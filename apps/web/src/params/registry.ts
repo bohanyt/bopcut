@@ -427,6 +427,19 @@ const textElementParams: ElementParamDefinition[] = [
 		],
 	},
 	{
+		// How the text is shown; the typed text is kept, so it can be switched back.
+		key: "textCase",
+		labelKey: "params.textCase",
+		type: "select",
+		default: "none",
+		keyframable: false,
+		options: [
+			{ value: "none", labelKey: "params.textCaseAsTyped" },
+			{ value: "upper", labelKey: "params.textCaseUpper" },
+			{ value: "lower", labelKey: "params.textCaseLower" },
+		],
+	},
+	{
 		key: "letterSpacing",
 		labelKey: "params.letterSpacing",
 		type: "number",
