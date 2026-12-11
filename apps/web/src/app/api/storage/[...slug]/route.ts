@@ -39,7 +39,7 @@ import {
 } from "@/services/storage/server/media-thumbnails";
 import { readMediaWaveform, storeMediaWaveform } from "@/services/storage/server/media-waveforms";
 import type { MediaAssetData } from "@/services/storage/types";
-import { refusedResponse } from "@/agent/origin";
+import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { liveSyncEnabled, mergeSaveLocked } from "@/sync/op-log-server";
 import { encodeSyncJson } from "@/sync/ops";
 import {
@@ -52,13 +52,13 @@ import { tellProjectTabs } from "@/agent/wake-server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/**
+ * This machine's names only, and from a browser only the editor's own page: another local server's page
+ * (localhost on another port) counts as the same site to the browser, so it passes the cross-site check.
+ */
 function allowed(req: Request): boolean {
 	const url = new URL(req.url);
-	const origin = req.headers.get("origin");
-	return (
-		(url.hostname === "127.0.0.1" || url.hostname === "localhost") &&
-		(!origin || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin))
-	);
+	return ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) && !isForeignOrigin(req);
 }
 const marker = projectMarker;
 const mediaEditorFields = {
