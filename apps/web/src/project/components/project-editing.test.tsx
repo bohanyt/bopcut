@@ -21,7 +21,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { CompoundTab } from "@/components/editor/panels/properties/components/compound-tab";
 import { ElementParamsTab } from "@/components/editor/panels/properties/components/element-params-tab";
-import { SettingsView } from "@/components/editor/panels/assets/views/settings";
+import { ProjectSettings } from "@/components/editor/panels/assets/views/settings";
 import { TimelineBookmarksRow } from "@/timeline/bookmarks/components/bookmarks";
 import { EditorCore } from "@/core";
 import { DEFAULT_BACKGROUND_COLOR } from "@/background/color";
@@ -654,7 +654,7 @@ test("a custom canvas width expression commits its final evaluated value", () =>
 	const editor = setupEditingProject({ customCanvas: true });
 	editor.save.stop();
 	try {
-		render(<SettingsView />);
+		render(<ProjectSettings />);
 		const input = document.querySelector<HTMLInputElement>('input[aria-label="Canvas width"]')!;
 		act(() => input.focus());
 		typeValue(input, "1280+160");

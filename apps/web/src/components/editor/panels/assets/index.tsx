@@ -17,7 +17,6 @@ const TextView = deferPanel(() => import("@/text/components/assets-view").then((
 const StickersView = deferPanel(() => import("@/stickers/components/assets-view").then((m) => m.StickersView));
 const EffectsView = deferPanel(() => import("@/effects/components/assets-view").then((m) => m.EffectsView));
 const Captions = deferPanel(() => import("@/subtitles/components/assets-view").then((m) => m.Captions));
-const SettingsView = deferPanel(() => import("./views/settings").then((m) => m.SettingsView));
 const BriefView = deferPanel(() => import("@/brief/components/brief-view").then((m) => m.BriefView));
 const CandidatesView = deferPanel(() => import("@/candidates/components/candidates-view").then((m) => m.CandidatesView));
 
@@ -34,7 +33,6 @@ export function AssetsPanel() {
 		stickers: () => <StickersView />,
 		effects: () => <EffectsView />,
 		captions: () => <Captions />,
-		settings: () => <SettingsView />,
 	};
 
 	return (

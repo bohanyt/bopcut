@@ -48,7 +48,7 @@ test("aspect labels and copy names", () => {
 test("the header shows the open Mix's aspect ratio, and its name once there are several", async () => {
 	const editor = editorWithMain();
 	let markup = render(<MixSwitcher />);
-	expect(markup).toContain('aria-label="Switch scene"');
+	expect(markup).toContain('aria-label="Scenes, frame and project settings"');
 	expect(markup).toContain("16:9");
 	expect(markup).not.toContain("Main cut");
 
@@ -60,7 +60,7 @@ test("the header shows the open Mix's aspect ratio, and its name once there are 
 	expect(copy.tracks.main.elements[0].id).not.toBe("wide");
 	await editor.scenes.switchToScene({ sceneId: copy.id });
 	markup = render(<MixSwitcher />, "id");
-	expect(markup).toContain('aria-label="Ganti scene"');
+	expect(markup).toContain('aria-label="Scene, frame, dan pengaturan proyek"');
 	expect(markup).toContain("Main cut (copy)");
 
 	editor.command.undo();

@@ -9,7 +9,6 @@ import {
 	HeadphonesIcon,
 	MagicWand05Icon,
 	TextIcon,
-	Settings01Icon,
 	ColorsIcon,
 	Idea01Icon,
 	Album02Icon,
@@ -25,7 +24,6 @@ export const TAB_KEYS = [
 	"stickers",
 	"effects",
 	"captions",
-	"settings",
 ] as const;
 
 export type Tab = (typeof TAB_KEYS)[number];
@@ -68,10 +66,6 @@ export const tabs = {
 	captions: {
 		icon: createHugeiconsIcon({ icon: ClosedCaptionIcon }),
 		labelKey: "assets.captions",
-	},
-	settings: {
-		icon: createHugeiconsIcon({ icon: Settings01Icon }),
-		labelKey: "settings.tab",
 	},
 } satisfies Record<
 	Tab,
