@@ -130,6 +130,7 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 			id: generateUUID(),
 			agentId: partAgentId,
 			transitionOf: incoming.id,
+			transitionFrom: previous.id,
 			name: `${previous.name} (${type})`,
 			startTime: cut as MediaTime,
 			duration: Math.round(duration) as MediaTime,

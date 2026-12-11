@@ -2,14 +2,22 @@
 // lead into. A part stores that clip's id (`transitionOf`); parts made before the link existed are
 // found by their agentId, `<the clip's agentId or id>~<type>`. Deleting, trimming or moving the
 // clip carries over to its parts, and a hidden clip (or one on a hidden track) hides them (pure).
-import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
-import type { ScalarAnimationKey } from "@/animation/types";
+// A continuation also stores the clip before the cut whose footage it goes on showing
+// (`transitionFrom`): deleting that clip, or moving its end off the cut, removes the part, and
+// trimming its end or changing its speed makes the part go on from its new end.
+import type { ElementRef, RetimeConfig, SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
+import type { CurveHandle, ScalarAnimationKey, ScalarChannel } from "@/animation/types";
+import { scaleAnimationTimes } from "@/animation/keyframes";
+import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 const LEGACY_PART = /^(.+)~(?:crossfade|slide-left|flash|dip)$/;
 const PART_TYPE = /~(crossfade|slide-left|flash|dip)$/;
+const CONTINUATION = /~(?:crossfade|slide-left)$/;
+/** How far from the cut the clip before may end, to be found for a part made before the link. */
+const CUT_SLACK = TICKS_PER_SECOND / 10;
 
 type Located = { element: TimelineElement; track: TimelineTrack };
 
@@ -51,22 +59,90 @@ export function transitionSourceId({ tracks, part }: { tracks: SceneTracks; part
 	return isPart(part) ? sourceOf({ part, byId: indexById(tracks) })?.element.id : undefined;
 }
 
+/** Whether the part goes on showing the clip before the cut (a crossfade or slide), not a flash or dip. */
+const isContinuation = (part: TimelineElement) =>
+	part.transitionFrom !== undefined || (!!part.agentId && CONTINUATION.test(part.agentId));
+
+/**
+ * The clip before the cut whose footage the continuation `part` goes on showing, among `byId` (`into` is
+ * the clip the part leads into): its stored link, else, for a part made before the link, the clip on
+ * the track of `into` that shows the same thing, ends at the cut and plays up to the footage the part
+ * starts with. Undefined for a flash or dip.
+ */
+function outgoingOf({ part, into, byId }: { part: TimelineElement; into: Located; byId: Map<string, Located> }): Located | undefined {
+	if (part.transitionFrom !== undefined) return byId.get(part.transitionFrom);
+	if (!isContinuation(part)) return undefined;
+	const cut = into.element.startTime;
+	const atCut = part.trimStart - (part.startTime - cut) * rateOf(part);
+	const element = into.track.elements.find((candidate) => candidate.id !== part.id && candidate.id !== into.element.id
+		&& showsSameContent(candidate, part) && Math.abs(endOf(candidate) - cut) <= CUT_SLACK
+		&& Math.abs(sourceEndOf(candidate) - atCut) <= 2);
+	return element && { element, track: into.track };
+}
+
+/**
+ * The links of the transition parts in `tracks`, for a copy: the clip a part leads into and, for a
+ * crossfade or slide, the clip before the cut, also for parts made before the links were stored.
+ * Empty for other elements, and for a part whose clip is not there.
+ */
+export function transitionLinksIn(tracks: SceneTracks) {
+	let byId: Map<string, Located> | undefined;
+	return (part: TimelineElement): { transitionOf?: string; transitionFrom?: string } => {
+		if (!isPart(part)) return {};
+		byId ??= indexById(tracks);
+		const into = sourceOf({ part, byId });
+		if (!into) return {};
+		const from = outgoingOf({ part, into, byId });
+		return { transitionOf: into.element.id, ...(from && { transitionFrom: from.element.id }) };
+	};
+}
+
+/**
+ * The transition parts that go with the `selected` clips when they are copied or duplicated, beside
+ * those selected themselves: the parts of each selected clip, and a crossfade or slide only when the
+ * clip before the cut is selected too, as it shows that clip's footage.
+ */
+export function partsCarriedWith({ tracks, selected }: { tracks: SceneTracks; selected: readonly ElementRef[] }): ElementRef[] {
+	const ids = new Set(selected.map(({ elementId }) => elementId));
+	let byId: Map<string, Located> | undefined;
+	const carried: ElementRef[] = [];
+	for (const track of tracksOf(tracks)) {
+		for (const element of track.elements) {
+			if (ids.has(element.id) || !isPart(element)) continue;
+			byId ??= indexById(tracks);
+			const into = sourceOf({ part: element, byId });
+			if (!into || into.element.id === element.id || !ids.has(into.element.id)) continue;
+			if (isContinuation(element) && !ids.has(outgoingOf({ part: element, into, byId })?.element.id ?? "")) continue;
+			carried.push({ trackId: track.id, elementId: element.id });
+		}
+	}
+	return carried;
+}
+
 /**
  * For elements of `tracks` being copied: the links a copy keeps to the copies of the clips it belongs
  * to (`copyOf` gives a copy's id, or undefined when that clip is not copied). That is the clip a
- * transition part leads into (also a part named before the link existed) and the voice clip a
- * caption follows; a link to a clip that is not copied is left out, so the copy is a plain element.
+ * transition part leads into and the clip before the cut a crossfade or slide goes on showing (also
+ * for a part named before the links existed), and the voice clip a caption follows; a link to a clip
+ * that is not copied is left out, so the copy is a plain element.
  */
 export function linksBetweenCopies(tracks: SceneTracks) {
 	let byId: Map<string, Located> | undefined;
 	return ({ element, copyOf }: { element: TimelineElement; copyOf: (id: string) => string | undefined }): {
 		transitionOf?: string;
+		transitionFrom?: string;
 		captionOf?: string;
 	} => {
-		const clip = isPart(element) ? sourceOf({ part: element, byId: (byId ??= indexById(tracks)) })?.element.id : undefined;
-		const transitionOf = clip !== undefined ? copyOf(clip) : undefined;
+		const into = isPart(element) ? sourceOf({ part: element, byId: (byId ??= indexById(tracks)) }) : undefined;
+		const transitionOf = into !== undefined ? copyOf(into.element.id) : undefined;
+		const from = into !== undefined ? outgoingOf({ part: element, into, byId: byId! })?.element.id : undefined;
+		const transitionFrom = from !== undefined ? copyOf(from) : undefined;
 		const captionOf = element.captionOf !== undefined ? copyOf(element.captionOf) : undefined;
-		return { ...(transitionOf !== undefined && { transitionOf }), ...(captionOf !== undefined && { captionOf }) };
+		return {
+			...(transitionOf !== undefined && { transitionOf }),
+			...(transitionFrom !== undefined && { transitionFrom }),
+			...(captionOf !== undefined && { captionOf }),
+		};
 	};
 }
 
@@ -86,6 +162,11 @@ export function transitionPartsOf({ tracks, elementId }: { tracks: SceneTracks; 
 
 const rateOf = (element: TimelineElement) => ("retime" in element && element.retime?.rate) || 1;
 const endOf = (element: TimelineElement) => element.startTime + element.duration;
+/** Where in its footage the clip ends (source ticks). */
+const sourceEndOf = (element: TimelineElement) => element.trimStart + element.duration * rateOf(element);
+/** Whether an edit left the element's place, length, trim and speed as they were. */
+const sameSpan = (a: TimelineElement, b: TimelineElement) => a.startTime === b.startTime && a.duration === b.duration
+	&& a.trimStart === b.trimStart && a.trimEnd === b.trimEnd && rateOf(a) === rateOf(b);
 
 /**
  * How a transition moves: evenly, slow at both ends (the editor's Even and Smooth), or another curve
@@ -205,6 +286,9 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 		.find((element) => !was.has(element.id) && element.agentId === source.element.agentId);
 	const updates: ElementUpdate[] = [];
 	const removed = new Set<string>();
+	const goOn = new Map<string, GoOn>();
+	// Parts the edit moved itself whose clip before the cut is now another piece: that piece's id.
+	const relink = new Map<string, string>();
 	for (const { element: part, track } of parts) {
 		const partBefore = was.get(part.id)?.element;
 		if (!partBefore || part.locked || track.locked) continue;
@@ -217,6 +301,48 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 			continue;
 		}
 		const moved = clip.startTime - source.element.startTime;
+		// The edit left the part as it was, or moved it along with its clip (a ripple edit), and did not
+		// link it to another clip before the cut (a range cut does when another clip comes to end there).
+		const untouched = sameSpan({ ...part, startTime: partBefore.startTime }, partBefore)
+			&& (part.startTime === partBefore.startTime || part.startTime - partBefore.startTime === moved)
+			&& part.transitionFrom === partBefore.transitionFrom;
+		// A crossfade or slide, and the clip before the cut whose footage it shows. When this edit changed
+		// that clip: gone (or showing another file), or no longer ending at the cut, the part goes; else
+		// the part goes on from where the clip now ends, and from how it looks there (`continueFrom`).
+		// When the edit moved or trimmed the part itself, the part stays as the edit left it and only its
+		// link follows the clip (or the piece of it) still ending at the cut.
+		const from = outgoingOf({ part: partBefore, into: source, byId: was });
+		const offset = (element: TimelineElement, into: TimelineElement) => endOf(element) - into.startTime;
+		// The clip, a piece of it this edit made (a split, a trim to the playhead, a freeze frame), or what
+		// a draft replaced it with; the one still ending at the cut first, so a copy pasted elsewhere is
+		// passed over while the clip is still there.
+		const candidates = from ? [
+			now.get(from.element.id)?.element,
+			...newPieces(from),
+			replacementOf(from),
+		].filter((element): element is TimelineElement => element !== undefined) : [];
+		const atCut = (candidate: TimelineElement) => from !== undefined
+			&& Math.abs(offset(candidate, clip) - offset(from.element, source.element)) <= 1;
+		const fromNow = from && (candidates.find(atCut) ?? candidates[0]);
+		const sameClip = fromNow !== undefined && from !== undefined && fromNow.id === from.element.id
+			&& sameSpan(fromNow, from.element) && showsSameContent(fromNow, part);
+		if (from && !sameClip) {
+			// The clip (or piece) the part now goes on from, when there is one.
+			const next = fromNow !== undefined && showsSameContent(fromNow, part) && atCut(fromNow) ? fromNow : undefined;
+			if (untouched) {
+				if (!next) {
+					removed.add(part.id);
+					continue;
+				}
+				goOn.set(part.id, { clip: next, before: from.element, partBefore });
+			} else if (next && partBefore.transitionFrom !== undefined && next.id !== partBefore.transitionFrom) {
+				relink.set(part.id, next.id);
+			}
+		} else if (from && fromNow && untouched && atCut(fromNow) && endLooksChanged({ before: from.element, clip: fromNow })) {
+			// The clip kept its place (still ending at the cut) but its values at its end changed (a
+			// keyframe, its opacity or size).
+			goOn.set(part.id, { clip: fromNow, before: from.element, partBefore });
+		}
 		if (moved === 0 && endOf(clip) === endOf(source.element) && clip.id === source.element.id) continue;
 		const shift = part.startTime === partBefore.startTime ? moved : 0;
 		// The clip's end, and past it the pieces split off it right there.
@@ -248,14 +374,169 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 			transitionOf: clip.id,
 		} });
 	}
-	if (updates.length === 0 && removed.size === 0) return after;
-	const updated = applyElementUpdates({ tracks: after, updates, boundaryIdPrefix: "transition-follow" });
+	if (updates.length === 0 && removed.size === 0 && goOn.size === 0 && relink.size === 0) return after;
+	let updated = updates.length > 0 ? applyElementUpdates({ tracks: after, updates, boundaryIdPrefix: "transition-follow" }) : after;
+	if (goOn.size > 0 || relink.size > 0) updated = continueFrom({ tracks: updated, goOn, relink, removed });
 	if (removed.size === 0) return updated;
 	const without = <TTrack extends TimelineTrack>(track: TTrack): TTrack =>
 		track.elements.some((element) => removed.has(element.id))
 			? { ...track, elements: track.elements.filter((element) => !removed.has(element.id)) }
 			: track;
 	return { main: without(updated.main), overlay: updated.overlay.map(without), audio: updated.audio.map(without) };
+}
+
+/** A continuation whose clip before the cut changed: `clip` is that clip now, `before` as it was. */
+type GoOn = { clip: TimelineElement; before: TimelineElement; partBefore: TimelineElement };
+
+/** About a frame: a continuation starts from how its clip looked this long before its end. */
+const LAST_FRAME = TICKS_PER_SECOND / 30;
+/** What a continuation takes from its clip's last frame, and the value when the clip sets none. */
+const ENDED: Record<string, { fallback: number; added: boolean }> = {
+	opacity: { fallback: 1, added: false },
+	"transform.positionX": { fallback: 0, added: true },
+	"transform.positionY": { fallback: 0, added: true },
+	"transform.scaleX": { fallback: 1, added: false },
+	"transform.scaleY": { fallback: 1, added: false },
+	"transform.rotate": { fallback: 0, added: true },
+	volume: { fallback: 0, added: true },
+};
+
+/** The value `path` of the element on about its last frame. */
+function valueAtEnd(element: TimelineElement, path: string): number {
+	const param = element.params?.[path];
+	return resolveAnimationPathValueAtTime({
+		animations: element.animations,
+		propertyPath: path,
+		localTime: Math.max(0, element.duration - LAST_FRAME),
+		fallbackValue: typeof param === "number" ? param : ENDED[path].fallback,
+	});
+}
+
+/** Whether the clip's values on its last frame differ from those of `before` (the same clip before an edit). */
+function endLooksChanged({ before, clip }: { before: TimelineElement; clip: TimelineElement }): boolean {
+	if (clip.params === before.params && clip.animations === before.animations && clip.duration === before.duration) return false;
+	return Object.keys(ENDED).some((path) => Math.abs(valueAtEnd(clip, path) - valueAtEnd(before, path)) >= 1e-9);
+}
+
+const sameChannel = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The part's values and keys started from how the clip before the cut looked as it ended (`before`)
+ * moved on to how it looks as it ends now (`clip`): an added value (a place, a turn, a volume) by as
+ * much as the clip's changed, a scaled one (opacity, size) by as many times. A clip's animation
+ * presets look the same at its end whatever its length, so only its own values and keys count. A value
+ * the same edit changed on the part itself (`partBefore` is the part before it) stays as the edit set it.
+ */
+function startedFromClipEnd({ part, clip, before, partBefore }: {
+	part: TimelineElement; clip: TimelineElement; before: TimelineElement; partBefore: TimelineElement;
+}): Pick<TimelineElement, "params" | "animations"> {
+	let params = part.params;
+	let animations = part.animations;
+	for (const [path, { added }] of Object.entries(ENDED)) {
+		if (part.params?.[path] !== partBefore.params?.[path] || !sameChannel(part.animations?.[path], partBefore.animations?.[path])) continue;
+		const was = valueAtEnd(before, path);
+		const now = valueAtEnd(clip, path);
+		if (Math.abs(now - was) < 1e-9) continue;
+		// From 0 no number of times gets anywhere: the part starts from the clip's value as it is.
+		const fromZero = !added && was === 0;
+		const value = (v: number) => (added ? v + now - was : (v * now) / was);
+		const handle = (h: CurveHandle | undefined) => (h && !added ? { ...h, dv: (h.dv * now) / was } : h);
+		const param = params?.[path];
+		if (typeof param === "number") params = { ...params, [path]: fromZero ? now : value(param) };
+		const channel = animations?.[path] as ScalarChannel | undefined;
+		if (Array.isArray(channel?.keys)) {
+			const first = Math.min(...channel.keys.map((key) => key.time));
+			animations = { ...animations, [path]: { ...channel, keys: channel.keys.map((key) => fromZero
+				? (key.time === first ? { ...key, value: now } : key)
+				: { ...key, value: value(key.value), leftHandle: handle(key.leftHandle), rightHandle: handle(key.rightHandle) }) } };
+		}
+	}
+	return { params, animations };
+}
+
+/**
+ * `part` going on from the new end of the clip before the cut: from the footage the clip now ends on,
+ * at its speed, for as long as that footage lasts; null when none is left. The part keeps its place
+ * (where `followTransitionSources` put it) and, as far as the footage allows, its length; when it gets
+ * shorter its keys and sound fade-out shrink with it, so it still fades or slides all the way. It
+ * starts from how the clip now looks as it ends (`startedFromClipEnd`).
+ */
+function continued({ part, clip, before, partBefore }: GoOn & { part: TimelineElement }): TimelineElement | null {
+	const rate = rateOf(clip);
+	// How much later on the timeline the part started than a continuation from the clip's end would
+	// (none for a part the op made at an exact cut), kept as it was.
+	const lead = partBefore.startTime - endOf(before) - (partBefore.trimStart - sourceEndOf(before)) / rateOf(before);
+	const trimStart = Math.round(sourceEndOf(clip) + (part.startTime - endOf(clip) - lead) * rate);
+	const total = clip.sourceDuration ?? (clip.type === "video" || clip.type === "audio" ? sourceEndOf(clip) + clip.trimEnd : undefined);
+	const duration = total === undefined ? part.duration : Math.min(part.duration, Math.floor((total - trimStart) / rate));
+	if (duration <= 0) return null;
+	const trimEnd = total === undefined ? part.trimEnd : Math.max(0, Math.round(total - trimStart - duration * rate));
+	const started = startedFromClipEnd({ part, clip, before, partBefore });
+	if (trimStart === part.trimStart && duration === part.duration && trimEnd === part.trimEnd && rate === rateOf(part)
+		&& part.transitionFrom === clip.id && started.params === part.params && started.animations === part.animations) return part;
+	const { retime: _retime, ...rest } = part as TimelineElement & { retime?: RetimeConfig };
+	const retime = (clip as { retime?: RetimeConfig }).retime;
+	const factor = duration / part.duration;
+	const fadeOut = started.params?.fadeOut;
+	return {
+		...rest,
+		...(retime && { retime }),
+		params: factor < 1 && typeof fadeOut === "number" && fadeOut > 0 ? { ...started.params, fadeOut: fadeOut * factor } : started.params,
+		animations: factor < 1 ? scaleAnimationTimes({ animations: started.animations, factor }) : started.animations,
+		trimStart: mediaTime({ ticks: trimStart }),
+		duration: mediaTime({ ticks: duration }),
+		trimEnd: mediaTime({ ticks: trimEnd }),
+		transitionFrom: clip.id,
+	} as TimelineElement;
+}
+
+/**
+ * `tracks` with the continuations in `goOn` going on from their clips' new ends (parts with nothing
+ * left go to `removed`), and those in `relink` linked to the clip they now go on showing.
+ */
+function continueFrom({ tracks, goOn, relink, removed }: {
+	tracks: SceneTracks; goOn: Map<string, GoOn>; relink: Map<string, string>; removed: Set<string>;
+}): SceneTracks {
+	const follow = <TTrack extends TimelineTrack>(track: TTrack): TTrack => {
+		let changed = false;
+		const elements = track.elements.map((part) => {
+			if (removed.has(part.id)) return part;
+			const entry = goOn.get(part.id);
+			const linked = relink.get(part.id);
+			const next = entry ? continued({ part, ...entry })
+				: linked !== undefined && linked !== part.transitionFrom ? ({ ...part, transitionFrom: linked } as TimelineElement) : part;
+			if (next === null) removed.add(part.id);
+			if (next === null || next === part) return part;
+			changed = true;
+			return next;
+		});
+		return changed ? ({ ...track, elements } as TTrack) : track;
+	};
+	const main = follow(tracks.main);
+	const overlay = tracks.overlay.map(follow);
+	const audio = tracks.audio.map(follow);
+	const same = (a: TimelineTrack[], b: TimelineTrack[]) => a.every((track, index) => track === b[index]);
+	if (main === tracks.main && same(overlay, tracks.overlay) && same(audio, tracks.audio)) return tracks;
+	return { ...tracks, main, overlay, audio };
+}
+
+/**
+ * The crossfade or slide `part` (as it is in `tracks`) going on from the end of `clip` in place of the
+ * clip before the cut it showed: from the footage `clip` ends on, at its speed, and from how `clip`
+ * looks there, as other edits make it go on (`continueFrom`). For a range cut that keeps the part while
+ * another clip comes to end at the cut. Null when `clip` has no footage left for it; undefined when the
+ * clip it showed is not found in `tracks`.
+ */
+export function continuedFrom({ tracks, part, clip }: { tracks: SceneTracks; part: TimelineElement; clip: TimelineElement }): TimelineElement | null | undefined {
+	const byId = indexById(tracks);
+	const into = sourceOf({ part, byId });
+	const was = into && outgoingOf({ part, into, byId })?.element;
+	if (!was) return undefined;
+	// Where the part will be once its clip after the cut moves to the end of `clip`.
+	const placed = { ...part, startTime: mediaTime({ ticks: Math.round(endOf(clip) + part.startTime - endOf(was)) }) } as TimelineElement;
+	const next = continued({ part: placed, clip, before: was, partBefore: part });
+	if (next === null) return null;
+	return next === placed ? part : ({ ...next, startTime: part.startTime } as TimelineElement);
 }
 
 const hiddenPartsCache = new WeakMap<SceneTracks, ReadonlySet<string>>();

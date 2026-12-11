@@ -13,6 +13,8 @@ const { collectVisibleMedia } = await import("@/services/renderer/scene-builder"
 const { followTransitionSources, partsHiddenWithTheirClip } = await import("../transition-link");
 const { copyClipboardEntry } = await import("@/clipboard");
 const { PasteCommand } = await import("@/commands/timeline/clipboard");
+const { freezeFrameTracks } = await import("@/timeline/freeze-frame");
+const { cutMarkedRange } = await import("@/editing/marked-range");
 
 const T = (seconds: number) => mediaTime({ ticks: Math.round(seconds * TICKS_PER_SECOND) });
 const s = (ticks: number) => Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000;
@@ -212,6 +214,144 @@ describe("in the editor", () => {
 	});
 });
 
+describe("the clip before the cut", () => {
+	const A = { trackId: "t-main", elementId: "A" } as const;
+	const clipA = (tracks: SceneTracks) => tracks.main.elements.find((element) => element.id === "A");
+	/** Start, length and where in the footage the crossfade starts, in seconds, and its speed. */
+	const footage = (element: TimelineElement | undefined) => element && [
+		s(element.startTime), s(element.duration), s(element.trimStart), s(element.trimEnd),
+		("retime" in element && element.retime?.rate) || 1,
+	];
+
+	test("a crossfade stores the clip before the cut, a flash does not", () => {
+		expect(partIn(withTransition("crossfade")[0].tracks)?.transitionFrom).toBe("A");
+		expect(partIn(withTransition("flash")[0].tracks)?.transitionFrom).toBeUndefined();
+	});
+
+	test.each([false, true])("deleting the clip before removes its crossfade (ripple %p); Undo brings it back; a flash stays", (ripple) => {
+		const editor = load(withTransition("crossfade"));
+		editor.command.isRippleEnabled = ripple;
+		const part = partIn(tracksNow());
+		editor.command.execute({ command: new DeleteElementsCommand({ elements: [A] }) });
+		expect(partIn(tracksNow())).toBeUndefined();
+		expect(s(clipB(tracksNow())?.startTime ?? -1)).toBe(ripple ? 0 : 2);
+		editor.command.undo();
+		expect(partIn(tracksNow())).toEqual(part);
+
+		load(withTransition("flash"));
+		EditorCore.getInstance().command.isRippleEnabled = ripple;
+		EditorCore.getInstance().command.execute({ command: new DeleteElementsCommand({ elements: [A] }) });
+		expect(partIn(tracksNow())).toBeDefined();
+	});
+
+	test("trimming the end of the clip before: with ripple the crossfade goes on from its new end, without it the gap removes it", () => {
+		const editor = load(withTransition("crossfade"));
+		expect(footage(partIn(tracksNow()))).toEqual([2, 0.5, 2, 7.5, 1]);
+		editor.command.isRippleEnabled = true;
+		editor.command.execute({ command: new UpdateElementsCommand({ updates: [{ ...A, patch: { duration: T(1.5), trimEnd: T(8.5) } }] }) });
+		expect(s(clipB(tracksNow())?.startTime ?? -1)).toBe(1.5);
+		expect(footage(partIn(tracksNow()))).toEqual([1.5, 0.5, 1.5, 8, 1]);
+		editor.command.undo();
+		expect(footage(partIn(tracksNow()))).toEqual([2, 0.5, 2, 7.5, 1]);
+
+		editor.command.isRippleEnabled = false;
+		editor.command.execute({ command: new UpdateElementsCommand({ updates: [{ ...A, patch: { duration: T(1.5), trimEnd: T(8.5) } }] }) });
+		expect(partIn(tracksNow())).toBeUndefined();
+		editor.command.undo();
+		expect(partIn(tracksNow())).toBeDefined();
+	});
+
+	test("a speed change of the clip before: with ripple the crossfade plays on at the new speed, without it the gap removes it", () => {
+		const editor = load(withTransition("crossfade"));
+		editor.command.isRippleEnabled = true;
+		editor.timeline.updateElementRetime({ ...A, retime: { rate: 2 } });
+		expect(s(clipA(tracksNow())?.duration ?? -1)).toBe(1);
+		// Same footage at the cut (A still ends at its 2 s), twice as fast: 1 s of it over the 0.5 s.
+		expect(footage(partIn(tracksNow()))).toEqual([1, 0.5, 2, 7, 2]);
+		editor.command.undo();
+		editor.timeline.updateElementRetime({ ...A, retime: { rate: 0.5 } });
+		expect(footage(partIn(tracksNow()))).toEqual([4, 0.5, 2, 7.75, 0.5]);
+		editor.command.undo();
+		expect(footage(partIn(tracksNow()))).toEqual([2, 0.5, 2, 7.5, 1]);
+
+		editor.command.isRippleEnabled = false;
+		editor.timeline.updateElementRetime({ ...A, retime: { rate: 2 } });
+		expect(partIn(tracksNow())).toBeUndefined();
+		editor.command.undo();
+		editor.command.isRippleEnabled = true;
+		editor.timeline.updateElementRetime({ ...A, retime: { rate: 2 } });
+		expect(partIn(tracksNow())?.transitionFrom).toBe("A");
+	});
+
+	test("a split of the clip before keeps the crossfade, now going on from the piece at the cut", () => {
+		const editor = load(withTransition("crossfade"));
+		editor.command.execute({ command: new SplitElementsCommand({ elements: [A], splitTime: T(1) }) });
+		const piece = tracksNow().main.elements.find((element) => element.type === "video" && element.mediaId === "m-A" && element.startTime === T(1));
+		expect(piece && piece.id !== "A").toBe(true);
+		const part = partIn(tracksNow());
+		expect(footage(part)).toEqual([2, 0.5, 2, 7.5, 1]);
+		// Deleting that piece now removes it.
+		if (!piece) throw new Error("no piece");
+		editor.command.execute({ command: new DeleteElementsCommand({ elements: [{ trackId: "t-main", elementId: piece.id }] }) });
+		expect(partIn(tracksNow())).toBeUndefined();
+	});
+
+	test("a crossfade made before this link finds the clip before by its footage", () => {
+		const tracks = structuredClone(withTransition("crossfade")[0].tracks);
+		for (const element of elementsOf(tracks)) {
+			delete element.transitionOf;
+			delete element.transitionFrom;
+		}
+		const withoutA = { ...tracks, main: { ...tracks.main, elements: tracks.main.elements.filter((element) => element.id !== "A") } };
+		expect(partIn(followTransitionSources({ before: tracks, after: withoutA }))).toBeUndefined();
+		const renamedA = { ...tracks, main: { ...tracks.main, elements: tracks.main.elements.map((element) => element.id === "A" ? { ...element, name: "renamed" } : element) } };
+		expect(partIn(followTransitionSources({ before: tracks, after: renamedA }))).toEqual(partIn(tracks));
+	});
+
+	test("duplicating both clips takes their crossfade along, linked to the copies; the clip after alone takes only a flash", () => {
+		const editor = load(withTransition("crossfade"));
+		editor.command.execute({ command: new DuplicateElementsCommand({ elements: [A, B] }) });
+		// The crossfade shows A's file too: a clip is the one not named after it.
+		const copyOf = (id: string) => elementsOf(tracksNow()).find((element) =>
+			element.id !== id && element.type === "video" && element.mediaId === `m-${id}` && !element.name.includes("(crossfade)"));
+		const parts = elementsOf(tracksNow()).filter((element) => element.name.includes("(crossfade)"));
+		expect(parts).toHaveLength(2);
+		const copy = parts.find((element) => element.id !== partIn(tracksNow())?.id);
+		expect(copy).toMatchObject({ transitionOf: copyOf("B")?.id, transitionFrom: copyOf("A")?.id });
+		expect(copy?.startTime).toBe(copyOf("B")?.startTime);
+		editor.command.undo();
+
+		editor.command.execute({ command: new DuplicateElementsCommand({ elements: [B] }) });
+		expect(elementsOf(tracksNow()).filter((element) => element.name.includes("(crossfade)"))).toHaveLength(1);
+
+		const flashEditor = load(withTransition("flash"));
+		flashEditor.command.execute({ command: new DuplicateElementsCommand({ elements: [B] }) });
+		const flashes = elementsOf(tracksNow()).filter((element) => element.type === "graphic");
+		expect(flashes).toHaveLength(2);
+		expect(flashes.find((element) => element.id !== partIn(tracksNow())?.id)?.transitionOf).toBe(copyOf("B")?.id);
+	});
+
+	test("copying both clips and pasting them brings their crossfade, linked to the pasted clips", () => {
+		const editor = load(withTransition("crossfade"));
+		const entry = copyClipboardEntry({ context: { editor, selectedElements: [A, B], selectedKeyframes: [] } });
+		if (entry?.type !== "elements") throw new Error("nothing copied");
+		expect(entry.items).toHaveLength(3);
+		editor.command.execute({ command: new PasteCommand({ time: T(10), clipboardItems: entry.items, scenes: entry.scenes }) });
+		const pasted = (mediaId: string) => elementsOf(tracksNow()).find((element) =>
+			element.type === "video" && element.mediaId === mediaId && element.startTime >= T(10) && !element.name.includes("(crossfade)"));
+		const part = elementsOf(tracksNow()).find((element) => element.name.includes("(crossfade)") && element.startTime >= T(10));
+		expect(part).toMatchObject({ transitionOf: pasted("m-B")?.id, transitionFrom: pasted("m-A")?.id });
+		expect(part && s(part.startTime)).toBe(12);
+		// The original stays with the original clips (the pasted clip before is not a piece of theirs).
+		expect(partIn(tracksNow())?.transitionFrom).toBe("A");
+		// The pasted crossfade follows the pasted clip before.
+		const before = pasted("m-A");
+		if (!before) throw new Error("no paste");
+		editor.command.execute({ command: new DeleteElementsCommand({ elements: [{ trackId: "t-main", elementId: before.id }] }) });
+		expect(elementsOf(tracksNow()).filter((element) => element.name.includes("(crossfade)"))).toHaveLength(1);
+	});
+});
+
 describe("followTransitionSources", () => {
 	/** `tracks` with clip B changed, or removed when `change` gives null. */
 	const edit = ({ tracks, change }: { tracks: SceneTracks; change: (element: VideoElement) => VideoElement | null }): SceneTracks => ({
@@ -252,5 +392,212 @@ describe("followTransitionSources", () => {
 		const tracks = withTransition("crossfade")[0].tracks;
 		const after = edit({ tracks, change: (element) => ({ ...element, name: "renamed" }) });
 		expect(followTransitionSources({ before: tracks, after })).toBe(after);
+	});
+});
+
+describe("the clip before the cut, after other edits", () => {
+	const A = { trackId: "t-main", elementId: "A" } as const;
+	const footage = (element: TimelineElement | undefined) => element && [
+		s(element.startTime), s(element.duration), s(element.trimStart), s(element.trimEnd),
+		("retime" in element && element.retime?.rate) || 1,
+	];
+	/** `tracks` without the element `id`, as an edit would leave them, and what follows. */
+	const deleting = (tracks: SceneTracks, id: string) => followTransitionSources({ before: tracks, after: {
+		...tracks, main: { ...tracks.main, elements: tracks.main.elements.filter((element) => element.id !== id) },
+	} });
+	/** The crossfade scene, with its clips named by agentIds or not. */
+	const crossfade = (agentIds: boolean) => {
+		const tracks = structuredClone(withTransition("crossfade")[0].tracks);
+		if (!agentIds) for (const element of tracks.main.elements) delete element.agentId;
+		return tracks;
+	};
+	let n = 0;
+	const newId = () => `new-${++n}`;
+	const zoom = (time: number, value: number) => ({ id: `k${time}`, time: T(time), value, segmentToNext: "linear" as const, tangentMode: "auto" as const });
+	/** A, zooming from 1 to 2 and moving 100 px right over its 2 s. */
+	const zoomingA = () => ({ ...video({ id: "A", start: 0, duration: 2 }), animations: {
+		"transform.scaleX": { keys: [zoom(0, 1), zoom(2, 2)] },
+		"transform.positionX": { keys: [zoom(0, 0), zoom(2, 100)] },
+	} }) as VideoElement;
+	/** How far along A's keys are on the last frame of A when it is `seconds` long. */
+	const lastOf = (seconds: number) => (seconds - 1 / 30) / 2;
+
+	test.each([
+		[false, false], [false, true], [true, false], [true, true],
+	])("a freeze frame inside the clip before (agentIds %p, ripple %p) keeps the crossfade, going on from the piece at the cut", (agentIds, ripple) => {
+		const tracks = crossfade(agentIds);
+		const frozen = freezeFrameTracks({ tracks, trackId: "t-main", elementId: "A", at: T(1), duration: T(2), mediaId: "still", newId, ripple });
+		if (!frozen) throw new Error("no freeze");
+		const part = partIn(frozen.tracks);
+		// B moved 2 s later and its crossfade with it, still playing A's footage from its old end.
+		expect(footage(part)).toEqual([4, 0.5, 2, 7.5, 1]);
+		expect(part?.transitionFrom).toBe(frozen.afterId);
+		// The piece after the still is now the clip before the cut: deleting it removes the crossfade, the
+		// piece before the still does not.
+		expect(partIn(deleting(frozen.tracks, frozen.afterId))).toBeUndefined();
+		expect(partIn(deleting(frozen.tracks, "A"))).toBeDefined();
+	});
+
+	test("cutting a range out of the clip before moves the crossfade up, linked to the piece at the cut", () => {
+		const [scene] = withTransition("crossfade");
+		const cut = cutMarkedRange({ scene, inTime: T(0.5), outTime: T(1), fps: { numerator: 30, denominator: 1 }, newId });
+		if ("error" in cut) throw new Error(cut.error);
+		const tail = cut.scene.tracks.main.elements.find((element) => element.id !== "A" && element.type === "video" && element.mediaId === "m-A");
+		const part = partIn(cut.scene.tracks);
+		expect(footage(part)).toEqual([1.5, 0.5, 2, 7.5, 1]);
+		expect(tail && part?.transitionFrom).toBe(tail?.id);
+		if (!tail) throw new Error("no tail");
+		expect(partIn(deleting(cut.scene.tracks, tail.id))).toBeUndefined();
+	});
+
+	test("cutting a range off the end of the clip before: the crossfade goes on from its new end", () => {
+		const [scene] = withTransition("crossfade");
+		const cut = cutMarkedRange({ scene, inTime: T(1.5), outTime: T(2), fps: { numerator: 30, denominator: 1 }, newId });
+		if ("error" in cut) throw new Error(cut.error);
+		const part = partIn(cut.scene.tracks);
+		expect(footage(part)).toEqual([1.5, 0.5, 1.5, 8, 1]);
+		expect(part?.transitionFrom).toBe("A");
+	});
+
+	test("cutting a range that takes the whole clip before removes its crossfade, as deleting it does", () => {
+		const [scene] = withTransition("crossfade");
+		const cut = cutMarkedRange({ scene, inTime: T(0), outTime: T(2), fps: { numerator: 30, denominator: 1 }, newId });
+		if ("error" in cut) throw new Error(cut.error);
+		expect(s(clipB(cut.scene.tracks)?.startTime ?? -1)).toBe(0);
+		expect(partIn(cut.scene.tracks)).toBeUndefined();
+	});
+
+	test("cutting a range across the cut links the crossfade to the clip now before it", () => {
+		const main = [
+			video({ id: "Z", start: 0, duration: 1 }),
+			{ ...video({ id: "A", start: 1, duration: 1 }), mediaId: "m-Z", trimStart: T(1), trimEnd: T(8) },
+			video({ id: "B", start: 2, duration: 2 }),
+		];
+		const [scene] = draft({ scenes: root(main), ops: [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }] });
+		expect(partIn(scene.tracks)?.transitionFrom).toBe("A");
+		const cut = cutMarkedRange({ scene, inTime: T(1), outTime: T(2.5), fps: { numerator: 30, denominator: 1 }, newId });
+		if ("error" in cut) throw new Error(cut.error);
+		const part = partIn(cut.scene.tracks);
+		// Z now ends where B starts: the crossfade goes on from Z's end.
+		expect(footage(part)).toEqual([1, 0.5, 1, 8.5, 1]);
+		expect(part?.transitionFrom).toBe("Z");
+	});
+
+	test("a crossfade that runs out of footage gets shorter and still fades all the way, its sound too", () => {
+		const tracks = withTransition("crossfade")[0].tracks;
+		expect(partIn(tracks)?.params.fadeOut).toBe(0.5);
+		// A lengthened to 0.2 s before the end of its file, B moved to its new end.
+		const after = { ...tracks, main: { ...tracks.main, elements: tracks.main.elements.map((element) =>
+			element.id === "A" ? { ...element, duration: T(9.8), trimEnd: T(0.2) }
+				: element.id === "B" ? { ...element, startTime: T(9.8) } : element) } };
+		const part = partIn(followTransitionSources({ before: tracks, after }));
+		expect(footage(part)).toEqual([9.8, 0.2, 9.8, 0, 1]);
+		const keys = (part?.animations?.opacity as { keys: { time: number; value: number }[] } | undefined)?.keys ?? [];
+		expect(keys.map(({ time, value }) => [s(time), value])).toEqual([[0, 1], [0.2, 0]]);
+		expect(part?.params.fadeOut).toBeCloseTo(0.2, 6);
+	});
+
+	test("a crossfade starts from how the clip before looks at its new end (its own keys)", () => {
+		const scenes = draft({ scenes: root([zoomingA(), video({ id: "B", start: 2, duration: 2 })]), ops: [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }] });
+		const editor = load(scenes);
+		const last = lastOf;
+		expect(partIn(tracksNow())?.params["transform.scaleX"]).toBeCloseTo(1 + last(2), 6);
+		editor.command.isRippleEnabled = true;
+		editor.command.execute({ command: new UpdateElementsCommand({ updates: [{ ...A, patch: { duration: T(1.5), trimEnd: T(8.5) } }] }) });
+		const part = partIn(tracksNow());
+		expect(footage(part)).toEqual([1.5, 0.5, 1.5, 8, 1]);
+		expect(part?.params["transform.scaleX"]).toBeCloseTo(1 + last(1.5), 6);
+		expect(part?.params["transform.positionX"]).toBeCloseTo(100 * last(1.5), 6);
+		// Untouched where the clip does not animate.
+		expect(part?.params["transform.scaleY"]).toBe(1);
+		editor.command.undo();
+		expect(partIn(tracksNow())?.params["transform.scaleX"]).toBeCloseTo(1 + last(2), 6);
+	});
+
+	test("a range across the cut: the crossfade starts from how the clip before looks at its new end", () => {
+		const scenes = draft({ scenes: root([zoomingA(), video({ id: "B", start: 2, duration: 2 })]), ops: [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }] });
+		const cut = cutMarkedRange({ scene: scenes[0], inTime: T(1), outTime: T(3), fps: { numerator: 30, denominator: 1 }, newId });
+		if ("error" in cut) throw new Error(cut.error);
+		const part = partIn(cut.scene.tracks);
+		expect(footage(part)).toEqual([1, 0.5, 1, 8.5, 1]);
+		expect(part?.params["transform.scaleX"]).toBeCloseTo(1 + lastOf(1), 6);
+	});
+
+	test("changing the look of the clip before at its end changes how the crossfade starts; Undo puts it back", () => {
+		const editor = load(withTransition("crossfade"));
+		const opacityKeys = () => ((partIn(tracksNow())?.animations?.opacity as { keys: { value: number }[] } | undefined)?.keys ?? []).map(({ value }) => value);
+		expect(opacityKeys()).toEqual([1, 0]);
+		editor.command.execute({ command: new UpdateElementsCommand({ updates: [{ ...A, patch: { params: { opacity: 0.5 } } }] }) });
+		expect(opacityKeys()).toEqual([0.5, 0]);
+		editor.command.undo();
+		expect(opacityKeys()).toEqual([1, 0]);
+		// A value the same edit sets on the crossfade itself stays as set.
+		const part = partIn(tracksNow());
+		const track = tracksNow().overlay.find((candidate) => candidate.elements.some((element) => element.id === part?.id));
+		if (!part || !track) throw new Error("no crossfade");
+		editor.command.execute({ command: new UpdateElementsCommand({ updates: [
+			{ ...A, patch: { params: { "transform.scaleX": 2 } } },
+			{ trackId: track.id, elementId: part.id, patch: { params: { "transform.scaleX": 3 } } },
+		] }) });
+		expect(partIn(tracksNow())?.params["transform.scaleX"]).toBe(3);
+	});
+
+	test("a range cut that links the crossfade to another clip of the same footage keeps it", () => {
+		const main = [
+			{ ...video({ id: "Z", start: 0, duration: 1 }), mediaId: "m-A", trimStart: T(1), trimEnd: T(8) },
+			{ ...video({ id: "A", start: 1, duration: 1 }), trimStart: T(1), trimEnd: T(8) },
+			video({ id: "B", start: 2, duration: 2 }),
+		];
+		const [scene] = draft({ scenes: root(main), ops: [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }] });
+		const cut = cutMarkedRange({ scene, inTime: T(1), outTime: T(2.5), fps: { numerator: 30, denominator: 1 }, newId });
+		if ("error" in cut) throw new Error(cut.error);
+		const part = partIn(cut.scene.tracks);
+		expect(footage(part)).toEqual([1, 0.5, 2, 7.5, 1]);
+		expect(part?.transitionFrom).toBe("Z");
+	});
+
+	test("a range cut that would change a locked crossfade is refused", () => {
+		const [scene] = withTransition("crossfade");
+		const part = partIn(scene.tracks);
+		const locked = { ...scene, tracks: { ...scene.tracks, overlay: scene.tracks.overlay.map((track) =>
+			track.elements.some((element) => element.id === part?.id) ? { ...track, locked: true } : track) } };
+		expect(cutMarkedRange({ scene: locked, inTime: T(1), outTime: T(3), fps: { numerator: 30, denominator: 1 }, newId })).toMatchObject({ error: "locked" });
+	});
+
+	test("a crossfade that started from nothing (the clip before ended at opacity 0) shows when that clip does", () => {
+		const scenes = draft({
+			scenes: root([{ ...video({ id: "A", start: 0, duration: 2 }), params: { opacity: 0 } }, video({ id: "B", start: 2, duration: 2 })]),
+			ops: [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }],
+		});
+		const editor = load(scenes);
+		const opacityKeys = () => ((partIn(tracksNow())?.animations?.opacity as { keys: { value: number }[] } | undefined)?.keys ?? []).map(({ value }) => value);
+		expect(opacityKeys()).toEqual([0, 0]);
+		editor.command.execute({ command: new UpdateElementsCommand({ updates: [{ ...A, patch: { params: { opacity: 1 } } }] }) });
+		expect(opacityKeys()).toEqual([1, 0]);
+		expect(partIn(tracksNow())?.params.opacity).toBe(1);
+	});
+
+	test("moving the clip after the cut while changing how the clip before ends leaves the crossfade's footage", () => {
+		const editor = load(withTransition("crossfade"));
+		editor.command.execute({ command: new UpdateElementsCommand({ updates: [
+			{ ...B, patch: { startTime: T(3) } },
+			{ ...A, patch: { params: { opacity: 0.5 } } },
+		] }) });
+		expect(footage(partIn(tracksNow()))).toEqual([3, 0.5, 2, 7.5, 1]);
+	});
+
+	test("a crossfade made before this link goes on from the new end of the clip it shows", () => {
+		const tracks = structuredClone(withTransition("crossfade")[0].tracks);
+		for (const element of elementsOf(tracks)) {
+			delete element.transitionOf;
+			delete element.transitionFrom;
+		}
+		// A trimmed by half a second, B moved up to its new end (a ripple trim).
+		const after = { ...tracks, main: { ...tracks.main, elements: tracks.main.elements.map((element) =>
+			element.id === "A" ? { ...element, duration: T(1.5), trimEnd: T(8.5) }
+				: element.id === "B" ? { ...element, startTime: T(1.5) } : element) } };
+		const part = partIn(followTransitionSources({ before: tracks, after }));
+		expect(footage(part)).toEqual([1.5, 0.5, 1.5, 8, 1]);
+		expect(part?.transitionFrom).toBe("A");
 	});
 });

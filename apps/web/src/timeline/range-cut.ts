@@ -3,7 +3,8 @@
 import type { Bookmark, SceneTracks, TimelineElement } from "@/timeline";
 import type { MediaTime } from "@/wasm";
 import { splitElementAt } from "@/timeline/split";
-import { showsSameContent, transitionPartsOf, transitionPartType } from "@/timeline/transition-link";
+import { isLockedElement } from "@/timeline/lock";
+import { continuedFrom, showsSameContent, transitionPartsOf, transitionPartType } from "@/timeline/transition-link";
 
 export type RangeCut = {
 	tracks: SceneTracks;
@@ -83,7 +84,7 @@ export function cutRange({ tracks, start, end, newId, trackIds, takenAgentIds }:
 	};
 	const cut = { ...tracks, overlay: tracks.overlay.map(cutTrack), main: cutTrack(tracks.main), audio: tracks.audio.map(cutTrack) };
 	return {
-		tracks: held.size ? continueHeldParts({ tracks: cut, held, start, removed }) : cut,
+		tracks: held.size ? continueHeldParts({ tracks: cut, original: tracks, held, start, removed }) : cut,
 		removed,
 		trimmed,
 		kept,
@@ -116,7 +117,8 @@ export function freeAgentId(wanted: string, taken: Set<string>): string {
 /**
  * The transition parts into clips that start inside [start, end) and go on past it, with their clip's
  * track. Such a clip stays, moved to `start`, so its parts are not cut with the range: they follow it
- * there (followTransitionSources).
+ * there (followTransitionSources). A locked part is cut like any clip, so a cut that would change it
+ * is refused.
  */
 function heldTransitionParts({ tracks, start, end, trackIds }: {
 	tracks: SceneTracks; start: MediaTime; end: MediaTime; trackIds?: ReadonlySet<string>;
@@ -126,7 +128,8 @@ function heldTransitionParts({ tracks, start, end, trackIds }: {
 		if (trackIds && !trackIds.has(track.id)) continue;
 		for (const clip of track.elements) {
 			if (clip.startTime < start || clip.startTime >= end || clip.startTime + clip.duration <= end) continue;
-			for (const { element: part } of transitionPartsOf({ tracks, elementId: clip.id })) {
+			for (const { element: part, track: partTrack } of transitionPartsOf({ tracks, elementId: clip.id })) {
+				if (isLockedElement(partTrack, part)) continue;
 				if (part.startTime < end && part.startTime + part.duration > start) held.set(part.id, track.id);
 			}
 		}
@@ -135,11 +138,13 @@ function heldTransitionParts({ tracks, start, end, trackIds }: {
 }
 
 /**
- * A held crossfade or slide continues the clip before the cut: it now carries on from where that clip
- * ends at `start`. When no piece of it ends there (the range took it away), the part goes too.
+ * A held crossfade or slide continues the clip before the cut: it now carries on from where the clip
+ * of its file that ends at `start` ends, at that clip's speed and from how it looks there, linked to it
+ * (`original` are the tracks before the cut). When no clip of its file ends there (the range took it
+ * away), or none of its footage is left after it, the part goes too.
  */
-function continueHeldParts({ tracks, held, start, removed }: {
-	tracks: SceneTracks; held: Map<string, string>; start: MediaTime; removed: TimelineElement[];
+function continueHeldParts({ tracks, original, held, start, removed }: {
+	tracks: SceneTracks; original: SceneTracks; held: Map<string, string>; start: MediaTime; removed: TimelineElement[];
 }): SceneTracks {
 	const lanes = [tracks.main, ...tracks.overlay];
 	const follow = <T extends { elements: TimelineElement[] }>(track: T): T => {
@@ -151,15 +156,17 @@ function continueHeldParts({ tracks, held, start, removed }: {
 			const before = lane?.elements
 				.filter((element) => element.id !== part.id && Math.abs(element.startTime + element.duration - start) <= 1 && showsSameContent(element, part))
 				.at(-1);
-			if (!before) {
+			const next = before && continuedFrom({ tracks: original, part, clip: before });
+			if (!before || next === null) {
 				removed.push(part);
 				return [];
 			}
+			if (next) return [next];
 			const rate = ("retime" in before && before.retime?.rate) || 1;
 			const from = Math.round(before.trimStart + before.duration * rate);
 			const back = part.trimStart - from;
-			if (back === 0) return [part];
-			return [{ ...part, trimStart: from as MediaTime, trimEnd: Math.max(0, part.trimEnd + back) as MediaTime }];
+			if (back === 0 && part.transitionFrom === before.id) return [part];
+			return [{ ...part, trimStart: from as MediaTime, trimEnd: Math.max(0, part.trimEnd + back) as MediaTime, transitionFrom: before.id }];
 		});
 		return { ...track, elements };
 	};

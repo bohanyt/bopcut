@@ -1237,10 +1237,11 @@ type WithAgentId = { agentId?: unknown };
  * is a plain clip: it does not follow the original's clip.
  */
 function withoutAgentId<E extends TimelineElement>(element: E): E {
-	if (!("agentId" in element) && element.transitionOf === undefined && element.captionOf === undefined) return element;
+	if (!("agentId" in element) && element.transitionOf === undefined && element.transitionFrom === undefined && element.captionOf === undefined) return element;
 	const copy: E & WithAgentId = { ...element };
 	delete copy.agentId;
 	delete copy.transitionOf;
+	delete copy.transitionFrom;
 	delete copy.captionOf;
 	delete (copy as WithAgentId & { humanFields?: string[] }).humanFields;
 	return copy;

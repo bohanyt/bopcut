@@ -143,6 +143,13 @@ interface BaseTimelineElement {
 	 */
 	transitionOf?: string;
 	/**
+	 * On a crossfade or slide continuation: the id of the clip before the cut, whose footage it goes
+	 * on showing. Deleting that clip, or moving its end off the cut, removes the part; trimming its end
+	 * or changing its speed while it still ends at the cut makes the part go on from its new end
+	 * (timeline/transition-link.ts). Copies do not keep it.
+	 */
+	transitionFrom?: string;
+	/**
 	 * On a caption: the id of the voice clip whose words it shows. Moving, trimming, splitting or
 	 * deleting that clip carries over to the caption (timeline/caption-link.ts). Copies do not keep it.
 	 */

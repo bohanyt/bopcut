@@ -318,7 +318,8 @@ function leadsIntoCopiedClip(item: ElementClipboardItem, items: ElementClipboard
 
 /**
  * A transition part or caption copied with its clip belongs to the clip's pasted copy (`pasted` are
- * the copies of `items`, in order). A copy never keeps the link to the original clip, so a part or
+ * the copies of `items`, in order), and a crossfade or slide copied with the clip before it too goes
+ * on showing that clip's copy. A copy never keeps the link to the original clip, so a part or
  * caption copied without its clip pastes as a plain element.
  */
 function linkPastedTransitions<T extends TimelineElement>({ items, pasted }: {
@@ -326,11 +327,15 @@ function linkPastedTransitions<T extends TimelineElement>({ items, pasted }: {
 	pasted: T[];
 }): T[] {
 	const copyOf = new Map(items.flatMap((item, index) => (item.copiedId !== undefined ? [[item.copiedId, pasted[index]?.id] as const] : [])));
+	const copied = (id: string | undefined) => (id !== undefined ? copyOf.get(id) : undefined);
 	return pasted.map((element, index) => {
-		const clip = items[index].element.transitionOf;
-		const copy = clip !== undefined ? copyOf.get(clip) : undefined;
-		const voice = items[index].element.captionOf;
-		const voiceCopy = voice !== undefined ? copyOf.get(voice) : undefined;
-		return copy || voiceCopy ? { ...element, ...(copy && { transitionOf: copy }), ...(voiceCopy && { captionOf: voiceCopy }) } : element;
+		const { transitionOf, transitionFrom, captionOf } = items[index].element;
+		const links = {
+			...(copied(transitionOf) && { transitionOf: copied(transitionOf) }),
+			// The clip before the cut counts only with the clip the part leads into.
+			...(copied(transitionOf) && copied(transitionFrom) && { transitionFrom: copied(transitionFrom) }),
+			...(copied(captionOf) && { captionOf: copied(captionOf) }),
+		};
+		return Object.keys(links).length > 0 ? { ...element, ...links } : element;
 	});
 }
