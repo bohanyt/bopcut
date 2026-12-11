@@ -144,3 +144,29 @@ export function getTrackExpandedRows({
 		? maxRows.map(({ propertyPath }) => getExpandedRow(expandedElement, propertyPath))
 		: maxRows;
 }
+
+const NO_EXPANDED_IDS: ReadonlySet<string> = new Set();
+
+/**
+ * Each track's clips whose keyframe lanes are open. A track whose clips with open lanes are the same as
+ * before keeps the same Set, and one without any gets a shared empty Set, so an edit no longer gives
+ * every row's clips (TimelineTrackContent) a new set while any lane is open. `previous` is the last result.
+ */
+export function expandedIdsByTrack({
+	tracks,
+	expandedElementIds,
+	previous,
+}: {
+	tracks: readonly { id: string; elements: readonly { id: string }[] }[];
+	expandedElementIds: ReadonlySet<string>;
+	previous: ReadonlyMap<string, ReadonlySet<string>>;
+}): Map<string, ReadonlySet<string>> {
+	return new Map(tracks.map(({ id, elements }) => {
+		if (expandedElementIds.size === 0) return [id, NO_EXPANDED_IDS];
+		const ids = elements.filter((element) => expandedElementIds.has(element.id)).map((element) => element.id);
+		if (ids.length === 0) return [id, NO_EXPANDED_IDS];
+		const before = previous.get(id);
+		if (before?.size === ids.length && ids.every((elementId) => before.has(elementId))) return [id, before];
+		return [id, new Set(ids)];
+	}));
+}

@@ -76,6 +76,7 @@ import {
 	type ExpandedRow,
 } from "./expanded-layout";
 import { getWheelScroll } from "./interaction";
+import { useExpandedIdsByTrack } from "@/timeline/hooks/use-expanded-ids";
 import { TimelineToolbar } from "./timeline-toolbar";
 import { CompoundBreadcrumb } from "./compound-breadcrumb";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
@@ -922,15 +923,7 @@ function TimelineTrackRows({
 		() => groupElementIds(resizePins),
 		[resizePins],
 	);
-	const expandedByTrack = useMemo(
-		() =>
-			tracks.map(({ id }) => {
-				if (expandedElementIds.size === 0) return EMPTY_IDS;
-				const index = indexes.get(id);
-				return new Set([...expandedElementIds].filter((id) => index?.get(id)));
-			}),
-		[tracks, indexes, expandedElementIds],
-	);
+	const expandedByTrack = useExpandedIdsByTrack({ tracks, expandedElementIds });
 	const dragView = useElementDragView(elementDrag);
 	const dragged = dragView.kind === "dragging" ? dragView : undefined;
 
@@ -972,7 +965,7 @@ function TimelineTrackRows({
 								windowEnd={windowEnd}
 								selectedIds={selectedByTrack.get(track.id)}
 								resizeIds={resizeByTrack.get(track.id)}
-								expandedIds={expandedByTrack[index]}
+								expandedIds={expandedByTrack.get(track.id) ?? EMPTY_IDS}
 								onResizeStart={onResizeStart}
 								onElementMouseDown={onElementMouseDown}
 								onElementClick={onElementClick}
