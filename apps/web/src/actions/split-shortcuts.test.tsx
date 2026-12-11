@@ -411,7 +411,7 @@ describe("select all", () => {
 	});
 });
 
-async function pressKey(key: string, code: string, modifiers: { ctrlKey?: boolean; shiftKey?: boolean; repeat?: boolean } = {}) {
+async function pressKey(key: string, code: string, modifiers: { ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean; repeat?: boolean } = {}) {
 	await act(async () => {
 		dom.document.body.dispatchEvent(new dom.KeyboardEvent("keydown", { key, code, ...modifiers, bubbles: true, cancelable: true }));
 	});
@@ -479,6 +479,61 @@ describe("editor style keys", () => {
 			await pressKey(key, "Quote");
 			expect(clips()).toEqual(extracted);
 		}
+	});
+
+	test("in Premiere Pro style Q and W trim to the playhead and move later clips back, with ripple editing off", async () => {
+		const { useTimelineStore } = await import("@/timeline/timeline-store");
+		expect(useTimelineStore.getState().rippleEditingEnabled).toBe(false);
+		await useStyle("premiere");
+		await select(bg);
+		await pressKey("q", "KeyQ");
+		expect(clips()).toEqual({ ...whole, bg: [[0, 3]], next: [[3, 7]] });
+		expect(editor.playback.getCurrentTime()).toBe(t(0));
+		// One Undo step, and Redo ripples again.
+		await act(async () => { editor.command.undo(); });
+		expect(clips()).toEqual(whole);
+		await act(async () => { editor.command.redo(); });
+		expect(clips()).toEqual({ ...whole, bg: [[0, 3]], next: [[3, 7]] });
+		await act(async () => { editor.command.undo(); });
+
+		await act(async () => { editor.playback.seek({ time: t(1) }); });
+		await select(bg);
+		await pressKey("w", "KeyW");
+		expect(clips()).toEqual({ ...whole, bg: [[0, 1]], next: [[1, 5]] });
+		expect(editor.playback.getCurrentTime()).toBe(t(1));
+		expect(useTimelineStore.getState().rippleEditingEnabled).toBe(false);
+		expect(editor.command.isRippleEnabled).toBe(false);
+		// Trim Previous and Next Edit to Playhead leave the gap.
+		await act(async () => { editor.command.undo(); });
+		await select(bg);
+		await pressKey("q", "KeyQ", { altKey: true });
+		expect(clips()).toEqual({ ...whole, bg: [[1, 4]] });
+	});
+
+	test("in Premiere Pro style Q with nothing selected trims every clip under the playhead", async () => {
+		await useStyle("premiere");
+		await pressKey("q", "KeyQ");
+		expect(clips()).toEqual({ title: [[0, 3]], bg: [[0, 3]], next: [[3, 7]], music: [[0, 3]] });
+	});
+
+	test("in Premiere Pro style Shift+Delete is Ripple Delete, and Delete leaves the gap", async () => {
+		await useStyle("premiere");
+		await select(title);
+		await pressKey("Delete", "Delete");
+		expect(clips().title).toBeUndefined();
+		await act(async () => { editor.command.undo(); });
+		await select(bg);
+		await pressKey("Delete", "Delete");
+		expect(clips()).toEqual({ title: [[0, 4]], next: [[4, 8]], music: [[0, 4]] });
+		await act(async () => { editor.command.undo(); });
+		await select(bg);
+		await pressKey("Delete", "Delete", { shiftKey: true });
+		expect(clips()).toEqual({ title: [[0, 4]], next: [[0, 4]], music: [[0, 4]] });
+		await act(async () => { editor.command.undo(); });
+		expect(clips()).toEqual(whole);
+		await select(bg);
+		await pressKey("Backspace", "Backspace", { altKey: true });
+		expect(clips()).toEqual({ title: [[0, 4]], next: [[0, 4]], music: [[0, 4]] });
 	});
 
 	test("typing ' in a text field cuts nothing", async () => {

@@ -18,11 +18,13 @@ export const STYLE_SHORTCUTS: Record<EditorStyle, StyleKeys> = {
 		["split-selected", ["ctrl+k"]],
 		["split", ["ctrl+shift+k"]],
 		// Trim Previous and Next Edit to Playhead, as Adobe's dynamic trimming page gives them on Windows
-		// (Alt+W opens Premiere's Window menu there). Q is Premiere's Ripple Trim Previous Edit, the
-		// nearest bopcut tool: it closes the clip's own gap, and later clips move only with ripple editing on.
+		// (Alt+W opens Premiere's Window menu there), and their ripple versions on Q and W.
 		["split-left", ["alt+q"]],
-		["split-left-close", ["q"]],
 		["split-right", ["ctrl+alt+w"]],
+		["ripple-trim-left", ["q"]],
+		["ripple-trim-right", ["w"]],
+		// Ripple Delete, from the Edit menu and the Timeline panel.
+		["ripple-delete-selected", ["shift+delete", "alt+backspace"]],
 		["toggle-snapping", ["s"]],
 		["toggle-bookmark", ["m"]],
 		// Clear In and Out, and Extract: the marked range out of every track, closing the gap.

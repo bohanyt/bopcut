@@ -46,9 +46,18 @@ describe("each editor style's keys", () => {
 		// S snaps in Premiere, so bopcut's split on S and snapping on N give way.
 		expect(premiere.get("s")).toBe("toggle-snapping");
 		expect(premiere.has("n")).toBe(false);
-		expect(premiere.has("w")).toBe(false);
-		expect(premiere.get("q")).toBe("split-left-close");
+		// Q and W ripple trim, Alt+Q and Ctrl+Alt+W trim without ripple, Shift+Delete is Ripple Delete.
+		expect(premiere.get("q")).toBe("ripple-trim-left");
+		expect(premiere.get("w")).toBe("ripple-trim-right");
 		expect(premiere.get("alt+q")).toBe("split-left");
+		expect(premiere.get("ctrl+alt+w")).toBe("split-right");
+		expect(premiere.get("shift+delete")).toBe("ripple-delete-selected");
+		expect(premiere.get("alt+backspace")).toBe("ripple-delete-selected");
+		expect(premiere.has("shift+backspace")).toBe(false);
+		expect(premiere.get("'")).toBe("cut-marked-range");
+		// bopcut's own style has no keys for the tools that always ripple.
+		const bopcut = new Set(styleDefaultShortcuts("bopcut").values());
+		for (const action of ["ripple-trim-left", "ripple-trim-right", "ripple-delete-selected"] as const) expect(bopcut.has(action)).toBe(false);
 		// Tools the style does not list keep bopcut's keys.
 		expect(premiere.get("i")).toBe("mark-in");
 		expect(premiere.get("space")).toBe("toggle-play");
