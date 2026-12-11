@@ -7,6 +7,7 @@ import {
 import type { ElementRef, RetimeConfig, SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import { isRetimableElement } from "@/timeline";
 import { isSeparatedAudioOf, isSourceAudioSeparated } from "@/timeline/audio-separation";
+import { isLockedElement } from "@/timeline/lock";
 import {
 	findTrackInSceneTracks,
 	updateElementInSceneTracks,
@@ -70,6 +71,8 @@ export function applyElementRetime({
 	const track = findTrackInSceneTracks({ tracks, trackId });
 	const element = track?.elements.find((candidate) => candidate.id === elementId);
 	if (!track || !element || !isRetimableElement(element)) return tracks;
+	// A locked clip (or one on a locked track) keeps its speed.
+	if (isLockedElement(track, element)) return "locked";
 
 	const next = applyElementUpdate({
 		element,
@@ -146,6 +149,8 @@ function followSeparatedAudio({ tracks, video, next, rippleEnabled, boundaryIdPr
 			const current = findTrackInSceneTracks({ tracks: result, trackId: track.id });
 			const audio = current?.elements.find((candidate) => candidate.id === piece.id);
 			if (!current || !audio || audio.type !== "audio") continue;
+			// A locked piece (or one on a locked track) keeps its speed and place, so the video's cannot change.
+			if (isLockedElement(current, audio)) return "locked";
 			const retimed = applyElementUpdate({
 				element: audio,
 				patch: { retime: next.retime },
@@ -162,6 +167,9 @@ function followSeparatedAudio({ tracks, video, next, rippleEnabled, boundaryIdPr
 			// Only a clip it newly runs into: one it already overlapped is no new problem.
 			const blocked = others.some((candidate) => overlaps(candidate, moved.startTime, newEnd) && !overlaps(candidate, audio.startTime, oldEnd));
 			if (blocked && !rippleEnabled) return null;
+			// With ripple a locked clip it newly lands on cannot move out of its way, before or after it.
+			if (others.some((candidate) => isLockedElement(current, candidate) && overlaps(candidate, moved.startTime, newEnd)
+				&& !overlaps(candidate, audio.startTime, oldEnd))) return "locked";
 			const shifted = rippleEnabled && newEnd !== oldEnd
 				? rippleShiftElements<TimelineElement>({ track: current, elements: others, afterTime: oldEnd, shiftAmount: oldEnd - newEnd })
 				: { elements: others, stop: Infinity };

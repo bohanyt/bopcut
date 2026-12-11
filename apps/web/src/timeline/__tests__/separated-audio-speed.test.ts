@@ -87,6 +87,30 @@ test("slower sound that would run into the next clip: pushed back with ripple, r
 	expect([seconds(locked.element("clip").duration), seconds(locked.element("music").startTime)]).toEqual([4, 5]);
 });
 
+test("with ripple, a locked piece of the sound, or a locked clip a piece would land on, refuses the speed", () => {
+	const lockPiece = setup();
+	lockPiece.editor.command.isRippleEnabled = true;
+	const lock = (editor: typeof lockPiece.editor, id: string) => {
+		const { tracks } = editor.scenes.getActiveScene();
+		editor.timeline.updateTracks({ ...tracks, audio: tracks.audio.map((track) => ({
+			...track, elements: track.elements.map((element) => element.id === id ? { ...element, locked: true } : element),
+		})) });
+	};
+	lock(lockPiece.editor, "clip-audio");
+	expect(lockPiece.editor.timeline.updateElementRetime({ trackId: "t-main", elementId: "clip", retime: { rate: 2 } })).toBe("locked");
+	expect([seconds(lockPiece.element("clip").duration), seconds(lockPiece.element("clip-audio").duration)]).toEqual([4, 4]);
+
+	// The second piece (1–4 s) moves to 0.5 s at double speed: onto a locked clip where the first one was.
+	const landing = setup({ split: true });
+	landing.editor.command.isRippleEnabled = true;
+	const { tracks } = landing.editor.scenes.getActiveScene();
+	landing.editor.timeline.updateTracks({ ...tracks, audio: tracks.audio.map((track) => ({
+		...track, elements: track.elements.map((element) => element.id === "clip-audio-a" ? { ...audio("locked", 0, 1), locked: true } : element),
+	})) });
+	expect(landing.editor.timeline.updateElementRetime({ trackId: "t-main", elementId: "clip", retime: { rate: 2 } })).toBe("locked");
+	expect([seconds(landing.element("clip").duration), seconds(landing.element("clip-audio-b").startTime)]).toEqual([4, 1]);
+});
+
 test("a video with its own sound, or an audio clip moved away from it, is left alone", () => {
 	const { editor, element } = setup();
 	// Moved: no longer in sync with the picture, so not its separated sound any more.

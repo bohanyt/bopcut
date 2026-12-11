@@ -71,4 +71,11 @@ test("with ripple editing, a speed change moves later clips only up to a locked 
 	// A little slower still fits before C.
 	expect(speed(0.8)).toBeUndefined();
 	expect([duration("A"), start("B"), start("C")]).toEqual([5, 5, 8]);
+	editor.command.undo();
+
+	// A locked clip keeps its own speed, and the clips after it stay.
+	const now = editor.scenes.getActiveScene().tracks;
+	editor.timeline.updateTracks({ ...now, main: { ...now.main, elements: now.main.elements.map((element) => element.id === "A" ? { ...element, locked: true } : element) } });
+	expect(speed(2)).toBe("locked");
+	expect([duration("A"), start("B")]).toEqual([4, 4]);
 });
