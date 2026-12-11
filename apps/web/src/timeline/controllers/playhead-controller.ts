@@ -204,7 +204,10 @@ export class PlayheadController {
 
 	handleScroll(time: MediaTime): void {
 		this.updatePlayheadPosition(time);
-		if (this.session.kind === "scrubbing" && this.session.hasMoved) {
+		// The ruler scrolled under a held pointer (edge scrolling, a wheel): the playhead follows the time
+		// now under it, also when the pointer itself has not moved since the press.
+		if (this.session.kind === "scrubbing") {
+			this.session.hasMoved = true;
 			this.scheduleScrub();
 		}
 	}

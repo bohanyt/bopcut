@@ -566,6 +566,18 @@ export class ElementInteractionController {
 
 	private stopListening?: () => void;
 
+	/**
+	 * The tracks scrolled under the pointer (edge scrolling, a wheel): the dragged clips follow the time
+	 * now under it, instead of sliding away with the content until the next pointer move.
+	 */
+	followScroll(): void {
+		if (this.session.kind !== "dragging") return;
+		const scrollContainer = this.deps.viewport.getTracksScrollEl();
+		if (!scrollContainer) return;
+		const { mousedown, drag } = this.session;
+		this.updateActiveDrag({ mousedown, drag, clientX: drag.currentMouseX, clientY: drag.currentMouseY, scrollContainer });
+	}
+
 	private deactivate(): void {
 		this.stopListening?.();
 		this.stopListening = undefined;
