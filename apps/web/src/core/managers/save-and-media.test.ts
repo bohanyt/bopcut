@@ -2527,10 +2527,33 @@ describe("changes the stored project already has (#1459)", () => {
 		}
 	});
 
-	test("after a failed save, the next edit does not cut its retry delay short", async () => {
+	test("edits made while a failed save waits for its retry wait with it", async () => {
+		const editor = await load(project("p", new Date(0)));
+		(editor.save as any).debounceMs = 5;
+		(editor.save as any).retryDelaysMs = [60_000];
+		const disk = memoryDisk([project("p", new Date(0))]);
+		let calls = 0;
+		disk.hooks.write = () => {
+			calls++;
+			throw new Error("EIO");
+		};
+		try {
+			edit(editor, "first");
+			await until(() => calls === 1);
+			await wait(5);
+			edit(editor, "after it failed");
+			edit(editor, "and more");
+			await wait(30);
+			expect(calls).toBe(1);
+		} finally {
+			editor.save.getCurrent()?.discard();
+		}
+	});
+
+	test("after a save failed for good, the next edit waits the usual delay", async () => {
 		const editor = await load(project("p", new Date(0)));
 		(editor.save as any).debounceMs = 60_000;
-		(editor.save as any).retryDelaysMs = [60_000];
+		(editor.save as any).retryDelaysMs = [];
 		const disk = memoryDisk([project("p", new Date(0))]);
 		const writing = gate();
 		let calls = 0;

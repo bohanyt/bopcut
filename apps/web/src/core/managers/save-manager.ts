@@ -282,8 +282,13 @@ export class SaveSession {
 		else void this.write();
 	}
 
-	/** A write after the edit delay, but no later than the edits waiting must go out (see markDirty). */
+	/**
+	 * A write after the edit delay, but no later than the edits waiting must go out (see markDirty). While
+	 * a failed save waits for its retry, edits wait with it: the retry writes them, and the error toast's
+	 * countdown stays true.
+	 */
 	private scheduleEdits(): void {
+		if (this.failures > 0 && this.timer) return;
 		const delayMs = this.host.debounceMs();
 		this.schedule(this.writeBy === null ? delayMs : Math.max(0, Math.min(delayMs, this.writeBy - Date.now())));
 	}
@@ -547,9 +552,10 @@ export class SaveManager {
 
 	/**
 	 * Puts in a change the stored project already has (another tab's, through live sync, or the stored
-	 * timeline read again): not this tab's edit, so its timeline is not written again for it. This tab's
-	 * own unsaved edits still save, with it. Where the change moves the open scene, that small navigation
-	 * record is still saved, as for any scene change.
+	 * timeline read again): not this tab's edit, so its timeline is not written again for it. With other
+	 * tabs' changes, this tab's own unsaved edits stay and still save with them; a stored timeline read
+	 * again replaces the timeline, those edits too. Where the change moves the open scene, that small
+	 * navigation record is still saved, as for any scene change.
 	 */
 	applyStored(change: () => void): void {
 		const was = this.applyingStored;

@@ -75,14 +75,16 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			try {
 				// The head first: an event committed between the two reads is then applied again after the
 				// timeline (a no-op where the timeline has it), never skipped.
-				const latest = await fetchImpl(`/api/sync/${encodeURIComponent(projectId)}/head`, { cache: "no-store" }).then((response) => response.json(), () => null) as { seq?: number } | null;
+				const latest = await fetchImpl(`/api/sync/${encodeURIComponent(projectId)}/head`, { cache: "no-store" })
+					.then((response) => response.json())
+					.catch(() => null) as { seq?: number } | null;
 				await editor.reload();
 				if (typeof latest?.seq === "number") session.seq = latest.seq;
 			} finally {
 				reloading = null;
+				// Events that came while it read wait for no further event.
+				drain();
 			}
-			// Events that came while it read wait for no further event.
-			drain();
 		})();
 		return reloading;
 	};

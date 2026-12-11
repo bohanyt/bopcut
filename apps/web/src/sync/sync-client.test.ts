@@ -139,6 +139,20 @@ describe("live sync in a tab", () => {
 		expect(session!.seq).toBe(6);
 	});
 
+	test("a head that answers with no number still reads the timeline again", async () => {
+		const h = harness();
+		let heads = 0;
+		const fetchImpl = (async () => {
+			heads++;
+			return heads === 1 ? Response.json({ seq: 4, enabled: true }) : new Response("<html>bad gateway</html>", { status: 502 });
+		}) as unknown as typeof fetch;
+		session = await startProjectSync("p1", h.editor, { fetchImpl, openEvents: () => h.source, retryMs: 5 });
+		h.listeners.get("reload")?.();
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(h.reloads).toHaveLength(1);
+		expect(session!.seq).toBe(4);
+	});
+
 	test("an answer with the stored name of a project another tab renamed shows that name", async () => {
 		const h = harness();
 		session = await h.start();
