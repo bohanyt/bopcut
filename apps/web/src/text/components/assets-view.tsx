@@ -7,15 +7,15 @@ import { DEFAULTS } from "@/timeline/defaults";
 import { buildTextElement } from "@/timeline/element-utils";
 import { fitNewTextToCanvas } from "@/text/fit-new-text";
 import { prepareDefaultTextPreset, withDefaultTextStyle } from "@/text/default-preset";
-import { loadTextPresets, onTextPresetSaved, type TextStylePreset } from "@/text/presets";
+import { loadTextPresets, onTextPresetSaved, presetFonts, type TextStylePreset } from "@/text/presets";
 import { waitAtMost } from "@/utils/abort";
 import type { MediaTime } from "@/wasm";
 import { type CSSProperties, useEffect, useState } from "react";
 
-/** The font a preset names, loaded (at most FONT_WAIT_MS), so its text is measured in it. */
+/** The font faces a preset's text uses, loaded (at most FONT_WAIT_MS), so its text is measured in them. */
 async function loadPresetFont(preset: TextStylePreset): Promise<void> {
-	const family = preset.style.fontFamily;
-	if (typeof family === "string" && family) await waitAtMost(loadFonts({ families: [family] }), FONT_WAIT_MS);
+	const fonts = presetFonts(preset.style);
+	if (fonts.length) await waitAtMost(loadFonts({ fonts }), FONT_WAIT_MS);
 }
 
 /** A card's look from a preset: its font, colours and weight, on its background when it has one. */
@@ -52,9 +52,9 @@ export function TextView() {
 				.then((list) => {
 					if (!current) return;
 					setPresets(list);
-					// The cards show each style in its own font.
-					const families = [...new Set(list.map(({ style }) => style.fontFamily).filter((family): family is string => typeof family === "string" && !!family))];
-					if (families.length) loadFonts({ families }).catch(() => {});
+					// The cards show each style in its own font, in the faces they draw.
+					const fonts = list.flatMap(({ style }) => presetFonts(style));
+					if (fonts.length) loadFonts({ fonts }).catch(() => {});
 				})
 				.catch((error) => console.error("Failed to load text presets:", error));
 		void read();

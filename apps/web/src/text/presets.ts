@@ -1,3 +1,4 @@
+import type { FontUse } from "@/fonts/types";
 import type { ParamValues } from "@/params";
 import type { CreateTextElement, TextElement } from "@/timeline";
 import { pickTextStyle, TEXT_STYLE_KEYS } from "./style";
@@ -8,6 +9,18 @@ import { coerceParamValue, parseColorToLinearRgba } from "@/params";
 export interface TextStylePreset {
 	name: string;
 	style: ParamValues;
+}
+
+/**
+ * The font faces a preset's text is drawn in. Its weight is a text weight ("bold" or "normal"; none keeps
+ * the new text's regular weight); a number, which only a style card's CSS takes as it is, asks for both.
+ */
+export function presetFonts(style: ParamValues): FontUse[] {
+	const family = style.fontFamily;
+	if (typeof family !== "string" || !family) return [];
+	const italic = style.fontStyle === "italic";
+	const weights = style.fontWeight === "bold" ? [true] : typeof style.fontWeight === "number" ? [false, true] : [false];
+	return weights.map((bold) => ({ family, bold, italic }));
 }
 
 export function validateTextPreset(value: unknown): TextStylePreset {

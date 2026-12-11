@@ -11,6 +11,16 @@ type Face = { weight: number; italic: boolean };
 /** Faces asked for and in (family key, weight, italic), and the requests still on their way. */
 const loadedFaces = new Set<string>();
 const loadingFaces = new Map<string, Promise<void>>();
+/**
+ * Italics counted as in without being asked for: with no atlas to say whether a family has italics, only
+ * its upright faces are requested. They are asked for again once an atlas is read.
+ */
+const guessedFaces = new Set<string>();
+
+function forgetGuessedFaces(): void {
+	for (const id of guessedFaces) loadedFaces.delete(id);
+	guessedFaces.clear();
+}
 const loadListeners = new Set<() => void>();
 
 /** Calls `listener` each time a font finished loading, so text drawn with its fallback is drawn again. */
@@ -36,12 +46,14 @@ export function getCachedFontAtlas(): FontAtlas | null {
 export function clearFontAtlasCache(): void {
 	cachedAtlas = null;
 	atlasFetchPromise = null;
+	forgetGuessedFaces();
 }
 
 /** Forgets which fonts were loaded (tests). */
 export function forgetLoadedFonts(): void {
 	loadedFaces.clear();
 	loadingFaces.clear();
+	guessedFaces.clear();
 }
 
 /** CSS matches family names without regard to case: one request per family, with the atlas's spelling. */
@@ -66,6 +78,7 @@ export function loadFontAtlas(): Promise<FontAtlas | null> {
 			const data: FontAtlas = await response.json();
 			// The picker's sprite sheets are not fetched here: its rows load the ones they show.
 			cachedAtlas = data;
+			forgetGuessedFaces();
 			return data;
 		})
 		.catch(() => {
@@ -194,7 +207,13 @@ async function requestFaces({ family, key, wanted }: { family: string; key: stri
 			document.fonts.load(`${italic ? "italic " : ""}${weight} 16px "${name.replace(/"/g, '\\"')}"`),
 		),
 	);
-	for (const face of wanted) loadedFaces.add(faceId({ key, face }));
+	const known = !!atlas?.fonts[name]?.s?.length;
+	for (const face of wanted) {
+		const id = faceId({ key, face });
+		loadedFaces.add(id);
+		// The atlas said which faces the family lacks; without it, an italic not requested is a guess.
+		if (!known && !faces.some(({ weight, italic }) => weight === face.weight && italic === face.italic)) guessedFaces.add(id);
+	}
 	for (const listener of [...loadListeners]) listener();
 }
 

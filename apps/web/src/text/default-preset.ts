@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { CreateTextElement } from "@/timeline";
 import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
 import { waitAtMost } from "@/utils/abort";
-import { applyTextPreset, type TextStylePreset, validateTextPreset } from "./presets";
+import { applyTextPreset, presetFonts, type TextStylePreset, validateTextPreset } from "./presets";
 
 const DEFAULT_PRESET_PATH = "/api/agent/presets/default";
 
@@ -70,8 +70,8 @@ function read(): Promise<TextStylePreset | null> {
  */
 export async function prepareDefaultTextPreset(): Promise<TextStylePreset | null> {
 	const preset = await refreshDefaultTextPreset();
-	const family = preset?.style.fontFamily;
-	if (typeof family === "string" && family) await waitAtMost(loadFonts({ families: [family] }), FONT_WAIT_MS);
+	const fonts = preset ? presetFonts(preset.style) : [];
+	if (fonts.length) await waitAtMost(loadFonts({ fonts }), FONT_WAIT_MS);
 	return preset;
 }
 
