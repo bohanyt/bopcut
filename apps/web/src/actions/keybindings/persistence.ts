@@ -36,7 +36,8 @@ export function migratePersistedKeybindingsState({
 }
 
 /**
- * Decode a persisted/migrated keybindings blob into the in-memory shape.
+ * Decode a persisted/migrated keybindings blob into the in-memory shape, over bopcut's own style's
+ * defaults. The store does not use it: it reads saved changes over the editor style in use.
  *
  * Lossy by design: invalid entries are dropped and a warning is emitted, so the
  * user falls back to (mostly) sensible defaults instead of a broken store.

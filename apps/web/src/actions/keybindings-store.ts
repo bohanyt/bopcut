@@ -1,9 +1,10 @@
 "use client";
 
+import { useLayoutEffect } from "react";
 import { create } from "zustand";
 import { persist, type PersistOptions } from "zustand/middleware";
 import type { TActionWithOptionalArgs } from "@/actions";
-import { getDefaultShortcuts } from "@/actions";
+import type { EditorStyle } from "@/editor/editor-style";
 import { isTypableDOMElement } from "@/utils/browser";
 import { isAppleDevice } from "@/utils/platform";
 import type {
@@ -15,6 +16,7 @@ import type {
 import { isKey } from "@/actions/keybinding";
 import { runMigrations, CURRENT_VERSION } from "./keybindings/migrations";
 import { normalizePersistedShortcutKey } from "./keybindings/persisted-state";
+import { styleDefaultShortcuts } from "./keybindings/style-shortcuts";
 import {
 	applyOverrides,
 	decodeKeybindingOverrides,
@@ -33,10 +35,12 @@ export interface KeybindingConflict {
 }
 
 interface KeybindingsState {
-	/** The shortcuts in use: the defaults with the person's own changes. */
+	/** The shortcuts in use: the editor style's defaults with the person's own changes. */
 	keybindings: Map<ShortcutKey, TActionWithOptionalArgs>;
-	/** The person's own changes, which are what is saved. */
+	/** The person's own changes, which are what is saved. They stay on top of every style's keys. */
 	overrides: KeybindingOverrides;
+	/** The editor style whose keys are the defaults. Not saved: it comes from the editor style setting. */
+	editorStyle: EditorStyle;
 	isCustomized: boolean;
 	overlayDepth: number;
 	openOverlayIds: string[];
@@ -49,6 +53,7 @@ interface KeybindingsState {
 	}) => void;
 	removeKeybinding: (key: ShortcutKey) => void;
 	resetToDefaults: () => void;
+	setEditorStyle: (style: EditorStyle) => void;
 	importKeybindings: (config: KeybindingConfig) => void;
 	exportKeybindings: () => Record<string, TActionWithOptionalArgs>;
 	openOverlay: (overlayId: string) => void;
@@ -63,14 +68,29 @@ interface KeybindingsState {
 	getKeybindingString: (ev: KeyboardEvent) => ShortcutKey | null;
 }
 
-/** The shortcuts in use and the changes they make, for a set the person changed. */
-function withKeybindings(keybindings: Map<ShortcutKey, TActionWithOptionalArgs>) {
-	const overrides = overridesBetween(getDefaultShortcuts(), keybindings);
+/**
+ * The shortcuts in use and the changes they make, for a set the person changed in `style`. Changes
+ * that only show in other styles stay: a default key taken off there, and an own key that this
+ * style happens to give the same tool. A key holds one taken-off tool, the one from this style first.
+ */
+function withKeybindings(
+	style: EditorStyle,
+	keybindings: Map<ShortcutKey, TActionWithOptionalArgs>,
+	previous: KeybindingOverrides,
+) {
+	const defaults = styleDefaultShortcuts(style);
+	const overrides = overridesBetween(defaults, keybindings);
+	for (const [key, action] of previous.removed) {
+		if (defaults.get(key) !== action && !overrides.removed.has(key)) overrides.removed.set(key, action);
+	}
+	for (const [key, action] of previous.custom) {
+		if (defaults.get(key) === action && keybindings.get(key) === action) overrides.custom.set(key, action);
+	}
 	return { keybindings, overrides, isCustomized: hasOverrides(overrides) };
 }
 
-function withOverrides(overrides: KeybindingOverrides) {
-	return { keybindings: applyOverrides(getDefaultShortcuts(), overrides), overrides, isCustomized: hasOverrides(overrides) };
+function withOverrides(style: EditorStyle, overrides: KeybindingOverrides) {
+	return { keybindings: applyOverrides(styleDefaultShortcuts(style), overrides), overrides, isCustomized: hasOverrides(overrides) };
 }
 
 /** How the store saves and loads. Exported for tests, which have no storage to load from. */
@@ -86,7 +106,7 @@ export const keybindingsPersistOptions: PersistOptions<KeybindingsState, unknown
 			if (persisted !== undefined) console.warn("[keybindings] Saved shortcuts have an unexpected shape; keeping the defaults.", persisted);
 			return current;
 		}
-		return { ...current, ...withOverrides(overrides) };
+		return { ...current, ...withOverrides(current.editorStyle, overrides) };
 	},
 };
 
@@ -97,7 +117,8 @@ function isDOMElement(element: EventTarget | null): element is HTMLElement {
 export const useKeybindingsStore = create<KeybindingsState>()(
 	persist(
 		(set, get) => ({
-			...withOverrides(noOverrides()),
+			...withOverrides("bopcut", noOverrides()),
+			editorStyle: "bopcut",
 			overlayDepth: 0,
 			openOverlayIds: [],
 			isLoadingProject: false,
@@ -131,7 +152,7 @@ export const useKeybindingsStore = create<KeybindingsState>()(
 				set((state) => {
 					const next = new Map(state.keybindings);
 					next.set(key, action);
-					return withKeybindings(next);
+					return withKeybindings(state.editorStyle, next, state.overrides);
 				});
 			},
 
@@ -139,12 +160,16 @@ export const useKeybindingsStore = create<KeybindingsState>()(
 				set((state) => {
 					const next = new Map(state.keybindings);
 					next.delete(key);
-					return withKeybindings(next);
+					return withKeybindings(state.editorStyle, next, state.overrides);
 				});
 			},
 
 			resetToDefaults: () => {
-				set(withOverrides(noOverrides()));
+				set((state) => withOverrides(state.editorStyle, noOverrides()));
+			},
+
+			setEditorStyle: (style) => {
+				set((state) => (state.editorStyle === style ? state : { editorStyle: style, ...withOverrides(style, state.overrides) }));
 			},
 
 			importKeybindings: (config) => {
@@ -161,7 +186,8 @@ export const useKeybindingsStore = create<KeybindingsState>()(
 					// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
 					next.set(key as ShortcutKey, action);
 				}
-				set(withKeybindings(next));
+				// An imported set replaces the person's changes in every style.
+				set((state) => withKeybindings(state.editorStyle, next, noOverrides()));
 			},
 
 			exportKeybindings: () => {
@@ -196,6 +222,11 @@ export const useKeybindingsStore = create<KeybindingsState>()(
 		keybindingsPersistOptions,
 	),
 );
+
+/** Makes the shortcuts follow the editor style: its keys are the defaults, under the person's own. */
+export function useStyleShortcuts(style: EditorStyle) {
+	useLayoutEffect(() => useKeybindingsStore.getState().setEditorStyle(style), [style]);
+}
 
 function generateKeybindingString(ev: KeyboardEvent): ShortcutKey | null {
 	const target = ev.target;

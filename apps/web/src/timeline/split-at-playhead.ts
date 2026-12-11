@@ -23,7 +23,7 @@ export function splitWithFeedback(editor: EditorCore, args: SplitArgs): ElementR
 }
 
 /**
- * The keys that split only the selected clips (W, Q, Shift+Q, E), with none selected: says so instead of doing
+ * The keys that split only the selected clips (in bopcut's style W, Q, Shift+Q, E), with none selected: says so instead of doing
  * nothing, with the key that splits the clips under the playhead as the person set it (none when it has no key).
  */
 export function splitNeedsSelection(): void {

@@ -19,6 +19,7 @@ import { MigrationDialog } from "@/project/components/migration-dialog";
 import { EditingElsewhereDialog } from "@/components/editor/editing-elsewhere-dialog";
 import { rememberPlayhead } from "@/project/playhead-memory";
 import { EDITING_TIMELINE_SIZE, usePanelStore, useStyleLayout } from "@/editor/panel-store";
+import { useStyleShortcuts } from "@/actions/keybindings-store";
 import { usePasteMedia } from "@/media/use-paste-media";
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -108,6 +109,7 @@ function EditorLayout() {
 	usePasteMedia();
 	const editor = useEditor();
 	useStyleLayout(style);
+	useStyleShortcuts(style);
 	const layout = usePanelStore((state) => state.layout);
 	// A new value puts an editor style's whole arrangement in place: the panel groups take it on mount.
 	const layoutVersion = usePanelStore((state) => state.layoutVersion);
