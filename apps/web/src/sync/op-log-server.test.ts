@@ -247,6 +247,20 @@ describe("a tab's save merged with other tabs' changes", () => {
 		expect([bgStart(stored), stored[0].tracks.main.elements[0].name]).toEqual([t(2), "Intro"]);
 	});
 
+	test("the revision read with the file is used, not hashed again (#1461)", async () => {
+		const { mergeSaveLocked } = await import("./op-log-server");
+		const known = () => (globalThis as { __bopcutProjectRevisions?: Map<string, { stamp: string; revision: string }> }).__bopcutProjectRevisions?.get(ID);
+		await postOps(ID, { tab: "a", ops: [moveBg(0, t(2))] });
+		// After a restart, the log is checked against the revision remembered for the file this server wrote.
+		resetSyncStates();
+		known()!.revision = "remembered";
+		expect((await eventsAfter(ID, 1))?.[0]).toMatchObject({ seq: 2, reset: true });
+		// A merged save is checked against the revision the save route read with the file.
+		resetSyncStates();
+		const save = await saveFrom((scenes) => { bg(scenes).name = "Intro"; }, await storedScenes());
+		expect(await mergeSaveLocked(ID, { base: 2, tab: "b", ...save, currentRevision: "remembered" })).toMatchObject({ seq: 3, refused: [], wrote: true });
+	});
+
 	test("the same field from an old base is refused with the stored value", async () => {
 		const { mergeSaveLocked } = await import("./op-log-server");
 		await mergeSaveLocked(ID, { base: 0, tab: "a", ...(await saveFrom((scenes) => { bg(scenes).startTime = t(2); })) });

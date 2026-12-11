@@ -1,5 +1,5 @@
 import path from "node:path";
-import { promises as fs, createWriteStream } from "node:fs";
+import { promises as fs, createWriteStream, type Stats } from "node:fs";
 import { audioTrackOf } from "@/media/audio-track";
 import { randomUUID, createHash } from "node:crypto";
 import { Readable, Transform } from "node:stream";
@@ -63,8 +63,13 @@ export const renameWithRetry = (from: string, to: string, signal?: AbortSignal) 
 	});
 
 // Writes to one file run one after another (two renames onto the same target race on Windows).
-const fileQueues = new Map<string, Promise<void>>();
-export async function atomicWrite(file: string, data: string | Uint8Array, signal?: AbortSignal): Promise<void> {
+const fileQueues = new Map<string, Promise<unknown>>();
+/**
+ * Writes `file` whole through a temporary file renamed into place. With `stat`, it answers the
+ * written file's stats as they were before the rename, so a caller can tell its own file from
+ * one another program put in place right after.
+ */
+export async function atomicWrite(file: string, data: string | Uint8Array, signal?: AbortSignal, { stat = false } = {}): Promise<Stats | undefined> {
 	const key = path.resolve(file).toLowerCase();
 	const previous = fileQueues.get(key) ?? Promise.resolve();
 	const current = previous.catch(() => undefined).then(async () => {
@@ -73,14 +78,16 @@ export async function atomicWrite(file: string, data: string | Uint8Array, signa
 		const temp = `${file}.${randomUUID()}.tmp`;
 		try {
 			await fs.writeFile(temp, data, { signal });
+			const written = stat ? await fs.stat(temp) : undefined;
 			await renameWithRetry(temp, file, signal);
+			return written;
 		} finally {
 			await fs.rm(temp, { force: true });
 		}
 	});
 	fileQueues.set(key, current);
 	try {
-		await current;
+		return await current;
 	} finally {
 		if (fileQueues.get(key) === current) fileQueues.delete(key);
 	}
@@ -106,7 +113,12 @@ export async function statFile(file: string) {
 }
 
 export function revision(value: unknown): string {
-	return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+	return textRevision(JSON.stringify(value));
+}
+
+/** The revision of a value from the JSON text it was written as (`revision(value)` without stringifying it again). */
+export function textRevision(text: string): string {
+	return createHash("sha256").update(text).digest("hex");
 }
 
 export function mediaRevision(stat: import("node:fs").Stats): string {

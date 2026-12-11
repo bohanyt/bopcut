@@ -3,7 +3,7 @@ import { isProjectMode } from "@/project/types";
 import path from "node:path";
 import type { ProjectNavigation, ProjectSummary, SerializedProject } from "../types";
 import { isRecord } from "../migrations/transformers/utils";
-import { atomicWrite, projectDir, readJson, retryTransient, revision, statFile, withProjectLock } from "./files";
+import { atomicWrite, projectDir, readJson, retryTransient, revision, statFile, textRevision, withProjectLock } from "./files";
 
 export const projectFile = (id: string) => path.join(projectDir(id), "project.json");
 const summaryFile = (id: string) => path.join(projectDir(id), "summary.json");
@@ -104,6 +104,10 @@ function stamp(stat: Stats) {
 	return `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.birthtimeMs}`;
 }
 
+/** The same file before and after a rename (which may change only its ctime). */
+const sameFile = (a: Stats, b: Stats) =>
+	a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.birthtimeMs === b.birthtimeMs;
+
 type SummaryCache = { stamp: string; summary: ProjectSummary | null };
 
 async function cacheSummary(id: string, stat: Stats, summary: ProjectSummary | null) {
@@ -137,9 +141,34 @@ export async function readProjectSummary(id: string): Promise<ProjectSummary | n
 	return summary;
 }
 
-export async function readProject(id: string) {
-	const project: SerializedProject | null = await readJson(projectFile(id));
+/**
+ * The revision of each project's file as this server last wrote or hashed it, by the file's stamp: a save
+ * checks a tab's revision against the file it replaces without stringifying and hashing all of it again.
+ * Any other change to the file (another program, a copy put back) changes its stamp, so it is hashed anew.
+ */
+const knownRevisions = ((globalThis as { __bopcutProjectRevisions?: Map<string, { stamp: string; revision: string }> })
+	.__bopcutProjectRevisions ??= new Map());
+
+/** The stored project and its revision; null when there is none. */
+export async function readStoredProject(id: string): Promise<{ project: SerializedProject; revision: string } | null> {
+	const file = projectFile(id);
+	const before = await statFile(file);
+	const project: SerializedProject | null = await readJson(file);
 	if (!project) return null;
+	// The stamp holds for what was read only if the file did not change while it was read.
+	const after = before && (await statFile(file));
+	const steady = before && after && stamp(before) === stamp(after) ? stamp(after) : null;
+	const known = knownRevisions.get(id);
+	if (steady && known?.stamp === steady) return { project, revision: known.revision };
+	const hashed = revision(project);
+	if (steady) knownRevisions.set(id, { stamp: steady, revision: hashed });
+	return { project, revision: hashed };
+}
+
+export async function readProject(id: string) {
+	const stored = await readStoredProject(id);
+	if (!stored) return null;
+	const { project } = stored;
 	const [navigation, thumbnail] = await Promise.all([
 		readJson(navigationFile(id)).catch((error) => {
 			console.error(`Unreadable project navigation (${id}):`, error);
@@ -149,7 +178,7 @@ export async function readProject(id: string) {
 	]);
 	const { metadata } = project;
 	return {
-		etag: revision(project),
+		etag: stored.revision,
 		value: {
 			...project,
 			navigation: navigation ?? undefined,
@@ -204,13 +233,19 @@ export async function writeProject(id: string, value: SerializedProject, current
 	project.timelineViewState ??= current?.timelineViewState;
 	// A committed reference makes staged media eligible. Preserve that fact before removing its last reference.
 	if (current) await preserveMediaEligibility(id, current, project);
-	await atomicWrite(projectFile(id), JSON.stringify(project));
+	const text = JSON.stringify(project);
+	const before = await atomicWrite(projectFile(id), text, undefined, { stat: true });
+	const written = textRevision(text);
 	const stat = await statFile(projectFile(id)).catch((error) => {
 		console.error(`Could not check project summary (${id}):`, error);
 		return null;
 	});
+	// Remembered only for the file this wrote (the rename keeps its identity, size and time), not one
+	// another program put in place in between.
+	if (stat && before && sameFile(before, stat)) knownRevisions.set(id, { stamp: stamp(stat), revision: written });
+	else knownRevisions.delete(id);
 	if (stat) await cacheSummary(id, stat, summarize(id, project));
-	return revision(project);
+	return written;
 }
 
 export async function writeProjectNavigation(id: string, value: ProjectNavigation) {

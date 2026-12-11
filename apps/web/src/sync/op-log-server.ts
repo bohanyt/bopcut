@@ -6,7 +6,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { projectDir, readJson, revision, statFile, withProjectLock } from "@/services/storage/server/files";
-import { projectFile, writeProject } from "@/services/storage/server/projects";
+import { projectFile, readStoredProject, writeProject } from "@/services/storage/server/projects";
 import type { SerializedProject } from "@/services/storage/types";
 import { reviewGuard } from "@/timeline/bookmarks/review";
 import type { TScene } from "@/timeline/types";
@@ -127,13 +127,19 @@ const now = () => new Date().toISOString();
  * the lock. `light`: only the numbering is needed (live sync off), so a project not yet held keeps no
  * decoded timeline; one held light is read in full when a caller needs its timeline.
  */
-async function load(id: string, read?: SerializedProject | null, { light = false } = {}): Promise<{ project: SerializedProject; state: State } | null> {
-	const project: SerializedProject | null = read === undefined ? await readJson(projectFile(id)) : read;
+async function load(id: string, read?: SerializedProject | null, { light = false, readRevision }: {
+	light?: boolean;
+	/** The revision of `read`, when the caller has it (not hashed again). */
+	readRevision?: string;
+} = {}): Promise<{ project: SerializedProject; state: State } | null> {
+	// Read here, the revision the server remembers for the file is used (readStoredProject).
+	const fromFile = read === undefined ? await readStoredProject(id) : null;
+	const project: SerializedProject | null = read === undefined ? fromFile?.project ?? null : read;
 	if (!project) {
 		states.delete(id);
 		return null;
 	}
-	const stored = revision(project);
+	const stored = fromFile?.revision ?? readRevision ?? revision(project);
 	let state = states.get(id);
 	if (state?.light && !light) {
 		state.light = false;
@@ -234,10 +240,12 @@ export type MergedSave =
  * (see mergeFields). When the base is no longer known (too old, or before a reset) the tab reloads. The
  * caller holds the project lock.
  */
-export async function mergeSaveLocked(id: string, { base, tab, value, current }: {
+export async function mergeSaveLocked(id: string, { base, tab, value, current, currentRevision }: {
 	base: number; tab: string; value: SerializedProject; current: SerializedProject | null;
+	/** The revision of `current`, as the save route read it. */
+	currentRevision?: string;
 }): Promise<MergedSave> {
-	const loaded = await load(id, current);
+	const loaded = await load(id, current, { readRevision: currentRevision });
 	if (!loaded) return { reload: true, revision: null };
 	const { project, state } = loaded;
 	const from = state.history.get(base);

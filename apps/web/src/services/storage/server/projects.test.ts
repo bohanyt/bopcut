@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -68,6 +69,47 @@ test("lists compact summaries for legacy projects and reflects rename and delete
 	expect(await (await route("GET")).json()).toContainEqual({ metadata: renamed.metadata, version: 31 });
 	expect((await route("DELETE", id)).ok).toBe(true);
 	expect(await (await route("GET")).json()).not.toContainEqual({ metadata: renamed.metadata, version: 31 });
+});
+
+test("a save checks the file it replaces against the revision written last, and hashes a file changed by anything else", async () => {
+	const id = "known-revision";
+	await writeLegacy(fixture(id));
+	const known = () => (globalThis as { __bopcutProjectRevisions?: Map<string, { stamp: string; revision: string }> }).__bopcutProjectRevisions?.get(id);
+	const save = (etag: string, name: string) => route("PUT", id, "", {
+		headers: { "if-match": etag }, body: JSON.stringify({ ...fixture(id), metadata: { ...fixture(id).metadata, name } }),
+	});
+	const hashOfFile = async () => createHash("sha256").update(await fs.readFile(projectPath(id), "utf8")).digest("hex");
+	const first = (await route("GET", id)).headers.get("etag")!;
+	expect(first).toBe(await hashOfFile());
+	const saved = await save(first, "one");
+	expect(saved.ok).toBe(true);
+	const second = saved.headers.get("etag")!;
+	expect(second).toBe(await hashOfFile());
+	// What the server wrote is remembered by the file's stamp, and the next save checks against that.
+	expect(known()?.revision).toBe(second);
+	known()!.revision = "remembered";
+	expect((await save(second, "two")).headers.get("etag")).toBe("remembered");
+	const third = (await save("remembered", "two")).headers.get("etag")!;
+	expect(third).toBe(await hashOfFile());
+	// Another program putting a file of the same size in place, by a rename as this server writes.
+	const text = await fs.readFile(projectPath(id), "utf8");
+	await fs.writeFile(`${projectPath(id)}.other`, text.replace('"name":"two"', '"name":"owt"'));
+	await fs.rename(`${projectPath(id)}.other`, projectPath(id));
+	const renamed = await save(third, "x");
+	expect(renamed.status).toBe(409);
+	expect(renamed.headers.get("etag")).toBe(await hashOfFile());
+	expect(renamed.headers.get("etag")).not.toBe(third);
+	// Another program replacing the file: the save is checked against what the file now holds.
+	await writeLegacy({ ...fixture(id), metadata: { ...fixture(id).metadata, name: "elsewhere" } });
+	const conflict = await save(renamed.headers.get("etag")!, "three");
+	expect(conflict.status).toBe(409);
+	expect(conflict.headers.get("etag")).toBe(await hashOfFile());
+	// The same project written again in another layout keeps its revision.
+	const parsed = JSON.parse(await fs.readFile(projectPath(id), "utf8"));
+	await fs.writeFile(projectPath(id), JSON.stringify(parsed, null, 2));
+	expect((await route("GET", id)).headers.get("etag")).toBe(conflict.headers.get("etag"));
+	expect((await save(conflict.headers.get("etag")!, "four")).ok).toBe(true);
+	await route("DELETE", id);
 });
 
 test("navigation survives content saves without changing project bytes or their revision", async () => {
