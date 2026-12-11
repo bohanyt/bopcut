@@ -50,14 +50,6 @@ export function isTypableDOMElement({
 	return false;
 }
 
-/** Whether keys pressed on `target` type text or pick from a list (a text field, a `<select>`). */
-export function isTextEntryTarget(target: EventTarget | null): boolean {
-	const element = target as HTMLElement | null;
-	if (!element) return false;
-	if (element.isContentEditable) return true;
-	if (typeof element.tagName !== "string") return false;
-	return element.tagName === "SELECT" || isTypableDOMElement({ element });
-}
 
 /**
  * Marks a text field whose every change is saved as an Undo step of its own (a bookmark note): Ctrl+Z

@@ -823,6 +823,25 @@ describe("grouping keys (#1466)", () => {
 		field.remove();
 	});
 
+	test("under an open menu, or while a project loads, Ctrl+G groups nothing and still never reaches the browser's find", async () => {
+		const { useKeybindingsStore } = await import("./keybindings-store");
+		await select(bg, next);
+		await act(async () => { useKeybindingsStore.getState().openOverlay("menu"); });
+		try {
+			expect((await ctrlG()).defaultPrevented).toBe(true);
+			expect(groupOf(bg)).toBeUndefined();
+		} finally {
+			await act(async () => { useKeybindingsStore.getState().closeOverlay("menu"); });
+		}
+		await act(async () => { useKeybindingsStore.getState().setLoadingProject(true); });
+		try {
+			expect((await ctrlG(dom.document.body, { shiftKey: true })).defaultPrevented).toBe(true);
+		} finally {
+			await act(async () => { useKeybindingsStore.getState().setLoadingProject(false); });
+		}
+		expect(groupOf(bg)).toBeUndefined();
+	});
+
 	test("the keys are set in Shortcuts like any other: Ctrl+G given to another action does only that", async () => {
 		const { useKeybindingsStore } = await import("./keybindings-store");
 		try {

@@ -13,7 +13,7 @@ import {
 import { usePreviewViewport } from "@/preview/components/preview-viewport";
 import { useEditor } from "@/editor/use-editor";
 import type { PreviewOverlayControl } from "@/preview/overlays";
-import { changeGroup } from "@/preview/group-actions";
+import { invokeAction } from "@/actions";
 import { useActionShortcut } from "@/actions/shortcut-label";
 import { toast } from "sonner";
 
@@ -55,7 +55,6 @@ export function PreviewContextMenu({
 	}) => void;
 }) {
 	const { t } = useI18n();
-	const editor = useEditor();
 	const viewport = usePreviewViewport();
 	// Group and Ungroup are actions (Ctrl+G and Ctrl+Shift+G by default): the hints follow Shortcuts.
 	const groupKey = useActionShortcut("group-selected");
@@ -65,10 +64,10 @@ export function PreviewContextMenu({
 
 	return (
 		<ContextMenuContent className="min-w-56" container={container}>
-			<ContextMenuItem onClick={() => changeGroup(editor, false)} inset textRight={groupKey}>
+			<ContextMenuItem onClick={() => invokeAction("group-selected")} inset textRight={groupKey}>
 				{t("timeline.group")}
 			</ContextMenuItem>
-			<ContextMenuItem onClick={() => changeGroup(editor, true)} inset textRight={ungroupKey}>
+			<ContextMenuItem onClick={() => invokeAction("ungroup-selected")} inset textRight={ungroupKey}>
 				{t("timeline.ungroup")}
 			</ContextMenuItem>
 			<ContextMenuSeparator />

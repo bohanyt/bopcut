@@ -10,8 +10,11 @@ const { GroupMark, cornerSlots } = await import("./timeline-element");
 
 test("a grouped clip's mark is a named icon that says what the group does, not its id", () => {
 	for (const language of ["en", "id"] as const) {
-		const label = createTranslator(language)("timeline.grouped");
-		expect(label).toContain("Ctrl+Shift+G");
+		const translate = createTranslator(language);
+		// The ungroup key is the one set now (none named when it has none).
+		expect(translate("timeline.grouped")).not.toContain("Ctrl");
+		const label = translate("timeline.groupedWithKey", { key: "Ctrl+U" });
+		expect(label).toContain("(Ctrl+U ");
 		expect(label).not.toContain("{");
 		const html = renderToStaticMarkup(<GroupMark label={label} locked={false} />);
 		expect(html).toContain('role="img"');

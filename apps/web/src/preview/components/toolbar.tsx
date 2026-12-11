@@ -41,7 +41,6 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { PreviewOverlayControl } from "@/preview/overlays";
-import { changeGroup } from "@/preview/group-actions";
 import { useActionShortcut } from "@/actions/shortcut-label";
 import { usePreviewSnapshotActions } from "./context-menu";
 import { cn } from "@/utils/ui";
@@ -163,7 +162,6 @@ function HandToolToggle() {
 /** What the preview's right-click menu has, for screens without a right click. */
 function PreviewMoreMenu({ overlayControls = [], onOverlayVisibilityChange }: OverlayProps) {
 	const { t } = useI18n();
-	const editor = useEditor();
 	const snapshots = usePreviewSnapshotActions();
 	const groupKey = useActionShortcut("group-selected");
 	const ungroupKey = useActionShortcut("ungroup-selected");
@@ -175,11 +173,11 @@ function PreviewMoreMenu({ overlayControls = [], onOverlayVisibilityChange }: Ov
 				</Button>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="min-w-52">
-				<DropdownMenuItem onClick={() => changeGroup(editor, false)}>
+				<DropdownMenuItem onClick={() => invokeAction("group-selected")}>
 					{t("timeline.group")}
 					{groupKey && <DropdownMenuShortcut>{groupKey}</DropdownMenuShortcut>}
 				</DropdownMenuItem>
-				<DropdownMenuItem onClick={() => changeGroup(editor, true)}>
+				<DropdownMenuItem onClick={() => invokeAction("ungroup-selected")}>
 					{t("timeline.ungroup")}
 					{ungroupKey && <DropdownMenuShortcut>{ungroupKey}</DropdownMenuShortcut>}
 				</DropdownMenuItem>
