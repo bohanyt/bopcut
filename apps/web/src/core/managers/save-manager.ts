@@ -362,8 +362,9 @@ export class SaveSession {
 				this.lastError = error;
 				const delays = this.host.retryDelaysMs();
 				const last = this.failures >= delays.length;
-				// The editor's server is away (an update, a restart): the open project is saved when it is back.
-				retryIn = delays[this.failures] ?? (error === SERVER_AWAY && !this.closed ? this.host.outageDelayMs() : null);
+				// The editor's server is away (an update, a restart): the project is saved when it is back, also
+				// one switched away from meanwhile (its edits exist only in this page).
+				retryIn = delays[this.failures] ?? (error === SERVER_AWAY ? this.host.outageDelayMs() : null);
 				this.failures++;
 				for (const fail of [...this.failureWaiters]) fail();
 				const t = getBrowserTranslator();
