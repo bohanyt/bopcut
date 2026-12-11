@@ -22,7 +22,7 @@ const { beginTimelineGesture } = await import("@/timeline/gesture-state");
 const fonts = await import("@/fonts/google-fonts");
 const abortUtils = await import("@/utils/abort");
 const { OPEN_FONT_WAIT_MS } = await import("./project-manager");
-const { saveStatusOf } = await import("./save-manager");
+const { MAX_SAVE_WAIT_MS, saveStatusOf } = await import("./save-manager");
 const { RemoteMediaFile } = await import("@/media/media-file");
 const { RemovedMediaGone } = await import("@/services/storage/removed-media-gone");
 
@@ -2467,5 +2467,56 @@ describe("the open project changed elsewhere", () => {
 		expect(editor.save.hasUnsavedChanges()).toBe(false);
 		expect(editor.project.getActiveOrNull()).toBeNull();
 		await expect(editor.project.loadProject({ id: "a" })).rejects.toThrow();
+	});
+});
+
+describe("changes the stored project already has (#1459)", () => {
+	test("another tab's change put in through live sync saves nothing; this tab's next edit saves with it", async () => {
+		const editor = await load(project("p", new Date(0)));
+		(editor.save as any).debounceMs = 5;
+		const disk = memoryDisk([project("p", new Date(0))]);
+		const status = () => saveStatusOf(editor.save.getCurrent());
+		// Another tab added a scene; the server has it, and this tab puts it in.
+		const added = { ...editor.scenes.getScenes()[0], id: "second", name: "Second", isMain: false };
+		editor.save.applyStored(() => editor.scenes.setScenes({ scenes: [...editor.scenes.getScenes(), added] }));
+		expect(editor.scenes.getScenes()).toHaveLength(2);
+		expect(status()).toBe("saved");
+		await wait(30);
+		expect(disk.writes).toEqual([]);
+		// An edit of this tab's own still saves, and the project it writes has the other tab's scene.
+		edit(editor, "mine");
+		expect(status()).toBe("saving");
+		await until(() => disk.writes.length === 1);
+		expect(disk.writes.map(({ main, scenes }) => [main, scenes])).toEqual([["mine", 2]]);
+	});
+
+	test("live sync puts other tabs' changes and a stored timeline read again in that way", async () => {
+		const source = await Bun.file(new URL("../../sync/use-project-sync.ts", import.meta.url)).text();
+		expect(source).toContain("editor.save.applyStored(() => withoutEditLog(() => editor.scenes.setScenes({ scenes })));");
+		expect(source).toContain("editor.save.applyStored(() => withoutEditLog(() => editor.scenes.setScenes({ scenes: loaded.project.scenes })));");
+	});
+
+	test("edits that keep coming still save within the longest wait of the first; the next ones wait from scratch", async () => {
+		const editor = await load(project("p", new Date(0)));
+		(editor.save as any).debounceMs = 60_000;
+		const disk = memoryDisk([project("p", new Date(0))]);
+		const realNow = Date.now;
+		let later = 0;
+		Date.now = () => realNow() + later;
+		try {
+			edit(editor, "first");
+			await wait(20);
+			expect(disk.writes).toEqual([]);
+			// Edits kept coming for the longest wait: the next one does not push the write back again.
+			later = MAX_SAVE_WAIT_MS;
+			edit(editor, "still typing");
+			await until(() => disk.writes.length === 1);
+			expect(disk.writes.map(({ main }) => main)).toEqual(["still typing"]);
+			edit(editor, "after it");
+			await wait(20);
+			expect(disk.writes).toHaveLength(1);
+		} finally {
+			Date.now = realNow;
+		}
 	});
 });

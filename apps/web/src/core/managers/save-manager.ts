@@ -84,6 +84,8 @@ export class SaveSession {
 	/** The page was left during the write in progress: the next one outlives the page too. */
 	private leftDuringWrite = false;
 	private timer: ReturnType<typeof setTimeout> | null = null;
+	/** When the edits waiting for a write must be written by, however many more come (see MAX_SAVE_WAIT_MS). */
+	private writeBy: number | null = null;
 	private failures = 0;
 	/** Resolved with the project as written by the first write that contains their revision (null: discarded). */
 	private savedWaiters: { revision: number; resolve: (written: TProject | null) => void }[] = [];
@@ -280,18 +282,23 @@ export class SaveSession {
 	private schedule(delayMs: number): void {
 		if (this.writing || this.detached || this.loading || this.held || this.conflict || !this.host.isRunning()) return;
 		this.clearTimer();
+		// Edits that keep coming (typing, a long run of changes) still go out within MAX_SAVE_WAIT_MS of the first.
+		const now = Date.now();
+		this.writeBy ??= now + MAX_SAVE_WAIT_MS;
 		this.timer = setTimeout(() => {
 			this.timer = null;
 			void this.write();
-		}, delayMs);
+		}, Math.max(0, Math.min(delayMs, this.writeBy - now)));
 	}
 
 	private async write({ keepalive = false }: { keepalive?: boolean } = {}): Promise<void> {
 		if (this.writing || this.detached || this.loading || this.held || this.conflict || !this.host.isRunning() || !this.isDirty()) return;
 		if (!this.host.canWrite()) {
+			this.writeBy = null;
 			this.schedule(this.host.debounceMs());
 			return;
 		}
+		this.writeBy = null;
 		// A closed session takes no edits, so its snapshot holds every revision.
 		const target = this.revision;
 		const content = this.contentRevision;
@@ -415,6 +422,8 @@ export class SaveSession {
 
 /** The save delay while live sync shares this project with another open tab: they see the change sooner. */
 export const SHARED_SAVE_DELAY_MS = 250;
+/** The longest edits wait for a write while more keep coming (each one waits the delay again otherwise). */
+export const MAX_SAVE_WAIT_MS = 5_000;
 
 /**
  * How long autosave waits after an edit. Saves are what live sync hands to the other tabs, so while
@@ -526,6 +535,22 @@ export class SaveManager {
 	}
 
 	private editor: EditorCore;
+	private applyingStored = false;
+
+	/**
+	 * Puts in a change the stored project already has (another tab's, through live sync, or the stored
+	 * timeline read again): not this tab's edit, so it saves nothing by itself. This tab's own unsaved
+	 * edits still save, with it.
+	 */
+	applyStored(change: () => void): void {
+		const was = this.applyingStored;
+		this.applyingStored = true;
+		try {
+			change();
+		} finally {
+			this.applyingStored = was;
+		}
+	}
 
 	start(): void {
 		if (this.running) return;
@@ -536,7 +561,7 @@ export class SaveManager {
 				const next = this.editor.scenes.getScenes();
 				if (next === scenes) return;
 				scenes = next;
-				this.markDirty();
+				if (!this.applyingStored) this.markDirty();
 			}),
 			this.editor.timeline.subscribe(() => this.updateUnloadGuard()),
 			subscribeTimelineGestures(() => this.updateUnloadGuard()),
