@@ -1,0 +1,76 @@
+import { expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { renderToStaticMarkup } from "react-dom/server";
+
+mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
+mock.module("@/services/renderer/gpu-renderer", () => ({
+	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
+}));
+const { MenuSections } = await import("./timeline-element");
+const { canHaveTransition } = await import("./transition-menu");
+const { canReplaceSubtitles } = await import("@/subtitles/components/replace-subtitles-menu-item");
+
+const separators = (html: string) => html.split('role="separator"').length - 1;
+
+test("a clip menu in parts has one line between the parts that show something, none around empty ones", () => {
+	const html = renderToStaticMarkup(
+		<MenuSections
+			sections={[
+				[false, null],
+				[<p key="a">a</p>, false],
+				[undefined],
+				[<p key="b">b</p>, <p key="c">c</p>],
+				[<p key="d">d</p>],
+				[false],
+			]}
+		/>,
+	);
+	expect(html.replace(/<div[^>]*role="separator"[^>]*><\/div>/g, "|")).toBe("<p>a</p>|<p>b</p><p>c</p>|<p>d</p>");
+	expect(separators(html)).toBe(2);
+	expect(renderToStaticMarkup(<MenuSections sections={[[false], []]} />)).toBe("");
+});
+
+test("each part keeps its key when one before it empties, so an open submenu in it stays", () => {
+	const keys = (sections: React.ReactNode[][]) =>
+		(MenuSections({ sections }) as Array<{ key: string | null }>).map(({ key }) => key);
+	expect(keys([[<p key="a">a</p>], [<p key="b">b</p>], [<p key="c">c</p>]])).toEqual(["0", "1", "2"]);
+	expect(keys([[<p key="a">a</p>], [false], [<p key="c">c</p>]])).toEqual(["0", "2"]);
+});
+
+test("an audio clip's menu has no look part: its items that draw nothing are left out before the lines", () => {
+	const audio = { id: "a", type: "audio", locked: false } as never;
+	expect(canHaveTransition({ element: audio, track: { id: "t", type: "audio" }, sceneIsCompound: false })).toBe(false);
+	expect(canReplaceSubtitles(audio, {})).toBe(false);
+	const subtitle = { id: "s", type: "text", caption: { start: 0 } } as never;
+	expect(canReplaceSubtitles(subtitle, {})).toBe(true);
+	expect(canReplaceSubtitles(subtitle, { locked: true })).toBe(false);
+});
+
+test("the clip menu keeps scissors for Split only and offers Group and Ungroup by the clip", () => {
+	const source = readFileSync(new URL("./timeline-element.tsx", import.meta.url), "utf8");
+	const menu = source.slice(source.indexOf("function TimelineElementMenu("), source.indexOf("export function MenuSections("));
+	expect(menu.match(/icon=\{ScissorIcon\}/g)).toHaveLength(1);
+	expect(menu).toContain("isElementSourceAudioSeparated ? Undo02Icon : AudioWave01Icon");
+	expect(menu).toContain('t("timeline.group")');
+	expect(menu).toContain('t("timeline.ungroup")');
+	// Every item the menu had stays, and the two render-null ones are gated where they are placed.
+	const items = [...menu.matchAll(/key="([a-z-]+)"/g)].map(([, key]) => key);
+	expect(items).toEqual([
+		"split", "copy", "duplicate",
+		"group", "ungroup", "compound", "open-compound", "break-apart",
+		"mute", "source-audio", "pauses", "separate",
+		"transition", "visibility", "split-layout", "follow-face", "cutout", "subtitles", "keyframes",
+		"reveal", "replace", "lock", "human-fields", "agent-check",
+		"delete",
+	]);
+	expect(menu).toContain('transitionable && <TransitionMenu key="transition"');
+	expect(menu).toContain('canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles"');
+	// Group only when the selected clips are not already one group.
+	expect(menu).toContain("canGroup && (");
+	// Edit first, Delete last, each in its own part.
+	expect(menu.indexOf('key="split"')).toBeLessThan(menu.indexOf('key="group"'));
+	expect(menu.indexOf('key="group"')).toBeLessThan(menu.indexOf('key="mute"'));
+	expect(menu.indexOf('key="mute"')).toBeLessThan(menu.indexOf('key="transition"'));
+	expect(menu.indexOf('key="transition"')).toBeLessThan(menu.indexOf('key="lock"'));
+	expect(menu.indexOf('key="lock"')).toBeLessThan(menu.indexOf('key="delete"'));
+});
