@@ -107,9 +107,9 @@ irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/uninstall.ps1 |
 The uninstaller:
 - stops bopcut where it still runs;
 - removes the `bopcut` folder, the downloaded tools in `%LOCALAPPDATA%\bopcut`, the shortcuts, bopcut's temporary files, and Bun's download cache when bopcut downloaded Bun;
-- asks before it removes anything. Your projects are kept unless you choose to remove them too: they move to `Documents\bopcut-workspace`.
+- shows what it will remove and stop, then waits for your answer. Your projects are kept unless you choose to remove them too: they move to `Documents\bopcut-workspace` (or next to the `bopcut` folder when Documents is on another drive).
 
-bopcut's data in your browser (at `127.0.0.1:3000`) is deleted from the browser's site settings.
+bopcut's data in your browser (at `127.0.0.1:3000`) is not removed. Delete it yourself in the browser's site settings.
 
 ### By hand (Windows, macOS, Linux)
 

@@ -108,9 +108,9 @@ irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/uninstall.ps1 |
 Pencopot ini:
 - menghentikan bopcut yang masih berjalan;
 - menghapus folder `bopcut`, alat hasil unduhan di `%LOCALAPPDATA%\bopcut`, shortcut-nya, berkas sementaranya, dan cache unduhan Bun kalau Bun diunduh oleh bopcut;
-- menanyakan dulu sebelum menghapus apa pun. Proyekmu disimpan kecuali kamu memilih ikut dihapus: dipindah ke `Documents\bopcut-workspace`.
+- menunjukkan dulu apa saja yang akan dihapus dan dihentikan, lalu menunggu jawabanmu. Proyekmu disimpan kecuali kamu memilih ikut dihapus: dipindah ke `Documents\bopcut-workspace` (atau ke sebelah folder `bopcut` kalau Documents ada di drive lain).
 
-Data bopcut di browser (alamat `127.0.0.1:3000`) dihapus dari pengaturan situs di browser.
+Data bopcut di browser (alamat `127.0.0.1:3000`) tidak ikut terhapus. Hapus sendiri dari pengaturan situs di browser.
 
 ### Cara manual (Windows, macOS, Linux)
 

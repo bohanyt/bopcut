@@ -3,16 +3,17 @@
 #
 #   irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/uninstall.ps1 | iex
 #
-# It stops bopcut first and asks before removing anything. Projects are kept by default: they are moved
-# out of the bopcut folder to the Documents folder. Nothing outside what bopcut made is touched.
+# It lists what it will remove and asks before doing anything. Projects are kept by default: they are
+# moved out of the bopcut folder (to Documents, or next to the bopcut folder when Documents is on
+# another drive). Nothing outside what bopcut made is touched.
 param(
 	# Where bopcut was set up. Found from its shortcuts when bopcut is not in this folder.
 	[string]$Dir = $(if ($env:BOPCUT_DIR) { $env:BOPCUT_DIR } else { Join-Path $env:USERPROFILE "bopcut" }),
-	# Where the installer downloaded its tools.
+	# Where the installer downloaded its tools. Only the tools' own folders in it are removed.
 	[string]$ToolsDir = $(if ($env:BOPCUT_TOOLS) { $env:BOPCUT_TOOLS } else { Join-Path $env:LOCALAPPDATA "bopcut\tools" }),
 	# Folders that may hold a bopcut shortcut. The default is the desktop and the Start menu.
 	[string[]]$ShortcutDirs,
-	# Bun's download cache, removed only when bopcut downloaded Bun itself.
+	# Bun's download cache, removed only when bopcut downloaded Bun and there is no other Bun.
 	[string]$BunCache = $(Join-Path $env:USERPROFILE ".bun\install\cache"),
 	# Folders where bopcut leaves temporary files.
 	[string[]]$TempDirs = @($env:TEMP, $env:USERPROFILE),
@@ -37,12 +38,16 @@ param(
 			title = "Mencopot bopcut"
 			notFound = "bopcut tidak ditemukan di {0}, dan tidak ada shortcut bopcut yang menunjuk ke folder lain."
 			notBopcut = "{0} bukan folder bopcut (script\bopcut.cmd tidak ada di sana). Tidak ada yang dihapus."
+			linkDir = "{0} adalah tautan ke folder lain. Jalankan lagi dengan BOPCUT_DIR diisi folder aslinya. Tidak ada yang dihapus."
+			projectsInside = "Proyek disimpan di {0}, yang berisi bopcut sendiri. Pindahkan proyeknya dulu, lalu jalankan lagi. Tidak ada yang dihapus."
 			willRemove = "Yang akan dihapus:"
 			folder = "  - folder bopcut: {0}"
-			tools = "  - alat hasil unduhan (Git, Bun, ffmpeg, yt-dlp): {0}"
+			tools = "  - alat hasil unduhan di {0}: {1}"
 			shortcutItem = "  - shortcut: {0}"
 			cacheItem = "  - cache unduhan Bun: {0}"
 			tempItem = "  - berkas sementara bopcut"
+			stopItem = "Yang akan dihentikan: {0}"
+			devCopy = "Perhatian: {0} punya perubahan yang belum ada di versi bopcut (salinan untuk pengembangan?). Perubahan itu ikut terhapus."
 			projectsFound = "Proyekmu ada di {0}."
 			projectsAsk = "Simpan proyeknya? Ketik S untuk simpan (dipindah ke {0}), atau H untuk ikut dihapus [S]"
 			projectsKept = "  Proyek dipindah ke {0}"
@@ -63,12 +68,16 @@ param(
 			title = "Removing bopcut"
 			notFound = "bopcut was not found in {0}, and no bopcut shortcut points to another folder."
 			notBopcut = "{0} is not a bopcut folder (it has no script\bopcut.cmd). Nothing was removed."
+			linkDir = "{0} is a link to another folder. Run this again with BOPCUT_DIR set to the real folder. Nothing was removed."
+			projectsInside = "Projects are kept in {0}, which holds bopcut itself. Move them out first, then run this again. Nothing was removed."
 			willRemove = "This will be removed:"
 			folder = "  - the bopcut folder: {0}"
-			tools = "  - the downloaded tools (Git, Bun, ffmpeg, yt-dlp): {0}"
+			tools = "  - the downloaded tools in {0}: {1}"
 			shortcutItem = "  - shortcut: {0}"
 			cacheItem = "  - Bun's download cache: {0}"
 			tempItem = "  - bopcut's temporary files"
+			stopItem = "This will be stopped: {0}"
+			devCopy = "Note: {0} has changes that are not in bopcut's own version (a copy for development?). They are removed too."
 			projectsFound = "Your projects are in {0}."
 			projectsAsk = "Keep them? Type K to keep them (moved to {0}), or R to remove them too [K]"
 			projectsKept = "  Projects moved to {0}"
@@ -92,16 +101,22 @@ param(
 		$p -eq $r -or $p.StartsWith($r + "\", [StringComparison]::OrdinalIgnoreCase)
 	}
 	function Test-Bopcut($folder) { $folder -and (Test-Path -LiteralPath (Join-Path $folder "script\bopcut.cmd")) -and (Test-Path -LiteralPath (Join-Path $folder "apps\web")) }
+	function Test-Link($path) { ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 }
+	function Get-Free($folders) {
+		$roots = @($folders | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetPathRoot((Get-FullPath $_)) } | Select-Object -Unique)
+		($roots | ForEach-Object { try { ([IO.DriveInfo]$_).AvailableFreeSpace } catch { 0 } } | Measure-Object -Sum).Sum
+	}
 
 	# Removes a folder whole. rd removes links (junctions) without going into them, and the \\?\ form
-	# reaches the long paths under node_modules.
+	# reaches the long paths under node_modules. Its messages stay in cmd, so a locked file is reported
+	# below instead of stopping this script.
 	function Remove-Tree($path) {
 		if (-not (Test-Path -LiteralPath $path)) { return $true }
 		$full = Get-FullPath $path
-		& cmd.exe /d /c "rd /s /q `"\\?\$full`"" 2>$null | Out-Null
+		& cmd.exe /d /c "rd /s /q `"\\?\$full`" >nul 2>nul"
 		if (Test-Path -LiteralPath $full) {
 			Start-Sleep -Seconds 2
-			& cmd.exe /d /c "rd /s /q `"\\?\$full`"" 2>$null | Out-Null
+			& cmd.exe /d /c "rd /s /q `"\\?\$full`" >nul 2>nul"
 		}
 		return -not (Test-Path -LiteralPath $full)
 	}
@@ -130,48 +145,123 @@ param(
 	$hasDir = Test-Path -LiteralPath $Dir
 	if ($hasDir) {
 		$Dir = Get-FullPath $Dir
-		# Never the profile folder itself or a drive: only a folder that is bopcut.
+		# Never the profile folder itself or a drive: only a folder that is bopcut, and not a link to one.
 		if (-not (Test-Bopcut $Dir) -or $Dir -eq (Get-FullPath $env:USERPROFILE) -or $Dir.Length -le 3) {
 			throw ($words.notBopcut -f $Dir)
 		}
+		if (Test-Link $Dir) { throw ($words.linkDir -f $Dir) }
 	}
 	# Its own shortcuts, and those left pointing at a bopcut folder that is gone.
 	$shortcuts = @($shortcuts | Where-Object { -not (Test-Path -LiteralPath $_.Dir) -or ($hasDir -and (Test-Inside $_.Dir $Dir)) })
-	$hasTools = Test-Path -LiteralPath $ToolsDir
-	# Bun's cache came with bopcut when bopcut downloaded Bun and there is no Bun set up of its own.
-	$ownBun = Test-Path -LiteralPath (Join-Path $env:USERPROFILE ".bun\bin\bun.exe")
-	$hasCache = (Test-Path -LiteralPath (Join-Path $ToolsDir "bun\bun.exe")) -and -not $ownBun -and (Test-Path -LiteralPath $BunCache)
+
+	# The tools: only the folders the installer puts there, each holding its program, so a tools folder
+	# of the user's own (BOPCUT_TOOLS) keeps everything else.
+	$toolNames = @{ git = "Git"; bun = "Bun"; ffmpeg = "ffmpeg"; "yt-dlp" = "yt-dlp" }
+	$toolPrograms = @{ git = "cmd\git.exe"; bun = "bun.exe"; ffmpeg = "bin\ffmpeg.exe"; "yt-dlp" = "yt-dlp.exe" }
+	$tools = @()
+	if ($ToolsDir -and (Test-Path -LiteralPath $ToolsDir)) {
+		$ToolsDir = Get-FullPath $ToolsDir
+		$tools = @(Get-ChildItem -LiteralPath $ToolsDir -Directory -Force -ErrorAction SilentlyContinue |
+			Where-Object {
+				($toolNames.ContainsKey($_.Name) -and (Test-Path -LiteralPath (Join-Path $_.FullName $toolPrograms[$_.Name]))) -or
+				$_.Name -in @(".work-git", ".work-bun", ".work-ffmpeg", ".work-yt-dlp")
+			} | ForEach-Object { $_.FullName })
+	}
+	$toolLabels = @($tools | ForEach-Object { $toolNames[(Split-Path $_ -Leaf)] } | Where-Object { $_ })
+
+	# Bun's cache came with bopcut when bopcut downloaded Bun and no other Bun is set up.
+	$otherBun = (Test-Path -LiteralPath (Join-Path $env:USERPROFILE ".bun\bin\bun.exe")) -or
+		[bool](Get-Command bun -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -and -not ($ToolsDir -and (Test-Inside $_.Source $ToolsDir)) })
+	$hasCache = ($tools | Where-Object { (Split-Path $_ -Leaf) -eq "bun" }) -and -not $otherBun -and (Test-Path -LiteralPath $BunCache)
 	$temps = @(foreach ($folder in $TempDirs) {
 		if ($folder -and (Test-Path -LiteralPath $folder)) {
 			Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue |
 				Where-Object { $_.Name -like ".bopencut-tool-jobs*" -or $_.Name -like "bopcut-verify-*" -or $_.Name -like "bopcut-words-*" -or $_.Name -like "bopcut-timeline-*" -or $_.Name -like "oc-gif-*" }
 		}
 	})
-	if (-not $hasDir -and -not $hasTools -and $shortcuts.Count -eq 0) {
+	if (-not $hasDir -and $tools.Count -eq 0 -and $shortcuts.Count -eq 0) {
 		Write-Host ($words.notFound -f $Dir)
 		Write-Host ""
 		return
 	}
 
+	# Where projects are kept: the workspace, and the data folders set in bopcut's settings (relative to
+	# apps\web, as bopcut reads them). Those inside the bopcut folder are kept like the workspace; those
+	# elsewhere are left where they are.
+	$keepFolders = @()
+	$elsewhere = @()
+	if ($hasDir) {
+		$candidates = @(Join-Path $Dir "workspace")
+		$settings = Join-Path $Dir "apps\web\.env.local"
+		if (Test-Path -LiteralPath $settings) {
+			foreach ($line in Get-Content -LiteralPath $settings) {
+				if ($line -match '^\s*(BOPENCUT_DATA|AGENT_WORKSPACE|AGENT_FILES_ROOT)\s*=\s*"?([^"#]+?)"?\s*$') {
+					$value = $Matches[2]
+					$full = Get-FullPath $(if ([IO.Path]::IsPathRooted($value)) { $value } else { Join-Path (Join-Path $Dir "apps\web") $value })
+					if (Test-Inside $full $Dir) { $candidates += $full } else { $elsewhere += $full }
+				}
+			}
+		}
+		foreach ($folder in @($candidates | ForEach-Object { Get-FullPath $_ } | Select-Object -Unique | Sort-Object Length)) {
+			if (-not (Test-Path -LiteralPath $folder) -or -not (Get-ChildItem -LiteralPath $folder -Force | Select-Object -First 1)) { continue }
+			if ($keepFolders | Where-Object { Test-Inside $folder $_ }) { continue }
+			# A data folder that holds bopcut's own code cannot be moved out of it.
+			if ((Test-Inside $Dir $folder) -or (Test-Inside (Join-Path $Dir "apps") $folder) -or (Test-Inside (Join-Path $Dir "script") $folder)) {
+				throw ($words.projectsInside -f $folder)
+			}
+			$keepFolders += $folder
+		}
+	}
+	$elsewhere = @($elsewhere | Select-Object -Unique)
+	# Kept projects are moved, never copied: on the bopcut folder's drive.
+	if (-not $KeepIn -or [IO.Path]::GetPathRoot((Get-FullPath $KeepIn)) -ne [IO.Path]::GetPathRoot($Dir)) { $KeepIn = Split-Path $Dir -Parent }
+
+	# What runs from bopcut: programs from its tools, and its window, server, tools and hidden browser
+	# working in its folder. Other programs that only have a file of it open (an editor) are left alone.
+	$roots = @(@($(if ($hasDir) { $Dir })) + $tools | Where-Object { $_ })
+	$names = @("cmd.exe", "node.exe", "bun.exe", "git.exe", "ffmpeg.exe", "ffprobe.exe", "yt-dlp.exe", "chrome.exe", "msedge.exe")
+	$mine = @($PID, (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId)
+	$running = @(Get-CimInstance Win32_Process | Where-Object {
+		$process = $_
+		$mine -notcontains $process.ProcessId -and ($roots | Where-Object {
+			($process.ExecutablePath -and (Test-Inside $process.ExecutablePath $_)) -or
+			($names -contains $process.Name.ToLowerInvariant() -and $process.CommandLine -and
+				# The folder itself, not another whose name starts the same (bopcut-old).
+				[regex]::IsMatch($process.CommandLine, [regex]::Escape($_) + '(?=[\\"\s]|$)', "IgnoreCase"))
+		})
+	})
+
 	Write-Host $words.willRemove
 	if ($hasDir) { Write-Host ($words.folder -f $Dir) }
-	if ($hasTools) { Write-Host ($words.tools -f $ToolsDir) }
+	if ($tools.Count) { Write-Host ($words.tools -f $ToolsDir, ($(if ($toolLabels.Count) { $toolLabels -join ", " } else { "-" }))) }
 	foreach ($shortcut in $shortcuts) { Write-Host ($words.shortcutItem -f $shortcut.File) }
 	if ($hasCache) { Write-Host ($words.cacheItem -f $BunCache) }
 	if ($temps.Count) { Write-Host $words.tempItem }
+	if ($running.Count) { Write-Host ($words.stopItem -f (($running | ForEach-Object { "$($_.Name) ($($_.ProcessId))" }) -join ", ")) }
+	# A copy someone develops in: changes of their own would go too.
+	if ($hasDir -and (Test-Path -LiteralPath (Join-Path $Dir ".git"))) {
+		$git = @((Join-Path $ToolsDir "git\cmd\git.exe"), (Get-Command git -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)) |
+			Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+		if ($git) {
+			$changes = try { & { $ErrorActionPreference = "Continue"; & $git -C $Dir status --porcelain --untracked-files=no 2>$null } } catch { $null }
+			if ($changes) { Write-Host ($words.devCopy -f $Dir) }
+		}
+	}
 	Write-Host ""
 
 	# Projects: kept unless asked otherwise.
-	$workspace = Join-Path $Dir "workspace"
-	$hasProjects = $hasDir -and (Test-Path -LiteralPath $workspace) -and (Get-ChildItem -LiteralPath $workspace -Force | Select-Object -First 1)
 	$keep = $true
-	if ($hasProjects) {
-		Write-Host ($words.projectsFound -f $workspace)
-		$destination = Join-Path $KeepIn "bopcut-workspace"
-		if (Test-Path -LiteralPath $destination) { $destination = Join-Path $KeepIn ("bopcut-workspace-" + (Get-Date -Format "yyyyMMdd-HHmmss")) }
+	$moves = @()
+	if ($keepFolders.Count) {
+		foreach ($folder in $keepFolders) {
+			$destination = Join-Path $KeepIn ("bopcut-" + (Split-Path $folder -Leaf))
+			if (Test-Path -LiteralPath $destination) { $destination = $destination + "-" + (Get-Date -Format "yyyyMMdd-HHmmss") }
+			$moves += [pscustomobject]@{ From = $folder; To = $destination }
+			Write-Host ($words.projectsFound -f $folder)
+		}
 		if ($RemoveProjects) { $keep = $false }
 		elseif (-not $KeepProjects -and -not $Yes) {
-			$answer = Read-Host ($words.projectsAsk -f $destination)
+			$answer = Read-Host ($words.projectsAsk -f (($moves | ForEach-Object { $_.To }) -join ", "))
 			$keep = -not ($answer -match "^\s*[hHrR]")
 		}
 	}
@@ -184,62 +274,44 @@ param(
 		}
 	}
 
-	$before = (Get-PSDrive -Name ($env:SystemDrive.TrimEnd(":"))).Free
+	$watched = @($(if ($hasDir) { $Dir }), $ToolsDir, $BunCache)
+	$before = Get-Free $watched
 
-	# Stop bopcut: programs run from its tools, and its window, server, tools and hidden browser working
-	# in its folder. Other programs that only have a file of it open (an editor) are left alone.
-	$roots = @(@($Dir, $ToolsDir) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { Get-FullPath $_ })
-	$names = @("cmd.exe", "node.exe", "bun.exe", "git.exe", "ffmpeg.exe", "ffprobe.exe", "yt-dlp.exe", "chrome.exe", "msedge.exe")
-	$mine = @($PID, (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId)
-	$running = @(Get-CimInstance Win32_Process | Where-Object {
-		$process = $_
-		$mine -notcontains $process.ProcessId -and ($roots | Where-Object {
-			($process.ExecutablePath -and (Test-Inside $process.ExecutablePath $_)) -or
-			($names -contains $process.Name.ToLowerInvariant() -and $process.CommandLine -and
-				# The folder itself, not another whose name starts the same (bopcut-old).
-				[regex]::IsMatch($process.CommandLine, [regex]::Escape($_) + '(?=[\\"\s]|$)', "IgnoreCase"))
-		})
-	})
 	if ($running.Count) {
 		Write-Host $words.stopping
 		foreach ($process in $running) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
 		Start-Sleep -Seconds 2
 	}
-	# Out of the folders before they go.
+	# Out of the folders before they go, for this script and for the programs it starts.
 	Set-Location $env:USERPROFILE
+	[Environment]::CurrentDirectory = $env:USERPROFILE
 
 	Write-Host $words.removing
-	$settings = Join-Path $Dir "apps\web\.env.local"
-	$elsewhere = @()
-	if ($hasDir -and (Test-Path -LiteralPath $settings)) {
-		# Folders set to places outside bopcut stay where they are.
-		foreach ($line in Get-Content -LiteralPath $settings) {
-			if ($line -match '^\s*(BOPENCUT_DATA|AGENT_WORKSPACE|AGENT_FILES_ROOT)\s*=\s*"?([^"#]+?)"?\s*$') {
-				$value = $Matches[2]
-				$full = if ([IO.Path]::IsPathRooted($value)) { $value } else { Join-Path (Join-Path $Dir "apps\web") $value }
-				if (-not (Test-Inside $full $Dir)) { $elsewhere += $full }
-			}
-		}
-	}
-	if ($hasProjects) {
+	if ($moves.Count) {
 		if ($keep) {
-			try {
-				Move-Item -LiteralPath $workspace -Destination $destination
-			} catch {
-				throw ($words.moveFailed -f $destination, $_.Exception.Message)
+			foreach ($move in $moves) {
+				try {
+					Move-Item -LiteralPath $move.From -Destination $move.To
+				} catch {
+					throw ($words.moveFailed -f $move.To, $_.Exception.Message)
+				}
+				Write-Host ($words.projectsKept -f $move.To)
 			}
-			Write-Host ($words.projectsKept -f $destination)
 		} else {
 			Write-Host $words.projectsRemoved
 		}
 	}
-	$left = @()
-	foreach ($folder in @($(if ($hasDir) { $Dir }), $(if ($hasTools) { $ToolsDir }), $(if ($hasCache) { $BunCache })) | Where-Object { $_ }) {
-		if (Remove-Tree $folder) { Write-Host ($words.removed -f $folder) } else { $left += $folder; Write-Host ($words.left -f $folder) }
+	$folders = @($(if ($hasDir) { $Dir })) + $tools + @($(if ($hasCache) { $BunCache }))
+	foreach ($folder in $folders | Where-Object { $_ }) {
+		if (Remove-Tree $folder) { Write-Host ($words.removed -f $folder) } else { Write-Host ($words.left -f $folder) }
 	}
-	# The tools' parent folder and Bun's, when nothing else is left in them.
-	foreach ($folder in @((Split-Path $ToolsDir -Parent), (Split-Path (Split-Path $BunCache -Parent) -Parent))) {
-		if ($folder -and (Split-Path $folder -Leaf) -in @("bopcut", ".bun") -and (Test-Path -LiteralPath $folder)) {
+	# The tools folder, its bopcut parent and Bun's folder, when nothing else is left in them.
+	$emptied = @()
+	if ($tools.Count) { $emptied += $ToolsDir; $emptied += Split-Path $ToolsDir -Parent }
+	if ($hasCache) { $emptied += Split-Path (Split-Path $BunCache -Parent) -Parent }
+	foreach ($folder in $emptied | Where-Object { $_ }) {
+		$leaf = Split-Path $folder -Leaf
+		if (($folder -eq $ToolsDir -or $leaf -in @("bopcut", ".bun")) -and $folder.Length -gt 3 -and (Test-Path -LiteralPath $folder)) {
 			$rest = @(Get-ChildItem -LiteralPath $folder -Recurse -Force -File -ErrorAction SilentlyContinue)
 			if ($rest.Count -eq 0) { Remove-Tree $folder | Out-Null }
 		}
@@ -252,7 +324,7 @@ param(
 		if ($item.PSIsContainer) { Remove-Tree $item.FullName | Out-Null } else { Remove-Item -LiteralPath $item.FullName -Force -ErrorAction SilentlyContinue }
 	}
 
-	$after = (Get-PSDrive -Name ($env:SystemDrive.TrimEnd(":"))).Free
+	$after = Get-Free $watched
 	Write-Host ""
 	Write-Host ($words.done -f ([Math]::Round([Math]::Max(0, $after - $before) / 1GB, 1)))
 	if ($elsewhere.Count) { Write-Host ($words.elsewhere -f ($elsewhere -join ", ")) }
