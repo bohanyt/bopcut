@@ -224,7 +224,8 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			}
 
 			// Every step must settle in time: a stalled one fails the export with where and what it was doing,
-			// and its frame is aborted, so the renderer's queue moves on for the next export and the preview.
+			// and its frame is aborted, so the render queue all renderers share moves on for the next export and
+			// the preview.
 			let frame: { index: number; seconds: number } | undefined;
 			const stall = new AbortController();
 			const workSignal = signal ? AbortSignal.any([signal, stall.signal]) : stall.signal;

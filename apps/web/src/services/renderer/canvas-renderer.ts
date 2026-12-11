@@ -34,7 +34,8 @@ export type CanvasRendererParams = {
 	onMediaFailure?: (mediaId: string, error: unknown) => void;
 };
 
-// The WASM compositor and its textures are shared by all renderers: one frame at a time (see HUNG_FRAME_MS).
+// The WASM compositor and its textures are shared by all renderers: one frame at a time (see
+// HUNG_FRAME_MS in render-queue.ts for the one exception).
 const queueFrame = createFrameQueue();
 type PreviewRender = {
 	proxies?: ReadonlyMap<string, { info: ProxyInfo; file: MediaFile }>;
@@ -55,6 +56,8 @@ export class CanvasRenderer {
 	private target: { width: number; height: number; scale: number };
 	private outputCanvas: HTMLCanvasElement;
 	private requireFullSize: boolean;
+	/** This renderer's frame drawing now: a hung frame let go of (see HUNG_FRAME_MS) no longer is. */
+	private drawing: object | null = null;
 
 	readonly exactFrames: boolean;
 	readonly strictVideoDecoding: boolean;
@@ -201,7 +204,9 @@ export class CanvasRenderer {
 		signal?.throwIfAborted();
 		const generation = rendererDevice.requireReady();
 		const frameSignal = signal ? AbortSignal.any([signal, generation]) : generation;
+		const frame = {};
 		const task = queueFrame(() => (async () => {
+			this.drawing = frame;
 			frameSignal.throwIfAborted();
 			checkGraphicsContext();
 			await this.renderFrame({ node, time, signal: frameSignal, targetCanvas, preview });
@@ -209,6 +214,9 @@ export class CanvasRenderer {
 			frameSignal.throwIfAborted();
 			rethrowGraphicsFailure(error);
 		}).finally(() => {
+			// A hung frame let go of finishes late: the video cache is the frame's drawing now.
+			if (this.drawing !== frame) return;
+			this.drawing = null;
 			// A frame superseded while scrubbing keeps the files that decode in software, so a phone does not
 			// ask for its busy hardware decoder again on every frame. A lost graphics device starts over.
 			if (frameSignal.aborted) this.videoCache.clear({ keepSoftwareFiles: !generation.aborted });
