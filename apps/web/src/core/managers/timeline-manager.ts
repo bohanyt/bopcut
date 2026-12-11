@@ -164,7 +164,7 @@ export class TimelineManager {
 		elementId: string;
 		retime?: RetimeConfig;
 		pushHistory?: boolean;
-	}): "overlap" | undefined {
+	}): "overlap" | "locked" | undefined {
 		const before = this.editor.scenes.getActiveSceneOrNull()?.tracks;
 		if (!before) return;
 		const after = applyElementRetime({
@@ -176,9 +176,9 @@ export class TimelineManager {
 			boundaryIdPrefix: generateUUID(),
 			fps: this.editor.project.getActiveOrNull()?.settings.fps,
 		});
-		if (!after || before === after) {
+		if (after === null || after === "locked" || before === after) {
 			this.discardPreview();
-			return after === null ? "overlap" : undefined;
+			return after === null ? "overlap" : after === "locked" ? "locked" : undefined;
 		}
 		const recorded = pushHistory && !this.editor.command.isAgent
 			? recordHumanTrackEdit(before, after, elementId, (_, field) => field === "retime" || field === "duration") : after;
@@ -202,7 +202,7 @@ export class TimelineManager {
 			boundaryIdPrefix: `${elementId}:retime-preview`,
 			fps: this.editor.project.getActiveOrNull()?.settings.fps,
 		});
-		if (!next || next === tracks) {
+		if (next === null || next === "locked" || next === tracks) {
 			this.discardPreview();
 			return;
 		}

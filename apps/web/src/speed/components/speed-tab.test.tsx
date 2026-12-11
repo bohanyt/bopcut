@@ -129,3 +129,37 @@ test("the speed field and the pitch switch are named, and the switch shows wheth
 	const kept = { ...video("clip", 0, 2), retime: { rate: 2, maintainPitch: true } } as VideoElement;
 	expect(isOn(renderToStaticMarkup(<SpeedTab element={kept} trackId="main" />))).toBe("false");
 });
+
+test("a locked clip keeps its speed, and the Speed tab says why", async () => {
+	const { fixture, getHost } = await import("@/timeline/__tests__/compound-fixtures");
+	const { toast } = await import("sonner");
+	const { spyOn } = await import("bun:test");
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const scenes = fixture();
+	getHost(scenes).tracks.main.elements = [{ ...video("clip", 0, 2), locked: true } as VideoElement];
+	editor.project.setActiveProject({
+		project: {
+			metadata: { id: "p", name: "p", createdAt: new Date(0), updatedAt: new Date(0) },
+			scenes,
+			currentSceneId: "main",
+			settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } },
+		} as never,
+	});
+	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
+	const clip = () => editor.scenes.getActiveScene().tracks.main.elements[0] as VideoElement;
+	const warning = spyOn(toast, "warning");
+	try {
+		await act(async () => root.render(<SpeedTab element={clip()} trackId="t-main" />));
+		const slider = dom.document.querySelector("[role=slider]");
+		await act(async () => {
+			(slider as unknown as HTMLElement).focus();
+			slider?.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+		});
+		expect(clip().retime).toBeUndefined();
+		expect(warning).toHaveBeenCalledWith("This speed would change or run into a locked clip. Unlock it or make room on the track.");
+		expect(editor.command.canUndo()).toBe(false);
+	} finally {
+		warning.mockRestore();
+	}
+});
