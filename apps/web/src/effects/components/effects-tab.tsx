@@ -1,7 +1,8 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { InPropertiesList } from "@/components/editor/panels/properties/in-list";
 import type { ParamDefinition, ParamValue, ParamValues } from "@/params";
 import type { Effect } from "@/effects/types";
 import type { EffectElement, TimelineElement, VisualElement } from "@/timeline";
@@ -241,6 +242,14 @@ export function ClipEffectsTab({
 function EmptyView() {
 	const { t } = useI18n();
 	const setActiveTab = useAssetsPanelStore((s) => s.setActiveTab);
+	if (useContext(InPropertiesList)) {
+		return (
+			<div className="flex items-center justify-between gap-2 px-3.5 pb-3 text-sm" data-empty-part>
+				<span className="text-muted-foreground">{t("properties.noEffects")}</span>
+				<Button variant="outline" size="sm" onClick={() => setActiveTab("effects")}>{t("properties.openEffects")}</Button>
+			</div>
+		);
+	}
 
 	return (
 		<div className="flex flex-col h-full items-center justify-center gap-4 text-center">

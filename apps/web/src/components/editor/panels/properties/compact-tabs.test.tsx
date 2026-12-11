@@ -167,6 +167,126 @@ describe("the tab strip", () => {
 	});
 });
 
+describe("one list", () => {
+	const panelIn = async (style: "bopcut" | "capcut") => {
+		const editor = await show("t-main", "bg", "transform");
+		const { usePropertiesStore } = await import("./stores/properties-store");
+		usePropertiesStore.setState({ activeTabPerType: {} });
+		await act(async () => {
+			editor.selection.setSelectedElements({ elements: [{ trackId: "t-main", elementId: "bg" }] });
+			root?.render(<LocaleProvider key={style} initialLocale="en" initialStyle={style}><PropertiesPanel /></LocaleProvider>);
+		});
+		return usePropertiesStore;
+	};
+	const parts = () => [...dom.document.querySelectorAll("[data-properties-part]")].map((part) => part.getAttribute("data-properties-part"));
+	const current = () => dom.document.querySelector("[aria-current='location']")?.getAttribute("data-properties-jump");
+
+	test("a video clip's parts are one list; the icons jump in it and the part reached is remembered", async () => {
+		const store = await panelIn("bopcut");
+		expect(parts()).toEqual(["transform", "animation", "audio", "speed", "masks", "effects"]);
+		// Parts without a title of their own get one; the others keep theirs (no title twice).
+		const titleOf = (id: string) => dom.document.querySelector(`[data-properties-part='${id}'] span.text-sm.font-medium`)?.textContent;
+		expect([titleOf("transform"), titleOf("audio"), titleOf("speed"), titleOf("masks")]).toEqual(["Transform", "Audio", "Speed", "Masks"]);
+		expect(dom.document.querySelectorAll("[data-properties-part='speed'] span.text-sm.font-medium")).toHaveLength(1);
+		// An empty part is one row in the list, not a page of its own.
+		expect([...dom.document.querySelectorAll("[data-empty-part]")].map((row) => row.closest("[data-properties-part]")?.getAttribute("data-properties-part"))).toEqual(["masks", "effects"]);
+		expect(current()).toBe("transform");
+		await act(async () => { (dom.document.querySelector("[data-properties-jump='masks']") as unknown as HTMLElement).click(); });
+		expect(current()).toBe("masks");
+		expect(store.getState().activeTabPerType.video).toBe("masks");
+		// Asked for from elsewhere (the timeline's effects badge): the list goes there.
+		await act(async () => { store.getState().openTab({ elementType: "video", tabId: "effects" }); });
+		expect(current()).toBe("effects");
+		store.setState({ activeTabPerType: {} });
+	});
+
+	/** Lays the parts out 300 px apart in a 600 px view (happy-dom has no layout), and scrolls as a browser does. */
+	const laidOut = () => {
+		const box = dom.document.querySelector("[data-properties-list]") as unknown as HTMLElement;
+		[...dom.document.querySelectorAll("[data-properties-part]")].forEach((part, index) => {
+			Object.defineProperty(part, "offsetTop", { configurable: true, get: () => index * 300 });
+		});
+		let top = 0;
+		Object.defineProperty(box, "scrollHeight", { configurable: true, get: () => 2400 });
+		Object.defineProperty(box, "clientHeight", { configurable: true, get: () => 600 });
+		Object.defineProperty(box, "scrollTop", { configurable: true, get: () => top, set: (value: number) => { top = Math.max(0, Math.min(value, 1800)); } });
+		box.scrollTo = ((options: ScrollToOptions) => { box.scrollTop = options.top ?? 0; }) as typeof box.scrollTo;
+		return {
+			box,
+			/** A scroll by hand to `to`. */
+			scroll: (to: number) => act(async () => { box.scrollTop = to; box.dispatchEvent(new dom.Event("scroll") as unknown as Event); }),
+			/** The browser says the scroll ended. */
+			ended: () => act(async () => { box.dispatchEvent(new dom.Event("scrollend") as unknown as Event); }),
+		};
+	};
+	const click = (selector: string) => act(async () => { (dom.document.querySelector(selector) as unknown as HTMLElement).click(); });
+
+	test("an icon scrolls its part to the top; scrolling marks the part reached, but passing Masks keeps the clip's handles", async () => {
+		const store = await panelIn("bopcut");
+		const view = laidOut();
+		await click("[data-properties-jump='audio']");
+		expect(view.box.scrollTop).toBe(600);
+		expect(current()).toBe("audio");
+		expect(store.getState().activeTabPerType.video).toBe("audio");
+		await view.ended();
+		// Scrolled by hand to Speed: marked and remembered.
+		await view.scroll(900);
+		expect([current(), store.getState().activeTabPerType.video]).toEqual(["speed", "speed"]);
+		// On to Masks: marked, but not chosen, so the preview keeps moving the clip rather than a mask.
+		await view.scroll(1250);
+		expect([current(), store.getState().activeTabPerType.video]).toEqual(["masks", "speed"]);
+		// A click in Masks chooses it, as its tab did.
+		await act(async () => { dom.document.querySelector("[data-properties-part='masks'] [data-empty-part]")?.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true })); });
+		expect(store.getState().activeTabPerType.video).toBe("masks");
+		// The effects badge asked for twice: the second time it is already stored, and the list still goes there.
+		await act(async () => { store.getState().openTab({ elementType: "video", tabId: "effects" }); });
+		expect([view.box.scrollTop, current()]).toEqual([1500, "effects"]);
+		await view.ended();
+		await view.scroll(1250);
+		expect([current(), store.getState().activeTabPerType.video]).toEqual(["masks", "effects"]);
+		await act(async () => { store.getState().openTab({ elementType: "video", tabId: "effects" }); });
+		expect([view.box.scrollTop, current()]).toEqual([1500, "effects"]);
+		await view.ended();
+		store.setState({ activeTabPerType: {}, request: null });
+	});
+
+	test("a scroll by hand while a jump runs is read once the jump ends", async () => {
+		const store = await panelIn("bopcut");
+		const view = laidOut();
+		await click("[data-properties-jump='transform']");
+		// Wheeled down to Speed before the smooth scroll ended: not read while it runs...
+		await view.scroll(900);
+		expect(current()).toBe("transform");
+		// ...but once it ends, the view decides.
+		await view.ended();
+		expect([current(), store.getState().activeTabPerType.video]).toEqual(["speed", "speed"]);
+		store.setState({ activeTabPerType: {}, request: null });
+	});
+
+	test("a part stored for the kind that this clip lacks is kept, not replaced by the part it opens on", async () => {
+		const editor = await show("t-main", "bg", "transform");
+		const { usePropertiesStore } = await import("./stores/properties-store");
+		// Stored from another video clip with a part this one does not have.
+		usePropertiesStore.setState({ activeTabPerType: { video: "graphic" }, request: null });
+		await act(async () => {
+			editor.selection.setSelectedElements({ elements: [{ trackId: "t-main", elementId: "bg" }] });
+			root?.render(<LocaleProvider key="bopcut-fallback" initialLocale="en" initialStyle="bopcut"><PropertiesPanel /></LocaleProvider>);
+		});
+		expect(current()).toBe("transform");
+		expect(usePropertiesStore.getState().activeTabPerType.video).toBe("graphic");
+		usePropertiesStore.setState({ activeTabPerType: {}, request: null });
+	});
+
+	test("the CapCut style keeps a tab each: one part shown at a time", async () => {
+		const store = await panelIn("capcut");
+		expect(parts()).toEqual([]);
+		expect(dom.document.querySelector('[role=slider][aria-label="Speed"]')).toBeNull();
+		await act(async () => { (dom.document.querySelector("[data-properties-tabs] button[aria-label='Speed']") as unknown as HTMLElement).click(); });
+		expect(dom.document.querySelector('[role=slider][aria-label="Speed"]')).not.toBeNull();
+		store.setState({ activeTabPerType: {} });
+	});
+});
+
 describe("a video clip's Transform tab", () => {
 	test("position in a pair, one scale slider in percent, rotate and opacity in view; shake folded while off; no Blending tab", async () => {
 		await show("t-main", "bg", "transform");

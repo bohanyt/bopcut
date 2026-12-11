@@ -1708,14 +1708,14 @@ function EffectsButton({
 }) {
 	const { t } = useI18n();
 	const editor = useEditor();
-	const setActiveTab = usePropertiesStore((s) => s.setActiveTab);
+	const openTab = usePropertiesStore((s) => s.openTab);
 
 	const handleClick = (event: React.MouseEvent) => {
 		event.stopPropagation();
 		editor.selection.setSelectedElements({
 			elements: [{ trackId: track.id, elementId: element.id }],
 		});
-		setActiveTab({ elementType: element.type, tabId: "effects" });
+		openTab({ elementType: element.type, tabId: "effects" });
 	};
 
 	return (
