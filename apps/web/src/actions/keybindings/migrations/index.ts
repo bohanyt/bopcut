@@ -14,6 +14,7 @@ import { v14ToV15 } from "./v14-to-v15";
 import { v15ToV16 } from "./v15-to-v16";
 import { v16ToV17 } from "./v16-to-v17";
 import { v17ToV18 } from "./v17-to-v18";
+import { v18ToV19 } from "./v18-to-v19";
 
 type MigrationFn = ({ state }: { state: unknown }) => unknown;
 
@@ -34,9 +35,10 @@ const migrations: Record<number, MigrationFn> = {
 	15: v15ToV16,
 	16: v16ToV17,
 	17: v17ToV18,
+	18: v18ToV19,
 };
 
-export const CURRENT_VERSION = 18;
+export const CURRENT_VERSION = 19;
 
 export function runMigrations({
 	state,

@@ -1,25 +1,18 @@
 import type { ShortcutKey } from "@/actions/keybinding";
 import { isShortcutKey } from "@/actions/keybinding";
 import type { TActionWithOptionalArgs } from "@/actions";
-import { isActionWithOptionalArgs } from "@/actions";
+import { getDefaultShortcuts, isActionWithOptionalArgs } from "@/actions";
 import { runMigrations } from "./migrations";
+import { applyOverrides, decodeKeybindingOverrides, hasOverrides } from "./overrides";
 import {
 	getPersistedKeybindingsState,
+	normalizePersistedShortcutKey,
 	type PersistedKeybindingsState,
 } from "./persisted-state";
 
 export interface DecodedKeybindingsState {
 	keybindings: Map<ShortcutKey, TActionWithOptionalArgs>;
 	isCustomized: boolean;
-}
-
-function normalizePersistedShortcutKey(key: string): string {
-	if (key === "esc") return "escape";
-	const separator = key.lastIndexOf("+");
-	if (separator > 0 && key.slice(separator + 1) === "esc") {
-		return `${key.slice(0, separator + 1)}escape`;
-	}
-	return key;
 }
 
 export function serializeKeybindingsState({
@@ -55,6 +48,11 @@ export function decodePersistedKeybindingsState({
 }: {
 	state: unknown;
 }): DecodedKeybindingsState | null {
+	// Version 19 and later: the person's changes over the defaults.
+	const overrides = decodeKeybindingOverrides({ state });
+	if (overrides) {
+		return { keybindings: applyOverrides(getDefaultShortcuts(), overrides), isCustomized: hasOverrides(overrides) };
+	}
 	const persisted = getPersistedKeybindingsState({ state });
 	if (!persisted) {
 		console.warn(
