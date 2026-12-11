@@ -52,6 +52,8 @@ export function EditingElsewhereDialog() {
 			<DialogContent
 				className="sm:max-w-md"
 				data-editing-elsewhere=""
+				// Only its buttons close it: the phone's Back closes the sheet under it instead (see phone-sheet).
+				data-keeps-on-escape=""
 				onPointerDownOutside={(event) => event.preventDefault()}
 				onInteractOutside={(event) => event.preventDefault()}
 				onEscapeKeyDown={(event) => event.preventDefault()}

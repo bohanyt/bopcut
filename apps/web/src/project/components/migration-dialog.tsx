@@ -36,6 +36,8 @@ export function MigrationDialog() {
 		<Dialog open={true}>
 			<DialogContent
 				className="sm:max-w-md"
+				// Nothing closes it: the phone's Back closes the sheet under it instead (see phone-sheet).
+				data-keeps-on-escape=""
 				onPointerDownOutside={(event) => event.preventDefault()}
 				onEscapeKeyDown={(event) => event.preventDefault()}
 			>
