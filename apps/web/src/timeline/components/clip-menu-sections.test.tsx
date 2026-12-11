@@ -46,7 +46,7 @@ test("an audio clip's menu has no look part: its items that draw nothing are lef
 	expect(canReplaceSubtitles(subtitle, { locked: true })).toBe(false);
 });
 
-test("the clip menu keeps scissors for Split only and offers Group and Ungroup by the clip", () => {
+test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and offers Group and Ungroup by the clip", () => {
 	const source = readFileSync(new URL("./timeline-element.tsx", import.meta.url), "utf8");
 	const menu = source.slice(source.indexOf("function TimelineElementMenu("), source.indexOf("export function MenuSections("));
 	expect(menu.match(/icon=\{ScissorIcon\}/g)).toHaveLength(1);
