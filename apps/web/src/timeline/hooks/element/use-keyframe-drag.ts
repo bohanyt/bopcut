@@ -9,6 +9,8 @@ import {
 } from "@/timeline/controllers/keyframe-drag-controller";
 import type { TimelineElement } from "@/timeline";
 import type { MediaTime } from "@/wasm";
+import { lockedElementIds } from "@/timeline/lock";
+import { toastLockedClips } from "@/timeline/locked-toast";
 
 export type { KeyframeDragState };
 
@@ -30,6 +32,10 @@ export function useKeyframeDrag({
 		selectKeyframeRange,
 	} = useKeyframeSelection();
 
+	const isLocked = () => {
+		const tracks = editor.scenes.getActiveSceneOrNull()?.tracks;
+		return !!tracks && lockedElementIds(tracks).has(element.id);
+	};
 	const config: KeyframeDragConfig = {
 		zoomLevel,
 		element,
@@ -40,7 +46,20 @@ export function useKeyframeDrag({
 		setKeyframeSelection,
 		toggleKeyframeSelection,
 		selectKeyframeRange,
-		executeCommand: (command) => editor.command.execute({ command }),
+		// A locked clip's keyframes do not drag (the press still selects them); the commit checks again.
+		refuseDrag: () => {
+			if (!isLocked()) return false;
+			toastLockedClips(1);
+			return true;
+		},
+		executeCommand: (command) => {
+			// Locked mid-drag: the keyframes go back, and the person is told why.
+			if (isLocked()) {
+				toastLockedClips(1);
+				return;
+			}
+			editor.command.execute({ command });
+		},
 		beginPreviewGesture: editor.timeline.beginPreviewGesture,
 		seek: ({ time }) => editor.playback.seek({ time }),
 		getTotalDuration: () => editor.timeline.getTotalDuration(),

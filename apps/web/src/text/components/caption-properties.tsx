@@ -27,6 +27,8 @@ import {
 	setDefaultTextPreset,
 	useDefaultTextPresetName,
 } from "../default-preset";
+import { isLockedElement } from "@/timeline/lock";
+import { toastLockedClips } from "@/timeline/locked-toast";
 
 /** Emphasis buttons shown before "Show all": about a minute of speech. */
 export const EMPHASIS_WORDS_SHOWN = 150;
@@ -135,12 +137,12 @@ export function CaptionProperties({
 	useEffect(() => setChosen(""), [element.id]);
 	/** Puts `preset`'s style on the selected text clips (this one when none is selected). */
 	const apply = (preset: TextStylePreset) => {
-		setChosen(preset.name);
 		const selected = editor.selection.getSelectedElements();
 		const refs = selected.length
 			? selected
 			: [{ trackId, elementId: element.id }];
 		const tracks = editor.scenes.getActiveScene().tracks;
+		let locked = 0;
 		const updates = refs.flatMap((ref) => {
 			const track = [tracks.main, ...tracks.overlay, ...tracks.audio].find(
 				(track) => track.id === ref.trackId,
@@ -148,10 +150,17 @@ export function CaptionProperties({
 			const target = track?.elements.find(
 				(target) => target.id === ref.elementId,
 			);
-			return target?.type === "text"
-				? [{ ...ref, patch: applyTextPreset(target, preset) }]
-				: [];
+			if (target?.type !== "text") return [];
+			// A locked clip keeps its style.
+			if (isLockedElement(track, target)) {
+				locked++;
+				return [];
+			}
+			return [{ ...ref, patch: applyTextPreset(target, preset) }];
 		});
+		if (locked) toastLockedClips(locked);
+		if (!updates.length) return;
+		setChosen(preset.name);
 		editor.timeline.updateElements({ updates });
 		toast.success(t("text.styleApplied", { count: updates.length }));
 	};

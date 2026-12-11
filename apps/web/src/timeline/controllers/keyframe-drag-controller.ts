@@ -78,6 +78,8 @@ export interface KeyframeDragConfig {
 		isAdditive: boolean;
 	}) => void;
 	executeCommand: (command: Command) => void;
+	/** True (after telling the person) when the clip is locked: its keyframes stay put, the press only selects. */
+	refuseDrag?: () => boolean;
 	beginPreviewGesture: TimelineManager["beginPreviewGesture"];
 	seek: (args: { time: MediaTime }) => void;
 	getTotalDuration: () => MediaTime;
@@ -325,6 +327,12 @@ export class KeyframeDragController {
 		if (this.session.kind === "pending") {
 			const deltaX = Math.abs(clientX - this.session.startMouseX);
 			if (deltaX <= TIMELINE_DRAG_THRESHOLD_PX) return;
+			if (this.config.refuseDrag?.()) {
+				// Not a click either: coming back inside the threshold must not seek or select.
+				this.canceledMouseDown = true;
+				this.finishSession();
+				return;
+			}
 
 			const { element } = this.config;
 			let earliest: number = element.duration;

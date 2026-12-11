@@ -548,6 +548,12 @@ export function useEditorActions() {
 		"create-compound",
 		() => {
 			if (selectedElements.length === 0) return;
+			// A compound moves its clips into a new scene: locked ones stay where they are, so nothing is made.
+			const locked = lockedRefs(editor.scenes.getActiveScene().tracks, selectedElements);
+			if (locked.length) {
+				toastLockedClips(locked.length);
+				return;
+			}
 			try {
 				editor.timeline.createCompound({ elements: selectedElements });
 			} catch (error) {
@@ -572,6 +578,10 @@ export function useEditorActions() {
 				return;
 			}
 			const [{ track, element }] = compounds;
+			if (lockedRefs(editor.scenes.getActiveScene().tracks, [{ trackId: track.id, elementId: element.id }]).length) {
+				toastLockedClips(1);
+				return;
+			}
 			editor.timeline.ungroupCompound({ trackId: track.id, elementId: element.id });
 		},
 		undefined,
