@@ -10,7 +10,7 @@ import type { MediaAsset } from "@/media/types";
 import type { MediaFile } from "@/media/media-file";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { renderThumbnailDataUrl } from "./thumbnail";
-import { INCOMPLETE_TRACK, checkPacketTail, estimateFrameRate, getDecodableVideoTrack, withFirstSample, withFirstVideoFrame, withVideoInput } from "./video-probe";
+import { INCOMPLETE_TRACK, checkPacketTail, estimateFrameRate, getDecodableVideoTrack, withFirstSample, withFirstVideoFrame, withSoftwareRetry, withVideoInput } from "./video-probe";
 
 export type VideoFileData = {
 	duration: number;
@@ -111,7 +111,7 @@ export async function readVideoFile({
 }
 
 function firstFrameThumbnail(track: InputVideoTrack, signal?: AbortSignal) {
-	return withFirstVideoFrame(track, signal, (frame) => {
+	return withSoftwareRetry(track, signal, (decoded) => withFirstVideoFrame(decoded, signal, (frame) => {
 		try {
 			return renderThumbnailDataUrl({
 				width: track.displayWidth, height: track.displayHeight,
@@ -120,7 +120,7 @@ function firstFrameThumbnail(track: InputVideoTrack, signal?: AbortSignal) {
 		} catch {
 			return null;
 		}
-	});
+	}));
 }
 
 export function readVideoThumbnail(file: MediaFile, signal: AbortSignal): Promise<string | null> {

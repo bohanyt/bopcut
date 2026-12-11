@@ -7,7 +7,7 @@ import {
 	type InputVideoTrack,
 	type VideoSample,
 } from "mediabunny";
-import { getDecodableVideoTrack } from "@/media/video-probe";
+import { getDecodableVideoTrack, softwareVideoTrack } from "@/media/video-probe";
 import { mediaSource, type MediaFile } from "@/media/media-file";
 import { fitSurfaceSize } from "@/services/renderer/scale";
 import { waitWithAbort } from "@/utils/abort";
@@ -28,6 +28,7 @@ type VideoSource = {
 	requests: Map<number, VideoRequest>;
 	used: Set<VideoCursor>;
 	lastPacketTime?: Promise<number | undefined>;
+	softwareTrack?: InputVideoTrack;
 };
 
 class VideoCursor {
@@ -40,7 +41,8 @@ class VideoCursor {
 	private surfaces: { canvas: OffscreenCanvas; timestamp: number }[] = [];
 	private frames = new Map<string, VideoFrame>();
 
-	constructor(track: InputVideoTrack) {
+	/** software: decodes with softwareVideoTrack, after a hardware decoder failed for its file. */
+	constructor(track: InputVideoTrack, readonly software = false) {
 		this.sink = new VideoSampleSink(track);
 	}
 
@@ -176,6 +178,8 @@ class VideoCursor {
 export class VideoCache {
 	private sources = new Map<MediaFile | string, VideoSource>();
 	private failedSources = new WeakMap<MediaFile, { error: unknown }>();
+	/** Files whose hardware decoding failed in this cache: they are decoded in software from then on. */
+	private softwareFiles = new Set<MediaFile | string>();
 
 	async getFrameAt({
 		getScale,
@@ -221,6 +225,7 @@ export class VideoCache {
 			}
 			this.sources.set(file, source);
 		}
+		for (const file of cache.softwareFiles) this.softwareFiles.add(file);
 		cache.sources.clear();
 	}
 
@@ -245,15 +250,18 @@ export class VideoCache {
 
 		let request = source.requests.get(time);
 		if (!request) {
+			const software = this.softwareFiles.has(file);
 			let cursor: VideoCursor | undefined;
 			for (const candidate of source.cursors) {
-				if (source.used.has(candidate)) continue;
+				if (source.used.has(candidate) || candidate.software !== software) continue;
 				if (!cursor || candidate.distanceFrom(time) < cursor.distanceFrom(time)) {
 					cursor = candidate;
 				}
 			}
 			if (!cursor) {
-				cursor = new VideoCursor(track);
+				cursor = software
+					? new VideoCursor(source.softwareTrack ??= softwareVideoTrack(track), true)
+					: new VideoCursor(track);
 				source.cursors.push(cursor);
 			}
 			request = { cursor, sample: cursor.readAt(time) };
@@ -266,6 +274,13 @@ export class VideoCache {
 			sample = await request.sample;
 		} catch (error) {
 			signal?.throwIfAborted();
+			if (!request.cursor.software && this.sources.get(file) === source) {
+				// A hardware decoder can be refused while others are open (a phone may have only one):
+				// the file is decoded in software from now on, and this read is tried once more.
+				this.softwareFiles.add(file);
+				this.dropCursor(source, request.cursor);
+				return this.readAt({ file, time, throwOnSeekError, signal });
+			}
 			if (throwOnSeekError) throw error;
 			console.warn("Failed to seek video:", error);
 			return null;
@@ -310,6 +325,13 @@ export class VideoCache {
 		return source;
 	}
 
+	private dropCursor(source: VideoSource, cursor: VideoCursor) {
+		cursor.dispose();
+		source.cursors = source.cursors.filter((candidate) => candidate !== cursor);
+		source.used.delete(cursor);
+		for (const [time, request] of source.requests) if (request.cursor === cursor) source.requests.delete(time);
+	}
+
 	discardSource(file: MediaFile | string) {
 		const source = this.sources.get(file);
 		if (!source) return;
@@ -341,5 +363,6 @@ export class VideoCache {
 		}
 		this.sources.clear();
 		this.failedSources = new WeakMap();
+		this.softwareFiles.clear();
 	}
 }
