@@ -16,6 +16,7 @@ const { LocaleProvider } = await import("@/i18n/provider");
 const { ExportButton, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportTimeLeftMessage, nextExportPace } = await import("./export-button");
 const { PopoverContent } = await import("@/components/ui/popover");
 const { createTranslator } = await import("@/i18n/translate");
+const { useExportChoicesStore } = await import("@/export/choices-store");
 
 const dom = new Window();
 const globals = {
@@ -214,6 +215,40 @@ describe("a running export's time left", () => {
 		} finally {
 			portal.mockRestore();
 			clock.mockRestore();
+		}
+	});
+});
+
+describe("the person's export choices", () => {
+	test("open the panel as last chosen, and Export writes them", async () => {
+		setup({ isExporting: false });
+		const editor = EditorCore.getInstance();
+		const exported: unknown[] = [];
+		editor.project.export = (async ({ options }: { options: unknown }) => {
+			exported.push(options);
+			return { success: false, cancelled: true };
+		}) as never;
+		useExportChoicesStore.getState().choose({ format: "webm", quality: "low", includeAudio: true, size: 2160, loudness: -14 });
+		const portal = spyOn(
+			PopoverContent as unknown as { render: (props: { children?: ReactNode }) => ReactNode },
+			"render",
+		).mockImplementation(({ children }) => <div>{children}</div>);
+		// The panel's collapsible sections read their element's style.
+		Object.defineProperty(globalThis, "getComputedStyle", { configurable: true, writable: true, value: dom.getComputedStyle.bind(dom) });
+		try {
+			await render();
+			await act(async () => { trigger().click(); });
+			expect(dom.document.querySelector("[data-export-summary]")?.textContent).toBe("3840×2160 · 30 fps · WebM · Low · audio");
+			const exportButton = [...dom.document.querySelectorAll("button")].find((button) => button.textContent === "Export" && button !== trigger());
+			await act(async () => { (exportButton as unknown as HTMLButtonElement).click(); });
+			expect(exported).toEqual([expect.objectContaining({ format: "webm", quality: "low", includeAudio: true, size: 2160, loudness: -14 })]);
+		} finally {
+			// Back to the defaults while the panel still renders without a portal.
+			await act(async () => {
+				useExportChoicesStore.getState().choose({ format: "mp4", quality: "very_high", includeAudio: true, size: undefined, loudness: undefined });
+			});
+			portal.mockRestore();
+			Reflect.deleteProperty(globalThis, "getComputedStyle");
 		}
 	});
 });

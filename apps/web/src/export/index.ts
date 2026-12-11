@@ -127,7 +127,7 @@ export function exportOutputSize({ canvas, size }: { canvas: { width: number; he
 }
 
 /** Shorter sides offered above the canvas's own: drawn at that size, for a sharper upload. */
-const LARGER_EXPORT_SIZES = [1080, 1440, 2160] as const;
+export const LARGER_EXPORT_SIZES = [1080, 1440, 2160] as const;
 
 /** The larger resolutions the export popover offers after the canvas's own, each with its video size. */
 export function exportResolutionChoices(canvas: { width: number; height: number }) {

@@ -39,7 +39,7 @@ import {
 	SectionTitle,
 } from "@/components/section";
 import { useEditor } from "@/editor/use-editor";
-import { DEFAULT_EXPORT_OPTIONS } from "@/export/defaults";
+import { useExportChoicesStore } from "@/export/choices-store";
 import { DOWNLOAD_HOLD_MS, releaseExportFile } from "@/export/output-file";
 import { downloadBlob } from "@/utils/browser";
 import { toast } from "sonner";
@@ -230,19 +230,13 @@ function ExportPopover({
 	const otherExportRunning = useEditor(
 		(e) => e.renderer.isExportRunning() && !e.project.getExportState().isExporting,
 	);
-	const [format, setFormat] = useState<ExportFormat>(
-		DEFAULT_EXPORT_OPTIONS.format,
-	);
-	const [quality, setQuality] = useState<ExportQuality>(
-		DEFAULT_EXPORT_OPTIONS.quality,
-	);
-	const [shouldIncludeAudio, setShouldIncludeAudio] = useState<boolean>(
-		DEFAULT_EXPORT_OPTIONS.includeAudio ?? true,
-	);
-	// The video's shorter side; unset exports at the canvas size.
-	const [chosenSize, setSize] = useState<number | undefined>(undefined);
-	// Integrated loudness (LUFS) to bring the audio to; unset keeps the mix as it is.
-	const [loudness, setLoudness] = useState<number | undefined>(undefined);
+	// The person's last choices, kept across reloads and projects (see ExportChoices).
+	const { format, quality, includeAudio: shouldIncludeAudio, size: chosenSize, loudness, choose } = useExportChoicesStore();
+	const setFormat = (format: ExportFormat) => choose({ format });
+	const setQuality = (quality: ExportQuality) => choose({ quality });
+	const setShouldIncludeAudio = (includeAudio: boolean) => choose({ includeAudio });
+	const setSize = (size: number | undefined) => choose({ size });
+	const setLoudness = (loudness: number | undefined) => choose({ loudness });
 	// The frame of the Mix being exported (the open one).
 	const canvas = useEditor((e) => e.project.getCanvasSizeOrNull()) ?? undefined;
 	const resolutions = canvas ? exportResolutionChoices(canvas) : [];
