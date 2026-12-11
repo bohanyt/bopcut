@@ -1759,6 +1759,9 @@ export const en = {
 	"transitionMenu.easing": "How it moves",
 	"transitionMenu.change": "Change the transition: {kind}",
 	"transitionMenu.addAtCut": "Add a transition at this cut",
+	"transitionMenu.applyAll": "{kind} at every cut on this track",
+	"transitionMenu.appliedAll": "{kind} at {count} cuts",
+	"transitionMenu.appliedAllSkipped": "{count} cuts kept what they had: this transition cannot go there",
 	"agentToast.retryDraft": "Re-read the snapshot and resend the draft.",
 	"agentToast.draftDetails": "See draft-result.json for operation details.",
 } as const;

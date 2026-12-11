@@ -17,7 +17,7 @@ const { scene, t: ticks, video, text } = await import("@/timeline/__tests__/comp
 const { transitionSpansByTrack } = await import("@/timeline/transition-link");
 const { CutTransitionButtons, cutsWithoutTransition, TransitionPicker } = await import("./transition-picker");
 const { TransitionSpans } = await import("./transition-spans");
-const { canHaveTransition } = await import("./transition-menu");
+const { canHaveTransition, resetTransitionChoice } = await import("./transition-menu");
 // The op the picker loads on first use, loaded now so a pick applies within one tick.
 await import("@/agent/clip-transition");
 
@@ -29,6 +29,7 @@ const globals = {
 	Node: dom.Node,
 	HTMLElement: dom.HTMLElement,
 	getComputedStyle: dom.getComputedStyle.bind(dom),
+	ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
 	IS_REACT_ACT_ENVIRONMENT: true,
 };
 const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
@@ -51,6 +52,7 @@ afterEach(async () => {
 	for (const undo of restore.splice(0)) undo();
 	dom.document.body.innerHTML = "";
 	EditorCore.reset();
+	resetTransitionChoice();
 });
 
 const FRAME = ticks(1 / 30);
@@ -80,14 +82,14 @@ test("a cut is two clips that touch (within half a frame) where the second has n
 	expect(cuts(lane([a, b, video("d", 4, 1)]), [], { from: ticks(3), to: ticks(10) })).toEqual(["b|d"]);
 });
 
-async function openTimeline() {
+async function openTimeline(clips = [video("a", 0, 2), video("b", 2, 2)]) {
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
 	const markDirty = spyOn(editor.save, "markDirty").mockImplementation(() => {});
 	restore.push(() => markDirty.mockRestore());
 	const project = buildNewProject({ name: "Cuts" });
 	editor.project.setActiveProject({ project: { ...project, settings: { ...project.settings, canvasSize: { width: 1080, height: 1920 } } } });
-	const tracks = { overlay: [], audio: [], main: lane([video("a", 0, 2), video("b", 2, 2)]) };
+	const tracks = { overlay: [], audio: [], main: lane(clips) };
 	editor.scenes.setScenes({ scenes: [{ ...scene("main", tracks as never), isMain: true }], activeSceneId: "main" });
 	const { createRoot } = await import("react-dom/client");
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
@@ -100,24 +102,34 @@ const press = (selector: string) => act(async () => {
 	// The op loads on first use.
 	await new Promise((resolve) => setTimeout(resolve, 0));
 });
-const spanOf = (editor: ReturnType<typeof EditorCore.getInstance>) => transitionSpansByTrack(editor.scenes.getActiveScene().tracks).get("track-main")?.[0];
+const spansOf = (editor: ReturnType<typeof EditorCore.getInstance>) => transitionSpansByTrack(editor.scenes.getActiveScene().tracks).get("track-main") ?? [];
+const spanOf = (editor: ReturnType<typeof EditorCore.getInstance>) => spansOf(editor)[0];
+/** A key pressed on the element `selector` (the slider's thumb takes arrows, each one step, applied at once). */
+const key = (selector: string, name: string) => act(async () => {
+	dom.document.querySelector(selector)?.dispatchEvent(new dom.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }) as never);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+});
 const pressed = () => [...dom.document.querySelectorAll("[aria-pressed='true']")].map((button) => button.textContent);
 
 test("the picker sets, lengthens and removes the transition into the clip, each one Undo step", async () => {
 	const editor = await openTimeline();
-	expect(pressed()).toEqual(["None", "0.5 s", "Even"]);
+	expect(pressed()).toEqual(["None", "Even"]);
+	// No transition yet: Apply to every cut has nothing to apply.
+	expect(dom.document.querySelector("[data-transition-apply-all]")).toBeNull();
 	await press("[data-transition-kind='flash']");
 	expect(spanOf(editor)?.type).toBe("flash");
-	expect(pressed()).toEqual(["White flash", "0.5 s", "Even"]);
+	expect(pressed()).toEqual(["White flash", "Even"]);
+	const thumb = "[role='slider'][aria-label='Length']";
+	expect(dom.document.querySelector(thumb)?.getAttribute("aria-valuetext")).toBe("0.5 s");
 
-	await press("[data-transition-length='1']");
-	expect(spanOf(editor)?.duration).toBe(ticks(1));
-	expect(pressed()).toEqual(["White flash", "1 s", "Even"]);
+	await key(thumb, "ArrowRight");
+	expect(spanOf(editor)?.duration).toBe(ticks(0.6));
+	expect(dom.document.querySelector(thumb)?.getAttribute("aria-valuetext")).toBe("0.6 s");
 
 	await press("[data-transition-kind='none']");
 	expect(spanOf(editor)).toBeUndefined();
 	await act(async () => { editor.command.undo(); });
-	expect(spanOf(editor)?.duration).toBe(ticks(1));
+	expect(spanOf(editor)?.duration).toBe(ticks(0.6));
 	await act(async () => { editor.command.undo(); });
 	expect(spanOf(editor)?.duration).toBe(ticks(0.5));
 });
@@ -168,6 +180,20 @@ test("a ⇄ whose picker was open when it left the view is not kept", async () =
 	expect(cut()).toBeNull();
 	await draw(["b"], 0);
 	expect(cut()).toBeNull();
+});
+
+test("Apply to every cut gives each cut on the track the same transition, one Undo step", async () => {
+	const editor = await openTimeline([video("a", 0, 2), video("b", 2, 2), video("c", 4, 2), video("apart", 7, 1)]);
+	await press("[data-transition-kind='dip']");
+	await key("[role='slider'][aria-label='Length']", "ArrowLeft");
+	expect(spansOf(editor).map(({ clipId, type, duration }) => [clipId, type, duration])).toEqual([["b", "dip", ticks(0.4)]]);
+	expect(dom.document.querySelector("[data-transition-apply-all]")?.textContent).toBe("Dip to black at every cut on this track");
+	await press("[data-transition-apply-all]");
+	// The clip apart from the others is at no cut.
+	expect(spansOf(editor).map(({ clipId, type, duration }) => [clipId, type, duration]).sort()).toEqual([["b", "dip", ticks(0.4)], ["c", "dip", ticks(0.4)]]);
+	expect(editor.selection.getSelectedElements()).toEqual([{ trackId: "track-main", elementId: "b" }]);
+	await act(async () => { editor.command.undo(); });
+	expect(spansOf(editor).map(({ clipId }) => clipId)).toEqual(["b"]);
 });
 
 test("a clip that is gone gets no picker", async () => {

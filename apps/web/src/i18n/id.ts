@@ -1761,6 +1761,9 @@ export const id = {
 	"transitionMenu.easing": "Cara bergeraknya",
 	"transitionMenu.change": "Ganti transisi: {kind}",
 	"transitionMenu.addAtCut": "Tambah transisi di potongan ini",
+	"transitionMenu.applyAll": "{kind} di semua potongan trek ini",
+	"transitionMenu.appliedAll": "{kind} di {count} potongan",
+	"transitionMenu.appliedAllSkipped": "{count} potongan tetap seperti semula: transisi ini tidak bisa dipakai di sana",
 	"agentToast.retryDraft": "Baca ulang snapshot lalu kirim ulang draf.",
 	"agentToast.draftDetails": "Lihat draft-result.json untuk detail setiap operasi.",
 } satisfies Record<keyof typeof en, string>;
