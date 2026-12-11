@@ -43,10 +43,10 @@ export function GridPopover({ children }: { children: React.ReactNode }) {
 					</div>
 				</div>
 				<div
-					data-open={options ? "" : undefined}
 					inert={!options}
 					className={cn(
-						"grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+						// Opens from closed also when the popover opens with a guide already on (starting:).
+						"grid transition-[grid-template-rows,opacity] duration-200 ease-out starting:grid-rows-[0fr] starting:opacity-0 motion-reduce:transition-none",
 						options ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
 					)}
 				>
