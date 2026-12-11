@@ -1,4 +1,5 @@
 import type { StaticMessageKey } from "@/i18n/translate";
+import type { EditorStyle } from "@/editor/editor-style";
 import type { ElementType } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -12,6 +13,7 @@ import {
 	ColorsIcon,
 	Idea01Icon,
 	Album02Icon,
+	AiBrain01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 
@@ -72,6 +74,41 @@ export const tabs = {
 	{ icon: ElementType<{ className?: string }>; labelKey: StaticMessageKey }
 >;
 
+type TabIcon = ElementType<{ className?: string }>;
+
+/**
+ * One place on the left rail: a single tab, or several chosen at the top of the panel (as Media and
+ * Stickers share Media in the bopcut, Premiere Pro and After Effects styles).
+ */
+export type RailEntry = { key: string; icon: TabIcon; labelKey: StaticMessageKey; tabs: readonly Tab[] };
+
+const single = (tab: Tab): RailEntry => ({ key: tab, icon: tabs[tab].icon, labelKey: tabs[tab].labelKey, tabs: [tab] });
+
+/** Five places: what is added (media, text, sound, effects), then the AI's brief and footage picks. */
+const GROUPED_RAIL: readonly RailEntry[] = [
+	{ key: "media", icon: tabs.media.icon, labelKey: "assets.media", tabs: ["media", "stickers"] },
+	{ key: "text", icon: tabs.text.icon, labelKey: "common.text", tabs: ["text", "captions"] },
+	single("sounds"),
+	single("effects"),
+	{ key: "ai", icon: createHugeiconsIcon({ icon: AiBrain01Icon }), labelKey: "assets.ai", tabs: ["brief", "candidates"] },
+];
+
+/** CapCut and Filmora keep a tab each, in their own order; bopcut's brief and picks come last. */
+const APP_RAILS: Partial<Record<EditorStyle, readonly RailEntry[]>> = {
+	capcut: (["media", "sounds", "text", "stickers", "effects", "captions", "brief", "candidates"] as const).map(single),
+	filmora: (["media", "sounds", "text", "effects", "stickers", "captions", "brief", "candidates"] as const).map(single),
+};
+
+/** The left rail in `style`. Every tab is on it once. */
+export function railFor(style: EditorStyle): readonly RailEntry[] {
+	return APP_RAILS[style] ?? GROUPED_RAIL;
+}
+
+/** The rail place `tab` is in. */
+export function railEntryOf(rail: readonly RailEntry[], tab: Tab): RailEntry {
+	return rail.find((entry) => entry.tabs.includes(tab)) ?? rail[0];
+}
+
 export type MediaViewMode = "grid" | "list";
 export type MediaSortKey = "name" | "type" | "duration" | "size";
 export type MediaSortOrder = "asc" | "desc";
@@ -79,6 +116,8 @@ export type MediaSortOrder = "asc" | "desc";
 interface AssetsPanelStore {
 	activeTab: Tab;
 	setActiveTab: (tab: Tab) => void;
+	/** The tab last open in each shared rail place, opened again when that place is chosen (this visit only). */
+	lastInPlace: Partial<Record<string, Tab>>;
 	highlightMediaId: string | null;
 	requestRevealMedia: (mediaId: string) => void;
 	clearHighlight: () => void;
@@ -95,7 +134,12 @@ export const useAssetsPanelStore = create<AssetsPanelStore>()(
 	persist(
 		(set) => ({
 			activeTab: "media",
-			setActiveTab: (tab) => set({ activeTab: tab }),
+			setActiveTab: (tab) =>
+				set((state) => {
+					const place = GROUPED_RAIL.find((entry) => entry.tabs.includes(tab));
+					return { activeTab: tab, lastInPlace: place && place.tabs.length > 1 ? { ...state.lastInPlace, [place.key]: tab } : state.lastInPlace };
+				}),
+			lastInPlace: {},
 			highlightMediaId: null,
 			requestRevealMedia: (mediaId) =>
 				set({ activeTab: "media", highlightMediaId: mediaId }),

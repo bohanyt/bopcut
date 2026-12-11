@@ -1,4 +1,8 @@
+import { createContext, useContext } from "react";
 import { cn } from "@/utils/ui";
+
+/** True inside a rail place that holds several tabs: the switch above names the tab, so the header does not. */
+export const InSharedPlace = createContext(false);
 
 interface PanelViewProps extends React.HTMLAttributes<HTMLDivElement> {
 	title?: string;
@@ -27,24 +31,27 @@ export function PanelView({
 	scrollRef,
 	...rest
 }: PanelViewProps) {
+	const shared = useContext(InSharedPlace);
+	const shownTitle = shared ? undefined : title;
+	const noHeader = hideHeader || (shared && !actions);
 	return (
 		<div
 			className={cn("relative flex h-full flex-col", className)}
 			ref={ref}
 			{...rest}
 		>
-			{!hideHeader && (
+			{!noHeader && (
 				<div className={cn("@container bg-background h-11 shrink-0 pl-3 pr-2 flex items-center justify-between border-b", headerClassName)}>
-					{title && (
-						<span className="text-muted-foreground text-sm">{title}</span>
-					)}
+					{shownTitle ? (
+						<span className="text-muted-foreground text-sm">{shownTitle}</span>
+					) : shared && <span />}
 					{actions}
 				</div>
 			)}
 			<div
 				className={cn(
 					"scrollbar-hidden size-full overflow-y-auto",
-					hideHeader ? "pt-4" : "pt-2",
+					noHeader ? "pt-4" : "pt-2",
 					scrollClassName,
 				)}
 				ref={scrollRef}

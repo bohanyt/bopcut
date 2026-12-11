@@ -13,6 +13,7 @@ import { cn } from "@/utils/ui";
 import { pickCandidate, PickError } from "@/editing/pick-candidate";
 import { type Candidate, type CandidateAction, type CandidateGoal, type Candidates, candidateSeconds, clock, emptyCandidates } from "../candidates";
 import { placedCandidate } from "../place";
+import { candidatesListOpened, noteCandidates } from "@/candidates/waiting";
 
 const fileUrl = (path: string) => `/api/agent/file?p=${encodeURIComponent(path)}`;
 
@@ -39,10 +40,18 @@ export function CandidatesView() {
 		setLoaded(true);
 	}, [url]);
 	useEffect(() => {
+		const closed = candidatesListOpened();
 		void load();
 		window.addEventListener("focus", load);
-		return () => window.removeEventListener("focus", load);
+		return () => {
+			closed();
+			window.removeEventListener("focus", load);
+		};
 	}, [load]);
+	// The rail's badge counts what this list shows.
+	useEffect(() => {
+		if (projectId && loaded) noteCandidates(projectId, candidates);
+	}, [projectId, loaded, candidates]);
 
 	const decide = async (goal: CandidateGoal, candidate: Candidate, action: CandidateAction) => {
 		if (!url) return false;
