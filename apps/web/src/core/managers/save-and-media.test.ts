@@ -674,12 +674,19 @@ describe("failed saves", () => {
 		expect(agentReadiness()).toMatchObject({ ready: true, saveError: null });
 	});
 
-	test("of a closed project stop after the backoff, also while the server does not answer", async () => {
+	test("of a closed project are retried while the server does not answer, until it does", async () => {
 		const { editor, calls } = await dirty(6, SERVER_AWAY);
+		editor.project.closeProject();
+		await until(() => !editor.save.hasUnsavedChangesOf("p"));
+		expect(calls()).toBe(7);
+	});
+
+	test("of a closed project stop after the backoff for any other error", async () => {
+		const { editor, calls } = await dirty(6);
 		editor.project.closeProject();
 		await wait(80);
 		expect(calls()).toBeLessThan(5);
-		expect(editor.save.hasUnsavedChanges()).toBe(true);
+		expect(editor.save.hasUnsavedChangesOf("p")).toBe(true);
 	});
 
 	test("settle gives up at its deadline even while a save hangs", async () => {
