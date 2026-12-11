@@ -16,6 +16,7 @@ import {
 	AiBrain01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import { type MediaFilter, NO_MEDIA_FILTER } from "./media-filter";
 
 export const TAB_KEYS = [
 	"brief",
@@ -128,6 +129,10 @@ interface AssetsPanelStore {
 	mediaSortBy: MediaSortKey;
 	mediaSortOrder: MediaSortOrder;
 	setMediaSort: (args: { key: MediaSortKey; order: MediaSortOrder }) => void;
+	/** The bin's search and type filter (this visit only; it shows nothing in another project). */
+	mediaFilter: MediaFilter;
+	setMediaFilter: (filter: MediaFilter) => void;
+	clearMediaFilter: () => void;
 }
 
 /** `tab` open, and remembered as the last one open in its shared place (whatever the style: one visit's habit). */
@@ -153,6 +158,9 @@ export const useAssetsPanelStore = create<AssetsPanelStore>()(
 			mediaSortOrder: "asc",
 			setMediaSort: ({ key, order }) =>
 				set({ mediaSortBy: key, mediaSortOrder: order }),
+			mediaFilter: NO_MEDIA_FILTER,
+			setMediaFilter: (filter) => set({ mediaFilter: filter }),
+			clearMediaFilter: () => set({ mediaFilter: NO_MEDIA_FILTER }),
 		}),
 		{
 			name: "assets-panel",
