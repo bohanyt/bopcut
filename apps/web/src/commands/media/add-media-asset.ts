@@ -37,4 +37,13 @@ export class AddMediaAssetCommand extends Command {
 		if (asset && this.ratchetFps) editor.project.ratchetFpsForImportedMedia({ importedAssets: [asset] });
 		return undefined;
 	}
+
+	// It changes only the bin (its clip is another step's), so an Undo or Redo by scene changes makes it whole.
+	override undoOutsideScenes(): void {
+		this.undo();
+	}
+
+	override redoOutsideScenes(): void {
+		this.redo();
+	}
 }

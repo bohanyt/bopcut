@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { waveformCache } from "@/services/waveform-cache/service";
 import { hasMediaId } from "@/timeline/element-utils";
+import { mediaIdsInScenes } from "@/core/managers/media-manager";
 import type { SceneTracks, TScene, TimelineTrack } from "@/timeline";
 
 function withoutMedia<T extends TimelineTrack>(track: T, mediaId: string): T {
@@ -49,35 +50,13 @@ export class RemoveMediaAssetCommand extends Command {
 
 	execute(): CommandResult | undefined {
 		const editor = EditorCore.getInstance();
-		const assets = editor.media.getAssets();
-		const index = assets.findIndex((media) => media.id === this.assetId);
 		this.savedScenes = null;
 		// Redo after an Undo that found the file gone: the bin no longer lists it, its clips still go.
-		const inBin = index >= 0;
-		if (inBin) {
-			this.removedIndex = index;
-			this.removedAsset = assets[index];
-			this.fileGone = false;
-		} else if (!this.fileGone || !this.removedAsset) {
+		const inBin = this.takeOutOfBin(editor);
+		if (!inBin && (!this.fileGone || !this.removedAsset)) {
 			this.removedAsset = null;
 			console.error("Media asset not found:", this.assetId);
 			return;
-		}
-		const removedAsset = this.removedAsset;
-
-		if (inBin) {
-			releaseMediaAssetUrls(removedAsset);
-
-			// Each audio track has its own waveform.
-			for (let track = 0; track < Math.max(1, removedAsset.audioTracks ?? 1); track++) {
-				waveformCache.clearSource({
-					sourceKey: buildWaveformSourceKey({ kind: "media", id: this.assetId, track }),
-				});
-			}
-
-			editor.media.setAssets({
-				assets: assets.filter((media) => media.id !== this.assetId),
-			});
 		}
 
 		// Remove the clips here rather than through another command, so this stays one history
@@ -104,13 +83,42 @@ export class RemoveMediaAssetCommand extends Command {
 			editor.timeline.updateTracks(editor.scenes.getActiveScene().tracks);
 		}
 
-		if (inBin) {
-			void this.deleteFromStorage(editor, removedAsset).catch((error) => {
-				console.error("Failed to delete media item:", error);
+		// After the clips are gone, so a save still to come sends the delete once it is written.
+		if (inBin) this.deleteLater(editor);
+
+		return removedClips ? createElementSelectionResult([]) : undefined;
+	}
+
+	/** Takes the asset out of the bin, remembering where it was; false when the bin does not list it. */
+	private takeOutOfBin(editor: EditorCore): boolean {
+		const assets = editor.media.getAssets();
+		const index = assets.findIndex((media) => media.id === this.assetId);
+		if (index < 0) return false;
+		const removedAsset = assets[index];
+		this.removedIndex = index;
+		this.removedAsset = removedAsset;
+		this.fileGone = false;
+		releaseMediaAssetUrls(removedAsset);
+
+		// Each audio track has its own waveform.
+		for (let track = 0; track < Math.max(1, removedAsset.audioTracks ?? 1); track++) {
+			waveformCache.clearSource({
+				sourceKey: buildWaveformSourceKey({ kind: "media", id: this.assetId, track }),
 			});
 		}
 
-		return removedClips ? createElementSelectionResult([]) : undefined;
+		editor.media.setAssets({
+			assets: assets.filter((media) => media.id !== this.assetId),
+		});
+		return true;
+	}
+
+	private deleteLater(editor: EditorCore): void {
+		const removedAsset = this.removedAsset;
+		if (!removedAsset) return;
+		void this.deleteFromStorage(editor, removedAsset).catch((error) => {
+			console.error("Failed to delete media item:", error);
+		});
 	}
 
 	private async deleteFromStorage(editor: EditorCore, removedAsset: MediaAsset): Promise<void> {
@@ -131,6 +139,27 @@ export class RemoveMediaAssetCommand extends Command {
 
 	undo(): void {
 		const editor = EditorCore.getInstance();
+		this.putBackInBin(editor);
+		if (this.savedScenes) {
+			editor.scenes.setScenes({ scenes: this.savedScenes });
+			editor.timeline.updateTracks(editor.scenes.getActiveScene().tracks);
+		}
+	}
+
+	// After another tab's changes, Undo and Redo move the clips by scene changes; the bin and the file are here.
+	override undoOutsideScenes(): void {
+		this.putBackInBin(EditorCore.getInstance());
+	}
+
+	override redoOutsideScenes(): void {
+		const editor = EditorCore.getInstance();
+		// A clip another tab added since still uses it: the bin keeps it, as an import's Undo does.
+		if (mediaIdsInScenes(editor.scenes.getScenes()).has(this.assetId)) return;
+		if (this.takeOutOfBin(editor)) this.deleteLater(editor);
+	}
+
+	/** Stops a delete still waiting for the save, and lists the asset in the bin again where it was. */
+	private putBackInBin(editor: EditorCore): void {
 		const pending = this.pendingRemoval;
 		pending?.abort();
 		this.pendingRemoval = null;
@@ -161,11 +190,6 @@ export class RemoveMediaAssetCommand extends Command {
 				editor.media.setAssets({ assets: current.filter((asset) => asset !== restoredAsset) });
 				toast.error(getBrowserTranslator()("media.restoreGone", { name: error.mediaName }));
 			});
-		}
-
-		if (this.savedScenes) {
-			editor.scenes.setScenes({ scenes: this.savedScenes });
-			editor.timeline.updateTracks(editor.scenes.getActiveScene().tracks);
 		}
 	}
 }
