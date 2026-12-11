@@ -1,6 +1,7 @@
 import type { MediaAsset } from "@/media/types";
 import { scenesToStored } from "@/sync/stored-scenes";
-import type { TScene, TimelineElement } from "@/timeline/types";
+import type { SceneTracks, TScene, TimelineElement } from "@/timeline/types";
+import { getVisualTracksBottomToTop } from "@/timeline/visual-tracks";
 import type { TProjectSettings } from "./types";
 
 /** Per project, the key of the thumbnail last drawn and saved from this browser (see thumbnailKey). */
@@ -29,27 +30,28 @@ export function thumbnailKey({ scenes, activeSceneId, settings, assets }: {
 
 /**
  * The clips the card's frame (time 0 of the active scene) shows, also inside compound clips seen then,
- * on the tracks the renderer draws (visual ones that are not hidden; see scene-builder). Their fonts and
+ * on the tracks the renderer draws (getVisualTracksBottomToTop). Their fonts and
  * media hold the card: a font used only later, or in another scene, does not.
  */
 export function firstFrameElements(scenes: readonly TScene[], activeSceneId: string): TimelineElement[] {
 	const byId = new Map(scenes.map((scene) => [scene.id, scene]));
 	const shown: TimelineElement[] = [];
-	// Only a scene inside itself is skipped: two clips of one scene can show it at two times.
-	const visit = (sceneId: string, time: number, path: readonly string[]) => {
-		const scene = byId.get(sceneId);
-		if (!scene || path.includes(sceneId)) return;
-		const { overlay, main } = scene.tracks;
-		const drawn = [...overlay.filter((track) => !("hidden" in track && track.hidden)), ...(main.hidden ? [] : [main])];
-		for (const track of drawn) {
+	// As the renderer does: a compound's scene is not entered again inside itself (`stack`), but two clips
+	// of one scene show it at their own times.
+	const visit = (tracks: SceneTracks, time: number, stack: readonly string[]) => {
+		for (const track of getVisualTracksBottomToTop(tracks)) {
 			for (const element of track.elements) {
 				if (("hidden" in element && element.hidden) || element.startTime > time || element.startTime + element.duration <= time) continue;
 				shown.push(element);
-				if (element.type === "compound") visit(element.sceneId, time - element.startTime + element.trimStart, [...path, sceneId]);
+				const scene = element.type === "compound" ? byId.get(element.sceneId) : undefined;
+				if (scene && element.type === "compound" && !stack.includes(scene.id)) {
+					visit(scene.tracks, time - element.startTime + element.trimStart, [...stack, scene.id]);
+				}
 			}
 		}
 	};
-	visit(activeSceneId, 0, []);
+	const active = byId.get(activeSceneId);
+	if (active) visit(active.tracks, 0, []);
 	return shown;
 }
 

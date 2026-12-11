@@ -1115,6 +1115,21 @@ describe("navigation and thumbnails", () => {
 			await leave(await load(pictured, { failed: ["photo-file"] }));
 			expect(render.mock.calls.length).toBe(drawn + 1);
 			expect(saving).toHaveBeenCalledTimes(8);
+			// Read as a video clip, the picture is not drawn either: the card stays.
+			const mismatched = structuredClone(pictured);
+			const photo = mismatched.scenes[0].tracks.overlay.at(-1)!.elements[0] as unknown as { type: string };
+			photo.type = "video";
+			const image = { id: "photo-file", name: "photo", type: "image", url: "blob:photo", file: new File(["x"], "photo.png", { type: "image/png" }) } as MediaAsset;
+			await leave(await load(mismatched, { assets: [image] }));
+			expect(saving).toHaveBeenCalledTimes(8);
+			// A project without a card gets its first picture. One drawn later without a medium does not replace it,
+			// even though the project was opened before that card was saved (its metadata has no card).
+			const fresh = structuredClone(pictured);
+			fresh.metadata = { ...fresh.metadata, id: "fresh", thumbnail: undefined };
+			await leave(await load(fresh, { assets: [image] }));
+			await until(() => saving.mock.calls.length === 9);
+			await leave(await load(fresh, { failed: ["photo-file"] }));
+			expect(saving).toHaveBeenCalledTimes(9);
 		} finally {
 			fontsIn.mockRestore();
 			render.mockRestore();

@@ -41,10 +41,19 @@ describe("the clips on a project's card frame", () => {
 		])).toEqual(["at-0", "at-5", "left", "right"]);
 	});
 
-	test("a scene inside itself is visited once", () => {
+	test("a scene is not entered again inside itself, as the renderer does", () => {
 		expect(ids([
 			scene("root", [[compound("outer", "loop", 0, 5)]]),
 			scene("loop", [[compound("self", "loop", 0, 5), text("inside", 0, 5)]]),
 		])).toEqual(["inside", "outer", "self"]);
+		// The open scene is not on the stack: a clip of it inside itself is drawn once more.
+		expect(ids([scene("root", [[compound("again", "root", 0, 5), text("top", 0, 5)]])])).toEqual(["again", "again", "top", "top"]);
+	});
+
+	test("a transition part hidden with its clip is left out", () => {
+		expect(ids([scene("root", [
+			[text("clip", 0, 10, { hidden: true }), text("part", 0, 1, { transitionOf: "clip" })],
+			[text("other", 0, 10), text("other-part", 0, 1, { transitionOf: "other" })],
+		])])).toEqual(["other", "other-part"]);
 	});
 });

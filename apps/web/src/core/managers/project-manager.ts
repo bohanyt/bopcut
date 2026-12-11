@@ -29,6 +29,7 @@ import { loadedModelTools } from "@/model3d/graphics";
 import { FONT_WAIT_MS, loadFonts, loadFontsChecked } from "@/fonts/google-fonts";
 import { DEFAULTS } from "@/timeline/defaults";
 import { getElementFontFamilies, getFontFamiliesForElements } from "@/timeline/element-utils";
+import { drawsMedia } from "@/timeline/visual-tracks";
 import { ProjectNotFoundError } from "@/project/not-found";
 import { waitAtMost } from "@/utils/abort";
 import type { TScene } from "@/timeline/types";
@@ -92,6 +93,8 @@ export class ProjectManager {
 	/** Per project: a newer thumbnail of the same project wins, another project's does not cancel it. */
 	private thumbnailGenerations = new Map<string, number>();
 	private thumbnailUploads = new Map<string, Promise<void>>();
+	/** Projects whose card was saved in this page session: a later picture missing a medium does not replace it. */
+	private cardsSaved = new Set<string>();
 
 	private fontScenes: TScene[] | null = null;
 
@@ -1145,11 +1148,8 @@ export class ProjectManager {
 		let fontsIn = true;
 		// A medium that cannot be read is left out of the picture: it replaces no card the project has. One
 		// that did not load when the project opened is left out by the scene builder, without a failure.
-		let mediaFailed = shown.some((element) => {
-			if (element.type !== "video" && element.type !== "image") return false;
-			const asset = assetsById.get(element.mediaId);
-			return !asset?.file || !asset.url;
-		});
+		let mediaFailed = shown.some((element) =>
+			(element.type === "video" || element.type === "image") && !drawsMedia(element, assetsById.get(element.mediaId)));
 		const renderer = new CanvasRenderer({
 			width: canvasSize.width,
 			height: canvasSize.height,
@@ -1190,7 +1190,7 @@ export class ProjectManager {
 		if (!thumbnail || metadata?.id !== id || signal.aborted || generation !== this.thumbnailGenerations.get(id)) return false;
 		// A medium could not be read: the card the project has, or the one still uploading, stays (a project
 		// without one still gets this one).
-		if (mediaFailed && (taken.thumbnail || this.thumbnailUploads.has(id))) return false;
+		if (mediaFailed && (taken.thumbnail || this.thumbnailUploads.has(id) || this.cardsSaved.has(id))) return false;
 		const upload = this.publishThumbnail(metadata, thumbnail, fontsIn && !mediaFailed ? drawnFrom : null);
 		if (afterClose) {
 			void upload.catch((error) => console.error("Failed to save project thumbnail on exit:", error));
@@ -1210,6 +1210,7 @@ export class ProjectManager {
 			const url = await storageService.saveProjectThumbnail({ id, thumbnail });
 			if (this.deleted.has(id)) return;
 			rememberThumbnailKey(id, drawnFrom);
+			this.cardsSaved.add(id);
 			projectList.putThumbnail(metadata, url);
 			if (this.active?.metadata.id === id) {
 				this.active = { ...this.active, metadata: { ...this.active.metadata, thumbnail: url } };
