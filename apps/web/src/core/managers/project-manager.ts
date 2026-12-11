@@ -28,7 +28,7 @@ import { holdMediaUrls } from "@/media/url-release";
 import { loadedModelTools } from "@/model3d/graphics";
 import { FONT_WAIT_MS, loadFonts, loadFontsChecked } from "@/fonts/google-fonts";
 import { DEFAULTS } from "@/timeline/defaults";
-import { getElementFontFamilies, getFontFamiliesForElements } from "@/timeline/element-utils";
+import { getElementFonts, getFontsForElements } from "@/timeline/element-utils";
 import { drawsMedia } from "@/timeline/visual-tracks";
 import { ProjectNotFoundError } from "@/project/not-found";
 import { waitAtMost } from "@/utils/abort";
@@ -113,11 +113,10 @@ export class ProjectManager {
 		});
 	}
 
-	/** Loads the fonts the scenes' text uses (shared with loads already running). */
+	/** Loads the font faces the scenes' text uses (shared with loads already running), and only those. */
 	loadSceneFonts(scenes: TScene[] = this.editor.scenes.getScenes()): Promise<void> {
 		if (typeof document === "undefined") return Promise.resolve();
-		const families = scenes.flatMap((scene) => getElementFontFamilies({ tracks: scene.tracks }));
-		return loadFonts({ families: [...new Set(families)] });
+		return loadFonts({ fonts: scenes.flatMap((scene) => getElementFonts({ tracks: scene.tracks })) });
 	}
 
 	private async ensureStorageMigrations(): Promise<void> {
@@ -1177,11 +1176,11 @@ export class ProjectManager {
 		const releaseUrls = afterClose ? holdMediaUrls() : undefined;
 		try {
 			// Text is drawn in its fonts, when they come in time; otherwise in a fallback, and not remembered.
-			const families = getFontFamiliesForElements(shown);
-			if (families.length > 0) {
+			const fonts = getFontsForElements(shown);
+			if (fonts.length > 0) {
 				let timer: ReturnType<typeof setTimeout> | undefined;
 				fontsIn = await Promise.race([
-					loadFontsChecked({ families }).catch(() => false),
+					loadFontsChecked({ fonts }).catch(() => false),
 					new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), FONT_WAIT_MS); }),
 				]).finally(() => clearTimeout(timer));
 				if (signal.aborted) return false;

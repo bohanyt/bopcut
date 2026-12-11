@@ -15,7 +15,7 @@ import type { BookmarkBox } from "@/timeline/bookmarks/area";
 import { generateUUID } from "@/utils/id";
 import { waitAtMost, waitWithAbort } from "@/utils/abort";
 import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
-import { getElementFontFamilies } from "@/timeline/element-utils";
+import { getElementFonts } from "@/timeline/element-utils";
 import { mixCanvas, sceneCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
 import type { TProjectSettings } from "@/project/types";
@@ -215,8 +215,8 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 		}
 		// Text may use a font still loading (the project opened a moment ago, or a past state uses one the
 		// timeline no longer has): wait a little for it, as an export does.
-		const families = new Set(passes.flatMap(([state]) => state.scenes.flatMap((scene) => getElementFontFamilies({ tracks: scene.tracks }))));
-		if (families.size) await waitWithAbort(waitAtMost(loadFonts({ families: [...families] }), FONT_WAIT_MS), signal).catch(() => {});
+		const fonts = passes.flatMap(([state]) => state.scenes.flatMap((scene) => getElementFonts({ tracks: scene.tracks })));
+		if (fonts.length) await waitWithAbort(waitAtMost(loadFonts({ fonts }), FONT_WAIT_MS), signal).catch(() => {});
 		if (signal.aborted) return await cancel();
 		const files: string[] = [];
 		const compared: string[] = [];

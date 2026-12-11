@@ -99,7 +99,7 @@ describe("transactional drafts", () => {
 		const editor = setup();
 		const order: string[] = [];
 		const fonts = await import("@/fonts/google-fonts");
-		const loading = spyOn(fonts, "loadFonts").mockImplementation(async ({ families }) => { order.push(`fonts ${families.join(",")}`); });
+		const loading = spyOn(fonts, "loadFonts").mockImplementation(async ({ families = [] }) => { order.push(`fonts ${families.join(",")}`); });
 		const fitting = await import("@/text/fit-new-text");
 		const fit = spyOn(fitting, "fitNewTextToCanvas");
 		fit.mockImplementation((args) => { order.push("fit"); fit.mockRestore(); return fitting.fitNewTextToCanvas(args); });
@@ -120,7 +120,7 @@ describe("transactional drafts", () => {
 		setup();
 		const asked: string[][] = [];
 		const fonts = await import("@/fonts/google-fonts");
-		const loading = spyOn(fonts, "loadFonts").mockImplementation(async ({ families }) => { asked.push([...families].sort()); });
+		const loading = spyOn(fonts, "loadFonts").mockImplementation(async ({ families = [] }) => { asked.push([...families].sort()); });
 		try {
 			const result = await withAgentApi(() => applyDraft(draft([
 				{ op: "compound", agent_id: "card", name: "Card", start: 0, track: { name: "Cards" }, elements: [
@@ -208,7 +208,7 @@ describe("transactional drafts", () => {
 		setup();
 		const order: string[] = [];
 		const fonts = await import("@/fonts/google-fonts");
-		const loading = spyOn(fonts, "loadFonts").mockImplementation(async ({ families }) => { order.push(`fonts ${families.join(",")}`); });
+		const loading = spyOn(fonts, "loadFonts").mockImplementation(async ({ families = [] }) => { order.push(`fonts ${families.join(",")}`); });
 		const fitting = await import("@/text/fit-new-text");
 		const fit = spyOn(fitting, "fitNewTextToCanvas");
 		fit.mockImplementation((args) => { order.push("fit"); fit.mockRestore(); return fitting.fitNewTextToCanvas(args); });

@@ -22,3 +22,10 @@ export interface FontAtlasEntry {
 export interface FontAtlas {
 	fonts: Record<string, FontAtlasEntry>;
 }
+
+/** A face text is drawn in: its family, bold (700) or regular (400), italic or upright. */
+export interface FontUse {
+	family: string;
+	bold: boolean;
+	italic: boolean;
+}

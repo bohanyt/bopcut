@@ -1,6 +1,6 @@
 import { collectAudibleCandidates } from "@/media/audio";
 import type { MediaAsset } from "@/media/types";
-import { getFontFamiliesForElements } from "@/timeline/element-utils";
+import { getFontsForElements } from "@/timeline/element-utils";
 import { isElementMuted } from "@/timeline/audio-state";
 import type { CompoundElement, TimelineElement, TimelineTrack, TScene } from "@/timeline";
 import { mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
@@ -33,9 +33,9 @@ export function* visibleRangeElements(root: TScene, scenes: TScene[], { from, to
 	yield* visit(root, [], new Set());
 }
 
-export function rangeFontFamilies(root: TScene, scenes: TScene[], input: RangeInput) {
+export function rangeFonts(root: TScene, scenes: TScene[], input: RangeInput) {
 	const elements = Array.from(visibleRangeElements(root, scenes, input), ({ element }) => element);
-	return getFontFamiliesForElements(elements);
+	return getFontsForElements(elements);
 }
 
 export function needsExternalRenderAudio(root: TScene, scenes: TScene[], mediaAssets: MediaAsset[], input?: RangeInput) {

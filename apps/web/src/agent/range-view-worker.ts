@@ -7,7 +7,7 @@ import { lastFrameMediaTime, mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wa
 import { captureFrame } from "./frames";
 import { timelineTranscript } from "./packed-transcript";
 import { accumulatePeaks, drawRangeView, rangeRows, RANGE_BUCKETS, RANGE_FRAME_WIDTH, RANGE_HEADER, RANGE_ROW_HEIGHT, RANGE_WIDTH, type RangeInput, type RangeSpan } from "./range-view";
-import { rangeFontFamilies, visibleRangeElements } from "./range-view-project";
+import { rangeFonts, visibleRangeElements } from "./range-view-project";
 import type { RenderTransport } from "./render-transport";
 import { getRootScene } from "./scene-graph";
 import { mixCanvas } from "@/timeline/mixes";
@@ -23,7 +23,7 @@ export async function renderRangeView(input: RangeInput, job: RenderTransport) {
 	if (input.to > duration / TICKS_PER_SECOND + 1e-9) throw new Error("The range ends outside the saved timeline.");
 	if (editor.media.getMissingMedia().length) throw new Error("Some stored media are missing. Restore them before making a range view.");
 	const signal = AbortSignal.any([editor.project.getSessionSignal(), ...(job.signal ? [job.signal] : [])]);
-	await waitWithAbort(loadFonts({ families: rangeFontFamilies(root, scenes, input) }), signal);
+	await waitWithAbort(loadFonts({ fonts: rangeFonts(root, scenes, input) }), signal);
 	const last = lastFrameMediaTime({ duration, fps: project.settings.fps });
 	const tiles: HTMLCanvasElement[] = [];
 	for (const [index, row] of rangeRows(input).entries()) {
