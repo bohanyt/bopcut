@@ -4,10 +4,10 @@
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
-import { withoutEditLog } from "@/agent/bridge";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { storageService } from "@/services/storage/service";
 import { isTimelineGestureActive } from "@/timeline/gesture-state";
+import { showStoredScenes } from "./show-stored-scenes";
 import { startProjectSync, type SyncSession } from "./sync-client";
 
 export function useProjectSync(): void {
@@ -22,7 +22,8 @@ export function useProjectSync(): void {
 			getScenes: () => editor.scenes.getScenes(),
 			setScenes: (scenes) => {
 				if (!open()) return;
-				withoutEditLog(() => editor.scenes.setScenes({ scenes }));
+				// The server already has them: no save of this tab's for them.
+				showStoredScenes({ editor, scenes });
 				// Undo now takes back only this tab's own changes.
 				editor.command.noteExternalChange();
 			},
@@ -30,7 +31,7 @@ export function useProjectSync(): void {
 			reload: async () => {
 				const loaded = await storageService.loadProject({ id: projectId });
 				if (!loaded || !open()) return;
-				withoutEditLog(() => editor.scenes.setScenes({ scenes: loaded.project.scenes }));
+				showStoredScenes({ editor, scenes: loaded.project.scenes });
 				// Undo steps refer to the timeline before it was replaced.
 				editor.command.clear();
 				toast.info(getBrowserTranslator()("sync.reloaded"));
