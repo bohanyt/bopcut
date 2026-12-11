@@ -7,13 +7,16 @@ export class BatchCommand extends Command {
 	// Ripple (and transition parts following their clips) is applied per child below, so children
 	// that opt out (compound create/ungroup) stay exempt, also inside nested batches.
 	override readonly ripples = false;
-	/** The name its named steps share (adding media and then its clip is "Add clip"); none when they differ. */
+	/**
+	 * `label`, or else the name its named steps share (adding media and then its clip is "Add clip");
+	 * none when they differ.
+	 */
 	override readonly label: StaticMessageKey | null;
 
-	constructor(private commands: Command[], private selection?: EditorSelectionPatch) {
+	constructor(private commands: Command[], private selection?: EditorSelectionPatch, label?: StaticMessageKey) {
 		super();
 		const labels = new Set(commands.map((command) => command.label).filter((label) => label !== null));
-		this.label = labels.size === 1 ? [...labels][0] : null;
+		this.label = label ?? (labels.size === 1 ? [...labels][0] : null);
 	}
 
 	execute(context = this.getContext()): CommandResult | undefined {

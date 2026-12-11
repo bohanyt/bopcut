@@ -11,6 +11,8 @@ const { EditorCore } = await import("@/core");
 const { BatchCommand } = await import("@/commands/batch-command");
 const { DeleteElementsCommand } = await import("@/commands/timeline/element/delete-elements");
 const { AddMediaAssetCommand } = await import("@/commands/media/add-media-asset");
+const { InsertElementCommand } = await import("@/commands/timeline/element/insert-element");
+const { SplitElementsCommand } = await import("@/commands/timeline/element/split-elements");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { TooltipProvider } = await import("@/components/ui/tooltip");
 const { TimelineToolbar } = await import("@/timeline/components/timeline-toolbar");
@@ -64,6 +66,30 @@ test("a batch is named after the steps in it when they share one name, and unnam
 	const split = editor.command.getUndoLabel();
 	expect(new BatchCommand([remove(bg), { label: split } as never]).label).toBeNull();
 	expect(new BatchCommand([addMedia]).label).toBeNull();
+	// A tool can name the batch itself (a drop on a new track is the element's step).
+	expect(new BatchCommand([addMedia, remove(bg)], undefined, "history.addText").label).toBe("history.addText");
+});
+
+test("adding is named after what is added, and keeping one side of a split is a trim", () => {
+	const added = (type: string) => new InsertElementCommand({ element: { type } as never, placement: { mode: "auto" } as never }).label;
+	expect(["video", "image", "audio", "compound", "text", "sticker", "graphic", "effect"].map(added)).toEqual([
+		"history.add", "history.add", "history.add", "history.add",
+		"history.addText", "history.addSticker", "history.addGraphic", "history.addEffect",
+	]);
+	const kept = (retainSide: "both" | "left" | "right") => new SplitElementsCommand({ elements: [bg], splitTime: t(1), retainSide }).label;
+	expect([kept("both"), kept("left"), kept("right")]).toEqual(["history.split", "history.trim", "history.trim"]);
+});
+
+test("a tool names the steps it makes, also on Redo, and only while it runs", () => {
+	editor.command.named("history.cut", () => editor.timeline.deleteElements({ elements: [next] }));
+	expect(editor.command.getUndoLabel()).toBe("history.cut");
+	editor.command.undo();
+	expect(editor.command.getRedoLabel()).toBe("history.cut");
+	editor.command.redo();
+	expect(editor.command.getUndoLabel()).toBe("history.cut");
+	expect(() => editor.command.named("history.cut", () => { throw new Error("stop"); })).toThrow("stop");
+	editor.timeline.splitElements({ elements: [bg], splitTime: t(1) });
+	expect(editor.command.getUndoLabel()).toBe("history.split");
 });
 
 test("the toolbar's Undo and Redo say the step, in the style's words", async () => {
@@ -124,4 +150,10 @@ test("every step name reads in both languages and takes the style's words", () =
 	expect(premiere("history.createCompound")).toBe("Nest");
 	expect(createTranslator("id", "after-effects")("history.deleteScene")).toBe("Hapus composition");
 	expect(createTranslator("en", "after-effects")("history.split")).toBe("Split Layer");
+	expect(premiere("history.cutRange")).toBe("Extract");
+	expect(premiere("history.rippleDelete")).toBe("Ripple Delete");
+	expect(createTranslator("id", "premiere")("history.rippleTrim")).toBe("Ripple Trim");
+	expect(createTranslator("id", "capcut")("history.undoNamed", { step: createTranslator("id", "capcut")("history.trim") })).toBe("Urungkan Hapus");
+	expect(createTranslator("id")("history.trim")).toBe("Pangkas");
+	expect(createTranslator("en")("history.addText")).toBe("Add text");
 });

@@ -1,4 +1,5 @@
 import { getBrowserTranslator } from "@/i18n/browser";
+import type { StaticMessageKey } from "@/i18n/translate";
 import { Command, type CommandResult } from "@/commands/base-command";
 import { EditorCore } from "@/core";
 import type {
@@ -44,8 +45,20 @@ export interface InsertElementParams {
 	initializeFps?: boolean;
 }
 
+const INSERT_LABELS: Record<CreateTimelineElement["type"], StaticMessageKey> = {
+	video: "history.add",
+	image: "history.add",
+	audio: "history.add",
+	compound: "history.add",
+	text: "history.addText",
+	sticker: "history.addSticker",
+	graphic: "history.addGraphic",
+	effect: "history.addEffect",
+};
+
 export class InsertElementCommand extends Command {
-	override readonly label = "history.add" as const;
+	/** Named after what is added: a clip, text, a sticker, a graphic or an effect. */
+	override readonly label: StaticMessageKey;
 	private elementId: string;
 	private savedState: SceneTracks | null = null;
 	private targetTrackId: string | null = null;
@@ -58,6 +71,7 @@ export class InsertElementCommand extends Command {
 
 	constructor({ element, placement, initializeFps = true }: InsertElementParams) {
 		super();
+		this.label = INSERT_LABELS[element.type];
 		this.elementId = generateUUID();
 		this.element = element;
 		this.placement = placement;

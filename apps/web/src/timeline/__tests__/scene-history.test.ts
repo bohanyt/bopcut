@@ -877,6 +877,10 @@ describe("generated ids in history", () => {
 		drop.onDragOver(event);
 		drop.onDrop(event);
 		expect(tracks().overlay.map(({ elements }) => elements.length)).toEqual([1, 1]);
+		// The new row is part of adding the effect: one step, named after it.
+		expect(editor.command.getUndoLabel()).toBe("history.addEffect");
+		editor.command.undo();
+		expect(tracks().overlay.map(({ elements }) => elements.length)).toEqual([1]);
 	});
 	test("an incompatible keyframe paste reports failure and leaves Undo unchanged", () => {
 		const { editor, first, second, keyAt } = setupSplitHistory();

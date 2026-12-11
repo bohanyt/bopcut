@@ -13,6 +13,8 @@ import { toast } from "sonner";
 
 interface CommandHistoryEntry {
 	command: Command;
+	/** The step's name for Undo and Redo: the command's own, or the tool's (see `named`). */
+	label: StaticMessageKey | null;
 	agent: boolean;
 	projectSession: number;
 	rippleEnabled: boolean;
@@ -39,6 +41,7 @@ export class CommandManager {
 	private reactors: Array<() => void> = [];
 
 	private agent = false;
+	private stepName: StaticMessageKey | null = null;
 	recordsHumanFields = false;
 
 	constructor(private editor: EditorCore) {}
@@ -67,6 +70,16 @@ export class CommandManager {
 		const previous = this.isRippleEnabled;
 		this.isRippleEnabled = true;
 		try { return action(); } finally { this.isRippleEnabled = previous; }
+	}
+
+	/**
+	 * Names the steps an edit makes after the tool, for tools that run another tool's command:
+	 * Ripple Delete runs Delete, Cut runs Delete after copying.
+	 */
+	named<T>(label: StaticMessageKey, action: () => T): T {
+		const previous = this.stepName;
+		this.stepName = label;
+		try { return action(); } finally { this.stepName = previous; }
 	}
 
 	run<T>(command: Command, action: () => T): T {
@@ -106,6 +119,7 @@ export class CommandManager {
 		if (projectSession !== this.editor.project.getSession()) return result;
 		this.history.push({
 			command,
+			label: this.stepName ?? command.label,
 			agent: this.agent,
 			projectSession,
 			rippleEnabled,
@@ -122,6 +136,7 @@ export class CommandManager {
 	push({ command }: { command: Command }): void {
 		this.history.push({
 			command,
+			label: this.stepName ?? command.label,
 			agent: this.agent,
 			projectSession: this.editor.project.getSession(),
 			// The edit has already been applied without command-manager ripple.
@@ -255,12 +270,12 @@ export class CommandManager {
 
 	/** The name of the step Undo takes back, if it has one. */
 	getUndoLabel(): StaticMessageKey | null {
-		return this.history.at(-1)?.command.label ?? null;
+		return this.history.at(-1)?.label ?? null;
 	}
 
 	/** The name of the step Redo does again, if it has one. */
 	getRedoLabel(): StaticMessageKey | null {
-		return this.redoStack.at(-1)?.command.label ?? null;
+		return this.redoStack.at(-1)?.label ?? null;
 	}
 
 	private cancelPreview(): void {

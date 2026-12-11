@@ -57,7 +57,8 @@ export function cutMarkedRangeInEditor(editor: EditorCore): boolean {
 	const before = editor.scenes.getScenes();
 	const after = before.map((each) => (each.id === scene.id ? result.scene : each));
 	// One Undo step for the tracks and the notes together.
-	editor.command.execute({ command: new AgentDraftCommand({ before, after, selection: [], openBefore: scene.id }) });
+	editor.command.named("history.cutRange", () =>
+		editor.command.execute({ command: new AgentDraftCommand({ before, after, selection: [], openBefore: scene.id }) }));
 	editor.selection.clearSelection();
 	useRangeMarksStore.getState().clear();
 	editor.playback.seek({ time: result.start });

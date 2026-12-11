@@ -10,9 +10,11 @@ import { EditorCore } from "@/core";
 import { splitElementAt } from "@/timeline/split";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 import { DEFAULT_FPS } from "@/fps/defaults";
+import type { StaticMessageKey } from "@/i18n/translate";
 
 export class SplitElementsCommand extends Command {
-	override readonly label = "history.split" as const;
+	/** Keeping one side is a trim (Delete left, Premiere's Trim Previous Edit), not a split. */
+	override readonly label: StaticMessageKey;
 	private savedState: SceneTracks | null = null;
 	private rightSideElements: ElementRef[] = [];
 	private readonly splitIds = new Map<ElementRef, string>();
@@ -41,6 +43,7 @@ export class SplitElementsCommand extends Command {
 		selected?: ElementRef[];
 	}) {
 		super();
+		this.label = retainSide === "both" ? "history.split" : "history.trim";
 		this.elements = elements;
 		this.splitTime = splitTime;
 		this.retainSide = retainSide;
