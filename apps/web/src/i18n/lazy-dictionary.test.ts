@@ -1,14 +1,18 @@
 import { expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { switchLanguage } from "./language-switch";
 import type { Locale } from "./locale";
 import { createLocaleSwitch } from "./translate";
 
 const web = path.resolve(import.meta.dir, "../..");
 
-/** Runs a script in a fresh process, where nothing has loaded Indonesian yet; returns what it printed as JSON. */
+/**
+ * Runs a script in a fresh process, where nothing has loaded Indonesian yet (with the test preload
+ * that sets up the timeline's WebAssembly, not the one adding Indonesian); returns what it printed as JSON.
+ */
 function runFresh(script: string): { output: unknown; stderr: string } {
-	const run = Bun.spawnSync([process.execPath, "-e", script], { cwd: web, env: process.env, timeout: 30_000 });
+	const run = Bun.spawnSync([process.execPath, "--preload", "./test-wasm-setup.js", "-e", script], { cwd: web, env: process.env, timeout: 30_000 });
 	return { output: JSON.parse(run.stdout.toString()), stderr: run.stderr.toString() };
 }
 
@@ -30,8 +34,11 @@ test("Indonesian texts load only when asked, and a page in Indonesian renders on
 		import { prerender } from "react-dom/static";
 		import { createTranslator, hasDictionary } from "@/i18n/translate";
 		import { LocaleProvider, useI18n } from "@/i18n/provider";
+		import { getNextCompoundName } from "@/timeline/compound";
 		const t = createTranslator("id");
-		const before = { loaded: hasDictionary("id"), compound: t("properties.compound"), copy: t("export.copy") };
+		// Compound clips are numbered across both languages' names, also before the Indonesian texts load.
+		const compound = getNextCompoundName({ scenes: [{ kind: "compound", name: "Klip gabungan 4" }] });
+		const before = { loaded: hasDictionary("id"), compound, copy: t("export.copy") };
 		const Probe = () => useI18n().t("export.copy");
 		const { prelude } = await prerender(createElement(LocaleProvider, { initialLocale: "id" }, createElement(Probe)));
 		const html = await new Response(prelude).text();
@@ -40,8 +47,8 @@ test("Indonesian texts load only when asked, and a page in Indonesian renders on
 	const { output, stderr } = runFresh(script);
 	expect(stderr).toBe("");
 	expect(output).toEqual({
-		// Before: names numbered across both languages are there; everything else reads in English.
-		before: { loaded: false, compound: "Klip gabungan", copy: "Copy" },
+		// Before, every text reads in English.
+		before: { loaded: false, compound: "Compound clip 5", copy: "Copy" },
 		// The provider waits for the texts before rendering, and then every translator has them.
 		html: "Salin",
 		after: "Salin",
@@ -54,10 +61,12 @@ test("only the server imports the Indonesian texts directly", async () => {
 	for await (const file of new Bun.Glob("src/**/*.{ts,tsx}").scan({ cwd: web })) {
 		if (/\.test\.tsx?$/.test(file) || file.includes("__tests__")) continue;
 		const source = await readFile(path.join(web, file), "utf8");
-		const local = file.replaceAll("\\", "/").startsWith("src/i18n/") && /from ["']\.\/id["']/.test(source);
-		if (local || /from ["']@\/i18n\/id["']/.test(source)) importers.push(file.replaceAll("\\", "/"));
+		// Static ("from") and dynamic ("import(") imports.
+		const local = file.replaceAll("\\", "/").startsWith("src/i18n/") && /(?:from |import\()["']\.\/id["']/.test(source);
+		if (local || /(?:from |import\()["']@\/i18n\/id["']/.test(source)) importers.push(file.replaceAll("\\", "/"));
 	}
-	expect(importers).toEqual(["src/i18n/server.ts"]);
+	// The server statically; translate.ts on demand (loadDictionary).
+	expect(importers.sort()).toEqual(["src/i18n/server.ts", "src/i18n/translate.ts"]);
 });
 
 test("a page in Indonesian still renders, in English, when its texts cannot be loaded", () => {
@@ -142,4 +151,108 @@ test("a switch whose texts cannot be loaded leaves the language as it was", asyn
 	const switchTo = createLocaleSwitch((locale) => applied.push(locale), async () => false);
 	expect(await switchTo("id")).toBe("failed");
 	expect(applied).toEqual([]);
+});
+
+test("after a failed load, the server renders in English for a while, then tries again", () => {
+	const script = `
+		let loads = 0;
+		Bun.plugin({
+			name: "flaky",
+			setup(build) {
+				build.onLoad({ filter: /[\\\\/]i18n[\\\\/]id\\.ts$/ }, async (args) => {
+					loads++;
+					if (loads === 1) throw new Error("offline");
+					return { contents: await Bun.file(args.path).text(), loader: "ts" };
+				});
+			},
+		});
+		const { createElement } = await import("react");
+		const { prerender } = await import("react-dom/static");
+		const { LocaleProvider, useI18n } = await import("@/i18n/provider");
+		const { SERVER_RETRY_FAILED_DICTIONARY_MS } = await import("@/i18n/translate");
+		const Probe = () => useI18n().t("export.copy");
+		const render = async () => {
+			const { prelude } = await prerender(createElement(LocaleProvider, { initialLocale: "id" }, createElement(Probe)));
+			return new Response(prelude).text();
+		};
+		const first = await render();
+		const soon = await render();
+		const loadsSoon = loads;
+		const now = Date.now;
+		Date.now = () => now() + SERVER_RETRY_FAILED_DICTIONARY_MS;
+		const later = await render();
+		console.log(JSON.stringify({ first, soon, loadsSoon, later, loads }));
+	`;
+	const { output } = runFresh(script);
+	// Soon after the failure no page waits on another load; once the time is up, the next page loads them.
+	expect(output).toEqual({ first: "Copy", soon: "Copy", loadsSoon: 1, later: "Salin", loads: 2 });
+});
+
+test("a switch to a language whose texts cannot load keeps the page as it is and says so", () => {
+	const script = `${OFFLINE}
+		const { Window } = await import("happy-dom");
+		const win = new Window({ url: "http://localhost:3000/" });
+		Object.assign(globalThis, { window: win, document: win.document, IS_REACT_ACT_ENVIRONMENT: true });
+		document.documentElement.lang = "en";
+		const React = await import("react");
+		const { createRoot } = await import("react-dom/client");
+		const { toast } = await import("sonner");
+		const messages = [];
+		toast.error = (message) => void messages.push(String(message));
+		const { LocaleProvider, useI18n } = await import("@/i18n/provider");
+		let i18n;
+		const Probe = () => {
+			i18n = useI18n();
+			return i18n.t("export.copy");
+		};
+		const host = document.body.appendChild(document.createElement("div"));
+		const root = createRoot(host);
+		await React.act(async () => root.render(React.createElement(LocaleProvider, { initialLocale: "en" }, React.createElement(Probe))));
+		let switched;
+		await React.act(async () => {
+			switched = await i18n.setLocale("id");
+		});
+		console.log(JSON.stringify({ switched, text: host.textContent, locale: i18n.locale, lang: document.documentElement.lang, cookie: document.cookie, messages }));
+		process.exit(0);
+	`;
+	const { output, stderr } = runFresh(script);
+	expect(output).toEqual({
+		switched: false,
+		text: "Copy",
+		locale: "en",
+		lang: "en",
+		cookie: "",
+		messages: ["Bahasa Indonesia could not be loaded. Check the connection and try again."],
+	});
+	expect(stderr).toContain("The id texts could not be loaded");
+});
+
+test("a picked language refreshes the server's texts only once the switch applied", async () => {
+	const asked: Locale[] = [];
+	let answer = deferred();
+	const setLocale = (locale: Locale) => {
+		asked.push(locale);
+		return answer.promise;
+	};
+	let refreshed = 0;
+	const refresh = () => void refreshed++;
+
+	const picking = switchLanguage("id", { locale: "en", setLocale, refresh });
+	await Promise.resolve();
+	expect([asked, refreshed]).toEqual([["id"], 0]);
+	answer.resolve(true);
+	await picking;
+	expect(refreshed).toBe(1);
+
+	// Not switched (failed, or a later pick won): no refresh.
+	answer = deferred();
+	const failing = switchLanguage("id", { locale: "en", setLocale, refresh });
+	answer.resolve(false);
+	await failing;
+	expect(refreshed).toBe(1);
+
+	// The language already shown, or not a language: nothing is asked.
+	await switchLanguage("en", { locale: "en", setLocale, refresh });
+	await switchLanguage("fr", { locale: "en", setLocale, refresh });
+	expect(asked).toEqual(["id", "id"]);
 });

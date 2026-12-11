@@ -1,6 +1,5 @@
 import type { EditorStyle } from "@/editor/editor-style";
 import { en } from "./en";
-import { ID_NAMES } from "./id-names";
 import type { Locale } from "./locale";
 import { STYLE_PHRASES, STYLE_TERMS, withStylePhrases } from "./styles";
 
@@ -8,8 +7,9 @@ export type MessageKey = keyof typeof en;
 type Dictionary = { readonly [Key in MessageKey]: string };
 
 /**
- * Each language's texts. English is always here; Indonesian is added on the server (server.ts) and
- * loaded in the browser only for a page in Indonesian (loadDictionary), so a page carries one language.
+ * Each language's texts. English is always here. Indonesian is added for server components by
+ * server.ts; client components load it with loadDictionary (LocaleProvider), when rendered on the
+ * server too, and the browser only for a page in Indonesian, so a page carries one language.
  * A text not loaded yet reads in English.
  */
 const dictionaries: Partial<Record<Locale, Dictionary>> = { en };
@@ -17,17 +17,28 @@ const loaders: Partial<Record<Locale, () => Promise<Dictionary>>> = {
 	id: () => import("./id").then(({ id }) => id),
 };
 const loading = new Map<Locale, Promise<boolean>>();
-const failed = new Set<Locale>();
+const failedAt = new Map<Locale, number>();
+
+/** How long the server renders in English after a language's texts failed to load, before it tries again. */
+export const SERVER_RETRY_FAILED_DICTIONARY_MS = 30_000;
 
 export function addDictionary(locale: Locale, dictionary: Dictionary): void {
 	dictionaries[locale] = dictionary;
-	failed.delete(locale);
+	failedAt.delete(locale);
 }
 
 export const hasDictionary = (locale: Locale): boolean => dictionaries[locale] !== undefined;
 
-/** The last load of the language's texts failed (offline, say): they read in English until a load succeeds. */
-export const dictionaryFailed = (locale: Locale): boolean => failed.has(locale);
+/**
+ * The last load of the language's texts failed (offline, say), so they read in English. A browser tab
+ * tries again only when asked (setLocale) or reloaded. The server renders many pages, so a failure
+ * there (a chunk missing mid-deploy, say) holds only SERVER_RETRY_FAILED_DICTIONARY_MS.
+ */
+export function dictionaryFailed(locale: Locale, now = Date.now()): boolean {
+	const at = failedAt.get(locale);
+	if (at === undefined) return false;
+	return typeof window !== "undefined" || now - at < SERVER_RETRY_FAILED_DICTIONARY_MS;
+}
 
 /**
  * Loads a language's texts once (one request, cached by the browser). Resolves true once they are
@@ -46,7 +57,7 @@ export function loadDictionary(locale: Locale): Promise<boolean> {
 			},
 			(error: unknown) => {
 				console.warn(`The ${locale} texts could not be loaded:`, error);
-				failed.add(locale);
+				failedAt.set(locale, Date.now());
 				return false;
 			},
 		);
@@ -73,8 +84,6 @@ export function createLocaleSwitch(apply: (locale: Locale) => void, load = loadD
 	};
 }
 
-const fallbackNames: Partial<Record<Locale, Partial<Record<MessageKey, string>>>> = { id: ID_NAMES };
-
 type Placeholder<Text extends string> =
 	Text extends `${string}{${infer Name}}${infer Rest}` ? Name | Placeholder<Rest> : never;
 
@@ -93,7 +102,7 @@ export function createTranslator(locale: Locale, style: EditorStyle = "bopcut") 
 	let phrasedFrom: Dictionary | undefined;
 	const textOf = (key: MessageKey): string => {
 		const dictionary = dictionaries[locale];
-		const text = dictionary?.[key] ?? fallbackNames[locale]?.[key] ?? en[key];
+		const text = dictionary?.[key] ?? en[key];
 		if (phrases.length === 0) return text;
 		if (phrasedFrom !== dictionary) {
 			phrased.clear();

@@ -33,6 +33,7 @@ import { generateUUID } from "@/utils/id";
 import { linksBetweenCopies } from "@/timeline/transition-link";
 import { type MediaTime, roundFrameTime, roundMediaTime, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
 import { getBrowserTranslator } from "@/i18n/browser";
+import { ID_NAMES } from "@/i18n/id-names";
 import { createTranslator } from "@/i18n/translate";
 import { EDITOR_STYLES } from "@/editor/editor-style";
 
@@ -50,9 +51,12 @@ export class CompoundCycleError extends Error {
 }
 
 export const DEFAULT_COMPOUND_NAME = "Compound clip";
-// Every language's and editor style's name: numbering continues whichever named the last one.
-const COMPOUND_NAME_TRANSLATIONS = (["en", "id"] as const).flatMap((locale) =>
-	EDITOR_STYLES.map((style) => createTranslator(locale, style)("properties.compound")));
+// Every language's and editor style's name: numbering continues whichever named the last one. The
+// Indonesian name is read directly, as the Indonesian texts load only for a page in Indonesian.
+const COMPOUND_NAME_TRANSLATIONS = [
+	ID_NAMES["properties.compound"],
+	...(["en", "id"] as const).flatMap((locale) => EDITOR_STYLES.map((style) => createTranslator(locale, style)("properties.compound"))),
+];
 
 /** "Compound clip N" with N one above the highest number already used by a compound scene. */
 export function getNextCompoundName({ scenes }: { scenes: TScene[] }): string {

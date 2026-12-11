@@ -5,7 +5,8 @@ import { LOCALE_COOKIE, resolveLocale } from "./locale";
 import { id } from "./id";
 import { addDictionary, createTranslator } from "./translate";
 
-// The server renders in either language; only the browser loads them one at a time.
+// Server components (metadata, not-found, changelog) read either language. Client components load
+// theirs with loadDictionary (see LocaleProvider), also when rendered on the server.
 addDictionary("id", id);
 
 export const getServerI18n = cache(async () => {
