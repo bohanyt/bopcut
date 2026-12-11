@@ -102,7 +102,8 @@ export async function runClipTool<Answer extends { duration: number }>({ editor,
 		const now = find();
 		const range = now && clipSourceRange(now);
 		// Locked meanwhile: the clip stays as it is too.
-		const lockedNow = lockedRefs(editor.scenes.getActiveScene().tracks, [clip]).length > 0;
+		const tracksNow = editor.scenes.getActiveSceneOrNull()?.tracks;
+		const lockedNow = !!tracksNow && lockedRefs(tracksNow, [clip]).length > 0;
 		if (!now || lockedNow || now.mediaId !== mediaId || range?.start !== start || range.span !== span) {
 			toast.warning(say.changed, { id, duration: 8000, action: undefined });
 			return;

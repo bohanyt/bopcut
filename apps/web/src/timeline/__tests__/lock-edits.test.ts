@@ -87,6 +87,18 @@ test("the notice counts locked clips, not the keyframes asked for", () => {
 	}
 });
 
+test("a previewed edit counts locked clips too, not the updates for them", () => {
+	const info = spyOn(toast, "info");
+	try {
+		editor.timeline.previewElements({ updates: [{ ...bg, updates: { name: "a" } }, { ...bg, updates: { name: "b" } }] });
+		expect(info).toHaveBeenCalledTimes(1);
+		expect(info.mock.calls[0]?.[0]).toBe(getBrowserTranslator()("timeline.lockedClips", { count: 1 }));
+	} finally {
+		editor.timeline.discardPreview();
+		info.mockRestore();
+	}
+});
+
 test("a track with a locked clip is not deleted; once unlocked it is", () => {
 	const top: ElementRef = { trackId: "over", elementId: "top" };
 	const hasTrack = () => editor.scenes.getActiveScene().tracks.overlay.some(({ id }) => id === "over");

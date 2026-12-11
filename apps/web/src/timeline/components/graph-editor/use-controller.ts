@@ -181,7 +181,8 @@ export function useGraphEditorController() {
 			return;
 		}
 
-		if (lockedRefs(editor.scenes.getActiveScene().tracks, [{ trackId: state.trackId, elementId: state.elementId }]).length) {
+		const tracks = editor.scenes.getActiveSceneOrNull()?.tracks;
+		if (tracks && lockedRefs(tracks, [{ trackId: state.trackId, elementId: state.elementId }]).length) {
 			toastLockedClips(1);
 			return;
 		}

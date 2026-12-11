@@ -21,8 +21,10 @@ export function changeGroup(editor: EditorCore, ungroup: boolean): void {
 	);
 	if ((!ungroup && members.length < 2) || (ungroup && groups.size === 0))
 		return;
-	// A locked clip keeps its group: grouping or ungrouping with it would change it.
-	const locked = lockedRefs(tracks, members.map(({ trackId, element }) => ({ trackId, elementId: element.id })));
+	// A locked clip keeps its group: grouping or ungrouping with it would change it. Ungrouping leaves
+	// clips without a group as they are, so only grouped ones count then.
+	const changed = ungroup ? members.filter(({ element }) => element.groupId) : members;
+	const locked = lockedRefs(tracks, changed.map(({ trackId, element }) => ({ trackId, elementId: element.id })));
 	if (locked.length) {
 		toastLockedClips(locked.length);
 		return;

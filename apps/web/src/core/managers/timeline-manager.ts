@@ -234,8 +234,8 @@ export class TimelineManager {
 	}
 
 	/**
-	 * The references without locked clips; when some were locked, the person is told once. Edits from the
-	 * timeline (drag, trim, split, delete) go through this.
+	 * The references without locked clips; when some were locked, the person is told (one notice: a repeat
+	 * replaces it). Edits from the timeline (drag, trim, split, delete) go through this.
 	 */
 	private withoutLocked<T extends ElementRef>(refs: readonly T[]): T[] {
 		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;

@@ -82,8 +82,9 @@ function replaceElementMask({
 }
 
 /** A locked clip keeps its masks: its handles say so instead of editing. */
-function refuseLocked(editor: { scenes: { getActiveScene(): { tracks: SceneTracks } } }, ref: ElementRef): boolean {
-	const locked = lockedRefs(editor.scenes.getActiveScene().tracks, [{ trackId: ref.trackId, elementId: ref.elementId }]).length > 0;
+function refuseLocked(editor: { scenes: { getActiveSceneOrNull(): { tracks: SceneTracks } | null } }, ref: ElementRef): boolean {
+	const tracks = editor.scenes.getActiveSceneOrNull()?.tracks;
+	const locked = !!tracks && lockedRefs(tracks, [{ trackId: ref.trackId, elementId: ref.elementId }]).length > 0;
 	if (locked) toastLockedClips(1);
 	return locked;
 }
