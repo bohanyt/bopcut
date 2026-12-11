@@ -100,6 +100,11 @@ export function useKeybindingsListener() {
 				!hasSelectableText({ element: activeElement });
 			if (isTextInput && !canUndoFieldEdit && !canSelectAllFromControl) return;
 			if (activeElement && isKeyForFocusedControl({ element: activeElement, key: binding })) return;
+			// Copy and Cut with nothing in the editor to take: the key stays the browser's, which copies the
+			// page's selected text (an error message, a prompt, a link).
+			const kind = editor.selection.getActiveSelectionKind();
+			if (boundAction === "copy-selected" && kind !== "elements" && kind !== "keyframes") return;
+			if (boundAction === "cut-selected" && kind !== "elements") return;
 			if (boundAction === "paste-copied") {
 				if (!editor.clipboard.hasEntry()) return;
 				ev.preventDefault();

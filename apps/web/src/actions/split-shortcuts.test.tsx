@@ -455,6 +455,20 @@ describe("cut", () => {
 		expect(clips()).toEqual(whole);
 		expect(editor.command.canUndo()).toBe(false);
 	});
+
+	test("with no clip selected, Ctrl+C and Ctrl+X stay the browser's, so selected page text is copied", async () => {
+		const keep = async (key: string) => {
+			const event = new dom.KeyboardEvent("keydown", { key, code: `Key${key.toUpperCase()}`, ctrlKey: true, bubbles: true, cancelable: true });
+			await act(async () => { dom.document.body.dispatchEvent(event); });
+			return event.defaultPrevented;
+		};
+		expect([await keep("c"), await keep("x")]).toEqual([false, false]);
+		// With a clip selected, the editor takes them.
+		await select(next);
+		expect(await keep("c")).toBe(true);
+		expect(await keep("x")).toBe(true);
+		expect(clips().next).toBeUndefined();
+	});
 });
 
 describe("editor style keys", () => {
