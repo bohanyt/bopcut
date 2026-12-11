@@ -261,16 +261,19 @@ describe("export frame timing", () => {
 	test("frames that turn black where a picture should show stop the export with the time it began", () =>
 		withCanvas(async () => {
 			let rendered = 0;
+			// Once the graphics device stops drawing, every frame is black, the ones drawn again included.
+			let dead = false;
+			let diesAt = T(2);
 			const render = spyOn(CanvasRenderer.prototype, "render").mockImplementation(async ({ time }) => {
 				rendered = time;
+				dead ||= time >= diesAt;
 			});
 			const start = spyOn(Output.prototype, "start").mockResolvedValue(undefined);
 			const close = spyOn(CanvasSource.prototype, "close").mockImplementation(() => {});
 			const finalize = spyOn(Output.prototype, "finalize").mockResolvedValue(undefined);
 			const cancel = spyOn(Output.prototype, "cancel").mockResolvedValue(undefined);
 			const add = spyOn(CanvasSource.prototype, "add").mockResolvedValue(undefined);
-			// The graphics device stops drawing at 2 s: every frame after it is black.
-			const sample = () => Uint8ClampedArray.from(rendered >= T(2) ? [0, 0, 0, 255] : [200, 120, 40, 255]);
+			const sample = () => Uint8ClampedArray.from(dead ? [0, 0, 0, 255] : [200, 120, 40, 255]);
 			const run = (pictureAt: (time: number) => boolean) => new SceneExporter({
 				width: 16, height: 16, fps: { numerator: 30, denominator: 1 }, format: "mp4", quality: "high", pictureCheck: { pictureAt, sample },
 			}).export({ rootNode: new RootNode({ duration: T(20) }) });
@@ -279,10 +282,67 @@ describe("export frame timing", () => {
 				expect(stopped).toBeInstanceOf(Error);
 				expect((stopped as Error).message).toContain("black from 2.00 s");
 				// It stopped about three seconds in, not at the end of the 20 s.
-				expect(rendered).toBeLessThan(T(6));
+				expect(render.mock.calls.every(([{ time }]) => time < T(6))).toBe(true);
+				// A device that never drew stops it too: the plain white frame comes out black as well.
+				dead = false;
+				diesAt = T(0);
+				const never = await run(() => true).then(() => null, (error: unknown) => error);
+				expect((never as Error).message).toContain("black from 0.00 s");
 				// Black where nothing should show (a gap) is left alone.
-				rendered = 0;
+				dead = false;
+				diesAt = T(2);
 				expect(await run((time) => time < T(2))).toBeNull();
+			} finally {
+				add.mockRestore();
+				cancel.mockRestore();
+				finalize.mockRestore();
+				close.mockRestore();
+				start.mockRestore();
+				render.mockRestore();
+			}
+		}));
+
+	test("black in the footage (a dark lead-in, a fade to black) does not stop the export: the device still draws", () =>
+		withCanvas(async () => {
+			let drawn: { node: unknown; time: number } = { node: null, time: 0 };
+			const render = spyOn(CanvasRenderer.prototype, "render").mockImplementation(async ({ node, time }) => {
+				drawn = { node, time };
+			});
+			const start = spyOn(Output.prototype, "start").mockResolvedValue(undefined);
+			const close = spyOn(CanvasSource.prototype, "close").mockImplementation(() => {});
+			const finalize = spyOn(Output.prototype, "finalize").mockResolvedValue(undefined);
+			const cancel = spyOn(Output.prototype, "cancel").mockResolvedValue(undefined);
+			// What was on the canvas when each frame went to the encoder.
+			const encoded: Array<{ seconds: number; drawn: { node: unknown; time: number } }> = [];
+			const add = spyOn(CanvasSource.prototype, "add").mockImplementation(async (seconds) => {
+				encoded.push({ seconds, drawn });
+			});
+			const run = async (black: (time: number) => boolean) => {
+				encoded.length = 0;
+				render.mockClear();
+				const rootNode = new RootNode({ duration: T(12) });
+				// The footage is black where `black` says; anything else drawn (the plain white frame) is lit.
+				const sample = () => Uint8ClampedArray.from(drawn.node === rootNode && black(drawn.time) ? [0, 0, 0, 255] : [200, 120, 40, 255]);
+				const result = await new SceneExporter({
+					width: 16, height: 16, fps: { numerator: 30, denominator: 1 }, format: "mp4", quality: "high", pictureCheck: { pictureAt: () => true, sample },
+				}).export({ rootNode });
+				return { result, rootNode };
+			};
+			try {
+				// Lit until 2 s, black from 2 s to 9 s, lit again.
+				const fade = await run((time) => time >= T(2) && time < T(9));
+				expect(fade.result).toBeNull();
+				expect(encoded).toHaveLength(360);
+				// The lit frame at 1.5 s was drawn again to see the device still draws.
+				expect(render.mock.calls.some(([{ time }], index) => index > 150 && time === T(1.5))).toBe(true);
+				// Every frame went to the encoder with its own picture, not the one drawn again.
+				expect(encoded.every(({ seconds, drawn }) => drawn.node === fade.rootNode && Math.abs(drawn.time / TICKS_PER_SECOND - seconds) < 0.001)).toBe(true);
+				// Black from the very start: the plain white frame shows the device draws.
+				const leadIn = await run((time) => time < T(4));
+				expect(leadIn.result).toBeNull();
+				expect(encoded).toHaveLength(360);
+				expect(render.mock.calls.some(([{ node }]) => node !== leadIn.rootNode)).toBe(true);
+				expect(encoded.every(({ seconds, drawn }) => drawn.node === leadIn.rootNode && Math.abs(drawn.time / TICKS_PER_SECOND - seconds) < 0.001)).toBe(true);
 			} finally {
 				add.mockRestore();
 				cancel.mockRestore();

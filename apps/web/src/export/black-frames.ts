@@ -1,7 +1,10 @@
 // A guard against exports that come out black where the timeline shows a picture: a graphics device
 // that stops drawing midway (seen on laptops with two GPUs) leaves the encoder with empty frames, and
 // the export would still report success. A tiny copy of the rendered frame is checked about twice a
-// second; a long run of pure black while a video, image or text should show stops the export.
+// second. After a long run of pure black while a video, image or text should show, the exporter draws
+// a frame that came out lit before (or plain white) again: black again means the device stopped
+// drawing and the export stops; lit means the black is in the footage (a dark lead-in, a fade to
+// black, black text on black) and the export goes on.
 
 /** A sampled frame is black when no pixel of its small copy is brighter than this, per channel (0–255). */
 export const BLACK_LEVEL = 6;
@@ -21,10 +24,11 @@ export function isBlackFrame(pixels: ArrayLike<number>): boolean {
 /**
  * Follows the sampled frames in order. Returns the run (in seconds) once black frames where a picture
  * should show have lasted `minSeconds`; a lit frame, or a moment where nothing should show, ends a run.
+ * `reset` starts over, once the device was seen to still draw.
  */
 export function watchBlackRuns(minSeconds = BLACK_RUN_SECONDS) {
 	let from: number | null = null;
-	return (seconds: number, black: boolean, pictureExpected: boolean): { from: number; to: number } | null => {
+	const watch = (seconds: number, black: boolean, pictureExpected: boolean): { from: number; to: number } | null => {
 		if (!black || !pictureExpected) {
 			from = null;
 			return null;
@@ -32,11 +36,12 @@ export function watchBlackRuns(minSeconds = BLACK_RUN_SECONDS) {
 		from ??= seconds;
 		return seconds - from >= minSeconds ? { from, to: seconds } : null;
 	};
+	return Object.assign(watch, { reset: () => { from = null; } });
 }
 
 export class UnexpectedBlackFrames extends Error {
 	constructor(readonly from: number) {
-		super(`The export came out black from ${from.toFixed(2)} s, where the timeline shows a picture: the graphics device stopped drawing. Export again; on a laptop with two GPUs, use the dedicated one.`);
+		super(`The export came out black from ${from.toFixed(2)} s, where the timeline shows a picture, and a frame that drew before came out black when drawn again: the graphics device stopped drawing. Export again; on a laptop with two GPUs, use the dedicated one.`);
 		this.name = "UnexpectedBlackFrames";
 	}
 }

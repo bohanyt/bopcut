@@ -14,7 +14,8 @@ import {
 import type { FrameRate } from "opencut-wasm";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { frameRateToFloat } from "@/fps/utils";
-import type { RootNode } from "./nodes/root-node";
+import { RootNode } from "./nodes/root-node";
+import { ColorNode } from "./nodes/color-node";
 import { exportVideoBitrate, videoBitrateReport, type ExportFormat, type ExportQuality, type VideoBitrateReport } from "@/export";
 import { CanvasRenderer } from "./canvas-renderer";
 import { SAMPLE_HEIGHT, SAMPLE_WIDTH, UnexpectedBlackFrames, isBlackFrame, sampleEvery, watchBlackRuns } from "@/export/black-frames";
@@ -57,11 +58,20 @@ function sampleCanvas(canvas: HTMLCanvasElement): ArrayLike<number> | null {
 			: Object.assign(document.createElement("canvas"), { width: SAMPLE_WIDTH, height: SAMPLE_HEIGHT });
 		const context = probe.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
 		if (!context) return null;
+		// Cleared first: a see-through frame drawn over the last copy would read as that copy.
+		context.clearRect(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
 		context.drawImage(canvas, 0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
 		return context.getImageData(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT).data;
 	} catch {
 		return null;
 	}
+}
+
+/** A plain white frame: drawn when black shows before any frame came out lit, to see the device still draws. */
+function whiteFrame() {
+	const root = new RootNode({ duration: 1 });
+	root.add(new ColorNode({ color: "#ffffff" }));
+	return root;
 }
 
 const qualityMap = {
@@ -247,6 +257,9 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 
 			const blackRuns = this.pictureCheck ? watchBlackRuns() : null;
 			const checkEvery = sampleEvery(fpsFloat);
+			const sample = this.pictureCheck?.sample ?? sampleCanvas;
+			// The last checked frame that came out lit (root ticks).
+			let litTime: number | null = null;
 			for (let i = 0; i < frameCount; i++) {
 				const timeTicks = Math.min(rootNode.duration - 1, Math.round((i * frameTicksNumerator) / fps.numerator));
 				const timeSeconds = (i * fps.denominator) / fps.numerator;
@@ -269,9 +282,23 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 				await step("rendering", this.renderer.render({ node: rootNode, time: timeTicks, signal: workSignal }));
 				signal?.throwIfAborted();
 				if (blackRuns && i % checkEvery === 0) {
-					const pixels = (this.pictureCheck?.sample ?? sampleCanvas)(this.renderer.getOutputCanvas());
-					const run = pixels && blackRuns(timeSeconds, isBlackFrame(pixels), this.pictureCheck!.pictureAt(timeTicks));
-					if (run) throw new UnexpectedBlackFrames(run.from);
+					const pixels = sample(this.renderer.getOutputCanvas());
+					const black = !!pixels && isBlackFrame(pixels);
+					if (pixels && !black) litTime = timeTicks;
+					const run = pixels && blackRuns(timeSeconds, black, this.pictureCheck!.pictureAt(timeTicks));
+					if (run) {
+						// Black in the footage, or a device that stopped drawing: draw a frame that came out lit
+						// before (plain white when none has yet) again. Black again means the device stopped.
+						await step("rendering", this.renderer.render(litTime === null
+							? { node: whiteFrame(), time: 0, signal: workSignal }
+							: { node: rootNode, time: litTime, signal: workSignal }));
+						const again = sample(this.renderer.getOutputCanvas());
+						if (!again || isBlackFrame(again)) throw new UnexpectedBlackFrames(run.from);
+						blackRuns.reset();
+						// The device still draws: put this frame back on the canvas for the encoder.
+						await step("rendering", this.renderer.render({ node: rootNode, time: timeTicks, signal: workSignal }));
+						signal?.throwIfAborted();
+					}
 				}
 				await step("encoding video", videoSource.add(timeSeconds, sampleDuration));
 

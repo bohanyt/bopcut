@@ -33,6 +33,11 @@ describe("black frames", () => {
 		again(3, false, true);
 		expect(again(4.5, true, true)).toBeNull();
 		expect(again(7.5, true, true)).toEqual({ from: 4.5, to: 7.5 });
+		// Once the device was seen to still draw, the run starts over.
+		again.reset();
+		expect(again(8, true, true)).toBeNull();
+		expect(again(10.5, true, true)).toBeNull();
+		expect(again(11, true, true)).toEqual({ from: 8, to: 11 });
 		expect(new UnexpectedBlackFrames(11.33).message).toContain("black from 11.33 s");
 		expect([sampleEvery(30), sampleEvery(24), sampleEvery(1)]).toEqual([15, 12, 1]);
 	});
