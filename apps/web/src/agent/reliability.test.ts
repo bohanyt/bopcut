@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { GraphicElement, SceneTracks, TScene, TimelineElement, VideoElement } from "@/timeline";
 import type { TProject } from "@/project/types";
 import type { MediaAsset } from "@/media/types";
@@ -93,6 +93,27 @@ describe("transactional drafts", () => {
 		expect(result.results.every((r: any) => r.ok === false)).toBe(true);
 		expect(result.results.slice(0, 5).every((r: any) => r.skipped === true)).toBe(true);
 		for (const [n, r] of result.results.slice(5).entries()) expect(r.error).toContain(`logos/${n + 1}.png`);
+	});
+
+	test("new text is fitted after its font has come in", async () => {
+		const editor = setup();
+		const order: string[] = [];
+		const fonts = await import("@/fonts/google-fonts");
+		const loading = spyOn(fonts, "loadFonts").mockImplementation(async ({ families }) => { order.push(`fonts ${families.join(",")}`); });
+		const fitting = await import("@/text/fit-new-text");
+		const fit = spyOn(fitting, "fitNewTextToCanvas");
+		fit.mockImplementation((args) => { order.push("fit"); fit.mockRestore(); return fitting.fitNewTextToCanvas(args); });
+		try {
+			const result = await withAgentApi(() => applyDraft(draft([
+				{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "title", name: "Title", text: "Hi", start: 0, duration: 1, params: { fontFamily: "Lobster" } } },
+			])));
+			expect(result.applied).toBe(true);
+			expect(order).toEqual(["fonts Lobster", "fit"]);
+		} finally {
+			loading.mockRestore();
+			fit.mockRestore();
+		}
+		expect(all(mainScene(editor)).some((e) => e.agentId === "title") || editor.scenes.getActiveScene().tracks.overlay.some((t) => t.elements.some((e) => e.agentId === "title"))).toBe(true);
 	});
 
 	test("a missing mediaId fails the whole draft before anything changes", async () => {

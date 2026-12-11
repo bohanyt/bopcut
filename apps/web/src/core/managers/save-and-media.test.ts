@@ -90,7 +90,7 @@ describe("fonts on open", () => {
 			await opening;
 			expect(editor.project.getIsLoading()).toBe(false);
 			expect(waitAtMost).toHaveBeenCalledWith(expect.any(Promise), OPEN_FONT_WAIT_MS);
-			// A blocked font server keeps the loading screen up for at most half a second.
+			// The wait is capped (stubbed to 5 ms above); the real cap keeps the loading screen up half a second at most.
 			expect(OPEN_FONT_WAIT_MS).toBeLessThanOrEqual(500);
 		} finally {
 			if (original) Object.defineProperty(globalThis, "document", original);

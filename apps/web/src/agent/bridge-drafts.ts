@@ -32,6 +32,8 @@ import { mediaIdsInScenes } from "@/core/managers/media-manager";
 import type { SaveSession } from "@/core/managers/save-manager";
 import type { TProject } from "@/project/types";
 import { loadTextPresets } from "@/text/presets";
+import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
+import { waitAtMost } from "@/utils/abort";
 import { resolveCaptionPreset } from "./captions";
 import { mixCanvas, sceneCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
@@ -591,6 +593,14 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		return;
 	}
 
+	// New text is fitted to the frame in its font: the fonts come in first (at most FONT_WAIT_MS), as for frames.
+	const textFamilies = new Set<string>();
+	for (let i = 0; i < ops.length; i++) {
+		for (const e of elementsOfOp(i)) {
+			for (const family of [e?.params?.fontFamily, e?.caption?.style?.fontFamily]) if (typeof family === "string" && family) textFamilies.add(family);
+		}
+	}
+	if (textFamilies.size) await waitAtMost(loadFonts({ families: [...textFamilies] }), FONT_WAIT_MS);
 
 	const loadedWords = new Map<string, SourceWord[]>();
 	for (const loaded of media.values()) if (loaded.words) loadedWords.set(loaded.id, loaded.words);
