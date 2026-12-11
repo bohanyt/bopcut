@@ -15,6 +15,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ProjectSettings } from "@/components/editor/panels/assets/views/settings";
 import { CopyMixCommand } from "@/commands/scene";
+import { MAX_UNDO_STEPS } from "@/core/managers/commands";
 import { useEditor } from "@/editor/use-editor";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { useI18n } from "@/i18n/provider";
@@ -256,7 +257,7 @@ export function MixSwitcher() {
 				>
 					<DialogHeader>
 						<DialogTitle>{t("mixes.deleteTitle", { name: confirmDelete?.name ?? deleteName.current })}</DialogTitle>
-						<DialogDescription>{t("timeline.deleteOneSceneConfirm")}</DialogDescription>
+						<DialogDescription>{t("timeline.deleteOneSceneConfirm", { count: MAX_UNDO_STEPS })}</DialogDescription>
 					</DialogHeader>
 					<DialogFooter>
 						<Button variant="outline" onClick={() => setConfirmDelete(null)}>

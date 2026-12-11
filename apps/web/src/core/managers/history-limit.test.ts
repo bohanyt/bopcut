@@ -9,6 +9,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 }));
 const { EditorCore } = await import("@/core");
 const { MAX_UNDO_STEPS } = await import("./commands");
+const { UpdateElementsCommand } = await import("@/commands");
 
 function setup() {
 	EditorCore.reset();
@@ -38,7 +39,7 @@ describe("the Undo history's length (#1438)", () => {
 		const editor = setup();
 		const info = spyOn(toast, "info").mockImplementation(() => 0);
 		try {
-			// The graphic starts at 1 s; each step moves it on from 11 s, 205 steps in all.
+			// The graphic starts at 1 s; step n moves it to 10 + n s, 205 steps in all.
 			for (let step = 1; step <= MAX_UNDO_STEPS + 5; step++) move(editor, 10 + step);
 			let undone = 0;
 			while (editor.command.canUndo()) {
@@ -50,7 +51,10 @@ describe("the Undo history's length (#1438)", () => {
 			expect(boxStart(editor)).toBe(Number(t(15)));
 			expect(info).not.toHaveBeenCalled();
 			editor.command.undo();
-			expect(info.mock.calls.map(([, options]) => (options as { id?: string } | undefined)?.id)).toEqual(["history-older-steps"]);
+			expect(info.mock.calls.map(([message, options]) => [message, (options as { id?: string } | undefined)?.id])).toEqual([
+				["Undo goes back 200 steps; older changes can't be undone.", "history-older-steps"],
+			]);
+			expect(editor.command.hasDroppedSteps()).toBe(true);
 			expect(boxStart(editor)).toBe(Number(t(15)));
 			// Redo still goes all the way forward.
 			while (editor.command.canRedo()) editor.command.redo();
@@ -75,5 +79,37 @@ describe("the Undo history's length (#1438)", () => {
 		} finally {
 			info.mockRestore();
 		}
+	});
+
+	test("exactly the limit drops nothing; an Undo past it says nothing", () => {
+		const editor = setup();
+		const info = spyOn(toast, "info").mockImplementation(() => 0);
+		try {
+			for (let step = 1; step <= MAX_UNDO_STEPS; step++) move(editor, 10 + step);
+			while (editor.command.canUndo()) editor.command.undo();
+			expect(boxStart(editor)).toBe(Number(t(1)));
+			editor.command.undo();
+			expect(info).not.toHaveBeenCalled();
+			expect(editor.command.hasDroppedSteps()).toBe(false);
+		} finally {
+			info.mockRestore();
+		}
+	});
+
+	test("steps added as already made (a drag's commit) are held to the limit too", () => {
+		const editor = setup();
+		for (let step = 1; step <= MAX_UNDO_STEPS + 5; step++) {
+			// Made first, as a drag shows it, then added to Undo.
+			const command = new UpdateElementsCommand({ updates: [{ trackId: "t-gfx", elementId: "box", patch: { startTime: t(10 + step) } }] });
+			command.execute();
+			editor.command.push({ command });
+		}
+		let undone = 0;
+		while (editor.command.canUndo()) {
+			editor.command.undo();
+			undone++;
+		}
+		expect(undone).toBe(MAX_UNDO_STEPS);
+		expect(editor.command.hasDroppedSteps()).toBe(true);
 	});
 });

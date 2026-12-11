@@ -17,6 +17,7 @@ const { LocaleProvider } = await import("@/i18n/provider");
 const { TooltipProvider } = await import("@/components/ui/tooltip");
 const { TimelineToolbar, splitMenuActions } = await import("@/timeline/components/timeline-toolbar");
 const { createTranslator } = await import("@/i18n/translate");
+const { MAX_UNDO_STEPS } = await import("./commands");
 
 let editor: ReturnType<typeof EditorCore.getInstance>;
 const bg = { trackId: "t-main", elementId: "bg" };
@@ -155,6 +156,17 @@ test("the toolbar's Undo and Redo say the step, in the style's words", async () 
 		expect(splitMenuActions("bopcut")).toEqual(["split-left", "split-right", "split-left-close", "freeze-frame"]);
 		expect(splitMenuActions("premiere")).toEqual(["split-left", "split-right", "split-left-close", "freeze-frame"]);
 		expect(splitMenuActions("capcut")).toEqual(["split-left-close", "freeze-frame"]);
+
+		// With nothing to undo Undo is off, unless older steps were let go: then it says so (#1438).
+		await labels("bopcut");
+		const undoButton = () => [...dom.document.querySelectorAll("button[aria-label]")].find((button) => button.getAttribute("aria-label") === "Undo");
+		await act(async () => { while (editor.command.canUndo()) editor.command.undo(); });
+		expect(undoButton()?.hasAttribute("disabled")).toBe(true);
+		await act(async () => {
+			for (let step = 0; step <= MAX_UNDO_STEPS; step++) editor.timeline.updateElements({ updates: [{ ...bg, patch: { name: `take ${step}` } }] });
+			while (editor.command.canUndo()) editor.command.undo();
+		});
+		expect(undoButton()?.hasAttribute("disabled")).toBe(false);
 	} finally {
 		await act(async () => { root.unmount(); });
 		await dom.close();

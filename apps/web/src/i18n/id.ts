@@ -457,8 +457,8 @@ export const id = {
 	"shortcuts.pressKeys": "Tekan kombinasi tombol...",
 	"shortcuts.title": "Pintasan keyboard",
 
-	"history.olderStepsGone": "Undo bisa mundur {count} langkah; langkah yang lebih lama tidak disimpan.",
 	"history.undoNamed": "Undo {step}",
+	"history.olderStepsGone": "Undo bisa mundur {count} langkah; perubahan yang lebih lama tidak bisa dibatalkan.",
 	"history.redoNamed": "Redo {step}",
 	"history.split": "Bagi",
 	"history.trim": "Pangkas",
@@ -1127,7 +1127,7 @@ export const id = {
 	"timeline.deleteClip": "Hapus klip",
 	"timeline.deleteElement": "Hapus elemen",
 	"timeline.deleteElements": "Hapus {count} elemen",
-	"timeline.deleteOneSceneConfirm": "Hapus scene ini beserta semua isi timeline-nya? Selama proyek ini masih terbuka, Undo mengembalikannya.",
+	"timeline.deleteOneSceneConfirm": "Hapus scene ini beserta semua isi timeline-nya? Selama proyek ini masih terbuka, Undo mengembalikannya (sampai {count} langkah setelahnya).",
 	"timeline.deleteText": "Hapus teks",
 	"timeline.deleteTrack": "Hapus trek",
 	"timeline.dragPlayhead": "Seret playhead",

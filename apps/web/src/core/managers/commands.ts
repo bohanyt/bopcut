@@ -304,6 +304,11 @@ export class CommandManager {
 		return this.history.length > 0;
 	}
 
+	/** Older steps were let go (MAX_UNDO_STEPS): Undo with none left says so, so its button stays pressable. */
+	hasDroppedSteps(): boolean {
+		return this.droppedSteps;
+	}
+
 	/** The name of the step Undo takes back, if it has one. */
 	getUndoLabel(): StaticMessageKey | null {
 		return this.history.at(-1)?.label ?? null;

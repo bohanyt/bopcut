@@ -129,6 +129,8 @@ function ToolbarLeftSection() {
 	const hasSelection = selectedElements.length > 0;
 
 	const canUndo = useEditor((e) => e.command.canUndo());
+	// With older steps let go, Undo past the kept ones says so instead of doing nothing.
+	const hasDroppedSteps = useEditor((e) => e.command.hasDroppedSteps());
 	const canRedo = useEditor((e) => e.command.canRedo());
 	// The step each one takes back or does again, by name where it has one ("Undo Split").
 	const undoLabel = useEditor((e) => e.command.getUndoLabel());
@@ -157,7 +159,7 @@ function ToolbarLeftSection() {
 					icon={<HugeiconsIcon icon={Undo02Icon} />}
 					tooltip={undoLabel ? t("history.undoNamed", { step: t(undoLabel) }) : t("shortcuts.action.undo")}
 					action="undo"
-					disabled={!canUndo}
+					disabled={!canUndo && !hasDroppedSteps}
 					onClick={({ event }) => handleAction({ action: "undo", event })}
 				/>
 				<ToolbarButton
