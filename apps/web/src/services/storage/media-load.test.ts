@@ -111,7 +111,7 @@ describe("loading project media", () => {
 		expect(api.stats.files).toBeLessThan(40);
 	});
 
-	test("saved video and sound are read from the server in parts, after a one-byte read; images are read whole", async () => {
+	test("saved files are not read on open: a one-byte read tells each one's size, also of images", async () => {
 		const list = [
 			{ ...metadata(0), type: "video", fileName: "take.mp4", fileType: "video/mp4", size: 5, lastModified: 3 },
 			{ ...metadata(1), type: "audio", fileName: "song.m4a", fileType: "audio/mp4", size: 9, lastModified: 4 },
@@ -127,7 +127,7 @@ describe("loading project media", () => {
 			const id = decodeURIComponent(String(url).split("/").pop() ?? "");
 			const range = new Headers(init?.headers).get("Range");
 			asked.push({ id, range, cache: init?.cache });
-			const size = { m0: 5, m1: 9 }[id];
+			const size = { m0: 5, m1: 9, m2: 4 }[id];
 			if (!range || !size) return new Response(id, { headers: { "X-Media-Revision": `rev-${id}` } });
 			return new Response(id[0], { status: 206, headers: {
 				"Content-Range": `bytes 0-0/${size}`, "X-File-Size": String(size), "X-Media-Revision": `rev-${id}`,
@@ -137,7 +137,7 @@ describe("loading project media", () => {
 		expect(asked).toEqual([
 			{ id: "m0", range: "bytes=0-0", cache: "no-store" },
 			{ id: "m1", range: "bytes=0-0", cache: "no-store" },
-			{ id: "m2", range: null, cache: undefined },
+			{ id: "m2", range: "bytes=0-0", cache: "no-store" },
 			{ id: "m3", range: "bytes=0-0", cache: "no-store" },
 		]);
 		expect(video.file).toBeInstanceOf(RemoteMediaFile);
@@ -146,11 +146,13 @@ describe("loading project media", () => {
 		expect(mediaFileVersion(video.file)).toBe("rev-m0");
 		expect(sound.file).toMatchObject({ name: "song.m4a", type: "audio/mp4", size: 9, revision: "rev-m1" });
 		expect(sound.file).toBeInstanceOf(RemoteMediaFile);
-		for (const whole of [image, plain]) {
-			expect(whole.file).toBeInstanceOf(File);
-			expect(await (whole.file as File).text()).toBe(whole.id);
-			expect(mediaFileVersion(whole.file)).toBe(`rev-${whole.id}`);
-		}
+		// The preview draws an image from its URL; its bytes are read when something needs them.
+		expect(image.file).toBeInstanceOf(RemoteMediaFile);
+		expect(image.file).toMatchObject({ name: "m2.png", type: "image/png", size: 4, revision: "rev-m2" });
+		expect(image.url).toEndWith("/p/media/m2");
+		expect(plain.file).toBeInstanceOf(File);
+		expect(await (plain.file as File).text()).toBe(plain.id);
+		expect(mediaFileVersion(plain.file)).toBe(`rev-${plain.id}`);
 	});
 
 	test("a saved video the server does not have is reported", async () => {
@@ -559,7 +561,7 @@ describe("a saved file that stops arriving while the project opens (#1304)", () 
 		expect(assets.map(({ id, file }) => [id, file.size])).toEqual([["m2", 16]]);
 	}, 15_000);
 
-	test("an image read whole keeps the type the server gave it when the project did not record one", async () => {
+	test("an image a server sends whole keeps the type the server gave it when the project did not record one", async () => {
 		const { assets } = await loadWhileServing(
 			{ id: "m3", name: "still", type: "image", fileName: "still.png", size: 4, lastModified: 0 },
 			async () => new Response(new Uint8Array(4), { headers: { "Content-Type": "image/png" } }),
