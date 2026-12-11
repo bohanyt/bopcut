@@ -154,6 +154,13 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		await fs.mkdir(lock);
 		await start("newest", "--no-update");
 		expect(await cached()).toEqual([next, newest].sort());
+		// A checkout stopped halfway (the window closed while it was written) is completed by the next build.
+		const source = path.join(state, "source");
+		await fs.unlink(git(source, "rev-parse", "--path-format=absolute", "--git-path", "index"));
+		await fs.unlink(path.join(source, "apps", "web", "VERSION"));
+		await fs.rm(path.join(state, "builds", newest), { recursive: true });
+		await start("newest", "--no-update");
+		expect(git(source, "status", "--porcelain", "--untracked-files=no")).toBe("");
 		const log = (await fs.readFile(path.join(root, ".bopencut-updates.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line));
 		expect(log).toMatchObject([
 			{ old: first, next, result: "skipped: the checkout has local changes" },
@@ -165,6 +172,9 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		]);
 		expect(await fs.readdir(data)).toEqual(["original.txt"]);
 		expect(await fs.readFile(path.join(data, "original.txt"), "utf8")).toBe("keep this file");
+		// A download that fails keeps the editor and names git's reason, not its last line.
+		git(clone, "remote", "set-url", "origin", path.join(root, "missing"));
+		expect(await start("newest")).toMatch(/Update skipped: fatal: .*missing.* does not appear to be a git repository\. Keeping/);
 		// Next's server expands the value it is given for a key that an env file sets once more, so the launcher
 		// escapes it: a "$" in the folder (after a "\" on Windows) still names the same folder there.
 		const priced = path.join(root, "$5 footage");
