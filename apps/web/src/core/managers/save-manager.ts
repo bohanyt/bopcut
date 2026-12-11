@@ -246,8 +246,13 @@ export class SaveSession {
 	 * edits after it can still be lost.
 	 */
 	leaving(): void {
-		if (!this.isDirty() || this.writing) return;
+		if (!this.isDirty()) return;
 		this.clearTimer();
+		// A write in flight has only the edits up to its start: the rest go right after it, not after the delay.
+		if (this.writing) {
+			this.urgent = true;
+			return;
+		}
 		void this.write({ keepalive: true });
 	}
 
@@ -534,6 +539,14 @@ export class SaveManager {
 				const left = () => this.leaving();
 				page.addEventListener("pagehide", left);
 				return () => page.removeEventListener("pagehide", left);
+			})()] : []),
+			...(typeof document !== "undefined" && typeof document.addEventListener === "function" ? [(() => {
+				// Hidden (another app or tab, the screen off) comes before a phone drops the page, and the page
+				// still runs then: a project too big for a request that outlives the page is written while it can.
+				const view = document;
+				const hidden = () => { if (view.visibilityState === "hidden") this.leaving(); };
+				view.addEventListener("visibilitychange", hidden);
+				return () => view.removeEventListener("visibilitychange", hidden);
 			})()] : []),
 		];
 		this.current?.resume();

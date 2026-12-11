@@ -1775,6 +1775,43 @@ describe("save sessions: leaving the page", () => {
 	});
 });
 
+describe("save sessions: the tab is hidden", () => {
+	test("what is unsaved is written at once, and edits made during a write follow right after it", async () => {
+		const view = Object.assign(new EventTarget(), { visibilityState: "visible" });
+		const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+		Object.defineProperty(globalThis, "document", { configurable: true, writable: true, value: view });
+		const hide = () => { view.visibilityState = "hidden"; view.dispatchEvent(new Event("visibilitychange")); };
+		try {
+			const editor = await load(project("a", new Date(0)));
+			(editor.save as any).debounceMs = 60_000;
+			const disk = memoryDisk([project("a", new Date(0))]);
+			edit(editor, "a: before hiding");
+			hide();
+			await wait(0);
+			expect(disk.writes.map((write) => write.main)).toEqual(["a: before hiding"]);
+			expect(await editor.save.settle({ timeoutMs: 1000 })).toBe(true);
+
+			// A write is in flight when the tab hides with a newer edit: it is written once that write is done.
+			const slow = gate();
+			disk.hooks.write = () => slow.promise;
+			view.visibilityState = "visible";
+			edit(editor, "a: first");
+			void editor.save.flush();
+			await wait(0);
+			edit(editor, "a: during the write");
+			hide();
+			disk.hooks.write = undefined;
+			slow.open();
+			await until(() => disk.writes.length === 3);
+			expect(disk.writes.map((write) => write.main)).toEqual(["a: before hiding", "a: first", "a: during the write"]);
+		} finally {
+			EditorCore.reset();
+			if (previous) Object.defineProperty(globalThis, "document", previous);
+			else Reflect.deleteProperty(globalThis, "document");
+		}
+	});
+});
+
 describe("save sessions: concurrent deletes, renames and creates", () => {
 	test("a batch delete where one project fails: the deleted one stays deleted, the other keeps its media and saving", async () => {
 		const editor = await load(project("a", new Date(0)));
