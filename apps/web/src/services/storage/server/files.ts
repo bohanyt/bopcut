@@ -446,13 +446,23 @@ export async function storedMediaFile(id: string, mediaId: string): Promise<{ fi
 	return { file: path.join(dir, meta.diskFile), fileType: meta.fileType, audioTrack: meta.audioTrack, ...(meta.duration !== undefined && { duration: meta.duration }) };
 }
 
+/**
+ * The file of media removed with its metadata kept for Undo (see removeMedia): its bytes stay where
+ * they were until purgeRemovedMedia, so the editor can still read it while an Undo puts it back.
+ */
+async function keptMediaFile(id: string, mediaId: string): Promise<{ file: string; fileType: string | undefined } | null> {
+	const saved = await readJson(undoMediaMetadataPath(id, mediaId)).catch(() => null);
+	if (typeof saved?.diskFile !== "string" || !new RegExp(`^${mediaId}\\.[a-z0-9]{1,10}$`).test(saved.diskFile)) return null;
+	return { file: path.join(projectDir(id), "media", saved.diskFile), fileType: saved.fileType };
+}
+
 export async function mediaResponse(
 	id: string,
 	mediaId: string,
 	range: string | null,
 	signal?: AbortSignal,
 ): Promise<Response> {
-	const stored = await storedMediaFile(id, mediaId);
+	const stored = await storedMediaFile(id, mediaId) ?? await keptMediaFile(id, mediaId);
 	if (!stored) return new Response(null, { status: 404 });
 	return streamMediaFile(stored.file, stored.fileType, range, signal);
 }
@@ -572,14 +582,74 @@ export async function streamMediaFile(
 	}
 }
 
-/**
- * Deletes a media file and its metadata. Also removes a file whose metadata write failed
- * (`<mediaId>.<ext>` without metadata), so a failed import leaves nothing behind.
- */
 function undoMediaMetadataPath(id: string, mediaId: string): string {
 	return path.join(projectDir(id), "media", "_removed", `${safeId(mediaId)}.json`);
 }
 
+/** How long removed media stays ready for Undo before its file is deleted (purgeRemovedMedia). */
+export const KEEP_REMOVED_MEDIA_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Deletes media removed for Undo longer than KEEP_REMOVED_MEDIA_MS ago: its kept metadata, and its file
+ * and waveform summaries unless the media is in use again (put back, or stored again under its id).
+ * Run it under the project lock.
+ */
+export async function purgeRemovedMedia(id: string, now = Date.now()): Promise<void> {
+	const dir = path.join(projectDir(id), "media");
+	const removed = path.join(dir, "_removed");
+	const names = await fs.readdir(removed).catch(() => [] as string[]);
+	for (const name of names) {
+		const mediaId = /^([a-zA-Z0-9_-]{1,128})\.json$/.exec(name)?.[1];
+		if (!mediaId) continue;
+		const undoFile = path.join(removed, name);
+		const stat = await statFile(undoFile);
+		if (!stat || now - stat.mtimeMs < KEEP_REMOVED_MEDIA_MS) continue;
+		const saved = await readJson(undoFile).catch(() => null);
+		let inUse: boolean;
+		try {
+			inUse = !!await readJson(path.join(dir, "_metadata", `${mediaId}.json`));
+		} catch {
+			// Metadata that cannot be read still marks a file in use.
+			inUse = true;
+		}
+		await retryTransient(() => fs.rm(undoFile, { force: true }));
+		if (inUse) continue;
+		if (typeof saved?.diskFile === "string" && new RegExp(`^${mediaId}\\.[a-z0-9]{1,10}$`).test(saved.diskFile))
+			await retryTransient(() => fs.rm(path.join(dir, saved.diskFile), { force: true }));
+		await removeMediaWaveforms(id, mediaId);
+	}
+}
+
+/**
+ * Undo of a removal: puts back the metadata kept in `_removed` beside the file, which never moved.
+ * Returns the file's revision (the same as before the removal), or null when nothing was kept for it
+ * (the client then uploads the file). Media already stored is left as it is. Run it under the project lock.
+ */
+export async function restoreKeptMedia(id: string, mediaId: string): Promise<string | null> {
+	const dir = path.join(projectDir(id), "media");
+	const metaFile = path.join(dir, "_metadata", `${safeId(mediaId)}.json`);
+	const undoFile = undoMediaMetadataPath(id, mediaId);
+	const live = await readJson(metaFile);
+	const saved = live ?? await readJson(undoFile).catch(() => null);
+	if (typeof saved?.diskFile !== "string" || !new RegExp(`^${mediaId}\\.[a-z0-9]{1,10}$`).test(saved.diskFile)) return null;
+	const stat = await statFile(path.join(dir, saved.diskFile));
+	if (!stat) return null;
+	if (!live) {
+		await atomicWrite(metaFile, JSON.stringify(saved));
+		await fs.rm(undoFile, { force: true }).catch((error) => {
+			console.error("Could not clear restored media metadata:", error);
+		});
+	}
+	return mediaRevision(stat);
+}
+
+/**
+ * Deletes a media file and its metadata. Also removes a file whose metadata write failed
+ * (`<mediaId>.<ext>` without metadata), so a failed import leaves nothing behind. With
+ * `preserveForUndo`, the metadata moves to `_removed` and the file stays where it is, so Undo
+ * (restoreKeptMedia) moves nothing back and the browser copies nothing; purgeRemovedMedia deletes
+ * it a day later.
+ */
 export async function removeMedia(id: string, mediaId: string, preserveForUndo = false): Promise<void> {
 	const dir = path.join(projectDir(id), "media");
 	safeId(mediaId);
@@ -593,7 +663,7 @@ export async function removeMedia(id: string, mediaId: string, preserveForUndo =
 		? [meta.diskFile as string]
 		: (await fs.readdir(dir).catch(() => [] as string[])).filter((name) => own.test(name));
 	const undoFile = undoMediaMetadataPath(id, mediaId);
-	// Its waveform summaries stay with the metadata kept for Undo (see restoreMediaWaveforms).
+	// Its file and waveform summaries stay with the metadata kept for Undo (see restoreKeptMedia).
 	const preserve = preserveForUndo && typeof meta?.name === "string";
 	if (preserve) {
 		await fs.mkdir(path.dirname(undoFile), { recursive: true });
@@ -601,8 +671,9 @@ export async function removeMedia(id: string, mediaId: string, preserveForUndo =
 	} else if (!preserveForUndo) {
 		await retryTransient(() => fs.rm(undoFile, { force: true }));
 	}
-	for (const name of files) await retryTransient(() => fs.rm(path.join(dir, name), { force: true }));
+	if (!preserve) for (const name of files) await retryTransient(() => fs.rm(path.join(dir, name), { force: true }));
 	await retryTransient(() => fs.rm(metaFile, { force: true }));
 	await removeRepairedThumbnail(id, mediaId);
 	if (!preserve) await removeMediaWaveforms(id, mediaId);
+	await purgeRemovedMedia(id).catch((error) => console.warn("Could not delete media removed earlier:", error));
 }

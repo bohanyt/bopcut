@@ -404,18 +404,14 @@ export function readShared(file: RemoteMediaFile, start: number, end: number): B
 		: Promise.all(blocks).then(join);
 }
 
-const kept = new WeakMap<RemoteMediaFile, File>();
-
 /**
  * The whole file in memory, for the few readers that need all of it at once (comparing two files
  * byte for byte, decoding a sound whole, a 3D model). A saved file is fetched again on every call and
- * nothing keeps the copy, unless it was kept (keepMediaFileCopy). A reply that stops (see
- * mediaReadLimits), is cut short, or is of the file changed since it was opened fails the read.
+ * nothing keeps the copy. A reply that stops (see mediaReadLimits), is cut short, or is of the file
+ * changed since it was opened fails the read.
  */
 export async function wholeMediaFile(file: MediaFile, signal?: AbortSignal): Promise<File> {
 	if (!isRemoteMediaFile(file)) return file;
-	const copy = kept.get(file);
-	if (copy) return copy;
 	const changed = changedFiles.get(file);
 	if (changed) throw changed;
 	const stall = watchForStall(file, signal);
@@ -444,19 +440,6 @@ export async function wholeMediaFile(file: MediaFile, signal?: AbortSignal): Pro
 		stall.done();
 	}
 }
-
-/**
- * Reads a saved file whole and keeps the copy as long as `file` lives, for when the server is about
- * to delete it but the editor may still need it: Undo of a removal uploads the file again.
- */
-export async function keepMediaFileCopy(file: MediaFile, signal?: AbortSignal): Promise<void> {
-	if (!isRemoteMediaFile(file) || kept.has(file)) return;
-	const copy = await wholeMediaFile(file, signal);
-	kept.set(file, copy);
-}
-
-/** The copy kept of `file` (keepMediaFileCopy), else `file` itself. */
-export const keptMediaFile = (file: MediaFile): MediaFile => (isRemoteMediaFile(file) && kept.get(file)) || file;
 
 /**
  * A URL an `<img>`, `<video>` or `fetch` reads the file by: the server's for a saved file (nothing to

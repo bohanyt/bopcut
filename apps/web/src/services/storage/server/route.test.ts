@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { GET, HEAD, PUT, POST, DELETE } from "../../../app/api/storage/[...slug]/route";
 import { MediaThumbnailCache, mediaThumbnailReference } from "./media-thumbnails";
-import { atomicWrite, repairedThumbnailFile, withProjectLock } from "./files";
+import { KEEP_REMOVED_MEDIA_MS, atomicWrite, purgeRemovedMedia, repairedThumbnailFile, withProjectLock } from "./files";
 import { StorageService } from "../service";
 import { addWakeTab } from "@/agent/wake-server";
 
@@ -258,7 +258,8 @@ describe("media thumbnails", () => {
 		await atomicWrite(metadataFile, JSON.stringify({ ...stale, futureField: "preserve" }));
 		expect((await call(url, "POST", {}, JSON.stringify({ ...stale, words }))).ok).toBe(true);
 		expect((await call(url, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
-		expect((await call(url)).status).toBe(404);
+		// The file stays readable while the removal can be undone.
+		expect(await (await call(url)).text()).toBe("original");
 
 		const restore = { "X-Media-Restore": "1" };
 		const upload = { id: "m", fileName: "video.mp4", fileType: "video/mp4" };
@@ -273,6 +274,34 @@ describe("media thumbnails", () => {
 		const duringRestore = [{ text: "latest", start: 0, end: 1 }];
 		expect((await call(url, "POST", {}, JSON.stringify({ ...metadata, words: duringRestore }))).ok).toBe(true);
 		expect((await (await finish()).json()).media.words).toEqual(duringRestore);
+	});
+
+	test("Undo of a removal puts a file read from the server back without reading or uploading it", async () => {
+		const id = "undo-kept-file";
+		await legacyMedia(id);
+		const seen: string[] = [];
+		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (url: RequestInfo | URL, init?: RequestInit) => {
+			const req = new Request(`http://localhost${String(url)}`, init);
+			const kept = req.headers.get("x-media-restore-kept") === "1";
+			seen.push(`${req.method}${kept ? " kept" : ""}${req.method === "PUT" && req.body ? " upload" : ""}`);
+			const methods = { GET, PUT, DELETE, POST };
+			return methods[req.method as keyof typeof methods](req, {
+				params: Promise.resolve({ slug: new URL(req.url).pathname.split("/").slice(3) }),
+			});
+		}, { preconnect: fetch.preconnect }));
+		const storage = new StorageService();
+		try {
+			const [loaded] = await storage.loadAllMediaAssets({ projectId: id });
+			await storage.deleteMediaAsset({ projectId: id, id: "m", preserveForUndo: true });
+			seen.length = 0;
+			let restored: { name?: string } | undefined;
+			await storage.saveMediaAsset({ projectId: id, mediaAsset: loaded, restore: true, onRestored: (saved) => { restored = saved; } });
+			expect(seen).toEqual(["PUT kept", "POST"]);
+			expect(restored?.name).toBe("video");
+			expect((await storage.loadAllMediaAssets({ projectId: id })).map(({ id }) => id)).toEqual(["m"]);
+		} finally {
+			fetchSpy.mockRestore();
+		}
 	});
 
 	test("a delayed delete response does not evict the restored media from the client manifest", async () => {
@@ -820,6 +849,56 @@ describe("media waveforms", () => {
 		// A file changed outside bopcut has another revision: the summary of the old one is not used.
 		await fs.writeFile(path.join(dir, "m.mp4"), "changed outside");
 		expect(await read(url, await revisionOf(source))).toBe(404);
+	});
+
+	test("removed media keeps its file for Undo: still readable, put back without an upload, with its summaries", async () => {
+		const { dir, source, url, revision } = await savedVideo("kept-removal");
+		const slug = source.slice("/api/storage/".length).split("/");
+		const head = () => HEAD(new Request(`http://127.0.0.1:3021${source}`, { method: "HEAD" }), { params: Promise.resolve({ slug }) });
+		const putBack = () => call(source, "PUT", {
+			"X-Media-Restore": "1", "X-Media-Restore-Kept": "1",
+			"X-Media-Metadata": encodeURIComponent(JSON.stringify({ id: "m", fileName: "video.mp4", fileType: "video/mp4" })),
+		});
+		expect((await store(url, revision)).status).toBe(204);
+		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		// The file never moved and still reads, with the same revision; the project no longer has it.
+		expect(await fs.readFile(path.join(dir, "m.mp4"), "utf8")).toBe("original");
+		const served = await call(source);
+		expect([served.status, await served.text(), served.headers.get("X-Media-Revision")]).toEqual([200, "original", revision]);
+		expect((await head()).status).toBe(404);
+
+		// Undo sends no file: the metadata comes back, under the revision the editor read before.
+		const back = await putBack();
+		expect([back.status, back.headers.get("X-Media-Revision")]).toEqual([200, revision]);
+		expect((await head()).status).toBe(204);
+		expect(await fs.stat(path.join(dir, "_removed", "m.json")).catch(() => null)).toBeNull();
+		expect(await read(url, revision)).toMatchObject({ peaks: [...peaks] });
+		// Already stored: answered again the same way.
+		expect((await putBack()).headers.get("X-Media-Revision")).toBe(revision);
+
+		// A removal for good deletes the file; with nothing kept, 409 asks for the upload.
+		expect((await call(source, "DELETE")).ok).toBe(true);
+		expect(await fs.stat(path.join(dir, "m.mp4")).catch(() => null)).toBeNull();
+		expect((await putBack()).status).toBe(409);
+	});
+
+	test("media removed for Undo is deleted a day later, unless it is in use again", async () => {
+		const { dir, source } = await savedVideo("kept-purge");
+		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		await withProjectLock("kept-purge", () => purgeRemovedMedia("kept-purge", Date.now() + KEEP_REMOVED_MEDIA_MS - 60_000));
+		expect(await fs.readFile(path.join(dir, "m.mp4"), "utf8")).toBe("original");
+		await withProjectLock("kept-purge", () => purgeRemovedMedia("kept-purge", Date.now() + KEEP_REMOVED_MEDIA_MS + 60_000));
+		expect(await fs.stat(path.join(dir, "m.mp4")).catch(() => null)).toBeNull();
+		expect(await fs.stat(path.join(dir, "_removed", "m.json")).catch(() => null)).toBeNull();
+		expect((await call(source)).status).toBe(404);
+
+		// Stored again under its id meanwhile: only the kept metadata goes.
+		const used = await savedVideo("kept-purge-used");
+		expect((await call(used.source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		await fs.writeFile(path.join(used.dir, "_metadata", "m.json"), JSON.stringify({ id: "m", name: "video", type: "video", fileType: "video/mp4", diskFile: "m.mp4" }));
+		await withProjectLock("kept-purge-used", () => purgeRemovedMedia("kept-purge-used", Date.now() + KEEP_REMOVED_MEDIA_MS + 60_000));
+		expect(await fs.readFile(path.join(used.dir, "m.mp4"), "utf8")).toBe("original");
+		expect(await fs.stat(path.join(used.dir, "_removed", "m.json")).catch(() => null)).toBeNull();
 	});
 
 	test("removing a file removes its summaries, Undo brings them back, and another file under its id drops them", async () => {

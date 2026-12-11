@@ -6,7 +6,7 @@ import {
 } from "@/commands/base-command";
 import { EditorCore } from "@/core";
 import type { MediaAsset } from "@/media/types";
-import { keptMediaFile, mediaFileUrl } from "@/media/media-file";
+import { mediaFileUrl } from "@/media/media-file";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { waveformCache } from "@/services/waveform-cache/service";
 import { hasMediaId } from "@/timeline/element-utils";
@@ -123,8 +123,8 @@ export class RemoveMediaAssetCommand extends Command {
 
 		const assets = editor.media.getAssets();
 		if (this.removedAsset && !assets.some((asset) => asset.id === this.assetId)) {
-			// A file read from the server may be deleted there by now: the copy kept for Undo is restored.
-			const file = keptMediaFile(this.removedAsset.file);
+			// A file read from the server stays there while its removal can be undone, and stays readable.
+			const file = this.removedAsset.file;
 			const restoredAsset: MediaAsset = {
 				...this.removedAsset,
 				file,

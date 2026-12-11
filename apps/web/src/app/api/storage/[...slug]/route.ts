@@ -5,8 +5,10 @@ import {
 	dataRoot,
 	mediaResponse,
 	projectDir,
+	purgeRemovedMedia,
 	readJson,
 	removeMedia,
+	restoreKeptMedia,
 	revision,
 	safeId,
 	commitMedia,
@@ -228,6 +230,9 @@ async function handle(
 				}
 			}
 			if (s[2] === "media" && s.length === 3 && method === "GET") {
+				// Opening the project: media removed for Undo more than a day ago goes (not waited for).
+				void withProjectLock(id, () => purgeRemovedMedia(id))
+					.catch((error) => console.warn("Could not delete media removed earlier:", error));
 				const dir = path.join(projectDir(id), "media", "_metadata");
 				const files = (await names(dir)).filter((name) => /^[a-zA-Z0-9_-]{1,128}\.json$/.test(name));
 				const manifest = [];
@@ -299,6 +304,17 @@ async function handle(
 				}
 				if (method === "GET")
 					return await mediaResponse(id, mediaId, req.headers.get("range"), req.signal);
+				if (method === "PUT" && req.headers.get("x-media-restore-kept") === "1") {
+					// Undo of a removal: the file never left (see removeMedia), so no body comes; 409 asks for it.
+					return await withProjectLock(id, async () => {
+						if (!(await statFile(projectFile(id))) && (await readJson(marker(id)))?.deleted)
+							return new Response(null, { status: 404 });
+						const savedRevision = await restoreKeptMedia(id, mediaId);
+						return savedRevision === null
+							? new Response(null, { status: 409 })
+							: Response.json({ ok: true }, { headers: { "X-Media-Revision": savedRevision } });
+					});
+				}
 				if (method === "PUT") {
 					if (!req.body) return new Response(null, { status: 400 });
 					const metadata = JSON.parse(
