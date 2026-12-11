@@ -128,9 +128,11 @@ describe("transactional drafts", () => {
 				] },
 				// Sized by the agent: kept at its size, so nothing measures its font.
 				{ op: "add", track: { name: "Sized", type: "text" }, element: { agent_id: "sized", name: "Sized", text: "Big", start: 0, duration: 1, params: { fontFamily: "Pacifico", fontSize: 90 } } },
+				// No font given: measured in the default text font.
+				{ op: "add", track: { name: "Plain", type: "text" }, element: { agent_id: "plain", name: "Plain", text: "Hi", start: 0, duration: 1 } },
 			])));
 			expect(result.applied).toBe(true);
-			expect(asked).toEqual([["Lobster"]]);
+			expect(asked).toEqual([["Arial", "Lobster"]]);
 		} finally {
 			loading.mockRestore();
 		}
@@ -160,9 +162,9 @@ describe("transactional drafts", () => {
 		const fonts = await import("@/fonts/google-fonts");
 		const core = await import("./bridge-core");
 		let busy = false;
+		const title = { op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "title", name: "Title", text: "Hi", start: 0, duration: 1, params: { fontFamily: "Lobster" } } };
 		const dragging = spyOn(core, "timelineBusy").mockImplementation(() => busy);
 		const released = spyOn(core, "whenPreviewEnds").mockImplementation(async () => false);
-		const title = { op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "title", name: "Title", text: "Hi", start: 0, duration: 1, params: { fontFamily: "Lobster" } } };
 		let loading = spyOn(fonts, "loadFonts").mockImplementation(async () => { busy = true; });
 		try {
 			const dragged = await withAgentApi(() => applyDraft(draft([title])));
@@ -177,6 +179,7 @@ describe("transactional drafts", () => {
 			});
 			const closed = await withAgentApi(() => applyDraft(draft([title], { rev: "r2" })));
 			expect(closed.applied).toBe(false);
+			expect(closed.error).toContain("another project was opened");
 		} finally {
 			loading.mockRestore();
 			dragging.mockRestore();
@@ -190,7 +193,8 @@ describe("transactional drafts", () => {
 		const loading = spyOn(fonts, "loadFonts").mockImplementation(async () => {});
 		try {
 			const result = await withAgentApi(() => applyDraft(draft([
-				{ op: "add", track: { name: "Captions" }, element: { agent_id: "cap", name: "cap", caption: { text: "hi", style: { fontFamily: "Lobster" } }, start: 0, duration: 1 } },
+				// Built as a caption (not measured), though it also has text and a font of its own.
+				{ op: "add", track: { name: "Captions" }, element: { agent_id: "cap", name: "cap", text: "hi", params: { fontFamily: "Lobster" }, caption: { text: "hi", style: { fontFamily: "Lobster" } }, start: 0, duration: 1 } },
 				{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "bad", name: "Bad", text: "Hi", start: 0, duration: 1, params: { fontFamily: "Pacifico" }, keyframes: [{ time: 0, value: 1 }] } },
 			])));
 			expect(loading).not.toHaveBeenCalled();
