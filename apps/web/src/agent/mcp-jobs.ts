@@ -186,6 +186,11 @@ export async function exportVideo(args: Args, projectId: string, context: JobCon
 }
 
 export async function renderFrames(args: Args, projectId: string, context: JobContext): Promise<JobAnswer> {
+	// Rendered from the saved project, which has no earlier states: said rather than dropped, so a plain
+	// current frame is never taken for a before/after pair.
+	if (args.compare !== undefined || args.state !== undefined) {
+		throw new Error("get_frames renders the timeline as it is now; compare and state (before/after or earlier frames) need the editor open: write frames-request.json as docs/agent/notes.md describes.");
+	}
 	const request = parseFrameInput({ times: args.times, elements: args.elements, noteId: args.noteId, sceneId: args.sceneId,
 		width: args.width, allowMissing: args.allowMissing });
 	const job = await startRender("frames", projectId, request, context);

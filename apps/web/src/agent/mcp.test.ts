@@ -334,6 +334,14 @@ test("without a stub, the server asks its own agent routes whether the project i
 	}
 });
 
+test("get_frames refuses compare and state with the reason instead of a plain current frame", async () => {
+	for (const extra of [{ compare: { draft: "d-1", side: "before" } }, { state: { syncedAt: "2026-01-01T00:00:00.000Z" } }]) {
+		const frames = await call("get_frames", { projectId: "demo", times: [0], ...extra });
+		expect(frames.isError).toBe(true);
+		expect(frames.content[0].text).toContain("compare and state");
+	}
+});
+
 test("an AI adds sources and questions to the Brief, and reads them back with get_brief", async () => {
 	const added = await call("add_to_brief", { projectId: "demo", sources: [
 		{ kind: "link", value: "https://example.com/talk", note: "the part from 12:30" },
