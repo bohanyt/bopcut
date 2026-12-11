@@ -498,8 +498,8 @@ export const TimelineElement = memo(function TimelineElement({
 					className="pointer-events-none absolute top-0 bottom-0"
 					style={{ left: `${ELEMENT_RING_WIDTH_PX}px`, right: `${ELEMENT_RING_WIDTH_PX}px` }}
 				>
-					<ResizeHandle side="left" element={element} height={baseTrackHeight} onResizeStart={onResizeStart} />
-					<ResizeHandle side="right" element={element} height={baseTrackHeight} onResizeStart={onResizeStart} />
+					<ResizeHandle side="left" element={element} height={baseTrackHeight} locked={!!(element.locked || track.locked)} onResizeStart={onResizeStart} />
+					<ResizeHandle side="right" element={element} height={baseTrackHeight} locked={!!(element.locked || track.locked)} onResizeStart={onResizeStart} />
 				</div>
 			)}
 		</div>
@@ -1060,8 +1060,8 @@ function ElementInner({
 							<div className="flex flex-1 min-h-0 h-full items-center overflow-hidden">
 								<ElementContent element={visibleElement} track={track} />
 							</div>
-							{isTransitionPart(element) && (
-								// Striped, so a transition's copy of the clip before does not read as a duplicated clip.
+							{isTransitionPart(element) && element.type !== "video" && element.type !== "image" && (
+								// Striped, so a transition part does not read as a clip of its own (video and image parts: in TiledMediaContent, under their name).
 								<span aria-hidden="true" data-transition-part="" className="pointer-events-none absolute inset-0" style={{ backgroundImage: TRANSITION_PART_STRIPES }} />
 							)}
 							{inTicks > 0 && (
@@ -1089,8 +1089,9 @@ function ElementInner({
 					</button>
 				</div>
 				{isSelected && (
-					// A white line inside the blue ring, so the selection shows on any thumbnail or clip colour.
-					<span aria-hidden="true" data-selection-line="" className="pointer-events-none absolute inset-0 rounded-sm shadow-[inset_0_0_0_2px_#fff]" />
+					// A white line inside the blue ring, so the selection shows on dark and colourful thumbnails too; along the
+					// clip's row only, not over its expanded keyframe lanes.
+					<span aria-hidden="true" data-selection-line="" className="pointer-events-none absolute inset-x-0 top-0 rounded-sm shadow-[inset_0_0_0_2px_#fff]" style={{ height: `${baseTrackHeight}px` }} />
 				)}
 			</div>
 		</div>
@@ -1105,11 +1106,14 @@ export function ResizeHandle({
 	side,
 	element,
 	height,
+	locked = false,
 	onResizeStart,
 }: {
 	side: "left" | "right";
 	element: TimelineElementType;
 	height: number;
+	/** A locked clip refuses a trim: it shows no grip, though the edge still says why when dragged. */
+	locked?: boolean;
 	onResizeStart: (params: {
 		event: React.MouseEvent;
 		element: TimelineElementType;
@@ -1134,7 +1138,7 @@ export function ResizeHandle({
 				isLeft ? "timeline.leftResizeHandle" : "timeline.rightResizeHandle",
 			)}
 		>
-			<span aria-hidden="true" className="pointer-events-none absolute top-1/2 left-1/2 h-1/2 max-h-7 min-h-3 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.45)]" />
+			{!locked && <span aria-hidden="true" data-trim-grip="" className="pointer-events-none absolute top-1/2 left-1/2 h-1/2 max-h-7 min-h-3 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.45)]" />}
 		</button>
 	);
 }
@@ -1679,11 +1683,14 @@ function TiledMediaContent({
 	const { ref, thumbnailUrl } = useVisibleThumbnail(mediaAsset);
 	const imageUrl = thumbnailUrl ?? getClipThumbnailUrl(element, mediaAsset);
 	const warnings = useCutWarnings(element.type === "video" ? element : null, mediaAsset?.words);
+	const part = isTransitionPart(element);
+	// A part shows the clip before the cut going on: its name says the transition, then that clip.
+	const name = part ? [transitionPartLabel({ element, t }), mediaAsset?.name].filter(Boolean).join(" · ") : mediaAsset?.name;
 
 	if (!imageUrl) {
 		return (
 			<div ref={ref} className="flex size-full min-w-0 items-center">
-				<span className="text-foreground/80 truncate text-xs">{element.name}</span>
+				<span className="text-foreground/80 truncate text-xs">{part ? name : element.name}</span>
 			</div>
 		);
 	}
@@ -1707,8 +1714,9 @@ function TiledMediaContent({
 				}}
 			/>
 			{showWaveform && element.type === "video" && mediaAsset && <VideoWaveformStrip element={element} mediaAsset={mediaAsset} />}
+			{part && <span aria-hidden="true" data-transition-part="" className="pointer-events-none absolute inset-0" style={{ backgroundImage: TRANSITION_PART_STRIPES }} />}
 			<MediaElementHeader
-				name={isTransitionPart(element) ? transitionPartLabel({ element, t }) : mediaAsset?.name}
+				name={name}
 				leading={
 					hasElementEffects({ element }) || warnings.length ? (
 						<span className="flex items-start gap-1">
