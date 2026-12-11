@@ -166,8 +166,11 @@ export async function processMediaFile({
 	let fileType = getMediaTypeFromFile({ file });
 
 	if (!fileType) {
-		toast.error(getBrowserTranslator()("media.unsupportedType", { name: file.name }));
-		onFailure?.(UNSUPPORTED_TYPE);
+		// A HEIC photo or an AVI the system gave no type says what it is and what to convert it to.
+		const formatReason = await unreadableFormatReason(file);
+		if (signal.aborted) return null;
+		toast.error(getBrowserTranslator()("media.unsupportedType", { name: file.name }), formatReason ? { description: localizeErrorDetail(formatReason, getBrowserTranslator()) } : undefined);
+		onFailure?.(formatReason ?? UNSUPPORTED_TYPE);
 		return null;
 	}
 
@@ -219,7 +222,8 @@ export async function processMediaFile({
 			url = URL.createObjectURL(file);
 			const result = await generateImageThumbnail({ url, file, signal }).catch(async (error: unknown) => {
 				// A HEIC photo in a browser that cannot decode it says so, and what to use instead.
-				const reason = signal.aborted ? null : await unreadableFormatReason(file);
+				const unreadable = !signal.aborted && error instanceof Error && error.message === "Could not load image";
+				const reason = unreadable ? await unreadableFormatReason(file) : null;
 				throw reason ? new Error(reason) : error;
 			});
 			thumbnailUrl = result.thumbnailUrl;
@@ -249,12 +253,12 @@ export async function processMediaFile({
 					});
 				}
 			} catch (error) {
-				// A container the reader does not open (AVI, FLV, WMV, MPG) says so, instead of "no video track".
-				const formatReason = signal.aborted ? null : await unreadableFormatReason(file);
 				// The system names a WebM, MKV or MP4 file video by its extension, also when it holds only sound.
-				if (!formatReason && !signal.aborted && (await isSoundOnly({ file, signal }))) {
+				if (!signal.aborted && (await isSoundOnly({ file, signal }))) {
 					fileType = "audio";
 				} else {
+					// A container the reader does not open (AVI, FLV, WMV, MPG) says so, instead of "no video track".
+					const formatReason = signal.aborted ? null : await unreadableFormatReason(file);
 					const message = formatReason ?? (
 						error instanceof Error
 							? error.message

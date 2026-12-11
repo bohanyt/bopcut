@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { MAX_VIDEO_RESULTS, searchVideos } from "./video-search";
-import { HEIF_BRANDS, HEIF_UNSUPPORTED } from "@/media/file-format";
+import { HEIF_BRANDS, HEIF_UNSUPPORTED, VIDEO_CONTAINER_UNSUPPORTED, sniffUnreadableFormat } from "@/media/file-format";
 import {
 	type FrameRequest,
 	type SectionRequest,
@@ -343,7 +343,6 @@ export type SniffedMedia = { ext: string; type: "image" | "video" | "audio"; mim
 const ascii = (bytes: Uint8Array, from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
 
 /** The media format of a file from its first bytes, "svg" for SVG documents, or null when unsupported. */
-
 export function sniffMedia(bytes: Uint8Array): SniffedMedia | "svg" | "heif" | null {
 	const b = bytes;
 	if (b.length < 4) return null;
@@ -427,6 +426,8 @@ async function downloadWebFile(url: string, key: string, { filesRoot, fetchImpl,
 		if (kind === "svg") throw new RetrievalError("SVG images are not supported; use a PNG or JPEG of it");
 		if (kind === "heif") throw new RetrievalError(HEIF_UNSUPPORTED);
 		if (!kind) {
+			// An AVI, FLV, WMV or MPG link says to convert it, instead of naming only its declared type.
+			if (sniffUnreadableFormat(bytes) === "video container") throw new RetrievalError(VIDEO_CONTAINER_UNSUPPORTED);
 			const declared = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
 			throw new RetrievalError(`the link is not a supported image, video or sound (${declared || "unknown type"})`);
 		}

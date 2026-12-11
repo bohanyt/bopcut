@@ -17,6 +17,8 @@ test("preserves interpolation values and unknown diagnostics", () => {
 		.toBe("Bagian ini berdurasi 80 dtk. Batasnya 60 dtk. Video utuh tidak diunduh.");
 	expect(localizeErrorDetail("Storage failed (500): EBUSY", t)).toBe("Penyimpanan gagal (HTTP 500): EBUSY");
 	expect(localizeErrorDetail("EIO", t)).toBe("EIO");
+	// Said under a refused import's name (#1434).
+	expect(localizeErrorDetail("The file does not have a finite audio duration", t)).toBe("Durasi audio dalam file ini tidak valid");
 });
 
 test("localizes snapshot and draft errors without dropping what the user can do next", () => {

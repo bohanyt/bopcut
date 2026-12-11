@@ -1626,6 +1626,7 @@ export const id = {
 	"media.undecodableAudio": "Suara ini tidak bisa dibaca di sini. Ubah ke WAV, MP3, M4A, atau FLAC.",
 	"media.noDecodedFrames": "Tidak ada frame video yang bisa didekode",
 	"media.invalidVideoDuration": "Durasi video dalam file ini tidak valid",
+	"media.invalidAudioDuration": "Durasi audio dalam file ini tidak valid",
 	"text.presetsLoadFailed": "Preset teks gagal dimuat",
 	"text.invalidPresetList": "Daftar preset tidak valid",
 	"text.presetSaveFailed": "Preset teks gagal disimpan",

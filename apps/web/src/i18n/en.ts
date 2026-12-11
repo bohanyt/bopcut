@@ -1623,6 +1623,7 @@ export const en = {
 	"media.undecodableAudio": "This sound cannot be decoded here. Convert it to WAV, MP3, M4A or FLAC.",
 	"media.noDecodedFrames": "No video frames could be decoded",
 	"media.invalidVideoDuration": "The file does not have a finite video duration",
+	"media.invalidAudioDuration": "The file does not have a finite audio duration",
 	"text.presetsLoadFailed": "Could not load text presets",
 	"text.invalidPresetList": "Invalid preset list",
 	"text.presetSaveFailed": "Could not save text preset",

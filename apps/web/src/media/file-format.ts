@@ -13,6 +13,8 @@ const ascii = (bytes: Uint8Array, from: number, to: number) => String.fromCharCo
 export function sniffUnreadableFormat(bytes: Uint8Array): "heif" | "video container" | null {
 	if (ascii(bytes, 4, 8) === "ftyp") {
 		const brands = [ascii(bytes, 8, 12), ...Array.from({ length: 6 }, (_, i) => ascii(bytes, 16 + i * 4, 20 + i * 4))];
+		// An AVIF also lists the general image brand (mif1) the HEIF set holds; browsers decode AVIF.
+		if (brands.some((brand) => brand === "avif" || brand === "avis")) return null;
 		return brands.some((brand) => HEIF_BRANDS.has(brand)) ? "heif" : null;
 	}
 	if (ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 12) === "AVI ") return "video container";
@@ -26,7 +28,9 @@ export function sniffUnreadableFormat(bytes: Uint8Array): "heif" | "video contai
 
 /** The reason to give for a file the editor could not read, when its format explains it; null otherwise. */
 export async function unreadableFormatReason(file: Blob): Promise<string | null> {
-	const bytes = new Uint8Array(await file.slice(0, 48).arrayBuffer());
+	// A file that cannot be read now (moved, revoked) keeps the reason it already failed with.
+	const bytes = await file.slice(0, 48).arrayBuffer().then((buffer) => new Uint8Array(buffer), () => null);
+	if (!bytes) return null;
 	const format = sniffUnreadableFormat(bytes);
 	if (format === "heif") return HEIF_UNSUPPORTED;
 	if (format === "video container") return VIDEO_CONTAINER_UNSUPPORTED;
