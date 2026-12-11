@@ -177,7 +177,7 @@ describe("tightening a take on the timeline", () => {
 describe("the editor offers it", () => {
 	test("on an audio clip's menu, for the selected audio clips, with a dialog mounted in the editor", async () => {
 		const menu = await Bun.file(new URL("../timeline/components/timeline-element.tsx", import.meta.url)).text();
-		expect(menu).toContain('{element.type === "audio" && (');
+		expect(menu).toContain('element.type === "audio" && (');
 		expect(menu).toContain("useTightenPausesRequest.setState({ takes:");
 		expect(menu).toContain('t("pauses.menu")');
 		const page = await Bun.file(new URL("../app/editor/[project_id]/page.tsx", import.meta.url)).text();
