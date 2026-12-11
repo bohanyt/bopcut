@@ -443,11 +443,13 @@ export class ProjectManager {
 					signal: controller.signal,
 					onProgress: ({ progress, frame }) => {
 						if (this.exportTarget !== target) return;
-						// The first encoded frame ends the stage before the frames.
-						const encoding = frame !== undefined && this.exportState.stage?.kind === "starting-encoding";
+						// The first encoded frame ends the stages before the frames, also at 0% (an export without audio).
+						const firstFrame = frame !== undefined && !this.exportState.encoding;
 						// The panel shows whole percents: the editor hears one change per percent, not one per encoded frame.
-						if (!encoding && Math.floor(progress * 100) === Math.floor(this.exportState.progress * 100)) return;
-						this.exportState = { ...this.exportState, progress, stage: encoding ? undefined : this.exportState.stage };
+						if (!firstFrame && Math.floor(progress * 100) === Math.floor(this.exportState.progress * 100)) return;
+						this.exportState = firstFrame
+							? { ...this.exportState, progress, stage: undefined, encoding: true }
+							: { ...this.exportState, progress };
 						this.notify();
 					},
 					// Checking videos, measuring loudness and the like show under the bar: a few changes per export.

@@ -20,10 +20,11 @@ const Progress = React.forwardRef<
 		{...props}
 	>
 		{value == null ? (
-			// No value yet (work whose length is unknown): a short bar sweeps across; still and faint with reduced motion.
+			// No value yet (work whose length is unknown): a short bar sweeps across. With reduced motion it
+			// rests in the middle, which no amount of progress looks like.
 			<ProgressPrimitive.Indicator
 				data-indeterminate=""
-				className="bg-primary h-full w-1/3 animate-progress-indeterminate motion-reduce:w-full motion-reduce:animate-none motion-reduce:opacity-40"
+				className="bg-primary h-full w-1/3 animate-progress-indeterminate motion-reduce:animate-none motion-reduce:translate-x-full"
 			/>
 		) : (
 			<ProgressPrimitive.Indicator

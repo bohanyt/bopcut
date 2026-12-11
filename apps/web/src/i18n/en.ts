@@ -93,7 +93,7 @@ export const en = {
 	"export.stage.checkingVideos": "Checking videos ({checked} of {total})…",
 	"export.stage.measuringLoudness": "Measuring loudness…",
 	"export.stage.mixingAudio": "Mixing the audio…",
-	"export.stage.startingEncoding": "Starting the video…",
+	"export.stage.startingEncoding": "Starting to encode the video…",
 	"export.stage.finalizing": "Finishing the file…",
 	"export.low": "Low - Smallest file size",
 	"export.medium": "Medium - Balanced",

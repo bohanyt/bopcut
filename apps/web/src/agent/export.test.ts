@@ -17,7 +17,7 @@ import { fakeDisk, fakeLocks } from "@/export/__tests__/fake-disk";
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { defaultExportName, parseExportRequest, safeName } = await import("./export");
-const { exportOutputSize, exportSizeIssue, exportVideoBitrate, offeredExportSize, videoBitrateReport } = await import("@/export");
+const { exportOutputSize, exportSizeIssue, exportStageText, exportVideoBitrate, offeredExportSize, videoBitrateReport } = await import("@/export");
 const { CLAIM_MS, handleExportFile, handleExportResult, readTextLimited, saveExport, writeExportResult } = await import("./export-server");
 const { holdMediaUrls, revokeMediaUrl } = await import("@/media/url-release");
 const { EditorCore } = await import("@/core");
@@ -1735,6 +1735,7 @@ describe("the export poller", () => {
 			const probe = spyOn(videoProbe, "verifyVideoFile").mockImplementation(verifyVideoFile);
 			const decode = spyOn(VideoCache.prototype, "getFrameAt");
 			const progress = mock(() => {});
+			const stages: string[] = [];
 			try {
 				const options = { format: "mp4", quality: "high", includeAudio: true } as const;
 				expect(await editor.renderer.exportProject({ options, onProgress: progress })).toMatchObject({
@@ -1745,10 +1746,14 @@ describe("the export poller", () => {
 				expect(cancel).not.toHaveBeenCalled();
 				expect(finalize).not.toHaveBeenCalled();
 				expect(editor.renderer.isExportRunning()).toBe(false);
-				expect((await editor.renderer.exportProject({ options: { ...options, allowMissing: true } })).success).toBe(true);
+				const onStage = (stage: Parameters<typeof exportStageText>[0]) => stages.push(exportStageText(stage));
+				expect((await editor.renderer.exportProject({ options: { ...options, allowMissing: true }, onStage })).success).toBe(true);
 				expect(finalize).toHaveBeenCalledTimes(1);
 				expect(decode).not.toHaveBeenCalled();
 				expect(probe).toHaveBeenCalledTimes(2);
+				// The stages, in the words the agent's export result uses.
+				expect(stages[0]).toMatch(/^checking video \d+\/\d+$/);
+				expect(stages.slice(-3)).toEqual(["mixing audio", "starting encoding", "finalizing video"]);
 			} finally {
 				decode.mockRestore();
 			}

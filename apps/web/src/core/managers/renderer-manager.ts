@@ -1,7 +1,7 @@
 import type { EditorCore } from "@/core";
 import { editorActivity } from "@/agent/review-activity-client";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
-import { type ExportOptions, type ExportResult, type ExportStage, exportOutputSize, exportSizeIssue } from "@/export";
+import { type ExportOptions, type ExportResult, type ExportStep, exportOutputSize, exportSizeIssue } from "@/export";
 import { getExportFailure } from "@/export/failure";
 import { releaseExportFile } from "@/export/output-file";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
@@ -262,7 +262,7 @@ export class RendererManager {
 	async exportProject(job: {
 		options: ExportOptions;
 		onProgress?: ({ progress, frame }: { progress: number; frame?: number }) => void;
-		onStage?: (stage: ExportStage) => void;
+		onStage?: (stage: ExportStep) => void;
 		signal?: AbortSignal;
 	}): Promise<ExportResult> {
 		if (this.exportRunning) {
@@ -305,7 +305,7 @@ export class RendererManager {
 	}: {
 		options: ExportOptions;
 		onProgress?: ({ progress, frame }: { progress: number; frame?: number }) => void;
-		onStage?: (stage: ExportStage) => void;
+		onStage?: (stage: ExportStep) => void;
 		signal: AbortSignal;
 	}): Promise<ExportResult> {
 		const { format, quality, fps, includeAudio, sceneId, allowMissing, size, bitrate, loudness } = options;
