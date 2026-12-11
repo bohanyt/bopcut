@@ -45,9 +45,9 @@ describe("the clips on a project's card frame", () => {
 		expect(ids([
 			scene("root", [[compound("outer", "loop", 0, 5)]]),
 			scene("loop", [[compound("self", "loop", 0, 5), text("inside", 0, 5)]]),
-		])).toEqual(["inside", "outer", "self"]);
-		// The open scene is not on the stack: a clip of it inside itself is drawn once more.
-		expect(ids([scene("root", [[compound("again", "root", 0, 5), text("top", 0, 5)]])])).toEqual(["again", "again", "top", "top"]);
+		])).toEqual(["inside", "outer"]);
+		// The open scene is not on the stack: its content inside itself is drawn once more.
+		expect(ids([scene("root", [[compound("again", "root", 0, 5), text("top", 0, 5)]])])).toEqual(["again", "top", "top"]);
 	});
 
 	test("a transition part hidden with its clip is left out", () => {

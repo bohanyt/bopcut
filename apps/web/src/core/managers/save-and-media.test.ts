@@ -1130,6 +1130,17 @@ describe("navigation and thumbnails", () => {
 			await until(() => saving.mock.calls.length === 9);
 			await leave(await load(fresh, { failed: ["photo-file"] }));
 			expect(saving).toHaveBeenCalledTimes(9);
+			// While a project's first card is still uploading, a later picture missing a medium is not queued after it.
+			const gate = Promise.withResolvers<string>();
+			saving.mockImplementationOnce(() => gate.promise);
+			const uploading = structuredClone(pictured);
+			uploading.metadata = { ...uploading.metadata, id: "uploading", thumbnail: undefined };
+			await leave(await load(uploading, { assets: [image] }));
+			expect(saving).toHaveBeenCalledTimes(10);
+			await leave(await load(uploading, { failed: ["photo-file"] }));
+			gate.resolve("/api/storage/projects/uploading/thumbnail?v=1");
+			await wait(20);
+			expect(saving).toHaveBeenCalledTimes(10);
 		} finally {
 			fontsIn.mockRestore();
 			render.mockRestore();

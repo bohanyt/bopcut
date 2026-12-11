@@ -36,17 +36,20 @@ export function thumbnailKey({ scenes, activeSceneId, settings, assets }: {
 export function firstFrameElements(scenes: readonly TScene[], activeSceneId: string): TimelineElement[] {
 	const byId = new Map(scenes.map((scene) => [scene.id, scene]));
 	const shown: TimelineElement[] = [];
-	// As the renderer does: a compound's scene is not entered again inside itself (`stack`), but two clips
-	// of one scene show it at their own times.
+	// As the renderer does: a compound clip whose scene is missing, or already entered (`stack`), draws
+	// nothing; two clips of one scene show it at their own times.
 	const visit = (tracks: SceneTracks, time: number, stack: readonly string[]) => {
 		for (const track of getVisualTracksBottomToTop(tracks)) {
 			for (const element of track.elements) {
 				if (("hidden" in element && element.hidden) || element.startTime > time || element.startTime + element.duration <= time) continue;
-				shown.push(element);
-				const scene = element.type === "compound" ? byId.get(element.sceneId) : undefined;
-				if (scene && element.type === "compound" && !stack.includes(scene.id)) {
-					visit(scene.tracks, time - element.startTime + element.trimStart, [...stack, scene.id]);
+				if (element.type !== "compound") {
+					shown.push(element);
+					continue;
 				}
+				const scene = byId.get(element.sceneId);
+				if (!scene || stack.includes(scene.id)) continue;
+				shown.push(element);
+				visit(scene.tracks, time - element.startTime + element.trimStart, [...stack, scene.id]);
 			}
 		}
 	};

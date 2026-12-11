@@ -1140,14 +1140,14 @@ export class ProjectManager {
 			duration: duration || 1,
 			canvasSize,
 			background,
-			scenes: this.editor.scenes.getScenes(),
+			scenes,
 		});
 
 		const shown = firstFrameElements(scenes, activeScene.id);
 		const assetsById = new Map(mediaAssets.map((asset) => [asset.id, asset]));
 		let fontsIn = true;
-		// A medium that cannot be read is left out of the picture: it replaces no card the project has. One
-		// that did not load when the project opened is left out by the scene builder, without a failure.
+		// A medium the picture cannot draw (unreadable, not loaded, or of another type than its clip) replaces
+		// no card the project has.
 		let mediaFailed = shown.some((element) =>
 			(element.type === "video" || element.type === "image") && !drawsMedia(element, assetsById.get(element.mediaId)));
 		const renderer = new CanvasRenderer({
@@ -1188,8 +1188,8 @@ export class ProjectManager {
 		);
 		const metadata = afterClose ? taken : this.active?.metadata;
 		if (!thumbnail || metadata?.id !== id || signal.aborted || generation !== this.thumbnailGenerations.get(id)) return false;
-		// A medium could not be read: the card the project has, or the one still uploading, stays (a project
-		// without one still gets this one).
+		// A medium could not be drawn: the card the project has, one still uploading, or one saved in this page
+		// session stays (a project without any still gets this one).
 		if (mediaFailed && (taken.thumbnail || this.thumbnailUploads.has(id) || this.cardsSaved.has(id))) return false;
 		const upload = this.publishThumbnail(metadata, thumbnail, fontsIn && !mediaFailed ? drawnFrom : null);
 		if (afterClose) {
