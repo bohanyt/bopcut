@@ -76,6 +76,8 @@ test("adding is named after what is added, and keeping one side of a split is a 
 		"history.add", "history.add", "history.add", "history.add",
 		"history.addText", "history.addSticker", "history.addGraphic", "history.addEffect",
 	]);
+	const icon = new InsertElementCommand({ element: { type: "graphic", definitionId: "icon" } as never, placement: { mode: "auto" } as never });
+	expect(icon.label).toBe("history.addSticker");
 	const kept = (retainSide: "both" | "left" | "right") => new SplitElementsCommand({ elements: [bg], splitTime: t(1), retainSide }).label;
 	expect([kept("both"), kept("left"), kept("right")]).toEqual(["history.split", "history.trim", "history.trim"]);
 });

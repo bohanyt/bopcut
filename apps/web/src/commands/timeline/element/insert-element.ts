@@ -71,7 +71,8 @@ export class InsertElementCommand extends Command {
 
 	constructor({ element, placement, initializeFps = true }: InsertElementParams) {
 		super();
-		this.label = INSERT_LABELS[element.type];
+		// An icon from the Stickers panel is a graphic, but a sticker to the person who added it.
+		this.label = element.type === "graphic" && element.definitionId === "icon" ? "history.addSticker" : INSERT_LABELS[element.type];
 		this.elementId = generateUUID();
 		this.element = element;
 		this.placement = placement;

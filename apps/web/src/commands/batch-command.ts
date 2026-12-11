@@ -15,8 +15,8 @@ export class BatchCommand extends Command {
 
 	constructor(private commands: Command[], private selection?: EditorSelectionPatch, label?: StaticMessageKey) {
 		super();
-		const labels = new Set(commands.map((command) => command.label).filter((label) => label !== null));
-		this.label = label ?? (labels.size === 1 ? [...labels][0] : null);
+		const shared = new Set(commands.map((command) => command.label).filter((name) => name !== null));
+		this.label = label ?? (shared.size === 1 ? [...shared][0] : null);
 	}
 
 	execute(context = this.getContext()): CommandResult | undefined {

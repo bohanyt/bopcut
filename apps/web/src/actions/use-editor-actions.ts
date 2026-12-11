@@ -433,8 +433,11 @@ export function useEditorActions() {
 	// Ripple Delete: what Delete does, and later clips move back into the space.
 	useActionHandler(
 		"ripple-delete-selected",
-		(_args, trigger) => editor.command.named("history.rippleDelete", () =>
-			editor.command.withRipple(() => invokeAction("delete-selected", undefined, trigger))),
+		(_args, trigger) => {
+			const remove = () => editor.command.withRipple(() => invokeAction("delete-selected", undefined, trigger));
+			// Only clips ripple: selected keys or mask points are deleted, under Delete's own name.
+			return editor.selection.getActiveSelectionKind() === "elements" ? editor.command.named("history.rippleDelete", remove) : remove();
+		},
 		undefined,
 	);
 

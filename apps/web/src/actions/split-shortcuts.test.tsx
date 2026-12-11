@@ -549,6 +549,13 @@ describe("editor style keys", () => {
 		await select(next);
 		await pressKey("Delete", "Delete");
 		expect(editor.command.getUndoLabel()).toBe("history.delete");
+		// Selected keys do not ripple: Shift+Delete removes them under their own name.
+		await act(async () => {
+			editor.timeline.upsertKeyframes({ keyframes: [{ ...title, propertyPath: "opacity", time: t(1), value: 0.5, keyframeId: "k" }] });
+			editor.selection.setSelectedKeyframes({ keyframes: [{ ...title, propertyPath: "opacity", keyframeId: "k" }] });
+		});
+		await pressKey("Delete", "Delete", { shiftKey: true });
+		expect(editor.command.getUndoLabel()).toBe("history.deleteKeyframe");
 	});
 
 	test("typing ' in a text field cuts nothing", async () => {
