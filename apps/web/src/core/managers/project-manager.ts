@@ -43,8 +43,12 @@ import { firstFrameElements, rememberThumbnailKey, savedThumbnailKey, thumbnailK
 
 /** How long a thumbnail drawn after Exit may take before it is given up. */
 const THUMBNAIL_AFTER_CLOSE_MS = 30_000;
-/** How long opening a project waits for the fonts its text uses before the editor shows. */
-export const OPEN_FONT_WAIT_MS = 3000;
+/**
+ * How long opening a project waits for the fonts its text uses, after its media: enough for fonts the
+ * browser has cached, so the first frame does not flash a fallback font. A slow or blocked font server
+ * holds the editor no longer than this; text is drawn again when its font arrives.
+ */
+export const OPEN_FONT_WAIT_MS = 500;
 
 export interface MigrationState {
 	isMigrating: boolean;
