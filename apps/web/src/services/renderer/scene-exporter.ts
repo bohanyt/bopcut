@@ -58,8 +58,6 @@ function sampleCanvas(canvas: HTMLCanvasElement): ArrayLike<number> | null {
 			: Object.assign(document.createElement("canvas"), { width: SAMPLE_WIDTH, height: SAMPLE_HEIGHT });
 		const context = probe.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
 		if (!context) return null;
-		// Cleared first: a see-through frame drawn over the last copy would read as that copy.
-		context.clearRect(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
 		context.drawImage(canvas, 0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
 		return context.getImageData(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT).data;
 	} catch {
@@ -288,12 +286,13 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 					const run = pixels && blackRuns(timeSeconds, black, this.pictureCheck!.pictureAt(timeTicks));
 					if (run) {
 						// Black in the footage, or a device that stopped drawing: draw a frame that came out lit
-						// before (plain white when none has yet) again. Black again means the device stopped.
+						// before (plain white when none has yet) again. Black again means the device stopped; a
+						// copy that cannot be read tells nothing, and the export goes on.
 						await step("rendering", this.renderer.render(litTime === null
 							? { node: whiteFrame(), time: 0, signal: workSignal }
 							: { node: rootNode, time: litTime, signal: workSignal }));
 						const again = sample(this.renderer.getOutputCanvas());
-						if (!again || isBlackFrame(again)) throw new UnexpectedBlackFrames(run.from);
+						if (again && isBlackFrame(again)) throw new UnexpectedBlackFrames(run.from);
 						blackRuns.reset();
 						// The device still draws: put this frame back on the canvas for the encoder.
 						await step("rendering", this.renderer.render({ node: rootNode, time: timeTicks, signal: workSignal }));

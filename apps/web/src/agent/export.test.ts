@@ -333,8 +333,9 @@ describe("export frame timing", () => {
 				const fade = await run((time) => time >= T(2) && time < T(9));
 				expect(fade.result).toBeNull();
 				expect(encoded).toHaveLength(360);
-				// The lit frame at 1.5 s was drawn again to see the device still draws.
-				expect(render.mock.calls.some(([{ time }], index) => index > 150 && time === T(1.5))).toBe(true);
+				// The lit frame at 1.5 s was drawn again once, at 5 s, to see the device still draws; the next check
+				// would wait 6 s, and the footage lit up again before.
+				expect(render.mock.calls.filter(([{ time }], index) => index > 150 && time === T(1.5))).toHaveLength(1);
 				// Every frame went to the encoder with its own picture, not the one drawn again.
 				expect(encoded.every(({ seconds, drawn }) => drawn.node === fade.rootNode && Math.abs(drawn.time / TICKS_PER_SECOND - seconds) < 0.001)).toBe(true);
 				// Black from the very start: the plain white frame shows the device draws.
