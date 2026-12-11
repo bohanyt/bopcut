@@ -38,6 +38,16 @@ function captionData(caption: SubtitleCue): CaptionData {
 }
 
 const SUBTITLE_MAX_WIDTH_RATIO = 0.8;
+
+/**
+ * The width subtitles wrap at once a preset is put on them: the preset's, within the frame. A preset with
+ * no width (0, taken from a title that does not wrap) keeps the cue's own width, or the frame's.
+ */
+export function subtitleWrapWidth({ presetWidth, canvasWidth, ownWidth }: { presetWidth: number; canvasWidth: number; ownWidth?: number }): number {
+	const frameWidth = canvasWidth * SUBTITLE_MAX_WIDTH_RATIO;
+	if (presetWidth > 0) return Math.min(presetWidth, frameWidth);
+	return ownWidth !== undefined && ownWidth > 0 ? Math.min(ownWidth, frameWidth) : frameWidth;
+}
 const SUBTITLE_BOTTOM_MARGIN_RATIO = 0.05;
 const SUBTITLE_FONT_SIZE = 5;
 // Only measureText is used, which does not depend on the canvas size: 4096×4096 cost 64 MB per import.
@@ -299,8 +309,7 @@ export function styleSubtitleTextElement({
 }): CreateTextElement {
 	const styled = applyTextPreset(element, preset);
 	const frameWidth = canvasSize.width * SUBTITLE_MAX_WIDTH_RATIO;
-	const presetWidth = Number(styled.params["caption.maxWidth"]);
-	let params = { ...styled.params, "caption.maxWidth": presetWidth > 0 ? Math.min(presetWidth, frameWidth) : frameWidth };
+	let params = { ...styled.params, "caption.maxWidth": subtitleWrapWidth({ presetWidth: Number(styled.params["caption.maxWidth"]), canvasWidth: canvasSize.width }) };
 	if (!ctx) return { ...styled, params };
 	const measure = (values: typeof params) =>
 		measureTextElement({ element: { ...styled, id: "", params: values } as TextElement, canvasHeight: canvasSize.height, localTime: 0, ctx });

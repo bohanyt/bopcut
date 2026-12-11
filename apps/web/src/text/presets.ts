@@ -55,17 +55,15 @@ export function validateTextPreset(value: unknown): TextStylePreset {
 	return { name: name.trim(), style: checked as ParamValues };
 }
 
+const textParamDefaults = (): ParamValues =>
+	Object.fromEntries(getBuiltInElementParams({ type: "text" }).map((param) => [param.key, param.default]));
+
 export function createTextPreset(
 	name: string,
 	element: TextElement,
 	localTime = 0,
 ): TextStylePreset {
-	const defaults = Object.fromEntries(
-		getBuiltInElementParams({ type: "text" }).map((param) => [
-			param.key,
-			param.default,
-		]),
-	);
+	const defaults = textParamDefaults();
 	const style = Object.fromEntries(
 		Object.entries(pickTextStyle({ ...defaults, ...element.params })).map(
 			([key, value]) => [
@@ -93,11 +91,14 @@ export function applyTextPreset<T extends CreateTextElement>(
 	preset: TextStylePreset,
 ): T {
 	const { style } = validateTextPreset(preset);
-	// A saved base style replaces animation for the properties it supplies.
+	// A saved base style replaces animation for the properties it changes. A preset carries every style key,
+	// so one it leaves at the clip's own value keeps its keyframes (a keyframed colour survives a font change).
+	const defaults = element.animations ? textParamDefaults() : {};
+	const changes = (key: string) => key in style && style[key] !== (key in element.params ? element.params[key] : defaults[key]);
 	const animations =
 		element.animations &&
 		Object.fromEntries(
-			Object.entries(element.animations).filter(([key]) => !(key in style)),
+			Object.entries(element.animations).filter(([key]) => !changes(key)),
 		);
 	return { ...element, params: { ...element.params, ...style }, animations };
 }
