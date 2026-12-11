@@ -1335,6 +1335,7 @@ export const id = {
 	"review.kept": "Diterima",
 	"review.keep": "Terima",
 	"review.reject": "Tolak",
+	"review.keepAfterAll": "Tetap terima",
 	"review.play": "Putar dari sedikit sebelumnya",
 	"brief.copyPrompt": "Salin prompt untuk AI",
 	"brief.copyNotesPrompt": "Salin prompt catatan ({count})",

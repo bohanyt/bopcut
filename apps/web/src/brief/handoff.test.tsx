@@ -198,7 +198,7 @@ describe("the notes list", () => {
 		expect(mediaTimeToSeconds({ time: editor.playback.getCurrentTime() })).toBeCloseTo(2.5, 3);
 		expect(play).toHaveBeenCalledTimes(1);
 		play.mockRestore();
-		// Keep resolves it; Reject leaves it open for the AI to undo the edit, with Resolve back.
+		// Keep resolves it; Reject leaves it open for the AI to undo the edit.
 		await act(async () => { (item("4").querySelector("[data-review-keep]") as unknown as HTMLButtonElement).click(); });
 		await act(async () => { (item("6").querySelector("[data-review-reject]") as unknown as HTMLButtonElement).click(); });
 		const notes = editor.scenes.getActiveScene().bookmarks;
@@ -206,7 +206,11 @@ describe("the notes list", () => {
 		expect(notes.find((bookmark) => bookmark.id === "r2")).toMatchObject({ review: "rejected", resolved: false });
 		expect([...dom.document.querySelectorAll("[data-note-time]")].map((entry) => entry.getAttribute("data-note-time"))).toEqual(["6"]);
 		expect(item("6").textContent).toContain("Rejected: the AI undoes it");
-		expect(item("6").querySelector("button:last-child")?.textContent).toBe("Resolve");
+		// No Resolve: resolving it by hand would hide the rejection from the AI and leave the edit. The
+		// person can still keep it after all.
+		expect(item("6").textContent).not.toContain("Resolve");
+		await act(async () => { (item("6").querySelector("[data-review-keep-after-all]") as unknown as HTMLButtonElement).click(); });
+		expect(editor.scenes.getActiveScene().bookmarks.find((bookmark) => bookmark.id === "r2")).toMatchObject({ review: "kept", resolved: true });
 	});
 
 	test("says so when there are none", async () => {

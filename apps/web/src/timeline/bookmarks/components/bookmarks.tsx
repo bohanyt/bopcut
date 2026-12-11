@@ -8,8 +8,8 @@ import { useEditor } from "@/editor/use-editor";
 import type { BookmarkDragState } from "../hooks/use-bookmark-drag";
 import { areaTarget, startBookmarkArea, useBookmarkArea } from "../area-state";
 import { useRequestedNote } from "../agent-check";
-import { awaitingReview } from "../review";
-import { auditionNote, ReviewAnswer, reviewLabel } from "./review-answer";
+import { awaitingAnswer, awaitingReview, awaitingUndo, resolvedToggle } from "../review";
+import { auditionNote, KeepAfterAll, ReviewAnswer, reviewLabel } from "./review-answer";
 import { DEFAULT_TIMELINE_BOOKMARK_COLOR } from "@/timeline/components/theme";
 import { TIMELINE_BOOKMARK_ROW_HEIGHT_PX } from "@/timeline/components/layout";
 import { DEFAULT_FPS } from "@/fps/defaults";
@@ -544,13 +544,16 @@ function BookmarkPopoverContent({
 			{reviewLabel(bookmark) && <p className="text-xs font-medium" data-review={bookmark.review}>{t(reviewLabel(bookmark)!)}</p>}
 			{awaitingReview(bookmark)
 				? <ReviewAnswer bookmark={bookmark} onAnswer={(updates) => editor.scenes.updateBookmark({ time, bookmark, updates })} onPlay={() => auditionNote(editor, bookmark)} />
-				: bookmark.note && <Button type="button" variant="outline" size="sm" onClick={() => editor.scenes.updateBookmark({ time, bookmark, updates: { resolved: !bookmark.resolved } })}>{bookmark.resolved ? t("bookmark.reopen") : t("bookmark.resolve")}</Button>}
+				: awaitingUndo(bookmark)
+				? <KeepAfterAll bookmark={bookmark} onAnswer={(updates) => editor.scenes.updateBookmark({ time, bookmark, updates })} />
+				: bookmark.note && <Button type="button" variant="outline" size="sm" onClick={() => editor.scenes.updateBookmark({ time, bookmark, updates: resolvedToggle(bookmark) })}>{bookmark.resolved ? t("bookmark.reopen") : t("bookmark.resolve")}</Button>}
 			{bookmark.author === "agent" && <span className="text-xs">{t("bookmark.agent")}</span>}
 			<Button type="button" variant="outline" size="sm" disabled={editor.voiceOver.isCapturing()} onClick={() => {
 				onPopoverClose();
 				startBookmarkArea(editor, time, bookmark);
 			}}>{t("bookmark.pointArea")}</Button>
-			<Button
+			{/* A note waiting for an answer or an undo is not deleted unseen: answer it first. */}
+			{!awaitingAnswer(bookmark) && <Button
 				type="button"
 				variant="outline"
 				size="sm"
@@ -565,7 +568,7 @@ function BookmarkPopoverContent({
 			>
 				<HugeiconsIcon icon={Delete02Icon} className="!size-3.5" />
 				{t("common.delete")}
-			</Button>
+			</Button>}
 		</>
 	);
 }
