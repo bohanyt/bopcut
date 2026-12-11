@@ -306,3 +306,41 @@ describe("the first clip on Main always starts at 0, and a trim or drag it holds
 		expect(calls.count).toBe(1);
 	});
 });
+
+/** The scrolling tracks area, as a trim reads it: its scroll, and its scroll events. */
+function tracksViewport(scrollLeft: number) {
+	const listeners = new Set<() => void>();
+	return {
+		scrollLeft,
+		addEventListener: (_type: string, listener: () => void) => { listeners.add(listener); },
+		removeEventListener: (_type: string, listener: () => void) => { listeners.delete(listener); },
+		/** The area scrolled to `left`, as edge scrolling does while the pointer stays still. */
+		scrollTo(left: number) {
+			this.scrollLeft = left;
+			for (const listener of [...listeners]) listener();
+		},
+		listening: () => listeners.size,
+	};
+}
+
+test("a trim follows the timeline scrolling under the pointer, so an edge goes past what is in view (#1419)", () => {
+	const viewport = tracksViewport(100);
+	const controller = resizer({ getTracksViewport: () => viewport as unknown as HTMLElement });
+	controller.onResizeStart({ event: mouseDown(2 * pps), element: clip(), track: tracks().main, side: "left" });
+	expect(controller.getPointerX()).toBe(2 * pps);
+	// Edge scrolling moves the timeline one second while the pointer stays still: the edge follows.
+	viewport.scrollTo(100 + pps);
+	const preview = () => editor.timeline.getPreviewTracks()?.main.elements.find(({ id }) => id === "clip");
+	expect([preview()?.startTime, preview()?.duration]).toEqual([t(3), t(2)]);
+	// The pointer's own travel adds to it.
+	mouse("mousemove", 2.5 * pps);
+	expect(controller.getPointerX()).toBe(2.5 * pps);
+	expect([preview()?.startTime, preview()?.duration]).toEqual([t(3.5), t(1.5)]);
+	mouse("mouseup", 2.5 * pps);
+	expect([clip().startTime, clip().duration]).toEqual([t(3.5), t(1.5)]);
+	// Released: scrolling no longer trims, and nothing listens.
+	expect(controller.getPointerX()).toBeNull();
+	expect(viewport.listening()).toBe(0);
+	viewport.scrollTo(100);
+	expect([clip().startTime, clip().duration]).toEqual([t(3.5), t(1.5)]);
+});

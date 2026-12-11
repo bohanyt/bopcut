@@ -48,6 +48,10 @@ interface ResizeSession {
 	kind: "active";
 	side: ResizeSide;
 	startX: number;
+	/** The pointer's latest x: the trim follows it, and the timeline scrolling under it (see trimPixels). */
+	pointerX: number;
+	/** The tracks' scroll at the press: scrolled since (by edge scrolling, a wheel), the trim moves with it. */
+	startScrollLeft: number;
 	fps: FrameRate;
 	members: GroupResizeMember[];
 	result: GroupResizeResult | null;
@@ -72,6 +76,8 @@ export interface ResizeConfig {
 	getCurrentPlayheadTime: () => MediaTime;
 	getActiveProjectFps: () => FrameRate | null;
 	selectedElements: ElementRef[];
+	/** The scrolling tracks area: a trim follows its scroll as well as the pointer. */
+	getTracksViewport?: () => HTMLElement | null;
 	discardPreview: () => void;
 	beginPreviewGesture: TimelineManager["beginPreviewGesture"];
 	previewElements: (updates: GroupResizeUpdate[]) => void;
@@ -268,6 +274,8 @@ export class ResizeController {
 			kind: "active",
 			side,
 			startX: event.clientX,
+			pointerX: event.clientX,
+			startScrollLeft: this.config.getTracksViewport?.()?.scrollLeft ?? 0,
 			fps,
 			members,
 			result: null,
@@ -286,12 +294,25 @@ export class ResizeController {
 	}
 
 	private activate(pointerId?: number): void {
-		this.stopListening = listenForTimelineMouseDrag({
+		const stopDrag = listenForTimelineMouseDrag({
 			onMove: this.handleMouseMove,
 			onRelease: this.handleMouseUp,
 			onCancel: () => this.gestureOwner?.cancel(),
 			pointerId,
 		});
+		// The tracks scrolling under a still pointer (edge scrolling while trimming, a wheel) trims too.
+		const viewport = this.config.getTracksViewport?.() ?? null;
+		const onScroll = () => this.trim();
+		viewport?.addEventListener("scroll", onScroll, { passive: true });
+		this.stopListening = () => {
+			stopDrag();
+			viewport?.removeEventListener("scroll", onScroll);
+		};
+	}
+
+	/** The pointer's x during a trim, read live by edge scrolling; null while not trimming. */
+	getPointerX(): number | null {
+		return this.session.kind === "active" ? this.session.pointerX : null;
 	}
 
 	private stopListening?: () => void;
@@ -398,11 +419,23 @@ export class ResizeController {
 
 	private handleMouseMove({ clientX }: MouseEvent): void {
 		if (this.session.kind !== "active") return;
+		this.session.pointerX = clientX;
+		this.trim();
+	}
+
+	/** Pixels the edge moved: the pointer's travel, plus how far the tracks scrolled under it. */
+	private trimPixels(session: ResizeSession): number {
+		const scrolled = (this.config.getTracksViewport?.()?.scrollLeft ?? session.startScrollLeft) - session.startScrollLeft;
+		return session.pointerX - session.startX + scrolled;
+	}
+
+	private trim(): void {
+		if (this.session.kind !== "active") return;
 		const session = this.session;
 
 		const rawDeltaTime = mediaTime({
 			ticks: Math.round(
-				((clientX - session.startX) /
+				(this.trimPixels(session) /
 					(BASE_TIMELINE_PIXELS_PER_SECOND * this.config.zoomLevel)) *
 					TICKS_PER_SECOND,
 			),

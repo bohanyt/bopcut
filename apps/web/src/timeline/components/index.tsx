@@ -222,9 +222,10 @@ export function Timeline() {
 			tracksScrollRef,
 			rulerScrollRef,
 		});
-	const { isResizing, resizePins, handleResizeStart } = useTimelineResize({
+	const { isResizing, resizePins, handleResizeStart, getResizePointerX } = useTimelineResize({
 		zoomLevel,
 		onSnapPointChange: handleSnapPointChange,
+		tracksScrollRef,
 	});
 
 	const { viewportWidth: tracksViewportWidth, windowStart, windowEnd } = useClipWindow({
@@ -455,6 +456,15 @@ export function Timeline() {
 	useEdgeAutoScroll({
 		isActive: isElementDragging,
 		getMouseClientX: getDragPointerX,
+		rulerScrollRef,
+		tracksScrollRef,
+		contentWidth: dynamicTimelineWidth,
+	});
+
+	// A trim scrolls the timeline at its edges too, so a clip can be lengthened past what is in view.
+	useEdgeAutoScroll({
+		isActive: isResizing,
+		getMouseClientX: getResizePointerX,
 		rulerScrollRef,
 		tracksScrollRef,
 		contentWidth: dynamicTimelineWidth,
