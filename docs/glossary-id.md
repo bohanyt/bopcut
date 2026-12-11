@@ -4,6 +4,12 @@ Use short, natural labels. Retain familiar editing terms such as **timeline**,
 **keyframe**, and **preset**. Keep file formats, keyboard key names, product
 names, user-entered text, and saved names as written.
 
+This glossary is for bopcut's own editor style. The other editor styles (Premiere
+Pro, After Effects, Filmora, CapCut) use their app's own names for tools, listed in
+`apps/web/src/i18n/styles.ts`: CapCut's Indonesian names come from CapCut's
+Indonesian app (for example "Urungkan" for Undo), and the Adobe and Filmora names
+stay in English as those apps' users know them.
+
 | English | Indonesian |
 | --- | --- |
 | Project | Proyek |

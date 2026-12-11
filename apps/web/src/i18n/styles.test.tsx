@@ -1,0 +1,85 @@
+import { afterEach, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { getNextCompoundName } from "@/timeline/compound";
+import { scene } from "@/timeline/__tests__/compound-fixtures";
+import { getBrowserTranslator } from "./browser";
+import { en } from "./en";
+import { id } from "./id";
+import { LocaleProvider, useI18n } from "./provider";
+import { STYLE_TERMS } from "./styles";
+import { createTranslator, placeholderPattern, type MessageKey } from "./translate";
+
+const placeholders = (text: string) => [...text.matchAll(placeholderPattern)].map((match) => match[1]).sort();
+const bopcut = { en, id };
+
+test("every style's name is for a key bopcut has, keeps its placeholders, and changes bopcut's text", () => {
+	for (const [style, locales] of Object.entries(STYLE_TERMS)) {
+		const changed = new Set<string>();
+		for (const [locale, terms] of Object.entries(locales) as ["en" | "id", Record<string, string>][]) {
+			for (const [key, text] of Object.entries(terms)) {
+				const where = `${style} ${locale} ${key}`;
+				expect(key in en && key in id, where).toBe(true);
+				expect(text.trim().length, where).toBeGreaterThan(0);
+				expect(placeholders(text), where).toEqual(placeholders(en[key as MessageKey]));
+				if (text !== bopcut[locale][key as MessageKey]) changed.add(key);
+			}
+		}
+		// A name the same as bopcut's in one language still changes the other (Filmora's "Split").
+		const keys = new Set(Object.values(locales).flatMap((terms) => Object.keys(terms)));
+		expect([...keys].filter((key) => !changed.has(key)), style).toEqual([]);
+	}
+});
+
+test("a style's names replace bopcut's, in each language; other text stays bopcut's", () => {
+	expect(createTranslator("en", "premiere")("timeline.createCompound")).toBe("Nest");
+	expect(createTranslator("id", "premiere")("timeline.createCompound")).toBe("Nest");
+	expect(createTranslator("en", "after-effects")("properties.compound")).toBe("Pre-comp");
+	expect(createTranslator("en", "filmora")("timeline.freezeFrame")).toBe("Add Freeze Frame");
+	expect(createTranslator("en", "capcut")("timeline.splitLeft")).toBe("Delete left");
+	expect(createTranslator("id", "capcut")("timeline.splitLeft")).toBe("Hapus kiri");
+	expect(createTranslator("id", "capcut")("shortcuts.action.undo")).toBe("Urungkan");
+	expect(createTranslator("id", "bopcut")("shortcuts.action.undo")).toBe("Undo");
+	expect(createTranslator("id", "capcut")("projects.all")).toBe(id["projects.all"]);
+	expect(createTranslator("en", "premiere")("timeline.deleteElements", { count: 3 })).toBe("Delete 3 elements");
+	expect(createTranslator("en", "premiere")("timeline.selectScenes", { count: 2 })).toBe("Select sequences (2)");
+	// The split mask is not the timeline's Split tool: it keeps its name in every style.
+	expect(createTranslator("en", "premiere")("shapes.split")).toBe("Split");
+	expect(createTranslator("id", "after-effects")("shapes.split")).toBe("Bagi");
+});
+
+test("the first render uses the request's style for names", () => {
+	function Label() {
+		const { t } = useI18n();
+		return <span>{t("timeline.createCompound")}</span>;
+	}
+	expect(renderToStaticMarkup(<LocaleProvider initialLocale="en" initialStyle="after-effects"><Label /></LocaleProvider>))
+		.toBe("<span>Pre-compose</span>");
+	expect(renderToStaticMarkup(<LocaleProvider initialLocale="id"><Label /></LocaleProvider>))
+		.toBe("<span>Buat klip gabungan</span>");
+});
+
+const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+afterEach(() => {
+	if (original) Object.defineProperty(globalThis, "document", original);
+	else Reflect.deleteProperty(globalThis, "document");
+});
+const page = (lang: string, editorStyle?: string) =>
+	Object.defineProperty(globalThis, "document", { configurable: true, value: { documentElement: { lang, dataset: { editorStyle } } } });
+
+test("notifications outside React use the page's language and style", () => {
+	page("id", "capcut");
+	expect(getBrowserTranslator()("timeline.freezeFrame")).toBe("Beku");
+	page("en", "premiere");
+	expect(getBrowserTranslator()("properties.compound")).toBe("Nested Sequence");
+	page("en", "not-a-style");
+	expect(getBrowserTranslator()("properties.compound")).toBe("Compound clip");
+});
+
+test("a new compound clip is numbered after those named in any style", () => {
+	page("en", "capcut");
+	const scenes = [scene("main", { overlay: [], main: { id: "m", name: "Main", type: "video", muted: false, hidden: false, elements: [] }, audio: [] })];
+	const compound = (name: string) => scene(name, scenes[0].tracks, { name, kind: "compound" });
+	expect(getNextCompoundName({ scenes: [...scenes, compound("Nested Sequence 4"), compound("Pre-comp 2")] })).toBe("Compound clip 5");
+	page("en", "after-effects");
+	expect(getNextCompoundName({ scenes: [...scenes, compound("Klip gabungan 7")] })).toBe("Pre-comp 8");
+});

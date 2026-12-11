@@ -1,6 +1,8 @@
+import type { EditorStyle } from "@/editor/editor-style";
 import { en } from "./en";
 import { id } from "./id";
 import type { Locale } from "./locale";
+import { STYLE_TERMS } from "./styles";
 
 const dictionaries = { en, id };
 
@@ -15,7 +17,9 @@ export type StaticMessageKey = {
 
 export const placeholderPattern = /\{([^{}]+)\}/g;
 
-export function createTranslator(locale: Locale) {
+/** Text in the language, with the editor style's names for tools where it has its own. */
+export function createTranslator(locale: Locale, style: EditorStyle = "bopcut") {
+	const terms = style === "bopcut" ? undefined : STYLE_TERMS[style][locale];
 	return <Key extends MessageKey>(
 		key: Key,
 		...args: Placeholder<(typeof en)[Key]> extends never
@@ -23,7 +27,7 @@ export function createTranslator(locale: Locale) {
 			: [values: Record<Placeholder<(typeof en)[Key]>, string | number>]
 	): string => {
 		const [values]: [Record<string, string | number>?] = args;
-		const message = dictionaries[locale][key];
+		const message = terms?.[key] ?? dictionaries[locale][key];
 		return values
 			? message.replace(placeholderPattern, (match, name: string) =>
 					Object.hasOwn(values, name) ? String(values[name]) : match,

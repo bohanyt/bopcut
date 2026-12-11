@@ -164,7 +164,8 @@ function computeSplitMaskParamUpdate({
 export const splitMaskDefinition: MaskDefinition<"split"> = {
 	type: "split",
 	name: "Split",
-	nameKey: "timeline.split",
+	// Its own name: editor styles rename the timeline's Split tool, not this mask.
+	nameKey: "shapes.split",
 	features: {
 		hasPosition: true,
 		hasRotation: true,
