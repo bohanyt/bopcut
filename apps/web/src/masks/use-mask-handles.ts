@@ -19,7 +19,7 @@ import {
 } from "@/preview/preview-snap";
 import type { SelectedMaskPointSelection } from "@/selection/editor-selection";
 import type { Mask, MaskHandleId, MaskInteractionResult } from "@/masks/types";
-import type { MaskableElement } from "@/timeline";
+import type { ElementRef, MaskableElement, SceneTracks } from "@/timeline";
 import { isMaskableElement } from "@/timeline/element-utils";
 
 interface DragState {
@@ -79,6 +79,15 @@ function replaceElementMask({
 	);
 }
 
+/** Whether the one selected clip has masks: only then do its handles follow the playhead. */
+export function selectedClipHasMasks(tracks: SceneTracks, selected: ElementRef | null): boolean {
+	if (!selected) return false;
+	const element = [tracks.main, ...tracks.overlay, ...tracks.audio]
+		.find((track) => track.id === selected.trackId)
+		?.elements.find((candidate) => candidate.id === selected.elementId);
+	return !!element && isMaskableElement(element) && (element.masks?.length ?? 0) > 0;
+}
+
 function withUpdatedMaskParams<TMask extends Mask>({
 	mask,
 	params,
@@ -120,7 +129,9 @@ export function useMaskHandles({
 	);
 	const selectedElements = useEditor((e) => e.selection.getSelectedElements());
 	const selected = selectedElements.length === 1 ? selectedElements[0] : null;
-	const currentTime = useEditor((e) => selected ? e.playback.getCurrentTime() : null);
+	// The playhead only matters for a selected clip with masks: other clips would render on every playback frame.
+	const selectedHasMasks = selectedClipHasMasks(tracks, selected);
+	const currentTime = useEditor((e) => selectedHasMasks ? e.playback.getCurrentTime() : null);
 	const selectedMaskPointSelection = useEditor((e) =>
 		e.selection.getSelectedMaskPointSelection(),
 	);
