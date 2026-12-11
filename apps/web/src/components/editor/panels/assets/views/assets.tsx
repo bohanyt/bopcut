@@ -82,7 +82,6 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { formatDuration } from "./media-duration";
 import { nameOrder } from "@/utils/string";
 
-
 export function MediaView() {
 	const { t } = useI18n();
 	const editor = useEditor();

@@ -11,6 +11,7 @@ import {
 } from "./font-file";
 import type { CustomFont } from "./custom-font-types";
 import { packFolder, packFolders } from "@/packs/folders";
+import { nameOrder } from "@/utils/string";
 
 const inflateAsync = promisify(inflate);
 
@@ -90,7 +91,7 @@ export async function listWorkspaceFonts(): Promise<CustomFont[]> {
 		...(await Promise.all(packFolders().map((pack) => fontsIn(path.join(pack.dir, "fonts"), (file) => packFontFile(pack.id, file))))).flat(),
 	];
 	return fonts
-		.sort((a, b) => a.family.localeCompare(b.family) || a.weight - b.weight || a.style.localeCompare(b.style) || a.file.localeCompare(b.file));
+		.sort((a, b) => nameOrder.compare(a.family, b.family) || a.family.localeCompare(b.family) || a.weight - b.weight || a.style.localeCompare(b.style) || a.file.localeCompare(b.file));
 }
 
 /**
