@@ -30,68 +30,66 @@ import {
 } from "./transition-menu";
 
 const KINDS = TRANSITION_MENU_GROUPS.flat();
-/** The slider's range (seconds); a longer transition (dragged on the timeline) keeps its length until moved. */
-const SLIDER_MIN = 0.1;
+/** The slider's longest (seconds) and its step, about a tenth of a second on whole frames. */
 const SLIDER_MAX = 2;
+const SLIDER_STEP = 0.1;
+
+// The tiles' handover: clip A (on top, as the clip before is) hands over to clip B over 1.6 s: A for the
+// first 30 %, the handover to 65 %, then B.
+const frames = (from: string, to: string, [hold, done] = ["0%, 30%", "65%, 100%"]) => `${hold} { ${from} } ${done} { ${to} }`;
+const CUT = "0%, 47.4% { opacity: 1; } 47.5%, 100% { opacity: 0; }";
+const OVER_CUT = "0%, 30% { opacity: 0; } 47.5% { opacity: 1; } 65%, 100% { opacity: 0; }";
+const WHIP: [string, string] = ["0%, 38%", "56%, 100%"];
+const slide = (axis: "X" | "Y", away: string) => ({
+	a: frames(`transform: translate${axis}(0);`, `transform: translate${axis}(${away});`),
+	b: frames(`transform: translate${axis}(${away.startsWith("-") ? away.slice(1) : `-${away}`});`, `transform: translate${axis}(0);`),
+});
+/** Per kind, the keyframes of clip A, clip B and the cover over the cut (white or black), as `LEAVING` and `SLIDE_IN` move them. */
+const HANDOVERS: Record<TransitionType | "none", { a?: string; b?: string; fx?: string }> = {
+	none: { a: CUT },
+	flash: { a: CUT, fx: OVER_CUT },
+	dip: { a: CUT, fx: OVER_CUT },
+	crossfade: { a: frames("opacity: 1;", "opacity: 0;") },
+	blur: { a: frames("opacity: 1; filter: blur(0);", "opacity: 0; filter: blur(6px);") },
+	"slide-left": slide("X", "-100%"),
+	"slide-right": slide("X", "100%"),
+	"slide-up": slide("Y", "-100%"),
+	"slide-down": slide("Y", "100%"),
+	whip: {
+		a: frames("transform: translateX(0); filter: blur(0);", "transform: translateX(-100%); filter: blur(4px);", WHIP),
+		b: frames("transform: translateX(100%); filter: blur(4px);", "transform: translateX(0); filter: blur(0);", WHIP),
+	},
+	"zoom-in": { a: frames("transform: scale(1); opacity: 1;", "transform: scale(1.6); opacity: 0;") },
+	"zoom-out": { a: frames("transform: scale(1); opacity: 1;", "transform: scale(0.5); opacity: 0;") },
+	spin: { a: frames("transform: rotate(0) scale(1); opacity: 1;", "transform: rotate(180deg) scale(0.4); opacity: 0;") },
+};
 
 /**
- * The tiles' handover: clip A (on top, as the clip before is) hands over to clip B over 1.6 s: A for the
- * first 30 %, the handover to 65 %, then B. A tile rests on the middle of the handover and plays while
- * hovered or focused; with reduced motion it stays at rest. Rendered with the picker (React keeps one copy).
+ * The tiles' rules, rendered with the picker (React keeps one copy). A tile rests on the middle of its
+ * handover and plays while hovered or focused (not when off), unless motion is reduced. Playing runs the
+ * same keyframes under a second name: back at rest, the resting name starts anew, on the middle frame,
+ * wherever the play stopped.
  */
-const TILE_CSS = `
-	.tx-stage > * {
-	  position: absolute;
-	  inset: 0;
-	  animation-duration: 1.6s;
-	  animation-timing-function: ease-in-out;
-	  animation-iteration-count: infinite;
-	  animation-play-state: paused;
-	  animation-delay: -0.8s;
-	}
-	.tx-a { background: linear-gradient(135deg, #0ea5e9, #6366f1); }
-	.tx-b { background: linear-gradient(135deg, #fbbf24, #f97316); }
-	.tx-fx { opacity: 0; }
-	@media (prefers-reduced-motion: no-preference) {
-	  .tx-tile:is(:hover, :focus-visible) .tx-stage > * { animation-play-state: running; }
-	}
-	[data-tx="none"] .tx-a { animation-name: tx-cut-a; animation-timing-function: linear; }
-	[data-tx="flash"] .tx-a, [data-tx="dip"] .tx-a { animation-name: tx-cut-a; animation-timing-function: linear; }
-	[data-tx="flash"] .tx-fx { background: #fff; animation-name: tx-over-cut; }
-	[data-tx="dip"] .tx-fx { background: #000; animation-name: tx-over-cut; }
-	[data-tx="crossfade"] .tx-a { animation-name: tx-fade-a; }
-	[data-tx="blur"] .tx-a { animation-name: tx-blur-a; }
-	[data-tx="slide-left"] .tx-a { animation-name: tx-left-a; }
-	[data-tx="slide-left"] .tx-b { animation-name: tx-left-b; }
-	[data-tx="slide-right"] .tx-a { animation-name: tx-right-a; }
-	[data-tx="slide-right"] .tx-b { animation-name: tx-right-b; }
-	[data-tx="slide-up"] .tx-a { animation-name: tx-up-a; }
-	[data-tx="slide-up"] .tx-b { animation-name: tx-up-b; }
-	[data-tx="slide-down"] .tx-a { animation-name: tx-down-a; }
-	[data-tx="slide-down"] .tx-b { animation-name: tx-down-b; }
-	[data-tx="whip"] .tx-a { animation-name: tx-whip-a; }
-	[data-tx="whip"] .tx-b { animation-name: tx-whip-b; }
-	[data-tx="zoom-in"] .tx-a { animation-name: tx-zoom-in-a; }
-	[data-tx="zoom-out"] .tx-a { animation-name: tx-zoom-out-a; }
-	[data-tx="spin"] .tx-a { animation-name: tx-spin-a; }
-	@keyframes tx-cut-a { 0%, 47.4% { opacity: 1; } 47.5%, 100% { opacity: 0; } }
-	@keyframes tx-over-cut { 0%, 30% { opacity: 0; } 47.5% { opacity: 1; } 65%, 100% { opacity: 0; } }
-	@keyframes tx-fade-a { 0%, 30% { opacity: 1; } 65%, 100% { opacity: 0; } }
-	@keyframes tx-blur-a { 0%, 30% { opacity: 1; filter: blur(0); } 65%, 100% { opacity: 0; filter: blur(6px); } }
-	@keyframes tx-left-a { 0%, 30% { transform: translateX(0); } 65%, 100% { transform: translateX(-100%); } }
-	@keyframes tx-left-b { 0%, 30% { transform: translateX(100%); } 65%, 100% { transform: translateX(0); } }
-	@keyframes tx-right-a { 0%, 30% { transform: translateX(0); } 65%, 100% { transform: translateX(100%); } }
-	@keyframes tx-right-b { 0%, 30% { transform: translateX(-100%); } 65%, 100% { transform: translateX(0); } }
-	@keyframes tx-up-a { 0%, 30% { transform: translateY(0); } 65%, 100% { transform: translateY(-100%); } }
-	@keyframes tx-up-b { 0%, 30% { transform: translateY(100%); } 65%, 100% { transform: translateY(0); } }
-	@keyframes tx-down-a { 0%, 30% { transform: translateY(0); } 65%, 100% { transform: translateY(100%); } }
-	@keyframes tx-down-b { 0%, 30% { transform: translateY(-100%); } 65%, 100% { transform: translateY(0); } }
-	@keyframes tx-whip-a { 0%, 38% { transform: translateX(0); filter: blur(0); } 56%, 100% { transform: translateX(-100%); filter: blur(4px); } }
-	@keyframes tx-whip-b { 0%, 38% { transform: translateX(100%); filter: blur(4px); } 56%, 100% { transform: translateX(0); filter: blur(0); } }
-	@keyframes tx-zoom-in-a { 0%, 30% { transform: scale(1); opacity: 1; } 65%, 100% { transform: scale(1.6); opacity: 0; } }
-	@keyframes tx-zoom-out-a { 0%, 30% { transform: scale(1); opacity: 1; } 65%, 100% { transform: scale(0.5); opacity: 0; } }
-	@keyframes tx-spin-a { 0%, 30% { transform: rotate(0) scale(1); opacity: 1; } 65%, 100% { transform: rotate(180deg) scale(0.4); opacity: 0; } }
-`;
+const TILE_CSS = [
+	".tx-stage > * { position: absolute; inset: 0; animation-duration: 1.6s; animation-timing-function: ease-in-out; animation-iteration-count: infinite; animation-play-state: paused; animation-delay: -0.8s; }",
+	".tx-a { background: linear-gradient(135deg, #0ea5e9, #6366f1); }",
+	".tx-b { background: linear-gradient(135deg, #fbbf24, #f97316); }",
+	".tx-fx { opacity: 0; }",
+	'[data-tx="flash"] .tx-fx { background: #fff; }',
+	'[data-tx="dip"] .tx-fx { background: #000; }',
+	...Object.entries(HANDOVERS).flatMap(([kind, layers]) => (["a", "b", "fx"] as const).flatMap((layer) => {
+		const keyframes = layers[layer];
+		if (!keyframes) return [];
+		const name = `tx-${kind}-${layer}`;
+		const timing = keyframes === CUT ? " animation-timing-function: linear;" : "";
+		return [
+			`@keyframes ${name} { ${keyframes} }`,
+			`@keyframes ${name}-play { ${keyframes} }`,
+			`[data-tx="${kind}"] .tx-${layer} { animation-name: ${name};${timing} }`,
+			`@media (prefers-reduced-motion: no-preference) { .tx-tile:is(:hover, :focus-visible):not(:disabled) [data-tx="${kind}"] .tx-${layer} { animation-name: ${name}-play; animation-play-state: running; } }`,
+		];
+	})),
+].join("\n");
 
 /** A kind as a tile that shows its handover (TILE_CSS). */
 function KindTile({ kind, label, pressed, disabled, onClick }: {
@@ -153,6 +151,7 @@ export async function applyTransitionAtEveryCut({ editor, t, trackId, clipId, ty
 	let after = before;
 	let skipped = 0;
 	let set = 0;
+	// Every cut, those with a transition too (none is left out): each gets this one.
 	for (const { after: clip } of cutsWithoutTransition({ track, withTransition: new Set(), frameTicks })) {
 		const result = setClipTransition({ scenes, sceneId: open.id, elementId: clip.id, type, duration, easing, canvas, fps });
 		if ("error" in result) {
@@ -168,7 +167,11 @@ export async function applyTransitionAtEveryCut({ editor, t, trackId, clipId, ty
 			command: new TracksSnapshotCommand({ before, after, ripples: false, selectedElements: [{ trackId, elementId: clipId }] }),
 		});
 	}
-	const message = t("transitionMenu.appliedAll", { kind: label, count: set });
+	if (set === 0 && skipped === 0) {
+		toast.info(t("transitionMenu.noCut"));
+		return;
+	}
+	const message = set === 0 ? t("transitionMenu.appliedNone", { kind: label }) : t("transitionMenu.appliedAll", { kind: label, count: set });
 	if (skipped > 0) toast.warning(message, { description: t("transitionMenu.appliedAllSkipped", { count: skipped }) });
 	else toast.success(message);
 }
@@ -200,10 +203,30 @@ function PickerBody({ element, track }: { element: TimelineElement; track: ClipL
 	const { t } = useI18n();
 	const editor = useEditor();
 	const choices = useTransitionChoices({ element, track });
-	// The length under the slider's thumb while it moves; applied when it is let go (one Undo step).
+	const fps = useEditor((e) => e.project.getActiveOrNull()?.settings.fps);
+	// The length under the slider's thumb while it moves; applied when it is let go (one Undo step). Keys
+	// apply theirs when released: an arrow held down is one step to undo, not one per repeat.
 	const [sliding, setSliding] = useState<number | null>(null);
+	const byKeyboard = useRef(false);
+	const pending = useRef<number | null>(null);
+	// The op loads now, so a length let go applies at once instead of after a jump back.
+	useEffect(() => {
+		void import("@/agent/clip-transition");
+	}, []);
 	if (!choices) return null;
 	const { current, next, shownEasing, hasClipBefore, isOff, pickType, pickDuration, pickEasing } = choices;
+	// The op keeps whole frames: the slider moves on them too, so what it shows is what is applied.
+	const frame = fps ? fps.denominator / fps.numerator : 1 / 30;
+	const step = Math.max(1, Math.round(SLIDER_STEP / frame)) * frame;
+	const snap = (value: number) => Math.max(step, Math.round(value / frame) * frame);
+	const commit = (value: number) => {
+		pending.current = null;
+		setSliding(null);
+		pickDuration(snap(value));
+	};
+	const flush = () => {
+		if (pending.current !== null) commit(pending.current);
+	};
 	const seconds = Math.round((sliding ?? next.duration) * 100) / 100;
 	const kindLabel = (type: TransitionType) => t(KINDS.find((kind) => kind.type === type)?.labelKey ?? "transitionMenu.none");
 	return (
@@ -222,15 +245,23 @@ function PickerBody({ element, track }: { element: TimelineElement; track: ClipL
 				<p className="text-muted-foreground text-xs">{t(current === "none" ? "transitionMenu.lengthNext" : "transitionMenu.length")}</p>
 				<div className="flex items-center gap-2">
 					<Slider
-						min={SLIDER_MIN}
+						min={step}
 						max={Math.max(SLIDER_MAX, Math.min(MAX_TRANSITION_SECONDS, next.duration))}
-						step={0.1}
+						step={step}
 						value={[sliding ?? next.duration]}
-						onValueChange={([value]) => setSliding(value)}
-						onValueCommit={([value]) => {
-							setSliding(null);
-							pickDuration(Math.round(value * 100) / 100);
+						onValueChange={([value]) => setSliding(snap(value))}
+						onPointerDown={() => {
+							byKeyboard.current = false;
 						}}
+						onKeyDown={() => {
+							byKeyboard.current = true;
+						}}
+						onValueCommit={([value]) => {
+							if (byKeyboard.current) pending.current = value;
+							else commit(value);
+						}}
+						onKeyUp={flush}
+						onBlur={flush}
 						aria-label={t("transitionMenu.length")}
 						valueText={t("transitionMenu.seconds", { seconds })}
 						data-transition-length-slider
