@@ -19,6 +19,7 @@ import { cn } from "@/utils/ui";
 import {
 	getExportMimeType,
 	getExportFileExtension,
+	exportFileName,
 	exportOutputSize,
 	exportResolutionChoices,
 	offeredExportSize,
@@ -311,7 +312,10 @@ function ExportPopover({
 		}
 
 		if (result.success && result.file) {
-			const filename = `${activeProject.metadata.name}${getExportFileExtension({ format })}`;
+			const extension = getExportFileExtension({ format });
+			const filename = canvas
+				? exportFileName({ project: activeProject.metadata.name, canvas, size, extension })
+				: `${activeProject.metadata.name}${extension}`;
 			// Only "Export without missing media" allows missing media, after a failure that listed them.
 			const skipped = allowMissing ? retryResult?.missingMedia?.length ?? 0 : 0;
 			toast.success(exportSavedMessage({ t, filename, skipped }));

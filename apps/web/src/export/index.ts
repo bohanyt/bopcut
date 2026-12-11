@@ -129,6 +129,21 @@ export function exportOutputSize({ canvas, size }: { canvas: { width: number; he
 /** Shorter sides offered above the canvas's own: drawn at that size, for a sharper upload. */
 export const LARGER_EXPORT_SIZES = [1080, 1440, 2160] as const;
 
+/**
+ * The download's name: the project, then the size it is written at (its short side: "1080p", "4K"), so
+ * exports of one project at two sizes are told apart instead of becoming "Name" and "Name (1)".
+ */
+export function exportFileName({ project, canvas, size, extension }: {
+	project: string;
+	canvas: { width: number; height: number };
+	size?: number;
+	extension: string;
+}): string {
+	const output = exportOutputSize({ canvas, size });
+	const short = Math.min(output.width, output.height);
+	return `${project} ${short === 2160 ? "4K" : `${short}p`}${extension}`;
+}
+
 /** The larger resolutions the export popover offers after the canvas's own, each with its video size. */
 export function exportResolutionChoices(canvas: { width: number; height: number }) {
 	const short = Math.min(canvas.width, canvas.height);
