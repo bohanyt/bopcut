@@ -240,7 +240,8 @@ export class VideoCache {
 		const source = this.getSource(file);
 		let track: InputVideoTrack;
 		try {
-			track = await source.track;
+			// An open that never settles still lets an aborted frame unwind.
+			track = await waitWithAbort(source.track, signal);
 		} catch (error) {
 			signal?.throwIfAborted();
 			if (throwOnSeekError) throw error;
@@ -295,7 +296,7 @@ export class VideoCache {
 			// while the container still advertises later packets is a failed decode.
 			source.lastPacketTime ??= new EncodedPacketSink(track).getPacket(Infinity, { metadataOnly: true })
 				.then((packet) => packet?.timestamp);
-			const lastPacketTime = await source.lastPacketTime;
+			const lastPacketTime = await waitWithAbort(source.lastPacketTime, signal);
 			signal?.throwIfAborted();
 			if (this.sources.get(file) !== source) return null;
 			if (lastPacketTime !== undefined && lastPacketTime - sample.timestamp > 1e-6) {

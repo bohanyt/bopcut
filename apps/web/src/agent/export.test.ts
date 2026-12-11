@@ -238,7 +238,7 @@ describe("export frame timing", () => {
 					.then(() => null, (failure: unknown) => failure);
 				expect(error).toMatchObject({ name: "ExportStalled", stage: "rendering", frame: { index: 2 } });
 				expect((error as Error).message).toContain("stalled at frame 3 (0.07 s): rendering did not finish");
-				// The stuck frame is told to stop, so it does not hold the renderer for the next export.
+				// The stuck frame is told to stop, so it holds the renderer for the next export at most HUNG_FRAME_MS.
 				expect(stuck?.aborted).toBe(true);
 				expect(Date.now() - began).toBeLessThan(2000);
 				expect(cancel).toHaveBeenCalled();

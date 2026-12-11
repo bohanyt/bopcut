@@ -6,7 +6,7 @@ import { wasmCompositor } from "./compositor/wasm-compositor";
 import { resolveRenderTree } from "./resolve";
 import type { ProxyInfo } from "@/services/proxies/mapping";
 import { waitWithAbort } from "@/utils/abort";
-import { frameSlot } from "./render-queue";
+import { createFrameQueue } from "./render-queue";
 import { VideoCache } from "@/services/video-cache/service";
 import { MIN_GPU_CANVAS_DIMENSION, previewCanvasSize } from "@/canvas/sizes";
 import { canvasSizeError, checkGraphicsContext, getRendererLimits, rendererDevice, rethrowGraphicsFailure } from "./renderer-device";
@@ -34,8 +34,8 @@ export type CanvasRendererParams = {
 	onMediaFailure?: (mediaId: string, error: unknown) => void;
 };
 
-// The WASM compositor and its textures are shared by all renderers.
-let renderQueue: Promise<void> = Promise.resolve();
+// The WASM compositor and its textures are shared by all renderers: one frame at a time (see HUNG_FRAME_MS).
+const queueFrame = createFrameQueue();
 type PreviewRender = {
 	proxies?: ReadonlyMap<string, { info: ProxyInfo; file: MediaFile }>;
 	onProxyUnavailable?: (key: string) => void;
@@ -201,11 +201,11 @@ export class CanvasRenderer {
 		signal?.throwIfAborted();
 		const generation = rendererDevice.requireReady();
 		const frameSignal = signal ? AbortSignal.any([signal, generation]) : generation;
-		const task = renderQueue.then(async () => {
+		const task = queueFrame(() => (async () => {
 			frameSignal.throwIfAborted();
 			checkGraphicsContext();
 			await this.renderFrame({ node, time, signal: frameSignal, targetCanvas, preview });
-		}).catch((error: unknown) => {
+		})().catch((error: unknown) => {
 			frameSignal.throwIfAborted();
 			rethrowGraphicsFailure(error);
 		}).finally(() => {
@@ -213,9 +213,7 @@ export class CanvasRenderer {
 			// ask for its busy hardware decoder again on every frame. A lost graphics device starts over.
 			if (frameSignal.aborted) this.videoCache.clear({ keepSoftwareFiles: !generation.aborted });
 			else this.videoCache.finishFrame();
-		});
-		// The next frame waits for this one, or for its abort to have lasted long enough to count as hung.
-		renderQueue = frameSlot(task, frameSignal);
+		}), frameSignal);
 		return waitWithAbort(task, frameSignal);
 	}
 }
