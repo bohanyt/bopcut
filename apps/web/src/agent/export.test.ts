@@ -852,23 +852,27 @@ describe("one export at a time", () => {
 		expect(result.error).toContain("Another export is running");
 	});
 
-	test("the screen stays on while it exports", async () => {
+	test("a screen wake lock is held while it exports and let go after, also when the export throws", async () => {
 		EditorCore.reset();
 		const editor = EditorCore.getInstance();
 		const release = mock(() => {});
 		const awake = spyOn(wakeLock, "keepScreenAwake").mockReturnValue(release);
-		let heldDuring = false;
+		const heldDuring: boolean[] = [];
+		let fail = false;
 		(editor.renderer as any).runExport = async () => {
-			heldDuring = awake.mock.calls.length === 1 && release.mock.calls.length === 0;
+			heldDuring.push(awake.mock.calls.length === release.mock.calls.length + 1);
+			if (fail) throw new Error("Encoder failed");
 			return { success: false, error: "x" };
 		};
 		try {
 			await editor.renderer.exportProject({ options: { format: "mp4", quality: "high" } });
+			fail = true;
+			await expect(editor.renderer.exportProject({ options: { format: "mp4", quality: "high" } })).rejects.toThrow("Encoder failed");
 		} finally {
 			awake.mockRestore();
 		}
-		expect(heldDuring).toBe(true);
-		expect(release).toHaveBeenCalledTimes(1);
+		expect(heldDuring).toEqual([true, true]);
+		expect(release).toHaveBeenCalledTimes(2);
 	});
 
 	test("while it exports, the editor hears of it and media URLs stay usable", async () => {

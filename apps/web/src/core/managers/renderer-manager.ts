@@ -271,11 +271,12 @@ export class RendererManager {
 		const sessionSignal = this.editor.project.getSessionSignal();
 		const signal = job.signal ? AbortSignal.any([job.signal, sessionSignal]) : sessionSignal;
 		const releaseMedia = holdMediaUrls();
-		// A phone that turns its screen off pauses the page, and the export with it.
-		const releaseScreen = keepScreenAwake();
 		this.exportRunning = true;
 		let releaseActivity: (() => void) | null | undefined;
+		let releaseScreen: (() => void) | undefined;
 		try {
+			// A phone that turns its screen off pauses the page, and the export with it.
+			releaseScreen = keepScreenAwake();
 			this.notify();
 			const activity = editorActivity();
 			if (activity) {
@@ -285,8 +286,8 @@ export class RendererManager {
 			}
 			return await this.runExport({ ...job, signal });
 		} finally {
+			releaseScreen?.();
 			releaseActivity?.();
-			releaseScreen();
 			this.exportRunning = false;
 			try {
 				releaseMedia();
