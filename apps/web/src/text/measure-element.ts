@@ -311,8 +311,9 @@ export function measureTextElement({
 
 /** The text as shown: the typed text in the case the element asks for (`textCase`). */
 export function shownTextContent({ content, textCase }: { content: string; textCase: unknown }): string {
-	if (textCase === "upper") return content.toLocaleUpperCase();
-	if (textCase === "lower") return content.toLocaleLowerCase();
+	// Not the locale forms: the machine's language must not change a project's look (a Turkish machine dots the I).
+	if (textCase === "upper") return content.toUpperCase();
+	if (textCase === "lower") return content.toLowerCase();
 	return content;
 }
 
