@@ -265,6 +265,8 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	const model = await loadModel(id, file);
 	signal?.throwIfAborted();
 	if (modelGraphicsGeneration() !== startedIn) throw new ModelGraphicsError("3D graphics changed during rendering. Try again.");
+	// Another file took this id, or the project closed, while it loaded: the model is let go, not drawn.
+	if (models.get(id)?.model !== model) throw new ModelGraphicsError("The 3D model changed during rendering. Try again.");
 	const state = model3dState(params);
 	const key = frameKey({ id, model, state, width, height, time, pixelScale });
 	const drawn = frames.get(key);

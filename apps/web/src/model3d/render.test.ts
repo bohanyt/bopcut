@@ -33,7 +33,7 @@ test("a render outside preview exposes Retry and retires cached model resources"
 	}
 });
 
-test("a model whose file changed is disposed when the new file is parsed", async () => {
+test("a model whose file changed is disposed when the new file is asked for", async () => {
 	const parsed = () => {
 		const scene = new Group();
 		const geometry = new BoxGeometry();
@@ -63,6 +63,29 @@ test("a model whose file changed is disposed when the new file is parsed", async
 		expect(cachedModel("replaced-test", before)).toBeUndefined();
 		expect(cachedModel("replaced-test", after)).toBeDefined();
 	} finally {
+		releaseModels();
+		parse.mockRestore();
+	}
+});
+
+test("a render waiting for a model whose file changes meanwhile does not draw it", async () => {
+	const held = Promise.withResolvers<GLTF>();
+	const scene = () => {
+		const group = new Group();
+		group.add(new Mesh(new BoxGeometry(), new MeshBasicMaterial()));
+		return group;
+	};
+	const parse = spyOn(GLTFLoader.prototype, "parseAsync")
+		.mockReturnValueOnce(held.promise)
+		.mockResolvedValueOnce({ scene: scene() } as GLTF);
+	try {
+		const drawing = renderModel3d({ id: "swap-test", file: new File(["model"], "model.glb"), params: {}, width: 16, height: 16 });
+		await modelPartNames("swap-test", new File(["model"], "model.glb"));
+		held.resolve({ scene: scene() } as GLTF);
+		await expect(drawing).rejects.toThrow("The 3D model changed during rendering");
+	} finally {
+		// A render that got further would have marked 3D graphics as lost; the next tests start clean.
+		retryModelGraphics();
 		releaseModels();
 		parse.mockRestore();
 	}
