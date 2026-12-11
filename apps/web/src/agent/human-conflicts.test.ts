@@ -838,7 +838,7 @@ test("keep cannot replace a compound with a protected descendant even with a fre
 	expect(run(input, [replace]).results[0].ok).toBe(true);
 });
 
-test("a trim clips keyframes without claiming them or its caption words", () => {
+test("a trim keeps keyframes without claiming them or its caption words", () => {
 	const editor = setup();
 	const keyed = run(scenes, [{ op: "set", match: { id: "a" }, keyframes: [
 		{ path: "opacity", time: 0, value: 0.5 }, { path: "opacity", time: 2, value: 1 },
@@ -847,7 +847,7 @@ test("a trim clips keyframes without claiming them or its caption words", () => 
 	editor.timeline.updateElementTrim({ elementId: "a", duration: t(1), trimStart: t(0), trimEnd: t(1) });
 	const trimmed = find(editor.scenes.getScenes(), "a");
 	expect(trimmed?.humanFields).toEqual(["duration"]);
-	expect(trimmed?.animations).not.toEqual(find(keyed, "a")?.animations);
+	expect(trimmed?.animations).toEqual(find(keyed, "a")?.animations);
 	const rewritten = run(editor.scenes.getScenes(), [{ op: "set", match: { id: "a" },
 		keyframesMode: "replace", keyframes: [{ path: "opacity", time: 0.5, value: 0.2 }],
 	}], "keep");

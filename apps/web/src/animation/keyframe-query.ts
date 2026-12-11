@@ -6,6 +6,7 @@ import type {
 	ElementKeyframe,
 } from "@/animation/types";
 import { formatLinearRgba } from "@/params";
+import type { MediaTime } from "@/wasm";
 import {
 	getChannelEntriesFromData,
 	isAnimationStorageKey,
@@ -206,13 +207,23 @@ function toElementKeyframe({
 	};
 }
 
+/**
+ * The element's keyframes; with `duration`, only those in the clip (from 0 to its duration): a trim keeps
+ * the others out of sight, and no key mark shows or snaps to them. A property's keyframe lane stays while
+ * its keys are hidden, as the property is still animated in the clip.
+ */
 export function getElementKeyframes({
 	animations,
+	duration,
 }: {
 	animations: ElementAnimations | undefined;
+	duration?: MediaTime;
 }): ElementKeyframe[] {
 	if (!animations) {
 		return [];
+	}
+	if (duration !== undefined) {
+		return getElementKeyframes({ animations }).filter(({ time }) => time >= 0 && time <= duration);
 	}
 
 	return Object.entries(animations).filter(([key]) =>

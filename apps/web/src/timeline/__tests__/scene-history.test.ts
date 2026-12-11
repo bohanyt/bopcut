@@ -1081,18 +1081,21 @@ describe("generated ids in history", () => {
 		expect(keyAt(propertyPath, 0.5, 1)?.id).toBe(boundaryId);
 	});
 
-	test("redo of a duration edit keeps the key synthesized at the new end", () => {
-		const { editor, first, keyAt } = setupSplitHistory();
+	test("redo of a duration edit keeps the key the shorter clip hides", () => {
+		const { editor, main, first, keyAt } = setupSplitHistory();
 		const propertyPath = "opacity";
 		editor.timeline.upsertKeyframes({
 			keyframes: [0, 2].map((time) => ({ ...first, propertyPath, time: t(time), value: time / 2 })),
 		});
 		editor.timeline.updateElements({ updates: [{ ...first, patch: { duration: t(1) } }] });
-		const boundary = keyAt(propertyPath, 1);
-		expect(boundary).not.toBeNull();
+		const hidden = keyAt(propertyPath, 2);
+		expect(hidden).not.toBeNull();
+		expect(keyAt(propertyPath, 1)).toBeNull();
+		const after = main()[0].animations;
 		editor.command.undo();
 		editor.command.redo();
-		expect(keyAt(propertyPath, 1)).toEqual(boundary);
+		expect(main()[0].animations).toEqual(after);
+		expect(keyAt(propertyPath, 2)).toEqual(hidden);
 	});
 
 	test("redo selects the same inserted mask point", () => {

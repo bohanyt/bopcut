@@ -69,6 +69,10 @@ export class EditorCore {
 				this.timeline.updateTracks(prunedTracks);
 			}
 		});
+		this.command.registerReactor(() => {
+			const activeScene = this.scenes.getActiveSceneOrNull();
+			if (activeScene) this.selection.dropHiddenKeyframes({ tracks: activeScene.tracks });
+		});
 		if (!renderOnly) this.save.start();
 	}
 

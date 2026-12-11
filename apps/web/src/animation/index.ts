@@ -13,6 +13,7 @@ export {
 	removeElementKeyframe,
 	retimeElementKeyframes,
 	scaleAnimationTimes,
+	shiftAnimationTimes,
 	setBindingComponentChannel,
 	setChannel,
 	splitAnimationsAtTime,
