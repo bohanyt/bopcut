@@ -381,6 +381,8 @@ export const en = {
 	"shortcuts.action.split-left": "Split selected elements and remove left",
 	"sync.undoPartial": "Undone, except changes another tab made to the same items since",
 	"sync.redoPartial": "Redone, except changes another tab made to the same items since",
+	"sync.undoSettingsPartial": "Undone, except project settings another tab changed since",
+	"sync.redoSettingsPartial": "Redone, except project settings another tab changed since",
 	"sync.reloaded": "The timeline was replaced in another tab and was loaded again",
 	"recording.wordsFailed": "Could not get the words of the take",
 	"shortcuts.action.split-left-close": "Split selected elements, remove left and close the gap",

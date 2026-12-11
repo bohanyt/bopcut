@@ -1,5 +1,7 @@
+import { toast } from "sonner";
 import { Command, type CommandResult } from "@/commands/base-command";
 import { EditorCore } from "@/core";
+import { getBrowserTranslator } from "@/i18n/browser";
 import type { TProject, TProjectSettings } from "@/project/types";
 import type { TScene } from "@/timeline/types";
 
@@ -19,9 +21,12 @@ export class UpdateProjectSettingsCommand extends Command {
 		private updates: Partial<TProjectSettings>,
 		private settingsBeforePreview?: Partial<TProjectSettings>,
 		explicitEdit = false,
+		/** Sets the project's own settings, a canvas size included, whichever Mix is open. */
+		projectOnly = false,
 	) {
 		super();
 		this.fpsEditRevision = explicitEdit && updates.fps ? Symbol() : undefined;
+		if (projectOnly) this.mixId = null;
 	}
 
 	execute(): CommandResult | undefined {
@@ -72,7 +77,7 @@ export class UpdateProjectSettingsCommand extends Command {
 			metadata: { ...activeProject.metadata, updatedAt: new Date() },
 		};
 
-		if (this.fpsEditRevision) {
+		if (this.fpsEditRevision && "fps" in updates) {
 			this.savedFpsEditRevision = editor.project.getFpsEditRevision();
 			editor.project.setFpsEditRevision(this.fpsEditRevision);
 		}
@@ -105,24 +110,48 @@ export class UpdateProjectSettingsCommand extends Command {
 			metadata: { ...activeProject.metadata, updatedAt },
 		};
 
-		if (this.fpsEditRevision) editor.project.setFpsEditRevision(this.savedFpsEditRevision);
+		if (this.fpsEditRevision && "fps" in saved) editor.project.setFpsEditRevision(this.savedFpsEditRevision);
 		editor.project.setActiveProject({ project: updatedProject });
 		editor.save.markDirty();
 	}
 
 	// After another tab's change came in, Undo and Redo move only the scene changes (a Mix's own canvas);
-	// the project's settings are taken back and set again here (live sync, see CommandManager.undo).
+	// the project's settings are taken back and set again here (live sync, see CommandManager.undo). A
+	// setting another tab changed since stays as they left it, as scene changes do.
 	override undoOutsideScenes(): void {
 		const editor = EditorCore.getInstance();
-		if (!this.savedSettings || !this.savedUpdatedAt || !editor.project.getActiveOrNull()) return;
-		if (Object.keys(this.savedSettings).length === 0) return;
-		this.restoreSettings(editor, this.savedSettings, this.savedUpdatedAt);
+		const active = editor.project.getActiveOrNull();
+		if (!this.savedSettings || !this.savedUpdatedAt || !active) return;
+		const back = settingsStillAt({ current: active.settings, expected: this.projectUpdates(), next: this.savedSettings, direction: "undo" });
+		if (back) this.restoreSettings(editor, back, this.savedUpdatedAt);
 	}
 
 	override redoOutsideScenes(): void {
 		const editor = EditorCore.getInstance();
-		const updates = this.projectUpdates();
-		if (!editor.project.getActiveOrNull() || Object.keys(updates).length === 0) return;
-		this.applySettings(editor, updates);
+		const active = editor.project.getActiveOrNull();
+		if (!active) return;
+		const again = settingsStillAt({ current: active.settings, expected: this.savedSettings ?? {}, next: this.projectUpdates(), direction: "redo" });
+		if (again) this.applySettings(editor, again);
 	}
+}
+
+const sameSetting = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The settings of `next` to put in place on an Undo or Redo that moves only scene changes: those still
+ * at the value this step left them (`expected`). One another tab changed since keeps their value, and
+ * the person is told. Null when none is left to change.
+ */
+export function settingsStillAt({ current, expected, next, direction }: {
+	current: TProjectSettings;
+	expected: Partial<TProjectSettings>;
+	next: Partial<TProjectSettings>;
+	direction: "undo" | "redo";
+}): Partial<TProjectSettings> | null {
+	const keys = Object.keys(next) as (keyof TProjectSettings)[];
+	const still = keys.filter((key) => sameSetting(current[key], expected[key]));
+	if (still.length < keys.length) {
+		toast.info(getBrowserTranslator()(direction === "undo" ? "sync.undoSettingsPartial" : "sync.redoSettingsPartial"));
+	}
+	return still.length ? Object.fromEntries(still.map((key) => [key, next[key]])) as Partial<TProjectSettings> : null;
 }

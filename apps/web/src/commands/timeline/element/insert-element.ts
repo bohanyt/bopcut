@@ -32,6 +32,7 @@ import { toast } from "sonner";
 import { MIN_GPU_CANVAS_DIMENSION, isValidCanvasSize } from "@/canvas/sizes";
 import { getRendererLimits, rendererDevice } from "@/services/renderer/renderer-device";
 import { fitSurfaceSize } from "@/services/renderer/scale";
+import { settingsStillAt, UpdateProjectSettingsCommand } from "@/commands/project/update-project-settings";
 
 type InsertElementPlacement =
 	| { mode: "explicit"; trackId: string }
@@ -66,6 +67,10 @@ export class InsertElementCommand extends Command {
 	private savedSettings: Partial<TProjectSettings> | null = null;
 	/** The settings it set in their place, for a Redo that moves only the scene changes. */
 	private appliedSettings: Partial<TProjectSettings> | null = null;
+	/** The canvas size went to the open Mix's own frame (a scene change), not to the project's. */
+	private canvasToMix = false;
+	/** A canvas size waiting for the graphics to know their limits (see deferCanvasSize). */
+	private pendingCanvas: TCanvasSize | undefined;
 	private cancelCanvasSizing?: () => void;
 
 	/** Id for a track this insertion creates, fixed so redo recreates the same track. */
@@ -87,6 +92,11 @@ export class InsertElementCommand extends Command {
 
 	execute(): CommandResult | undefined {
 		this.cancelCanvasSizing?.();
+		// A run that inserts nothing leaves no settings of an earlier run behind (a batch forwards to it).
+		this.savedSettings = null;
+		this.appliedSettings = null;
+		this.canvasToMix = false;
+		this.pendingCanvas = undefined;
 		const editor = EditorCore.getInstance();
 		this.savedState = editor.scenes.getActiveScene().tracks;
 
@@ -122,8 +132,6 @@ export class InsertElementCommand extends Command {
 		const isVisualMedia =
 			newElement.type === "video" || newElement.type === "image";
 
-		this.savedSettings = null;
-		this.appliedSettings = null;
 		let deferredCanvasSize: TCanvasSize | undefined;
 		if (isFirstElement && isVisualMedia) {
 			const mediaAssets = editor.media.getAssets();
@@ -163,7 +171,10 @@ export class InsertElementCommand extends Command {
 		}
 
 		editor.timeline.updateTracks(updatedTracks);
-		if (deferredCanvasSize) this.deferCanvasSize(editor, deferredCanvasSize);
+		if (deferredCanvasSize) {
+			this.pendingCanvas = deferredCanvasSize;
+			this.deferCanvasSize(editor, deferredCanvasSize);
+		}
 
 		return {
 			selection: {
@@ -191,22 +202,47 @@ export class InsertElementCommand extends Command {
 		}
 	}
 
-	// After another tab's change came in, Undo and Redo move only the clip (a scene change); the canvas
-	// size and frame rate the first clip set are taken back and set again here (see CommandManager.undo).
+	// After another tab's change came in, Undo and Redo move only the clip (a scene change); the project
+	// settings the first clip set (canvas size, frame rate) are taken back and set again here, on the
+	// project whichever Mix is open (see CommandManager.undo). A Mix's own canvas moves with the scenes.
 	override undoOutsideScenes(): void {
 		this.cancelCanvasSizing?.();
-		if (!this.savedSettings) return;
-		EditorCore.getInstance().project.updateSettings({ settings: this.savedSettings, pushHistory: false });
+		const active = EditorCore.getInstance().project.getActiveOrNull();
+		const applied = this.projectSettings(this.appliedSettings);
+		const keys = Object.keys(applied) as (keyof TProjectSettings)[];
+		if (!active || !keys.length) return;
+		const saved = this.savedSettings ?? {};
+		const back = settingsStillAt({ current: active.settings, expected: applied, next: Object.fromEntries(keys.map((key) => [key, saved[key]])), direction: "undo" });
+		if (back) new UpdateProjectSettingsCommand(back, undefined, false, true).execute();
 	}
 
 	override redoOutsideScenes(): void {
-		if (!this.appliedSettings) return;
-		EditorCore.getInstance().project.updateSettings({ settings: this.appliedSettings, pushHistory: false });
+		const editor = EditorCore.getInstance();
+		const active = editor.project.getActiveOrNull();
+		if (!active) return;
+		const applied = this.projectSettings(this.appliedSettings);
+		if (Object.keys(applied).length) {
+			const again = settingsStillAt({ current: active.settings, expected: this.savedSettings ?? {}, next: applied, direction: "redo" });
+			if (again) new UpdateProjectSettingsCommand(again, undefined, false, true).execute();
+		}
+		// A canvas size still waiting for the graphics when this was undone waits again.
+		if (this.pendingCanvas) this.deferCanvasSize(editor, this.pendingCanvas);
+	}
+
+	/** Project settings among `settings`: all but a canvas size that went to a Mix's own frame. */
+	private projectSettings(settings: Partial<TProjectSettings> | null): Partial<TProjectSettings> {
+		if (!settings || !this.canvasToMix) return settings ?? {};
+		const { canvasSize: _canvas, ...rest } = settings;
+		return rest;
 	}
 
 	private setCanvasSize(editor: EditorCore, source: TCanvasSize, max: number) {
 		const { originalCanvasSize } = editor.project.getActive().settings;
 		const canvasSize = editor.project.getCanvasSize();
+		// UpdateProjectSettingsCommand gives a canvas size to the open Mix when it is not the main one.
+		const mix = editor.project.getActiveMix();
+		this.canvasToMix = !!mix && !mix.isMain;
+		this.pendingCanvas = undefined;
 		this.savedSettings = { ...this.savedSettings, canvasSize, originalCanvasSize };
 		const next = fitSurfaceSize(source.width, source.height, max);
 		if (next.width !== source.width || next.height !== source.height) {

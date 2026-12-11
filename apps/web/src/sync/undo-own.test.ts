@@ -3,6 +3,7 @@ import type { MediaAsset } from "@/media/types";
 import type { TProject } from "@/project/types";
 import type { TScene, TimelineElement } from "@/timeline/types";
 import { audio, fixture, getHost, t } from "@/timeline/__tests__/compound-fixtures";
+import { toast } from "sonner";
 import { applyOps } from "./ops";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -220,6 +221,75 @@ describe("undo of project settings with live sync (#1529)", () => {
 		editor.command.redo();
 		// The project's own canvas is never set to the Mix's.
 		expect([settings(editor), cut()]).toEqual([{ ...original, fps: { numerator: 25, denominator: 1 } }, { width: 1080, height: 1920 }]);
+	});
+
+	test("a setting another tab changed since keeps their value, and the person is told; the rest comes back", () => {
+		const editor = setup();
+		const info = spyOn(toast, "info").mockImplementation(() => 0);
+		try {
+			void editor.project.updateSettings({ settings: { fps: { numerator: 25, denominator: 1 }, canvasSize: { width: 1080, height: 1920 } } });
+			// The other tab's frame rate, as live sync shows it.
+			const current = editor.project.getActive().settings;
+			editor.project.showStoredSettings({ id: "p", settings: { ...current, fps: { numerator: 60, denominator: 1 } }, was: current });
+			editor.command.noteExternalChange();
+			editor.command.undo();
+			expect(settings(editor)).toEqual({ fps: { numerator: 60, denominator: 1 }, canvasSize: original.canvasSize });
+			expect(info).toHaveBeenCalledWith("Undone, except project settings another tab changed since");
+			// Redo sets again only what this step still owns.
+			info.mockClear();
+			editor.command.redo();
+			expect(settings(editor)).toEqual({ fps: { numerator: 60, denominator: 1 }, canvasSize: { width: 1080, height: 1920 } });
+			expect(info).toHaveBeenCalledWith("Redone, except project settings another tab changed since");
+		} finally {
+			info.mockRestore();
+		}
+	});
+
+	/** The open project with an empty timeline in `sceneId` ("main", or a Mix "cut" without a frame of its own) and a 1280 × 720, 60 fps video in the bin. */
+	function emptyTimeline(sceneId: "main" | "cut") {
+		const editor = setup();
+		const scenes = editor.scenes.getScenes();
+		const main = scenes.find((scene) => scene.isMain)!;
+		const empty = { ...main, tracks: { ...main.tracks, main: { ...main.tracks.main, elements: [] }, overlay: [], audio: [] } };
+		editor.scenes.setScenes({
+			scenes: sceneId === "main" ? scenes.map((scene) => (scene === main ? empty : scene)) : [...scenes, { ...empty, id: "cut", name: "cut", isMain: false }],
+			activeSceneId: sceneId,
+		});
+		(editor.media as unknown as { assets: MediaAsset[] }).assets = [
+			{ id: "m-clip", name: "clip", type: "video", width: 1280, height: 720, fps: 60, file: new File([], "clip.mp4") } as MediaAsset,
+		];
+		editor.command.execute({ command: new InsertElementCommand({
+			element: { type: "video", mediaId: "m-clip", name: "clip", startTime: t(0), duration: t(2), trimStart: t(0), trimEnd: t(0) } as never,
+			placement: { mode: "auto" },
+		}) });
+		const clips = () => editor.scenes.getScenes().find((scene) => scene.id === sceneId)!.tracks.main.elements.length;
+		return { editor, clips };
+	}
+
+	test("the first clip of a Mix gave it its own frame: Undo and Redo from another Mix leave the project's canvas alone", () => {
+		const { editor, clips } = emptyTimeline("cut");
+		const cut = () => editor.scenes.getScenes().find((scene) => scene.id === "cut")!.canvasSize;
+		expect([clips(), cut(), settings(editor)]).toEqual([1, { width: 1280, height: 720 }, { ...original, fps: { numerator: 60, denominator: 1 } }]);
+		editor.command.noteExternalChange();
+		editor.scenes.setScenes({ scenes: editor.scenes.getScenes(), activeSceneId: "main" });
+		editor.command.undo();
+		expect([clips(), cut(), settings(editor)]).toEqual([0, undefined, original]);
+		editor.command.redo();
+		expect([clips(), cut(), settings(editor)]).toEqual([1, { width: 1280, height: 720 }, { ...original, fps: { numerator: 60, denominator: 1 } }]);
+	});
+
+	test("the project's canvas the first clip set comes back on the project while another Mix is open", () => {
+		const { editor, clips } = emptyTimeline("main");
+		const fromClip = { fps: { numerator: 60, denominator: 1 }, canvasSize: { width: 1280, height: 720 } };
+		expect([clips(), settings(editor)]).toEqual([1, fromClip]);
+		editor.command.noteExternalChange();
+		const scenes = editor.scenes.getScenes();
+		editor.scenes.setScenes({ scenes: [...scenes, { ...scenes.find((scene) => scene.isMain)!, id: "cut", name: "cut", isMain: false }], activeSceneId: "cut" });
+		const cut = () => editor.scenes.getScenes().find((scene) => scene.id === "cut")!.canvasSize;
+		editor.command.undo();
+		expect([clips(), cut(), settings(editor)]).toEqual([0, undefined, original]);
+		editor.command.redo();
+		expect([clips(), cut(), settings(editor)]).toEqual([1, undefined, fromClip]);
 	});
 
 	test("the canvas and frame rate the first clip set come back with it after another tab's change; Redo sets them again", () => {
