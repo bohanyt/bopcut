@@ -37,6 +37,7 @@ import { frameRateToFloat, getRaisedProjectFpsForImportedMedia } from "@/fps/uti
 import type { MediaAsset } from "@/media/types";
 import { mediaIdsInScenes } from "./media-manager";
 import { projectList } from "@/project/project-list";
+import { releaseTextScratch } from "@/text/draw-styled";
 
 /** How long a thumbnail drawn after Exit may take before it is given up. */
 const THUMBNAIL_AFTER_CLOSE_MS = 30_000;
@@ -547,6 +548,8 @@ export class ProjectManager {
 
 		this.editor.media.clearAllAssets();
 		this.editor.scenes.clearScenes();
+		// Shadowed text's scratch surfaces (up to ~33 MB) are made again by the next project that needs them.
+		releaseTextScratch();
 	}
 
 	async renameProject({

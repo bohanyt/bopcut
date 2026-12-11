@@ -20,6 +20,7 @@ import { onTabStreamMessage, readProjectStreamEvent } from "@/agent/tab-stream";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { SOCIAL_LINKS } from "@/site/social";
+import { releaseTextScratch } from "@/text/draw-styled";
 
 interface EditorProviderProps {
 	projectId: string;
@@ -47,6 +48,8 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 		const media = EditorCore.getInstance().media;
 		const check = () => {
 			if (document.visibilityState === "visible") void media.checkStoredMedia({ projectId });
+			// A hidden tab draws nothing: shadowed text's scratch surfaces are let go until it shows again.
+			else releaseTextScratch();
 		};
 		window.addEventListener("focus", check);
 		document.addEventListener("visibilitychange", check);
