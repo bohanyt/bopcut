@@ -18,11 +18,39 @@ import { waveformCache } from "@/services/waveform-cache/service";
 import { loadedModelTools } from "@/model3d/graphics";
 import { BatchCommand, RemoveMediaAssetCommand } from "@/commands";
 import { isSameImportedFile } from "@/media/imported-file";
+import { isLockedElement } from "@/timeline/lock";
+import { LOCKED_CLIPS_TOAST_ID } from "@/timeline/locked-toast";
 import type { ImportedFile } from "@/services/storage/types";
 
 /** Media ids used by elements anywhere in these scenes. */
 export function mediaIdsInScenes(scenes: readonly { tracks: { main: { elements: readonly unknown[] }; overlay: readonly { elements: readonly unknown[] }[]; audio: readonly { elements: readonly unknown[] }[] } }[]): Set<string> {
 	return new Set(usedMediaNames(scenes).keys());
+}
+
+type ClipTrack = { locked?: boolean; elements: readonly { mediaId?: unknown; locked?: boolean }[] };
+type ClipScenes = readonly { tracks: { main: ClipTrack; overlay: readonly ClipTrack[]; audio: readonly ClipTrack[] } }[];
+
+function countMediaClips(scenes: ClipScenes, ids: readonly string[], counts: (track: ClipTrack, element: ClipTrack["elements"][number]) => boolean): number {
+	const wanted = new Set(ids);
+	let count = 0;
+	for (const scene of scenes) {
+		for (const track of [scene.tracks.main, ...scene.tracks.overlay, ...scene.tracks.audio]) {
+			for (const element of track.elements) {
+				if (typeof element.mediaId === "string" && wanted.has(element.mediaId) && counts(track, element)) count++;
+			}
+		}
+	}
+	return count;
+}
+
+/** How many clips in the scenes (every Mix and compound content) play one of these media. */
+export function clipsUsingMedia(scenes: ClipScenes, ids: readonly string[]): number {
+	return countMediaClips(scenes, ids, () => true);
+}
+
+/** How many of those clips are locked (themselves or by their track). */
+export function lockedClipsUsingMedia(scenes: ClipScenes, ids: readonly string[]): number {
+	return countMediaClips(scenes, ids, isLockedElement);
 }
 
 /** Each media id the scenes use, with the name of the first clip that uses it. */
@@ -493,6 +521,15 @@ export class MediaManager {
 		if (uniqueIds.length === 0) {
 			return;
 		}
+		// Deleting media takes every clip that plays it: not while one of them is locked.
+		const scenesBefore = this.editor.scenes.getScenes();
+		const locked = lockedClipsUsingMedia(scenesBefore, uniqueIds);
+		if (locked > 0) {
+			// All or nothing: the menu said what goes, so nothing goes.
+			toast.info(getBrowserTranslator()("assets.keptLocked", { count: locked }), { id: LOCKED_CLIPS_TOAST_ID });
+			return;
+		}
+		const clipsBefore = clipsUsingMedia(scenesBefore, uniqueIds);
 
 		const command =
 			uniqueIds.length === 1
@@ -510,6 +547,20 @@ export class MediaManager {
 					);
 
 		this.editor.command.execute({ command });
+		// Said, with Undo at hand: the clips went with the media. Counted again, since only removed clips count.
+		const removed = clipsBefore - clipsUsingMedia(this.editor.scenes.getScenes(), uniqueIds);
+		if (removed > 0) {
+			const t = getBrowserTranslator();
+			toast.info(t("assets.removedWithClips", { count: removed }), {
+				id: "media-removed",
+				action: {
+					label: t("shortcuts.action.undo"),
+					onClick: () => {
+						if (!this.editor.command.undoIfLast(command)) toast.info(t("assets.undoGone"), { id: "media-removed" });
+					},
+				},
+			});
+		}
 	}
 
 	/**

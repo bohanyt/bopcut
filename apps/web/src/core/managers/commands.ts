@@ -171,6 +171,20 @@ export class CommandManager {
 		return true;
 	}
 
+	/**
+	 * Undoes `command` only while it is still the last step and can be undone whole: a later edit is never
+	 * undone in its place, and a step another tab's changes came in after (undone by its scene changes only,
+	 * see `undo`) is left to Ctrl+Z. True when it was undone.
+	 */
+	undoIfLast(command: Command): boolean {
+		const entry = this.history.at(-1);
+		if (entry?.command !== command) return false;
+		if (entry.own && entry.own.external !== this.external) return false;
+		const steps = this.history.length;
+		this.undo();
+		return this.history.length < steps;
+	}
+
 	undo(): void {
 		const entry = this.history.at(-1);
 		if (entry && entry.projectSession === this.editor.project.getSession() && entry.own && entry.own.external !== this.external) {

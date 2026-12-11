@@ -494,6 +494,83 @@ describe("paste attributes", () => {
 	});
 });
 
+describe("deleting media", () => {
+	const removedText = (count: number) => getBrowserTranslator()("assets.removedWithClips", { count });
+	const remove = (assetIds: string[]) => act(async () => { invokeAction("remove-media-assets", { projectId: "p", assetIds }); });
+	let invokeAction: typeof import("./registry").invokeAction;
+	let getBrowserTranslator: typeof import("@/i18n/browser").getBrowserTranslator;
+	beforeEach(async () => {
+		({ invokeAction } = await import("./registry"));
+		({ getBrowserTranslator } = await import("@/i18n/browser"));
+		spyOn(editor.media, "persistBinChange").mockResolvedValue(undefined as never);
+		await act(async () => {
+			editor.media.setAssets({ assets: ["media-bg", "media-next", "media-spare"].map((id) => ({ id, name: id, type: "video", file: new File([new Uint8Array(4)], `${id}.mp4`) })) as never });
+		});
+	});
+
+	test("deleting media that clips play says how many clips went with it, and Undo brings them back", async () => {
+		const info = spyOn(toast, "info");
+		try {
+			// Media no clip plays goes quietly.
+			await remove(["media-spare"]);
+			expect(info).not.toHaveBeenCalled();
+			await remove(["media-bg", "media-next"]);
+			expect(clips().bg).toBeUndefined();
+			expect(clips().next).toBeUndefined();
+			expect(info).toHaveBeenCalledTimes(1);
+			const [message, options] = info.mock.calls[0] as unknown as [string, { action: { onClick: () => void } }];
+			expect(message).toBe(removedText(2));
+			await act(async () => { options.action.onClick(); });
+			expect(clips().bg).toEqual([[0, 4]]);
+			expect(clips().next).toEqual([[4, 8]]);
+		} finally {
+			info.mockRestore();
+		}
+	});
+
+	test("the notice's Undo does not undo a later edit in the delete's place", async () => {
+		const info = spyOn(toast, "info");
+		try {
+			await remove(["media-bg"]);
+			const [, options] = info.mock.calls[0] as unknown as [string, { action: { onClick: () => void } }];
+			// Another edit after the delete: the notice's Undo leaves it, and the delete, alone.
+			await act(async () => { editor.timeline.toggleElementsMuted({ elements: [{ trackId: "audio", elementId: "music" }] }); });
+			const after = editor.command.getUndoLabel();
+			expect(after).not.toBe("history.removeMedia");
+			await act(async () => { options.action.onClick(); });
+			expect(editor.command.getUndoLabel()).toBe(after);
+			expect(clips().bg).toBeUndefined();
+			expect(info.mock.calls.at(-1)?.[0]).toBe(getBrowserTranslator()("assets.undoGone"));
+		} finally {
+			info.mockRestore();
+		}
+	});
+
+	test("the single-item action says it too", async () => {
+		const info = spyOn(toast, "info");
+		try {
+			await act(async () => { invokeAction("remove-media-asset", { projectId: "p", assetId: "media-bg" }); });
+			expect(clips().bg).toBeUndefined();
+			expect(info.mock.calls[0]?.[0]).toBe(removedText(1));
+		} finally {
+			info.mockRestore();
+		}
+	});
+
+	test("media a locked clip plays is not deleted", async () => {
+		const info = spyOn(toast, "info");
+		try {
+			await act(async () => { editor.timeline.setElementsLocked({ elements: [bg], locked: true }); });
+			await remove(["media-bg"]);
+			expect(clips().bg).toEqual([[0, 4]]);
+			expect(editor.media.getAssets().some(({ id }) => id === "media-bg")).toBe(true);
+			expect(info.mock.calls[0]?.[0]).toBe(getBrowserTranslator()("assets.keptLocked", { count: 1 }));
+		} finally {
+			info.mockRestore();
+		}
+	});
+});
+
 describe("editor style keys", () => {
 	// In act: the listener reads the keys from its last render.
 	const useStyle = (style: "bopcut" | "premiere") => act(async () => { useKeybindingsStore.getState().setEditorStyle(style); });
