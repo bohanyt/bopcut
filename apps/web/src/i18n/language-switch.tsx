@@ -30,8 +30,10 @@ export function LanguageSwitch({ refreshOnChange = false }: { refreshOnChange?: 
 					value={locale}
 					onValueChange={(value) => {
 						if ((value === "en" || value === "id") && value !== locale) {
-							setLocale(value);
-							if (refreshOnChange) router.refresh();
+							// The server's texts are fetched again once the cookie holds the new language.
+							void setLocale(value).then((switched) => {
+								if (switched && refreshOnChange) router.refresh();
+							});
 						}
 					}}
 				>

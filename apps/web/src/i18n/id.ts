@@ -157,6 +157,7 @@ export const id = {
 	"language.id": "Bahasa Indonesia",
 	"language.idShort": "ID",
 	"language.label": "Bahasa",
+	"language.loadFailed": "{language} tidak bisa dimuat. Periksa koneksi lalu coba lagi.",
 
 	"pauses.apply": "Rapatkan",
 	"pauses.description": "Memendekkan bagian hening di take yang dipilih, diukur dari suaranya. Klip setelahnya di trek yang sama ikut maju; trek lain tetap di tempatnya.",

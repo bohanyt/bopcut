@@ -115,7 +115,7 @@ export function AppMenu() {
 						<DropdownMenuRadioGroup
 							value={locale}
 							onValueChange={(value) => {
-								if ((value === "en" || value === "id") && value !== locale) setLocale(value);
+								if ((value === "en" || value === "id") && value !== locale) void setLocale(value);
 							}}
 						>
 							<DropdownMenuRadioItem value="en" lang="en">{t("language.en")}</DropdownMenuRadioItem>

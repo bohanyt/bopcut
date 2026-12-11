@@ -13,24 +13,64 @@ type Dictionary = { readonly [Key in MessageKey]: string };
  * A text not loaded yet reads in English.
  */
 const dictionaries: Partial<Record<Locale, Dictionary>> = { en };
-const loading = new Map<Locale, Promise<void>>();
+const loaders: Partial<Record<Locale, () => Promise<Dictionary>>> = {
+	id: () => import("./id").then(({ id }) => id),
+};
+const loading = new Map<Locale, Promise<boolean>>();
+const failed = new Set<Locale>();
 
 export function addDictionary(locale: Locale, dictionary: Dictionary): void {
 	dictionaries[locale] = dictionary;
+	failed.delete(locale);
 }
 
 export const hasDictionary = (locale: Locale): boolean => dictionaries[locale] !== undefined;
 
-/** Loads a language's texts once (one request, cached by the browser); a failed load is tried again next time. */
-export function loadDictionary(locale: Locale): Promise<void> {
-	if (dictionaries[locale]) return Promise.resolve();
+/** The last load of the language's texts failed (offline, say): they read in English until a load succeeds. */
+export const dictionaryFailed = (locale: Locale): boolean => failed.has(locale);
+
+/**
+ * Loads a language's texts once (one request, cached by the browser). Resolves true once they are
+ * here, false when they could not be loaded; it never rejects, so a page waiting on it still renders.
+ * The next call after a failure tries again.
+ */
+export function loadDictionary(locale: Locale): Promise<boolean> {
+	const load = loaders[locale];
+	if (dictionaries[locale] || !load) return Promise.resolve(dictionaries[locale] !== undefined);
 	let pending = loading.get(locale);
 	if (!pending) {
-		pending = import("./id").then(({ id }) => addDictionary("id", id));
-		pending.catch(() => loading.delete(locale));
+		pending = load().then(
+			(dictionary) => {
+				addDictionary(locale, dictionary);
+				return true;
+			},
+			(error: unknown) => {
+				console.warn(`The ${locale} texts could not be loaded:`, error);
+				failed.add(locale);
+				return false;
+			},
+		);
+		void pending.finally(() => loading.delete(locale));
 		loading.set(locale, pending);
 	}
 	return pending;
+}
+
+/**
+ * Switches the language once its texts are loaded, so nothing shows half in one language. When
+ * switches overlap, only the last one asked is applied. Resolves "switched", "superseded" (a later
+ * switch was asked meanwhile) or "failed" (the texts could not be loaded; the language stays).
+ */
+export function createLocaleSwitch(apply: (locale: Locale) => void, load = loadDictionary) {
+	let latest = 0;
+	return async (locale: Locale): Promise<"switched" | "superseded" | "failed"> => {
+		const request = ++latest;
+		const loaded = await load(locale);
+		if (request !== latest) return "superseded";
+		if (!loaded) return "failed";
+		apply(locale);
+		return "switched";
+	};
 }
 
 const fallbackNames: Partial<Record<Locale, Partial<Record<MessageKey, string>>>> = { id: ID_NAMES };
