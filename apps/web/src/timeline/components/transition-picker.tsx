@@ -230,7 +230,7 @@ function PickerBody({ element, track }: { element: TimelineElement; track: ClipL
 	const seconds = Math.round((sliding ?? next.duration) * 100) / 100;
 	const kindLabel = (type: TransitionType) => t(KINDS.find((kind) => kind.type === type)?.labelKey ?? "transitionMenu.none");
 	return (
-		<div className="flex max-h-[min(80vh,34rem)] w-96 max-w-[calc(100vw-1rem)] flex-col gap-3 overflow-y-auto p-3" data-transition-picker={element.id}>
+		<div className="flex max-h-[min(80dvh,34rem)] w-96 max-w-[calc(100vw-1rem)] flex-col gap-3 overflow-y-auto p-3" data-transition-picker={element.id}>
 			<style href="transition-tiles" precedence="default">{TILE_CSS}</style>
 			<p className="text-sm font-medium">{t("transitionMenu.title")}</p>
 			<div role="group" aria-label={t("transitionMenu.title")} className="grid grid-cols-4 gap-1.5">
