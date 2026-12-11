@@ -542,6 +542,50 @@ describe("the clip before the cut, after other edits", () => {
 		expect(partIn(tracksNow())?.params["transform.scaleX"]).toBe(3);
 	});
 
+	test("a range cut that links the crossfade to another clip of the same footage keeps it", () => {
+		const main = [
+			{ ...video({ id: "Z", start: 0, duration: 1 }), mediaId: "m-A", trimStart: T(1), trimEnd: T(8) },
+			{ ...video({ id: "A", start: 1, duration: 1 }), trimStart: T(1), trimEnd: T(8) },
+			video({ id: "B", start: 2, duration: 2 }),
+		];
+		const [scene] = draft({ scenes: root(main), ops: [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }] });
+		const cut = cutMarkedRange({ scene, inTime: T(1), outTime: T(2.5), fps: { numerator: 30, denominator: 1 }, newId });
+		if ("error" in cut) throw new Error(cut.error);
+		const part = partIn(cut.scene.tracks);
+		expect(footage(part)).toEqual([1, 0.5, 2, 7.5, 1]);
+		expect(part?.transitionFrom).toBe("Z");
+	});
+
+	test("a range cut that would change a locked crossfade is refused", () => {
+		const [scene] = withTransition("crossfade");
+		const part = partIn(scene.tracks);
+		const locked = { ...scene, tracks: { ...scene.tracks, overlay: scene.tracks.overlay.map((track) =>
+			track.elements.some((element) => element.id === part?.id) ? { ...track, locked: true } : track) } };
+		expect(cutMarkedRange({ scene: locked, inTime: T(1), outTime: T(3), fps: { numerator: 30, denominator: 1 }, newId })).toMatchObject({ error: "locked" });
+	});
+
+	test("a crossfade that started from nothing (the clip before ended at opacity 0) shows when that clip does", () => {
+		const scenes = draft({
+			scenes: root([{ ...video({ id: "A", start: 0, duration: 2 }), params: { opacity: 0 } }, video({ id: "B", start: 2, duration: 2 })]),
+			ops: [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }],
+		});
+		const editor = load(scenes);
+		const opacityKeys = () => ((partIn(tracksNow())?.animations?.opacity as { keys: { value: number }[] } | undefined)?.keys ?? []).map(({ value }) => value);
+		expect(opacityKeys()).toEqual([0, 0]);
+		editor.command.execute({ command: new UpdateElementsCommand({ updates: [{ ...A, patch: { params: { opacity: 1 } } }] }) });
+		expect(opacityKeys()).toEqual([1, 0]);
+		expect(partIn(tracksNow())?.params.opacity).toBe(1);
+	});
+
+	test("moving the clip after the cut while changing how the clip before ends leaves the crossfade's footage", () => {
+		const editor = load(withTransition("crossfade"));
+		editor.command.execute({ command: new UpdateElementsCommand({ updates: [
+			{ ...B, patch: { startTime: T(3) } },
+			{ ...A, patch: { params: { opacity: 0.5 } } },
+		] }) });
+		expect(footage(partIn(tracksNow()))).toEqual([3, 0.5, 2, 7.5, 1]);
+	});
+
 	test("a crossfade made before this link goes on from the new end of the clip it shows", () => {
 		const tracks = structuredClone(withTransition("crossfade")[0].tracks);
 		for (const element of elementsOf(tracks)) {

@@ -301,9 +301,11 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 			continue;
 		}
 		const moved = clip.startTime - source.element.startTime;
-		// The edit left the part as it was, or moved it along with its clip (a ripple edit).
+		// The edit left the part as it was, or moved it along with its clip (a ripple edit), and did not
+		// link it to another clip before the cut (a range cut does when another clip comes to end there).
 		const untouched = sameSpan({ ...part, startTime: partBefore.startTime }, partBefore)
-			&& (part.startTime === partBefore.startTime || part.startTime - partBefore.startTime === moved);
+			&& (part.startTime === partBefore.startTime || part.startTime - partBefore.startTime === moved)
+			&& part.transitionFrom === partBefore.transitionFrom;
 		// A crossfade or slide, and the clip before the cut whose footage it shows. When this edit changed
 		// that clip: gone (or showing another file), or no longer ending at the cut, the part goes; else
 		// the part goes on from where the clip now ends, and from how it looks there (`continueFrom`).
@@ -336,8 +338,9 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 			} else if (next && partBefore.transitionFrom !== undefined && next.id !== partBefore.transitionFrom) {
 				relink.set(part.id, next.id);
 			}
-		} else if (from && fromNow && untouched && endLooksChanged({ before: from.element, clip: fromNow })) {
-			// The clip kept its place but its values at its end changed (a keyframe, its opacity or size).
+		} else if (from && fromNow && untouched && atCut(fromNow) && endLooksChanged({ before: from.element, clip: fromNow })) {
+			// The clip kept its place (still ending at the cut) but its values at its end changed (a
+			// keyframe, its opacity or size).
 			goOn.set(part.id, { clip: fromNow, before: from.element, partBefore });
 		}
 		if (moved === 0 && endOf(clip) === endOf(source.element) && clip.id === source.element.id) continue;
@@ -433,16 +436,19 @@ function startedFromClipEnd({ part, clip, before, partBefore }: {
 		if (part.params?.[path] !== partBefore.params?.[path] || !sameChannel(part.animations?.[path], partBefore.animations?.[path])) continue;
 		const was = valueAtEnd(before, path);
 		const now = valueAtEnd(clip, path);
-		if (Math.abs(now - was) < 1e-9 || (!added && was === 0)) continue;
+		if (Math.abs(now - was) < 1e-9) continue;
+		// From 0 no number of times gets anywhere: the part starts from the clip's value as it is.
+		const fromZero = !added && was === 0;
 		const value = (v: number) => (added ? v + now - was : (v * now) / was);
 		const handle = (h: CurveHandle | undefined) => (h && !added ? { ...h, dv: (h.dv * now) / was } : h);
 		const param = params?.[path];
-		if (typeof param === "number") params = { ...params, [path]: value(param) };
+		if (typeof param === "number") params = { ...params, [path]: fromZero ? now : value(param) };
 		const channel = animations?.[path] as ScalarChannel | undefined;
 		if (Array.isArray(channel?.keys)) {
-			animations = { ...animations, [path]: { ...channel, keys: channel.keys.map((key) => ({
-				...key, value: value(key.value), leftHandle: handle(key.leftHandle), rightHandle: handle(key.rightHandle),
-			})) } };
+			const first = Math.min(...channel.keys.map((key) => key.time));
+			animations = { ...animations, [path]: { ...channel, keys: channel.keys.map((key) => fromZero
+				? (key.time === first ? { ...key, value: now } : key)
+				: { ...key, value: value(key.value), leftHandle: handle(key.leftHandle), rightHandle: handle(key.rightHandle) }) } };
 		}
 	}
 	return { params, animations };

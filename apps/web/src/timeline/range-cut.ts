@@ -3,6 +3,7 @@
 import type { Bookmark, SceneTracks, TimelineElement } from "@/timeline";
 import type { MediaTime } from "@/wasm";
 import { splitElementAt } from "@/timeline/split";
+import { isLockedElement } from "@/timeline/lock";
 import { continuedFrom, showsSameContent, transitionPartsOf, transitionPartType } from "@/timeline/transition-link";
 
 export type RangeCut = {
@@ -116,7 +117,8 @@ export function freeAgentId(wanted: string, taken: Set<string>): string {
 /**
  * The transition parts into clips that start inside [start, end) and go on past it, with their clip's
  * track. Such a clip stays, moved to `start`, so its parts are not cut with the range: they follow it
- * there (followTransitionSources).
+ * there (followTransitionSources). A locked part is cut like any clip, so a cut that would change it
+ * is refused.
  */
 function heldTransitionParts({ tracks, start, end, trackIds }: {
 	tracks: SceneTracks; start: MediaTime; end: MediaTime; trackIds?: ReadonlySet<string>;
@@ -126,7 +128,8 @@ function heldTransitionParts({ tracks, start, end, trackIds }: {
 		if (trackIds && !trackIds.has(track.id)) continue;
 		for (const clip of track.elements) {
 			if (clip.startTime < start || clip.startTime >= end || clip.startTime + clip.duration <= end) continue;
-			for (const { element: part } of transitionPartsOf({ tracks, elementId: clip.id })) {
+			for (const { element: part, track: partTrack } of transitionPartsOf({ tracks, elementId: clip.id })) {
+				if (isLockedElement(partTrack, part)) continue;
 				if (part.startTime < end && part.startTime + part.duration > start) held.set(part.id, track.id);
 			}
 		}
