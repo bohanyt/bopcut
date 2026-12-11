@@ -1,13 +1,14 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
+import { toast } from "sonner";
 import type { SceneTracks, TScene, TimelineElement } from "@/timeline";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
-const { readClipTransition, setClipTransition, withoutClipTransition } = await import("./clip-transition");
+const { LOCKED_TRANSITION_ERROR, lockedTransitionParts, readClipTransition, setClipTransition, withoutClipTransition } = await import("./clip-transition");
 const { upsertAgentKeyframe } = await import("./compound-content");
 const { clipTransitionOf, nextTransition, transitionSpansByTrack } = await import("@/timeline/transition-link");
-const { transitionErrorMessage } = await import("@/timeline/components/transition-menu");
+const { applyClipTransition, transitionErrorMessage } = await import("@/timeline/components/transition-menu");
 const { createTranslator } = await import("@/i18n/translate");
 const { TRANSITION_TYPES } = await import("@/timeline/transition-types");
 type TransitionType = (typeof TRANSITION_TYPES)[number];
@@ -32,6 +33,34 @@ const positionKeys = (element: TimelineElement | undefined) =>
 	((element?.animations?.["transform.positionX"] as { keys?: { time: number; value: number }[] } | undefined)?.keys ?? []).map((k) => [k.time / TICKS_PER_SECOND, k.value]);
 
 describe("transitions from the editor", () => {
+	test("a transition with a locked part, or on a locked track, is neither changed nor removed", async () => {
+		const flashed = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "flash"));
+		expect(lockedTransitionParts({ tracks: flashed, elementId: "B" })).toBe(0);
+		const onLockedTrack = { ...flashed, overlay: [{ ...flashed.overlay[0], locked: true }] } as SceneTracks;
+		const lockedPart = { ...flashed, overlay: [{ ...flashed.overlay[0], elements: flashed.overlay[0].elements.map((part) => ({ ...part, locked: true })) }] } as SceneTracks;
+		for (const tracks of [onLockedTrack, lockedPart]) {
+			expect(lockedTransitionParts({ tracks, elementId: "B" })).toBe(1);
+			expect(set(withTracks(tracks), "crossfade", 1)).toEqual({ error: LOCKED_TRANSITION_ERROR });
+		}
+		// From the menu (None too, and a span's new length): the locked message, and nothing changes.
+		const executed: unknown[] = [];
+		const editor = {
+			project: { getActiveOrNull: () => ({ settings: { fps } }), getCanvasSize: () => canvas },
+			scenes: { getActiveSceneOrNull: () => withTracks(onLockedTrack)[0], getScenes: () => withTracks(onLockedTrack) },
+			command: { execute: (command: unknown) => executed.push(command) },
+		} as unknown as Parameters<typeof applyClipTransition>[0]["editor"];
+		const infos = spyOn(toast, "info");
+		try {
+			for (const type of ["none", "crossfade"] as const) {
+				await applyClipTransition({ editor, t: createTranslator("en"), elementId: "B", trackId: "t-main", type, duration: 1, easing: "linear" });
+			}
+			expect(infos.mock.calls.map(([, options]) => (options as { id?: string } | undefined)?.id)).toEqual(["locked-clips", "locked-clips"]);
+		} finally {
+			infos.mockRestore();
+		}
+		expect(executed).toEqual([]);
+	});
+
 	test("adds a transition into a clip, and reads its kind and length back", () => {
 		const tracks = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "flash", 0.3));
 		expect(tracks.overlay).toHaveLength(1);
