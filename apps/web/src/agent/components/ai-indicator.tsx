@@ -105,21 +105,23 @@ export function AiIndicator() {
 			<Tooltip delayDuration={300}>
 				<TooltipTrigger asChild>
 					<Button variant="ghost" size="sm" className="h-8 max-w-64 gap-1.5 px-2" onClick={() => setOpen(true)} aria-label={`${label}. ${detail}`} data-ai-state={state}>
-						{dot === "applied" ? (
-							<Check aria-hidden="true" data-ai-dot={dot} className="size-3 shrink-0 text-green-500" strokeWidth={3} />
-						) : (
-							<span
-								// A new call starts the pulses again.
-								key={dot === "busy" ? activity?.at : dot}
-								aria-hidden="true"
-								data-ai-dot={dot}
-								className={cn(
-									"size-2 shrink-0 rounded-full",
-									dot === "busy" ? "animate-pulse bg-green-500" : dot === "notApplied" ? "bg-amber-500" : dot === "connected" ? "bg-sky-500" : "bg-muted-foreground/40",
-								)}
-								style={dot === "busy" ? { animationIterationCount: AI_PULSES } : undefined}
-							/>
-						)}
+						{/* One fixed box for the dot and the check, so the label does not move between them. */}
+						<span aria-hidden="true" className="flex size-3 shrink-0 items-center justify-center">
+							{dot === "applied" ? (
+								<Check data-ai-dot={dot} className="size-3 text-green-500" strokeWidth={3} />
+							) : (
+								<span
+									// A new call starts the pulses again.
+									key={dot === "busy" ? activity?.at : dot}
+									data-ai-dot={dot}
+									className={cn(
+										"size-2 rounded-full",
+										dot === "busy" ? "animate-pulse bg-green-500" : dot === "notApplied" ? "bg-amber-500" : dot === "connected" ? "bg-sky-500" : "bg-muted-foreground/40",
+									)}
+									style={dot === "busy" ? { animationIterationCount: AI_PULSES } : undefined}
+								/>
+							)}
+						</span>
 						{/* On a phone the dot says it (the label stays its name and the tooltip): the project name keeps its room. */}
 						<span className="truncate text-xs max-sm:sr-only">{label}</span>
 					</Button>

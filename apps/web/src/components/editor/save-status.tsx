@@ -19,7 +19,8 @@ const LABELS = {
  * is not saved yet, a write starting or ending), with no timer. On a phone only its mark shows.
  * "Saved" and "Saving" take the same room, so the header beside it does not shift on every edit, and
  * "Saving" shows only once a save takes longer than SAVING_SHOWS_AFTER_MS (a CSS delay, not a timer):
- * quick saves read as a steady "Saved". A failure shows at once.
+ * quick saves read as a steady "Saved". A failure shows at once, and so does the first save after the
+ * project opens (the label appears then, with nothing to wait from).
  */
 export function SaveStatus() {
 	const editor = useEditor();

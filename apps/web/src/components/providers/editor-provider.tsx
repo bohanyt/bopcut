@@ -197,6 +197,13 @@ function EditorRuntimeBindings() {
 export function ProjectLoadFailed({ message, detail, onRetry }: { message: string; detail?: string; onRetry: () => void }) {
 	const { t } = useI18n();
 	const router = useRouter();
+	const back = () => {
+		// A load can fail after the project became the open one: it does not stay open (saving, editable by an
+		// agent) behind the project list, as on Exit.
+		const { project } = EditorCore.getInstance();
+		if (project.getActiveOrNull()) project.closeProject();
+		router.replace("/");
+	};
 	return (
 		<div className="bg-background flex h-screen w-screen items-center justify-center p-4">
 			<div role="alert" className="flex max-w-md flex-col items-center gap-3 text-center">
@@ -205,7 +212,7 @@ export function ProjectLoadFailed({ message, detail, onRetry }: { message: strin
 				<div className="flex flex-wrap justify-center gap-2 pt-1">
 					<Button onClick={onRetry}>{t("common.retry")}</Button>
 					{/* Replace: Back does not come back to the project that failed. */}
-					<Button variant="outline" onClick={() => router.replace("/")}>{t("projects.backToProjects")}</Button>
+					<Button variant="outline" onClick={back}>{t("projects.backToProjects")}</Button>
 					<Button variant="ghost" asChild>
 						<a href={`${SOCIAL_LINKS.github}/issues`} target="_blank" rel="noopener noreferrer">{t("editor.reportProblem")}</a>
 					</Button>

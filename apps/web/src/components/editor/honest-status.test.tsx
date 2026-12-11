@@ -1,4 +1,6 @@
-import { expect, mock, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
+import { Window } from "happy-dom";
+import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 
@@ -11,6 +13,7 @@ const { AppRouterContext } = await import("next/dist/shared/lib/app-router-conte
 const { aiDot, AI_PULSES } = await import("@/agent/components/ai-indicator");
 const { SaveStatusView, SAVING_SHOWS_AFTER_MS } = await import("./save-status");
 const { ProjectLoadFailed } = await import("@/components/providers/editor-provider");
+const { EditorCore } = await import("@/core");
 
 const router = { back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {} };
 const render = (node: ReactNode, locale: "en" | "id" = "en") =>
@@ -72,4 +75,41 @@ test("a project that failed to open offers Retry, Back to projects and Report a 
 	expect(id).toContain(">Kembali ke proyek</button>");
 	expect(id).toContain("Laporkan masalah");
 	expect(retried).toBe(0);
+});
+
+test("Back to projects closes a project the failed load left open, then leaves", async () => {
+	const dom = new Window();
+	const keys = ["window", "document", "navigator", "Node", "HTMLElement", "IS_REACT_ACT_ENVIRONMENT"] as const;
+	const originals = keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+	const values = { window: dom, document: dom.document, navigator: dom.navigator, Node: dom.Node, HTMLElement: dom.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true };
+	for (const key of keys) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: values[key] });
+	const { project } = EditorCore.getInstance();
+	const open = spyOn(project, "getActiveOrNull").mockReturnValue({} as never);
+	const close = spyOn(project, "closeProject").mockImplementation(() => {});
+	const went: string[] = [];
+	try {
+		const { createRoot } = await import("react-dom/client");
+		const root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+		await act(async () => {
+			root.render(
+				<AppRouterContext.Provider value={{ ...router, replace: (to: string) => { went.push(to); } } as never}>
+					<LocaleProvider initialLocale="en"><ProjectLoadFailed message="Failed" onRetry={() => {}} /></LocaleProvider>
+				</AppRouterContext.Provider>,
+			);
+		});
+		const back = [...dom.document.querySelectorAll("button")].find((button) => button.textContent === "Back to projects") as unknown as HTMLElement;
+		await act(async () => { back.click(); });
+		expect(close).toHaveBeenCalledTimes(1);
+		expect(went).toEqual(["/"]);
+		await act(async () => { root.unmount(); });
+	} finally {
+		open.mockRestore();
+		close.mockRestore();
+		EditorCore.reset();
+		await dom.close();
+		for (const [key, descriptor] of originals) {
+			if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+			else delete (globalThis as Record<string, unknown>)[key];
+		}
+	}
 });

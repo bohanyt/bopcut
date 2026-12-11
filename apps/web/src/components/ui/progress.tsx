@@ -21,7 +21,7 @@ const Progress = React.forwardRef<
 	>
 		<ProgressPrimitive.Indicator
 			// Glides between values instead of jumping.
-			className="bg-primary size-full flex-1 transition-transform duration-300 ease-out"
+			className="bg-primary size-full flex-1 transition-transform duration-300 ease-out motion-reduce:transition-none"
 			style={{ transform: `translateX(-${100 - (value || 0)}%)` }}
 		/>
 	</ProgressPrimitive.Root>

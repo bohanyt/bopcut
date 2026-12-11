@@ -209,7 +209,7 @@ export function ExportButton() {
 							<span
 								aria-hidden="true"
 								data-export-fill=""
-								className="pointer-events-none absolute inset-0 z-20 origin-left rounded-[0.6rem] bg-white/30 transition-transform duration-300 ease-linear"
+								className="pointer-events-none absolute inset-0 z-20 origin-left rounded-[0.6rem] bg-white/30 transition-transform duration-300 ease-linear motion-reduce:transition-none"
 								style={{ transform: `scaleX(${Math.min(1, Math.max(0, progress))})` }}
 							/>
 						)}
