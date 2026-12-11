@@ -1,8 +1,7 @@
 "use client";
 
+import { useState } from "react";
 import { useI18n } from "@/i18n/provider";
-
-import { AnimatePresence, motion } from "motion/react";
 import { GUIDE_REGISTRY, getGuideById } from "@/guides";
 import { usePreviewStore } from "@/preview/preview-store";
 import {
@@ -20,6 +19,10 @@ export function GridPopover({ children }: { children: React.ReactNode }) {
 	const toggleGuide = usePreviewStore((state) => state.toggleGuide);
 	const activeGuideDef = getGuideById(activeGuide);
 	const options = activeGuideDef?.renderOptions?.();
+	// The options close with a CSS transition: the last guide's stay inside until it has closed.
+	const [lastWithOptions, setLastWithOptions] = useState(options ? activeGuide : null);
+	if (options && activeGuide !== lastWithOptions) setLastWithOptions(activeGuide);
+	const shown = options ?? getGuideById(lastWithOptions)?.renderOptions?.();
 
 	return (
 		<Popover>
@@ -39,23 +42,23 @@ export function GridPopover({ children }: { children: React.ReactNode }) {
 						))}
 					</div>
 				</div>
-				<AnimatePresence>
-					{options && (
-						<motion.div
-							initial={{ height: 0, opacity: 0 }}
-							animate={{ height: "auto", opacity: 1 }}
-							exit={{ height: 0, opacity: 0 }}
-							transition={{
-								height: { type: "spring", duration: 0.2, bounce: 0 },
-								opacity: { duration: 0.2 },
-							}}
-							className="overflow-hidden"
-						>
-							<Separator className="my-3" />
-							<div className="px-4">{options}</div>
-						</motion.div>
+				<div
+					inert={!options}
+					className={cn(
+						// Opens from closed also when the popover opens with a guide already on (starting:).
+						"grid transition-[grid-template-rows,opacity] duration-200 ease-out starting:grid-rows-[0fr] starting:opacity-0 motion-reduce:transition-none",
+						options ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
 					)}
-				</AnimatePresence>
+				>
+					<div className="min-h-0 overflow-hidden">
+						{shown && (
+							<>
+								<Separator className="my-3" />
+								<div className="px-4">{shown}</div>
+							</>
+						)}
+					</div>
+				</div>
 			</PopoverContent>
 		</Popover>
 	);

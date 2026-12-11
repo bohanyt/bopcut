@@ -1,7 +1,11 @@
 import type { StaticMessageKey } from "@/i18n/translate";
 import Image from "next/image";
+import { lazy } from "react";
+import { LazyOverlay } from "@/guides/lazy-overlay";
 import type { GuideDefinition } from "@/guides/types";
-import { TikTokLayout } from "./tiktok-layout";
+
+// About 90 KB of path data: loaded the first time the TikTok guide is shown, not with every editor.
+const TikTokLayout = lazy(() => import("./tiktok-layout").then(({ TikTokLayout }) => ({ default: TikTokLayout })));
 
 function PlatformLogo({
 	domain,
@@ -47,7 +51,11 @@ function platformGuide({
 
 export const tiktokGuide: GuideDefinition = {
 	...platformGuide({ id: "tiktok", labelKey: "guides.tiktok", domain: "tiktok.com" }),
-	renderOverlay: () => <TikTokLayout />,
+	renderOverlay: () => (
+		<LazyOverlay>
+			<TikTokLayout />
+		</LazyOverlay>
+	),
 };
 export const igReelsGuide = platformGuide({
 	id: "ig-reels",
