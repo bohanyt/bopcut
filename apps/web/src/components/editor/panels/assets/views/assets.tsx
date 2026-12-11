@@ -47,7 +47,7 @@ import { useVisibleThumbnail } from "@/media/use-visible-thumbnail";
 import { useFileUpload } from "@/media/use-file-upload";
 import { invokeAction } from "@/actions";
 import { isModelFile } from "@/media/media-utils";
-import { clipsUsingMedia, mediaIdsInScenes, type MediaImportSession } from "@/core/managers/media-manager";
+import { clipsUsingMedia, lockedClipsUsingMedia, mediaIdsInScenes, type MediaImportSession } from "@/core/managers/media-manager";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { showMediaUploadToast } from "@/media/upload-toast";
 import {
@@ -373,7 +373,11 @@ function MediaItemMenu({ item, onRemove }: { item: MediaAsset; onRemove: RemoveM
 	const idsToDelete = isSelected(item.id) ? selectedIds : [item.id];
 	// Rendered while the menu is open: the clips that go with the media are counted then.
 	const usedBy = clipsUsingMedia(editor.scenes.getScenes(), idsToDelete);
-	const deleteLabel = usedBy > 0
+	// Locked clips keep their media: the delete is refused, so the item says why instead.
+	const lockedBy = usedBy > 0 ? lockedClipsUsingMedia(editor.scenes.getScenes(), idsToDelete) : 0;
+	const deleteLabel = lockedBy > 0
+		? t("assets.deleteLocked", { count: lockedBy })
+		: usedBy > 0
 		? idsToDelete.length > 1
 			? t("assets.deleteItemsUsed", { count: idsToDelete.length, clips: usedBy })
 			: t("assets.deleteUsed", { count: usedBy })
@@ -386,6 +390,7 @@ function MediaItemMenu({ item, onRemove }: { item: MediaAsset; onRemove: RemoveM
 			{idsToDelete.length === 1 && <AudioTrackItem item={item} />}
 			<ContextMenuItem
 				variant="destructive"
+				disabled={lockedBy > 0}
 				onClick={(event: React.MouseEvent<HTMLDivElement>) =>
 					onRemove({ event, ids: idsToDelete })
 				}

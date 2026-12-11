@@ -19,7 +19,7 @@ import { loadedModelTools } from "@/model3d/graphics";
 import { BatchCommand, RemoveMediaAssetCommand } from "@/commands";
 import { isSameImportedFile } from "@/media/imported-file";
 import { isLockedElement } from "@/timeline/lock";
-import { toastLockedClips } from "@/timeline/locked-toast";
+import { LOCKED_CLIPS_TOAST_ID } from "@/timeline/locked-toast";
 import type { ImportedFile } from "@/services/storage/types";
 
 /** Media ids used by elements anywhere in these scenes. */
@@ -525,7 +525,8 @@ export class MediaManager {
 		const scenesBefore = this.editor.scenes.getScenes();
 		const locked = lockedClipsUsingMedia(scenesBefore, uniqueIds);
 		if (locked > 0) {
-			toastLockedClips(locked);
+			// All or nothing: the menu said what goes, so nothing goes.
+			toast.info(getBrowserTranslator()("assets.keptLocked", { count: locked }), { id: LOCKED_CLIPS_TOAST_ID });
 			return;
 		}
 		const clipsBefore = clipsUsingMedia(scenesBefore, uniqueIds);
@@ -552,7 +553,12 @@ export class MediaManager {
 			const t = getBrowserTranslator();
 			toast.info(t("assets.removedWithClips", { count: removed }), {
 				id: "media-removed",
-				action: { label: t("shortcuts.action.undo"), onClick: () => this.editor.command.undoIfLast(command) },
+				action: {
+					label: t("shortcuts.action.undo"),
+					onClick: () => {
+						if (!this.editor.command.undoIfLast(command)) toast.info(t("assets.undoGone"), { id: "media-removed" });
+					},
+				},
 			});
 		}
 	}

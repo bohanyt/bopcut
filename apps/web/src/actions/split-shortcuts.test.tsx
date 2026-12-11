@@ -540,6 +540,18 @@ describe("deleting media", () => {
 			await act(async () => { options.action.onClick(); });
 			expect(editor.command.getUndoLabel()).toBe(after);
 			expect(clips().bg).toBeUndefined();
+			expect(info.mock.calls.at(-1)?.[0]).toBe(getBrowserTranslator()("assets.undoGone"));
+		} finally {
+			info.mockRestore();
+		}
+	});
+
+	test("the single-item action says it too", async () => {
+		const info = spyOn(toast, "info");
+		try {
+			await act(async () => { invokeAction("remove-media-asset", { projectId: "p", assetId: "media-bg" }); });
+			expect(clips().bg).toBeUndefined();
+			expect(info.mock.calls[0]?.[0]).toBe(removedText(1));
 		} finally {
 			info.mockRestore();
 		}
@@ -552,7 +564,7 @@ describe("deleting media", () => {
 			await remove(["media-bg"]);
 			expect(clips().bg).toEqual([[0, 4]]);
 			expect(editor.media.getAssets().some(({ id }) => id === "media-bg")).toBe(true);
-			expect(info.mock.calls[0]?.[0]).toBe(getBrowserTranslator()("timeline.lockedClips", { count: 1 }));
+			expect(info.mock.calls[0]?.[0]).toBe(getBrowserTranslator()("assets.keptLocked", { count: 1 }));
 		} finally {
 			info.mockRestore();
 		}
