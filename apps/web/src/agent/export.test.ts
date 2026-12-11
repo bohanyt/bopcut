@@ -258,6 +258,37 @@ describe("export frame timing", () => {
 			}
 		}));
 
+	test("a step that waits while the page is in the background fails as paused there, not as a clip to check (#1444)", () => {
+		class TestCanvas {
+			width = 0;
+			height = 0;
+		}
+		// A page in the background (another app, the screen off) the whole time the third frame waits.
+		const hiddenPage = { createElement: () => new TestCanvas(), visibilityState: "hidden", addEventListener: () => {} };
+		return withCanvas(async () => {
+			const render = spyOn(CanvasRenderer.prototype, "render").mockImplementation(({ time }) =>
+				time < T(2 / 30) ? Promise.resolve() : new Promise<void>(() => {}));
+			const start = spyOn(Output.prototype, "start").mockResolvedValue(undefined);
+			const close = spyOn(CanvasSource.prototype, "close").mockImplementation(() => {});
+			const cancel = spyOn(Output.prototype, "cancel").mockResolvedValue(undefined);
+			const add = spyOn(CanvasSource.prototype, "add").mockResolvedValue(undefined);
+			try {
+				const error = await new SceneExporter({ width: 16, height: 16, fps: { numerator: 30, denominator: 1 }, format: "mp4", quality: "high", stallMs: 50 })
+					.export({ rootNode: new RootNode({ duration: T(2) }) })
+					.then(() => null, (failure: unknown) => failure);
+				expect(error).toMatchObject({ name: "ExportStalled", stage: "rendering", frame: { index: 2 }, background: true });
+				expect((error as Error).message).toStartWith("The export paused at frame 3 (0.07 s) while this page was in the background");
+				expect(getExportFailure(error).issue).toEqual({ kind: "pausedInBackground" });
+			} finally {
+				add.mockRestore();
+				cancel.mockRestore();
+				close.mockRestore();
+				start.mockRestore();
+				render.mockRestore();
+			}
+		}, { HTMLCanvasElement: TestCanvas, document: hiddenPage });
+	});
+
 	test("frames that turn black where a picture should show stop the export with the time it began", () =>
 		withCanvas(async () => {
 			let rendered = 0;

@@ -29,31 +29,52 @@ export class ExportStalled extends Error {
 	}
 }
 
-/** When the page last went into the background, by `performance.now()`; one listener for the page's life. */
-let lastHidden = -Infinity;
+/**
+ * How long the page has been in the background, by `performance.now()` (the clock the stall timer runs
+ * on): the hidden spells that ended, plus the one going on. One listener for the page's life.
+ */
+let hiddenTotal = 0;
+let hiddenSince: number | null = null;
 let watchedDocument: Document | null = null;
+/** The hidden render page is launched with background throttling off: hiding it does not pause it. */
+let pausesInBackground = true;
 const pageHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+const hiddenMs = () => hiddenTotal + (hiddenSince === null ? 0 : performance.now() - hiddenSince);
 
-function watchVisibility(): void {
-	// No page to watch (a worker, a server, a stand-in document): nothing counts as background.
-	if (typeof document === "undefined" || typeof document.addEventListener !== "function" || watchedDocument === document) return;
+/** For a page the browser keeps running while hidden: a stall there is never put down to the background. */
+export function pageKeepsRunningHidden(): void {
+	pausesInBackground = false;
+}
+
+/** False when there is no page to watch (a worker, a server, a stand-in document): nothing counts as background. */
+function watchVisibility(): boolean {
+	if (typeof document === "undefined" || typeof document.addEventListener !== "function") return false;
+	if (watchedDocument === document) return true;
 	watchedDocument = document;
+	hiddenTotal = 0;
+	hiddenSince = pageHidden() ? performance.now() : null;
 	document.addEventListener("visibilitychange", () => {
-		if (pageHidden()) lastHidden = performance.now();
+		const now = performance.now();
+		if (pageHidden()) hiddenSince ??= now;
+		else if (hiddenSince !== null) {
+			hiddenTotal += now - hiddenSince;
+			hiddenSince = null;
+		}
 	});
+	return true;
 }
 
 /**
  * `step`, or an ExportStalled error (from `stalled`) when it has not settled within `ms`. `background`
- * says whether the page was hidden at any time while it waited.
+ * says the page was hidden for at least half of that wait: the browser paused it, rather than a quick
+ * look at another app while a step was stuck.
  */
 export function guardStall<T>(step: Promise<T>, ms: number, stalled: (wait: { background: boolean }) => ExportStalled): Promise<T> {
-	watchVisibility();
-	const started = performance.now();
-	const hiddenAtStart = pageHidden();
+	const watching = watchVisibility() && pausesInBackground;
+	const hiddenAtStart = hiddenMs();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const limit = new Promise<never>((_, reject) => {
-		timer = setTimeout(() => reject(stalled({ background: hiddenAtStart || pageHidden() || lastHidden >= started })), ms);
+		timer = setTimeout(() => reject(stalled({ background: watching && hiddenMs() - hiddenAtStart >= ms / 2 })), ms);
 	});
 	return Promise.race([step, limit]).finally(() => clearTimeout(timer));
 }
