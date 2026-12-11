@@ -457,6 +457,24 @@ describe("cut", () => {
 	});
 });
 
+describe("paste attributes", () => {
+	const opacityOf = (ref: ElementRef) => editor.timeline.getElementsWithTracks({ elements: [ref] })[0]?.element.params.opacity;
+	test("a locked clip keeps its look; unlocked, it takes the copied clip's", async () => {
+		await act(async () => { editor.timeline.updateElements({ updates: [{ ...next, patch: { params: { opacity: 0.5 } } }] }); });
+		await select(next);
+		await pressKey("c", "KeyC", { ctrlKey: true });
+		const before = opacityOf(bg);
+		await act(async () => { editor.timeline.setElementsLocked({ elements: [bg], locked: true }); });
+		await select(bg);
+		await pressKey("v", "KeyV", { ctrlKey: true, shiftKey: true });
+		expect(opacityOf(bg)).toBe(before);
+		await act(async () => { editor.timeline.setElementsLocked({ elements: [bg], locked: false }); });
+		await select(bg);
+		await pressKey("v", "KeyV", { ctrlKey: true, shiftKey: true });
+		expect(opacityOf(bg)).toBe(0.5);
+	});
+});
+
 describe("editor style keys", () => {
 	// In act: the listener reads the keys from its last render.
 	const useStyle = (style: "bopcut" | "premiere") => act(async () => { useKeybindingsStore.getState().setEditorStyle(style); });

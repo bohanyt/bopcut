@@ -652,12 +652,17 @@ export function useEditorActions() {
 			if (entry?.type === "keyframes") {
 				// With copied keyframes: only their easing, onto the selected keyframes.
 				const easing = entry.items.find((item) => item.easing !== undefined)?.easing;
-				const keyframes = editor.selection.getSelectedKeyframes();
+				// A locked clip's properties are not editable (the panel shows them inert): its keyframes keep their easing.
+				const selectedKeyframes = editor.selection.getSelectedKeyframes();
+				const lockedKeyframes = lockedRefs(editor.scenes.getActiveScene().tracks, selectedKeyframes);
+				const keyframes = selectedKeyframes.filter((ref) => !lockedKeyframes.includes(ref));
+				if (lockedKeyframes.length) toastLockedClips(new Set(lockedKeyframes.map((ref) => ref.elementId)).size);
 				if (easing === undefined) {
 					toast.info(t("clipboard.easingNoSource"));
 					return;
 				}
 				if (!keyframes.length) {
+					if (lockedKeyframes.length) return;
 					toast.info(t("clipboard.easingNoKeyframes"));
 					return;
 				}
@@ -682,7 +687,12 @@ export function useEditorActions() {
 				toast.error(t("clipboard.attributesNoSource"));
 				return;
 			}
-			const targets = editor.timeline.getElementsWithTracks({ elements: editor.selection.getSelectedElements() });
+			const selected = editor.selection.getSelectedElements();
+			// Locked clips keep their look, as in the properties panel.
+			const locked = lockedRefs(editor.scenes.getActiveScene().tracks, selected);
+			if (locked.length) toastLockedClips(locked.length);
+			const targets = editor.timeline.getElementsWithTracks({ elements: selected.filter((ref) => !locked.includes(ref)) });
+			if (!targets.length && locked.length) return;
 			const plan = planPasteAttributes({ source, targets });
 			if (!plan.keys.length) {
 				toast.info(t("clipboard.attributesNothing"));
