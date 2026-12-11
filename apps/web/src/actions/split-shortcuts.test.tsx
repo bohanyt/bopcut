@@ -466,6 +466,11 @@ describe("cut", () => {
 		// With a clip selected, the editor takes them.
 		await select(next);
 		expect(await keep("c")).toBe(true);
+		// A mask point selected on the clip: Copy still takes the clip.
+		await act(async () => { editor.selection.setSelectedMaskPoints({ selection: { trackId: "t-main", elementId: "next", maskId: "m", pointIds: ["p"] } as never }); });
+		expect(await keep("c")).toBe(true);
+		expect(editor.clipboard.getEntry()?.type).toBe("elements");
+		await select(next);
 		expect(await keep("x")).toBe(true);
 		expect(clips().next).toBeUndefined();
 	});
