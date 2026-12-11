@@ -72,6 +72,7 @@ import {
 import { SELECTED_TRACK_ROW_CLASS } from "./theme";
 import {
 	computeTrackExpansionHeight,
+	expandedIdsByTrack,
 	getTrackExpandedRows,
 	type ExpandedRow,
 } from "./expanded-layout";
@@ -922,15 +923,12 @@ function TimelineTrackRows({
 		() => groupElementIds(resizePins),
 		[resizePins],
 	);
-	const expandedByTrack = useMemo(
-		() =>
-			tracks.map(({ id }) => {
-				if (expandedElementIds.size === 0) return EMPTY_IDS;
-				const index = indexes.get(id);
-				return new Set([...expandedElementIds].filter((id) => index?.get(id)));
-			}),
-		[tracks, indexes, expandedElementIds],
-	);
+	const lastExpanded = useRef<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
+	const expandedByTrack = useMemo(() => {
+		const byTrack = expandedIdsByTrack({ tracks, expandedElementIds, previous: lastExpanded.current });
+		lastExpanded.current = byTrack;
+		return byTrack;
+	}, [tracks, expandedElementIds]);
 	const dragView = useElementDragView(elementDrag);
 	const dragged = dragView.kind === "dragging" ? dragView : undefined;
 
@@ -972,7 +970,7 @@ function TimelineTrackRows({
 								windowEnd={windowEnd}
 								selectedIds={selectedByTrack.get(track.id)}
 								resizeIds={resizeByTrack.get(track.id)}
-								expandedIds={expandedByTrack[index]}
+								expandedIds={expandedByTrack.get(track.id) ?? EMPTY_IDS}
 								onResizeStart={onResizeStart}
 								onElementMouseDown={onElementMouseDown}
 								onElementClick={onElementClick}
