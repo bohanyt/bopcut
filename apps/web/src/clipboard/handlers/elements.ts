@@ -2,7 +2,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { toast } from "sonner";
 import { PasteCommand } from "@/commands/timeline";
 import { collectCompoundScenes } from "@/timeline/compound";
-import { transitionSourceId } from "@/timeline/transition-link";
+import { partsCarriedWith, transitionLinksIn } from "@/timeline/transition-link";
 import type { CreateTimelineElement, TScene } from "@/timeline";
 import { importedFileOf } from "@/media/imported-file";
 import type { MediaAsset } from "@/media/types";
@@ -72,22 +72,23 @@ export const ElementsClipboardHandler = {
 			return null;
 		}
 
-		const results = editor.timeline.getElementsWithTracks({
-			elements: selectedElements,
-		});
 		const tracks = editor.scenes.getActiveScene().tracks;
+		// The transitions of the copied clips go with them (a crossfade only with the clip before it too).
+		const results = editor.timeline.getElementsWithTracks({
+			elements: [...selectedElements, ...partsCarriedWith({ tracks, selected: selectedElements })],
+		});
+		const linksOf = transitionLinksIn(tracks);
 		const { overlay, main, audio } = tracks;
 		const trackIds = [...overlay, main, ...audio].map((track) => track.id);
 		const items = results.map(({ track, element }) => {
 			const { id: copiedId, ...elementWithoutId } = element;
-			// A transition part named before the link existed is copied with its clip's id as the
-			// link, so a paste of both links their copies.
-			const clip = element.transitionOf === undefined ? transitionSourceId({ tracks, part: element }) : undefined;
+			// A transition part is copied with the ids of its clips (also one named before the links
+			// existed), so a paste of them all links the copies.
 			return {
 				trackId: track.id,
 				trackType: track.type,
 				layer: overlay.length - trackIds.indexOf(track.id),
-				element: clip !== undefined ? { ...elementWithoutId, transitionOf: clip } : elementWithoutId,
+				element: { ...elementWithoutId, ...linksOf(element) },
 				copiedId,
 			};
 		});

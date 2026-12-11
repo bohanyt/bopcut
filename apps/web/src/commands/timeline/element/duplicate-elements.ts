@@ -14,7 +14,7 @@ import {
 	collectCompoundScenes,
 	deepCopyCompoundElements,
 } from "@/timeline/compound";
-import { linksBetweenCopies } from "@/timeline/transition-link";
+import { linksBetweenCopies, partsCarriedWith } from "@/timeline/transition-link";
 
 interface DuplicateElementsParams {
 	elements: { trackId: string; elementId: string }[];
@@ -46,8 +46,10 @@ export class DuplicateElementsCommand extends Command {
 			this.savedState.main,
 			...this.savedState.audio,
 		];
+		// The transitions of the duplicated clips go with them (a crossfade only with the clip before it too).
+		const carried = partsCarriedWith({ tracks: this.savedState, selected: this.elements });
 		const selected = new Set(
-			this.elements.map(({ trackId, elementId }) => `${trackId}\u0000${elementId}`),
+			[...this.elements, ...carried].map(({ trackId, elementId }) => `${trackId}\u0000${elementId}`),
 		);
 		const sources = tracks.flatMap((track) =>
 			track.elements.filter((element) => selected.has(`${track.id}\u0000${element.id}`)),

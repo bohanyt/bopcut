@@ -35,8 +35,10 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 			sceneId, path: own[0]?.path ?? null,
 			...(e.agentId && e.humanFields?.length ? { humanFields: e.humanFields } : {}),
 			...(e.locked ? { locked: true } : {}),
-			// A transition part: the id of the clip it leads into (it follows that clip).
+			// A transition part: the id of the clip it leads into (it follows that clip), and for a crossfade
+			// or slide the clip before the cut whose footage it goes on showing.
 			...(e.transitionOf ? { transitionOf: e.transitionOf } : {}),
+			...(e.transitionFrom ? { transitionFrom: e.transitionFrom } : {}),
 			...(e.captionOf ? { captionOf: e.captionOf } : {}),
 			...(e.type === "text" && e.caption ? { caption: { text: e.params.content, ...e.caption } } : {}),
 			// Whether a video clip plays its file's own sound (false once separated, or added without `sourceAudio: true`).

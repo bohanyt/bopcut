@@ -34,7 +34,7 @@ export class CutOutSubjectCommand extends Command {
 		if (!element || element.type !== "video") return;
 		const { span } = clipSourceRange(element);
 		const { cutout } = this.params;
-		const { agentId: _agentId, humanFields: _humanFields, transitionOf: _transitionOf, locked: _locked, ...view } = element;
+		const { agentId: _agentId, humanFields: _humanFields, transitionOf: _transitionOf, transitionFrom: _transitionFrom, locked: _locked, ...view } = element;
 		const placed: VideoElement = {
 			...view,
 			id: this.id, mediaId: cutout.mediaId, name: cutout.name, isSourceAudioEnabled: false,
