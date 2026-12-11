@@ -7,8 +7,9 @@ type StyleKeys = ReadonlyArray<readonly [TActionWithOptionalArgs, readonly Short
 /**
  * Each editor style's keys, as that app has them for the same tool. An action listed here gets these
  * keys instead of bopcut's; a key bopcut gives another action goes to the listed one. Every other action
- * keeps bopcut's keys. Keys the browser keeps for itself (Ctrl+T, Ctrl+W, Ctrl+N, Ctrl+Tab) and keys
- * bopcut cannot read yet (such as ' and ;) are left out.
+ * keeps bopcut's keys, even where the app gives that key another tool. Left out: keys the browser keeps
+ * for itself (Ctrl+T, Ctrl+W, Ctrl+N, Ctrl+Tab), Ctrl+Shift+A (Premiere and After Effects' Deselect
+ * All, Chrome's tab search), and keys bopcut cannot read yet (such as ' and ;).
  */
 export const STYLE_SHORTCUTS: Record<EditorStyle, StyleKeys> = {
 	bopcut: [],
@@ -16,7 +17,9 @@ export const STYLE_SHORTCUTS: Record<EditorStyle, StyleKeys> = {
 		// Add Edit, and Add Edit to All Tracks.
 		["split-selected", ["ctrl+k"]],
 		["split", ["ctrl+shift+k"]],
-		// Trim Previous Edit to Playhead, its ripple version on Q, and Trim Next Edit to Playhead.
+		// Trim Previous and Next Edit to Playhead, as Adobe's dynamic trimming page gives them on Windows
+		// (Alt+W opens Premiere's Window menu there). Q is Premiere's Ripple Trim Previous Edit, the
+		// nearest bopcut tool: it closes the clip's own gap, and later clips move only with ripple editing on.
 		["split-left", ["alt+q"]],
 		["split-left-close", ["q"]],
 		["split-right", ["ctrl+alt+w"]],
@@ -25,7 +28,6 @@ export const STYLE_SHORTCUTS: Record<EditorStyle, StyleKeys> = {
 		// Clear In and Out.
 		["clear-range-marks", ["ctrl+shift+x"]],
 		["paste-attributes", ["ctrl+alt+v"]],
-		["deselect-all", ["ctrl+shift+a"]],
 		// Enable: a clip switched off is not shown or heard.
 		["toggle-elements-visibility-selected", ["shift+e"]],
 	],
@@ -35,7 +37,6 @@ export const STYLE_SHORTCUTS: Record<EditorStyle, StyleKeys> = {
 		["split-left", ["alt+["]],
 		["split-right", ["alt+]"]],
 		["create-compound", ["ctrl+shift+c"]],
-		["deselect-all", ["ctrl+shift+a"]],
 	],
 	filmora: [
 		["split-selected", ["ctrl+b"]],

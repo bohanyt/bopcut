@@ -68,9 +68,24 @@ interface KeybindingsState {
 	getKeybindingString: (ev: KeyboardEvent) => ShortcutKey | null;
 }
 
-/** The shortcuts in use and the changes they make, for a set the person changed. */
-function withKeybindings(style: EditorStyle, keybindings: Map<ShortcutKey, TActionWithOptionalArgs>) {
-	const overrides = overridesBetween(styleDefaultShortcuts(style), keybindings);
+/**
+ * The shortcuts in use and the changes they make, for a set the person changed in `style`. Changes
+ * that only show in other styles stay: a default key taken off there, and an own key that this
+ * style happens to give the same tool. A key holds one taken-off tool, the one from this style first.
+ */
+function withKeybindings(
+	style: EditorStyle,
+	keybindings: Map<ShortcutKey, TActionWithOptionalArgs>,
+	previous: KeybindingOverrides,
+) {
+	const defaults = styleDefaultShortcuts(style);
+	const overrides = overridesBetween(defaults, keybindings);
+	for (const [key, action] of previous.removed) {
+		if (defaults.get(key) !== action && !overrides.removed.has(key)) overrides.removed.set(key, action);
+	}
+	for (const [key, action] of previous.custom) {
+		if (defaults.get(key) === action && keybindings.get(key) === action) overrides.custom.set(key, action);
+	}
 	return { keybindings, overrides, isCustomized: hasOverrides(overrides) };
 }
 
@@ -137,7 +152,7 @@ export const useKeybindingsStore = create<KeybindingsState>()(
 				set((state) => {
 					const next = new Map(state.keybindings);
 					next.set(key, action);
-					return withKeybindings(state.editorStyle, next);
+					return withKeybindings(state.editorStyle, next, state.overrides);
 				});
 			},
 
@@ -145,7 +160,7 @@ export const useKeybindingsStore = create<KeybindingsState>()(
 				set((state) => {
 					const next = new Map(state.keybindings);
 					next.delete(key);
-					return withKeybindings(state.editorStyle, next);
+					return withKeybindings(state.editorStyle, next, state.overrides);
 				});
 			},
 
@@ -171,7 +186,8 @@ export const useKeybindingsStore = create<KeybindingsState>()(
 					// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
 					next.set(key as ShortcutKey, action);
 				}
-				set((state) => withKeybindings(state.editorStyle, next));
+				// An imported set replaces the person's changes in every style.
+				set((state) => withKeybindings(state.editorStyle, next, noOverrides()));
 			},
 
 			exportKeybindings: () => {

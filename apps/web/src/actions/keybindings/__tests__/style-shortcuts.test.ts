@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { getDefaultShortcuts, isActionWithOptionalArgs } from "@/actions";
 import { isShortcutKey } from "@/actions/keybinding";
-import { useKeybindingsStore } from "@/actions/keybindings-store";
+import { keybindingsPersistOptions, useKeybindingsStore } from "@/actions/keybindings-store";
 import { EDITOR_STYLES } from "@/editor/editor-style";
 import { serializeOverrides } from "../overrides";
 import { STYLE_SHORTCUTS, styleDefaultShortcuts } from "../style-shortcuts";
@@ -10,6 +10,8 @@ import { STYLE_SHORTCUTS, styleDefaultShortcuts } from "../style-shortcuts";
 const BROWSER_KEYS = [
 	"ctrl+t", "ctrl+w", "ctrl+n", "ctrl+tab", "ctrl+shift+t", "ctrl+shift+w", "ctrl+shift+n", "ctrl+shift+tab",
 	"ctrl+r", "ctrl+l", "ctrl+shift+i", "ctrl+shift+j", "alt+d", "alt+e", "alt+f",
+	// Chrome's tab search.
+	"ctrl+shift+a",
 ];
 
 describe("each editor style's keys", () => {
@@ -18,7 +20,7 @@ describe("each editor style's keys", () => {
 	});
 
 	for (const style of EDITOR_STYLES) {
-		test(`${style}: real keys and actions, each key once, none the browser keeps`, () => {
+		test(`${style}: keys bopcut reads, known actions, each key once, none the browser keeps`, () => {
 			const seen = new Set<string>();
 			for (const [action, keys] of STYLE_SHORTCUTS[style]) {
 				expect(isActionWithOptionalArgs(action)).toBe(true);
@@ -107,6 +109,46 @@ describe("the shortcuts store in an editor style", () => {
 		store().removeKeybinding("w");
 		store().resetToDefaults();
 		expect(store().keybindings).toEqual(styleDefaultShortcuts("capcut"));
+	});
+
+	test("changes made in one style stay when the person edits in another", () => {
+		// A bopcut key taken off, and an own key that Premiere gives the same tool.
+		store().removeKeybinding("e");
+		store().updateKeybinding({ key: "m", action: "toggle-bookmark" });
+		store().setEditorStyle("premiere");
+		store().removeKeybinding("ctrl+k");
+		store().updateKeybinding({ key: "y", action: "undo" });
+		store().setEditorStyle("capcut");
+		store().updateKeybinding({ key: "u", action: "redo" });
+
+		store().setEditorStyle("bopcut");
+		expect(store().keybindings.has("e")).toBe(false);
+		expect(store().keybindings.get("m")).toBe("toggle-bookmark");
+		expect(store().keybindings.get("y")).toBe("undo");
+		expect(store().keybindings.get("u")).toBe("redo");
+		store().setEditorStyle("premiere");
+		expect(store().keybindings.has("ctrl+k")).toBe(false);
+		expect(serializeOverrides(store().overrides)).toEqual({
+			custom: { m: "toggle-bookmark", y: "undo", u: "redo" },
+			removed: { e: "split-right", "ctrl+k": "split-selected" },
+		});
+	});
+
+	test("a key the person took off in this style is off, and its own key in another style is gone", () => {
+		store().updateKeybinding({ key: "m", action: "toggle-bookmark" });
+		store().setEditorStyle("premiere");
+		store().removeKeybinding("m");
+		store().setEditorStyle("bopcut");
+		expect(store().keybindings.has("m")).toBe(false);
+		expect(serializeOverrides(store().overrides)).toEqual({ custom: {}, removed: { m: "toggle-bookmark" } });
+	});
+
+	test("saved changes load over the style in use", () => {
+		store().setEditorStyle("premiere");
+		const loaded = keybindingsPersistOptions.merge?.({ custom: { y: "undo" }, removed: { s: "toggle-snapping" } }, store()) as ReturnType<typeof store>;
+		expect(loaded.keybindings.get("ctrl+k")).toBe("split-selected");
+		expect(loaded.keybindings.get("y")).toBe("undo");
+		expect(loaded.keybindings.has("s")).toBe(false);
 	});
 
 	test("choosing the style in use again changes nothing", () => {
