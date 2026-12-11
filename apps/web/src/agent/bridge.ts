@@ -162,6 +162,12 @@ export function installAgentBridge() {
 		window.addEventListener("beforeunload", logEditsBeforeLeaving);
 		window.addEventListener("pagehide", logEditsBeforeLeaving);
 	}
+	// A phone may drop a hidden tab without another event: an edit made just before is logged now.
+	if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+		document.addEventListener("visibilitychange", () => {
+			if (document.visibilityState === "hidden") logEditsBeforeLeaving();
+		});
+	}
 	let loggedSession: AbortSignal | undefined;
 	const watchEditSession = () => {
 		const session = editor.project.getSessionSignal();

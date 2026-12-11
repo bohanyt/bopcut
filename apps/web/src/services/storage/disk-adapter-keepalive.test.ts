@@ -37,18 +37,36 @@ test("a save while the page closes outlives it when it is small enough", async (
 	expect(fetchSpy).toHaveBeenCalledTimes(3);
 });
 
+/** Waits until `count` requests were sent, at most a second. */
+async function sentAtLeast(count: number) {
+	for (let tries = 0; sent.length < count && tries < 1000; tries++) await Bun.sleep(1);
+}
+
 test("saves that outlive the page share the browser's budget: one that does not fit beside those in flight is ordinary", async () => {
 	let answer = () => {};
 	held = new Promise<void>((resolve) => { answer = resolve; });
 	const adapter = new DiskAdapter();
 	const first = adapter.set({ key: "a", value: storedProject(40 * 1024), saveRevision: { value: "r1" }, keepalive: true });
-	while (sent.length < 1) await Bun.sleep(1);
-	const second = adapter.set({ key: "b", value: storedProject(40 * 1024), saveRevision: { value: "r1" }, keepalive: true });
-	while (sent.length < 2) await Bun.sleep(1);
-	expect(sent.map((init) => init.keepalive)).toEqual([true, false]);
-	answer();
-	await Promise.all([first, second]);
+	const second = sentAtLeast(1).then(() => adapter.set({ key: "b", value: storedProject(40 * 1024), saveRevision: { value: "r1" }, keepalive: true }));
+	try {
+		await sentAtLeast(2);
+		expect(sent.map((init) => init.keepalive)).toEqual([true, false]);
+	} finally {
+		// Answered also when an expectation fails, so no claim outlives this test.
+		answer();
+		await Promise.all([first, second]);
+	}
 	// Answered: their room is free again.
 	await adapter.set({ key: "c", value: storedProject(40 * 1024), saveRevision: { value: "r1" }, keepalive: true });
 	expect(sent.map((init) => init.keepalive)).toEqual([true, false, true]);
+});
+
+test("a save that fails gives its room back", async () => {
+	const failing = fetchSpy.getMockImplementation();
+	fetchSpy.mockImplementationOnce(async () => { throw new TypeError("offline"); });
+	const adapter = new DiskAdapter();
+	await expect(adapter.set({ key: "d", value: storedProject(40 * 1024), saveRevision: { value: "r1" }, keepalive: true })).rejects.toThrow();
+	await adapter.set({ key: "e", value: storedProject(40 * 1024), saveRevision: { value: "r1" }, keepalive: true });
+	expect(sent.at(-1)?.keepalive).toBe(true);
+	expect(fetchSpy.getMockImplementation()).toBe(failing);
 });
