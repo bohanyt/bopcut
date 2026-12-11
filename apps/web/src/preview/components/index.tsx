@@ -245,7 +245,7 @@ function PreviewCanvas({
 		};
 	}, [renderer, sessionSignal, settle, shown]);
 
-	const render = useCallback(() => {
+	const render = useCallback((frameSignal?: AbortSignal) => {
 		if (!renderTree || rendererDevice.status.state !== "ready") return;
 		if (lastRendererRef.current !== renderer) {
 			lastRendererRef.current = renderer;
@@ -270,8 +270,10 @@ function PreviewCanvas({
 			return;
 		}
 
-		const signal = renderSignalRef.current;
-		if (!signal) return;
+		const sessionSignal = renderSignalRef.current;
+		if (!sessionSignal) return;
+		// The scheduler aborts a frame it gives up on (one that does not settle), so the render queue moves on.
+		const signal = frameSignal ? AbortSignal.any([sessionSignal, frameSignal]) : sessionSignal;
 		const graphics = rendererDevice.signal;
 		if (editor.renderer.isExportRunning()) return;
 		const originals = settled ? settle.take(renderTree, renderTime) : undefined;
@@ -316,7 +318,7 @@ function PreviewCanvas({
 	const renderRef = useCommittedRef(render);
 	useEffect(() => {
 		const scheduler = createPreviewFrameScheduler({
-			render: () => renderRef.current(),
+			render: (frameSignal) => renderRef.current(frameSignal),
 			requestFrame: requestAnimationFrame,
 			cancelFrame: cancelAnimationFrame,
 			shouldRetry: (error) => error instanceof RecoverableSurfaceError,
