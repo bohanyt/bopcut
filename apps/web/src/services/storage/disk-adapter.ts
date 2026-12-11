@@ -249,6 +249,20 @@ export class DiskAdapter {
 		await checked(response);
 		return true;
 	}
+	/**
+	 * Undo of a removal: the server kept the file where it was and puts its metadata back, so nothing is
+	 * uploaded. Returns the file's revision, or null when the server kept nothing for it (upload it then).
+	 * Follow it with saveMediaMetadata.
+	 */
+	async restoreKeptMedia(id: string, metadata: MediaAssetData): Promise<string | null> {
+		const response = await fetch(this.mediaUrl(id, metadata.id), {
+			method: "PUT",
+			headers: { "X-Media-Restore-Kept": "1" },
+		});
+		if (response.status === 409) return null;
+		await checked(response);
+		return response.headers.get("X-Media-Revision") ?? "";
+	}
 	async saveMedia(
 		id: string,
 		metadata: MediaAssetData,
@@ -274,6 +288,12 @@ export class DiskAdapter {
 		if (restore && upload.status === 409) upload = await uploadFile();
 		await checked(upload);
 		recordMediaFileVersion(file, upload.headers.get("X-Media-Revision"), url);
+		return this.saveMediaMetadata(id, metadata, restore);
+	}
+	/** Writes the metadata of media whose file is stored (saveMedia, restoreKeptMedia). */
+	async saveMediaMetadata(id: string, metadata: MediaAssetData, restore = false): Promise<MediaAssetData> {
+		const url = this.mediaUrl(id, metadata.id);
+		const restoreHeaders: Record<string, string> = restore ? { "X-Media-Restore": "1" } : {};
 		const response = await checked(
 			await fetch(url, {
 				method: "POST",

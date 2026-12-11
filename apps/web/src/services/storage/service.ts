@@ -3,11 +3,12 @@ import { completeProjectSettings } from "@/project/settings-defaults";
 import type { ProjectMode, TProject, TProjectMetadata } from "@/project/types";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
 import type { MediaAsset, MediaLoadFailure } from "@/media/types";
-import { openSavedMedia, RemoteMediaFile, wholeMediaFile, type MediaFile } from "@/media/media-file";
+import { isRemoteMediaFile, openSavedMedia, RemoteMediaFile, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
 export { normalizeBookmarks } from "@/sync/stored-scenes";
 import { mediaFileVersion, recordMediaFileVersion } from "./media-file-version";
 import { parseMediaThumbnailReference } from "./media-thumbnail-reference";
+import { RemovedMediaGone } from "./removed-media-gone";
 import { IndexedDBAdapter } from "./indexeddb-adapter";
 import { OPFSAdapter } from "./opfs-adapter";
 import { DiskAdapter, DiskSoundsAdapter } from "./disk-adapter";
@@ -375,9 +376,19 @@ class StorageService {
 			...(staged ? { staged: true } : {}),
 		};
 
-		// A file read from the server is uploaded whole: to another project, or back after a removal.
-		const file = await wholeMediaFile(mediaAsset.file);
-		const stored = await this.projectsAdapter.saveMedia(projectId, metadata, file, restore);
+		// Undo of a removal: the server kept the file, so nothing is uploaded (or read whole from the server).
+		const kept = restore ? await this.projectsAdapter.restoreKeptMedia(projectId, metadata) : null;
+		let stored: MediaAssetData;
+		if (kept !== null) {
+			if (!isRemoteMediaFile(mediaAsset.file)) recordMediaFileVersion(mediaAsset.file, kept || null, this.projectsAdapter.mediaUrl(projectId, mediaAsset.id));
+			stored = await this.projectsAdapter.saveMediaMetadata(projectId, metadata, true);
+		} else {
+			// Its bytes on the server are gone too: nothing could be read to upload.
+			if (restore && isRemoteMediaFile(mediaAsset.file)) throw new RemovedMediaGone(mediaAsset.name);
+			// A file read from the server is uploaded whole: to another project, or back after a removal.
+			const file = await wholeMediaFile(mediaAsset.file);
+			stored = await this.projectsAdapter.saveMedia(projectId, metadata, file, restore);
+		}
 		this.manifests.get(projectId)?.set(stored.id, stored);
 		onThumbnailStored?.(stored.thumbnailUrl);
 		if (restore) onRestored?.(stored);

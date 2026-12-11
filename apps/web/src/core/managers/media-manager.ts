@@ -4,7 +4,7 @@ import { releaseMediaAssetUrls } from "@/media/url-release";
 import { generateImageThumbnail, processMediaFile, type ProcessedMediaAsset } from "@/media/processing";
 import { readVideoThumbnail } from "@/media/mediabunny";
 import { isModelFile } from "@/media/media-utils";
-import { forgetSharedReads, isRemoteMediaFile, keepMediaFileCopy, mediaFileUrl, wholeMediaFile, type MediaFile } from "@/media/media-file";
+import { forgetSharedReads, mediaFileUrl, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { thumbnailActivity } from "@/media/thumbnail-activity";
 import { ThumbnailQueue } from "@/media/thumbnail-queue";
 import type { EditorCore } from "@/core";
@@ -81,7 +81,27 @@ type MediaRetry = {
 
 type BinWrite = { asset: MediaAsset | null; done: Promise<void>; started?: Promise<void> };
 
+/**
+ * How long a bin write waits for the reply to the previous one on the same media before going ahead:
+ * a reply that never comes (a server that hangs) does not hold an Undo or Redo forever. A request that
+ * reached the server still runs in order there, under the project lock.
+ */
+export const BIN_WRITE_WAIT_MS = 30_000;
+
+/** Resolves once `reply` settles, or after `ms` if it has not by then. */
+function replyOrAfter(reply: Promise<void>, ms: number): Promise<void> {
+	return new Promise((resolve) => {
+		const timer = setTimeout(resolve, ms);
+		void reply.finally(() => {
+			clearTimeout(timer);
+			resolve();
+		});
+	});
+}
+
 export class MediaManager {
+	/** See BIN_WRITE_WAIT_MS; tests shorten it. */
+	binWriteWaitMs = BIN_WRITE_WAIT_MS;
 	private assets: MediaAsset[] = [];
 	private isLoading = false;
 	/** Bumped by every load and clear: a load that is no longer the latest never writes its result. */
@@ -193,10 +213,13 @@ export class MediaManager {
 		const reference = parseMediaThumbnailReference((asset ?? removedAsset)?.thumbnailUrl);
 		const pending = projectWrites.get(id);
 		const previous = pending?.started;
-		const started = asset || reference || previous || ifMissing ? Promise.withResolvers<void>() : undefined;
-		const sendNow = () => {
+		const started = Promise.withResolvers<void>();
+		// A removed file stays on the server for a day, so Undo uploads nothing (see removeMedia). The next
+		// write waits for this one's reply (at most binWriteWaitMs): an Undo's small request must not reach
+		// the server before the delete.
+		const send = () => {
 			try {
-				return asset
+				return (asset
 					? storageService.saveMediaAsset({
 						projectId, mediaAsset: asset, restore: true,
 						onRestored: ({ words }) => {
@@ -211,42 +234,32 @@ export class MediaManager {
 							this.assets = [...this.assets];
 							this.notify();
 						} }),
-					}).finally(() => started?.resolve())
-					: storageService.deleteMediaAsset({ projectId, id, preserveForUndo: true });
-			} finally {
-				if (!asset) started?.resolve();
+					})
+					: storageService.deleteMediaAsset({ projectId, id, preserveForUndo: true })).finally(() => started.resolve());
+			} catch (error) {
+				started.resolve();
+				throw error;
 			}
 		};
-		// The server deletes a removed file's bytes; a file read from there is copied first, for Undo to
-		// upload again. If it cannot be copied, it is not deleted, nor when Undo came while it was copied.
-		const send = () => !asset && removedAsset && isRemoteMediaFile(removedAsset.file)
-			? keepMediaFileCopy(removedAsset.file).then(
-				() => projectWrites.get(id)?.done === done ? sendNow() : started?.resolve(),
-				(error: unknown) => {
-					started?.resolve();
-					throw error;
-				},
-			)
-			: sendNow();
-		// Capture a projected thumbnail before its metadata disappears. Undo can start before
-		// a delete response arrives; Redo waits for the restore upload so it cannot overtake it.
+		// Capture a projected thumbnail before its metadata disappears. Undo waits for the delete's reply,
+		// and Redo for the restore, so neither overtakes the other.
 		const write = (): Promise<void> => {
 			if (asset && ifMissing) {
 				// Another tab may have removed the bytes meanwhile. Later writes wait for this check, and a
 				// later write (a Redo) replaces the upload.
 				return storageService.hasStoredMediaAsset({ projectId, id, signal: AbortSignal.timeout(10_000) })
 					.catch(() => false)
-					.then((stored) => stored || projectWrites.get(id)?.done !== done ? started?.resolve() : send());
+					.then((stored) => stored || projectWrites.get(id)?.done !== done ? started.resolve() : send());
 			}
 			return reference && removedAsset
 				? storageService.captureRemovedThumbnail(removedAsset, pending?.asset?.file === removedAsset.file).then(send, send)
 				: send();
 		};
-		const done: Promise<void> = (previous ? previous.then(write) : write()).finally(() => {
+		const done: Promise<void> = (previous ? replyOrAfter(previous, this.binWriteWaitMs).then(write) : write()).finally(() => {
 			if (projectWrites.get(id)?.done === done) projectWrites.delete(id);
 			if (!projectWrites.size && this.binWrites.get(projectId) === projectWrites) this.binWrites.delete(projectId);
 		});
-		projectWrites.set(id, { asset, done, started: started?.promise });
+		projectWrites.set(id, { asset, done, started: started.promise });
 		return done;
 	}
 

@@ -24,6 +24,7 @@ const abortUtils = await import("@/utils/abort");
 const { OPEN_FONT_WAIT_MS } = await import("./project-manager");
 const { saveStatusOf } = await import("./save-manager");
 const { RemoteMediaFile } = await import("@/media/media-file");
+const { RemovedMediaGone } = await import("@/services/storage/removed-media-gone");
 
 const asset = (id: string) => ({ id, name: id, type: "image", file: new File([id], `${id}.png`) }) as MediaAsset;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -300,7 +301,7 @@ describe("removing used media", () => {
 		expect(remove).toHaveBeenCalledWith({ projectId: "a", id: "first", preserveForUndo: true });
 	});
 
-	test("undo before the write uploads again when another tab deleted the bytes", async () => {
+	test("undo before the write restores the media when another tab deleted it meanwhile", async () => {
 		const { editor, remove, restore, stored } = await setup();
 		stored.mockImplementation(async () => false);
 		editor.media.removeMediaAsset({ projectId: "a", id: "first" });
@@ -460,7 +461,27 @@ describe("removing used media", () => {
 		}
 	});
 
-	test("undo can start while deletion responds slowly and redo waits for the restore", async () => {
+	test("undo goes ahead when the deletion's reply does not come in time", async () => {
+		const { editor, remove, restore } = await setup();
+		editor.media.setAssets({ assets: [...editor.media.getAssets(), asset("unused")] });
+		editor.media.binWriteWaitMs = 30;
+		const deleting = gate();
+		remove.mockImplementationOnce(() => deleting.promise);
+		try {
+			editor.media.removeMediaAsset({ projectId: "a", id: "unused" });
+			await until(() => remove.mock.calls.length === 1);
+			editor.command.undo();
+			await wait(5);
+			expect(restore).not.toHaveBeenCalled();
+			// The server runs requests that reached it in order: the restore is sent after the wait.
+			await until(() => restore.mock.calls.length === 1);
+		} finally {
+			deleting.open();
+			await editor.media.settleBinWrites("a");
+		}
+	});
+
+	test("undo waits for a slow deletion's reply, and redo waits for the restore", async () => {
 		const { editor, remove, restore } = await setup();
 		editor.media.setAssets({ assets: [...editor.media.getAssets(), asset("unused")] });
 		const deleting = gate();
@@ -470,6 +491,11 @@ describe("removing used media", () => {
 		editor.media.removeMediaAsset({ projectId: "a", id: "unused" });
 		editor.command.undo();
 		try {
+			await until(() => remove.mock.calls.length === 1);
+			await wait(20);
+			// The server keeps the file for the Undo only once the delete is done: the Undo goes after it.
+			expect(restore).not.toHaveBeenCalled();
+			deleting.open();
 			await until(() => restore.mock.calls.length === 1);
 			editor.command.redo();
 			expect(remove).toHaveBeenCalledTimes(1);
@@ -484,14 +510,13 @@ describe("removing used media", () => {
 
 	describe("read from the server", () => {
 		const served = (id: string) => new RemoteMediaFile({ name: `${id}.mp4`, type: "video/mp4", size: 4, lastModified: 7, url: `/media/${id}` });
-		/** Serves each file's bytes (the id), after `gate` opens; `missing` answers 404. */
-		function serve({ gate: opened, missing = false }: { gate?: Promise<void>; missing?: boolean } = {}) {
+		/** Serves each file's bytes (the id), listing what was read. */
+		function serve() {
 			const reads: string[] = [];
 			const realFetch = globalThis.fetch;
 			globalThis.fetch = (async (url: string) => {
 				reads.push(String(url));
-				await opened;
-				return missing ? new Response(null, { status: 404 }) : new Response(String(url).split("/").pop());
+				return new Response(String(url).split("/").pop());
 			}) as unknown as typeof fetch;
 			return { reads, restore: () => { globalThis.fetch = realFetch; } };
 		}
@@ -502,58 +527,68 @@ describe("removing used media", () => {
 			return { ...context, file };
 		}
 
-		test("its bytes are copied before the server deletes them, and Undo brings back the copy", async () => {
+		test("Undo when the server no longer has its file takes it out of the bin again and says why; Redo still removes its clips", async () => {
+			const { editor, remove, restore } = await setupServed();
+			editor.timeline.insertElement({
+				element: buildElementFromMedia({
+					mediaId: "clip", mediaType: "image", name: "clip",
+					startTime: roundMediaTime({ time: 240_000 }), duration: roundMediaTime({ time: 120_000 }),
+				}),
+				placement: { mode: "auto" },
+			});
+			const clips = () => {
+				const { main, overlay } = editor.scenes.getActiveScene().tracks;
+				return [main, ...overlay].flatMap(({ elements }): readonly unknown[] => elements)
+					.filter((element) => (element as { mediaId?: string }).mediaId === "clip").length;
+			};
+			expect(clips()).toBe(1);
+			const notify = spyOn(toast, "error");
+			const logged = spyOn(console, "error").mockImplementation(() => {});
+			restore.mockImplementationOnce(async () => {
+				throw new RemovedMediaGone("clip");
+			});
+			try {
+				editor.media.removeMediaAsset({ projectId: "a", id: "clip" });
+				await until(() => remove.mock.calls.length === 1);
+				expect(clips()).toBe(0);
+				editor.command.undo();
+				expect(editor.media.getAssets().some(({ id }) => id === "clip")).toBe(true);
+				await until(() => notify.mock.calls.length > 0);
+				// As after a reload: the bin no longer lists it; its clips are back, their media missing.
+				expect(editor.media.getAssets().map(({ id }) => id)).not.toContain("clip");
+				expect(clips()).toBe(1);
+				expect(String(notify.mock.calls[0]?.[0])).toContain("“clip”: its file is no longer on the server");
+
+				// Redo removes the clips again; there is nothing left to delete or to put back.
+				editor.command.redo();
+				expect(clips()).toBe(0);
+				editor.command.undo();
+				expect(clips()).toBe(1);
+				await editor.media.settleBinWrites("a");
+				expect([remove.mock.calls.length, restore.mock.calls.length, notify.mock.calls.length]).toEqual([1, 1, 1]);
+			} finally {
+				notify.mockRestore();
+				logged.mockRestore();
+				await editor.media.settleBinWrites("a");
+			}
+		});
+
+		test("removing it reads none of its bytes, and Undo brings back the same file, still on the server", async () => {
 			const { editor, remove, restore, file } = await setupServed();
 			const server = serve();
 			try {
 				editor.media.removeMediaAsset({ projectId: "a", id: "clip" });
 				await until(() => remove.mock.calls.length === 1);
-				expect(server.reads).toEqual(["/media/clip"]);
+				// The server keeps the file for Undo (see removeMedia): nothing is copied into the tab.
+				expect(server.reads).toEqual([]);
 				editor.command.undo();
-				const back = editor.media.getAssets().find(({ id }) => id === "clip")?.file;
-				expect(back).toBeInstanceOf(File);
-				expect(back).not.toBe(file);
-				expect(await (back as File).text()).toBe("clip");
-				expect({ name: back?.name, type: back?.type, lastModified: back?.lastModified }).toEqual({ name: "clip.mp4", type: "video/mp4", lastModified: 7 });
+				const back = editor.media.getAssets().find(({ id }) => id === "clip");
+				expect(back?.file).toBe(file);
+				expect(back?.url).toBe("/media/clip");
 				await until(() => restore.mock.calls.length === 1);
-				expect((restore.mock.calls[0] as unknown as [{ mediaAsset: MediaAsset }])[0].mediaAsset.file).toBe(back as File);
-				expect(server.reads).toHaveLength(1);
+				expect((restore.mock.calls[0] as unknown as [{ mediaAsset: MediaAsset }])[0].mediaAsset.file).toBe(file);
+				expect(server.reads).toEqual([]);
 			} finally {
-				server.restore();
-				await editor.media.settleBinWrites("a");
-			}
-		});
-
-		test("an Undo while the bytes are copied keeps the file on the server", async () => {
-			const { editor, remove, restore, file } = await setupServed();
-			const reading = gate();
-			const server = serve({ gate: reading.promise });
-			try {
-				editor.media.removeMediaAsset({ projectId: "a", id: "clip" });
-				await until(() => server.reads.length === 1);
-				editor.command.undo();
-				// The copy is not done: the restored asset still reads the server's file, which stays.
-				expect(editor.media.getAssets().find(({ id }) => id === "clip")?.file).toBe(file);
-				reading.open();
-				await editor.media.settleBinWrites("a");
-				expect(remove).not.toHaveBeenCalled();
-				expect(restore).toHaveBeenCalledTimes(1);
-			} finally {
-				reading.open();
-				server.restore();
-			}
-		});
-
-		test("a file that cannot be copied is not deleted", async () => {
-			const { editor, remove } = await setupServed();
-			const server = serve({ missing: true });
-			const logged = spyOn(console, "error").mockImplementation(() => {});
-			try {
-				editor.media.removeMediaAsset({ projectId: "a", id: "clip" });
-				await until(() => logged.mock.calls.some(([message]) => message === "Failed to delete media item:"));
-				expect(remove).not.toHaveBeenCalled();
-			} finally {
-				logged.mockRestore();
 				server.restore();
 				await editor.media.settleBinWrites("a");
 			}

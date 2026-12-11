@@ -248,7 +248,7 @@ describe("copying thumbnails only for media history or duplication", () => {
 		expect(copied).toBe(available ? inline : undefined);
 	});
 
-	test.each([true, false])("undo waits for capture but can finish before the delete response (%s)", async (available) => {
+	test.each([true, false])("undo waits for the thumbnail capture and for the delete's reply (%s)", async (available) => {
 		const calls: string[] = [];
 		let restored: string | undefined;
 		const capturing = deferred<Response>();
@@ -270,11 +270,15 @@ describe("copying thumbnails only for media history or duplication", () => {
 		const undo = media.persistBinChange({ projectId: "p", id, asset: restoredAsset });
 		expect(calls).toEqual(["GET"]);
 		capturing.resolve(available ? new Response(inline) : new Response(null, { status: 404 }));
+		// The Undo's request must not reach the server before the delete: it waits for the reply.
+		for (let tick = 0; tick < 20 && calls.length < 2; tick++) await Promise.resolve();
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(calls).toEqual(["GET", "DELETE"]);
+		deleting.resolve(Response.json({ ok: true }));
 		await undo;
 		expect(calls).toEqual(["GET", "DELETE", "PUT", "POST"]);
 		expect(restored).toBe(available ? inline : undefined);
 		expect(media.getAssets()[0].thumbnailUrl).toBe(available ? revisedUrl : undefined);
-		deleting.resolve(Response.json({ ok: true }));
 		await removal;
 	});
 
