@@ -53,7 +53,9 @@ export function isTypableDOMElement({
 /** Whether keys pressed on `target` type text or pick from a list (a text field, a `<select>`). */
 export function isTextEntryTarget(target: EventTarget | null): boolean {
 	const element = target as HTMLElement | null;
-	if (!element || typeof element.tagName !== "string") return false;
+	if (!element) return false;
+	if (element.isContentEditable) return true;
+	if (typeof element.tagName !== "string") return false;
 	return element.tagName === "SELECT" || isTypableDOMElement({ element });
 }
 
@@ -72,9 +74,11 @@ const CHOOSING_ROLES: ReadonlySet<string> = new Set([
 ]);
 /** Controls the arrows move, and that Space or Enter chooses or folds (a tab, a radio button, a panel divider). */
 const MOVING_ROLES: ReadonlySet<string> = new Set(["tab", "tablist", "radio", "radiogroup", "separator"]);
-/** Controls whose value the arrows change, Shift+arrows by a larger step; Space and Enter do nothing there. */
+/**
+ * Controls whose value the arrows change. Space does nothing there, so it plays; Enter stays with them, as
+ * before (it would jump to the start). Shift+arrows stay the editor's 5-second jumps.
+ */
 const VALUE_ROLES: ReadonlySet<string> = new Set(["slider", "spinbutton"]);
-const SHIFT_MOVE_KEYS: ReadonlySet<string> = new Set(["shift+up", "shift+down", "shift+left", "shift+right"]);
 const PRESSED_ROLES: ReadonlySet<string> = new Set(["button", "link", "checkbox", "switch"]);
 /** Inputs with no text of their own: Ctrl+A there would select the page instead. */
 const TEXTLESS_INPUT_TYPES: ReadonlySet<string> = new Set([
@@ -143,9 +147,9 @@ export function followFocusOrigin(doc: Document): void {
 
 /**
  * Whether a key belongs to the focused control, so an editor shortcut leaves it: Space and Enter press
- * a button, and open or choose in a list; arrows move in a list or tabs; arrows and Shift+arrows
- * change a slider (Space still plays there); a letter finds an option. Only for a control reached with
- * the keyboard: after a click, Space still plays.
+ * a button, and open or choose in a list; arrows move in a list or tabs, and change a slider (Space
+ * still plays there); a letter finds an option. Only for a control reached with the keyboard: after a
+ * click or a drag, the editor's keys work (Space plays, the arrows step frames).
  */
 export function isKeyForFocusedControl({ element, key }: { element: Element; key: string }): boolean {
 	let byKeyboard = false;
@@ -156,7 +160,7 @@ export function isKeyForFocusedControl({ element, key }: { element: Element; key
 	const role = roleOf(element);
 	if (CHOOSING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key) || /^[a-z0-9]$/.test(key);
 	if (MOVING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key);
-	if (VALUE_ROLES.has(role)) return MOVE_KEYS.has(key) || SHIFT_MOVE_KEYS.has(key);
+	if (VALUE_ROLES.has(role)) return key === "enter" || MOVE_KEYS.has(key);
 	return PRESSED_ROLES.has(role) && ACTIVATE_KEYS.has(key);
 }
 
