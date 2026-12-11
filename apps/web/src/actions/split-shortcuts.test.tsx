@@ -3,8 +3,8 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { toast } from "sonner";
-import type { ElementRef } from "@/timeline";
-import { allTracks, audio, fixture, getHost, t, text, video } from "@/timeline/__tests__/compound-fixtures";
+import type { CompoundElement, ElementRef, SceneTracks, TimelineElement, VideoElement } from "@/timeline";
+import { allTracks, audio, fixture, getHost, scene, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -195,6 +195,73 @@ describe("a held key", () => {
 			useKeybindingsStore.getState().resetToDefaults();
 		}
 	});
+
+	test("Space held starts playback once instead of starting and stopping it on every repeat", async () => {
+		// Playback asks for animation frames, which the test runtime does not have.
+		const raf = Object.getOwnPropertyDescriptor(globalThis, "requestAnimationFrame");
+		const cancel = Object.getOwnPropertyDescriptor(globalThis, "cancelAnimationFrame");
+		Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: () => 1 });
+		Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: () => {} });
+		try {
+			await press(" ");
+			expect(editor.playback.getIsPlaying()).toBe(true);
+			// One repeat: run, it would stop playback again.
+			await press(" ", dom.document.body, true);
+			expect(editor.playback.getIsPlaying()).toBe(true);
+			await press(" ");
+			expect(editor.playback.getIsPlaying()).toBe(false);
+		} finally {
+			if (raf) Object.defineProperty(globalThis, "requestAnimationFrame", raf);
+			else Reflect.deleteProperty(globalThis, "requestAnimationFrame");
+			if (cancel) Object.defineProperty(globalThis, "cancelAnimationFrame", cancel);
+			else Reflect.deleteProperty(globalThis, "cancelAnimationFrame");
+		}
+	});
+
+	test("Esc held leaves one compound clip level, not every level up to the top", async () => {
+		const nest = (id: string, sceneId: string) => ({ ...video(id, 0, 4), type: "compound", sceneId }) as unknown as CompoundElement;
+		const tracks = (elements: TimelineElement[]): SceneTracks => ({
+			overlay: [],
+			main: { id: "t-main", name: "Main Track", type: "video", muted: false, hidden: false, elements: elements as VideoElement[] },
+			audio: [],
+		});
+		const main = editor.scenes.getActiveScene();
+		// The project's scene holds compound clip c1, which holds compound clip c2.
+		const scenes = [
+			{ ...main, tracks: { ...main.tracks, main: { ...main.tracks.main, elements: [nest("outer", "c1")] } } },
+			scene("c1", tracks([nest("inner", "c2")]), { kind: "compound" }),
+			scene("c2", tracks([video("deep", 0, 4)]), { kind: "compound" }),
+		];
+		await act(async () => { editor.scenes.setScenes({ scenes, activeSceneId: "c2" }); });
+		await press("Escape");
+		expect(editor.scenes.getActiveScene().id).toBe("c1");
+		// A repeat that ran would leave c1 too.
+		await press("Escape", dom.document.body, true);
+		expect(editor.scenes.getActiveScene().id).toBe("c1");
+	});
+
+	test("N held turns snapping off once", async () => {
+		const { useTimelineStore } = await import("@/timeline/timeline-store");
+		const before = useTimelineStore.getState().snappingEnabled;
+		try {
+			await press("n");
+			await press("n", dom.document.body, true);
+			expect(useTimelineStore.getState().snappingEnabled).toBe(!before);
+		} finally {
+			useTimelineStore.setState({ snappingEnabled: before });
+		}
+	});
+
+	test("Ctrl+V held pastes once", async () => {
+		editor.media.setAssets({ assets: ["media-bg"].map((id) => ({ id, name: id, type: "video", duration: 10 })) as never });
+		await select(bg);
+		await pressKey("c", "KeyC", { ctrlKey: true });
+		await act(async () => { editor.playback.seek({ time: t(8) }); });
+		await pressKey("v", "KeyV", { ctrlKey: true });
+		await pressKey("v", "KeyV", { ctrlKey: true, repeat: true });
+		await pressKey("v", "KeyV", { ctrlKey: true, repeat: true });
+		expect(clips().bg).toEqual([[0, 4], [8, 12]]);
+	});
 });
 
 describe("split shortcuts", () => {
@@ -342,7 +409,7 @@ describe("select all", () => {
 	});
 });
 
-async function pressKey(key: string, code: string, modifiers: { ctrlKey?: boolean; shiftKey?: boolean } = {}) {
+async function pressKey(key: string, code: string, modifiers: { ctrlKey?: boolean; shiftKey?: boolean; repeat?: boolean } = {}) {
 	await act(async () => {
 		dom.document.body.dispatchEvent(new dom.KeyboardEvent("keydown", { key, code, ...modifiers, bubbles: true, cancelable: true }));
 	});
