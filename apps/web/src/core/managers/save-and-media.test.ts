@@ -1024,6 +1024,51 @@ describe("navigation and thumbnails", () => {
 		}
 	});
 
+	test("Exit draws the card's thumbnail again only when the project changed since it was drawn", async () => {
+		const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+		const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+		const kept = new Map<string, string>();
+		Object.defineProperty(globalThis, "localStorage", {
+			configurable: true,
+			value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) },
+		});
+		Object.defineProperty(globalThis, "document", {
+			configurable: true,
+			value: { createElement: () => ({ width: 0, height: 0, toBlob: (callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })) }) },
+		});
+		const render = spyOn(CanvasRenderer.prototype, "renderToCanvas").mockImplementation(async () => {});
+		const saving = mock(async () => "/api/storage/projects/same/thumbnail?v=exit");
+		const stored = project("same", new Date(0));
+		memoryDisk([stored]);
+		stub({ saveProjectThumbnail: saving });
+		const leave = async (editor: ReturnType<typeof EditorCore.getInstance>) => {
+			await editor.project.prepareExit();
+			editor.project.closeProject();
+			await wait(20);
+		};
+		try {
+			// Never drawn from this browser: drawn once.
+			await leave(await load(stored));
+			await until(() => saving.mock.calls.length === 1);
+			// Opened and left without a change: the card keeps its picture.
+			await leave(await load(stored));
+			expect(saving).toHaveBeenCalledTimes(1);
+			expect(render).toHaveBeenCalledTimes(1);
+			// Changed: drawn again.
+			const editor = await load(stored);
+			edit(editor, "changed");
+			await leave(editor);
+			await until(() => saving.mock.calls.length === 2);
+			expect(render).toHaveBeenCalledTimes(2);
+		} finally {
+			render.mockRestore();
+			if (originalDocument) Object.defineProperty(globalThis, "document", originalDocument);
+			else Reflect.deleteProperty(globalThis, "document");
+			if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
+			else Reflect.deleteProperty(globalThis, "localStorage");
+		}
+	});
+
 	test("opening a 4K project completes before the mounted editor renders its compact thumbnail", async () => {
 		const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 		const encode = mock((callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })));

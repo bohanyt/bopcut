@@ -38,6 +38,7 @@ import type { MediaAsset } from "@/media/types";
 import { mediaIdsInScenes } from "./media-manager";
 import { projectList } from "@/project/project-list";
 import { releaseTextScratch } from "@/text/draw-styled";
+import { rememberThumbnailKey, savedThumbnailKey, thumbnailKey } from "@/project/thumbnail-key";
 
 /** How long a thumbnail drawn after Exit may take before it is given up. */
 const THUMBNAIL_AFTER_CLOSE_MS = 30_000;
@@ -871,8 +872,9 @@ export class ProjectManager {
 		if (!this.active) return;
 		this.storePlayhead();
 		// The card's thumbnail is drawn while the project list opens: Exit does not wait for a fresh
-		// renderer to decode the first frame (about 0.4 s on a real project).
-		void this.updateThumbnailFromTimeline({ afterClose: true }).catch((error) => {
+		// renderer to decode the first frame (about 0.4 s on a real project). Nothing changed since the
+		// card's picture was drawn: it is not drawn again.
+		void this.updateThumbnailFromTimeline({ afterClose: true, unlessUnchanged: true }).catch((error) => {
 			console.error("Failed to generate project thumbnail on exit:", error);
 		});
 	}
@@ -1102,13 +1104,21 @@ export class ProjectManager {
 	/**
 	 * Draws the first frame as the project's thumbnail. `afterClose`: the project may close while it
 	 * draws (Exit): the scene is taken now, its media URLs are held until the frame is drawn, and the
-	 * thumbnail is saved in the background for the project it was taken from.
+	 * thumbnail is saved in the background for the project it was taken from. `unlessUnchanged`: not
+	 * when the saved thumbnail was drawn from the same project (see thumbnailKey).
 	 */
-	private async updateThumbnailFromTimeline({ afterClose = false } = {}): Promise<boolean> {
+	private async updateThumbnailFromTimeline({ afterClose = false, unlessUnchanged = false } = {}): Promise<boolean> {
 		const activeScene = this.editor.scenes.getActiveSceneOrNull();
 		if (!this.active || !activeScene || typeof document === "undefined") return false;
 		const taken = this.active.metadata;
 		const id = taken.id;
+		const drawnFrom = thumbnailKey({
+			scenes: this.editor.scenes.getScenes(),
+			activeSceneId: activeScene.id,
+			settings: this.active.settings,
+			assets: this.editor.media.getAssets(),
+		});
+		if (unlessUnchanged && taken.thumbnail && savedThumbnailKey(id) === drawnFrom) return false;
 		const generation = (this.thumbnailGenerations.get(id) ?? 0) + 1;
 		this.thumbnailGenerations.set(id, generation);
 		const signal = afterClose ? AbortSignal.timeout(THUMBNAIL_AFTER_CLOSE_MS) : this.getSessionSignal();
@@ -1153,7 +1163,7 @@ export class ProjectManager {
 		);
 		const metadata = afterClose ? taken : this.active?.metadata;
 		if (!thumbnail || metadata?.id !== id || signal.aborted || generation !== this.thumbnailGenerations.get(id)) return false;
-		const upload = this.publishThumbnail(metadata, thumbnail);
+		const upload = this.publishThumbnail(metadata, thumbnail, drawnFrom);
 		if (afterClose) {
 			void upload.catch((error) => console.error("Failed to save project thumbnail on exit:", error));
 		} else {
@@ -1162,7 +1172,7 @@ export class ProjectManager {
 		return true;
 	}
 
-	private async publishThumbnail(metadata: TProjectMetadata, thumbnail: Blob): Promise<void> {
+	private async publishThumbnail(metadata: TProjectMetadata, thumbnail: Blob, drawnFrom: string): Promise<void> {
 		const id = metadata.id;
 		const previous = this.thumbnailUploads.get(id) ?? Promise.resolve();
 		// An opening thumbnail still uploading must not replace a newer thumbnail from Exit.
@@ -1170,6 +1180,7 @@ export class ProjectManager {
 			if (this.deleted.has(id)) return;
 			const url = await storageService.saveProjectThumbnail({ id, thumbnail });
 			if (this.deleted.has(id)) return;
+			rememberThumbnailKey(id, drawnFrom);
 			projectList.putThumbnail(metadata, url);
 			if (this.active?.metadata.id === id) {
 				this.active = { ...this.active, metadata: { ...this.active.metadata, thumbnail: url } };
