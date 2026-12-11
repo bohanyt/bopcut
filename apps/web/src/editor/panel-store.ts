@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { PANEL_CONFIG } from "@/panels/layout";
+import { useLayoutEffect } from "react";
 import type { EditorStyle } from "./editor-style";
 
 export interface PanelSizes {
@@ -30,12 +31,17 @@ interface PanelState {
 	setEditingTimeline: (args: { layout: LayoutKey; size: number }) => void;
 	monitorPanels: MonitorPanelSizes;
 	setMonitorPanels: (sizes: Partial<MonitorPanelSizes>) => void;
+	/**
+	 * The editor style the panels are arranged for. Kept here, not only in the style's cookie: the
+	 * arrangement being left is saved under it even when the cookie changed elsewhere (another tab).
+	 */
+	style: EditorStyle;
 	/** The arrangement each other editor style had when the person left it, back when they return to it. */
 	styleLayouts: Partial<Record<EditorStyle, PanelPreferences>>;
-	/** Puts the next style's arrangement in place and keeps the one being left. */
-	switchStyleLayout: (args: { from: EditorStyle; to: EditorStyle }) => void;
-	/** The style's own arrangement again, as it first came. */
-	resetStyleLayout: (style: EditorStyle) => void;
+	/** Puts the style's arrangement in place and keeps the one being left. Nothing for the style in place. */
+	switchStyleLayout: (style: EditorStyle) => void;
+	/** The current style's own arrangement again, as it first came. */
+	resetStyleLayout: () => void;
 	/**
 	 * Changes when a whole arrangement is put in place. The panel groups read their sizes when they
 	 * mount, so the editor remounts them with this as their key. Not kept across reloads.
@@ -91,25 +97,27 @@ export const createPanelStore = (
 			...PANEL_CONFIG,
 			layout: "classic",
 			editingTimeline: {},
+			style: "bopcut",
 			styleLayouts: {},
 			layoutVersion: 0,
 			setMonitorPanels: (sizes) =>
 				set((state) => ({ monitorPanels: { ...state.monitorPanels, ...sizes } })),
-			switchStyleLayout: ({ from, to }) =>
+			switchStyleLayout: (to) =>
 				set((state) => {
-					if (from === to) return {};
-					const { [to]: kept, ...styleLayouts } = { ...state.styleLayouts, [from]: preferencesOf(state) };
+					if (state.style === to) return {};
+					const { [to]: kept, ...styleLayouts } = { ...state.styleLayouts, [state.style]: preferencesOf(state) };
 					return {
 						...styleLayout(to),
 						...kept,
+						style: to,
 						styleLayouts,
 						layoutVersion: state.layoutVersion + 1,
 					};
 				}),
-			resetStyleLayout: (style) =>
+			resetStyleLayout: () =>
 				set((state) => {
-					const { [style]: _dropped, ...styleLayouts } = state.styleLayouts;
-					return { ...styleLayout(style), styleLayouts, layoutVersion: state.layoutVersion + 1 };
+					const { [state.style]: _dropped, ...styleLayouts } = state.styleLayouts;
+					return { ...styleLayout(state.style), styleLayouts, layoutVersion: state.layoutVersion + 1 };
 				}),
 			setEditingTimeline: ({ layout, size }) =>
 				set((state) => ({ editingTimeline: { ...state.editingTimeline, [layout]: size } })),
@@ -136,7 +144,7 @@ export const createPanelStore = (
 		}),
 		{
 			name: "panel-sizes",
-			storage: createJSONStorage<PanelPreferences & Pick<PanelState, "styleLayouts">>(getStorage),
+			storage: createJSONStorage<PanelPreferences & Pick<PanelState, "style" | "styleLayouts">>(getStorage),
 			version: 3,
 			migrate: (persistedState) => {
 				const state = persistedState as
@@ -154,7 +162,7 @@ export const createPanelStore = (
 					| undefined
 					| null;
 
-				const defaults = { ...PANEL_CONFIG, layout: "classic" as const, editingTimeline: {}, styleLayouts: {} };
+				const defaults = { ...PANEL_CONFIG, layout: "classic" as const, editingTimeline: {}, style: "bopcut" as const, styleLayouts: {} };
 				if (!state) return defaults;
 
 				if (state.panels && typeof state.panels === "object") {
@@ -186,6 +194,7 @@ export const createPanelStore = (
 			},
 			partialize: (state) => ({
 				...preferencesOf(state),
+				style: state.style,
 				styleLayouts: state.styleLayouts,
 			}),
 		},
@@ -193,3 +202,11 @@ export const createPanelStore = (
 );
 
 export const usePanelStore = createPanelStore();
+
+/**
+ * The panels follow the chosen editor style: a new choice puts its arrangement in place, and so does
+ * opening the editor with a style chosen in another tab since the panels were last arranged.
+ */
+export function useStyleLayout(style: EditorStyle) {
+	useLayoutEffect(() => usePanelStore.getState().switchStyleLayout(style), [style]);
+}

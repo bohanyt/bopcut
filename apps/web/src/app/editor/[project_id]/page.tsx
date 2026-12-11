@@ -18,7 +18,7 @@ import { EditorProvider } from "@/components/providers/editor-provider";
 import { MigrationDialog } from "@/project/components/migration-dialog";
 import { EditingElsewhereDialog } from "@/components/editor/editing-elsewhere-dialog";
 import { rememberPlayhead } from "@/project/playhead-memory";
-import { EDITING_TIMELINE_SIZE, usePanelStore } from "@/editor/panel-store";
+import { EDITING_TIMELINE_SIZE, usePanelStore, useStyleLayout } from "@/editor/panel-store";
 import { usePasteMedia } from "@/media/use-paste-media";
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -104,9 +104,10 @@ function ModelGraphicsStatusBanner() {
 }
 
 function EditorLayout() {
-	const { t } = useI18n();
+	const { t, style } = useI18n();
 	usePasteMedia();
 	const editor = useEditor();
+	useStyleLayout(style);
 	const layout = usePanelStore((state) => state.layout);
 	// A new value puts an editor style's whole arrangement in place: the panel groups take it on mount.
 	const layoutVersion = usePanelStore((state) => state.layoutVersion);
@@ -152,7 +153,7 @@ function EditorLayout() {
 		<PreviewWithScript
 			preview={
 				<PreviewPanel
-					fitRenderToViewport={layout !== "classic"}
+					fitRenderToViewport={!isPhone && layout !== "classic"}
 					overlayControls={overlayControls}
 					overlayInstances={overlaySource.instances}
 					onOverlayVisibilityChange={setOverlayVisibility}

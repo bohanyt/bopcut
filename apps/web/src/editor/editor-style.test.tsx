@@ -1,7 +1,7 @@
-import { expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LocaleProvider, useI18n } from "@/i18n/provider";
-import { chooseEditorStyle, EDITOR_STYLE_NAMES, EDITOR_STYLES, resolveEditorStyle } from "./editor-style";
+import { EDITOR_STYLE_NAMES, EDITOR_STYLES, resolveEditorStyle } from "./editor-style";
 
 test("a missing or unknown cookie gives bopcut's own style", () => {
 	expect(resolveEditorStyle(undefined)).toBe("bopcut");
@@ -23,14 +23,4 @@ test("the first render uses the style from the request", () => {
 		renderToStaticMarkup(<LocaleProvider initialLocale="en" initialStyle={initialStyle}><StyleName /></LocaleProvider>);
 	expect(page("capcut")).toBe("<span>CapCut</span>");
 	expect(page()).toBe("<span>bopcut</span>");
-});
-
-test("choosing a style moves the panels first, then remembers the style; the style in use does nothing", () => {
-	const calls: string[] = [];
-	const setStyle = mock((style: string) => calls.push(`style ${style}`));
-	const switchStyleLayout = mock(({ from, to }: { from: string; to: string }) => calls.push(`panels ${from}>${to}`));
-	expect(chooseEditorStyle({ from: "bopcut", to: "after-effects", setStyle, switchStyleLayout })).toBe(true);
-	expect(calls).toEqual(["panels bopcut>after-effects", "style after-effects"]);
-	expect(chooseEditorStyle({ from: "filmora", to: "filmora", setStyle, switchStyleLayout })).toBe(false);
-	expect(calls).toHaveLength(2);
 });

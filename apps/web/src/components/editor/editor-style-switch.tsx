@@ -12,7 +12,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { chooseEditorStyle, EDITOR_STYLE_NAMES, EDITOR_STYLES, isEditorStyle } from "@/editor/editor-style";
+import { EDITOR_STYLE_NAMES, EDITOR_STYLES, isEditorStyle } from "@/editor/editor-style";
 import { usePanelStore } from "@/editor/panel-store";
 import { useEditor } from "@/editor/use-editor";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -47,10 +47,9 @@ export function EditorStyleSwitch() {
 				<DropdownMenuLabel>{t("editorStyle.label")}</DropdownMenuLabel>
 				<DropdownMenuRadioGroup
 					value={style}
+					// The editor's panels follow the style (useStyleLayout), keeping the arrangement being left.
 					onValueChange={(value) => {
-						if (!isEditorStyle(value)) return;
-						const { switchStyleLayout } = usePanelStore.getState();
-						chooseEditorStyle({ from: style, to: value, setStyle, switchStyleLayout });
+						if (isEditorStyle(value) && value !== style) setStyle(value);
 					}}
 				>
 					{EDITOR_STYLES.map((option) => (
@@ -65,7 +64,7 @@ export function EditorStyleSwitch() {
 				<DropdownMenuSeparator />
 				<DropdownMenuItem
 					disabled={isExportRunning}
-					onSelect={() => usePanelStore.getState().resetStyleLayout(style)}
+					onSelect={() => usePanelStore.getState().resetStyleLayout()}
 				>
 					{t("editorStyle.resetLayout")}
 				</DropdownMenuItem>

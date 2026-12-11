@@ -23,24 +23,3 @@ export function isEditorStyle(value: unknown): value is EditorStyle {
 export function resolveEditorStyle(cookie: string | undefined): EditorStyle {
 	return isEditorStyle(cookie) ? cookie : "bopcut";
 }
-
-/**
- * Puts the chosen style's arrangement in place, then remembers the style. The panels keep the
- * arrangement being left, so a return to that style brings the panels back as the person had them.
- */
-export function chooseEditorStyle({
-	from,
-	to,
-	setStyle,
-	switchStyleLayout,
-}: {
-	from: EditorStyle;
-	to: EditorStyle;
-	setStyle: (style: EditorStyle) => void;
-	switchStyleLayout: (args: { from: EditorStyle; to: EditorStyle }) => void;
-}): boolean {
-	if (from === to) return false;
-	switchStyleLayout({ from, to });
-	setStyle(to);
-	return true;
-}
