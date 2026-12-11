@@ -24,7 +24,7 @@ import { usePasteMedia } from "@/media/use-paste-media";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { keepsPhoneSheetOpen } from "@/components/editor/phone-sheet";
+import { keepsPhoneSheetOpen, useBackClosesSheet } from "@/components/editor/phone-sheet";
 import { installAgentBridge } from "@/agent/bridge";
 import { useEditor } from "@/editor/use-editor";
 import { Button } from "@/components/ui/button";
@@ -204,6 +204,8 @@ function PhoneLayout({ preview }: { preview: ReactNode }) {
 	const { t } = useI18n();
 	const [sheet, setSheet] = useState<"assets" | "properties" | null>(null);
 	const sheetSwitch = useRef<HTMLDivElement>(null);
+	// Android's Back closes the sheet, as it does in other apps, instead of leaving the editor.
+	useBackClosesSheet(sheet !== null, () => setSheet(null));
 	return (
 		<div className="flex size-full flex-col gap-1.5 px-2 pb-2">
 			<div className="min-h-0 shrink-0 basis-[36%]" data-phone-preview="">{preview}</div>

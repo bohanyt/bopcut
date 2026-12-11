@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { ReactNode } from "react";
@@ -14,7 +14,7 @@ const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { TooltipProvider } = await import("@/components/ui/tooltip");
 const { DraggableItem } = await import("./panels/assets/draggable-item");
-const { keepsPhoneSheetOpen } = await import("./phone-sheet");
+const { keepsPhoneSheetOpen, useBackClosesSheet } = await import("./phone-sheet");
 
 const dom = new Window();
 const globals = {
@@ -115,4 +115,46 @@ test("an add that failed or was dropped shows no check, also when it answers lat
 	expect(plus.hasAttribute("data-added")).toBe(false);
 	await act(async () => { finish(true); await Promise.resolve(); });
 	expect(plus.getAttribute("data-added")).toBe("true");
+});
+
+function SheetHost({ open, onClose }: { open: boolean; onClose: () => void }) {
+	useBackClosesSheet(open, onClose);
+	return null;
+}
+
+test("Android's Back closes the open sheet instead of leaving the editor; a sheet closed by its own controls takes its entry off (#1411)", async () => {
+	const back = spyOn(dom.history, "back").mockImplementation(() => {});
+	try {
+		let closes = 0;
+		const show = (open: boolean) => act(async () => { root?.render(<SheetHost open={open} onClose={() => { closes++; }} />); });
+		await mount(<SheetHost open={false} onClose={() => {}} />);
+		const before = dom.history.length;
+		await show(true);
+		// Opening adds an entry at the same address.
+		expect(dom.history.length).toBe(before + 1);
+		expect(dom.history.state).toMatchObject({ bopcutSheet: true });
+		expect(dom.location.href).toBe("about:blank");
+		// Back takes it off: the sheet closes, and nothing goes back a second time.
+		await act(async () => { dom.dispatchEvent(new dom.Event("popstate")); });
+		expect(closes).toBe(1);
+		await show(false);
+		expect(back).not.toHaveBeenCalled();
+
+		// Closed by its own controls: its entry goes.
+		await show(true);
+		await show(false);
+		expect(back).toHaveBeenCalledTimes(1);
+		// A closed sheet no longer listens: a later Back is the page's.
+		await act(async () => { dom.dispatchEvent(new dom.Event("popstate")); });
+		expect(closes).toBe(1);
+
+		// The editor was left for another page meanwhile: that entry is not the sheet's.
+		await show(true);
+		dom.history.pushState({}, "");
+		await show(false);
+		expect(back).toHaveBeenCalledTimes(1);
+		expect(closes).toBe(1);
+	} finally {
+		back.mockRestore();
+	}
 });
