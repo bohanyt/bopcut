@@ -13,7 +13,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { TooltipProvider } = await import("@/components/ui/tooltip");
-const { DraggableItem, ADDED_MARK_MS } = await import("./panels/assets/draggable-item");
+const { DraggableItem } = await import("./panels/assets/draggable-item");
 const { keepsPhoneSheetOpen } = await import("./phone-sheet");
 
 const dom = new Window();
@@ -77,7 +77,7 @@ test("the phone's sheet does not dim or block the preview: it is not modal, and 
 
 test("an asset's + turns into a check for a moment after it adds the item", async () => {
 	const added: unknown[] = [];
-	await mount(<DraggableItem name="Blur" preview={<span />} dragData={{ id: "blur", name: "Blur", type: "effect" } as never} onAddToTimeline={(at) => added.push(at)} aspectRatio={1} variant="card" />);
+	await mount(<DraggableItem name="Blur" preview={<span />} dragData={{ id: "blur", name: "Blur", type: "effect" } as never} onAddToTimeline={(at) => { added.push(at); }} aspectRatio={1} variant="card" />);
 	const plus = () => dom.document.querySelector("button[aria-label]") as unknown as HTMLElement;
 	expect(plus().hasAttribute("data-added")).toBe(false);
 	expect(plus().className).toContain("opacity-0");
@@ -88,7 +88,31 @@ test("an asset's + turns into a check for a moment after it adds the item", asyn
 	expect(plus().className).toContain("opacity-100");
 	expect(plus().className).not.toMatch(/(^|\s)opacity-0(\s|$)/);
 	expect(plus().innerHTML).toContain("lucide-check");
-	await act(async () => { await new Promise((resolve) => setTimeout(resolve, ADDED_MARK_MS + 100)); });
+	expect(plus().getAttribute("aria-label")).toBe("Added");
+	// It goes after a moment (600 ms).
+	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 750)); });
 	expect(plus().hasAttribute("data-added")).toBe(false);
 	expect(plus().innerHTML).toContain("lucide-plus");
+	expect(plus().getAttribute("aria-label")).toBe("Add to timeline");
+});
+
+test("an add that failed or was dropped shows no check, also when it answers later", async () => {
+	for (const answer of [() => false, async () => false]) {
+		await mount(<DraggableItem name="Star" preview={<span />} dragData={{ id: "star", name: "Star", type: "sticker" } as never} onAddToTimeline={answer} aspectRatio={1} variant="card" />);
+		const plus = dom.document.querySelector("button[aria-label]") as unknown as HTMLElement;
+		await act(async () => { plus.click(); await Promise.resolve(); });
+		expect(plus.hasAttribute("data-added")).toBe(false);
+		expect(plus.innerHTML).toContain("lucide-plus");
+		await act(async () => { root?.unmount(); });
+		root = null;
+		dom.document.body.innerHTML = "";
+	}
+	// One that succeeds only after a wait shows the check once it is in.
+	let finish: (value: boolean) => void = () => {};
+	await mount(<DraggableItem name="Star" preview={<span />} dragData={{ id: "star", name: "Star", type: "sticker" } as never} onAddToTimeline={() => new Promise<boolean>((resolve) => { finish = resolve; })} aspectRatio={1} variant="card" />);
+	const plus = dom.document.querySelector("button[aria-label]") as unknown as HTMLElement;
+	await act(async () => { plus.click(); });
+	expect(plus.hasAttribute("data-added")).toBe(false);
+	await act(async () => { finish(true); await Promise.resolve(); });
+	expect(plus.getAttribute("data-added")).toBe("true");
 });

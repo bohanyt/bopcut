@@ -483,6 +483,7 @@ export const en = {
 	"theme.toggle": "Toggle theme",
 
 	"assets.addByDrag": "Add to timeline or drag to position",
+	"assets.added": "Added",
 	"assets.addFromLink": "Add from a link",
 	"assets.addFromLinkHint": "Add from a link (only the part you need)",
 	"assets.ascending": "ascending",
