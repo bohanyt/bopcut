@@ -59,14 +59,14 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 	const seconds = (ticks: number) => ticks / TICKS_PER_SECOND;
 	/**
 	 * Puts a generated part on a track of `type` named `name` just above the clip's track: the track
-	 * there is reused when it is that kind, visible, free at that time and, for video, muted (or not
-	 * muted, for a part that plays sound), else a new one is made there.
+	 * there is reused when it is that kind, visible, unlocked, free at that time and, for video, muted
+	 * (or not muted, for a part that plays sound), else a new one is made there.
 	 */
 	const placeAbove = (tracks: SceneTracks, name: string, trackType: "video" | "graphic" | "text", element: TimelineElement, { sound = false } = {}) => {
-		const above = tracks.overlay[laneIndex - 1] as (TimelineTrack & { hidden?: boolean; muted?: boolean }) | undefined;
+		const above = tracks.overlay[laneIndex - 1] as (TimelineTrack & { hidden?: boolean; muted?: boolean; locked?: boolean }) | undefined;
 		const from = element.startTime;
 		const to = element.startTime + element.duration;
-		const fits = !!above && above.name === name && above.type === trackType && !above.hidden && (trackType !== "video" || (above.muted === false) === sound)
+		const fits = !!above && above.name === name && above.type === trackType && !above.hidden && !above.locked && (trackType !== "video" || (above.muted === false) === sound)
 			&& !above.elements.some((e) => e.startTime < to && e.startTime + e.duration > from);
 		if (fits) (above!.elements as TimelineElement[]).push(element);
 		else tracks.overlay.splice(laneIndex, 0, { ...createAgentTrack(trackType, name, { muted: !sound }), elements: [element] });

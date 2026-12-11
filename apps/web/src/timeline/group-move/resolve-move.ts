@@ -465,6 +465,7 @@ function canApplyMovesToExistingTracks({
 					elements: targetTrack.elements.filter(
 						(element) => !movingElementIds.has(element.id),
 					),
+					locked: targetTrack.locked,
 				},
 				timeSpans,
 			})

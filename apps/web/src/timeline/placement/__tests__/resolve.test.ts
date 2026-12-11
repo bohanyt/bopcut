@@ -14,6 +14,7 @@ import type {
 } from "@/timeline";
 import type { Transform } from "@/rendering";
 import { resolveTrackPlacement } from "@/timeline/placement";
+import { emptyMainTakesDrop } from "@/timeline/placement/main-track";
 import { buildMoveGroup, resolveGroupMove } from "@/timeline/group-move";
 import { computeDropTarget } from "@/timeline/components/drop-target";
 import { getTrackHeight } from "@/timeline/components/track-layout";
@@ -700,5 +701,60 @@ describe("resolveTrackPlacement", () => {
 			insertIndex: 2,
 			insertPosition: "below",
 		});
+	});
+});
+
+describe("a locked track takes no clips", () => {
+	const locked = <T extends TimelineTrack>(track: T): T => ({ ...track, locked: true });
+
+	test("a drop over a locked track goes to a new track, like an occupied spot", () => {
+		const tracks = buildSceneTracks({ overlay: [locked(buildTrack({ id: "locked", type: "video" }))] });
+		expect(computeDropTarget({ tracks, elementType: "video", mouseX: 0, mouseY: 10,
+			playheadTime: ZERO_MEDIA_TIME, isExternalDrop: true, elementDuration: mediaTime({ ticks: 1000 }), pixelsPerSecond: 100, zoomLevel: 1,
+		})).toMatchObject({ isNewTrack: true });
+		expect(resolveTrackPlacement({
+			tracks, elementType: "video", strategy: { type: "explicit", trackId: "locked" },
+			timeSpans: [buildTimeSpan({ startTime: 0, duration: 1000 })],
+		})).toBeNull();
+	});
+
+	test("a file dropped on an empty, locked Main goes to a new track", () => {
+		const empty = buildSceneTracks({});
+		expect(emptyMainTakesDrop(empty, "video")).toBe(true);
+		expect(emptyMainTakesDrop(empty, "audio")).toBe(false);
+		const lockedMain = { ...empty, main: locked(empty.main as VideoTrack) };
+		expect(emptyMainTakesDrop(lockedMain, "video")).toBe(false);
+		expect(computeDropTarget({ tracks: lockedMain, elementType: "video", mouseX: 0, mouseY: 10,
+			playheadTime: ZERO_MEDIA_TIME, isExternalDrop: true, elementDuration: mediaTime({ ticks: 1000 }), pixelsPerSecond: 100, zoomLevel: 1,
+		})).toMatchObject({ isNewTrack: true });
+	});
+
+	test("the first track with room skips a locked track", () => {
+		const tracks = buildSceneTracks({
+			overlay: [locked(buildTrack({ id: "text-1", type: "text" })), buildTrack({ id: "text-2", type: "text" })],
+		});
+		expect(resolveTrackPlacement({
+			tracks, elementType: "text", strategy: { type: "firstAvailable" },
+			timeSpans: [buildTimeSpan({ startTime: 0, duration: 1 })],
+		})).toMatchObject({ kind: "existingTrack", trackId: "text-2" });
+	});
+
+	test("clips moved onto a locked track are refused there", () => {
+		const elements = [buildElement({ id: "moving", type: "video", startTime: 0, duration: 10 })];
+		const tracks: SceneTracks = {
+			overlay: [locked(buildTrack({ id: "locked", type: "video" })), buildTrack({ id: "source", type: "video", elements })],
+			main: buildTrack({ id: "main", type: "video" }),
+			audio: [],
+		};
+		const selection = [{ trackId: "source", elementId: "moving" }];
+		const group = buildMoveGroup({ anchorRef: selection[0], selectedElements: selection, tracks });
+		expect(resolveGroupMove({
+			group: group!, tracks, anchorStartTime: mediaTime({ ticks: 100 }),
+			target: { kind: "existingTrack", anchorTargetTrackId: "locked" },
+		})).toBeNull();
+		expect(resolveGroupMove({
+			group: group!, tracks, anchorStartTime: mediaTime({ ticks: 100 }),
+			target: { kind: "existingTrack", anchorTargetTrackId: "main" },
+		})).not.toBeNull();
 	});
 });

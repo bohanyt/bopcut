@@ -123,6 +123,14 @@ test("a new take skips muted tracks, while a retake keeps its own track", () => 
 	expect(second.anchor.trackId).toBe(first.anchor.trackId);
 });
 
+test("a retake keeps a take whose track was locked, and goes on another track", () => {
+	const first = placeTake({ tracks: fixture()[0].tracks, take: asset(1), startTime: t(20), candidates: [] })!;
+	const locked = { ...first.tracks, audio: first.tracks.audio.map((track) => track.id === first.anchor.trackId ? { ...track, locked: true } : track) };
+	const second = placeTake({ tracks: locked, take: asset(2), startTime: t(20), candidates: [first.anchor] })!;
+	expect(second.anchor.trackId).not.toBe(first.anchor.trackId);
+	expect(second.tracks.audio.find(({ id }) => id === first.anchor.trackId)?.elements).toContain(first.anchor.element);
+});
+
 function harness({ samples = Int16Array.of(500, 10, -500), failImport = false } = {}) {
 	const editor = setup({ empty: true });
 	let onLost = () => {};

@@ -356,6 +356,7 @@ export function useEditorActions() {
 			void freezeFrameAtPlayhead(editor).then((outcome) => {
 				const t = getBrowserTranslator();
 				if (outcome === "noClip") toast.info(t("timeline.freezeNoClip"));
+				else if (outcome === "locked") toastLockedClips(1);
 				else if (outcome === "failed") toast.error(t("timeline.freezeFailed"));
 			});
 		},

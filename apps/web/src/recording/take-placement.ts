@@ -3,6 +3,7 @@ import type { ElementRef, SceneTracks, UploadAudioElement } from "@/timeline";
 import { buildUploadAudioElement } from "@/timeline/element-utils";
 import { applyPlacement, resolveTrackPlacement } from "@/timeline/placement";
 import { canPlaceTimeSpansOnTrack } from "@/timeline/placement/overlap";
+import { isLockedElement } from "@/timeline/lock";
 import { updateTrackInSceneTracks } from "@/timeline/track-element-update";
 import { generateUUID } from "@/utils/id";
 import type { MediaTime } from "@/wasm";
@@ -13,8 +14,9 @@ export type TakeAsset = { mediaId: string; name: string; duration: MediaTime };
 export function findUneditedTake(tracks: SceneTracks, candidates: readonly PlacedTake[]) {
 	// Timeline edits replace element objects. Undo can restore the original object;
 	// an id alone would also match a clip the user moved, trimmed or split.
+	// A locked take (or one on a locked track) is kept: the new take is added beside it.
 	return candidates.find(({ trackId, element }) =>
-		tracks.audio.some((track) => track.id === trackId && track.elements.includes(element)),
+		tracks.audio.some((track) => track.id === trackId && track.elements.includes(element) && !isLockedElement(track, element)),
 	);
 }
 
