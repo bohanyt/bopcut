@@ -75,7 +75,7 @@ export function customFamilies(fonts: readonly CustomFont[]): string[] {
  * Loads the faces of the requested families that are workspace fonts, and says which families those
  * were (lower case) and whether a face finished loading just now.
  */
-export async function loadCustomFamilies(families: readonly string[]): Promise<{ custom: Set<string>; loaded: boolean }> {
+export async function loadCustomFamilies(families: readonly string[]): Promise<{ custom: Set<string>; loaded: boolean; complete: boolean }> {
 	const fonts = await loadCustomFontList();
 	const wanted = new Set(families.map((family) => family.toLowerCase()));
 	const custom = new Set<string>();
@@ -88,7 +88,8 @@ export async function loadCustomFamilies(families: readonly string[]): Promise<{
 		if (face && face.status !== "loaded") faces.push(face);
 	}
 	const results = await Promise.allSettled(faces.map((face) => face.load()));
-	return { custom, loaded: results.some((result) => result.status === "fulfilled") };
+	const complete = fonts.every((font) => !wanted.has(font.family.toLowerCase()) || registered.get(font.file)?.face.status === "loaded");
+	return { custom, loaded: results.some((result) => result.status === "fulfilled"), complete };
 }
 
 /** Adds a font file to the workspace and returns it as listed, or throws with the server's reason. */

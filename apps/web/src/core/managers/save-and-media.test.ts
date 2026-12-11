@@ -1037,6 +1037,8 @@ describe("navigation and thumbnails", () => {
 			value: { createElement: () => ({ width: 0, height: 0, toBlob: (callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })) }) },
 		});
 		const render = spyOn(CanvasRenderer.prototype, "renderToCanvas").mockImplementation(async () => {});
+		let missingFont = false;
+		const fontsIn = spyOn(fonts, "loadFontsChecked").mockImplementation(async () => !missingFont);
 		const saving = mock(async () => "/api/storage/projects/same/thumbnail?v=exit");
 		const stored = project("same", new Date(0));
 		memoryDisk([stored]);
@@ -1060,7 +1062,24 @@ describe("navigation and thumbnails", () => {
 			await leave(editor);
 			await until(() => saving.mock.calls.length === 2);
 			expect(render).toHaveBeenCalledTimes(2);
+			// Text whose font did not come in: drawn in a fallback, saved, but drawn again on the next Exit.
+			const titled = structuredClone(stored);
+			titled.scenes[0].tracks.overlay = [{
+				id: "t-title", name: "Text", type: "text", muted: false, hidden: false,
+				elements: [{ id: "title", name: "Title", type: "text", params: { content: "Hi", fontFamily: "Lobster" }, startTime: 0, duration: 30, trimStart: 0, trimEnd: 0 }],
+			}] as unknown as TProject["scenes"][number]["tracks"]["overlay"];
+			missingFont = true;
+			await leave(await load(titled));
+			await until(() => saving.mock.calls.length === 3);
+			await leave(await load(titled));
+			await until(() => saving.mock.calls.length === 4);
+			missingFont = false;
+			await leave(await load(titled));
+			await until(() => saving.mock.calls.length === 5);
+			await leave(await load(titled));
+			expect(saving).toHaveBeenCalledTimes(5);
 		} finally {
+			fontsIn.mockRestore();
 			render.mockRestore();
 			if (originalDocument) Object.defineProperty(globalThis, "document", originalDocument);
 			else Reflect.deleteProperty(globalThis, "document");

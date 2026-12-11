@@ -26,7 +26,7 @@ import { buildScene } from "@/services/renderer/scene-builder";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { holdMediaUrls } from "@/media/url-release";
 import { loadedModelTools } from "@/model3d/graphics";
-import { loadFonts } from "@/fonts/google-fonts";
+import { FONT_WAIT_MS, loadFonts, loadFontsChecked } from "@/fonts/google-fonts";
 import { DEFAULTS } from "@/timeline/defaults";
 import { getElementFontFamilies } from "@/timeline/element-utils";
 import { ProjectNotFoundError } from "@/project/not-found";
@@ -1112,13 +1112,16 @@ export class ProjectManager {
 		if (!this.active || !activeScene || typeof document === "undefined") return false;
 		const taken = this.active.metadata;
 		const id = taken.id;
-		const drawnFrom = thumbnailKey({
-			scenes: this.editor.scenes.getScenes(),
-			activeSceneId: activeScene.id,
-			settings: this.active.settings,
-			assets: this.editor.media.getAssets(),
-		});
-		if (unlessUnchanged && taken.thumbnail && savedThumbnailKey(id) === drawnFrom) return false;
+		const scenes = this.editor.scenes.getScenes();
+		let drawnFrom: string | null = null;
+		try {
+			drawnFrom = thumbnailKey({ scenes, activeSceneId: activeScene.id, settings: this.active.settings, assets: this.editor.media.getAssets() });
+		} catch (error) {
+			console.error("Failed to read what the project thumbnail is drawn from:", error);
+		}
+		// Unchanged since the saved picture was drawn, and no newer one is still uploading: not drawn again.
+		if (unlessUnchanged && taken.thumbnail && drawnFrom !== null && savedThumbnailKey(id) === drawnFrom &&
+			!this.thumbnailUploads.has(id)) return false;
 		const generation = (this.thumbnailGenerations.get(id) ?? 0) + 1;
 		this.thumbnailGenerations.set(id, generation);
 		const signal = afterClose ? AbortSignal.timeout(THUMBNAIL_AFTER_CLOSE_MS) : this.getSessionSignal();
@@ -1143,10 +1146,25 @@ export class ProjectManager {
 			fps: this.active.settings.fps,
 			renderScale: Math.min(1, 480 / Math.max(canvasSize.width, canvasSize.height)),
 			exactFrames: true,
+			// A medium that cannot be read is left out of the picture, which is then not remembered as drawn.
+			strictVideoDecoding: true,
+			onMediaFailure: () => { complete = false; },
 		});
+		let complete = true;
 		// Closing the project revokes its media URLs: an image on the first frame must still load.
 		const releaseUrls = afterClose ? holdMediaUrls() : undefined;
 		try {
+			// Text is drawn in its fonts, when they come in time; otherwise in a fallback, and not remembered.
+			const families = [...new Set(scenes.flatMap((each) => getElementFontFamilies({ tracks: each.tracks })))];
+			if (families.length > 0) {
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				const fontsIn = await Promise.race([
+					loadFontsChecked({ families }).catch(() => false),
+					new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), FONT_WAIT_MS); }),
+				]).finally(() => clearTimeout(timer));
+				if (!fontsIn) complete = false;
+				if (signal.aborted) return false;
+			}
 			await renderer.render({ node: scene, time: 0, signal });
 		} catch (error) {
 			if (signal.aborted) return false;
@@ -1163,7 +1181,7 @@ export class ProjectManager {
 		);
 		const metadata = afterClose ? taken : this.active?.metadata;
 		if (!thumbnail || metadata?.id !== id || signal.aborted || generation !== this.thumbnailGenerations.get(id)) return false;
-		const upload = this.publishThumbnail(metadata, thumbnail, drawnFrom);
+		const upload = this.publishThumbnail(metadata, thumbnail, complete ? drawnFrom : null);
 		if (afterClose) {
 			void upload.catch((error) => console.error("Failed to save project thumbnail on exit:", error));
 		} else {
@@ -1172,7 +1190,8 @@ export class ProjectManager {
 		return true;
 	}
 
-	private async publishThumbnail(metadata: TProjectMetadata, thumbnail: Blob, drawnFrom: string): Promise<void> {
+	/** `drawnFrom`: the key the picture was fully drawn from, remembered once it is saved (null: not remembered). */
+	private async publishThumbnail(metadata: TProjectMetadata, thumbnail: Blob, drawnFrom: string | null): Promise<void> {
 		const id = metadata.id;
 		const previous = this.thumbnailUploads.get(id) ?? Promise.resolve();
 		// An opening thumbnail still uploading must not replace a newer thumbnail from Exit.
@@ -1180,7 +1199,7 @@ export class ProjectManager {
 			if (this.deleted.has(id)) return;
 			const url = await storageService.saveProjectThumbnail({ id, thumbnail });
 			if (this.deleted.has(id)) return;
-			rememberThumbnailKey(id, drawnFrom);
+			if (drawnFrom !== null) rememberThumbnailKey(id, drawnFrom);
 			projectList.putThumbnail(metadata, url);
 			if (this.active?.metadata.id === id) {
 				this.active = { ...this.active, metadata: { ...this.active.metadata, thumbnail: url } };

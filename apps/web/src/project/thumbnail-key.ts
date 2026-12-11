@@ -8,10 +8,11 @@ const STORAGE_KEY = "thumbnail-keys";
 const MAX_KEPT = 200;
 
 /**
- * What a project's card thumbnail is drawn from: its scenes, its settings and its media files. Two
- * equal keys draw the same first frame, so leaving a project draws its thumbnail again only when the
- * key changed. Includes more than the first frame needs (a bookmark, a clip later on): such an edit
- * only draws once more.
+ * What a project's card thumbnail is drawn from: its scenes, its settings, its media files and the
+ * app's version (drawing can change with it). Leaving a project draws its thumbnail again only when
+ * the key changed; a picture drawn while a font or a medium was missing is not remembered (see
+ * ProjectManager), so it is drawn again too. Includes more than the first frame needs (a clip later
+ * on): such an edit only draws once more.
  */
 export function thumbnailKey({ scenes, activeSceneId, settings, assets }: {
 	scenes: TScene[];
@@ -20,8 +21,10 @@ export function thumbnailKey({ scenes, activeSceneId, settings, assets }: {
 	assets: readonly MediaAsset[];
 }): string {
 	const media = assets.map(({ id, type, width, height, duration, file }) =>
-		[id, type, width, height, duration, file.name, file.size, file.lastModified]);
-	return hashText(JSON.stringify([scenesToStored(scenes), activeSceneId, settings, media]));
+		[id, type, width, height, duration, file?.name, file?.size, file?.lastModified]);
+	// Notes and edit times do not change the picture.
+	const drawn = scenesToStored(scenes).map(({ bookmarks: _bookmarks, createdAt: _created, updatedAt: _updated, ...scene }) => scene);
+	return hashText(JSON.stringify([process.env.NEXT_PUBLIC_BOPCUT_VERSION ?? "", drawn, activeSceneId, settings, media]));
 }
 
 /** Two 32-bit FNV-style hashes and the length: a collision would only keep an outdated card picture. */
