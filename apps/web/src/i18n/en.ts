@@ -900,6 +900,7 @@ export const en = {
 	"properties.volumeAll": "Volume of {count} clips, each from its own level (drag dB)",
 	"properties.speed": "Speed",
 	"properties.speedOverlap": "This speed would overlap the next clip. Enable Ripple or make room on the track.",
+	"properties.speedLocked": "This speed would push clips into a locked clip. Unlock it or make room on the track.",
 	"properties.sourceAudioOff": "This clip's own sound is off, so the settings below change nothing. If Extract audio made a separate audio clip, its volume and fades are on that clip. Recover audio turns this clip's sound back on and removes that audio clip.",
 	"properties.textOffCanvas": "Part of this text is outside the canvas. Make it smaller, move it, or add line breaks.",
 	"properties.captionOffCanvas": "Part of this text is outside the canvas. Make it smaller, move it, or set a maximum line width to wrap it.",

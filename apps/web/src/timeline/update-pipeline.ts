@@ -12,7 +12,7 @@ import {
 	updateElementInSceneTracks,
 	updateTrackInSceneTracks,
 } from "@/timeline/track-element-update";
-import { rippleShiftElements } from "@/ripple";
+import { rippleShiftElements, runsIntoLocked } from "@/ripple";
 import { TICKS_PER_SECOND, ZERO_MEDIA_TIME, mediaTime, roundFrameTicks, roundMediaTime, subMediaTime } from "@/wasm";
 import type { FrameRate } from "opencut-wasm";
 import { reconcileCaptionEdit } from "@/text/caption";
@@ -66,7 +66,7 @@ export function applyElementRetime({
 	boundaryIdPrefix: string;
 	/** The project's frame rate: the new duration lands on its frame grid. */
 	fps?: FrameRate;
-}): SceneTracks | null {
+}): SceneTracks | null | "locked" {
 	const track = findTrackInSceneTracks({ tracks, trackId });
 	const element = track?.elements.find((candidate) => candidate.id === elementId);
 	if (!track || !element || !isRetimableElement(element)) return tracks;
@@ -97,23 +97,27 @@ export function applyElementRetime({
 		shiftBy = Math.max(delta, end + delta - nextStart);
 	}
 
+	// With ripple, later clips move, up to a locked one: they stay from there on, and a longer clip that
+	// would push clips into it is refused ("locked").
+	let blocked = false;
 	const updated = updateTrackInSceneTracks({
 		tracks,
 		trackId,
 		update: <TTrack extends TimelineTrack>(current: TTrack): TTrack => {
-			const elements = rippleEnabled && shiftBy !== 0
+			const shifted = rippleEnabled && shiftBy !== 0
 				? rippleShiftElements<TimelineElement>({
+						track: current,
 						elements: current.elements,
 						afterTime: shiftFrom,
 						shiftAmount: -shiftBy,
 					})
-				: current.elements;
-			return {
-				...current,
-				elements: elements.map((candidate) => candidate.id === elementId ? next : candidate),
-			} as TTrack;
+				: { elements: current.elements, stop: Infinity };
+			const elements = shifted.elements.map((candidate) => candidate.id === elementId ? next : candidate);
+			if (shiftBy > 0) blocked = runsIntoLocked({ before: current.elements, after: elements, stop: shifted.stop });
+			return { ...current, elements } as TTrack;
 		},
 	});
+	if (blocked) return "locked";
 	// A video whose sound was extracted: its separated audio keeps playing what the picture shows.
 	return element.type === "video" && next.type === "video" && isSourceAudioSeparated({ element })
 		? followSeparatedAudio({ tracks: updated, video: element, next, rippleEnabled, boundaryIdPrefix, fps })
@@ -124,7 +128,8 @@ export function applyElementRetime({
  * Gives the separated audio of `video` (the clips Extract audio made, still in sync: see
  * isSeparatedAudioOf) the video's new speed: each piece starts where its source moment now plays in
  * the picture and lasts as long as its sound at that speed. A piece that grows into the next clip on
- * its track pushes the later clips back with ripple, and refuses the change (null) without it.
+ * its track pushes the later clips back with ripple, and refuses the change (null) without it; with
+ * ripple, pushing them into a locked clip is refused too ("locked").
  */
 function followSeparatedAudio({ tracks, video, next, rippleEnabled, boundaryIdPrefix, fps }: {
 	tracks: SceneTracks;
@@ -133,7 +138,7 @@ function followSeparatedAudio({ tracks, video, next, rippleEnabled, boundaryIdPr
 	rippleEnabled: boolean;
 	boundaryIdPrefix: string;
 	fps?: FrameRate;
-}): SceneTracks | null {
+}): SceneTracks | null | "locked" {
 	let result = tracks;
 	for (const track of tracks.audio) {
 		const pieces = track.elements.filter((candidate) => isSeparatedAudioOf({ audio: candidate, video }));
@@ -157,9 +162,11 @@ function followSeparatedAudio({ tracks, video, next, rippleEnabled, boundaryIdPr
 			// Only a clip it newly runs into: one it already overlapped is no new problem.
 			const blocked = others.some((candidate) => overlaps(candidate, moved.startTime, newEnd) && !overlaps(candidate, audio.startTime, oldEnd));
 			if (blocked && !rippleEnabled) return null;
-			const elements = rippleEnabled && newEnd !== oldEnd
-				? rippleShiftElements<TimelineElement>({ elements: others, afterTime: oldEnd, shiftAmount: oldEnd - newEnd })
-				: others;
+			const shifted = rippleEnabled && newEnd !== oldEnd
+				? rippleShiftElements<TimelineElement>({ track: current, elements: others, afterTime: oldEnd, shiftAmount: oldEnd - newEnd })
+				: { elements: others, stop: Infinity };
+			const { elements } = shifted;
+			if (newEnd > oldEnd && runsIntoLocked({ before: [...others, audio], after: [...elements, moved], stop: shifted.stop })) return "locked";
 			result = updateTrackInSceneTracks({
 				tracks: result,
 				trackId: track.id,

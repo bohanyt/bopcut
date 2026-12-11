@@ -75,6 +75,16 @@ test("slower sound that would run into the next clip: pushed back with ripple, r
 	expect(seconds(rippled.element("clip").duration)).toBe(8);
 	expect(seconds(rippled.element("clip-audio").duration)).toBe(8);
 	expect(seconds(rippled.element("music").startTime)).toBe(9);
+
+	// With ripple, a locked music clip is not pushed: the slower speed is refused.
+	const locked = setup({ musicAt: 5 });
+	locked.editor.command.isRippleEnabled = true;
+	const { tracks } = locked.editor.scenes.getActiveScene();
+	locked.editor.timeline.updateTracks({ ...tracks, audio: tracks.audio.map((track) => ({
+		...track, elements: track.elements.map((element) => element.id === "music" ? { ...element, locked: true } : element),
+	})) });
+	expect(locked.editor.timeline.updateElementRetime({ trackId: "t-main", elementId: "clip", retime: { rate: 0.5 } })).toBe("locked");
+	expect([seconds(locked.element("clip").duration), seconds(locked.element("music").startTime)]).toEqual([4, 5]);
 });
 
 test("a video with its own sound, or an audio clip moved away from it, is left alone", () => {

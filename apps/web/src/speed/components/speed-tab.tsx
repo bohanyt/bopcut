@@ -93,6 +93,7 @@ export function SpeedTab({
 			retime: buildRetime({ rate: nextRate, maintainPitch: nextMaintainPitch }),
 		});
 		if (result === "overlap") toast.warning(t("properties.speedOverlap"));
+		if (result === "locked") toast.warning(t("properties.speedLocked"));
 	};
 
 	// The speed under the slider's thumb while it moves; the field follows it.
