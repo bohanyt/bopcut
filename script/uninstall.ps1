@@ -255,7 +255,9 @@ param(
 	if ($keepFolders.Count) {
 		foreach ($folder in $keepFolders) {
 			$destination = Join-Path $KeepIn ("bopcut-" + (Split-Path $folder -Leaf))
-			if (Test-Path -LiteralPath $destination) { $destination = $destination + "-" + (Get-Date -Format "yyyyMMdd-HHmmss") }
+			# A name that is free, also among the folders kept here before it.
+			$base = $destination
+			for ($n = 2; (Test-Path -LiteralPath $destination) -or ($moves | Where-Object { $_.To -eq $destination }); $n++) { $destination = "$base-$n" }
 			$moves += [pscustomobject]@{ From = $folder; To = $destination }
 			Write-Host ($words.projectsFound -f $folder)
 		}
