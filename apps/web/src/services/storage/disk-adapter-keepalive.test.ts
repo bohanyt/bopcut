@@ -1,6 +1,6 @@
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { DiskAdapter } from "./disk-adapter";
-import type { SerializedProject } from "./types";
+import type { ProjectNavigation, SerializedProject } from "./types";
 import { KEEPALIVE_MAX_BYTES } from "@/utils/keepalive";
 import { ZERO_MEDIA_TIME } from "@/wasm";
 
@@ -68,7 +68,7 @@ test("the navigation record claims its room too, and gives it back when it fails
 	// 20 bytes under the limit: not even a small record fits beside it.
 	const nearlyFull = storedProject(KEEPALIVE_MAX_BYTES - JSON.stringify(storedProject(0)).length - 20);
 	const save = adapter.set({ key: "n", value: nearlyFull, saveRevision: { value: "r1" }, keepalive: true });
-	const navigation = { sceneId: "main", viewState: { zoom: 1, scrollLeft: 0, playheadTime: 0 } } as never;
+	const navigation: ProjectNavigation = { currentSceneId: "main", timelineViewState: { zoomLevel: 1, scrollLeft: 0, playheadTime: ZERO_MEDIA_TIME } };
 	try {
 		await sentAtLeast(1);
 		// A save near the limit is in flight: the record goes as an ordinary request.
@@ -81,6 +81,9 @@ test("the navigation record claims its room too, and gives it back when it fails
 		answer();
 		await save;
 	}
+	// Nothing else in flight: the record outlives the page, and gives its room back once answered.
+	await adapter.saveNavigation("m", navigation);
+	expect(sent.at(-1)?.keepalive).toBe(true);
 	fetchSpy.mockImplementationOnce(Object.assign(async () => { throw new TypeError("offline"); }, { preconnect: fetch.preconnect }));
 	await expect(adapter.saveNavigation("m", navigation)).rejects.toThrow();
 	await adapter.set({ key: "o", value: nearlyFull, saveRevision: { value: "r1" }, keepalive: true });
