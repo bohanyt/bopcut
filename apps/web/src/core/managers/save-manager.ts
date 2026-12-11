@@ -412,6 +412,19 @@ export function saveDelay({ base, syncing, tabs }: { base: number; syncing: bool
 	return syncing && tabs > 1 ? Math.min(base, SHARED_SAVE_DELAY_MS) : base;
 }
 
+/** What the header shows about the open project: hidden while there is none or it is still loading. */
+export type SaveStatus = "hidden" | "saving" | "saved" | "failed";
+
+/**
+ * The status of a save session: failed while its last write failed (until one succeeds), saving while
+ * an edit is not on disk yet, saved otherwise. It changes only where the session notifies.
+ */
+export function saveStatusOf(session: SaveSession | null): SaveStatus {
+	if (!session || session.isLoading() || session.isClosed()) return "hidden";
+	if (session.lastError !== null) return "failed";
+	return session.isDirty() ? "saving" : "saved";
+}
+
 /**
  * Autosave. Every opened project gets its own SaveSession (see there); the manager routes edits to the
  * session of the project in the editor and keeps closed sessions until their last changes are on disk.
@@ -537,6 +550,7 @@ export class SaveManager {
 		this.current = null;
 		for (const session of this.closing) session.discard();
 		this.closing.clear();
+		// No listener is told: they would read the editor again while it goes away (EditorCore.reset).
 		this.updateUnloadGuard();
 	}
 

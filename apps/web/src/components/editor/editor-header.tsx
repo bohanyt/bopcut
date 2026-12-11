@@ -21,6 +21,7 @@ import { useRouter } from "next/navigation";
 import { FaGithub } from "react-icons/fa6";
 import { ExportButton } from "./export-button";
 import { MixSwitcher } from "./mix-switcher";
+import { SaveStatus } from "./save-status";
 import { AiIndicator } from "@/agent/components/ai-indicator";
 import { ThemeToggle } from "../theme-toggle";
 import { DEFAULT_LOGO_URL } from "@/site/brand";
@@ -43,6 +44,7 @@ export function EditorHeader() {
 			<div className="flex min-w-0 items-center gap-1">
 				<ProjectDropdown />
 				<EditableProjectName />
+				<SaveStatus />
 				<MixSwitcher />
 			</div>
 			<nav className="flex shrink-0 items-center gap-1 sm:gap-2">

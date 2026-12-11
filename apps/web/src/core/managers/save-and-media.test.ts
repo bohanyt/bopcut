@@ -22,6 +22,7 @@ const { beginTimelineGesture } = await import("@/timeline/gesture-state");
 const fonts = await import("@/fonts/google-fonts");
 const abortUtils = await import("@/utils/abort");
 const { OPEN_FONT_WAIT_MS } = await import("./project-manager");
+const { saveStatusOf } = await import("./save-manager");
 const { RemoteMediaFile } = await import("@/media/media-file");
 
 const asset = (id: string) => ({ id, name: id, type: "image", file: new File([id], `${id}.png`) }) as MediaAsset;
@@ -705,6 +706,76 @@ describe("failed saves", () => {
 		expect(await saving).toBe(false);
 		await wait(40);
 		expect(disk.writes.length).toBe(1);
+	});
+});
+
+describe("the header's save status", () => {
+	const status = (editor: ReturnType<typeof EditorCore.getInstance>) => saveStatusOf(editor.save.getCurrent());
+
+	test("saving from an edit until it is on disk, then saved, with a few notifications and no timer of its own", async () => {
+		const editor = await load(project("p", new Date(0)));
+		const disk = memoryDisk([project("p", new Date(0))]);
+		const write = gate();
+		disk.hooks.write = () => write.promise;
+		expect(status(editor)).toBe("saved");
+		let notified = 0;
+		const seen: string[] = [];
+		const stop = editor.save.subscribe(() => { notified++; seen.push(status(editor)); });
+		try {
+			edit(editor, "one");
+			// Told at once, not only when the write starts.
+			expect(seen).toEqual(["saving"]);
+			edit(editor, "two");
+			expect(status(editor)).toBe("saving");
+			const saving = editor.save.flush();
+			await until(() => disk.writes.length === 1);
+			expect(status(editor)).toBe("saving");
+			write.open();
+			expect(await saving).toBe(true);
+			expect(status(editor)).toBe("saved");
+			// The first edit, the write starting and the write ending.
+			expect(notified).toBeLessThanOrEqual(4);
+			expect(seen.at(-1)).toBe("saved");
+		} finally {
+			stop();
+		}
+	});
+
+	test("failed while the last write failed, until a write succeeds, also for an error without a message", async () => {
+		const editor = await load(project("p", new Date(0)));
+		(editor.save as any).retryDelaysMs = [5, 5];
+		const disk = memoryDisk([project("p", new Date(0))]);
+		let calls = 0;
+		disk.hooks.write = () => {
+			calls++;
+			if (calls === 1) throw new Error("EPERM: operation not permitted");
+			if (calls === 2) throw new Error();
+		};
+		const seen: string[] = [];
+		const errors: (string | null)[] = [];
+		const stop = editor.save.subscribe(() => { seen.push(status(editor)); errors.push(editor.save.getCurrent()?.lastError ?? null); });
+		try {
+			edit(editor, "edited");
+			expect(await editor.save.flush()).toBe(false);
+			expect(seen.at(-1)).toBe("failed");
+			expect(errors.at(-1)).toBe("EPERM: operation not permitted");
+			await until(() => status(editor) === "saved");
+			expect(calls).toBe(3);
+			// The second failure was told with its own reason, and still read as failed.
+			expect(errors).toContain("");
+			expect(seen[errors.indexOf("")]).toBe("failed");
+			expect(seen.at(-1)).toBe("saved");
+		} finally {
+			stop();
+		}
+	});
+
+	test("hidden while no project is open or it is still opening", async () => {
+		expect(status(EditorCore.getInstance())).toBe("hidden");
+		const editor = await load(project("p", new Date(0)));
+		expect(status(editor)).toBe("saved");
+		editor.project.closeProject();
+		expect(status(editor)).toBe("hidden");
 	});
 });
 
