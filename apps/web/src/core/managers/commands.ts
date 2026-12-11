@@ -11,6 +11,12 @@ import { applyOps, diffScenes, invertOps } from "@/sync/ops";
 import type { DerivedSceneChange } from "./scenes-manager";
 import { toast } from "sonner";
 
+/**
+ * The most steps Undo can take back. Each step keeps its command and the timeline before and after it,
+ * so an unbounded history grows for as long as a project stays open.
+ */
+export const MAX_UNDO_STEPS = 200;
+
 interface CommandHistoryEntry {
 	command: Command;
 	/** The step's name for Undo and Redo: the command's own, or the tool's (see `named`). */
@@ -38,6 +44,8 @@ export class CommandManager {
 	private external = 0;
 	private history: CommandHistoryEntry[] = [];
 	private redoStack: CommandHistoryEntry[] = [];
+	/** Older steps were let go (MAX_UNDO_STEPS): an Undo with none left says so. */
+	private droppedSteps = false;
 	private reactors: Array<() => void> = [];
 
 	private agent = false;
@@ -117,7 +125,7 @@ export class CommandManager {
 		const selectionOverride = this.applySelectionOverride(result);
 		this.runReactors();
 		if (projectSession !== this.editor.project.getSession()) return result;
-		this.history.push({
+		this.keep({
 			command,
 			label: this.stepName ?? command.label,
 			agent: this.agent,
@@ -134,7 +142,7 @@ export class CommandManager {
 	}
 
 	push({ command }: { command: Command }): void {
-		this.history.push({
+		this.keep({
 			command,
 			label: this.stepName ?? command.label,
 			agent: this.agent,
@@ -185,8 +193,20 @@ export class CommandManager {
 		return this.history.length < steps;
 	}
 
+	/** Adds a step to Undo, letting the oldest go past MAX_UNDO_STEPS. */
+	private keep(entry: CommandHistoryEntry): void {
+		this.history.push(entry);
+		if (this.history.length <= MAX_UNDO_STEPS) return;
+		this.history.splice(0, this.history.length - MAX_UNDO_STEPS);
+		this.droppedSteps = true;
+	}
+
 	undo(): void {
 		const entry = this.history.at(-1);
+		if (!entry && this.droppedSteps) {
+			toast.info(getBrowserTranslator()("history.olderStepsGone", { count: MAX_UNDO_STEPS }), { id: "history-older-steps" });
+			return;
+		}
 		if (entry && entry.projectSession === this.editor.project.getSession() && entry.own && entry.own.external !== this.external) {
 			this.cancelPreview();
 			this.history.pop();
@@ -223,7 +243,7 @@ export class CommandManager {
 			this.redoStack.pop();
 			this.stepByOps(entry, "redo");
 			entry.command.redoOutsideScenes();
-			this.history.push({ ...entry, own: { ...entry.own, external: -1 } });
+			this.keep({ ...entry, own: { ...entry.own, external: -1 } });
 			return;
 		}
 		if (!entry || !this.showSceneOf({ entry, direction: "redo" })) return;
@@ -243,7 +263,7 @@ export class CommandManager {
 		this.runReactors();
 		if (entry.projectSession !== this.editor.project.getSession()) return;
 
-		this.history.push({
+		this.keep({
 			...entry,
 			previousSelection,
 			selectionOverride,
@@ -306,6 +326,7 @@ export class CommandManager {
 	clear(): void {
 		this.history = [];
 		this.redoStack = [];
+		this.droppedSteps = false;
 	}
 
 	private getActiveSceneId(): string | null {

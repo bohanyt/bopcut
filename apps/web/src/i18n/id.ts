@@ -457,6 +457,7 @@ export const id = {
 	"shortcuts.pressKeys": "Tekan kombinasi tombol...",
 	"shortcuts.title": "Pintasan keyboard",
 
+	"history.olderStepsGone": "Undo bisa mundur {count} langkah; langkah yang lebih lama tidak disimpan.",
 	"history.undoNamed": "Undo {step}",
 	"history.redoNamed": "Redo {step}",
 	"history.split": "Bagi",

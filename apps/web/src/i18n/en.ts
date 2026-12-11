@@ -455,6 +455,7 @@ export const en = {
 	"shortcuts.title": "Keyboard shortcuts",
 
 	"history.undoNamed": "Undo {step}",
+	"history.olderStepsGone": "Undo goes back {count} steps; older ones are not kept.",
 	"history.redoNamed": "Redo {step}",
 	"history.split": "Split",
 	"history.trim": "Trim",
