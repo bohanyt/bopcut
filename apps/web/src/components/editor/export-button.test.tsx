@@ -147,6 +147,7 @@ describe("a finished export", () => {
 		const success = source.slice(source.indexOf("if (result.success && result.file)"), source.indexOf("onOpenChange(false);"));
 		expect(success).toContain("toast.success(exportSavedMessage({ t, filename, skipped }))");
 		expect(success).toContain("downloadBlob(");
+		expect(success).toContain("exportFileName({");
 		expect(success).toContain("const skipped = allowMissing ? retryResult?.missingMedia?.length ?? 0 : 0;");
 	});
 });

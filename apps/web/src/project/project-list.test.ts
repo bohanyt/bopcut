@@ -259,3 +259,11 @@ test("a read or an archive from before a reset changes nothing", async () => {
 	await Promise.all([before, archiving]);
 	expect([projectList.isListed(), projectList.getProjects(), projectList.isArchived({ id: "old" })]).toEqual([true, [], false]);
 });
+
+test("project names sort as a person reads them, like the Media bin: Clip 2 before Clip 10, case aside", () => {
+	projectList.reset();
+	for (const [index, name] of ["Clip 10", "clip 3", "Clip 2", "B-roll", "aku"].entries()) projectList.putProject({ ...meta(`n${index}`, index), name });
+	const names = (sortOption: "name-asc" | "name-desc") => projectList.getFilteredAndSorted({ searchQuery: "", sortOption }).map(({ name }) => name);
+	expect(names("name-asc")).toEqual(["aku", "B-roll", "Clip 2", "clip 3", "Clip 10"]);
+	expect(names("name-desc")).toEqual(["Clip 10", "clip 3", "Clip 2", "B-roll", "aku"]);
+});

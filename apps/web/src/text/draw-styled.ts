@@ -38,9 +38,13 @@ export function releaseTextScratch(): void {
 function scratchSurface(slot: "glyphs" | "shade", width: number, height: number): { canvas: Surface; ctx: TextCanvasContext | null } {
 	let canvas = scratch[slot];
 	if (!canvas || canvas.width < width || canvas.height < height) {
-		canvas = surface(Math.max(width, canvas?.width ?? 0), Math.max(height, canvas?.height ?? 0));
-		if (canvas.width * canvas.height <= MAX_SCRATCH_PIXELS) scratch[slot] = canvas;
-		else canvas = surface(width, height);
+		// The size is checked before anything is made: an oversize box gets one surface for this draw, not two.
+		const keptWidth = Math.max(width, canvas?.width ?? 0);
+		const keptHeight = Math.max(height, canvas?.height ?? 0);
+		if (keptWidth * keptHeight <= MAX_SCRATCH_PIXELS) {
+			canvas = surface(keptWidth, keptHeight);
+			scratch[slot] = canvas;
+		} else canvas = surface(width, height);
 	}
 	const ctx = canvas.getContext("2d") as TextCanvasContext | null;
 	if (ctx) {

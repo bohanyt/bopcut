@@ -80,8 +80,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { formatDuration } from "./media-duration";
-
-const nameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+import { nameOrder } from "@/utils/string";
 
 export function MediaView() {
 	const { t } = useI18n();

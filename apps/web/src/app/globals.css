@@ -141,6 +141,12 @@
     /* Prevent back/forward swipe */
     overscroll-behavior-x: contain;
   }
+  /* In the editor a downward drag at the top of the timeline must not chain to the page and reload it
+     (pull-to-refresh on a phone). */
+  html:has(.editor-chrome),
+  html:has(.editor-chrome) body {
+    overscroll-behavior: none;
+  }
   ::selection {
     @apply bg-primary/35 selection:text-primary-foreground;
   }

@@ -129,6 +129,26 @@ export function exportOutputSize({ canvas, size }: { canvas: { width: number; he
 /** Shorter sides offered above the canvas's own: drawn at that size, for a sharper upload. */
 export const LARGER_EXPORT_SIZES = [1080, 1440, 2160] as const;
 
+/**
+ * The download's name: the project, its Mix when that is not the main one, then the size as the size choices
+ * name it ("1080p", "4K"; the canvas's short side without one), so exports of one project at two sizes or of
+ * two Mixes are told apart instead of becoming "Name" and "Name (1)".
+ */
+export function exportFileName({ project, mix, canvas, size, extension }: {
+	project: string;
+	/** The Mix's name, for a Mix other than the main one. */
+	mix?: string;
+	canvas: { width: number; height: number };
+	size?: number;
+	extension: string;
+}): string {
+	const short = size ?? Math.min(canvas.width, canvas.height);
+	const label = short === 2160 ? "4K" : `${short}p`;
+	const name = mix ? `${project} - ${mix}` : project;
+	// A name that already ends with the size ("Clip 1080p") does not get it twice.
+	return `${name.endsWith(` ${label}`) ? name : `${name} ${label}`}${extension}`;
+}
+
 /** The larger resolutions the export popover offers after the canvas's own, each with its video size. */
 export function exportResolutionChoices(canvas: { width: number; height: number }) {
 	const short = Math.min(canvas.width, canvas.height);

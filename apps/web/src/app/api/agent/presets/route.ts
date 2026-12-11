@@ -2,6 +2,7 @@ import path from "node:path";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { type TextStylePreset, validateTextPreset } from "@/text/presets";
 import { presetFileName, presetsDirectory, readPresets, writeWhole } from "@/text/preset-files";
+import { nameOrder } from "@/utils/string";
 
 const MAX_PRESET_BYTES = 256 * 1024;
 
@@ -16,6 +17,8 @@ export async function GET(request: Request) {
 		seen.add(preset.name);
 		presets.push(preset);
 	}
+	// By name as a person reads it ("Caption 2" before "Caption 10"); the files' order picks among duplicates above.
+	presets.sort((a, b) => nameOrder.compare(a.name, b.name));
 	return Response.json(presets, { headers: { "Cache-Control": "no-store" } });
 }
 
