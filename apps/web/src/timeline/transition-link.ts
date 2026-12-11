@@ -300,11 +300,15 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 			removed.add(part.id);
 			continue;
 		}
+		const moved = clip.startTime - source.element.startTime;
+		// The edit left the part as it was, or moved it along with its clip (a ripple edit).
+		const untouched = sameSpan({ ...part, startTime: partBefore.startTime }, partBefore)
+			&& (part.startTime === partBefore.startTime || part.startTime - partBefore.startTime === moved);
 		// A crossfade or slide, and the clip before the cut whose footage it shows. When this edit changed
 		// that clip: gone (or showing another file), or no longer ending at the cut, the part goes; else
-		// the part goes on from where the clip now ends (`continueFrom`). When the edit also moved or
-		// trimmed the part itself, the part stays as the edit left it and only its link follows the clip
-		// (or the piece of it) still ending at the cut.
+		// the part goes on from where the clip now ends, and from how it looks there (`continueFrom`).
+		// When the edit moved or trimmed the part itself, the part stays as the edit left it and only its
+		// link follows the clip (or the piece of it) still ending at the cut.
 		const from = outgoingOf({ part: partBefore, into: source, byId: was });
 		const offset = (element: TimelineElement, into: TimelineElement) => endOf(element) - into.startTime;
 		// The clip, a piece of it this edit made (a split, a trim to the playhead, a freeze frame), or what
@@ -318,10 +322,12 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 		const atCut = (candidate: TimelineElement) => from !== undefined
 			&& Math.abs(offset(candidate, clip) - offset(from.element, source.element)) <= 1;
 		const fromNow = from && (candidates.find(atCut) ?? candidates[0]);
-		if (from && !(fromNow && fromNow.id === from.element.id && sameSpan(fromNow, from.element) && showsSameContent(fromNow, part))) {
+		const sameClip = fromNow !== undefined && from !== undefined && fromNow.id === from.element.id
+			&& sameSpan(fromNow, from.element) && showsSameContent(fromNow, part);
+		if (from && !sameClip) {
 			// The clip (or piece) the part now goes on from, when there is one.
 			const next = fromNow !== undefined && showsSameContent(fromNow, part) && atCut(fromNow) ? fromNow : undefined;
-			if (sameSpan(part, partBefore)) {
+			if (untouched) {
 				if (!next) {
 					removed.add(part.id);
 					continue;
@@ -330,8 +336,10 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 			} else if (next && partBefore.transitionFrom !== undefined && next.id !== partBefore.transitionFrom) {
 				relink.set(part.id, next.id);
 			}
+		} else if (from && fromNow && untouched && endLooksChanged({ before: from.element, clip: fromNow })) {
+			// The clip kept its place but its values at its end changed (a keyframe, its opacity or size).
+			goOn.set(part.id, { clip: fromNow, before: from.element, partBefore });
 		}
-		const moved = clip.startTime - source.element.startTime;
 		if (moved === 0 && endOf(clip) === endOf(source.element) && clip.id === source.element.id) continue;
 		const shift = part.startTime === partBefore.startTime ? moved : 0;
 		// The clip's end, and past it the pieces split off it right there.
@@ -401,16 +409,28 @@ function valueAtEnd(element: TimelineElement, path: string): number {
 	});
 }
 
+/** Whether the clip's values on its last frame differ from those of `before` (the same clip before an edit). */
+function endLooksChanged({ before, clip }: { before: TimelineElement; clip: TimelineElement }): boolean {
+	if (clip.params === before.params && clip.animations === before.animations && clip.duration === before.duration) return false;
+	return Object.keys(ENDED).some((path) => Math.abs(valueAtEnd(clip, path) - valueAtEnd(before, path)) >= 1e-9);
+}
+
+const sameChannel = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
 /**
  * The part's values and keys started from how the clip before the cut looked as it ended (`before`)
  * moved on to how it looks as it ends now (`clip`): an added value (a place, a turn, a volume) by as
  * much as the clip's changed, a scaled one (opacity, size) by as many times. A clip's animation
- * presets look the same at its end whatever its length, so only its own values and keys count.
+ * presets look the same at its end whatever its length, so only its own values and keys count. A value
+ * the same edit changed on the part itself (`partBefore` is the part before it) stays as the edit set it.
  */
-function startedFromClipEnd({ part, clip, before }: { part: TimelineElement; clip: TimelineElement; before: TimelineElement }): Pick<TimelineElement, "params" | "animations"> {
+function startedFromClipEnd({ part, clip, before, partBefore }: {
+	part: TimelineElement; clip: TimelineElement; before: TimelineElement; partBefore: TimelineElement;
+}): Pick<TimelineElement, "params" | "animations"> {
 	let params = part.params;
 	let animations = part.animations;
 	for (const [path, { added }] of Object.entries(ENDED)) {
+		if (part.params?.[path] !== partBefore.params?.[path] || !sameChannel(part.animations?.[path], partBefore.animations?.[path])) continue;
 		const was = valueAtEnd(before, path);
 		const now = valueAtEnd(clip, path);
 		if (Math.abs(now - was) < 1e-9 || (!added && was === 0)) continue;
@@ -445,7 +465,7 @@ function continued({ part, clip, before, partBefore }: GoOn & { part: TimelineEl
 	const duration = total === undefined ? part.duration : Math.min(part.duration, Math.floor((total - trimStart) / rate));
 	if (duration <= 0) return null;
 	const trimEnd = total === undefined ? part.trimEnd : Math.max(0, Math.round(total - trimStart - duration * rate));
-	const started = startedFromClipEnd({ part, clip, before });
+	const started = startedFromClipEnd({ part, clip, before, partBefore });
 	if (trimStart === part.trimStart && duration === part.duration && trimEnd === part.trimEnd && rate === rateOf(part)
 		&& part.transitionFrom === clip.id && started.params === part.params && started.animations === part.animations) return part;
 	const { retime: _retime, ...rest } = part as TimelineElement & { retime?: RetimeConfig };
@@ -486,7 +506,31 @@ function continueFrom({ tracks, goOn, relink, removed }: {
 		});
 		return changed ? ({ ...track, elements } as TTrack) : track;
 	};
-	return { ...tracks, main: follow(tracks.main), overlay: tracks.overlay.map(follow), audio: tracks.audio.map(follow) };
+	const main = follow(tracks.main);
+	const overlay = tracks.overlay.map(follow);
+	const audio = tracks.audio.map(follow);
+	const same = (a: TimelineTrack[], b: TimelineTrack[]) => a.every((track, index) => track === b[index]);
+	if (main === tracks.main && same(overlay, tracks.overlay) && same(audio, tracks.audio)) return tracks;
+	return { ...tracks, main, overlay, audio };
+}
+
+/**
+ * The crossfade or slide `part` (as it is in `tracks`) going on from the end of `clip` in place of the
+ * clip before the cut it showed: from the footage `clip` ends on, at its speed, and from how `clip`
+ * looks there, as other edits make it go on (`continueFrom`). For a range cut that keeps the part while
+ * another clip comes to end at the cut. Null when `clip` has no footage left for it; undefined when the
+ * clip it showed is not found in `tracks`.
+ */
+export function continuedFrom({ tracks, part, clip }: { tracks: SceneTracks; part: TimelineElement; clip: TimelineElement }): TimelineElement | null | undefined {
+	const byId = indexById(tracks);
+	const into = sourceOf({ part, byId });
+	const was = into && outgoingOf({ part, into, byId })?.element;
+	if (!was) return undefined;
+	// Where the part will be once its clip after the cut moves to the end of `clip`.
+	const placed = { ...part, startTime: mediaTime({ ticks: Math.round(endOf(clip) + part.startTime - endOf(was)) }) } as TimelineElement;
+	const next = continued({ part: placed, clip, before: was, partBefore: part });
+	if (next === null) return null;
+	return next === placed ? part : ({ ...next, startTime: part.startTime } as TimelineElement);
 }
 
 const hiddenPartsCache = new WeakMap<SceneTracks, ReadonlySet<string>>();
