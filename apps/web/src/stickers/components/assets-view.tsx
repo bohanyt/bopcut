@@ -412,9 +412,11 @@ function StickerItem({
 			});
 
 			addToRecentStickers({ stickerId: item.id });
+			return true;
 		} catch (error) {
 			console.error("Failed to add sticker:", error);
 			toast.error(getBrowserTranslator()("stickers.addFailed"));
+			return false;
 		} finally {
 			setIsAdding(false);
 		}

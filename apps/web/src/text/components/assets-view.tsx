@@ -24,9 +24,9 @@ export function TextView() {
 		const sceneId = editor.scenes.getActiveSceneOrNull()?.id;
 		const preset = await prepareDefaultTextPreset();
 		// Another project or scene opened meanwhile: the text was meant for the one it was added in.
-		if (editor.project.getActiveOrNull()?.metadata.id !== projectId || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) return;
+		if (editor.project.getActiveOrNull()?.metadata.id !== projectId || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) return false;
 		const activeScene = editor.scenes.getActiveScene();
-		if (!activeScene) return;
+		if (!activeScene) return false;
 
 		// In the default preset's style, when one is set (#6); then sized to the frame.
 		const built = withDefaultTextStyle(buildTextElement({

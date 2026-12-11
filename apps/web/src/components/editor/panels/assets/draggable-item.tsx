@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
-import { Plus } from "lucide-react";
+import { Check, Plus } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AspectRatio } from "@/components/ui/aspect-ratio";
@@ -22,7 +22,8 @@ export interface DraggableItemProps {
 	preview: ReactNode;
 	dragData: TimelineDragData;
 	onDragStart?: ({ e }: { e: React.DragEvent }) => void;
-	onAddToTimeline?: ({ currentTime }: { currentTime: MediaTime }) => void;
+	/** Adds the item; `false` (or a promise of it) when nothing was added, so the + shows no check. */
+	onAddToTimeline?: ({ currentTime }: { currentTime: MediaTime }) => void | boolean | Promise<void | boolean>;
 	/** Names what the plus button does when it is not "Add to timeline". */
 	addLabel?: string;
 	aspectRatio?: number;
@@ -56,9 +57,24 @@ export function DraggableItem({
 	const [dragPosition, setDragPosition] = useState({ x: 0, y: 0 });
 	const dragRef = useRef<HTMLDivElement>(null);
 	const editor = useEditor();
+	// The plus turns into a check for a moment after a tap adds the item: on a phone the sheet covers the timeline.
+	const [added, setAdded] = useState(false);
+	const addedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const shown = useRef(true);
+	useEffect(() => {
+		shown.current = true;
+		return () => {
+			shown.current = false;
+			clearTimeout(addedTimer.current);
+		};
+	}, []);
 
-	const handleAddToTimeline = () => {
-		onAddToTimeline?.({ currentTime: editor.playback.getCurrentTime() });
+	const handleAddToTimeline = async () => {
+		// Only once it went in: an add that failed or was dropped (another project opened meanwhile) shows no check.
+		if ((await onAddToTimeline?.({ currentTime: editor.playback.getCurrentTime() })) === false || !shown.current) return;
+		setAdded(true);
+		clearTimeout(addedTimer.current);
+		addedTimer.current = setTimeout(() => setAdded(false), ADDED_MARK_MS);
 	};
 
 	const emptyImg = new window.Image();
@@ -125,9 +141,10 @@ export function DraggableItem({
 							{preview}
 							{!isDragging && (
 								<PlusButton
-									className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-									onClick={handleAddToTimeline}
+									className={cn("group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100", added ? "opacity-100" : "opacity-0")}
+									onClick={() => void handleAddToTimeline()}
 									label={addLabel}
+									added={added}
 								/>
 							)}
 						</AspectRatio>
@@ -189,7 +206,7 @@ export function DraggableItem({
 								</div>
 								{shouldShowPlusOnDrag && (
 									<PlusButton
-										onClick={handleAddToTimeline}
+										onClick={() => void handleAddToTimeline()}
 										label={addLabel}
 										tooltipText={addLabel ?? t("assets.addByDrag")}
 									/>
@@ -203,16 +220,21 @@ export function DraggableItem({
 	);
 }
 
+/** How long the plus shows a check after it added its item. */
+const ADDED_MARK_MS = 600;
+
 function PlusButton({
 	className,
 	onClick,
 	label,
 	tooltipText,
+	added = false,
 }: {
 	className?: string;
 	onClick?: () => void;
 	label?: string;
 	tooltipText?: string;
+	added?: boolean;
 }) {
 	const { t } = useI18n();
 	const button = (
@@ -227,10 +249,12 @@ function PlusButton({
 				e.stopPropagation();
 				onClick?.();
 			}}
-			aria-label={label ?? t("sounds.addToTimeline")}
+			// Says it was added while the check shows.
+			aria-label={added ? t("assets.added") : (label ?? t("sounds.addToTimeline"))}
 			title={tooltipText}
+			data-added={added || undefined}
 		>
-			<Plus />
+			{added ? <Check /> : <Plus />}
 		</Button>
 	);
 

@@ -21,9 +21,10 @@ import { rememberPlayhead } from "@/project/playhead-memory";
 import { EDITING_TIMELINE_SIZE, usePanelStore, useStyleLayout } from "@/editor/panel-store";
 import { useStyleShortcuts } from "@/actions/keybindings-store";
 import { usePasteMedia } from "@/media/use-paste-media";
-import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { keepsPhoneSheetOpen } from "@/components/editor/phone-sheet";
 import { installAgentBridge } from "@/agent/bridge";
 import { useEditor } from "@/editor/use-editor";
 import { Button } from "@/components/ui/button";
@@ -194,16 +195,18 @@ function EditorLayout() {
 
 /**
  * A phone's editor: the preview on top and the timeline below, each with the whole width; Aset and
- * Properti open from the bottom as sheets, below the preview, so it stays in view while they are open.
- * The sheet's overlay covers the buttons that open it, so the sheet has the same switch at its top:
- * the other panel opens without closing the sheet first.
+ * Properti open from the bottom as sheets, below the preview. The sheet does not dim or block the
+ * preview: it stays live while the sheet is open (play, move a caption, see a change land), and a tap
+ * there leaves the sheet open. The sheet covers the buttons that open it, so it has the same switch at
+ * its top: the other panel opens without closing the sheet first.
  */
 function PhoneLayout({ preview }: { preview: ReactNode }) {
 	const { t } = useI18n();
 	const [sheet, setSheet] = useState<"assets" | "properties" | null>(null);
+	const sheetSwitch = useRef<HTMLDivElement>(null);
 	return (
 		<div className="flex size-full flex-col gap-1.5 px-2 pb-2">
-			<div className="min-h-0 shrink-0 basis-[36%]">{preview}</div>
+			<div className="min-h-0 shrink-0 basis-[36%]" data-phone-preview="">{preview}</div>
 			<div className="flex shrink-0 gap-2">
 				<Button variant="outline" size="sm" className="flex-1" onClick={() => setSheet("assets")}>{t("editor.phone.assets")}</Button>
 				<Button variant="outline" size="sm" className="flex-1" onClick={() => setSheet("properties")}>{t("editor.phone.properties")}</Button>
@@ -211,10 +214,20 @@ function PhoneLayout({ preview }: { preview: ReactNode }) {
 			<div className="min-h-0 flex-1">
 				<Timeline />
 			</div>
-			<Sheet open={sheet !== null} onOpenChange={(open) => { if (!open) setSheet(null); }}>
-				<SheetContent side="bottom" className="flex h-[60vh] flex-col gap-0 p-0 pt-2">
+			<Sheet modal={false} open={sheet !== null} onOpenChange={(open) => { if (!open) setSheet(null); }}>
+				<SheetContent
+					side="bottom"
+					className="flex h-[60vh] flex-col gap-0 p-0 pt-2"
+					onInteractOutside={(event) => { if (keepsPhoneSheetOpen(event.target)) event.preventDefault(); }}
+					// Focus goes onto the sheet's switch, not into a panel (a text field would open the phone's
+					// keyboard): from a keyboard, Tab then goes on inside the sheet instead of closing it.
+					onOpenAutoFocus={(event) => {
+						event.preventDefault();
+						sheetSwitch.current?.querySelector<HTMLElement>("[aria-pressed='true']")?.focus({ preventScroll: true });
+					}}
+				>
 					<SheetTitle className="sr-only">{t(sheet === "properties" ? "editor.phone.properties" : "editor.phone.assets")}</SheetTitle>
-					<div className="flex shrink-0 gap-2 pb-2 pl-3 pr-12">
+					<div ref={sheetSwitch} className="flex shrink-0 gap-2 pb-2 pl-3 pr-12">
 						{(["assets", "properties"] as const).map((panel) => (
 							<Button key={panel} variant={sheet === panel ? "secondary" : "ghost"} size="sm" className="flex-1" aria-pressed={sheet === panel} onClick={() => setSheet(panel)}>
 								{t(panel === "assets" ? "editor.phone.assets" : "editor.phone.properties")}

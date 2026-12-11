@@ -485,6 +485,7 @@ export const id = {
 	"theme.toggle": "Ganti tema",
 
 	"assets.addByDrag": "Tambahkan ke timeline atau seret ke posisi yang diinginkan",
+	"assets.added": "Ditambahkan",
 	"assets.addFromLink": "Tambahkan dari tautan",
 	"assets.addFromLinkHint": "Tambahkan dari tautan (cukup bagian yang dibutuhkan)",
 	"assets.ascending": "naik",
