@@ -113,7 +113,7 @@ export function useTimelineResize({
 
 	useEffect(() => () => controller.destroy(), [controller]);
 
-	const getResizePointerX = useCallback(() => controller.getPointerX() ?? 0, [controller]);
+	const getResizePointerX = useCallback(() => controller.getPointerX(), [controller]);
 
 	return {
 		isResizing: controller.isResizing,

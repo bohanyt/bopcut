@@ -33,7 +33,8 @@ import {
 	type ReactNode,
 } from "react";
 import { useContainerSize } from "@/hooks/use-container-size";
-import { type MediaTime, ZERO_MEDIA_TIME } from "@/wasm";
+import { type MediaTime, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
+import type { EditorCore } from "@/core";
 import { requestAgentCheck, timeAtClientX } from "@/timeline/bookmarks/agent-check";
 import type { DropTarget } from "@/timeline";
 import { TimelineTrackContent } from "./timeline-track";
@@ -62,7 +63,7 @@ import {
 	getTimelineZoomMin,
 	getTimelinePaddingPx,
 } from "@/timeline";
-import { timelineTimeToPixels } from "@/timeline/pixel-utils";
+import { getTimelinePixelsPerSecond, timelineTimeToPixels } from "@/timeline/pixel-utils";
 import {
 	getTrackHeight,
 	getCumulativeHeightBefore,
@@ -227,6 +228,13 @@ export function Timeline() {
 		onSnapPointChange: handleSnapPointChange,
 		tracksScrollRef,
 	});
+
+	// A trim lengthening the last clip widens the timeline ahead of its edge, so edge scrolling can follow
+	// it past the end. In steps of half a view: the timeline re-renders now and then, not on every move.
+	const trimWidthStep = Math.max(1, Math.round((containerWidth / 2 / getTimelinePixelsPerSecond({ zoomLevel })) * TICKS_PER_SECOND));
+	const trimmedDuration = useEditor(useCallback((current: EditorCore) => isResizing
+		? Math.ceil(current.timeline.getPreviewTotalDuration() / trimWidthStep) * trimWidthStep
+		: 0, [isResizing, trimWidthStep]));
 
 	const { viewportWidth: tracksViewportWidth, windowStart, windowEnd } = useClipWindow({
 		scrollRef: tracksScrollRef,
@@ -430,7 +438,7 @@ export function Timeline() {
 	});
 
 	const contentWidth = timelineTimeToPixels({
-		time: timelineDuration,
+		time: Math.max(timelineDuration, trimmedDuration),
 		zoomLevel,
 	});
 	const paddingPx = getTimelinePaddingPx({

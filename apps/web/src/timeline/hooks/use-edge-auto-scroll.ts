@@ -3,7 +3,7 @@ import { startEdgeAutoScroll } from "@/timeline/edge-auto-scroll";
 
 interface UseEdgeAutoScrollParams {
 	isActive: boolean;
-	getMouseClientX: () => number;
+	getMouseClientX: () => number | null;
 	rulerScrollRef: React.RefObject<HTMLDivElement | null>;
 	tracksScrollRef: React.RefObject<HTMLDivElement | null>;
 	contentWidth: number;

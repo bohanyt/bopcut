@@ -48,10 +48,13 @@ interface ResizeSession {
 	kind: "active";
 	side: ResizeSide;
 	startX: number;
-	/** The pointer's latest x: the trim follows it, and the timeline scrolling under it (see trimPixels). */
+	/** The pointer's latest x: the trim follows the timeline time under it (see trimSeconds). */
 	pointerX: number;
-	/** The tracks' scroll at the press: scrolled since (by edge scrolling, a wheel), the trim moves with it. */
-	startScrollLeft: number;
+	/**
+	 * Where the tracks area was at the press: its left edge on screen and the timeline seconds under the
+	 * pointer. Null without the tracks area (the trim then follows the pointer's travel alone).
+	 */
+	anchor: { viewportLeft: number; seconds: number } | null;
 	fps: FrameRate;
 	members: GroupResizeMember[];
 	result: GroupResizeResult | null;
@@ -275,7 +278,7 @@ export class ResizeController {
 			side,
 			startX: event.clientX,
 			pointerX: event.clientX,
-			startScrollLeft: this.config.getTracksViewport?.()?.scrollLeft ?? 0,
+			anchor: this.pressAnchor(event.clientX),
 			fps,
 			members,
 			result: null,
@@ -423,23 +426,34 @@ export class ResizeController {
 		this.trim();
 	}
 
-	/** Pixels the edge moved: the pointer's travel, plus how far the tracks scrolled under it. */
-	private trimPixels(session: ResizeSession): number {
-		const scrolled = (this.config.getTracksViewport?.()?.scrollLeft ?? session.startScrollLeft) - session.startScrollLeft;
-		return session.pointerX - session.startX + scrolled;
+	private pixelsPerSecond(): number {
+		return BASE_TIMELINE_PIXELS_PER_SECOND * this.config.zoomLevel;
+	}
+
+	private pressAnchor(clientX: number): ResizeSession["anchor"] {
+		const viewport = this.config.getTracksViewport?.();
+		if (!viewport) return null;
+		const viewportLeft = viewport.getBoundingClientRect().left;
+		return { viewportLeft, seconds: (clientX - viewportLeft + viewport.scrollLeft) / this.pixelsPerSecond() };
+	}
+
+	/**
+	 * Seconds the edge moved: from the timeline time under the pointer at the press to the time under it
+	 * now. The timeline scrolling under a still pointer (edge scrolling, a wheel) trims with it, and a zoom
+	 * during the trim keeps the edge under the pointer.
+	 */
+	private trimSeconds(session: ResizeSession): number {
+		const viewport = this.config.getTracksViewport?.();
+		if (!session.anchor || !viewport) return (session.pointerX - session.startX) / this.pixelsPerSecond();
+		const seconds = (session.pointerX - session.anchor.viewportLeft + viewport.scrollLeft) / this.pixelsPerSecond();
+		return seconds - session.anchor.seconds;
 	}
 
 	private trim(): void {
 		if (this.session.kind !== "active") return;
 		const session = this.session;
 
-		const rawDeltaTime = mediaTime({
-			ticks: Math.round(
-				(this.trimPixels(session) /
-					(BASE_TIMELINE_PIXELS_PER_SECOND * this.config.zoomLevel)) *
-					TICKS_PER_SECOND,
-			),
-		});
+		const rawDeltaTime = mediaTime({ ticks: Math.round(this.trimSeconds(session) * TICKS_PER_SECOND) });
 		const deltaTime = this.snappedDelta({ session, rawDeltaTime });
 		const result = computeGroupResize({
 			members: session.members,

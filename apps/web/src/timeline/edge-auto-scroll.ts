@@ -6,7 +6,8 @@ export function startEdgeAutoScroll({
 	edgeThreshold = 100,
 	maxScrollSpeed = 15,
 }: {
-	getMouseClientX: () => number;
+	/** The pointer's x on screen; null skips a frame (no pointer yet). */
+	getMouseClientX: () => number | null;
 	getRulerViewport: () => HTMLDivElement | null;
 	getTracksViewport: () => HTMLDivElement | null;
 	getContentWidth: () => number;
@@ -16,8 +17,9 @@ export function startEdgeAutoScroll({
 	const step = () => {
 		const ruler = getRulerViewport();
 		const tracks = getTracksViewport();
-		if (ruler && tracks) {
-			const pointer = getMouseClientX() - ruler.getBoundingClientRect().left;
+		const clientX = getMouseClientX();
+		if (ruler && tracks && clientX !== null) {
+			const pointer = clientX - ruler.getBoundingClientRect().left;
 			const width = ruler.clientWidth;
 			const left = ruler.scrollLeft;
 			const distanceFromRight = width - pointer;
