@@ -30,6 +30,15 @@ test("every style's name is for a key bopcut has, keeps its placeholders, and ch
 	}
 });
 
+test("a style's word replaces bopcut's whole words, plurals too, in the same case", () => {
+	const premiere = STYLE_PHRASES.premiere.en;
+	expect(withStylePhrases("Compound clips and a compound clip", premiere)).toBe("Nested sequences and a nested sequence");
+	expect(withStylePhrases("BOOKMARK", premiere)).toBe("MARKER");
+	// Other words that start the same stay.
+	expect(withStylePhrases("Bookmarked, compound clipboard", premiere)).toBe("Bookmarked, compound clipboard");
+	expect(withStylePhrases("penandaan, klip gabungannya", STYLE_PHRASES.premiere.id)).toBe("penandaan, klip gabungannya");
+});
+
 test("a style's words reach every other text, after its names, keeping the placeholders", () => {
 	const premiere = createTranslator("en", "premiere");
 	expect(premiere("timeline.compoundNotFound")).toBe("Nested sequence not found");
@@ -41,10 +50,11 @@ test("a style's words reach every other text, after its names, keeping the place
 	expect(createTranslator("id", "filmora")("timeline.compoundNotFound")).toBe("Compound clip tidak ditemukan");
 	expect(createTranslator("en", "capcut")("bookmark.delete")).toBe("Delete marker");
 	expect(createTranslator("id", "capcut")("bookmark.delete")).toBe("Hapus penanda");
+	expect(premiere("timeline.compoundSceneIdNotFound", { id: "s1" })).toBe("Nested sequence not found: s1");
 
 	const gone: Record<string, Record<"en" | "id", RegExp | null>> = {
-		premiere: { en: /compound clip|bookmark|nested nested/i, id: /klip gabungan|penanda/i },
-		"after-effects": { en: /compound clip|bookmark/i, id: /klip gabungan|penanda/i },
+		premiere: { en: /compound (clip|scene)|bookmark|nested nested/i, id: /klip gabungan|penanda/i },
+		"after-effects": { en: /compound (clip|scene)|bookmark/i, id: /klip gabungan|penanda/i },
 		filmora: { en: /bookmark/i, id: /klip gabungan|penanda/i },
 		capcut: { en: /bookmark/i, id: null },
 	};
@@ -54,6 +64,7 @@ test("a style's words reach every other text, after its names, keeping the place
 				const result = withStylePhrases(text, phrases);
 				const where = `${style} ${locale} ${key}`;
 				expect(placeholders(result), where).toEqual(placeholders(text));
+				expect(gone[style], `${style} needs its words listed here`).toBeDefined();
 				const word = gone[style][locale];
 				if (word) expect(result, where).not.toMatch(word);
 			}

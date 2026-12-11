@@ -197,24 +197,30 @@ export const STYLE_TERMS: Record<Exclude<EditorStyle, "bopcut">, Record<Locale, 
 type Phrases = ReadonlyArray<readonly [bopcut: string, style: string]>;
 
 /**
- * The style's words for bopcut's in all other text, such as messages and notes: each phrase, at the
- * start of a word and in any case, becomes the style's word, capitalized where bopcut's was. The
- * names in STYLE_TERMS come first. Every phrase here means only that tool wherever bopcut uses it.
+ * The style's words for bopcut's in all other text, such as messages and notes: each phrase, as whole
+ * words (or with a plural s) and in any case, becomes the style's word, capitalized or in capitals
+ * where bopcut's was. The names in STYLE_TERMS come first. Every phrase here means only that tool
+ * wherever bopcut uses it.
  */
 export const STYLE_PHRASES: Record<Exclude<EditorStyle, "bopcut">, Record<Locale, Phrases>> = {
 	premiere: {
-		en: [["nested compound clip", "nested sequence"], ["compound clip", "nested sequence"], ["bookmark", "marker"]],
+		en: [
+			["nested compound clip", "nested sequence"],
+			["compound clip", "nested sequence"],
+			["compound scene", "nested sequence"],
+			["bookmark", "marker"],
+		],
 		id: [["klip gabungan", "nested sequence"], ["penanda", "marker"]],
 	},
 	"after-effects": {
-		en: [["compound clip", "pre-comp"], ["bookmark", "marker"]],
+		en: [["compound clip", "pre-comp"], ["compound scene", "pre-comp"], ["bookmark", "marker"]],
 		id: [["klip gabungan", "pre-comp"], ["penanda", "marker"]],
 	},
 	filmora: {
 		en: [["bookmark", "marker"]],
 		id: [["klip gabungan", "compound clip"], ["penanda", "marker"]],
 	},
-	// CapCut's Indonesian app says "klip gabungan" and "penanda" too.
+	// CapCut's Indonesian app says "klip gabungan" and "penanda" too ("Buat klip gabungan", "Tambah penanda").
 	capcut: { en: [["bookmark", "marker"]], id: [] },
 };
 
@@ -223,9 +229,10 @@ export function withStylePhrases(text: string, phrases: Phrases): string {
 	let result = text;
 	for (const [from, to] of phrases) {
 		const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		result = result.replace(new RegExp(`\\b${escaped}`, "gi"), (match) =>
-			match[0] === match[0].toLowerCase() ? to : to[0].toUpperCase() + to.slice(1),
-		);
+		result = result.replace(new RegExp(`\\b${escaped}(?=s?\\b)`, "gi"), (match) => {
+			if (match.length > 1 && match === match.toUpperCase()) return to.toUpperCase();
+			return match[0] === match[0].toLowerCase() ? to : to[0].toUpperCase() + to.slice(1);
+		});
 	}
 	return result;
 }
