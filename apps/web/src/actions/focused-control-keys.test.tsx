@@ -66,9 +66,12 @@ function focused(html: string, { byKeyboard }: { byKeyboard: boolean }) {
 	return element;
 }
 
-async function press(key: string, target: HTMLElement) {
-	const code = key === " " ? "Space" : `Key${key.toUpperCase()}`;
-	await act(async () => { target.dispatchEvent(new dom.KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true }) as unknown as Event); });
+/** Presses a key on `target`; whether the editor took it (and kept the control's own action from running). */
+async function press(key: string, target: HTMLElement, { ctrlKey = false } = {}) {
+	const code = key === " " ? "Space" : key.startsWith("Arrow") ? key : `Key${key.toUpperCase()}`;
+	const event = new dom.KeyboardEvent("keydown", { key, code, ctrlKey, bubbles: true, cancelable: true });
+	await act(async () => { target.dispatchEvent(event as unknown as Event); });
+	return event.defaultPrevented;
 }
 
 beforeAll(() => {
@@ -121,6 +124,43 @@ describe("keys of a control reached with the keyboard", () => {
 		const button = focused("<button>Export</button>", { byKeyboard: false });
 		await press(" ", button);
 		expect(toggles).toBe(1);
+	});
+
+	test("a checkbox reached with the keyboard toggles on Space instead of playing", async () => {
+		const checkbox = focused('<input type="checkbox">', { byKeyboard: true });
+		expect(await press(" ", checkbox)).toBe(false);
+		expect(toggles).toBe(0);
+	});
+
+	test("a slider reached with the keyboard moves on the arrows instead of stepping frames", async () => {
+		const slider = focused('<input type="range" min="0" max="10">', { byKeyboard: true });
+		expect(await press("ArrowRight", slider)).toBe(false);
+	});
+
+	test("after dragging a slider, Space plays, the arrows step frames and letters run their shortcuts", async () => {
+		const editor = EditorCore.getInstance();
+		editor.selection.setSelectedElements({ elements: [{ trackId: "t-main", elementId: "bg" }] });
+		const slider = focused('<input type="range" min="0" max="10">', { byKeyboard: false });
+		await press(" ", slider);
+		expect(toggles).toBe(1);
+		expect(await press("ArrowRight", slider)).toBe(true);
+		await press("a", slider);
+		expect(editor.selection.getSelectedElements()).toEqual([]);
+	});
+
+	test("Ctrl+Z after ticking a checkbox runs the editor's Undo", async () => {
+		const editor = EditorCore.getInstance();
+		let undos = 0;
+		editor.command.undo = () => { undos++; };
+		const checkbox = focused('<input type="checkbox">', { byKeyboard: true });
+		await press("z", checkbox, { ctrlKey: true });
+		expect(undos).toBe(1);
+	});
+
+	test("a text field keeps its keys", async () => {
+		const field = focused('<input type="text">', { byKeyboard: false });
+		expect(await press(" ", field)).toBe(false);
+		expect(toggles).toBe(0);
 	});
 
 	test("a clip reached with the keyboard, then clicked, plays on Space", async () => {

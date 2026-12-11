@@ -37,7 +37,10 @@ export function isTypableDOMElement({
 	if (element.isContentEditable) return true;
 
 	if (element.tagName === "INPUT") {
-		return !(element as HTMLInputElement).disabled;
+		const input = element as HTMLInputElement;
+		// A slider, a checkbox or a picker has no text to type: the editor's keys work there, and the
+		// keys the control takes are left to it (see isKeyForFocusedControl).
+		return !input.disabled && !TEXTLESS_INPUT_TYPES.has(input.type);
 	}
 
 	if (element.tagName === "TEXTAREA") {
@@ -63,6 +66,15 @@ const CHOOSING_ROLES: ReadonlySet<string> = new Set([
 /** Controls whose value or place the arrows change. */
 const MOVING_ROLES: ReadonlySet<string> = new Set(["slider", "spinbutton", "tab", "tablist", "radio", "radiogroup", "separator"]);
 const PRESSED_ROLES: ReadonlySet<string> = new Set(["button", "link", "checkbox", "switch"]);
+/** Inputs with no text of their own: Ctrl+A there would select the page instead. */
+const TEXTLESS_INPUT_TYPES: ReadonlySet<string> = new Set([
+	"button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit",
+]);
+/** The role each textless input plays for the keys it takes. */
+const INPUT_ROLES: Readonly<Record<string, string>> = {
+	checkbox: "checkbox", radio: "radio", range: "slider",
+	button: "button", color: "button", file: "button", image: "button", reset: "button", submit: "button",
+};
 
 function roleOf(element: Element): string {
 	const role = element.getAttribute("role");
@@ -70,6 +82,7 @@ function roleOf(element: Element): string {
 	if (element.tagName === "BUTTON" || element.tagName === "SUMMARY") return "button";
 	if (element.tagName === "A" && element.hasAttribute("href")) return "link";
 	if (element.tagName === "SELECT") return "combobox";
+	if (element.tagName === "INPUT") return INPUT_ROLES[(element as HTMLInputElement).type] ?? "";
 	return "";
 }
 
@@ -134,17 +147,6 @@ export function isKeyForFocusedControl({ element, key }: { element: Element; key
 	if (CHOOSING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key) || /^[a-z0-9]$/.test(key);
 	if (MOVING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key);
 	return PRESSED_ROLES.has(role) && ACTIVATE_KEYS.has(key);
-}
-
-/** Inputs with no text of their own: Ctrl+A there would select the page instead. */
-const TEXTLESS_INPUT_TYPES: ReadonlySet<string> = new Set([
-	"button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit",
-]);
-
-/** A field whose own text Ctrl+A selects. */
-export function hasSelectableText({ element }: { element: HTMLElement }): boolean {
-	if (!isTypableDOMElement({ element })) return false;
-	return !(element instanceof HTMLInputElement) || !TEXTLESS_INPUT_TYPES.has(element.type);
 }
 
 // Pointer handlers run before the browser's default focus change. A field's
