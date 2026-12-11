@@ -1,6 +1,5 @@
 import type { MediaAsset } from "@/media/types";
 import { scenesToStored } from "@/sync/stored-scenes";
-import { getFontFamiliesForElements } from "@/timeline/element-utils";
 import type { TScene, TimelineElement } from "@/timeline/types";
 import type { TProjectSettings } from "./types";
 
@@ -29,28 +28,29 @@ export function thumbnailKey({ scenes, activeSceneId, settings, assets }: {
 }
 
 /**
- * The fonts of the text the card's frame (time 0 of the active scene) shows, also inside compound clips
- * seen then: a font used only later, or in another scene, does not hold the card.
+ * The clips the card's frame (time 0 of the active scene) shows, also inside compound clips seen then,
+ * on the tracks the renderer draws (visual ones that are not hidden; see scene-builder). Their fonts and
+ * media hold the card: a font used only later, or in another scene, does not.
  */
-export function firstFrameFontFamilies(scenes: readonly TScene[], activeSceneId: string): string[] {
+export function firstFrameElements(scenes: readonly TScene[], activeSceneId: string): TimelineElement[] {
 	const byId = new Map(scenes.map((scene) => [scene.id, scene]));
 	const shown: TimelineElement[] = [];
-	const visited = new Set<string>();
-	const visit = (sceneId: string, time: number) => {
+	// Only a scene inside itself is skipped: two clips of one scene can show it at two times.
+	const visit = (sceneId: string, time: number, path: readonly string[]) => {
 		const scene = byId.get(sceneId);
-		if (!scene || visited.has(sceneId)) return;
-		visited.add(sceneId);
-		const { overlay, main, audio } = scene.tracks;
-		for (const track of [...overlay, main, ...audio]) {
+		if (!scene || path.includes(sceneId)) return;
+		const { overlay, main } = scene.tracks;
+		const drawn = [...overlay.filter((track) => !("hidden" in track && track.hidden)), ...(main.hidden ? [] : [main])];
+		for (const track of drawn) {
 			for (const element of track.elements) {
 				if (("hidden" in element && element.hidden) || element.startTime > time || element.startTime + element.duration <= time) continue;
 				shown.push(element);
-				if (element.type === "compound") visit(element.sceneId, time - element.startTime + element.trimStart);
+				if (element.type === "compound") visit(element.sceneId, time - element.startTime + element.trimStart, [...path, sceneId]);
 			}
 		}
 	};
-	visit(activeSceneId, 0);
-	return getFontFamiliesForElements(shown);
+	visit(activeSceneId, 0, []);
+	return shown;
 }
 
 /** Two 32-bit FNV-style hashes and the length: a collision would only keep an outdated card picture. */

@@ -1100,6 +1100,21 @@ describe("navigation and thumbnails", () => {
 			expect(render.mock.calls.length).toBe(renders + 1);
 			expect(saving).toHaveBeenCalledTimes(7);
 			unreadable = false;
+			const readable = await load(titled);
+			edit(readable, "broken media");
+			await leave(readable);
+			await until(() => saving.mock.calls.length === 8);
+			// An image whose file did not load when the project opened is left out of the picture without a
+			// failure from the renderer: the card stays too.
+			const pictured = structuredClone(titled);
+			pictured.scenes[0].tracks.overlay.push({
+				id: "t-photo", name: "Photo", type: "video", muted: false, hidden: false,
+				elements: [{ id: "photo", name: "Photo", type: "image", mediaId: "photo-file", params: {}, startTime: 0, duration: 30, trimStart: 0, trimEnd: 0 }],
+			} as unknown as TProject["scenes"][number]["tracks"]["overlay"][number]);
+			const drawn = render.mock.calls.length;
+			await leave(await load(pictured, { failed: ["photo-file"] }));
+			expect(render.mock.calls.length).toBe(drawn + 1);
+			expect(saving).toHaveBeenCalledTimes(8);
 		} finally {
 			fontsIn.mockRestore();
 			render.mockRestore();

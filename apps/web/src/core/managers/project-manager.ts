@@ -28,7 +28,7 @@ import { holdMediaUrls } from "@/media/url-release";
 import { loadedModelTools } from "@/model3d/graphics";
 import { FONT_WAIT_MS, loadFonts, loadFontsChecked } from "@/fonts/google-fonts";
 import { DEFAULTS } from "@/timeline/defaults";
-import { getElementFontFamilies } from "@/timeline/element-utils";
+import { getElementFontFamilies, getFontFamiliesForElements } from "@/timeline/element-utils";
 import { ProjectNotFoundError } from "@/project/not-found";
 import { waitAtMost } from "@/utils/abort";
 import type { TScene } from "@/timeline/types";
@@ -38,7 +38,7 @@ import type { MediaAsset } from "@/media/types";
 import { mediaIdsInScenes } from "./media-manager";
 import { projectList } from "@/project/project-list";
 import { releaseTextScratch } from "@/text/draw-styled";
-import { firstFrameFontFamilies, rememberThumbnailKey, savedThumbnailKey, thumbnailKey } from "@/project/thumbnail-key";
+import { firstFrameElements, rememberThumbnailKey, savedThumbnailKey, thumbnailKey } from "@/project/thumbnail-key";
 
 /** How long a thumbnail drawn after Exit may take before it is given up. */
 const THUMBNAIL_AFTER_CLOSE_MS = 30_000;
@@ -1140,23 +1140,30 @@ export class ProjectManager {
 			scenes: this.editor.scenes.getScenes(),
 		});
 
+		const shown = firstFrameElements(scenes, activeScene.id);
+		const assetsById = new Map(mediaAssets.map((asset) => [asset.id, asset]));
+		let fontsIn = true;
+		// A medium that cannot be read is left out of the picture: it replaces no card the project has. One
+		// that did not load when the project opened is left out by the scene builder, without a failure.
+		let mediaFailed = shown.some((element) => {
+			if (element.type !== "video" && element.type !== "image") return false;
+			const asset = assetsById.get(element.mediaId);
+			return !asset?.file || !asset.url;
+		});
 		const renderer = new CanvasRenderer({
 			width: canvasSize.width,
 			height: canvasSize.height,
 			fps: this.active.settings.fps,
 			renderScale: Math.min(1, 480 / Math.max(canvasSize.width, canvasSize.height)),
 			exactFrames: true,
-			// A medium that cannot be read is left out of the picture: it replaces no card the project has.
 			strictVideoDecoding: true,
 			onMediaFailure: () => { mediaFailed = true; },
 		});
-		let fontsIn = true;
-		let mediaFailed = false;
 		// Closing the project revokes its media URLs: an image on the first frame must still load.
 		const releaseUrls = afterClose ? holdMediaUrls() : undefined;
 		try {
 			// Text is drawn in its fonts, when they come in time; otherwise in a fallback, and not remembered.
-			const families = firstFrameFontFamilies(scenes, activeScene.id);
+			const families = getFontFamiliesForElements(shown);
 			if (families.length > 0) {
 				let timer: ReturnType<typeof setTimeout> | undefined;
 				fontsIn = await Promise.race([
@@ -1181,8 +1188,9 @@ export class ProjectManager {
 		);
 		const metadata = afterClose ? taken : this.active?.metadata;
 		if (!thumbnail || metadata?.id !== id || signal.aborted || generation !== this.thumbnailGenerations.get(id)) return false;
-		// A medium could not be read: the card the project has stays (one without a card still gets this one).
-		if (mediaFailed && taken.thumbnail) return false;
+		// A medium could not be read: the card the project has, or the one still uploading, stays (a project
+		// without one still gets this one).
+		if (mediaFailed && (taken.thumbnail || this.thumbnailUploads.has(id))) return false;
 		const upload = this.publishThumbnail(metadata, thumbnail, fontsIn && !mediaFailed ? drawnFrom : null);
 		if (afterClose) {
 			void upload.catch((error) => console.error("Failed to save project thumbnail on exit:", error));
