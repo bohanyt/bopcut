@@ -1,7 +1,8 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
-import { exportRetryHelps, getExportErrorMessage } from "@/i18n/export-messages";
+import { getExportErrorMessage } from "@/i18n/export-messages";
+import { exportRetryHelps, restartGraphicsFor } from "@/export/retry";
 import { useEffect, useRef, useState } from "react";
 import { TransitionTopIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -345,6 +346,7 @@ function ExportPopover({
 		if (!exportResult) return;
 		setIsRetrying(true);
 		try {
+			await restartGraphicsFor(exportResult);
 			await handleExport({ retryResult: exportResult, restoreMissingMedia: true });
 		} finally {
 			setIsRetrying(false);
@@ -591,7 +593,7 @@ export function ExportError({
 	const canRetry = exportRetryHelps(result);
 	// The Export or Cancel button that had focus is gone: focus goes to the main action, inside the popover.
 	const mainRef = useRef<HTMLButtonElement>(null);
-	useEffect(() => { mainRef.current?.focus(); }, []);
+	useEffect(() => { mainRef.current?.focus(); }, [canRetry]);
 	const error = result.error || t("export.unknownError");
 	const missingMedia = result.missingMedia ?? [];
 	const details = [error, ...missingMedia.map(({ name, error }) => `${name}: ${error}`)].join("\n");

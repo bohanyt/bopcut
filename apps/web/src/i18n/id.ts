@@ -75,7 +75,7 @@ export const id = {
 	"export.audio": "Audio",
 	"export.changeSettings": "Ubah pengaturan ekspor",
 	"export.copy": "Salin",
-	"export.copyBlocked": "Browser ini memblokir penyalinan di sini. Pilih teks di bawah lalu salin.",
+	"export.copyBlocked": "Browser ini memblokir penyalinan di sini. Pilih teks di bawah, lalu salin.",
 	"export.empty": "Proyek masih kosong",
 	"export.sizeOverLimit": "Ekspor {width} × {height} melebihi batas perangkat grafis ini, yaitu {max} piksel per sisi. Pilih ukuran yang lebih kecil.",
 	"export.encoderUnsupported": "Browser ini tidak bisa meng-encode video {format} berukuran {width} × {height}. Pilih format lain atau ukuran yang lebih kecil, atau ekspor di Chrome atau Edge.",
