@@ -1392,14 +1392,43 @@ export function scaleAnimationTimes({
 }): ElementAnimations | undefined {
 	if (!animations || factor === 1 || !Number.isFinite(factor) || factor <= 0) return animations;
 	const scale = (time: MediaTime) => roundMediaTime({ time: time * factor });
+	return mapKeyTimes({ animations, time: scale, handle: scale });
+}
+
+/**
+ * Every key moved by `offset` (a left-edge trim moves the clip's start over its footage): the keys stay
+ * on the same footage, also those that end up before the clip's start or after its end. Those are kept,
+ * out of sight, and are back when the clip is lengthened again; values in between still follow them.
+ */
+export function shiftAnimationTimes({
+	animations,
+	offset,
+}: {
+	animations: ElementAnimations | undefined;
+	offset: MediaTime;
+}): ElementAnimations | undefined {
+	if (!animations || offset === 0) return animations;
+	return mapKeyTimes({ animations, time: (time) => (time + offset) as MediaTime, handle: (dt) => dt });
+}
+
+function mapKeyTimes({
+	animations,
+	time: mapTime,
+	handle: mapHandle,
+}: {
+	animations: ElementAnimations;
+	time: (time: MediaTime) => MediaTime;
+	handle: (dt: MediaTime) => MediaTime;
+}): ElementAnimations | undefined {
+	const scale = mapTime;
 	const scaleChannel = (channel: AnimationChannel | undefined): AnimationChannel | undefined => {
 		if (!channel) return channel;
 		if (isScalarChannel(channel)) {
 			return normalizeScalarChannel({ channel: { ...channel, keys: channel.keys.map((key) => ({
 				...key,
 				time: scale(key.time),
-				...(key.leftHandle && { leftHandle: { ...key.leftHandle, dt: scale(key.leftHandle.dt) } }),
-				...(key.rightHandle && { rightHandle: { ...key.rightHandle, dt: scale(key.rightHandle.dt) } }),
+				...(key.leftHandle && { leftHandle: { ...key.leftHandle, dt: mapHandle(key.leftHandle.dt) } }),
+				...(key.rightHandle && { rightHandle: { ...key.rightHandle, dt: mapHandle(key.rightHandle.dt) } }),
 			})) } });
 		}
 		return normalizeDiscreteChannel({ channel: { ...channel, keys: channel.keys.map((key) => ({ ...key, time: scale(key.time) })) } });

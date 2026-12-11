@@ -21,6 +21,7 @@ export function getAnimationKeyframeSnapPointsForTimeline({
 
 			for (const keyframe of getElementKeyframes({
 				animations: element.animations,
+				duration: element.duration,
 			})) {
 				snapPoints.push({
 					time: addMediaTime({ a: element.startTime, b: keyframe.time }),
