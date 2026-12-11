@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type BriefSource, MAX_SOURCE_VALUE, afterSave, cleanSource, mergeGoal, mergePersonSave, newSourceId } from "./brief";
-import { addAgentSources, briefFile, readBrief, savePersonBrief } from "./brief-store-server";
+import { type BriefSource, MAX_SOURCES, MAX_SOURCE_VALUE, afterSave, cleanSource, mergeGoal, mergePersonSave, newSourceId } from "./brief";
+import { addAgentSources, BriefFullError, BriefSourcesError, briefFile, readBrief, savePersonBrief } from "./brief-store-server";
 import { handleBriefGet, handleBriefPost, MAX_BRIEF_BYTES } from "./brief-route";
 
 const source = (id: string, addedAt: string, by: "person" | "agent" = "person"): BriefSource => ({ id, kind: "note", value: `note ${id}`, by, addedAt });
@@ -108,6 +108,44 @@ describe("the Brief on disk", () => {
 			addAgentSources(workspace, "p2", [{ kind: "link", value: "https://example.com/found" }]),
 		]);
 		expect((await readBrief(workspace, "p2")).sources.map((entry) => entry.value).sort()).toEqual(["https://example.com/found", "mine"]);
+	});
+
+	test("an addition past the cap is refused whole, and says so; one that fits lands", async () => {
+		const notes = (count: number, from = 0) => Array.from({ length: count }, (_, index) => ({ kind: "note", value: `n${from + index}` }));
+		for (let from = 0; from < MAX_SOURCES - 2; from += 50) await addAgentSources(workspace, "cap", notes(Math.min(50, MAX_SOURCES - 2 - from), from));
+		expect((await readBrief(workspace, "cap")).sources).toHaveLength(MAX_SOURCES - 2);
+		await expect(addAgentSources(workspace, "cap", notes(3, 900))).rejects.toBeInstanceOf(BriefFullError);
+		expect((await readBrief(workspace, "cap")).sources).toHaveLength(MAX_SOURCES - 2);
+		expect((await addAgentSources(workspace, "cap", notes(2, 900))).sources).toHaveLength(MAX_SOURCES);
+	});
+
+	test("a person's save racing an agent's addition keeps every source, also past the cap", async () => {
+		const mine = Array.from({ length: 150 }, (_, index) => ({ id: `m${index}`, kind: "note", value: `m${index}` }));
+		const saved = await savePersonBrief(workspace, "race", { goal: "", sources: mine, base: null });
+		const notes = Array.from({ length: 50 }, (_, index) => ({ kind: "note", value: `a${index}` }));
+		await addAgentSources(workspace, "race", notes);
+		// The tab still has the copy from before the agent's addition, and adds one more.
+		const after = await savePersonBrief(workspace, "race", { goal: "", sources: [...saved.sources, { id: "m150", kind: "note", value: "m150" }], base: saved.updatedAt });
+		expect(after.sources).toHaveLength(201);
+		expect((await readBrief(workspace, "race")).sources).toHaveLength(201);
+		await expect(addAgentSources(workspace, "race", notes.slice(0, 1))).rejects.toBeInstanceOf(BriefFullError);
+	});
+
+	test("a save adding far more sources than the tab can is refused; removing still works on a full Brief", async () => {
+		const many = (count: number, prefix: string) => Array.from({ length: count }, (_, index) => ({ id: `${prefix}${index}`, kind: "note", value: `${prefix}${index}` }));
+		await expect(savePersonBrief(workspace, "flood", { goal: "", sources: many(401, "f"), base: null })).rejects.toBeInstanceOf(BriefFullError);
+		expect((await readBrief(workspace, "flood")).sources).toHaveLength(0);
+		const full = await savePersonBrief(workspace, "flood", { goal: "", sources: many(400, "f"), base: null });
+		expect(full.sources).toHaveLength(400);
+		// Over the cap already: a save that only removes, or changes the goal, goes through.
+		expect((await savePersonBrief(workspace, "flood", { goal: "new goal", sources: full.sources.slice(1), base: full.updatedAt })).sources).toHaveLength(399);
+	});
+
+	test("an addition with no usable source is refused and writes nothing", async () => {
+		const before = await addAgentSources(workspace, "bad-only", [{ kind: "note", value: "keep" }]);
+		await expect(addAgentSources(workspace, "bad-only", [{ kind: "image", value: "x" }, { kind: "note", value: "" }])).rejects.toBeInstanceOf(BriefSourcesError);
+		expect((await readBrief(workspace, "bad-only")).updatedAt).toBe(before.updatedAt);
+		expect((await addAgentSources(workspace, "bad-only", [{ kind: "note", value: "ok" }, { kind: "image", value: "x" }]))).toMatchObject({ added: 1, skipped: 1 });
 	});
 
 	test("a file that is not a Brief reads as empty, and bad sources in it are left out", async () => {

@@ -11,7 +11,7 @@ import { openPersonNotes } from "@/timeline/bookmarks/open-notes";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { cn } from "@/utils/ui";
-import { type Brief, type BriefSource, type SourceKind, afterSave, emptyBrief, newSourceId } from "../brief";
+import { type Brief, type BriefSource, type SourceKind, MAX_SOURCES, afterSave, emptyBrief, newSourceId } from "../brief";
 
 const KIND_LABELS: Record<SourceKind, StaticMessageKey> = {
 	link: "brief.kindLink", file: "brief.kindFile", document: "brief.kindDocument", note: "brief.kindNote",
@@ -153,8 +153,10 @@ export function BriefView() {
 		setValue("");
 	};
 
+	// The Brief takes new sources up to MAX_SOURCES (it can hold a few more after a save that raced the AI).
+	const full = brief.sources.length >= MAX_SOURCES;
 	const add = () => {
-		if (!value.trim()) return;
+		if (!value.trim() || full) return;
 		const source: BriefSource = { id: newSourceId(), kind, value: value.trim(), ...(note.trim() && { note: note.trim() }), by: "person", addedAt: "" };
 		change({ ...brief, sources: [...brief.sources, source] });
 		setValue("");
@@ -256,8 +258,9 @@ export function BriefView() {
 								? <Textarea value={value} rows={3} placeholder={t("brief.documentPlaceholder")} onChange={(event) => setValue(event.target.value)} aria-label={t("brief.kindDocument")} />
 								: <Input value={value} placeholder={kind === "link" ? "https://…" : t("brief.notePlaceholder")} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") add(); }} aria-label={t(KIND_LABELS[kind])} />}
 						</div>
-						<Button type="button" size="sm" className="h-8 shrink-0" disabled={!value.trim()} onClick={add}>{t("brief.add")}</Button>
+						<Button type="button" size="sm" className="h-8 shrink-0" disabled={!value.trim() || full} onClick={add}>{t("brief.add")}</Button>
 					</div>
+					{full && <p className="text-muted-foreground text-xs" role="status">{t("brief.full")}</p>}
 					{showRemark || note
 						? <Input value={note} autoFocus={showRemark && !note} placeholder={t("brief.remarkPlaceholder")} onChange={(event) => setNote(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") add(); }} aria-label={t("brief.remark")} />
 						: <Button type="button" variant="link" size="sm" className="text-muted-foreground h-6 self-start px-0 text-xs" onClick={() => setShowRemark(true)}>{t("brief.addRemark")}</Button>}

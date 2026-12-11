@@ -34,8 +34,7 @@ export async function readBrief(workspace: string, projectId: string): Promise<B
 		goal: typeof raw.goal === "string" ? raw.goal.slice(0, MAX_GOAL) : "",
 		sources: (Array.isArray(raw.sources) ? raw.sources : [])
 			.map((source, index) => cleanSource(source, { by: "person", addedAt, id: () => `s${index}` }))
-			.filter((source): source is BriefSource => source !== null)
-			.slice(0, MAX_SOURCES),
+			.filter((source): source is BriefSource => source !== null),
 		updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : null,
 	};
 }
@@ -58,13 +57,39 @@ export function savePersonBrief(workspace: string, projectId: string, save: { go
 		const goal = typeof save.goal === "string" ? save.goal : "";
 		const baseGoal = typeof save.baseGoal === "string" ? save.baseGoal : null;
 		const brief = mergePersonSave(stored, { goal, sources, base: typeof save.base === "string" ? save.base : null, baseGoal }, now);
+		// The tab adds up to MAX_SOURCES; a client sending far more new sources is refused. Saves that only
+		// remove sources or change the goal always pass, so a full Brief never blocks the person.
+		const added = sources.filter((source) => !known.has(source.id)).length;
+		if (added > 0 && brief.sources.length > SAVE_CEILING) throw new BriefFullError(stored.sources.length, added);
 		await atomicWrite(file, JSON.stringify(brief, null, 1));
 		return mergeGoal(stored.goal, goal, baseGoal).conflict ? { ...brief, goalConflict: true } : brief;
 	});
 }
 
-/** Sources or questions an agent adds; they show as the agent's. */
-export function addAgentSources(workspace: string, projectId: string, sources: unknown[]): Promise<Brief> {
+/** No save adds sources past this; above MAX_SOURCES only to leave room for a save racing an agent's addition. */
+const SAVE_CEILING = 2 * MAX_SOURCES;
+
+/** An addition that would take the Brief past MAX_SOURCES: nothing of it is added. */
+export class BriefFullError extends Error {
+	constructor(has: number, adding: number) {
+		super(`Nothing was added: the Brief takes new sources up to ${MAX_SOURCES} and has ${has}; this addition had ${adding}. Ask the person to remove some, or add fewer.`);
+		this.name = "BriefFullError";
+	}
+}
+
+/** An addition with no usable source: nothing is written. */
+export class BriefSourcesError extends Error {
+	constructor() {
+		super("Nothing was added: none of these sources could be used. Each needs kind link, file, document or note, and a value that is not empty.");
+		this.name = "BriefSourcesError";
+	}
+}
+
+/**
+ * Sources or questions an agent adds; they show as the agent's. Refused whole past MAX_SOURCES
+ * (BriefFullError) or when none can be used (BriefSourcesError). `added` and `skipped` say what happened.
+ */
+export function addAgentSources(workspace: string, projectId: string, sources: unknown[]): Promise<Brief & { added: number; skipped: number }> {
 	const file = briefFile(workspace, projectId);
 	return serialized(file, async () => {
 		const current = await readBrief(workspace, projectId);
@@ -73,8 +98,10 @@ export function addAgentSources(workspace: string, projectId: string, sources: u
 			.map((source) => cleanSource({ ...(source as object), by: "agent", id: undefined }, { by: "agent", addedAt: now, id: newId }))
 			.filter((source): source is BriefSource => source !== null)
 			.map((source) => ({ ...source, by: "agent" as const, addedAt: now }));
-		const brief = { ...current, sources: [...current.sources, ...added].slice(0, MAX_SOURCES), updatedAt: now };
+		if (!added.length) throw new BriefSourcesError();
+		if (current.sources.length + added.length > MAX_SOURCES) throw new BriefFullError(current.sources.length, added.length);
+		const brief = { ...current, sources: [...current.sources, ...added], updatedAt: now };
 		await atomicWrite(file, JSON.stringify(brief, null, 1));
-		return brief;
+		return { ...brief, added: added.length, skipped: sources.length - added.length };
 	});
 }

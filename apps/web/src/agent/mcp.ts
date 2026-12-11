@@ -17,7 +17,7 @@ import { MAX_VOICE_TEXT } from "./voice";
 import { applyTimelineOps, MAX_MCP_OPS, readChanges, readTimeline } from "./mcp-ops";
 import { mcpOutcome, noteMcpCall, noteMcpClient } from "./mcp-presence";
 import { projectBrief } from "./brief-server";
-import { addAgentSources } from "@/brief/brief-store-server";
+import { addAgentSources, BriefFullError, BriefSourcesError } from "@/brief/brief-store-server";
 import { MAX_CANDIDATES } from "@/candidates/candidates";
 import { proposeCandidates, readCandidates } from "@/candidates/candidates-server";
 import { findMedia, MAX_RESULTS } from "@/candidates/find-media";
@@ -76,7 +76,7 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "add_to_brief", title: "Add to the brief",
-		description: "Adds sources you found, or questions for the person, to the project's Brief. They show in the editor's Brief tab as yours. Each source: {kind: link | file | document | note, value, note?}: a file is a media name in the project or a path; put a question in a note.",
+		description: "Adds sources you found, or questions for the person, to the project's Brief. They show in the editor's Brief tab as yours. Each source: {kind: link | file | document | note, value, note?}: a file is a media name in the project or a path; put a question in a note. New sources stop at 200: an addition past that is refused whole.",
 		inputSchema: { type: "object", properties: {
 			projectId,
 			sources: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", properties: { kind: { type: "string", enum: ["link", "file", "document", "note"] }, value: { type: "string" }, note: { type: "string" } }, required: ["kind", "value"] } },
@@ -525,8 +525,12 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			const id = requireProject(args);
 			if (!Array.isArray(args.sources) || !args.sources.length || args.sources.length > 50) return failure("Pass sources: 1 to 50 of {kind, value, note?}.");
 			if (!await readProjectSummary(id).catch(() => null)) return failure("No such project.");
-			const brief = await addAgentSources(workspace, id, args.sources);
-			return structured({ value: { sources: brief.sources.length, updatedAt: brief.updatedAt } });
+			const brief = await addAgentSources(workspace, id, args.sources).catch((error: unknown) => {
+				if (error instanceof BriefFullError || error instanceof BriefSourcesError) return error;
+				throw error;
+			});
+			if (brief instanceof Error) return failure(brief.message);
+			return structured({ value: { sources: brief.sources.length, added: brief.added, ...(brief.skipped && { skipped: brief.skipped }), updatedAt: brief.updatedAt } });
 		}
 		case "propose_candidates": {
 			const id = requireProject(args);

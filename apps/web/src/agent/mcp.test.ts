@@ -340,7 +340,8 @@ test("an AI adds sources and questions to the Brief, and reads them back with ge
 		{ kind: "note", value: "Should the video end on the price?" },
 	] });
 	expect(added.isError).toBeFalsy();
-	expect(added.structuredContent).toMatchObject({ sources: 2 });
+	expect(added.structuredContent).toMatchObject({ sources: 2, added: 2 });
+	expect(added.structuredContent).not.toHaveProperty("skipped");
 	const brief = (await call("get_brief", { projectId: "demo" })).structuredContent;
 	expect(brief).toMatchObject({ project: { id: "demo", mode: "editing" }, goal: null, sources: [
 		{ kind: "link", value: "https://example.com/talk", note: "the part from 12:30", by: "agent" },
@@ -349,6 +350,15 @@ test("an AI adds sources and questions to the Brief, and reads them back with ge
 	expect(brief.ask).toBeDefined();
 	expect(await call("add_to_brief", { projectId: "missing", sources: [{ kind: "note", value: "x" }] })).toMatchObject({ isError: true, content: [{ text: "No such project." }] });
 	expect(await call("add_to_brief", { projectId: "demo", sources: [] })).toMatchObject({ isError: true });
+	// The Brief keeps 200 sources: an addition past that is refused whole, with the reason.
+	const notes = (count: number) => Array.from({ length: count }, (_, index) => ({ kind: "note", value: `n${index}` }));
+	for (const count of [50, 50, 50, 48]) expect((await call("add_to_brief", { projectId: "demo", sources: notes(count) })).isError).toBeFalsy();
+	const unusable = await call("add_to_brief", { projectId: "demo", sources: [{ kind: "image", value: "x" }] });
+	expect(unusable.isError).toBe(true);
+	expect(unusable.content[0].text).toContain("none of these sources could be used");
+	const full = await call("add_to_brief", { projectId: "demo", sources: notes(1) });
+	expect(full.isError).toBe(true);
+	expect(full.content[0].text).toContain("new sources up to 200");
 	await fs.rm(path.join(workspace, "briefs"), { recursive: true, force: true });
 });
 
