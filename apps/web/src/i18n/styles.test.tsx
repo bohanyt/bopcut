@@ -6,7 +6,7 @@ import { getBrowserTranslator } from "./browser";
 import { en } from "./en";
 import { id } from "./id";
 import { LocaleProvider, useI18n } from "./provider";
-import { STYLE_TERMS } from "./styles";
+import { STYLE_PHRASES, STYLE_TERMS, withStylePhrases } from "./styles";
 import { createTranslator, placeholderPattern, type MessageKey } from "./translate";
 
 const placeholders = (text: string) => [...text.matchAll(placeholderPattern)].map((match) => match[1]).sort();
@@ -27,6 +27,43 @@ test("every style's name is for a key bopcut has, keeps its placeholders, and ch
 		// A name the same as bopcut's in one language still changes the other (Filmora's "Split").
 		const keys = new Set(Object.values(locales).flatMap((terms) => Object.keys(terms)));
 		expect([...keys].filter((key) => !changed.has(key)), style).toEqual([]);
+	}
+});
+
+test("a style's words reach every other text, after its names, keeping the placeholders", () => {
+	const premiere = createTranslator("en", "premiere");
+	expect(premiere("timeline.compoundNotFound")).toBe("Nested sequence not found");
+	expect(premiere("timeline.compoundCycle", { id: "s1" })).toBe("Nested sequence cycle: scene s1 would contain itself (directly or through nested sequences).");
+	expect(premiere("notes.none")).toBe("No open notes. Add one with the marker button or on the picture.");
+	expect(premiere("timeline.createCompound")).toBe("Nest");
+	expect(createTranslator("id", "premiere")("bookmark.delete")).toBe("Hapus marker");
+	expect(createTranslator("en", "after-effects")("preview.compound")).toBe("Editing inside a pre-comp");
+	expect(createTranslator("id", "filmora")("timeline.compoundNotFound")).toBe("Compound clip tidak ditemukan");
+	expect(createTranslator("en", "capcut")("bookmark.delete")).toBe("Delete marker");
+	expect(createTranslator("id", "capcut")("bookmark.delete")).toBe("Hapus penanda");
+
+	const gone: Record<string, Record<"en" | "id", RegExp | null>> = {
+		premiere: { en: /compound clip|bookmark|nested nested/i, id: /klip gabungan|penanda/i },
+		"after-effects": { en: /compound clip|bookmark/i, id: /klip gabungan|penanda/i },
+		filmora: { en: /bookmark/i, id: /klip gabungan|penanda/i },
+		capcut: { en: /bookmark/i, id: null },
+	};
+	for (const [style, locales] of Object.entries(STYLE_PHRASES)) {
+		for (const [locale, phrases] of Object.entries(locales) as ["en" | "id", typeof locales.en][]) {
+			for (const [key, text] of Object.entries(bopcut[locale])) {
+				const result = withStylePhrases(text, phrases);
+				const where = `${style} ${locale} ${key}`;
+				expect(placeholders(result), where).toEqual(placeholders(text));
+				const word = gone[style][locale];
+				if (word) expect(result, where).not.toMatch(word);
+			}
+		}
+	}
+	for (const locale of ["en", "id"] as const) {
+		const plain = createTranslator(locale);
+		for (const [key, text] of Object.entries(bopcut[locale])) {
+			if (placeholders(text).length === 0) expect(plain(key as never)).toBe(text);
+		}
 	}
 });
 
