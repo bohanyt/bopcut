@@ -248,7 +248,8 @@ export async function checkMediaFileReadable(file: MediaFile, signal?: AbortSign
  * (`range`), which tells its size and revision, or a small file (an image, a 3D model) whole. Bounded
  * as every other read of a saved file: a reply that goes mediaReadLimits.stalledMs without a byte is
  * given up and the request is asked again twice; a server's answer that is not ok is final. `body`
- * is there when the server sent the file whole (for a range read, a server that ignored the range).
+ * is there when the server sent the file whole (for a range read, a server that ignored the range, or
+ * an empty file, which has no byte to send).
  */
 export async function openSavedMedia({ url, name, range, signal }: {
 	url: string; name: string; range: boolean; signal?: AbortSignal;
@@ -257,6 +258,11 @@ export async function openSavedMedia({ url, name, range, signal }: {
 		const stall = watchForStall({ name }, signal);
 		try {
 			const response = await fetch(url, { signal: stall.signal, ...(range && { headers: { Range: "bytes=0-0" }, cache: "no-store" as const }) });
+			// An empty file has no first byte: the server answers the range with 416 and its size, 0.
+			if (range && response.status === 416 && /^bytes \*\/0$/.test(response.headers.get("Content-Range") ?? "")) {
+				await response.body?.cancel().catch(() => {});
+				return { status: 200, headers: response.headers, body: new Blob([]) };
+			}
 			if (!response.ok) {
 				await response.body?.cancel().catch(() => {});
 				throw new MediaAnswer(`Media ${name} cannot be read (${response.status})`);

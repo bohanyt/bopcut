@@ -155,6 +155,31 @@ describe("loading project media", () => {
 		expect(mediaFileVersion(plain.file)).toBe(`rev-${plain.id}`);
 	});
 
+	test("an empty saved file opens as an empty file, though it has no first byte to send", async () => {
+		const realFetch = globalThis.fetch;
+		restore = () => { globalThis.fetch = realFetch; };
+		globalThis.fetch = (async (url: string, init?: RequestInit) => {
+			if (/\/media$/.test(String(url))) return new Response(JSON.stringify([{ ...metadata(0), size: 0 }, metadata(1)]));
+			const id = decodeURIComponent(String(url).split("/").pop() ?? "");
+			expect(new Headers(init?.headers).get("Range")).toBe("bytes=0-0");
+			// As the server answers a range of an empty file, and of one past a file's end.
+			return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${id === "m0" ? 0 : 4}` } });
+		}) as unknown as typeof fetch;
+		const failed: string[] = [];
+		const logged = spyOn(console, "error").mockImplementation(() => {});
+		let assets: MediaAsset[];
+		try {
+			assets = await new StorageService().loadAllMediaAssets({ projectId: "p", onFailed: ({ id }) => failed.push(id) });
+		} finally {
+			logged.mockRestore();
+		}
+		expect(assets.map(({ id }) => id)).toEqual(["m0"]);
+		expect(assets[0].file).toBeInstanceOf(File);
+		expect(assets[0].file).toMatchObject({ name: "m0.png", type: "image/png", size: 0 });
+		// Any other refused range is still a file that cannot be read.
+		expect(failed).toEqual(["m1"]);
+	});
+
 	test("a saved video the server does not have is reported", async () => {
 		const realFetch = globalThis.fetch;
 		restore = () => { globalThis.fetch = realFetch; };
