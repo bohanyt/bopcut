@@ -107,10 +107,14 @@ function resizer(overrides: Partial<ResizeConfig> = {}) {
 		commitElements: (updates) => editor.timeline.updateElements({ updates }),
 		...overrides,
 	};
+	resizeConfig = config;
 	const controller = new ResizeController({ configRef: { current: config } });
 	destroyController = () => controller.destroy();
 	return controller;
 }
+
+/** The config the last `resizer()` reads live: a test changes its zoom mid-trim. */
+let resizeConfig: ResizeConfig;
 
 test.each(["middle press", "secondary release", "window blur"] as const)("clip move does not commit on %s", (interruption) => {
 	const controller = mover();
@@ -305,4 +309,77 @@ describe("the first clip on Main always starts at 0, and a trim or drag it holds
 		expect([clip().startTime, clip().duration]).toEqual([t(2.5), t(2.5)]);
 		expect(calls.count).toBe(1);
 	});
+});
+
+/** The scrolling tracks area, as a trim reads it: where it is on screen, its scroll, and its scroll events. */
+function tracksViewport(scrollLeft: number, left = 0) {
+	const listeners = new Set<() => void>();
+	return {
+		scrollLeft,
+		getBoundingClientRect: () => ({ left }),
+		addEventListener: (_type: string, listener: () => void) => { listeners.add(listener); },
+		removeEventListener: (_type: string, listener: () => void) => { listeners.delete(listener); },
+		/** The area scrolled to `left`, as edge scrolling does while the pointer stays still. */
+		scrollTo(left: number) {
+			this.scrollLeft = left;
+			for (const listener of [...listeners]) listener();
+		},
+		listening: () => listeners.size,
+	};
+}
+
+test("a trim follows the timeline scrolling under the pointer, so an edge goes past what is in view (#1419)", () => {
+	const viewport = tracksViewport(100, 40);
+	const controller = resizer({ getTracksViewport: () => viewport as unknown as HTMLElement });
+	controller.onResizeStart({ event: mouseDown(2 * pps), element: clip(), track: tracks().main, side: "left" });
+	expect(controller.getPointerX()).toBe(2 * pps);
+	// Edge scrolling moves the timeline one second while the pointer stays still: the edge follows.
+	viewport.scrollTo(100 + pps);
+	const preview = () => editor.timeline.getPreviewTracks()?.main.elements.find(({ id }) => id === "clip");
+	expect([preview()?.startTime, preview()?.duration]).toEqual([t(3), t(2)]);
+	// The pointer's own travel adds to it.
+	mouse("mousemove", 2.5 * pps);
+	expect(controller.getPointerX()).toBe(2.5 * pps);
+	expect([preview()?.startTime, preview()?.duration]).toEqual([t(3.5), t(1.5)]);
+	mouse("mouseup", 2.5 * pps);
+	expect([clip().startTime, clip().duration]).toEqual([t(3.5), t(1.5)]);
+	// Released: scrolling no longer trims, and nothing listens.
+	expect(controller.getPointerX()).toBeNull();
+	expect(viewport.listening()).toBe(0);
+	viewport.scrollTo(100);
+	expect([clip().startTime, clip().duration]).toEqual([t(3.5), t(1.5)]);
+});
+
+test("a zoom during a trim keeps the edge under the pointer (#1419)", () => {
+	const viewport = tracksViewport(0);
+	const controller = resizer({ getTracksViewport: () => viewport as unknown as HTMLElement });
+	controller.onResizeStart({ event: mouseDown(2 * pps), element: clip(), track: tracks().main, side: "left" });
+	mouse("mousemove", 3 * pps);
+	const preview = () => editor.timeline.getPreviewTracks()?.main.elements.find(({ id }) => id === "clip");
+	expect([preview()?.startTime, preview()?.duration]).toEqual([t(3), t(2)]);
+	// Zoomed in twice around the pointer: 3 s stays under it, the view scrolls to keep it there.
+	resizeConfig.zoomLevel = 2;
+	viewport.scrollTo(3 * pps);
+	expect([preview()?.startTime, preview()?.duration]).toEqual([t(3), t(2)]);
+	// A pointer move is worth half the time now.
+	mouse("mousemove", 4 * pps);
+	expect([preview()?.startTime, preview()?.duration]).toEqual([t(3.5), t(1.5)]);
+	mouse("mouseup", 4 * pps);
+	expect([clip().startTime, clip().duration]).toEqual([t(3.5), t(1.5)]);
+});
+
+test("while a trim shortens the last clip, the timeline's previewed length follows it; the committed one waits (#1419)", () => {
+	const controller = resizer();
+	controller.onResizeStart({ event: mouseDown(5 * pps), element: clip(), track: tracks().main, side: "right" });
+	mouse("mousemove", 4.5 * pps);
+	expect([editor.timeline.getPreviewTotalDuration(), editor.timeline.getTotalDuration()]).toEqual([t(4.5), t(5)]);
+	mouse("mouseup", 4.5 * pps);
+	expect([editor.timeline.getPreviewTotalDuration(), editor.timeline.getTotalDuration()]).toEqual([t(4.5), t(4.5)]);
+});
+
+test("the timeline widens ahead of a trimmed edge so edge scrolling can follow it, and the trim's pointer drives it (#1419)", async () => {
+	const source = await Bun.file(new URL("../components/index.tsx", import.meta.url)).text();
+	expect(source).toContain("time: Math.max(timelineDuration, trimmedDuration),");
+	expect(source).toContain("current.timeline.getPreviewTotalDuration()");
+	expect(source).toMatch(/useEdgeAutoScroll\(\{\s*isActive: isResizing,\s*getMouseClientX: getResizePointerX,/);
 });

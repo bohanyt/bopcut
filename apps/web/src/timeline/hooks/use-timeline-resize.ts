@@ -26,11 +26,14 @@ export type { ResizeSide };
 interface UseTimelineResizeProps {
 	zoomLevel: number;
 	onSnapPointChange?: (snapPoint: SnapPoint | null) => void;
+	/** The scrolling tracks area: a trim follows its scroll (edge scrolling) as well as the pointer. */
+	tracksScrollRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 export function useTimelineResize({
 	zoomLevel,
 	onSnapPointChange,
+	tracksScrollRef,
 }: UseTimelineResizeProps) {
 	const editor = useEditor();
 	const isShiftHeldRef = useShiftKey();
@@ -49,6 +52,7 @@ export function useTimelineResize({
 		getCurrentPlayheadTime: () => editor.playback.getCurrentTime(),
 		getActiveProjectFps: () => editor.project.getActiveOrNull()?.settings.fps ?? null,
 		selectedElements,
+		getTracksViewport: () => tracksScrollRef?.current ?? null,
 		discardPreview: () => editor.timeline.discardPreview(),
 		beginPreviewGesture: editor.timeline.beginPreviewGesture,
 		previewElements: (updates) => editor.timeline.previewElementUpdates({ updates }),
@@ -109,9 +113,12 @@ export function useTimelineResize({
 
 	useEffect(() => () => controller.destroy(), [controller]);
 
+	const getResizePointerX = useCallback(() => controller.getPointerX(), [controller]);
+
 	return {
 		isResizing: controller.isResizing,
 		resizePins: controller.isResizing ? resizePins : NO_RESIZE_PINS,
 		handleResizeStart,
+		getResizePointerX,
 	};
 }

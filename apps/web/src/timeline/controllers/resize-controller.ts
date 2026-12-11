@@ -48,6 +48,13 @@ interface ResizeSession {
 	kind: "active";
 	side: ResizeSide;
 	startX: number;
+	/** The pointer's latest x: the trim follows the timeline time under it (see trimSeconds). */
+	pointerX: number;
+	/**
+	 * Where the tracks area was at the press: its left edge on screen and the timeline seconds under the
+	 * pointer. Null without the tracks area (the trim then follows the pointer's travel alone).
+	 */
+	anchor: { viewportLeft: number; seconds: number } | null;
 	fps: FrameRate;
 	members: GroupResizeMember[];
 	result: GroupResizeResult | null;
@@ -72,6 +79,8 @@ export interface ResizeConfig {
 	getCurrentPlayheadTime: () => MediaTime;
 	getActiveProjectFps: () => FrameRate | null;
 	selectedElements: ElementRef[];
+	/** The scrolling tracks area: a trim follows its scroll as well as the pointer. */
+	getTracksViewport?: () => HTMLElement | null;
 	discardPreview: () => void;
 	beginPreviewGesture: TimelineManager["beginPreviewGesture"];
 	previewElements: (updates: GroupResizeUpdate[]) => void;
@@ -268,6 +277,8 @@ export class ResizeController {
 			kind: "active",
 			side,
 			startX: event.clientX,
+			pointerX: event.clientX,
+			anchor: this.pressAnchor(event.clientX),
 			fps,
 			members,
 			result: null,
@@ -286,12 +297,25 @@ export class ResizeController {
 	}
 
 	private activate(pointerId?: number): void {
-		this.stopListening = listenForTimelineMouseDrag({
+		const stopDrag = listenForTimelineMouseDrag({
 			onMove: this.handleMouseMove,
 			onRelease: this.handleMouseUp,
 			onCancel: () => this.gestureOwner?.cancel(),
 			pointerId,
 		});
+		// The tracks scrolling under a still pointer (edge scrolling while trimming, a wheel) trims too.
+		const viewport = this.config.getTracksViewport?.() ?? null;
+		const onScroll = () => this.trim();
+		viewport?.addEventListener("scroll", onScroll, { passive: true });
+		this.stopListening = () => {
+			stopDrag();
+			viewport?.removeEventListener("scroll", onScroll);
+		};
+	}
+
+	/** The pointer's x during a trim, read live by edge scrolling; null while not trimming. */
+	getPointerX(): number | null {
+		return this.session.kind === "active" ? this.session.pointerX : null;
 	}
 
 	private stopListening?: () => void;
@@ -398,15 +422,38 @@ export class ResizeController {
 
 	private handleMouseMove({ clientX }: MouseEvent): void {
 		if (this.session.kind !== "active") return;
+		this.session.pointerX = clientX;
+		this.trim();
+	}
+
+	private pixelsPerSecond(): number {
+		return BASE_TIMELINE_PIXELS_PER_SECOND * this.config.zoomLevel;
+	}
+
+	private pressAnchor(clientX: number): ResizeSession["anchor"] {
+		const viewport = this.config.getTracksViewport?.();
+		if (!viewport) return null;
+		const viewportLeft = viewport.getBoundingClientRect().left;
+		return { viewportLeft, seconds: (clientX - viewportLeft + viewport.scrollLeft) / this.pixelsPerSecond() };
+	}
+
+	/**
+	 * Seconds the edge moved: from the timeline time under the pointer at the press to the time under it
+	 * now. The timeline scrolling under a still pointer (edge scrolling, a wheel) trims with it, and a zoom
+	 * during the trim keeps the edge under the pointer.
+	 */
+	private trimSeconds(session: ResizeSession): number {
+		const viewport = this.config.getTracksViewport?.();
+		if (!session.anchor || !viewport) return (session.pointerX - session.startX) / this.pixelsPerSecond();
+		const seconds = (session.pointerX - session.anchor.viewportLeft + viewport.scrollLeft) / this.pixelsPerSecond();
+		return seconds - session.anchor.seconds;
+	}
+
+	private trim(): void {
+		if (this.session.kind !== "active") return;
 		const session = this.session;
 
-		const rawDeltaTime = mediaTime({
-			ticks: Math.round(
-				((clientX - session.startX) /
-					(BASE_TIMELINE_PIXELS_PER_SECOND * this.config.zoomLevel)) *
-					TICKS_PER_SECOND,
-			),
-		});
+		const rawDeltaTime = mediaTime({ ticks: Math.round(this.trimSeconds(session) * TICKS_PER_SECOND) });
 		const deltaTime = this.snappedDelta({ session, rawDeltaTime });
 		const result = computeGroupResize({
 			members: session.members,

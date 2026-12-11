@@ -356,7 +356,15 @@ export class TimelineManager {
 			return ZERO_MEDIA_TIME;
 		}
 
-		const { tracks } = activeScene;
+		return this.durationOf(activeScene.tracks);
+	}
+
+	/** The scene's length with the gesture being previewed (a trim lengthening the last clip). */
+	getPreviewTotalDuration(): MediaTime {
+		return this.previewTracks ? this.durationOf(this.previewTracks) : this.getTotalDuration();
+	}
+
+	private durationOf(tracks: SceneTracks): MediaTime {
 		const cached = this.durations.get(tracks);
 		if (cached !== undefined) return cached;
 		const duration = calculateTotalDuration({ tracks });
