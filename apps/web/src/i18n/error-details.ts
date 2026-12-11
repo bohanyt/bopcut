@@ -30,6 +30,8 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["Failed to submit", "feedback.submitFailed"],
 	["No audio track found", "media.noAudioTrack"],
 	["No video track found in the file", "media.noVideoTrack"],
+	["This video's file format (AVI, FLV, WMV or MPG) is not supported; convert it to MP4", "media.videoContainerUnsupported"],
+	["Could not load image", "media.imageUnreadable"],
 	["The track has missing packet data", "media.incompleteTrack"],
 	["This sound cannot be decoded here. Convert it to WAV, MP3, M4A or FLAC.", "media.undecodableAudio"],
 	["No video frames could be decoded", "media.noDecodedFrames"],

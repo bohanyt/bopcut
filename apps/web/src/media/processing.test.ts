@@ -8,6 +8,7 @@ import { getRaisedProjectFpsForImportedMedia } from "@/fps/utils";
 import { storageService } from "@/services/storage/service";
 import { STORAGE_FULL, UNSUPPORTED_TYPE, processMediaFile } from "./processing";
 import { releaseMediaAssetUrls } from "./url-release";
+import { HEIF_UNSUPPORTED, VIDEO_CONTAINER_UNSUPPORTED, sniffUnreadableFormat } from "./file-format";
 import { withFirstVideoFrame } from "./video-probe";
 
 const allowStorage = () => spyOn(storageService, "canStoreFile")
@@ -645,5 +646,72 @@ test.each([
 	} finally {
 		for (const stub of stubs) stub.mockRestore();
 		element.restore();
+	}
+});
+
+/** The first bytes of a file: `head` as text from offset 0, `at` pieces of text at their offsets. */
+function bytesOf(...pieces: [number, string | number[]][]): Uint8Array {
+	const bytes = new Uint8Array(64);
+	for (const [offset, piece] of pieces) bytes.set(typeof piece === "string" ? Array.from(piece, (c) => c.charCodeAt(0)) : piece, offset);
+	return bytes;
+}
+
+test("formats the editor cannot read are told apart by their first bytes (#1434)", () => {
+	expect(sniffUnreadableFormat(bytesOf([4, "ftypheic"]))).toBe("heif");
+	expect(sniffUnreadableFormat(bytesOf([4, "ftypmif1"], [16, "heic"]))).toBe("heif");
+	expect(sniffUnreadableFormat(bytesOf([0, "RIFF"], [8, "AVI LIST"]))).toBe("video container");
+	expect(sniffUnreadableFormat(bytesOf([0, "FLV"]))).toBe("video container");
+	expect(sniffUnreadableFormat(bytesOf([0, [0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11]]))).toBe("video container");
+	expect(sniffUnreadableFormat(bytesOf([0, [0, 0, 1, 0xba]]))).toBe("video container");
+	// What the editor reads: an MP4 or MOV, a WAV, an MPEG transport stream, a JPEG.
+	expect(sniffUnreadableFormat(bytesOf([4, "ftypisom"], [16, "iso2avc1"]))).toBeNull();
+	expect(sniffUnreadableFormat(bytesOf([4, "ftypqt  "]))).toBeNull();
+	expect(sniffUnreadableFormat(bytesOf([0, "RIFF"], [8, "WAVE"]))).toBeNull();
+	expect(sniffUnreadableFormat(bytesOf([0, [0x47]]))).toBeNull();
+	expect(sniffUnreadableFormat(bytesOf([0, [0xff, 0xd8, 0xff]]))).toBeNull();
+});
+
+test.each([
+	["a HEIC photo this browser cannot decode", new File([bytesOf([4, "ftypheic"]) as BlobPart], "IMG_0001.HEIC", { type: "image/heic" }), HEIF_UNSUPPORTED, "HEIC/HEIF photos are not supported; use a JPEG or PNG of it"],
+	["a damaged JPEG", new File([bytesOf([0, [0xff, 0xd8, 0xff]]) as BlobPart], "photo.jpg", { type: "image/jpeg" }), "Could not load image", "The picture could not be read: the file is damaged, or this browser cannot show its format"],
+] as const)("%s is refused with the reason under its name (#1434)", async (_case, file, reason, description) => {
+	class BrokenImage {
+		onload: (() => void) | null = null;
+		onerror: (() => void) | null = null;
+		removeAttribute() {}
+		set src(_url: string) { queueMicrotask(() => this.onerror?.()); }
+	}
+	const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+	Object.defineProperty(globalThis, "window", { value: { Image: BrokenImage }, configurable: true, writable: true });
+	const errors = spyOn(toast, "error");
+	const allow = allowStorage();
+	const failures: string[] = [];
+	try {
+		const imported = await processMediaFile({ file, signal: new AbortController().signal, onFailure: (why) => failures.push(why) });
+		expect(imported).toBeNull();
+		expect(errors.mock.calls.map(([title, options]) => [String(title), (options as { description?: string } | undefined)?.description])).toEqual([[`Failed to process ${file.name}`, description]]);
+		expect(failures).toEqual([reason]);
+	} finally {
+		allow.mockRestore();
+		errors.mockRestore();
+		if (saved) Object.defineProperty(globalThis, "window", saved);
+		else Reflect.deleteProperty(globalThis, "window");
+	}
+});
+
+test("an AVI says its file format is not supported and to convert it to MP4, not that it has no video (#1434)", async () => {
+	const errors = spyOn(toast, "error");
+	const allow = allowStorage();
+	const failures: string[] = [];
+	try {
+		const file = new File([bytesOf([0, "RIFF"], [8, "AVI LIST"]) as BlobPart], "clip.avi", { type: "video/x-msvideo" });
+		const imported = await processMediaFile({ file, signal: new AbortController().signal, onFailure: (why) => failures.push(why) });
+		expect(imported).toBeNull();
+		expect(errors.mock.calls.map(([title, options]) => [String(title), (options as { description?: string } | undefined)?.description]))
+			.toEqual([["Couldn't process clip.avi", "This video's file format (AVI, FLV, WMV or MPG) is not supported; convert it to MP4"]]);
+		expect(failures).toEqual([VIDEO_CONTAINER_UNSUPPORTED]);
+	} finally {
+		allow.mockRestore();
+		errors.mockRestore();
 	}
 });

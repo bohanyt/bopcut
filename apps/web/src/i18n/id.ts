@@ -1620,6 +1620,8 @@ export const id = {
 	"feedback.submitFailed": "Formulir gagal dikirim",
 	"media.noAudioTrack": "Trek audio tidak ditemukan",
 	"media.noVideoTrack": "Trek video tidak ditemukan di file",
+	"media.videoContainerUnsupported": "Format file video ini (AVI, FLV, WMV atau MPG) tidak didukung. Ubah dulu ke MP4.",
+	"media.imageUnreadable": "Gambar tidak bisa dibaca: filenya rusak, atau browser ini tidak bisa menampilkan formatnya.",
 	"media.incompleteTrack": "Ada data yang hilang dari trek ini",
 	"media.undecodableAudio": "Suara ini tidak bisa dibaca di sini. Ubah ke WAV, MP3, M4A, atau FLAC.",
 	"media.noDecodedFrames": "Tidak ada frame video yang bisa didekode",
