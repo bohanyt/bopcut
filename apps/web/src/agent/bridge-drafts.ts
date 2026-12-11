@@ -21,7 +21,7 @@ import { countAudioTracks } from "@/media/audio-track-choice";
 import { isAudioTrackIndex } from "./draft-ops/media";
 import { toast } from "sonner";
 import { loadIcon } from "@/stickers/providers/iconify";
-import { type AgentElement, type LoadedMedia, assetKey } from "./elements";
+import { type AgentElement, type LoadedMedia, assetKey, fittedTextFamily } from "./elements";
 import { checkExistingMediaReadable, existingAgentMedia, loadAgentAsset } from "./asset-loading";
 import { assetFailureReport } from "./asset-failures";
 import { walkAgentElements } from "./compound-content";
@@ -32,6 +32,8 @@ import { mediaIdsInScenes } from "@/core/managers/media-manager";
 import type { SaveSession } from "@/core/managers/save-manager";
 import type { TProject } from "@/project/types";
 import { loadTextPresets } from "@/text/presets";
+import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
+import { waitAtMost, waitWithAbort } from "@/utils/abort";
 import { resolveCaptionPreset } from "./captions";
 import { mixCanvas, sceneCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
@@ -558,6 +560,19 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		await report({ ok: false, applied: false, error: "another project was opened while the draft's assets were loading; nothing was applied" + cleanupNote(cleanup), rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results: ops.map((op) => ({ op: op?.op, ...opLabel(op), ok: false, skipped: true })) });
 	};
 	if (switched()) return stopSwitched();
+	// New text is fitted to the frame in its font: that font comes in first (at most FONT_WAIT_MS), as for
+	// frames. Before the checks below, so a project switch or a drag during the wait still stops the draft.
+	const textFamilies = new Set<string>();
+	for (let i = 0; i < ops.length; i++) {
+		for (const e of elementsOfOp(i)) {
+			const family = fittedTextFamily(e);
+			if (family) textFamilies.add(family);
+		}
+	}
+	if (textFamilies.size && !failures.some(Boolean)) {
+		await waitWithAbort(waitAtMost(loadFonts({ families: [...textFamilies] }), FONT_WAIT_MS), importSession.signal).catch(() => {});
+	}
+	if (switched()) return stopSwitched();
 	// Media whose files have banned spans (asset facts), read once the draft's own imports are stored.
 	const bannedMedia = await loadBannedMedia(projectId);
 	if (switched()) return stopSwitched();
@@ -590,7 +605,6 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		await report({ ...(root ? { sceneId: root.id } : {}), ok: false, applied: false, error, rolledBack: !cleanup?.failed.length, ...(cleanup ? { cleanup } : {}), results });
 		return;
 	}
-
 
 	const loadedWords = new Map<string, SourceWord[]>();
 	for (const loaded of media.values()) if (loaded.words) loadedWords.set(loaded.id, loaded.words);

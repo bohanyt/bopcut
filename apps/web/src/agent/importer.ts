@@ -14,7 +14,9 @@ import { buildNewProject } from "@/project/create";
 import { isProjectMode, type TProjectSettings } from "@/project/types";
 import { storageService } from "@/services/storage/service";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
-import { type AgentAsset, type AgentElement, type AgentTrackType, type LoadedMedia, buildAgentElement, checkAgentDuration, checkAgentTrim, createAgentTrack } from "./elements";
+import { type AgentAsset, type AgentElement, type AgentTrackType, type LoadedMedia, buildAgentElement, checkAgentDuration, checkAgentTrim, createAgentTrack, fittedTextFamily } from "./elements";
+import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
+import { waitAtMost, waitWithAbort } from "@/utils/abort";
 import { prepareBundleAsset } from "./asset-loading";
 import { type BuildContext, applyAgentKeyframes, buildAgentCompound, walkAgentElements } from "./compound-content";
 import { loadTextPresets } from "@/text/presets";
@@ -145,10 +147,15 @@ export async function createProjectFromBundle({ bundle, onStatus, projectId: id 
 				releaseMediaAssetUrls(mediaAsset);
 			}
 		}
+		const textFamilies = new Set<string>();
 		for (const e of walkAgentElements([...(bundle.main ?? []), ...(bundle.audio ?? []), ...(bundle.overlay ?? []).flatMap((t) => t.elements ?? [])])) {
 			signal.throwIfAborted();
 			if (e.icon) e.icon.svg = await loadIcon(e.icon.name);
+			const family = fittedTextFamily(e);
+			if (family) textFamilies.add(family);
 		}
+		// New text is fitted to the frame in its font, and that size is saved: the font comes in first.
+		if (textFamilies.size) await waitWithAbort(waitAtMost(loadFonts({ families: [...textFamilies] }), FONT_WAIT_MS), signal).catch(() => {});
 		signal.throwIfAborted();
 		onStatus(getBrowserTranslator()("agentImport.timeline"));
 		const [main] = project.scenes;

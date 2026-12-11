@@ -4,7 +4,7 @@ import { checkPresetParams } from "@/animation/presets";
 import { animateAgentElement } from "./animate";
 import { buildElementFromMedia, buildEffectElement, buildGraphicElement, buildTextElement } from "@/timeline/element-utils";
 import { fitNewTextToCanvas } from "@/text/fit-new-text";
-import { mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
+import { mediaTimeFromSeconds, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
 import { getGraphicDefinition } from "@/graphics";
 import type { ParamValues } from "@/params";
 import { generateUUID } from "@/utils/id";
@@ -230,6 +230,24 @@ export function checkAgentDuration(e: { agent_id?: string; name?: string; durati
 	if (e.duration != null && !(e.duration * TICKS_PER_SECOND > 0.5)) throw new Error(`duration must be above 0 (${e.agent_id ?? e.name})`);
 }
 
+// A text sized by the agent keeps its size; one left at the default starts inside the frame.
+const isSizingPath = (path: string) => path === "fontSize" || path === "scale" || path.startsWith("transform.scale");
+const fitsToFrame = (e: AgentElement) => !Object.keys(e.params ?? {}).some(isSizingPath) && !(e.keyframes ?? []).some((k) => isSizingPath(k.path));
+
+/**
+ * The font a new text is measured in when it is fitted to the frame, so it can come in first. A malformed
+ * element gives none: building it fails, and its own op reports why.
+ */
+export function fittedTextFamily(e: AgentElement | undefined): string | undefined {
+	try {
+		if (!e || e.caption || e.effect || e.text === undefined || !fitsToFrame(e)) return undefined;
+		const family = e.params?.fontFamily ?? buildTextElement({ raw: {}, startTime: ZERO_MEDIA_TIME }).params.fontFamily;
+		return typeof family === "string" && family ? family : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: collected, trackType }: {
 	e: AgentElement; media?: LoadedMedia; trackId: string; sceneId?: string; canvas: { width: number; height: number }; keyframes: PendingKeyframe[];
 	trackType?: AgentTrackType;
@@ -252,9 +270,7 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	if (e.text !== undefined) {
 		const el: any = { ...buildTextElement({ raw: { name: e.name, params: { content: e.text } }, startTime: secs(e.start) }), id: generateUUID(), agentId: e.agent_id, groupId: e.group, duration: secs(e.duration) };
 		Object.assign(el.params, e.params ?? {});
-		// A text sized by the agent keeps its size; one left at the default starts inside the frame.
-		const sizing = (path: string) => path === "fontSize" || path === "scale" || path.startsWith("transform.scale");
-		if (!Object.keys(e.params ?? {}).some(sizing) && !(e.keyframes ?? []).some((k) => sizing(k.path))) {
+		if (fitsToFrame(e)) {
 			el.params = fitNewTextToCanvas({ element: el, canvas }).params;
 		}
 		for (const k of e.keyframes ?? []) {
