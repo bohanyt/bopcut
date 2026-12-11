@@ -52,5 +52,5 @@ test("a transition flash goes on a new track above the cut, not the locked flash
 	expect(out.results[0]).toMatchObject({ ok: true });
 	const overlay = out.scenes[0].tracks.overlay;
 	expect(overlay.find((track) => track.id === "t-flash")?.elements).toEqual([]);
-	expect(overlay.filter((track) => track.name === "Transition flashes").flatMap((track) => track.elements)).toHaveLength(1);
+	expect(overlay.filter((track) => track.name === "Transition flashes").flatMap((track): TimelineElement[] => track.elements)).toHaveLength(1);
 });
