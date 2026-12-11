@@ -84,6 +84,8 @@ export class SaveSession {
 	/** The page was left during the write in progress: the next one outlives the page too. */
 	private leftDuringWrite = false;
 	private timer: ReturnType<typeof setTimeout> | null = null;
+	/** When the edits waiting for a write must be written by, however many more come (see MAX_SAVE_WAIT_MS). */
+	private writeBy: number | null = null;
 	private failures = 0;
 	/** Resolved with the project as written by the first write that contains their revision (null: discarded). */
 	private savedWaiters: { revision: number; resolve: (written: TProject | null) => void }[] = [];
@@ -125,8 +127,11 @@ export class SaveSession {
 		this.revision++;
 		if (navigation) this.navigationRevision = this.revision;
 		else this.contentRevision = this.revision;
+		// Edits that keep coming (typing, a long run of changes) still go out within MAX_SAVE_WAIT_MS of the
+		// first, also one made while a write runs (write() starts a new window when it takes its snapshot).
+		this.writeBy ??= Date.now() + MAX_SAVE_WAIT_MS;
 		this.host.edited(this);
-		this.schedule(this.host.debounceMs());
+		this.scheduleEdits();
 		if (!wasDirty) this.host.changed(this);
 		return this.revision;
 	}
@@ -211,7 +216,7 @@ export class SaveSession {
 	release(): void {
 		if (!this.held) return;
 		this.held = false;
-		if (this.isDirty()) this.schedule(this.host.debounceMs());
+		if (this.isDirty()) this.scheduleEdits();
 	}
 
 	/**
@@ -268,13 +273,24 @@ export class SaveSession {
 
 	/** The manager started again (after stop): what is pending is written. */
 	resume(): void {
-		if (this.isDirty()) this.schedule(this.host.debounceMs());
+		if (this.isDirty()) this.scheduleEdits();
 	}
 
 	private writeNow(): void {
 		this.clearTimer();
 		if (this.writing) this.urgent = true;
 		else void this.write();
+	}
+
+	/**
+	 * A write after the edit delay, but no later than the edits waiting must go out (see markDirty). While
+	 * a failed save waits for its retry, edits wait with it: the retry writes them, and the error toast's
+	 * countdown stays true.
+	 */
+	private scheduleEdits(): void {
+		if (this.failures > 0 && this.timer) return;
+		const delayMs = this.host.debounceMs();
+		this.schedule(this.writeBy === null ? delayMs : Math.max(0, Math.min(delayMs, this.writeBy - Date.now())));
 	}
 
 	private schedule(delayMs: number): void {
@@ -289,9 +305,11 @@ export class SaveSession {
 	private async write({ keepalive = false }: { keepalive?: boolean } = {}): Promise<void> {
 		if (this.writing || this.detached || this.loading || this.held || this.conflict || !this.host.isRunning() || !this.isDirty()) return;
 		if (!this.host.canWrite()) {
+			this.writeBy = null;
 			this.schedule(this.host.debounceMs());
 			return;
 		}
+		this.writeBy = null;
 		// A closed session takes no edits, so its snapshot holds every revision.
 		const target = this.revision;
 		const content = this.contentRevision;
@@ -368,8 +386,9 @@ export class SaveSession {
 				});
 			} else {
 				// Not on disk: stays dirty (readiness reports it) and is retried with backoff, whether or not
-				// anything else changes.
+				// anything else changes. The backoff is the wait, not the edits' longest one.
 				this.lastError = error;
+				this.writeBy = null;
 				const delays = this.host.retryDelaysMs();
 				const last = this.failures >= delays.length;
 				// The editor's server is away (an update, a restart): the project is saved when it is back, also
@@ -396,7 +415,8 @@ export class SaveSession {
 				// After a failure only the backoff retries (a waiting settle already got false).
 				// Left during this write: the rest goes now, not after a timer a hidden page may never run.
 				if (error === null && this.leftDuringWrite) void this.write({ keepalive: true });
-				else if (error === null) this.schedule(this.urgent ? 0 : this.host.debounceMs());
+				else if (error === null && this.urgent) this.schedule(0);
+				else if (error === null) this.scheduleEdits();
 				else if (retryIn !== null) this.schedule(retryIn);
 			}
 			this.host.changed(this);
@@ -415,6 +435,8 @@ export class SaveSession {
 
 /** The save delay while live sync shares this project with another open tab: they see the change sooner. */
 export const SHARED_SAVE_DELAY_MS = 250;
+/** The longest edits wait for a write while more keep coming (each one waits the delay again otherwise). */
+export const MAX_SAVE_WAIT_MS = 5_000;
 
 /**
  * How long autosave waits after an edit. Saves are what live sync hands to the other tabs, so while
@@ -526,6 +548,24 @@ export class SaveManager {
 	}
 
 	private editor: EditorCore;
+	private applyingStored = false;
+
+	/**
+	 * Puts in a change the stored project already has (another tab's, through live sync, or the stored
+	 * timeline read again): not this tab's edit, so its timeline is not written again for it. With other
+	 * tabs' changes, this tab's own unsaved edits stay and still save with them; a stored timeline read
+	 * again replaces the timeline, those edits too. Where the change moves the open scene, that small
+	 * navigation record is still saved, as for any scene change.
+	 */
+	applyStored(change: () => void): void {
+		const was = this.applyingStored;
+		this.applyingStored = true;
+		try {
+			change();
+		} finally {
+			this.applyingStored = was;
+		}
+	}
 
 	start(): void {
 		if (this.running) return;
@@ -536,7 +576,7 @@ export class SaveManager {
 				const next = this.editor.scenes.getScenes();
 				if (next === scenes) return;
 				scenes = next;
-				this.markDirty();
+				if (!this.applyingStored) this.markDirty();
 			}),
 			this.editor.timeline.subscribe(() => this.updateUnloadGuard()),
 			subscribeTimelineGestures(() => this.updateUnloadGuard()),

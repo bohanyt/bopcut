@@ -106,7 +106,10 @@ export class DiskAdapter {
 		/** The page is closing: a write small enough is sent so that it outlives the page. */
 		keepalive?: boolean;
 	}): Promise<void> {
-		await this.queued(key, () => this.writeProject({ key, value, saveRevision, keepalive }));
+		// The live-sync base goes with the project as it was taken now, not as it is when an earlier write
+		// of it is done: a change applied meanwhile is not in `value`, and the server would take it back.
+		const sync = syncSaveHook()?.headers(key) ?? null;
+		await this.queued(key, () => this.writeProject({ key, value, saveRevision, keepalive, sync }));
 	}
 	/**
 	 * Changes the stored project with `change`, applied to the copy on disk at the moment of the write:
@@ -157,11 +160,13 @@ export class DiskAdapter {
 			if (this.writes.get(key) === current) this.writes.delete(key);
 		}
 	}
-	private async writeProject({ key, value, saveRevision, keepalive }: {
+	private async writeProject({ key, value, saveRevision, keepalive, sync }: {
 		key: string;
 		value: SerializedProject;
 		saveRevision?: ProjectSaveRevision;
 		keepalive: boolean;
+		/** Live-sync headers as of `value` (null: not synced). With them the server merges the save with other tabs' changes instead of refusing it. */
+		sync: Record<string, string> | null;
 	}): Promise<void> {
 		if (this.gone.has(key)) throw new Error("The project was deleted; not saved");
 		let expected = saveRevision?.value ?? this.revisions.get(key);
@@ -169,8 +174,6 @@ export class DiskAdapter {
 			await this.get(key);
 			expected = this.revisions.get(key) ?? "new";
 		}
-		// With live sync the server merges the save with other tabs' changes instead of refusing it.
-		const sync = syncSaveHook()?.headers(key) ?? null;
 		const body = JSON.stringify(value);
 		const write = async (version: string) => {
 			const release = keepalive ? claimKeepalive(body) : null;
