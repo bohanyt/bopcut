@@ -187,7 +187,7 @@ export function CaptionProperties({
 					<select
 						id={defaultId}
 						data-default-preset
-						className="bg-background h-7 pointer-coarse:h-9 min-w-32 max-w-full rounded border px-2 text-sm"
+						className="bg-background h-7 pointer-coarse:h-9 min-w-40 max-w-full rounded border px-2 text-sm"
 						value={defaultName ?? ""}
 						disabled={settingDefault}
 						onChange={(event) => void changeDefault(event.target.value || null)}
