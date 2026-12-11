@@ -37,7 +37,10 @@ export function isTypableDOMElement({
 	if (element.isContentEditable) return true;
 
 	if (element.tagName === "INPUT") {
-		return !(element as HTMLInputElement).disabled;
+		const input = element as HTMLInputElement;
+		// A slider, a checkbox or a color input has no text to type: the editor's keys work there, and
+		// the keys the control takes are left to it (see isKeyForFocusedControl).
+		return !input.disabled && !TEXTLESS_INPUT_TYPES.has(input.type);
 	}
 
 	if (element.tagName === "TEXTAREA") {
@@ -45,6 +48,15 @@ export function isTypableDOMElement({
 	}
 
 	return false;
+}
+
+/** Whether keys pressed on `target` type text or pick from a list (a text field, a `<select>`). */
+export function isTextEntryTarget(target: EventTarget | null): boolean {
+	const element = target as HTMLElement | null;
+	if (!element) return false;
+	if (element.isContentEditable) return true;
+	if (typeof element.tagName !== "string") return false;
+	return element.tagName === "SELECT" || isTypableDOMElement({ element });
 }
 
 /**
@@ -60,9 +72,23 @@ const MOVE_KEYS: ReadonlySet<string> = new Set(["up", "down", "left", "right", "
 const CHOOSING_ROLES: ReadonlySet<string> = new Set([
 	"combobox", "listbox", "option", "menu", "menubar", "menuitem", "menuitemcheckbox", "menuitemradio", "tree", "treeitem",
 ]);
-/** Controls whose value or place the arrows change. */
-const MOVING_ROLES: ReadonlySet<string> = new Set(["slider", "spinbutton", "tab", "tablist", "radio", "radiogroup", "separator"]);
+/** Controls the arrows move, and that Space or Enter chooses or folds (a tab, a radio button, a panel divider). */
+const MOVING_ROLES: ReadonlySet<string> = new Set(["tab", "tablist", "radio", "radiogroup", "separator"]);
+/**
+ * Controls whose value the arrows change. Space does nothing there, so it plays; Enter stays with them, as
+ * before (it would jump to the start). Shift+arrows stay the editor's 5-second jumps.
+ */
+const VALUE_ROLES: ReadonlySet<string> = new Set(["slider", "spinbutton"]);
 const PRESSED_ROLES: ReadonlySet<string> = new Set(["button", "link", "checkbox", "switch"]);
+/** Inputs with no text of their own: Ctrl+A there would select the page instead. */
+const TEXTLESS_INPUT_TYPES: ReadonlySet<string> = new Set([
+	"button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit",
+]);
+/** The role each textless input plays for the keys it takes. */
+const INPUT_ROLES: Readonly<Record<string, string>> = {
+	checkbox: "checkbox", radio: "radio", range: "slider",
+	button: "button", color: "button", file: "button", image: "button", reset: "button", submit: "button",
+};
 
 function roleOf(element: Element): string {
 	const role = element.getAttribute("role");
@@ -70,6 +96,7 @@ function roleOf(element: Element): string {
 	if (element.tagName === "BUTTON" || element.tagName === "SUMMARY") return "button";
 	if (element.tagName === "A" && element.hasAttribute("href")) return "link";
 	if (element.tagName === "SELECT") return "combobox";
+	if (element.tagName === "INPUT") return INPUT_ROLES[(element as HTMLInputElement).type] ?? "";
 	return "";
 }
 
@@ -119,10 +146,10 @@ export function followFocusOrigin(doc: Document): void {
 }
 
 /**
- * Whether a key without modifiers belongs to the focused control, so an editor shortcut leaves it:
- * Space and Enter press a button, and open or choose in a list; arrows move in a list, slider or
- * tabs; a letter finds an option. Only for a control reached with the keyboard: after a click,
- * Space still plays.
+ * Whether a key belongs to the focused control, so an editor shortcut leaves it: Space and Enter press
+ * a button, and open or choose in a list; arrows move in a list or tabs, and change a slider (Space
+ * still plays there); a letter finds an option. Only for a control reached with the keyboard: after a
+ * click or a drag, the editor's keys work (Space plays, the arrows step frames).
  */
 export function isKeyForFocusedControl({ element, key }: { element: Element; key: string }): boolean {
 	let byKeyboard = false;
@@ -133,18 +160,8 @@ export function isKeyForFocusedControl({ element, key }: { element: Element; key
 	const role = roleOf(element);
 	if (CHOOSING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key) || /^[a-z0-9]$/.test(key);
 	if (MOVING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key);
+	if (VALUE_ROLES.has(role)) return key === "enter" || MOVE_KEYS.has(key);
 	return PRESSED_ROLES.has(role) && ACTIVATE_KEYS.has(key);
-}
-
-/** Inputs with no text of their own: Ctrl+A there would select the page instead. */
-const TEXTLESS_INPUT_TYPES: ReadonlySet<string> = new Set([
-	"button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit",
-]);
-
-/** A field whose own text Ctrl+A selects. */
-export function hasSelectableText({ element }: { element: HTMLElement }): boolean {
-	if (!isTypableDOMElement({ element })) return false;
-	return !(element instanceof HTMLInputElement) || !TEXTLESS_INPUT_TYPES.has(element.type);
 }
 
 // Pointer handlers run before the browser's default focus change. A field's

@@ -1,4 +1,5 @@
 import type { EditorCore } from "@/core";
+import { isTextEntryTarget } from "@/utils/browser";
 import { lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
 
@@ -56,8 +57,7 @@ type ShortcutKeyEvent = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "alt
 export function groupShortcutAction(event: ShortcutKeyEvent, state: { overlayDepth: number; isRecording: boolean }):
 	"group" | "ungroup" | null {
 	if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "g") return null;
-	const target = event.target as HTMLElement | null;
-	if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? "")) return null;
+	if (isTextEntryTarget(event.target)) return null;
 	if (event.repeat || state.overlayDepth > 0 || state.isRecording) return null;
 	return event.shiftKey ? "ungroup" : "group";
 }
