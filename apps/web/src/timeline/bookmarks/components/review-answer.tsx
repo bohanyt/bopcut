@@ -12,7 +12,7 @@ import { useI18n } from "@/i18n/provider";
 import type { Bookmark } from "@/timeline/types";
 import { cn } from "@/utils/ui";
 import { mediaTimeFromSeconds, snapSeekMediaTime } from "@/wasm";
-import { awaitingReview } from "../review";
+import { awaitingReview, awaitingUndo } from "../review";
 
 export const keepReview = { review: "kept", resolved: true } as const satisfies Partial<Bookmark>;
 export const rejectReview = { review: "rejected" } as const satisfies Partial<Bookmark>;
@@ -22,7 +22,7 @@ export const REVIEW_LEAD_IN = 1.5;
 /** What a review note says about itself next to its time, or null for an ordinary note. */
 export function reviewLabel(bookmark: Bookmark): "review.needs" | "review.rejected" | "review.kept" | null {
 	if (awaitingReview(bookmark)) return "review.needs";
-	if (bookmark.review === "rejected" && !bookmark.resolved) return "review.rejected";
+	if (awaitingUndo(bookmark)) return "review.rejected";
 	return bookmark.review === "kept" ? "review.kept" : null;
 }
 
@@ -34,6 +34,25 @@ export function auditionNote(editor: EditorCore, bookmark: Bookmark) {
 	editor.playback.seek({ time: snapSeekMediaTime({ time: Math.max(0, bookmark.time - lead) as typeof lead, duration: editor.timeline.getTotalDuration(), fps }) });
 	editor.playback.revealPlayhead();
 	editor.playback.play();
+}
+
+/**
+ * In place of Resolve on a note the person rejected and the agent has not undone yet: the person can
+ * still keep the edit after all (the agent then leaves it), but not resolve the note away unseen.
+ */
+export function KeepAfterAll({ bookmark, onAnswer, compact = false }: {
+	bookmark: Bookmark;
+	onAnswer: (updates: Partial<Bookmark>) => void;
+	compact?: boolean;
+}) {
+	const { t } = useI18n();
+	if (!awaitingUndo(bookmark)) return null;
+	return (
+		<Button type="button" variant="outline" size="sm" className={cn(compact && "h-6 shrink-0 px-2 text-[11px]", "gap-1")} onClick={() => onAnswer(keepReview)} data-review-keep-after-all>
+			<HugeiconsIcon icon={Tick02Icon} className="!size-3" />
+			{t("review.keepAfterAll")}
+		</Button>
+	);
 }
 
 export function ReviewAnswer({ bookmark, onAnswer, onPlay, compact = false }: {

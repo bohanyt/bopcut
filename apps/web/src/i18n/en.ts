@@ -1333,6 +1333,7 @@ export const en = {
 	"review.kept": "Kept",
 	"review.keep": "Keep",
 	"review.reject": "Reject",
+	"review.keepAfterAll": "Keep it after all",
 	"review.play": "Play from just before",
 	"brief.copyPrompt": "Copy prompt for AI",
 	"brief.copyNotesPrompt": "Copy notes prompt ({count})",

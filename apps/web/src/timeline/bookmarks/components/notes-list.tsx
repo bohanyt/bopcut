@@ -15,8 +15,8 @@ import type { Bookmark } from "@/timeline/types";
 import { cn } from "@/utils/ui";
 import { mediaTimeToSeconds, snapSeekMediaTime } from "@/wasm";
 import { noteBookmarks } from "../open-notes";
-import { awaitingReview } from "../review";
-import { auditionNote, ReviewAnswer, reviewLabel } from "./review-answer";
+import { awaitingReview, awaitingUndo } from "../review";
+import { auditionNote, KeepAfterAll, ReviewAnswer, reviewLabel } from "./review-answer";
 
 const NO_BOOKMARKS: Bookmark[] = [];
 
@@ -103,6 +103,14 @@ export function NotesList() {
 						<li key={bookmark.id ?? String(bookmark.time)} data-note-time={seconds} className="hover:bg-accent/60 flex flex-col items-stretch gap-1 rounded px-1 py-1.5">
 							{body}
 							<ReviewAnswer compact bookmark={bookmark} onAnswer={(updates) => update(bookmark, updates, sceneId)} onPlay={() => void play(bookmark, sceneId)} />
+						</li>
+					);
+				}
+				if (awaitingUndo(bookmark)) {
+					return (
+						<li key={bookmark.id ?? String(bookmark.time)} data-note-time={seconds} className="hover:bg-accent/60 flex items-start gap-2 rounded px-1 py-1.5">
+							{body}
+							<KeepAfterAll compact bookmark={bookmark} onAnswer={(updates) => update(bookmark, updates, sceneId)} />
 						</li>
 					);
 				}
