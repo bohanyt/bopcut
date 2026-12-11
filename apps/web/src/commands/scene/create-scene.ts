@@ -4,6 +4,7 @@ import type { TScene } from "@/timeline";
 import { buildDefaultScene } from "@/timeline/scenes";
 
 export class CreateSceneCommand extends Command {
+	override readonly label = "history.newScene" as const;
 	private savedScenes: TScene[] | null = null;
 	private createdScene: TScene | null = null;
 

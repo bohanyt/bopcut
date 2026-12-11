@@ -4,6 +4,7 @@ import type { TScene } from "@/timeline";
 import { canDeleteScene, getFallbackSceneAfterDelete } from "@/timeline/scenes";
 
 export class DeleteSceneCommand extends Command {
+	override readonly label = "history.deleteScene" as const;
 	// Deleting the open scene opens another: comparing their tracks for ripple would mean nothing.
 	override readonly ripples = false;
 	private savedScenes: TScene[] | null = null;

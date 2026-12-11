@@ -17,6 +17,7 @@ import type {
 import { findTrackInSceneTracks } from "@/timeline/track-element-update";
 
 export class MoveElementCommand extends Command {
+	override readonly label = "history.move" as const;
 	private savedState: SceneTracks | null = null;
 
 	constructor({

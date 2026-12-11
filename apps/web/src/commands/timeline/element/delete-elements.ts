@@ -22,6 +22,7 @@ function removeTrackElements<TTrack extends TimelineTrack>({
 }
 
 export class DeleteElementsCommand extends Command {
+	override readonly label = "history.delete" as const;
 	private savedState: SceneTracks | null = null;
 	private readonly elements: { trackId: string; elementId: string }[];
 

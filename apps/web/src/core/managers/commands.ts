@@ -1,5 +1,6 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
+import type { StaticMessageKey } from "@/i18n/translate";
 import type { EditorCore } from "@/core";
 import type { Command, CommandResult } from "@/commands";
 import type { EditorSelectionSnapshot } from "@/selection/editor-selection";
@@ -250,6 +251,16 @@ export class CommandManager {
 
 	canUndo(): boolean {
 		return this.history.length > 0;
+	}
+
+	/** The name of the step Undo takes back, if it has one. */
+	getUndoLabel(): StaticMessageKey | null {
+		return this.history.at(-1)?.command.label ?? null;
+	}
+
+	/** The name of the step Redo does again, if it has one. */
+	getRedoLabel(): StaticMessageKey | null {
+		return this.redoStack.at(-1)?.command.label ?? null;
 	}
 
 	private cancelPreview(): void {

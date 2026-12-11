@@ -13,6 +13,7 @@ type SceneChange = { sceneId: string; before: TScene | null; after: TScene | nul
  * e.g. by ungrouping the compound being edited).
  */
 export class AgentDraftCommand extends Command {
+	override readonly label = "history.agentDraft" as const;
 	// Ripple was already applied per op while the draft was computed.
 	override readonly ripples = false;
 	private readonly changes: SceneChange[];

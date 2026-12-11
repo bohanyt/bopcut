@@ -12,6 +12,7 @@ import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 import { DEFAULT_FPS } from "@/fps/defaults";
 
 export class SplitElementsCommand extends Command {
+	override readonly label = "history.split" as const;
 	private savedState: SceneTracks | null = null;
 	private rightSideElements: ElementRef[] = [];
 	private readonly splitIds = new Map<ElementRef, string>();

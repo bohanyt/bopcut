@@ -8,6 +8,7 @@ import {
 } from "@/timeline/placement";
 
 export class AddTrackCommand extends Command {
+	override readonly label = "history.addTrack" as const;
 	private trackId: string;
 	private savedState: SceneTracks | null = null;
 

@@ -33,6 +33,7 @@ import {
 } from "@/wasm";
 
 export class PasteCommand extends Command {
+	override readonly label = "history.paste" as const;
 	private savedState: SceneTracks | null = null;
 	private pastedElements: { trackId: string; elementId: string }[] = [];
 	private readonly time: MediaTime;

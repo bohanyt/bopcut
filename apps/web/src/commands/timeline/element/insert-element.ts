@@ -45,6 +45,7 @@ export interface InsertElementParams {
 }
 
 export class InsertElementCommand extends Command {
+	override readonly label = "history.add" as const;
 	private elementId: string;
 	private savedState: SceneTracks | null = null;
 	private targetTrackId: string | null = null;
