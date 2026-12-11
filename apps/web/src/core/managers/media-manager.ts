@@ -193,11 +193,12 @@ export class MediaManager {
 		const reference = parseMediaThumbnailReference((asset ?? removedAsset)?.thumbnailUrl);
 		const pending = projectWrites.get(id);
 		const previous = pending?.started;
-		const started = asset || reference || previous || ifMissing ? Promise.withResolvers<void>() : undefined;
-		// A removed file stays on the server for a day, so Undo uploads nothing (see removeMedia).
+		const started = Promise.withResolvers<void>();
+		// A removed file stays on the server for a day, so Undo uploads nothing (see removeMedia). The next
+		// write waits for this one's reply: an Undo's small request must not reach the server before the delete.
 		const send = () => {
 			try {
-				return asset
+				return (asset
 					? storageService.saveMediaAsset({
 						projectId, mediaAsset: asset, restore: true,
 						onRestored: ({ words }) => {
@@ -212,14 +213,15 @@ export class MediaManager {
 							this.assets = [...this.assets];
 							this.notify();
 						} }),
-					}).finally(() => started?.resolve())
-					: storageService.deleteMediaAsset({ projectId, id, preserveForUndo: true });
-			} finally {
-				if (!asset) started?.resolve();
+					})
+					: storageService.deleteMediaAsset({ projectId, id, preserveForUndo: true })).finally(() => started.resolve());
+			} catch (error) {
+				started.resolve();
+				throw error;
 			}
 		};
-		// Capture a projected thumbnail before its metadata disappears. Undo can start before
-		// a delete response arrives; Redo waits for the restore upload so it cannot overtake it.
+		// Capture a projected thumbnail before its metadata disappears. Undo waits for the delete's reply,
+		// and Redo for the restore, so neither overtakes the other.
 		const write = (): Promise<void> => {
 			if (asset && ifMissing) {
 				// Another tab may have removed the bytes meanwhile. Later writes wait for this check, and a

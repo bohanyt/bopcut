@@ -7,6 +7,9 @@ import {
 import { EditorCore } from "@/core";
 import type { MediaAsset } from "@/media/types";
 import { mediaFileUrl } from "@/media/media-file";
+import { getBrowserTranslator } from "@/i18n/browser";
+import { RemovedMediaGone } from "@/services/storage/removed-media-gone";
+import { toast } from "sonner";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { waveformCache } from "@/services/waveform-cache/service";
 import { hasMediaId } from "@/timeline/element-utils";
@@ -138,6 +141,8 @@ export class RemoveMediaAssetCommand extends Command {
 
 			editor.media.persistBinChange({ projectId: this.projectId, id: this.assetId, asset: restoredAsset, ifMissing: !!pending }).catch((error) => {
 				console.error("Failed to restore media item on undo:", error);
+				// Its clips come back, showing their media as missing.
+				if (error instanceof RemovedMediaGone) toast.error(getBrowserTranslator()("media.restoreGone", { name: error.mediaName }));
 			});
 		}
 

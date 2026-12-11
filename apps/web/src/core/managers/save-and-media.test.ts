@@ -300,7 +300,7 @@ describe("removing used media", () => {
 		expect(remove).toHaveBeenCalledWith({ projectId: "a", id: "first", preserveForUndo: true });
 	});
 
-	test("undo before the write uploads again when another tab deleted the bytes", async () => {
+	test("undo before the write restores the media when another tab deleted it meanwhile", async () => {
 		const { editor, remove, restore, stored } = await setup();
 		stored.mockImplementation(async () => false);
 		editor.media.removeMediaAsset({ projectId: "a", id: "first" });
@@ -460,7 +460,7 @@ describe("removing used media", () => {
 		}
 	});
 
-	test("undo can start while deletion responds slowly and redo waits for the restore", async () => {
+	test("undo waits for a slow deletion's reply, and redo waits for the restore", async () => {
 		const { editor, remove, restore } = await setup();
 		editor.media.setAssets({ assets: [...editor.media.getAssets(), asset("unused")] });
 		const deleting = gate();
@@ -470,6 +470,11 @@ describe("removing used media", () => {
 		editor.media.removeMediaAsset({ projectId: "a", id: "unused" });
 		editor.command.undo();
 		try {
+			await until(() => remove.mock.calls.length === 1);
+			await wait(20);
+			// The server keeps the file for the Undo only once the delete is done: the Undo goes after it.
+			expect(restore).not.toHaveBeenCalled();
+			deleting.open();
 			await until(() => restore.mock.calls.length === 1);
 			editor.command.redo();
 			expect(remove).toHaveBeenCalledTimes(1);

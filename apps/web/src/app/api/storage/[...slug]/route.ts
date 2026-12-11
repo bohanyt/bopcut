@@ -259,12 +259,22 @@ async function handle(
 				}
 				return Response.json(manifest);
 			}
-			// Which media files are on disk now (one folder listing, no file is opened): the editor asks
+			// Which media files are on disk now (folder listings, no file is opened): the editor asks
 			// when its tab comes back into view, before an export and on Retry, to see files gone or back.
+			// A file kept only for the Undo of its removal (see removeMedia) is not listed.
 			if (s[2] === "media-files" && s.length === 3 && method === "GET") {
-				const ids = (await names(path.join(projectDir(id), "media")))
-					.map((name) => /^([a-zA-Z0-9_-]{1,128})\.[a-z0-9]{1,10}$/.exec(name)?.[1])
+				const media = path.join(projectDir(id), "media");
+				const idsIn = async (dir: string, pattern: RegExp) => (await names(dir))
+					.map((name) => pattern.exec(name)?.[1])
 					.filter((mediaId): mediaId is string => !!mediaId);
+				const [files, live, kept] = await Promise.all([
+					idsIn(media, /^([a-zA-Z0-9_-]{1,128})\.[a-z0-9]{1,10}$/),
+					idsIn(path.join(media, "_metadata"), /^([a-zA-Z0-9_-]{1,128})\.json$/),
+					idsIn(path.join(media, "_removed"), /^([a-zA-Z0-9_-]{1,128})\.json$/),
+				]);
+				const stored = new Set(live);
+				const removed = new Set(kept.filter((mediaId) => !stored.has(mediaId)));
+				const ids = files.filter((mediaId) => !removed.has(mediaId));
 				return Response.json({ ids }, { headers: { "Cache-Control": "no-store" } });
 			}
 			if (s[2] === "media" && s.length === 3 && method === "DELETE")

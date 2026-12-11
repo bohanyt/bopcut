@@ -7,6 +7,7 @@ import { GET, HEAD, PUT, POST, DELETE } from "../../../app/api/storage/[...slug]
 import { MediaThumbnailCache, mediaThumbnailReference } from "./media-thumbnails";
 import { KEEP_REMOVED_MEDIA_MS, atomicWrite, purgeRemovedMedia, repairedThumbnailFile, withProjectLock } from "./files";
 import { StorageService } from "../service";
+import { RemovedMediaGone } from "../removed-media-gone";
 import { addWakeTab } from "@/agent/wake-server";
 
 let root: string;
@@ -299,6 +300,36 @@ describe("media thumbnails", () => {
 			expect(seen).toEqual(["PUT kept", "POST"]);
 			expect(restored?.name).toBe("video");
 			expect((await storage.loadAllMediaAssets({ projectId: id })).map(({ id }) => id)).toEqual(["m"]);
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
+
+	test("Undo with nothing kept uploads a file the tab holds, and says a file read from the server is gone", async () => {
+		const id = "undo-nothing-kept";
+		await legacyMedia(id);
+		const seen: string[] = [];
+		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (url: RequestInfo | URL, init?: RequestInit) => {
+			const req = new Request(`http://localhost${String(url)}`, init);
+			const kept = req.headers.get("x-media-restore-kept") === "1";
+			seen.push(`${req.method}${kept ? " kept" : ""}${req.method === "PUT" && req.body ? " upload" : ""}`);
+			const methods = { GET, PUT, DELETE, POST };
+			return methods[req.method as keyof typeof methods](req, {
+				params: Promise.resolve({ slug: new URL(req.url).pathname.split("/").slice(3) }),
+			});
+		}, { preconnect: fetch.preconnect }));
+		const storage = new StorageService();
+		try {
+			const [loaded] = await storage.loadAllMediaAssets({ projectId: id });
+			// Removed for good: nothing is kept.
+			await storage.deleteMediaAsset({ projectId: id, id: "m" });
+			seen.length = 0;
+			await expect(storage.saveMediaAsset({ projectId: id, mediaAsset: loaded, restore: true })).rejects.toBeInstanceOf(RemovedMediaGone);
+			expect(seen).toEqual(["PUT kept"]);
+			seen.length = 0;
+			const local = { ...loaded, file: new File(["original"], "video.mp4", { type: "video/mp4" }) };
+			await storage.saveMediaAsset({ projectId: id, mediaAsset: local, restore: true });
+			expect(seen).toEqual(["PUT kept", "PUT upload", "POST"]);
 		} finally {
 			fetchSpy.mockRestore();
 		}
@@ -766,7 +797,7 @@ describe("media thumbnails", () => {
 });
 
 describe("media files on disk", () => {
-	test("the project's media files are listed by id from one look at the folder; other files are not ids", async () => {
+	test("the project's media files are listed by id from folder listings alone; other files are not ids", async () => {
 		const id = "files-on-disk";
 		const media = path.join(root, "projects", id, "media");
 		const list = async () => {
@@ -784,6 +815,12 @@ describe("media files on disk", () => {
 		await fs.writeFile(path.join(media, "bad name.mp4"), "x");
 		expect(await list()).toEqual(["clip-1", "photo_2"]);
 		await fs.rm(path.join(media, "clip-1.webm"));
+		expect(await list()).toEqual(["photo_2"]);
+		// A file kept only for the Undo of its removal is not listed; stored again, it is.
+		await fs.mkdir(path.join(media, "_removed"), { recursive: true });
+		await fs.writeFile(path.join(media, "_removed", "photo_2.json"), JSON.stringify({ diskFile: "photo_2.png" }));
+		expect(await list()).toEqual([]);
+		await fs.writeFile(path.join(media, "_metadata", "photo_2.json"), "{}");
 		expect(await list()).toEqual(["photo_2"]);
 	});
 });
@@ -882,6 +919,26 @@ describe("media waveforms", () => {
 		expect((await putBack()).status).toBe(409);
 	});
 
+	test("a repeated removal for Undo keeps the file for that Undo, and new bytes under the id drop the kept metadata", async () => {
+		const { dir, source, revision } = await savedVideo("kept-twice");
+		const putBack = () => call(source, "PUT", {
+			"X-Media-Restore": "1", "X-Media-Restore-Kept": "1",
+			"X-Media-Metadata": encodeURIComponent(JSON.stringify({ id: "m", fileName: "video.mp4", fileType: "video/mp4" })),
+		});
+		// A retried request, or another tab whose bin still lists it.
+		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		const back = await putBack();
+		expect([back.status, back.headers.get("X-Media-Revision")]).toEqual([200, revision]);
+
+		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		const upload = await call(source, "PUT", {
+			"X-Media-Metadata": encodeURIComponent(JSON.stringify({ id: "m", fileName: "video.mp4", fileType: "video/mp4" })),
+		}, "replacement");
+		expect(upload.ok).toBe(true);
+		expect(await fs.stat(path.join(dir, "_removed", "m.json")).catch(() => null)).toBeNull();
+	});
+
 	test("media removed for Undo is deleted a day later, unless it is in use again", async () => {
 		const { dir, source } = await savedVideo("kept-purge");
 		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
@@ -899,6 +956,26 @@ describe("media waveforms", () => {
 		await withProjectLock("kept-purge-used", () => purgeRemovedMedia("kept-purge-used", Date.now() + KEEP_REMOVED_MEDIA_MS + 60_000));
 		expect(await fs.readFile(path.join(used.dir, "m.mp4"), "utf8")).toBe("original");
 		expect(await fs.stat(path.join(used.dir, "_removed", "m.json")).catch(() => null)).toBeNull();
+
+		// Stored again under another extension: the old kept file goes, the live one stays.
+		const other = await savedVideo("kept-purge-other");
+		expect((await call(other.source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		await fs.writeFile(path.join(other.dir, "m.webm"), "new");
+		await fs.writeFile(path.join(other.dir, "_metadata", "m.json"), JSON.stringify({ id: "m", name: "video", type: "video", fileType: "video/webm", diskFile: "m.webm" }));
+		await withProjectLock("kept-purge-other", () => purgeRemovedMedia("kept-purge-other", Date.now() + KEEP_REMOVED_MEDIA_MS + 60_000));
+		expect(await fs.stat(path.join(other.dir, "m.mp4")).catch(() => null)).toBeNull();
+		expect(await fs.readFile(path.join(other.dir, "m.webm"), "utf8")).toBe("new");
+
+		// A later removal in the project deletes what was removed more than a day before.
+		const old = await savedVideo("kept-purge-later");
+		expect((await call(old.source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		const dayAgo = new Date(Date.now() - KEEP_REMOVED_MEDIA_MS - 60_000);
+		await fs.utimes(path.join(old.dir, "_removed", "m.json"), dayAgo, dayAgo);
+		await fs.writeFile(path.join(old.dir, "n.mp4"), "second");
+		await fs.writeFile(path.join(old.dir, "_metadata", "n.json"), JSON.stringify({ id: "n", name: "second", type: "video", fileType: "video/mp4", diskFile: "n.mp4" }));
+		expect((await call(old.source.replace(/m$/, "n"), "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		expect(await fs.stat(path.join(old.dir, "m.mp4")).catch(() => null)).toBeNull();
+		expect(await fs.readFile(path.join(old.dir, "n.mp4"), "utf8")).toBe("second");
 	});
 
 	test("removing a file removes its summaries, Undo brings them back, and another file under its id drops them", async () => {

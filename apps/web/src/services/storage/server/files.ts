@@ -381,7 +381,8 @@ export async function commitMedia(
 			throw error;
 		}
 	}
-	if (restore) await fs.rm(undoMediaMetadataPath(id, mediaId), { force: true }).catch((error) => {
+	// New bytes under this id: metadata kept from a removal no longer belongs to them.
+	await fs.rm(undoMediaMetadataPath(id, mediaId), { force: true }).catch((error) => {
 		console.error("Could not clear restored media metadata:", error);
 	});
 	await removeRepairedThumbnail(id, mediaId);
@@ -598,25 +599,27 @@ export async function purgeRemovedMedia(id: string, now = Date.now()): Promise<v
 	const dir = path.join(projectDir(id), "media");
 	const removed = path.join(dir, "_removed");
 	const names = await fs.readdir(removed).catch(() => [] as string[]);
+	let mediaNames: string[] | undefined;
 	for (const name of names) {
 		const mediaId = /^([a-zA-Z0-9_-]{1,128})\.json$/.exec(name)?.[1];
 		if (!mediaId) continue;
 		const undoFile = path.join(removed, name);
-		const stat = await statFile(undoFile);
-		if (!stat || now - stat.mtimeMs < KEEP_REMOVED_MEDIA_MS) continue;
-		const saved = await readJson(undoFile).catch(() => null);
-		let inUse: boolean;
 		try {
-			inUse = !!await readJson(path.join(dir, "_metadata", `${mediaId}.json`));
-		} catch {
-			// Metadata that cannot be read still marks a file in use.
-			inUse = true;
+			const stat = await statFile(undoFile);
+			if (!stat || now - stat.mtimeMs < KEEP_REMOVED_MEDIA_MS) continue;
+			// Metadata that cannot be read leaves everything as it is.
+			const live = await readJson(path.join(dir, "_metadata", `${mediaId}.json`));
+			const own = new RegExp(`^${mediaId}\\.[a-z0-9]{1,10}$`);
+			// The files go first, the record of them last, so a failed delete is tried again next time.
+			// In use again: only a kept file the live metadata does not name (stored again under another extension).
+			mediaNames ??= await fs.readdir(dir).catch(() => [] as string[]);
+			for (const file of mediaNames.filter((file) => own.test(file) && file !== live?.diskFile))
+				await retryTransient(() => fs.rm(path.join(dir, file), { force: true }));
+			if (!live) await removeMediaWaveforms(id, mediaId);
+			await retryTransient(() => fs.rm(undoFile, { force: true }));
+		} catch (error) {
+			console.warn(`Could not delete media ${mediaId} removed earlier:`, error);
 		}
-		await retryTransient(() => fs.rm(undoFile, { force: true }));
-		if (inUse) continue;
-		if (typeof saved?.diskFile === "string" && new RegExp(`^${mediaId}\\.[a-z0-9]{1,10}$`).test(saved.diskFile))
-			await retryTransient(() => fs.rm(path.join(dir, saved.diskFile), { force: true }));
-		await removeMediaWaveforms(id, mediaId);
 	}
 }
 
@@ -634,12 +637,10 @@ export async function restoreKeptMedia(id: string, mediaId: string): Promise<str
 	if (typeof saved?.diskFile !== "string" || !new RegExp(`^${mediaId}\\.[a-z0-9]{1,10}$`).test(saved.diskFile)) return null;
 	const stat = await statFile(path.join(dir, saved.diskFile));
 	if (!stat) return null;
-	if (!live) {
-		await atomicWrite(metaFile, JSON.stringify(saved));
-		await fs.rm(undoFile, { force: true }).catch((error) => {
-			console.error("Could not clear restored media metadata:", error);
-		});
-	}
+	if (!live) await atomicWrite(metaFile, JSON.stringify(saved));
+	await fs.rm(undoFile, { force: true }).catch((error) => {
+		console.error("Could not clear restored media metadata:", error);
+	});
 	return mediaRevision(stat);
 }
 
@@ -658,6 +659,8 @@ export async function removeMedia(id: string, mediaId: string, preserveForUndo =
 		if (error instanceof SyntaxError) return null;
 		throw error;
 	});
+	// Removed for Undo already (a repeated request, or another tab's): the kept file stays for that Undo.
+	if (!meta && preserveForUndo && await keptMediaFile(id, mediaId)) return;
 	const own = new RegExp(`^${mediaId}\\.[a-z0-9]{1,10}$`);
 	const files = meta && own.test(meta.diskFile)
 		? [meta.diskFile as string]

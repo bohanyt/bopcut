@@ -8,6 +8,7 @@ import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
 export { normalizeBookmarks } from "@/sync/stored-scenes";
 import { mediaFileVersion, recordMediaFileVersion } from "./media-file-version";
 import { parseMediaThumbnailReference } from "./media-thumbnail-reference";
+import { RemovedMediaGone } from "./removed-media-gone";
 import { IndexedDBAdapter } from "./indexeddb-adapter";
 import { OPFSAdapter } from "./opfs-adapter";
 import { DiskAdapter, DiskSoundsAdapter } from "./disk-adapter";
@@ -382,6 +383,8 @@ class StorageService {
 			if (!isRemoteMediaFile(mediaAsset.file)) recordMediaFileVersion(mediaAsset.file, kept || null, this.projectsAdapter.mediaUrl(projectId, mediaAsset.id));
 			stored = await this.projectsAdapter.saveMediaMetadata(projectId, metadata, true);
 		} else {
+			// Its bytes on the server are gone too: nothing could be read to upload.
+			if (restore && isRemoteMediaFile(mediaAsset.file)) throw new RemovedMediaGone(mediaAsset.name);
 			// A file read from the server is uploaded whole: to another project, or back after a removal.
 			const file = await wholeMediaFile(mediaAsset.file);
 			stored = await this.projectsAdapter.saveMedia(projectId, metadata, file, restore);
