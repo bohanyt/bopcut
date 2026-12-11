@@ -77,6 +77,11 @@ export function getTextMeasurementContext():
 	throw new Error("Failed to create text measurement context");
 }
 
+/** Forgets the measuring context, so the next measure makes one from the canvas there is now (tests swap it). */
+export function resetTextMeasurementContext(): void {
+	textMeasurementContext = null;
+}
+
 export function measureTextElement({
 	element,
 	canvasHeight,

@@ -12,6 +12,7 @@ import {
 } from "@/masks/freeform/definition";
 import { getSplitMaskStrokeSegment } from "@/masks/builtin/definitions/split";
 import { textMaskDefinition } from "@/masks/builtin/definitions/text";
+import { resetTextMeasurementContext } from "@/text/measure-element";
 import { getMaskSnapGeometry } from "@/masks/geometry";
 import { snapBoxMaskInteraction, snapSplitMaskInteraction } from "@/masks/snap";
 import type { ElementBounds } from "@/preview/element-bounds";
@@ -388,6 +389,8 @@ describe("mask snapping", () => {
 				}
 			},
 		});
+		// Measured with this fake, not a context an earlier test made.
+		resetTextMeasurementContext();
 		let result: ReturnType<
 			NonNullable<typeof textMaskDefinition.interaction.snap>
 		> | undefined;
@@ -406,6 +409,8 @@ describe("mask snapping", () => {
 				writable: true,
 				value: originalCanvas,
 			});
+			// The context made from the fake canvas must not measure for the tests after this one.
+			resetTextMeasurementContext();
 		}
 
 		expect(result?.params.centerX).toBe(0);

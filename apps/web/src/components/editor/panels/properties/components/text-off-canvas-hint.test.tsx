@@ -4,6 +4,7 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { boundsLeaveCanvas, getElementBounds } from "@/preview/element-bounds";
+import { resetTextMeasurementContext } from "@/text/measure-element";
 import { fixture, t, text } from "@/timeline/__tests__/compound-fixtures";
 import type { TextElement } from "@/timeline";
 
@@ -83,8 +84,11 @@ let root: Root | null = null;
 
 beforeAll(() => {
 	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+	// A context an earlier test made (from a fake canvas, or none) would measure instead of this real one.
+	resetTextMeasurementContext();
 });
 afterAll(async () => {
+	resetTextMeasurementContext();
 	await dom.close();
 	for (const [key, descriptor] of originals) {
 		if (descriptor) Object.defineProperty(globalThis, key, descriptor);
