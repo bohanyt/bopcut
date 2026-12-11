@@ -684,8 +684,9 @@ describe("failed saves", () => {
 	test("of a closed project stop after the backoff for any other error", async () => {
 		const { editor, calls } = await dirty(6);
 		editor.project.closeProject();
-		await wait(80);
-		expect(calls()).toBeLessThan(5);
+		// Backoff 5 + 10 ms, then nothing: an outage-style retry (20 ms) would have written again by now.
+		await wait(150);
+		expect(calls()).toBe(3);
 		expect(editor.save.hasUnsavedChangesOf("p")).toBe(true);
 	});
 
