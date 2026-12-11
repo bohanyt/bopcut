@@ -567,7 +567,7 @@ export const en = {
 	"assets.image": "Image",
 	"assets.searchMedia": "Search media…",
 	"assets.searchMediaLabel": "Search media by name",
-	"assets.filterType": "Show media of one type",
+	"assets.filterType": "Show one type of media",
 	"assets.noMatch": "No media match the search or type.",
 	"assets.showAllMedia": "Show all media",
 

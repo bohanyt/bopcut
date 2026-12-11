@@ -2,10 +2,13 @@ import type { MediaAsset, MediaType } from "@/media/types";
 
 export type MediaTypeFilter = MediaType | "all";
 
-/** The Media bin's search and type filter, for the project it was set in. */
-export type MediaFilter = { projectId: string | null; query: string; type: MediaTypeFilter };
+/**
+ * The Media bin's search and type filter, for the project it was set in, with the files the bin held when
+ * it was set (a file added later is new to the person, see hidesAdded).
+ */
+export type MediaFilter = { projectId: string | null; query: string; type: MediaTypeFilter; knownIds: readonly string[] };
 
-export const NO_MEDIA_FILTER: MediaFilter = { projectId: null, query: "", type: "all" };
+export const NO_MEDIA_FILTER: MediaFilter = { projectId: null, query: "", type: "all", knownIds: [] };
 
 /** The filter as it applies in `projectId`: one set in another project shows everything. */
 export function mediaFilterIn({ filter, projectId }: { filter: MediaFilter; projectId: string }): MediaFilter {
@@ -39,6 +42,21 @@ export function hidesRevealed({ revealId, shownIds, binItems, filtering }: {
 	filtering: boolean;
 }): boolean {
 	return !!revealId && filtering && !shownIds.includes(revealId) && binItems.some((item) => item.id === revealId);
+}
+
+/**
+ * A file added to the bin since the filter was set (from Sounds, a paste, a drop on the timeline) that the
+ * filter hides: it would seem lost, so the filter goes.
+ */
+export function hidesAdded({ filter, binItems, shownIds }: {
+	filter: MediaFilter;
+	binItems: readonly MediaAsset[];
+	shownIds: readonly string[];
+}): boolean {
+	if (!isFiltering(filter)) return false;
+	const known = new Set(filter.knownIds);
+	const shown = new Set(shownIds);
+	return binItems.some((item) => !known.has(item.id) && !shown.has(item.id));
 }
 
 /** The bin's items of the chosen type whose name holds the search, in any case. */

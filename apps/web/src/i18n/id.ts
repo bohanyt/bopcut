@@ -570,8 +570,8 @@ export const id = {
 	"assets.image": "Gambar",
 	"assets.searchMedia": "Cari media…",
 	"assets.searchMediaLabel": "Cari media menurut nama",
-	"assets.filterType": "Tampilkan media satu jenis",
-	"assets.noMatch": "Tidak ada media yang cocok dengan pencarian atau jenisnya.",
+	"assets.filterType": "Tampilkan satu jenis media",
+	"assets.noMatch": "Tidak ada media yang cocok dengan pencarian atau jenis yang dipilih.",
 	"assets.showAllMedia": "Tampilkan semua media",
 
 	"bookmark.outdated": "Mungkin usang:",

@@ -16,12 +16,13 @@ const MEDIA_TYPE_FILTERS = [
 /** Search by name and a type filter, above a bin of more than one file. */
 export function MediaFilterBar({ filter, onChange }: {
 	filter: MediaFilter;
-	onChange: (filter: Omit<MediaFilter, "projectId">) => void;
+	onChange: (filter: Pick<MediaFilter, "query" | "type">) => void;
 }) {
 	const { t } = useI18n();
 	return (
 		<div className="flex flex-wrap items-center gap-1.5 px-2 pb-2">
 			<Input
+				type="search"
 				size="sm"
 				placeholder={t("assets.searchMedia")}
 				aria-label={t("assets.searchMediaLabel")}
@@ -42,7 +43,8 @@ export function MediaFilterBar({ filter, onChange }: {
 					if (chosen) onChange({ query: filter.query, type: chosen.type });
 				}}
 				aria-label={t("assets.filterType")}
-				className="gap-0.5"
+				// Wraps under the search in a narrow panel instead of being cut off at its edge.
+				className="max-w-full flex-wrap justify-start gap-0.5"
 			>
 				{MEDIA_TYPE_FILTERS.map(({ type, label }) => (
 					<ToggleGroupItem key={type} value={type} className="h-7 px-2 text-xs">

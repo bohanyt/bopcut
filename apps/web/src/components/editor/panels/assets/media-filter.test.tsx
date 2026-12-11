@@ -3,12 +3,12 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import type { MediaAsset } from "@/media/types";
 import { LocaleProvider } from "@/i18n/provider";
-import { filterMediaItems, hidesRevealed, isFiltering, mediaBinView, mediaFilterIn, NO_MEDIA_FILTER, type MediaFilter } from "./media-filter";
+import { filterMediaItems, hidesAdded, hidesRevealed, isFiltering, mediaBinView, mediaFilterIn, NO_MEDIA_FILTER, type MediaFilter } from "./media-filter";
 import { MediaFilterBar } from "./media-filter-bar";
 
 const asset = (id: string, name: string, type: MediaAsset["type"]) => ({ id, name, type }) as MediaAsset;
 const bin = [asset("a", "Interview take 2.mp4", "video"), asset("b", "interview room tone.wav", "audio"), asset("c", "Logo.png", "image"), asset("d", "B-roll street.mov", "video")];
-const filter = (query: string, type: MediaFilter["type"] = "all"): MediaFilter => ({ projectId: "p", query, type });
+const filter = (query: string, type: MediaFilter["type"] = "all", knownIds = bin.map(({ id }) => id)): MediaFilter => ({ projectId: "p", query, type, knownIds });
 const ids = (items: MediaAsset[]) => items.map(({ id }) => id);
 
 test("the bin is searched by name in any case, and filtered by type (#1433)", () => {
@@ -37,6 +37,16 @@ test("the panel shows the drop area for an empty bin, a note when the filter hid
 	expect(mediaBinView({ isDragOver: true, binCount: 4, shownCount: 0, filtering: true })).toEqual({ filterBar: false, content: "empty" });
 });
 
+test("a file added since the filter was set that the filter hides is noticed; one it shows is not (#1433)", () => {
+	const added = [...bin, asset("e", "boom.mp3", "audio")];
+	// Filtered to video, then a sound came in from Sounds: it would seem lost.
+	expect(hidesAdded({ filter: filter("", "video"), binItems: added, shownIds: ["a", "d"] })).toBe(true);
+	// A new video shows anyway; the files known when the filter was set are filtered as asked.
+	expect(hidesAdded({ filter: filter("", "video"), binItems: [...bin, asset("f", "take 3.mp4", "video")], shownIds: ["a", "d", "f"] })).toBe(false);
+	expect(hidesAdded({ filter: filter("", "video"), binItems: bin, shownIds: ["a", "d"] })).toBe(false);
+	expect(hidesAdded({ filter: filter("", "all"), binItems: added, shownIds: ids(added) })).toBe(false);
+});
+
 test("a file to reveal that the filter hides is noticed; one shown or not in the bin is not (#1433)", () => {
 	expect(hidesRevealed({ revealId: "c", shownIds: ["a"], binItems: bin, filtering: true })).toBe(true);
 	expect(hidesRevealed({ revealId: "a", shownIds: ["a"], binItems: bin, filtering: true })).toBe(false);
@@ -60,12 +70,12 @@ afterAll(async () => {
 });
 
 test("the search row reports what is typed and the type chosen, in the page's language (#1433)", async () => {
-	// Loaded once the page globals are set: React reads them when it loads.
+	// Loaded once the page globals are set: React DOM's client reads them when it loads.
 	const { createRoot } = await import("react-dom/client");
 	const container = dom.document.createElement("div");
 	dom.document.body.appendChild(container);
 	const root = createRoot(container as unknown as Element);
-	const changes: Omit<MediaFilter, "projectId">[] = [];
+	const changes: Pick<MediaFilter, "query" | "type">[] = [];
 	const render = async (current: MediaFilter) => {
 		await act(async () => root.render(
 			<LocaleProvider initialLocale="id"><MediaFilterBar filter={current} onChange={(next) => changes.push(next)} /></LocaleProvider>,
@@ -100,6 +110,11 @@ test("the Media panel lists the filtered files and drops the filter for an impor
 	expect(source).toContain("() => filterMediaItems({ items: binItems, filter: mediaFilter }),");
 	expect(source).toContain("const mediaFilter = mediaFilterIn({ filter: storedFilter, projectId });");
 	expect(source).toContain("\t\tclearMediaFilter();\n\t\tsetIsProcessing(true);");
-	expect(source).toContain("if (revealHidden) clearMediaFilter();");
-	expect(source).toContain("onChange={(next) => setMediaFilter({ ...next, projectId })}");
+	expect(source).toContain("onChange={(next) => setMediaFilter({ ...next, projectId, knownIds: binItems.map(({ id }) => id) })}");
+	expect(source).toContain("hidesAdded({ filter: mediaFilter, binItems, shownIds: orderedMediaIds });");
+	expect(source).toContain("if (filterHides) clearMediaFilter();");
+	expect(source).toContain("{view.filterBar && (\n\t\t\t\t\t<MediaFilterBar");
+	expect(source).toContain("orderedIds={orderedMediaIds}");
+	expect(source).toContain("items={filteredMediaItems}");
+	expect(source).toContain(") : view.content === \"noMatch\" ? (\n\t\t\t\t\t<>\n\t\t\t\t\t{isProcessing && <ImportProgress");
 });
