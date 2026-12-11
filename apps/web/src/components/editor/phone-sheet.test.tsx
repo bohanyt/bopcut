@@ -14,7 +14,7 @@ const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { TooltipProvider } = await import("@/components/ui/tooltip");
 const { DraggableItem } = await import("./panels/assets/draggable-item");
-const { keepsPhoneSheetOpen, useBackClosesSheet } = await import("./phone-sheet");
+const { keepsPhoneSheetOpen, leaveSheetEntry, useBackClosesSheet } = await import("./phone-sheet");
 
 const dom = new Window();
 const globals = {
@@ -25,6 +25,7 @@ const globals = {
 	Element: dom.Element,
 	HTMLElement: dom.HTMLElement,
 	CustomEvent: dom.CustomEvent,
+	KeyboardEvent: dom.KeyboardEvent,
 	ResizeObserver: class { observe() {} disconnect() {} },
 	IS_REACT_ACT_ENVIRONMENT: true,
 };
@@ -117,44 +118,158 @@ test("an add that failed or was dropped shows no check, also when it answers lat
 	expect(plus.getAttribute("data-added")).toBe("true");
 });
 
-function SheetHost({ open, onClose }: { open: boolean; onClose: () => void }) {
-	useBackClosesSheet(open, onClose);
-	return null;
+function SheetHost({ open, onClose, closer }: { open: boolean; onClose: () => void; closer?: (close: () => void) => void }) {
+	const sheet = { current: null as Element | null };
+	const closeSheet = useBackClosesSheet({ open, close: onClose, sheetRef: sheet });
+	closer?.(closeSheet);
+	return open ? <div role="dialog" data-state="open" ref={(node) => { sheet.current = node; }} /> : null;
 }
 
-test("Android's Back closes the open sheet instead of leaving the editor; a sheet closed by its own controls takes its entry off (#1411)", async () => {
+/** The phone's sheet as the editor wires it: its Back handling, and how its controls close it. */
+function phoneSheet() {
+	let closes = 0;
+	let closeSheet = () => {};
+	const host = (open: boolean) => <SheetHost open={open} onClose={() => { closes++; }} closer={(close) => { closeSheet = close; }} />;
+	return {
+		// Rendered as mount renders it, so the same sheet stays mounted.
+		show: (open: boolean) => act(async () => { root?.render(<LocaleProvider initialLocale="en"><TooltipProvider>{host(open)}</TooltipProvider></LocaleProvider>); }),
+		mount: (open: boolean) => mount(host(open)),
+		back: () => act(async () => { dom.dispatchEvent(new dom.Event("popstate")); }),
+		closeByControls: () => act(async () => { closeSheet(); }),
+		closes: () => closes,
+	};
+}
+
+test("Android's Back closes the open sheet instead of leaving the editor (#1411)", async () => {
 	const back = spyOn(dom.history, "back").mockImplementation(() => {});
 	try {
-		let closes = 0;
-		const show = (open: boolean) => act(async () => { root?.render(<SheetHost open={open} onClose={() => { closes++; }} />); });
-		await mount(<SheetHost open={false} onClose={() => {}} />);
+		const sheet = phoneSheet();
+		await sheet.mount(false);
 		const before = dom.history.length;
-		await show(true);
+		await sheet.show(true);
 		// Opening adds an entry at the same address.
 		expect(dom.history.length).toBe(before + 1);
 		expect(dom.history.state).toMatchObject({ bopcutSheet: true });
 		expect(dom.location.href).toBe("about:blank");
 		// Back takes it off: the sheet closes, and nothing goes back a second time.
-		await act(async () => { dom.dispatchEvent(new dom.Event("popstate")); });
-		expect(closes).toBe(1);
-		await show(false);
+		await sheet.back();
+		expect(sheet.closes()).toBe(1);
+		await sheet.show(false);
 		expect(back).not.toHaveBeenCalled();
-
-		// Closed by its own controls: its entry goes.
-		await show(true);
-		await show(false);
-		expect(back).toHaveBeenCalledTimes(1);
 		// A closed sheet no longer listens: a later Back is the page's.
-		await act(async () => { dom.dispatchEvent(new dom.Event("popstate")); });
-		expect(closes).toBe(1);
-
-		// The editor was left for another page meanwhile: that entry is not the sheet's.
-		await show(true);
-		dom.history.pushState({}, "");
-		await show(false);
-		expect(back).toHaveBeenCalledTimes(1);
-		expect(closes).toBe(1);
+		await sheet.back();
+		expect(sheet.closes()).toBe(1);
 	} finally {
 		back.mockRestore();
+	}
+});
+
+test("the sheet's own controls close it through its entry, also with a menu open above it (#1411)", async () => {
+	const back = spyOn(dom.history, "back").mockImplementation(() => {});
+	try {
+		const sheet = phoneSheet();
+		await sheet.mount(true);
+		// A header menu is open while the header is pressed: the sheet still closes.
+		const menu = dom.document.createElement("div");
+		dom.document.body.appendChild(menu);
+		menu.setAttribute("data-radix-popper-content-wrapper", "");
+		await sheet.closeByControls();
+		expect(back).toHaveBeenCalledTimes(1);
+		expect(sheet.closes()).toBe(0);
+		await sheet.back();
+		expect(sheet.closes()).toBe(1);
+		menu.remove();
+		// Without its entry (another page's, or the router's own) the controls close it at once.
+		await sheet.show(false);
+		await sheet.show(true);
+		dom.history.replaceState({}, "");
+		await sheet.closeByControls();
+		expect(back).toHaveBeenCalledTimes(1);
+		expect(sheet.closes()).toBe(2);
+	} finally {
+		back.mockRestore();
+	}
+});
+
+test("Back closes a menu or dialog open above the sheet first, and the sheet keeps its entry (#1411)", async () => {
+	const back = spyOn(dom.history, "back").mockImplementation(() => {});
+	const escapes: string[] = [];
+	const onKey = (event: unknown) => { escapes.push(String((event as { key?: string }).key)); };
+	dom.document.addEventListener("keydown", onKey);
+	try {
+		const sheet = phoneSheet();
+		await sheet.mount(true);
+		const dialog = dom.document.createElement("div");
+		dom.document.body.appendChild(dialog);
+		dialog.setAttribute("role", "dialog");
+		dialog.setAttribute("data-state", "open");
+		const before = dom.history.length;
+		await sheet.back();
+		expect(escapes).toEqual(["Escape"]);
+		expect(sheet.closes()).toBe(0);
+		expect(dom.history.length).toBe(before + 1);
+		expect(dom.history.state).toMatchObject({ bopcutSheet: true });
+		// That one closed: the next Back closes the sheet.
+		dialog.remove();
+		await sheet.back();
+		expect(escapes).toEqual(["Escape"]);
+		expect(sheet.closes()).toBe(1);
+	} finally {
+		dom.document.removeEventListener("keydown", onKey);
+		back.mockRestore();
+	}
+});
+
+test("a sheet that goes away without closing leaves its entry, which goes when its layout shows again (#1411)", async () => {
+	const back = spyOn(dom.history, "back").mockImplementation(() => {});
+	try {
+		const sheet = phoneSheet();
+		await sheet.mount(true);
+		// The layout changed (a rotation, a wider window), or the editor was left: no traversal of its own.
+		await act(async () => { root?.unmount(); });
+		root = null;
+		expect(back).not.toHaveBeenCalled();
+		// The phone layout shows again on that entry (or the page was reloaded on it), sheet closed.
+		await sheet.mount(false);
+		expect(back).toHaveBeenCalledTimes(1);
+		await sheet.show(true);
+		await sheet.show(false);
+		expect(back).toHaveBeenCalledTimes(1);
+	} finally {
+		back.mockRestore();
+	}
+});
+
+test("leaving the editor takes the open sheet's entry off first; with none it settles at once (#1411)", async () => {
+	const back = spyOn(dom.history, "back").mockImplementation(() => {});
+	try {
+		dom.history.replaceState({}, "");
+		await leaveSheetEntry();
+		expect(back).not.toHaveBeenCalled();
+		const sheet = phoneSheet();
+		await sheet.mount(true);
+		let left = false;
+		const leave = leaveSheetEntry().then(() => { left = true; });
+		expect(back).toHaveBeenCalledTimes(1);
+		await Promise.resolve();
+		expect(left).toBe(false);
+		// It goes on as soon as Back took the entry off, not after its fallback wait.
+		await sheet.back();
+		await Promise.resolve();
+		expect(left).toBe(true);
+		await leave;
+		expect(sheet.closes()).toBe(1);
+	} finally {
+		back.mockRestore();
+	}
+});
+
+test("the editor wires Back to the phone's sheet and takes its entry off before leaving (#1411)", () => {
+	const page = readFileSync(new URL("../../app/editor/[project_id]/page.tsx", import.meta.url), "utf8");
+	expect(page).toContain("useBackClosesSheet({ open: sheet !== null");
+	expect(page).toContain("onOpenChange={(open) => { if (!open) closeSheet(); }}");
+	expect(page).toContain("ref={sheetContent}");
+	for (const file of ["./editor-header.tsx", "./editing-elsewhere-dialog.tsx"]) {
+		expect(readFileSync(new URL(file, import.meta.url), "utf8")).toContain("await leaveSheetEntry();");
 	}
 });

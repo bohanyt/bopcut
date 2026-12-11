@@ -31,6 +31,7 @@ import { useOpenTabs } from "@/agent/open-tabs";
 import { cn } from "@/utils/ui";
 import { FeedbackButton } from "@/components/feedback-button";
 import { IconTooltip } from "@/components/ui/icon-tooltip";
+import { leaveSheetEntry } from "@/components/editor/phone-sheet";
 
 export function EditorHeader() {
 	return (
@@ -96,6 +97,8 @@ export function ProjectDropdown() {
 		} catch (error) {
 			console.error("Failed to prepare project exit:", error);
 		} finally {
+			// The phone's open sheet takes its history entry off first, so Back from the list does not reopen this.
+			await leaveSheetEntry();
 			editor.project.closeProject();
 			router.push("/");
 		}
