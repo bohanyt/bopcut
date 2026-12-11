@@ -42,7 +42,8 @@ test("the phone layout follows a rotation: sideways on a touch screen it stays a
 	const { createRoot } = await import("react-dom/client");
 	const root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
 	await act(async () => root.render(<Probe />));
-	expect(seen.at(-1)).toBe(true);
+	// From the first render: never the desktop layout first, then the phone one.
+	expect(seen).toEqual([true]);
 	expect(new Set(queries)).toEqual(new Set([PHONE_LAYOUT_QUERY]));
 	await act(async () => { matches = false; for (const listener of listeners) listener(); });
 	expect(seen.at(-1)).toBe(false);
