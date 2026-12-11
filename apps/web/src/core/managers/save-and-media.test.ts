@@ -2490,10 +2490,131 @@ describe("changes the stored project already has (#1459)", () => {
 		expect(disk.writes.map(({ main, scenes }) => [main, scenes])).toEqual([["mine", 2]]);
 	});
 
-	test("live sync puts other tabs' changes and a stored timeline read again in that way", async () => {
+	test("live sync shows other tabs' changes and a stored timeline read again without saving them", async () => {
+		const { showStoredScenes } = await import("@/sync/show-stored-scenes");
+		const editor = await load(project("p", new Date(0)));
+		(editor.save as any).debounceMs = 5;
+		const disk = memoryDisk([project("p", new Date(0))]);
+		showStoredScenes({ editor, scenes: editor.scenes.getScenes().map((scene) => ({ ...scene, name: "theirs" })) });
+		expect(editor.scenes.getScenes().map(({ name }) => name)).toEqual(["theirs"]);
+		expect(saveStatusOf(editor.save.getCurrent())).toBe("saved");
+		await wait(30);
+		expect(disk.writes).toEqual([]);
 		const source = await Bun.file(new URL("../../sync/use-project-sync.ts", import.meta.url)).text();
-		expect(source).toContain("editor.save.applyStored(() => withoutEditLog(() => editor.scenes.setScenes({ scenes })));");
-		expect(source).toContain("editor.save.applyStored(() => withoutEditLog(() => editor.scenes.setScenes({ scenes: loaded.project.scenes })));");
+		expect(source.match(/showStoredScenes\(\{ editor, scenes(: loaded\.project\.scenes)? \}\);/g)).toHaveLength(2);
+	});
+
+	test("an edit made while a write runs goes out within the longest wait of it, not after the full delay", async () => {
+		const editor = await load(project("p", new Date(0)));
+		(editor.save as any).debounceMs = 60_000;
+		const disk = memoryDisk([project("p", new Date(0))]);
+		const writing = gate();
+		disk.hooks.write = () => (disk.writes.length === 1 ? writing.promise : undefined);
+		const realNow = Date.now;
+		let later = 0;
+		Date.now = () => realNow() + later;
+		try {
+			edit(editor, "first");
+			void editor.save.flush();
+			await wait(5);
+			edit(editor, "while it is written");
+			later = MAX_SAVE_WAIT_MS;
+			writing.open();
+			await until(() => disk.writes.length === 2);
+			expect(disk.writes.map(({ main }) => main)).toEqual(["first", "while it is written"]);
+		} finally {
+			Date.now = realNow;
+		}
+	});
+
+	test("after a failed save, the next edit does not cut its retry delay short", async () => {
+		const editor = await load(project("p", new Date(0)));
+		(editor.save as any).debounceMs = 60_000;
+		(editor.save as any).retryDelaysMs = [60_000];
+		const disk = memoryDisk([project("p", new Date(0))]);
+		const writing = gate();
+		let calls = 0;
+		disk.hooks.write = async () => {
+			calls++;
+			await writing.promise;
+			throw new Error("EIO");
+		};
+		const realNow = Date.now;
+		let later = 0;
+		Date.now = () => realNow() + later;
+		try {
+			edit(editor, "first");
+			void editor.save.flush();
+			await until(() => calls === 1);
+			edit(editor, "while it is written");
+			writing.open();
+			await wait(5);
+			// Past the longest wait of the edit made during the failed write: the next edit waits as usual.
+			later = MAX_SAVE_WAIT_MS;
+			edit(editor, "after it failed");
+			await wait(20);
+			expect(calls).toBe(1);
+		} finally {
+			Date.now = realNow;
+			editor.save.getCurrent()?.discard();
+		}
+	});
+
+	test("a save that failed waits its own retry delay, also when edits came while it was written", async () => {
+		const editor = await load(project("p", new Date(0)));
+		(editor.save as any).debounceMs = 5;
+		(editor.save as any).retryDelaysMs = [MAX_SAVE_WAIT_MS * 3];
+		const disk = memoryDisk([project("p", new Date(0))]);
+		const writing = gate();
+		let calls = 0;
+		disk.hooks.write = async () => {
+			calls++;
+			await writing.promise;
+			throw new Error("EIO");
+		};
+		const timers = spyOn(globalThis, "setTimeout");
+		try {
+			edit(editor, "first");
+			await until(() => calls === 1);
+			edit(editor, "while it is written");
+			timers.mockClear();
+			writing.open();
+			await until(() => timers.mock.calls.some(([, ms]) => Number(ms) >= MAX_SAVE_WAIT_MS));
+			expect(timers.mock.calls.map(([, ms]) => ms).filter((ms) => Number(ms) >= MAX_SAVE_WAIT_MS)).toEqual([MAX_SAVE_WAIT_MS * 3]);
+		} finally {
+			timers.mockRestore();
+			editor.save.getCurrent()?.discard();
+		}
+	});
+
+	test("a save waiting behind another write of its project is based on the live-sync event of its snapshot", async () => {
+		const { DiskAdapter } = await import("@/services/storage/disk-adapter");
+		const { setSyncSaveHook } = await import("@/sync/save-hook");
+		const adapter = new DiskAdapter();
+		(adapter as any).revisions.set("s", "r1");
+		let base = 4;
+		setSyncSaveHook({ headers: () => ({ "x-sync-base": String(base) }), saved: () => {}, reload: () => {} });
+		const first = gate();
+		const bases: string[] = [];
+		const realFetch = globalThis.fetch;
+		globalThis.fetch = (async (_url: string, init?: { method?: string; headers?: Record<string, string> }) => {
+			bases.push(init?.headers?.["x-sync-base"] ?? "");
+			if (bases.length === 1) await first.promise;
+			return new Response("{}", { status: 200, headers: { etag: `r${bases.length + 1}` } });
+		}) as typeof fetch;
+		try {
+			const renaming = adapter.set({ key: "s", value: project("s", new Date(0)) as any });
+			await wait(5);
+			// Taken now, behind the first write; event 5 is applied to the editor before that write is done.
+			const saving = adapter.set({ key: "s", value: project("s", new Date(0)) as any });
+			base = 5;
+			first.open();
+			await Promise.all([renaming, saving]);
+		} finally {
+			globalThis.fetch = realFetch;
+			setSyncSaveHook(null);
+		}
+		expect(bases).toEqual(["4", "4"]);
 	});
 
 	test("edits that keep coming still save within the longest wait of the first; the next ones wait from scratch", async () => {

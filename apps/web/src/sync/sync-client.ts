@@ -73,12 +73,16 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 	const reload = () => {
 		reloading ??= (async () => {
 			try {
-				await editor.reload();
+				// The head first: an event committed between the two reads is then applied again after the
+				// timeline (a no-op where the timeline has it), never skipped.
 				const latest = await fetchImpl(`/api/sync/${encodeURIComponent(projectId)}/head`, { cache: "no-store" }).then((response) => response.json(), () => null) as { seq?: number } | null;
+				await editor.reload();
 				if (typeof latest?.seq === "number") session.seq = latest.seq;
 			} finally {
 				reloading = null;
 			}
+			// Events that came while it read wait for no further event.
+			drain();
 		})();
 		return reloading;
 	};
@@ -185,7 +189,8 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 					return void reload();
 				}
 			}
-			next = applyOps(next, corrections, { check: false }).scenes;
+			// A field this tab changed again since this save keeps its new value; its own save decides it.
+			next = applyOps(next, corrections).scenes;
 			if (next !== scenes) editor.setScenes(next);
 			session.seq = Math.max(session.seq, sync.seq);
 		},

@@ -91,6 +91,54 @@ describe("live sync in a tab", () => {
 		expect(syncSaveHook()?.headers("p1")?.["x-sync-base"]).toBe("6");
 	});
 
+	test("a refused change this tab made again since its save keeps the newer value; its own save decides", async () => {
+		const h = harness();
+		session = await h.start();
+		// Saved with the clip at 2 s; moved again to 5 s before the answer; another tab had it at 3 s first.
+		h.editor.setScenes(getHostScenes(h.scenes(), (bg) => ({ ...bg, startTime: t(5) })));
+		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: {
+			seq: 5,
+			missed: [],
+			refused: [{ index: 0, reason: "element startTime changed", current: t(3), op: moveBg(0, t(2)) }],
+		} }));
+		expect(bgStart(h.scenes())).toBe(t(5));
+		// Unchanged since the save: the value someone set first shows.
+		h.editor.setScenes(getHostScenes(h.scenes(), (bg) => ({ ...bg, startTime: t(2) })));
+		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: {
+			seq: 6,
+			missed: [],
+			refused: [{ index: 0, reason: "element startTime changed", current: t(3), op: moveBg(0, t(2)) }],
+		} }));
+		expect(bgStart(h.scenes())).toBe(t(3));
+	});
+
+	test("reading the timeline again reads the head first, then applies the events that came meanwhile", async () => {
+		const h = harness();
+		const order: string[] = [];
+		let reading: () => void = () => {};
+		h.editor.reload = async () => {
+			order.push("timeline");
+			await new Promise<void>((resolve) => { reading = resolve; });
+		};
+		let heads = 0;
+		const fetchImpl = (async () => {
+			order.push("head");
+			heads++;
+			return Response.json({ seq: heads === 1 ? 4 : 5, enabled: true });
+		}) as unknown as typeof fetch;
+		session = await startProjectSync("p1", h.editor, { fetchImpl, openEvents: () => h.source, retryMs: 5 });
+		h.listeners.get("reload")?.();
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(order).toEqual(["head", "head", "timeline"]);
+		// Committed after the head was read: it may or may not be in the timeline, so it is applied after.
+		h.push({ seq: 6, at: "", tab: "other", ops: [moveBg(0, t(7))] });
+		expect(bgStart(h.scenes())).toBe(0);
+		reading();
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(bgStart(h.scenes())).toBe(t(7));
+		expect(session!.seq).toBe(6);
+	});
+
 	test("an answer with the stored name of a project another tab renamed shows that name", async () => {
 		const h = harness();
 		session = await h.start();
