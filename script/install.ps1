@@ -39,6 +39,7 @@ param(
 			occupied = "{0} sudah berisi berkas lain. Kosongkan dulu, atau pilih folder lain dengan BOPCUT_DIR."
 			cloneFailed = "bopcut tidak terunduh dari {0}. Periksa koneksi internet, lalu jalankan lagi."
 			toolFailed = "{0} tidak terunduh. Periksa koneksi internet, lalu jalankan lagi."
+			toolBusy = "  {0} tidak diunduh: {1} sudah berisi berkas lain. Kosongkan foldernya, atau isi BOPCUT_TOOLS dengan folder lain."
 			settings = "3/4 Pengaturan"
 			settingsKept = "  Pengaturanmu dipertahankan."
 			settingsNew = "  Pengaturan bawaan ditulis."
@@ -63,6 +64,7 @@ param(
 			occupied = "{0} already holds other files. Empty it, or choose another folder with BOPCUT_DIR."
 			cloneFailed = "bopcut could not be downloaded from {0}. Check the internet connection, then run this again."
 			toolFailed = "{0} could not be downloaded. Check the internet connection, then run this again."
+			toolBusy = "  {0} was not downloaded: {1} already holds other files. Empty it, or set BOPCUT_TOOLS to another folder."
 			settings = "3/4 Settings"
 			settingsKept = "  Your settings were kept."
 			settingsNew = "  The default settings were written."
@@ -142,14 +144,22 @@ param(
 	Write-Host $words.promise
 	Write-Host ""
 	Write-Host $words.tools
+	# In a tools folder of the user's own (BOPCUT_TOOLS), only a tool folder this installer downloaded is replaced.
+	$ownTools = [IO.Path]::GetFullPath($ToolsDir).TrimEnd("\") -eq [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA "bopcut\tools")).TrimEnd("\")
 	foreach ($tool in $tools) {
 		if ($NoExtras -and -not $tool.needed) { continue }
 		$bin = Join-Path $ToolsDir $tool.bin
 		$program = Join-Path $bin "$($tool.name).exe"
 		if (-not (Test-Tool $tool.name) -and -not (Test-Path $program)) {
+			$target = Join-Path $ToolsDir ($tool.bin -split "\\")[0]
+			if (-not $ownTools -and (Test-Path -LiteralPath $target) -and -not (Test-Path -LiteralPath (Join-Path $target ".bopcut-download")) -and
+				(Get-ChildItem -LiteralPath $target -Force | Select-Object -First 1)) {
+				if ($tool.needed) { throw ($words.toolBusy -f $tool.label, $target).Trim() }
+				Write-Host ($words.toolBusy -f $tool.label, $target)
+				continue
+			}
 			Write-Host ($words.download -f $tool.label, $tool.size)
 			# The tool is built in a work folder and moved into place whole, so a download that stops halfway leaves nothing behind.
-			$target = Join-Path $ToolsDir ($tool.bin -split "\\")[0]
 			$work = Join-Path $ToolsDir ".work-$($tool.name)"
 			try {
 				foreach ($old in $work, $target) { if (Test-Path $old) { Remove-Item -Recurse -Force $old } }

@@ -52,7 +52,8 @@ param(
 			projectsAsk = "Simpan proyeknya? Ketik S untuk simpan (dipindah ke {0}), atau H untuk ikut dihapus [S]"
 			projectsKept = "  Proyek dipindah ke {0}"
 			projectsRemoved = "  Proyek ikut dihapus."
-			moveFailed = "Proyek tidak bisa dipindah ke {0} ({1}). Tidak ada yang dihapus."
+			moveFailed = "Proyek tidak bisa dipindah ke {0} ({1}). Tidak ada yang dihapus; proyek yang sudah tertulis dipindah tetap di tempat barunya."
+			removeKey = "h"
 			confirm = "Ketik Y lalu Enter untuk mencopot bopcut"
 			cancelled = "Dibatalkan. Tidak ada yang dihapus."
 			stopping = "Menghentikan bopcut yang masih berjalan..."
@@ -83,7 +84,8 @@ param(
 			projectsAsk = "Keep them? Type K to keep them (moved to {0}), or R to remove them too [K]"
 			projectsKept = "  Projects moved to {0}"
 			projectsRemoved = "  Projects removed too."
-			moveFailed = "The projects could not be moved to {0} ({1}). Nothing was removed."
+			moveFailed = "The projects could not be moved to {0} ({1}). Nothing was removed; projects shown as moved stay where they went."
+			removeKey = "r"
 			confirm = "Type Y and press Enter to remove bopcut"
 			cancelled = "Cancelled. Nothing was removed."
 			stopping = "Stopping bopcut where it still runs..."
@@ -179,10 +181,13 @@ param(
 	$otherBun = (Test-Path -LiteralPath (Join-Path $env:USERPROFILE ".bun\bin\bun.exe")) -or
 		[bool](Get-Command bun -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -and -not ($ToolsDir -and (Test-Inside $_.Source $ToolsDir)) })
 	$hasCache = ($tools | Where-Object { (Split-Path $_ -Leaf) -eq "bun" }) -and -not $otherBun -and (Test-Path -LiteralPath $BunCache)
+	# bopcut's scratch in the temp folder; in the home folder only its tool scratch, the other names
+	# being too plain to tell from the user's own files there.
 	$temps = @(foreach ($folder in $TempDirs) {
 		if ($folder -and (Test-Path -LiteralPath $folder)) {
+			$inHome = (Get-FullPath $folder) -eq (Get-FullPath $env:USERPROFILE)
 			Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue |
-				Where-Object { $_.Name -like ".bopencut-tool-jobs*" -or $_.Name -like "bopcut-verify-*" -or $_.Name -like "bopcut-words-*" -or $_.Name -like "bopcut-timeline-*" -or $_.Name -like "oc-gif-*" }
+				Where-Object { $_.Name -like ".bopencut-tool-jobs*" -or (-not $inHome -and ($_.Name -like "bopcut-verify-*" -or $_.Name -like "bopcut-words-*" -or $_.Name -like "bopcut-timeline-*" -or $_.Name -like "oc-gif-*")) }
 		}
 	})
 	if (-not $hasDir -and $tools.Count -eq 0 -and $shortcuts.Count -eq 0) {
@@ -199,15 +204,21 @@ param(
 	if ($hasDir) {
 		$web = Join-Path $Dir "apps\web"
 		$candidates = @(Join-Path $Dir "workspace")
-		$values = @(foreach ($key in "BOPENCUT_DATA", "AGENT_WORKSPACE", "AGENT_FILES_ROOT") { [Environment]::GetEnvironmentVariable($key) })
+		# Also as set in Windows' settings, which a window opened before cannot see but bopcut's shortcut does.
+		$values = @(foreach ($key in "BOPENCUT_DATA", "AGENT_WORKSPACE", "AGENT_FILES_ROOT") {
+			foreach ($scope in "Process", "User", "Machine") { [Environment]::GetEnvironmentVariable($key, $scope) }
+		})
 		foreach ($name in ".env", ".env.local", ".env.production", ".env.production.local") {
 			$settings = Join-Path $web $name
 			if (-not (Test-Path -LiteralPath $settings)) { continue }
 			foreach ($line in Get-Content -LiteralPath $settings -Encoding UTF8) {
-				if ($line -match '^\s*(?:export\s+)?(?:BOPENCUT_DATA|AGENT_WORKSPACE|AGENT_FILES_ROOT)\s*=\s*(.*)$') {
-					# As dotenv reads it: a quoted value whole, an unquoted one up to a #.
+				if ($line -match '^\s*(?:export\s+)?(?:BOPENCUT_DATA|AGENT_WORKSPACE|AGENT_FILES_ROOT)(?:\s*=|:\s)\s*(.*)$') {
+					# As dotenv reads it: a quoted value whole, an unquoted one up to a #. Then $NAME and ${NAME}
+					# are filled in from the environment, as Next does.
 					$value = $Matches[1].Trim()
-					$values += $(if ($value -match '^([''"`])(.*?)\1') { $Matches[2] } else { ($value -replace '#.*$', '').Trim() })
+					$value = $(if ($value -match '^([''"`])(.*?)\1') { $Matches[2] } else { ($value -replace '#.*$', '').Trim() })
+					$value = [regex]::Replace($value, '(?<!\\)\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?', { param($m) [Environment]::GetEnvironmentVariable($m.Groups[1].Value) })
+					$values += $value.Replace('\$', '$')
 				}
 			}
 		}
@@ -215,6 +226,16 @@ param(
 			$full = try { Get-FullPath $(if ([IO.Path]::IsPathRooted($value)) { $value } else { Join-Path $web $value }) } catch { $null }
 			if (-not $full) { continue }
 			if (Test-Inside $full $Dir) { $candidates += $full } else { $elsewhere += $full }
+		}
+		# A data folder bopcut made holds a projects folder. Looked for near the top of the bopcut folder and
+		# of apps\web, so one set in a way this script cannot read is kept too.
+		$skip = @("node_modules", ".git", ".next", ".turbo", "src")
+		foreach ($base in $Dir, $web) {
+			foreach ($top in @(Get-ChildItem -LiteralPath $base -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $skip -notcontains $_.Name })) {
+				foreach ($folder in @($top) + @(Get-ChildItem -LiteralPath $top.FullName -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $skip -notcontains $_.Name })) {
+					if (Test-Path -LiteralPath (Join-Path $folder.FullName "projects") -PathType Container) { $candidates += $folder.FullName }
+				}
+			}
 		}
 		# bopcut's own code and history: a data folder holding any of these cannot be moved out.
 		$code = @($Dir, (Join-Path $Dir "apps"), $web, (Join-Path $Dir "script"), (Join-Path $Dir ".git"))
@@ -290,7 +311,7 @@ param(
 		if ($RemoveProjects) { $keep = $false }
 		elseif (-not $KeepProjects -and -not $Yes) {
 			$answer = Read-Host ($words.projectsAsk -f (($moves | ForEach-Object { $_.To }) -join ", "))
-			$keep = -not ($answer -match "^\s*[hHrR]")
+			$keep = -not ($answer -match ("^\s*" + $words.removeKey))
 		}
 	}
 	if (-not $Yes) {
@@ -305,8 +326,9 @@ param(
 	$watched = @($(if ($hasDir) { $Dir }), $ToolsDir, $BunCache)
 	$before = Get-Free $watched
 
-	# Looked up again: the answers above may have taken a while.
-	$running = Get-Running
+	# Looked up again, since the answers above may have taken a while: what was shown and still runs.
+	$shown = $running
+	$running = @(Get-Running | Where-Object { $now = $_; $shown | Where-Object { $_.ProcessId -eq $now.ProcessId -and $_.CreationDate -eq $now.CreationDate } })
 	if ($running.Count) {
 		Write-Host $words.stopping
 		foreach ($process in $running) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
