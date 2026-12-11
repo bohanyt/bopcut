@@ -349,6 +349,12 @@ test("an AI adds sources and questions to the Brief, and reads them back with ge
 	expect(brief.ask).toBeDefined();
 	expect(await call("add_to_brief", { projectId: "missing", sources: [{ kind: "note", value: "x" }] })).toMatchObject({ isError: true, content: [{ text: "No such project." }] });
 	expect(await call("add_to_brief", { projectId: "demo", sources: [] })).toMatchObject({ isError: true });
+	// The Brief keeps 200 sources: an addition past that is refused whole, with the reason.
+	const notes = (count: number) => Array.from({ length: count }, (_, index) => ({ kind: "note", value: `n${index}` }));
+	for (const count of [50, 50, 50, 48]) expect((await call("add_to_brief", { projectId: "demo", sources: notes(count) })).isError).toBeFalsy();
+	const full = await call("add_to_brief", { projectId: "demo", sources: notes(1) });
+	expect(full.isError).toBe(true);
+	expect(full.content[0].text).toContain("at most 200 sources");
 	await fs.rm(path.join(workspace, "briefs"), { recursive: true, force: true });
 });
 

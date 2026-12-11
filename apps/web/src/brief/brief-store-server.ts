@@ -63,7 +63,15 @@ export function savePersonBrief(workspace: string, projectId: string, save: { go
 	});
 }
 
-/** Sources or questions an agent adds; they show as the agent's. */
+/** An addition that would take the Brief past MAX_SOURCES: nothing of it is added. */
+export class BriefFullError extends Error {
+	constructor(has: number, adding: number) {
+		super(`The Brief holds at most ${MAX_SOURCES} sources and has ${has}, so these ${adding} were not added. Ask the person to remove some, or add fewer.`);
+		this.name = "BriefFullError";
+	}
+}
+
+/** Sources or questions an agent adds; they show as the agent's. Refused whole (BriefFullError) past MAX_SOURCES. */
 export function addAgentSources(workspace: string, projectId: string, sources: unknown[]): Promise<Brief> {
 	const file = briefFile(workspace, projectId);
 	return serialized(file, async () => {
@@ -73,7 +81,8 @@ export function addAgentSources(workspace: string, projectId: string, sources: u
 			.map((source) => cleanSource({ ...(source as object), by: "agent", id: undefined }, { by: "agent", addedAt: now, id: newId }))
 			.filter((source): source is BriefSource => source !== null)
 			.map((source) => ({ ...source, by: "agent" as const, addedAt: now }));
-		const brief = { ...current, sources: [...current.sources, ...added].slice(0, MAX_SOURCES), updatedAt: now };
+		if (current.sources.length + added.length > MAX_SOURCES) throw new BriefFullError(current.sources.length, added.length);
+		const brief = { ...current, sources: [...current.sources, ...added], updatedAt: now };
 		await atomicWrite(file, JSON.stringify(brief, null, 1));
 		return brief;
 	});

@@ -17,7 +17,7 @@ import { MAX_VOICE_TEXT } from "./voice";
 import { applyTimelineOps, MAX_MCP_OPS, readChanges, readTimeline } from "./mcp-ops";
 import { mcpOutcome, noteMcpCall, noteMcpClient } from "./mcp-presence";
 import { projectBrief } from "./brief-server";
-import { addAgentSources } from "@/brief/brief-store-server";
+import { addAgentSources, BriefFullError } from "@/brief/brief-store-server";
 import { MAX_CANDIDATES } from "@/candidates/candidates";
 import { proposeCandidates, readCandidates } from "@/candidates/candidates-server";
 import { findMedia, MAX_RESULTS } from "@/candidates/find-media";
@@ -525,7 +525,11 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			const id = requireProject(args);
 			if (!Array.isArray(args.sources) || !args.sources.length || args.sources.length > 50) return failure("Pass sources: 1 to 50 of {kind, value, note?}.");
 			if (!await readProjectSummary(id).catch(() => null)) return failure("No such project.");
-			const brief = await addAgentSources(workspace, id, args.sources);
+			const brief = await addAgentSources(workspace, id, args.sources).catch((error: unknown) => {
+				if (error instanceof BriefFullError) return error;
+				throw error;
+			});
+			if (brief instanceof BriefFullError) return failure(brief.message);
 			return structured({ value: { sources: brief.sources.length, updatedAt: brief.updatedAt } });
 		}
 		case "propose_candidates": {

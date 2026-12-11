@@ -1273,6 +1273,7 @@ export const id = {
 	"brief.remarkPlaceholder": "Keterangan (opsional), contoh: hanya 12:30–14:00",
 	"brief.chooseFile": "Pilih file dari media proyek ini",
 	"brief.noMedia": "Proyek ini belum punya media: impor file di Media dulu.",
+	"brief.full": "Brief memuat paling banyak {count} sumber. Hapus beberapa untuk menambah.",
 	"brief.add": "Tambah sumber",
 	"connectAi.intro": "Aplikasi AI kamu mengerjakan video lewat server MCP editor ini. Tambahkan sekali, lalu minta AI kamu mengerjakan sebuah proyek.",
 	"connectAi.apps": "Aplikasi AI",
