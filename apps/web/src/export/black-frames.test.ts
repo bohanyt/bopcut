@@ -33,6 +33,23 @@ describe("black frames", () => {
 		again(3, false, true);
 		expect(again(4.5, true, true)).toBeNull();
 		expect(again(7.5, true, true)).toEqual({ from: 4.5, to: 7.5 });
+		// Once the device was seen to still draw, the run starts over and the next one must last twice as long.
+		again.reset();
+		expect(again(8, true, true)).toBeNull();
+		expect(again(13.5, true, true)).toBeNull();
+		expect(again(14, true, true)).toEqual({ from: 8, to: 14 });
+		again.reset();
+		expect(again(14.5, true, true)).toBeNull();
+		expect(again(26.5, true, true)).toEqual({ from: 14.5, to: 26.5 });
+		// At most `maxSeconds` apart.
+		for (let n = 0; n < 5; n++) again.reset();
+		expect(again(27, true, true)).toBeNull();
+		expect(again(57, true, true)).toEqual({ from: 27, to: 57 });
+		// A lit frame brings the wait back to the first.
+		again.reset();
+		again(58, false, true);
+		expect(again(59, true, true)).toBeNull();
+		expect(again(62, true, true)).toEqual({ from: 59, to: 62 });
 		expect(new UnexpectedBlackFrames(11.33).message).toContain("black from 11.33 s");
 		expect([sampleEvery(30), sampleEvery(24), sampleEvery(1)]).toEqual([15, 12, 1]);
 	});
