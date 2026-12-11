@@ -461,6 +461,7 @@ export const en = {
 	"shortcuts.title": "Keyboard shortcuts",
 
 	"history.undoNamed": "Undo {step}",
+	"history.olderStepsGone": "Undo goes back {count} steps; older changes can't be undone.",
 	"history.redoNamed": "Redo {step}",
 	"history.split": "Split",
 	"history.trim": "Trim",
@@ -1129,7 +1130,7 @@ export const en = {
 	"timeline.deleteClip": "Delete clip",
 	"timeline.deleteElement": "Delete element",
 	"timeline.deleteElements": "Delete {count} elements",
-	"timeline.deleteOneSceneConfirm": "Delete this scene and everything on its timeline? While this project stays open, Undo brings it back.",
+	"timeline.deleteOneSceneConfirm": "Delete this scene and everything on its timeline? While this project stays open, Undo brings it back (up to {count} steps later).",
 	"timeline.deleteText": "Delete text",
 	"timeline.deleteTrack": "Delete track",
 	"timeline.dragPlayhead": "Drag playhead",
