@@ -19,12 +19,15 @@ import { CaptionProperties } from "@/text/components/caption-properties";
 import { MultiVolumeControl } from "./components/multi-volume";
 import { isLockedElement } from "@/timeline/lock";
 import { TightenPausesSection } from "@/editing/components/tighten-pauses-dialog";
+import { propertiesAsList } from "@/editor/editor-style";
+import { PropertiesList } from "./components/properties-list";
+import type { ReactNode } from "react";
 
 export function PropertiesPanel() {
 	const editor = useEditor();
 	useEditor((e) => e.scenes.getActiveSceneOrNull());
 	useEditor((e) => e.media.getAssets());
-	const { t } = useI18n();
+	const { t, style } = useI18n();
 	const { selectedElements } = useElementSelection();
 	const { activeTabPerType, setActiveTab } = usePropertiesStore();
 
@@ -74,6 +77,38 @@ export function PropertiesPanel() {
 
 	if (!activeTab) return null;
 
+	// A locked clip's properties show as they are, but not editable until it is unlocked.
+	const locked = isLockedElement(track, element);
+	const shown = (content: ReactNode) => locked ? (
+		<>
+			<div role="note" data-locked-properties className="flex items-center justify-between gap-2 border-b px-3 py-2 text-sm">
+				<span>{t(track.locked ? "properties.trackLocked" : "properties.locked")}</span>
+				<Button size="sm" variant="outline" onClick={() => {
+					if (track.locked) editor.timeline.toggleTrackLock({ trackId: track.id });
+					else editor.timeline.setElementsLocked({ elements: [{ trackId: track.id, elementId: element.id }], locked: false });
+				}}>
+					{t(track.locked ? "timeline.unlockTrack" : "timeline.unlock")}
+				</Button>
+			</div>
+			<div inert className="opacity-60">{content}</div>
+		</>
+	) : content;
+
+	if (propertiesAsList(style) && visibleTabs.length > 1) {
+		return (
+			<div className="panel bg-background flex h-full overflow-hidden rounded-sm border">
+				<PropertiesList
+					parts={visibleTabs}
+					elementId={element.id}
+					trackId={track.id}
+					remembered={storedTabId}
+					onInView={(tabId) => setActiveTab({ elementType: element.type, tabId })}
+					wrap={shown}
+				/>
+			</div>
+		);
+	}
+
 	return (
 		<div className="panel bg-background flex h-full overflow-hidden rounded-sm border">
 			{/* One tab needs no strip: its sections carry their own titles. */}
@@ -107,21 +142,7 @@ export function PropertiesPanel() {
 				</div>
 			</TooltipProvider>)}
 			<ScrollArea className="flex-1 scrollbar-hidden">
-				{isLockedElement(track, element) ? (
-					<>
-						<div role="note" data-locked-properties className="flex items-center justify-between gap-2 border-b px-3 py-2 text-sm">
-							<span>{t(track.locked ? "properties.trackLocked" : "properties.locked")}</span>
-							<Button size="sm" variant="outline" onClick={() => {
-								if (track.locked) editor.timeline.toggleTrackLock({ trackId: track.id });
-								else editor.timeline.setElementsLocked({ elements: [{ trackId: track.id, elementId: element.id }], locked: false });
-							}}>
-								{t(track.locked ? "timeline.unlockTrack" : "timeline.unlock")}
-							</Button>
-						</div>
-						{/* Shown as they are, but not editable until it is unlocked. */}
-						<div inert className="opacity-60">{activeTab.content({ trackId: track.id })}</div>
-					</>
-				) : activeTab.content({ trackId: track.id })}
+				{shown(activeTab.content({ trackId: track.id }))}
 			</ScrollArea>
 		</div>
 	);

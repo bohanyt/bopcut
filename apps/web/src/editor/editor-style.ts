@@ -24,6 +24,14 @@ export function resolveEditorStyle(cookie: string | undefined): EditorStyle {
 	return isEditorStyle(cookie) ? cookie : "bopcut";
 }
 
+/** The styles whose properties panel is one list, as Premiere Pro's and After Effects' Effect Controls are. */
+const PROPERTIES_AS_LIST: readonly EditorStyle[] = ["bopcut", "premiere", "after-effects"];
+
+/** Whether a clip's properties are one list with icons that jump in it; CapCut and Filmora keep a tab each. */
+export function propertiesAsList(style: EditorStyle): boolean {
+	return PROPERTIES_AS_LIST.includes(style);
+}
+
 /** The styles in which a picked transition plays once around its cut, as CapCut and Filmora do. */
 const PLAY_TRANSITION_ON_PICK: readonly EditorStyle[] = ["bopcut", "capcut", "filmora"];
 

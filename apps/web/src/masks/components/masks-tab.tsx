@@ -28,7 +28,8 @@ import { maskInElementSpace, paramsLockedToCanvas } from "@/masks/canvas-lock";
 import { isRectangleMaskParams } from "@/masks/geometry";
 import type { RectangleMaskParams } from "@/masks/types";
 import type { ElementBounds } from "@/preview/element-bounds";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { InPropertiesList } from "@/components/editor/panels/properties/in-list";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { Button } from "@/components/ui/button";
 import { ColorPicker } from "@/components/ui/color-picker";
@@ -929,6 +930,14 @@ function MaskNumberField({
 
 function EmptyView({ onAddMask }: EmptyViewProps) {
 	const { t } = useI18n();
+	if (useContext(InPropertiesList)) {
+		return (
+			<div className="flex items-center justify-between gap-2 px-3.5 pb-3 text-sm" data-empty-part>
+				<span className="text-muted-foreground">{t("properties.noMasks")}</span>
+				<Button variant="outline" size="sm" onClick={onAddMask}>{t("properties.addMask")}</Button>
+			</div>
+		);
+	}
 	return (
 		<div className="flex flex-col h-full items-center justify-center gap-4 text-center">
 			<OcShapesIcon className="size-10 text-muted-foreground" strokeWidth={1} />

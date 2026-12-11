@@ -118,6 +118,8 @@ export type PropertiesTabDef = {
 	labelKey: StaticMessageKey;
 	icon: ReactNode;
 	content: (props: TabContentProps) => ReactNode;
+	/** Its content opens with its own title: in one list it needs no header above it. */
+	titled?: boolean;
 };
 
 export type ElementPropertiesConfig = {
@@ -170,6 +172,7 @@ function buildAnimationTab({
 		id: "animation",
 		labelKey: "properties.animation",
 		icon: <HugeiconsIcon icon={KeyframeAddIcon} size={16} />,
+		titled: true,
 		content: ({ trackId }) => <AnimationTab key={element.id} element={element} trackId={trackId} />,
 	};
 }
@@ -216,6 +219,7 @@ function buildSpeedTab({
 		id: "speed",
 		labelKey: "properties.speed",
 		icon: <HugeiconsIcon icon={DashboardSpeed02Icon} size={16} />,
+		titled: true,
 		content: ({ trackId }) => <SpeedTab element={element} trackId={trackId} />,
 	};
 }
@@ -229,6 +233,7 @@ function buildMasksTab({
 		id: "masks",
 		labelKey: "properties.masks",
 		icon: <OcShapesIcon size={16} />,
+		titled: true,
 		content: ({ trackId }) => <MasksTab element={element} trackId={trackId} />,
 	};
 }
@@ -242,6 +247,7 @@ function buildClipEffectsTab({
 		id: "effects",
 		labelKey: "properties.effects",
 		icon: <HugeiconsIcon icon={MagicWand05Icon} size={16} />,
+		titled: true,
 		content: ({ trackId }) => (
 			<ClipEffectsTab element={element} trackId={trackId} />
 		),
@@ -274,6 +280,7 @@ function buildGraphicTab({
 		id: "graphic",
 		labelKey: "properties.graphic",
 		icon: <OcShapesIcon size={16} />,
+		titled: true,
 		content: ({ trackId }) => <GraphicTab element={element} trackId={trackId} />,
 	};
 }
@@ -287,6 +294,7 @@ function buildStandaloneEffectTab({
 		id: "effects",
 		labelKey: "properties.effects",
 		icon: <HugeiconsIcon icon={MagicWand05Icon} size={16} />,
+		titled: true,
 		content: ({ trackId }) => (
 			<StandaloneEffectTab element={element} trackId={trackId} />
 		),
@@ -421,6 +429,7 @@ function getCompoundConfig({
 				id: "compound",
 				labelKey: "properties.compound",
 				icon: <HugeiconsIcon icon={Layers01Icon} size={16} />,
+				titled: true,
 				content: ({ trackId }) => <CompoundTab key={element.id} element={element} trackId={trackId} />,
 			},
 			buildTransformTab({ element }),

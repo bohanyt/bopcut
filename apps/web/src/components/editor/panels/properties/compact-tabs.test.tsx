@@ -167,6 +167,49 @@ describe("the tab strip", () => {
 	});
 });
 
+describe("one list", () => {
+	const panelIn = async (style: "bopcut" | "capcut") => {
+		const editor = await show("t-main", "bg", "transform");
+		const { usePropertiesStore } = await import("./stores/properties-store");
+		usePropertiesStore.setState({ activeTabPerType: {} });
+		await act(async () => {
+			editor.selection.setSelectedElements({ elements: [{ trackId: "t-main", elementId: "bg" }] });
+			root?.render(<LocaleProvider key={style} initialLocale="en" initialStyle={style}><PropertiesPanel /></LocaleProvider>);
+		});
+		return usePropertiesStore;
+	};
+	const parts = () => [...dom.document.querySelectorAll("[data-properties-part]")].map((part) => part.getAttribute("data-properties-part"));
+	const current = () => dom.document.querySelector("[aria-current='location']")?.getAttribute("data-properties-jump");
+
+	test("a video clip's parts are one list; the icons jump in it and the part reached is remembered", async () => {
+		const store = await panelIn("bopcut");
+		expect(parts()).toEqual(["transform", "animation", "audio", "speed", "masks", "effects"]);
+		// Parts without a title of their own get one; the others keep theirs (no title twice).
+		const titleOf = (id: string) => dom.document.querySelector(`[data-properties-part='${id}'] span.text-sm.font-medium`)?.textContent;
+		expect([titleOf("transform"), titleOf("audio"), titleOf("speed"), titleOf("masks")]).toEqual(["Transform", "Audio", "Speed", "Masks"]);
+		expect(dom.document.querySelectorAll("[data-properties-part='speed'] span.text-sm.font-medium")).toHaveLength(1);
+		// An empty part is one row in the list, not a page of its own.
+		expect([...dom.document.querySelectorAll("[data-empty-part]")].map((row) => row.closest("[data-properties-part]")?.getAttribute("data-properties-part"))).toEqual(["masks", "effects"]);
+		expect(current()).toBe("transform");
+		await act(async () => { (dom.document.querySelector("[data-properties-jump='masks']") as unknown as HTMLElement).click(); });
+		expect(current()).toBe("masks");
+		expect(store.getState().activeTabPerType.video).toBe("masks");
+		// Asked for from elsewhere (the timeline's effects badge): the list goes there.
+		await act(async () => { store.getState().setActiveTab({ elementType: "video", tabId: "effects" }); });
+		expect(current()).toBe("effects");
+		store.setState({ activeTabPerType: {} });
+	});
+
+	test("the CapCut style keeps a tab each: one part shown at a time", async () => {
+		const store = await panelIn("capcut");
+		expect(parts()).toEqual([]);
+		expect(dom.document.querySelector('[role=slider][aria-label="Speed"]')).toBeNull();
+		await act(async () => { (dom.document.querySelector("[data-properties-tabs] button[aria-label='Speed']") as unknown as HTMLElement).click(); });
+		expect(dom.document.querySelector('[role=slider][aria-label="Speed"]')).not.toBeNull();
+		store.setState({ activeTabPerType: {} });
+	});
+});
+
 describe("a video clip's Transform tab", () => {
 	test("position in a pair, one scale slider in percent, rotate and opacity in view; shake folded while off; no Blending tab", async () => {
 		await show("t-main", "bg", "transform");
