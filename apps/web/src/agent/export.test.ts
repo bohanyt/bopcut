@@ -9,6 +9,7 @@ import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { waitWithAbort } from "@/utils/abort";
 import { TestAudioBuffer } from "@/media/__tests__/audio-buffer";
 import * as videoProbe from "@/media/video-probe";
+import * as wakeLock from "@/utils/wake-lock";
 import { getExportFailure } from "@/export/failure";
 import { releaseExportFile } from "@/export/output-file";
 import { fakeDisk, fakeLocks } from "@/export/__tests__/fake-disk";
@@ -849,6 +850,25 @@ describe("one export at a time", () => {
 		const result = await editor.renderer.exportProject({ options: { format: "mp4", quality: "high" } });
 		expect(result.success).toBe(false);
 		expect(result.error).toContain("Another export is running");
+	});
+
+	test("the screen stays on while it exports", async () => {
+		EditorCore.reset();
+		const editor = EditorCore.getInstance();
+		const release = mock(() => {});
+		const awake = spyOn(wakeLock, "keepScreenAwake").mockReturnValue(release);
+		let heldDuring = false;
+		(editor.renderer as any).runExport = async () => {
+			heldDuring = awake.mock.calls.length === 1 && release.mock.calls.length === 0;
+			return { success: false, error: "x" };
+		};
+		try {
+			await editor.renderer.exportProject({ options: { format: "mp4", quality: "high" } });
+		} finally {
+			awake.mockRestore();
+		}
+		expect(heldDuring).toBe(true);
+		expect(release).toHaveBeenCalledTimes(1);
 	});
 
 	test("while it exports, the editor hears of it and media URLs stay usable", async () => {

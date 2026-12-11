@@ -35,6 +35,7 @@ import { holdMediaUrls } from "@/media/url-release";
 import { describeCanvasSizeIssue, getCanvasSizeIssue, getRendererLimits, rendererDevice } from "@/services/renderer/renderer-device";
 import { verifyVideoFile } from "@/media/video-probe";
 import { waitAtMost, waitWithAbort } from "@/utils/abort";
+import { keepScreenAwake } from "@/utils/wake-lock";
 import { FONT_WAIT_MS } from "@/fonts/google-fonts";
 import { sceneCanvas } from "@/timeline/mixes";
 
@@ -270,6 +271,8 @@ export class RendererManager {
 		const sessionSignal = this.editor.project.getSessionSignal();
 		const signal = job.signal ? AbortSignal.any([job.signal, sessionSignal]) : sessionSignal;
 		const releaseMedia = holdMediaUrls();
+		// A phone that turns its screen off pauses the page, and the export with it.
+		const releaseScreen = keepScreenAwake();
 		this.exportRunning = true;
 		let releaseActivity: (() => void) | null | undefined;
 		try {
@@ -283,6 +286,7 @@ export class RendererManager {
 			return await this.runExport({ ...job, signal });
 		} finally {
 			releaseActivity?.();
+			releaseScreen();
 			this.exportRunning = false;
 			try {
 				releaseMedia();
