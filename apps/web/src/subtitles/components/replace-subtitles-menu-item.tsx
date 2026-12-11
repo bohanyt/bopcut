@@ -19,10 +19,15 @@ import { replacedSubtitlePlacements } from "../replace-placement";
 const subtitlesOf = (elements: TimelineElement[]): TextElement[] =>
 	elements.filter((element): element is TextElement => element.type === "text" && !!element.caption && !element.locked);
 
+/** Whether the clip's menu offers Re-place subtitles: on a subtitle, on a track that is not locked. */
+export function canReplaceSubtitles(element: TimelineElement, track: { locked?: boolean }): boolean {
+	return element.type === "text" && !!element.caption && !track.locked;
+}
+
 export function ReplaceSubtitlesMenuItem({ element, track }: { element: TimelineElement; track: { id: string; locked?: boolean } }) {
 	const editor = useEditor();
 	const { t } = useI18n();
-	if (element.type !== "text" || !element.caption || track.locked) return null;
+	if (!canReplaceSubtitles(element, track)) return null;
 
 	const replace = async () => {
 		const opened = editor.scenes.getActiveSceneOrNull();

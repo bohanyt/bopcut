@@ -126,8 +126,9 @@ import { type ClipTool, loadClipTool, useClipTools } from "@/editing/clip-tool";
 import { type TakeWordsStatus, useTakeWordsStatus } from "@/recording/take-words";
 import { useFacePick } from "@/reframe/components/face-pick";
 import { canFollowFace } from "@/reframe/apply-face-follow";
-import { TransitionMenu } from "./transition-menu";
-import { ReplaceSubtitlesMenuItem } from "@/subtitles/components/replace-subtitles-menu-item";
+import { canHaveTransition, TransitionMenu } from "./transition-menu";
+import { isCompoundScene } from "@/timeline/compound";
+import { canReplaceSubtitles, ReplaceSubtitlesMenuItem } from "@/subtitles/components/replace-subtitles-menu-item";
 import type { SelectedKeyframeRef, ElementKeyframe } from "@/animation/types";
 import { cn } from "@/utils/ui";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
@@ -743,6 +744,14 @@ function TimelineElementMenu({
 
 	const locked = !!(element.locked || track.locked);
 	const thisClip = { trackId: track.id, elementId: element.id };
+	// Items that draw nothing for this clip are left out here, so their part gets no line of its own.
+	const scene = editor.scenes.getActiveSceneOrNull();
+	const transitionable = !!scene && canHaveTransition({ element, track, sceneIsCompound: isCompoundScene(scene) });
+	// Group when the selected clips are not already one group.
+	const groupIds = isCurrentElementSelected && selectedElements.length > 1
+		? new Set(editor.timeline.getElementsWithTracks({ elements: selectedElements }).map(({ element: selected }) => selected.groupId))
+		: null;
+	const canGroup = !!groupIds && !(groupIds.size === 1 && [...groupIds][0]);
 	const stop = (event: React.MouseEvent) => event.stopPropagation();
 	return (
 		<MenuSections
@@ -760,7 +769,7 @@ function TimelineElementMenu({
 				],
 				// Clips that move together: a group, or a compound clip.
 				[
-					selectedElements.length > 1 && isCurrentElementSelected && (
+					canGroup && (
 						<ContextMenuItem
 							key="group"
 							icon={<HugeiconsIcon icon={GroupItemsIcon} />}
@@ -861,7 +870,7 @@ function TimelineElementMenu({
 				],
 				// How the clip looks on screen.
 				[
-					<TransitionMenu key="transition" element={element} track={track} />,
+					transitionable && <TransitionMenu key="transition" element={element} track={track} />,
 					canElementBeHidden(element) && (
 						<VisibilityMenuItem
 							key="visibility"
@@ -906,7 +915,7 @@ function TimelineElementMenu({
 							onSelect={() => void cutOutClipSubject({ editor, clip: thisClip })}
 						/>
 					),
-					<ReplaceSubtitlesMenuItem key="subtitles" element={element} track={track} />,
+					canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles" element={element} track={track} />,
 					hasKeyframes && (
 						<ContextMenuItem
 							key="keyframes"
@@ -1004,13 +1013,18 @@ function TimelineElementMenu({
 
 /** A menu in parts: a line between the parts that have something to show, none around empty ones. */
 export function MenuSections({ sections }: { sections: ReactNode[][] }) {
-	const shown = sections.map((items) => items.filter(Boolean)).filter((items) => items.length > 0);
-	return shown.map((items, index) => (
-		<Fragment key={index}>
-			{index > 0 && <ContextMenuSeparator />}
-			{items}
-		</Fragment>
-	));
+	// Each part keeps its own key, so one emptying or filling does not remount those after it (an open submenu stays).
+	return sections
+		.flatMap((items, part) => {
+			const shown = items.filter(Boolean);
+			return shown.length > 0 ? [{ part, shown }] : [];
+		})
+		.map(({ part, shown }, index) => (
+			<Fragment key={part}>
+				{index > 0 && <ContextMenuSeparator />}
+				{shown}
+			</Fragment>
+		));
 }
 
 function ElementInner({
