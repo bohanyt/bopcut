@@ -77,6 +77,8 @@ function roleOf(element: Element): string {
 const focusedByKey = new WeakSet<Element>();
 /** Elements focus was handed back to right after Escape closed a menu or dialog (in followed documents). */
 const handedBackByEscape = new WeakSet<Element>();
+/** How long after Escape a focus still counts as handed back by the menu or dialog it closed. */
+const HAND_BACK_MS = 1000;
 const followedDocuments = new WeakSet<Document>();
 
 /**
@@ -88,18 +90,17 @@ export function followFocusOrigin(doc: Document): void {
 	if (followedDocuments.has(doc)) return;
 	followedDocuments.add(doc);
 	let lastByKey = false;
-	// Escape closes a menu or dialog, which hands focus back to its button. That focus keeps how the button was
-	// reached before (Enter, arrows and letters still work for a keyboard user), but Space then plays instead of
-	// opening the menu again.
-	let afterEscape = false;
+	// Escape closes a menu or dialog, which hands focus back to its button right after. That one focus is marked:
+	// Space then plays instead of pressing the button again; every other key works as before.
+	let escapeAt = Number.NEGATIVE_INFINITY;
 	doc.addEventListener("keydown", (event) => {
+		lastByKey = true;
 		const key = (event.key ?? "").toLowerCase();
-		afterEscape = key === "escape" || key === "esc";
-		if (!afterEscape) lastByKey = true;
+		escapeAt = key === "escape" || key === "esc" ? performance.now() : Number.NEGATIVE_INFINITY;
 	}, true);
 	doc.addEventListener("pointerdown", () => {
 		lastByKey = false;
-		afterEscape = false;
+		escapeAt = Number.NEGATIVE_INFINITY;
 		// A press may move no focus (on the focused control itself, or where the page keeps focus).
 		// The focused control then counts as clicked.
 		if (doc.activeElement) focusedByKey.delete(doc.activeElement);
@@ -107,11 +108,11 @@ export function followFocusOrigin(doc: Document): void {
 	doc.addEventListener("focusin", (event) => {
 		const target = event.target as Element | null;
 		if (!target) return;
-		if (afterEscape) {
-			handedBackByEscape.add(target);
-			return;
-		}
-		handedBackByEscape.delete(target);
+		// Only the first focus soon after Escape is the handed-back one.
+		const handedBack = performance.now() - escapeAt < HAND_BACK_MS;
+		escapeAt = Number.NEGATIVE_INFINITY;
+		if (handedBack) handedBackByEscape.add(target);
+		else handedBackByEscape.delete(target);
 		if (lastByKey) focusedByKey.add(target);
 		else focusedByKey.delete(target);
 	}, true);

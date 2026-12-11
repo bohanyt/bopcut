@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import { followFocusOrigin, isKeyForFocusedControl } from "./browser";
 
@@ -29,7 +29,7 @@ test("focus handed back after Escape closes a menu is not keyboard focus: Space 
 	expect(isKeyForFocusedControl({ element: button, key: "space" })).toBe(true);
 });
 
-test("a clicked button that gets focus back after Escape stays clicked: its keys stay the editor's", () => {
+test("after Escape only Space changes: a clicked button handed back still opens with Enter, as before", () => {
 	const doc = dom.document as unknown as Document;
 	followFocusOrigin(doc);
 	const button = doc.body.appendChild(doc.createElement("button"));
@@ -40,5 +40,24 @@ test("a clicked button that gets focus back after Escape stays clicked: its keys
 	doc.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event);
 	button.focus();
 	expect(isKeyForFocusedControl({ element: button, key: "space" })).toBe(false);
-	expect(isKeyForFocusedControl({ element: button, key: "enter" })).toBe(false);
+	expect(isKeyForFocusedControl({ element: button, key: "enter" })).toBe(true);
+	// Only the first focus after Escape is the handed-back one: the next, moved by code, is not.
+	inside.focus();
+	expect(isKeyForFocusedControl({ element: inside, key: "space" })).toBe(true);
+});
+
+test("a focus long after an Escape that moved none is not taken for a handed-back one", () => {
+	const doc = dom.document as unknown as Document;
+	followFocusOrigin(doc);
+	const button = doc.body.appendChild(doc.createElement("button"));
+	let now = 10_000;
+	const clock = spyOn(performance, "now").mockImplementation(() => now);
+	try {
+		doc.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event);
+		now += 1500;
+		button.focus();
+		expect(isKeyForFocusedControl({ element: button, key: "space" })).toBe(true);
+	} finally {
+		clock.mockRestore();
+	}
 });
