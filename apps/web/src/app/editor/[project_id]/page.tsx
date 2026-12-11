@@ -53,7 +53,7 @@ export default function Editor() {
 
 	return (
 			<EditorProvider projectId={projectId}>
-				<div className="editor-chrome bg-background flex h-screen w-screen flex-col overflow-hidden">
+				<div className="editor-chrome bg-background flex h-dvh w-screen flex-col overflow-hidden">
 					<GraphicsStatusBanner />
 					<ModelGraphicsStatusBanner />
 					<EditorHeader />
@@ -217,7 +217,7 @@ function PhoneLayout({ preview }: { preview: ReactNode }) {
 			<Sheet modal={false} open={sheet !== null} onOpenChange={(open) => { if (!open) setSheet(null); }}>
 				<SheetContent
 					side="bottom"
-					className="flex h-[60vh] flex-col gap-0 p-0 pt-2"
+					className="flex h-[60dvh] flex-col gap-0 p-0 pt-2"
 					onInteractOutside={(event) => { if (keepsPhoneSheetOpen(event.target)) event.preventDefault(); }}
 					// Focus goes onto the sheet's switch, not into a panel (a text field would open the phone's
 					// keyboard): from a keyboard, Tab then goes on inside the sheet instead of closing it.
