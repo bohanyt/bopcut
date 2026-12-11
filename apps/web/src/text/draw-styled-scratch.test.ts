@@ -58,3 +58,10 @@ test("shadowed text reuses its two scratch surfaces and draws the same pixels on
 	expect(draw("Siapa yang menang?", 12).equals(first)).toBe(true);
 	expect(first.some((value) => value !== 0)).toBe(true);
 });
+
+test("a box past the kept size gets one surface per slot for the draw, not a big one and then another", () => {
+	releaseTextScratch();
+	const before = created;
+	draw(Array.from({ length: 3 }, () => "MENANG MENANG").join("\n"), 75);
+	expect(created - before).toBe(2);
+});
