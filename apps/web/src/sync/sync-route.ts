@@ -7,7 +7,7 @@
 // POST /api/sync/<projectId>/ops              {tab, ops, actor?: "agent", force?} -> {seq, refused}
 import { isForeignOrigin } from "@/agent/origin";
 import { decodeSyncJson, encodeSyncJson, type TimelineOp } from "./ops";
-import { eventsAfter, listen, liveSyncEnabled, postOps, syncHead, type SyncEvent } from "./op-log-server";
+import { eventsAfter, listen, liveSyncEnabled, postOps, syncHead, syncProjectExists, type SyncEvent } from "./op-log-server";
 import { onProjectActivity } from "@/agent/mcp-presence";
 import { addWakeTab, streamEvent, tellIfDeleted } from "@/agent/wake-server";
 
@@ -25,8 +25,10 @@ export async function handleSync(req: Request, slug: string[], workspace?: strin
 	const [projectId, action] = slug;
 	if (!projectId || !PROJECT_ID.test(projectId) || slug.length !== 2) return json({ error: "Not found" }, 404);
 	if (req.method === "GET" && action === "head") {
+		// With live sync off, tabs do not sync: the project is only checked to exist, not read and kept in memory.
+		if (!liveSyncEnabled()) return (await syncProjectExists(projectId)) ? json({ seq: 0, enabled: false }) : json({ error: "No such project" }, 404);
 		const seq = await syncHead(projectId);
-		return seq === null ? json({ error: "No such project" }, 404) : json({ seq, enabled: liveSyncEnabled() });
+		return seq === null ? json({ error: "No such project" }, 404) : json({ seq, enabled: true });
 	}
 	if (req.method === "GET" && action === "events") return events(req, projectId, workspace);
 	if (req.method === "POST" && action === "ops") {

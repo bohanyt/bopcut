@@ -7,7 +7,7 @@ import type { TScene } from "@/timeline/types";
 import { fixture, t } from "@/timeline/__tests__/compound-fixtures";
 import { writeProject } from "@/services/storage/server/projects";
 import { encodeSyncJson, sameValue, type TimelineOp } from "./ops";
-import { eventsAfter, listen, postOps, resetSyncStates, syncHead, type SyncEvent } from "./op-log-server";
+import { MAX_IDLE_SYNC_STATES, eventsAfter, listen, postOps, resetSyncStates, syncHead, syncStateIds, type SyncEvent } from "./op-log-server";
 import { scenesFromStored, scenesToStored } from "./stored-scenes";
 import { handleSync } from "./sync-route";
 
@@ -144,6 +144,20 @@ describe("the sync route", () => {
 		}
 	});
 
+	test("with live sync off, opening a project checks it exists and keeps nothing in memory", async () => {
+		const live = process.env.BOPENCUT_LIVE_SYNC;
+		try {
+			delete process.env.BOPENCUT_LIVE_SYNC;
+			const head = await handleSync(req("/api/sync/p1/head"), [ID, "head"]);
+			expect(await head.json()).toEqual({ seq: 0, enabled: false });
+			expect((await handleSync(req("/api/sync/nope/head"), ["nope", "head"])).status).toBe(404);
+			expect(syncStateIds()).toEqual([]);
+		} finally {
+			if (live === undefined) delete process.env.BOPENCUT_LIVE_SYNC;
+			else process.env.BOPENCUT_LIVE_SYNC = live;
+		}
+	});
+
 	test("events: the backlog after N, then each new event, with no gap", async () => {
 		await postOps(ID, { tab: "a", ops: [moveBg(0, t(1))] });
 		const abort = new AbortController();
@@ -163,6 +177,33 @@ describe("the sync route", () => {
 		expect(ids).toEqual([1, 2]);
 		expect(text).toContain('"tab":"b"');
 		await reader.cancel().catch(() => {});
+	});
+});
+
+describe("projects kept in memory", () => {
+	test("only the most recently used ones no tab listens to stay decoded; one a tab listens to stays", async () => {
+		const live = process.env.BOPENCUT_LIVE_SYNC;
+		process.env.BOPENCUT_LIVE_SYNC = "1";
+		const ids = Array.from({ length: MAX_IDLE_SYNC_STATES + 2 }, (_, index) => `kept-${index}`);
+		const project = await readFile(path.join(dir(), "project.json"), "utf8");
+		for (const id of ids) {
+			await mkdir(path.join(data, "projects", id), { recursive: true });
+			await writeFile(path.join(data, "projects", id, "project.json"), project);
+		}
+		const stop = listen(ids[0], () => {});
+		try {
+			for (const id of ids) expect(await syncHead(id)).toBe(0);
+			// The listened-to project stays; of the others, the least recently used went.
+			expect(syncStateIds()).toEqual([ids[0], ...ids.slice(-MAX_IDLE_SYNC_STATES)]);
+			// Used again, one comes back from its file and the least recently used idle one goes.
+			expect(await syncHead(ids[1])).toBe(0);
+			expect(syncStateIds()).toEqual([ids[0], ...ids.slice(-MAX_IDLE_SYNC_STATES + 1), ids[1]]);
+		} finally {
+			stop();
+			if (live === undefined) delete process.env.BOPENCUT_LIVE_SYNC;
+			else process.env.BOPENCUT_LIVE_SYNC = live;
+			for (const id of ids) await rm(path.join(data, "projects", id), { recursive: true, force: true });
+		}
 	});
 });
 

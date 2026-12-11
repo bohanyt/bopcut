@@ -5,7 +5,7 @@
 // the numbering over with a reset, so listeners reload instead of applying ops to the wrong base.
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { projectDir, readJson, revision, withProjectLock } from "@/services/storage/server/files";
+import { projectDir, readJson, revision, statFile, withProjectLock } from "@/services/storage/server/files";
 import { projectFile, writeProject } from "@/services/storage/server/projects";
 import type { SerializedProject } from "@/services/storage/types";
 import { reviewGuard } from "@/timeline/bookmarks/review";
@@ -66,6 +66,11 @@ const MAX_TABS = 64;
 export const MAX_LOG_EVENTS = 2000;
 /** Timelines kept for merging saves; a tab further behind gets a conflict instead. */
 const MAX_HISTORY = 100;
+/**
+ * Projects kept decoded (with their timelines for merging) while no tab listens to them: the most
+ * recently used ones. One a tab listens to always stays; another is read from its file again when used.
+ */
+export const MAX_IDLE_SYNC_STATES = 4;
 
 /** Live sync between tabs is on (BOPENCUT_LIVE_SYNC=1): tabs then save through the merge below. */
 export const liveSyncEnabled = (env: Record<string, string | undefined> = process.env) => env.BOPENCUT_LIVE_SYNC === "1";
@@ -84,6 +89,14 @@ const shared = ((globalThis as { __bopcutSync?: { states: Map<string, State>; li
 	listeners: new Map(),
 });
 const { states, listeners } = shared;
+
+/** Marks the project's state as just used, and lets go of the least recently used ones no tab listens to. */
+function keepRecent(id: string, state: State) {
+	states.delete(id);
+	states.set(id, state);
+	const idle = [...states.keys()].filter((key) => !listeners.has(key));
+	for (const key of idle.slice(0, Math.max(0, idle.length - MAX_IDLE_SYNC_STATES))) states.delete(key);
+}
 
 const logFile = (id: string) => path.join(projectDir(id), "ops.jsonl");
 const headFile = (id: string) => path.join(projectDir(id), "ops-head.json");
@@ -156,6 +169,7 @@ async function load(id: string, read?: SerializedProject | null): Promise<{ proj
 		await appendEvent(id, state, { seq: state.seq, at: now(), reset: true });
 		await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: stored }));
 	}
+	if (states.get(id) === state) keepRecent(id, state);
 	return { project, state };
 }
 
@@ -264,6 +278,11 @@ export async function mergeSaveLocked(id: string, { base, tab, value, current }:
 /** The number of the last event of the project (0 when it has none), for a tab that opens it. */
 export async function syncHead(id: string): Promise<number | null> {
 	return withProjectLock(id, async () => (await load(id))?.state.seq ?? null);
+}
+
+/** Whether the project exists, without reading it (a tab opening it while live sync is off). */
+export async function syncProjectExists(id: string): Promise<boolean> {
+	return !!(await statFile(projectFile(id)));
 }
 
 /**
@@ -377,3 +396,6 @@ export function resetSyncStates() {
 	states.clear();
 	listeners.clear();
 }
+
+/** For tests: the projects kept decoded, least recently used first. */
+export const syncStateIds = (): string[] => [...states.keys()];
