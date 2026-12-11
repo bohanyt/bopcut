@@ -97,7 +97,20 @@ Dengan cara mana pun, pemasang ini:
 
 Peluncuran pertama makan beberapa menit dan sekitar 1,7 GB ruang disk, karena editornya dibangun di komputermu. Jangan klik di dalam jendelanya selama ia bekerja: di Windows 10, klik menjedanya sampai kamu menekan Enter. Setelah itu cukup klik dua kali shortcut **bopcut**. Jendela yang terbuka adalah bopcut itu sendiri: biarkan terbuka selama mengedit, dan tutup untuk berhenti. bopcut memperbarui dirinya sendiri setiap dijalankan.
 
-Proyekmu disimpan di `bopcut\workspace`. Untuk mencopot bopcut, hapus folder `bopcut`, shortcut-nya, dan alat hasil unduhan di `%LOCALAPPDATA%\bopcut`. Pindahkan dulu proyekmu kalau masih perlu.
+Proyekmu disimpan di `bopcut\workspace`.
+
+Untuk mencopot bopcut, tempel baris ini di PowerShell, atau unduh [uninstall-bopcut.cmd](https://github.com/bohanyt/bopcut/releases/download/installer-windows/uninstall-bopcut.cmd) lalu klik dua kali:
+
+```
+irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/uninstall.ps1 | iex
+```
+
+Pencopot ini:
+- menghentikan bopcut yang masih berjalan;
+- menghapus folder `bopcut`, alat hasil unduhan di `%LOCALAPPDATA%\bopcut`, shortcut-nya, berkas sementaranya, dan cache unduhan Bun kalau Bun diunduh oleh bopcut;
+- menunjukkan dulu apa saja yang akan dihapus dan dihentikan, lalu menunggu jawabanmu. Proyekmu disimpan kecuali kamu memilih ikut dihapus: dipindah ke `Documents\bopcut-workspace` (atau ke sebelah folder `bopcut` kalau Documents ada di drive lain).
+
+Data bopcut di browser (alamat `127.0.0.1:3000`) tidak ikut terhapus. Hapus sendiri dari pengaturan situs di browser.
 
 ### Cara manual (Windows, macOS, Linux)
 
