@@ -96,7 +96,20 @@ Either way, the installer:
 
 The first start takes several minutes and about 1.7 GB of disk, because the editor is built on your computer. Do not click inside the window while it works: on Windows 10 a click pauses it until you press Enter. After that, double-click the **bopcut** shortcut. The window that opens is bopcut itself: keep it open while you edit, and close it to stop. bopcut updates itself each time it starts.
 
-Your projects are saved in `bopcut\workspace`. To remove bopcut, delete the `bopcut` folder, the shortcuts, and the downloaded tools in `%LOCALAPPDATA%\bopcut`. Move your projects out first if you still need them.
+Your projects are saved in `bopcut\workspace`.
+
+To remove bopcut, paste this line into PowerShell, or download [uninstall-bopcut.cmd](https://github.com/bohanyt/bopcut/releases/download/installer-windows/uninstall-bopcut.cmd) and double-click it:
+
+```
+irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/uninstall.ps1 | iex
+```
+
+The uninstaller:
+- stops bopcut where it still runs;
+- removes the `bopcut` folder, the downloaded tools in `%LOCALAPPDATA%\bopcut`, the shortcuts, bopcut's temporary files, and Bun's download cache when bopcut downloaded Bun;
+- asks before it removes anything. Your projects are kept unless you choose to remove them too: they move to `Documents\bopcut-workspace`.
+
+bopcut's data in your browser (at `127.0.0.1:3000`) is deleted from the browser's site settings.
 
 ### By hand (Windows, macOS, Linux)
 
