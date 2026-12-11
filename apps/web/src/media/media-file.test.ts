@@ -89,12 +89,6 @@ test("a file in memory is read from memory, a saved file from the server", () =>
 
 const bigFile = () => new RemoteMediaFile({ name: "big.mp4", type: "video/mp4", size: big.length, lastModified: 0, url: `${server.url.origin}/big` });
 const ranges = () => asked.filter(({ path }) => path === "/big").map(({ range }) => range);
-/** Read-ahead requests are sent without being awaited: wait until the server has them all. */
-async function rangesWhenAsked(count: number) {
-	const deadline = Date.now() + 2000;
-	while (ranges().length < count && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 5));
-	return ranges();
-}
 
 test("readers of one saved file share what is read, four blocks a request, the next eight asked for ahead", async () => {
 	const file = bigFile();
@@ -104,9 +98,10 @@ test("readers of one saved file share what is read, four blocks a request, the n
 	const [picture, sound] = await Promise.all([readShared(file, block - 10, 2 * block + 10), readShared(file, block - 5, block - 4)]);
 	expect(picture).toEqual(big.slice(block - 10, 2 * block + 10));
 	expect(sound).toEqual(big.slice(block - 5, block - 4));
-	// Reading on into the second block asks for the next eight ahead, to the end of the file here.
-	expect((await rangesWhenAsked(3)).sort()).toEqual([`bytes=0-${4 * block - 1}`, `bytes=${4 * block}-${8 * block - 1}`, `bytes=${8 * block}-${big.length - 1}`]);
+	// Reading on into the second block asks for the next eight ahead, to the end of the file here. Those are
+	// sent without being awaited: checked once this read has taken all of them, so the list is complete.
 	expect(await readShared(file, 4 * block, big.length)).toEqual(big.slice(4 * block));
+	expect(ranges().sort()).toEqual([`bytes=0-${4 * block - 1}`, `bytes=${4 * block}-${8 * block - 1}`, `bytes=${8 * block}-${big.length - 1}`]);
 	// What is there is answered at once.
 	const at = readShared(file, 9 * block - 3, 9 * block + 3);
 	expect(at).toBeInstanceOf(Uint8Array);
