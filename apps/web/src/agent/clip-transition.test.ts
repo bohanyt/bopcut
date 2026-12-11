@@ -9,6 +9,8 @@ const { upsertAgentKeyframe } = await import("./compound-content");
 const { clipTransitionOf, nextTransition, transitionSpansByTrack } = await import("@/timeline/transition-link");
 const { transitionErrorMessage } = await import("@/timeline/components/transition-menu");
 const { createTranslator } = await import("@/i18n/translate");
+const { TRANSITION_TYPES } = await import("@/timeline/transition-types");
+type TransitionType = (typeof TRANSITION_TYPES)[number];
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
 const video = (id: string, start: number, duration: number) =>
@@ -19,7 +21,7 @@ const scenesWith = (main: TimelineElement[]): TScene[] => [{
 } as TScene];
 const canvas = { width: 1080, height: 1920 };
 const fps = { numerator: 30, denominator: 1 };
-const set = (scenes: TScene[], type: "flash" | "dip" | "crossfade" | "slide-left", duration = 0.5, easing: "linear" | "ease-in-out" | [number, number, number, number] = "linear") =>
+const set = (scenes: TScene[], type: TransitionType, duration = 0.5, easing: "linear" | "ease-in-out" | [number, number, number, number] = "linear") =>
 	setClipTransition({ scenes, sceneId: "main", elementId: "B", type, duration, easing, canvas, fps });
 const tracksOf = (result: ReturnType<typeof set>) => {
 	if ("error" in result) throw new Error(result.error);
@@ -54,18 +56,47 @@ describe("transitions from the editor", () => {
 		expect(positionKeys(slid.main.elements[1])).toEqual([[0, 1080], [0.5, 0]]);
 		const flashed = tracksOf(set(withTracks(slid), "flash"));
 		expect(positionKeys(flashed.main.elements[1])).toEqual([]);
-		const removed = withoutClipTransition({ tracks: slid, elementId: "B", canvasWidth: canvas.width });
+		const removed = withoutClipTransition({ tracks: slid, elementId: "B", canvas });
 		expect(removed.overlay).toEqual([]);
 		expect(positionKeys(removed.main.elements[1])).toEqual([]);
-		expect(withoutClipTransition({ tracks: removed, elementId: "B", canvasWidth: canvas.width })).toBe(removed);
+		expect(withoutClipTransition({ tracks: removed, elementId: "B", canvas })).toBe(removed);
+	});
+
+	test("every slide (and the whip) takes its slide-in off the clip again when replaced or removed", () => {
+		for (const [type, path] of [["slide-right", "transform.positionX"], ["slide-up", "transform.positionY"], ["slide-down", "transform.positionY"], ["whip", "transform.positionX"]] as const) {
+			const slid = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), type));
+			expect(slid.main.elements[1].animations?.[path]).toBeDefined();
+			expect(tracksOf(set(withTracks(slid), "zoom-in")).main.elements[1].animations?.[path]).toBeUndefined();
+			const removed = withoutClipTransition({ tracks: slid, elementId: "B", canvas });
+			expect(removed.overlay).toEqual([]);
+			expect(removed.main.elements[1].animations?.[path]).toBeUndefined();
+		}
 	});
 
 	test("a position key the person added after the slide stays", () => {
 		const slid = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "slide-left"));
 		const moved = upsertAgentKeyframe(slid.main.elements[1], { propertyPath: "transform.positionX", time: 1.5, value: 200 });
 		const tracks = { ...slid, main: { ...slid.main, elements: [slid.main.elements[0], moved] } } as SceneTracks;
-		const removed = withoutClipTransition({ tracks, elementId: "B", canvasWidth: canvas.width });
+		const removed = withoutClipTransition({ tracks, elementId: "B", canvas });
 		expect(positionKeys(removed.main.elements[1])).toEqual([[1.5, 200]]);
+	});
+
+	test("a key the person put inside the slide stays, also after the part got shorter", () => {
+		const slid = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "slide-left"));
+		const moved = upsertAgentKeyframe(slid.main.elements[1], { propertyPath: "transform.positionX", time: 0.25, value: 300 });
+		const tracks = { ...slid, main: { ...slid.main, elements: [slid.main.elements[0], moved] } } as SceneTracks;
+		expect(positionKeys(withoutClipTransition({ tracks, elementId: "B", canvas }).main.elements[1])).toEqual([[0.25, 300]]);
+		const part = slid.overlay[0].elements[0];
+		const shortened = { ...slid, overlay: [{ ...slid.overlay[0], elements: [{ ...part, duration: T(0.3) }] }] } as SceneTracks;
+		expect(positionKeys(withoutClipTransition({ tracks: shortened, elementId: "B", canvas }).main.elements[1])).toEqual([]);
+	});
+
+	test("a blur part whose fade was taken off still reads its easing from the blur", () => {
+		const blurred = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "blur", 0.5, "ease-in-out"));
+		const part = blurred.overlay[0].elements[0];
+		const { opacity: _fade, ...rest } = part.animations as Record<string, unknown>;
+		const tracks = { ...blurred, overlay: [{ ...blurred.overlay[0], elements: [{ ...part, animations: rest }] }] } as unknown as SceneTracks;
+		expect(clipTransitionOf({ tracks, elementId: "B" })?.easing).toBe("ease-in-out");
 	});
 
 	test("an easing shapes the fade", () => {
@@ -77,7 +108,7 @@ describe("transitions from the editor", () => {
 	});
 
 	test("each kind reads back the length and easing it was made with", () => {
-		for (const type of ["flash", "dip", "crossfade", "slide-left"] as const) {
+		for (const type of TRANSITION_TYPES) {
 			for (const easing of ["linear", "ease-in-out"] as const) {
 				const tracks = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), type, 0.5, easing));
 				expect(clipTransitionOf({ tracks, elementId: "B" })).toEqual({ type, duration: 0.5, easing });
@@ -148,7 +179,7 @@ describe("transitions from the editor", () => {
 
 describe("a transition the menu cannot add", () => {
 	test("says why in the person's language, from the op's own errors", () => {
-		const errorOf = (scenes: TScene[], type: "flash" | "crossfade" | "slide-left") => {
+		const errorOf = (scenes: TScene[], type: TransitionType) => {
 			const result = set(scenes, type);
 			if (!("error" in result)) throw new Error("expected the op to refuse");
 			return result.error;
@@ -160,12 +191,19 @@ describe("a transition the menu cannot add", () => {
 		const onHiddenTrack = scenesWith([video("A", 0, 2), video("B", 2, 2)]);
 		(onHiddenTrack[0].tracks.main as { hidden: boolean }).hidden = true;
 		const sliding = scenesWith([video("A", 0, 2), upsertAgentKeyframe(video("B", 2, 2), { propertyPath: "transform.positionX", time: 0.5, value: 200 })]);
+		const compound = { ...video("A", 0, 2), type: "compound", sceneId: "inner" } as unknown as TimelineElement;
+		const nested = [...scenesWith([compound, video("B", 2, 2)]), { ...scenesWith([])[0], id: "inner", isMain: false } as TScene];
 		const cases = [
 			[errorOf(scenesWith([video("A", 0, 2), video("B", 2, 1 / 30)]), "flash"), "transitionMenu.tooShort"],
 			[errorOf(scenesWith([video("A", 0, 2), misleading]), "flash"), "transitionMenu.tooShort"],
 			[errorOf(scenesWith([video("A", 0, 2), hidden]), "flash"), "transitionMenu.hidden"],
 			[errorOf(onHiddenTrack, "flash"), "transitionMenu.hidden"],
 			[errorOf(sliding, "slide-left"), "transitionMenu.slideMoves"],
+			[errorOf(sliding, "whip"), "transitionMenu.slideMoves"],
+			[errorOf(scenesWith([video("A", 0, 2), upsertAgentKeyframe(video("B", 2, 2), { propertyPath: "transform.positionY", time: 0.5, value: 200 })]), "slide-down"), "transitionMenu.slideMoves"],
+			[errorOf(scenesWith([noFootage, video("B", 2, 2)]), "spin"), "transitionMenu.noFootage"],
+			[errorOf(nested, "blur"), "transitionMenu.noBlur"],
+			[errorOf(scenesWith([video("A", 0, 1), video("B", 2, 2)]), "blur"), "transitionMenu.needsClipBefore"],
 			[errorOf(scenesWith([video("A", 0, 1), video("B", 2, 2)]), "crossfade"), "transitionMenu.needsClipBefore"],
 			[errorOf(scenesWith([noFootage, video("B", 2, 2)]), "crossfade"), "transitionMenu.noFootage"],
 			["an error the menu does not know", "transitionMenu.notAdded"],

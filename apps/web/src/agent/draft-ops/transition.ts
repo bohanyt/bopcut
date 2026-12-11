@@ -1,5 +1,5 @@
 // The transition op: a transition into a clip made of editable parts (a flash or dip shape, or the
-// clip before continued on a track above, fading or sliding out).
+// clip before continued on a track above, leaving as its kind says: timeline/transition-types.ts).
 import type { DraftContext, OpOf } from "./context";
 import { easeAgentKeyframe, upsertAgentKeyframe } from "../compound-content";
 import { agentEasingCurve, createAgentTrack, secs } from "../elements";
@@ -8,12 +8,14 @@ import { assertNotStale } from "../stale";
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { PRESET_PARAM, presetLayerAt, readPresetSettings } from "@/animation/presets";
 import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
-import { buildGraphicElement } from "@/timeline/element-utils";
+import { buildGraphicElement, isVisualElement } from "@/timeline/element-utils";
+import { transitionPartType } from "@/timeline/transition-link";
+import { buildEffectParamPath } from "@/animation/effect-param-channel";
+import { isContinuationType, LEAVING, SLIDE_IN, TRANSITION_TYPES, type TransitionType } from "@/timeline/transition-types";
 import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 
-export const TRANSITION_TYPES = ["crossfade", "slide-left", "flash", "dip"] as const;
-export type TransitionType = (typeof TRANSITION_TYPES)[number];
+export { TRANSITION_TYPES, type TransitionType };
 
 export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: any): void {
 	const { rootSceneId, canvas, fps, base, now, touched, sceneOf, editTracks, find, address } = ctx;
@@ -25,7 +27,7 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 	if (typeof wanted !== "number" || !Number.isFinite(wanted) || wanted <= 0 || wanted > 5) throw new Error("transition duration must be above 0 and at most 5 seconds");
 	// Checked before anything changes (an unknown easing fails the op).
 	agentEasingCurve(op.easing);
-	/** The fade or slide that starts at `time` (seconds from the element's start) takes the op's easing. */
+	/** The fade, slide or other move that starts at `time` (seconds from the element's start) takes the op's easing. */
 	const ease = <T extends TimelineElement>(element: T, propertyPath: string, time: number): T =>
 		op.easing === undefined ? element : easeAgentKeyframe(element, { propertyPath, time, easing: op.easing });
 	const frameTicks = (TICKS_PER_SECOND * fps.denominator) / fps.numerator;
@@ -40,6 +42,13 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 		orderedTracks(scene.tracks).some((track) => track.elements.some((element) => element.agentId === partAgentId)),
 	);
 	if (partExists) throw new Error(`transition: part ${partAgentId} already exists`);
+	// One continuation per clip: two would each draw the clip before over the cut.
+	if (isContinuationType(type)) {
+		const other = orderedTracks(sceneOf(hit.sceneId).tracks).flatMap((track): TimelineElement[] => track.elements)
+			.map((element) => (element.transitionOf === incoming.id ? transitionPartType(element) : undefined))
+			.find(isContinuationType);
+		if (other) throw new Error(`transition: ${incoming.name} already has a ${other} transition (remove it first)`);
+	}
 	const tracksNow = sceneOf(hit.sceneId).tracks;
 	// The overlay position just above the clip's track (overlay index 0 = topmost).
 	const laneIndex = lane.id === tracksNow.main.id ? tracksNow.overlay.length : tracksNow.overlay.findIndex((t) => t.id === lane.id);
@@ -62,7 +71,7 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 		if (fits) (above!.elements as TimelineElement[]).push(element);
 		else tracks.overlay.splice(laneIndex, 0, { ...createAgentTrack(trackType, name, { muted: !sound }), elements: [element] });
 	};
-	if (type === "flash" || type === "dip") {
+	if (!isContinuationType(type)) {
 		const color = op.color ?? (type === "flash" ? "#ffffff" : "#000000");
 		if (typeof color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(color)) throw new Error("transition color must be like #ffffff");
 		// Centred on the cut, on whole frames: of an odd number of frames the extra one comes before
@@ -102,7 +111,7 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 		const playedSource = previous.duration * rate;
 		const after = previous.sourceDuration !== undefined ? previous.sourceDuration - previous.trimStart - playedSource : previous.type === "video" || previous.type === "audio" ? previous.trimEnd : Number.POSITIVE_INFINITY;
 		duration = Math.min(duration, wholeFrames(Math.max(0, after) / rate));
-		if (duration < 2 * frameTicks) throw new Error(`transition: ${previous.name} has no footage after its end to ${type === "crossfade" ? "fade out" : "slide"} (use flash or dip)`);
+		if (duration < 2 * frameTicks) throw new Error(`transition: ${previous.name} has no footage after its end to continue (use flash or dip)`);
 		// The continuation starts as the clip ended: its animated values at its last frame become the
 		// copy's own (no jump at the cut); its keyframes stay with the clip.
 		// The clip's last drawn frame.
@@ -147,35 +156,50 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 			...(previous.type === "video" ? { isSourceAudioEnabled: sound } : {}),
 		} as TimelineElement;
 		const length = seconds(duration);
-		if (type === "crossfade") {
-			tail = upsertAgentKeyframe(tail, { propertyPath: "opacity", time: 0, value: ended.opacity }, { strict: true });
-			tail = upsertAgentKeyframe(tail, { propertyPath: "opacity", time: length, value: 0 }, { strict: true });
-			tail = ease(tail, "opacity", 0);
-		} else {
-			tail = upsertAgentKeyframe(tail, { propertyPath: "transform.positionX", time: 0, value: ended["transform.positionX"] }, { strict: true });
-			tail = upsertAgentKeyframe(tail, { propertyPath: "transform.positionX", time: length, value: ended["transform.positionX"] - canvas.width }, { strict: true });
-			tail = ease(tail, "transform.positionX", 0);
+		/** A move over the whole part, from `from` to `to`, with the op's easing. */
+		const move = (propertyPath: string, from: number, to: number) => {
+			tail = upsertAgentKeyframe(tail, { propertyPath, time: 0, value: from }, { strict: true });
+			tail = upsertAgentKeyframe(tail, { propertyPath, time: length, value: to }, { strict: true });
+			tail = ease(tail, propertyPath, 0);
+		};
+		const leaving = LEAVING[type];
+		// A blur is an effect, which only a visual clip has (not a compound clip).
+		if (leaving.blur !== undefined && !isVisualElement(tail)) throw new Error(`transition: ${previous.name} cannot blur (use another kind)`);
+		if (leaving.opacity !== undefined) move("opacity", ended.opacity, ended.opacity * leaving.opacity);
+		if (leaving.x) move("transform.positionX", ended["transform.positionX"], ended["transform.positionX"] + leaving.x(canvas));
+		if (leaving.y) move("transform.positionY", ended["transform.positionY"], ended["transform.positionY"] + leaving.y(canvas));
+		if (leaving.scale !== undefined) {
+			move("transform.scaleX", ended["transform.scaleX"], ended["transform.scaleX"] * leaving.scale);
+			move("transform.scaleY", ended["transform.scaleY"], ended["transform.scaleY"] * leaving.scale);
+		}
+		if (leaving.rotate !== undefined) move("transform.rotate", ended["transform.rotate"], ended["transform.rotate"] + leaving.rotate);
+		if (leaving.blur !== undefined) {
+			// A Blur effect of its own, after the clip's effects, growing from none.
+			const blur = { id: generateUUID(), type: "blur", params: { intensity: 0 }, enabled: true };
+			tail = { ...tail, effects: [...((tail as { effects?: unknown[] }).effects ?? []), blur] } as TimelineElement;
+			move(buildEffectParamPath({ effectId: blur.id, paramKey: "intensity" }), 0, leaving.blur);
 		}
 		// The copy goes on a track of its kind (a title on a text track, a shape on a graphic track).
 		const trackType = previous.type === "text" ? "text" : previous.type === "graphic" || previous.type === "sticker" ? "graphic" : "video";
-		// slide-left also moves the clip itself in from the right: not over keyframes the user set.
-		if (type === "slide-left") assertNotStale({ base, now, sceneId: hit.sceneId, element: incoming, fields: ["keyframes"], scenes: ctx.list });
+		// A slide (or whip) also moves the clip itself in from the other side: not over keyframes the user set.
+		const slideIn = SLIDE_IN[type];
+		if (slideIn) assertNotStale({ base, now, sceneId: hit.sceneId, element: incoming, fields: ["keyframes"], scenes: ctx.list });
 		editTracks(hit.sceneId, (tracks) => {
 			placeAbove(tracks, "Transitions", trackType, tail, { sound });
-			if (type === "slide-left") {
+			if (slideIn) {
 				const track = orderedTracks(tracks).find((t) => t.id === lane.id) as any;
 				const index = track.elements.findIndex((e: TimelineElement) => e.id === incoming.id);
 				let moving = track.elements[index] as TimelineElement;
-				if ((moving.animations as Record<string, unknown> | undefined)?.["transform.positionX"]) throw new Error(`transition: ${moving.name} already animates its position (slide-left would replace it)`);
-				const x = typeof moving.params?.["transform.positionX"] === "number" ? (moving.params["transform.positionX"] as number) : 0;
-				moving = upsertAgentKeyframe(moving, { propertyPath: "transform.positionX", time: 0, value: x + canvas.width }, { strict: true });
-				moving = upsertAgentKeyframe(moving, { propertyPath: "transform.positionX", time: length, value: x }, { strict: true });
-				moving = ease(moving, "transform.positionX", 0);
+				if ((moving.animations as Record<string, unknown> | undefined)?.[slideIn.path]) throw new Error(`transition: ${moving.name} already animates its position (${type} would replace it)`);
+				const at = typeof moving.params?.[slideIn.path] === "number" ? (moving.params[slideIn.path] as number) : 0;
+				moving = upsertAgentKeyframe(moving, { propertyPath: slideIn.path, time: 0, value: at + slideIn.from(canvas) }, { strict: true });
+				moving = upsertAgentKeyframe(moving, { propertyPath: slideIn.path, time: length, value: at }, { strict: true });
+				moving = ease(moving, slideIn.path, 0);
 				track.elements[index] = moving;
 			}
 		}, { noRipple: true });
 		touched.push({ sceneId: hit.sceneId, elementId: tail.id });
-		if (type === "slide-left") touched.push({ sceneId: hit.sceneId, elementId: incoming.id });
+		if (slideIn) touched.push({ sceneId: hit.sceneId, elementId: incoming.id });
 		address(result, "element", hit.sceneId, tail.id);
 	}
 	result.type = type;

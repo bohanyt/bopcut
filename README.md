@@ -60,7 +60,7 @@ Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak d
 
 **Tampilan dan gerak**
 - **Caption bergaya:** timing per kata, outline dua lapis, glow atau bayangan, warna untuk kata penting, dan sorotan kata yang sedang diucapkan. Gaya bisa disimpan sebagai preset. Caption yang dibuat dari suara ikut klipnya: kalau klip digeser, dipotong, di-split atau dihapus, caption-nya ikut, dan hanya kata yang masih terdengar yang tersisa.
-- **Transisi antar klip:** flash, dip ke hitam, crossfade, dan geser.
+- **Transisi antar klip:** flash, dip ke hitam, crossfade, blur, geser (kiri, kanan, atas, bawah), whip, zoom masuk dan keluar, dan putar.
 - **Animasi masuk dan keluar** per klip, misalnya fade, pop, dan typewriter.
 - **Camera shake**, dari goyang tangan halus sampai hentakan.
 - **Bahan motion graphic:** ikon, garis dan panah yang "digambar", grup objek, dan model 3D (GLB/glTF).

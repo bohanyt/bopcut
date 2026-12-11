@@ -6,13 +6,14 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import { orderedTracks, toRootInterval } from "./scene-graph";
 import type { GapPlan } from "./close-gaps";
 import type { PictureFinding, PictureReport } from "./draft-check-pictures";
+import { PART_TYPE_SUFFIX, SLIDE_IN } from "@/timeline/transition-types";
 
 export const draftThresholds = { position: 0.04, scale: 0.06, rotation: 10, opacity: 0.15 };
 export type DraftThresholds = typeof draftThresholds;
 type Canvas = { width: number; height: number };
 type Address = { trackId: string; id: string; path?: string[]; agentId?: string };
 type Clip = { from: number; to: number; address: Address };
-type Item = { element: TimelineElement; clip: Clip; lane: string; origin: number; slideDuration?: number };
+type Item = { element: TimelineElement; clip: Clip; lane: string; origin: number; slideIns?: { path: string; duration: number }[] };
 type Shot = { clip: Clip; mediaId: string };
 type Source = {
 	mediaId: string; uses: number; from: number; to: number; seconds: number; shortestGap: number | null;
@@ -32,9 +33,8 @@ type Motion = {
 const samplesPerRow = 5;
 const maxItems = 50_000;
 const maxCurveFrames = 100_000;
-const transitionSuffix = /~(?:crossfade|slide-left|flash|dip)$/;
-/** A part a transition generated (its flash, dip, crossfade or slide), not a clip of its own. */
-export const transitionPart = (element: { agentId?: string }) => transitionSuffix.test(element.agentId ?? "");
+/** A part a transition generated (its flash, dip, crossfade, slide, ...), not a clip of its own. */
+export const transitionPart = (element: { agentId?: string }) => PART_TYPE_SUFFIX.test(element.agentId ?? "");
 const rounded = (value: number) => Number(value.toFixed(6));
 const seconds = (ticks: number) => rounded(ticks / TICKS_PER_SECOND);
 const disabled = (value: object) => ("disabled" in value && value.disabled === true) || ("enabled" in value && value.enabled === false);
@@ -53,10 +53,14 @@ export function* timelineItems(root: TScene, scenes: TScene[], signal: AbortSign
 		const path = chain.map((part) => part.id);
 		const shift = chain.reduce((sum, part) => sum + part.startTime - part.trimStart, 0);
 		const tracks = orderedTracks(scene.tracks);
-		const slides = new Map<string, number>();
+		// The slide-ins slides and whips gave the clips after their cuts: the position moved and for how long.
+		const slides = new Map<string, { path: string; duration: number }[]>();
 		for (const track of tracks) for (const part of track.elements) {
-			const suffix = "~slide-left";
-			if (part.agentId?.endsWith(suffix)) slides.set(JSON.stringify([part.agentId.slice(0, -suffix.length), part.startTime]), part.duration);
+			const type = part.agentId?.match(PART_TYPE_SUFFIX)?.[1];
+			const slide = type ? SLIDE_IN[type as keyof typeof SLIDE_IN] : undefined;
+			if (!slide) continue;
+			const key = JSON.stringify([part.agentId!.slice(0, -(type!.length + 1)), part.startTime]);
+			slides.set(key, [...(slides.get(key) ?? []), { path: slide.path, duration: part.duration }]);
 		}
 		for (const track of tracks) {
 			if (track.type === "audio" || disabled(track) || track.hidden) continue;
@@ -68,8 +72,8 @@ export function* timelineItems(root: TScene, scenes: TScene[], signal: AbortSign
 				const interval = toRootInterval(element.startTime, element.startTime + element.duration, chain);
 				if (!interval) continue;
 				const address = { trackId: track.id, id: element.id, ...(path.length && { path }), ...(element.agentId && { agentId: element.agentId }) };
-				const slideDuration = slides.get(JSON.stringify([element.agentId ?? element.id, element.startTime]));
-				yield { element, origin: shift + element.startTime, lane, slideDuration, clip: { from: interval[0], to: interval[1], address } };
+				const slideIns = slides.get(JSON.stringify([element.agentId ?? element.id, element.startTime]));
+				yield { element, origin: shift + element.startTime, lane, slideIns, clip: { from: interval[0], to: interval[1], address } };
 				if (element.type === "compound") {
 					const child = byId.get(element.sceneId);
 					if (child) yield* walk(child, [...chain, element], seen, lane);
@@ -160,7 +164,7 @@ export function transformGlides(element: TimelineElement): { from: number; to: n
 
 function motionFindings(item: Item, start: number, end: number, ticksPerFrame: number, canvas: Canvas,
 	media: Canvas | undefined, thresholds: DraftThresholds, budget: { frames: number; truncated: boolean }): Motion[] {
-	const { element, origin, clip, slideDuration } = item;
+	const { element, origin, clip, slideIns } = item;
 	const findings: Motion[] = [];
 	const fit = media && Math.min(canvas.width / media.width, canvas.height / media.height);
 	const tick = (frame: number) => Math.round(frame * ticksPerFrame);
@@ -187,10 +191,11 @@ function motionFindings(item: Item, start: number, end: number, ticksPerFrame: n
 					...(before !== undefined && { before: rounded(before) }), ...(after !== undefined && { after: rounded(after) }) });
 			};
 			const extrapolation = "extrapolation" in channel ? channel.extrapolation : undefined;
-			// Slide-left records an incoming pair at 0 and the continuation's duration.
+			// A slide or whip records an incoming pair at 0 and the continuation's duration on the position it moves.
 			// Match the recorded interval by identity and timing, independent of parameter values.
-			const slide = property === "transform.positionX" && slideDuration && keys.some(key => key.time === 0) &&
-				keys.some(key => key.time === slideDuration) ? slideDuration : 0;
+			const slideIn = slideIns?.find((slide) => slide.path === property);
+			const slide = slideIn && keys.some(key => key.time === 0) &&
+				keys.some(key => key.time === slideIn.duration) ? slideIn.duration : 0;
 			const valueAt = (frame: number) => {
 				const time = tick(frame) - origin;
 				let low = 0, high = keys.length - 1;

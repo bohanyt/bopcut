@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import type { SceneTracks, TScene, TimelineElement } from "@/timeline";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { inspectDraft } from "./draft-check";
+import { TRANSITION_TYPES } from "@/timeline/transition-types";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
@@ -23,7 +24,7 @@ const keys = (element: TimelineElement, path: string) =>
 const pair = () => scenesWith([video("A", 0, 2), video("B", 2, 2)]);
 
 describe("transitions", () => {
-	for (const type of ["flash", "dip", "crossfade", "slide-left"] as const) {
+	for (const type of TRANSITION_TYPES) {
 		test(`draft check omits generated ${type} clips and transition motion`, () => {
 			const scenes = scenesWith([video("A", 0, 2), video("B", 2, 2), video("A-again", 4, 1, { mediaId: "m-A" })]);
 			const out = run(scenes, [{ op: "transition", match: { agentId: "B" }, type }]);
@@ -159,6 +160,61 @@ describe("transitions", () => {
 		expect(keys(incoming, "transform.positionX")).toEqual([[0, 1080], [0.3, 0]]);
 	});
 
+	test("the other slides and the whip: the clip before leaves one way while the clip comes in from the other side", () => {
+		const cases = [
+			["slide-right", "transform.positionX", 1080],
+			["slide-up", "transform.positionY", -1920],
+			["slide-down", "transform.positionY", 1920],
+			["whip", "transform.positionX", -1080],
+		] as const;
+		for (const [type, path, by] of cases) {
+			const out = run(pair(), [{ op: "transition", match: { agentId: "B" }, type, duration: 0.3 }]);
+			expect(out.results[0]).toMatchObject({ ok: true, type });
+			const tail = out.scenes[0].tracks.overlay.at(-1)!.elements[0];
+			expect(keys(tail, path)).toEqual([[0, 0], [0.3, by]]);
+			const incoming = out.scenes[0].tracks.main.elements.find((e) => e.id === "B")!;
+			expect(keys(incoming, path)).toEqual([[0, -by], [0.3, 0]]);
+			const other = path === "transform.positionX" ? "transform.positionY" : "transform.positionX";
+			expect(keys(incoming, other)).toEqual([]);
+		}
+	});
+
+	test("zoom, spin and blur: only the clip before moves, growing, shrinking, turning or blurring as it fades", () => {
+		const scaled = (type: string) => {
+			const out = run(scenesWith([video("A", 0, 2, { params: { "transform.scaleX": 2, "transform.scaleY": 2, "transform.rotate": 10 } }), video("B", 2, 2)]),
+				[{ op: "transition", match: { agentId: "B" }, type, duration: 0.5 }]);
+			expect(out.results[0]).toMatchObject({ ok: true, type });
+			const incoming = out.scenes[0].tracks.main.elements.find((e) => e.id === "B")!;
+			expect(incoming.animations).toBeUndefined();
+			return out.scenes[0].tracks.overlay.at(-1)!.elements[0];
+		};
+		const zoomIn = scaled("zoom-in");
+		expect(keys(zoomIn, "opacity")).toEqual([[0, 1], [0.5, 0]]);
+		expect(keys(zoomIn, "transform.scaleX")).toEqual([[0, 2], [0.5, 3.2]]);
+		expect(keys(zoomIn, "transform.scaleY")).toEqual([[0, 2], [0.5, 3.2]]);
+		expect(keys(scaled("zoom-out"), "transform.scaleX")).toEqual([[0, 2], [0.5, 1]]);
+		const spin = scaled("spin");
+		expect(keys(spin, "transform.rotate")).toEqual([[0, 10], [0.5, 190]]);
+		expect(keys(spin, "transform.scaleY")).toEqual([[0, 2], [0.5, 0.8]]);
+		const blurred = scaled("blur");
+		expect(keys(blurred, "opacity")).toEqual([[0, 1], [0.5, 0]]);
+		const effects = (blurred as { effects?: { id: string; type: string; params: Record<string, unknown>; enabled: boolean }[] }).effects ?? [];
+		expect(effects).toHaveLength(1);
+		expect(effects[0]).toMatchObject({ type: "blur", enabled: true, params: { intensity: 0 } });
+		expect(keys(blurred, `effects.${effects[0].id}.params.intensity`)).toEqual([[0, 0], [0.5, 50]]);
+		expect(keys(blurred, "transform.scaleX")).toEqual([]);
+	});
+
+	test("a blur is added after the effects the clip before has, which the continuation keeps", () => {
+		const own = { id: "fx", type: "blur", params: { intensity: 5 }, enabled: true };
+		const out = run(scenesWith([video("A", 0, 2, { effects: [own] }), video("B", 2, 2)]), [{ op: "transition", match: { agentId: "B" }, type: "whip", duration: 0.3 }]);
+		const tail = out.scenes[0].tracks.overlay.at(-1)!.elements[0] as { effects?: { id: string }[] };
+		expect(tail.effects?.map(({ id }) => id)[0]).toBe("fx");
+		expect(tail.effects).toHaveLength(2);
+		const added = tail.effects![1].id;
+		expect(keys(tail as TimelineElement, `effects.${added}.params.intensity`)).toEqual([[0, 0], [0.3, 60]]);
+	});
+
 	test("no clip before, a bad type or duration, or a clip that already animates its position: refused", () => {
 		const alone = scenesWith([video("B", 2, 2)]);
 		expect(run(alone, [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }]).results[0]).toMatchObject({ ok: false, error: expect.stringContaining("no clip ends") });
@@ -170,6 +226,28 @@ describe("transitions", () => {
 		});
 		const moving = scenesWith([video("A", 0, 2), video("B", 2, 2, { animations: { "transform.positionX": { keys: [{ id: "k", time: 0, value: 5 }] } } })]);
 		expect(run(moving, [{ op: "transition", match: { agentId: "B" }, type: "slide-left" }]).results[0]).toMatchObject({ ok: false, error: expect.stringContaining("already animates") });
+		const rising = scenesWith([video("A", 0, 2), video("B", 2, 2, { animations: { "transform.positionY": { keys: [{ id: "k", time: 0, value: 5 }] } } })]);
+		expect(run(rising, [{ op: "transition", match: { agentId: "B" }, type: "slide-up" }]).results[0]).toMatchObject({ ok: false, error: expect.stringContaining("(slide-up would replace it)") });
+		// A sideways slide leaves an up-and-down move alone.
+		expect(run(rising, [{ op: "transition", match: { agentId: "B" }, type: "slide-right" }]).results[0]).toMatchObject({ ok: true });
+	});
+
+	test("one continuation per clip, and no blur on a compound clip before", () => {
+		const slid = run(pair(), [{ op: "transition", match: { agentId: "B" }, type: "slide-left" }]);
+		expect(run(slid.scenes, [{ op: "transition", match: { agentId: "B" }, type: "slide-up" }]).results[0]).toMatchObject({
+			ok: false,
+			error: "transition: B already has a slide-left transition (remove it first)",
+		});
+		expect(run(slid.scenes, [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }]).results[0]).toMatchObject({ ok: false });
+		const inner = { ...scenesWith([])[0], id: "inner", name: "inner", isMain: false } as TScene;
+		const compound = { id: "A", agentId: "A", type: "compound", name: "A", sceneId: "inner", startTime: T(0), duration: T(2), trimStart: T(0), trimEnd: T(0), params: {} } as unknown as TimelineElement;
+		const nested = [...scenesWith([compound, video("B", 2, 2)]), inner];
+		for (const type of ["blur", "whip"]) {
+			expect(run(nested, [{ op: "transition", match: { agentId: "B" }, type }]).results[0]).toMatchObject({
+				ok: false,
+				error: "transition: A cannot blur (use another kind)",
+			});
+		}
 	});
 
 	test("a second transition reuses the Transitions track when it is free there", () => {

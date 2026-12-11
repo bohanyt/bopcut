@@ -154,10 +154,18 @@ const ELEMENT_RING_WIDTH_PX = 1.5;
 /** Diagonal stripes over a transition part (static: nothing moves on the timeline). */
 const TRANSITION_PART_STRIPES = "repeating-linear-gradient(135deg, rgba(255,255,255,0.22) 0 4px, transparent 4px 9px)";
 const TRANSITION_PART_LABELS = {
-	crossfade: "transitionMenu.crossfade",
-	"slide-left": "transitionMenu.slideLeft",
 	flash: "transitionMenu.flash",
 	dip: "transitionMenu.dip",
+	crossfade: "transitionMenu.crossfade",
+	blur: "transitionMenu.blur",
+	"slide-left": "transitionMenu.slideLeft",
+	"slide-right": "transitionMenu.slideRight",
+	"slide-up": "transitionMenu.slideUp",
+	"slide-down": "transitionMenu.slideDown",
+	whip: "transitionMenu.whip",
+	"zoom-in": "transitionMenu.zoomIn",
+	"zoom-out": "transitionMenu.zoomOut",
+	spin: "transitionMenu.spin",
 } as const;
 
 /** A transition part's name on the timeline: "Transition · Crossfade", or just "Transition" when its kind is unknown. */

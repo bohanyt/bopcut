@@ -1,6 +1,7 @@
 // Cutting a time range out of a timeline: every track loses what plays in it and everything after it
 // moves up to close the gap (pure).
 import type { Bookmark, SceneTracks, TimelineElement } from "@/timeline";
+import { isContinuationType } from "./transition-types";
 import type { MediaTime } from "@/wasm";
 import { splitElementAt } from "@/timeline/split";
 import { isLockedElement } from "@/timeline/lock";
@@ -151,7 +152,7 @@ function continueHeldParts({ tracks, original, held, start, removed }: {
 		if (!track.elements.some(({ id }) => held.has(id))) return track;
 		const elements = track.elements.flatMap((part): TimelineElement[] => {
 			const type = held.has(part.id) ? transitionPartType(part) : undefined;
-			if (type !== "crossfade" && type !== "slide-left") return [part];
+			if (!isContinuationType(type)) return [part];
 			const lane = lanes.find(({ id }) => id === held.get(part.id));
 			const before = lane?.elements
 				.filter((element) => element.id !== part.id && Math.abs(element.startTime + element.duration - start) <= 1 && showsSameContent(element, part))
