@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { FONT_SIZE_SCALE_REFERENCE } from "@/text/typography";
-import { buildSubtitleTextElement } from "./build-subtitle-text-element";
+import { buildSubtitleTextElement, subtitleWrapWidth } from "./build-subtitle-text-element";
 import type { SubtitleStyleOverrides } from "./types";
 
 const SUBTITLE_FONT_SIZE = 5;
@@ -63,4 +63,14 @@ test("a cue shortened past its last word falls back to even word times", () => {
 	const words = caption(1)?.words ?? [];
 	expect(caption(1)?.approximate).toBe(true);
 	expect(words.map(({ start, end }) => [+start.toFixed(6), +end.toFixed(6)])).toEqual([[0, 0.333333], [0.333333, 0.666667], [0.666667, 1]]);
+});
+
+test("a preset's wrap width stays within the frame; without one the cue keeps its own, or the frame's", () => {
+	// The frame for subtitles is 80% of the canvas: 1536 on a 1920-wide one.
+	expect(subtitleWrapWidth({ presetWidth: 900, canvasWidth: 1920, ownWidth: 1200 })).toBe(900);
+	expect(subtitleWrapWidth({ presetWidth: 3000, canvasWidth: 1920 })).toBe(1536);
+	expect(subtitleWrapWidth({ presetWidth: 0, canvasWidth: 1920, ownWidth: 1000 })).toBe(1000);
+	expect(subtitleWrapWidth({ presetWidth: 0, canvasWidth: 1920, ownWidth: 5000 })).toBe(1536);
+	expect(subtitleWrapWidth({ presetWidth: 0, canvasWidth: 1920 })).toBe(1536);
+	expect(subtitleWrapWidth({ presetWidth: Number.NaN, canvasWidth: 1920, ownWidth: 0 })).toBe(1536);
 });

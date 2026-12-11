@@ -38,6 +38,8 @@ function captionData(caption: SubtitleCue): CaptionData {
 }
 
 const SUBTITLE_MAX_WIDTH_RATIO = 0.8;
+const SUBTITLE_BOTTOM_MARGIN_RATIO = 0.05;
+const SUBTITLE_FONT_SIZE = 5;
 
 /**
  * The width subtitles wrap at once a preset is put on them: the preset's, within the frame. A preset with
@@ -48,8 +50,7 @@ export function subtitleWrapWidth({ presetWidth, canvasWidth, ownWidth }: { pres
 	if (presetWidth > 0) return Math.min(presetWidth, frameWidth);
 	return ownWidth !== undefined && ownWidth > 0 ? Math.min(ownWidth, frameWidth) : frameWidth;
 }
-const SUBTITLE_BOTTOM_MARGIN_RATIO = 0.05;
-const SUBTITLE_FONT_SIZE = 5;
+
 // Only measureText is used, which does not depend on the canvas size: 4096×4096 cost 64 MB per import.
 const MEASUREMENT_CANVAS_SIZE = 1;
 

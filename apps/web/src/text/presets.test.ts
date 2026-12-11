@@ -128,6 +128,20 @@ test("a preset keeps the keyframes of the properties it leaves as they are, and 
 	expect(Object.keys(styled.animations ?? {})).toEqual(["stroke.outer.widthPx"]);
 });
 
+test("the same colour in another spelling, or a size off the step, does not count as a change", () => {
+	const plain = { ...buildTextElement({ raw: { params: { content: "x", color: "#FFCC00", fontSize: 3.96 } }, startTime: ZERO_MEDIA_TIME }), id: "text" };
+	const keyframed = (path: string, value: number | string, animations?: Parameters<typeof upsertPathKeyframe>[0]["animations"]) => {
+		const target = resolveAnimationTarget({ element: plain, path });
+		if (!target) throw new Error(`no target for ${path}`);
+		return upsertPathKeyframe({ animations, propertyPath: path, time: ZERO_MEDIA_TIME, value, channelLayout: target.channelLayout, coerceValue: target.coerceValue });
+	};
+	const animations = keyframed("color", "#ff0000", keyframed("fontSize", 8));
+	const preset = createTextPreset("Same look", { ...plain, params: { ...plain.params, color: "#ffcc00" } }, 0);
+	expect(preset.style.fontSize).toBe(4);
+	const styled = applyTextPreset({ ...plain, animations }, preset);
+	expect(Object.keys(styled.animations ?? {}).sort()).toEqual(["color", "fontSize"]);
+});
+
 test("a preset taken while an animated pixel stroke is 0 keeps the stroke off", () => {
 	const plain = {
 		...buildTextElement({ raw: { params: { content: "x", "stroke.outer.width": 0.2, "stroke.outer.widthPx": 6 } }, startTime: ZERO_MEDIA_TIME }),
