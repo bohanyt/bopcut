@@ -92,11 +92,16 @@ function disposeModel({ root: model }: PreparedModel): void {
  */
 function retireModels(): void {
 	frames.clear();
-	for (const entry of models.values()) {
-		if (entry.model) disposeModel(entry.model);
-		else void entry.promise.then(disposeModel, () => {});
-	}
+	for (const entry of models.values()) retireModel(entry);
 	models.clear();
+}
+
+/** Disposes one cached model (once parsed, for one still loading) and drops its pictures. */
+function retireModel(entry: CachedModel): void {
+	if (entry.model) {
+		for (const [key, frame] of frames) if (frame.model === entry.model) frames.delete(key);
+		disposeModel(entry.model);
+	} else void entry.promise.then(disposeModel, () => {});
 }
 
 /**
@@ -226,6 +231,8 @@ export function poseModel(model: PreparedModel, state: Model3dState, time = 0): 
 async function loadModel(id: string, file: MediaFile): Promise<PreparedModel> {
 	const cached = models.get(id);
 	if (cached?.file === file) return cached.promise;
+	// Another file under the same id (removed and brought back by Undo, or relinked): the old model goes.
+	if (cached) retireModel(cached);
 	const promise = (async () => {
 		// A model is parsed whole.
 		const data = await (await wholeMediaFile(file)).arrayBuffer();
