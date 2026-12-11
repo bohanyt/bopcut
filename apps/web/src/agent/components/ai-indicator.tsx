@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey as MessageKey } from "@/i18n/translate";
+import { Check } from "lucide-react";
 import { cn } from "@/utils/ui";
 import { type AiActivity, presenceState, useAiPresence } from "../use-ai-presence";
 import { ConnectAi } from "./connect-ai";
@@ -48,6 +49,19 @@ export function activityKey(activity: Pick<AiActivity, "tool" | "outcome">): Mes
 	return TOOL_LABELS[activity.tool] ?? null;
 }
 
+/** How many times the dot pulses after an AI's call (2 s each): it then rests until the next call. */
+export const AI_PULSES = 8;
+
+/**
+ * How the dot reads: a finished change (a draft or ops the editor answered) is done, a check when it went
+ * in and a still dot when it did not; another call pulses a few times and then rests, so an AI gone quiet
+ * does not look busy for the two minutes it still counts as working.
+ */
+export function aiDot(state: "working" | "connected" | "none", activity: Pick<AiActivity, "outcome"> | null | undefined): "applied" | "notApplied" | "busy" | "connected" | "none" {
+	if (state !== "working") return state;
+	return activity?.outcome ?? "busy";
+}
+
 /**
  * The editor's view of the person's AI app: not connected (a button that shows how to connect it),
  * connected, or working on this video right now, with what it did last.
@@ -73,6 +87,7 @@ export function AiIndicator() {
 		return seconds < 90 ? relative.format(-seconds, "second") : relative.format(-Math.round(seconds / 60), "minute");
 	};
 	const activity = presence?.project;
+	const dot = aiDot(state, activity);
 	const actionKey = activity ? activityKey(activity) : null;
 	const action = activity ? (actionKey ? t(actionKey) : activity.tool) : "";
 	// Working: the action inline ("Codex · editing the timeline"), the rest in the tooltip.
@@ -90,10 +105,21 @@ export function AiIndicator() {
 			<Tooltip delayDuration={300}>
 				<TooltipTrigger asChild>
 					<Button variant="ghost" size="sm" className="h-8 max-w-64 gap-1.5 px-2" onClick={() => setOpen(true)} aria-label={`${label}. ${detail}`} data-ai-state={state}>
-						<span
-							aria-hidden="true"
-							className={cn("size-2 shrink-0 rounded-full", state === "working" ? "animate-pulse bg-green-500" : state === "connected" ? "bg-sky-500" : "bg-muted-foreground/40")}
-						/>
+						{dot === "applied" ? (
+							<Check aria-hidden="true" data-ai-dot={dot} className="size-3 shrink-0 text-green-500" strokeWidth={3} />
+						) : (
+							<span
+								// A new call starts the pulses again.
+								key={dot === "busy" ? activity?.at : dot}
+								aria-hidden="true"
+								data-ai-dot={dot}
+								className={cn(
+									"size-2 shrink-0 rounded-full",
+									dot === "busy" ? "animate-pulse bg-green-500" : dot === "notApplied" ? "bg-amber-500" : dot === "connected" ? "bg-sky-500" : "bg-muted-foreground/40",
+								)}
+								style={dot === "busy" ? { animationIterationCount: AI_PULSES } : undefined}
+							/>
+						)}
 						{/* On a phone the dot says it (the label stays its name and the tooltip): the project name keeps its room. */}
 						<span className="truncate text-xs max-sm:sr-only">{label}</span>
 					</Button>

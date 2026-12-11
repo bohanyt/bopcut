@@ -204,6 +204,15 @@ export function ExportButton() {
 					}}
 				>
 					<div className="relative flex items-center gap-1.5 rounded-[0.6rem] bg-linear-270 from-[#2567EC] to-[#37B6F7] px-4 py-1 shadow-[0_1px_3px_0px_rgba(0,0,0,0.65)]">
+						{isExporting && !isExportPopoverOpen && (
+							// The button fills as the export goes, under its text: readable at a glance.
+							<span
+								aria-hidden="true"
+								data-export-fill=""
+								className="pointer-events-none absolute inset-0 z-20 origin-left rounded-[0.6rem] bg-white/30 transition-transform duration-300 ease-linear"
+								style={{ transform: `scaleX(${Math.min(1, Math.max(0, progress))})` }}
+							/>
+						)}
 						<HugeiconsIcon icon={TransitionTopIcon} className="z-50 size-3.5" />
 						<span className="z-50 text-[0.875rem]">{t("export.action")}</span>
 						{isExporting && !isExportPopoverOpen && (
