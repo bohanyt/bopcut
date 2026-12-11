@@ -198,6 +198,7 @@ export const en = {
 	"pauses.none": "No pause is long enough to shorten.",
 	"pauses.reading": "Reading the audio…",
 	"pauses.skippedNoSound": "No speech found, left as is: {names}",
+	"pauses.skippedLocked": "Locked, left as is: {names}",
 	"pauses.skippedRetimed": "Speed changed, left as is: {names}",
 	"pauses.summary": "Pauses to shorten: {count}, saving {seconds} s",
 	"pauses.title": "Tighten pauses",

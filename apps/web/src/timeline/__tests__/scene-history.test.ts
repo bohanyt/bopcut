@@ -895,6 +895,27 @@ describe("generated ids in history", () => {
 		expect(keyAt(propertyPath, 1)).toBeNull();
 	});
 
+	test("keyframes pasted onto a locked clip are refused with the locked message", () => {
+		const { editor, first, second, keyAt, main } = setupSplitHistory();
+		editor.timeline.upsertKeyframes({ keyframes: [{ ...first, propertyPath: "opacity", time: t(1), value: 0.3 }] });
+		editor.selection.setSelectedKeyframes({ keyframes: [{ ...first, propertyPath: "opacity", keyframeId: keyAt("opacity", 1)!.id }] });
+		expect(editor.clipboard.copy()).toBe(true);
+		editor.timeline.setElementsLocked({ elements: [second], locked: true });
+		editor.selection.setSelectedElements({ elements: [second] });
+		const infos = spyOn(toast, "info");
+		try {
+			expect(editor.clipboard.paste()).toBe(false);
+			expect(infos.mock.calls.map(([, options]) => (options as { id?: string } | undefined)?.id)).toEqual(["locked-clips"]);
+		} finally {
+			infos.mockRestore();
+		}
+		expect(main()[1].animations?.opacity).toBeUndefined();
+		editor.timeline.setElementsLocked({ elements: [second], locked: false });
+		editor.selection.setSelectedElements({ elements: [second] });
+		expect(editor.clipboard.paste()).toBe(true);
+		expect(main()[1].animations?.opacity).toBeDefined();
+	});
+
 	test("a note that an agent answered meanwhile still takes the edit that was open", async () => {
 		const scenes = fixture();
 		const note = { id: "note", time: t(1), note: "logo" };

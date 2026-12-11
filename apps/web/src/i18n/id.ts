@@ -201,6 +201,7 @@ export const id = {
 	"pauses.none": "Tidak ada jeda yang cukup panjang untuk dipendekkan.",
 	"pauses.reading": "Membaca audio…",
 	"pauses.skippedNoSound": "Tidak ada suara bicara, dibiarkan: {names}",
+	"pauses.skippedLocked": "Terkunci, dibiarkan: {names}",
 	"pauses.skippedRetimed": "Kecepatannya diubah, dibiarkan: {names}",
 	"pauses.summary": "Jeda yang dipendekkan: {count}, hemat {seconds} dtk",
 	"pauses.title": "Rapatkan jeda",

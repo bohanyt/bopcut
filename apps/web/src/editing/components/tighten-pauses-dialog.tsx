@@ -225,6 +225,7 @@ function TightenPausesDialog({ takes, onClose }: { takes: ElementRef[]; onClose:
 								: plan && plan.cuts.length ? t("pauses.summary", { count: plan.cuts.length, seconds: seconds(plan.removed) })
 								: t("pauses.none")}
 						</p>
+						{plan && skippedNames("locked") && <p className="text-muted-foreground text-xs">{t("pauses.skippedLocked", { names: skippedNames("locked") })}</p>}
 						{plan && skippedNames("retimed") && <p className="text-muted-foreground text-xs">{t("pauses.skippedRetimed", { names: skippedNames("retimed") })}</p>}
 						{plan && skippedNames("noSound") && <p className="text-muted-foreground text-xs">{t("pauses.skippedNoSound", { names: skippedNames("noSound") })}</p>}
 				</DialogBody>

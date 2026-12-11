@@ -6,6 +6,7 @@ import type { SourceWord } from "@/media/words";
 import { isFiller } from "@/agent/silence-plan";
 import type { AudioElement, ElementRef, SceneTracks } from "@/timeline";
 import { cutRange } from "@/timeline/range-cut";
+import { isLockedElement } from "@/timeline/lock";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 
 export type PauseOptions = {
@@ -118,7 +119,7 @@ export type PausePlan = {
 	/** The pause level used for each take (dBFS). */
 	levels: Record<string, number>;
 	/** Takes that were left alone, and why. */
-	skipped: { elementId: string; reason: "notFound" | "retimed" | "noSound" }[];
+	skipped: { elementId: string; reason: "notFound" | "locked" | "retimed" | "noSound" }[];
 };
 
 /** An audio clip in the tracks, or null. */
@@ -139,6 +140,8 @@ export function planTightenPauses({ tracks, takes, fps, options = DEFAULT_PAUSE_
 	for (const take of takes) {
 		const element = findAudioClip(tracks, take);
 		if (!element) { skipped.push({ elementId: take.elementId, reason: "notFound" }); continue; }
+		// A locked take is not cut (later clips on its track still move up with a cut before them).
+		if (isLockedElement(tracks.audio.find(({ id }) => id === take.trackId), element)) { skipped.push({ elementId: take.elementId, reason: "locked" }); continue; }
 		if (element.retime && element.retime.rate !== 1) { skipped.push({ elementId: take.elementId, reason: "retimed" }); continue; }
 		const from = element.trimStart / TICKS_PER_SECOND;
 		const to = from + element.duration / TICKS_PER_SECOND;

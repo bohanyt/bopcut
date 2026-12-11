@@ -172,6 +172,19 @@ describe("tightening a take on the timeline", () => {
 			{ elementId: "gone", reason: "notFound" },
 		]);
 	});
+
+	test("a locked take, or one on a locked track, is left whole; the take beside it is still cut", () => {
+		const takes = (ids: string[]) => ids.map((elementId) => ({ trackId: "t-voice", elementId, summary: TAKE }));
+		const locked = planTightenPauses({ tracks: tracks([clip("kept", 0, 5, { locked: true }), clip("take", 10, 5)]), takes: takes(["kept", "take"]), fps: 30 });
+		expect(locked.skipped).toEqual([{ elementId: "kept", reason: "locked" }]);
+		expect(locked.cuts.length).toBeGreaterThan(0);
+		expect(locked.cuts.every(({ start }) => s(start) >= 10)).toBe(true);
+		const lockedTrack = tracks([clip("take", 10, 5)]);
+		lockedTrack.audio[0] = { ...lockedTrack.audio[0], locked: true };
+		const onLockedTrack = planTightenPauses({ tracks: lockedTrack, takes: takes(["take"]), fps: 30 });
+		expect(onLockedTrack.cuts).toEqual([]);
+		expect(onLockedTrack.skipped).toEqual([{ elementId: "take", reason: "locked" }]);
+	});
 });
 
 describe("the editor offers it", () => {
