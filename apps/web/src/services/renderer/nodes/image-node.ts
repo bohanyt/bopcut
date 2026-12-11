@@ -24,33 +24,54 @@ export interface CachedImageSource {
 const imageSourceCache = new Map<string, Promise<CachedImageSource>>();
 /** The decoded size in bytes of each loaded entry (one still loading has none yet). */
 const imageSourceBytes = new Map<string, number>();
+/** When each entry was last asked for (performance.now()). */
+const imageSourceUsed = new Map<string, number>();
 let cachedImageBytes = 0;
+let trimTimer: ReturnType<typeof setTimeout> | undefined;
 const cacheKeyOf = (url: string, maxSourceSize?: number) => `${url}::${maxSourceSize ?? "full"}`;
 const MIB = 1024 * 1024;
+/**
+ * An image asked for this recently is in use (on screen, or in the frames an export is drawing) and is
+ * never let go, so drawing more images than the budget holds does not decode them again every frame.
+ */
+const IN_USE_MS = 2000;
 
 /**
- * Bytes of decoded images kept: 48 MiB per GiB of device memory, from 96 MiB to 384 MiB. A few large
- * photos at an export's full size are enough to fill it on a phone, so the least recently drawn go first.
+ * Bytes of decoded images kept: 48 MiB per GiB of device memory, from 96 MiB to 384 MiB. Browsers that
+ * do not tell their memory get 192 MiB. A few large photos at an export's full size are enough to fill
+ * it on a phone, so the least recently drawn go first.
  */
 function imageCacheBudget(): number {
 	const memory = typeof navigator === "undefined" ? undefined : (navigator as { deviceMemory?: number }).deviceMemory;
-	return Math.min(384 * MIB, Math.max(96 * MIB, (memory ?? 8) * 48 * MIB));
+	return Math.min(384 * MIB, Math.max(96 * MIB, (memory ?? 4) * 48 * MIB));
 }
 
 function forgetImageSource(key: string): void {
 	imageSourceCache.delete(key);
+	imageSourceUsed.delete(key);
 	const bytes = imageSourceBytes.get(key);
 	if (bytes === undefined) return;
 	imageSourceBytes.delete(key);
 	cachedImageBytes -= bytes;
 }
 
-/** Lets go of the least recently used loaded images until the cache fits its budget; `keep` stays. */
-function trimImageSources(keep: string): void {
+/**
+ * Lets go of the least recently used loaded images not in use until the cache fits its budget. When
+ * images in use keep it over, it looks again once they may have gone out of use (an export ended).
+ */
+function trimImageSources(): void {
 	const budget = imageCacheBudget();
+	const now = performance.now();
 	for (const key of imageSourceCache.keys()) {
 		if (cachedImageBytes <= budget) return;
-		if (key !== keep && imageSourceBytes.has(key)) forgetImageSource(key);
+		if (!imageSourceBytes.has(key) || now - (imageSourceUsed.get(key) ?? 0) < IN_USE_MS) continue;
+		forgetImageSource(key);
+	}
+	if (cachedImageBytes > budget && trimTimer === undefined) {
+		trimTimer = setTimeout(() => {
+			trimTimer = undefined;
+			trimImageSources();
+		}, IN_USE_MS);
 	}
 }
 
@@ -75,6 +96,7 @@ export function loadImageSource({
 	const cacheKey = cacheKeyOf(url, maxSourceSize);
 
 	const cached = imageSourceCache.get(cacheKey);
+	imageSourceUsed.set(cacheKey, performance.now());
 	if (cached) {
 		// Used again: moved to the end, so it is let go last.
 		imageSourceCache.delete(cacheKey);
@@ -113,10 +135,10 @@ export function loadImageSource({
 			const bytes = width * height * 4;
 			imageSourceBytes.set(cacheKey, bytes);
 			cachedImageBytes += bytes;
-			trimImageSources(cacheKey);
+			trimImageSources();
 		},
 		() => {
-			if (imageSourceCache.get(cacheKey) === promise) imageSourceCache.delete(cacheKey);
+			if (imageSourceCache.get(cacheKey) === promise) forgetImageSource(cacheKey);
 		},
 	);
 	return promise;

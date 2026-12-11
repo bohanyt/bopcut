@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { cachedImageSourceBytes, cachedImageSourceCount, loadImageSource } from "./image-node";
 import { loadStickerSource } from "./sticker-node";
 import { holdMediaUrls, revokeMediaUrl } from "@/media/url-release";
@@ -17,9 +17,9 @@ class FakeImage {
 		failNext = false;
 		queueMicrotask(() => {
 			if (fail) return this.onerror?.();
-			// A "big" photo decodes to 5200 × 5200 pixels (about 103 MiB).
-			this.naturalWidth = url.includes("big") ? 5200 : 40;
-			this.naturalHeight = url.includes("big") ? 5200 : 30;
+			// A "mid" photo decodes to 3000 × 3000 pixels (about 34 MiB).
+			this.naturalWidth = url.includes("mid") ? 3000 : 40;
+			this.naturalHeight = url.includes("mid") ? 3000 : 30;
 			this.onload?.();
 		});
 	}
@@ -65,34 +65,56 @@ describe("decoded image sources and their media URLs", () => {
 		expect(revoked).toContain("blob:test/held");
 	});
 
-	test("large decoded images are let go least recently used first, to fit the device's budget", async () => {
+	test("decoded images over the device's budget: the least recently used go, the ones in use stay", async () => {
 		const memory = Object.getOwnPropertyDescriptor(navigator, "deviceMemory");
-		// 2 GB of memory: the 96 MiB floor, under one big photo.
+		// 2 GB of memory: the 96 MiB floor, which holds two "mid" photos (about 34 MiB each) but not three.
 		Object.defineProperty(navigator, "deviceMemory", { configurable: true, value: 2 });
+		let now = 0;
+		const clock = spyOn(performance, "now").mockImplementation(() => now);
+		const base = cachedImageSourceBytes();
+		const urls = ["a", "b", "c", "d", "e", "f", "pending"].map((name) => `blob:test/mid-${name}`);
+		const load = (name: string) => loadImageSource({ url: `blob:test/mid-${name}` });
 		try {
 			loads = 0;
-			const small = await loadImageSource({ url: "blob:test/small" });
-			await loadImageSource({ url: "blob:test/big-1" });
-			await Promise.resolve();
-			// The newest stays even past the budget; the small one went first.
-			expect(cachedImageSourceBytes()).toBe(5200 * 5200 * 4);
-			expect(await loadImageSource({ url: "blob:test/big-1" })).toBeDefined();
-			expect(loads).toBe(2);
-			expect(await loadImageSource({ url: "blob:test/small" })).not.toBe(small);
+			await load("a");
+			now = 10_000;
+			await load("b");
+			now = 20_000;
+			await load("a");
+			now = 30_000;
+			await load("c");
+			// b was used least recently: it went; a, used again since, stayed.
+			now = 30_100;
+			await load("a");
+			await load("c");
 			expect(loads).toBe(3);
-			// A second big photo pushes out the first, which is decoded again when drawn again.
-			await loadImageSource({ url: "blob:test/big-2" });
-			await Promise.resolve();
-			await loadImageSource({ url: "blob:test/big-1" });
-			expect(loads).toBe(5);
+			await load("b");
+			expect(loads).toBe(4);
+
+			// Three drawn together (one frame) are over the budget, but none is decoded again on the next frame.
+			now = 100_000;
+			await Promise.all(["d", "e", "f"].map(load));
+			expect(loads).toBe(7);
+			now = 100_040;
+			await Promise.all(["d", "e", "f"].map(load));
+			expect(loads).toBe(7);
+			// Older small images from other tests may have gone to make room; these three all stayed.
+			expect(cachedImageSourceBytes()).toBeGreaterThanOrEqual(3 * 3000 * 3000 * 4);
+
+			// An image revoked while it loads, and one that fails, add nothing.
+			const before = cachedImageSourceBytes();
+			const pending = load("pending");
+			revokeMediaUrl("blob:test/mid-pending");
+			await pending;
+			await expect(loadImageSource({ url: "blob:test/mid-fail" })).rejects.toThrow();
+			expect(cachedImageSourceBytes()).toBe(before);
 		} finally {
+			clock.mockRestore();
 			if (memory) Object.defineProperty(navigator, "deviceMemory", memory);
 			else Reflect.deleteProperty(navigator, "deviceMemory");
-			revokeMediaUrl("blob:test/small");
-			revokeMediaUrl("blob:test/big-1");
-			revokeMediaUrl("blob:test/big-2");
+			for (const url of urls) revokeMediaUrl(url);
 		}
-		expect(cachedImageSourceBytes()).toBeLessThan(5200 * 5200 * 4);
+		expect(cachedImageSourceBytes()).toBeLessThanOrEqual(base);
 	});
 
 	test("a sticker that failed to load is tried again instead of staying failed", async () => {
