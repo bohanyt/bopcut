@@ -334,12 +334,20 @@ test("without a stub, the server asks its own agent routes whether the project i
 	}
 });
 
-test("get_frames refuses compare and state with the reason instead of a plain current frame", async () => {
-	for (const extra of [{ compare: { draft: "d-1", side: "before" } }, { state: { syncedAt: "2026-01-01T00:00:00.000Z" } }]) {
-		const frames = await call("get_frames", { projectId: "demo", times: [0], ...extra });
-		expect(frames.isError).toBe(true);
-		expect(frames.content[0].text).toContain("compare and state");
+test("get_frames and export_video refuse compare and state with the reason instead of rendering the timeline now", async () => {
+	for (const [tool, extra, named] of [
+		["get_frames", { compare: { draft: "d-1", side: "before" } }, "compare"],
+		["get_frames", { state: { syncedAt: "2026-01-01T00:00:00.000Z" } }, "state"],
+		["export_video", { state: { syncedAt: "2026-01-01T00:00:00.000Z" } }, "state"],
+	] as const) {
+		const answer = await call(tool, { projectId: "demo", ...(tool === "get_frames" && { times: [0] }), ...extra });
+		expect(answer.isError).toBe(true);
+		expect(answer.content[0].text).toContain(`${named} (earlier or before/after states) need an open editor tab`);
 	}
+	await expect(fs.stat(path.join(workspace, "frames"))).rejects.toThrow();
+	// null is not a request for another state: that call goes on to the render (and fails here for want of one).
+	const plain = await call("get_frames", { projectId: "demo", times: [0], compare: null, state: null });
+	expect(plain.content[0].text).not.toContain("need an open editor tab");
 });
 
 test("an AI adds sources and questions to the Brief, and reads them back with get_brief", async () => {

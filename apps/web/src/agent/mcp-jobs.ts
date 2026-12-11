@@ -175,7 +175,19 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 	return { value, pictures };
 }
 
+/**
+ * MCP renders from the saved project, which has no earlier states: a `state` or `compare` is refused rather
+ * than dropped, so the timeline as it is now is never taken for another state. null counts as not sent.
+ */
+function refuseEarlierStates(tool: string, args: Args, names: readonly ("state" | "compare")[]): void {
+	const sent = names.filter((name) => args[name] != null);
+	if (!sent.length) return;
+	throw new Error(`${tool} renders the timeline as it is now; ${sent.join(" and ")} (earlier or before/after states) need an open editor tab: ` +
+		"write frames-request.json in the workspace and read frames-result.json (Notes and frames in the agent guide).");
+}
+
 export async function exportVideo(args: Args, projectId: string, context: JobContext): Promise<JobAnswer> {
+	refuseEarlierStates("export_video", args, ["state", "compare"]);
 	const parsed = parseExportRequest({ rev: "mcp", name: args.name, format: args.format, quality: args.quality, fps: args.fps, allowMissing: args.allowMissing,
 		size: args.size, bitrate: args.bitrate, loudness: args.loudness, preview: args.preview, sceneId: args.sceneId });
 	if (!parsed || typeof parsed === "string") throw new Error(parsed ?? "Invalid export.");
@@ -186,11 +198,7 @@ export async function exportVideo(args: Args, projectId: string, context: JobCon
 }
 
 export async function renderFrames(args: Args, projectId: string, context: JobContext): Promise<JobAnswer> {
-	// Rendered from the saved project, which has no earlier states: said rather than dropped, so a plain
-	// current frame is never taken for a before/after pair.
-	if (args.compare !== undefined || args.state !== undefined) {
-		throw new Error("get_frames renders the timeline as it is now; compare and state (before/after or earlier frames) need the editor open: write frames-request.json as docs/agent/notes.md describes.");
-	}
+	refuseEarlierStates("get_frames", args, ["state", "compare"]);
 	const request = parseFrameInput({ times: args.times, elements: args.elements, noteId: args.noteId, sceneId: args.sceneId,
 		width: args.width, allowMissing: args.allowMissing });
 	const job = await startRender("frames", projectId, request, context);
