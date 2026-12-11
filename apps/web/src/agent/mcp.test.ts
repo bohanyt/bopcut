@@ -335,19 +335,30 @@ test("without a stub, the server asks its own agent routes whether the project i
 });
 
 test("get_frames and export_video refuse compare and state with the reason instead of rendering the timeline now", async () => {
-	for (const [tool, extra, named] of [
-		["get_frames", { compare: { draft: "d-1", side: "before" } }, "compare"],
-		["get_frames", { state: { syncedAt: "2026-01-01T00:00:00.000Z" } }, "state"],
-		["export_video", { state: { syncedAt: "2026-01-01T00:00:00.000Z" } }, "state"],
-	] as const) {
-		const answer = await call(tool, { projectId: "demo", ...(tool === "get_frames" && { times: [0] }), ...extra });
-		expect(answer.isError).toBe(true);
-		expect(answer.content[0].text).toContain(`${named} (earlier or before/after states) need an open editor tab`);
+	// Stands in for the editor's render route: counts what reaches it.
+	let renders = 0;
+	const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => {
+		if (new URL(req.url).pathname === "/api/agent/cli/render") renders++;
+		return Response.json({ error: "not here" }, { status: 503 });
+	} });
+	try {
+		const endpoint = `http://127.0.0.1:${server.port}/api/mcp`;
+		for (const [tool, extra, said] of [
+			["get_frames", { compare: { draft: "d-1", side: "before" } }, "so compare cannot be used here"],
+			["get_frames", { state: { syncedAt: "2026-01-01T00:00:00.000Z" } }, "so state cannot be used here"],
+			["export_video", { state: { syncedAt: "2026-01-01T00:00:00.000Z" } }, "cannot export an earlier or before/after state: leave state out"],
+		] as const) {
+			const answer = await call(tool, { projectId: "demo", ...(tool === "get_frames" && { times: [0] }), ...extra }, endpoint);
+			expect(answer.isError).toBe(true);
+			expect(answer.content[0].text).toContain(said);
+		}
+		expect(renders).toBe(0);
+		// null is not a request for another state: that call goes on to the render route.
+		await call("get_frames", { projectId: "demo", times: [0], compare: null, state: null }, endpoint);
+		expect(renders).toBe(1);
+	} finally {
+		server.stop(true);
 	}
-	await expect(fs.stat(path.join(workspace, "frames"))).rejects.toThrow();
-	// null is not a request for another state: that call goes on to the render (and fails here for want of one).
-	const plain = await call("get_frames", { projectId: "demo", times: [0], compare: null, state: null });
-	expect(plain.content[0].text).not.toContain("need an open editor tab");
 });
 
 test("an AI adds sources and questions to the Brief, and reads them back with get_brief", async () => {

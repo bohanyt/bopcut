@@ -179,15 +179,19 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
  * MCP renders from the saved project, which has no earlier states: a `state` or `compare` is refused rather
  * than dropped, so the timeline as it is now is never taken for another state. null counts as not sent.
  */
-function refuseEarlierStates(tool: string, args: Args, names: readonly ("state" | "compare")[]): void {
-	const sent = names.filter((name) => args[name] != null);
+function refuseEarlierStates(tool: "get_frames" | "export_video", args: Args): void {
+	const sent = (["state", "compare"] as const).filter((name) => args[name] != null);
 	if (!sent.length) return;
-	throw new Error(`${tool} renders the timeline as it is now; ${sent.join(" and ")} (earlier or before/after states) need an open editor tab: ` +
-		"write frames-request.json in the workspace and read frames-result.json (Notes and frames in the agent guide).");
+	const named = sent.join(" and ");
+	throw new Error(tool === "get_frames"
+		? `get_frames renders the timeline as it is now, so ${named} cannot be used here. Earlier or before/after frames come from an open editor tab: ` +
+			"write frames-request.json in the workspace and read frames-result.json (Notes and frames in the agent guide)."
+		: `export_video exports the timeline as it is now and cannot export an earlier or before/after state: leave ${named} out. ` +
+			"To look at an earlier state, ask an open editor tab for frames with frames-request.json (Notes and frames in the agent guide).");
 }
 
 export async function exportVideo(args: Args, projectId: string, context: JobContext): Promise<JobAnswer> {
-	refuseEarlierStates("export_video", args, ["state", "compare"]);
+	refuseEarlierStates("export_video", args);
 	const parsed = parseExportRequest({ rev: "mcp", name: args.name, format: args.format, quality: args.quality, fps: args.fps, allowMissing: args.allowMissing,
 		size: args.size, bitrate: args.bitrate, loudness: args.loudness, preview: args.preview, sceneId: args.sceneId });
 	if (!parsed || typeof parsed === "string") throw new Error(parsed ?? "Invalid export.");
@@ -198,7 +202,7 @@ export async function exportVideo(args: Args, projectId: string, context: JobCon
 }
 
 export async function renderFrames(args: Args, projectId: string, context: JobContext): Promise<JobAnswer> {
-	refuseEarlierStates("get_frames", args, ["state", "compare"]);
+	refuseEarlierStates("get_frames", args);
 	const request = parseFrameInput({ times: args.times, elements: args.elements, noteId: args.noteId, sceneId: args.sceneId,
 		width: args.width, allowMissing: args.allowMissing });
 	const job = await startRender("frames", projectId, request, context);
