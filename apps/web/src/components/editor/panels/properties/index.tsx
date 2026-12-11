@@ -76,8 +76,9 @@ export function PropertiesPanel() {
 
 	return (
 		<div className="panel bg-background flex h-full overflow-hidden rounded-sm border">
-			<TooltipProvider delayDuration={0}>
-				<div className="flex shrink-0 flex-col gap-0.5 border-r p-1 scrollbar-hidden overflow-y-auto">
+			{/* One tab needs no strip: its sections carry their own titles. */}
+			{visibleTabs.length > 1 && <TooltipProvider delayDuration={0}>
+				<div data-properties-tabs className="flex shrink-0 flex-col gap-0.5 border-r p-1 scrollbar-hidden overflow-y-auto">
 					{visibleTabs.map((tab) => (
 						<Tooltip key={tab.id}>
 							<TooltipTrigger asChild>
@@ -104,7 +105,7 @@ export function PropertiesPanel() {
 						</Tooltip>
 					))}
 				</div>
-			</TooltipProvider>
+			</TooltipProvider>}
 			<ScrollArea className="flex-1 scrollbar-hidden">
 				{isLockedElement(track, element) ? (
 					<>

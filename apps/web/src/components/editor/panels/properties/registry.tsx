@@ -177,8 +177,11 @@ function buildAnimationTab({
 
 function buildAudioTab({
 	element,
+	withSpeed = false,
 }: {
 	element: AudioElement | VideoElement | CompoundElement;
+	/** Speed in the same list, under the sound (an audio clip has nothing else to show). */
+	withSpeed?: boolean;
 }): PropertiesTabDef {
 	return {
 		id: "audio",
@@ -194,6 +197,7 @@ function buildAudioTab({
 					paramKeys={AUDIO_PARAM_KEYS}
 					sectionKey="audio"
 				/>
+				{withSpeed && element.type === "audio" && <SpeedTab element={element} trackId={trackId} />}
 				{element.type === "audio" && <TightenPausesSection takes={[{ trackId, elementId: element.id }]} />}
 			</>
 		),
@@ -386,7 +390,7 @@ function getAudioConfig({
 }): ElementPropertiesConfig {
 	return {
 		defaultTab: "audio",
-		tabs: [buildAudioTab({ element }), buildSpeedTab({ element })],
+		tabs: [buildAudioTab({ element, withSpeed: true })],
 	};
 }
 

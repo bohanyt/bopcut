@@ -18,6 +18,7 @@ const { TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = await import("./r
 const { rowKeys } = await import("./components/element-params-tab");
 const { frameAlignShift } = await import("./components/frame-align");
 const { getBuiltInElementParams } = await import("@/params/registry");
+const { PropertiesPanel } = await import("./index");
 
 const keysOf = (groups: typeof TEXT_GROUPS) => groups.flatMap((group) => group.rows.flatMap(rowKeys));
 
@@ -133,6 +134,25 @@ const type = async ({ label, text }: { label: string; text: string }) => {
 const inputs = () => [...dom.document.querySelectorAll("input, textarea, [role=combobox], button[role=switch]")]
 	.filter((node) => !node.closest("[inert]"))
 	.map((node) => node.getAttribute("aria-label")).filter(Boolean);
+
+describe("the tab strip", () => {
+	test("an audio clip's sound and speed are one list with no strip; a video clip keeps its strip", async () => {
+		const editor = await show("t-music", "music", "audio");
+		const music = editor.scenes.getActiveScene().tracks.audio[0].elements[0];
+		expect(getPropertiesConfig({ element: music, mediaAssets: [] }).tabs.map((tab) => tab.id)).toEqual(["audio"]);
+		const panel = (trackId: string, elementId: string) => act(async () => {
+			editor.selection.setSelectedElements({ elements: [{ trackId, elementId }] });
+			root?.render(<LocaleProvider initialLocale="en"><PropertiesPanel /></LocaleProvider>);
+		});
+		await panel("t-music", "music");
+		expect(dom.document.querySelector("[data-properties-tabs]")).toBeNull();
+		expect(dom.document.querySelector('[role=slider][aria-label="Speed"]')).not.toBeNull();
+		expect(dom.document.querySelector('input[aria-label="Volume"]')).not.toBeNull();
+		await panel("t-main", "bg");
+		expect([...dom.document.querySelectorAll("[data-properties-tabs] button")].map((button) => button.getAttribute("aria-label")))
+			.toEqual(["Transform", "Animation", "Audio", "Speed", "Masks", "Effects"]);
+	});
+});
 
 describe("a video clip's Transform tab", () => {
 	test("position in a pair, one scale slider in percent, rotate and opacity in view; shake folded while off; no Blending tab", async () => {
