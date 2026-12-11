@@ -723,6 +723,8 @@ describe("the header's save status", () => {
 		const stop = editor.save.subscribe(() => { notified++; seen.push(status(editor)); });
 		try {
 			edit(editor, "one");
+			// Told at once, not only when the write starts.
+			expect(seen).toEqual(["saving"]);
 			edit(editor, "two");
 			expect(status(editor)).toBe("saving");
 			const saving = editor.save.flush();
@@ -739,20 +741,33 @@ describe("the header's save status", () => {
 		}
 	});
 
-	test("failed while the last write failed, until a write succeeds", async () => {
+	test("failed while the last write failed, until a write succeeds, also for an error without a message", async () => {
 		const editor = await load(project("p", new Date(0)));
-		(editor.save as any).retryDelaysMs = [5];
+		(editor.save as any).retryDelaysMs = [5, 5];
 		const disk = memoryDisk([project("p", new Date(0))]);
 		let calls = 0;
 		disk.hooks.write = () => {
 			calls++;
 			if (calls === 1) throw new Error("EPERM: operation not permitted");
+			if (calls === 2) throw new Error();
 		};
-		edit(editor, "edited");
-		expect(await editor.save.flush()).toBe(false);
-		expect(status(editor)).toBe("failed");
-		await until(() => status(editor) === "saved");
-		expect(calls).toBe(2);
+		const seen: string[] = [];
+		const errors: (string | null)[] = [];
+		const stop = editor.save.subscribe(() => { seen.push(status(editor)); errors.push(editor.save.getCurrent()?.lastError ?? null); });
+		try {
+			edit(editor, "edited");
+			expect(await editor.save.flush()).toBe(false);
+			expect(seen.at(-1)).toBe("failed");
+			expect(errors.at(-1)).toBe("EPERM: operation not permitted");
+			await until(() => status(editor) === "saved");
+			expect(calls).toBe(3);
+			// The second failure was told with its own reason, and still read as failed.
+			expect(errors).toContain("");
+			expect(seen[errors.indexOf("")]).toBe("failed");
+			expect(seen.at(-1)).toBe("saved");
+		} finally {
+			stop();
+		}
 	});
 
 	test("hidden while no project is open or it is still opening", async () => {
@@ -761,6 +776,13 @@ describe("the header's save status", () => {
 		expect(status(editor)).toBe("saved");
 		editor.project.closeProject();
 		expect(status(editor)).toBe("hidden");
+		// Stopping the save manager tells the header too.
+		const reopened = await load(project("p", new Date(0)));
+		let told = 0;
+		reopened.save.subscribe(() => { told++; });
+		reopened.save.stop();
+		expect(told).toBe(1);
+		expect(status(reopened)).toBe("hidden");
 	});
 });
 

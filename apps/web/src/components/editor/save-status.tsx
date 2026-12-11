@@ -27,16 +27,17 @@ export function SaveStatus() {
 		() => saveStatusOf(editor.save.getCurrent()),
 		() => "hidden",
 	);
+	// Its own snapshot: a later failure for another reason changes the reason, not the status.
+	const error = useSyncExternalStore(subscribe, () => editor.save.getCurrent()?.lastError ?? null, () => null);
 	if (status === "hidden") return null;
 	const label = t(LABELS[status]);
-	const error = status === "failed" ? editor.save.getLastError() : null;
 	return (
 		<span
 			data-save-status={status}
-			title={error ? t("storage.notOnDisk", { error: localizeErrorDetail(error, t) }) : label}
+			title={status === "failed" && error ? t("storage.notOnDisk", { error: localizeErrorDetail(error, t) }) : label}
 			className={cn(
 				"inline-flex shrink-0 items-center gap-1 px-1 text-xs whitespace-nowrap",
-				status === "failed" ? "text-red-500" : "text-muted-foreground",
+				status === "failed" ? "text-destructive" : "text-muted-foreground",
 			)}
 		>
 			{status === "failed" && <TriangleAlert className="size-3.5" aria-hidden="true" />}
