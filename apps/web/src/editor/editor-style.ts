@@ -23,3 +23,11 @@ export function isEditorStyle(value: unknown): value is EditorStyle {
 export function resolveEditorStyle(cookie: string | undefined): EditorStyle {
 	return isEditorStyle(cookie) ? cookie : "bopcut";
 }
+
+/** The styles in which a picked transition plays once around its cut, as CapCut and Filmora do. */
+const PLAY_TRANSITION_ON_PICK: readonly EditorStyle[] = ["bopcut", "capcut", "filmora"];
+
+/** Whether a transition plays once it is picked; Premiere Pro and After Effects leave that to the person. */
+export function playsTransitionOnPick(style: EditorStyle): boolean {
+	return PLAY_TRANSITION_ON_PICK.includes(style);
+}

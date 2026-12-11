@@ -24,6 +24,8 @@ import type { StaticMessageKey } from "@/i18n/translate";
 import type { TimelineElement } from "@/timeline";
 import { isCompoundScene } from "@/timeline/compound";
 import { clipTransitionOf, isTransitionPart, nextTransition, type TransitionCurve } from "@/timeline/transition-link";
+import { isPreviewPlaying, playSpanOnce, transitionPreviewSpan } from "@/timeline/play-span";
+import { playsTransitionOnPick } from "@/editor/editor-style";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { TransitionEasing, TransitionType } from "@/agent/clip-transition";
 import { isContinuationType, LEAVING } from "@/timeline/transition-types";
@@ -88,6 +90,7 @@ export async function applyClipTransition({
 	type,
 	duration,
 	easing,
+	preview = false,
 }: {
 	editor: EditorCore;
 	t: ReturnType<typeof useI18n>["t"];
@@ -97,11 +100,15 @@ export async function applyClipTransition({
 	duration: number;
 	/** Even, Smooth, or the curve an agent gave the transition (kept when another kind or length is picked). */
 	easing: TransitionCurve;
+	/** Play the new transition once, around its cut (unless playback is already running). */
+	preview?: boolean;
 }): Promise<void> {
 	const project = editor.project.getActiveOrNull();
 	const open = editor.scenes.getActiveSceneOrNull();
 	if (!project || !open) return;
 	const { setClipTransition, withoutClipTransition } = await import("@/agent/clip-transition");
+	// Another scene opened while the code loaded: the pick was for the one that was open.
+	if (editor.scenes.getActiveSceneOrNull()?.id !== open.id) return;
 	// Read again after the import: the timeline may have changed meanwhile.
 	const scenes = editor.scenes.getScenes();
 	const before = scenes.find(({ id }) => id === open.id)?.tracks;
@@ -122,6 +129,11 @@ export async function applyClipTransition({
 	editor.command.execute({
 		command: new TracksSnapshotCommand({ before, after, ripples: false, selectedElements: [{ trackId, elementId }] }),
 	});
+	// Not over the person's own playback; a pick during the last one's preview plays the new one.
+	if (preview && type !== "none" && (!editor.playback.getIsPlaying() || isPreviewPlaying(editor.playback))) {
+		const span = transitionPreviewSpan({ tracks: after, elementId });
+		if (span) playSpanOnce(editor.playback, span);
+	}
 }
 
 /** Unlocked clips on a video or overlay track of a timeline (not inside a compound clip), other than transition parts. */
@@ -134,7 +146,7 @@ export function canHaveTransition({ element, track, sceneIsCompound }: { element
 
 export function TransitionMenu({ element, track }: { element: TimelineElement; track: ClipLane }) {
 	const editor = useEditor();
-	const { t } = useI18n();
+	const { t, style } = useI18n();
 	const choice = useTransitionChoice();
 	const scene = editor.scenes.getActiveSceneOrNull();
 	if (!scene || !canHaveTransition({ element, track, sceneIsCompound: isCompoundScene(scene) })) return null;
@@ -159,7 +171,7 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 	const offered = currentSeconds === null ? choice.duration : DURATIONS.find((duration) => Math.abs(duration - currentSeconds) < 0.034);
 
 	const apply = (next: { type: TransitionType | "none"; duration: number; easing: TransitionCurve }) =>
-		applyClipTransition({ editor, t, elementId: element.id, trackId: track.id, ...next });
+		applyClipTransition({ editor, t, elementId: element.id, trackId: track.id, ...next, preview: playsTransitionOnPick(style) });
 
 	return (
 		<ContextMenuSub>
