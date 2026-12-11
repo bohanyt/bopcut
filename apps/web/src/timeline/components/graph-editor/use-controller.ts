@@ -4,6 +4,8 @@ import { useI18n } from "@/i18n/provider";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { useEditor } from "@/editor/use-editor";
+import { lockedRefs } from "@/timeline/lock";
+import { toastLockedClips } from "@/timeline/locked-toast";
 import { registerCanceller } from "@/editor/cancel-interaction";
 import type { NormalizedCubicBezier } from "@/animation/types";
 import { isLeafChannelData } from "@/animation/channel-data";
@@ -179,6 +181,10 @@ export function useGraphEditorController() {
 			return;
 		}
 
+		if (lockedRefs(editor.scenes.getActiveScene().tracks, [{ trackId: state.trackId, elementId: state.elementId }]).length) {
+			toastLockedClips(1);
+			return;
+		}
 		const animations = bounceSegments({ element: stored, segments: state.segments });
 		if (animations === stored.animations) {
 			return;

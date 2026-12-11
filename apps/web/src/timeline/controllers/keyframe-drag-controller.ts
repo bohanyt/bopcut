@@ -328,6 +328,8 @@ export class KeyframeDragController {
 			const deltaX = Math.abs(clientX - this.session.startMouseX);
 			if (deltaX <= TIMELINE_DRAG_THRESHOLD_PX) return;
 			if (this.config.refuseDrag?.()) {
+				// Not a click either: coming back inside the threshold must not seek or select.
+				this.canceledMouseDown = true;
 				this.finishSession();
 				return;
 			}

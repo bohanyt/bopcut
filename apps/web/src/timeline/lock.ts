@@ -15,6 +15,11 @@ export function lockedElementIds(tracks: SceneTracks): Set<string> {
 	return new Set(tracksOf(tracks).flatMap((track) => track.elements.filter((element) => isLockedElement(track, element)).map(({ id }) => id)));
 }
 
+/** How many of a track's clips are locked (all of them on a locked track). */
+export function lockedClipCount(track: { locked?: boolean; elements: readonly { locked?: boolean }[] }): number {
+	return track.elements.filter((element) => isLockedElement(track, element)).length;
+}
+
 /** The references that point at locked clips. */
 export function lockedRefs(tracks: SceneTracks, refs: readonly ElementRef[]): ElementRef[] {
 	const all = tracksOf(tracks);

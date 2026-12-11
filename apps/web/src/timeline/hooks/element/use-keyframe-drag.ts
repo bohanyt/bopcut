@@ -53,7 +53,11 @@ export function useKeyframeDrag({
 			return true;
 		},
 		executeCommand: (command) => {
-			if (isLocked()) return;
+			// Locked mid-drag: the keyframes go back, and the person is told why.
+			if (isLocked()) {
+				toastLockedClips(1);
+				return;
+			}
 			editor.command.execute({ command });
 		},
 		beginPreviewGesture: editor.timeline.beginPreviewGesture,

@@ -1,4 +1,6 @@
 import type { EditorCore } from "@/core";
+import { lockedRefs } from "@/timeline/lock";
+import { toastLockedClips } from "@/timeline/locked-toast";
 
 export function changeGroup(editor: EditorCore, ungroup: boolean): void {
 	const selected = editor.selection.getSelectedElements();
@@ -19,6 +21,12 @@ export function changeGroup(editor: EditorCore, ungroup: boolean): void {
 	);
 	if ((!ungroup && members.length < 2) || (ungroup && groups.size === 0))
 		return;
+	// A locked clip keeps its group: grouping or ungrouping with it would change it.
+	const locked = lockedRefs(tracks, members.map(({ trackId, element }) => ({ trackId, elementId: element.id })));
+	if (locked.length) {
+		toastLockedClips(locked.length);
+		return;
+	}
 	const groupId = ungroup ? undefined : crypto.randomUUID();
 	editor.timeline.updateElements({
 		updates: members.map(({ trackId, element }) => ({

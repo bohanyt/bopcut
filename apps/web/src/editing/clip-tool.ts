@@ -5,6 +5,7 @@
 import { create } from "zustand";
 import { toast } from "sonner";
 import { dismissToast } from "@/utils/toast";
+import { lockedRefs } from "@/timeline/lock";
 import type { Command } from "@/commands/base-command";
 import { clipSourceRange, type SeparableClip } from "@/commands/timeline/element/separate-voice";
 import type { EditorCore } from "@/core";
@@ -100,7 +101,9 @@ export async function runClipTool<Answer extends { duration: number }>({ editor,
 		// The clip may have been trimmed, moved to another file or deleted meanwhile: the files stay in Media.
 		const now = find();
 		const range = now && clipSourceRange(now);
-		if (!now || now.mediaId !== mediaId || range?.start !== start || range.span !== span) {
+		// Locked meanwhile: the clip stays as it is too.
+		const lockedNow = lockedRefs(editor.scenes.getActiveScene().tracks, [clip]).length > 0;
+		if (!now || lockedNow || now.mediaId !== mediaId || range?.start !== start || range.span !== span) {
 			toast.warning(say.changed, { id, duration: 8000, action: undefined });
 			return;
 		}

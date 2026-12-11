@@ -21,6 +21,8 @@ import type { SelectedMaskPointSelection } from "@/selection/editor-selection";
 import type { Mask, MaskHandleId, MaskInteractionResult } from "@/masks/types";
 import type { ElementRef, MaskableElement, SceneTracks } from "@/timeline";
 import { isMaskableElement } from "@/timeline/element-utils";
+import { lockedRefs } from "@/timeline/lock";
+import { toastLockedClips } from "@/timeline/locked-toast";
 
 interface DragState {
 	trackId: string;
@@ -77,6 +79,13 @@ function replaceElementMask({
 	return (masks ?? []).map((mask) =>
 		mask.id === updatedMask.id ? updatedMask : mask,
 	);
+}
+
+/** A locked clip keeps its masks: its handles say so instead of editing. */
+function refuseLocked(editor: { scenes: { getActiveScene(): { tracks: SceneTracks } } }, ref: ElementRef): boolean {
+	const locked = lockedRefs(editor.scenes.getActiveScene().tracks, [{ trackId: ref.trackId, elementId: ref.elementId }]).length > 0;
+	if (locked) toastLockedClips(1);
+	return locked;
 }
 
 /** Whether the one selected clip has masks: only then do its handles follow the playhead. */
@@ -366,6 +375,7 @@ export function useMaskHandles({
 			if (event.button !== 0 || pointerCapture.isActive) return;
 			event.stopPropagation();
 			finishFocusedField(event.currentTarget);
+			if (refuseLocked(editor, selectedWithMask)) return;
 			const anchorHandle =
 				selectedWithMask.mask.type === "freeform" && handleId.kind === "anchor"
 					? handleId
@@ -458,6 +468,7 @@ export function useMaskHandles({
 		[
 			capturePointer,
 			customMaskPointIds,
+			editor,
 			editor.selection,
 			editor.timeline,
 			isCreatingFreeformPathMask,
@@ -477,6 +488,10 @@ export function useMaskHandles({
 				return;
 			}
 			if (selectedWithMask.mask.type !== "freeform") {
+				return;
+			}
+			if (refuseLocked(editor, selectedWithMask)) {
+				event.stopPropagation();
 				return;
 			}
 
@@ -514,7 +529,7 @@ export function useMaskHandles({
 				],
 			});
 		},
-		[editor.timeline, isCreatingFreeformPathMask, pointerCapture, selectedWithMask, viewport],
+		[editor, editor.timeline, isCreatingFreeformPathMask, pointerCapture, selectedWithMask, viewport],
 	);
 
 	const handlePointerMove = useCallback(

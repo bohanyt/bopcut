@@ -1,5 +1,5 @@
 import { patchEditsHumanField, recordHumanTrackEdit } from "@/timeline/human-fields";
-import { lockedRefs } from "@/timeline/lock";
+import { lockedClipCount, lockedRefs } from "@/timeline/lock";
 import { isSeparatedAudioOf, isSourceAudioSeparated } from "@/timeline/audio-separation";
 import { ToggleTrackLockCommand } from "@/commands/timeline/track/toggle-track-lock";
 import { RenameTrackCommand } from "@/commands/timeline/track/rename-track";
@@ -103,6 +103,14 @@ export class TimelineManager {
 	}
 
 	removeTrack({ trackId }: { trackId: string }): void {
+		// Deleting a track would take its locked clips with it.
+		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+		const track = tracks && [tracks.main, ...tracks.overlay, ...tracks.audio].find(({ id }) => id === trackId);
+		const locked = track ? lockedClipCount(track) : 0;
+		if (locked > 0) {
+			toastLockedClips(locked);
+			return;
+		}
 		const command = new RemoveTrackCommand(trackId);
 		this.editor.command.execute({ command });
 	}
@@ -211,10 +219,6 @@ export class TimelineManager {
 		this.previewTrackChanges(tracks, next);
 	}
 
-	/**
-	 * The references without locked clips; when some were locked, the person is told once. Edits from the
-	 * timeline (drag, trim, split, delete) go through this.
-	 */
 	/** Previewed edits (preview handles, keyframe lanes, property scrubs) skip locked clips; told once per gesture. */
 	private lockedPreviewNotified = false;
 	private withoutLockedUpdates<T extends ElementRef>(updates: readonly T[]): T[] {
@@ -224,11 +228,15 @@ export class TimelineManager {
 		if (!locked.length) return [...updates];
 		if (!this.lockedPreviewNotified) {
 			this.lockedPreviewNotified = true;
-			toastLockedClips(locked.length);
+			toastLockedClips(new Set(locked.map((ref) => `${ref.trackId}:${ref.elementId}`)).size);
 		}
 		return updates.filter((update) => !locked.some((item) => item.trackId === update.trackId && item.elementId === update.elementId));
 	}
 
+	/**
+	 * The references without locked clips; when some were locked, the person is told once. Edits from the
+	 * timeline (drag, trim, split, delete) go through this.
+	 */
 	private withoutLocked<T extends ElementRef>(refs: readonly T[]): T[] {
 		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
 		if (!tracks) return [...refs];
@@ -259,6 +267,8 @@ export class TimelineManager {
 		this.editor.command.execute({ command });
 	}
 
+	// Track mute and hide stay available on locked tracks, as in other editors: they switch the
+	// track's output and leave its clips as they are.
 	toggleTrackMute({ trackId }: { trackId: string }): void {
 		const command = new ToggleTrackMuteCommand(trackId);
 		this.editor.command.execute({ command });
@@ -507,6 +517,7 @@ export class TimelineManager {
 		elementId: string;
 		maskId: string;
 	}): void {
+		if (!this.withoutLocked([{ trackId, elementId }]).length) return;
 		const command = new RemoveMaskCommand({
 			trackId,
 			elementId,
@@ -529,6 +540,7 @@ export class TimelineManager {
 		if (pointIds.length === 0) {
 			return;
 		}
+		if (!this.withoutLocked([{ trackId, elementId }]).length) return;
 		const command = new DeleteFreeformPathMaskPointsCommand({
 			trackId,
 			elementId,
@@ -553,6 +565,7 @@ export class TimelineManager {
 		canvasPoint: { x: number; y: number };
 		bounds: ElementBounds;
 	}): void {
+		if (!this.withoutLocked([{ trackId, elementId }]).length) return;
 		const command = new InsertFreeformPathMaskPointCommand({
 			trackId,
 			elementId,
@@ -618,6 +631,7 @@ export class TimelineManager {
 		elementId: string;
 		maskId: string;
 	}): void {
+		if (!this.withoutLocked([{ trackId, elementId }]).length) return;
 		const command = new ToggleMaskInvertedCommand({
 			trackId,
 			elementId,

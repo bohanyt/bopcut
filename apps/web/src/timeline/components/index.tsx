@@ -43,6 +43,7 @@ import { SelectionBox } from "@/selection/selection-box";
 import { useBoxSelect } from "@/selection/hooks/use-box-select";
 import { SnapIndicator } from "./snap-indicator";
 import { sameSnapPoint, type SnapPoint } from "@/timeline/snapping";
+import { lockedClipCount } from "@/timeline/lock";
 import type { TimelineTrack } from "@/timeline";
 import { OffscreenJumps } from "./offscreen-jumps";
 import {
@@ -1040,6 +1041,8 @@ function TimelineTrackRows({
 						</ContextMenuItem>
 						{track.id !== mainTrackId && (
 							<ContextMenuItem
+								// Its locked clips would go with it: unlock them first.
+								disabled={lockedClipCount(track) > 0}
 								icon={<HugeiconsIcon icon={Delete02Icon} />}
 								onClick={(event: React.MouseEvent) => {
 									event.stopPropagation();
