@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-test("the editor fits the visible phone screen and a pull at the top does not reload the page", () => {
+test("the editor uses the visible phone height (dvh) and turns off overscroll on the page while it is open", () => {
 	const page = readFileSync(new URL("./[project_id]/page.tsx", import.meta.url), "utf8");
 	// dvh follows the browser bars on a phone; vh is the height with them hidden, so the bottom sat under them.
 	expect(page).toContain("editor-chrome bg-background flex h-dvh");

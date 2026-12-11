@@ -132,7 +132,7 @@ export function ShortcutsDialog({
 			}}
 		>
 			<DialogContent
-				className="flex max-h-[80vh] max-w-2xl flex-col p-0"
+				className="flex max-h-[80dvh] max-w-2xl flex-col p-0"
 				onCloseAutoFocus={(event) => {
 					event.preventDefault();
 					returnFocusTo?.current?.focus();

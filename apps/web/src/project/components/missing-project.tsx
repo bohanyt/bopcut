@@ -40,7 +40,7 @@ export function MissingProject() {
 	};
 
 	return (
-		<div className="bg-background flex h-screen w-screen items-center justify-center p-4">
+		<div className="bg-background flex h-dvh w-screen items-center justify-center p-4">
 			<div className="flex max-w-sm flex-col items-center gap-3 text-center">
 				<h1 className="text-base font-medium">{t("projects.notFound")}</h1>
 				<p className="text-muted-foreground text-sm">{t("projects.notFoundDetail")}</p>

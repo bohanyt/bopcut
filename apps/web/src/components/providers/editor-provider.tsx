@@ -132,7 +132,7 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 
 	if (isLoading) {
 		return (
-			<div className="bg-background flex h-screen w-screen items-center justify-center">
+			<div className="bg-background flex h-dvh w-screen items-center justify-center">
 				<div className="flex flex-col items-center gap-4">
 					<Loader2 className="text-muted-foreground size-8 animate-spin" />
 					<p className="text-muted-foreground text-sm">{t("editor.loadingProject")}</p>
@@ -143,7 +143,7 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 
 	if (!activeProject) {
 		return (
-			<div className="bg-background flex h-screen w-screen items-center justify-center">
+			<div className="bg-background flex h-dvh w-screen items-center justify-center">
 				<div className="flex flex-col items-center gap-4">
 					<Loader2 className="text-muted-foreground size-8 animate-spin" />
 					<p className="text-muted-foreground text-sm">{t("editor.exitingProject")}</p>
@@ -205,7 +205,7 @@ export function ProjectLoadFailed({ message, detail, onRetry }: { message: strin
 		router.replace("/");
 	};
 	return (
-		<div className="bg-background flex h-screen w-screen items-center justify-center p-4">
+		<div className="bg-background flex h-dvh w-screen items-center justify-center p-4">
 			<div role="alert" className="flex max-w-md flex-col items-center gap-3 text-center">
 				<p className="text-destructive text-sm font-medium">{message}</p>
 				{detail && <p className="text-muted-foreground text-sm break-words">{detail}</p>}
