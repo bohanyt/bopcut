@@ -52,6 +52,19 @@ const errorToastId = (projectId: string) => `project-save-error:${projectId}`;
  * reference, not copied) and written in the background, with retries if that fails. Switching
  * projects therefore never waits for a write, and never drops an edit.
  */
+/** What the header shows about the open project: hidden while there is none or it is still loading. */
+export type SaveStatus = "hidden" | "saving" | "saved" | "failed";
+
+/**
+ * The status of a save session: failed while its last write failed (until one succeeds), saving while
+ * an edit is not on disk yet, saved otherwise. It changes only where the session notifies.
+ */
+export function saveStatusOf(session: SaveSession | null): SaveStatus {
+	if (!session || session.isLoading() || session.isClosed()) return "hidden";
+	if (session.lastError) return "failed";
+	return session.isDirty() ? "saving" : "saved";
+}
+
 export class SaveSession {
 	readonly projectId: string;
 	/** The project manager's session this one belongs to (see ProjectManager.getSession). */
