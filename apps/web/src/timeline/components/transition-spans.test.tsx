@@ -22,7 +22,7 @@ const span = (over: Partial<TransitionSpan>): TransitionSpan => ({
 afterEach(() => EditorCore.reset());
 
 const render = ({ spans, editable = true }: { spans: TransitionSpan[]; editable?: boolean }) =>
-	renderToStaticMarkup(<LocaleProvider initialLocale="en"><TransitionSpans spans={spans} zoomLevel={1} editable={editable} /></LocaleProvider>);
+	renderToStaticMarkup(<LocaleProvider initialLocale="en"><TransitionSpans spans={spans} zoomLevel={1} editable={editable} pickable={new Set(spans.map(({ clipId }) => clipId))} /></LocaleProvider>);
 
 test("the length handles of a transition keep a finger's drag from scrolling the timeline", () => {
 	const html = render({ spans: [span({})] });

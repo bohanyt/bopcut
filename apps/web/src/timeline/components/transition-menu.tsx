@@ -136,12 +136,15 @@ export async function applyClipTransition({
 	}
 }
 
-/** Unlocked clips on a video or overlay track of a timeline (not inside a compound clip), other than transition parts. */
-/** The clip's track: only its id and kind are read. */
-type ClipLane = { id: string; type: string; locked?: boolean };
+/** The clip's track: only its id, kind, lock and visibility are read. */
+export type ClipLane = { id: string; type: string; locked?: boolean; hidden?: boolean };
 
+/**
+ * Unlocked clips on a shown, unlocked track other than an audio one (video, image, text and other overlays),
+ * outside a compound clip's own timeline, other than transition parts: the transition op takes these.
+ */
 export function canHaveTransition({ element, track, sceneIsCompound }: { element: TimelineElement; track: ClipLane; sceneIsCompound: boolean }): boolean {
-	return !sceneIsCompound && track.type !== "audio" && !track.locked && !element.locked && !isTransitionPart(element);
+	return !sceneIsCompound && track.type !== "audio" && !track.locked && !track.hidden && !element.locked && !isTransitionPart(element);
 }
 
 /**

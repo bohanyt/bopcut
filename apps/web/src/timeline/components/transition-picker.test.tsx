@@ -17,6 +17,7 @@ const { scene, t: ticks, video, text } = await import("@/timeline/__tests__/comp
 const { transitionSpansByTrack } = await import("@/timeline/transition-link");
 const { CutTransitionButtons, cutsWithoutTransition, TransitionPicker } = await import("./transition-picker");
 const { TransitionSpans } = await import("./transition-spans");
+const { canHaveTransition } = await import("./transition-menu");
 // The op the picker loads on first use, loaded now so a pick applies within one tick.
 await import("@/agent/clip-transition");
 
@@ -69,6 +70,10 @@ test("a cut is two clips that touch (within half a frame) where the second has n
 	// No transitions on audio, on a locked track, into a locked or hidden clip.
 	expect(cuts(lane([a, b], { type: "audio" } as never))).toEqual([]);
 	expect(cuts(lane([a, b], { locked: true } as never))).toEqual([]);
+	expect(cuts(lane([a, b], { hidden: true }))).toEqual([]);
+	// The op refuses a clip on a hidden track: its menu and block offer none either.
+	expect(canHaveTransition({ element: video("b", 2, 2), track: lane([a, b], { hidden: true }), sceneIsCompound: false })).toBe(false);
+	expect(canHaveTransition({ element: video("b", 2, 2), track: lane([a, b]), sceneIsCompound: false })).toBe(true);
 	expect(cuts(lane([a, { ...b, locked: true }]))).toEqual([]);
 	expect(cuts(lane([a, { ...b, hidden: true }]))).toEqual([]);
 	// Only the cuts in view.
@@ -121,26 +126,51 @@ test("the ⇄ at a cut stays while its picker is open, once a transition is pick
 	const track = lane([video("a", 0, 2), video("b", 2, 2)]);
 	const { createRoot } = await import("react-dom/client");
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
-	const draw = (withTransition: string[]) => act(async () => {
+	const draw = (withTransition: string[], selected: string[] = []) => act(async () => {
 		root?.render(
 			<LocaleProvider initialLocale="en">
-				<CutTransitionButtons track={track} withTransition={new Set(withTransition)} zoomLevel={1} windowStart={0} windowEnd={ticks(10)} />
+				<CutTransitionButtons track={track} withTransition={new Set(withTransition)} selectedIds={new Set(selected)} zoomLevel={1} windowStart={0} windowEnd={ticks(10)} />
 			</LocaleProvider>,
 		);
 	});
 	const cut = () => dom.document.querySelector("[data-cut-transition='b']") as unknown as HTMLElement | null;
 	await draw([]);
 	expect(cut()?.getAttribute("aria-label")).toBe("Add a transition at this cut");
+	expect(cut()?.className).toContain("group-hover/row:opacity-100");
 	await act(async () => { cut()?.click(); });
 	expect(cut()?.getAttribute("data-state")).toBe("open");
-	// A transition picked: the picker keeps its place until it closes.
-	await draw(["b"]);
+	// A transition picked, which selects the clip: the picker keeps its place, shown, until it closes.
+	await draw(["b"], ["b"]);
 	expect(cut()).not.toBeNull();
+	expect(cut()?.className).not.toContain("hidden");
+	expect(cut()?.className).not.toContain("opacity-0");
 	await act(async () => { cut()?.click(); });
 	expect(cut()).toBeNull();
 });
 
-test("a clip on a text track, or one gone, gets no picker", async () => {
+test("a ⇄ whose picker was open when it left the view is not kept", async () => {
+	const track = lane([video("a", 0, 2), video("b", 2, 2)]);
+	const { createRoot } = await import("react-dom/client");
+	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	const draw = (withTransition: string[], windowStart: number) => act(async () => {
+		root?.render(
+			<LocaleProvider initialLocale="en">
+				<CutTransitionButtons track={track} withTransition={new Set(withTransition)} zoomLevel={1} windowStart={windowStart} windowEnd={ticks(10)} />
+			</LocaleProvider>,
+		);
+	});
+	const cut = () => dom.document.querySelector("[data-cut-transition='b']") as unknown as HTMLElement | null;
+	await draw([], 0);
+	await act(async () => { cut()?.click(); });
+	expect(cut()?.getAttribute("data-state")).toBe("open");
+	// Scrolled away while open; a transition added there from the clip's menu meanwhile.
+	await draw([], ticks(5));
+	expect(cut()).toBeNull();
+	await draw(["b"], 0);
+	expect(cut()).toBeNull();
+});
+
+test("a clip that is gone gets no picker", async () => {
 	const editor = await openTimeline();
 	await act(async () => {
 		editor.scenes.setScenes({ scenes: [{ ...scene("main", { overlay: [], audio: [], main: lane([text("t", 0, 2)]) } as never), isMain: true }], activeSceneId: "main" });
@@ -148,10 +178,12 @@ test("a clip on a text track, or one gone, gets no picker", async () => {
 	expect(dom.document.querySelector("[data-transition-picker]")).toBeNull();
 });
 
-test("a transition's block opens its picker where the track can be edited", () => {
+test("a transition's block opens its picker where the track can be edited and the clip can take one", () => {
 	const span = { clipId: "b", trackId: "track-main", type: "crossfade", cut: ticks(2), start: ticks(2), end: ticks(2.5), duration: ticks(0.5), easing: "linear" } as const;
-	const render = (editable: boolean) =>
-		renderToStaticMarkup(<LocaleProvider initialLocale="en"><TransitionSpans spans={[span]} zoomLevel={1} editable={editable} /></LocaleProvider>);
+	const render = (editable: boolean, pickable = ["b"]) =>
+		renderToStaticMarkup(<LocaleProvider initialLocale="en"><TransitionSpans spans={[span]} zoomLevel={1} editable={editable} pickable={new Set(pickable)} /></LocaleProvider>);
 	expect(render(true)).toContain('aria-label="Change the transition: Crossfade"');
 	expect(render(false)).not.toContain("data-transition-open");
+	// A locked clip, or one on a hidden track: its block opens nothing.
+	expect(render(true, [])).not.toContain("data-transition-open");
 });

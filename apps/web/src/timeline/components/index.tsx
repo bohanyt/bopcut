@@ -105,6 +105,7 @@ import { isCompoundScene } from "@/timeline/compound";
 import { transitionSpansByTrack } from "@/timeline/transition-link";
 import { TransitionSpans } from "./transition-spans";
 import { CutTransitionButtons } from "./transition-picker";
+import { canHaveTransition } from "./transition-menu";
 
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 
@@ -880,6 +881,18 @@ function TimelineTrackRows({
 		() => new Set([...(transitionSpans?.values() ?? [])].flat().map(({ clipId }) => clipId)),
 		[transitionSpans],
 	);
+	// Of those, the ones whose transition can be changed: their block opens a picker.
+	const pickable = useMemo(() => {
+		const ids = new Set<string>();
+		if (!scene || !transitionSpans) return ids;
+		for (const track of [...scene.tracks.overlay, scene.tracks.main]) {
+			for (const span of transitionSpans.get(track.id) ?? []) {
+				const clip = track.elements.find(({ id }) => id === span.clipId);
+				if (clip && canHaveTransition({ element: clip, track, sceneIsCompound: false })) ids.add(span.clipId);
+			}
+		}
+		return ids;
+	}, [scene, transitionSpans]);
 	const selectedByTrack = useMemo(
 		() => groupElementIds(selectedElements),
 		[selectedElements],
@@ -952,7 +965,7 @@ function TimelineTrackRows({
 								}
 							/>
 							{transitionSpans?.get(track.id) && (
-								<TransitionSpans spans={transitionSpans.get(track.id)!} zoomLevel={zoomLevel} editable={!track.locked} />
+								<TransitionSpans spans={transitionSpans.get(track.id)!} zoomLevel={zoomLevel} editable={!track.locked} pickable={pickable} />
 							)}
 							{transitionSpans && (
 								<CutTransitionButtons

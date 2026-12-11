@@ -1,8 +1,9 @@
 "use client";
 
 // The transitions into the clips of a track, drawn over the cut on the clip's row: a flash or dip
-// centred on it, a crossfade or slide from it into the clip. A click on one opens its picker; its edges
-// drag to change the length, applied with the transition op when the drag ends (one Undo step).
+// centred on it, a crossfade or slide from it into the clip. The strip along its top opens its picker
+// (the rest leaves the clips under it to select, drag and trim); its edges drag to change the length,
+// applied with the transition op when the drag ends (one Undo step).
 import { memo, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
@@ -31,11 +32,14 @@ export const TransitionSpans = memo(function TransitionSpans({
 	spans,
 	zoomLevel,
 	editable,
+	pickable,
 }: {
 	spans: TransitionSpan[];
 	zoomLevel: number;
 	/** False on a locked track: the spans show, without handles. */
 	editable: boolean;
+	/** The clips whose transition can be changed (not locked, on a shown track): their spans open a picker. */
+	pickable: ReadonlySet<string>;
 }) {
 	const editor = useEditor();
 	const { t } = useI18n();
@@ -117,7 +121,7 @@ export const TransitionSpans = memo(function TransitionSpans({
 						className="pointer-events-none absolute inset-y-0 rounded-sm border border-white/75 bg-white/25"
 						style={{ left, width, zIndex: TIMELINE_LAYERS.trackContent + 1 }}
 					>
-						{editable && (
+						{editable && pickable.has(span.clipId) && (
 							<TransitionPickerPopover
 								clipId={span.clipId}
 								trackId={span.trackId}
@@ -126,7 +130,8 @@ export const TransitionSpans = memo(function TransitionSpans({
 										type="button"
 										data-transition-open={span.clipId}
 										aria-label={t("transitionMenu.change", { kind: kindLabel(span) })}
-										className="pointer-events-auto absolute inset-0 cursor-pointer rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-white"
+										title={t("transitionMenu.change", { kind: kindLabel(span) })}
+										className="pointer-events-auto absolute inset-x-0 top-0 h-3.5 cursor-pointer rounded-t-sm bg-white/45 outline-none hover:bg-white/80 focus-visible:ring-1 focus-visible:ring-white data-[state=open]:bg-white/80 pointer-coarse:h-6"
 									/>
 								}
 							/>
