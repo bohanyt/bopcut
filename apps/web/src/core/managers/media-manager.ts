@@ -25,6 +25,20 @@ export function mediaIdsInScenes(scenes: readonly { tracks: { main: { elements: 
 	return new Set(usedMediaNames(scenes).keys());
 }
 
+/** How many clips in the scenes (every Mix and compound content) play one of these media. */
+export function clipsUsingMedia(scenes: readonly { tracks: { main: { elements: readonly unknown[] }; overlay: readonly { elements: readonly unknown[] }[]; audio: readonly { elements: readonly unknown[] }[] } }[], ids: readonly string[]): number {
+	const wanted = new Set(ids);
+	let count = 0;
+	for (const scene of scenes) {
+		for (const track of [scene.tracks.main, ...scene.tracks.overlay, ...scene.tracks.audio]) {
+			for (const element of track.elements as { mediaId?: unknown }[]) {
+				if (typeof element.mediaId === "string" && wanted.has(element.mediaId)) count++;
+			}
+		}
+	}
+	return count;
+}
+
 /** Each media id the scenes use, with the name of the first clip that uses it. */
 function usedMediaNames(scenes: readonly { tracks: { main: { elements: readonly unknown[] }; overlay: readonly { elements: readonly unknown[] }[]; audio: readonly { elements: readonly unknown[] }[] } }[]): Map<string, string> {
 	const names = new Map<string, string>();

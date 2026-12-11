@@ -494,6 +494,28 @@ describe("paste attributes", () => {
 	});
 });
 
+describe("deleting media", () => {
+	test("deleting media that clips play says how many clips went with it, and Undo brings them back", async () => {
+		const { invokeAction } = await import("./registry");
+		spyOn(editor.media, "persistBinChange").mockResolvedValue(undefined as never);
+		const info = spyOn(toast, "info");
+		await act(async () => {
+			editor.media.setAssets({ assets: ["media-bg", "media-spare"].map((id) => ({ id, name: id, type: "video", file: new File([new Uint8Array(4)], `${id}.mp4`) })) as never });
+		});
+		// Media no clip plays goes quietly.
+		await act(async () => { invokeAction("remove-media-assets", { projectId: "p", assetIds: ["media-spare"] }); });
+		expect(info).not.toHaveBeenCalled();
+		await act(async () => { invokeAction("remove-media-assets", { projectId: "p", assetIds: ["media-bg"] }); });
+		expect(clips().bg).toBeUndefined();
+		expect(info).toHaveBeenCalledTimes(1);
+		const [message, options] = info.mock.calls[0] as unknown as [string, { action: { onClick: () => void } }];
+		expect(message).toContain("1");
+		await act(async () => { options.action.onClick(); });
+		expect(clips().bg).toEqual([[0, 4]]);
+		info.mockRestore();
+	});
+});
+
 describe("editor style keys", () => {
 	// In act: the listener reads the keys from its last render.
 	const useStyle = (style: "bopcut" | "premiere") => act(async () => { useKeybindingsStore.getState().setEditorStyle(style); });

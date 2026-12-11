@@ -47,7 +47,7 @@ import { useVisibleThumbnail } from "@/media/use-visible-thumbnail";
 import { useFileUpload } from "@/media/use-file-upload";
 import { invokeAction } from "@/actions";
 import { isModelFile } from "@/media/media-utils";
-import { mediaIdsInScenes, type MediaImportSession } from "@/core/managers/media-manager";
+import { clipsUsingMedia, mediaIdsInScenes, type MediaImportSession } from "@/core/managers/media-manager";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { showMediaUploadToast } from "@/media/upload-toast";
 import {
@@ -369,9 +369,13 @@ function MediaItemWithContextMenu({
 function MediaItemMenu({ item, onRemove }: { item: MediaAsset; onRemove: RemoveMedia }) {
 	const { t } = useI18n();
 	const { isSelected, selectedIds } = useSelection();
+	const editor = useEditor();
 	const idsToDelete = isSelected(item.id) ? selectedIds : [item.id];
-	const deleteLabel =
-		idsToDelete.length > 1 ? t("assets.deleteItems", { count: idsToDelete.length }) : t("common.delete");
+	// Rendered while the menu is open: the clips that go with the media are counted then.
+	const usedBy = clipsUsingMedia(editor.scenes.getScenes(), idsToDelete);
+	const deleteLabel = usedBy > 0
+		? t("assets.deleteUsed", { count: usedBy })
+		: idsToDelete.length > 1 ? t("assets.deleteItems", { count: idsToDelete.length }) : t("common.delete");
 
 	return (
 		<>

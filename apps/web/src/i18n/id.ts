@@ -497,6 +497,8 @@ export const id = {
 	"assets.ascending": "naik",
 	"assets.captions": "Caption",
 	"assets.deleteItems": "Hapus {count} item",
+	"assets.deleteUsed": "Hapus beserta klipnya ({count})",
+	"assets.removedWithClips": "Media terhapus beserta klip yang memakainya ({count})",
 	"assets.descending": "turun",
 	"assets.dragFiles": "Seret dan lepas video, foto, dan file audio ke sini",
 	"assets.getWords": "Ambil kata",
