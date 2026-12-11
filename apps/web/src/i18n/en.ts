@@ -154,6 +154,7 @@ export const en = {
 	"language.id": "Bahasa Indonesia",
 	"language.idShort": "ID",
 	"language.label": "Language",
+	"language.loadFailed": "{language} could not be loaded. Check the connection and try again.",
 
 	"pauses.apply": "Tighten",
 	"pauses.description": "Shortens the quiet stretches in the selected takes, measured from their sound. Later clips on the same track move up; other tracks stay where they are.",

@@ -1,14 +1,22 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, use, useContext, useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { EDITOR_STYLE_COOKIE, type EditorStyle } from "@/editor/editor-style";
 import { LOCALE_COOKIE, type Locale } from "./locale";
-import { createTranslator } from "./translate";
+import { createLocaleSwitch, createTranslator, dictionaryFailed, hasDictionary, loadDictionary } from "./translate";
+
+// A page in Indonesian starts loading its texts as soon as this code runs, before React renders.
+if (typeof document !== "undefined" && document.documentElement.lang === "id") void loadDictionary("id");
 
 const LocaleContext = createContext({
 	locale: "en" as Locale,
 	t: createTranslator("en"),
-	setLocale: (_locale: Locale) => {},
+	/**
+	 * Resolves true once the language changed (its texts loaded). False when it did not: the language
+	 * shown was asked (which cancels a switch still loading), a later switch won, or the texts failed.
+	 */
+	setLocale: async (_locale: Locale): Promise<boolean> => false,
 	/** The editor style: kept with the language, as it also chooses the names of tools. */
 	style: "bopcut" as EditorStyle,
 	setStyle: (_style: EditorStyle) => {},
@@ -31,21 +39,36 @@ export function LocaleProvider({
 }) {
 	const [locale, setCurrentLocale] = useState(initialLocale);
 	const [style, setCurrentStyle] = useState(initialStyle);
-	const value = useMemo(() => ({
-		locale,
-		t: createTranslator(locale, style),
-		setLocale(nextLocale: Locale) {
+	// The page renders (and hydrates) in its language once that language's texts are loaded. If they
+	// cannot be loaded it renders anyway, with those texts in English.
+	if (!hasDictionary(locale) && !dictionaryFailed(locale)) use(loadDictionary(locale));
+	const [switchLocale] = useState(() =>
+		createLocaleSwitch((nextLocale) => {
 			rememberInCookie(LOCALE_COOKIE, nextLocale);
 			document.documentElement.lang = nextLocale;
 			setCurrentLocale(nextLocale);
-		},
-		style,
-		setStyle(nextStyle: EditorStyle) {
-			rememberInCookie(EDITOR_STYLE_COOKIE, nextStyle);
-			document.documentElement.dataset.editorStyle = nextStyle;
-			setCurrentStyle(nextStyle);
-		},
-	}), [locale, style]);
+		}),
+	);
+	const value = useMemo(() => {
+		const t = createTranslator(locale, style);
+		return {
+			locale,
+			t,
+			async setLocale(nextLocale: Locale) {
+				const result = await switchLocale(nextLocale);
+				if (result === "failed") {
+					toast.error(t("language.loadFailed", { language: t(nextLocale === "en" ? "language.en" : "language.id") }));
+				}
+				return result === "switched" && nextLocale !== locale;
+			},
+			style,
+			setStyle(nextStyle: EditorStyle) {
+				rememberInCookie(EDITOR_STYLE_COOKIE, nextStyle);
+				document.documentElement.dataset.editorStyle = nextStyle;
+				setCurrentStyle(nextStyle);
+			},
+		};
+	}, [locale, style, switchLocale]);
 
 	return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;
 }

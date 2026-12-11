@@ -22,6 +22,7 @@ import { usePanelStore } from "@/editor/panel-store";
 import { useEditor } from "@/editor/use-editor";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useI18n } from "@/i18n/provider";
+import { switchLanguage } from "@/i18n/switch-language";
 import { useProxyStore } from "@/services/proxies/client";
 import type { ProxyUpdate } from "@/services/proxies/mapping";
 
@@ -115,7 +116,7 @@ export function AppMenu() {
 						<DropdownMenuRadioGroup
 							value={locale}
 							onValueChange={(value) => {
-								if ((value === "en" || value === "id") && value !== locale) setLocale(value);
+								void switchLanguage(value, { setLocale });
 							}}
 						>
 							<DropdownMenuRadioItem value="en" lang="en">{t("language.en")}</DropdownMenuRadioItem>

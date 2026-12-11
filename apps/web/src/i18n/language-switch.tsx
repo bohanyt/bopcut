@@ -11,6 +11,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useI18n } from "./provider";
+import { switchLanguage } from "./switch-language";
 
 export function LanguageSwitch({ refreshOnChange = false }: { refreshOnChange?: boolean }) {
 	const router = useRouter();
@@ -29,10 +30,7 @@ export function LanguageSwitch({ refreshOnChange = false }: { refreshOnChange?: 
 				<DropdownMenuRadioGroup
 					value={locale}
 					onValueChange={(value) => {
-						if ((value === "en" || value === "id") && value !== locale) {
-							setLocale(value);
-							if (refreshOnChange) router.refresh();
-						}
+						void switchLanguage(value, { setLocale, ...(refreshOnChange && { refresh: () => router.refresh() }) });
 					}}
 				>
 					<DropdownMenuRadioItem value="en" lang="en">{t("language.en")}</DropdownMenuRadioItem>
