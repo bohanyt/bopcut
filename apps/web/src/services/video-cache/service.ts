@@ -20,6 +20,7 @@ type VideoFrame = {
 	sourceHeight: number;
 };
 type VideoRequest = { cursor: VideoCursor; sample: Promise<VideoSample | null> };
+type DecodedFrame = { sample: VideoSample; track: InputVideoTrack; cursor: VideoCursor };
 type VideoSeek = { file: MediaFile | string; time: number; throwOnSeekError?: boolean; signal?: AbortSignal };
 type VideoSource = {
 	input: Input;
@@ -229,7 +230,7 @@ export class VideoCache {
 		cache.sources.clear();
 	}
 
-	private async readAt({ file, time, throwOnSeekError = false, signal }: VideoSeek) {
+	private async readAt({ file, time, throwOnSeekError = false, signal }: VideoSeek): Promise<DecodedFrame | null> {
 		signal?.throwIfAborted();
 		const failed = typeof file === "string" ? undefined : this.failedSources.get(file);
 		if (failed) {
