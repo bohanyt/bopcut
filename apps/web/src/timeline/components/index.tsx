@@ -1027,7 +1027,7 @@ function TimelineTrackRows({
 								{track.hidden ? t("timeline.showTrack") : t("timeline.hideTrack")}
 							</ContextMenuItem>
 						)}
-						{/* The row's lock toggle shows only on hover while off, so a touch screen locks a track here. */}
+						{/* The row's lock toggle is hover-only while the track is unlocked (hidden on touch), so a touch screen locks a track here. */}
 						<ContextMenuItem
 							data-track-lock
 							icon={<HugeiconsIcon icon={track.locked ? SquareUnlock02Icon : SquareLock02Icon} />}
