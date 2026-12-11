@@ -1,4 +1,5 @@
 import type { en } from "./en";
+import { ID_NAMES } from "./id-names";
 
 export const id = {
 	"proxies.title": "Penggeseran playhead mulus (salinan ringan)",
@@ -407,7 +408,7 @@ export const id = {
 	"recording.stop": "Berhenti merekam",
 	"recording.saving": "Menyimpan rekaman…",
 	"recording.voiceOverTakes": "Pilihan rekaman",
-	"recording.assetName": "Rekaman {number}",
+	"recording.assetName": ID_NAMES["recording.assetName"],
 	"recording.take": "Take {number}",
 	"recording.retake": "Rekam ulang",
 	"recording.done": "Selesai",
@@ -866,7 +867,7 @@ export const id = {
 	"properties.animationSeconds": "{label} dalam detik",
 	"properties.blending": "Pencampuran",
 	"properties.pitchFollowsSpeed": "Pitch ikut kecepatan",
-	"properties.compound": "Klip gabungan",
+	"properties.compound": ID_NAMES["properties.compound"],
 	"properties.compoundHint": "Klik dua kali klip untuk mengedit isinya. Volume berlaku untuk semua audio di dalamnya dan tidak bisa diberi keyframe.",
 	"properties.compoundName": "Nama klip gabungan",
 	"properties.dissolve": "Larut",

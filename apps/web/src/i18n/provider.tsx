@@ -1,9 +1,12 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, use, useContext, useMemo, useState, type ReactNode } from "react";
 import { EDITOR_STYLE_COOKIE, type EditorStyle } from "@/editor/editor-style";
 import { LOCALE_COOKIE, type Locale } from "./locale";
-import { createTranslator } from "./translate";
+import { createTranslator, hasDictionary, loadDictionary } from "./translate";
+
+// A page in Indonesian starts loading its texts as soon as this code runs, before React renders.
+if (typeof document !== "undefined" && document.documentElement.lang === "id") void loadDictionary("id").catch(() => {});
 
 const LocaleContext = createContext({
 	locale: "en" as Locale,
@@ -31,13 +34,18 @@ export function LocaleProvider({
 }) {
 	const [locale, setCurrentLocale] = useState(initialLocale);
 	const [style, setCurrentStyle] = useState(initialStyle);
+	// The page renders (and hydrates) in its language once that language's texts are loaded.
+	if (!hasDictionary(locale)) use(loadDictionary(locale));
 	const value = useMemo(() => ({
 		locale,
 		t: createTranslator(locale, style),
 		setLocale(nextLocale: Locale) {
-			rememberInCookie(LOCALE_COOKIE, nextLocale);
-			document.documentElement.lang = nextLocale;
-			setCurrentLocale(nextLocale);
+			// Switched once the texts are loaded, so nothing shows in a half-loaded language.
+			void loadDictionary(nextLocale).then(() => {
+				rememberInCookie(LOCALE_COOKIE, nextLocale);
+				document.documentElement.lang = nextLocale;
+				setCurrentLocale(nextLocale);
+			}, (error: unknown) => console.warn("The language's texts could not be loaded:", error));
 		},
 		style,
 		setStyle(nextStyle: EditorStyle) {

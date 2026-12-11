@@ -3,7 +3,7 @@ import { editorActivity } from "@/agent/review-activity-client";
 import type { MediaImportSession } from "@/core/managers/media-manager";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { en } from "@/i18n/en";
-import { id } from "@/i18n/id";
+import { ID_NAMES } from "@/i18n/id-names";
 import type { MediaTime } from "@/wasm";
 import type { TimelineElement } from "@/timeline";
 import { addMediaTime, mediaTimeFromSeconds } from "@/wasm";
@@ -550,7 +550,7 @@ export class VoiceOver {
 
 	private nextName(): string {
 		const t = getBrowserTranslator();
-		const number = nextTakeNumber(this.editor.media.getAssets().map(({ name }) => name), [en, id].map((dictionary) => dictionary["recording.assetName"]));
+		const number = nextTakeNumber(this.editor.media.getAssets().map(({ name }) => name), [en["recording.assetName"], ID_NAMES["recording.assetName"]]);
 		return t("recording.assetName", { number });
 	}
 

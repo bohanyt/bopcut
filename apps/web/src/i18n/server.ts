@@ -2,7 +2,11 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { EDITOR_STYLE_COOKIE, resolveEditorStyle } from "@/editor/editor-style";
 import { LOCALE_COOKIE, resolveLocale } from "./locale";
-import { createTranslator } from "./translate";
+import { id } from "./id";
+import { addDictionary, createTranslator } from "./translate";
+
+// The server renders in either language; only the browser loads them one at a time.
+addDictionary("id", id);
 
 export const getServerI18n = cache(async () => {
 	const [cookieStore, requestHeaders] = await Promise.all([cookies(), headers()]);
