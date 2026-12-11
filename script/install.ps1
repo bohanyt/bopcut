@@ -82,7 +82,9 @@ param(
 	function Get-File($url, $file) {
 		$curl = Join-Path $env:SystemRoot "System32\curl.exe"
 		if (Test-Path $curl) {
-			& $curl --location --fail --progress-bar --retry 2 --output $file $url
+			# curl gives up on a stalled download (under 1 KB/s for a minute) instead of holding the setup, and
+			# at once on a server that asks to come back after the five minutes it may retry for (Retry-After).
+			& $curl --location --fail --progress-bar --connect-timeout 30 --speed-limit 1024 --speed-time 60 --retry 2 --retry-max-time 300 --output $file $url
 			if ($LASTEXITCODE -ne 0) { throw "download failed" }
 		} else {
 			[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -105,11 +107,23 @@ param(
 	function Get-GitUrl {
 		try {
 			[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-			$release = Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/git-for-windows/git/releases/latest"
+			$release = Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 "https://api.github.com/repos/git-for-windows/git/releases/latest"
 			$asset = $release.assets | Where-Object { $_.name -match '^MinGit-[\d.]+-64-bit\.zip$' } | Select-Object -First 1
 			if ($asset) { return $asset.browser_download_url }
 		} catch { }
 		return "https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.1/MinGit-2.47.1-64-bit.zip"
+	}
+
+	# The newest ffmpeg "essentials" build, from its maker's copy on GitHub. A fixed version stands in when
+	# the list cannot be read, and the maker's own site comes last.
+	function Get-FfmpegUrls {
+		$urls = @()
+		try {
+			[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+			$release = Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 "https://api.github.com/repos/GyanD/codexffmpeg/releases/latest"
+			$urls += @($release.assets | Where-Object { $_.name -match '^ffmpeg-[\d.]+-essentials_build\.zip$' } | Select-Object -First 1 | ForEach-Object { $_.browser_download_url })
+		} catch { }
+		$urls + @("https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip", "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip") | Select-Object -Unique
 	}
 
 	# Each tool: the command, where its program sits under the tools folder, its size, and how to fetch it into an empty folder.
@@ -128,9 +142,21 @@ param(
 		} },
 		@{ name = "ffmpeg"; label = "ffmpeg"; bin = "ffmpeg\bin"; size = 120; needed = $false; fetch = {
 			param($work, $target)
-			Get-File "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" (Join-Path $work "ffmpeg.zip")
-			Expand-Zip (Join-Path $work "ffmpeg.zip") (Join-Path $work "ffmpeg")
-			Move-Item (Get-ChildItem (Join-Path $work "ffmpeg") -Directory | Select-Object -First 1).FullName $target
+			$zip = Join-Path $work "ffmpeg.zip"
+			$unpacked = Join-Path $work "ffmpeg"
+			$build = $null
+			# Each source in turn, until one gives a zip holding bin\ffmpeg.exe.
+			foreach ($url in Get-FfmpegUrls) {
+				try {
+					foreach ($old in $zip, $unpacked) { if (Test-Path $old) { Remove-Item -Recurse -Force $old } }
+					Get-File $url $zip
+					Expand-Zip $zip $unpacked
+					$build = Get-ChildItem $unpacked -Directory | Where-Object { Test-Path (Join-Path $_.FullName "bin\ffmpeg.exe") } | Select-Object -First 1
+					if ($build) { break }
+				} catch { }
+			}
+			if (-not $build) { throw "download failed" }
+			Move-Item $build.FullName $target
 		} },
 		@{ name = "yt-dlp"; label = "yt-dlp"; bin = "yt-dlp"; size = 25; needed = $false; fetch = {
 			param($work, $target)
