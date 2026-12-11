@@ -1,26 +1,30 @@
-import { expect, mock, spyOn, test } from "bun:test";
+import { afterAll, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 
+// The real router module comes back after this file: other files must not get the fake one.
+const realNavigation = { ...(await import("next/navigation")) };
+const went: string[] = [];
+mock.module("next/navigation", () => ({
+	useRouter: () => ({ back() {}, forward() {}, refresh() {}, push() {}, replace: (to: string) => { went.push(to); }, prefetch() {} }),
+	useParams: () => ({}), redirect: () => {},
+}));
+afterAll(() => { mock.module("next/navigation", () => realNavigation); });
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
 const { LocaleProvider } = await import("@/i18n/provider");
-const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
 const { aiDot, AI_PULSES } = await import("@/agent/components/ai-indicator");
 const { SaveStatusView, SAVING_SHOWS_AFTER_MS } = await import("./save-status");
 const { ProjectLoadFailed } = await import("@/components/providers/editor-provider");
 const { EditorCore } = await import("@/core");
 
-const router = { back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {} };
 const render = (node: ReactNode, locale: "en" | "id" = "en") =>
 	renderToStaticMarkup(
-		<AppRouterContext.Provider value={router as never}>
-			<LocaleProvider initialLocale={locale}>{node}</LocaleProvider>
-		</AppRouterContext.Provider>,
+		<LocaleProvider initialLocale={locale}>{node}</LocaleProvider>,
 	);
 
 test("the AI dot rests once a change is answered, and only pulses a few times for other calls", () => {
@@ -86,15 +90,13 @@ test("Back to projects closes a project the failed load left open, then leaves",
 	const { project } = EditorCore.getInstance();
 	const open = spyOn(project, "getActiveOrNull").mockReturnValue({} as never);
 	const close = spyOn(project, "closeProject").mockImplementation(() => {});
-	const went: string[] = [];
+	went.length = 0;
 	try {
 		const { createRoot } = await import("react-dom/client");
 		const root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
 		await act(async () => {
 			root.render(
-				<AppRouterContext.Provider value={{ ...router, replace: (to: string) => { went.push(to); } } as never}>
-					<LocaleProvider initialLocale="en"><ProjectLoadFailed message="Failed" onRetry={() => {}} /></LocaleProvider>
-				</AppRouterContext.Provider>,
+				<LocaleProvider initialLocale="en"><ProjectLoadFailed message="Failed" onRetry={() => {}} /></LocaleProvider>,
 			);
 		});
 		const back = [...dom.document.querySelectorAll("button")].find((button) => button.textContent === "Back to projects") as unknown as HTMLElement;

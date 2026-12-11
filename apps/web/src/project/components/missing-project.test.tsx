@@ -122,6 +122,7 @@ test("the project open before does not stay behind the page; other failures are 
 	await render(<EditorProvider projectId="broken"><p>editor</p></EditorProvider>);
 	await settle();
 	expect(dom.document.body.textContent).toContain("Failed to load project");
-	expect(dom.document.body.textContent).not.toContain("Back to projects");
+	// Its page has Back to projects too, but not the missing page's New project.
+	expect(dom.document.body.textContent).not.toContain("New project");
 	expect(create).not.toHaveBeenCalled();
 });
