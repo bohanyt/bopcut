@@ -58,7 +58,7 @@ export const dynamic = "force-dynamic";
  */
 function allowed(req: Request): boolean {
 	const url = new URL(req.url);
-	return (url.hostname === "127.0.0.1" || url.hostname === "localhost") && !isForeignOrigin(req);
+	return ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) && !isForeignOrigin(req);
 }
 const marker = projectMarker;
 const mediaEditorFields = {

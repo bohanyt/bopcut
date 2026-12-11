@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { checkRateLimit } from "@/auth/rate-limit";
 import { submitFeedback, MAX_MESSAGE_LENGTH } from "@/feedback";
+import { isForeignOrigin } from "@/agent/origin";
 
 const submitSchema = z.object({
 	message: z
@@ -11,6 +12,8 @@ const submitSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+	// Only the editor's own page: another local server's page counts as the same site to the browser.
+	if (isForeignOrigin(request)) return NextResponse.json({ error: "Origin refused" }, { status: 403 });
 	const { limited } = await checkRateLimit({ request });
 	if (limited) {
 		return NextResponse.json({ error: "Too many requests" }, { status: 429 });
