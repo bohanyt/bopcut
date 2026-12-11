@@ -4,6 +4,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import type { ProjectMode, TProjectMetadata, TProjectSortKey, TProjectSortOption } from "@/project/types";
 import { projectListStorage } from "@/services/storage/project-summaries";
+import { nameOrder } from "@/utils/string";
 
 /** How long the list waits for the archived IDs before it shows every project (as when they fail). */
 const ARCHIVED_READ_MS = 10_000;
@@ -221,6 +222,8 @@ export class ProjectList {
 		];
 
 		return [...filteredProjects].sort((a, b) => {
+			// Names as the Media bin sorts them ("Clip 2" before "Clip 10"); dates by time.
+			if (key === "name") return (order === "asc" ? 1 : -1) * nameOrder.compare(a.name, b.name);
 			const aValue = a[key];
 			const bValue = b[key];
 
