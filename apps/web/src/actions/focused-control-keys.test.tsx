@@ -69,9 +69,9 @@ function focused(html: string, { byKeyboard }: { byKeyboard: boolean }) {
 }
 
 /** Presses a key on `target`; whether the editor took it (and kept the control's own action from running). */
-async function press(key: string, target: HTMLElement, { ctrlKey = false, shiftKey = false } = {}) {
-	const code = key === " " ? "Space" : key.startsWith("Arrow") || key === "Enter" ? key : `Key${key.toUpperCase()}`;
-	const event = new dom.KeyboardEvent("keydown", { key, code, ctrlKey, shiftKey, bubbles: true, cancelable: true });
+async function press(key: string, target: HTMLElement, { ctrlKey = false, shiftKey = false, repeat = false } = {}) {
+	const code = key === " " ? "Space" : key.length > 1 ? key : `Key${key.toUpperCase()}`;
+	const event = new dom.KeyboardEvent("keydown", { key, code, ctrlKey, shiftKey, repeat, bubbles: true, cancelable: true });
 	await act(async () => { target.dispatchEvent(event as unknown as Event); });
 	return event.defaultPrevented;
 }
@@ -191,18 +191,23 @@ describe("a clip's trim handle (#1421)", () => {
 	/** The box's start and length, in ticks. */
 	const span = () => [Number(element().startTime), Number(element().duration)];
 	const frame = TICKS_PER_SECOND / 30;
+	const handleRoots: Root[] = [];
+	afterEach(async () => {
+		await act(async () => { for (const handleRoot of handleRoots.splice(0)) handleRoot.unmount(); });
+	});
 
 	/** The box's trim handle on `side`, rendered and focused with the keyboard (Tab) or with a click. */
-	async function focusedHandle(side: "left" | "right", { byKeyboard }: { byKeyboard: boolean }) {
+	async function focusedHandle(side: "left" | "right", { byKeyboard, locked = false }: { byKeyboard: boolean; locked?: boolean }) {
 		const { LocaleProvider } = await import("@/i18n/provider");
 		const { ResizeHandle } = await import("@/timeline/components/timeline-element");
 		const { createRoot } = await import("react-dom/client");
 		const holder = dom.document.body.appendChild(dom.document.createElement("div")) as unknown as HTMLElement;
 		const handleRoot = createRoot(holder as never);
+		handleRoots.push(handleRoot);
 		await act(async () => {
 			handleRoot.render(
 				<LocaleProvider initialLocale="en">
-					<ResizeHandle side={side} element={element()} height={40} onResizeStart={() => {}} />
+					<ResizeHandle side={side} element={element()} height={40} locked={locked} onResizeStart={() => {}} />
 				</LocaleProvider>,
 			);
 		});
@@ -219,6 +224,60 @@ describe("a clip's trim handle (#1421)", () => {
 		expect(handle.getAttribute("aria-label")).toBe("Right resize handle");
 		expect(handle.getAttribute("aria-valuenow")).toBe("5");
 		expect(handle.getAttribute("aria-valuetext")).toBe("Edge at 5 s");
+		// Its range is the timeline's, so the edge is within it.
+		expect(handle.getAttribute("aria-valuemin")).toBe("0");
+		expect(Number(handle.getAttribute("aria-valuemax"))).toBe(Number(EditorCore.getInstance().timeline.getTotalDuration()) / TICKS_PER_SECOND);
+		expect(handle.hasAttribute("aria-disabled")).toBe(false);
+		expect((await focusedHandle("right", { byKeyboard: true, locked: true })).getAttribute("aria-disabled")).toBe("true");
+	});
+
+	test("Home and End stay the editor's: the playhead goes to the end and the start, and the edge stays", async () => {
+		const editor = EditorCore.getInstance();
+		const right = await focusedHandle("right", { byKeyboard: true });
+		await press("End", right);
+		expect(Number(editor.playback.getCurrentTime())).toBe(Number(editor.timeline.getTotalDuration()));
+		expect(Number(editor.playback.getCurrentTime())).toBeGreaterThan(0);
+		await press("Home", right);
+		expect(Number(editor.playback.getCurrentTime())).toBe(0);
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND);
+	});
+
+	test("a held arrow moves the edge a frame per repeat, all one Undo step", async () => {
+		const editor = EditorCore.getInstance();
+		const right = await focusedHandle("right", { byKeyboard: true });
+		await press("ArrowRight", right);
+		for (let step = 0; step < 3; step++) expect(await press("ArrowRight", right, { repeat: true })).toBe(true);
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND + 4 * frame);
+		// Pressed again, the key starts a step of its own.
+		await press("ArrowRight", right);
+		await act(async () => { editor.command.undo(); });
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND + 4 * frame);
+		await act(async () => { editor.command.undo(); });
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND);
+		expect(editor.command.canUndo()).toBe(false);
+	});
+
+	test("a held arrow after another edit keeps that edit's step and starts its own", async () => {
+		const editor = EditorCore.getInstance();
+		const right = await focusedHandle("right", { byKeyboard: true });
+		await press("ArrowRight", right);
+		editor.timeline.updateElements({ updates: [{ ...box, patch: { name: "renamed" } }] });
+		await press("ArrowRight", right, { repeat: true });
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND + 2 * frame);
+		await act(async () => { editor.command.undo(); });
+		expect([span()[1], element().name]).toEqual([4 * TICKS_PER_SECOND + frame, "renamed"]);
+	});
+
+	test("with a dialog open the arrows leave the edge", async () => {
+		const { useKeybindingsStore } = await import("./keybindings-store");
+		const right = await focusedHandle("right", { byKeyboard: true });
+		useKeybindingsStore.setState({ overlayDepth: 1 });
+		try {
+			await press("ArrowRight", right);
+		} finally {
+			useKeybindingsStore.setState({ overlayDepth: 0 });
+		}
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND);
 	});
 
 	test("reached with Tab, the arrows move its edge a frame per press, one Undo step each, and the playhead stays", async () => {

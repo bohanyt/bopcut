@@ -98,7 +98,7 @@ function textScene(element: TextElement) {
 	spyOn(editor.scenes, "getActiveScene").mockReturnValue({
 		tracks: { main: { id: "main", elements: [] }, overlay: [{ id: "overlay", type: "text", elements: [element] }], audio: [] },
 	} as never);
-	return spyOn(editor.timeline, "updateElements").mockImplementation(() => {});
+	return spyOn(editor.timeline, "updateElements").mockImplementation(() => undefined);
 }
 const chips = () => [...dom.document.querySelectorAll("[data-preset-chip]")];
 const applied = () => chips().filter((chip) => chip.hasAttribute("data-applied")).map((chip) => chip.getAttribute("data-preset-chip"));

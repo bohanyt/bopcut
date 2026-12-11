@@ -1211,11 +1211,15 @@ export function ResizeHandle({
 	const edge = isLeft ? element.startTime : element.startTime + element.duration;
 	return (
 		// Reached with Tab, the arrows move this edge a frame at a time (a slider's keys); after a click
-		// they stay the editor's frame steps.
+		// they stay the editor's frame steps. Home and End stay the editor's (to the start or the end).
 		<button
 			type="button"
 			role="slider"
+			data-control-keys="arrows"
 			aria-orientation="horizontal"
+			aria-disabled={locked || undefined}
+			aria-valuemin={0}
+			aria-valuemax={Math.max(editor.timeline.getTotalDuration(), edge) / TICKS_PER_SECOND}
 			aria-valuenow={edge / TICKS_PER_SECOND}
 			aria-valuetext={t("timeline.trimEdgeAt", { seconds: keyframeSeconds(edge, locale) })}
 			className={cn(
@@ -1231,9 +1235,12 @@ export function ResizeHandle({
 				const key = TRIM_NUDGE_KEYS[event.key];
 				if (key === undefined || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 				if (!isKeyForFocusedControl({ element: event.currentTarget, key: key.name })) return;
+				// As the editor's keys: none while a dialog is open, a shortcut is being recorded or a project loads.
+				const { overlayDepth, isRecording, isLoadingProject } = useKeybindingsStore.getState();
+				if (overlayDepth > 0 || isRecording || isLoadingProject) return;
 				event.preventDefault();
 				event.stopPropagation();
-				nudgeTrimEdge({ editor, elementId: element.id, side, frames: key.frames });
+				nudgeTrimEdge({ editor, elementId: element.id, side, frames: key.frames, repeat: event.repeat });
 			}}
 			aria-label={t(
 				isLeft ? "timeline.leftResizeHandle" : "timeline.rightResizeHandle",

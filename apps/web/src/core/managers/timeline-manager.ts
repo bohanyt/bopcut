@@ -437,13 +437,14 @@ export class TimelineManager {
 		this.editor.command.execute({ command });
 	}
 
+	/** The command it ran, so a caller can grow its own last step (see `undoIfLast`). */
 	updateElements({
 		updates,
 		pushHistory = true,
 	}: {
 		updates: readonly ElementUpdate[];
 		pushHistory?: boolean;
-	}): void {
+	}): UpdateElementsCommand | undefined {
 		if (updates.length === 0) {
 			return;
 		}
@@ -456,6 +457,7 @@ export class TimelineManager {
 		} else {
 			command.execute();
 		}
+		return command;
 	}
 
 	addClipEffect({
