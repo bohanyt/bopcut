@@ -21,6 +21,7 @@ import { useScrollPosition } from "@/timeline/hooks/use-scroll-position";
 import { TimelineTick } from "./timeline-tick";
 import { cutMarkedRangeInEditor, markRangeIn, markRangeOut } from "@/editing/cut-marked-range";
 import { marksOf, useRangeMarksStore } from "@/editing/range-marks-store";
+import { useActionShortcut } from "@/actions/shortcut-label";
 
 interface TimelineRulerProps {
 	zoomLevel: number;
@@ -48,6 +49,11 @@ export function TimelineRuler({
 	// Where the menu was opened, and whether its check request opened a note.
 	const menuTime = useRef<MediaTime>(ZERO_MEDIA_TIME);
 	const askedAgent = useRef(false);
+	// The keys of the same commands (which mark at the playhead; these items mark where the menu opened).
+	const markInKey = useActionShortcut("mark-in");
+	const markOutKey = useActionShortcut("mark-out");
+	const cutRangeKey = useActionShortcut("cut-marked-range");
+	const clearMarksKey = useActionShortcut("clear-range-marks");
 	const durationTicks = useEditor((e) => e.timeline.getTotalDuration());
 	const durationSeconds = mediaTimeToSeconds({ time: durationTicks });
 	const pixelsPerSecond = BASE_TIMELINE_PIXELS_PER_SECOND * zoomLevel;
@@ -182,17 +188,19 @@ export function TimelineRuler({
 					askedAgent.current = false;
 				}}
 			>
-				<ContextMenuItem onClick={() => markRangeIn(editor, menuTime.current)}>{t("timeline.markInHere")}</ContextMenuItem>
-				<ContextMenuItem onClick={() => markRangeOut(editor, menuTime.current)}>{t("timeline.markOutHere")}</ContextMenuItem>
+				<ContextMenuItem onClick={() => markRangeIn(editor, menuTime.current)} textRight={markInKey}>{t("timeline.markInHere")}</ContextMenuItem>
+				<ContextMenuItem onClick={() => markRangeOut(editor, menuTime.current)} textRight={markOutKey}>{t("timeline.markOutHere")}</ContextMenuItem>
 				<ContextMenuItem
 					disabled={marks?.in === undefined || marks.out === undefined}
 					onClick={() => cutMarkedRangeInEditor(editor)}
+					textRight={cutRangeKey}
 				>
 					{t("timeline.cutMarkedRange")}
 				</ContextMenuItem>
 				<ContextMenuItem
 					disabled={!marks}
 					onClick={() => useRangeMarksStore.getState().clear()}
+					textRight={clearMarksKey}
 				>
 					{t("timeline.clearRangeMarks")}
 				</ContextMenuItem>

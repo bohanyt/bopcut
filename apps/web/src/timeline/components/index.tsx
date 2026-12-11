@@ -99,6 +99,7 @@ import { useTimelinePlayhead } from "@/timeline/hooks/use-timeline-playhead";
 import { TIMELINE_LAYERS } from "./layers";
 import { DragLine } from "./drag-line";
 import { invokeAction } from "@/actions";
+import { useActionShortcut } from "@/actions/shortcut-label";
 import { resolveTimelineElementIntersections } from "./selection-hit-testing";
 import { cn } from "@/utils/ui";
 import { shownTrackName } from "@/timeline/placement/main-track";
@@ -871,6 +872,7 @@ function TimelineTrackRows({
 	// Where the menu was opened, and whether its check request opened a note that keeps the focus.
 	const menuTime = useRef<MediaTime>(ZERO_MEDIA_TIME);
 	const askedAgent = useRef(false);
+	const pasteKey = useActionShortcut("paste-copied");
 	// The transitions into clips, drawn on their clips' rows (not inside a compound clip, where there are none to set).
 	const scene = useEditor((e) => e.scenes.getActiveSceneOrNull());
 	const transitionSpans = useMemo(
@@ -993,6 +995,7 @@ function TimelineTrackRows({
 								event.stopPropagation();
 								invokeAction("paste-copied");
 							}}
+							textRight={pasteKey}
 						>
 							{t("timeline.pasteElements")}
 						</ContextMenuItem>
