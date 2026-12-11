@@ -132,6 +132,8 @@ import { isCompoundScene } from "@/timeline/compound";
 import { canReplaceSubtitles, ReplaceSubtitlesMenuItem } from "@/subtitles/components/replace-subtitles-menu-item";
 import type { SelectedKeyframeRef, ElementKeyframe } from "@/animation/types";
 import { cn } from "@/utils/ui";
+import { isKeyForFocusedControl } from "@/utils/browser";
+import { nudgeTrimEdge } from "@/timeline/trim-nudge";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
 import { useTimelineStore } from "@/timeline/timeline-store";
 import { selectClipOnMenuOpen } from "@/timeline/clip-menu-selection";
@@ -1203,11 +1205,19 @@ export function ResizeHandle({
 		side: "left" | "right";
 	}) => void;
 }) {
-	const { t } = useI18n();
+	const { t, locale } = useI18n();
+	const editor = useEditor();
 	const isLeft = side === "left";
+	const edge = isLeft ? element.startTime : element.startTime + element.duration;
 	return (
+		// Reached with Tab, the arrows move this edge a frame at a time (a slider's keys); after a click
+		// they stay the editor's frame steps.
 		<button
 			type="button"
+			role="slider"
+			aria-orientation="horizontal"
+			aria-valuenow={edge / TICKS_PER_SECOND}
+			aria-valuetext={t("timeline.trimEdgeAt", { seconds: keyframeSeconds(edge, locale) })}
 			className={cn(
 				// Wider for a finger, and it trims instead of panning the timeline.
 				"pointer-events-auto absolute top-0 w-2 touch-none pointer-coarse:w-5",
@@ -1217,6 +1227,14 @@ export function ResizeHandle({
 			onPointerDown={(event) => { if (event.pointerType !== "mouse") onResizeStart({ event, element, side }); }}
 			onMouseDown={(event) => onResizeStart({ event, element, side })}
 			onClick={(event) => event.stopPropagation()}
+			onKeyDown={(event) => {
+				const key = TRIM_NUDGE_KEYS[event.key];
+				if (key === undefined || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+				if (!isKeyForFocusedControl({ element: event.currentTarget, key: key.name })) return;
+				event.preventDefault();
+				event.stopPropagation();
+				nudgeTrimEdge({ editor, elementId: element.id, side, frames: key.frames });
+			}}
 			aria-label={t(
 				isLeft ? "timeline.leftResizeHandle" : "timeline.rightResizeHandle",
 			)}
@@ -1225,6 +1243,14 @@ export function ResizeHandle({
 		</button>
 	);
 }
+
+/** The keys that move a focused trim edge, by the frames they move it (as a slider's: right and up go later). */
+const TRIM_NUDGE_KEYS: Readonly<Record<string, { name: string; frames: number }>> = {
+	ArrowRight: { name: "right", frames: 1 },
+	ArrowUp: { name: "up", frames: 1 },
+	ArrowLeft: { name: "left", frames: -1 },
+	ArrowDown: { name: "down", frames: -1 },
+};
 
 /** A keyframe's time for its accessible name: seconds on the timeline, as the ruler counts them. */
 function keyframeSeconds(time: number, locale: string): string {

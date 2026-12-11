@@ -1,0 +1,47 @@
+import type { EditorCore } from "@/core";
+import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
+import { computeGroupResize, type ResizeSide } from "@/timeline/group-resize";
+import { buildResizeMembers, hasResizeChanges } from "@/timeline/controllers/resize-controller";
+import { isLockedElement, lockedRefs } from "@/timeline/lock";
+import { toastLockedClips } from "@/timeline/locked-toast";
+import { isHeldAtMainStart, showMainStartHint } from "@/timeline/main-start";
+
+/**
+ * Moves one edge of a clip by whole frames from the keyboard, as a drag of its trim handle would: the
+ * selected clips' same edges move with it when it is among them, within their sources, their neighbours
+ * and the start of the timeline. One Undo step. Says nothing changed by answering false.
+ */
+export function nudgeTrimEdge({ editor, elementId, side, frames }: {
+	editor: EditorCore;
+	elementId: string;
+	side: ResizeSide;
+	frames: number;
+}): boolean {
+	const tracks = editor.scenes.getActiveScene().tracks;
+	const track = [...tracks.overlay, tracks.main, ...tracks.audio].find((candidate) =>
+		candidate.elements.some(({ id }) => id === elementId));
+	const element = track?.elements.find(({ id }) => id === elementId);
+	const fps = editor.project.getActiveOrNull()?.settings.fps;
+	if (!track || !element || !fps || frames === 0) return false;
+	if (isLockedElement(track, element)) {
+		toastLockedClips(1);
+		return false;
+	}
+	const ref = { trackId: track.id, elementId };
+	const selection = editor.selection.getSelectedElements();
+	const withSelection = selection.some((selected) => selected.trackId === ref.trackId && selected.elementId === elementId);
+	const refs = withSelection ? selection : [ref];
+	// Locked clips elsewhere in the selection keep their edges while the others trim, as in a drag.
+	const locked = withSelection ? lockedRefs(tracks, refs).length : 0;
+	if (locked > 0) toastLockedClips(locked);
+	const members = buildResizeMembers({ tracks, selectedElements: refs });
+	const frame = Math.round((TICKS_PER_SECOND * fps.denominator) / fps.numerator);
+	const result = computeGroupResize({ members, side, deltaTime: mediaTime({ ticks: frame * frames }), fps });
+	if (!hasResizeChanges({ members, result })) return false;
+	const held = result.updates.some((update) =>
+		isHeldAtMainStart({ tracks, trackId: update.trackId, elementId: update.elementId, startTime: update.patch.startTime }));
+	editor.timeline.updateElements({ updates: result.updates });
+	// With Ripple editing the clips after it follow, so no gap opens and nothing needs saying.
+	if (held && !editor.command.isRippleEnabled) showMainStartHint("trim");
+	return true;
+}

@@ -1144,6 +1144,7 @@ export const id = {
 	"timeline.hide": "Sembunyikan",
 	"timeline.hideTrack": "Sembunyikan trek dan suaranya",
 	"timeline.leftResizeHandle": "Pegangan pengubah ukuran kiri",
+	"timeline.trimEdgeAt": "Tepi di {seconds} dtk",
 	"timeline.mute": "Bisukan",
 	"timeline.muteTrack": "Bisukan trek",
 	"timeline.openCompound": "Buka klip gabungan",

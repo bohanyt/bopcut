@@ -161,7 +161,7 @@ export function buildResizeMembers({
 	});
 }
 
-function hasResizeChanges({
+export function hasResizeChanges({
 	members,
 	result,
 }: {
