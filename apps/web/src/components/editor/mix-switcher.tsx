@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, CopyPlus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,19 @@ export function copyName(base: string, scenes: TScene[]): string {
 	return `${base} ${number}`;
 }
 
+/** What a rename typed in the scene menu does: nothing (empty or the same name), refused (another scene has that name), or rename. */
+export function renameOutcome({ sceneId, typed, scenes }: { sceneId: string; typed: string; scenes: TScene[] }):
+	| { kind: "keep" }
+	| { kind: "taken"; name: string }
+	| { kind: "rename"; name: string } {
+	const name = typed.trim();
+	const current = scenes.find(({ id }) => id === sceneId);
+	if (!name || !current || name === current.name) return { kind: "keep" };
+	// Names pick scenes (the agent's ops, the delete question): two scenes never share one.
+	if (scenes.some((scene) => scene.id !== sceneId && scene.name === name)) return { kind: "taken", name };
+	return { kind: "rename", name };
+}
+
 /**
  * The one place for a project's frame and scenes, beside the project name: the open scene's aspect
  * ratio (and its name, once there are several) opens the Mixes (the project's scenes, each one cut of
@@ -55,18 +68,53 @@ export function MixSwitcher() {
 	const projectCanvas = useEditor((e) => e.project.getActiveOrNull()?.settings.canvasSize ?? null);
 	const mixes = useMemo(() => getUserScenes({ scenes }), [scenes]);
 	const [menuOpen, setMenuOpen] = useState(false);
+	const activeSceneId = useEditor((e) => e.scenes.getActiveSceneOrNull()?.id ?? null);
 	const [renaming, setRenaming] = useState<string | null>(null);
-	const [confirmDelete, setConfirmDelete] = useState(false);
+	// The first of Enter, Escape or leaving the field ends a rename; the others do nothing.
+	const renameEnded = useRef(false);
+	const renameField = useRef<HTMLInputElement>(null);
+	const renameButton = useRef<HTMLButtonElement>(null);
+	const trigger = useRef<HTMLButtonElement>(null);
+	// The scene the delete question names: the one deleted, even if another opens meanwhile. Its name
+	// stays while the question fades out.
+	const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null);
+	const deleteName = useRef("");
+	const reasonId = useId();
 	if (!open || !projectCanvas) return null;
 	const several = mixes.length > 1;
-	// The main scene, or one a compound clip uses, cannot go: the reason shows on the button.
-	const deletable = canDeleteScene({ scene: open, scenes });
+	const ratio = aspectLabel(mixCanvas(open, projectCanvas));
+	// Why the open scene cannot go, shown under the buttons (a disabled button shows no tooltip on a phone
+	// or to the keyboard). Inside a compound clip the open scene is not the one being edited.
+	const allowed = canDeleteScene({ scene: open, scenes });
+	const deleteBlocked = activeSceneId !== open.id
+		? t("mixes.leaveCompound")
+		: allowed.canDelete ? null : localizeErrorDetail(allowed.reason ?? "", t);
 
+	const startRename = () => {
+		renameEnded.current = false;
+		setRenaming(open.id);
+	};
+	/** Ends the rename: `typed` is committed unless it is null (Escape); focus goes back to Rename after a key. */
+	const endRename = (sceneId: string, typed: string | null, { refocus }: { refocus: boolean }) => {
+		if (renameEnded.current) return;
+		renameEnded.current = true;
+		setRenaming(null);
+		// Moving focus blurs the field, which ends nothing now.
+		if (refocus) renameButton.current?.focus();
+		if (typed === null) return;
+		const outcome = renameOutcome({ sceneId, typed, scenes });
+		if (outcome.kind === "taken") toast.error(t("mixes.nameTaken", { name: outcome.name }));
+		if (outcome.kind !== "rename") return;
+		void editor.scenes.renameScene({ sceneId, name: outcome.name }).catch((error) => console.error("Failed to rename scene:", error));
+	};
+	// Switching or duplicating closes the menu, as a menu does (shortcuts wait while one is open).
 	const switchTo = (sceneId: string) => {
+		setMenuOpen(false);
 		if (sceneId === open.id) return;
 		void editor.scenes.switchToScene({ sceneId }).catch((error) => console.error("Failed to switch scene:", error));
 	};
 	const duplicate = async () => {
+		setMenuOpen(false);
 		const command = new CopyMixCommand(open.id, copyName(t("mixes.copyName", { name: open.name }), scenes));
 		editor.command.execute({ command });
 		const id = command.getMixId();
@@ -74,17 +122,10 @@ export function MixSwitcher() {
 		await editor.scenes.switchToScene({ sceneId: id }).catch((error) => console.error("Failed to switch scene:", error));
 		toast.success(t("mixes.copied", { name: editor.scenes.getActiveSceneOrNull()?.name ?? "" }), { description: t("mixes.copiedDetail") });
 	};
-	const rename = (sceneId: string, name: string) => {
-		setRenaming(null);
-		const trimmed = name.trim();
-		const current = scenes.find(({ id }) => id === sceneId);
-		if (!trimmed || !current || trimmed === current.name) return;
-		void editor.scenes.renameScene({ sceneId, name: trimmed }).catch((error) => console.error("Failed to rename scene:", error));
-	};
-	const remove = async () => {
-		setConfirmDelete(false);
+	const remove = async (sceneId: string) => {
+		setConfirmDelete(null);
 		try {
-			await editor.scenes.deleteScenes({ sceneIds: [open.id] });
+			await editor.scenes.deleteScenes({ sceneIds: [sceneId] });
 		} catch (error) {
 			console.error("Failed to delete scene:", error);
 			toast.error(error instanceof Error && error.message ? localizeErrorDetail(error.message, t) : t("timeline.sceneDeleteFailed"));
@@ -93,11 +134,25 @@ export function MixSwitcher() {
 
 	return (
 		<>
-			<Popover open={menuOpen} onOpenChange={(next) => { setMenuOpen(next); if (!next) setRenaming(null); }}>
+			<Popover
+				open={menuOpen}
+				onOpenChange={(next) => {
+					setMenuOpen(next);
+					// A press outside the menu while renaming keeps what was typed, as leaving the field does.
+					if (!next && renaming !== null) endRename(renaming, renameField.current?.value ?? null, { refocus: false });
+				}}
+			>
 				<PopoverTrigger asChild>
-					<Button variant="ghost" size="sm" className="h-8 min-w-0 shrink gap-1 px-2" aria-label={t("mixes.menu")} data-mix-switcher>
+					<Button
+						ref={trigger}
+						variant="ghost"
+						size="sm"
+						className="h-8 min-w-0 shrink gap-1 px-2"
+						aria-label={`${t("mixes.menu")}: ${open.name}, ${ratio}`}
+						data-mix-switcher
+					>
 						{several && <span className="hidden max-w-[10rem] truncate sm:inline">{open.name}</span>}
-						<span className="text-muted-foreground text-xs tabular-nums">{aspectLabel(mixCanvas(open, projectCanvas))}</span>
+						<span className="text-muted-foreground text-xs tabular-nums">{ratio}</span>
 						<ChevronDown className="size-3.5 opacity-60" />
 					</Button>
 				</PopoverTrigger>
@@ -109,7 +164,7 @@ export function MixSwitcher() {
 					onEscapeKeyDown={(event) => {
 						if (renaming === null) return;
 						event.preventDefault();
-						setRenaming(null);
+						endRename(renaming, null, { refocus: true });
 					}}
 				>
 					<div role="group" aria-label={t("timeline.scenes")} className="flex flex-col gap-0.5 p-2">
@@ -118,15 +173,19 @@ export function MixSwitcher() {
 							renaming === mix.id ? (
 								<input
 									key={mix.id}
+									ref={renameField}
 									autoFocus
 									defaultValue={mix.name}
 									aria-label={t("common.rename")}
 									data-mix-name
 									className="border-input bg-background h-8 rounded-sm border px-2 text-sm"
 									onFocus={(event) => event.currentTarget.select()}
-									onBlur={(event) => rename(mix.id, event.currentTarget.value)}
+									onBlur={(event) => endRename(mix.id, event.currentTarget.value, { refocus: false })}
 									onKeyDown={(event) => {
-										if (event.key === "Enter") rename(mix.id, event.currentTarget.value);
+										if (event.key !== "Enter") return;
+										// Else the same key press goes on to the Rename button focus moves to, and opens a rename again.
+										event.preventDefault();
+										endRename(mix.id, event.currentTarget.value, { refocus: true });
 									}}
 								/>
 							) : (
@@ -152,40 +211,58 @@ export function MixSwitcher() {
 								<CopyPlus />
 								{t("mixes.copy")}
 							</Button>
-							<Button variant="ghost" size="sm" data-mix-rename onClick={() => setRenaming(open.id)}>
+							<Button ref={renameButton} variant="ghost" size="sm" data-mix-rename onClick={startRename}>
 								<Pencil />
 								{t("common.rename")}
 							</Button>
-							<Button
-								variant="ghost"
-								size="sm"
-								data-mix-delete
-								disabled={!deletable.canDelete}
-								title={deletable.reason ? localizeErrorDetail(deletable.reason, t) : undefined}
-								onClick={() => setConfirmDelete(true)}
-							>
-								<Trash2 />
-								{t("common.delete")}
-							</Button>
+							{/* The main scene never goes: no Delete there. */}
+							{!open.isMain && (
+								<Button
+									variant="ghost"
+									size="sm"
+									data-mix-delete
+									disabled={!!deleteBlocked}
+									aria-describedby={deleteBlocked ? reasonId : undefined}
+									onClick={() => {
+										// The menu closes first: the question stands alone, and focus comes back to the menu's button.
+										setMenuOpen(false);
+										deleteName.current = open.name;
+										setConfirmDelete({ id: open.id, name: open.name });
+									}}
+								>
+									<Trash2 />
+									{t("common.delete")}
+								</Button>
+							)}
 						</div>
+						{!open.isMain && deleteBlocked && (
+							<p id={reasonId} className="text-muted-foreground px-2 text-xs" data-mix-delete-reason>
+								{deleteBlocked}
+							</p>
+						)}
 					</div>
 					<div className="border-t">
 						<ProjectSettings />
 					</div>
 				</PopoverContent>
 			</Popover>
-			{/* Outside the menu: a press in the dialog would otherwise close the menu and the dialog with it. */}
-			<Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-				<DialogContent>
+			{/* Outside the menu, which closes as the question opens. */}
+			<Dialog open={!!confirmDelete} onOpenChange={(next) => { if (!next) setConfirmDelete(null); }}>
+				<DialogContent
+					onCloseAutoFocus={(event) => {
+						event.preventDefault();
+						trigger.current?.focus();
+					}}
+				>
 					<DialogHeader>
-						<DialogTitle>{t("mixes.deleteTitle", { name: open.name })}</DialogTitle>
+						<DialogTitle>{t("mixes.deleteTitle", { name: confirmDelete?.name ?? deleteName.current })}</DialogTitle>
 						<DialogDescription>{t("timeline.deleteOneSceneConfirm")}</DialogDescription>
 					</DialogHeader>
 					<DialogFooter>
-						<Button variant="outline" onClick={() => setConfirmDelete(false)}>
+						<Button variant="outline" onClick={() => setConfirmDelete(null)}>
 							{t("common.cancel")}
 						</Button>
-						<Button variant="destructive" data-mix-delete-confirm onClick={() => void remove()}>
+						<Button variant="destructive" data-mix-delete-confirm onClick={() => confirmDelete && void remove(confirmDelete.id)}>
 							{t("common.delete")}
 						</Button>
 					</DialogFooter>

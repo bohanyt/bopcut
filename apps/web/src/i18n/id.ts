@@ -311,6 +311,8 @@ export const id = {
 	"mixes.copiedDetail": "Pilih framenya di menu yang sama: scene lain tetap seperti semula.",
 	"mixes.menu": "Scene, frame, dan pengaturan proyek",
 	"mixes.deleteTitle": "Hapus scene “{name}”?",
+	"mixes.nameTaken": "Sudah ada scene bernama “{name}”.",
+	"mixes.leaveCompound": "Keluar dari klip gabungan dulu untuk menghapus scene ini.",
 	"settings.sceneFrame": "Hanya untuk scene “{name}”. Scene utama tetap memakai ukurannya sendiri.",
 	"settings.background": "Latar belakang",
 	"settings.blur": "Blur",

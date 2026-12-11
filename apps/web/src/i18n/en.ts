@@ -309,6 +309,8 @@ export const en = {
 	"mixes.copiedDetail": "Pick its frame in the same menu: the other scenes keep theirs.",
 	"mixes.menu": "Scenes, frame and project settings",
 	"mixes.deleteTitle": "Delete the scene “{name}”?",
+	"mixes.nameTaken": "Another scene is already named “{name}”.",
+	"mixes.leaveCompound": "Leave the compound clip first to delete this scene.",
 	"settings.sceneFrame": "Only for the scene “{name}”. The main scene keeps its own size.",
 	"settings.background": "Background",
 	"settings.blur": "Blur",

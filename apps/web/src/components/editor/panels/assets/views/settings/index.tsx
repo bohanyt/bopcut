@@ -233,7 +233,8 @@ export function ProjectSettings() {
 
 	const isCustomSelected = canvasSizeMode === "custom";
 
-	const mode = activeProject.metadata.mode ?? NO_MODE;
+	// A mode this version does not know reads as none, as the layout reads it.
+	const mode = isProjectMode(activeProject.metadata.mode) ? activeProject.metadata.mode : NO_MODE;
 
 	return (
 		<div className="flex flex-col" data-project-settings>
@@ -350,6 +351,7 @@ export function ProjectSettings() {
 							{PROJECT_MODES.map((entry) => (
 								<SelectItem key={entry} value={entry} disabled={entry === "generating"}>
 									{t(projectModeLabel(entry))}
+									{entry === "generating" && <span className="text-muted-foreground ml-1 text-xs">{t("projectMode.comingSoon")}</span>}
 								</SelectItem>
 							))}
 							<SelectItem value={NO_MODE}>{t("projectMode.none")}</SelectItem>
