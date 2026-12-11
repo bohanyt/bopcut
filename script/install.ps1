@@ -156,6 +156,8 @@ param(
 				New-Item -ItemType Directory -Force $work | Out-Null
 				& $tool.fetch $work (Join-Path $work "ready")
 				Move-Item (Join-Path $work "ready") $target
+				# Marks the folder as downloaded here, so script\uninstall.ps1 removes it and not a tool that was already there.
+				Set-Content -LiteralPath (Join-Path $target ".bopcut-download") "Downloaded by bopcut's installer." -ErrorAction SilentlyContinue
 			} catch {
 				if ($tool.needed) { throw ($words.toolFailed -f $tool.label) }
 				Write-Host ($words.optional -f $tool.label)
