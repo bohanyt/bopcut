@@ -88,6 +88,7 @@ import {
 	useBookmarkDrag,
 } from "@/timeline/bookmarks/index";
 import { useEdgeAutoScroll } from "@/timeline/hooks/use-edge-auto-scroll";
+import { useEdgeScrollDrag } from "@/timeline/edge-scroll-drag";
 import { useInitialScrollBottom } from "@/timeline/hooks/use-initial-scroll-bottom";
 import { useTimelineResize } from "@/timeline/hooks/use-timeline-resize";
 import { useTimelineStore } from "@/timeline/timeline-store";
@@ -127,6 +128,7 @@ function groupElementIds(refs: readonly ElementRef[]) {
 }
 
 const TRACKS_CONTAINER_MAX_HEIGHT = 800;
+const noPointerX = () => null;
 const FALLBACK_CONTAINER_WIDTH = 1000;
 const TRACKS_CONTAINER_HEIGHT = { min: 0, max: TRACKS_CONTAINER_MAX_HEIGHT };
 const TRACK_ICONS: Record<TimelineTrack["type"], ReactNode> = {
@@ -479,6 +481,16 @@ export function Timeline() {
 		contentWidth: dynamicTimelineWidth,
 	});
 
+	// So does a keyframe dragged inside a clip wider than the view.
+	const clipDragPointerX = useEdgeScrollDrag();
+	useEdgeAutoScroll({
+		isActive: clipDragPointerX !== null,
+		getMouseClientX: clipDragPointerX ?? noPointerX,
+		rulerScrollRef,
+		tracksScrollRef,
+		contentWidth: dynamicTimelineWidth,
+	});
+
 	const showSnapIndicator =
 		snappingEnabled &&
 		currentSnapPoint !== null &&
@@ -589,6 +601,7 @@ export function Timeline() {
 					<ScrollArea
 						className="flex-1"
 						ref={tracksScrollRef}
+						data-timeline-tracks=""
 						onScroll={() => {
 							syncFollowers();
 							saveScrollPosition();

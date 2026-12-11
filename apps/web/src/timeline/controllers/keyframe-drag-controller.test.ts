@@ -7,6 +7,7 @@ import { TIMELINE_DRAG_THRESHOLD_PX } from "@/timeline/components/interaction";
 import { isTimelineGestureActive } from "@/timeline/gesture-state";
 import { BASE_TIMELINE_PIXELS_PER_SECOND } from "@/timeline/scale";
 import { addMediaTime, mediaTime, roundFrameTicks, roundFrameTime, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
+import { currentEdgeScrollDrag, startEdgeScrollDrag } from "@/timeline/edge-scroll-drag";
 import { KeyframeDragController, type KeyframeDragConfig } from "./keyframe-drag-controller";
 
 const DRAG = TIMELINE_DRAG_THRESHOLD_PX + 2;
@@ -33,7 +34,10 @@ const clip = (start: number, keyTicks: number[], duration = 600_000): VideoEleme
 	})) } },
 });
 
-function harness(element: VideoElement, fps: FrameRate, selected = [keyRef("k0")], grabbed = selected) {
+/** The timeline's tracks area: 100 px from the page's left edge, scrolled `scrollLeft`. */
+const tracksArea = () => Object.assign(new EventTarget(), { scrollLeft: 0, getBoundingClientRect: () => ({ left: 100 }) });
+
+function harness(element: VideoElement, fps: FrameRate, selected = [keyRef("k0")], grabbed = selected, viewport: ReturnType<typeof tracksArea> | null = null) {
 	const view = new EventTarget();
 	const page = Object.assign(new EventTarget(), { activeElement: null, defaultView: view });
 	const commits: unknown[] = [];
@@ -61,7 +65,8 @@ function harness(element: VideoElement, fps: FrameRate, selected = [keyRef("k0")
 	};
 	const press = ({ button = 0, pointer }: { button?: number; pointer?: { pointerType: string; pointerId: number } }) => c.onKeyframeMouseDown({
 		event: { button, clientX: START, clientY: 0, metaKey: false, ctrlKey: false, shiftKey: false, ...pointer,
-			preventDefault: () => {}, stopPropagation: () => {}, currentTarget: { ownerDocument: page } } as unknown as ReactMouseEvent,
+			preventDefault: () => {}, stopPropagation: () => {},
+			currentTarget: { ownerDocument: page, closest: (selector: string) => (selector === "[data-timeline-tracks]" ? viewport : null) } } as unknown as ReactMouseEvent,
 		keyframes: grabbed,
 	});
 	const down = (button = 0) => press({ button });
@@ -203,4 +208,46 @@ test("the browser taking a finger's touch over cancels its keyframe drag", () =>
 	expect(isTimelineGestureActive()).toBe(false);
 	h.finger({ type: "pointerup", x: h.xFor(60_000), pointerId: 7 });
 	expect(h.commits).toHaveLength(0);
+});
+
+test("a keyframe follows the timeline scrolling under a still pointer, which scrolls it at its edges (#1536)", () => {
+	const viewport = tracksArea();
+	const h = harness(clip(0, [0, 300_000], 6_000_000), { numerator: 30, denominator: 1 }, [keyRef("k0")], [keyRef("k0")], viewport);
+	h.down();
+	expect(currentEdgeScrollDrag()).toBeNull();
+	h.move(START + DRAG);
+	// From the drag on, the timeline reads its pointer to scroll at the edges.
+	expect(currentEdgeScrollDrag()?.()).toBe(START + DRAG);
+	h.move(START + PPS);
+	expect(h.state().deltaTicks).toBe(TICKS_PER_SECOND);
+	expect(currentEdgeScrollDrag()?.()).toBe(START + PPS);
+	// The timeline scrolls two seconds under the still pointer: the keyframe goes with it.
+	viewport.scrollLeft = 2 * PPS;
+	viewport.dispatchEvent(new Event("scroll"));
+	expect(h.state().deltaTicks).toBe(3 * TICKS_PER_SECOND);
+	h.up();
+	expect(h.commits).toHaveLength(1);
+	expect(currentEdgeScrollDrag()).toBeNull();
+	// After the drag, a scroll moves nothing.
+	viewport.scrollLeft = 0;
+	viewport.dispatchEvent(new Event("scroll"));
+	expect(h.state().deltaTicks).toBe(0);
+});
+
+test("a drag's late stop does not end the drag that started after it (#1536)", () => {
+	const first = () => 1;
+	const second = () => 2;
+	const stopFirst = startEdgeScrollDrag(first);
+	const stopSecond = startEdgeScrollDrag(second);
+	stopFirst();
+	expect(currentEdgeScrollDrag()).toBe(second);
+	stopSecond();
+	stopSecond();
+	expect(currentEdgeScrollDrag()).toBeNull();
+});
+
+test("the timeline scrolls at its edges during a keyframe drag, and its tracks area is the one a press finds (#1536)", async () => {
+	const source = (await Bun.file(new URL("../components/index.tsx", import.meta.url)).text()).replace(/\r\n/g, "\n");
+	expect(source).toContain("ref={tracksScrollRef}\n\t\t\t\t\t\tdata-timeline-tracks=\"\"");
+	expect(source).toContain("isActive: clipDragPointerX !== null,\n\t\tgetMouseClientX: clipDragPointerX ?? noPointerX,");
 });
