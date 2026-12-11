@@ -1027,6 +1027,17 @@ function TimelineTrackRows({
 								{track.hidden ? t("timeline.showTrack") : t("timeline.hideTrack")}
 							</ContextMenuItem>
 						)}
+						{/* The row's lock toggle shows only on hover while off, so a touch screen locks a track here. */}
+						<ContextMenuItem
+							data-track-lock
+							icon={<HugeiconsIcon icon={track.locked ? SquareUnlock02Icon : SquareLock02Icon} />}
+							onClick={(event: React.MouseEvent) => {
+								event.stopPropagation();
+								timeline.toggleTrackLock({ trackId: track.id });
+							}}
+						>
+							{track.locked ? t("timeline.unlockTrack") : t("timeline.lockTrack")}
+						</ContextMenuItem>
 						{track.id !== mainTrackId && (
 							<ContextMenuItem
 								icon={<HugeiconsIcon icon={Delete02Icon} />}
