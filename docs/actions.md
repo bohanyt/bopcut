@@ -28,9 +28,12 @@ A default key goes in `ACTION_DEFAULT_SHORTCUTS` in the same file:
 if (raw === "arrowup") return "up";
 ```
 
-**If your action has a default key**, nothing else is needed: existing users get it too. Since version 19 the store saves only each person's changes to the defaults (`apps/web/src/actions/keybindings/overrides.ts`): keys they gave an action, and default keys they took off. A new default reaches everyone, except where the person already put that key on another action.
+**If your action has a default key**, nothing else is needed: existing users get it too. Since version 19 the store saves only each person's changes to the defaults (`apps/web/src/actions/keybindings/overrides.ts`): keys they gave an action, and default keys they took off. A new default reaches everyone, except where the person already put that key on another action. Two things follow from this:
 
-A keybindings migration (`apps/web/src/actions/keybindings/migrations/`) is only for changing what people saved. The first time the defaults change, delete the test "version 18's defaults are bopcut's defaults today" in `apps/web/src/actions/keybindings/__tests__/overrides.test.ts`. It only proves that `V18_DEFAULTS`, which version 19's migration compares saved sets with, matched when it was frozen. Never change `V18_DEFAULTS` itself.
+- A new default key for an action the person moved to their own key gives that action a second key.
+- Taking a key off is saved with the action it had. Renaming an action's id turns those keys back on and drops the person's own keys for the old id, so a rename needs a migration of the saved changes. A key taken off a default that is later removed stays in the changes, which is harmless.
+
+A keybindings migration (`apps/web/src/actions/keybindings/migrations/`) is only for changing what people saved. The first time the defaults change, delete the test "version 18's defaults are bopcut's defaults today" in `apps/web/src/actions/keybindings/__tests__/overrides.test.ts`. It only checks that `V18_DEFAULTS`, which version 19's migration compares saved sets with, still equals the defaults while they have not changed. Never change `V18_DEFAULTS` itself.
 
 ### 2. Register the handler — `apps/web/src/actions/use-editor-actions.ts`
 

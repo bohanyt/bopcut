@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { persist, type PersistOptions } from "zustand/middleware";
 import type { TActionWithOptionalArgs } from "@/actions";
 import { getDefaultShortcuts } from "@/actions";
 import { isTypableDOMElement } from "@/utils/browser";
@@ -14,6 +14,7 @@ import type {
 } from "@/actions/keybinding";
 import { isKey } from "@/actions/keybinding";
 import { runMigrations, CURRENT_VERSION } from "./keybindings/migrations";
+import { normalizePersistedShortcutKey } from "./keybindings/persisted-state";
 import {
 	applyOverrides,
 	decodeKeybindingOverrides,
@@ -71,6 +72,23 @@ function withKeybindings(keybindings: Map<ShortcutKey, TActionWithOptionalArgs>)
 function withOverrides(overrides: KeybindingOverrides) {
 	return { keybindings: applyOverrides(getDefaultShortcuts(), overrides), overrides, isCustomized: hasOverrides(overrides) };
 }
+
+/** How the store saves and loads. Exported for tests, which have no storage to load from. */
+export const keybindingsPersistOptions: PersistOptions<KeybindingsState, unknown> = {
+	name: "opencut-keybindings",
+	version: CURRENT_VERSION,
+	// Only the person's changes: defaults that change later still reach them.
+	partialize: (state): PersistedKeybindingOverrides => serializeOverrides(state.overrides),
+	migrate: (persisted, version) => runMigrations({ state: persisted, fromVersion: version }),
+	merge: (persisted, current) => {
+		const overrides = decodeKeybindingOverrides({ state: persisted });
+		if (!overrides) {
+			if (persisted !== undefined) console.warn("[keybindings] Saved shortcuts have an unexpected shape; keeping the defaults.", persisted);
+			return current;
+		}
+		return { ...current, ...withOverrides(overrides) };
+	},
+};
 
 function isDOMElement(element: EventTarget | null): element is HTMLElement {
 	return element instanceof HTMLElement;
@@ -131,15 +149,17 @@ export const useKeybindingsStore = create<KeybindingsState>()(
 
 			importKeybindings: (config) => {
 				const next = new Map<ShortcutKey, TActionWithOptionalArgs>();
-				for (const [key, action] of Object.entries(config)) {
-					if (typeof key !== "string" || key.length === 0) {
-						throw new Error(`Invalid key format: ${key}`);
+				for (const [rawKey, action] of Object.entries(config)) {
+					if (typeof rawKey !== "string" || rawKey.length === 0) {
+						throw new Error(`Invalid key format: ${rawKey}`);
 					}
-					if (action !== undefined) {
-						// Public type's keys are `ShortcutKey`; trust the caller's typing.
-						// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
-						next.set(key as ShortcutKey, action);
-					}
+					if (action === undefined) continue;
+					// Older files saved Esc as "esc", which no key press gives: it is Esc, unless the file also has Esc itself.
+					const key = normalizePersistedShortcutKey(rawKey);
+					if (key !== rawKey && key in config) continue;
+					// Public type's keys are `ShortcutKey`; trust the caller's typing.
+					// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
+					next.set(key as ShortcutKey, action);
 				}
 				set(withKeybindings(next));
 			},
@@ -173,22 +193,7 @@ export const useKeybindingsStore = create<KeybindingsState>()(
 
 			getKeybindingString: (ev) => generateKeybindingString(ev),
 		}),
-		{
-			name: "opencut-keybindings",
-			version: CURRENT_VERSION,
-			// Only the person's changes: defaults that change later still reach them.
-			partialize: (state): PersistedKeybindingOverrides => serializeOverrides(state.overrides),
-			migrate: (persisted, version) =>
-				runMigrations({ state: persisted, fromVersion: version }),
-			merge: (persisted, current) => {
-				const overrides = decodeKeybindingOverrides({ state: persisted });
-				if (!overrides) {
-					if (persisted !== undefined) console.warn("[keybindings] Saved shortcuts have an unexpected shape; keeping the defaults.", persisted);
-					return current;
-				}
-				return { ...current, ...withOverrides(overrides) };
-			},
-		},
+		keybindingsPersistOptions,
 	),
 );
 

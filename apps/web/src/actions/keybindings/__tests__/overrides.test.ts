@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { getDefaultShortcuts, type TActionWithOptionalArgs } from "@/actions";
 import type { ShortcutKey } from "@/actions/keybinding";
-import { useKeybindingsStore } from "@/actions/keybindings-store";
+import { keybindingsPersistOptions, useKeybindingsStore } from "@/actions/keybindings-store";
 import { CURRENT_VERSION, runMigrations } from "../migrations";
 import { V18_DEFAULTS } from "../migrations/v18-defaults";
 import { v18ToV19 } from "../migrations/v18-to-v19";
@@ -10,6 +10,17 @@ import { decodePersistedKeybindingsState } from "../persistence";
 
 type Bindings = Map<ShortcutKey, TActionWithOptionalArgs>;
 const bindings = (entries: Record<string, string>) => new Map(Object.entries(entries)) as Bindings;
+
+function quietly<T>(run: () => T): { result: T; warnings: number } {
+	const warn = console.warn;
+	const spy = mock(() => {});
+	console.warn = spy;
+	try {
+		return { result: run(), warnings: spy.mock.calls.length };
+	} finally {
+		console.warn = warn;
+	}
+}
 
 describe("shortcut changes over the defaults", () => {
 	const defaults = bindings({ s: "split", m: "toggle-bookmark", n: "toggle-snapping" });
@@ -81,6 +92,25 @@ describe("version 19", () => {
 		expect(migrated).toEqual({ custom: { escape: "undo" }, removed: {} });
 	});
 
+	test("a customized set with nothing usable keeps the defaults, as version 18 did", () => {
+		const v18 = { keybindings: { "hyper+q": "split", y: "fly" }, isCustomized: true };
+		const { result, warnings } = quietly(() => v18ToV19({ state: v18 }));
+		expect(result).toEqual({ custom: {}, removed: {} });
+		expect(warnings).toBe(1);
+		expect(quietly(() => decodePersistedKeybindingsState({ state: v18 })).result).toBeNull();
+	});
+
+	test("an unknown action on a default key leaves that key off, as version 18 did", () => {
+		const v18 = { keybindings: { ...V18_DEFAULTS, n: "fly", y: "toggle-bookmark" }, isCustomized: true };
+		const before = quietly(() => decodePersistedKeybindingsState({ state: v18 })).result;
+		const { result: migrated, warnings } = quietly(() => v18ToV19({ state: v18 }));
+		expect(migrated).toEqual({ custom: { y: "toggle-bookmark" }, removed: { n: "toggle-snapping" } });
+		expect(warnings).toBe(1);
+		const after = decodePersistedKeybindingsState({ state: migrated });
+		expect(after?.keybindings.has("n")).toBe(false);
+		expect(after?.keybindings).toEqual(before?.keybindings);
+	});
+
 	test("a saved set from before version 19 reads back as the same shortcuts", () => {
 		const v18 = { keybindings: { ...V18_DEFAULTS, y: "toggle-bookmark", "shift+r": undefined }, isCustomized: true };
 		const before = decodePersistedKeybindingsState({ state: v18 });
@@ -90,14 +120,49 @@ describe("version 19", () => {
 	});
 
 	test("version 18's defaults are bopcut's defaults today", () => {
-		// Proves the frozen copy was right when it was made. When the defaults change, delete this test;
-		// never change V18_DEFAULTS (docs/actions.md).
+		// While the defaults have not changed since version 18, the frozen copy must equal them. When the
+		// defaults change, delete this test; never change V18_DEFAULTS (docs/actions.md).
 		expect(Object.fromEntries(getDefaultShortcuts())).toEqual(V18_DEFAULTS as Record<string, TActionWithOptionalArgs>);
 	});
 });
 
 describe("the shortcuts store", () => {
+	beforeEach(() => useKeybindingsStore.getState().resetToDefaults());
 	afterEach(() => useKeybindingsStore.getState().resetToDefaults());
+
+	test("saves and loads through its storage settings", () => {
+		const options = keybindingsPersistOptions;
+		const current = useKeybindingsStore.getState();
+		const load = (saved: unknown, version: number) => {
+			const migrated = options.migrate?.(saved, version);
+			return options.merge?.(migrated, current) as typeof current;
+		};
+
+		const { n: _snapping, ...rest } = V18_DEFAULTS as Record<string, string>;
+		const fromV18 = load({ keybindings: { ...rest, y: "toggle-snapping" }, isCustomized: true }, 18);
+		expect(fromV18.keybindings.get("y")).toBe("toggle-snapping");
+		expect(fromV18.keybindings.has("n")).toBe(false);
+		expect(fromV18.isCustomized).toBe(true);
+		expect(options.partialize?.(fromV18)).toEqual({ custom: { y: "toggle-snapping" }, removed: { n: "toggle-snapping" } });
+
+		const fromV19 = load({ custom: { y: "undo" }, removed: {} }, 19);
+		expect(fromV19.keybindings.get("y")).toBe("undo");
+		expect(fromV19.keybindings.get("n")).toBe("toggle-snapping");
+
+		const { result: fromGarbage, warnings } = quietly(() => load({ nope: true }, 19));
+		expect(fromGarbage).toBe(current);
+		expect(warnings).toBe(1);
+		expect(options.merge?.(undefined, current)).toBe(current);
+	});
+
+	test("an imported esc key is Esc", () => {
+		const { escape: _esc, ...rest } = Object.fromEntries(getDefaultShortcuts());
+		useKeybindingsStore.getState().importKeybindings({ ...rest, esc: "undo" } as never);
+		const { keybindings, overrides } = useKeybindingsStore.getState();
+		expect(keybindings.get("escape")).toBe("undo");
+		expect(keybindings.has("esc" as ShortcutKey)).toBe(false);
+		expect(serializeOverrides(overrides)).toEqual({ custom: { escape: "undo" }, removed: {} });
+	});
 
 	test("saves only the person's changes, and the shortcuts in use are the defaults with them", () => {
 		const store = useKeybindingsStore.getState();
