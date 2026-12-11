@@ -7,6 +7,7 @@ import { X } from "lucide-react";
 import { cn } from "@/utils/ui";
 import { useOverlayOpenChange } from "./use-overlay-open-change";
 import { usePortalContainer } from "./portal-container";
+import { DIALOG_MOTION, OVERLAY_MOTION } from "./overlay-motion";
 
 function Dialog({
 	open,
@@ -42,6 +43,7 @@ const DialogOverlay = React.forwardRef<
 		data-modal-overlay=""
 		className={cn(
 			"fixed inset-0 z-250 backdrop-blur-sm bg-black/10",
+			OVERLAY_MOTION,
 			className,
 		)}
 		{...props}
@@ -64,7 +66,8 @@ const DialogContent = React.forwardRef<
 			<DialogPrimitive.Content
 				ref={ref}
 				className={cn(
-					"bg-popover fixed top-[50%] left-[50%] z-250 grid w-[calc(100%-2rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] rounded-lg border shadow-lg duration-200",
+					"bg-popover fixed top-[50%] left-[50%] z-250 grid w-[calc(100%-2rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] rounded-lg border shadow-lg",
+					DIALOG_MOTION,
 					className,
 				)}
 				onCloseAutoFocus={(e) => {

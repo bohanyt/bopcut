@@ -3,6 +3,7 @@ import { Tooltip as TooltipPrimitive } from "radix-ui";
 import * as React from "react";
 
 import { cn } from "@/utils/ui";
+import { TOOLTIP_MOTION } from "./overlay-motion";
 
 const TooltipProvider = TooltipPrimitive.Provider;
 
@@ -49,7 +50,7 @@ const TooltipContent = React.forwardRef<
 	<TooltipPrimitive.Content
 		ref={ref}
 		sideOffset={sideOffset}
-		className={cn(tooltipVariants({ variant }), className)}
+		className={cn(tooltipVariants({ variant }), TOOLTIP_MOTION, className)}
 		{...props}
 	>
 		{variant === "sidebar" && (

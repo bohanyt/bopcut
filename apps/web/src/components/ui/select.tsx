@@ -9,6 +9,7 @@ import { cn } from "@/utils/ui";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useOverlayOpenChange } from "./use-overlay-open-change";
 import { usePortalContainer } from "./portal-container";
+import { MENU_MOTION } from "./overlay-motion";
 
 function Select({
 	open,
@@ -139,6 +140,7 @@ const SelectContent = React.forwardRef<
 			ref={ref}
 			className={cn(
 				"bg-popover text-popover-foreground z-300 max-h-(--radix-select-content-available-height) min-w-32 overflow-hidden rounded-md border p-1 shadow-lg",
+				MENU_MOTION,
 				className,
 			)}
 			position={position}

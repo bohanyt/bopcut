@@ -7,6 +7,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/utils/ui";
 import { useOverlayOpenChange } from "./use-overlay-open-change";
 import { usePortalContainer } from "./portal-container";
+import { MENU_MOTION } from "./overlay-motion";
 
 function DropdownMenu({
 	open,
@@ -84,6 +85,7 @@ const DropdownMenuSubContent = React.forwardRef<
 		ref={ref}
 		className={cn(
 			"group/menu bg-popover text-popover-foreground z-300 min-w-32 overflow-hidden rounded-md border p-1 shadow-lg",
+			MENU_MOTION,
 			className,
 		)}
 		{...props}
@@ -106,6 +108,7 @@ const DropdownMenuContent = React.forwardRef<
 			}}
 			className={cn(
 				"group/menu bg-popover text-popover-foreground z-300 min-w-32 overflow-hidden rounded-md border p-1 shadow-lg",
+				MENU_MOTION,
 				className,
 			)}
 			{...props}
