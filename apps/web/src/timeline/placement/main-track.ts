@@ -23,6 +23,12 @@ export function shownTrackName(name: string, t: (key: TrackNameKey) => string): 
 	return key ? t(key) : name;
 }
 
+/** Whether a dropped file goes straight onto Main: a visual file on an empty timeline whose Main is not locked. */
+export function emptyMainTakesDrop(tracks: SceneTracks, mediaType: string): boolean {
+	return mediaType !== "audio" && tracks.overlay.length === 0 && tracks.audio.length === 0 &&
+		tracks.main.elements.length === 0 && !tracks.main.locked;
+}
+
 export function getEarliestMainTrackElement({
 	mainTrack,
 	excludeElementId,

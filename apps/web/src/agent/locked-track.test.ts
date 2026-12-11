@@ -26,11 +26,31 @@ const run = (op: Record<string, unknown>) => computeAgentDraft({
 	mediaFor: (e) => (e.mediaId === "m-img" ? image : undefined) as never,
 });
 
-test("an agent's clip never lands on a locked track, whatever name reaches it", () => {
+test("an agent's clip never lands on a locked track reached by alias or by a replace", () => {
 	const added = run({ op: "add", track: { name: "Main" }, element: { agent_id: "img", name: "img", mediaId: "m-img", start: 0, duration: 2 } });
 	expect(added.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("locked: track Main Track") });
 	const replaced = run({ op: "replace", match: { agentId: "card" }, track: { name: "Evidence" }, element: { text: "New", start: 0, duration: 2 } });
 	expect(replaced.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("locked: track Evidence") });
 	expect(added.scenes[0].tracks.main.elements).toEqual([]);
 	expect(replaced.scenes[0].tracks.overlay.map((track) => track.elements.map(({ id }) => id))).toEqual([["card"], []]);
+});
+
+test("a transition flash goes on a new track above the cut, not the locked flash track there", () => {
+	const video = (id: string, start: number) => ({ id, agentId: id, type: "video", mediaId: `m-${id}`, name: id, startTime: T(start), duration: T(2), trimStart: T(0), trimEnd: T(0), sourceDuration: T(2), params: {} });
+	const cut = {
+		...scene,
+		tracks: {
+			main: { id: "t-main", name: "Main Track", type: "video", muted: false, hidden: false, elements: [video("A", 0), video("B", 2)] },
+			overlay: [{ id: "t-flash", name: "Transition flashes", type: "graphic", hidden: false, locked: true, elements: [] }],
+			audio: [],
+		},
+	} as unknown as TScene;
+	const out = computeAgentDraft({
+		scenes: [cut], rootSceneId: "root", ops: [{ op: "transition", match: { agentId: "B" }, type: "flash" } as never],
+		canvas: { width: 1920, height: 1080 }, fps: { numerator: 30, denominator: 1 }, ripple: false, mediaFor: () => undefined,
+	});
+	expect(out.results[0]).toMatchObject({ ok: true });
+	const overlay = out.scenes[0].tracks.overlay;
+	expect(overlay.find((track) => track.id === "t-flash")?.elements).toEqual([]);
+	expect(overlay.filter((track) => track.name === "Transition flashes").flatMap((track) => track.elements)).toHaveLength(1);
 });

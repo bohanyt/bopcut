@@ -25,7 +25,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L011 | Pauses, words and music were read from the game track of a multi-track recording instead of the voice. | #1241 | `apps/web/src/media/audio-track.test.ts` › pauses, loudness scans, speech and music read only the chosen track of a recording |
 | L012 | Screen-recording text on a vertical canvas was too small to read, ran off the frame, or sat under a webcam inset. | #1239 | `apps/web/src/agent/draft-check-pictures.test.ts` › a screen recording placed on a vertical canvas: small, covered and clipped text, and a blank screen |
 | L013 | A zoom kept gliding across a switch to another screen. | #1239 | `apps/web/src/agent/draft-check-pictures.test.ts` › a pan that glides across a switch to another screen is found; one that ends before it is not |
-| L014 | A clip dropped, moved, picked or drafted onto a locked track landed there and was stuck under the lock. | #1422 | `apps/web/src/agent/locked-track.test.ts` › an agent's clip never lands on a locked track, whatever name reaches it |
+| L014 | A clip dropped, moved, picked or drafted onto a locked track landed there and was stuck under the lock. | #1422 | `apps/web/src/agent/locked-track.test.ts` › an agent's clip never lands on a locked track reached by alias or by a replace |
 
 ## Scorecard
 

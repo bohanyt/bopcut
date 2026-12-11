@@ -38,6 +38,7 @@ import type {
 import type { TimelineDragData } from "@/timeline/drag";
 import type { MediaAsset } from "@/media/types";
 import type { MediaTime } from "@/wasm";
+import { emptyMainTakesDrop } from "@/timeline/placement/main-track";
 
 // --- Config ---
 
@@ -569,14 +570,7 @@ export class DragDropController {
 					const sceneTracks = this.config.getSceneTracks();
 					const currentTime = this.config.getCurrentPlayheadTime();
 
-					const reuseMainTrackId =
-						createdAsset.type !== "audio" &&
-						sceneTracks.overlay.length === 0 &&
-						sceneTracks.audio.length === 0 &&
-						sceneTracks.main.elements.length === 0 &&
-						!sceneTracks.main.locked
-							? sceneTracks.main.id
-							: null;
+					const reuseMainTrackId = emptyMainTakesDrop(sceneTracks, createdAsset.type) ? sceneTracks.main.id : null;
 
 					if (reuseMainTrackId) {
 						this.config.insertElement({

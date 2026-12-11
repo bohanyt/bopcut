@@ -14,6 +14,7 @@ import type {
 } from "@/timeline";
 import type { Transform } from "@/rendering";
 import { resolveTrackPlacement } from "@/timeline/placement";
+import { emptyMainTakesDrop } from "@/timeline/placement/main-track";
 import { buildMoveGroup, resolveGroupMove } from "@/timeline/group-move";
 import { computeDropTarget } from "@/timeline/components/drop-target";
 import { getTrackHeight } from "@/timeline/components/track-layout";
@@ -715,6 +716,17 @@ describe("a locked track takes no clips", () => {
 			tracks, elementType: "video", strategy: { type: "explicit", trackId: "locked" },
 			timeSpans: [buildTimeSpan({ startTime: 0, duration: 1000 })],
 		})).toBeNull();
+	});
+
+	test("a file dropped on an empty, locked Main goes to a new track", () => {
+		const empty = buildSceneTracks({});
+		expect(emptyMainTakesDrop(empty, "video")).toBe(true);
+		expect(emptyMainTakesDrop(empty, "audio")).toBe(false);
+		const lockedMain = { ...empty, main: locked(empty.main as VideoTrack) };
+		expect(emptyMainTakesDrop(lockedMain, "video")).toBe(false);
+		expect(computeDropTarget({ tracks: lockedMain, elementType: "video", mouseX: 0, mouseY: 10,
+			playheadTime: ZERO_MEDIA_TIME, isExternalDrop: true, elementDuration: mediaTime({ ticks: 1000 }), pixelsPerSecond: 100, zoomLevel: 1,
+		})).toMatchObject({ isNewTrack: true });
 	});
 
 	test("the first track with room skips a locked track", () => {
