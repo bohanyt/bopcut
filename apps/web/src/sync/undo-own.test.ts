@@ -64,6 +64,9 @@ describe("undo with live sync", () => {
 		expect(take(editor, "take1").startTime).toBe(t(7));
 		expect(editor.command.canUndo()).toBe(false);
 		expect(editor.command.canRedo()).toBe(true);
+		// Redo moves only this step's own change too: their value stays.
+		editor.command.redo();
+		expect(take(editor, "take1").startTime).toBe(t(7));
 	});
 
 	test("a clip this tab deleted comes back where it was, even after another tab's change", () => {
@@ -93,7 +96,14 @@ describe("undo of media bin changes with live sync (#1502)", () => {
 	function withBin(editor: Editor, extra: string[] = []) {
 		(editor.media as unknown as { assets: MediaAsset[] }).assets = ["media-take1", ...extra].map((id) => ({ id, name: id, type: "audio", file: new File([], `${id}.wav`) }) as MediaAsset);
 		const persisted = spyOn(editor.media, "persistBinChange").mockImplementation(async () => {});
-		return () => persisted.mock.calls.map(([{ asset }]) => asset?.id ?? null);
+		return Object.assign(() => persisted.mock.calls.map(([{ asset }]) => asset?.id ?? null), { calls: persisted.mock.calls });
+	}
+	/** Another tab's new clip of `mediaId` on the voice track, taken in as live sync does. */
+	function clipFromOtherTab(editor: Editor, id: string, mediaId: string) {
+		const element = { ...audio(id, 12, 2), mediaId } as TimelineElement;
+		const { scenes } = applyOps(editor.scenes.getScenes(), [{ op: "element.add", sceneId: "main", trackId: "t-vo", element }]);
+		editor.scenes.setScenes({ scenes });
+		editor.command.noteExternalChange();
 	}
 
 	test("a removed media item comes back to the bin with its clip after another tab's change; Redo takes both out again", () => {
@@ -126,8 +136,9 @@ describe("undo of media bin changes with live sync (#1502)", () => {
 		editor.command.undo();
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(stopped).toBe(true);
-		// Only the restore went out: the delete never did.
+		// Only the restore went out, uploading only if its bytes are not stored: the delete never did.
 		expect(sent()).toEqual(["media-take1"]);
+		expect(sent.calls[0][0].ifMissing).toBe(true);
 		expect(bin(editor)).toEqual(["media-take1"]);
 	});
 
@@ -144,5 +155,32 @@ describe("undo of media bin changes with live sync (#1502)", () => {
 		editor.command.redo();
 		expect([bin(editor), take(editor, "take1").startTime]).toEqual([["media-take1", "media-new"], t(1)]);
 		expect(sent()).toEqual([null, "media-new"]);
+	});
+
+	test("Redo leaves a media item in the bin while a clip another tab added since uses it", () => {
+		const editor = setup();
+		const sent = withBin(editor);
+		editor.command.execute({ command: new RemoveMediaAssetCommand({ projectId: "p", assetId: "media-take1" }) });
+		fromOtherTab(editor, "take2", "params.volume", -3);
+		editor.command.undo();
+		clipFromOtherTab(editor, "take3", "media-take1");
+		editor.command.redo();
+		expect([bin(editor), takes(editor)]).toEqual([["media-take1"], ["take2", "take3"]]);
+		expect(sent()).toEqual([null, "media-take1"]);
+	});
+
+	test("an import a clip from another tab uses stays in the bin on that Undo", () => {
+		const editor = setup();
+		const sent = withBin(editor, ["media-new"]);
+		editor.command.execute({ command: new BatchCommand([
+			new AddMediaAssetCommand({ projectId: "p", assetId: "media-new", ratchetFps: false }),
+			new UpdateElementsCommand({ updates: [{ trackId: "t-vo", elementId: "take1", patch: { startTime: t(1) } }] }),
+		]) });
+		clipFromOtherTab(editor, "take3", "media-new");
+		editor.command.undo();
+		expect([bin(editor), take(editor, "take1").startTime]).toEqual([["media-take1", "media-new"], t(0)]);
+		editor.command.redo();
+		expect(bin(editor)).toEqual(["media-take1", "media-new"]);
+		expect(sent()).toEqual([]);
 	});
 });

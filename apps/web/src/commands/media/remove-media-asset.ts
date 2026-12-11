@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { waveformCache } from "@/services/waveform-cache/service";
 import { hasMediaId } from "@/timeline/element-utils";
+import { mediaIdsInScenes } from "@/core/managers/media-manager";
 import type { SceneTracks, TScene, TimelineTrack } from "@/timeline";
 
 function withoutMedia<T extends TimelineTrack>(track: T, mediaId: string): T {
@@ -152,6 +153,8 @@ export class RemoveMediaAssetCommand extends Command {
 
 	override redoOutsideScenes(): void {
 		const editor = EditorCore.getInstance();
+		// A clip another tab added since still uses it: the bin keeps it, as an import's Undo does.
+		if (mediaIdsInScenes(editor.scenes.getScenes()).has(this.assetId)) return;
 		if (this.takeOutOfBin(editor)) this.deleteLater(editor);
 	}
 
