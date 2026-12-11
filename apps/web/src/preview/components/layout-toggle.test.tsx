@@ -52,6 +52,23 @@ describe("the layout toggle under the player", () => {
 		expect(usePanelStore.getState().layout).toBe("classic");
 	});
 
+	test("in Premiere Pro's style, off puts the preview back on top", async () => {
+		EditorCore.reset();
+		EditorCore.getInstance();
+		usePanelStore.getState().setLayout("monitors");
+		const { createRoot } = await import("react-dom/client");
+		const host = dom.document.createElement("div");
+		dom.document.body.appendChild(host);
+		root = createRoot(host as never);
+		await act(async () => { root?.render(<LocaleProvider initialLocale="en" initialStyle="premiere"><PreviewLayoutToggle /></LocaleProvider>); });
+		const button = () => dom.document.querySelector("button") as unknown as HTMLButtonElement;
+		expect(button().getAttribute("aria-pressed")).toBe("false");
+		await act(async () => { button().click(); });
+		expect(usePanelStore.getState().layout).toBe("preview-right");
+		await act(async () => { button().click(); });
+		expect(usePanelStore.getState().layout).toBe("monitors");
+	});
+
 	test("sits with the view controls, right before full screen, and not in full screen", async () => {
 		const toolbar = await Bun.file(new URL("./toolbar.tsx", import.meta.url)).text();
 		expect(toolbar).toMatch(/\{!isFullscreen && <PreviewLayoutToggle \/>\}\s*<IconTooltip[^>]*>\s*<Button[^>]*onClick=\{onToggleFullscreen\}/);

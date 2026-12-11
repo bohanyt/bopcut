@@ -20,7 +20,7 @@ export default async function RootLayout({
 }: Readonly<{
 	children: React.ReactNode;
 }>) {
-	const { locale } = await getServerI18n();
+	const { locale, style } = await getServerI18n();
 
 	return (
 		<html lang={locale} suppressHydrationWarning>
@@ -30,7 +30,7 @@ export default async function RootLayout({
 					defaultTheme="system"
 					disableTransitionOnChange={true}
 				>
-					<LocaleProvider initialLocale={locale}>
+					<LocaleProvider initialLocale={locale} initialStyle={style}>
 						<TooltipProvider>
 							<Toaster />
 							{children}

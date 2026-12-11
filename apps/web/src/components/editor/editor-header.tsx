@@ -4,6 +4,7 @@ import { localizeErrorDetail } from "@/i18n/error-details";
 
 import { useI18n } from "@/i18n/provider";
 import { LanguageSwitch } from "@/i18n/language-switch";
+import { EditorStyleSwitch } from "./editor-style-switch";
 import { Button } from "../ui/button";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -49,6 +50,7 @@ export function EditorHeader() {
 				<AiIndicator />
 				<ExportButton />
 				<FeedbackButton />
+				<EditorStyleSwitch />
 				<LanguageSwitch />
 				<ThemeToggle />
 			</nav>

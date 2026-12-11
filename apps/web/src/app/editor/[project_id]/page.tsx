@@ -107,7 +107,10 @@ function EditorLayout() {
 	const { t } = useI18n();
 	usePasteMedia();
 	const editor = useEditor();
-	const isPreviewRight = usePanelStore((state) => state.layout === "preview-right");
+	const layout = usePanelStore((state) => state.layout);
+	// A new value puts an editor style's whole arrangement in place: the panel groups take it on mount.
+	const layoutVersion = usePanelStore((state) => state.layoutVersion);
+	const isPreviewRight = layout === "preview-right";
 	const isPhone = useIsMobile();
 	const activeGuide = usePreviewStore((state) => state.activeGuide);
 	const overlays = usePreviewStore((state) => state.overlays);
@@ -149,7 +152,7 @@ function EditorLayout() {
 		<PreviewWithScript
 			preview={
 				<PreviewPanel
-					fitRenderToViewport={isPreviewRight}
+					fitRenderToViewport={layout !== "classic"}
 					overlayControls={overlayControls}
 					overlayInstances={overlaySource.instances}
 					onOverlayVisibilityChange={setOverlayVisibility}
@@ -159,11 +162,13 @@ function EditorLayout() {
 	);
 
 	if (isPhone) return <PhoneLayout preview={preview} />;
-	if (!isPreviewRight) return <EditorWorkArea centerPreview={preview} />;
+	if (layout === "monitors") return <MonitorsLayout key={layoutVersion} preview={preview} />;
+	if (!isPreviewRight) return <EditorWorkArea key={layoutVersion} centerPreview={preview} />;
 
 	const { rightPanels, setRightPanel } = usePanelStore.getState();
 	return (
 		<ResizablePanelGroup
+			key={layoutVersion}
 			direction="horizontal"
 			className="gap-[0.19rem] px-3 pb-3"
 			onLayout={([, previewWidth]) =>
@@ -217,6 +222,63 @@ function PhoneLayout({ preview }: { preview: ReactNode }) {
 				</SheetContent>
 			</Sheet>
 		</div>
+	);
+}
+
+/**
+ * Premiere Pro's Editing workspace: properties (its Effect Controls) beside the preview (its Program
+ * Monitor) on top, and assets (its Project panel) beside the timeline below.
+ */
+function MonitorsLayout({ preview }: { preview: ReactNode }) {
+	const { t } = useI18n();
+	const { monitorPanels, editingTimeline, setMonitorPanels, setEditingTimeline } = usePanelStore.getState();
+	// Editing projects keep their own (taller) timeline here too.
+	const editing = useEditor((e) => e.project.getActiveOrNull()?.metadata.mode === "editing");
+	const bottomSize = editing ? editingTimeline.monitors ?? EDITING_TIMELINE_SIZE : 100 - monitorPanels.top;
+
+	return (
+		<ResizablePanelGroup
+			direction="vertical"
+			className="size-full gap-[0.18rem] px-3 pb-3"
+			onLayout={([top, bottom]) => {
+				if (editing) setEditingTimeline({ layout: "monitors", size: bottom });
+				else setMonitorPanels({ top });
+			}}
+		>
+			<ResizablePanel defaultSize={100 - bottomSize} minSize={30} maxSize={75} className="min-h-0">
+				<ResizablePanelGroup
+					direction="horizontal"
+					className="gap-[0.19rem]"
+					onLayout={([properties]) => setMonitorPanels({ properties })}
+				>
+					<ResizablePanel defaultSize={monitorPanels.properties} minSize={20} maxSize={60} className="min-w-0">
+						<PropertiesPanel />
+					</ResizablePanel>
+					<ResizableHandle withHandle aria-label={t("editor.resizeProperties")} />
+					<ResizablePanel defaultSize={100 - monitorPanels.properties} minSize={40} className="min-h-0 min-w-0">
+						{preview}
+					</ResizablePanel>
+				</ResizablePanelGroup>
+			</ResizablePanel>
+
+			<ResizableHandle withHandle aria-label={t("editor.resizeTimeline")} />
+
+			<ResizablePanel defaultSize={bottomSize} minSize={25} maxSize={70} className="min-h-0">
+				<ResizablePanelGroup
+					direction="horizontal"
+					className="gap-[0.19rem]"
+					onLayout={([assets]) => setMonitorPanels({ assets })}
+				>
+					<ResizablePanel defaultSize={monitorPanels.assets} minSize={15} maxSize={45} className="min-w-0">
+						<AssetsPanel />
+					</ResizablePanel>
+					<ResizableHandle withHandle aria-label={t("editor.resizeAssets")} />
+					<ResizablePanel defaultSize={100 - monitorPanels.assets} minSize={55} className="min-h-0 min-w-0">
+						<Timeline />
+					</ResizablePanel>
+				</ResizablePanelGroup>
+			</ResizablePanel>
+		</ResizablePanelGroup>
 	);
 }
 
