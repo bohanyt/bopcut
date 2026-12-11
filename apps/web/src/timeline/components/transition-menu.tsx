@@ -2,6 +2,7 @@
 
 // The "Transition in" submenu of a clip: adds, changes or removes the transition into it from the clip
 // before (the same editable parts as the agents' transition op), as one Undo step.
+import { Fragment } from "react";
 import { create } from "zustand";
 import { toast } from "sonner";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -25,12 +26,30 @@ import { isCompoundScene } from "@/timeline/compound";
 import { clipTransitionOf, isTransitionPart, nextTransition, type TransitionCurve } from "@/timeline/transition-link";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { TransitionEasing, TransitionType } from "@/agent/clip-transition";
+import { isContinuationType } from "@/timeline/transition-types";
 
-const TYPES: Array<{ type: TransitionType; labelKey: StaticMessageKey }> = [
-	{ type: "flash", labelKey: "transitionMenu.flash" },
-	{ type: "dip", labelKey: "transitionMenu.dip" },
-	{ type: "crossfade", labelKey: "transitionMenu.crossfade" },
-	{ type: "slide-left", labelKey: "transitionMenu.slideLeft" },
+/** The kinds, in groups: over the cut; fading; sliding; moving away. */
+export const TRANSITION_MENU_GROUPS: Array<Array<{ type: TransitionType; labelKey: StaticMessageKey }>> = [
+	[
+		{ type: "flash", labelKey: "transitionMenu.flash" },
+		{ type: "dip", labelKey: "transitionMenu.dip" },
+	],
+	[
+		{ type: "crossfade", labelKey: "transitionMenu.crossfade" },
+		{ type: "blur", labelKey: "transitionMenu.blur" },
+	],
+	[
+		{ type: "slide-left", labelKey: "transitionMenu.slideLeft" },
+		{ type: "slide-right", labelKey: "transitionMenu.slideRight" },
+		{ type: "slide-up", labelKey: "transitionMenu.slideUp" },
+		{ type: "slide-down", labelKey: "transitionMenu.slideDown" },
+		{ type: "whip", labelKey: "transitionMenu.whip" },
+	],
+	[
+		{ type: "zoom-in", labelKey: "transitionMenu.zoomIn" },
+		{ type: "zoom-out", labelKey: "transitionMenu.zoomOut" },
+		{ type: "spin", labelKey: "transitionMenu.spin" },
+	],
 ];
 const DURATIONS = [0.2, 0.3, 0.5, 1];
 const EASINGS: Array<{ easing: TransitionEasing; labelKey: StaticMessageKey }> = [
@@ -49,7 +68,7 @@ const useTransitionChoice = create<{ duration: number; easing: TransitionEasing 
 export function transitionErrorMessage({ t, error }: { t: ReturnType<typeof useI18n>["t"]; error: string }): string {
 	if (error.endsWith("(use flash or dip)")) return t("transitionMenu.noFootage");
 	if (error.endsWith(" is shorter than two frames")) return t("transitionMenu.tooShort");
-	if (error.endsWith("(slide-left would replace it)")) return t("transitionMenu.slideMoves");
+	if (/\((?:slide-[a-z]+|whip) would replace it\)$/.test(error)) return t("transitionMenu.slideMoves");
 	if (error === "transition: the source is on a hidden track" || error === "transition: the incoming clip is a hidden clip") return t("transitionMenu.hidden");
 	if (error === "transition: no clip ends where this one starts on its track") return t("transitionMenu.needsClipBefore");
 	return t("transitionMenu.notAdded");
@@ -88,7 +107,7 @@ export async function applyClipTransition({
 	const canvas = editor.project.getCanvasSize();
 	let after = before;
 	if (type === "none") {
-		after = withoutClipTransition({ tracks: before, elementId, canvasWidth: canvas.width });
+		after = withoutClipTransition({ tracks: before, elementId, canvas });
 	} else {
 		const result = setClipTransition({ scenes, sceneId: open.id, elementId, type, duration, easing, canvas, fps: project.settings.fps });
 		if ("error" in result) {
@@ -124,7 +143,7 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 	// What a pick applies: a transition the clip has keeps its own length and easing, apart from the one picked.
 	const settings = (pick?: { duration?: number; easing?: TransitionCurve }) => nextTransition({ own, last: choice, pick });
 	const shownEasing = settings().easing;
-	// Crossfade and slide continue the clip that ends where this one starts, on its track.
+	// All kinds but flash and dip continue the clip that ends where this one starts, on its track.
 	const fps = editor.project.getActiveOrNull()?.settings.fps;
 	const frame = fps ? (TICKS_PER_SECOND * fps.denominator) / fps.numerator : TICKS_PER_SECOND / 30;
 	const lane = [...scene.tracks.overlay, scene.tracks.main].find(({ id }) => id === track.id);
@@ -146,14 +165,19 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 					onValueChange={(value) => void apply({ type: value as TransitionType | "none", ...settings() })}
 				>
 					<ContextMenuRadioItem value="none">{t("transitionMenu.none")}</ContextMenuRadioItem>
-					{TYPES.map(({ type, labelKey }) => (
-						<ContextMenuRadioItem key={type} value={type} disabled={(type === "crossfade" || type === "slide-left") && !hasClipBefore}>
-							{t(labelKey)}
-						</ContextMenuRadioItem>
+					{TRANSITION_MENU_GROUPS.map((group) => (
+						<Fragment key={group[0].type}>
+							<ContextMenuSeparator />
+							{group.map(({ type, labelKey }) => (
+								<ContextMenuRadioItem key={type} value={type} disabled={isContinuationType(type) && !hasClipBefore}>
+									{t(labelKey)}
+								</ContextMenuRadioItem>
+							))}
+						</Fragment>
 					))}
 				</ContextMenuRadioGroup>
 				{hasClipBefore ? null : (
-					// Why two of the types are off: a disabled item shows no tooltip.
+					// Why the kinds that continue the clip before are off: a disabled item shows no tooltip.
 					<ContextMenuLabel className="max-w-56 text-xs font-normal text-muted-foreground">
 						{t("transitionMenu.needsClipBefore")}
 					</ContextMenuLabel>

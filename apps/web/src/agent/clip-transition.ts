@@ -5,6 +5,7 @@ import { isScalarChannel } from "@/animation/interpolation";
 import type { FrameRate } from "opencut-wasm";
 import type { SceneTracks, TScene, TimelineElement, TimelineTrack } from "@/timeline";
 import { transitionPartType, transitionPartsOf } from "@/timeline/transition-link";
+import { SLIDE_IN } from "@/timeline/transition-types";
 import { computeAgentDraft } from "./draft";
 import type { TransitionType } from "./draft-ops/transition";
 import type { AgentEasing } from "./elements";
@@ -35,31 +36,33 @@ export function readClipTransition({ tracks, elementId }: { tracks: SceneTracks;
 }
 
 /**
- * The clip without the slide-in a `slide-left` transition gave it: its first two position keys, at
- * 0 s and where the slide ends, when the first is one canvas width right of the second. Keys the
- * person added later stay.
+ * The clip without the slide-in a slide (or whip) transition gave it: its first two keys of the
+ * position the slide moves, at 0 s and where the slide ends, when the first is as far from the second
+ * as the slide starts away (a canvas width or height). Keys the person added later stay.
  */
-function withoutSlideIn({ element, canvasWidth }: { element: TimelineElement; canvasWidth: number }): TimelineElement {
-	const channel = getChannel({ animations: element.animations, propertyPath: "transform.positionX" });
+function withoutSlideIn({ element, type, canvas }: { element: TimelineElement; type: TransitionType; canvas: { width: number; height: number } }): TimelineElement {
+	const slide = SLIDE_IN[type];
+	if (!slide) return element;
+	const channel = getChannel({ animations: element.animations, propertyPath: slide.path });
 	if (!channel || !isScalarChannel(channel)) return element;
 	const [first, second] = [...channel.keys].sort((a, b) => a.time - b.time);
-	if (!first || !second || first.time !== 0 || Math.abs(first.value - second.value - canvasWidth) > 0.5) return element;
-	let animations = removeElementKeyframe({ animations: element.animations, propertyPath: "transform.positionX", keyframeId: first.id });
-	animations = removeElementKeyframe({ animations, propertyPath: "transform.positionX", keyframeId: second.id });
+	if (!first || !second || first.time !== 0 || Math.abs(first.value - second.value - slide.from(canvas)) > 0.5) return element;
+	let animations = removeElementKeyframe({ animations: element.animations, propertyPath: slide.path, keyframeId: first.id });
+	animations = removeElementKeyframe({ animations, propertyPath: slide.path, keyframeId: second.id });
 	return { ...element, animations } as TimelineElement;
 }
 
 /** `tracks` without the transition into the clip `elementId`: its parts, the tracks they leave empty, and a slide-in. */
-export function withoutClipTransition({ tracks, elementId, canvasWidth }: { tracks: SceneTracks; elementId: string; canvasWidth: number }): SceneTracks {
+export function withoutClipTransition({ tracks, elementId, canvas }: { tracks: SceneTracks; elementId: string; canvas: { width: number; height: number } }): SceneTracks {
 	const transition = readClipTransition({ tracks, elementId });
 	if (!transition) return tracks;
 	const partIds = new Set(transition.parts.map(({ element }) => element.id));
 	const partTracks = new Set(transition.parts.map(({ track }) => track.id));
-	const slid = transition.type === "slide-left";
+	const slid = transition.type !== null && SLIDE_IN[transition.type] ? transition.type : null;
 	const strip = <T extends TimelineTrack>(track: T): T => {
 		const elements = track.elements
 			.filter((element) => !partIds.has(element.id))
-			.map((element) => (slid && element.id === elementId ? withoutSlideIn({ element, canvasWidth }) : element));
+			.map((element) => (slid && element.id === elementId ? withoutSlideIn({ element, type: slid, canvas }) : element));
 		return (elements.length === track.elements.length && elements.every((element, i) => element === track.elements[i])
 			? track
 			: { ...track, elements }) as T;
@@ -97,7 +100,7 @@ export function setClipTransition({
 }): { tracks: SceneTracks } | { error: string } {
 	const scene = scenes.find(({ id }) => id === sceneId);
 	if (!scene) return { error: "scene not found" };
-	const cleared = withoutClipTransition({ tracks: scene.tracks, elementId, canvasWidth: canvas.width });
+	const cleared = withoutClipTransition({ tracks: scene.tracks, elementId, canvas });
 	const start = cleared === scene.tracks ? scenes : scenes.map((each) => (each.id === sceneId ? { ...each, tracks: cleared } : each));
 	const outcome = computeAgentDraft({
 		scenes: start,

@@ -98,8 +98,10 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	/**
 	 * A transition into the matched clip from the clip before it on its track, made of editable parts:
 	 * `flash`/`dip` a full-canvas colour that fades in and out over the cut; `crossfade` the end of the
-	 * clip before, continued on a track just above and fading out; `slide-left` that continuation sliding
-	 * out left while the matched clip slides in from the right. `easing` shapes every fade or slide of it.
+	 * clip before, continued on a track just above and fading out; `slide-left` (`-right`, `-up`, `-down`)
+	 * that continuation sliding out while the matched clip slides in from the other side; `whip` a slide
+	 * left that blurs; `blur`, `zoom-in`, `zoom-out` and `spin` the continuation blurring, growing,
+	 * shrinking or turning as it fades (timeline/transition-types.ts). `easing` shapes every move of it.
 	 */
 	| { op: "transition"; match: AgentMatch; type: TransitionType; duration?: number; color?: string; easing?: AgentEasing }
 	/** The game on top and the facecam below, from one video clip (a vertical canvas): see AGENT.md, *Split layout*. */

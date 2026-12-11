@@ -1,4 +1,5 @@
-// Transition parts (a crossfade or slide continuation, a flash or dip shape) belong to the clip they
+// Transition parts (a continuation of the clip before, such as a crossfade or slide, or a flash or dip
+// shape: timeline/transition-types.ts) belong to the clip they
 // lead into. A part stores that clip's id (`transitionOf`); parts made before the link existed are
 // found by their agentId, `<the clip's agentId or id>~<type>`. Deleting, trimming or moving the
 // clip carries over to its parts, and a hidden clip (or one on a hidden track) hides them (pure).
@@ -12,10 +13,9 @@ import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
+import { isContinuationType, PART_TYPE_SUFFIX, TRANSITION_TYPES, type TransitionType } from "./transition-types";
 
-const LEGACY_PART = /^(.+)~(?:crossfade|slide-left|flash|dip)$/;
-const PART_TYPE = /~(crossfade|slide-left|flash|dip)$/;
-const CONTINUATION = /~(?:crossfade|slide-left)$/;
+const LEGACY_PART = new RegExp(`^(.+)~(?:${TRANSITION_TYPES.join("|")})$`);
 /** How far from the cut the clip before may end, to be found for a part made before the link. */
 const CUT_SLACK = TICKS_PER_SECOND / 10;
 
@@ -30,8 +30,8 @@ const isPart = (element: TimelineElement) =>
 export const isTransitionPart = isPart;
 
 /** The kind of a transition part, from its agentId (`<clip>~<type>`); undefined when it does not say. */
-export function transitionPartType(element: TimelineElement): "crossfade" | "slide-left" | "flash" | "dip" | undefined {
-	return element.agentId?.match(PART_TYPE)?.[1] as "crossfade" | "slide-left" | "flash" | "dip" | undefined;
+export function transitionPartType(element: TimelineElement): TransitionType | undefined {
+	return element.agentId?.match(PART_TYPE_SUFFIX)?.[1] as TransitionType | undefined;
 }
 
 function indexById(tracks: SceneTracks): Map<string, Located> {
@@ -59,9 +59,9 @@ export function transitionSourceId({ tracks, part }: { tracks: SceneTracks; part
 	return isPart(part) ? sourceOf({ part, byId: indexById(tracks) })?.element.id : undefined;
 }
 
-/** Whether the part goes on showing the clip before the cut (a crossfade or slide), not a flash or dip. */
+/** Whether the part goes on showing the clip before the cut (a crossfade, slide, ...), not a flash or dip. */
 const isContinuation = (part: TimelineElement) =>
-	part.transitionFrom !== undefined || (!!part.agentId && CONTINUATION.test(part.agentId));
+	part.transitionFrom !== undefined || isContinuationType(transitionPartType(part));
 
 /**
  * The clip before the cut whose footage the continuation `part` goes on showing, among `byId` (`into` is
@@ -179,10 +179,13 @@ export const MAX_TRANSITION_SECONDS = 5;
 
 const EASE_IN_OUT = [0.42, 0, 0.58, 1];
 
-/** How a part's own fade or slide moves: the segment from its first opacity or position key. */
+/** The values a transition op's part (or a slide-in) moves: every move of one part takes the same curve. */
+const MOVED = ["opacity", "transform.positionX", "transform.positionY", "transform.scaleX", "transform.rotate"];
+
+/** How a part's own fade, slide or other move goes: the segment from its first key of a value it moves. */
 function curveOf(part: TimelineElement): TransitionCurve | null {
 	const animations = part.animations as Record<string, { keys?: ScalarAnimationKey[] }> | undefined;
-	for (const path of ["opacity", "transform.positionX"]) {
+	for (const path of MOVED) {
 		const keys = animations?.[path]?.keys;
 		if (!Array.isArray(keys) || keys.length < 2) continue;
 		const [left, right] = [...keys].sort((a, b) => a.time - b.time);
@@ -214,7 +217,7 @@ function settingsOfParts({ type, cut, parts }: { type: string | undefined; cut: 
  * The transition into the clip `elementId` as the op would set it again: its kind, length (in seconds)
  * and curve; null when the clip has none. A kind the parts do not say is read as a flash.
  */
-export function clipTransitionOf({ tracks, elementId }: { tracks: SceneTracks; elementId: string }): { type: "crossfade" | "slide-left" | "flash" | "dip"; duration: number; easing: TransitionCurve } | null {
+export function clipTransitionOf({ tracks, elementId }: { tracks: SceneTracks; elementId: string }): { type: TransitionType; duration: number; easing: TransitionCurve } | null {
 	const parts = transitionPartsOf({ tracks, elementId });
 	if (parts.length === 0) return null;
 	const clip = tracksOf(tracks).flatMap<TimelineElement>((track) => track.elements).find((element) => element.id === elementId);
@@ -568,8 +571,8 @@ export function partsHiddenWithTheirClip(tracks: SceneTracks): ReadonlySet<strin
 export interface TransitionSpan {
 	clipId: string;
 	trackId: string;
-	type: "crossfade" | "slide-left" | "flash" | "dip";
-	/** Where the clip starts: a flash or dip is centred on it, a crossfade or slide starts at it. */
+	type: TransitionType;
+	/** Where the clip starts: a flash or dip is centred on it, a continuation (crossfade, slide, ...) starts at it. */
 	cut: number;
 	/** The span the parts cover. */
 	start: number;
