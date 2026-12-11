@@ -34,8 +34,7 @@ export async function readBrief(workspace: string, projectId: string): Promise<B
 		goal: typeof raw.goal === "string" ? raw.goal.slice(0, MAX_GOAL) : "",
 		sources: (Array.isArray(raw.sources) ? raw.sources : [])
 			.map((source, index) => cleanSource(source, { by: "person", addedAt, id: () => `s${index}` }))
-			.filter((source): source is BriefSource => source !== null)
-			.slice(0, MAX_SOURCES),
+			.filter((source): source is BriefSource => source !== null),
 		updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : null,
 	};
 }
@@ -66,13 +65,24 @@ export function savePersonBrief(workspace: string, projectId: string, save: { go
 /** An addition that would take the Brief past MAX_SOURCES: nothing of it is added. */
 export class BriefFullError extends Error {
 	constructor(has: number, adding: number) {
-		super(`The Brief holds at most ${MAX_SOURCES} sources and has ${has}, so these ${adding} were not added. Ask the person to remove some, or add fewer.`);
+		super(`Nothing was added: the Brief takes new sources up to ${MAX_SOURCES} and has ${has}; this addition had ${adding}. Ask the person to remove some, or add fewer.`);
 		this.name = "BriefFullError";
 	}
 }
 
-/** Sources or questions an agent adds; they show as the agent's. Refused whole (BriefFullError) past MAX_SOURCES. */
-export function addAgentSources(workspace: string, projectId: string, sources: unknown[]): Promise<Brief> {
+/** An addition with no usable source: nothing is written. */
+export class BriefSourcesError extends Error {
+	constructor() {
+		super("Nothing was added: none of these sources could be used. Each needs kind link, file, document or note, and a value that is not empty.");
+		this.name = "BriefSourcesError";
+	}
+}
+
+/**
+ * Sources or questions an agent adds; they show as the agent's. Refused whole past MAX_SOURCES
+ * (BriefFullError) or when none can be used (BriefSourcesError). `added` and `skipped` say what happened.
+ */
+export function addAgentSources(workspace: string, projectId: string, sources: unknown[]): Promise<Brief & { added: number; skipped: number }> {
 	const file = briefFile(workspace, projectId);
 	return serialized(file, async () => {
 		const current = await readBrief(workspace, projectId);
@@ -81,9 +91,10 @@ export function addAgentSources(workspace: string, projectId: string, sources: u
 			.map((source) => cleanSource({ ...(source as object), by: "agent", id: undefined }, { by: "agent", addedAt: now, id: newId }))
 			.filter((source): source is BriefSource => source !== null)
 			.map((source) => ({ ...source, by: "agent" as const, addedAt: now }));
+		if (!added.length) throw new BriefSourcesError();
 		if (current.sources.length + added.length > MAX_SOURCES) throw new BriefFullError(current.sources.length, added.length);
 		const brief = { ...current, sources: [...current.sources, ...added], updatedAt: now };
 		await atomicWrite(file, JSON.stringify(brief, null, 1));
-		return brief;
+		return { ...brief, added: added.length, skipped: sources.length - added.length };
 	});
 }

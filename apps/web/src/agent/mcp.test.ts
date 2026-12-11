@@ -354,7 +354,7 @@ test("an AI adds sources and questions to the Brief, and reads them back with ge
 	for (const count of [50, 50, 50, 48]) expect((await call("add_to_brief", { projectId: "demo", sources: notes(count) })).isError).toBeFalsy();
 	const full = await call("add_to_brief", { projectId: "demo", sources: notes(1) });
 	expect(full.isError).toBe(true);
-	expect(full.content[0].text).toContain("at most 200 sources");
+	expect(full.content[0].text).toContain("new sources up to 200");
 	await fs.rm(path.join(workspace, "briefs"), { recursive: true, force: true });
 });
 

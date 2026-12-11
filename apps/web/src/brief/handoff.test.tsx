@@ -306,6 +306,32 @@ describe("the Brief", () => {
 		}
 	});
 
+	test("at the cap Add is off and says why; removing one turns it back on", async () => {
+		openProject([]);
+		const sources = Array.from({ length: 200 }, (_, index) => ({ id: `s${index}`, kind: "note", value: `n${index}`, by: "person", addedAt: "" }));
+		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ goal: "", sources, updatedAt: "2026-11-30T00:00:00.000Z" })) as never);
+		try {
+			await render(<BriefView />);
+			await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+			const input = dom.document.querySelector('[aria-label="Link"]') as unknown as HTMLInputElement | null;
+			expect(input).not.toBeNull();
+			await act(async () => {
+				const setValue = Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!;
+				setValue.call(input, "one more");
+				input!.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+			});
+			expect(button("Add source")!.disabled).toBe(true);
+			expect(dom.document.body.textContent).toContain("The Brief holds up to 200 sources");
+			await act(async () => { input!.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as never); });
+			expect(dom.document.querySelectorAll('[aria-label="Sources"] > li')).toHaveLength(200);
+			const remove = dom.document.querySelector('[aria-label="Sources"] > li button') as unknown as HTMLButtonElement;
+			await act(async () => { remove.click(); });
+			expect(button("Add source")!.disabled).toBe(false);
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
+
 	test("offers no notes prompt without open notes of the person", async () => {
 		openProject(BOOKMARKS.filter((bookmark) => bookmark.author === "agent"));
 		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ goal: "", sources: [], updatedAt: "" })) as never);

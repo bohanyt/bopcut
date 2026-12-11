@@ -8,6 +8,8 @@ export type Brief = { goal: string; sources: BriefSource[]; updatedAt: string | 
 
 export const MAX_GOAL = 20_000;
 export const MAX_SOURCE_VALUE = 50_000;
+// New sources (the tab's Add, add_to_brief) stop at this many. Sources already in the Brief are never dropped
+// to keep to it: a save racing an agent's addition can end a few over, and the person removes some.
 export const MAX_SOURCES = 200;
 
 export const emptyBrief = (): Brief => ({ goal: "", sources: [], updatedAt: null });
@@ -48,7 +50,7 @@ export function mergeGoal(stored: string, goal: string, baseGoal: string | null 
 export function mergePersonSave(stored: Brief, save: { goal: string; sources: BriefSource[]; base: string | null; baseGoal?: string | null }, now: string): Brief {
 	const kept = new Set(save.sources.map((source) => source.id));
 	const later = stored.sources.filter((source) => !kept.has(source.id) && (save.base === null || source.addedAt > save.base));
-	return { goal: mergeGoal(stored.goal, save.goal, save.baseGoal).goal, sources: [...save.sources, ...later].slice(0, MAX_SOURCES), updatedAt: now };
+	return { goal: mergeGoal(stored.goal, save.goal, save.baseGoal).goal, sources: [...save.sources, ...later], updatedAt: now };
 }
 
 /**
