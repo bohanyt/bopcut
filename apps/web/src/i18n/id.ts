@@ -1761,6 +1761,11 @@ export const id = {
 	"transitionMenu.easing": "Cara bergeraknya",
 	"transitionMenu.change": "Ganti transisi: {kind}",
 	"transitionMenu.addAtCut": "Tambah transisi di potongan ini",
+	"transitionMenu.applyAll": "{kind} di semua potongan trek ini",
+	"transitionMenu.appliedAll": "Potongan dengan {kind}: {count}",
+	"transitionMenu.appliedAllSkipped": "Tetap seperti semula: {count}. Transisi ini tidak bisa dipakai di sana.",
+	"transitionMenu.appliedNone": "{kind} tidak bisa dipasang di potongan mana pun di trek ini",
+	"transitionMenu.noCut": "Tidak ada klip yang bersambung di trek ini, jadi tidak ada potongan",
 	"agentToast.retryDraft": "Baca ulang snapshot lalu kirim ulang draf.",
 	"agentToast.draftDetails": "Lihat draft-result.json untuk detail setiap operasi.",
 } satisfies Record<keyof typeof en, string>;

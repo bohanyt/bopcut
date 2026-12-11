@@ -1759,6 +1759,11 @@ export const en = {
 	"transitionMenu.easing": "How it moves",
 	"transitionMenu.change": "Change the transition: {kind}",
 	"transitionMenu.addAtCut": "Add a transition at this cut",
+	"transitionMenu.applyAll": "{kind} at every cut on this track",
+	"transitionMenu.appliedAll": "Cuts with {kind}: {count}",
+	"transitionMenu.appliedAllSkipped": "Kept what they had: {count}. This transition cannot go there.",
+	"transitionMenu.appliedNone": "{kind} could not go at any cut on this track",
+	"transitionMenu.noCut": "No clips touch on this track, so it has no cuts",
 	"agentToast.retryDraft": "Re-read the snapshot and resend the draft.",
 	"agentToast.draftDetails": "See draft-result.json for operation details.",
 } as const;

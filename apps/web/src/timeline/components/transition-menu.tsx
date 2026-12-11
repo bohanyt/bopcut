@@ -63,6 +63,11 @@ const EASINGS: Array<{ easing: TransitionEasing; labelKey: StaticMessageKey }> =
 /** The length and easing last chosen, for the next transition. */
 const useTransitionChoice = create<{ duration: number; easing: TransitionEasing }>(() => ({ duration: 0.5, easing: "linear" }));
 
+/** Tests: the first length and easing again. */
+export function resetTransitionChoice(): void {
+	useTransitionChoice.setState({ duration: 0.5, easing: "linear" });
+}
+
 /**
  * Why the menu could not add a transition, in the person's language. The op's errors are written for
  * agents, in English, and some name a clip: each is told by its fixed ending, so a clip's name cannot pick
@@ -186,6 +191,8 @@ export function useTransitionChoices({ element, track }: { element: TimelineElem
 		offered,
 		shownEasing,
 		hasClipBefore,
+		/** The length (seconds) and easing a pick applies now. */
+		next: settings(),
 		/** A kind that continues the clip before, with no clip before (or one that cannot blur). */
 		isOff: (type: TransitionType) => isContinuationType(type) && (!hasClipBefore || (!canBlur && LEAVING[type].blur !== undefined)),
 		pickType: (type: TransitionType | "none") => apply({ type, ...settings() }),
@@ -202,7 +209,7 @@ export function useTransitionChoices({ element, track }: { element: TimelineElem
 }
 
 /** The lengths offered (seconds), and the easings. */
-export { DURATIONS as TRANSITION_DURATIONS, EASINGS as TRANSITION_EASINGS };
+export { EASINGS as TRANSITION_EASINGS };
 
 export function TransitionMenu({ element, track }: { element: TimelineElement; track: ClipLane }) {
 	const { t } = useI18n();
