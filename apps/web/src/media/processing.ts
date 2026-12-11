@@ -10,6 +10,7 @@ import { openAudioInput } from "./audio-window";
 import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
 import { waitWithAbort } from "@/utils/abort";
 import { releaseMediaAssetUrls } from "./url-release";
+import { unreadableFormatReason } from "./file-format";
 import { importedFileOf } from "./imported-file";
 import type { ImportedFile } from "@/services/storage/types";
 import { checkModelFile, type ModelFileReport } from "@/model3d/check-file";
@@ -165,8 +166,11 @@ export async function processMediaFile({
 	let fileType = getMediaTypeFromFile({ file });
 
 	if (!fileType) {
-		toast.error(getBrowserTranslator()("media.unsupportedType", { name: file.name }));
-		onFailure?.(UNSUPPORTED_TYPE);
+		// A HEIC photo or an AVI the system gave no type says what it is and what to convert it to.
+		const formatReason = await unreadableFormatReason(file);
+		if (signal.aborted) return null;
+		toast.error(getBrowserTranslator()("media.unsupportedType", { name: file.name }), formatReason ? { description: localizeErrorDetail(formatReason, getBrowserTranslator()) } : undefined);
+		onFailure?.(formatReason ?? UNSUPPORTED_TYPE);
 		return null;
 	}
 
@@ -216,7 +220,12 @@ export async function processMediaFile({
 			thumbnailUrl = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" fill="#30343b"/><path d="M64 22 100 42v42L64 106 28 84V42Z M28 42l36 21 36-21M64 63v43" fill="none" stroke="#b7c5d5" stroke-width="4"/></svg>')}`;
 		} else if (fileType === "image") {
 			url = URL.createObjectURL(file);
-			const result = await generateImageThumbnail({ url, file, signal });
+			const result = await generateImageThumbnail({ url, file, signal }).catch(async (error: unknown) => {
+				// A HEIC photo in a browser that cannot decode it says so, and what to use instead.
+				const unreadable = !signal.aborted && error instanceof Error && error.message === "Could not load image";
+				const reason = unreadable ? await unreadableFormatReason(file) : null;
+				throw reason ? new Error(reason) : error;
+			});
 			thumbnailUrl = result.thumbnailUrl;
 			width = result.width;
 			height = result.height;
@@ -248,14 +257,16 @@ export async function processMediaFile({
 				if (!signal.aborted && (await isSoundOnly({ file, signal }))) {
 					fileType = "audio";
 				} else {
-					const message =
+					// A container the reader does not open (AVI, FLV, WMV, MPG) says so, instead of "no video track".
+					const formatReason = signal.aborted ? null : await unreadableFormatReason(file);
+					const message = formatReason ?? (
 						error instanceof Error
 							? error.message
-							: getBrowserTranslator()("media.videoProcessFailed");
+							: getBrowserTranslator()("media.videoProcessFailed"));
 
 					if (!signal.aborted) {
 						toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(message, getBrowserTranslator()) });
-						onFailure?.(error instanceof Error ? error.message : "Could not process video");
+						onFailure?.(formatReason ?? (error instanceof Error ? error.message : "Could not process video"));
 					}
 					return null;
 				}
@@ -303,8 +314,10 @@ export async function processMediaFile({
 		releaseMediaAssetUrls({ url, thumbnailUrl });
 		if (!signal.aborted) {
 			console.error("Error processing file:", file.name, error);
-			toast.error(getBrowserTranslator()("media.processFailed", { name: file.name }));
-			onFailure?.(error instanceof Error && error.message ? error.message : "Could not process the file");
+			const reason = error instanceof Error && error.message ? error.message : null;
+			// Why it failed, under the name: a HEIC photo, a damaged picture.
+			toast.error(getBrowserTranslator()("media.processFailed", { name: file.name }), reason ? { description: localizeErrorDetail(reason, getBrowserTranslator()) } : undefined);
+			onFailure?.(reason ?? "Could not process the file");
 		}
 		return null;
 	}

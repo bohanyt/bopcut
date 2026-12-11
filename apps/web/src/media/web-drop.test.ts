@@ -81,6 +81,10 @@ describe("server fetch of a web file", () => {
 		const svg = await handleRetrieve({ kind: "file", url: "https://example.com/c.svg" }, { filesRoot: root, fetchImpl: fake("image/svg+xml", '<?xml version="1.0"?><svg onload="alert(1)"></svg>'), env: LAN });
 		expect(svg.status).toBe(502);
 		expect(JSON.stringify(svg.body)).toContain("SVG");
+		// An AVI link says to convert it, not only that its declared type is not supported (#1434).
+		const avi = await handleRetrieve({ kind: "file", url: "https://example.com/d.avi" }, { filesRoot: root, fetchImpl: fake("video/x-msvideo", new Uint8Array([...ascii("RIFF"), 0, 0, 0, 0, ...ascii("AVI LIST")])), env: LAN });
+		expect(avi.status).toBe(502);
+		expect(JSON.stringify(avi.body)).toContain("This video's file format (AVI, FLV, WMV or MPG) is not supported; convert it to MP4");
 		expect(sniffMedia(new Uint8Array([...ascii("OggS"), 0, 2]))).toMatchObject({ type: "audio", mime: "audio/ogg" });
 		expect(sniffMedia(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0]))).toMatchObject({ type: "video", ext: ".webm" });
 		expect(sniffMedia(new Uint8Array(ascii("hello world")))).toBeNull();
