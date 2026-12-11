@@ -195,6 +195,38 @@ describe("a held key", () => {
 			useKeybindingsStore.getState().resetToDefaults();
 		}
 	});
+
+	test("Space held starts playback once instead of starting and stopping it on every repeat", async () => {
+		await press(" ");
+		// One repeat: run, it would stop playback again.
+		await press(" ", dom.document.body, true);
+		expect(editor.playback.getIsPlaying()).toBe(true);
+		await press(" ");
+		expect(editor.playback.getIsPlaying()).toBe(false);
+	});
+
+	test("N held turns snapping off once", async () => {
+		const { useTimelineStore } = await import("@/timeline/timeline-store");
+		const before = useTimelineStore.getState().snappingEnabled;
+		try {
+			await press("n");
+			await press("n", dom.document.body, true);
+			expect(useTimelineStore.getState().snappingEnabled).toBe(!before);
+		} finally {
+			useTimelineStore.setState({ snappingEnabled: before });
+		}
+	});
+
+	test("Ctrl+V held pastes once", async () => {
+		editor.media.setAssets({ assets: ["media-bg"].map((id) => ({ id, name: id, type: "video", duration: 10 })) as never });
+		await select(bg);
+		await pressKey("c", "KeyC", { ctrlKey: true });
+		await act(async () => { editor.playback.seek({ time: t(8) }); });
+		await pressKey("v", "KeyV", { ctrlKey: true });
+		await pressKey("v", "KeyV", { ctrlKey: true, repeat: true });
+		await pressKey("v", "KeyV", { ctrlKey: true, repeat: true });
+		expect(clips().bg).toEqual([[0, 4], [8, 12]]);
+	});
 });
 
 describe("split shortcuts", () => {
@@ -342,7 +374,7 @@ describe("select all", () => {
 	});
 });
 
-async function pressKey(key: string, code: string, modifiers: { ctrlKey?: boolean; shiftKey?: boolean } = {}) {
+async function pressKey(key: string, code: string, modifiers: { ctrlKey?: boolean; shiftKey?: boolean; repeat?: boolean } = {}) {
 	await act(async () => {
 		dom.document.body.dispatchEvent(new dom.KeyboardEvent("keydown", { key, code, ...modifiers, bubbles: true, cancelable: true }));
 	});

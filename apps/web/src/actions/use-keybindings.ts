@@ -11,6 +11,10 @@ import { EDITOR_UNDO_FIELD, followFocusOrigin, hasSelectableText, isKeyForFocuse
 const ONE_SHOT_ACTIONS: ReadonlySet<string> = new Set([
 	"record-voice-over", "split", "split-selected", "split-left", "split-left-close", "split-right", "freeze-frame", "delete-selected",
 	"duplicate-selected", "paste-copied", "paste-attributes", "cut-selected", "shuttle-forward", "shuttle-backward", "create-compound", "break-apart-compound",
+	// Space held would start and stop playback on every repeat; N and U would flash their setting.
+	"toggle-play", "toggle-snapping", "toggle-keyframe-lanes",
+	// After the cut the marks are cleared: a repeat would say to mark In and Out first.
+	"cut-marked-range",
 	// No key by default: a person can give them one in Shortcuts.
 	"toggle-bookmark", "toggle-elements-muted-selected", "toggle-elements-visibility-selected", "toggle-source-audio", "toggle-ripple-editing",
 	"exit-compound",
@@ -92,7 +96,8 @@ export function useKeybindingsListener() {
 			if (boundAction === "paste-copied") {
 				if (!editor.clipboard.hasEntry()) return;
 				ev.preventDefault();
-				invokeAction("paste-copied", undefined, "keypress");
+				// Once per press, as the other one-shot edits below.
+				if (!ev.repeat) invokeAction("paste-copied", undefined, "keypress");
 				return;
 			}
 
