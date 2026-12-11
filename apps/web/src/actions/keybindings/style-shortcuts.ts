@@ -9,7 +9,7 @@ type StyleKeys = ReadonlyArray<readonly [TActionWithOptionalArgs, readonly Short
  * keys instead of bopcut's; a key bopcut gives another action goes to the listed one. Every other action
  * keeps bopcut's keys, even where the app gives that key another tool. Left out: keys the browser keeps
  * for itself (Ctrl+T, Ctrl+W, Ctrl+N, Ctrl+Tab), Ctrl+Shift+A (Premiere and After Effects' Deselect
- * All, Chrome's tab search), and keys bopcut cannot read yet (such as ' and ;).
+ * All, Chrome's tab search), and keys bopcut cannot read yet (such as ;).
  */
 export const STYLE_SHORTCUTS: Record<EditorStyle, StyleKeys> = {
 	bopcut: [],
@@ -25,8 +25,9 @@ export const STYLE_SHORTCUTS: Record<EditorStyle, StyleKeys> = {
 		["split-right", ["ctrl+alt+w"]],
 		["toggle-snapping", ["s"]],
 		["toggle-bookmark", ["m"]],
-		// Clear In and Out.
+		// Clear In and Out, and Extract: the marked range out of every track, closing the gap.
 		["clear-range-marks", ["ctrl+shift+x"]],
+		["cut-marked-range", ["'"]],
 		["paste-attributes", ["ctrl+alt+v"]],
 		// Enable: a clip switched off is not shown or heard.
 		["toggle-elements-visibility-selected", ["shift+e"]],

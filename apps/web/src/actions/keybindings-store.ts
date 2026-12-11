@@ -268,6 +268,9 @@ function getPressedKey(ev: KeyboardEvent): Key | null {
 	// By position, so Shift+] stays "shift+]" (not "}") and other layouts reach the same keys.
 	if (code === "BracketLeft") return "[";
 	if (code === "BracketRight") return "]";
+	// Premiere Pro's Extract. By position, like the brackets: the key right of L on a US keyboard, also
+	// where it is a dead key (US-International) or prints another character (German Ä, French ù).
+	if (code === "Quote") return "'";
 
 	if (code.startsWith("Key")) {
 		const letter = code.slice(3).toLowerCase();
