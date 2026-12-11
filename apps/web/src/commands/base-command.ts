@@ -1,5 +1,6 @@
 import type { EditorSelectionPatch } from "@/selection/editor-selection";
 import type { ElementRef } from "@/timeline/types";
+import type { StaticMessageKey } from "@/i18n/translate";
 
 export interface CommandResult {
 	selection?: EditorSelectionPatch;
@@ -30,6 +31,8 @@ export abstract class Command {
 	 * their clips, would read that as a delete.
 	 */
 	readonly ripples: boolean = true;
+	/** The step's name in Undo and Redo ("Undo Split"); unset, they say only Undo and Redo. */
+	readonly label: StaticMessageKey | null = null;
 	readonly recordsHumanFields: boolean = false;
 
 	abstract execute(context?: CommandContext): CommandResult | undefined;

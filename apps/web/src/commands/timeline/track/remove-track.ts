@@ -3,6 +3,7 @@ import { EditorCore } from "@/core";
 import type { SceneTracks } from "@/timeline";
 
 export class RemoveTrackCommand extends Command {
+	override readonly label = "history.deleteTrack" as const;
 	private savedState: SceneTracks | null = null;
 
 	constructor(private trackId: string) {

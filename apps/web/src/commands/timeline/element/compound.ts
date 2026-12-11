@@ -50,6 +50,7 @@ abstract class ScenesChangeCommand extends Command {
 }
 
 export class CreateCompoundCommand extends ScenesChangeCommand {
+	override readonly label = "history.createCompound" as const;
 	private sceneId = "";
 
 	constructor(
@@ -86,6 +87,7 @@ export class CreateCompoundCommand extends ScenesChangeCommand {
 }
 
 export class UngroupCompoundCommand extends ScenesChangeCommand {
+	override readonly label = "history.breakApart" as const;
 	constructor(private ref: ElementRef) {
 		super();
 	}

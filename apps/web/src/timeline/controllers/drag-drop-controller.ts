@@ -374,15 +374,12 @@ export class DragDropController {
 				type: trackType,
 				index: target.trackIndex,
 			});
-			this.config.executeCommand(
-				new BatchCommand([
-					addTrackCmd,
-					new InsertElementCommand({
-						element,
-						placement: { mode: "explicit", trackId: addTrackCmd.getTrackId() },
-					}),
-				]),
-			);
+			const insert = new InsertElementCommand({
+				element,
+				placement: { mode: "explicit", trackId: addTrackCmd.getTrackId() },
+			});
+			// The new track is part of adding the element: one step, named after the element.
+			this.config.executeCommand(new BatchCommand([addTrackCmd, insert], undefined, insert.label));
 			return;
 		}
 

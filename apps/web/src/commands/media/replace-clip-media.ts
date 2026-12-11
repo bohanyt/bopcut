@@ -5,6 +5,7 @@ import type { ElementRef, TScene } from "@/timeline";
 
 /** Replaces the file of clips as one Undo step: see replaceMediaInScenes. `outcome` is set once it ran. */
 export class ReplaceClipMediaCommand extends Command {
+	override readonly label = "history.replaceMedia" as const;
 	// A clip the new file shortens leaves a gap: the clips after it stay where they are.
 	override readonly ripples = false;
 	private savedScenes: TScene[] | null = null;
