@@ -573,7 +573,8 @@ export class DragDropController {
 						createdAsset.type !== "audio" &&
 						sceneTracks.overlay.length === 0 &&
 						sceneTracks.audio.length === 0 &&
-						sceneTracks.main.elements.length === 0
+						sceneTracks.main.elements.length === 0 &&
+						!sceneTracks.main.locked
 							? sceneTracks.main.id
 							: null;
 

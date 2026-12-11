@@ -27,7 +27,7 @@ export class SwapCandidateCommand extends Command {
 		const { trackId, elementId, element: next } = this.params;
 		const track = [...before.overlay, before.main, ...before.audio].find((each) => each.id === trackId);
 		const slot = track?.elements.find((each) => each.id === elementId);
-		if (!track || !slot || slot.locked || !["video", "image", "audio"].includes(slot.type) || (slot.type === "audio") !== (next.type === "audio")) return;
+		if (!track || !slot || track.locked || slot.locked || !["video", "image", "audio"].includes(slot.type) || (slot.type === "audio") !== (next.type === "audio")) return;
 		const room = track.elements.filter((each) => each.id !== slot.id && each.startTime >= slot.startTime)
 			.reduce<MediaTime | null>((nearest, each) => nearest === null ? each.startTime : minMediaTime({ a: nearest, b: each.startTime }), null);
 		const fits = room === null ? next.duration : minMediaTime({ a: next.duration, b: subMediaTime({ a: room, b: slot.startTime }) });

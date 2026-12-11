@@ -453,6 +453,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 			if ("error" in target) throw new Error(target.error);
 			sceneId = target.sceneId;
 		}
+		// Refused before the clip is built; placeAgentElement also refuses a locked track reached by alias or replace.
 		const lockedTrack = orderedTracks(sceneOf(sceneId).tracks).find((t) => (t.id === track.id || t.name === track.name) && (t as { locked?: boolean }).locked);
 		if (lockedTrack) throw new Error(`locked: track ${lockedTrack.name} is locked in the editor; ask the person to unlock it`);
 		const cutWords = checkCut(element.cut);

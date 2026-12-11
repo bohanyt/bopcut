@@ -117,6 +117,24 @@ test("the first pick for a script line takes the place of the line's placeholder
 	expect(tracks().overlay.map((track) => track.elements.map((element) => element.id))).toEqual([["ph"]]);
 });
 
+test("a clip or a placeholder on a locked track stays: the pick is refused, or goes beside the placeholder", async () => {
+	const editor = setup();
+	await pickCandidate({ editor, goal: goal([bridge, wide]), candidate: bridge, load });
+	const lockTrack = (id: string) => editor.timeline.updateTracks({ ...tracks(),
+		overlay: tracks().overlay.map((track) => track.id === id ? { ...track, locked: true } : track) as never });
+	lockTrack(slot()[0].track);
+	await expect(pickCandidate({ editor, goal: goal([bridge, wide]), candidate: wide, load })).rejects.toEqual(new PickError("locked"));
+	expect(slot()[0].element).toMatchObject({ mediaId: "m:found/bridge.mp4" });
+
+	const placeholder = { ...fixture()[0].tracks.overlay[0].elements[0], id: "ph", agentId: "todo-A03", startTime: t(4), duration: t(3) };
+	const next = setup((host) => {
+		host.tracks.overlay = [{ id: "t-todo", name: "Placeholders", type: "text", hidden: false, locked: true, elements: [placeholder] } as never];
+	});
+	await pickCandidate({ editor: next, goal: goal([bridge], { start: 4, duration: 3, replaces: "todo-A03" }), candidate: bridge, load });
+	expect(slot()).toHaveLength(1);
+	expect(tracks().overlay.find((track) => track.id === "t-todo")?.elements.map(({ id }) => id)).toEqual(["ph"]);
+});
+
 test("a pick keeps its time: an empty main track would start it at 0, so it goes on a new track", async () => {
 	const editor = setup((host) => { host.tracks.main.elements = []; });
 	await pickCandidate({ editor, goal: goal([bridge], { start: 4, duration: 3, track: "Main Track" }), candidate: bridge, load });

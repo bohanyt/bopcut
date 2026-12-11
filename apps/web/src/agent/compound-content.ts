@@ -93,6 +93,8 @@ export function placeAgentElement({ tracks, sceneId, e, ref, ctx, prepare }: {
 	const isNew = !track;
 	// A compound's own audio plays only on an unmuted track.
 	if (isNew) track = createAgentTrack(type, ref.name, { muted: !e.compound });
+	// Whatever name, alias or id reached it: a clip put there would be stuck under the lock.
+	else if (track.locked) throw new Error(`locked: track ${track.name} is locked in the editor; ask the person to unlock it`);
 	element ??= buildAgentElement({ e, media: ctx.mediaFor(e), trackId: track.id, sceneId, canvas: ctx.canvas, keyframes: ctx.keyframes, trackType: type });
 	if (prepare) element = prepare(element, track);
 	if (isNew) {

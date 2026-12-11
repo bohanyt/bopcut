@@ -717,7 +717,7 @@ describe("a locked track takes no clips", () => {
 		})).toBeNull();
 	});
 
-	test("a paste or an added clip skips a locked track", () => {
+	test("the first track with room skips a locked track", () => {
 		const tracks = buildSceneTracks({
 			overlay: [locked(buildTrack({ id: "text-1", type: "text" })), buildTrack({ id: "text-2", type: "text" })],
 		});
