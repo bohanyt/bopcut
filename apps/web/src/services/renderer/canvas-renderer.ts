@@ -6,6 +6,7 @@ import { wasmCompositor } from "./compositor/wasm-compositor";
 import { resolveRenderTree } from "./resolve";
 import type { ProxyInfo } from "@/services/proxies/mapping";
 import { waitWithAbort } from "@/utils/abort";
+import { frameSlot } from "./render-queue";
 import { VideoCache } from "@/services/video-cache/service";
 import { MIN_GPU_CANVAS_DIMENSION, previewCanvasSize } from "@/canvas/sizes";
 import { canvasSizeError, checkGraphicsContext, getRendererLimits, rendererDevice, rethrowGraphicsFailure } from "./renderer-device";
@@ -213,7 +214,8 @@ export class CanvasRenderer {
 			if (frameSignal.aborted) this.videoCache.clear({ keepSoftwareFiles: !generation.aborted });
 			else this.videoCache.finishFrame();
 		});
-		renderQueue = task.catch(() => {});
+		// The next frame waits for this one, or for its abort to have lasted long enough to count as hung.
+		renderQueue = frameSlot(task, frameSignal);
 		return waitWithAbort(task, frameSignal);
 	}
 }

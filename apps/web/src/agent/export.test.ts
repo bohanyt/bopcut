@@ -221,8 +221,12 @@ describe("export frame timing", () => {
 	test("a step that never settles fails the export as stalled, naming the frame, its time and the stage", () =>
 		withCanvas(async () => {
 			// The third frame never finishes drawing.
-			const render = spyOn(CanvasRenderer.prototype, "render").mockImplementation(({ time }) =>
-				time >= T(2 / 30) ? new Promise<void>(() => {}) : Promise.resolve());
+			let stuck: AbortSignal | undefined;
+			const render = spyOn(CanvasRenderer.prototype, "render").mockImplementation(({ time, signal }) => {
+				if (time < T(2 / 30)) return Promise.resolve();
+				stuck = signal;
+				return new Promise<void>(() => {});
+			});
 			const start = spyOn(Output.prototype, "start").mockResolvedValue(undefined);
 			const close = spyOn(CanvasSource.prototype, "close").mockImplementation(() => {});
 			const cancel = spyOn(Output.prototype, "cancel").mockResolvedValue(undefined);
@@ -234,6 +238,8 @@ describe("export frame timing", () => {
 					.then(() => null, (failure: unknown) => failure);
 				expect(error).toMatchObject({ name: "ExportStalled", stage: "rendering", frame: { index: 2 } });
 				expect((error as Error).message).toContain("stalled at frame 3 (0.07 s): rendering did not finish");
+				// The stuck frame is told to stop, so it does not hold the renderer for the next export.
+				expect(stuck?.aborted).toBe(true);
 				expect(Date.now() - began).toBeLessThan(2000);
 				expect(cancel).toHaveBeenCalled();
 				// Encoding that never settles is caught the same way.

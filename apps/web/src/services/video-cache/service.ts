@@ -272,7 +272,8 @@ export class VideoCache {
 
 		let sample: VideoSample | null;
 		try {
-			sample = await request.sample;
+			// A decode that never settles still lets an aborted frame unwind.
+			sample = await waitWithAbort(request.sample, signal);
 		} catch (error) {
 			signal?.throwIfAborted();
 			if (!request.cursor.software && this.sources.get(file) === source) {
