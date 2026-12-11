@@ -5,7 +5,17 @@ export interface PersistedKeybindingsState {
 	isCustomized: boolean;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+/** Older versions saved Esc as "esc". */
+export function normalizePersistedShortcutKey(key: string): string {
+	if (key === "esc") return "escape";
+	const separator = key.lastIndexOf("+");
+	if (separator > 0 && key.slice(separator + 1) === "esc") {
+		return `${key.slice(0, separator + 1)}escape`;
+	}
+	return key;
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

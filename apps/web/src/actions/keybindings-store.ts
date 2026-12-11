@@ -14,7 +14,16 @@ import type {
 } from "@/actions/keybinding";
 import { isKey } from "@/actions/keybinding";
 import { runMigrations, CURRENT_VERSION } from "./keybindings/migrations";
-import { decodePersistedKeybindingsState } from "./keybindings/persistence";
+import {
+	applyOverrides,
+	decodeKeybindingOverrides,
+	hasOverrides,
+	noOverrides,
+	overridesBetween,
+	serializeOverrides,
+	type KeybindingOverrides,
+	type PersistedKeybindingOverrides,
+} from "./keybindings/overrides";
 
 export interface KeybindingConflict {
 	key: ShortcutKey;
@@ -23,7 +32,10 @@ export interface KeybindingConflict {
 }
 
 interface KeybindingsState {
+	/** The shortcuts in use: the defaults with the person's own changes. */
 	keybindings: Map<ShortcutKey, TActionWithOptionalArgs>;
+	/** The person's own changes, which are what is saved. */
+	overrides: KeybindingOverrides;
 	isCustomized: boolean;
 	overlayDepth: number;
 	openOverlayIds: string[];
@@ -50,10 +62,15 @@ interface KeybindingsState {
 	getKeybindingString: (ev: KeyboardEvent) => ShortcutKey | null;
 }
 
-type PersistedState = {
-	keybindings: Record<string, TActionWithOptionalArgs>;
-	isCustomized: boolean;
-};
+/** The shortcuts in use and the changes they make, for a set the person changed. */
+function withKeybindings(keybindings: Map<ShortcutKey, TActionWithOptionalArgs>) {
+	const overrides = overridesBetween(getDefaultShortcuts(), keybindings);
+	return { keybindings, overrides, isCustomized: hasOverrides(overrides) };
+}
+
+function withOverrides(overrides: KeybindingOverrides) {
+	return { keybindings: applyOverrides(getDefaultShortcuts(), overrides), overrides, isCustomized: hasOverrides(overrides) };
+}
 
 function isDOMElement(element: EventTarget | null): element is HTMLElement {
 	return element instanceof HTMLElement;
@@ -62,8 +79,7 @@ function isDOMElement(element: EventTarget | null): element is HTMLElement {
 export const useKeybindingsStore = create<KeybindingsState>()(
 	persist(
 		(set, get) => ({
-			keybindings: getDefaultShortcuts(),
-			isCustomized: false,
+			...withOverrides(noOverrides()),
 			overlayDepth: 0,
 			openOverlayIds: [],
 			isLoadingProject: false,
@@ -97,10 +113,7 @@ export const useKeybindingsStore = create<KeybindingsState>()(
 				set((state) => {
 					const next = new Map(state.keybindings);
 					next.set(key, action);
-					return {
-						keybindings: next,
-						isCustomized: true,
-					};
+					return withKeybindings(next);
 				});
 			},
 
@@ -108,18 +121,12 @@ export const useKeybindingsStore = create<KeybindingsState>()(
 				set((state) => {
 					const next = new Map(state.keybindings);
 					next.delete(key);
-					return {
-						keybindings: next,
-						isCustomized: true,
-					};
+					return withKeybindings(next);
 				});
 			},
 
 			resetToDefaults: () => {
-				set({
-					keybindings: getDefaultShortcuts(),
-					isCustomized: false,
-				});
+				set(withOverrides(noOverrides()));
 			},
 
 			importKeybindings: (config) => {
@@ -134,10 +141,7 @@ export const useKeybindingsStore = create<KeybindingsState>()(
 						next.set(key as ShortcutKey, action);
 					}
 				}
-				set({
-					keybindings: next,
-					isCustomized: true,
-				});
+				set(withKeybindings(next));
 			},
 
 			exportKeybindings: () => {
@@ -172,20 +176,17 @@ export const useKeybindingsStore = create<KeybindingsState>()(
 		{
 			name: "opencut-keybindings",
 			version: CURRENT_VERSION,
-			partialize: (state): PersistedState => ({
-				keybindings: Object.fromEntries(state.keybindings),
-				isCustomized: state.isCustomized,
-			}),
+			// Only the person's changes: defaults that change later still reach them.
+			partialize: (state): PersistedKeybindingOverrides => serializeOverrides(state.overrides),
 			migrate: (persisted, version) =>
 				runMigrations({ state: persisted, fromVersion: version }),
 			merge: (persisted, current) => {
-				const decoded = decodePersistedKeybindingsState({ state: persisted });
-				if (!decoded) return current;
-				return {
-					...current,
-					keybindings: decoded.keybindings,
-					isCustomized: decoded.isCustomized,
-				};
+				const overrides = decodeKeybindingOverrides({ state: persisted });
+				if (!overrides) {
+					if (persisted !== undefined) console.warn("[keybindings] Saved shortcuts have an unexpected shape; keeping the defaults.", persisted);
+					return current;
+				}
+				return { ...current, ...withOverrides(overrides) };
 			},
 		},
 	),

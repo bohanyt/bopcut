@@ -3,6 +3,7 @@ import type { MediaAsset } from "@/media/types";
 import type { TProject } from "@/project/types";
 import { audio, fixture, scene, t } from "@/timeline/__tests__/compound-fixtures";
 import { runMigrations } from "@/actions/keybindings/migrations";
+import { decodePersistedKeybindingsState } from "@/actions/keybindings/persistence";
 import { isStorageQuotaExceededError } from "@/services/storage/quota";
 import type { MicrophoneInput } from "./microphone";
 import type { PointerEvent as ReactPointerEvent } from "react";
@@ -42,7 +43,8 @@ afterEach(() => EditorCore.reset());
 
 test("Shift+R is added to stored shortcuts only when unbound", () => {
 	// Later versions add other keys: only Shift+R and the user's own keys are checked here.
-	const migrated = (state: unknown) => (runMigrations({ state, fromVersion: 8 }) as { keybindings: Record<string, string> }).keybindings;
+	const migrated = (state: unknown) =>
+		Object.fromEntries(decodePersistedKeybindingsState({ state: runMigrations({ state, fromVersion: 8 }) })?.keybindings ?? []);
 	const state = { isCustomized: true, keybindings: { space: "toggle-play" } };
 	expect(migrated(state)).toMatchObject({ space: "toggle-play", "shift+r": "record-voice-over" });
 	const custom = { ...state, keybindings: { ...state.keybindings, "shift+r": "undo" } };

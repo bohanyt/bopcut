@@ -28,26 +28,9 @@ A default key goes in `ACTION_DEFAULT_SHORTCUTS` in the same file:
 if (raw === "arrowup") return "up";
 ```
 
-**If your action has a default key**, also add a keybindings migration so existing users get it (keybindings are persisted in localStorage — new defaults only apply to fresh installs):
+**If your action has a default key**, nothing else is needed: existing users get it too. Since version 19 the store saves only each person's changes to the defaults (`apps/web/src/actions/keybindings/overrides.ts`): keys they gave an action, and default keys they took off. A new default reaches everyone, except where the person already put that key on another action.
 
-1. Create `apps/web/src/actions/keybindings/migrations/vN-to-vN+1.ts`:
-
-```typescript
-import { getPersistedKeybindingsState } from "../persisted-state";
-
-export function vNToVN1({ state }: { state: unknown }): unknown {
-    const previous = getPersistedKeybindingsState({ state });
-    if (!previous) return state;
-    const keybindings = { ...previous.keybindings };
-    // Only on a key the person has not put on another action.
-    if (!keybindings["ctrl+m"]) keybindings["ctrl+m"] = "my-action";
-    return { ...previous, keybindings };
-}
-```
-
-`v17-to-v18.ts` is a real one.
-
-2. Add it to the `migrations` map in `apps/web/src/actions/keybindings/migrations/index.ts` under the version it starts from (for example `18: v18ToV19`), and bump `CURRENT_VERSION`.
+A keybindings migration (`apps/web/src/actions/keybindings/migrations/`) is only for changing what people saved. The first time the defaults change, delete the test "version 18's defaults are bopcut's defaults today" in `apps/web/src/actions/keybindings/__tests__/overrides.test.ts`. It only proves that `V18_DEFAULTS`, which version 19's migration compares saved sets with, matched when it was frozen. Never change `V18_DEFAULTS` itself.
 
 ### 2. Register the handler — `apps/web/src/actions/use-editor-actions.ts`
 
