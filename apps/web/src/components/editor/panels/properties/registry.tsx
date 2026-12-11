@@ -28,7 +28,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { ElementParamsTab, type ParamGroup } from "./components/element-params-tab";
 import { TextOffCanvasHint } from "./components/text-off-canvas-hint";
-import { SourceAudioOffHint } from "./components/source-audio-off-hint";
+import { ExtractAudioButton, SourceAudioOffHint } from "./components/source-audio-off-hint";
 import { isSourceAudioEnabled } from "@/timeline/audio-separation";
 import { CompoundTab } from "./components/compound-tab";
 import { ClipEffectsTab, StandaloneEffectTab } from "@/effects/components/effects-tab";
@@ -187,13 +187,14 @@ function buildAudioTab({
 		content: ({ trackId }) => (
 			<>
 				{element.type === "video" && !isSourceAudioEnabled({ element }) && <SourceAudioOffHint trackId={trackId} elementId={element.id} />}
+				{element.type === "video" && isSourceAudioEnabled({ element }) && <ExtractAudioButton trackId={trackId} element={element} />}
 				<ElementParamsTab
 					element={element}
 					trackId={trackId}
 					paramKeys={AUDIO_PARAM_KEYS}
 					sectionKey="audio"
 				/>
-				{element.type === "audio" && <TightenPausesSection take={{ trackId, elementId: element.id }} />}
+				{element.type === "audio" && <TightenPausesSection takes={[{ trackId, elementId: element.id }]} />}
 			</>
 		),
 	};

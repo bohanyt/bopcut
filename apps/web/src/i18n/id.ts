@@ -1165,6 +1165,7 @@ export const id = {
 	"timeline.snapping": "Snapping otomatis",
 	"timeline.split": "Bagi",
 	"timeline.splitElement": "Bagi elemen",
+	"timeline.moreSplits": "Potongan lain: buang satu sisi, tutup celah, bekukan frame",
 	"timeline.splitNothing": "Tidak ada yang dibagi di sini: taruh playhead di dalam klip, bukan di ujungnya.",
 	"timeline.splitSelectFirst": "Pilih dulu klip yang mau dibagi.",
 	"timeline.splitSelectFirstKey": "Pilih dulu klip yang mau dibagi, atau tekan {key} untuk membagi klip di bawah playhead.",

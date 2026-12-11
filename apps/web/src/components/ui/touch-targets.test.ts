@@ -19,6 +19,8 @@ test("on touch screens the shared controls reach 36 px or take touches around th
 	expect(await read("./checkbox.tsx")).toContain("pointer-coarse:after:-inset-2.5");
 	expect(await read("./radio-group.tsx")).toContain("pointer-coarse:after:-inset-2.5");
 	expect(await read("./split-button.tsx")).toContain("h-7 pointer-coarse:h-9");
+	// The arrow beside the timeline's Split is narrow with a mouse, full width on touch.
+	expect(await Bun.file(new URL("../../timeline/components/timeline-toolbar.tsx", import.meta.url)).text()).toContain("w-6 pointer-coarse:w-9");
 	// The containers that hold them make room, and a text button placed absolute stays absolute.
 	expect(await read("../../timeline/components/timeline-toolbar.tsx")).toContain("h-10 pointer-coarse:h-12");
 	expect(await read("../../timeline/bookmarks/components/bookmarks.tsx")).toContain("absolute pointer-coarse:absolute");

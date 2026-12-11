@@ -61,16 +61,19 @@ describe("word marks on a take's waveform", () => {
 });
 
 describe("the editor offers the voice-over tools", () => {
-	test("Tighten pauses and Trim left and close the gap on the timeline toolbar", async () => {
+	test("Tighten pauses on an audio clip's menu and in Properties for the selected takes, not the toolbar", async () => {
 		const toolbar = await Bun.file(new URL("../timeline/components/timeline-toolbar.tsx", import.meta.url)).text();
-		expect(toolbar).toContain('tooltip={t("pauses.menu")}');
-		expect(toolbar).toContain("useTightenPausesRequest.setState({ takes: selectedTakes })");
-		expect(toolbar).toContain('handleAction({ action: "split-left-close", event })');
+		expect(toolbar).not.toContain("pauses.menu");
+		const menu = await Bun.file(new URL("../timeline/components/timeline-element.tsx", import.meta.url)).text();
+		expect(menu).toContain('t("pauses.menu")');
+		// Several takes selected: Properties offers it for all of them, also without a pointer.
+		const properties = await Bun.file(new URL("../components/editor/panels/properties/index.tsx", import.meta.url)).text();
+		expect(properties).toContain("{takes.length > 0 && <TightenPausesSection takes={takes} />}");
 	});
 
 	test("Tighten pauses in an audio clip's Audio tab", async () => {
 		const registry = await Bun.file(new URL("../components/editor/panels/properties/registry.tsx", import.meta.url)).text();
-		expect(registry).toContain('{element.type === "audio" && <TightenPausesSection take={{ trackId, elementId: element.id }} />}');
+		expect(registry).toContain('{element.type === "audio" && <TightenPausesSection takes={[{ trackId, elementId: element.id }]} />}');
 	});
 });
 
@@ -158,11 +161,18 @@ describe("a cut inside a spoken word", () => {
 
 describe("Tighten pauses", () => {
 	test("from the Audio tab asks for that clip", async () => {
-		await render(<TightenPausesSection take={{ trackId: "t-voice", elementId: "a1" }} />);
+		await render(<TightenPausesSection takes={[{ trackId: "t-voice", elementId: "a1" }]} />);
 		const button = dom.document.querySelector("button") as unknown as HTMLButtonElement;
 		expect(button.textContent).toBe("Tighten pauses");
 		await act(async () => { button.click(); });
 		expect(useTightenPausesRequest.getState().takes).toEqual([{ trackId: "t-voice", elementId: "a1" }]);
+	});
+
+	test("for several selected takes asks for all of them", async () => {
+		const takes = [{ trackId: "t-voice", elementId: "a1" }, { trackId: "t-voice", elementId: "a2" }];
+		await render(<TightenPausesSection takes={takes} />);
+		await act(async () => { (dom.document.querySelector("[data-tighten-pauses]") as unknown as HTMLButtonElement).click(); });
+		expect(useTightenPausesRequest.getState().takes).toEqual(takes);
 	});
 
 	test("shows its cuts on the take while the dialog is open, and none after", async () => {

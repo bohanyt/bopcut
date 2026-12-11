@@ -1163,6 +1163,7 @@ export const en = {
 	"timeline.snapping": "Auto snapping",
 	"timeline.split": "Split",
 	"timeline.splitElement": "Split element",
+	"timeline.moreSplits": "More cuts: remove a side, close the gap, freeze frame",
 	"timeline.splitNothing": "Nothing to split here: put the playhead inside a clip, not on its edge.",
 	"timeline.splitSelectFirst": "Select the clips to split first.",
 	"timeline.splitSelectFirstKey": "Select the clips to split first, or press {key} to split the clips under the playhead.",

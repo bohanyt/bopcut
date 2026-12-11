@@ -262,6 +262,27 @@ describe("a text clip's Text tab", () => {
 });
 
 describe("a video clip's Audio tab", () => {
+	test("while the clip's own sound is on, Extract audio moves it to an audio clip of its own, one Undo step", async () => {
+		const editor = await show("t-main", "bg", "audio");
+		const extract = () => dom.document.querySelector("[data-extract-audio]");
+		const video = () => editor.scenes.getActiveScene().tracks.main.elements[0] as { isSourceAudioEnabled?: boolean };
+		const separated = () => editor.scenes.getActiveScene().tracks.audio.flatMap((track) => track.elements).length;
+		const before = separated();
+		// Without media that has sound, there is nothing to extract.
+		expect(extract()).toBeNull();
+		await act(async () => { editor.media.setAssets({ assets: [{ id: "media-bg", name: "bg", type: "video", hasAudio: true }] as never }); });
+		expect(extract()?.textContent).toBe("Extract audio");
+		await act(async () => { extract()?.dispatchEvent(new dom.MouseEvent("click", { bubbles: true })); });
+		expect(video().isSourceAudioEnabled).toBe(false);
+		expect(separated()).toBe(before + 1);
+		// The note with Recover audio takes its place.
+		expect(extract()).toBeNull();
+		expect(dom.document.querySelector("[role=note]")).not.toBeNull();
+		await act(async () => { editor.command.undo(); });
+		expect(video().isSourceAudioEnabled).not.toBe(false);
+		expect(separated()).toBe(before);
+	});
+
 	test("while the clip's own sound is off, a note says its sound settings change nothing and Recover audio brings the sound back", async () => {
 		const editor = await show("t-main", "bg", "audio");
 		const note = () => dom.document.querySelector("[role=note]");
