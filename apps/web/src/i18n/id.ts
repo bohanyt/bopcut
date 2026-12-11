@@ -386,6 +386,8 @@ export const id = {
 	"shortcuts.action.split-left": "Bagi elemen terpilih dan hapus bagian kiri",
 	"sync.undoPartial": "Dibatalkan, kecuali perubahan tab lain pada item yang sama sejak itu",
 	"sync.redoPartial": "Diulang, kecuali perubahan tab lain pada item yang sama sejak itu",
+	"sync.undoSettingsPartial": "Dibatalkan, kecuali pengaturan proyek yang diubah tab lain sejak itu",
+	"sync.redoSettingsPartial": "Diulang, kecuali pengaturan proyek yang diubah tab lain sejak itu",
 	"sync.reloaded": "Timeline diganti di tab lain dan dimuat ulang",
 	"recording.wordsFailed": "Kata-kata take tidak bisa diambil",
 	"shortcuts.action.split-left-close": "Bagi elemen terpilih, hapus bagian kiri dan rapatkan celahnya",
