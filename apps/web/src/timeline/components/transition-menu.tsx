@@ -144,11 +144,17 @@ export function canHaveTransition({ element, track, sceneIsCompound }: { element
 	return !sceneIsCompound && track.type !== "audio" && !track.locked && !element.locked && !isTransitionPart(element);
 }
 
-export function TransitionMenu({ element, track }: { element: TimelineElement; track: ClipLane }) {
+/**
+ * What a clip's transition menu or picker offers and does: the transition the clip has, the kinds it can
+ * take (and why some are off), the lengths and easings, and a pick applied as one Undo step. Null for a
+ * clip that takes no transition.
+ */
+export function useTransitionChoices({ element, track }: { element: TimelineElement; track: ClipLane }) {
 	const editor = useEditor();
 	const { t, style } = useI18n();
 	const choice = useTransitionChoice();
-	const scene = editor.scenes.getActiveSceneOrNull();
+	const scene = useEditor((e) => e.scenes.getActiveSceneOrNull());
+	const fps = useEditor((e) => e.project.getActiveOrNull()?.settings.fps);
 	if (!scene || !canHaveTransition({ element, track, sceneIsCompound: isCompoundScene(scene) })) return null;
 	// The transition the clip has: its kind, length (seconds) and easing.
 	const own = clipTransitionOf({ tracks: scene.tracks, elementId: element.id });
@@ -158,7 +164,6 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 	const settings = (pick?: { duration?: number; easing?: TransitionCurve }) => nextTransition({ own, last: choice, pick });
 	const shownEasing = settings().easing;
 	// All kinds but flash and dip continue the clip that ends where this one starts, on its track.
-	const fps = editor.project.getActiveOrNull()?.settings.fps;
 	const frame = fps ? (TICKS_PER_SECOND * fps.denominator) / fps.numerator : TICKS_PER_SECOND / 30;
 	const lane = [...scene.tracks.overlay, scene.tracks.main].find(({ id }) => id === track.id);
 	const before = lane?.elements.filter((other) =>
@@ -172,6 +177,35 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 
 	const apply = (next: { type: TransitionType | "none"; duration: number; easing: TransitionCurve }) =>
 		applyClipTransition({ editor, t, elementId: element.id, trackId: track.id, ...next, preview: playsTransitionOnPick(style) });
+	return {
+		current,
+		currentSeconds,
+		offered,
+		shownEasing,
+		hasClipBefore,
+		/** A kind that continues the clip before, with no clip before (or one that cannot blur). */
+		isOff: (type: TransitionType) => isContinuationType(type) && (!hasClipBefore || (!canBlur && LEAVING[type].blur !== undefined)),
+		pickType: (type: TransitionType | "none") => apply({ type, ...settings() }),
+		pickDuration: (duration: number) => {
+			useTransitionChoice.setState({ duration });
+			// A transition the clip already has takes the new length.
+			if (current !== "none") void apply({ type: current, ...settings({ duration }) });
+		},
+		pickEasing: (easing: TransitionEasing) => {
+			useTransitionChoice.setState({ easing });
+			if (current !== "none") void apply({ type: current, ...settings({ easing }) });
+		},
+	};
+}
+
+/** The lengths offered (seconds), and the easings. */
+export { DURATIONS as TRANSITION_DURATIONS, EASINGS as TRANSITION_EASINGS };
+
+export function TransitionMenu({ element, track }: { element: TimelineElement; track: ClipLane }) {
+	const { t } = useI18n();
+	const choices = useTransitionChoices({ element, track });
+	if (!choices) return null;
+	const { current, currentSeconds, offered, shownEasing, hasClipBefore, isOff, pickType, pickDuration, pickEasing } = choices;
 
 	return (
 		<ContextMenuSub>
@@ -179,14 +213,14 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 			<ContextMenuSubContent>
 				<ContextMenuRadioGroup
 					value={current}
-					onValueChange={(value) => void apply({ type: value as TransitionType | "none", ...settings() })}
+					onValueChange={(value) => void pickType(value as TransitionType | "none")}
 				>
 					<ContextMenuRadioItem value="none">{t("transitionMenu.none")}</ContextMenuRadioItem>
 					{TRANSITION_MENU_GROUPS.map((group) => (
 						<Fragment key={group[0].type}>
 							<ContextMenuSeparator />
 							{group.map(({ type, labelKey }) => (
-								<ContextMenuRadioItem key={type} value={type} disabled={isContinuationType(type) && (!hasClipBefore || (!canBlur && LEAVING[type].blur !== undefined))}>
+								<ContextMenuRadioItem key={type} value={type} disabled={isOff(type)}>
 									{t(labelKey)}
 								</ContextMenuRadioItem>
 							))}
@@ -208,12 +242,7 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 				</ContextMenuLabel>
 				<ContextMenuRadioGroup
 					value={offered === undefined ? "" : String(offered)}
-					onValueChange={(value) => {
-						const duration = Number(value);
-						useTransitionChoice.setState({ duration });
-						// A transition the clip already has takes the new length.
-						if (current !== "none") void apply({ type: current, ...settings({ duration }) });
-					}}
+					onValueChange={(value) => pickDuration(Number(value))}
 				>
 					{DURATIONS.map((duration) => (
 						<ContextMenuRadioItem key={duration} value={String(duration)}>{t("transitionMenu.seconds", { seconds: duration })}</ContextMenuRadioItem>
@@ -223,11 +252,7 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 				<ContextMenuRadioGroup
 					// The transition's own easing (none of the two for an agent's other curve); without one, the easing picked for the next.
 					value={typeof shownEasing === "string" ? shownEasing : ""}
-					onValueChange={(value) => {
-						const easing = value as TransitionEasing;
-						useTransitionChoice.setState({ easing });
-						if (current !== "none") void apply({ type: current, ...settings({ easing }) });
-					}}
+					onValueChange={(value) => pickEasing(value as TransitionEasing)}
 				>
 					{EASINGS.map(({ easing, labelKey }) => (
 						<ContextMenuRadioItem key={easing} value={easing}>{t(labelKey)}</ContextMenuRadioItem>

@@ -1756,6 +1756,9 @@ export const en = {
 	"transitionMenu.blur": "Blur",
 	"transitionMenu.smooth": "Smooth",
 	"transitionMenu.title": "Transition in",
+	"transitionMenu.easing": "How it moves",
+	"transitionMenu.change": "Change the transition: {kind}",
+	"transitionMenu.addAtCut": "Add a transition at this cut",
 	"agentToast.retryDraft": "Re-read the snapshot and resend the draft.",
 	"agentToast.draftDetails": "See draft-result.json for operation details.",
 } as const;

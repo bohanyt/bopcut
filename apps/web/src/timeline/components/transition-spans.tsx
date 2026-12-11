@@ -1,8 +1,8 @@
 "use client";
 
 // The transitions into the clips of a track, drawn over the cut on the clip's row: a flash or dip
-// centred on it, a crossfade or slide from it into the clip. Their edges drag to change the length,
-// applied with the transition op when the drag ends (one Undo step).
+// centred on it, a crossfade or slide from it into the clip. A click on one opens its picker; its edges
+// drag to change the length, applied with the transition op when the drag ends (one Undo step).
 import { memo, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
@@ -11,7 +11,8 @@ import { getTimelinePixelsPerSecond } from "@/timeline";
 import { MAX_TRANSITION_SECONDS, type TransitionSpan } from "@/timeline/transition-link";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { TIMELINE_LAYERS } from "./layers";
-import { applyClipTransition } from "./transition-menu";
+import { applyClipTransition, TRANSITION_MENU_GROUPS } from "./transition-menu";
+import { TransitionPickerPopover } from "./transition-picker";
 
 /** Narrower than this (px), a span has no handles: they would cover the clips' trim handles at the cut. */
 const MIN_HANDLE_SPAN_PX = 14;
@@ -94,6 +95,11 @@ export const TransitionSpans = memo(function TransitionSpans({
 		if (Math.abs(seconds - from) > frameSeconds() / 2) apply(span, seconds);
 	};
 
+	const kindLabel = (span: TransitionSpan) => {
+		const kind = TRANSITION_MENU_GROUPS.flat().find(({ type }) => type === span.type);
+		return kind ? t(kind.labelKey) : span.type;
+	};
+
 	return (
 		<>
 			{spans.map((span) => {
@@ -111,6 +117,20 @@ export const TransitionSpans = memo(function TransitionSpans({
 						className="pointer-events-none absolute inset-y-0 rounded-sm border border-white/75 bg-white/25"
 						style={{ left, width, zIndex: TIMELINE_LAYERS.trackContent + 1 }}
 					>
+						{editable && (
+							<TransitionPickerPopover
+								clipId={span.clipId}
+								trackId={span.trackId}
+								trigger={
+									<button
+										type="button"
+										data-transition-open={span.clipId}
+										aria-label={t("transitionMenu.change", { kind: kindLabel(span) })}
+										className="pointer-events-auto absolute inset-0 cursor-pointer rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-white"
+									/>
+								}
+							/>
+						)}
 						{active && (
 							<span className="bg-background/90 text-foreground absolute -top-0.5 left-1/2 -translate-x-1/2 rounded px-1 text-[10px] leading-4 whitespace-nowrap shadow">
 								{t("transitionMenu.seconds", { seconds: Math.round(seconds * 100) / 100 })}
