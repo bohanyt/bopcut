@@ -172,7 +172,6 @@ export function ProjectDropdown() {
 					>
 						{t("editor.shortcuts")}
 					</DropdownMenuItem>
-
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<RenameProjectDialog

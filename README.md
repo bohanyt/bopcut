@@ -187,7 +187,7 @@ cd apps/web && bunx next dev --turbopack -H 127.0.0.1 -p 3000
 - **Pisahkan suara dari musik atau game.** Arahkan `BOPENCUT_SEPARATE` ke alat pemisah suara yang kamu pasang sendiri. Sebuah rekaman, atau sebagian rentangnya, dipisah jadi file suara dan file latar yang pas sejajar dengan aslinya. Di editor, klik kanan klip lalu **Pisahkan suara**: kedua bagian masuk Media dan track baru di bawah klip, klipnya dibisukan, dan satu Undo membatalkannya. Tidak ada model bawaan. [Detail](docs/agent/audio.md#voice-isolation)
 - **Potong orang dari latarnya.** Arahkan `BOPENCUT_CUTOUT` ke alat pemotong latar (matting) yang kamu pasang sendiri. Sebuah video, atau sebagian rentangnya, jadi WebM berlatar transparan yang pas sejajar dengan aslinya. Taruh di track atas klip asli, dan teks di antara keduanya tampil di belakang orangnya. Di editor, klik kanan klip video lalu **Potong subjek**: potongannya masuk Media dan track baru tepat di atas klip, dan satu Undo membatalkannya. Tidak ada model bawaan. [Detail](docs/agent/visuals.md#subject-cutout)
 - **Aplikasi MCP.** Server editor menjawab MCP di `/api/mcp` untuk aplikasi di komputer yang sama. [Detail](docs/agent/mcp.md#mcp-server)
-- **Geser playhead lebih mulus.** Di menu aplikasi editor (⚙, kanan atas) ada **Penggeseran playhead mulus (salinan ringan)**: FFmpeg menyiapkan salinan lokal 540p untuk menggeser playhead. Pratinjau saat dijeda, pemutaran, dan export tetap memakai media asli. Tembolok salinan bisa dihapus dari menu yang sama (*Salinan ringan*).
+- **Geser playhead lebih mulus.** Di menu aplikasi editor (⚙, kanan atas) ada **Penggeseran playhead mulus (salinan ringan)**: FFmpeg menyiapkan salinan lokal 540p untuk menggeser playhead. Pratinjau saat dijeda, pemutaran, dan export tetap memakai media asli. Kalau berhenti, tombol **Coba lagi** muncul tepat di bawahnya. Tembolok salinan bisa dihapus dari menu yang sama (*Pengode dan salinan*).
 
 ### Nama lama
 
@@ -200,7 +200,7 @@ Dulu namanya **bopencut**. Nama setting `BOPENCUT_*` dan beberapa nama folder in
 - [AGENT.md](AGENT.md): panduan agen. Indeksnya menunjuk ke rincian per topik di `docs/agent/` (CLI, MCP, format draf, catatan, frame). Selera ada di AGENT.md sendiri.
 - [docs/glossary-id.md](docs/glossary-id.md): glosarium istilah UI bahasa Indonesia.
 - [CONTRIBUTING](.github/CONTRIBUTING.md) dan [SECURITY](.github/SECURITY.md): aturan kontribusi dan cara melaporkan celah keamanan.
-- [bopcut.artiberarti.com](https://bopcut.artiberarti.com/): kirim masukan (yang bikin bingung, rusak, atau kurang), boleh dengan screenshot. Di editor, tombol **Masukan** di kanan atas membuka form yang sama langsung di editor, dan bisa melampirkan gambar preview.
+- [bopcut.artiberarti.com](https://bopcut.artiberarti.com/): kirim masukan (yang bikin bingung, rusak, atau kurang), boleh dengan screenshot. Di editor, ikon masukan di kanan atas (tooltipnya *Kirim masukan*) membuka form yang sama langsung di editor, dan bisa melampirkan gambar preview. Form itu juga punya tautan untuk melaporkan masalah di GitHub.
 
 ## Lisensi
 

@@ -355,10 +355,7 @@ function ExportPopover({
 			aria-label={t(isExporting ? "export.exporting" : "export.project")}
 			className="bg-background flex max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] flex-col overflow-y-auto p-0"
 			onInteractOutside={(event) => {
-				// Switching languages leaves export controls and in-flight work open.
-				if (event.target instanceof Element && event.target.closest("[data-language-switch]")) {
-					event.preventDefault();
-				}
+				if (keepsExportPanelOpen(event.target)) event.preventDefault();
 			}}
 		>
 			{exportResult && !exportResult.success ? (
@@ -640,4 +637,13 @@ export function ExportError({
 			)}
 		</div>
 	);
+}
+
+/**
+ * A press that leaves the export panel open: in the app menu (language, theme, smooth scrubbing) or a
+ * language switch, so the export controls and work in flight stay in view.
+ */
+export function keepsExportPanelOpen(target: EventTarget | null): boolean {
+	const element = target as Partial<Element> | null;
+	return typeof element?.closest === "function" && element.closest("[data-language-switch], [data-app-menu]") !== null;
 }

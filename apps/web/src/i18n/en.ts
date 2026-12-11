@@ -12,7 +12,7 @@ export const en = {
 	"proxies.readonly": "Read-only · Another server owns proxy preparation",
 	"proxies.diskUsage": "Proxy storage: {size} MB",
 	"proxies.deleteAll": "Delete all proxies",
-	"proxies.more": "Light copies",
+	"proxies.more": "Encoder and copies",
 	"common.cancel": "Cancel",
 	"common.close": "Close",
 	"common.collapseSection": "Collapse section",
@@ -32,7 +32,6 @@ export const en = {
 
 	"editor.changeLayoutAfterExport": "Change layout after export finishes",
 	"editor.reportProblem": "Report a problem",
-	"editor.feedback": "Feedback",
 	"editor.sendFeedback": "Send feedback: what is confusing, broken or missing",
 	"feedbackForm.title": "Send feedback",
 	"feedbackForm.description": "It goes to bopcut's developer with this bopcut's version. Nothing from your project goes along unless you attach the preview picture.",
@@ -58,7 +57,6 @@ export const en = {
 	"editor.resizeProperties": "Resize properties panel",
 	"editor.resizeTimeline": "Resize timeline",
 	"editorStyle.label": "Editor style",
-	"editorStyle.button": "Editor style: {name}",
 	"editorStyle.default": "Default",
 	"editorStyle.resetLayout": "Reset layout",
 	"appMenu.label": "App settings",
@@ -487,7 +485,7 @@ export const en = {
 	"theme.label": "Theme",
 	"theme.light": "Light",
 	"theme.dark": "Dark",
-	"theme.system": "Same as the device",
+	"theme.system": "Match device",
 
 	"assets.addByDrag": "Add to timeline or drag to position",
 	"assets.added": "Added",

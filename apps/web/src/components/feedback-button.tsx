@@ -86,7 +86,7 @@ export function FeedbackButton({ loadTimeoutMs = FEEDBACK_LOAD_TIMEOUT_MS }: { l
 			</IconTooltip>
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent
-					className="max-w-xl gap-0 overflow-hidden"
+					className="max-h-[calc(100dvh-2rem)] max-w-xl gap-0 overflow-y-auto"
 					// A click beside the dialog does not throw away what was typed: Escape and × still close it.
 					onInteractOutside={(event) => event.preventDefault()}
 				>
