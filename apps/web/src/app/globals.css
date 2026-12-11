@@ -316,8 +316,8 @@
     --tw-exit-translate-x: 0 !important;
     --tw-exit-translate-y: 0 !important;
   }
-  :root {
-    --animate-accordion-down: none;
-    --animate-accordion-up: none;
+  /* The theme writes the accordion's animation into its class, so it is turned off by class. */
+  [class*="animate-accordion"] {
+    animation: none !important;
   }
 }
