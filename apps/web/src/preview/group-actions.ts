@@ -1,5 +1,4 @@
 import type { EditorCore } from "@/core";
-import { isTextEntryTarget } from "@/utils/browser";
 import { lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
 
@@ -44,20 +43,4 @@ export function changeGroup(editor: EditorCore, ungroup: boolean): void {
 			elementId: element.id,
 		})),
 	});
-}
-
-type ShortcutKeyEvent = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "repeat"> & {
-	target: EventTarget | null;
-};
-
-/**
- * Ctrl/Cmd+G groups and Ctrl/Cmd+Shift+G ungroups: once per press (a held key repeats keydown), and
- * not while a dialog, menu or popover is open, a shortcut is being recorded, or a text field has focus.
- */
-export function groupShortcutAction(event: ShortcutKeyEvent, state: { overlayDepth: number; isRecording: boolean }):
-	"group" | "ungroup" | null {
-	if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "g") return null;
-	if (isTextEntryTarget(event.target)) return null;
-	if (event.repeat || state.overlayDepth > 0 || state.isRecording) return null;
-	return event.shiftKey ? "ungroup" : "group";
 }

@@ -11,6 +11,15 @@ import { decodePersistedKeybindingsState } from "../persistence";
 type Bindings = Map<ShortcutKey, TActionWithOptionalArgs>;
 const bindings = (entries: Record<string, string>) => new Map(Object.entries(entries)) as Bindings;
 
+/** Default keys added since version 18: a saved set gets them where the key is free, with no migration. */
+const ADDED_AFTER_18: [ShortcutKey, TActionWithOptionalArgs][] = [["ctrl+g", "group-selected"], ["ctrl+shift+g", "ungroup-selected"]];
+const withAddedAfter18 = (keybindings: ReadonlyMap<ShortcutKey, TActionWithOptionalArgs> | undefined) =>
+	keybindings && new Map([...keybindings, ...ADDED_AFTER_18.filter(([key]) => !keybindings.has(key))]);
+
+test("the defaults are version 18's and the keys added since", () => {
+	expect(Object.fromEntries(getDefaultShortcuts())).toEqual({ ...(V18_DEFAULTS as Record<string, TActionWithOptionalArgs>), ...Object.fromEntries(ADDED_AFTER_18) });
+});
+
 function quietly<T>(run: () => T): { result: T; warnings: number } {
 	const warn = console.warn;
 	const spy = mock(() => {});
@@ -108,21 +117,15 @@ describe("version 19", () => {
 		expect(warnings).toBe(1);
 		const after = decodePersistedKeybindingsState({ state: migrated });
 		expect(after?.keybindings.has("n")).toBe(false);
-		expect(after?.keybindings).toEqual(before?.keybindings);
+		expect(after?.keybindings).toEqual(withAddedAfter18(before?.keybindings));
 	});
 
 	test("a saved set from before version 19 reads back as the same shortcuts", () => {
 		const v18 = { keybindings: { ...V18_DEFAULTS, y: "toggle-bookmark", "shift+r": undefined }, isCustomized: true };
 		const before = decodePersistedKeybindingsState({ state: v18 });
 		const after = decodePersistedKeybindingsState({ state: runMigrations({ state: v18, fromVersion: 18 }) });
-		expect(after?.keybindings).toEqual(before?.keybindings);
+		expect(after?.keybindings).toEqual(withAddedAfter18(before?.keybindings));
 		expect(after?.isCustomized).toBe(true);
-	});
-
-	test("version 18's defaults are bopcut's defaults today", () => {
-		// While the defaults have not changed since version 18, the frozen copy must equal them. When the
-		// defaults change, delete this test; never change V18_DEFAULTS (docs/actions.md).
-		expect(Object.fromEntries(getDefaultShortcuts())).toEqual(V18_DEFAULTS as Record<string, TActionWithOptionalArgs>);
 	});
 });
 

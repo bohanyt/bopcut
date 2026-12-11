@@ -77,7 +77,7 @@ import { getTimelinePixelsPerSecond } from "@/timeline";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { type TActionWithOptionalArgs, invokeAction } from "@/actions";
-import { formatShortcutKey, useActionShortcut } from "@/actions/shortcut-label";
+import { useActionShortcut } from "@/actions/shortcut-label";
 import { changeGroup } from "@/preview/group-actions";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
 import { resolveStickerId } from "@/stickers";
@@ -761,6 +761,8 @@ function TimelineElementMenu({
 		? new Set(editor.timeline.getElementsWithTracks({ elements: selectedElements }).map(({ element: selected }) => selected.groupId))
 		: null;
 	const canGroup = !!groupIds && !(groupIds.size === 1 && [...groupIds][0]);
+	const groupKey = useActionShortcut("group-selected");
+	const ungroupKey = useActionShortcut("ungroup-selected");
 	const stop = (event: React.MouseEvent) => event.stopPropagation();
 	return (
 		<MenuSections
@@ -786,7 +788,7 @@ function TimelineElementMenu({
 						<ContextMenuItem
 							key="group"
 							icon={<HugeiconsIcon icon={GroupItemsIcon} />}
-							textRight={formatShortcutKey("ctrl+g")}
+							textRight={groupKey}
 							data-group-clips
 							onClick={(event: React.MouseEvent) => { stop(event); changeGroup(editor, false); }}
 						>
@@ -797,7 +799,7 @@ function TimelineElementMenu({
 						<ContextMenuItem
 							key="ungroup"
 							icon={<HugeiconsIcon icon={UngroupItemsIcon} />}
-							textRight={formatShortcutKey("ctrl+shift+g")}
+							textRight={ungroupKey}
 							data-ungroup-clips
 							onClick={(event: React.MouseEvent) => {
 								stop(event);

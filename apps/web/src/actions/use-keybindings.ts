@@ -12,6 +12,7 @@ const ONE_SHOT_ACTIONS: ReadonlySet<string> = new Set([
 	"record-voice-over", "split", "split-selected", "split-left", "split-left-close", "split-right", "freeze-frame", "delete-selected",
 	"ripple-trim-left", "ripple-trim-right", "ripple-delete-selected",
 	"duplicate-selected", "paste-copied", "paste-attributes", "cut-selected", "shuttle-forward", "shuttle-backward", "create-compound", "break-apart-compound",
+	"group-selected", "ungroup-selected",
 	// Space held would start and stop playback on every repeat; N and U would flash their setting.
 	"toggle-play", "toggle-snapping", "toggle-keyframe-lanes",
 	// After the cut the marks are cleared: a repeat would say to mark In and Out first.

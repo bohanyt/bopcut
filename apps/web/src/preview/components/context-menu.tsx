@@ -13,10 +13,8 @@ import {
 import { usePreviewViewport } from "@/preview/components/preview-viewport";
 import { useEditor } from "@/editor/use-editor";
 import type { PreviewOverlayControl } from "@/preview/overlays";
-import { useEffect } from "react";
-import { changeGroup, groupShortcutAction } from "@/preview/group-actions";
-import { isTextEntryTarget } from "@/utils/browser";
-import { useKeybindingsStore } from "@/actions/keybindings-store";
+import { changeGroup } from "@/preview/group-actions";
+import { useActionShortcut } from "@/actions/shortcut-label";
 import { toast } from "sonner";
 
 /** Save or copy a snapshot of the preview, with a toast when it fails (the context menu and the toolbar's menu). */
@@ -59,28 +57,19 @@ export function PreviewContextMenu({
 	const { t } = useI18n();
 	const editor = useEditor();
 	const viewport = usePreviewViewport();
-	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => {
-			const inTextField = isTextEntryTarget(event.target);
-			const isGroupKey = (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "g";
-			// Outside text fields Ctrl+G never reaches the browser's own find, also when it does nothing here.
-			if (isGroupKey && !inTextField) event.preventDefault();
-			const action = groupShortcutAction(event, useKeybindingsStore.getState());
-			if (action) changeGroup(editor, action === "ungroup");
-		};
-		document.addEventListener("keydown", onKeyDown);
-		return () => document.removeEventListener("keydown", onKeyDown);
-	}, [editor]);
+	// Group and Ungroup are actions (Ctrl+G and Ctrl+Shift+G by default): the hints follow Shortcuts.
+	const groupKey = useActionShortcut("group-selected");
+	const ungroupKey = useActionShortcut("ungroup-selected");
 
 	const { copy: handleCopySnapshot, save: handleSaveSnapshot } = usePreviewSnapshotActions();
 
 	return (
 		<ContextMenuContent className="min-w-56" container={container}>
-			<ContextMenuItem onClick={() => changeGroup(editor, false)} inset>
-				{t("preview.groupShortcut")}
+			<ContextMenuItem onClick={() => changeGroup(editor, false)} inset textRight={groupKey}>
+				{t("timeline.group")}
 			</ContextMenuItem>
-			<ContextMenuItem onClick={() => changeGroup(editor, true)} inset>
-				{t("preview.ungroupShortcut")}
+			<ContextMenuItem onClick={() => changeGroup(editor, true)} inset textRight={ungroupKey}>
+				{t("timeline.ungroup")}
 			</ContextMenuItem>
 			<ContextMenuSeparator />
 			<ContextMenuItem onClick={viewport.fitToScreen} inset>
