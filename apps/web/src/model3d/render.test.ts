@@ -33,6 +33,64 @@ test("a render outside preview exposes Retry and retires cached model resources"
 	}
 });
 
+test("a model whose file changed is disposed when the new file is asked for", async () => {
+	const parsed = () => {
+		const scene = new Group();
+		const geometry = new BoxGeometry();
+		const texture = new Texture();
+		const arm = new Mesh(geometry, new MeshBasicMaterial({ map: texture }));
+		arm.name = "arm";
+		scene.add(arm);
+		return { scene, geometry, texture };
+	};
+	const first = parsed();
+	const second = parsed();
+	const firstDispose = spyOn(first.geometry, "dispose");
+	const firstTexture = spyOn(first.texture, "dispose");
+	const secondDispose = spyOn(second.geometry, "dispose");
+	const parse = spyOn(GLTFLoader.prototype, "parseAsync")
+		.mockResolvedValueOnce({ scene: first.scene } as GLTF)
+		.mockResolvedValueOnce({ scene: second.scene } as GLTF);
+	const before = new File(["model"], "model.glb");
+	// Removed and brought back by Undo: the same id, a new File.
+	const after = new File(["model"], "model.glb");
+	try {
+		await modelPartNames("replaced-test", before);
+		await modelPartNames("replaced-test", after);
+		expect(firstDispose).toHaveBeenCalledTimes(1);
+		expect(firstTexture).toHaveBeenCalledTimes(1);
+		expect(secondDispose).not.toHaveBeenCalled();
+		expect(cachedModel("replaced-test", before)).toBeUndefined();
+		expect(cachedModel("replaced-test", after)).toBeDefined();
+	} finally {
+		releaseModels();
+		parse.mockRestore();
+	}
+});
+
+test("a render waiting for a model whose file changes meanwhile does not draw it", async () => {
+	const held = Promise.withResolvers<GLTF>();
+	const scene = () => {
+		const group = new Group();
+		group.add(new Mesh(new BoxGeometry(), new MeshBasicMaterial()));
+		return group;
+	};
+	const parse = spyOn(GLTFLoader.prototype, "parseAsync")
+		.mockReturnValueOnce(held.promise)
+		.mockResolvedValueOnce({ scene: scene() } as GLTF);
+	try {
+		const drawing = renderModel3d({ id: "swap-test", file: new File(["model"], "model.glb"), params: {}, width: 16, height: 16 });
+		await modelPartNames("swap-test", new File(["model"], "model.glb"));
+		held.resolve({ scene: scene() } as GLTF);
+		await expect(drawing).rejects.toThrow("The 3D model changed during rendering");
+	} finally {
+		// A render that got further would have marked 3D graphics as lost; the next tests start clean.
+		retryModelGraphics();
+		releaseModels();
+		parse.mockRestore();
+	}
+});
+
 test("closing a project lets go of its parsed models: they are disposed and parsed again when next used", async () => {
 	const scene = new Group();
 	const geometry = new BoxGeometry();

@@ -92,11 +92,16 @@ function disposeModel({ root: model }: PreparedModel): void {
  */
 function retireModels(): void {
 	frames.clear();
-	for (const entry of models.values()) {
-		if (entry.model) disposeModel(entry.model);
-		else void entry.promise.then(disposeModel, () => {});
-	}
+	for (const entry of models.values()) retireModel(entry);
 	models.clear();
+}
+
+/** Disposes one cached model (once parsed, for one still loading) and drops its pictures. */
+function retireModel(entry: CachedModel): void {
+	if (entry.model) {
+		for (const [key, frame] of frames) if (frame.model === entry.model) frames.delete(key);
+		disposeModel(entry.model);
+	} else void entry.promise.then(disposeModel, () => {});
 }
 
 /**
@@ -226,6 +231,8 @@ export function poseModel(model: PreparedModel, state: Model3dState, time = 0): 
 async function loadModel(id: string, file: MediaFile): Promise<PreparedModel> {
 	const cached = models.get(id);
 	if (cached?.file === file) return cached.promise;
+	// Another file under the same id (removed and brought back by Undo, or relinked): the old model goes.
+	if (cached) retireModel(cached);
 	const promise = (async () => {
 		// A model is parsed whole.
 		const data = await (await wholeMediaFile(file)).arrayBuffer();
@@ -258,6 +265,8 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	const model = await loadModel(id, file);
 	signal?.throwIfAborted();
 	if (modelGraphicsGeneration() !== startedIn) throw new ModelGraphicsError("3D graphics changed during rendering. Try again.");
+	// Another file took this id, or the project closed, while it loaded: the model is let go, not drawn.
+	if (models.get(id)?.model !== model) throw new ModelGraphicsError("The 3D model changed during rendering. Try again.");
 	const state = model3dState(params);
 	const key = frameKey({ id, model, state, width, height, time, pixelScale });
 	const drawn = frames.get(key);
