@@ -55,17 +55,26 @@ export function validateTextPreset(value: unknown): TextStylePreset {
 	return { name: name.trim(), style: checked as ParamValues };
 }
 
+/** Whether two values of a property are the same to the eye: colours in any spelling, numbers on its step. */
+function sameParamValue(param: ReturnType<typeof getBuiltInElementParams>[number], preset: unknown, own: unknown): boolean {
+	if (param.type === "color") {
+		const [a, b] = [preset, own].map((color) => parseColorToLinearRgba({ color: String(color) }));
+		return !!a && !!b && (["r", "g", "b", "a"] as const).every((channel) => Math.abs(a[channel] - b[channel]) < 1e-4);
+	}
+	// The preset's numbers were snapped to the property's step when it was saved: the clip's are compared the same way.
+	if (param.type === "number") return preset === coerceParamValue({ param, value: own });
+	return preset === own;
+}
+
+const textParamDefaults = (): ParamValues =>
+	Object.fromEntries(getBuiltInElementParams({ type: "text" }).map((param) => [param.key, param.default]));
+
 export function createTextPreset(
 	name: string,
 	element: TextElement,
 	localTime = 0,
 ): TextStylePreset {
-	const defaults = Object.fromEntries(
-		getBuiltInElementParams({ type: "text" }).map((param) => [
-			param.key,
-			param.default,
-		]),
-	);
+	const defaults = textParamDefaults();
 	const style = Object.fromEntries(
 		Object.entries(pickTextStyle({ ...defaults, ...element.params })).map(
 			([key, value]) => [
@@ -93,11 +102,20 @@ export function applyTextPreset<T extends CreateTextElement>(
 	preset: TextStylePreset,
 ): T {
 	const { style } = validateTextPreset(preset);
-	// A saved base style replaces animation for the properties it supplies.
+	// A saved base style replaces animation for the properties it changes. A preset carries every style key,
+	// so one it leaves at the clip's own base value keeps its keyframes (a keyframed colour survives a font
+	// change); the animation then still plays over that base, as it did before the chip.
+	const params = element.animations ? getBuiltInElementParams({ type: "text" }) : [];
+	const changes = (key: string) => {
+		if (!(key in style)) return false;
+		const param = params.find((candidate) => candidate.key === key);
+		if (!param) return true;
+		return !sameParamValue(param, style[key], key in element.params ? element.params[key] : param.default);
+	};
 	const animations =
 		element.animations &&
 		Object.fromEntries(
-			Object.entries(element.animations).filter(([key]) => !(key in style)),
+			Object.entries(element.animations).filter(([key]) => !changes(key)),
 		);
 	return { ...element, params: { ...element.params, ...style }, animations };
 }

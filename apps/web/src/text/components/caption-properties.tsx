@@ -29,6 +29,7 @@ import {
 } from "../default-preset";
 import { isLockedElement } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
+import { subtitleWrapWidth } from "@/subtitles/build-subtitle-text-element";
 
 /** Emphasis buttons shown before "Show all": about a minute of speech. */
 export const EMPHASIS_WORDS_SHOWN = 150;
@@ -156,7 +157,16 @@ export function CaptionProperties({
 				locked++;
 				return [];
 			}
-			return [{ ...ref, patch: applyTextPreset(target, preset) }];
+			const patch = applyTextPreset(target, preset);
+			// Subtitles keep wrapping: a preset from a title (width 0) would put long cues on one line.
+			if ((target as { caption?: unknown }).caption !== undefined) {
+				patch.params = { ...patch.params, "caption.maxWidth": subtitleWrapWidth({
+					presetWidth: Number(patch.params["caption.maxWidth"]),
+					canvasWidth: editor.project.getCanvasSize().width,
+					ownWidth: Number(target.params["caption.maxWidth"]),
+				}) };
+			}
+			return [{ ...ref, patch }];
 		});
 		if (locked) toastLockedClips(locked);
 		if (!updates.length) return;

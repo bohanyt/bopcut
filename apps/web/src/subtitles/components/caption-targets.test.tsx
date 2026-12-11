@@ -370,6 +370,35 @@ test("enabling word timings on a trimmed title starts at its first visible word"
 	}
 });
 
+test("a style chip from a title keeps subtitles wrapping", async () => {
+	const { CaptionProperties } = await import("@/text/components/caption-properties");
+	const { resetDefaultTextPreset } = await import("@/text/default-preset");
+	// A preset saved from a plain title: it does not wrap (width 0).
+	const presets = [{ name: "Title look", style: { fontSize: 9, "caption.maxWidth": 0 } }];
+	const fetchPresets = spyOn(globalThis, "fetch").mockImplementation((async (input: RequestInfo | URL) =>
+		Response.json(String(input).includes("default") ? { preset: null } : presets)) as never);
+	const current = () => {
+		const element = tracks().overlay[0].elements[0];
+		if (element.type !== "text") throw new Error("Expected the title");
+		return element;
+	};
+	try {
+		resetDefaultTextPreset();
+		await act(async () => root.render(<CaptionProperties element={current()} trackId="captions" />));
+		const timings = [...document.querySelectorAll("label")].find((label) => label.textContent === "Caption word timings");
+		await click(document.getElementById(timings!.htmlFor)!);
+		expect(current().caption).toBeDefined();
+		await act(async () => root.render(<CaptionProperties element={current()} trackId="captions" />));
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+		await click(document.querySelector('[data-preset-chip="Title look"]')!);
+		expect(current().params.fontSize).toBe(9);
+		expect(Number(current().params["caption.maxWidth"])).toBeGreaterThan(0);
+	} finally {
+		fetchPresets.mockRestore();
+		resetDefaultTextPreset();
+	}
+});
+
 test("subtitles without a style of their own take the default text preset; a styled file keeps its styles", async () => {
 	const { insertCaptionChunksAsTextTrack, loadSubtitleFonts } = await import("@/subtitles/insert");
 	const { resetDefaultTextPreset } = await import("@/text/default-preset");
