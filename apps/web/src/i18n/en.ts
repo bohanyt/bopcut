@@ -437,6 +437,7 @@ export const en = {
 	"shortcuts.conflict": "Key \"{key}\" is already bound to \"{action}\"",
 	"shortcuts.edit": "Click to edit shortcut",
 	"shortcuts.or": "or",
+	"shortcuts.notSet": "Not set",
 	"shortcuts.pressKeys": "Press any key combination...",
 	"shortcuts.title": "Keyboard shortcuts",
 

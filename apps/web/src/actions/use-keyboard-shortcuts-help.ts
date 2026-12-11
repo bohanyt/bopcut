@@ -4,7 +4,7 @@ import { useI18n } from "@/i18n/provider";
 import type { TActionCategory } from "./definitions";
 import { useMemo } from "react";
 import { useKeybindingsStore } from "@/actions/keybindings-store";
-import { ACTIONS, type TActionWithOptionalArgs } from "@/actions";
+import { ACTIONS, isActionWithOptionalArgs, type TActionWithOptionalArgs } from "@/actions";
 import { formatShortcutKey } from "@/actions/shortcut-label";
 
 export interface KeyboardShortcut {
@@ -32,13 +32,14 @@ export function useKeyboardShortcutsHelp() {
 			}
 		}
 
+		// Every action a key can start, with or without a key now: one without shows as not set, so it can get one.
 		const result: KeyboardShortcut[] = [];
-		for (const [action, keys] of actionToKeys) {
+		for (const action of Object.keys(ACTIONS)) {
+			if (!isActionWithOptionalArgs(action)) continue;
 			const actionDef = ACTIONS[action];
-			if (!actionDef) continue;
 			result.push({
 				id: action,
-				keys,
+				keys: actionToKeys.get(action) ?? [],
 				description: t(`shortcuts.action.${action}`),
 				category: actionDef.category,
 				action,

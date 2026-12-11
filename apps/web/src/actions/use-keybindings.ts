@@ -4,10 +4,16 @@ import { useEditor } from "@/editor/use-editor";
 import { useKeybindingsStore } from "@/actions/keybindings-store";
 import { EDITOR_UNDO_FIELD, followFocusOrigin, hasSelectableText, isKeyForFocusedControl, isTypableDOMElement } from "@/utils/browser";
 
-/** Edits that run once per key press: a held key's repeats would repeat the edit. */
+/**
+ * Edits and switches that run once per key press: a held key's repeats would repeat the edit, or flip the
+ * switch back and forth (each flip of a bookmark, mute or hide is also an Undo step).
+ */
 const ONE_SHOT_ACTIONS: ReadonlySet<string> = new Set([
 	"record-voice-over", "split", "split-selected", "split-left", "split-left-close", "split-right", "freeze-frame", "delete-selected",
 	"duplicate-selected", "paste-copied", "paste-attributes", "cut-selected", "shuttle-forward", "shuttle-backward", "create-compound", "break-apart-compound",
+	// No key by default: a person can give them one in Shortcuts.
+	"toggle-bookmark", "toggle-elements-muted-selected", "toggle-elements-visibility-selected", "toggle-source-audio", "toggle-ripple-editing",
+	"exit-compound",
 ]);
 
 /**

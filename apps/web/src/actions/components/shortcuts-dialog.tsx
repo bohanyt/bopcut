@@ -207,6 +207,15 @@ function ShortcutItem({
 				<span className="text-sm">{shortcut.description}</span>
 			</div>
 			<div className="flex items-center gap-2">
+				{displayKeys.length === 0 && (
+					<EditableShortcutKey
+						isRecording={isRecording}
+						onStartRecording={() => onStartRecording({ shortcut })}
+						className="text-muted-foreground"
+					>
+						{t("shortcuts.notSet")}
+					</EditableShortcutKey>
+				)}
 				{displayKeys.map((key: string, index: number) => (
 					<div key={key} className="flex items-center gap-2">
 						<div className="flex items-center gap-1">
@@ -237,10 +246,12 @@ function EditableShortcutKey({
 	children,
 	isRecording,
 	onStartRecording,
+	className,
 }: {
 	children: React.ReactNode;
 	isRecording: boolean;
 	onStartRecording: () => void;
+	className?: string;
 }) {
 	const { t } = useI18n();
 	const handleClick = (e: React.MouseEvent) => {
@@ -253,6 +264,7 @@ function EditableShortcutKey({
 		<Button
 			variant="outline"
 			size="sm"
+			className={className}
 			onClick={handleClick}
 			title={
 				t(isRecording ? "shortcuts.pressKeys" : "shortcuts.edit")
