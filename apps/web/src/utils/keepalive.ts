@@ -1,7 +1,8 @@
 // Requests sent while the page closes (`keepalive`) outlive it, but browsers allow such requests
-// 64 KiB of body in all at a time. One body is at most this, which leaves room for a small one beside.
+// 64 KiB of body in all at a time. Every such request claims its room here (claimKeepalive). One body
+// is at most 60 KiB, which leaves 3 KiB of the 63 KiB they share for a small one beside.
 export const KEEPALIVE_MAX_BYTES = 60 * 1024;
-/** What the claimed requests may use together; the rest is kept for small ones that do not claim. */
+/** What requests that outlive the page may use together, a little under the browser's limit. */
 const KEEPALIVE_SHARED_BYTES = 63 * 1024;
 
 /** Bytes of the requests that outlive the page still in flight, from claimKeepalive. */

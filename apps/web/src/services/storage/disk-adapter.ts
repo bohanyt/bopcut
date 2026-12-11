@@ -71,13 +71,19 @@ export class DiskAdapter {
 	}
 	async saveNavigation(id: string, value: ProjectNavigation): Promise<void> {
 		await this.queued(id, async () => {
-			await checked(await fetch(`${projectUrl(id)}/navigation`, {
-				method: "PUT",
-				// Also sent while the page closes.
-				keepalive: true,
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(value),
-			}).catch(serverAway));
+			const body = JSON.stringify(value);
+			// Also sent while the page closes: in a request that outlives it, when it fits beside the others.
+			const release = claimKeepalive(body);
+			try {
+				await checked(await fetch(`${projectUrl(id)}/navigation`, {
+					method: "PUT",
+					keepalive: release !== null,
+					headers: { "Content-Type": "application/json" },
+					body,
+				}).catch(serverAway));
+			} finally {
+				release?.();
+			}
 		});
 	}
 	async saveThumbnail(id: string, thumbnail: Blob): Promise<string> {
