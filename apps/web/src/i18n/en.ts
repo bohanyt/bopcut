@@ -892,6 +892,7 @@ export const en = {
 	"shapes.polygon": "Polygon",
 	"shapes.rectangle": "Rectangle",
 	"shapes.star": "Star",
+	"shapes.split": "Split",
 
 	"regions.africa": "Africa",
 	"regions.america": "America",

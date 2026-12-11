@@ -894,6 +894,7 @@ export const id = {
 	"shapes.polygon": "Poligon",
 	"shapes.rectangle": "Persegi panjang",
 	"shapes.star": "Bintang",
+	"shapes.split": "Bagi",
 
 	"regions.africa": "Afrika",
 	"regions.america": "Amerika",

@@ -18,7 +18,7 @@ test("every style's name is for a key bopcut has, keeps its placeholders, and ch
 		for (const [locale, terms] of Object.entries(locales) as ["en" | "id", Record<string, string>][]) {
 			for (const [key, text] of Object.entries(terms)) {
 				const where = `${style} ${locale} ${key}`;
-				expect(key in en, where).toBe(true);
+				expect(key in en && key in id, where).toBe(true);
 				expect(text.trim().length, where).toBeGreaterThan(0);
 				expect(placeholders(text), where).toEqual(placeholders(en[key as MessageKey]));
 				if (text !== bopcut[locale][key as MessageKey]) changed.add(key);
@@ -41,6 +41,10 @@ test("a style's names replace bopcut's, in each language; other text stays bopcu
 	expect(createTranslator("id", "bopcut")("shortcuts.action.undo")).toBe("Undo");
 	expect(createTranslator("id", "capcut")("projects.all")).toBe(id["projects.all"]);
 	expect(createTranslator("en", "premiere")("timeline.deleteElements", { count: 3 })).toBe("Delete 3 elements");
+	expect(createTranslator("en", "premiere")("timeline.selectScenes", { count: 2 })).toBe("Select sequences (2)");
+	// The split mask is not the timeline's Split tool: it keeps its name in every style.
+	expect(createTranslator("en", "premiere")("shapes.split")).toBe("Split");
+	expect(createTranslator("id", "after-effects")("shapes.split")).toBe("Bagi");
 });
 
 test("the first render uses the request's style for names", () => {
