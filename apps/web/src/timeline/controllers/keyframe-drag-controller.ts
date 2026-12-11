@@ -19,23 +19,35 @@ import { RetimeKeyframesCommand } from "@/commands/timeline/element/keyframes/re
 import type { SelectedKeyframeRef } from "@/animation/types";
 import type { TimelineElement } from "@/timeline";
 import { beginTimelineGesture } from "@/timeline/gesture-state";
+import { startEdgeScrollDrag } from "@/timeline/edge-scroll-drag";
 import { listenForTimelineMouseDrag, touchPointerId } from "./mouse-drag";
 import type { Command } from "@/commands/base-command";
 import { finishFocusedField } from "@/utils/browser";
 
 // --- Session ---
 
+/** The timeline's tracks area a drag scrolls, and the timeline time under the pointer at the press. */
+interface DragView {
+	viewport: Element;
+	viewportLeft: number;
+	seconds: number;
+}
+
 interface PendingSession {
 	kind: "pending";
 	keyframeRefs: SelectedKeyframeRef[];
 	grabbedKeyframeRef: SelectedKeyframeRef;
 	startMouseX: number;
+	pointerX: number;
+	view: DragView | null;
 }
 
 interface ActiveSession {
 	kind: "active";
 	keyframeRefs: SelectedKeyframeRef[];
 	startMouseX: number;
+	pointerX: number;
+	view: DragView | null;
 	anchorTimelineTime: MediaTime;
 	deltaTicks: number;
 	minDeltaTicks: number;
@@ -173,6 +185,8 @@ export class KeyframeDragController {
 				.filter((ref) => ref.elementId === this.config.element.id),
 			grabbedKeyframeRef: keyframes[0],
 			startMouseX: event.clientX,
+			pointerX: event.clientX,
+			view: this.pressView({ target: event.currentTarget, clientX: event.clientX }),
 		};
 		// A finger or pen press drags with that pointer; a mouse press with the mouse.
 		this.activate("pointerId" in event ? touchPointerId(event) : undefined);
@@ -268,10 +282,53 @@ export class KeyframeDragController {
 	}
 
 	private stopListening?: () => void;
+	private stopFollowing?: () => void;
 
 	private deactivate(): void {
 		this.stopListening?.();
 		this.stopListening = undefined;
+		this.stopFollowing?.();
+		this.stopFollowing = undefined;
+	}
+
+	private pixelsPerSecond(): number {
+		return BASE_TIMELINE_PIXELS_PER_SECOND * this.config.zoomLevel;
+	}
+
+	/** The tracks area the pressed keyframe is in (it scrolls during the drag), and the time under the press. */
+	private pressView({ target, clientX }: { target: EventTarget | null; clientX: number }): DragView | null {
+		const viewport = target && "closest" in target && typeof target.closest === "function"
+			? (target as Element).closest("[data-timeline-tracks]")
+			: null;
+		if (!viewport) return null;
+		const viewportLeft = viewport.getBoundingClientRect().left;
+		return { viewport, viewportLeft, seconds: (clientX - viewportLeft + viewport.scrollLeft) / this.pixelsPerSecond() };
+	}
+
+	/**
+	 * Seconds the pointer moved along the timeline: from the time under it at the press to the time under it
+	 * now, so the timeline scrolling under a still pointer (at its edges, or a wheel) moves the keyframes too.
+	 */
+	private dragSeconds(session: ActiveSession): number {
+		const { view } = session;
+		if (!view) return (session.pointerX - session.startMouseX) / this.pixelsPerSecond();
+		return (session.pointerX - view.viewportLeft + view.viewport.scrollLeft) / this.pixelsPerSecond() - view.seconds;
+	}
+
+	/**
+	 * While a drag runs: the timeline scrolls at its edges, and its scrolling moves the keyframes. Without a
+	 * tracks area to read the scroll from, the keyframes could not follow it, so the timeline stays still.
+	 */
+	private followTimeline(session: ActiveSession): void {
+		const viewport = session.view?.viewport;
+		if (!viewport) return;
+		const stopEdgeScroll = startEdgeScrollDrag(() => (this.session.kind === "active" ? this.session.pointerX : null));
+		const onScroll = () => this.moveKeyframes();
+		viewport.addEventListener("scroll", onScroll, { passive: true });
+		this.stopFollowing = () => {
+			stopEdgeScroll();
+			viewport.removeEventListener("scroll", onScroll);
+		};
 	}
 
 	private notify(): void {
@@ -324,6 +381,7 @@ export class KeyframeDragController {
 	}
 
 	private handleMouseMove({ clientX }: MouseEvent): void {
+		if (this.session.kind !== "idle") this.session.pointerX = clientX;
 		if (this.session.kind === "pending") {
 			const deltaX = Math.abs(clientX - this.session.startMouseX);
 			if (deltaX <= TIMELINE_DRAG_THRESHOLD_PX) return;
@@ -364,26 +422,28 @@ export class KeyframeDragController {
 				kind: "active",
 				keyframeRefs: this.session.keyframeRefs,
 				startMouseX: this.session.startMouseX,
+				pointerX: this.session.pointerX,
+				view: this.session.view,
 				anchorTimelineTime,
 				deltaTicks: 0,
 				minDeltaTicks: -earliest,
 				maxDeltaTicks: element.duration - latest,
 			};
+			this.followTimeline(this.session);
 			this.notify();
 			return;
 		}
 
+		this.moveKeyframes();
+	}
+
+	private moveKeyframes(): void {
 		if (this.session.kind !== "active") return;
 
 		const fps = this.config.getFps();
 		if (!fps) return;
 
-		const pixelsPerSecond =
-			BASE_TIMELINE_PIXELS_PER_SECOND * this.config.zoomLevel;
-		const rawDeltaTicks = Math.round(
-			((clientX - this.session.startMouseX) / pixelsPerSecond) *
-				TICKS_PER_SECOND,
-		);
+		const rawDeltaTicks = Math.round(this.dragSeconds(this.session) * TICKS_PER_SECOND);
 		const snappedAbsolute = roundFrameTime({
 			time: addMediaTime({
 				a: this.session.anchorTimelineTime,
