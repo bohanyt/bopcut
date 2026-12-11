@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { getMaskDefinition } from "@/masks";
+import { getMaskDefinition, registerDefaultMasks } from "@/masks";
 import { computeBoxMaskParamUpdate } from "@/masks/builtin/box-like";
 import { maskInElementSpace } from "@/masks/canvas-lock";
 import { canvasToFrame, elementFrame, frameRotationToCanvas, frameToCanvas, handleToCanvas, overlayToCanvas, uprightBounds } from "@/masks/element-frame";
 import type { Mask, MaskRectOverlay, RectangleMaskParams } from "@/masks/types";
 import type { ElementBounds } from "@/preview/element-bounds";
+
+// The editor registers its masks when it starts; this file uses them without one.
+registerDefaultMasks();
 
 const canvas = { width: 1920, height: 1080 };
 const turnedFlipped: ElementBounds = { cx: 900, cy: 500, width: -800, height: 450, rotation: 37 };
