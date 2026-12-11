@@ -171,7 +171,7 @@ async function handle(
 					const syncBase = req.headers.get("x-sync-base");
 					const syncTab = req.headers.get("x-sync-tab");
 					if (!migrating && current && syncBase !== null && /^\d{1,12}$/.test(syncBase) && syncTab && /^[\w-]{1,64}$/.test(syncTab) && liveSyncEnabled()) {
-						const merged = await mergeSaveLocked(id, { base: Number(syncBase), tab: syncTab, value, current });
+						const merged = await mergeSaveLocked(id, { base: Number(syncBase), tab: syncTab, value, current, currentRevision: stored?.revision });
 						if ("reload" in merged)
 							return Response.json({ error: "Project changed" }, {
 								status: 409,
