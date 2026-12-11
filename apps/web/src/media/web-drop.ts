@@ -114,12 +114,6 @@ export async function fetchWebMedia(links: string[], signal?: AbortSignal): Prom
 	return { file: null, error };
 }
 
-/** Links of a DataTransfer (drop or paste). */
-export function mediaLinksOf(data: DataTransfer | null): string[] {
-	if (!data) return [];
-	return mediaLinksFrom({ uriList: data.getData("text/uri-list"), html: data.getData("text/html"), text: data.getData("text/plain") });
-}
-
 /**
  * Candidate links per dropped image. A selection holding several distinct images (and no search-result
  * wrapper link) gives one group per image; otherwise all candidates are fallbacks for one image.

@@ -1,7 +1,7 @@
 import { useState, useRef } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { hasWebMedia, mediaGroupsOf } from "@/media/web-drop";
-import { fetchDroppedMedia } from "@/media/web-drop-import";
+import { dropGroups, fetchDroppedMedia } from "@/media/web-drop-import";
 import type { MediaImportSession } from "@/core/managers/media-manager";
 
 interface UseFileUploadOptions {
@@ -92,7 +92,7 @@ export function useFileUpload({
 				// each image of a selection on its own, as the timeline does.
 				const groups = mediaGroupsOf(e.dataTransfer);
 				if (groups.length === 0) return;
-				void fetchDroppedMedia({ groups: shouldUseMultiple ? groups : groups.slice(0, 1), signal: session.signal, kind: "drop" }).then((fetched) => {
+				void fetchDroppedMedia({ groups: dropGroups({ groups, multiple: shouldUseMultiple }), signal: session.signal, kind: "drop" }).then((fetched) => {
 					if (!session.signal.aborted && fetched.length) onFilesSelected(fetched, session);
 				});
 				return;
