@@ -130,19 +130,22 @@ interface AssetsPanelStore {
 	setMediaSort: (args: { key: MediaSortKey; order: MediaSortOrder }) => void;
 }
 
+/** `tab` open, and remembered as the last one open in its shared place (whatever the style: one visit's habit). */
+function opened(state: Pick<AssetsPanelStore, "lastInPlace">, tab: Tab): Pick<AssetsPanelStore, "activeTab" | "lastInPlace"> {
+	const place = GROUPED_RAIL.find((entry) => entry.tabs.includes(tab));
+	if (!place || place.tabs.length < 2 || state.lastInPlace[place.key] === tab) return { activeTab: tab, lastInPlace: state.lastInPlace };
+	return { activeTab: tab, lastInPlace: { ...state.lastInPlace, [place.key]: tab } };
+}
+
 export const useAssetsPanelStore = create<AssetsPanelStore>()(
 	persist(
 		(set) => ({
 			activeTab: "media",
-			setActiveTab: (tab) =>
-				set((state) => {
-					const place = GROUPED_RAIL.find((entry) => entry.tabs.includes(tab));
-					return { activeTab: tab, lastInPlace: place && place.tabs.length > 1 ? { ...state.lastInPlace, [place.key]: tab } : state.lastInPlace };
-				}),
+			setActiveTab: (tab) => set((state) => opened(state, tab)),
 			lastInPlace: {},
 			highlightMediaId: null,
 			requestRevealMedia: (mediaId) =>
-				set({ activeTab: "media", highlightMediaId: mediaId }),
+				set((state) => ({ ...opened(state, "media"), highlightMediaId: mediaId })),
 			clearHighlight: () => set({ highlightMediaId: null }),
 			mediaViewMode: "grid",
 			setMediaViewMode: (mode) => set({ mediaViewMode: mode }),

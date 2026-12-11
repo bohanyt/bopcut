@@ -17,7 +17,7 @@ const { TabBar } = await import("./tabbar");
 const { PlaceSwitch } = await import("./place-switch");
 const { PanelView, InSharedPlace } = await import("./views/base-panel");
 const { TAB_KEYS, railEntryOf, railFor, useAssetsPanelStore } = await import("./assets-panel-store");
-const { candidatesListOpened, resetWaitingCandidates, waitingGoals } = await import("@/candidates/waiting");
+const { candidatesListOpened, resetWaitingCandidates, useWaitingCount, waitingGoals } = await import("@/candidates/waiting");
 const { EDITOR_STYLES } = await import("@/editor/editor-style");
 
 const dom = new Window();
@@ -120,6 +120,19 @@ test("a place opens the tab last open in it", async () => {
 	expect(dom.document.querySelector("[data-rail='ai']")?.getAttribute("aria-selected")).toBe("true");
 });
 
+test("showing a file in Media counts as the last tab open there", async () => {
+	await mount(<TabBar />);
+	await act(async () => { useAssetsPanelStore.getState().setActiveTab("stickers"); });
+	await act(async () => { useAssetsPanelStore.getState().requestRevealMedia("clip-1"); });
+	await act(async () => { useAssetsPanelStore.getState().setActiveTab("text"); });
+	await click("[data-rail='media']");
+	expect(useAssetsPanelStore.getState().activeTab).toBe("media");
+	// Choosing a tab already remembered keeps the same memory.
+	const memory = useAssetsPanelStore.getState().lastInPlace;
+	await act(async () => { useAssetsPanelStore.getState().setActiveTab("media"); });
+	expect(useAssetsPanelStore.getState().lastInPlace).toBe(memory);
+});
+
 test("the CapCut style keeps a tab per kind, named as there", async () => {
 	await mount(<TabBar />, "capcut");
 	expect(railLabels()).toHaveLength(8);
@@ -164,6 +177,27 @@ test("goals waiting for a pick: one with an open candidate and none picked", () 
 	};
 	expect(waitingGoals(candidates)).toBe(1);
 	expect(waitingGoals({ goals: [], decisions: [] })).toBe(0);
+	// Cards proposed again after a pick wait again; a pick after them does not.
+	const again = { ...goal("again", [false]), proposedAt: "2026-01-02T10:00:00.000Z" };
+	const pickAt = (at: string) => [{ at, goalId: "again", candidateId: "again-0", action: "pick" as const }];
+	expect(waitingGoals({ goals: [again], decisions: pickAt("2026-01-02T09:00:00.000Z") })).toBe(1);
+	expect(waitingGoals({ goals: [again], decisions: pickAt("2026-01-02T11:00:00.000Z") })).toBe(0);
+});
+
+test("a count read for a project no longer open is dropped", async () => {
+	withCandidates({ goals: [], decisions: [] });
+	const projectId = EditorCore.getInstance().project.getActiveOrNull()?.metadata.id ?? null;
+	let answer: (response: Response) => void = () => {};
+	const late = spyOn(globalThis, "fetch").mockImplementation((() => new Promise<Response>((resolve) => { answer = resolve; })) as never);
+	restore.push(() => late.mockRestore());
+	await mount(<TabBar />);
+	await act(async () => { root?.unmount(); });
+	await act(async () => { answer(Response.json({ goals: [goal("late", [false])], decisions: [] })); });
+	function Count() {
+		return <span data-count>{useWaitingCount(projectId)}</span>;
+	}
+	await mount(<Count />);
+	expect(dom.document.querySelector("[data-count]")?.textContent).toBe("0");
 });
 
 test("the AI place shows how many goals wait for a pick; read as the panel opens and on focus, not while the list reads", async () => {

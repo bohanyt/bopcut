@@ -19,7 +19,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useWaitingCandidates } from "@/candidates/waiting";
 
 /** Footage goals waiting for a pick in the open project: a badge where the candidates are. */
-export function useCandidatesBadge(): number {
+function useCandidatesBadge(): number {
 	return useWaitingCandidates(useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null));
 }
 

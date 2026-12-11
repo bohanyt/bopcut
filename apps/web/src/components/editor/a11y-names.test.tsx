@@ -64,6 +64,7 @@ afterEach(async () => {
 	root = null;
 	dom.document.body.innerHTML = "";
 	EditorCore.reset();
+	useAssetsPanelStore.setState({ lastInPlace: {} });
 });
 
 test("the asset categories are a vertical tab list the arrow keys move through", async () => {

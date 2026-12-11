@@ -10,10 +10,15 @@ let known: { projectId: string; count: number } | null = null;
 let listsOpen = 0;
 const listeners = new Set<() => void>();
 
-/** Goals with a candidate still open and none picked yet. */
+/**
+ * Goals with a candidate still open and none picked since they were proposed (cards proposed again for a
+ * goal wait again). A pick old enough to have left the decision log counts as none.
+ */
 export function waitingGoals({ goals, decisions }: Candidates): number {
-	const picked = new Set(decisions.filter(({ action }) => action === "pick").map(({ goalId }) => goalId));
-	return goals.filter((goal) => !picked.has(goal.goalId) && goal.candidates.some((candidate) => !candidate.rejected)).length;
+	return goals.filter((goal) =>
+		goal.candidates.some((candidate) => !candidate.rejected)
+		&& !decisions.some(({ goalId, action, at }) => goalId === goal.goalId && action === "pick" && at >= goal.proposedAt),
+	).length;
 }
 
 /** What the candidates list read or saved: the badge follows it without a read of its own. */
@@ -32,11 +37,12 @@ export function candidatesListOpened(): () => void {
 	};
 }
 
-async function read(projectId: string): Promise<void> {
+/** Reads the count; an answer that comes after `live` turned false (another project opened) is dropped. */
+async function read(projectId: string, live: () => boolean): Promise<void> {
 	const response = await fetch(`/api/agent/candidates?projectId=${encodeURIComponent(projectId)}`, { cache: "no-store" }).catch(() => null);
-	if (!response?.ok) return;
+	if (!response?.ok || !live()) return;
 	const candidates = await response.json().catch(() => null) as Candidates | null;
-	if (candidates && Array.isArray(candidates.goals) && Array.isArray(candidates.decisions)) noteCandidates(projectId, candidates);
+	if (live() && candidates && Array.isArray(candidates.goals) && Array.isArray(candidates.decisions)) noteCandidates(projectId, candidates);
 }
 
 const subscribe = (listener: () => void) => {
@@ -54,12 +60,17 @@ export function useWaitingCount(projectId: string | null): number {
 export function useWaitingCandidates(projectId: string | null): number {
 	useEffect(() => {
 		if (!projectId) return;
-		if (listsOpen === 0) void read(projectId);
+		let live = true;
+		const isLive = () => live;
+		if (listsOpen === 0) void read(projectId, isLive);
 		const again = () => {
-			if (listsOpen === 0) void read(projectId);
+			if (listsOpen === 0) void read(projectId, isLive);
 		};
 		window.addEventListener("focus", again);
-		return () => window.removeEventListener("focus", again);
+		return () => {
+			live = false;
+			window.removeEventListener("focus", again);
+		};
 	}, [projectId]);
 	return useWaitingCount(projectId);
 }
