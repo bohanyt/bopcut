@@ -114,6 +114,21 @@ describe("missing media", () => {
 		expect(agentReadiness().missingMedia).toEqual([]);
 	});
 
+	test("the missing-media toast's Retry is in the page's language (#1432)", async () => {
+		const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+		Object.defineProperty(globalThis, "document", { configurable: true, writable: true, value: { documentElement: { lang: "id", dataset: {} } } });
+		const error = spyOn(toast, "error").mockImplementation(() => "missing");
+		try {
+			await load(project("p", new Date(0)), { assets: [asset("a")], failed: ["b"] });
+			const missing = error.mock.calls.find(([, options]) => (options as { id?: string } | undefined)?.id === "missing-media-p");
+			expect((missing?.[1] as { action?: { label?: string } } | undefined)?.action?.label).toBe("Coba lagi");
+		} finally {
+			error.mockRestore();
+			if (previous) Object.defineProperty(globalThis, "document", previous);
+			else Reflect.deleteProperty(globalThis, "document");
+		}
+	});
+
 	test("media the timeline uses but storage does not list is reported on open, and a retry reads it back", async () => {
 		// A removal reached the disk before the timeline's save: the saved timeline still uses "gone".
 		const stored = project("p", new Date(0));
