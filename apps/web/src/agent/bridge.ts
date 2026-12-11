@@ -13,7 +13,7 @@ import { isViewOnly, startEditingTab } from "./editing-client";
 import { newStreamTab } from "./tab-stream";
 import { snapshotNotes } from "./notes";
 import { type EditSnapshot, createEditLogger } from "./edit-log";
-import { fitsKeepalive } from "@/utils/keepalive";
+import { claimKeepalive } from "@/utils/keepalive";
 import { buildAllEditItems, buildSceneSnapshot, s } from "./snapshot";
 import { NO_SELECTION, boundSelectionPayload } from "./selection-payload";
 import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, mediaNames, mediaWords, setEditLogger, stateMeta, whenAgentReady } from "./bridge-core";
@@ -151,7 +151,10 @@ export function installAgentBridge() {
 	const isActive = () => EditorCore.isCurrent(editor) && !isViewOnly();
 	const editLogger = createEditLogger(() => isActive() ? editSnapshot() : null, () => editor.timeline.isPreviewActive(), (lines) => {
 		const body = JSON.stringify(lines);
-		fetch("/api/agent/edits", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: pageLeaving && fitsKeepalive(body) }).catch(() => {});
+		const release = pageLeaving ? claimKeepalive(body) : null;
+		fetch("/api/agent/edits", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: release !== null })
+			.catch(() => {})
+			.finally(() => release?.());
 	});
 	setEditLogger(editLogger);
 	flushEditLog = () => editLogger.flush();

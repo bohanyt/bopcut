@@ -1785,10 +1785,18 @@ describe("save sessions: the tab is hidden", () => {
 			const editor = await load(project("a", new Date(0)));
 			(editor.save as any).debounceMs = 60_000;
 			const disk = memoryDisk([project("a", new Date(0))]);
+			const written = storageService.saveProject.bind(storageService);
+			const outliving: boolean[] = [];
+			stub({ saveProject: (args: Parameters<typeof written>[0]) => {
+				outliving.push(args.keepalive === true);
+				return written(args);
+			} });
 			edit(editor, "a: before hiding");
 			hide();
 			await wait(0);
 			expect(disk.writes.map((write) => write.main)).toEqual(["a: before hiding"]);
+			// In a request that outlives the page: a hidden tab can be closed without another event.
+			expect(outliving).toEqual([true]);
 			expect(await editor.save.settle({ timeoutMs: 1000 })).toBe(true);
 
 			// A write is in flight when the tab hides with a newer edit: it is written once that write is done.
@@ -1804,6 +1812,8 @@ describe("save sessions: the tab is hidden", () => {
 			slow.open();
 			await until(() => disk.writes.length === 3);
 			expect(disk.writes.map((write) => write.main)).toEqual(["a: before hiding", "a: first", "a: during the write"]);
+			// The write already running was an ordinary one; the edits after it outlive the page.
+			expect(outliving).toEqual([true, false, true]);
 		} finally {
 			EditorCore.reset();
 			if (previous) Object.defineProperty(globalThis, "document", previous);

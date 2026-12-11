@@ -1,6 +1,6 @@
 import { recordMediaFileVersion } from "./media-file-version";
 import { syncSaveHook } from "@/sync/save-hook";
-import { fitsKeepalive } from "@/utils/keepalive";
+import { claimKeepalive } from "@/utils/keepalive";
 import type { SerializedProject, MediaAssetData, ProjectNavigation, ProjectSummary } from "./types";
 
 const base = "/api/storage/projects";
@@ -166,14 +166,19 @@ export class DiskAdapter {
 		// With live sync the server merges the save with other tabs' changes instead of refusing it.
 		const sync = syncSaveHook()?.headers(key) ?? null;
 		const body = JSON.stringify(value);
-		const outlive = keepalive && fitsKeepalive(body);
-		const write = (version: string) =>
-			fetch(projectUrl(key), {
-				method: "PUT",
-				headers: { "Content-Type": "application/json", "If-Match": version, ...sync },
-				body,
-				keepalive: outlive,
-			}).catch(serverAway);
+		const write = async (version: string) => {
+			const release = keepalive ? claimKeepalive(body) : null;
+			try {
+				return await fetch(projectUrl(key), {
+					method: "PUT",
+					headers: { "Content-Type": "application/json", "If-Match": version, ...sync },
+					body,
+					keepalive: release !== null,
+				}).catch(serverAway);
+			} finally {
+				release?.();
+			}
+		};
 		const response = await write(expected);
 		if (response.status === 409 && sync && response.headers.get("x-sync-reload")) syncSaveHook()?.reload(key);
 		if (response.status === 409) {

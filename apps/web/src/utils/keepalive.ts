@@ -2,7 +2,22 @@
 // 64 KiB of body in all at a time. This leaves room for a small one beside.
 export const KEEPALIVE_MAX_BYTES = 60 * 1024;
 
-/** Whether `body` is small enough for a request that outlives the page. */
-export function fitsKeepalive(body: string): boolean {
-	return new TextEncoder().encode(body).byteLength <= KEEPALIVE_MAX_BYTES;
+/** Bytes of the requests that outlive the page still in flight, from claimKeepalive. */
+let claimedBytes = 0;
+
+/**
+ * Claims room for `body` in a request that outlives the page, beside those still in flight: a release
+ * to call once it is answered, or null when it does not fit (the browser would refuse the request; send
+ * it as an ordinary one).
+ */
+export function claimKeepalive(body: string): (() => void) | null {
+	const bytes = new TextEncoder().encode(body).byteLength;
+	if (claimedBytes + bytes > KEEPALIVE_MAX_BYTES) return null;
+	claimedBytes += bytes;
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		claimedBytes -= bytes;
+	};
 }
