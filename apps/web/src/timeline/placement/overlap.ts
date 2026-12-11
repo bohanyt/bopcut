@@ -3,6 +3,8 @@ import type { PlacementTimeSpan } from "./types";
 
 interface TrackWithElements {
 	elements: TimelineElement[];
+	/** A locked track takes no clips: a drop, a paste or a take goes to another track instead. */
+	locked?: boolean;
 }
 
 function wouldElementOverlap({
@@ -35,6 +37,8 @@ export function canPlaceTimeSpansOnTrack({
 	track: TrackWithElements;
 	timeSpans: PlacementTimeSpan[];
 }): boolean {
+	// A clip placed there would be locked with it, and stuck until the track is unlocked.
+	if (track.locked) return false;
 	return timeSpans.every(({ startTime, duration, excludeElementId, excludeElementIds }) => {
 		return !wouldElementOverlap({
 			elements: track.elements,
