@@ -6,6 +6,7 @@ import { cn } from "@/utils/ui";
 import { useOverlayOpenChange } from "./use-overlay-open-change";
 import { watchTouchDismiss } from "./touch-dismiss";
 import { usePortalContainer } from "./portal-container";
+import { MENU_MOTION } from "./overlay-motion";
 
 /** Closes the popover the content is in; null outside this file's `Popover`. */
 const PopoverCloseContext = React.createContext<(() => void) | null>(null);
@@ -101,6 +102,7 @@ const PopoverContent = React.forwardRef<
 				sideOffset={sideOffset}
 				className={cn(
 					"bg-popover text-popover-foreground z-300 w-72 rounded-md border p-4 shadow-[0_0_10px_rgba(0,0,0,0.15)] outline-hidden",
+					MENU_MOTION,
 					className,
 				)}
 				onPointerDownCapture={(event) => {

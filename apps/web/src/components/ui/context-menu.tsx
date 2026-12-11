@@ -12,6 +12,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { useOverlayOpenChange } from "./use-overlay-open-change";
 import { usePortalContainer } from "./portal-container";
+import { MENU_MOTION } from "./overlay-motion";
 
 function ContextMenu({
 	onOpenChange,
@@ -95,6 +96,7 @@ const ContextMenuSubContent = React.forwardRef<
 		ref={ref}
 		className={cn(
 			"bg-popover text-popover-foreground z-300 min-w-48 overflow-hidden rounded-md border shadow-xl p-1",
+			MENU_MOTION,
 			className,
 		)}
 		{...props}
@@ -115,6 +117,7 @@ const ContextMenuContent = React.forwardRef<
 				ref={ref}
 				className={cn(
 					"bg-popover text-popover-foreground z-300 min-w-48 overflow-hidden rounded-md border shadow-xl p-1",
+					MENU_MOTION,
 					className,
 				)}
 				{...props}
