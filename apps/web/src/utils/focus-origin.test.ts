@@ -1,0 +1,23 @@
+import { afterAll, expect, test } from "bun:test";
+import { Window } from "happy-dom";
+import { followFocusOrigin, isKeyForFocusedControl } from "./browser";
+
+const dom = new Window();
+afterAll(async () => { await dom.close(); });
+
+test("focus handed back after Escape closes a menu is not keyboard focus: Space then stays the editor's", () => {
+	const doc = dom.document as unknown as Document;
+	followFocusOrigin(doc);
+	const button = doc.body.appendChild(doc.createElement("button"));
+	const inside = doc.body.appendChild(doc.createElement("button"));
+	const key = (name: string) => doc.dispatchEvent(new dom.KeyboardEvent("keydown", { key: name, bubbles: true }) as unknown as Event);
+	// Reached with Tab: Space presses it.
+	key("Tab");
+	button.focus();
+	expect(isKeyForFocusedControl({ element: button, key: "space" })).toBe(true);
+	// A menu opens from it; Escape closes it and focus goes back to the button.
+	inside.focus();
+	key("Escape");
+	button.focus();
+	expect(isKeyForFocusedControl({ element: button, key: "space" })).toBe(false);
+});

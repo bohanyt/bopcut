@@ -86,7 +86,9 @@ export function followFocusOrigin(doc: Document): void {
 	if (followedDocuments.has(doc)) return;
 	followedDocuments.add(doc);
 	let lastByKey = false;
-	doc.addEventListener("keydown", () => { lastByKey = true; }, true);
+	// Escape closes a menu or dialog, which hands focus back to its button: that button was not reached with a key,
+	// so Space afterwards plays instead of opening the menu again.
+	doc.addEventListener("keydown", (event) => { lastByKey = event.key !== "Escape"; }, true);
 	doc.addEventListener("pointerdown", () => {
 		lastByKey = false;
 		// A press may move no focus (on the focused control itself, or where the page keeps focus).
