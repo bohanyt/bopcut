@@ -120,6 +120,11 @@ export type PropertiesTabDef = {
 	content: (props: TabContentProps) => ReactNode;
 	/** Its content opens with its own title: in one list it needs no header above it. */
 	titled?: boolean;
+	/**
+	 * Choosing it changes what the preview's handles edit (Masks: the mask's handles, not the clip's). In one
+	 * list it is chosen by its icon or a click in it, never by scrolling past it.
+	 */
+	changesCanvas?: boolean;
 };
 
 export type ElementPropertiesConfig = {
@@ -234,6 +239,7 @@ function buildMasksTab({
 		labelKey: "properties.masks",
 		icon: <OcShapesIcon size={16} />,
 		titled: true,
+		changesCanvas: true,
 		content: ({ trackId }) => <MasksTab element={element} trackId={trackId} />,
 	};
 }

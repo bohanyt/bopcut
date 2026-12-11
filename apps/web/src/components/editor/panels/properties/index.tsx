@@ -29,7 +29,7 @@ export function PropertiesPanel() {
 	useEditor((e) => e.media.getAssets());
 	const { t, style } = useI18n();
 	const { selectedElements } = useElementSelection();
-	const { activeTabPerType, setActiveTab } = usePropertiesStore();
+	const { activeTabPerType, setActiveTab, request } = usePropertiesStore();
 
 	if (selectedElements.length === 0) {
 		return (
@@ -101,7 +101,9 @@ export function PropertiesPanel() {
 					parts={visibleTabs}
 					elementId={element.id}
 					trackId={track.id}
+					opening={activeTab.id}
 					remembered={storedTabId}
+					request={request?.elementType === element.type ? request : null}
 					onInView={(tabId) => setActiveTab({ elementType: element.type, tabId })}
 					wrap={shown}
 				/>
