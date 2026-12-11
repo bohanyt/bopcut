@@ -223,10 +223,18 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 					: {});
 			}
 
-			// Every step must settle in time: a stalled one fails the export with where and what it was doing.
+			// Every step must settle in time: a stalled one fails the export with where and what it was doing,
+			// and its frame is aborted, so the render queue all renderers share moves on for the next export and
+			// the preview.
 			let frame: { index: number; seconds: number } | undefined;
+			const stall = new AbortController();
+			const workSignal = signal ? AbortSignal.any([signal, stall.signal]) : stall.signal;
 			const step = <T>(stage: ExportStage, work: Promise<T>) =>
-				guardStall(waitWithAbort(work, signal), this.stallMs, () => new ExportStalled(stage, this.stallMs, frame));
+				guardStall(waitWithAbort(work, signal), this.stallMs, () => {
+					const stalled = new ExportStalled(stage, this.stallMs, frame);
+					stall.abort(stalled);
+					return stalled;
+				});
 			await step("starting", output.start());
 
 			let audioFrames = 0;
@@ -258,7 +266,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 					? Math.max(MP4_MIN_SAMPLE_DURATION, Math.min(frameDuration, duration - timeSeconds))
 					: frameDuration;
 				signal?.throwIfAborted();
-				await step("rendering", this.renderer.render({ node: rootNode, time: timeTicks, signal }));
+				await step("rendering", this.renderer.render({ node: rootNode, time: timeTicks, signal: workSignal }));
 				signal?.throwIfAborted();
 				if (blackRuns && i % checkEvery === 0) {
 					const pixels = (this.pictureCheck?.sample ?? sampleCanvas)(this.renderer.getOutputCanvas());

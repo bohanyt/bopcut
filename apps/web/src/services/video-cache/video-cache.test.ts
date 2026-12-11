@@ -434,6 +434,30 @@ test.each([0, 2])("strict reads distinguish a held last frame from an early end 
 		}
 	}));
 
+test("an aborted read stops waiting for an open or a decode that never settles", () =>
+	withVideo(constantRate(1), async ({ file }) => {
+		const cache = new VideoCache();
+		const open = spyOn(Input.prototype, "getPrimaryVideoTrack").mockImplementationOnce(() => new Promise(() => {}));
+		const decode = spyOn(VideoSampleSink.prototype, "samples").mockImplementationOnce(async function* () {
+			await new Promise(() => {});
+		});
+		try {
+			for (const hang of ["open", "decode"]) {
+				const stop = new AbortController();
+				const read = cache.getFrameAt({ file: hang === "open" ? new File(["x"], "hangs.mp4") : file, time: 0, signal: stop.signal });
+				await new Promise((resolve) => setTimeout(resolve, 5));
+				stop.abort(new Error(`stopped during the ${hang}`));
+				expect(await Promise.race([read.then(() => "read", (error: Error) => error.message), new Promise((resolve) => setTimeout(() => resolve("still waiting"), 50))]))
+					.toBe(`stopped during the ${hang}`);
+				cache.clear();
+			}
+		} finally {
+			cache.clear();
+			open.mockRestore();
+			decode.mockRestore();
+		}
+	}));
+
 test("a video whose hardware decoder fails is decoded in software, also when it is opened again", () =>
 	withVideo(constantRate(4), async ({ file, decoders }) => {
 		const cache = new VideoCache();

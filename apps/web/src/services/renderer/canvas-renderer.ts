@@ -6,6 +6,7 @@ import { wasmCompositor } from "./compositor/wasm-compositor";
 import { resolveRenderTree } from "./resolve";
 import type { ProxyInfo } from "@/services/proxies/mapping";
 import { waitWithAbort } from "@/utils/abort";
+import { createFrameQueue } from "./render-queue";
 import { VideoCache } from "@/services/video-cache/service";
 import { MIN_GPU_CANVAS_DIMENSION, previewCanvasSize } from "@/canvas/sizes";
 import { canvasSizeError, checkGraphicsContext, getRendererLimits, rendererDevice, rethrowGraphicsFailure } from "./renderer-device";
@@ -33,8 +34,9 @@ export type CanvasRendererParams = {
 	onMediaFailure?: (mediaId: string, error: unknown) => void;
 };
 
-// The WASM compositor and its textures are shared by all renderers.
-let renderQueue: Promise<void> = Promise.resolve();
+// The WASM compositor and its textures are shared by all renderers: one frame at a time (see
+// HUNG_FRAME_MS in render-queue.ts for the one exception).
+const queueFrame = createFrameQueue();
 type PreviewRender = {
 	proxies?: ReadonlyMap<string, { info: ProxyInfo; file: MediaFile }>;
 	onProxyUnavailable?: (key: string) => void;
@@ -54,6 +56,8 @@ export class CanvasRenderer {
 	private target: { width: number; height: number; scale: number };
 	private outputCanvas: HTMLCanvasElement;
 	private requireFullSize: boolean;
+	/** This renderer's frame drawing now: a hung frame let go of (see HUNG_FRAME_MS) no longer is. */
+	private drawing: object | null = null;
 
 	readonly exactFrames: boolean;
 	readonly strictVideoDecoding: boolean;
@@ -200,20 +204,24 @@ export class CanvasRenderer {
 		signal?.throwIfAborted();
 		const generation = rendererDevice.requireReady();
 		const frameSignal = signal ? AbortSignal.any([signal, generation]) : generation;
-		const task = renderQueue.then(async () => {
+		const frame = {};
+		const task = queueFrame(() => (async () => {
+			this.drawing = frame;
 			frameSignal.throwIfAborted();
 			checkGraphicsContext();
 			await this.renderFrame({ node, time, signal: frameSignal, targetCanvas, preview });
-		}).catch((error: unknown) => {
+		})().catch((error: unknown) => {
 			frameSignal.throwIfAborted();
 			rethrowGraphicsFailure(error);
 		}).finally(() => {
+			// A hung frame let go of finishes late: the video cache is the frame's drawing now.
+			if (this.drawing !== frame) return;
+			this.drawing = null;
 			// A frame superseded while scrubbing keeps the files that decode in software, so a phone does not
 			// ask for its busy hardware decoder again on every frame. A lost graphics device starts over.
 			if (frameSignal.aborted) this.videoCache.clear({ keepSoftwareFiles: !generation.aborted });
 			else this.videoCache.finishFrame();
-		});
-		renderQueue = task.catch(() => {});
+		}), frameSignal);
 		return waitWithAbort(task, frameSignal);
 	}
 }
