@@ -7,6 +7,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initia
 const { computeAgentDraft } = await import("@/agent/draft");
 const { buildSceneSnapshot } = await import("@/agent/snapshot");
 const { isLockedElement, lockedElementIds, lockedRefs } = await import("@/timeline/lock");
+const { buildResizeMembers } = await import("@/timeline/controllers/resize-controller");
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
 const s = (ticks: number) => Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000;
@@ -96,5 +97,14 @@ describe("locked clips", () => {
 			const body = manager.slice(manager.indexOf(`\t${method}({`), manager.indexOf(`\t${method}({`) + 900);
 			expect(body).toContain("this.withoutLocked(");
 		}
+	});
+
+	test("a trim of a selection leaves its locked clips out, whether the clip or its track is locked", () => {
+		const selection = [{ trackId: "t-main", elementId: "A" }, { trackId: "t-cards", elementId: "C" }, { trackId: "t-evidence", elementId: "E" }];
+		const ids = (options: Parameters<typeof tracks>[0]) =>
+			buildResizeMembers({ tracks: tracks(options), selectedElements: selection }).map((member) => member.elementId);
+		expect(ids({})).toEqual(["A", "C", "E"]);
+		expect(ids({ cardLocked: true })).toEqual(["A", "E"]);
+		expect(ids({ evidenceLocked: true, cardLocked: true })).toEqual(["A"]);
 	});
 });

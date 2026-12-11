@@ -1,5 +1,6 @@
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { finishFocusedField } from "@/utils/browser";
+import { isLockedElement } from "@/timeline/lock";
 import type { PreviewGesture, TimelineManager } from "@/core/managers/timeline-manager";
 import { beginTimelineGesture } from "@/timeline/gesture-state";
 import { BASE_TIMELINE_PIXELS_PER_SECOND } from "@/timeline/scale";
@@ -110,7 +111,8 @@ export function buildResizeMembers({
 	return selectedElements.flatMap(({ trackId, elementId }) => {
 		const track = trackMap.get(trackId);
 		const element = track?.elements.find((el) => el.id === elementId);
-		if (!track || !element) return [];
+		// A locked clip (or one on a locked track) in the selection keeps its edges: the others trim.
+		if (!track || !element || isLockedElement(track, element)) return [];
 
 		// A group trim moves only one edge of each clip, so selected neighbors still bound it.
 		const otherElements = track.elements.filter((el) => el.id !== elementId);

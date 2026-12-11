@@ -1,4 +1,4 @@
-import { isLockedElement } from "@/timeline/lock";
+import { isLockedElement, lockedRefs } from "@/timeline/lock";
 import { useCallback, useEffect, useReducer, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
@@ -87,10 +87,14 @@ export function useTimelineResize({
 			if (!controller.isResizing) return;
 			const { track, element } = args;
 			const selection = configRef.current.selectedElements;
+			const grabbedIsSelected = selection.some(
+				(ref) => ref.trackId === track.id && ref.elementId === element.id,
+			);
+			// Locked clips in the selection are left out of the trim; say so once, as moves do.
+			const locked = grabbedIsSelected ? lockedRefs(configRef.current.getSceneTracks(), selection).length : 0;
+			if (locked > 0) toastLockedClips(locked);
 			setResizePins(
-				selection.some(
-					(ref) => ref.trackId === track.id && ref.elementId === element.id,
-				)
+				grabbedIsSelected
 					? selection
 					: [{ trackId: track.id, elementId: element.id }],
 			);
