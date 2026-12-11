@@ -1,7 +1,7 @@
 import type { EditorCore } from "@/core";
 import { editorActivity } from "@/agent/review-activity-client";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
-import { type ExportOptions, type ExportResult, exportOutputSize, exportSizeIssue } from "@/export";
+import { type ExportOptions, type ExportResult, type ExportStage, exportOutputSize, exportSizeIssue } from "@/export";
 import { getExportFailure } from "@/export/failure";
 import { releaseExportFile } from "@/export/output-file";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
@@ -262,7 +262,7 @@ export class RendererManager {
 	async exportProject(job: {
 		options: ExportOptions;
 		onProgress?: ({ progress, frame }: { progress: number; frame?: number }) => void;
-		onStage?: (stage: string) => void;
+		onStage?: (stage: ExportStage) => void;
 		signal?: AbortSignal;
 	}): Promise<ExportResult> {
 		if (this.exportRunning) {
@@ -305,7 +305,7 @@ export class RendererManager {
 	}: {
 		options: ExportOptions;
 		onProgress?: ({ progress, frame }: { progress: number; frame?: number }) => void;
-		onStage?: (stage: string) => void;
+		onStage?: (stage: ExportStage) => void;
 		signal: AbortSignal;
 	}): Promise<ExportResult> {
 		const { format, quality, fps, includeAudio, sceneId, allowMissing, size, bitrate, loudness } = options;
@@ -377,7 +377,7 @@ export class RendererManager {
 				if (!videoProbes.has(asset.file)) {
 					if (onStage && Date.now() - lastVideoReport >= 2000) {
 						lastVideoReport = Date.now();
-						onStage(`checking video ${checked}/${videoIds.size}`);
+						onStage({ kind: "checking-videos", checked, total: videoIds.size });
 					}
 					try {
 						await verifyVideoFile(asset.file, signal);
@@ -405,7 +405,7 @@ export class RendererManager {
 				let gain = 1;
 				if (loudness !== undefined) {
 					// Passes over the whole mix choose one gain for the encoded pass (see measureLoudnessGain).
-					onStage?.("measuring loudness");
+					onStage?.({ kind: "measuring-loudness" });
 					const { before, gainDb } = await measureLoudnessGain({
 						target: loudness, sampleRate: EXPORT_SAMPLE_RATE,
 						mix: (options) => mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, onFailure, ceiling: LOUDNESS_PEAK_CEILING, ...options }),
@@ -415,7 +415,7 @@ export class RendererManager {
 					afterMeter = createLoudnessMeter(EXPORT_SAMPLE_RATE);
 					loudnessReport = { target: loudness, before: Number.isFinite(before) ? round2(before) : null, gainDb: round2(gainDb), after: null };
 				}
-				onStage?.("mixing audio");
+				onStage?.({ kind: "mixing-audio" });
 				onProgress?.({ progress: 0.05 });
 				signal.throwIfAborted();
 				const mixed = mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, gain, onFailure, ...(loudness !== undefined ? { ceiling: LOUDNESS_PEAK_CEILING } : {}) });
@@ -424,7 +424,7 @@ export class RendererManager {
 				if (!first.done) firstAudioBlock = first.value;
 			}
 
-			onStage?.("starting encoding");
+			onStage?.({ kind: "starting-encoding" });
 			signal.throwIfAborted();
 
 			const scene = buildScene({
@@ -464,7 +464,7 @@ export class RendererManager {
 				onProgress?.({ progress: adjustedProgress, frame });
 			});
 
-			const file = await exporter.export({ rootNode: scene, signal, onFinalize: onStage && (() => onStage("finalizing video")) });
+			const file = await exporter.export({ rootNode: scene, signal, onFinalize: onStage && (() => onStage({ kind: "finalizing" })) });
 			if (signal.aborted) releaseExportFile({ file });
 			signal.throwIfAborted();
 

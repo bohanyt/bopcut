@@ -13,7 +13,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 // Loaded before the globals below: some modules choose their code by the presence of a document.
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
-const { ExportButton, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportTimeLeftMessage, keepsExportPanelOpen, nextExportPace } = await import("./export-button");
+const { ExportButton, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportStageMessage, exportTimeLeftMessage, keepsExportPanelOpen, nextExportPace } = await import("./export-button");
 const { PopoverContent } = await import("@/components/ui/popover");
 const { createTranslator } = await import("@/i18n/translate");
 const { useExportChoicesStore } = await import("@/export/choices-store");
@@ -193,6 +193,46 @@ describe("a running export's time left", () => {
 		expect(exportTimeLeftMessage({ t: createTranslator("en"), seconds: 200 })).toBe("About 3 min left");
 		expect(exportTimeLeftMessage({ t: createTranslator("id"), seconds: 89 })).toBe("Sekitar 89 detik lagi");
 		expect(exportTimeLeftMessage({ t: createTranslator("id"), seconds: 90 })).toBe("Sekitar 2 menit lagi");
+	});
+
+	test("the stage reads in both languages; before any stage it is getting ready, and while frames encode nothing (#1443)", () => {
+		const en = createTranslator("en");
+		expect(exportStageMessage({ t: en, stage: undefined, progress: 0 })).toBe("Getting the media ready…");
+		expect(exportStageMessage({ t: en, stage: { kind: "checking-videos", checked: 3, total: 10 }, progress: 0 })).toBe("Checking videos (3 of 10)…");
+		expect(exportStageMessage({ t: createTranslator("id"), stage: { kind: "checking-videos", checked: 3, total: 10 }, progress: 0 })).toBe("Memeriksa video (3 dari 10)…");
+		expect(exportStageMessage({ t: en, stage: { kind: "measuring-loudness" }, progress: 0 })).toBe("Measuring loudness…");
+		expect(exportStageMessage({ t: en, stage: { kind: "finalizing" }, progress: 1 })).toBe("Finishing the file…");
+		expect(exportStageMessage({ t: en, stage: undefined, progress: 0.3 })).toBeNull();
+	});
+
+	test("the open panel says the stage under a bar with no value until there is progress (#1443)", async () => {
+		setup({ isExporting: true });
+		const editor = EditorCore.getInstance();
+		let state: { isExporting: boolean; progress: number; stage?: { kind: "measuring-loudness" }; result: null } = { isExporting: true, progress: 0, result: null };
+		editor.project.getExportState = () => state as never;
+		const portal = spyOn(
+			PopoverContent as unknown as { render: (props: { children?: ReactNode }) => ReactNode },
+			"render",
+		).mockImplementation(({ children }) => <div>{children}</div>);
+		try {
+			await render();
+			await act(async () => { trigger().click(); });
+			const stage = () => dom.document.querySelector("[data-export-stage]")?.textContent ?? null;
+			const bar = () => dom.document.querySelector('[role="progressbar"]')!;
+			expect(stage()).toBe("Getting the media ready…");
+			expect(bar().hasAttribute("aria-valuenow")).toBe(false);
+			expect(bar().querySelector("[data-indeterminate]")).not.toBeNull();
+			state = { ...state, stage: { kind: "measuring-loudness" } };
+			await act(async () => { (editor.project as unknown as { notify(): void }).notify(); });
+			expect(stage()).toBe("Measuring loudness…");
+			state = { isExporting: true, progress: 0.4, result: null };
+			await act(async () => { (editor.project as unknown as { notify(): void }).notify(); });
+			expect(stage()).toBeNull();
+			expect(bar().getAttribute("aria-valuenow")).toBe("40");
+			expect(bar().querySelector("[data-indeterminate]")).toBeNull();
+		} finally {
+			portal.mockRestore();
+		}
 	});
 
 	test("shows in the open panel next to the percentage, from the first progress until the file is finished", async () => {

@@ -25,6 +25,7 @@ import {
 	exportResolutionChoices,
 	offeredExportSize,
 	type ExportResult,
+	type ExportStage,
 } from "@/export";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { Check, Copy, Download, RotateCcw } from "lucide-react";
@@ -113,6 +114,25 @@ export function exportTimeLeftMessage({ t, seconds }: { t: ReturnType<typeof use
 	return seconds < 90
 		? t("export.secondsLeft", { count: seconds })
 		: t("export.minutesLeft", { count: Math.round(seconds / 60) });
+}
+
+/**
+ * What a running export is doing, under its bar: its stage, or before any (reading the media) that it is
+ * getting ready. None while the frames are being encoded: the percent says it then.
+ */
+export function exportStageMessage({ t, stage, progress }: {
+	t: ReturnType<typeof useI18n>["t"];
+	stage: ExportStage | undefined;
+	progress: number;
+}): string | null {
+	if (!stage) return progress > 0 ? null : t("export.stage.preparing");
+	switch (stage.kind) {
+		case "checking-videos": return t("export.stage.checkingVideos", { checked: stage.checked, total: stage.total });
+		case "measuring-loudness": return t("export.stage.measuringLoudness");
+		case "mixing-audio": return t("export.stage.mixingAudio");
+		case "starting-encoding": return t("export.stage.startingEncoding");
+		case "finalizing": return t("export.stage.finalizing");
+	}
 }
 
 /** What an export will write, each part as shown on its section and in the summary line. */
@@ -246,7 +266,8 @@ function ExportPopover({
 	const editor = useEditor();
 	const activeProject = useEditor((e) => e.project.getActive());
 	const exportState = useEditor((e) => e.project.getExportState());
-	const { isExporting, progress, result: exportResult } = exportState;
+	const { isExporting, progress, stage, result: exportResult } = exportState;
+	const stageMessage = exportStageMessage({ t, stage, progress });
 	// Another export (an agent's) is running: one runs at a time.
 	const otherExportRunning = useEditor(
 		(e) => e.renderer.isExportRunning() && !e.project.getExportState().isExporting,
@@ -553,7 +574,9 @@ function ExportPopover({
 											<p className="text-muted-foreground text-sm">{exportTimeLeftMessage({ t, seconds: secondsLeft })}</p>
 										)}
 									</div>
-									<Progress value={progress * 100} aria-label={t("export.exporting")} className="w-full" />
+									{/* Before any progress (checks, loudness passes) the bar moves without a value, so it never looks stuck. */}
+									<Progress value={progress > 0 ? progress * 100 : null} aria-label={t("export.exporting")} className="w-full" />
+									{stageMessage && <p role="status" data-export-stage="" className="text-sm">{stageMessage}</p>}
 									<p className="text-muted-foreground text-xs">{t("export.keepsRunning")}</p>
 								</div>
 

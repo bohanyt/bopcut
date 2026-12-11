@@ -198,9 +198,30 @@ export interface ExportResult {
 	loudness?: import("@/media/loudness-meter").LoudnessReport;
 }
 
+/** What a running export is doing before and around its frames, for the panel and the agent's export result. */
+export type ExportStage =
+	| { kind: "checking-videos"; checked: number; total: number }
+	| { kind: "measuring-loudness" }
+	| { kind: "mixing-audio" }
+	| { kind: "starting-encoding" }
+	| { kind: "finalizing" };
+
+/** A stage as the agent's export result says it (English, not translated). */
+export function exportStageText(stage: ExportStage): string {
+	switch (stage.kind) {
+		case "checking-videos": return `checking video ${stage.checked}/${stage.total}`;
+		case "measuring-loudness": return "measuring loudness";
+		case "mixing-audio": return "mixing audio";
+		case "starting-encoding": return "starting encoding";
+		case "finalizing": return "finalizing video";
+	}
+}
+
 export interface ExportState {
 	isExporting: boolean;
 	progress: number;
+	/** The stage it is in; none while the frames are being encoded. */
+	stage?: ExportStage;
 	result: ExportResult | null;
 }
 
