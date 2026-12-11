@@ -1528,6 +1528,7 @@ export const id = {
 	"sounds.fileUnavailable": "File suara tidak tersedia",
 	"sounds.addFailed": "Suara gagal ditambahkan ke timeline",
 	"media.dropFailed": "Media yang diseret gagal ditambahkan",
+	"media.fetchingWeb": "Mengambil media dari web…",
 	"media.dropSceneChanged": "Penempatan file di linimasa dihentikan karena Anda berganti adegan.",
 	"media.pasteFailed": "Tautan yang ditempel gagal ditambahkan",
 	"media.dropManyFailed": "{count} dari {total} item yang diseret gagal ditambahkan",

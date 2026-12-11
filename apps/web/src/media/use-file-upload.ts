@@ -1,9 +1,7 @@
-import { localizeErrorDetail } from "@/i18n/error-details";
-import { getBrowserTranslator } from "@/i18n/browser";
 import { useState, useRef } from "react";
 import { useEditor } from "@/editor/use-editor";
-import { toast } from "sonner";
-import { fetchWebMedia, hasWebMedia, mediaLinksOf } from "@/media/web-drop";
+import { hasWebMedia, mediaGroupsOf } from "@/media/web-drop";
+import { dropGroups, fetchDroppedMedia } from "@/media/web-drop-import";
 import type { MediaImportSession } from "@/core/managers/media-manager";
 
 interface UseFileUploadOptions {
@@ -88,18 +86,17 @@ export function useFileUpload({
 			const session = editor.media.startImport();
 			if (!session) return;
 			const files = Array.from(e.dataTransfer.files);
+			const shouldUseMultiple = multiple ?? false;
 			if (files.length === 0) {
-				// An image (or video/sound) dragged from another web page: read the links now, fetch after.
-				const links = mediaLinksOf(e.dataTransfer);
-				if (links.length === 0) return;
-				void fetchWebMedia(links, session.signal).then(({ file, error }) => {
-					if (session.signal.aborted) return;
-					if (file) onFilesSelected([file], session);
-					else toast.error(getBrowserTranslator()("media.dropFailed"), { description: error ? localizeErrorDetail(error, getBrowserTranslator()) : undefined });
+				// Images (or videos, sounds) dragged from another web page: read the links now, fetch after,
+				// each image of a selection on its own, as the timeline does.
+				const groups = mediaGroupsOf(e.dataTransfer);
+				if (groups.length === 0) return;
+				void fetchDroppedMedia({ groups: dropGroups({ groups, multiple: shouldUseMultiple }), signal: session.signal, kind: "drop" }).then((fetched) => {
+					if (!session.signal.aborted && fetched.length) onFilesSelected(fetched, session);
 				});
 				return;
 			}
-			const shouldUseMultiple = multiple ?? false;
 
 			if (shouldUseMultiple) {
 				onFilesSelected(files, session);

@@ -1,5 +1,3 @@
-import { localizeErrorDetail } from "@/i18n/error-details";
-import { getBrowserTranslator } from "@/i18n/browser";
 import { useEffect } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { showMediaUploadToast } from "@/media/upload-toast";
@@ -9,8 +7,8 @@ import { InsertElementCommand } from "@/commands/timeline";
 import { DEFAULT_NEW_ELEMENT_DURATION } from "@/timeline/creation";
 import { mediaTimeFromSeconds } from "@/wasm";
 import { isTypableDOMElement } from "@/utils/browser";
-import { toast } from "sonner";
-import { fetchWebMedia, pastedMediaLinks } from "@/media/web-drop";
+import { pastedMediaLinks } from "@/media/web-drop";
+import { fetchDroppedMedia } from "@/media/web-drop-import";
 import { CLIPS_CLIPBOARD_MARKER } from "@/core/managers/clipboard-manager";
 import { extractMediaFilesFromClipboard } from "@/media/media-utils";
 
@@ -50,13 +48,8 @@ export function usePasteMedia() {
 					editor.clipboard.paste();
 					return;
 				}
-				const { file, error } = await fetchWebMedia(links, session.signal);
-				if (session.signal.aborted) return;
-				if (!file) {
-					toast.error(getBrowserTranslator()("media.pasteFailed"), { description: error ? localizeErrorDetail(error, getBrowserTranslator()) : undefined });
-					return;
-				}
-				files = [file];
+				files = await fetchDroppedMedia({ groups: [links], signal: session.signal, kind: "paste" });
+				if (session.signal.aborted || files.length === 0) return;
 			}
 
 			event.preventDefault();
