@@ -21,12 +21,12 @@ import { useEditor } from "@/editor/use-editor";
 import type { EditorCore } from "@/core";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
-import type { SceneTracks, TimelineElement } from "@/timeline";
+import type { TimelineElement } from "@/timeline";
 import { isCompoundScene } from "@/timeline/compound";
-import { clipTransitionOf, isTransitionPart, nextTransition, transitionPartsOf, type TransitionCurve } from "@/timeline/transition-link";
-import { playSpanOnce } from "@/timeline/play-span";
+import { clipTransitionOf, isTransitionPart, nextTransition, type TransitionCurve } from "@/timeline/transition-link";
+import { isPreviewPlaying, playSpanOnce, transitionPreviewSpan } from "@/timeline/play-span";
 import { playsTransitionOnPick } from "@/editor/editor-style";
-import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
+import { TICKS_PER_SECOND } from "@/wasm";
 import type { TransitionEasing, TransitionType } from "@/agent/clip-transition";
 import { isContinuationType, LEAVING } from "@/timeline/transition-types";
 import { isVisualElement } from "@/timeline/element-utils";
@@ -107,6 +107,8 @@ export async function applyClipTransition({
 	const open = editor.scenes.getActiveSceneOrNull();
 	if (!project || !open) return;
 	const { setClipTransition, withoutClipTransition } = await import("@/agent/clip-transition");
+	// Another scene opened while the code loaded: the pick was for the one that was open.
+	if (editor.scenes.getActiveSceneOrNull()?.id !== open.id) return;
 	// Read again after the import: the timeline may have changed meanwhile.
 	const scenes = editor.scenes.getScenes();
 	const before = scenes.find(({ id }) => id === open.id)?.tracks;
@@ -127,22 +129,11 @@ export async function applyClipTransition({
 	editor.command.execute({
 		command: new TracksSnapshotCommand({ before, after, ripples: false, selectedElements: [{ trackId, elementId }] }),
 	});
-	if (preview && type !== "none" && !editor.playback.getIsPlaying()) {
-		const span = previewSpanOf({ tracks: after, elementId });
+	// Not over the person's own playback; a pick during the last one's preview plays the new one.
+	if (preview && type !== "none" && (!editor.playback.getIsPlaying() || isPreviewPlaying(editor.playback))) {
+		const span = transitionPreviewSpan({ tracks: after, elementId });
 		if (span) playSpanOnce(editor.playback, span);
 	}
-}
-
-/** Half a second before and after a transition, so its cut is seen coming and going. */
-const PREVIEW_MARGIN = TICKS_PER_SECOND / 2;
-
-/** What a pick plays: the clip's transition parts, with a margin on each side. */
-export function previewSpanOf({ tracks, elementId }: { tracks: SceneTracks; elementId: string }): { from: MediaTime; to: MediaTime } | null {
-	const parts = transitionPartsOf({ tracks, elementId });
-	if (parts.length === 0) return null;
-	const start = Math.min(...parts.map(({ element }) => element.startTime));
-	const end = Math.max(...parts.map(({ element }) => element.startTime + element.duration));
-	return { from: Math.max(0, start - PREVIEW_MARGIN) as MediaTime, to: (end + PREVIEW_MARGIN) as MediaTime };
 }
 
 /** Unlocked clips on a video or overlay track of a timeline (not inside a compound clip), other than transition parts. */
