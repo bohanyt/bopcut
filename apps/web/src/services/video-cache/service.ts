@@ -357,13 +357,14 @@ export class VideoCache {
 		}
 	}
 
-	clear(): void {
+	/** Closes every decoder. With keepSoftwareFiles, files that needed software decoding skip the hardware try next time. */
+	clear({ keepSoftwareFiles = false }: { keepSoftwareFiles?: boolean } = {}): void {
 		for (const source of this.sources.values()) {
 			for (const cursor of source.cursors) cursor.dispose();
 			source.input.dispose();
 		}
 		this.sources.clear();
 		this.failedSources = new WeakMap();
-		this.softwareFiles.clear();
+		if (!keepSoftwareFiles) this.softwareFiles.clear();
 	}
 }

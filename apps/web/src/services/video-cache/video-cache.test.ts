@@ -33,10 +33,12 @@ async function withVideo(
 		pixels: Map<OffscreenCanvas, TestFrame>;
 		decoders: string[];
 	}) => Promise<void>,
-	{ width = 3840, height = 2160, rotation = 0, seekError, hardwareError, draw }: {
+	{ width = 3840, height = 2160, rotation = 0, seekError, hardwareError, softwareError, draw }: {
 		width?: number; height?: number; rotation?: number; seekError?: Error;
 		/** Thrown by a decoder the browser picks itself, as a phone does once its hardware decoders are in use. */
 		hardwareError?: Error;
+		/** Thrown by a decoder asked for software. */
+		softwareError?: Error;
 		draw?: (ctx: OffscreenCanvasRenderingContext2D, frame: TestFrame) => void;
 	} = {},
 ) {
@@ -69,6 +71,7 @@ async function withVideo(
 			decoders.push(decoder);
 			if (seekError) throw seekError;
 			if (hardwareError && decoder !== "prefer-software") throw hardwareError;
+			if (softwareError && decoder === "prefer-software") throw softwareError;
 			const after = frames.findIndex((frame) => frame.timestamp > start);
 			const first = after < 0 ? frames.length - 1 : Math.max(0, after - 1);
 			for (const frame of frames.slice(first)) {
@@ -448,7 +451,24 @@ test("a video whose hardware decoder fails is decoded in software, also when it 
 		}
 	}, { hardwareError: new Error("Decoding error") }));
 
-test("a video that fails in software too reports the error after one more try", () =>
+test("a superseded frame keeps a video in software; a full clear tries hardware again", () =>
+	withVideo(constantRate(4), async ({ file, decoders }) => {
+		const cache = new VideoCache();
+		try {
+			const read = (time: number) => cache.getFrameAt({ file, time, throwOnSeekError: true });
+			expect((await read(0))?.timestamp).toBe(0);
+			cache.clear({ keepSoftwareFiles: true });
+			expect((await read(1))?.timestamp).toBe(1);
+			expect(decoders).toEqual(["browser's choice", "prefer-software", "prefer-software"]);
+			cache.clear();
+			expect((await read(2))?.timestamp).toBe(2);
+			expect(decoders.slice(3)).toEqual(["browser's choice", "prefer-software"]);
+		} finally {
+			cache.clear();
+		}
+	}, { hardwareError: new Error("Decoding error") }));
+
+test("a video that fails in software too reports the software error after one more try", () =>
 	withVideo(constantRate(1), async ({ file, decoders }) => {
 		const cache = new VideoCache();
 		try {
@@ -457,4 +477,4 @@ test("a video that fails in software too reports the error after one more try", 
 		} finally {
 			cache.clear();
 		}
-	}, { seekError: new Error("Invalid packet") }));
+	}, { hardwareError: new Error("Decoding error"), softwareError: new Error("Invalid packet") }));

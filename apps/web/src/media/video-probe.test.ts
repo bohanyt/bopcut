@@ -30,9 +30,9 @@ test("a decode that fails is tried once more in software", async () => {
 	expect(tried).toEqual([undefined, "prefer-software"]);
 });
 
-test("when software fails too, the first error is reported", async () => {
+test("when software fails too, its error is reported", async () => {
 	const decode = async (decoded: InputVideoTrack) => {
-		throw new Error(await acceleration(decoded) ? "software failed" : "Invalid packet");
+		throw new Error(await acceleration(decoded) ? "Invalid packet" : "Decoding error");
 	};
 	await expect(withSoftwareRetry(track(), undefined, decode)).rejects.toThrow("Invalid packet");
 });

@@ -47,7 +47,7 @@ export async function getDecodableVideoTrack(input: Input): Promise<InputVideoTr
 export function softwareVideoTrack(track: InputVideoTrack): InputVideoTrack {
 	return Object.create(track, {
 		getDecoderConfig: {
-			value: async () => {
+			value: async (): Promise<VideoDecoderConfig | null> => {
 				const config = await track.getDecoderConfig();
 				return config && { ...config, hardwareAcceleration: "prefer-software" };
 			},
@@ -55,7 +55,10 @@ export function softwareVideoTrack(track: InputVideoTrack): InputVideoTrack {
 	});
 }
 
-/** Decodes with the track as the browser prefers, and once more in software when that fails (see softwareVideoTrack). */
+/**
+ * Decodes with the track as the browser prefers, and once more in software when that fails (see
+ * softwareVideoTrack). An error from software is the one reported: the first is often only a busy decoder.
+ */
 export async function withSoftwareRetry<T>(
 	track: InputVideoTrack,
 	signal: AbortSignal | undefined,
@@ -63,14 +66,9 @@ export async function withSoftwareRetry<T>(
 ): Promise<T> {
 	try {
 		return await decode(track);
-	} catch (error) {
+	} catch {
 		signal?.throwIfAborted();
-		try {
-			return await decode(softwareVideoTrack(track));
-		} catch {
-			signal?.throwIfAborted();
-			throw error;
-		}
+		return decode(softwareVideoTrack(track));
 	}
 }
 
