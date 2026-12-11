@@ -281,8 +281,10 @@ test("switching projects or leaving the page posts the last completed edit befor
 	const outliving: boolean[] = [];
 	let failSelection: (() => never) | undefined;
 	const writes = { selection: 0, sync: 0 };
+	const view = Object.assign(new EventTarget(), { visibilityState: "visible" });
 	const globals = {
 		window: {},
+		document: view,
 		setInterval: () => 0,
 		fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
 			if (input === "/api/agent/selection") writes.selection++;
@@ -321,6 +323,13 @@ test("switching projects or leaving the page posts the last completed edit befor
 	// The prompt before leaving and the page going away both flush: the second finds nothing left.
 	logEditsBeforeLeaving();
 	expect(posts).toHaveLength(2);
+	// The tab is hidden (a phone may drop it without another event): posted right away too.
+	editor.timeline.updateElements({ updates: [{ trackId: "track-a", elementId: "clip-a", patch: { duration: T(1.25) } }] });
+	view.visibilityState = "hidden";
+	view.dispatchEvent(new Event("visibilitychange"));
+	expect(posts.at(-1)).toEqual([expect.objectContaining({ elementId: "clip-a", field: "duration", from: 1.5, to: 1.25 })]);
+	expect(outliving).toEqual([false, true, true]);
+	view.visibilityState = "visible";
 
 	// The editor goes away (as between tests) while a failed selection write waits to retry and a snapshot
 	// waits to go out: neither reads the editor again, which would make a new one, and nothing more is sent.

@@ -11,6 +11,7 @@ import { openPersonNotes } from "@/timeline/bookmarks/open-notes";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { cn } from "@/utils/ui";
+import { claimKeepalive } from "@/utils/keepalive";
 import { type Brief, type BriefSource, type SourceKind, MAX_SOURCES, afterSave, emptyBrief, newSourceId } from "../brief";
 
 const KIND_LABELS: Record<SourceKind, StaticMessageKey> = {
@@ -75,10 +76,17 @@ export function BriefView() {
 		const version = edits.current;
 		if (!closing) setStatus("saving");
 		try {
-			const response = await fetch(`/api/agent/brief?projectId=${encodeURIComponent(projectId)}`, {
-				method: "POST", headers: { "Content-Type": "application/json" }, keepalive: closing,
-				body: JSON.stringify({ goal: next.goal, sources: next.sources, base: stored.current.updatedAt, baseGoal: goalBase.current }),
-			});
+			const body = JSON.stringify({ goal: next.goal, sources: next.sources, base: stored.current.updatedAt, baseGoal: goalBase.current });
+			// Closing: in a request that outlives the page, when it fits beside the others in flight.
+			const release = closing ? claimKeepalive(body) : null;
+			let response: Response;
+			try {
+				response = await fetch(`/api/agent/brief?projectId=${encodeURIComponent(projectId)}`, {
+					method: "POST", headers: { "Content-Type": "application/json" }, keepalive: release !== null, body,
+				});
+			} finally {
+				release?.();
+			}
 			if (!response.ok) throw new Error(String(response.status));
 			const { goalConflict, ...merged } = (await response.json()) as Brief & { goalConflict?: boolean };
 			stored.current = merged;

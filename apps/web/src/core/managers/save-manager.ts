@@ -81,6 +81,8 @@ export class SaveSession {
 	private inFlight: { target: number; project: TProject } | null = null;
 	/** Someone waits for the write after the one in progress: it starts right away. */
 	private urgent = false;
+	/** The page was left during the write in progress: the next one outlives the page too. */
+	private leftDuringWrite = false;
 	private timer: ReturnType<typeof setTimeout> | null = null;
 	private failures = 0;
 	/** Resolved with the project as written by the first write that contains their revision (null: discarded). */
@@ -243,11 +245,18 @@ export class SaveSession {
 	/**
 	 * The page is being left: what is pending is written now, not after the delay, in a request that
 	 * outlives the page when it is small enough. A write already running has to finish first, so the
-	 * edits after it can still be lost.
+	 * edits after it can still be lost. While saves fail, this attempt counts as one of the retries.
 	 */
 	leaving(): void {
-		if (!this.isDirty() || this.writing) return;
+		if (!this.isDirty()) return;
 		this.clearTimer();
+		// A write in flight has only the edits up to its start: the rest go right after it, not after the
+		// delay, also in a request that outlives the page.
+		if (this.writing) {
+			this.urgent = true;
+			this.leftDuringWrite = true;
+			return;
+		}
 		void this.write({ keepalive: true });
 	}
 
@@ -292,6 +301,7 @@ export class SaveSession {
 		if (!project) return;
 		this.clearTimer();
 		this.urgent = false;
+		this.leftDuringWrite = false;
 		this.inFlight = { target, project };
 		const run = (async () => {
 			let error: string | ProjectSaveConflict | null = null;
@@ -384,7 +394,9 @@ export class SaveSession {
 				this.host.finished(this);
 			} else if (this.isDirty()) {
 				// After a failure only the backoff retries (a waiting settle already got false).
-				if (error === null) this.schedule(this.urgent ? 0 : this.host.debounceMs());
+				// Left during this write: the rest goes now, not after a timer a hidden page may never run.
+				if (error === null && this.leftDuringWrite) void this.write({ keepalive: true });
+				else if (error === null) this.schedule(this.urgent ? 0 : this.host.debounceMs());
 				else if (retryIn !== null) this.schedule(retryIn);
 			}
 			this.host.changed(this);
@@ -534,6 +546,14 @@ export class SaveManager {
 				const left = () => this.leaving();
 				page.addEventListener("pagehide", left);
 				return () => page.removeEventListener("pagehide", left);
+			})()] : []),
+			...(typeof document !== "undefined" && typeof document.addEventListener === "function" ? [(() => {
+				// Hidden (another app or tab, the screen off) comes before a phone drops the page, and the page
+				// still runs then: a project too big for a request that outlives the page is written while it can.
+				const view = document;
+				const hidden = () => { if (view.visibilityState === "hidden") this.leaving(); };
+				view.addEventListener("visibilitychange", hidden);
+				return () => view.removeEventListener("visibilitychange", hidden);
 			})()] : []),
 		];
 		this.current?.resume();

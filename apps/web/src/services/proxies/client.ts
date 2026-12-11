@@ -7,6 +7,7 @@ import type { ProxyInfo, ProxyUpdate } from "./mapping";
 import { proxyFingerprintRegions, proxyProfile } from "./identity";
 import { currentTabStream, onTabStream, onTabStreamMessage, type TabStream } from "@/agent/tab-stream";
 import { mediaSource, readMediaBytes, type MediaFile } from "@/media/media-file";
+import { claimKeepalive } from "@/utils/keepalive";
 
 type Preferences = { enabled?: boolean; software: boolean; retry?: number };
 const settingsKey = "bopencut-scrub-proxies";
@@ -239,10 +240,15 @@ export function useProxySession(editor: EditorCore, project: string) {
 			offStream();
 			offMessages();
 			// The session also ends with the tab's stream; this ends it now (another project, other settings).
-			if (asked) void fetch("/api/proxies", {
-				method: "POST", body: JSON.stringify({ id, action: "close" }), keepalive: true,
-				headers: { "Content-Type": "application/json" },
-			}).catch(() => {});
+			if (asked) {
+				const body = JSON.stringify({ id, action: "close" });
+				const release = claimKeepalive(body);
+				// Released also when fetch throws instead of rejecting.
+				void new Promise<Response>((resolve) => resolve(fetch("/api/proxies", {
+					method: "POST", body, keepalive: release !== null,
+					headers: { "Content-Type": "application/json" },
+				}))).catch(() => {}).finally(() => release?.());
+			}
 			document.removeEventListener("visibilitychange", onVisible);
 			dispose.forEach(fn => fn());
 		};
