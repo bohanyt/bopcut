@@ -23,7 +23,7 @@ export default async function RootLayout({
 	const { locale, style } = await getServerI18n();
 
 	return (
-		<html lang={locale} suppressHydrationWarning>
+		<html lang={locale} data-editor-style={style} suppressHydrationWarning>
 			<body className={`${siteFont.className} font-sans antialiased`}>
 				<ThemeProvider
 					attribute="class"

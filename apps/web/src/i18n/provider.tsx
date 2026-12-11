@@ -9,7 +9,7 @@ const LocaleContext = createContext({
 	locale: "en" as Locale,
 	t: createTranslator("en"),
 	setLocale: (_locale: Locale) => {},
-	/** The editor style: kept with the language, as it will also choose the names of tools. */
+	/** The editor style: kept with the language, as it also chooses the names of tools. */
 	style: "bopcut" as EditorStyle,
 	setStyle: (_style: EditorStyle) => {},
 });
@@ -33,7 +33,7 @@ export function LocaleProvider({
 	const [style, setCurrentStyle] = useState(initialStyle);
 	const value = useMemo(() => ({
 		locale,
-		t: createTranslator(locale),
+		t: createTranslator(locale, style),
 		setLocale(nextLocale: Locale) {
 			rememberInCookie(LOCALE_COOKIE, nextLocale);
 			document.documentElement.lang = nextLocale;
@@ -42,6 +42,7 @@ export function LocaleProvider({
 		style,
 		setStyle(nextStyle: EditorStyle) {
 			rememberInCookie(EDITOR_STYLE_COOKIE, nextStyle);
+			document.documentElement.dataset.editorStyle = nextStyle;
 			setCurrentStyle(nextStyle);
 		},
 	}), [locale, style]);

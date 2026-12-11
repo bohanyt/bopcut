@@ -34,6 +34,7 @@ import { linksBetweenCopies } from "@/timeline/transition-link";
 import { type MediaTime, roundFrameTime, roundMediaTime, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { createTranslator } from "@/i18n/translate";
+import { EDITOR_STYLES } from "@/editor/editor-style";
 
 // Compound clips: an element that references a nested scene (kind: "compound").
 // All rules (track type, cycles, create/ungroup, audio flattening) live here so the
@@ -49,11 +50,13 @@ export class CompoundCycleError extends Error {
 }
 
 export const DEFAULT_COMPOUND_NAME = "Compound clip";
-const COMPOUND_NAME_TRANSLATIONS = (["en", "id"] as const).map((locale) => createTranslator(locale)("properties.compound"));
+// Every language's and editor style's name: numbering continues whichever named the last one.
+const COMPOUND_NAME_TRANSLATIONS = (["en", "id"] as const).flatMap((locale) =>
+	EDITOR_STYLES.map((style) => createTranslator(locale, style)("properties.compound")));
 
 /** "Compound clip N" with N one above the highest number already used by a compound scene. */
 export function getNextCompoundName({ scenes }: { scenes: TScene[] }): string {
-	// Named in the UI language; numbering continues across both languages' names.
+	// Named in the UI language and editor style; numbering continues across all their names.
 	const base = getBrowserTranslator()("properties.compound");
 	const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 	const names = [DEFAULT_COMPOUND_NAME, ...COMPOUND_NAME_TRANSLATIONS].map(escape);
