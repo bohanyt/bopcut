@@ -39,6 +39,39 @@ export async function getDecodableVideoTrack(input: Input): Promise<InputVideoTr
 	return track;
 }
 
+/**
+ * The same track, decoded in software. A phone has few hardware video decoders (some have one), so a
+ * second video open at the same time, or a check while the preview holds the decoder, fails to decode
+ * in hardware ("Decoding error") although software decoding works.
+ */
+export function softwareVideoTrack(track: InputVideoTrack): InputVideoTrack {
+	return Object.create(track, {
+		getDecoderConfig: {
+			value: async (): Promise<VideoDecoderConfig | null> => {
+				const config = await track.getDecoderConfig();
+				return config && { ...config, hardwareAcceleration: "prefer-software" };
+			},
+		},
+	});
+}
+
+/**
+ * Decodes with the track as the browser prefers, and once more in software when that fails (see
+ * softwareVideoTrack). An error from software is the one reported: the first is often only a busy decoder.
+ */
+export async function withSoftwareRetry<T>(
+	track: InputVideoTrack,
+	signal: AbortSignal | undefined,
+	decode: (track: InputVideoTrack) => Promise<T>,
+): Promise<T> {
+	try {
+		return await decode(track);
+	} catch {
+		signal?.throwIfAborted();
+		return decode(softwareVideoTrack(track));
+	}
+}
+
 /** Read the end of the encoded stream, including reordered packets after the last presentation timestamp. */
 export const INCOMPLETE_TRACK = "The track has missing packet data";
 
@@ -98,7 +131,7 @@ export function verifyVideoFile(file: MediaFile, signal: AbortSignal): Promise<v
 	return withVideoInput(file, signal, async (input) => {
 		const track = await getDecodableVideoTrack(input);
 		await checkPacketTail(track, signal);
-		await withFirstVideoFrame(track, signal, () => {});
+		await withSoftwareRetry(track, signal, (decoded) => withFirstVideoFrame(decoded, signal, () => {}));
 	});
 }
 

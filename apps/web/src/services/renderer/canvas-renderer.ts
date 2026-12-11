@@ -208,7 +208,9 @@ export class CanvasRenderer {
 			frameSignal.throwIfAborted();
 			rethrowGraphicsFailure(error);
 		}).finally(() => {
-			if (frameSignal.aborted) this.videoCache.clear();
+			// A frame superseded while scrubbing keeps the files that decode in software, so a phone does not
+			// ask for its busy hardware decoder again on every frame. A lost graphics device starts over.
+			if (frameSignal.aborted) this.videoCache.clear({ keepSoftwareFiles: !generation.aborted });
 			else this.videoCache.finishFrame();
 		});
 		renderQueue = task.catch(() => {});

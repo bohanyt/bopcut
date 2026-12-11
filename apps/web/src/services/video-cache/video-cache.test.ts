@@ -31,9 +31,14 @@ async function withVideo(
 		decoded: number[];
 		closed: number[];
 		pixels: Map<OffscreenCanvas, TestFrame>;
+		decoders: string[];
 	}) => Promise<void>,
-	{ width = 3840, height = 2160, rotation = 0, seekError, draw }: {
+	{ width = 3840, height = 2160, rotation = 0, seekError, hardwareError, softwareError, draw }: {
 		width?: number; height?: number; rotation?: number; seekError?: Error;
+		/** Thrown by a decoder the browser picks itself, as a phone does once its hardware decoders are in use. */
+		hardwareError?: Error;
+		/** Thrown by a decoder asked for software. */
+		softwareError?: Error;
 		draw?: (ctx: OffscreenCanvasRenderingContext2D, frame: TestFrame) => void;
 	} = {},
 ) {
@@ -50,16 +55,23 @@ async function withVideo(
 		displayHeight: { value: height },
 		rotation: { value: rotation },
 		canDecode: { value: async () => true },
+		getDecoderConfig: { value: async () => ({ codec: "avc1.640028", codedWidth: width, codedHeight: height }) },
 	});
 	const starts: number[] = [];
 	const decoded: number[] = [];
 	const closed: number[] = [];
 	const pixels = new Map<OffscreenCanvas, TestFrame>();
+	const decoders: string[] = [];
 	const trackSpy = spyOn(Input.prototype, "getPrimaryVideoTrack").mockResolvedValue(track);
 	const sampleSpy = spyOn(VideoSampleSink.prototype, "samples").mockImplementation(
-		async function* (start = 0) {
+		async function* (this: VideoSampleSink, start = 0) {
 			starts.push(start);
+			const config = await (this as unknown as { _track: InputVideoTrack })._track.getDecoderConfig();
+			const decoder = config?.hardwareAcceleration ?? "browser's choice";
+			decoders.push(decoder);
 			if (seekError) throw seekError;
+			if (hardwareError && decoder !== "prefer-software") throw hardwareError;
+			if (softwareError && decoder === "prefer-software") throw softwareError;
 			const after = frames.findIndex((frame) => frame.timestamp > start);
 			const first = after < 0 ? frames.length - 1 : Math.max(0, after - 1);
 			for (const frame of frames.slice(first)) {
@@ -81,7 +93,7 @@ async function withVideo(
 		},
 	);
 	try {
-		await run({ file: new File([], "source.webm"), starts, decoded, closed, pixels });
+		await run({ file: new File([], "source.webm"), starts, decoded, closed, pixels, decoders });
 	} finally {
 		sampleSpy.mockRestore();
 		trackSpy.mockRestore();
@@ -421,3 +433,48 @@ test.each([0, 2])("strict reads distinguish a held last frame from an early end 
 			packet.mockRestore();
 		}
 	}));
+
+test("a video whose hardware decoder fails is decoded in software, also when it is opened again", () =>
+	withVideo(constantRate(4), async ({ file, decoders }) => {
+		const cache = new VideoCache();
+		try {
+			const read = (time: number) => cache.getFrameAt({ file, time, throwOnSeekError: true });
+			expect((await read(0))?.timestamp).toBe(0);
+			expect(decoders).toEqual(["browser's choice", "prefer-software"]);
+			cache.finishFrame();
+			// A frame without the clip lets the file go; the next one opens it again, in software at once.
+			cache.finishFrame();
+			expect((await read(3))?.timestamp).toBe(3);
+			expect(decoders).toEqual(["browser's choice", "prefer-software", "prefer-software"]);
+		} finally {
+			cache.clear();
+		}
+	}, { hardwareError: new Error("Decoding error") }));
+
+test("a superseded frame keeps a video in software; a full clear tries hardware again", () =>
+	withVideo(constantRate(4), async ({ file, decoders }) => {
+		const cache = new VideoCache();
+		try {
+			const read = (time: number) => cache.getFrameAt({ file, time, throwOnSeekError: true });
+			expect((await read(0))?.timestamp).toBe(0);
+			cache.clear({ keepSoftwareFiles: true });
+			expect((await read(1))?.timestamp).toBe(1);
+			expect(decoders).toEqual(["browser's choice", "prefer-software", "prefer-software"]);
+			cache.clear();
+			expect((await read(2))?.timestamp).toBe(2);
+			expect(decoders.slice(3)).toEqual(["browser's choice", "prefer-software"]);
+		} finally {
+			cache.clear();
+		}
+	}, { hardwareError: new Error("Decoding error") }));
+
+test("a video that fails in software too reports the software error after one more try", () =>
+	withVideo(constantRate(1), async ({ file, decoders }) => {
+		const cache = new VideoCache();
+		try {
+			await expect(cache.getFrameAt({ file, time: 0, throwOnSeekError: true })).rejects.toThrow("Invalid packet");
+			expect(decoders).toEqual(["browser's choice", "prefer-software"]);
+		} finally {
+			cache.clear();
+		}
+	}, { hardwareError: new Error("Decoding error"), softwareError: new Error("Invalid packet") }));
