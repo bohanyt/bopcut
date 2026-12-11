@@ -10,7 +10,6 @@ import {
 	readJson,
 	removeMedia,
 	restoreKeptMedia,
-	revision,
 	safeId,
 	commitMedia,
 	MediaUploadNeedsBody,
@@ -29,6 +28,7 @@ import {
 	readProjectMediaRefs,
 	readProjectSummary,
 	readProjectThumbnail,
+	readStoredProject,
 	writeProject,
 	writeProjectNavigation,
 	writeProjectThumbnail,
@@ -159,7 +159,8 @@ async function handle(
 							{ error: "Project ID mismatch" },
 							{ status: 400 },
 						);
-					const current = await readJson(projectFile(id));
+					const stored = await readStoredProject(id);
+					const current = stored?.project ?? null;
 					const migrating = req.headers.get("x-migration") === "1";
 					if (migrating && (current || (await readJson(marker(id)))))
 						return Response.json({ skipped: true });
@@ -180,7 +181,7 @@ async function handle(
 							headers: { "Content-Type": "application/json", ETag: merged.revision },
 						});
 					}
-					const currentRevision = current ? revision(current) : "new";
+					const currentRevision = stored ? stored.revision : "new";
 					if (!migrating && expected !== currentRevision)
 						return Response.json({ error: "Project changed" }, {
 							status: 409,

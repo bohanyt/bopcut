@@ -106,7 +106,12 @@ export async function statFile(file: string) {
 }
 
 export function revision(value: unknown): string {
-	return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+	return textRevision(JSON.stringify(value));
+}
+
+/** The revision of a value from the JSON text it was written as (`revision(value)` without stringifying it again). */
+export function textRevision(text: string): string {
+	return createHash("sha256").update(text).digest("hex");
 }
 
 export function mediaRevision(stat: import("node:fs").Stats): string {
