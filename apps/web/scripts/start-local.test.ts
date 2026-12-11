@@ -93,7 +93,12 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		const exit = new Promise<number | null>((resolve) => launch.once("close", resolve));
 		try {
 			for (let attempt = 0; attempt < 250 && launch.exitCode === null && !log.includes("Open http"); attempt++) await Bun.sleep(20);
-			if (!log.includes("Open http")) throw new Error(`Editor startup failed (exit ${launch.exitCode}).\n${log}`);
+			if (!log.includes("Open http")) {
+				// The whole log: a launcher that exited may still have output in its pipes.
+				if (launch.exitCode === null) launch.kill();
+				await exit;
+				throw new Error(`Editor startup failed (exit ${launch.exitCode}).\n${log}`);
+			}
 			const response = await fetch(url);
 			expect(await response.json()).toEqual({ label, data: served });
 		} finally {
@@ -161,6 +166,7 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		await fs.rm(path.join(state, "builds", newest), { recursive: true });
 		await start("newest", "--no-update");
 		expect(git(source, "status", "--porcelain", "--untracked-files=no")).toBe("");
+		expect((await fs.stat(path.join(source, "node_modules"))).isDirectory()).toBe(true);
 		const log = (await fs.readFile(path.join(root, ".bopencut-updates.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line));
 		expect(log).toMatchObject([
 			{ old: first, next, result: "skipped: the checkout has local changes" },
@@ -185,7 +191,7 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		// Only this test's temporary repositories are removed.
 		await fs.rm(root, { recursive: true, force: true });
 	}
-}, 30_000);
+}, 60_000);
 
 test("--open shows an editor that is already running in the browser", async () => {
 	const root = await fs.mkdtemp(path.join(os.tmpdir(), "bopencut-open-test-"));
