@@ -10,7 +10,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
 const { EditorCore } = await import("@/core");
-const { AddMediaAssetCommand, BatchCommand, RemoveMediaAssetCommand, UpdateElementsCommand } = await import("@/commands");
+const { AddMediaAssetCommand, BatchCommand, InsertElementCommand, RemoveMediaAssetCommand, UpdateElementsCommand } = await import("@/commands");
 
 function setup() {
 	EditorCore.reset();
@@ -182,5 +182,68 @@ describe("undo of media bin changes with live sync (#1502)", () => {
 		editor.command.redo();
 		expect(bin(editor)).toEqual(["media-take1", "media-new"]);
 		expect(sent()).toEqual([]);
+	});
+});
+
+describe("undo of project settings with live sync (#1529)", () => {
+	const settings = (editor: Editor) => {
+		const { fps, canvasSize } = editor.project.getActive().settings;
+		return { fps, canvasSize };
+	};
+	const original = { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } };
+
+	test("a frame rate and canvas change comes back after another tab's change; Redo sets it again", () => {
+		const editor = setup();
+		const changed = { fps: { numerator: 25, denominator: 1 }, canvasSize: { width: 1080, height: 1920 } };
+		void editor.project.updateSettings({ settings: changed });
+		fromOtherTab(editor, "take2", "params.volume", -3);
+		editor.command.undo();
+		expect(settings(editor)).toEqual(original);
+		expect(take(editor, "take2").params.volume).toBe(-3);
+		editor.command.redo();
+		expect(settings(editor)).toEqual(changed);
+		editor.command.undo();
+		expect(settings(editor)).toEqual(original);
+	});
+
+	test("a Mix's own canvas moves with the scenes, and its frame rate change with the project", () => {
+		const editor = setup();
+		const scenes = editor.scenes.getScenes();
+		const main = scenes.find((scene) => scene.isMain)!;
+		editor.scenes.setScenes({ scenes: [...scenes, { ...main, id: "cut", name: "cut", isMain: false }], activeSceneId: "cut" });
+		const cut = () => editor.scenes.getScenes().find((scene) => scene.id === "cut")!.canvasSize;
+		void editor.project.updateSettings({ settings: { fps: { numerator: 25, denominator: 1 }, canvasSize: { width: 1080, height: 1920 } } });
+		expect([settings(editor), cut()]).toEqual([{ ...original, fps: { numerator: 25, denominator: 1 } }, { width: 1080, height: 1920 }]);
+		fromOtherTab(editor, "take2", "params.volume", -3);
+		editor.command.undo();
+		expect([settings(editor), cut()]).toEqual([original, undefined]);
+		editor.command.redo();
+		// The project's own canvas is never set to the Mix's.
+		expect([settings(editor), cut()]).toEqual([{ ...original, fps: { numerator: 25, denominator: 1 } }, { width: 1080, height: 1920 }]);
+	});
+
+	test("the canvas and frame rate the first clip set come back with it after another tab's change; Redo sets them again", () => {
+		const editor = setup();
+		const empty = editor.scenes.getScenes().map((scene) => scene.isMain
+			? { ...scene, tracks: { ...scene.tracks, main: { ...scene.tracks.main, elements: [] }, overlay: [], audio: [] } }
+			: scene);
+		editor.scenes.setScenes({ scenes: empty, activeSceneId: "main" });
+		(editor.media as unknown as { assets: MediaAsset[] }).assets = [
+			{ id: "m-clip", name: "clip", type: "video", width: 1280, height: 720, fps: 60, file: new File([], "clip.mp4") } as MediaAsset,
+		];
+		const clips = () => editor.scenes.getActiveScene().tracks.main.elements.length;
+		editor.command.execute({ command: new InsertElementCommand({
+			element: { type: "video", mediaId: "m-clip", name: "clip", startTime: t(0), duration: t(2), trimStart: t(0), trimEnd: t(0) } as never,
+			placement: { mode: "auto" },
+		}) });
+		const fromClip = { fps: { numerator: 60, denominator: 1 }, canvasSize: { width: 1280, height: 720 } };
+		expect([clips(), settings(editor)]).toEqual([1, fromClip]);
+		editor.command.noteExternalChange();
+		editor.command.undo();
+		expect([clips(), settings(editor)]).toEqual([0, original]);
+		editor.command.redo();
+		expect([clips(), settings(editor)]).toEqual([1, fromClip]);
+		editor.command.undo();
+		expect([clips(), settings(editor)]).toEqual([0, original]);
 	});
 });

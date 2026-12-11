@@ -64,6 +64,8 @@ export class InsertElementCommand extends Command {
 	private targetTrackId: string | null = null;
 	/** Project settings this insertion changed (first visual media sets canvas size and fps). */
 	private savedSettings: Partial<TProjectSettings> | null = null;
+	/** The settings it set in their place, for a Redo that moves only the scene changes. */
+	private appliedSettings: Partial<TProjectSettings> | null = null;
 	private cancelCanvasSizing?: () => void;
 
 	/** Id for a track this insertion creates, fixed so redo recreates the same track. */
@@ -121,6 +123,7 @@ export class InsertElementCommand extends Command {
 			newElement.type === "video" || newElement.type === "image";
 
 		this.savedSettings = null;
+		this.appliedSettings = null;
 		let deferredCanvasSize: TCanvasSize | undefined;
 		if (isFirstElement && isVisualMedia) {
 			const mediaAssets = editor.media.getAssets();
@@ -151,6 +154,7 @@ export class InsertElementCommand extends Command {
 				current: fps, source: sourceFps, mediaAssets, hasVariableGifDelay: asset?.hasVariableGifDelay,
 			})) {
 				this.savedSettings = { ...(this.savedSettings ?? {}), fps };
+				this.appliedSettings = { ...(this.appliedSettings ?? {}), fps: sourceFps };
 				editor.project.updateSettings({
 					settings: { fps: sourceFps },
 					pushHistory: false,
@@ -187,6 +191,19 @@ export class InsertElementCommand extends Command {
 		}
 	}
 
+	// After another tab's change came in, Undo and Redo move only the clip (a scene change); the canvas
+	// size and frame rate the first clip set are taken back and set again here (see CommandManager.undo).
+	override undoOutsideScenes(): void {
+		this.cancelCanvasSizing?.();
+		if (!this.savedSettings) return;
+		EditorCore.getInstance().project.updateSettings({ settings: this.savedSettings, pushHistory: false });
+	}
+
+	override redoOutsideScenes(): void {
+		if (!this.appliedSettings) return;
+		EditorCore.getInstance().project.updateSettings({ settings: this.appliedSettings, pushHistory: false });
+	}
+
 	private setCanvasSize(editor: EditorCore, source: TCanvasSize, max: number) {
 		const { originalCanvasSize } = editor.project.getActive().settings;
 		const canvasSize = editor.project.getCanvasSize();
@@ -200,10 +217,9 @@ export class InsertElementCommand extends Command {
 			}
 			toast.info(getBrowserTranslator()("canvas.fitDevice", { width: next.width, height: next.height }));
 		}
-		editor.project.updateSettings({
-			settings: { canvasSize: next, ...(!originalCanvasSize ? { originalCanvasSize: next } : {}) },
-			pushHistory: false,
-		});
+		const applied = { canvasSize: next, ...(!originalCanvasSize ? { originalCanvasSize: next } : {}) };
+		this.appliedSettings = { ...this.appliedSettings, ...applied };
+		editor.project.updateSettings({ settings: applied, pushHistory: false });
 	}
 
 	private deferCanvasSize(editor: EditorCore, source: TCanvasSize) {

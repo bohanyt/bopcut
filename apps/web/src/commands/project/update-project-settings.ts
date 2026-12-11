@@ -34,7 +34,6 @@ export class UpdateProjectSettingsCommand extends Command {
 			this.mixId = mix && !mix.isMain ? mix.id : null;
 		}
 		const mixCanvas = this.mixId ? canvasSize : undefined;
-		const updates: Partial<TProjectSettings> = mixCanvas ? rest : this.updates;
 		if (mixCanvas) {
 			const scenes = editor.scenes.getScenes();
 			const mix = scenes.find((scene) => scene.id === this.mixId);
@@ -43,7 +42,20 @@ export class UpdateProjectSettingsCommand extends Command {
 				editor.scenes.setScenes({ scenes: scenes.map((scene) => (scene === mix ? { ...mix, canvasSize: { ...mixCanvas } } : scene)) });
 			}
 		}
+		this.applySettings(editor, mixCanvas ? rest : this.updates);
+	}
 
+	/**
+	 * The project's settings this change sets: all of them but a Mix's own canvas, which is a scene field
+	 * (live sync moves it with the scene changes).
+	 */
+	private projectUpdates(): Partial<TProjectSettings> {
+		if (!this.mixId || !this.updates.canvasSize) return this.updates;
+		const { canvasSize: _canvas, ...rest } = this.updates;
+		return rest;
+	}
+
+	private applySettings(editor: EditorCore, updates: Partial<TProjectSettings>): void {
 		const activeProject = editor.project.getActive();
 		const before = this.settingsBeforePreview
 			? { ...activeProject.settings, ...this.settingsBeforePreview }
@@ -82,16 +94,35 @@ export class UpdateProjectSettingsCommand extends Command {
 				editor.scenes.setScenes({ scenes: scenes.map((scene) => (scene === mix ? restored : scene)) });
 			}
 		}
+		this.restoreSettings(editor, this.savedSettings, this.savedUpdatedAt);
+	}
 
+	private restoreSettings(editor: EditorCore, saved: Partial<TProjectSettings>, updatedAt: Date): void {
 		const activeProject = editor.project.getActive();
 		const updatedProject: TProject = {
 			...activeProject,
-			settings: { ...activeProject.settings, ...this.savedSettings },
-			metadata: { ...activeProject.metadata, updatedAt: this.savedUpdatedAt },
+			settings: { ...activeProject.settings, ...saved },
+			metadata: { ...activeProject.metadata, updatedAt },
 		};
 
 		if (this.fpsEditRevision) editor.project.setFpsEditRevision(this.savedFpsEditRevision);
 		editor.project.setActiveProject({ project: updatedProject });
 		editor.save.markDirty();
+	}
+
+	// After another tab's change came in, Undo and Redo move only the scene changes (a Mix's own canvas);
+	// the project's settings are taken back and set again here (live sync, see CommandManager.undo).
+	override undoOutsideScenes(): void {
+		const editor = EditorCore.getInstance();
+		if (!this.savedSettings || !this.savedUpdatedAt || !editor.project.getActiveOrNull()) return;
+		if (Object.keys(this.savedSettings).length === 0) return;
+		this.restoreSettings(editor, this.savedSettings, this.savedUpdatedAt);
+	}
+
+	override redoOutsideScenes(): void {
+		const editor = EditorCore.getInstance();
+		const updates = this.projectUpdates();
+		if (!editor.project.getActiveOrNull() || Object.keys(updates).length === 0) return;
+		this.applySettings(editor, updates);
 	}
 }
