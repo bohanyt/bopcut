@@ -15,6 +15,7 @@ import { useEditor } from "@/editor/use-editor";
 import type { PreviewOverlayControl } from "@/preview/overlays";
 import { useEffect } from "react";
 import { changeGroup, groupShortcutAction } from "@/preview/group-actions";
+import { isTextEntryTarget } from "@/utils/browser";
 import { useKeybindingsStore } from "@/actions/keybindings-store";
 import { toast } from "sonner";
 
@@ -60,8 +61,7 @@ export function PreviewContextMenu({
 	const viewport = usePreviewViewport();
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
-			const target = event.target as HTMLElement | null;
-			const inTextField = target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? "");
+			const inTextField = isTextEntryTarget(event.target);
 			const isGroupKey = (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "g";
 			// Outside text fields Ctrl+G never reaches the browser's own find, also when it does nothing here.
 			if (isGroupKey && !inTextField) event.preventDefault();

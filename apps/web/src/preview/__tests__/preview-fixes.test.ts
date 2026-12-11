@@ -97,5 +97,9 @@ test("Ctrl+G groups once per press, never while a dialog is open or a field has 
 	expect(groupShortcutAction(key(), { overlayDepth: 0, isRecording: true })).toBeNull();
 	expect(groupShortcutAction(key({ altKey: true }), idle)).toBeNull();
 	expect(groupShortcutAction(key({ target: { tagName: "INPUT" } as unknown as EventTarget }), idle)).toBeNull();
+	expect(groupShortcutAction(key({ target: { tagName: "SELECT" } as unknown as EventTarget }), idle)).toBeNull();
+	// A slider or a checkbox has no text: Ctrl+G groups there as anywhere else.
+	expect(groupShortcutAction(key({ target: { tagName: "INPUT", type: "range" } as unknown as EventTarget }), idle)).toBe("group");
+	expect(groupShortcutAction(key({ target: { tagName: "INPUT", type: "checkbox" } as unknown as EventTarget }), idle)).toBe("group");
 	expect(groupShortcutAction(key({ key: "h" }), idle)).toBeNull();
 });

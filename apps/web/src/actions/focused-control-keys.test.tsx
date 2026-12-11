@@ -67,9 +67,9 @@ function focused(html: string, { byKeyboard }: { byKeyboard: boolean }) {
 }
 
 /** Presses a key on `target`; whether the editor took it (and kept the control's own action from running). */
-async function press(key: string, target: HTMLElement, { ctrlKey = false } = {}) {
+async function press(key: string, target: HTMLElement, { ctrlKey = false, shiftKey = false } = {}) {
 	const code = key === " " ? "Space" : key.startsWith("Arrow") ? key : `Key${key.toUpperCase()}`;
-	const event = new dom.KeyboardEvent("keydown", { key, code, ctrlKey, bubbles: true, cancelable: true });
+	const event = new dom.KeyboardEvent("keydown", { key, code, ctrlKey, shiftKey, bubbles: true, cancelable: true });
 	await act(async () => { target.dispatchEvent(event as unknown as Event); });
 	return event.defaultPrevented;
 }
@@ -126,15 +126,21 @@ describe("keys of a control reached with the keyboard", () => {
 		expect(toggles).toBe(1);
 	});
 
-	test("a checkbox reached with the keyboard toggles on Space instead of playing", async () => {
+	test("a checkbox reached with the keyboard toggles on Space instead of playing; after a click Space plays", async () => {
 		const checkbox = focused('<input type="checkbox">', { byKeyboard: true });
 		expect(await press(" ", checkbox)).toBe(false);
 		expect(toggles).toBe(0);
+		const clicked = focused('<input type="checkbox">', { byKeyboard: false });
+		expect(await press(" ", clicked)).toBe(true);
+		expect(toggles).toBe(1);
 	});
 
-	test("a slider reached with the keyboard moves on the arrows instead of stepping frames", async () => {
+	test("a slider reached with the keyboard moves on the arrows and Shift+arrows; Space still plays", async () => {
 		const slider = focused('<input type="range" min="0" max="10">', { byKeyboard: true });
 		expect(await press("ArrowRight", slider)).toBe(false);
+		expect(await press("ArrowLeft", slider, { shiftKey: true })).toBe(false);
+		await press(" ", slider);
+		expect(toggles).toBe(1);
 	});
 
 	test("after dragging a slider, Space plays, the arrows step frames and letters run their shortcuts", async () => {
@@ -157,9 +163,10 @@ describe("keys of a control reached with the keyboard", () => {
 		expect(undos).toBe(1);
 	});
 
-	test("a text field keeps its keys", async () => {
-		const field = focused('<input type="text">', { byKeyboard: false });
+	test.each(["text", "number", "date", "time"])("a %s field keeps its keys", async (type) => {
+		const field = focused(`<input type="${type}">`, { byKeyboard: false });
 		expect(await press(" ", field)).toBe(false);
+		expect(await press("ArrowRight", field)).toBe(false);
 		expect(toggles).toBe(0);
 	});
 
