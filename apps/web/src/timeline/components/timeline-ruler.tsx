@@ -49,9 +49,8 @@ export function TimelineRuler({
 	// Where the menu was opened, and whether its check request opened a note.
 	const menuTime = useRef<MediaTime>(ZERO_MEDIA_TIME);
 	const askedAgent = useRef(false);
-	// The keys of the same commands (which mark at the playhead; these items mark where the menu opened).
-	const markInKey = useActionShortcut("mark-in");
-	const markOutKey = useActionShortcut("mark-out");
+	// The keys of the same commands. Mark In and Out here show none: their keys mark at the playhead,
+	// these items where the menu opened.
 	const cutRangeKey = useActionShortcut("cut-marked-range");
 	const clearMarksKey = useActionShortcut("clear-range-marks");
 	const durationTicks = useEditor((e) => e.timeline.getTotalDuration());
@@ -188,8 +187,8 @@ export function TimelineRuler({
 					askedAgent.current = false;
 				}}
 			>
-				<ContextMenuItem onClick={() => markRangeIn(editor, menuTime.current)} textRight={markInKey}>{t("timeline.markInHere")}</ContextMenuItem>
-				<ContextMenuItem onClick={() => markRangeOut(editor, menuTime.current)} textRight={markOutKey}>{t("timeline.markOutHere")}</ContextMenuItem>
+				<ContextMenuItem onClick={() => markRangeIn(editor, menuTime.current)}>{t("timeline.markInHere")}</ContextMenuItem>
+				<ContextMenuItem onClick={() => markRangeOut(editor, menuTime.current)}>{t("timeline.markOutHere")}</ContextMenuItem>
 				<ContextMenuItem
 					disabled={marks?.in === undefined || marks.out === undefined}
 					onClick={() => cutMarkedRangeInEditor(editor)}
