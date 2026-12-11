@@ -5,7 +5,7 @@ import { LOCALE_COOKIE, resolveLocale } from "./locale";
 import { id } from "./id";
 import { addDictionary, createTranslator } from "./translate";
 
-// Server components (metadata, not-found, changelog) read either language. Client components load
+// Server components (the root layout and metadata, not-found, changelog) read either language. Client components load
 // theirs with loadDictionary (see LocaleProvider), also when rendered on the server.
 addDictionary("id", id);
 

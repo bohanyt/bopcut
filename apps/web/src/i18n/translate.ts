@@ -37,7 +37,7 @@ export const hasDictionary = (locale: Locale): boolean => dictionaries[locale] !
 export function dictionaryFailed(locale: Locale, now = Date.now()): boolean {
 	const at = failedAt.get(locale);
 	if (at === undefined) return false;
-	return typeof window !== "undefined" || now - at < SERVER_RETRY_FAILED_DICTIONARY_MS;
+	return typeof document !== "undefined" || now - at < SERVER_RETRY_FAILED_DICTIONARY_MS;
 }
 
 /**

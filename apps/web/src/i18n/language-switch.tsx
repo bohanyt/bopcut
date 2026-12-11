@@ -10,20 +10,8 @@ import {
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { Locale } from "./locale";
 import { useI18n } from "./provider";
-
-/**
- * Switches to the picked language. With `refresh`, the server's texts on the page are fetched again,
- * only once the switch applied (the cookie then holds the new language).
- */
-export async function switchLanguage(
-	value: string,
-	{ locale, setLocale, refresh }: { locale: Locale; setLocale: (locale: Locale) => Promise<boolean>; refresh?: () => void },
-): Promise<void> {
-	if ((value !== "en" && value !== "id") || value === locale) return;
-	if ((await setLocale(value)) && refresh) refresh();
-}
+import { switchLanguage } from "./switch-language";
 
 export function LanguageSwitch({ refreshOnChange = false }: { refreshOnChange?: boolean }) {
 	const router = useRouter();
@@ -42,7 +30,7 @@ export function LanguageSwitch({ refreshOnChange = false }: { refreshOnChange?: 
 				<DropdownMenuRadioGroup
 					value={locale}
 					onValueChange={(value) => {
-						void switchLanguage(value, { locale, setLocale, ...(refreshOnChange && { refresh: () => router.refresh() }) });
+						void switchLanguage(value, { setLocale, ...(refreshOnChange && { refresh: () => router.refresh() }) });
 					}}
 				>
 					<DropdownMenuRadioItem value="en" lang="en">{t("language.en")}</DropdownMenuRadioItem>

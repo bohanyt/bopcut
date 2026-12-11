@@ -12,7 +12,10 @@ if (typeof document !== "undefined" && document.documentElement.lang === "id") v
 const LocaleContext = createContext({
 	locale: "en" as Locale,
 	t: createTranslator("en"),
-	/** Resolves true once the language is switched (its texts loaded), false otherwise. */
+	/**
+	 * Resolves true once the language changed (its texts loaded). False when it did not: the language
+	 * shown was asked (which cancels a switch still loading), a later switch won, or the texts failed.
+	 */
 	setLocale: async (_locale: Locale): Promise<boolean> => false,
 	/** The editor style: kept with the language, as it also chooses the names of tools. */
 	style: "bopcut" as EditorStyle,
@@ -56,7 +59,7 @@ export function LocaleProvider({
 				if (result === "failed") {
 					toast.error(t("language.loadFailed", { language: t(nextLocale === "en" ? "language.en" : "language.id") }));
 				}
-				return result === "switched";
+				return result === "switched" && nextLocale !== locale;
 			},
 			style,
 			setStyle(nextStyle: EditorStyle) {
