@@ -64,6 +64,8 @@ import {
 	type MediaViewMode,
 	useAssetsPanelStore,
 } from "@/components/editor/panels/assets/assets-panel-store";
+import { filterMediaItems, hidesAdded, hidesRevealed, isFiltering, mediaBinView, mediaFilterIn } from "@/components/editor/panels/assets/media-filter";
+import { MediaFilterBar } from "@/components/editor/panels/assets/media-filter-bar";
 import { MASKABLE_ELEMENT_TYPES } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
 import { WINDOW_FROM, useWindowedItems } from "@/components/editor/panels/assets/views/windowing";
@@ -96,7 +98,12 @@ export function MediaView() {
 		mediaSortBy,
 		mediaSortOrder,
 		setMediaSort,
+		mediaFilter: storedFilter,
+		setMediaFilter,
+		clearMediaFilter,
 	} = useAssetsPanelStore();
+	const projectId = activeProject.metadata.id;
+	const mediaFilter = mediaFilterIn({ filter: storedFilter, projectId });
 
 	const [isProcessing, setIsProcessing] = useState(false);
 	const [progress, setProgress] = useState(0);
@@ -109,6 +116,8 @@ export function MediaView() {
 			return;
 		}
 
+		// New files show, whatever the bin was filtered to.
+		clearMediaFilter();
 		setIsProcessing(true);
 		setProgress(0);
 		try {
@@ -147,7 +156,6 @@ export function MediaView() {
 			onFilesSelected: processFiles,
 		});
 
-	const projectId = activeProject.metadata.id;
 	// Stable, so the items of the list are not drawn again while an import reports progress.
 	const handleRemove = useCallback(({
 		event,
@@ -175,7 +183,7 @@ export function MediaView() {
 		}
 	};
 
-	const filteredMediaItems = useMemo(() => {
+	const binItems = useMemo(() => {
 		const filtered = mediaFiles.filter((item) => !item.ephemeral);
 
 		filtered.sort((a, b) => {
@@ -210,9 +218,22 @@ export function MediaView() {
 
 		return filtered;
 	}, [mediaFiles, mediaSortBy, mediaSortOrder]);
+	const filtering = isFiltering(mediaFilter);
+	const filteredMediaItems = useMemo(
+		() => filterMediaItems({ items: binItems, filter: mediaFilter }),
+		[binItems, mediaFilter],
+	);
 	const orderedMediaIds = useMemo(() => {
 		return filteredMediaItems.map((item) => item.id);
 	}, [filteredMediaItems]);
+	// A file asked for elsewhere ("show in Media"), or one added since the filter was set, that the filter
+	// hides: the filter goes, so it shows.
+	const filterHides = hidesRevealed({ revealId: highlightMediaId, shownIds: orderedMediaIds, binItems, filtering }) ||
+		hidesAdded({ filter: mediaFilter, binItems, shownIds: orderedMediaIds });
+	const view = mediaBinView({ isDragOver, binCount: binItems.length, shownCount: filteredMediaItems.length, filtering });
+	useEffect(() => {
+		if (filterHides) clearMediaFilter();
+	}, [filterHides, clearMediaFilter]);
 
 	return (
 		<>
@@ -243,7 +264,13 @@ export function MediaView() {
 			>
 				<WordsHint />
 				<WebImageSearch />
-				{isDragOver || filteredMediaItems.length === 0 ? (
+				{view.filterBar && (
+					<MediaFilterBar
+						filter={mediaFilter}
+						onChange={(next) => setMediaFilter({ ...next, projectId, knownIds: binItems.map(({ id }) => id) })}
+					/>
+				)}
+				{view.content === "empty" ? (
 					<MediaDragOverlay
 						isVisible={true}
 						isProcessing={isProcessing}
@@ -251,6 +278,16 @@ export function MediaView() {
 						onClick={openFilePicker}
 						onFromUrl={isDragOver ? undefined : () => setFromUrlOpen(true)}
 					/>
+				) : view.content === "noMatch" ? (
+					<>
+					{isProcessing && <ImportProgress progress={progress} className="px-2 pb-2" />}
+					<div role="status" className="text-muted-foreground flex flex-col items-center gap-2 px-4 py-8 text-center text-sm">
+						<p>{t("assets.noMatch")}</p>
+						<Button variant="outline" size="sm" onClick={clearMediaFilter}>
+							{t("assets.showAllMedia")}
+						</Button>
+					</div>
+					</>
 				) : (
 					<>
 					{/* The rest of a batch keeps its progress once the first files are in the bin. */}

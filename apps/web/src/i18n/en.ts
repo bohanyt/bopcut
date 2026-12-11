@@ -564,6 +564,12 @@ export const en = {
 	"assets.type": "Type",
 	"assets.unknown": "Unknown",
 	"assets.video": "Video",
+	"assets.image": "Image",
+	"assets.searchMedia": "Search media…",
+	"assets.searchMediaLabel": "Search media by name",
+	"assets.filterType": "Show one type of media",
+	"assets.noMatch": "No media match the search or type.",
+	"assets.showAllMedia": "Show all media",
 
 	"bookmark.outdated": "May be outdated:",
 	"bookmark.outdatedElementsGone": "the clip it points to was removed or replaced.",

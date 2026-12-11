@@ -567,6 +567,12 @@ export const id = {
 	"assets.type": "Jenis",
 	"assets.unknown": "Tidak diketahui",
 	"assets.video": "Video",
+	"assets.image": "Gambar",
+	"assets.searchMedia": "Cari media…",
+	"assets.searchMediaLabel": "Cari media menurut nama",
+	"assets.filterType": "Tampilkan satu jenis media",
+	"assets.noMatch": "Tidak ada media yang cocok dengan pencarian atau jenis yang dipilih.",
+	"assets.showAllMedia": "Tampilkan semua media",
 
 	"bookmark.outdated": "Mungkin usang:",
 	"bookmark.outdatedElementsGone": "klip yang ditunjuk sudah dihapus atau diganti.",
