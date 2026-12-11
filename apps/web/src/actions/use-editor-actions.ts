@@ -7,6 +7,8 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { useEffect, useState } from "react";
 import { useTimelineStore } from "@/timeline/timeline-store";
 import { useActionHandler } from "@/actions/use-action-handler";
+import { lockedRefs } from "@/timeline/lock";
+import { toastLockedClips } from "@/timeline/locked-toast";
 import { invokeAction } from "@/actions/registry";
 import { useEditor } from "@/editor/use-editor";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
@@ -630,8 +632,14 @@ export function useEditorActions() {
 		() => {
 			// Copy, then remove as Delete does (a gap, no ripple): only the removal is an Undo step.
 			if (editor.selection.getActiveSelectionKind() !== "elements" || selectedElements.length === 0) return;
+			// Locked clips stay on the timeline and so stay off the clipboard: a Paste must not make a second one.
+			const locked = lockedRefs(editor.scenes.getActiveScene().tracks, selectedElements);
+			const removable = selectedElements.filter((ref) => !locked.some((item) => item.trackId === ref.trackId && item.elementId === ref.elementId));
+			if (locked.length) toastLockedClips(locked.length);
+			if (!removable.length) return;
+			if (locked.length) editor.selection.setSelectedElements({ elements: removable });
 			if (!editor.clipboard.copy()) return;
-			editor.command.named("history.cut", () => editor.timeline.deleteElements({ elements: selectedElements }));
+			editor.command.named("history.cut", () => editor.timeline.deleteElements({ elements: removable }));
 		},
 		undefined,
 	);

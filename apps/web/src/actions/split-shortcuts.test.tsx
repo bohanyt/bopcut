@@ -436,6 +436,20 @@ describe("cut", () => {
 		expect(clips().next).toEqual([[4, 8], [12, 16]]);
 	});
 
+	test("Ctrl+X leaves locked clips on the timeline and off the clipboard", async () => {
+		await act(async () => { editor.timeline.updateElements({ updates: [{ ...bg, patch: { locked: true } }] }); });
+		await select(bg, next);
+		await pressKey("x", "KeyX", { ctrlKey: true });
+		expect(clips()).toEqual({ ...whole, next: undefined } as never);
+		const entry = editor.clipboard.getEntry();
+		expect(entry?.type === "elements" ? entry.items.map(({ element }) => element.name) : entry).toEqual(["next"]);
+		// Only locked clips selected: nothing is cut and nothing is copied.
+		await select(bg);
+		await pressKey("x", "KeyX", { ctrlKey: true });
+		expect(clips().bg).toEqual([[0, 4]]);
+		expect(editor.clipboard.getEntry()).toBe(entry);
+	});
+
 	test("Ctrl+X without a selection changes nothing", async () => {
 		await pressKey("x", "KeyX", { ctrlKey: true });
 		expect(clips()).toEqual(whole);

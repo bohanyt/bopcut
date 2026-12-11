@@ -627,6 +627,7 @@ export const en = {
 	"common.audio": "Audio",
 	"common.color": "Color",
 	"common.copy": "Copy",
+	"common.cut": "Cut",
 	"common.duration": "Duration",
 	"common.height": "Height",
 	"common.open": "Open",

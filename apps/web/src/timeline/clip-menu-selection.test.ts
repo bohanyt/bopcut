@@ -53,6 +53,16 @@ describe("a clip's menu acts on that clip", () => {
 		expect(editorSelection.getSelectedElements()).toEqual([title]);
 		expect(calls).toBe(1);
 	});
+
+	test("keyframes selected on a selected clip are let go, so Cut, Copy and Delete act on the clip", () => {
+		const editorSelection = new SelectionManager({} as EditorCore);
+		editorSelection.setSelectedElements({ elements: [a] });
+		editorSelection.setSelectedKeyframes({ keyframes: [{ ...a, propertyPath: "opacity" as never, keyframeId: "k" }] });
+		expect(editorSelection.getActiveSelectionKind()).toBe("keyframes");
+		selectClipForMenu(editorSelection, a);
+		expect(editorSelection.getActiveSelectionKind()).toBe("elements");
+		expect(editorSelection.getSelectedElements()).toEqual([a]);
+	});
 });
 
 describe("the menu's open change", () => {
