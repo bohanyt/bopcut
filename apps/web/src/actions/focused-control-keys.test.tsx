@@ -147,6 +147,11 @@ describe("keys of a control reached with the keyboard", () => {
 		await press(" ", slider);
 		expect(toggles).toBe(1);
 		expect(await press("ArrowRight", slider, { shiftKey: true })).toBe(true);
+		// Home and End are the slider's too: the playhead stays where the jump took it.
+		const jumped = editor.playback.getCurrentTime();
+		expect(await press("End", slider)).toBe(false);
+		expect(await press("Home", slider)).toBe(false);
+		expect(editor.playback.getCurrentTime()).toBe(jumped);
 	});
 
 	test("after dragging a slider, Space plays, the arrows step frames and letters run their shortcuts", async () => {
@@ -268,14 +273,65 @@ describe("a clip's trim handle (#1421)", () => {
 		expect([span()[1], element().name]).toEqual([4 * TICKS_PER_SECOND + frame, "renamed"]);
 	});
 
-	test("with a dialog open the arrows leave the edge", async () => {
+	test("focus leaving the handle ends the hold: back on it, a repeat is a step of its own", async () => {
+		const editor = EditorCore.getInstance();
+		const right = await focusedHandle("right", { byKeyboard: true });
+		await press("ArrowRight", right);
+		const other = focused("<button>Export</button>", { byKeyboard: true });
+		await act(async () => { other.focus(); });
+		dom.document.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Tab", code: "Tab", bubbles: true }));
+		await act(async () => { right.focus(); });
+		await press("ArrowRight", right, { repeat: true });
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND + 2 * frame);
+		await act(async () => { editor.command.undo(); });
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND + frame);
+	});
+
+	test("a repeat for the other edge or another clip starts its own step, and leaves the held one", async () => {
+		const { nudgeTrimEdge } = await import("@/timeline/trim-nudge");
+		const editor = EditorCore.getInstance();
+		const title = { trackId: "t-text", elementId: "title" };
+		const titleLength = () => Number(editor.timeline.getElementsWithTracks({ elements: [title] })[0].element.duration);
+		nudgeTrimEdge({ editor, elementId: "box", side: "right", frames: 1 });
+		nudgeTrimEdge({ editor, elementId: "box", side: "left", frames: 1, repeat: true });
+		nudgeTrimEdge({ editor, elementId: "title", side: "right", frames: 1, repeat: true });
+		expect(span()).toEqual([TICKS_PER_SECOND + frame, 4 * TICKS_PER_SECOND]);
+		expect(titleLength()).toBe(3 * TICKS_PER_SECOND + frame);
+		editor.command.undo();
+		expect(titleLength()).toBe(3 * TICKS_PER_SECOND);
+		editor.command.undo();
+		expect(span()).toEqual([TICKS_PER_SECOND, 4 * TICKS_PER_SECOND + frame]);
+	});
+
+	test("letting go of the key ends the hold: the next press is a step of its own", async () => {
+		const editor = EditorCore.getInstance();
+		const right = await focusedHandle("right", { byKeyboard: true });
+		await press("ArrowRight", right);
+		await act(async () => { right.dispatchEvent(new dom.KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }) as unknown as Event); });
+		await press("ArrowRight", right, { repeat: true });
+		await act(async () => { editor.command.undo(); });
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND + frame);
+	});
+
+	test("Shift+arrows stay the editor's 5-second jumps, and the edge stays", async () => {
+		const editor = EditorCore.getInstance();
+		const right = await focusedHandle("right", { byKeyboard: true });
+		await press("ArrowRight", right, { shiftKey: true });
+		expect(Number(editor.playback.getCurrentTime())).toBeGreaterThan(0);
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND);
+	});
+
+	test("with a dialog open, a shortcut being recorded or a project loading, the arrows leave the edge", async () => {
 		const { useKeybindingsStore } = await import("./keybindings-store");
 		const right = await focusedHandle("right", { byKeyboard: true });
-		useKeybindingsStore.setState({ overlayDepth: 1 });
-		try {
-			await press("ArrowRight", right);
-		} finally {
-			useKeybindingsStore.setState({ overlayDepth: 0 });
+		for (const busy of [{ overlayDepth: 1 }, { isRecording: true }, { isLoadingProject: true }]) {
+			const before = useKeybindingsStore.getState();
+			useKeybindingsStore.setState(busy);
+			try {
+				expect(await press("ArrowRight", right)).toBe(false);
+			} finally {
+				useKeybindingsStore.setState({ overlayDepth: before.overlayDepth, isRecording: before.isRecording, isLoadingProject: before.isLoadingProject });
+			}
 		}
 		expect(span()[1]).toBe(4 * TICKS_PER_SECOND);
 	});

@@ -7,8 +7,13 @@ import { isLockedElement, lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
 import { isHeldAtMainStart, showMainStartHint } from "@/timeline/main-start";
 
-/** The edge a held arrow is moving: the frames so far, and the Undo step they made. */
+/** The edge a held arrow is moving: the frames so far, and the Undo step they made (none if nothing moved). */
 let holding: { elementId: string; side: ResizeSide; frames: number; command: Command | null } | null = null;
+
+/** The held key was let go, or the handle lost focus: the next press starts a step of its own. */
+export function releaseTrimNudge(): void {
+	holding = null;
+}
 
 /**
  * Moves one edge of a clip by whole frames from the keyboard, as a drag of its trim handle would: the
@@ -25,10 +30,7 @@ export function nudgeTrimEdge({ editor, elementId, side, frames, repeat = false 
 }): boolean {
 	const held = repeat && holding?.elementId === elementId && holding.side === side ? holding : null;
 	holding = null;
-	// The held key's step is taken back and made again with this frame added. An edit made since keeps
-	// it (it is no longer the last step), and this press starts a step of its own.
-	if (held?.command && editor.command.undoIfLast(held.command)) frames += held.frames;
-	const tracks = editor.scenes.getActiveScene().tracks;
+	let tracks = editor.scenes.getActiveScene().tracks;
 	const track = [...tracks.overlay, tracks.main, ...tracks.audio].find((candidate) =>
 		candidate.elements.some(({ id }) => id === elementId));
 	const element = track?.elements.find(({ id }) => id === elementId);
@@ -37,6 +39,12 @@ export function nudgeTrimEdge({ editor, elementId, side, frames, repeat = false 
 	if (isLockedElement(track, element)) {
 		toastLockedClips(1);
 		return false;
+	}
+	// The held key's step is taken back and made again with this frame added. An edit made since keeps
+	// it (it is no longer the last step), and this press starts a step of its own.
+	if (held && (held.command === null || editor.command.undoIfLast(held.command))) {
+		frames += held.frames;
+		tracks = editor.scenes.getActiveScene().tracks;
 	}
 	const ref = { trackId: track.id, elementId };
 	const selection = editor.selection.getSelectedElements();

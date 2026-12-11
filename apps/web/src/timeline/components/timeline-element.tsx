@@ -133,7 +133,7 @@ import { canReplaceSubtitles, ReplaceSubtitlesMenuItem } from "@/subtitles/compo
 import type { SelectedKeyframeRef, ElementKeyframe } from "@/animation/types";
 import { cn } from "@/utils/ui";
 import { isKeyForFocusedControl } from "@/utils/browser";
-import { nudgeTrimEdge } from "@/timeline/trim-nudge";
+import { nudgeTrimEdge, releaseTrimNudge } from "@/timeline/trim-nudge";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
 import { useTimelineStore } from "@/timeline/timeline-store";
 import { selectClipOnMenuOpen } from "@/timeline/clip-menu-selection";
@@ -1242,6 +1242,9 @@ export function ResizeHandle({
 				event.stopPropagation();
 				nudgeTrimEdge({ editor, elementId: element.id, side, frames: key.frames, repeat: event.repeat });
 			}}
+			// A hold ends when its key is let go or focus leaves: the next press is a step of its own.
+			onKeyUp={releaseTrimNudge}
+			onBlur={releaseTrimNudge}
 			aria-label={t(
 				isLeft ? "timeline.leftResizeHandle" : "timeline.rightResizeHandle",
 			)}
