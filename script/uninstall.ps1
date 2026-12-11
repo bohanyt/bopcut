@@ -195,7 +195,9 @@ param(
 		$process = $_
 		$mine -notcontains $process.ProcessId -and ($roots | Where-Object {
 			($process.ExecutablePath -and (Test-Inside $process.ExecutablePath $_)) -or
-			($names -contains $process.Name.ToLowerInvariant() -and $process.CommandLine -and $process.CommandLine.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+			($names -contains $process.Name.ToLowerInvariant() -and $process.CommandLine -and
+				# The folder itself, not another whose name starts the same (bopcut-old).
+				[regex]::IsMatch($process.CommandLine, [regex]::Escape($_) + '(?=[\\"\s]|$)', "IgnoreCase"))
 		})
 	})
 	if ($running.Count) {
