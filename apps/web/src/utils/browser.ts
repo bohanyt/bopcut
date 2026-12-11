@@ -59,7 +59,8 @@ export function isTypableDOMElement({
 export const EDITOR_UNDO_FIELD = "data-editor-undo";
 
 const ACTIVATE_KEYS: ReadonlySet<string> = new Set(["space", "enter"]);
-const MOVE_KEYS: ReadonlySet<string> = new Set(["up", "down", "left", "right", "home", "end"]);
+const ARROW_KEYS: ReadonlySet<string> = new Set(["up", "down", "left", "right"]);
+const MOVE_KEYS: ReadonlySet<string> = new Set([...ARROW_KEYS, "home", "end"]);
 /** Controls that choose among options: arrows move, and typing a letter finds an option. */
 const CHOOSING_ROLES: ReadonlySet<string> = new Set([
 	"combobox", "listbox", "option", "menu", "menubar", "menuitem", "menuitemcheckbox", "menuitemradio", "tree", "treeitem",
@@ -68,7 +69,8 @@ const CHOOSING_ROLES: ReadonlySet<string> = new Set([
 const MOVING_ROLES: ReadonlySet<string> = new Set(["tab", "tablist", "radio", "radiogroup", "separator"]);
 /**
  * Controls whose value the arrows change. Space does nothing there, so it plays; Enter stays with them, as
- * before (it would jump to the start). Shift+arrows stay the editor's 5-second jumps.
+ * before (it would jump to the start). Shift+arrows stay the editor's 5-second jumps. One marked
+ * `data-control-keys="arrows"` (a clip's trim edge) takes only the arrows: Home and End stay the editor's.
  */
 const VALUE_ROLES: ReadonlySet<string> = new Set(["slider", "spinbutton"]);
 const PRESSED_ROLES: ReadonlySet<string> = new Set(["button", "link", "checkbox", "switch"]);
@@ -152,7 +154,7 @@ export function isKeyForFocusedControl({ element, key }: { element: Element; key
 	const role = roleOf(element);
 	if (CHOOSING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key) || /^[a-z0-9]$/.test(key);
 	if (MOVING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key);
-	if (VALUE_ROLES.has(role)) return key === "enter" || MOVE_KEYS.has(key);
+	if (VALUE_ROLES.has(role)) return key === "enter" || (element.getAttribute("data-control-keys") === "arrows" ? ARROW_KEYS : MOVE_KEYS).has(key);
 	return PRESSED_ROLES.has(role) && ACTIVATE_KEYS.has(key);
 }
 

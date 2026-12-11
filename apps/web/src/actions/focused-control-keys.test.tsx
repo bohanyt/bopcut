@@ -1,8 +1,10 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { fixture } from "@/timeline/__tests__/compound-fixtures";
+import { TICKS_PER_SECOND } from "@/wasm";
+import { toast } from "sonner";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -67,9 +69,9 @@ function focused(html: string, { byKeyboard }: { byKeyboard: boolean }) {
 }
 
 /** Presses a key on `target`; whether the editor took it (and kept the control's own action from running). */
-async function press(key: string, target: HTMLElement, { ctrlKey = false, shiftKey = false } = {}) {
-	const code = key === " " ? "Space" : key.startsWith("Arrow") || key === "Enter" ? key : `Key${key.toUpperCase()}`;
-	const event = new dom.KeyboardEvent("keydown", { key, code, ctrlKey, shiftKey, bubbles: true, cancelable: true });
+async function press(key: string, target: HTMLElement, { ctrlKey = false, shiftKey = false, repeat = false } = {}) {
+	const code = key === " " ? "Space" : key.length > 1 ? key : `Key${key.toUpperCase()}`;
+	const event = new dom.KeyboardEvent("keydown", { key, code, ctrlKey, shiftKey, repeat, bubbles: true, cancelable: true });
 	await act(async () => { target.dispatchEvent(event as unknown as Event); });
 	return event.defaultPrevented;
 }
@@ -145,6 +147,11 @@ describe("keys of a control reached with the keyboard", () => {
 		await press(" ", slider);
 		expect(toggles).toBe(1);
 		expect(await press("ArrowRight", slider, { shiftKey: true })).toBe(true);
+		// Home and End are the slider's too: the playhead stays where the jump took it.
+		const jumped = editor.playback.getCurrentTime();
+		expect(await press("End", slider)).toBe(false);
+		expect(await press("Home", slider)).toBe(false);
+		expect(editor.playback.getCurrentTime()).toBe(jumped);
 	});
 
 	test("after dragging a slider, Space plays, the arrows step frames and letters run their shortcuts", async () => {
@@ -180,5 +187,189 @@ describe("keys of a control reached with the keyboard", () => {
 		clip.dispatchEvent(new dom.Event("pointerdown", { bubbles: true }) as unknown as Event);
 		await press(" ", clip);
 		expect(toggles).toBe(1);
+	});
+});
+
+describe("a clip's trim handle (#1421)", () => {
+	const box = { trackId: "t-gfx", elementId: "box" };
+	const element = () => EditorCore.getInstance().timeline.getElementsWithTracks({ elements: [box] })[0].element;
+	/** The box's start and length, in ticks. */
+	const span = () => [Number(element().startTime), Number(element().duration)];
+	const frame = TICKS_PER_SECOND / 30;
+	const handleRoots: Root[] = [];
+	afterEach(async () => {
+		await act(async () => { for (const handleRoot of handleRoots.splice(0)) handleRoot.unmount(); });
+	});
+
+	/** The box's trim handle on `side`, rendered and focused with the keyboard (Tab) or with a click. */
+	async function focusedHandle(side: "left" | "right", { byKeyboard, locked = false }: { byKeyboard: boolean; locked?: boolean }) {
+		const { LocaleProvider } = await import("@/i18n/provider");
+		const { ResizeHandle } = await import("@/timeline/components/timeline-element");
+		const { createRoot } = await import("react-dom/client");
+		const holder = dom.document.body.appendChild(dom.document.createElement("div")) as unknown as HTMLElement;
+		const handleRoot = createRoot(holder as never);
+		handleRoots.push(handleRoot);
+		await act(async () => {
+			handleRoot.render(
+				<LocaleProvider initialLocale="en">
+					<ResizeHandle side={side} element={element()} height={40} locked={locked} onResizeStart={() => {}} />
+				</LocaleProvider>,
+			);
+		});
+		const handle = holder.querySelector("button") as unknown as HTMLElement;
+		if (byKeyboard) dom.document.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Tab", code: "Tab", bubbles: true }));
+		else handle.dispatchEvent(new dom.Event("pointerdown", { bubbles: true }) as unknown as Event);
+		handle.focus();
+		return handle;
+	}
+
+	test("it is a slider that says where its edge is", async () => {
+		const handle = await focusedHandle("right", { byKeyboard: true });
+		expect(handle.getAttribute("role")).toBe("slider");
+		expect(handle.getAttribute("aria-label")).toBe("Right resize handle");
+		expect(handle.getAttribute("aria-valuenow")).toBe("5");
+		expect(handle.getAttribute("aria-valuetext")).toBe("Edge at 5 s");
+		// Its range is the timeline's, so the edge is within it.
+		expect(handle.getAttribute("aria-valuemin")).toBe("0");
+		expect(Number(handle.getAttribute("aria-valuemax"))).toBe(Number(EditorCore.getInstance().timeline.getTotalDuration()) / TICKS_PER_SECOND);
+		expect(handle.hasAttribute("aria-disabled")).toBe(false);
+		expect((await focusedHandle("right", { byKeyboard: true, locked: true })).getAttribute("aria-disabled")).toBe("true");
+	});
+
+	test("Home and End stay the editor's: the playhead goes to the end and the start, and the edge stays", async () => {
+		const editor = EditorCore.getInstance();
+		const right = await focusedHandle("right", { byKeyboard: true });
+		await press("End", right);
+		expect(Number(editor.playback.getCurrentTime())).toBe(Number(editor.timeline.getTotalDuration()));
+		expect(Number(editor.playback.getCurrentTime())).toBeGreaterThan(0);
+		await press("Home", right);
+		expect(Number(editor.playback.getCurrentTime())).toBe(0);
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND);
+	});
+
+	test("a held arrow moves the edge a frame per repeat, all one Undo step", async () => {
+		const editor = EditorCore.getInstance();
+		const right = await focusedHandle("right", { byKeyboard: true });
+		await press("ArrowRight", right);
+		for (let step = 0; step < 3; step++) expect(await press("ArrowRight", right, { repeat: true })).toBe(true);
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND + 4 * frame);
+		// Pressed again, the key starts a step of its own.
+		await press("ArrowRight", right);
+		await act(async () => { editor.command.undo(); });
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND + 4 * frame);
+		await act(async () => { editor.command.undo(); });
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND);
+		expect(editor.command.canUndo()).toBe(false);
+	});
+
+	test("a held arrow after another edit keeps that edit's step and starts its own", async () => {
+		const editor = EditorCore.getInstance();
+		const right = await focusedHandle("right", { byKeyboard: true });
+		await press("ArrowRight", right);
+		editor.timeline.updateElements({ updates: [{ ...box, patch: { name: "renamed" } }] });
+		await press("ArrowRight", right, { repeat: true });
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND + 2 * frame);
+		await act(async () => { editor.command.undo(); });
+		expect([span()[1], element().name]).toEqual([4 * TICKS_PER_SECOND + frame, "renamed"]);
+	});
+
+	test("focus leaving the handle ends the hold: back on it, a repeat is a step of its own", async () => {
+		const editor = EditorCore.getInstance();
+		const right = await focusedHandle("right", { byKeyboard: true });
+		await press("ArrowRight", right);
+		const other = focused("<button>Export</button>", { byKeyboard: true });
+		await act(async () => { other.focus(); });
+		dom.document.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Tab", code: "Tab", bubbles: true }));
+		await act(async () => { right.focus(); });
+		await press("ArrowRight", right, { repeat: true });
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND + 2 * frame);
+		await act(async () => { editor.command.undo(); });
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND + frame);
+	});
+
+	test("a repeat for the other edge or another clip starts its own step, and leaves the held one", async () => {
+		const { nudgeTrimEdge } = await import("@/timeline/trim-nudge");
+		const editor = EditorCore.getInstance();
+		const title = { trackId: "t-text", elementId: "title" };
+		const titleLength = () => Number(editor.timeline.getElementsWithTracks({ elements: [title] })[0].element.duration);
+		nudgeTrimEdge({ editor, elementId: "box", side: "right", frames: 1 });
+		nudgeTrimEdge({ editor, elementId: "box", side: "left", frames: 1, repeat: true });
+		nudgeTrimEdge({ editor, elementId: "title", side: "right", frames: 1, repeat: true });
+		expect(span()).toEqual([TICKS_PER_SECOND + frame, 4 * TICKS_PER_SECOND]);
+		expect(titleLength()).toBe(3 * TICKS_PER_SECOND + frame);
+		editor.command.undo();
+		expect(titleLength()).toBe(3 * TICKS_PER_SECOND);
+		editor.command.undo();
+		expect(span()).toEqual([TICKS_PER_SECOND, 4 * TICKS_PER_SECOND + frame]);
+	});
+
+	test("letting go of the key ends the hold: the next press is a step of its own", async () => {
+		const editor = EditorCore.getInstance();
+		const right = await focusedHandle("right", { byKeyboard: true });
+		await press("ArrowRight", right);
+		await act(async () => { right.dispatchEvent(new dom.KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }) as unknown as Event); });
+		await press("ArrowRight", right, { repeat: true });
+		await act(async () => { editor.command.undo(); });
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND + frame);
+	});
+
+	test("Shift+arrows stay the editor's 5-second jumps, and the edge stays", async () => {
+		const editor = EditorCore.getInstance();
+		const right = await focusedHandle("right", { byKeyboard: true });
+		await press("ArrowRight", right, { shiftKey: true });
+		expect(Number(editor.playback.getCurrentTime())).toBeGreaterThan(0);
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND);
+	});
+
+	test("with a dialog open, a shortcut being recorded or a project loading, the arrows leave the edge", async () => {
+		const { useKeybindingsStore } = await import("./keybindings-store");
+		const right = await focusedHandle("right", { byKeyboard: true });
+		for (const busy of [{ overlayDepth: 1 }, { isRecording: true }, { isLoadingProject: true }]) {
+			const before = useKeybindingsStore.getState();
+			useKeybindingsStore.setState(busy);
+			try {
+				expect(await press("ArrowRight", right)).toBe(false);
+			} finally {
+				useKeybindingsStore.setState({ overlayDepth: before.overlayDepth, isRecording: before.isRecording, isLoadingProject: before.isLoadingProject });
+			}
+		}
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND);
+	});
+
+	test("reached with Tab, the arrows move its edge a frame per press, one Undo step each, and the playhead stays", async () => {
+		const editor = EditorCore.getInstance();
+		const right = await focusedHandle("right", { byKeyboard: true });
+		expect(await press("ArrowRight", right)).toBe(true);
+		expect(await press("ArrowUp", right)).toBe(true);
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND + 2 * frame);
+		const left = await focusedHandle("left", { byKeyboard: true });
+		await press("ArrowLeft", left);
+		expect(span()).toEqual([TICKS_PER_SECOND - frame, 4 * TICKS_PER_SECOND + 3 * frame]);
+		expect(Number(editor.playback.getCurrentTime())).toBe(0);
+		for (let step = 0; step < 3; step++) await act(async () => { editor.command.undo(); });
+		expect(span()).toEqual([TICKS_PER_SECOND, 4 * TICKS_PER_SECOND]);
+		expect(editor.command.canUndo()).toBe(false);
+	});
+
+	test("after a click the arrows stay the editor's frame steps, and the edge stays", async () => {
+		const editor = EditorCore.getInstance();
+		const right = await focusedHandle("right", { byKeyboard: false });
+		await press("ArrowRight", right);
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND);
+		expect(Number(editor.playback.getCurrentTime())).toBe(frame);
+	});
+
+	test("a locked clip's edge does not move, and says why", async () => {
+		const editor = EditorCore.getInstance();
+		editor.timeline.updateElements({ updates: [{ ...box, patch: { locked: true } }], pushHistory: false });
+		const right = await focusedHandle("right", { byKeyboard: true });
+		const info = spyOn(toast, "info").mockImplementation(() => 0);
+		try {
+			await press("ArrowRight", right);
+			expect(info.mock.calls.map(([, options]) => (options as { id?: string } | undefined)?.id)).toEqual(["locked-clips"]);
+		} finally {
+			info.mockRestore();
+		}
+		expect(span()[1]).toBe(4 * TICKS_PER_SECOND);
 	});
 });

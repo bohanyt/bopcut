@@ -1141,6 +1141,7 @@ export const en = {
 	"timeline.hide": "Hide",
 	"timeline.hideTrack": "Hide track and its sound",
 	"timeline.leftResizeHandle": "Left resize handle",
+	"timeline.trimEdgeAt": "Edge at {seconds} s",
 	"timeline.mute": "Mute",
 	"timeline.muteTrack": "Mute track",
 	"timeline.openCompound": "Open compound clip",
