@@ -1,5 +1,6 @@
 import type { MaskableElement, VisualElement } from "./types";
 import type { ParamValues } from "@/params";
+import type { TextStylePreset } from "@/text/presets";
 
 interface BaseDragData {
 	id: string;
@@ -15,6 +16,8 @@ export interface MediaDragData extends BaseDragData {
 export interface TextDragData extends BaseDragData {
 	type: "text";
 	content: string;
+	/** A saved text style the dropped text takes (else the default preset's, when one is set). */
+	preset?: TextStylePreset;
 }
 
 export interface StickerDragData extends BaseDragData {

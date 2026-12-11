@@ -425,14 +425,14 @@ export class DragDropController {
 		target: DropTarget;
 		dragData: Extract<TimelineDragData, { type: "text" }>;
 	}): void {
-		// In the default preset's style, when one is set (#6); then sized to the frame.
+		// In the dragged card's style, else the default preset's when one is set (#6); then sized to the frame.
 		const built = withDefaultTextStyle(buildTextElement({
 			raw: {
 				name: dragData.name ?? "",
 				params: { content: dragData.content ?? "" },
 			},
 			startTime: target.xPosition,
-		}));
+		}), dragData.preset);
 		const canvas = this.config.getCanvasSize?.();
 		const element = canvas ? fitNewTextToCanvas({ element: built, canvas }) : built;
 		this.insertAtTarget({ element, target, trackType: "text" });

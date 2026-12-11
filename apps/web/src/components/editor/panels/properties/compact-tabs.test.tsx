@@ -250,14 +250,15 @@ describe("a video clip's Transform tab", () => {
 });
 
 describe("a text clip's Text tab", () => {
-	test("the text comes first, then typography; folded sections for outline, shadow, background, caption and presets", async () => {
+	test("the text comes first, then its saved styles (open), then typography; folded sections for outline, shadow, background and caption", async () => {
 		await show("t-text", "title", "text");
 		const first = dom.document.querySelector("textarea, input");
 		expect(first?.tagName.toLowerCase()).toBe("textarea");
 		const text = dom.document.body.textContent ?? "";
 		for (const title of ["Outline", "Shadow", "Background", "Caption words and animation", "Text style presets"]) expect(text).toContain(title);
-		// The preset form is folded away until opened.
-		expect(dom.document.querySelector('input[aria-label="Preset name"]')?.closest("[inert]")).not.toBeNull();
+		// Saved styles are one tap away: open, right under the text and before the typography.
+		expect(dom.document.querySelector('input[aria-label="Preset name"]')?.closest("[inert]")).toBeNull();
+		expect(text.indexOf("Text style presets")).toBeLessThan(text.indexOf("Outline"));
 	});
 });
 

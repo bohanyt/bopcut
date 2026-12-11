@@ -250,9 +250,9 @@ function buildTextTab({ element }: { element: TextElement }): PropertiesTabDef {
 			<>
 				<ElementParamsTab element={element} trackId={trackId} groups={[{ rows: ["content"] }]} sectionKey="text-content" />
 				<TextOffCanvasHint element={element} />
+				<CaptionProperties element={element} trackId={trackId} part="presets" />
 				<CaptionProperties element={element} trackId={trackId} part="words" />
 				<ElementParamsTab element={element} trackId={trackId} groups={TEXT_GROUPS} sectionKey="text" />
-				<CaptionProperties element={element} trackId={trackId} part="presets" />
 			</>
 		),
 	};

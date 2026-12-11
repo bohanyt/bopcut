@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Section, SectionContent, SectionHeader, SectionTitle } from "@/components/section";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
+import { Star } from "lucide-react";
 import type { TextElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { distributeWordTimings } from "../caption";
@@ -40,8 +41,8 @@ export function CaptionProperties({
 	trackId: string;
 	presetsOnly?: boolean;
 	/**
-	 * In the Text tab: "words" (timed words, right under the text) or "presets" (a folding section at
-	 * the end). Without it, presets and words together, as for several selected clips.
+	 * In the Text tab: "presets" (saved styles as one-tap chips, right under the text) or "words" (timed
+	 * words, under the presets). Without it, presets and words together, as for several selected clips.
 	 */
 	part?: "words" | "presets";
 }) {
@@ -50,6 +51,8 @@ export function CaptionProperties({
 	const timingsId = useId();
 	const takenId = useId();
 	const [presets, setPresets] = useState<TextStylePreset[]>([]);
+	// A failed read is not "no saved styles yet".
+	const [presetsFailed, setPresetsFailed] = useState(false);
 	const [name, setName] = useState("");
 	const [chosen, setChosen] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -60,7 +63,12 @@ export function CaptionProperties({
 	const report = (error: unknown) =>
 		toast.error(localizeErrorDetail(error instanceof Error ? error.message : String(error), t));
 	useEffect(() => {
-		loadTextPresets().then(setPresets).catch(report);
+		loadTextPresets()
+			.then(setPresets)
+			.catch((error) => {
+				setPresetsFailed(true);
+				report(error);
+			});
 		void loadDefaultTextPreset();
 	}, []);
 	/** The preset new text and subtitles take (#6), or none. */
@@ -123,9 +131,11 @@ export function CaptionProperties({
 			setBusy(false);
 		}
 	};
-	const apply = () => {
-		const preset = presets.find((preset) => preset.name === chosen);
-		if (!preset) return;
+	// The chip marked as just applied belongs to the clip it was applied to.
+	useEffect(() => setChosen(""), [element.id]);
+	/** Puts `preset`'s style on the selected text clips (this one when none is selected). */
+	const apply = (preset: TextStylePreset) => {
+		setChosen(preset.name);
 		const selected = editor.selection.getSelectedElements();
 		const refs = selected.length
 			? selected
@@ -147,6 +157,50 @@ export function CaptionProperties({
 	};
 	const presetForm = (
 		<>
+			{/* One tap puts a saved style on the selected text; the one just applied is marked. */}
+			{presets.length === 0 ? (
+				<p className="text-muted-foreground text-xs">{t(presetsFailed ? "text.presetsFailed" : "text.noPresets")}</p>
+			) : (
+				<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("text.preset")}>
+					{presets.map((preset) => (
+						<Button
+							key={preset.name}
+							size="sm"
+							variant={preset.name === chosen ? "secondary" : "outline"}
+							title={t("text.applyPreset", { name: preset.name })}
+							data-preset-chip={preset.name}
+							data-applied={preset.name === chosen || undefined}
+							className="max-w-full"
+							onClick={() => apply(preset)}
+						>
+							{preset.name === defaultName && <Star className="size-3 fill-current" aria-hidden />}
+							<span className="truncate">{preset.name}</span>
+							{preset.name === defaultName && <span className="sr-only">{` ${t("text.defaultMark")}`}</span>}
+						</Button>
+					))}
+				</div>
+			)}
+			{/* Its own choice: making a style the default does not restyle the selected text. */}
+			{(presets.length > 0 || defaultName) && (
+				<div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+					<label htmlFor={defaultId}>{t("text.defaultPreset")}</label>
+					<select
+						id={defaultId}
+						data-default-preset
+						className="bg-background h-7 pointer-coarse:h-9 min-w-40 max-w-full rounded border px-2 text-sm"
+						value={defaultName ?? ""}
+						disabled={settingDefault}
+						onChange={(event) => void changeDefault(event.target.value || null)}
+					>
+						<option value="">{t("text.noDefaultPreset")}</option>
+						{presets.map((preset) => (
+							<option key={preset.name} value={preset.name}>{preset.name}</option>
+						))}
+						{/* A default whose file is gone still shows as what it is. */}
+						{defaultName && !presets.some((preset) => preset.name === defaultName) && <option value={defaultName}>{defaultName}</option>}
+					</select>
+				</div>
+			)}
 			{/* A form: Enter in the name field saves too. */}
 			<form
 				className="flex gap-2"
@@ -168,37 +222,6 @@ export function CaptionProperties({
 			</form>
 			<p id={takenId} role="status" className="text-muted-foreground text-xs empty:hidden">
 				{replaced ? t("text.presetNameTaken", { name: replaced.name }) : null}
-			</p>
-			{/* In a narrow panel the button moves under the select instead of cutting its text off. */}
-			<div className="flex flex-wrap gap-2">
-				<select
-					aria-label={t("text.preset")}
-					className="bg-background h-7 pointer-coarse:h-9 min-w-40 flex-1 rounded border px-2 text-sm"
-					value={chosen}
-					onChange={(event) => setChosen(event.target.value)}
-				>
-					<option value="">{t("text.choosePreset")}</option>
-					{presets.map((preset) => (
-						<option key={preset.name} value={preset.name}>
-							{preset.name === defaultName ? t("text.defaultPresetOption", { name: preset.name }) : preset.name}
-						</option>
-					))}
-				</select>
-				<Button size="sm" disabled={!chosen} onClick={apply}>
-					{t("text.applySelected")}
-				</Button>
-			</div>
-			<div className="flex items-center justify-between gap-2 text-sm">
-				<label htmlFor={defaultId}>{t("text.defaultPreset")}</label>
-				<Switch
-					id={defaultId}
-					checked={!!chosen && chosen === defaultName}
-					disabled={!chosen || settingDefault}
-					onCheckedChange={(on) => void changeDefault(on ? chosen : null)}
-				/>
-			</div>
-			<p role="status" className="text-muted-foreground text-xs empty:hidden">
-				{defaultName && defaultName !== chosen ? t("text.defaultPresetIs", { name: defaultName }) : null}
 			</p>
 		</>
 	);
@@ -268,7 +291,7 @@ export function CaptionProperties({
 				));
 	if (part === "presets") {
 		return (
-			<Section sectionKey={`${element.id}:text-presets`} collapsible defaultOpen={false} className="border-t">
+			<Section sectionKey={`${element.id}:text-presets`} collapsible className="border-b">
 				<SectionHeader>
 					<SectionTitle>{t("text.presets")}</SectionTitle>
 				</SectionHeader>
@@ -278,7 +301,7 @@ export function CaptionProperties({
 			</Section>
 		);
 	}
-	if (part === "words") return <div className="space-y-3 border-b px-4 pb-4">{words}</div>;
+	if (part === "words") return <div className="space-y-3 border-b p-4">{words}</div>;
 	return (
 		<div className="space-y-3 border-b p-4">
 			<div className="text-sm font-medium">{t("text.presets")}</div>
