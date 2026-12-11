@@ -149,9 +149,8 @@ const NO_EXPANDED_IDS: ReadonlySet<string> = new Set();
 
 /**
  * Each track's clips whose keyframe lanes are open. A track whose clips with open lanes are the same as
- * before keeps the same Set, and one without any gets a shared empty Set, so an edit re-renders only the
- * rows whose open lanes changed (an open lane elsewhere no longer re-renders every row on every edit).
- * `previous` is the last result.
+ * before keeps the same Set, and one without any gets a shared empty Set, so an edit no longer gives
+ * every row's clips (TimelineTrackContent) a new set while any lane is open. `previous` is the last result.
  */
 export function expandedIdsByTrack({
 	tracks,

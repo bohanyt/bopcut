@@ -72,11 +72,11 @@ import {
 import { SELECTED_TRACK_ROW_CLASS } from "./theme";
 import {
 	computeTrackExpansionHeight,
-	expandedIdsByTrack,
 	getTrackExpandedRows,
 	type ExpandedRow,
 } from "./expanded-layout";
 import { getWheelScroll } from "./interaction";
+import { useExpandedIdsByTrack } from "@/timeline/hooks/use-expanded-ids";
 import { TimelineToolbar } from "./timeline-toolbar";
 import { CompoundBreadcrumb } from "./compound-breadcrumb";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
@@ -923,12 +923,7 @@ function TimelineTrackRows({
 		() => groupElementIds(resizePins),
 		[resizePins],
 	);
-	const lastExpanded = useRef<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
-	const expandedByTrack = useMemo(() => {
-		const byTrack = expandedIdsByTrack({ tracks, expandedElementIds, previous: lastExpanded.current });
-		lastExpanded.current = byTrack;
-		return byTrack;
-	}, [tracks, expandedElementIds]);
+	const expandedByTrack = useExpandedIdsByTrack({ tracks, expandedElementIds });
 	const dragView = useElementDragView(elementDrag);
 	const dragged = dragView.kind === "dragging" ? dragView : undefined;
 
