@@ -64,6 +64,19 @@ describe("the editor header", () => {
 		expect(header).not.toContain("PanelRight");
 	});
 
+	test("keeps the editor's own settings in one app menu, and Report a problem in the feedback dialog", async () => {
+		const header = await Bun.file(new URL("../../components/editor/editor-header.tsx", import.meta.url)).text();
+		expect(header).toContain("<AppMenu />");
+		for (const moved of ["<LanguageSwitch", "<ThemeToggle", "<EditorStyleSwitch", "editor.reportProblem"]) expect(header).not.toContain(moved);
+		const menu = await Bun.file(new URL("../../components/editor/app-menu.tsx", import.meta.url)).text();
+		for (const part of ["data-editor-style-switch", "data-language-switch", "data-theme-switch", "<ScrubbingItems />", "disabled={isExportRunning}", "!isPhone &&"]) {
+			expect(menu).toContain(part);
+		}
+		// Smooth scrubbing is the browser's, not the project's: it left the project Settings tab.
+		const settings = await Bun.file(new URL("../../components/editor/panels/assets/views/settings/index.tsx", import.meta.url)).text();
+		expect(settings).not.toContain("ProxySettings");
+	});
+
 	test("the track header column shows each track's name", async () => {
 		const timeline = await Bun.file(new URL("./index.tsx", import.meta.url)).text();
 		expect(timeline).toContain("<TrackName");

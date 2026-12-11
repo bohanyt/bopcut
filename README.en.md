@@ -186,7 +186,7 @@ cd apps/web && bunx next dev --turbopack -H 127.0.0.1 -p 3000
 - **Voice apart from music or game sound.** Point `BOPENCUT_SEPARATE` at a separation tool you install. A recording, or a range of it, becomes a voice file and a background file that line up with the original. In the editor, right-click a clip and choose **Separate voice**: both parts come into Media and onto new tracks under the clip, the clip is muted, and one Undo takes it back. No model is bundled. [Details](docs/agent/audio.md#voice-isolation)
 - **Subject cutout.** Point `BOPENCUT_CUTOUT` at a matting tool you install. A video, or a range of it, becomes a WebM with a transparent background that lines up with the original. On a track above the original clip, text placed between the two shows behind the person. In the editor, right-click a video clip and choose **Cut out subject**: the cutout comes into Media and onto a new track right above the clip, and one Undo takes it back. No model is bundled. [Details](docs/agent/visuals.md#subject-cutout)
 - **MCP apps.** The editor server answers MCP at `/api/mcp` for apps on the same computer. [Details](docs/agent/mcp.md#mcp-server)
-- **Smoother scrubbing.** Project settings include **Smooth scrubbing (light copies)**: FFmpeg prepares local 540p copies for scrubbing. Paused preview, playback, and export use the original media. The derived cache can be cleared from settings.
+- **Smoother scrubbing.** The editor's app menu (⚙, top right) has **Smooth scrubbing (light copies)**: FFmpeg prepares local 540p copies for scrubbing. Paused preview, playback, and export use the original media. When it stops, a **Retry** item shows right below it. The derived cache can be cleared from the same menu (*Encoder and copies*).
 
 ### Old name
 
@@ -199,7 +199,7 @@ It used to be called **bopencut**. The `BOPENCUT_*` settings and a few internal 
 - [AGENT.md](AGENT.md) is the agent guide. Its index points to the details by topic under `docs/agent/`: CLI, MCP, draft format, notes and frames. Preferences are in AGENT.md itself.
 - [docs/glossary-id.md](docs/glossary-id.md) is the glossary of Indonesian UI terms.
 - [CONTRIBUTING](.github/CONTRIBUTING.md) and [SECURITY](.github/SECURITY.md) cover contribution rules and how to report a vulnerability.
-- [bopcut.artiberarti.com](https://bopcut.artiberarti.com/) takes feedback (what is confusing, broken or missing), with an optional screenshot. In the editor, the **Feedback** button at the top right opens the same form right inside the editor, and can attach the preview picture.
+- [bopcut.artiberarti.com](https://bopcut.artiberarti.com/) takes feedback (what is confusing, broken or missing), with an optional screenshot. In the editor, the feedback icon at the top right (its tooltip says *Send feedback*) opens the same form right inside the editor, and can attach the preview picture. The form also links to reporting a problem on GitHub.
 
 ## License
 

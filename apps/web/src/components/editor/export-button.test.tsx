@@ -13,7 +13,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 // Loaded before the globals below: some modules choose their code by the presence of a document.
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
-const { ExportButton, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportTimeLeftMessage, nextExportPace } = await import("./export-button");
+const { ExportButton, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportTimeLeftMessage, keepsExportPanelOpen, nextExportPace } = await import("./export-button");
 const { PopoverContent } = await import("@/components/ui/popover");
 const { createTranslator } = await import("@/i18n/translate");
 const { useExportChoicesStore } = await import("@/export/choices-store");
@@ -115,6 +115,19 @@ describe("closing the Export panel", () => {
 		await openThenClose();
 		expect([cancelled, cleared]).toEqual([0, 0]);
 		expect(trigger().textContent).toContain("Export failed");
+	});
+});
+
+describe("a press outside the Export panel", () => {
+	test("in the app menu or a language switch leaves it open; elsewhere it closes", () => {
+		const page = dom.document.createElement("div");
+		page.innerHTML = '<button data-app-menu></button><div data-app-menu><span id="in-menu"></span></div><div data-language-switch><span id="in-language"></span></div><button id="elsewhere"></button>';
+		const pick = (selector: string) => page.querySelector(selector) as unknown as Element;
+		expect(keepsExportPanelOpen(pick("button[data-app-menu]"))).toBe(true);
+		expect(keepsExportPanelOpen(pick("#in-menu"))).toBe(true);
+		expect(keepsExportPanelOpen(pick("#in-language"))).toBe(true);
+		expect(keepsExportPanelOpen(pick("#elsewhere"))).toBe(false);
+		expect(keepsExportPanelOpen(null)).toBe(false);
 	});
 });
 
