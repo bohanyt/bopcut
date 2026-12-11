@@ -408,6 +408,7 @@ export class TimelineManager {
 		trackId: string;
 		elementId: string;
 	}): void {
+		if (!this.withoutLocked([{ trackId, elementId }]).length) return;
 		const command = new ToggleSourceAudioSeparationCommand({
 			trackId,
 			elementId,
@@ -445,6 +446,7 @@ export class TimelineManager {
 		elementId: string;
 		effectType: string;
 	}): string {
+		if (!this.withoutLocked([{ trackId, elementId }]).length) return "";
 		const command = new AddClipEffectCommand({
 			trackId,
 			elementId,
@@ -462,7 +464,7 @@ export class TimelineManager {
 		elements: { trackId: string; elementId: string }[];
 		effectType: string;
 	}): void {
-		const commands = elements.map(({ trackId, elementId }) => new AddClipEffectCommand({ trackId, elementId, effectType }));
+		const commands = this.withoutLocked(elements).map(({ trackId, elementId }) => new AddClipEffectCommand({ trackId, elementId, effectType }));
 		if (commands.length === 0) return;
 		this.editor.command.execute({ command: commands.length === 1 ? commands[0] : new BatchCommand(commands) });
 	}
@@ -643,6 +645,8 @@ export class TimelineManager {
 			keyframeId?: string;
 		}>;
 	}): void {
+		// A locked clip keeps its keyframes (told once, as moves and deletes do).
+		keyframes = this.withoutLocked(keyframes);
 		if (keyframes.length === 0) {
 			return;
 		}
@@ -684,6 +688,8 @@ export class TimelineManager {
 			keyframeId: string;
 		}>;
 	}): void {
+		// A locked clip keeps its keyframes (told once, as moves and deletes do).
+		keyframes = this.withoutLocked(keyframes);
 		if (keyframes.length === 0) {
 			return;
 		}
@@ -757,6 +763,7 @@ export class TimelineManager {
 		keyframeId: string;
 		time: MediaTime;
 	}): void {
+		if (!this.withoutLocked([{ trackId, elementId }]).length) return;
 		const command = new RetimeKeyframesCommand({
 			trackId,
 			elementId,
@@ -777,6 +784,8 @@ export class TimelineManager {
 			patch: ScalarCurveKeyframePatch;
 		}>;
 	}): void {
+		// A locked clip keeps its keyframes (told once, as moves and deletes do).
+		keyframes = this.withoutLocked(keyframes);
 		if (keyframes.length === 0) {
 			return;
 		}

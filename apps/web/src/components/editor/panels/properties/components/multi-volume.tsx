@@ -7,6 +7,7 @@ import { useI18n } from "@/i18n/provider";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "@/timeline/audio-constants";
 import type { ElementRef, TimelineElement } from "@/timeline/types";
 import type { ElementUpdate } from "@/timeline/update-pipeline";
+import { isLockedElement } from "@/timeline/lock";
 
 /** Clips whose volume this changes: audio, video and compound clips. */
 const hasVolume = (element: TimelineElement) => element.type === "audio" || element.type === "video" || element.type === "compound";
@@ -29,7 +30,8 @@ export function MultiVolumeControl({ refs }: { refs: readonly ElementRef[] }) {
 	const [delta, setDelta] = useState(0);
 	const latest = useRef(0);
 	const start = useRef<Map<string, { trackId: string; volume: number }> | null>(null);
-	const audible = editor.timeline.getElementsWithTracks({ elements: [...refs] }).filter(({ element }) => hasVolume(element));
+	// Locked clips keep their volume: the slider moves the others (its count says how many).
+	const audible = editor.timeline.getElementsWithTracks({ elements: [...refs] }).filter(({ track, element }) => hasVolume(element) && !isLockedElement(track, element));
 	if (audible.length < 2) return null;
 
 	const reset = () => {

@@ -27,6 +27,8 @@ import {
 	setDefaultTextPreset,
 	useDefaultTextPresetName,
 } from "../default-preset";
+import { isLockedElement } from "@/timeline/lock";
+import { toastLockedClips } from "@/timeline/locked-toast";
 
 /** Emphasis buttons shown before "Show all": about a minute of speech. */
 export const EMPHASIS_WORDS_SHOWN = 150;
@@ -141,6 +143,7 @@ export function CaptionProperties({
 			? selected
 			: [{ trackId, elementId: element.id }];
 		const tracks = editor.scenes.getActiveScene().tracks;
+		let locked = 0;
 		const updates = refs.flatMap((ref) => {
 			const track = [tracks.main, ...tracks.overlay, ...tracks.audio].find(
 				(track) => track.id === ref.trackId,
@@ -148,10 +151,17 @@ export function CaptionProperties({
 			const target = track?.elements.find(
 				(target) => target.id === ref.elementId,
 			);
+			// A locked clip keeps its style.
+			if (target && isLockedElement(track, target)) {
+				locked++;
+				return [];
+			}
 			return target?.type === "text"
 				? [{ ...ref, patch: applyTextPreset(target, preset) }]
 				: [];
 		});
+		if (locked) toastLockedClips(locked);
+		if (!updates.length) return;
 		editor.timeline.updateElements({ updates });
 		toast.success(t("text.styleApplied", { count: updates.length }));
 	};
