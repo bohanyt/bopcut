@@ -178,7 +178,7 @@ function hangingPreview(options: { supersededMs?: number; limitMs?: number }) {
 	return { clock, frames, scheduler };
 }
 
-test("a frame that never settles is given up after its time limit: its signal is aborted and the next frame draws (#1510)", async () => {
+test("a frame that never settles is given up after its time limit: its signal is aborted and it is drawn again, once (#1510)", async () => {
 	const { clock, frames, scheduler } = hangingPreview({ limitMs: 150 });
 	scheduler.request();
 	clock.tick();
@@ -188,12 +188,17 @@ test("a frame that never settles is given up after its time limit: its signal is
 	await wait(200);
 	expect(frames[0].signal.aborted).toBe(true);
 	expect((frames[0].signal.reason as DOMException).name).toBe("AbortError");
-	// Nothing newer was asked for, so nothing draws until it is.
-	expect(clock.pending()).toBe(0);
-	scheduler.request();
+	expect(clock.pending()).toBe(1);
 	clock.tick();
 	expect(frames).toHaveLength(2);
 	expect(frames[1].signal.aborted).toBe(false);
+	// That one hangs too: it is given up, and nothing draws until something new is asked for.
+	await wait(220);
+	expect(frames[1].signal.aborted).toBe(true);
+	expect(clock.pending()).toBe(0);
+	scheduler.request();
+	clock.tick();
+	expect(frames).toHaveLength(3);
 	scheduler.dispose();
 });
 
@@ -209,14 +214,25 @@ test("a newer frame gives up a hung one once it has drawn for the superseded tim
 	clock.tick();
 	expect(frames).toHaveLength(2);
 
-	// Playback ticks supersede a hung frame the same way.
+	// Playback ticks come every display frame: they do not cut the frame being drawn short.
+	scheduler.playbackTick();
 	scheduler.playbackTick();
 	expect(frames).toHaveLength(2);
 	await wait(100);
-	expect(frames[1].signal.aborted).toBe(true);
+	expect(frames[1].signal.aborted).toBe(false);
+	frames[1].settle();
+	await wait(0);
 	expect(clock.pending()).toBe(1);
+	scheduler.dispose();
+});
+
+test("a newer frame never gives the one being drawn longer than its time limit (#1510)", async () => {
+	const { clock, frames, scheduler } = hangingPreview({ supersededMs: 10_000, limitMs: 60 });
+	scheduler.request();
 	clock.tick();
-	expect(frames).toHaveLength(3);
+	scheduler.request();
+	await wait(120);
+	expect(frames[0].signal.aborted).toBe(true);
 	scheduler.dispose();
 });
 
