@@ -144,10 +144,23 @@ describe("the tab strip", () => {
 			editor.selection.setSelectedElements({ elements: [{ trackId, elementId }] });
 			root?.render(<LocaleProvider initialLocale="en"><PropertiesPanel /></LocaleProvider>);
 		});
+		// A Speed tab chosen before the two were one: the list opens anyway.
+		const { usePropertiesStore } = await import("./stores/properties-store");
+		usePropertiesStore.setState({ activeTabPerType: { audio: "speed" } });
 		await panel("t-music", "music");
 		expect(dom.document.querySelector("[data-properties-tabs]")).toBeNull();
-		expect(dom.document.querySelector('[role=slider][aria-label="Speed"]')).not.toBeNull();
-		expect(dom.document.querySelector('input[aria-label="Volume"]')).not.toBeNull();
+		// In order: the sound, titled now that no tab names it, then Speed, then Tighten pauses.
+		const at = (selector: string) => {
+			const node = dom.document.querySelector(selector);
+			if (!node) throw new Error(`no ${selector}`);
+			return node;
+		};
+		const before = (a: ReturnType<typeof at>, b: ReturnType<typeof at>) => (a.compareDocumentPosition(b) & dom.Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+		const titles = [...dom.document.querySelectorAll("span.text-sm.font-medium")].map((node) => node.textContent);
+		expect(titles.slice(0, 2)).toEqual(["Audio", "Speed"]);
+		expect(before(at('input[aria-label="Volume"]'), at('[role=slider][aria-label="Speed"]'))).toBe(true);
+		expect(before(at('[role=slider][aria-label="Speed"]'), at("[data-tighten-pauses]"))).toBe(true);
+		usePropertiesStore.setState({ activeTabPerType: {} });
 		await panel("t-main", "bg");
 		expect([...dom.document.querySelectorAll("[data-properties-tabs] button")].map((button) => button.getAttribute("aria-label")))
 			.toEqual(["Transform", "Animation", "Audio", "Speed", "Masks", "Effects"]);

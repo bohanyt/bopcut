@@ -177,12 +177,11 @@ function buildAnimationTab({
 
 function buildAudioTab({
 	element,
-	withSpeed = false,
 }: {
 	element: AudioElement | VideoElement | CompoundElement;
-	/** Speed in the same list, under the sound (an audio clip has nothing else to show). */
-	withSpeed?: boolean;
 }): PropertiesTabDef {
+	// An audio clip's only tab, with no strip to name it: its sound and its speed are one list, each titled.
+	const audioClip = element.type === "audio";
 	return {
 		id: "audio",
 		labelKey: "common.audio",
@@ -191,13 +190,17 @@ function buildAudioTab({
 			<>
 				{element.type === "video" && !isSourceAudioEnabled({ element }) && <SourceAudioOffHint trackId={trackId} elementId={element.id} />}
 				{element.type === "video" && isSourceAudioEnabled({ element }) && <ExtractAudioButton trackId={trackId} element={element} />}
-				<ElementParamsTab
-					element={element}
-					trackId={trackId}
-					paramKeys={AUDIO_PARAM_KEYS}
-					sectionKey="audio"
-				/>
-				{withSpeed && element.type === "audio" && <SpeedTab element={element} trackId={trackId} />}
+				{audioClip ? (
+					<ElementParamsTab element={element} trackId={trackId} groups={[{ titleKey: "common.audio", rows: AUDIO_PARAM_KEYS }]} sectionKey="audio" />
+				) : (
+					<ElementParamsTab
+						element={element}
+						trackId={trackId}
+						paramKeys={AUDIO_PARAM_KEYS}
+						sectionKey="audio"
+					/>
+				)}
+				{element.type === "audio" && <SpeedTab element={element} trackId={trackId} />}
 				{element.type === "audio" && <TightenPausesSection takes={[{ trackId, elementId: element.id }]} />}
 			</>
 		),
@@ -390,7 +393,7 @@ function getAudioConfig({
 }): ElementPropertiesConfig {
 	return {
 		defaultTab: "audio",
-		tabs: [buildAudioTab({ element, withSpeed: true })],
+		tabs: [buildAudioTab({ element })],
 	};
 }
 
