@@ -1,6 +1,6 @@
 // HTTP side of live sync (see op-log-server.ts), for the editor on the same machine:
 // GET  /api/sync/<projectId>/head             {seq, enabled}: the number of the project's last event, and
-//                                             whether tabs sync (BOPENCUT_LIVE_SYNC=1)
+//                                             whether tabs sync (BOPENCUT_LIVE_SYNC=1); seq is 0 when not
 // GET  /api/sync/<projectId>/events?after=N   server-sent events: the events after N, then each new one
 //      [&tab=T]                               (`event: reload` when the log no longer reaches back to N);
 //                                             with `tab`, other features can send the tab events on it

@@ -66,11 +66,6 @@ const MAX_TABS = 64;
 export const MAX_LOG_EVENTS = 2000;
 /** Timelines kept for merging saves; a tab further behind gets a conflict instead. */
 const MAX_HISTORY = 100;
-/**
- * Projects kept decoded (with their timelines for merging) while no tab listens to them: the most
- * recently used ones. One a tab listens to always stays; another is read from its file again when used.
- */
-export const MAX_IDLE_SYNC_STATES = 4;
 
 /** Live sync between tabs is on (BOPENCUT_LIVE_SYNC=1): tabs then save through the merge below. */
 export const liveSyncEnabled = (env: Record<string, string | undefined> = process.env) => env.BOPENCUT_LIVE_SYNC === "1";
@@ -89,14 +84,6 @@ const shared = ((globalThis as { __bopcutSync?: { states: Map<string, State>; li
 	listeners: new Map(),
 });
 const { states, listeners } = shared;
-
-/** Marks the project's state as just used, and lets go of the least recently used ones no tab listens to. */
-function keepRecent(id: string, state: State) {
-	states.delete(id);
-	states.set(id, state);
-	const idle = [...states.keys()].filter((key) => !listeners.has(key));
-	for (const key of idle.slice(0, Math.max(0, idle.length - MAX_IDLE_SYNC_STATES))) states.delete(key);
-}
 
 const logFile = (id: string) => path.join(projectDir(id), "ops.jsonl");
 const headFile = (id: string) => path.join(projectDir(id), "ops-head.json");
@@ -169,7 +156,6 @@ async function load(id: string, read?: SerializedProject | null): Promise<{ proj
 		await appendEvent(id, state, { seq: state.seq, at: now(), reset: true });
 		await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: stored }));
 	}
-	if (states.get(id) === state) keepRecent(id, state);
 	return { project, state };
 }
 
@@ -362,6 +348,15 @@ export async function syncScenesAt(id: string, seq: number): Promise<TScene[] | 
 /** The stored timeline and the number of its last event, for an agent that writes ops based on it. */
 export async function syncSnapshot(id: string): Promise<{ seq: number; scenes: TScene[] } | null> {
 	return withProjectLock(id, async () => {
+		// With live sync off nothing applies ops: the timeline is read from the file, not kept in memory.
+		if (!liveSyncEnabled() && !states.has(id)) {
+			const project: SerializedProject | null = await readJson(projectFile(id));
+			if (!project) return null;
+			const events = await readLog(id);
+			// The number load() gives it: one more when a whole-project save came after the logged ops (a reset).
+			const reset = events.length > 0 && (await readJson(headFile(id)))?.revision !== revision(project);
+			return { seq: (events.at(-1)?.seq ?? 0) + (reset ? 1 : 0), scenes: scenesFromStored(project.scenes) };
+		}
 		const loaded = await load(id);
 		return loaded ? { seq: loaded.state.seq, scenes: loaded.state.scenes } : null;
 	});
@@ -387,7 +382,7 @@ export function listen(id: string, listener: (event: SyncEvent) => void): () => 
 	set.add(listener);
 	return () => {
 		set.delete(listener);
-		if (!set.size) listeners.delete(id);
+		if (!set.size && listeners.get(id) === set) listeners.delete(id);
 	};
 }
 
