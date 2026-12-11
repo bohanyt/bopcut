@@ -24,7 +24,7 @@ import { usePasteMedia } from "@/media/use-paste-media";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { keepsPhoneSheetOpen } from "@/components/editor/phone-sheet";
+import { keepsPhoneSheetOpen, useBackClosesSheet } from "@/components/editor/phone-sheet";
 import { installAgentBridge } from "@/agent/bridge";
 import { useEditor } from "@/editor/use-editor";
 import { Button } from "@/components/ui/button";
@@ -204,6 +204,9 @@ function PhoneLayout({ preview }: { preview: ReactNode }) {
 	const { t } = useI18n();
 	const [sheet, setSheet] = useState<"assets" | "properties" | null>(null);
 	const sheetSwitch = useRef<HTMLDivElement>(null);
+	const sheetContent = useRef<HTMLDivElement>(null);
+	// Android's Back closes the sheet (or a menu open above it), as in other apps, instead of leaving the editor.
+	const closeSheet = useBackClosesSheet({ open: sheet !== null, close: () => setSheet(null), sheetRef: sheetContent });
 	return (
 		<div className="flex size-full flex-col gap-1.5 px-2 pb-2">
 			<div className="min-h-0 shrink-0 basis-[36%]" data-phone-preview="">{preview}</div>
@@ -214,8 +217,9 @@ function PhoneLayout({ preview }: { preview: ReactNode }) {
 			<div className="min-h-0 flex-1">
 				<Timeline />
 			</div>
-			<Sheet modal={false} open={sheet !== null} onOpenChange={(open) => { if (!open) setSheet(null); }}>
+			<Sheet modal={false} open={sheet !== null} onOpenChange={(open) => { if (!open) closeSheet(); }}>
 				<SheetContent
+					ref={sheetContent}
 					side="bottom"
 					className="flex h-[60dvh] flex-col gap-0 p-0 pt-2"
 					onInteractOutside={(event) => { if (keepsPhoneSheetOpen(event.target)) event.preventDefault(); }}

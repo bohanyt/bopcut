@@ -16,6 +16,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { useOpenTabs } from "@/agent/open-tabs";
 import { editHere } from "@/agent/editing-client";
+import { leaveSheetEntry } from "./phone-sheet";
 
 /**
  * Shown over the editor while another tab, window or device edits the open project (one editor per
@@ -30,8 +31,10 @@ export function EditingElsewhereDialog() {
 	const [taking, setTaking] = useState(false);
 	if (!projectId || viewOnly !== projectId) return null;
 
-	const back = () => {
+	const back = async () => {
 		router.prefetch("/");
+		// The phone's open sheet takes its history entry off first (see leaveSheetEntry).
+		await leaveSheetEntry();
 		editor.project.closeProject();
 		router.push("/");
 	};
@@ -49,6 +52,8 @@ export function EditingElsewhereDialog() {
 			<DialogContent
 				className="sm:max-w-md"
 				data-editing-elsewhere=""
+				// Only its buttons close it: the phone's Back closes the sheet under it instead (see phone-sheet).
+				data-keeps-on-escape=""
 				onPointerDownOutside={(event) => event.preventDefault()}
 				onInteractOutside={(event) => event.preventDefault()}
 				onEscapeKeyDown={(event) => event.preventDefault()}
