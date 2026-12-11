@@ -1,20 +1,41 @@
-/** Coalesces paused changes and draws playback ticks without a second running frame loop. */
+/**
+ * How long a frame may draw once a newer one was asked for (a seek, an edit, a font that loaded) before
+ * it is given up, and how long it may draw at all. A frame whose work never settles (a decode or a read
+ * that hangs) otherwise held the preview, and every frame after it in the render queue, until a reload.
+ * Both are far above a slow but healthy frame (a cold seek of a large file): giving a frame up closes the
+ * video decoders, so the next frame starts cold.
+ */
+export const PREVIEW_FRAME_SUPERSEDED_MS = 8_000;
+export const PREVIEW_FRAME_LIMIT_MS = 20_000;
+
+/**
+ * Coalesces paused changes and draws playback ticks without a second running frame loop. Each frame gets
+ * its own signal: a frame given up (see PREVIEW_FRAME_SUPERSEDED_MS) is aborted with it, so the render
+ * queue lets the frames after it go (see frameSlot), and the next frame starts. Playback ticks do not
+ * count as a newer frame: they come every display frame, and a frame cut short there would never land.
+ */
 export function createPreviewFrameScheduler({
 	render,
 	requestFrame,
 	cancelFrame,
 	shouldRetry,
+	supersededMs = PREVIEW_FRAME_SUPERSEDED_MS,
+	limitMs = PREVIEW_FRAME_LIMIT_MS,
 }: {
-	render: () => Promise<void> | void;
+	render: (signal: AbortSignal) => Promise<void> | void;
 	requestFrame: (callback: () => void) => number;
 	cancelFrame: (id: number) => void;
 	shouldRetry?: (error: unknown) => boolean;
+	supersededMs?: number;
+	limitMs?: number;
 }) {
 	let frame: number | null = null;
 	let rendering = false;
 	let dirty = false;
 	let disposed = false;
 	let retried = false;
+	/** The frame being drawn: when it started, its time limit, and how to give it up. */
+	let drawing: { started: number; timer: ReturnType<typeof setTimeout>; superseded: boolean; giveUp: () => void } | null = null;
 
 	function draw(): void {
 		if (disposed) return;
@@ -23,10 +44,16 @@ export function createPreviewFrameScheduler({
 			return;
 		}
 		dirty = false;
-		const task = render();
+		const controller = new AbortController();
+		const task = render(controller.signal);
 		if (!task) return;
 		rendering = true;
+		let finished = false;
 		const finish = (retry = false) => {
+			if (finished) return;
+			finished = true;
+			if (drawing) clearTimeout(drawing.timer);
+			drawing = null;
 			rendering = false;
 			if (dirty) {
 				queueFrame();
@@ -35,13 +62,29 @@ export function createPreviewFrameScheduler({
 				queueFrame();
 			}
 		};
+		// Given up, it still settles some time later (after its own await): that changes nothing then. A
+		// frame given up at its time limit with nothing newer asked for is drawn again, once.
+		const giveUp = () => {
+			controller.abort(new DOMException("Preview frame given up", "AbortError"));
+			finish(true);
+		};
+		drawing = { started: performance.now(), timer: setTimeout(giveUp, limitMs), superseded: false, giveUp };
 		void task.then(() => finish(), (error) => finish(shouldRetry?.(error)));
+	}
+
+	/** A newer frame waits: the one being drawn gets until PREVIEW_FRAME_SUPERSEDED_MS after it started. */
+	function watchSuperseded(): void {
+		if (!drawing || drawing.superseded) return;
+		drawing.superseded = true;
+		clearTimeout(drawing.timer);
+		drawing.timer = setTimeout(drawing.giveUp, Math.max(0, Math.min(supersededMs, limitMs) - (performance.now() - drawing.started)));
 	}
 
 	function queueFrame(): void {
 		if (disposed || frame !== null) return;
 		if (rendering) {
 			dirty = true;
+			watchSuperseded();
 			return;
 		}
 		frame = requestFrame(() => {
@@ -69,6 +112,7 @@ export function createPreviewFrameScheduler({
 		dispose: () => {
 			disposed = true;
 			clearFrame();
+			drawing?.giveUp();
 		},
 	};
 }
