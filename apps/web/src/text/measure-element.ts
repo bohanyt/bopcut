@@ -309,17 +309,29 @@ export function measureTextElement({
 	};
 }
 
+/** The text as shown: the typed text in the case the element asks for (`textCase`). */
+export function shownTextContent({ content, textCase }: { content: string; textCase: unknown }): string {
+	if (textCase === "upper") return content.toLocaleUpperCase();
+	if (textCase === "lower") return content.toLocaleLowerCase();
+	return content;
+}
+
 export function buildTextLayoutParamsFromElement({
 	element,
+	asTyped = false,
 }: {
 	element: TextElement;
+	/** The text as typed, not in its shown case: for the field that edits it. */
+	asTyped?: boolean;
 }): TextLayoutParams {
+	const typed = readStringParam({
+		params: element.params,
+		key: "content",
+		fallback: "Default text",
+	});
 	return {
-		content: readStringParam({
-			params: element.params,
-			key: "content",
-			fallback: "Default text",
-		}),
+		// Measuring, drawing, word reveal and export all read this, so they agree on the case.
+		content: asTyped ? typed : shownTextContent({ content: typed, textCase: element.params.textCase }),
 		fontSize: readNumberParam({
 			params: element.params,
 			key: "fontSize",

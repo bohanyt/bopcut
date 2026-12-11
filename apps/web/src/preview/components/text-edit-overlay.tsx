@@ -92,7 +92,9 @@ export function TextEditOverlay({
 	});
 
 	const { x: displayScaleX } = viewport.getDisplayScale();
-	const textParams = buildTextLayoutParamsFromElement({ element });
+	// The field edits the typed text; CSS shows it in the clip's case, as the canvas draws it.
+	const textParams = buildTextLayoutParamsFromElement({ element, asTyped: true });
+	const textCase = element.params.textCase === "upper" ? "uppercase" : element.params.textCase === "lower" ? "lowercase" : undefined;
 	const resolvedTextLayout = resolveTextLayout({
 		text: textParams,
 		canvasHeight: canvasSize.height,
@@ -138,6 +140,7 @@ export function TextEditOverlay({
 					fontStyle: textParams.fontStyle === "italic" ? "italic" : "normal",
 					textAlign: textParams.textAlign,
 					letterSpacing: `${canvasLetterSpacing}px`,
+					textTransform: textCase,
 					lineHeight,
 					color: "transparent",
 					caretColor:

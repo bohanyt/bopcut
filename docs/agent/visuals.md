@@ -93,6 +93,7 @@ A quote card is a rounded box with a frame, a small source label, and two or thr
   - Make it a `caption`, so words can take a second color (word times must not overlap, but without `caption.reveal` or active highlighting they change nothing on screen): words with `highlight:true` take `caption.highlightColor`, and the rest take `color`.
   - Line width: `caption.maxWidth`.
   - Bold: `fontWeight:"bold"`.
+  - All caps without retyping: `textCase:"upper"` (or `"lower"`; `"none"` shows the text as typed). The typed text is kept, and word times and highlights still match.
 - **The box:** set these params on the same element.
   - `background.enabled:true`, `background.color` (the fill, or `transparent` for a frame only);
   - `background.cornerRadius` (0 to 100, % of the shorter side);
