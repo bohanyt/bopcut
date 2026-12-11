@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,13 @@ export function SplitLayoutHost() {
 	});
 	const canvas = useEditor((e) => e.project.getCanvasSizeOrNull() ?? null);
 	const { t } = useI18n();
+	const unreadable = !!clip && !(asset?.width && asset.height);
+	// A clip with no known size cannot be split: the request ends here, not later when a size turns up.
+	useEffect(() => {
+		if (!unreadable) return;
+		useSplitLayoutRequest.setState({ clip: null });
+		toast.error(t("reframe.failed"));
+	}, [unreadable, t]);
 	if (!clip || !asset?.width || !asset.height) return null;
 	const close = () => useSplitLayoutRequest.setState({ clip: null });
 	return (

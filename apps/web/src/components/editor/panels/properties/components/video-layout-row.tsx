@@ -6,20 +6,21 @@ import { Section, SectionContent, SectionHeader, SectionTitle } from "@/componen
 import { Button } from "@/components/ui/button";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
-import { useFacePick } from "@/reframe/components/face-pick";
+import { startFacePick } from "@/reframe/components/face-pick";
+import { toast } from "sonner";
 import { useSplitLayoutRequest } from "@/reframe/components/split-layout-dialog";
 
 /**
- * At the top of a video clip's Transform: split it into game and facecam, and follow the face. The same
- * requests as the clip's right-click menu, where they were the only way in. A locked clip's properties
- * are inert, so these are too.
+ * At the top of a video clip's Transform: split it into game and facecam, and follow the face, as in
+ * the clip's right-click menu. A locked clip's properties are inert, so these are too (the menu's
+ * items stay). Following moves a playhead that is off the clip onto it.
  */
 export function VideoLayoutRow({ trackId, elementId }: { trackId: string; elementId: string }) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	const clip = { trackId, elementId };
 	return (
-		<Section sectionKey="video-layout">
+		<Section sectionKey={`${elementId}:layout`}>
 			<SectionHeader>
 				<SectionTitle>{t("properties.layout")}</SectionTitle>
 			</SectionHeader>
@@ -34,9 +35,7 @@ export function VideoLayoutRow({ trackId, elementId }: { trackId: string; elemen
 						size="sm"
 						data-layout-action="follow"
 						onClick={() => {
-							// The click goes to the frame on screen.
-							editor.playback.pause();
-							useFacePick.setState({ clip });
+							if (!startFacePick(editor, clip)) toast.info(t("reframe.followHidden"));
 						}}
 					>
 						<HugeiconsIcon icon={FaceIdIcon} className="size-4" />

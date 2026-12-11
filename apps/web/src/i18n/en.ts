@@ -877,6 +877,7 @@ export const en = {
 	"reframe.followNotVideo": "Following a face works on a video clip.",
 	"reframe.followNoMedia": "The clip's video could not be read for following.",
 	"reframe.followOutside": "Click on the face inside the clip (in a split layout, inside the facecam).",
+	"reframe.followHidden": "Show the clip to follow its face.",
 	"reframe.followGone": "The clip changed while the face was followed: try again.",
 	"reframe.failed": "This clip cannot be split",
 	"reframe.facecamTrack": "Facecam",

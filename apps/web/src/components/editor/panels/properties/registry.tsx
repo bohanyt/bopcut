@@ -146,8 +146,10 @@ function buildTransformTab({
 }
 
 /** A video clip's Transform, with its layout (game and facecam, follow the face) at the top. */
+/** Transform, with the Layout section on top; a transition part goes with its clip, so it has none. */
 function buildVideoTransformTab({ element }: { element: VideoElement }): PropertiesTabDef {
 	const transform = buildTransformTab({ element });
+	if (element.transitionOf) return transform;
 	return {
 		...transform,
 		content: (props) => (

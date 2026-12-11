@@ -879,6 +879,7 @@ export const id = {
 	"reframe.followNotVideo": "Ikuti wajah berlaku untuk klip video.",
 	"reframe.followNoMedia": "Video klip ini tidak bisa dibaca untuk mengikuti wajah.",
 	"reframe.followOutside": "Klik wajah di dalam klip (di layout game dan facecam, di dalam kotak facecam).",
+	"reframe.followHidden": "Tampilkan klipnya dulu untuk mengikuti wajahnya.",
 	"reframe.followGone": "Klip berubah saat wajah diikuti: coba lagi.",
 	"reframe.failed": "Klip ini tidak bisa dipisah",
 	"reframe.facecamTrack": "Facecam",
