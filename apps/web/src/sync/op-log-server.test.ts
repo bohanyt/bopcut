@@ -7,7 +7,7 @@ import type { TScene } from "@/timeline/types";
 import { fixture, t } from "@/timeline/__tests__/compound-fixtures";
 import { writeProject } from "@/services/storage/server/projects";
 import { encodeSyncJson, sameValue, type TimelineOp } from "./ops";
-import { eventsAfter, listen, postOps, resetSyncStates, syncHead, type SyncEvent } from "./op-log-server";
+import { eventsAfter, listen, postOps, resetSyncStates, syncHead, syncSnapshot, syncStateIds, type SyncEvent } from "./op-log-server";
 import { scenesFromStored, scenesToStored } from "./stored-scenes";
 import { handleSync } from "./sync-route";
 
@@ -142,6 +142,63 @@ describe("the sync route", () => {
 			if (live === undefined) delete process.env.BOPENCUT_LIVE_SYNC;
 			else process.env.BOPENCUT_LIVE_SYNC = live;
 		}
+	});
+
+	test("with live sync off, opening a project checks it exists and keeps no timeline in memory", async () => {
+		const live = process.env.BOPENCUT_LIVE_SYNC;
+		try {
+			delete process.env.BOPENCUT_LIVE_SYNC;
+			const head = await handleSync(req("/api/sync/p1/head"), [ID, "head"]);
+			expect(await head.json()).toEqual({ seq: 0, enabled: false });
+			expect((await handleSync(req("/api/sync/nope/head"), ["nope", "head"])).status).toBe(404);
+			// An agent reading the timeline (read_timeline, list_mixes) gets the file's.
+			const snapshot = await syncSnapshot(ID);
+			expect(snapshot?.seq).toBe(0);
+			expect(snapshot?.scenes.map(({ id }) => id)).toEqual(fixture().map(({ id }) => id));
+			expect(await syncSnapshot("nope")).toBeNull();
+			expect(syncStateIds()).toEqual([]);
+			// Each whole-project save is numbered, so read_changes tells the agent the timeline changed.
+			const rename = async (name: string) => {
+				const stored = JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8")) as SerializedProject;
+				await writeFile(path.join(dir(), "project.json"), JSON.stringify({ ...stored, metadata: { ...stored.metadata, name } }));
+			};
+			await rename("one");
+			expect((await syncSnapshot(ID))?.seq).toBe(1);
+			expect((await eventsAfter(ID, 0))?.map(({ seq, ...event }) => ({ seq, reset: "reset" in event }))).toEqual([{ seq: 1, reset: true }]);
+			await rename("two");
+			expect((await eventsAfter(ID, 1))?.map(({ seq }) => seq)).toEqual([2]);
+			expect((await syncSnapshot(ID))?.seq).toBe(2);
+			expect(syncStateIds()).toEqual([]);
+			// Its timeline is read when something needs it (here ops), numbered on from there.
+			await rename("three");
+			expect(await syncHead(ID)).toBe(3);
+			expect(syncStateIds()).toEqual([ID]);
+			expect((await postOps(ID, { tab: "a", ops: [moveBg(0, t(2))] }))?.seq).toBe(4);
+			expect(bgStart(await storedScenes())).toBe(t(2));
+			// Logged ops then a whole-project save, read after a restart: numbered as the reset loading it gives.
+			resetSyncStates();
+			await storeProject(fixture());
+			expect((await syncSnapshot(ID))?.seq).toBe(5);
+			expect(syncStateIds()).toEqual([]);
+			expect(await syncHead(ID)).toBe(5);
+			// Read in full with the file unchanged: ops apply to its timeline.
+			expect(await postOps(ID, { tab: "a", ops: [moveBg(0, t(3))] })).toEqual({ seq: 6, refused: [] });
+			expect(bgStart(await storedScenes())).toBe(t(3));
+		} finally {
+			if (live === undefined) delete process.env.BOPENCUT_LIVE_SYNC;
+			else process.env.BOPENCUT_LIVE_SYNC = live;
+		}
+	});
+
+	test("a listener's stop takes away only its own", async () => {
+		const stopOld = listen(ID, () => {});
+		resetSyncStates();
+		const heard: number[] = [];
+		const stop = listen(ID, (event) => heard.push(event.seq));
+		stopOld();
+		await postOps(ID, { tab: "a", ops: [moveBg(0, t(1))] });
+		stop();
+		expect(heard).toEqual([1]);
 	});
 
 	test("events: the backlog after N, then each new event, with no gap", async () => {

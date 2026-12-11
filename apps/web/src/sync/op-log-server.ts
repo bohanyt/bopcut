@@ -5,7 +5,7 @@
 // the numbering over with a reset, so listeners reload instead of applying ops to the wrong base.
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { projectDir, readJson, revision, withProjectLock } from "@/services/storage/server/files";
+import { projectDir, readJson, revision, statFile, withProjectLock } from "@/services/storage/server/files";
 import { projectFile, writeProject } from "@/services/storage/server/projects";
 import type { SerializedProject } from "@/services/storage/types";
 import { reviewGuard } from "@/timeline/bookmarks/review";
@@ -27,11 +27,12 @@ export type RefusedOp = { index: number; reason: string; current?: unknown };
  * the timeline after each recent number (objects are shared between them), the base a tab's save is
  * merged from; `fieldsAt`: the project's other fields (see fieldsOf) when each number was reached.
  * `tabFields`: the fields each tab last saved, which is what it still holds (tabs do not hear about
- * other tabs' field changes).
+ * other tabs' field changes). `light`: kept for its numbering only (live sync off: nothing merges or
+ * applies ops), without the timeline, fields or history, which are read in full when needed.
  */
 type State = {
 	seq: number; revision: string; scenes: TScene[]; fields: Fields; logged: number; history: Map<number, TScene[]>;
-	fieldsAt: Map<number, Fields>; tabFields: Map<string, Fields>; recent: SyncEvent[];
+	fieldsAt: Map<number, Fields>; tabFields: Map<string, Fields>; recent: SyncEvent[]; light?: boolean;
 };
 
 /** The project's fields besides its timeline (settings, name and the rest), without the ones the server sets. */
@@ -121,8 +122,12 @@ async function appendEvent(id: string, state: State, event: SyncEvent): Promise<
 
 const now = () => new Date().toISOString();
 
-/** The stored project and its sync state; a project file replaced since the last op starts a reset. Under the lock. */
-async function load(id: string, read?: SerializedProject | null): Promise<{ project: SerializedProject; state: State } | null> {
+/**
+ * The stored project and its sync state; a project file replaced since the last op starts a reset. Under
+ * the lock. `light`: only the numbering is needed (live sync off), so a project not yet held keeps no
+ * decoded timeline; one held light is read in full when a caller needs its timeline.
+ */
+async function load(id: string, read?: SerializedProject | null, { light = false } = {}): Promise<{ project: SerializedProject; state: State } | null> {
 	const project: SerializedProject | null = read === undefined ? await readJson(projectFile(id)) : read;
 	if (!project) {
 		states.delete(id);
@@ -130,12 +135,24 @@ async function load(id: string, read?: SerializedProject | null): Promise<{ proj
 	}
 	const stored = revision(project);
 	let state = states.get(id);
+	if (state?.light && !light) {
+		state.light = false;
+		state.recent = (await readLog(id)).slice(-MAX_HISTORY);
+		// A file replaced since is reset below, with its timeline and fields.
+		if (state.revision === stored) {
+			state.scenes = scenesFromStored(project.scenes);
+			state.fields = fieldsOf(project);
+			remember(state);
+		}
+	}
 	if (!state) {
 		const events = await readLog(id);
-		state = {
-			seq: events.at(-1)?.seq ?? 0, revision: stored, scenes: scenesFromStored(project.scenes), fields: fieldsOf(project), logged: events.length,
-			history: new Map(), fieldsAt: new Map(), tabFields: new Map(), recent: events.slice(-MAX_HISTORY),
-		};
+		state = light
+			? { seq: events.at(-1)?.seq ?? 0, revision: stored, scenes: [], fields: {}, logged: events.length, history: new Map(), fieldsAt: new Map(), tabFields: new Map(), recent: [], light: true }
+			: {
+				seq: events.at(-1)?.seq ?? 0, revision: stored, scenes: scenesFromStored(project.scenes), fields: fieldsOf(project), logged: events.length,
+				history: new Map(), fieldsAt: new Map(), tabFields: new Map(), recent: events.slice(-MAX_HISTORY),
+			};
 		states.set(id, state);
 		// Logged ops that no longer lead to this file (a whole-project save came after them): a reset.
 		if (events.length && (await readJson(headFile(id)))?.revision !== stored) {
@@ -143,16 +160,18 @@ async function load(id: string, read?: SerializedProject | null): Promise<{ proj
 			await appendEvent(id, state, { seq: state.seq, at: now(), reset: true });
 			await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: stored }));
 		}
-		remember(state);
+		if (!state.light) remember(state);
 	} else if (state.revision !== stored) {
 		state.seq += 1;
 		state.revision = stored;
-		state.scenes = scenesFromStored(project.scenes);
-		state.fields = fieldsOf(project);
-		state.history = new Map();
-		state.fieldsAt = new Map();
-		state.tabFields = new Map();
-		remember(state);
+		if (!state.light) {
+			state.scenes = scenesFromStored(project.scenes);
+			state.fields = fieldsOf(project);
+			state.history = new Map();
+			state.fieldsAt = new Map();
+			state.tabFields = new Map();
+			remember(state);
+		}
 		await appendEvent(id, state, { seq: state.seq, at: now(), reset: true });
 		await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: stored }));
 	}
@@ -266,6 +285,11 @@ export async function syncHead(id: string): Promise<number | null> {
 	return withProjectLock(id, async () => (await load(id))?.state.seq ?? null);
 }
 
+/** Whether the project exists, without reading it (a tab opening it while live sync is off). */
+export async function syncProjectExists(id: string): Promise<boolean> {
+	return !!(await statFile(projectFile(id)));
+}
+
 /**
  * Applies a tab's ops to the stored timeline. The accepted ones are written to the project file,
  * logged under the next number, and sent to every listener of the project (the sender included).
@@ -343,15 +367,17 @@ export async function syncScenesAt(id: string, seq: number): Promise<TScene[] | 
 /** The stored timeline and the number of its last event, for an agent that writes ops based on it. */
 export async function syncSnapshot(id: string): Promise<{ seq: number; scenes: TScene[] } | null> {
 	return withProjectLock(id, async () => {
-		const loaded = await load(id);
-		return loaded ? { seq: loaded.state.seq, scenes: loaded.state.scenes } : null;
+		// With live sync off nothing applies ops: only the numbering is kept, and the timeline is the file's.
+		const loaded = await load(id, undefined, { light: !liveSyncEnabled() });
+		if (!loaded) return null;
+		return { seq: loaded.state.seq, scenes: loaded.state.light ? scenesFromStored(loaded.project.scenes) : loaded.state.scenes };
 	});
 }
 
 /** Events after `after`; null when the log no longer reaches back that far (the tab reloads instead). */
 export async function eventsAfter(id: string, after: number): Promise<SyncEvent[] | null> {
 	return withProjectLock(id, async () => {
-		const loaded = await load(id);
+		const loaded = await load(id, undefined, { light: !liveSyncEnabled() });
 		if (!loaded) return null;
 		if (after >= loaded.state.seq) return [];
 		const events = await readLog(id);
@@ -368,7 +394,7 @@ export function listen(id: string, listener: (event: SyncEvent) => void): () => 
 	set.add(listener);
 	return () => {
 		set.delete(listener);
-		if (!set.size) listeners.delete(id);
+		if (!set.size && listeners.get(id) === set) listeners.delete(id);
 	};
 }
 
@@ -377,3 +403,6 @@ export function resetSyncStates() {
 	states.clear();
 	listeners.clear();
 }
+
+/** For tests: the projects whose timelines are kept decoded (not the light ones, kept for their numbering only). */
+export const syncStateIds = (): string[] => [...states].filter(([, state]) => !state.light).map(([id]) => id);

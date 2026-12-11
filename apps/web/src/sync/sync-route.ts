@@ -1,13 +1,13 @@
 // HTTP side of live sync (see op-log-server.ts), for the editor on the same machine:
 // GET  /api/sync/<projectId>/head             {seq, enabled}: the number of the project's last event, and
-//                                             whether tabs sync (BOPENCUT_LIVE_SYNC=1)
+//                                             whether tabs sync (BOPENCUT_LIVE_SYNC=1); seq is 0 when not
 // GET  /api/sync/<projectId>/events?after=N   server-sent events: the events after N, then each new one
 //      [&tab=T]                               (`event: reload` when the log no longer reaches back to N);
 //                                             with `tab`, other features can send the tab events on it
 // POST /api/sync/<projectId>/ops              {tab, ops, actor?: "agent", force?} -> {seq, refused}
 import { isForeignOrigin } from "@/agent/origin";
 import { decodeSyncJson, encodeSyncJson, type TimelineOp } from "./ops";
-import { eventsAfter, listen, liveSyncEnabled, postOps, syncHead, type SyncEvent } from "./op-log-server";
+import { eventsAfter, listen, liveSyncEnabled, postOps, syncHead, syncProjectExists, type SyncEvent } from "./op-log-server";
 import { onProjectActivity } from "@/agent/mcp-presence";
 import { addWakeTab, streamEvent, tellIfDeleted } from "@/agent/wake-server";
 
@@ -25,8 +25,10 @@ export async function handleSync(req: Request, slug: string[], workspace?: strin
 	const [projectId, action] = slug;
 	if (!projectId || !PROJECT_ID.test(projectId) || slug.length !== 2) return json({ error: "Not found" }, 404);
 	if (req.method === "GET" && action === "head") {
+		// With live sync off, tabs do not sync: the project is only checked to exist, not read and kept in memory.
+		if (!liveSyncEnabled()) return (await syncProjectExists(projectId)) ? json({ seq: 0, enabled: false }) : json({ error: "No such project" }, 404);
 		const seq = await syncHead(projectId);
-		return seq === null ? json({ error: "No such project" }, 404) : json({ seq, enabled: liveSyncEnabled() });
+		return seq === null ? json({ error: "No such project" }, 404) : json({ seq, enabled: true });
 	}
 	if (req.method === "GET" && action === "events") return events(req, projectId, workspace);
 	if (req.method === "POST" && action === "ops") {
