@@ -11,4 +11,13 @@ export const PANEL_CONFIG = {
 		tools: 50,
 		timeline: 50,
 	},
+	/** Properties and preview side by side on top, assets and timeline below. */
+	monitorPanels: {
+		/** Height of the top row. */
+		top: 55,
+		/** Width of properties in the top row. */
+		properties: 40,
+		/** Width of assets in the bottom row. */
+		assets: 30,
+	},
 } as const;

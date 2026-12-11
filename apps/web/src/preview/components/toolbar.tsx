@@ -30,7 +30,7 @@ import { isPreviewQuality } from "@/preview/quality";
 import { formatMediaTimecode, type MediaTime } from "@/wasm";
 import { TIMELINE_COMPOUND_THEME } from "@/timeline/components/theme";
 import { Hand, MoreHorizontal, PanelRight } from "lucide-react";
-import { usePanelStore } from "@/editor/panel-store";
+import { styleLayout, usePanelStore } from "@/editor/panel-store";
 import {
 	DropdownMenu,
 	DropdownMenuCheckboxItem,
@@ -114,11 +114,13 @@ export function PreviewToolbar({
  * one place for the preview.
  */
 export function PreviewLayoutToggle() {
-	const { t } = useI18n();
+	const { t, style } = useI18n();
 	const layout = usePanelStore((state) => state.layout);
 	const setLayout = usePanelStore((state) => state.setLayout);
 	const isExportRunning = useEditor((editor) => editor.renderer.isExportRunning());
 	const isPreviewRight = layout === "preview-right";
+	// Off goes back to the editor style's own arrangement (Premiere Pro's has the preview on top).
+	const baseLayout = styleLayout(style).layout;
 	return (
 		<Button
 			variant="text"
@@ -127,7 +129,7 @@ export function PreviewLayoutToggle() {
 			aria-label={t("editor.previewRight")}
 			disabled={isExportRunning}
 			title={isExportRunning ? t("editor.changeLayoutAfterExport") : t("editor.previewRight")}
-			onClick={() => setLayout(isPreviewRight ? "classic" : "preview-right")}
+			onClick={() => setLayout(isPreviewRight ? baseLayout : "preview-right")}
 		>
 			<PanelRight />
 		</Button>
