@@ -22,14 +22,74 @@ let dataRoot = process.env.BOPENCUT_DATA
 	? path.resolve(repo, web, process.env.BOPENCUT_DATA)
 	: path.resolve(repo, "workspace");
 
-function git(args, cwd = repo) {
+// Downloads and checkouts get minutes: git keeps nothing of a download it stops, so a short limit on a slow
+// connection would stop the same download at every start, and a slow disk can take long to write a checkout.
+// A stalled download gives up much sooner (see fetchMain).
+const downloadLimit = 30 * 60_000;
+const checkoutLimit = 10 * 60_000;
+// English messages, so the reason picked from git's output (fatal: or error:) is found in any locale.
+const gitEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" };
+const duration = (ms) => ms >= 60_000 ? `${ms / 60_000} minutes` : `${ms / 1000} seconds`;
+
+/** git's reason for a failure: its fatal: or error: line, else its last line. */
+function gitReason(output) {
+	const lines = String(output ?? "").split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
+	return lines.find((line) => /^(fatal|error):/.test(line)) ?? lines.at(-1);
+}
+
+function git(args, cwd = repo, timeout = 30_000) {
 	try {
 		return execFileSync("git", args, {
-			cwd, encoding: "utf8", windowsHide: true, timeout: 30_000,
-			env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, stdio: ["ignore", "pipe", "pipe"],
+			cwd, encoding: "utf8", windowsHide: true, timeout, env: gitEnv, stdio: ["ignore", "pipe", "pipe"],
 		}).trim();
 	} catch (error) {
-		throw new Error(error.stderr?.trim().split(/\r?\n/).at(-1) || `git ${args[0]} failed`, { cause: error });
+		if (error.code === "ETIMEDOUT") throw new Error(`git ${args[0]} did not finish in ${duration(timeout)}`, { cause: error });
+		throw new Error(gitReason(error.stderr) || `git ${args[0]} failed`, { cause: error });
+	}
+}
+
+/** Downloads origin/main, showing git's progress while it runs. A stalled connection (under 1 KB/s for a minute) gives up early. */
+async function fetchMain() {
+	const stall = ["-c", "http.lowSpeedLimit=1024", "-c", "http.lowSpeedTime=60"];
+	// Not detached: closing the terminal stops the download with the launcher.
+	const fetching = child("git", [...stall, "fetch", "--quiet", "--progress", "origin", "main"], {
+		cwd: repo, env: gitEnv, stdio: ["ignore", "inherit", "pipe"], detached: false,
+	});
+	let output = "";
+	fetching.process.stderr.on("data", (chunk) => {
+		process.stderr.write(chunk);
+		output = (output + chunk).slice(-2000);
+	});
+	const drained = new Promise((resolve) => fetching.process.stderr.once("close", resolve));
+	let late = false;
+	const timer = setTimeout(() => {
+		late = true;
+		stopChild(fetching.process);
+	}, downloadLimit);
+	try {
+		const code = await fetching.done;
+		if (late) throw new Error(`the download did not finish in ${duration(downloadLimit)}`);
+		if (code !== 0) {
+			// The reason may still be in the pipe when git exits; a process git left behind must not hold it.
+			let wait;
+			await Promise.race([drained, new Promise((resolve) => { wait = setTimeout(resolve, 2000); })]);
+			clearTimeout(wait);
+			throw new Error(gitReason(output) ?? "git fetch failed");
+		}
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** Renames, tried again for a few seconds while something such as a virus scanner holds a new file (Windows). */
+async function renameWithRetry(from, to) {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await fs.rename(from, to);
+		} catch (error) {
+			if (attempt >= 10 || !["EPERM", "EBUSY", "EACCES"].includes(error.code)) throw error;
+			await new Promise((resolve) => setTimeout(resolve, 200 * attempt));
+		}
 	}
 }
 
@@ -39,7 +99,7 @@ async function exists(file) {
 
 function child(command, args, options) {
 	if (interrupted) throw new Error("Startup interrupted");
-	const process = spawn(command, args, { ...options, stdio: "inherit", windowsHide: true, detached: processPlatform !== "win32" });
+	const process = spawn(command, args, { stdio: "inherit", detached: processPlatform !== "win32", ...options, windowsHide: true });
 	childProcesses.add(process);
 	const done = new Promise((resolve, reject) => {
 		process.once("exit", (code) => resolve(code ?? 1));
@@ -219,8 +279,12 @@ async function buildCommit(state, commit) {
 	if (existing) return existing;
 	const source = path.join(state, "source");
 	if (await exists(path.join(source, ".git"))) {
-		if (git(["rev-parse", "HEAD"], source) !== commit) git(["switch", "--detach", commit], source);
-	} else git(["worktree", "add", "--detach", source, commit]);
+		// The source checkout is always detached. A hard reset also completes one stopped halfway, as when the
+		// window was closed while it was written; files it ignores, such as node_modules, stay. The lock a
+		// stopped git leaves would refuse every later reset; one launcher runs at a time (lockStartup).
+		await fs.rm(git(["rev-parse", "--path-format=absolute", "--git-path", "index.lock"], source), { force: true });
+		git(["reset", "--quiet", "--hard", commit], source, checkoutLimit);
+	} else git(["worktree", "add", "--detach", source, commit], repo, checkoutLimit);
 	const installedFile = path.join(state, "installed-commit");
 	const installed = await fs.readFile(installedFile, "utf8").catch(() => "");
 	const dependencies = ["bun.lock", "package.json", ":(glob)**/package.json", ":(glob)rust/wasm/**/*.tgz"];
@@ -246,7 +310,7 @@ async function buildCommit(state, commit) {
 	const staticDir = path.join(app, ".next", "static");
 	if (await exists(staticDir)) await fs.cp(staticDir, path.join(path.dirname(server), ".next", "static"), { recursive: true });
 	await fs.mkdir(builds, { recursive: true });
-	await fs.rename(output, build);
+	await renameWithRetry(output, build);
 	return path.join(build, path.relative(output, server));
 }
 
@@ -331,7 +395,7 @@ async function main() {
 		let next = current;
 		if (update) {
 			try {
-				git(["fetch", "origin", "main"]);
+				await fetchMain();
 				next = git(["rev-parse", "FETCH_HEAD"]);
 				if (next !== current) {
 					if (git(["status", "--porcelain"])) throw new Error("the checkout has local changes");
@@ -357,6 +421,7 @@ async function main() {
 					await record(current, next, "updated");
 				}
 			} catch (error) {
+				if (interrupted) throw error;
 				console.warn(`Update skipped: ${error.message}. Keeping ${current.slice(0, 12)}.`);
 				try {
 					const previous = await serverFile(path.join(state, "builds", current));
@@ -390,7 +455,8 @@ try {
 	const status = await main();
 	process.exitCode = interrupted ? 0 : status;
 } catch (error) {
+	const stopped = interrupted;
 	stop();
-	console.error(error.message);
-	process.exitCode = 1;
+	if (!stopped) console.error(error.message);
+	process.exitCode = stopped ? 0 : 1;
 }
