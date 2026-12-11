@@ -390,7 +390,7 @@ test("frames wait for the fonts their text uses, but not for a font server that 
 	editor.scenes.setScenes({ scenes: titled, activeSceneId: "a" });
 	const first = pollFrames(ready);
 	await Bun.sleep(20);
-	expect(loadFonts).toHaveBeenCalledWith({ families: ["Lobster"] });
+	expect(loadFonts).toHaveBeenCalledWith({ fonts: [{ family: "Lobster", bold: false, italic: false }] });
 	expect(render).not.toHaveBeenCalled();
 	font.resolve();
 	await first;

@@ -12,6 +12,7 @@ import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
 import { useI18n } from "@/i18n/provider";
 import { getTextMeasurementContext } from "@/text/measure-element";
 import type { TextElement, TimelineElement } from "@/timeline";
+import { getFontsForElements } from "@/timeline/element-utils";
 import { waitAtMost } from "@/utils/abort";
 import { replacedSubtitlePlacements } from "../replace-placement";
 
@@ -34,8 +35,7 @@ export function ReplaceSubtitlesMenuItem({ element, track }: { element: Timeline
 		const lane = opened && [...opened.tracks.overlay, opened.tracks.main].find(({ id }) => id === track.id);
 		if (!opened || !lane) return;
 		// Measured in the fonts they show in, as the import does.
-		const families = [...new Set(subtitlesOf(lane.elements).map(({ params }) => String(params.fontFamily ?? "")).filter(Boolean))];
-		await waitAtMost(loadFonts({ families }), FONT_WAIT_MS);
+		await waitAtMost(loadFonts({ fonts: getFontsForElements(subtitlesOf(lane.elements)) }), FONT_WAIT_MS);
 		// Read again after the wait: the timeline may have changed meanwhile.
 		const project = editor.project.getActiveOrNull();
 		const scene = editor.scenes.getActiveSceneOrNull();

@@ -85,7 +85,7 @@ describe("fonts on open", () => {
 			});
 			const opening = editor.project.loadProject({ id: "p" });
 			await wait(20);
-			expect(loadFonts).toHaveBeenCalledWith({ families: ["Lobster"] });
+			expect(loadFonts).toHaveBeenCalledWith({ fonts: [{ family: "Lobster", bold: false, italic: false }] });
 			expect(editor.project.getIsLoading()).toBe(true);
 			media.resolve([]);
 			await opening;

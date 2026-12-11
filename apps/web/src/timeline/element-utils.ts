@@ -32,6 +32,7 @@ import {
 	buildDefaultParamValues,
 	getBuiltInElementParams,
 } from "@/params/registry";
+import type { FontUse } from "@/fonts/types";
 import { capitalizeFirstLetter } from "@/utils/string";
 import { type MediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 
@@ -387,27 +388,31 @@ export function getElementsAtTime({
 	return result;
 }
 
-export function getElementFontFamilies({
+/** The font faces the scene's text is drawn in (see getFontsForElements). */
+export function getElementFonts({
 	tracks,
 }: {
 	tracks: SceneTracks;
-}): string[] {
-	return getFontFamiliesForElements([...tracks.overlay, tracks.main, ...tracks.audio].flatMap((track): TimelineElement[] => track.elements));
+}): FontUse[] {
+	return getFontsForElements([...tracks.overlay, tracks.main, ...tracks.audio].flatMap((track): TimelineElement[] => track.elements));
 }
 
-export function getFontFamiliesForElements(elements: Iterable<TimelineElement>): string[] {
-	const families = new Set<string>();
+/** The font faces text elements and text masks are drawn in, each once: family, bold or not, italic or not. */
+export function getFontsForElements(elements: Iterable<TimelineElement>): FontUse[] {
+	const fonts = new Map<string, FontUse>();
+	const add = (params: { fontFamily?: unknown; fontWeight?: unknown; fontStyle?: unknown }) => {
+		if (typeof params.fontFamily !== "string" || !params.fontFamily) return;
+		// As the text is drawn (text/primitives): anything but "bold" and "italic" is regular and upright.
+		const font = { family: params.fontFamily, bold: params.fontWeight === "bold", italic: params.fontStyle === "italic" };
+		fonts.set(`${font.family}|${font.bold}|${font.italic}`, font);
+	};
 	for (const element of elements) {
-		if (element.type === "text" && typeof element.params.fontFamily === "string") {
-			families.add(element.params.fontFamily);
-		}
+		if (element.type === "text") add(element.params);
 		if ("masks" in element) {
 			for (const mask of element.masks ?? []) {
-				if (mask.type === "text" && mask.params.fontFamily) {
-					families.add(mask.params.fontFamily);
-				}
+				if (mask.type === "text") add(mask.params);
 			}
 		}
 	}
-	return [...families];
+	return [...fonts.values()];
 }

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { audio, fixture, scene, t, text } from "@/timeline/__tests__/compound-fixtures";
 import type { CompoundElement, LibraryAudioElement } from "@/timeline";
 import { mapPhrases, packTranscript, sourceTranscript, timelineTranscript, type TranscriptClip } from "./packed-transcript";
-import { needsExternalRenderAudio, rangeFontFamilies } from "./range-view-project";
+import { needsExternalRenderAudio, rangeFonts } from "./range-view-project";
 import { accumulatePeaks, drawRangeView, parseRangeInput, RANGE_BUCKETS, RANGE_HEADER, RANGE_ROW_HEIGHT, RANGE_WIDTH, rangeRows } from "./range-view";
 
 test("phrases split at half a second and retain both axes through a cut and retime", () => {
@@ -107,8 +107,8 @@ test("preflight considers only unmuted external audio that overlaps the requeste
 
 test("fonts are limited to visible elements inside the root range and trimmed compounds", () => {
 	const [root] = fixture();
-	const named = (fontFamily: string, start: number) => ({
-		...text(fontFamily, start, 1), params: { fontFamily },
+	const named = (fontFamily: string, start: number, fontWeight = "normal", fontStyle = "normal") => ({
+		...text(fontFamily, start, 1), params: { fontFamily, fontWeight, fontStyle },
 	});
 	root.tracks.overlay = [{ id: "titles", name: "Titles", type: "text", hidden: false, elements: [
 		named("Used", 0), named("Too late", 2), { ...named("Hidden", 0), hidden: true },
@@ -116,9 +116,12 @@ test("fonts are limited to visible elements inside the root range and trimmed co
 	root.tracks.main.elements = [{ ...root.tracks.main.elements[0], type: "compound", sceneId: "nested",
 		startTime: t(0), duration: t(2), trimStart: t(3) }];
 	const nested = scene("nested", { ...root.tracks, main: { ...root.tracks.main, elements: [] },
-		overlay: [{ ...root.tracks.overlay[0], type: "text", elements: [named("Trimmed out", 2), named("Nested", 3)] }] },
+		overlay: [{ ...root.tracks.overlay[0], type: "text", elements: [named("Trimmed out", 2), named("Nested", 3, "bold", "italic")] }] },
 		{ kind: "compound" });
-	expect(rangeFontFamilies(root, [root, nested], { from: 0, to: 2, rows: 2 })).toEqual(["Used", "Nested"]);
+	expect(rangeFonts(root, [root, nested], { from: 0, to: 2, rows: 2 })).toEqual([
+		{ family: "Used", bold: false, italic: false },
+		{ family: "Nested", bold: true, italic: true },
+	]);
 });
 
 test("the bounded strip uses midpoint frames, mixed peaks, words and quiet rows", () => {

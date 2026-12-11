@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { EditorCore } from "@/core";
 import { fixture, getHost, text } from "@/timeline/__tests__/compound-fixtures";
-import { clearFontAtlasCache, forgetLoadedFonts, fontFaces, loadFullFont, subscribeFontLoads } from "./google-fonts";
+import { clearFontAtlasCache, forgetLoadedFonts, fontFaces, loadFontsChecked, loadFullFont, subscribeFontLoads } from "./google-fonts";
 
 class FakeLink extends EventTarget {
 	rel = "";
@@ -79,7 +79,8 @@ test("text added while the project is open loads its font", async () => {
 	} as never });
 	editor.scenes.setScenes({ scenes, activeSceneId: host.id });
 	await settle();
-	expect(links.map(({ href }) => href)).toEqual([expect.stringContaining("family=Bangers")]);
+	// Only the face the text is drawn in: a regular title downloads no bold (#1473).
+	expect(links.map(({ href }) => href)).toEqual([expect.stringContaining("family=Bangers:wght@400&")]);
 	links[0].dispatchEvent(new Event("load"));
 	await settle();
 
@@ -87,6 +88,41 @@ test("text added while the project is open loads its font", async () => {
 	editor.scenes.setScenes({ scenes: [...scenes], activeSceneId: host.id });
 	await settle();
 	expect(links).toHaveLength(1);
+
+	// Made bold: that face comes in then, and only it.
+	const bold = structuredClone(scenes);
+	const boldTitle = getHost(bold).tracks.overlay[0].elements[0] as typeof title;
+	boldTitle.params = { ...boldTitle.params, fontWeight: "bold" };
+	editor.scenes.setScenes({ scenes: bold, activeSceneId: host.id });
+	await settle();
+	expect(links.slice(1).map(({ href }) => href)).toEqual([expect.stringContaining("family=Bangers:wght@700&")]);
+});
+
+test("a check is true only once every face asked for is in, and faces of one family go in one request (#1473)", async () => {
+	const checking = loadFontsChecked({ fonts: [
+		{ family: "Roboto", bold: true, italic: false },
+		{ family: "Roboto", bold: false, italic: false },
+		{ family: "Arial", bold: false, italic: false },
+	] });
+	await settle();
+	expect(links.map(({ href }) => href)).toEqual([expect.stringContaining("family=Roboto:wght@400;700&")]);
+	links[0].dispatchEvent(new Event("load"));
+	expect(await checking).toBe(true);
+	// The regular face is in; an italic one is not yet, and a failed request leaves it out.
+	const italic = loadFontsChecked({ fonts: [{ family: "Roboto", bold: false, italic: true }, { family: "Roboto", bold: false, italic: false }] });
+	await settle();
+	expect(links).toHaveLength(2);
+	links[1].dispatchEvent(new Event("error"));
+	expect(await italic).toBe(false);
+	expect(links[1].href).toContain("family=Roboto:wght@400&");
+	// A family by name asks for its regular and bold with their italics: only the ones not in yet.
+	const named = loadFontsChecked({ families: ["roboto"] });
+	await settle();
+	expect(links).toHaveLength(3);
+	links[2].dispatchEvent(new Event("load"));
+	expect(await named).toBe(true);
+	expect(await loadFontsChecked({ fonts: [{ family: "Roboto", bold: true, italic: true }] })).toBe(true);
+	expect(links).toHaveLength(3);
 });
 
 test("only faces the family has are requested", () => {
@@ -95,14 +131,22 @@ test("only faces the family has are requested", () => {
 		ABeeZee: { x: 0, y: 0, w: 1, ch: 0, s: ["400", "400i"] },
 		Roboto: { x: 0, y: 0, w: 1, ch: 0, s: ["100", "400", "700", "400i", "700i"] },
 		Thin: { x: 0, y: 0, w: 1, ch: 0, s: ["100", "100i"] },
+		Plain: { x: 0, y: 0, w: 1, ch: 0, s: ["100", "400", "700"] },
 	} };
-	const faces = (family: string) => fontFaces({ family, weights: [400, 700], atlas })
+	const all = [700, 400].flatMap((weight) => [{ weight, italic: true }, { weight, italic: false }]);
+	const faces = (family: string, wanted = all) => fontFaces({ family, faces: wanted, atlas })
 		.map(({ weight, italic }) => `${weight}${italic ? "i" : ""}`);
 	expect(faces("Bangers")).toEqual(["400"]);
 	expect(faces("ABeeZee")).toEqual(["400", "400i"]);
+	// In the order the CSS API wants, whatever order they were asked in.
 	expect(faces("Roboto")).toEqual(["400", "700", "400i", "700i"]);
 	expect(faces("Thin")).toEqual(["100"]);
 	expect(faces("Unknown")).toEqual(["400", "700"]);
+	// An italic the family lacks is asked for upright, in its weight.
+	expect(faces("Bangers", [{ weight: 400, italic: true }])).toEqual(["400"]);
+	expect(faces("Plain", [{ weight: 700, italic: true }])).toEqual(["700"]);
+	expect(faces("Unknown", [{ weight: 700, italic: true }])).toEqual(["700"]);
+	expect(faces("Roboto", [{ weight: 700, italic: true }])).toEqual(["700i"]);
 });
 
 test("a one-weight font is requested without the weight it lacks", async () => {
