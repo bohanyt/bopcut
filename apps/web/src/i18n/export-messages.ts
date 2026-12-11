@@ -3,6 +3,14 @@ import type { ExportResult } from "@/export";
 import { getCanvasIssueMessage } from "./canvas-messages";
 import type { createTranslator } from "./translate";
 
+/** Failures that repeat on every try until the settings or the project change: Retry is not offered. */
+const REPEATING_ISSUES = new Set(["canvasInvalid", "canvasOverLimit", "evenDimensions", "sizeOverLimit", "encoderUnsupported", "empty", "sceneNotFound", "noProject"]);
+
+/** Whether trying the same export again can work (missing media can be found again, a device can recover). */
+export function exportRetryHelps(result: ExportResult): boolean {
+	return !!result.missingMedia?.length || !result.issue || !REPEATING_ISSUES.has(result.issue.kind);
+}
+
 export function getExportErrorMessage(result: ExportResult, t: ReturnType<typeof createTranslator>) {
 	if (result.missingMedia?.length) return t("export.missingMedia");
 	const { issue } = result;

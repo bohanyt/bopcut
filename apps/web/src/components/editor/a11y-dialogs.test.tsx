@@ -77,6 +77,33 @@ test("a failed export is announced and focus lands on Retry inside the popover",
 	expect((dom.document.activeElement as unknown as HTMLElement | null)?.textContent).toContain("Retry");
 });
 
+test("an export error that repeats offers no Retry, and a blocked Copy shows the text to select", async () => {
+	const { createRoot } = await import("react-dom/client");
+	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	const clipboard = Object.getOwnPropertyDescriptor(dom.navigator, "clipboard");
+	// A plain-HTTP page has no clipboard API.
+	Object.defineProperty(dom.navigator, "clipboard", { configurable: true, value: undefined });
+	try {
+		await act(async () => {
+			root?.render(
+				<LocaleProvider initialLocale="en">
+					<ExportError result={{ success: false, error: "odd size", issue: { kind: "evenDimensions", width: 1081, height: 1920 } } as never}
+						isRetrying={false} onRetry={() => {}} onBack={() => {}} onAllowMissing={() => {}} />
+				</LocaleProvider>,
+			);
+		});
+		const buttons = [...dom.document.querySelectorAll("button")].map((button) => button.textContent);
+		expect(buttons.some((text) => text?.includes("Retry"))).toBe(false);
+		expect((dom.document.activeElement as unknown as HTMLElement | null)?.textContent).toContain("Change export settings");
+		const copy = [...dom.document.querySelectorAll("button")].find((button) => button.textContent?.includes("Copy"));
+		await act(async () => { (copy as unknown as HTMLButtonElement).click(); });
+		expect((dom.document.querySelector("textarea") as unknown as HTMLTextAreaElement | null)?.value).toBe("odd size");
+	} finally {
+		if (clipboard) Object.defineProperty(dom.navigator, "clipboard", clipboard);
+		else Reflect.deleteProperty(dom.navigator, "clipboard");
+	}
+});
+
 test("the Captions panel announces its errors, warnings and steps, and says why Generate is off", () => {
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
