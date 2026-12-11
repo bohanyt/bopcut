@@ -104,6 +104,8 @@ import { shownTrackName } from "@/timeline/placement/main-track";
 import { isCompoundScene } from "@/timeline/compound";
 import { transitionSpansByTrack } from "@/timeline/transition-link";
 import { TransitionSpans } from "./transition-spans";
+import { CutTransitionButtons } from "./transition-picker";
+import { canHaveTransition } from "./transition-menu";
 
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 
@@ -874,6 +876,23 @@ function TimelineTrackRows({
 		() => (scene && !isCompoundScene(scene) ? transitionSpansByTrack(scene.tracks) : null),
 		[scene],
 	);
+	// Clips with a transition into them: their cuts show the transition, not a ⇄ to add one.
+	const withTransition = useMemo(
+		() => new Set([...(transitionSpans?.values() ?? [])].flat().map(({ clipId }) => clipId)),
+		[transitionSpans],
+	);
+	// Of those, the ones whose transition can be changed: their block opens a picker.
+	const pickable = useMemo(() => {
+		const ids = new Set<string>();
+		if (!scene || !transitionSpans) return ids;
+		for (const track of [...scene.tracks.overlay, scene.tracks.main]) {
+			for (const span of transitionSpans.get(track.id) ?? []) {
+				const clip = track.elements.find(({ id }) => id === span.clipId);
+				if (clip && canHaveTransition({ element: clip, track, sceneIsCompound: false })) ids.add(span.clipId);
+			}
+		}
+		return ids;
+	}, [scene, transitionSpans]);
 	const selectedByTrack = useMemo(
 		() => groupElementIds(selectedElements),
 		[selectedElements],
@@ -905,7 +924,7 @@ function TimelineTrackRows({
 								menuTime.current = timeAtClientX({ clientX: event.clientX, element: event.currentTarget, zoomLevel });
 							}}
 							className={cn(
-								"absolute right-0 left-0 transition-colors",
+								"group/row absolute right-0 left-0 transition-colors",
 								selectedByTrack.has(track.id) && SELECTED_TRACK_ROW_CLASS,
 							)}
 							style={{
@@ -946,7 +965,17 @@ function TimelineTrackRows({
 								}
 							/>
 							{transitionSpans?.get(track.id) && (
-								<TransitionSpans spans={transitionSpans.get(track.id)!} zoomLevel={zoomLevel} editable={!track.locked} />
+								<TransitionSpans spans={transitionSpans.get(track.id)!} zoomLevel={zoomLevel} editable={!track.locked} pickable={pickable} />
+							)}
+							{transitionSpans && (
+								<CutTransitionButtons
+									track={track}
+									withTransition={withTransition}
+									zoomLevel={zoomLevel}
+									selectedIds={selectedByTrack.get(track.id)}
+									windowStart={windowStart}
+									windowEnd={windowEnd}
+								/>
 							)}
 						</div>
 					</TrackRowMenuTrigger>

@@ -1758,6 +1758,9 @@ export const id = {
 	"transitionMenu.blur": "Blur",
 	"transitionMenu.smooth": "Halus",
 	"transitionMenu.title": "Transisi masuk",
+	"transitionMenu.easing": "Cara bergeraknya",
+	"transitionMenu.change": "Ganti transisi: {kind}",
+	"transitionMenu.addAtCut": "Tambah transisi di potongan ini",
 	"agentToast.retryDraft": "Baca ulang snapshot lalu kirim ulang draf.",
 	"agentToast.draftDetails": "Lihat draft-result.json untuk detail setiap operasi.",
 } satisfies Record<keyof typeof en, string>;
