@@ -88,12 +88,13 @@ beforeAll(() => {
 	resetTextMeasurementContext();
 });
 afterAll(async () => {
-	resetTextMeasurementContext();
 	await dom.close();
 	for (const [key, descriptor] of originals) {
 		if (descriptor) Object.defineProperty(globalThis, key, descriptor);
 		else delete (globalThis as Record<string, unknown>)[key];
 	}
+	// Last, once the real canvas is gone: the files after this one make their own context.
+	resetTextMeasurementContext();
 });
 afterEach(async () => {
 	if (root) await act(async () => { root?.unmount(); });
