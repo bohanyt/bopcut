@@ -9,7 +9,6 @@ import { useTimelineStore } from "@/timeline/timeline-store";
 import { useActionHandler } from "@/actions/use-action-handler";
 import { lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
-import { clipsUsingMedia } from "@/core/managers/media-manager";
 import { invokeAction } from "@/actions/registry";
 import { useEditor } from "@/editor/use-editor";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
@@ -772,21 +771,10 @@ export function useEditorActions() {
 		"remove-media-assets",
 		(args) => {
 			if (!args) return;
-			// Removing media removes every clip that plays it: say how many, with Undo at hand.
-			const before = clipsUsingMedia(editor.scenes.getScenes(), args.assetIds);
 			editor.media.removeMediaAssets({
 				projectId: args.projectId,
 				ids: args.assetIds,
 			});
-			// Counted again after: a refused removal (read-only project) removed nothing.
-			const removed = before - clipsUsingMedia(editor.scenes.getScenes(), args.assetIds);
-			if (removed > 0 && editor.command.canUndo()) {
-				const t = getBrowserTranslator();
-				toast.info(t("assets.removedWithClips", { count: removed }), {
-					id: "media-removed",
-					action: { label: t("shortcuts.action.undo"), onClick: () => editor.command.undo() },
-				});
-			}
 		},
 		undefined,
 	);

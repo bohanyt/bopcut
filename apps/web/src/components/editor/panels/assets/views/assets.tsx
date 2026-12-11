@@ -374,7 +374,9 @@ function MediaItemMenu({ item, onRemove }: { item: MediaAsset; onRemove: RemoveM
 	// Rendered while the menu is open: the clips that go with the media are counted then.
 	const usedBy = clipsUsingMedia(editor.scenes.getScenes(), idsToDelete);
 	const deleteLabel = usedBy > 0
-		? t("assets.deleteUsed", { count: usedBy })
+		? idsToDelete.length > 1
+			? t("assets.deleteItemsUsed", { count: idsToDelete.length, clips: usedBy })
+			: t("assets.deleteUsed", { count: usedBy })
 		: idsToDelete.length > 1 ? t("assets.deleteItems", { count: idsToDelete.length }) : t("common.delete");
 
 	return (

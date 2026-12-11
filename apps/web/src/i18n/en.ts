@@ -496,6 +496,7 @@ export const en = {
 	"assets.captions": "Captions",
 	"assets.deleteItems": "Delete {count} items",
 	"assets.deleteUsed": "Delete with its clips ({count})",
+	"assets.deleteItemsUsed": "Delete {count} items with their clips ({clips})",
 	"assets.removedWithClips": "Media deleted with the clips that used it ({count})",
 	"assets.descending": "descending",
 	"assets.dragFiles": "Drag and drop videos, photos, and audio files here",

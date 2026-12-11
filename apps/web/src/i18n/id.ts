@@ -498,6 +498,7 @@ export const id = {
 	"assets.captions": "Caption",
 	"assets.deleteItems": "Hapus {count} item",
 	"assets.deleteUsed": "Hapus beserta klipnya ({count})",
+	"assets.deleteItemsUsed": "Hapus {count} item beserta klipnya ({clips})",
 	"assets.removedWithClips": "Media terhapus beserta klip yang memakainya ({count})",
 	"assets.descending": "turun",
 	"assets.dragFiles": "Seret dan lepas video, foto, dan file audio ke sini",

@@ -171,6 +171,13 @@ export class CommandManager {
 		return true;
 	}
 
+	/** Undoes `command` only while it is still the last step: a later edit is never undone in its place. */
+	undoIfLast(command: Command): boolean {
+		if (this.history.at(-1)?.command !== command) return false;
+		this.undo();
+		return true;
+	}
+
 	undo(): void {
 		const entry = this.history.at(-1);
 		if (entry && entry.projectSession === this.editor.project.getSession() && entry.own && entry.own.external !== this.external) {
