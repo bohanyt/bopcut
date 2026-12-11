@@ -1,3 +1,4 @@
+import { isLockedElement } from "@/timeline/lock";
 import type { SceneTracks, TimelineTrack } from "@/timeline/types";
 
 export interface RippleAdjustment {
@@ -63,11 +64,13 @@ function applyTrackRippleAdjustments<
 			secondAdjustment.afterTime - firstAdjustment.afterTime,
 	);
 
-	// A locked clip is not moved, so a shift stops at the first one from where it starts: the clips from
-	// there on stay too, instead of moving into it.
-	const lockedStarts = track.elements.filter((element) => element.locked).map((element) => element.startTime as number);
+	// A locked clip (or one on a locked track) is not moved, so a shift stops at the first one from where
+	// it starts: the clips from there on stay too, instead of moving into it.
+	const lockedStarts = track.elements
+		.filter((element) => isLockedElement(track, element))
+		.map((element) => element.startTime as number);
 	const stops = sortedAdjustments.map(({ afterTime }) =>
-		Math.min(Infinity, ...lockedStarts.filter((start) => start >= afterTime)),
+		Math.min(...lockedStarts.filter((start) => start >= afterTime)),
 	);
 
 	// One pass: each clip takes the shifts in the order they used to be applied one by one, latest first.
