@@ -232,6 +232,24 @@ describe("transitions", () => {
 		expect(run(rising, [{ op: "transition", match: { agentId: "B" }, type: "slide-right" }]).results[0]).toMatchObject({ ok: true });
 	});
 
+	test("one continuation per clip, and no blur on a compound clip before", () => {
+		const slid = run(pair(), [{ op: "transition", match: { agentId: "B" }, type: "slide-left" }]);
+		expect(run(slid.scenes, [{ op: "transition", match: { agentId: "B" }, type: "slide-up" }]).results[0]).toMatchObject({
+			ok: false,
+			error: "transition: B already has a slide-left transition (remove it first)",
+		});
+		expect(run(slid.scenes, [{ op: "transition", match: { agentId: "B" }, type: "crossfade" }]).results[0]).toMatchObject({ ok: false });
+		const inner = { ...scenesWith([])[0], id: "inner", name: "inner", isMain: false } as TScene;
+		const compound = { id: "A", agentId: "A", type: "compound", name: "A", sceneId: "inner", startTime: T(0), duration: T(2), trimStart: T(0), trimEnd: T(0), params: {} } as unknown as TimelineElement;
+		const nested = [...scenesWith([compound, video("B", 2, 2)]), inner];
+		for (const type of ["blur", "whip"]) {
+			expect(run(nested, [{ op: "transition", match: { agentId: "B" }, type }]).results[0]).toMatchObject({
+				ok: false,
+				error: "transition: A cannot blur (use another kind)",
+			});
+		}
+	});
+
 	test("a second transition reuses the Transitions track when it is free there", () => {
 		const three = scenesWith([video("A", 0, 2), video("B", 2, 2), video("C", 4, 2)]);
 		const out = run(three, [

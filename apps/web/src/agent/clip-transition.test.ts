@@ -81,6 +81,24 @@ describe("transitions from the editor", () => {
 		expect(positionKeys(removed.main.elements[1])).toEqual([[1.5, 200]]);
 	});
 
+	test("a key the person put inside the slide stays, also after the part got shorter", () => {
+		const slid = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "slide-left"));
+		const moved = upsertAgentKeyframe(slid.main.elements[1], { propertyPath: "transform.positionX", time: 0.25, value: 300 });
+		const tracks = { ...slid, main: { ...slid.main, elements: [slid.main.elements[0], moved] } } as SceneTracks;
+		expect(positionKeys(withoutClipTransition({ tracks, elementId: "B", canvas }).main.elements[1])).toEqual([[0.25, 300]]);
+		const part = slid.overlay[0].elements[0];
+		const shortened = { ...slid, overlay: [{ ...slid.overlay[0], elements: [{ ...part, duration: T(0.3) }] }] } as SceneTracks;
+		expect(positionKeys(withoutClipTransition({ tracks: shortened, elementId: "B", canvas }).main.elements[1])).toEqual([]);
+	});
+
+	test("a blur part whose fade was taken off still reads its easing from the blur", () => {
+		const blurred = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "blur", 0.5, "ease-in-out"));
+		const part = blurred.overlay[0].elements[0];
+		const { opacity: _fade, ...rest } = part.animations as Record<string, unknown>;
+		const tracks = { ...blurred, overlay: [{ ...blurred.overlay[0], elements: [{ ...part, animations: rest }] }] } as unknown as SceneTracks;
+		expect(clipTransitionOf({ tracks, elementId: "B" })?.easing).toBe("ease-in-out");
+	});
+
 	test("an easing shapes the fade", () => {
 		const tracks = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "crossfade", 0.5, "ease-in-out"));
 		const keys = (tracks.overlay[0].elements[0].animations?.opacity as { keys: { segmentToNext: string }[] }).keys;
@@ -173,6 +191,8 @@ describe("a transition the menu cannot add", () => {
 		const onHiddenTrack = scenesWith([video("A", 0, 2), video("B", 2, 2)]);
 		(onHiddenTrack[0].tracks.main as { hidden: boolean }).hidden = true;
 		const sliding = scenesWith([video("A", 0, 2), upsertAgentKeyframe(video("B", 2, 2), { propertyPath: "transform.positionX", time: 0.5, value: 200 })]);
+		const compound = { ...video("A", 0, 2), type: "compound", sceneId: "inner" } as unknown as TimelineElement;
+		const nested = [...scenesWith([compound, video("B", 2, 2)]), { ...scenesWith([])[0], id: "inner", isMain: false } as TScene];
 		const cases = [
 			[errorOf(scenesWith([video("A", 0, 2), video("B", 2, 1 / 30)]), "flash"), "transitionMenu.tooShort"],
 			[errorOf(scenesWith([video("A", 0, 2), misleading]), "flash"), "transitionMenu.tooShort"],
@@ -182,6 +202,7 @@ describe("a transition the menu cannot add", () => {
 			[errorOf(sliding, "whip"), "transitionMenu.slideMoves"],
 			[errorOf(scenesWith([video("A", 0, 2), upsertAgentKeyframe(video("B", 2, 2), { propertyPath: "transform.positionY", time: 0.5, value: 200 })]), "slide-down"), "transitionMenu.slideMoves"],
 			[errorOf(scenesWith([noFootage, video("B", 2, 2)]), "spin"), "transitionMenu.noFootage"],
+			[errorOf(nested, "blur"), "transitionMenu.noBlur"],
 			[errorOf(scenesWith([video("A", 0, 1), video("B", 2, 2)]), "blur"), "transitionMenu.needsClipBefore"],
 			[errorOf(scenesWith([video("A", 0, 1), video("B", 2, 2)]), "crossfade"), "transitionMenu.needsClipBefore"],
 			[errorOf(scenesWith([noFootage, video("B", 2, 2)]), "crossfade"), "transitionMenu.noFootage"],

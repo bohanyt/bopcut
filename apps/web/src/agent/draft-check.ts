@@ -13,7 +13,7 @@ export type DraftThresholds = typeof draftThresholds;
 type Canvas = { width: number; height: number };
 type Address = { trackId: string; id: string; path?: string[]; agentId?: string };
 type Clip = { from: number; to: number; address: Address };
-type Item = { element: TimelineElement; clip: Clip; lane: string; origin: number; slideIn?: { path: string; duration: number } };
+type Item = { element: TimelineElement; clip: Clip; lane: string; origin: number; slideIns?: { path: string; duration: number }[] };
 type Shot = { clip: Clip; mediaId: string };
 type Source = {
 	mediaId: string; uses: number; from: number; to: number; seconds: number; shortestGap: number | null;
@@ -54,11 +54,13 @@ export function* timelineItems(root: TScene, scenes: TScene[], signal: AbortSign
 		const shift = chain.reduce((sum, part) => sum + part.startTime - part.trimStart, 0);
 		const tracks = orderedTracks(scene.tracks);
 		// The slide-ins slides and whips gave the clips after their cuts: the position moved and for how long.
-		const slides = new Map<string, { path: string; duration: number }>();
+		const slides = new Map<string, { path: string; duration: number }[]>();
 		for (const track of tracks) for (const part of track.elements) {
 			const type = part.agentId?.match(PART_TYPE_SUFFIX)?.[1];
 			const slide = type ? SLIDE_IN[type as keyof typeof SLIDE_IN] : undefined;
-			if (slide) slides.set(JSON.stringify([part.agentId!.slice(0, -(type!.length + 1)), part.startTime]), { path: slide.path, duration: part.duration });
+			if (!slide) continue;
+			const key = JSON.stringify([part.agentId!.slice(0, -(type!.length + 1)), part.startTime]);
+			slides.set(key, [...(slides.get(key) ?? []), { path: slide.path, duration: part.duration }]);
 		}
 		for (const track of tracks) {
 			if (track.type === "audio" || disabled(track) || track.hidden) continue;
@@ -70,8 +72,8 @@ export function* timelineItems(root: TScene, scenes: TScene[], signal: AbortSign
 				const interval = toRootInterval(element.startTime, element.startTime + element.duration, chain);
 				if (!interval) continue;
 				const address = { trackId: track.id, id: element.id, ...(path.length && { path }), ...(element.agentId && { agentId: element.agentId }) };
-				const slideIn = slides.get(JSON.stringify([element.agentId ?? element.id, element.startTime]));
-				yield { element, origin: shift + element.startTime, lane, slideIn, clip: { from: interval[0], to: interval[1], address } };
+				const slideIns = slides.get(JSON.stringify([element.agentId ?? element.id, element.startTime]));
+				yield { element, origin: shift + element.startTime, lane, slideIns, clip: { from: interval[0], to: interval[1], address } };
 				if (element.type === "compound") {
 					const child = byId.get(element.sceneId);
 					if (child) yield* walk(child, [...chain, element], seen, lane);
@@ -162,7 +164,7 @@ export function transformGlides(element: TimelineElement): { from: number; to: n
 
 function motionFindings(item: Item, start: number, end: number, ticksPerFrame: number, canvas: Canvas,
 	media: Canvas | undefined, thresholds: DraftThresholds, budget: { frames: number; truncated: boolean }): Motion[] {
-	const { element, origin, clip, slideIn } = item;
+	const { element, origin, clip, slideIns } = item;
 	const findings: Motion[] = [];
 	const fit = media && Math.min(canvas.width / media.width, canvas.height / media.height);
 	const tick = (frame: number) => Math.round(frame * ticksPerFrame);
@@ -191,7 +193,8 @@ function motionFindings(item: Item, start: number, end: number, ticksPerFrame: n
 			const extrapolation = "extrapolation" in channel ? channel.extrapolation : undefined;
 			// A slide or whip records an incoming pair at 0 and the continuation's duration on the position it moves.
 			// Match the recorded interval by identity and timing, independent of parameter values.
-			const slide = slideIn && property === slideIn.path && keys.some(key => key.time === 0) &&
+			const slideIn = slideIns?.find((slide) => slide.path === property);
+			const slide = slideIn && keys.some(key => key.time === 0) &&
 				keys.some(key => key.time === slideIn.duration) ? slideIn.duration : 0;
 			const valueAt = (frame: number) => {
 				const time = tick(frame) - origin;

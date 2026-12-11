@@ -13,7 +13,7 @@ import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
-import { isContinuationType, PART_TYPE_SUFFIX, TRANSITION_TYPES, type TransitionType } from "./transition-types";
+import { isContinuationType, PART_TYPE_SUFFIX, TRANSITION_TYPES, type TransitionType } from "@/timeline/transition-types";
 
 const LEGACY_PART = new RegExp(`^(.+)~(?:${TRANSITION_TYPES.join("|")})$`);
 /** How far from the cut the clip before may end, to be found for a part made before the link. */
@@ -185,7 +185,9 @@ const MOVED = ["opacity", "transform.positionX", "transform.positionY", "transfo
 /** How a part's own fade, slide or other move goes: the segment from its first key of a value it moves. */
 function curveOf(part: TimelineElement): TransitionCurve | null {
 	const animations = part.animations as Record<string, { keys?: ScalarAnimationKey[] }> | undefined;
-	for (const path of MOVED) {
+	// A blur's intensity counts too, for a part whose other moves were taken off.
+	const effectPaths = Object.keys(animations ?? {}).filter((path) => path.startsWith("effects."));
+	for (const path of [...MOVED, ...effectPaths]) {
 		const keys = animations?.[path]?.keys;
 		if (!Array.isArray(keys) || keys.length < 2) continue;
 		const [left, right] = [...keys].sort((a, b) => a.time - b.time);

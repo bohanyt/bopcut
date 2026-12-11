@@ -8,7 +8,8 @@ import { assertNotStale } from "../stale";
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { PRESET_PARAM, presetLayerAt, readPresetSettings } from "@/animation/presets";
 import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
-import { buildGraphicElement } from "@/timeline/element-utils";
+import { buildGraphicElement, isVisualElement } from "@/timeline/element-utils";
+import { transitionPartType } from "@/timeline/transition-link";
 import { buildEffectParamPath } from "@/animation/effect-param-channel";
 import { isContinuationType, LEAVING, SLIDE_IN, TRANSITION_TYPES, type TransitionType } from "@/timeline/transition-types";
 import { generateUUID } from "@/utils/id";
@@ -41,6 +42,13 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 		orderedTracks(scene.tracks).some((track) => track.elements.some((element) => element.agentId === partAgentId)),
 	);
 	if (partExists) throw new Error(`transition: part ${partAgentId} already exists`);
+	// One continuation per clip: two would each draw the clip before over the cut.
+	if (isContinuationType(type)) {
+		const other = orderedTracks(sceneOf(hit.sceneId).tracks).flatMap((track): TimelineElement[] => track.elements)
+			.map((element) => (element.transitionOf === incoming.id ? transitionPartType(element) : undefined))
+			.find(isContinuationType);
+		if (other) throw new Error(`transition: ${incoming.name} already has a ${other} transition (remove it first)`);
+	}
 	const tracksNow = sceneOf(hit.sceneId).tracks;
 	// The overlay position just above the clip's track (overlay index 0 = topmost).
 	const laneIndex = lane.id === tracksNow.main.id ? tracksNow.overlay.length : tracksNow.overlay.findIndex((t) => t.id === lane.id);
@@ -154,7 +162,9 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 			tail = upsertAgentKeyframe(tail, { propertyPath, time: length, value: to }, { strict: true });
 			tail = ease(tail, propertyPath, 0);
 		};
-		const leaving = LEAVING[type as keyof typeof LEAVING];
+		const leaving = LEAVING[type];
+		// A blur is an effect, which only a visual clip has (not a compound clip).
+		if (leaving.blur !== undefined && !isVisualElement(tail)) throw new Error(`transition: ${previous.name} cannot blur (use another kind)`);
 		if (leaving.opacity !== undefined) move("opacity", ended.opacity, ended.opacity * leaving.opacity);
 		if (leaving.x) move("transform.positionX", ended["transform.positionX"], ended["transform.positionX"] + leaving.x(canvas));
 		if (leaving.y) move("transform.positionY", ended["transform.positionY"], ended["transform.positionY"] + leaving.y(canvas));

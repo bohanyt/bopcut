@@ -15,8 +15,11 @@ export type TransitionType = (typeof TRANSITION_TYPES)[number];
 export const isTransitionType = (type: unknown): type is TransitionType =>
 	typeof type === "string" && (TRANSITION_TYPES as readonly string[]).includes(type);
 
-/** Whether the kind continues the clip before the cut (so it needs that clip, and footage past its end). */
-export const isContinuationType = (type: unknown): boolean => isTransitionType(type) && type !== "flash" && type !== "dip";
+/** A kind that continues the clip before the cut (so it needs that clip, and footage past its end). */
+export type ContinuationType = Exclude<TransitionType, "flash" | "dip">;
+
+/** Whether the kind continues the clip before the cut. */
+export const isContinuationType = (type: unknown): type is ContinuationType => isTransitionType(type) && type !== "flash" && type !== "dip";
 
 type Canvas = { width: number; height: number };
 
@@ -34,7 +37,7 @@ export interface Leaving {
 	blur?: number;
 }
 
-export const LEAVING: Record<Exclude<TransitionType, "flash" | "dip">, Leaving> = {
+export const LEAVING: Record<ContinuationType, Leaving> = {
 	crossfade: { opacity: 0 },
 	blur: { opacity: 0, blur: 50 },
 	"slide-left": { x: ({ width }) => -width },

@@ -26,7 +26,8 @@ import { isCompoundScene } from "@/timeline/compound";
 import { clipTransitionOf, isTransitionPart, nextTransition, type TransitionCurve } from "@/timeline/transition-link";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { TransitionEasing, TransitionType } from "@/agent/clip-transition";
-import { isContinuationType } from "@/timeline/transition-types";
+import { isContinuationType, LEAVING } from "@/timeline/transition-types";
+import { isVisualElement } from "@/timeline/element-utils";
 
 /** The kinds, in groups: over the cut; fading; sliding; moving away. */
 export const TRANSITION_MENU_GROUPS: Array<Array<{ type: TransitionType; labelKey: StaticMessageKey }>> = [
@@ -71,6 +72,7 @@ export function transitionErrorMessage({ t, error }: { t: ReturnType<typeof useI
 	if (/\((?:slide-[a-z]+|whip) would replace it\)$/.test(error)) return t("transitionMenu.slideMoves");
 	if (error === "transition: the source is on a hidden track" || error === "transition: the incoming clip is a hidden clip") return t("transitionMenu.hidden");
 	if (error === "transition: no clip ends where this one starts on its track") return t("transitionMenu.needsClipBefore");
+	if (error.endsWith(" cannot blur (use another kind)")) return t("transitionMenu.noBlur");
 	return t("transitionMenu.notAdded");
 }
 
@@ -147,9 +149,12 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 	const fps = editor.project.getActiveOrNull()?.settings.fps;
 	const frame = fps ? (TICKS_PER_SECOND * fps.denominator) / fps.numerator : TICKS_PER_SECOND / 30;
 	const lane = [...scene.tracks.overlay, scene.tracks.main].find(({ id }) => id === track.id);
-	const hasClipBefore = !!lane?.elements.some((other) =>
+	const before = lane?.elements.filter((other) =>
 		other.id !== element.id && !("hidden" in other && other.hidden) && Math.abs(other.startTime + other.duration - element.startTime) <= frame / 2,
-	);
+	) ?? [];
+	const hasClipBefore = before.length > 0;
+	// Blur and Whip blur the clip before with an effect, which a compound clip has not.
+	const canBlur = before.some((other) => isVisualElement(other));
 	// Of the offered lengths, the one the transition has (within a frame), else the last chosen.
 	const offered = currentSeconds === null ? choice.duration : DURATIONS.find((duration) => Math.abs(duration - currentSeconds) < 0.034);
 
@@ -169,7 +174,7 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 						<Fragment key={group[0].type}>
 							<ContextMenuSeparator />
 							{group.map(({ type, labelKey }) => (
-								<ContextMenuRadioItem key={type} value={type} disabled={isContinuationType(type) && !hasClipBefore}>
+								<ContextMenuRadioItem key={type} value={type} disabled={isContinuationType(type) && (!hasClipBefore || (!canBlur && LEAVING[type].blur !== undefined))}>
 									{t(labelKey)}
 								</ContextMenuRadioItem>
 							))}

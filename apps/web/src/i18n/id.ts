@@ -1737,6 +1737,7 @@ export const id = {
 	"transitionMenu.needsClipBefore": "Selain kilat putih dan redup ke hitam, transisi melanjutkan klip sebelumnya: perlu klip di trek ini yang berakhir tepat saat klip ini mulai",
 	"transitionMenu.none": "Tidak ada",
 	"transitionMenu.noFootage": "Klip sebelumnya tidak punya footage setelah ujungnya untuk dilanjutkan. Pakai kilat putih atau redup ke hitam.",
+	"transitionMenu.noBlur": "Klip sebelumnya adalah klip gabungan, yang tidak bisa diberi blur. Pilih transisi lain.",
 	"transitionMenu.tooShort": "Klip ini lebih pendek dari dua frame, terlalu pendek untuk transisi.",
 	"transitionMenu.hidden": "Klip yang disembunyikan, atau klip di trek yang disembunyikan, tidak bisa diberi transisi. Tampilkan dulu.",
 	"transitionMenu.slideMoves": "Klip ini sudah bergerak dengan keyframe posisi, dan transisi geser akan menggantinya. Pilih transisi lain, atau hapus dulu keyframe posisinya.",

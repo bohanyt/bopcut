@@ -1735,6 +1735,7 @@ export const en = {
 	"transitionMenu.needsClipBefore": "All but the flash and dip continue the clip before: they need a clip on this track that ends where this one starts",
 	"transitionMenu.none": "None",
 	"transitionMenu.noFootage": "The clip before has no footage past its end to continue. Use a flash or dip.",
+	"transitionMenu.noBlur": "The clip before is a compound clip, which cannot blur. Pick another transition.",
 	"transitionMenu.tooShort": "This clip is shorter than two frames, too short for a transition.",
 	"transitionMenu.hidden": "A hidden clip, or a clip on a hidden track, gets no transition. Show it first.",
 	"transitionMenu.slideMoves": "This clip already moves with position keyframes, and a slide would replace them. Pick another transition, or remove its position keyframes first.",
