@@ -16,6 +16,8 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { useEditorActions } = await import("./use-editor-actions");
 const { useKeybindingsListener } = await import("./use-keybindings");
+const { useKeybindingsStore } = await import("./keybindings-store");
+const { useRangeMarksStore } = await import("@/editing/range-marks-store");
 
 const dom = new Window();
 const globals = {
@@ -435,6 +437,39 @@ describe("cut", () => {
 		await pressKey("x", "KeyX", { ctrlKey: true });
 		expect(clips()).toEqual(whole);
 		expect(editor.command.canUndo()).toBe(false);
+	});
+});
+
+describe("editor style keys", () => {
+	afterEach(() => {
+		useKeybindingsStore.getState().setEditorStyle("bopcut");
+		useRangeMarksStore.getState().clear();
+	});
+
+	test("in Premiere Pro style ' extracts the marked range, also as a dead key, and Shift+Delete does not", async () => {
+		const markOneSecond = async () => {
+			await act(async () => { editor.playback.seek({ time: t(1) }); });
+			await pressKey("i", "KeyI");
+			await act(async () => { editor.playback.seek({ time: t(2) }); });
+			await pressKey("o", "KeyO");
+		};
+		await markOneSecond();
+		await pressKey("Delete", "Delete", { shiftKey: true });
+		const extracted = clips();
+		expect(extracted).not.toEqual(whole);
+		await act(async () => { editor.command.undo(); });
+		expect(clips()).toEqual(whole);
+
+		useKeybindingsStore.getState().setEditorStyle("premiere");
+		await markOneSecond();
+		await pressKey("Delete", "Delete", { shiftKey: true });
+		expect(clips()).toEqual(whole);
+		await pressKey("'", "Quote");
+		expect(clips()).toEqual(extracted);
+		await act(async () => { editor.command.undo(); });
+		await markOneSecond();
+		await pressKey("Dead", "Quote");
+		expect(clips()).toEqual(extracted);
 	});
 });
 
