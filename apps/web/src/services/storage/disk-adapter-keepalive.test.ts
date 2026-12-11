@@ -63,7 +63,7 @@ test("saves that outlive the page share the browser's budget: one that does not 
 
 test("a save that fails gives its room back", async () => {
 	const failing = fetchSpy.getMockImplementation();
-	fetchSpy.mockImplementationOnce(async () => { throw new TypeError("offline"); });
+	fetchSpy.mockImplementationOnce(Object.assign(async () => { throw new TypeError("offline"); }, { preconnect: fetch.preconnect }));
 	const adapter = new DiskAdapter();
 	await expect(adapter.set({ key: "d", value: storedProject(40 * 1024), saveRevision: { value: "r1" }, keepalive: true })).rejects.toThrow();
 	await adapter.set({ key: "e", value: storedProject(40 * 1024), saveRevision: { value: "r1" }, keepalive: true });
