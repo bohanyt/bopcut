@@ -1,4 +1,5 @@
 import type { Bookmark } from "@/timeline";
+import { awaitingAnswer } from "./review";
 import type { FrameRate } from "opencut-wasm";
 import { addMediaTime, roundFrameTime, type MediaTime } from "@/wasm";
 
@@ -55,6 +56,8 @@ export function toggleBookmarkInArray({
 	const bookmarkIndex = findBookmarkIndex({ bookmarks, frameTime });
 
 	if (bookmarkIndex !== -1) {
+		// A note waiting for the person's answer or the agent's undo is not toggled away (see review.ts).
+		if (awaitingAnswer(bookmarks[bookmarkIndex])) return bookmarks;
 		return bookmarks.filter((_, index) => index !== bookmarkIndex);
 	}
 

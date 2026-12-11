@@ -17,6 +17,13 @@ export const awaitingReview = (bookmark: Bookmark) => bookmark.review === "open"
  */
 export const awaitingUndo = (bookmark: Bookmark) => bookmark.review === "rejected" && !bookmark.resolved;
 
+/** Waits for the person's answer or the agent's undo: removing it by hand would lose that, so it stays. */
+export const awaitingAnswer = (bookmark: Bookmark) => awaitingReview(bookmark) || awaitingUndo(bookmark);
+
+/** What Reopen (or Resolve) changes: a reopened rejected note is an ordinary note again, not a new rejection. */
+export const resolvedToggle = (bookmark: Bookmark): Partial<Bookmark> =>
+	bookmark.resolved && bookmark.review === "rejected" ? { resolved: false, review: undefined } : { resolved: !bookmark.resolved };
+
 export type ReviewHold = { noteId: string; sceneId: string; note: Bookmark; elementIds: string[] };
 
 const placed = (scene: TScene) => [...scene.tracks.overlay, scene.tracks.main, ...scene.tracks.audio]

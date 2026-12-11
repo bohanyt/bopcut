@@ -1,7 +1,8 @@
 "use client";
 
 // The notes on this scene in one list, for coming back from the AI app: each with its time and the
-// latest reply, a jump to it, and resolve; a note the AI staged for review has Play, Keep and Reject. Inside a compound clip the notes of the root timeline follow
+// latest reply, a jump to it, and resolve; a note the AI staged for review has Play, Keep and Reject, and one the
+// person rejected waits for the AI to undo it (Keep it after all, no Resolve). Inside a compound clip the notes of the root timeline follow
 // under its name, so they stay in reach. Read from the editor's own state (nothing is polled).
 import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,7 @@ import type { Bookmark } from "@/timeline/types";
 import { cn } from "@/utils/ui";
 import { mediaTimeToSeconds, snapSeekMediaTime } from "@/wasm";
 import { noteBookmarks } from "../open-notes";
-import { awaitingReview, awaitingUndo } from "../review";
+import { awaitingReview, awaitingUndo, resolvedToggle } from "../review";
 import { auditionNote, KeepAfterAll, ReviewAnswer, reviewLabel } from "./review-answer";
 
 const NO_BOOKMARKS: Bookmark[] = [];
@@ -121,7 +122,7 @@ export function NotesList() {
 							variant="outline"
 							size="sm"
 							className="h-6 shrink-0 px-2 text-[11px]"
-							onClick={() => update(bookmark, { resolved: !bookmark.resolved }, sceneId)}
+							onClick={() => update(bookmark, resolvedToggle(bookmark), sceneId)}
 						>
 							{bookmark.resolved ? t("bookmark.reopen") : t("bookmark.resolve")}
 						</Button>

@@ -43,7 +43,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 - The agent drafts from your material, and its changes show up in the editor within a few seconds as one Undo step.
 - The parts of a clip you edited are kept when the agent rewrites. To let the agent change them again, allow it from the clip menu.
 - Leave a note on a time range, on a clip, or on a box you draw in the preview. The agent reads it, replies, and marks it done.
-- When the agent is unsure of an edit, it marks it **Needs review**. Play it from just before, then **Keep** or **Reject** it in the notes list. Until you answer, no agent changes those clips. After a Reject, the agent undoes the edit.
+- When the agent is unsure of an edit, it marks it **Needs review**. Play it from just before, then **Keep** or **Reject** it in the notes list. Until you answer, no agent changes those clips. After a Reject, the agent undoes the edit; until it does, **Keep it after all** takes the edit back.
 - The agent can look at frames of the video, so it checks its own work before reporting.
 - The agent can also cut dead air, find moments in long footage, and check the exported file.
 - Your edits to the agent's work are logged, then summarized into suggested preferences for the next video.
