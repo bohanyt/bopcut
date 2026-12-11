@@ -21,6 +21,7 @@ function removeEffectFromElement({
 }
 
 export class RemoveClipEffectCommand extends Command {
+	override readonly label = "history.removeEffect" as const;
 	private savedState: SceneTracks | null = null;
 	private readonly trackId: string;
 	private readonly elementId: string;

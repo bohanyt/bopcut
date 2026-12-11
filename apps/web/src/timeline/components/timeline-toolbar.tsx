@@ -170,6 +170,9 @@ function ToolbarLeftSection() {
 
 	const canUndo = useEditor((e) => e.command.canUndo());
 	const canRedo = useEditor((e) => e.command.canRedo());
+	// The step each one takes back or does again, by name where it has one ("Undo Split").
+	const undoLabel = useEditor((e) => e.command.getUndoLabel());
+	const redoLabel = useEditor((e) => e.command.getRedoLabel());
 	// With a selection, Split cuts only the selected clips (as W does); without, every clip (as S does).
 	const splitAction = selectedElements.length > 0 ? "split-selected" : "split";
 
@@ -192,14 +195,14 @@ function ToolbarLeftSection() {
 				{/* Visible buttons for touch screens, where there are no keyboard shortcuts. */}
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={Undo02Icon} />}
-					tooltip={t("shortcuts.action.undo")}
+					tooltip={undoLabel ? t("history.undoNamed", { step: t(undoLabel) }) : t("shortcuts.action.undo")}
 					action="undo"
 					disabled={!canUndo}
 					onClick={({ event }) => handleAction({ action: "undo", event })}
 				/>
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={Redo02Icon} />}
-					tooltip={t("shortcuts.action.redo")}
+					tooltip={redoLabel ? t("history.redoNamed", { step: t(redoLabel) }) : t("shortcuts.action.redo")}
 					action="redo"
 					disabled={!canRedo}
 					onClick={({ event }) => handleAction({ action: "redo", event })}

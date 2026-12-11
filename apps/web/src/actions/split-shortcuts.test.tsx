@@ -312,13 +312,15 @@ describe("split shortcuts", () => {
 	});
 
 	test.each([
-		["q", [[1, 4]]],
-		["e", [[0, 1]]],
-		["w", [[0, 1], [1, 4]]],
-	] as const)("%s changes only the selected clip, in one Undo step", async (key, expected) => {
+		["q", [[1, 4]], "history.trim"],
+		["e", [[0, 1]], "history.trim"],
+		["w", [[0, 1], [1, 4]], "history.split"],
+	] as const)("%s changes only the selected clip, in one Undo step", async (key, expected, step) => {
 		await select(title);
 		await press(key);
 		expect(clips()).toEqual({ ...whole, title: expected.map((part) => [...part]) });
+		// Keeping one side (Delete left, Delete right) is a trim, not a split.
+		expect(editor.command.getUndoLabel()).toBe(step);
 		await act(async () => { editor.command.undo(); });
 		expect(clips()).toEqual(whole);
 		expect(editor.command.canUndo()).toBe(false);
@@ -422,6 +424,7 @@ describe("cut", () => {
 		await select(bg, next);
 		await pressKey("x", "KeyX", { ctrlKey: true });
 		expect(clips()).toEqual({ title: [[0, 4]], music: [[0, 4]] });
+		expect(editor.command.getUndoLabel()).toBe("history.cut");
 		await act(async () => { editor.command.undo(); });
 		expect(clips()).toEqual(whole);
 		expect(editor.command.canUndo()).toBe(false);
@@ -462,6 +465,7 @@ describe("editor style keys", () => {
 		await pressKey("Delete", "Delete", { shiftKey: true });
 		const extracted = clips();
 		expect(extracted).not.toEqual(whole);
+		expect(editor.command.getUndoLabel()).toBe("history.cutRange");
 		await act(async () => { editor.command.undo(); });
 		expect(clips()).toEqual(whole);
 
@@ -489,11 +493,14 @@ describe("editor style keys", () => {
 		await pressKey("q", "KeyQ");
 		expect(clips()).toEqual({ ...whole, bg: [[0, 3]], next: [[3, 7]] });
 		expect(editor.playback.getCurrentTime()).toBe(t(0));
+		expect(editor.command.getUndoLabel()).toBe("history.rippleTrim");
 		// One Undo step, and Redo ripples again.
 		await act(async () => { editor.command.undo(); });
 		expect(clips()).toEqual(whole);
+		expect(editor.command.getRedoLabel()).toBe("history.rippleTrim");
 		await act(async () => { editor.command.redo(); });
 		expect(clips()).toEqual({ ...whole, bg: [[0, 3]], next: [[3, 7]] });
+		expect(editor.command.getUndoLabel()).toBe("history.rippleTrim");
 		await act(async () => { editor.command.undo(); });
 
 		await act(async () => { editor.playback.seek({ time: t(1) }); });
@@ -508,6 +515,7 @@ describe("editor style keys", () => {
 		await select(bg);
 		await pressKey("q", "KeyQ", { altKey: true });
 		expect(clips()).toEqual({ ...whole, bg: [[1, 4]] });
+		expect(editor.command.getUndoLabel()).toBe("history.trim");
 	});
 
 	test("in Premiere Pro style Q with nothing selected trims every clip under the playhead", async () => {
@@ -525,15 +533,29 @@ describe("editor style keys", () => {
 		await select(bg);
 		await pressKey("Delete", "Delete");
 		expect(clips()).toEqual({ title: [[0, 4]], next: [[4, 8]], music: [[0, 4]] });
+		expect(editor.command.getUndoLabel()).toBe("history.delete");
 		await act(async () => { editor.command.undo(); });
 		await select(bg);
 		await pressKey("Delete", "Delete", { shiftKey: true });
 		expect(clips()).toEqual({ title: [[0, 4]], next: [[0, 4]], music: [[0, 4]] });
+		expect(editor.command.getUndoLabel()).toBe("history.rippleDelete");
 		await act(async () => { editor.command.undo(); });
 		expect(clips()).toEqual(whole);
 		await select(bg);
 		await pressKey("Backspace", "Backspace", { altKey: true });
 		expect(clips()).toEqual({ title: [[0, 4]], next: [[0, 4]], music: [[0, 4]] });
+		expect(editor.command.getUndoLabel()).toBe("history.rippleDelete");
+		// The next edit is named after its own tool again.
+		await select(next);
+		await pressKey("Delete", "Delete");
+		expect(editor.command.getUndoLabel()).toBe("history.delete");
+		// Selected keys do not ripple: Shift+Delete removes them under their own name.
+		await act(async () => {
+			editor.timeline.upsertKeyframes({ keyframes: [{ ...title, propertyPath: "opacity", time: t(1), value: 0.5, keyframeId: "k" }] });
+			editor.selection.setSelectedKeyframes({ keyframes: [{ ...title, propertyPath: "opacity", keyframeId: "k" }] });
+		});
+		await pressKey("Delete", "Delete", { shiftKey: true });
+		expect(editor.command.getUndoLabel()).toBe("history.deleteKeyframe");
 	});
 
 	test("typing ' in a text field cuts nothing", async () => {

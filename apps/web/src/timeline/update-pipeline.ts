@@ -1,4 +1,4 @@
-import { clampAnimationsToDuration, scaleAnimationTimes, splitAnimationsAtTime } from "@/animation";
+import { scaleAnimationTimes, shiftAnimationTimes } from "@/animation";
 import {
 	clampRetimeRate,
 	getSourceSpanAtClipTime,
@@ -279,47 +279,34 @@ const deriveRules: ElementUpdateRule[] = [
 function animationsAfterLeftTrim({
 	element,
 	patch,
-	boundaryIdPrefix,
 }: {
 	element: TimelineElement;
 	patch: Partial<TimelineElement>;
-	boundaryIdPrefix?: string;
 }): TimelineElement["animations"] {
 	if (!element.animations || patch.startTime === undefined || patch.startTime === element.startTime ||
 		patch.trimStart === undefined || patch.duration === undefined ||
 		patch.startTime + patch.duration !== element.startTime + element.duration) {
 		return element.animations;
 	}
-	const splitTime = subMediaTime({ a: patch.startTime, b: element.startTime });
-	return splitAnimationsAtTime({
+	return shiftAnimationTimes({
 		animations: element.animations,
-		splitTime,
-		shouldIncludeSplitBoundary: splitTime > ZERO_MEDIA_TIME,
-		boundaryIdPrefix,
-	}).rightAnimations;
+		offset: subMediaTime({ a: element.startTime, b: patch.startTime }),
+	});
 }
 
 const enforceRules: ElementUpdateRule[] = [
 	{
+		// A trim keeps every key, also those it puts out of sight before the start or after the end: they
+		// are back when the clip is lengthened again (see shiftAnimationTimes).
 		triggers: ["duration"],
-		apply: ({ element, originalElement, patch, context }) => {
+		apply: ({ element, originalElement, patch }) => {
 			const leftTrimmed = Object.hasOwn(patch, "animations") ? undefined : animationsAfterLeftTrim({
 				element: originalElement,
 				patch,
-				boundaryIdPrefix: context.boundaryIdPrefix,
 			});
 			// Keys an earlier rule already moved (a speed change) are kept unless this is a left trim.
 			const animations = leftTrimmed === undefined || leftTrimmed === originalElement.animations ? element.animations : leftTrimmed;
-			return {
-				element: {
-					...element,
-					animations: clampAnimationsToDuration({
-						animations,
-						duration: element.duration,
-						boundaryIdPrefix: context.boundaryIdPrefix,
-					}),
-				},
-			};
+			return { element: { ...element, animations } };
 		},
 	},
 	{

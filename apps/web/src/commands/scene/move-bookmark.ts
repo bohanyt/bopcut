@@ -6,6 +6,7 @@ import { getFrameTime, moveBookmarkInArray } from "@/timeline/bookmarks/index";
 import type { MediaTime } from "@/wasm";
 
 export class MoveBookmarkCommand extends Command {
+	override readonly label = "history.bookmark" as const;
 	private savedScenes: TScene[] | null = null;
 	/** The scenes this command produced, so Redo restores them even when the bookmark object it addressed was replaced. */
 	private appliedScenes: TScene[] | null = null;

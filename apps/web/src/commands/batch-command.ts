@@ -1,14 +1,22 @@
 import { Command, type CommandContext, type CommandResult } from "./base-command";
 import { EditorCore } from "@/core";
 import type { EditorSelectionPatch } from "@/selection/editor-selection";
+import type { StaticMessageKey } from "@/i18n/translate";
 
 export class BatchCommand extends Command {
 	// Ripple (and transition parts following their clips) is applied per child below, so children
 	// that opt out (compound create/ungroup) stay exempt, also inside nested batches.
 	override readonly ripples = false;
+	/**
+	 * `label`, or else the name its named steps share (adding media and then its clip is "Add clip");
+	 * none when they differ.
+	 */
+	override readonly label: StaticMessageKey | null;
 
-	constructor(private commands: Command[], private selection?: EditorSelectionPatch) {
+	constructor(private commands: Command[], private selection?: EditorSelectionPatch, label?: StaticMessageKey) {
 		super();
+		const shared = new Set(commands.map((command) => command.label).filter((name) => name !== null));
+		this.label = label ?? (shared.size === 1 ? [...shared][0] : null);
 	}
 
 	execute(context = this.getContext()): CommandResult | undefined {

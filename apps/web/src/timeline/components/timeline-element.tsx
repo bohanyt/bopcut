@@ -376,8 +376,8 @@ export const TimelineElement = memo(function TimelineElement({
 	});
 	const baseTrackHeight = getTrackHeight({ type: track.type });
 	const elementKeyframes = useMemo(
-		() => getElementKeyframes({ animations: displayElement.animations }),
-		[displayElement.animations],
+		() => getElementKeyframes({ animations: displayElement.animations, duration: displayElement.duration }),
+		[displayElement.animations, displayElement.duration],
 	);
 
 	const renderContent = (

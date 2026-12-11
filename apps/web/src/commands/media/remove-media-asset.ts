@@ -20,6 +20,7 @@ function withoutMedia<T extends TimelineTrack>(track: T, mediaId: string): T {
 }
 
 export class RemoveMediaAssetCommand extends Command {
+	override readonly label = "history.removeMedia" as const;
 	private removedIndex = -1;
 	/** All scenes before removal: clips using the asset are removed everywhere, compound content included. */
 	private savedScenes: TScene[] | null = null;

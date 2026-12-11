@@ -21,6 +21,7 @@ interface DuplicateElementsParams {
 }
 
 export class DuplicateElementsCommand extends Command {
+	override readonly label = "history.duplicate" as const;
 	private duplicatedElements: { trackId: string; elementId: string }[] = [];
 	private savedState: SceneTracks | null = null;
 	/** First result, replayed on redo so element, track, and nested scene ids stay the same. */

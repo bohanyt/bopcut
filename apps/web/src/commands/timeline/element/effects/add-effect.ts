@@ -5,6 +5,7 @@ import type { SceneTracks } from "@/timeline";
 import { buildDefaultEffectInstance } from "@/effects";
 
 export class AddClipEffectCommand extends Command {
+	override readonly label = "history.addEffect" as const;
 	private savedState: SceneTracks | null = null;
 	private effectId: string | null = null;
 	private readonly trackId: string;

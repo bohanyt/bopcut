@@ -381,9 +381,9 @@ export function useEditorActions() {
 		const elements = selectedElements.length > 0
 			? selectedElements
 			: getElementsAtTime({ tracks: editor.scenes.getActiveScene().tracks, time });
-		const kept = editor.command.withRipple(() =>
+		const kept = editor.command.named("history.rippleTrim", () => editor.command.withRipple(() =>
 			splitWithFeedback(editor, { elements, splitTime: time, retainSide }),
-		);
+		));
 		if (retainSide === "left") return;
 		// The playhead goes to the join, as Q does in Premiere.
 		const [first] = editor.timeline.getElementsWithTracks({ elements: kept })
@@ -433,7 +433,11 @@ export function useEditorActions() {
 	// Ripple Delete: what Delete does, and later clips move back into the space.
 	useActionHandler(
 		"ripple-delete-selected",
-		(_args, trigger) => editor.command.withRipple(() => invokeAction("delete-selected", undefined, trigger)),
+		(_args, trigger) => {
+			const remove = () => editor.command.withRipple(() => invokeAction("delete-selected", undefined, trigger));
+			// Only clips ripple: selected keys or mask points are deleted, under Delete's own name.
+			return editor.selection.getActiveSelectionKind() === "elements" ? editor.command.named("history.rippleDelete", remove) : remove();
+		},
 		undefined,
 	);
 
@@ -627,7 +631,7 @@ export function useEditorActions() {
 			// Copy, then remove as Delete does (a gap, no ripple): only the removal is an Undo step.
 			if (editor.selection.getActiveSelectionKind() !== "elements" || selectedElements.length === 0) return;
 			if (!editor.clipboard.copy()) return;
-			editor.timeline.deleteElements({ elements: selectedElements });
+			editor.command.named("history.cut", () => editor.timeline.deleteElements({ elements: selectedElements }));
 		},
 		undefined,
 	);
