@@ -168,3 +168,47 @@ test("a trim keeps the keys it hides, and lengthening the clip again brings them
 	expect(current().animations).toEqual(clip.animations);
 	expect(shown()).toEqual(["a", "b", "c"]);
 });
+
+test("selected keys a trim puts out of sight are no longer selected, so a drag or Delete leaves them", () => {
+	const scenes = fixture();
+	const host = getHost(scenes);
+	const key = (id: string, time: number, value: number) =>
+		({ id, time: t(time), value, segmentToNext: "linear" as const, tangentMode: "flat" as const });
+	const clip: VideoElement = {
+		...video("clip", 1, 5),
+		sourceDuration: t(10),
+		animations: { opacity: { keys: [key("a", 0, 0), key("b", 2, 0.5), key("c", 3.5, 1)] } },
+	};
+	host.tracks.main.elements = [video("lead", 0, 1), clip];
+	const editor = EditorCore.createRenderOnly();
+	const date = new Date(0);
+	editor.project.setActiveProject({ project: {
+		metadata: { id: "p", name: "Project", duration: t(6), createdAt: date, updatedAt: date },
+		currentSceneId: host.id, scenes, version: 1,
+		settings: { fps, canvasSize: { width: 1920, height: 1080 }, background: { type: "color", color: "#000000" } },
+	} });
+	editor.scenes.setScenes({ scenes, activeSceneId: host.id });
+	editor.command.isRippleEnabled = false;
+	const ref = (keyframeId: string) => ({ trackId: host.tracks.main.id, elementId: clip.id, propertyPath: "opacity" as const, keyframeId });
+	const selected = () => editor.selection.getSelectedKeyframes().map(({ keyframeId }) => keyframeId);
+	editor.selection.setSelectedKeyframes({ keyframes: [ref("b"), ref("c")], anchorKeyframe: ref("c") });
+	const members = buildResizeMembers({
+		tracks: editor.scenes.getActiveScene().tracks,
+		selectedElements: [{ trackId: host.tracks.main.id, elementId: clip.id }],
+	});
+	// The right edge to 3 s: key c is past the end.
+	editor.timeline.updateElements({ updates: computeGroupResize({ members, side: "right", deltaTime: t(-2), fps }).updates });
+	expect(selected()).toEqual(["b"]);
+	expect(editor.selection.getSnapshot().keyframeSelectionAnchor?.keyframeId).toBe("b");
+	editor.timeline.removeKeyframes({ keyframes: editor.selection.getSelectedKeyframes() });
+	const ids = () => (editor.scenes.getActiveScene().tracks.main.elements[1].animations?.opacity as { keys: { id: string }[] }).keys.map(({ id }) => id);
+	expect(ids()).toEqual(["a", "c"]);
+	// Undo brings back the trim's selection, with c in sight again.
+	editor.command.undo();
+	editor.command.undo();
+	expect(ids()).toEqual(["a", "b", "c"]);
+	// A key that shows stays selected through an edit.
+	editor.selection.setSelectedKeyframes({ keyframes: [ref("a"), ref("b")] });
+	editor.timeline.updateElements({ updates: [{ trackId: host.tracks.main.id, elementId: clip.id, patch: { name: "renamed" } }] });
+	expect(selected()).toEqual(["a", "b"]);
+});

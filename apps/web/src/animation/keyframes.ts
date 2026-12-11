@@ -1420,28 +1420,27 @@ function mapKeyTimes({
 	time: (time: MediaTime) => MediaTime;
 	handle: (dt: MediaTime) => MediaTime;
 }): ElementAnimations | undefined {
-	const scale = mapTime;
-	const scaleChannel = (channel: AnimationChannel | undefined): AnimationChannel | undefined => {
+	const mapChannel = (channel: AnimationChannel | undefined): AnimationChannel | undefined => {
 		if (!channel) return channel;
 		if (isScalarChannel(channel)) {
 			return normalizeScalarChannel({ channel: { ...channel, keys: channel.keys.map((key) => ({
 				...key,
-				time: scale(key.time),
+				time: mapTime(key.time),
 				...(key.leftHandle && { leftHandle: { ...key.leftHandle, dt: mapHandle(key.leftHandle.dt) } }),
 				...(key.rightHandle && { rightHandle: { ...key.rightHandle, dt: mapHandle(key.rightHandle.dt) } }),
 			})) } });
 		}
-		return normalizeDiscreteChannel({ channel: { ...channel, keys: channel.keys.map((key) => ({ ...key, time: scale(key.time) })) } });
+		return normalizeDiscreteChannel({ channel: { ...channel, keys: channel.keys.map((key) => ({ ...key, time: mapTime(key.time) })) } });
 	};
 	const nextAnimations = cloneAnimationsState({ animations });
 	for (const [propertyPath, data] of Object.entries(animations)) {
 		if (!isAnimationStorageKey({ key: propertyPath })) continue;
 		if (isLeafChannelData(data)) {
-			nextAnimations[propertyPath] = scaleChannel(data);
+			nextAnimations[propertyPath] = mapChannel(data);
 		} else if (isCompositeChannelData(data)) {
 			let nextData: ChannelData | undefined = data;
 			for (const [componentKey, channel] of Object.entries(data)) {
-				nextData = setChannelInData({ data: nextData, componentKey, channel: scaleChannel(channel) });
+				nextData = setChannelInData({ data: nextData, componentKey, channel: mapChannel(channel) });
 			}
 			nextAnimations[propertyPath] = nextData;
 		}

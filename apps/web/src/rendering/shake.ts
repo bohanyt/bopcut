@@ -51,7 +51,10 @@ function phases(seed: number): number[] {
 
 const keyframePeakCache = new WeakMap<ElementAnimations, number>();
 
-/** The strongest intensity the element reaches: its base value or its highest intensity keyframe. */
+/**
+ * The strongest intensity the element reaches: its base value or its highest intensity keyframe, also
+ * one a trim hides (the same peak as the untrimmed clip).
+ */
 export function peakShakeIntensity(settings: ShakeSettings, animations: ElementAnimations | undefined): number {
 	if (!animations) return settings.intensity;
 	let keyframePeak = keyframePeakCache.get(animations);

@@ -209,7 +209,8 @@ function toElementKeyframe({
 
 /**
  * The element's keyframes; with `duration`, only those in the clip (from 0 to its duration): a trim keeps
- * the others out of sight, and nothing shows or snaps to them.
+ * the others out of sight, and no key mark shows or snaps to them. A property's keyframe lane stays while
+ * its keys are hidden, as the property is still animated in the clip.
  */
 export function getElementKeyframes({
 	animations,

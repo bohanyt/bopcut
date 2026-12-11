@@ -6,7 +6,8 @@ import type {
 	EditorSelectionSnapshot,
 	SelectedMaskPointSelection,
 } from "@/selection/editor-selection";
-import type { ElementRef } from "@/timeline/types";
+import type { ElementRef, SceneTracks } from "@/timeline/types";
+import { getElementKeyframes } from "@/animation/keyframe-query";
 
 /** Same refs in the same order, compared by value. */
 function sameRefs<T extends object>(a: readonly T[], b: readonly T[]): boolean {
@@ -109,6 +110,26 @@ export class SelectionManager {
 		}
 		this.selectedMaskPoints = null;
 		this.notify();
+	}
+
+	/**
+	 * Selected keys a trim put out of sight (before the clip's start or after its end) stop being
+	 * selected, so dragging or deleting the selection moves or removes only keys that show.
+	 */
+	dropHiddenKeyframes({ tracks }: { tracks: SceneTracks }): void {
+		if (this.selectedKeyframes.length === 0) return;
+		const elements = new Map([...tracks.overlay, tracks.main, ...tracks.audio]
+			.flatMap((track) => track.elements.map((element) => [element.id, element] as const)));
+		const kept = this.selectedKeyframes.filter((ref) => {
+			const element = elements.get(ref.elementId);
+			const key = element && getElementKeyframes({ animations: element.animations })
+				.find(({ id, propertyPath }) => id === ref.keyframeId && propertyPath === ref.propertyPath);
+			return !element || !key || (key.time >= 0 && key.time <= element.duration);
+		});
+		if (kept.length === this.selectedKeyframes.length) return;
+		const anchor = this.keyframeSelectionAnchor;
+		const keptAnchor = anchor !== null && kept.some((ref) => sameRefs([ref], [anchor])) ? anchor : kept.at(-1) ?? null;
+		this.setSelectedKeyframes({ keyframes: kept, anchorKeyframe: keptAnchor });
 	}
 
 	setSelectedMaskPoints({
