@@ -200,7 +200,8 @@ type Phrases = ReadonlyArray<readonly [bopcut: string, style: string]>;
  * The style's words for bopcut's in all other text, such as messages and notes: each phrase, as whole
  * words (or with a plural s) and in any case, becomes the style's word, capitalized or in capitals
  * where bopcut's was. The names in STYLE_TERMS come first. Every phrase here means only that tool
- * wherever bopcut uses it.
+ * wherever bopcut uses it. A longer phrase goes before a shorter one inside it ("compound scene" before
+ * "scene"). Placeholders such as {scene} stay, and so do the names put in them.
  */
 export const STYLE_PHRASES: Record<Exclude<EditorStyle, "bopcut">, Record<Locale, Phrases>> = {
 	premiere: {
@@ -209,12 +210,30 @@ export const STYLE_PHRASES: Record<Exclude<EditorStyle, "bopcut">, Record<Locale
 			["compound clip", "nested sequence"],
 			["compound scene", "nested sequence"],
 			["bookmark", "marker"],
+			["scene", "sequence"],
 		],
-		id: [["klip gabungan", "nested sequence"], ["penanda", "marker"]],
+		id: [
+			["scene klip gabungan", "nested sequence"],
+			["klip gabungan", "nested sequence"],
+			["penanda", "marker"],
+			["scene", "sequence"],
+			["adegan", "sequence"],
+		],
 	},
 	"after-effects": {
-		en: [["compound clip", "pre-comp"], ["compound scene", "pre-comp"], ["bookmark", "marker"]],
-		id: [["klip gabungan", "pre-comp"], ["penanda", "marker"]],
+		en: [
+			["compound clip", "pre-comp"],
+			["compound scene", "pre-comp"],
+			["bookmark", "marker"],
+			["scene", "composition"],
+		],
+		id: [
+			["scene klip gabungan", "pre-comp"],
+			["klip gabungan", "pre-comp"],
+			["penanda", "marker"],
+			["scene", "composition"],
+			["adegan", "composition"],
+		],
 	},
 	filmora: {
 		en: [["bookmark", "marker"]],
@@ -229,7 +248,8 @@ export function withStylePhrases(text: string, phrases: Phrases): string {
 	let result = text;
 	for (const [from, to] of phrases) {
 		const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		result = result.replace(new RegExp(`\\b${escaped}(?=s?\\b)`, "gi"), (match) => {
+		result = result.replace(new RegExp(`\\{[^{}]+\\}|\\b${escaped}(?=s?\\b)`, "gi"), (match) => {
+			if (match[0] === "{") return match;
 			if (match.length > 1 && match === match.toUpperCase()) return to.toUpperCase();
 			return match[0] === match[0].toLowerCase() ? to : to[0].toUpperCase() + to.slice(1);
 		});
