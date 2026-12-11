@@ -39,7 +39,12 @@ import {
 	SectionTitle,
 } from "@/components/section";
 import { useEditor } from "@/editor/use-editor";
-import { useExportChoicesStore } from "@/export/choices-store";
+import { EXPORT_LOUDNESS_TARGETS, useExportChoicesStore } from "@/export/choices-store";
+
+const LOUDNESS_NAMES: Record<(typeof EXPORT_LOUDNESS_TARGETS)[number], StaticMessageKey> = {
+	[-14]: "export.loudness14",
+	[-16]: "export.loudness16",
+};
 import { DOWNLOAD_HOLD_MS, releaseExportFile } from "@/export/output-file";
 import { downloadBlob } from "@/utils/browser";
 import { toast } from "sonner";
@@ -164,6 +169,11 @@ export function ExportButton() {
 	// Closing the panel keeps a running export going (it downloads when done): only Cancel stops it.
 	// A failed export also stays, until Back or the next export: closing the panel (a tap outside on a
 	// phone) must not hide what went wrong, so the button marks it and reopening shows it again.
+	// Choices made in another tab since: read them again on open (a read; nothing is written).
+	useEffect(() => {
+		if (isExportPopoverOpen) void useExportChoicesStore.persist?.rehydrate();
+	}, [isExportPopoverOpen]);
+
 	const handlePopoverOpenChange = ({ open }: { open: boolean }) => {
 		const state = editor.project.getExportState();
 		if (!open && !state.isExporting && !(state.result && !state.result.success)) {
@@ -488,7 +498,7 @@ function ExportPopover({
 												onValueChange={(value) => setLoudness(value === "mix" ? undefined : Number(value))}
 											>
 												<p className="text-muted-foreground text-xs">{t("export.loudness")}</p>
-												{([["mix", t("export.loudnessMix")], ["-14", t("export.loudness14")], ["-16", t("export.loudness16")]] as const).map(([value, label]) => (
+												{[["mix", t("export.loudnessMix")] as const, ...EXPORT_LOUDNESS_TARGETS.map((target) => [String(target), t(LOUDNESS_NAMES[target])] as const)].map(([value, label]) => (
 													<div key={value} className="flex items-center space-x-2">
 														<RadioGroupItem value={value} id={`loudness-${value}`} />
 														<Label htmlFor={`loudness-${value}`}>{label}</Label>

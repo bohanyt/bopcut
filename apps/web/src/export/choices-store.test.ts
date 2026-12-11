@@ -53,7 +53,25 @@ test("a saved choice bopcut no longer offers falls back to the default, and the 
 
 	const storage = memoryStorage();
 	storage.setItem("export-choices", JSON.stringify({ state: { format: "mov", quality: "high", size: 999 }, version: 1 }));
-	expect(createExportChoicesStore(() => storage).getState()).toMatchObject({ ...defaults, quality: "high" });
+	const stale = createExportChoicesStore(() => storage).getState();
+	expect(stale).toMatchObject({ ...defaults, quality: "high" });
+	expect(stale.size).toBeUndefined();
 	storage.setItem("export-choices", "not json");
-	expect(createExportChoicesStore(() => storage).getState()).toMatchObject(defaults);
+	const broken = createExportChoicesStore(() => storage).getState();
+	expect(broken).toMatchObject(defaults);
+	expect([broken.size, broken.loudness]).toEqual([undefined, undefined]);
+});
+
+test("a choice made in another tab is read again", async () => {
+	const storage = memoryStorage();
+	const here = createExportChoicesStore(() => storage);
+	const there = createExportChoicesStore(() => storage);
+	there.getState().choose({ loudness: -16 });
+	expect(here.getState().loudness).toBeUndefined();
+	await here.persist.rehydrate();
+	expect(here.getState().loudness).toBe(-16);
+	// Reading writes nothing.
+	const written = storage.entries.get("export-choices");
+	await here.persist.rehydrate();
+	expect(storage.entries.get("export-choices")).toBe(written);
 });
