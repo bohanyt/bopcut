@@ -181,6 +181,9 @@ describe("the sync route", () => {
 			expect((await syncSnapshot(ID))?.seq).toBe(5);
 			expect(syncStateIds()).toEqual([]);
 			expect(await syncHead(ID)).toBe(5);
+			// Read in full with the file unchanged: ops apply to its timeline.
+			expect(await postOps(ID, { tab: "a", ops: [moveBg(0, t(3))] })).toEqual({ seq: 6, refused: [] });
+			expect(bgStart(await storedScenes())).toBe(t(3));
 		} finally {
 			if (live === undefined) delete process.env.BOPENCUT_LIVE_SYNC;
 			else process.env.BOPENCUT_LIVE_SYNC = live;
