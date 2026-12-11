@@ -111,8 +111,9 @@ describe("compound clip UI: create, rename, shortcuts", () => {
 		const defaults = getDefaultShortcuts();
 		expect(defaults.get("alt+g")).toBe("create-compound");
 		expect(defaults.get("alt+shift+g")).toBe("break-apart-compound");
-		// Preview grouping keeps Ctrl+G / Ctrl+Shift+G (handled by the preview context menu).
-		expect(defaults.get("ctrl+g")).toBeUndefined();
+		// Grouping clips keeps Ctrl+G / Ctrl+Shift+G.
+		expect(defaults.get("ctrl+g")).toBe("group-selected");
+		expect(defaults.get("ctrl+shift+g")).toBe("ungroup-selected");
 
 		const migrated = v7ToV8({
 			state: { keybindings: { "alt+shift+g": "split", s: "split" }, isCustomized: true },

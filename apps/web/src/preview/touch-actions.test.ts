@@ -5,7 +5,7 @@ const read = async (file: string) => (await Bun.file(new URL(file, import.meta.u
 test("the preview's right-click actions and panning have visible controls for touch screens", async () => {
 	const toolbar = await read("./components/toolbar.tsx");
 	// A menu with what the right-click menu has: grouping, snapshots, overlays.
-	for (const label of ["preview.groupShortcut", "preview.ungroupShortcut", "preview.saveSnapshot", "preview.copySnapshot"]) {
+	for (const label of ["timeline.group", "timeline.ungroup", "preview.saveSnapshot", "preview.copySnapshot"]) {
 		expect(toolbar).toContain(`{t("${label}")}`);
 	}
 	expect(toolbar).toContain("<DropdownMenuCheckboxItem");

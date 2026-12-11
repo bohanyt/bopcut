@@ -219,6 +219,14 @@ export const ACTIONS = {
 		description: en["shortcuts.action.break-apart-compound"],
 		category: "editing",
 	},
+	"group-selected": {
+		description: en["shortcuts.action.group-selected"],
+		category: "editing",
+	},
+	"ungroup-selected": {
+		description: en["shortcuts.action.ungroup-selected"],
+		category: "editing",
+	},
 	"exit-compound": {
 		description: en["shortcuts.action.exit-compound"],
 		category: "navigation",
@@ -307,6 +315,9 @@ const ACTION_DEFAULT_SHORTCUTS = [
 	["duplicate-selected", ["ctrl+d"]],
 	["create-compound", ["alt+g"]],
 	["break-apart-compound", ["alt+shift+g"]],
+	// Clips that move together, as in other editors.
+	["group-selected", ["ctrl+g"]],
+	["ungroup-selected", ["ctrl+shift+g"]],
 	["undo", ["ctrl+z"]],
 	["redo", ["ctrl+shift+z", "ctrl+y"]],
 ] as const satisfies ReadonlyArray<

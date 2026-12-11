@@ -783,3 +783,75 @@ describe("J/K/L shuttle", () => {
 		}
 	});
 });
+
+describe("grouping keys (#1466)", () => {
+	async function ctrlG(target: { dispatchEvent(event: unknown): boolean } = dom.document.body, init: { shiftKey?: boolean; repeat?: boolean } = {}) {
+		const event = new dom.KeyboardEvent("keydown", { key: init.shiftKey ? "G" : "g", code: "KeyG", ctrlKey: true, ...init, bubbles: true, cancelable: true });
+		await act(async () => { target.dispatchEvent(event); });
+		return event;
+	}
+	const groupOf = (ref: ElementRef) => editor.timeline.getElementsWithTracks({ elements: [ref] })[0]?.element.groupId;
+
+	test("Ctrl+G groups the selected clips once per press, and Ctrl+Shift+G ungroups them, without the preview", async () => {
+		await select(bg, next);
+		expect((await ctrlG()).defaultPrevented).toBe(true);
+		const group = groupOf(bg);
+		expect(group).toBeString();
+		expect(groupOf(next)).toBe(group);
+		expect(groupOf(title)).toBeUndefined();
+		// A held key: the repeats make no new group.
+		await ctrlG(dom.document.body, { repeat: true });
+		expect(groupOf(bg)).toBe(group);
+		await ctrlG(dom.document.body, { shiftKey: true });
+		expect([groupOf(bg), groupOf(next)]).toEqual([undefined, undefined]);
+		await act(async () => { editor.command.undo(); });
+		expect(groupOf(next)).toBe(group);
+		await act(async () => { editor.command.undo(); });
+		expect(editor.command.canUndo()).toBe(false);
+	});
+
+	test("in a text field Ctrl+G is the field's; on a slider it groups", async () => {
+		await select(bg, next);
+		const field = dom.document.createElement("input");
+		dom.document.body.append(field);
+		field.focus();
+		expect((await ctrlG(field)).defaultPrevented).toBe(false);
+		expect(groupOf(bg)).toBeUndefined();
+		field.type = "range";
+		await ctrlG(field);
+		expect(groupOf(bg)).toBeString();
+		field.remove();
+	});
+
+	test("under an open menu, or while a project loads, Ctrl+G groups nothing and still never reaches the browser's find", async () => {
+		const { useKeybindingsStore } = await import("./keybindings-store");
+		await select(bg, next);
+		await act(async () => { useKeybindingsStore.getState().openOverlay("menu"); });
+		try {
+			expect((await ctrlG()).defaultPrevented).toBe(true);
+			expect(groupOf(bg)).toBeUndefined();
+		} finally {
+			await act(async () => { useKeybindingsStore.getState().closeOverlay("menu"); });
+		}
+		await act(async () => { useKeybindingsStore.getState().setLoadingProject(true); });
+		try {
+			expect((await ctrlG(dom.document.body, { shiftKey: true })).defaultPrevented).toBe(true);
+		} finally {
+			await act(async () => { useKeybindingsStore.getState().setLoadingProject(false); });
+		}
+		expect(groupOf(bg)).toBeUndefined();
+	});
+
+	test("the keys are set in Shortcuts like any other: Ctrl+G given to another action does only that", async () => {
+		const { useKeybindingsStore } = await import("./keybindings-store");
+		try {
+			await act(async () => { useKeybindingsStore.getState().updateKeybinding({ key: "ctrl+g", action: "toggle-bookmark" }); });
+			await select(bg, next);
+			await ctrlG();
+			expect(groupOf(bg)).toBeUndefined();
+			expect(editor.scenes.getActiveScene().bookmarks).toHaveLength(1);
+		} finally {
+			useKeybindingsStore.getState().resetToDefaults();
+		}
+	});
+});

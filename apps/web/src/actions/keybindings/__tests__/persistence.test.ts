@@ -10,7 +10,9 @@ import {
 
 const ADDED_IN_15 = { "shift+]": "select-right-on-selected-tracks", "shift+[": "select-left-on-selected-tracks" };
 /** Keys later versions add to every saved set of shortcuts that has them free. */
-const ADDED_AFTER_17 = { i: "mark-in", o: "mark-out", "alt+x": "clear-range-marks", "shift+delete": "cut-marked-range", "shift+backspace": "cut-marked-range" };
+// Since version 19 a new default reaches every saved set that has the key free, with no migration.
+const ADDED_AFTER_18 = { "ctrl+g": "group-selected", "ctrl+shift+g": "ungroup-selected" };
+const ADDED_AFTER_17 = { i: "mark-in", o: "mark-out", "alt+x": "clear-range-marks", "shift+delete": "cut-marked-range", "shift+backspace": "cut-marked-range", ...ADDED_AFTER_18 };
 const ADDED_AFTER_16 = { "shift+q": "split-left-close", ...ADDED_AFTER_17 };
 const ADDED_AFTER_15 = { "ctrl+shift+v": "paste-attributes", ...ADDED_AFTER_16 };
 const ADDED_AFTER_14 = { ...ADDED_IN_15, ...ADDED_AFTER_15 };

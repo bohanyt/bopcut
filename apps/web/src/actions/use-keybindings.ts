@@ -12,6 +12,7 @@ const ONE_SHOT_ACTIONS: ReadonlySet<string> = new Set([
 	"record-voice-over", "split", "split-selected", "split-left", "split-left-close", "split-right", "freeze-frame", "delete-selected",
 	"ripple-trim-left", "ripple-trim-right", "ripple-delete-selected",
 	"duplicate-selected", "paste-copied", "paste-attributes", "cut-selected", "shuttle-forward", "shuttle-backward", "create-compound", "break-apart-compound",
+	"group-selected", "ungroup-selected",
 	// Space held would start and stop playback on every repeat; N and U would flash their setting.
 	"toggle-play", "toggle-snapping", "toggle-keyframe-lanes",
 	// After the cut the marks are cleared: a repeat would say to mark In and Out first.
@@ -32,6 +33,11 @@ const ONE_SHOT_ACTIONS: ReadonlySet<string> = new Set([
  * shortcuts stay off there, and every shortcut stays off under a modal dialog or sheet.
  */
 const UNDER_POPOVER_ACTIONS: ReadonlySet<string> = new Set(["undo", "redo"]);
+/**
+ * Keys the browser would take for itself (Ctrl+G is its find-next): outside text fields they never
+ * reach it, also when the editor does nothing with them (under a menu, while a project loads).
+ */
+const KEPT_FROM_BROWSER_ACTIONS: ReadonlySet<string> = new Set(["group-selected", "ungroup-selected"]);
 const isModalOpen = () => document.querySelector("[data-modal-overlay][data-state='open']") !== null;
 
 /**
@@ -57,20 +63,20 @@ export function useKeybindingsListener() {
 		const handleKeyDown = (ev: KeyboardEvent) => {
 			if (ev.isComposing) return;
 			const normalizedKey = (ev.key ?? "").toLowerCase();
-
-			if (isLoadingProject || isRecording) {
-				return;
-			}
-
 			const binding = getKeybindingString(ev);
 			const boundAction = binding ? keybindings.get(binding) : undefined;
-			if (overlayDepth > 0 && !(boundAction && UNDER_POPOVER_ACTIONS.has(boundAction) && !isModalOpen())) {
-				return;
-			}
 			const activeElement = document.activeElement;
 			const isTextInput =
 				activeElement instanceof HTMLElement &&
 				isTypableDOMElement({ element: activeElement });
+			if (boundAction && KEPT_FROM_BROWSER_ACTIONS.has(boundAction) && !isTextInput) ev.preventDefault();
+
+			if (isLoadingProject || isRecording) {
+				return;
+			}
+			if (overlayDepth > 0 && !(boundAction && UNDER_POPOVER_ACTIONS.has(boundAction) && !isModalOpen())) {
+				return;
+			}
 			if (editor.voiceOver.isCapturing() && (
 				normalizedKey === "escape" && editor.voiceOver.getSnapshot().phase !== "recording" ||
 				!isTextInput && binding === "space"

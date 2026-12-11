@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { EditorCore } from "@/core";
 import { PreviewInteractionController } from "@/preview/controllers/preview-interaction-controller";
-import { groupShortcutAction } from "@/preview/group-actions";
 import { snapPosition, snapScale, snapScaleAxes, type SnapLine } from "@/preview/preview-snap";
 import { text } from "@/timeline/__tests__/compound-fixtures";
 import { graphic, pointer, previewDeps, previewEditor } from "./controller-harness";
@@ -83,23 +82,4 @@ test("Escape while editing text on the canvas discards the typed text and leaves
 	} finally {
 		controller.destroy();
 	}
-});
-
-test("Ctrl+G groups once per press, never while a dialog is open or a field has focus", () => {
-	const key = (init: Partial<KeyboardEvent> & { target?: unknown } = {}) =>
-		({ key: "g", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, repeat: false, target: null, ...init }) as Parameters<typeof groupShortcutAction>[0];
-	const idle = { overlayDepth: 0, isRecording: false };
-	expect(groupShortcutAction(key(), idle)).toBe("group");
-	expect(groupShortcutAction(key({ shiftKey: true, key: "G" }), idle)).toBe("ungroup");
-	expect(groupShortcutAction(key({ metaKey: true, ctrlKey: false }), idle)).toBe("group");
-	expect(groupShortcutAction(key({ repeat: true }), idle)).toBeNull();
-	expect(groupShortcutAction(key(), { overlayDepth: 1, isRecording: false })).toBeNull();
-	expect(groupShortcutAction(key(), { overlayDepth: 0, isRecording: true })).toBeNull();
-	expect(groupShortcutAction(key({ altKey: true }), idle)).toBeNull();
-	expect(groupShortcutAction(key({ target: { tagName: "INPUT" } as unknown as EventTarget }), idle)).toBeNull();
-	expect(groupShortcutAction(key({ target: { tagName: "SELECT" } as unknown as EventTarget }), idle)).toBeNull();
-	// A slider or a checkbox has no text: Ctrl+G groups there as anywhere else.
-	expect(groupShortcutAction(key({ target: { tagName: "INPUT", type: "range" } as unknown as EventTarget }), idle)).toBe("group");
-	expect(groupShortcutAction(key({ target: { tagName: "INPUT", type: "checkbox" } as unknown as EventTarget }), idle)).toBe("group");
-	expect(groupShortcutAction(key({ key: "h" }), idle)).toBeNull();
 });

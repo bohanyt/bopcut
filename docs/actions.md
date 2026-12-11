@@ -37,7 +37,7 @@ if (raw === "arrowup") return "up";
 
 A style can also bring that app's tools. Premiere Pro's ripple trims (Q, W) and Ripple Delete (Shift+Delete, Alt+Backspace) are `ripple-trim-left`, `ripple-trim-right` and `ripple-delete-selected`. They always ripple, whatever the ripple editing toggle says (`editor.command.withRipple`), and later clips move back on the same track only: bopcut has no sync lock. With nothing selected, the ripple trims act on the clips under the playhead, as Premiere's targeted tracks do. bopcut's own style gives them no keys.
 
-A keybindings migration (`apps/web/src/actions/keybindings/migrations/`) is only for changing what people saved. The first time the defaults change, delete the test "version 18's defaults are bopcut's defaults today" in `apps/web/src/actions/keybindings/__tests__/overrides.test.ts`. It only checks that `V18_DEFAULTS`, which version 19's migration compares saved sets with, still equals the defaults while they have not changed. Never change `V18_DEFAULTS` itself.
+A keybindings migration (`apps/web/src/actions/keybindings/migrations/`) is only for changing what people saved. Never change `V18_DEFAULTS`, which version 19's migration compares saved sets with. A new default key goes into `ADDED_AFTER_18` in `apps/web/src/actions/keybindings/__tests__/overrides.test.ts` and `persistence.test.ts`: the test "the defaults are version 18's and the keys added since" checks the defaults against them, and the read-back tests expect the new keys on top of every saved set that has them free.
 
 ### 2. Register the handler — `apps/web/src/actions/use-editor-actions.ts`
 

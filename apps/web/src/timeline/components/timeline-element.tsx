@@ -77,8 +77,8 @@ import { getTimelinePixelsPerSecond } from "@/timeline";
 import { buildWaveformSourceKey } from "@/media/waveform-summary";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { type TActionWithOptionalArgs, invokeAction } from "@/actions";
-import { formatShortcutKey, useActionShortcut } from "@/actions/shortcut-label";
-import { changeGroup } from "@/preview/group-actions";
+import { shortcutOf, useActionShortcut } from "@/actions/shortcut-label";
+import { useKeybindingsStore } from "@/actions/keybindings-store";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
 import { resolveStickerId } from "@/stickers";
 import { buildGraphicPreviewUrl } from "@/graphics";
@@ -410,6 +410,12 @@ export const TimelineElement = memo(function TimelineElement({
 		[displayElement.animations, displayElement.duration],
 	);
 
+	// A grouped clip says how to ungroup it with the key set now (only grouped clips read the keys).
+	const ungroupKey = useKeybindingsStore((state) =>
+		element.groupId ? shortcutOf({ keybindings: state.keybindings, action: "ungroup-selected" }) : "");
+	const groupedLabel = element.groupId
+		? ungroupKey ? t("timeline.groupedWithKey", { key: ungroupKey }) : t("timeline.grouped")
+		: undefined;
 	const renderContent = (
 		expandedContent: ReactNode,
 		expansionHeight: number,
@@ -418,7 +424,7 @@ export const TimelineElement = memo(function TimelineElement({
 		<div
 			className="absolute top-0 select-none"
 			data-timeline-element-id={element.id}
-			title={element.groupId ? t("timeline.grouped") : undefined}
+			title={groupedLabel}
 			style={{
 				left: `${elementLeft}px`,
 				width: `${elementWidth}px`,
@@ -448,7 +454,7 @@ export const TimelineElement = memo(function TimelineElement({
 				setKeyframeMenu(null);
 			}}
 		>
-			{element.groupId ? <GroupMark label={t("timeline.grouped")} locked={!!(element.locked || track.locked)} /> : null}
+			{groupedLabel ? <GroupMark label={groupedLabel} locked={!!(element.locked || track.locked)} /> : null}
 			{elementKeyframes.length > 0 && elementWidth >= KEYFRAME_TOGGLE_MIN_WIDTH_PX ? (
 				// The keyframe lanes for touch and keyboard too (the menu needs a right click, U a selection).
 				<button
@@ -761,6 +767,8 @@ function TimelineElementMenu({
 		? new Set(editor.timeline.getElementsWithTracks({ elements: selectedElements }).map(({ element: selected }) => selected.groupId))
 		: null;
 	const canGroup = !!groupIds && !(groupIds.size === 1 && [...groupIds][0]);
+	const groupKey = useActionShortcut("group-selected");
+	const ungroupKey = useActionShortcut("ungroup-selected");
 	const stop = (event: React.MouseEvent) => event.stopPropagation();
 	return (
 		<MenuSections
@@ -786,9 +794,9 @@ function TimelineElementMenu({
 						<ContextMenuItem
 							key="group"
 							icon={<HugeiconsIcon icon={GroupItemsIcon} />}
-							textRight={formatShortcutKey("ctrl+g")}
+							textRight={groupKey}
 							data-group-clips
-							onClick={(event: React.MouseEvent) => { stop(event); changeGroup(editor, false); }}
+							onClick={(event: React.MouseEvent) => { stop(event); invokeAction("group-selected"); }}
 						>
 							{t("timeline.group")}
 						</ContextMenuItem>
@@ -797,13 +805,13 @@ function TimelineElementMenu({
 						<ContextMenuItem
 							key="ungroup"
 							icon={<HugeiconsIcon icon={UngroupItemsIcon} />}
-							textRight={formatShortcutKey("ctrl+shift+g")}
+							textRight={ungroupKey}
 							data-ungroup-clips
 							onClick={(event: React.MouseEvent) => {
 								stop(event);
 								// The selected clips' groups when this one is among them, else this clip's group.
 								if (!isCurrentElementSelected) editor.selection.setSelectedElements({ elements: [thisClip] });
-								changeGroup(editor, true);
+								invokeAction("ungroup-selected");
 							}}
 						>
 							{t("timeline.ungroup")}

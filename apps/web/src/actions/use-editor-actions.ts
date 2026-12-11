@@ -9,6 +9,7 @@ import { useTimelineStore } from "@/timeline/timeline-store";
 import { useActionHandler } from "@/actions/use-action-handler";
 import { lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
+import { changeGroup } from "@/preview/group-actions";
 import { invokeAction } from "@/actions/registry";
 import { useEditor } from "@/editor/use-editor";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
@@ -544,6 +545,9 @@ export function useEditorActions() {
 		},
 		undefined,
 	);
+
+	useActionHandler("group-selected", () => changeGroup(editor, false), undefined);
+	useActionHandler("ungroup-selected", () => changeGroup(editor, true), undefined);
 
 	useActionHandler(
 		"create-compound",
