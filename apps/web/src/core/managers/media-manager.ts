@@ -809,7 +809,7 @@ export class MediaManager {
 			id: `missing-media-${projectId}`,
 			description: this.missing.slice(0, 3).map((m) => m.name).join(", ") + (count > 3 ? ", …" : ""),
 			duration: Number.POSITIVE_INFINITY,
-			action: { label: "Retry", onClick: () => void this.retryMissingMedia({ projectId }) },
+			action: { label: getBrowserTranslator()("common.retry"), onClick: () => void this.retryMissingMedia({ projectId }) },
 		});
 	}
 
