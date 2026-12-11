@@ -15,6 +15,12 @@ const ONE_SHOT_ACTIONS: ReadonlySet<string> = new Set([
 	"toggle-play", "toggle-snapping", "toggle-keyframe-lanes",
 	// After the cut the marks are cleared: a repeat would say to mark In and Out first.
 	"cut-marked-range",
+	// During playback a held I or O would keep moving its mark, and a later In drops the Out before it.
+	"mark-in", "mark-out",
+	// A repeat reads the selection the press just made: an empty one would pick on every track.
+	"select-left-on-selected-tracks", "select-right-on-selected-tracks",
+	// Esc with nothing to cancel leaves a compound clip: a held Esc would leave every level up to the top.
+	"cancel-interaction",
 	// No key by default: a person can give them one in Shortcuts.
 	"toggle-bookmark", "toggle-elements-muted-selected", "toggle-elements-visibility-selected", "toggle-source-audio", "toggle-ripple-editing",
 	"exit-compound",
