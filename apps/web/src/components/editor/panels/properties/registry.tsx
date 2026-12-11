@@ -41,6 +41,7 @@ import { ModelPartsSection } from "./components/model-parts-section";
 import { OcShapesIcon } from "@/components/icons";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { AnimationTab } from "@/animation/components/animation-tab";
+import { VideoLayoutRow } from "./components/video-layout-row";
 
 // Position in a pair with buttons that line the clip up with the frame, scale as one percent slider (or one per side), rotate and opacity in view without scrolling; camera shake folds while off.
 export const TRANSFORM_GROUPS: ParamGroup[] = [
@@ -140,6 +141,22 @@ function buildTransformTab({
 				groups={TRANSFORM_GROUPS}
 				sectionKey="transform"
 			/>
+		),
+	};
+}
+
+/** A video clip's Transform, with its layout (game and facecam, follow the face) at the top. */
+/** Transform, with the Layout section on top; a transition part goes with its clip, so it has none. */
+function buildVideoTransformTab({ element }: { element: VideoElement }): PropertiesTabDef {
+	const transform = buildTransformTab({ element });
+	if (element.transitionOf) return transform;
+	return {
+		...transform,
+		content: (props) => (
+			<>
+				<VideoLayoutRow trackId={props.trackId} elementId={element.id} />
+				{transform.content(props)}
+			</>
 		),
 	};
 }
@@ -294,7 +311,7 @@ function getVideoConfig({
 	return {
 		defaultTab: "transform",
 		tabs: [
-			buildTransformTab({ element }),
+			buildVideoTransformTab({ element }),
 			buildAnimationTab({ element }),
 			...(showAudioTab ? [buildAudioTab({ element })] : []),
 			buildSpeedTab({ element }),

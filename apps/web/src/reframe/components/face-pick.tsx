@@ -6,11 +6,28 @@ import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { usePreviewViewport } from "@/preview/components/preview-viewport";
+import type { EditorCore } from "@/core";
 import type { ElementRef } from "@/timeline/types";
 import { followFace, type FollowFailure } from "../apply-face-follow";
 
 /** The clip waiting for a click on the nose, or null. */
 export const useFacePick = create<{ clip: ElementRef | null }>(() => ({ clip: null }));
+
+/**
+ * Waits for a click on the clip's nose. Playback stops, and a playhead off the clip moves to its start,
+ * so the click lands on this clip's frame. A hidden clip is not drawn: false, and nothing waits.
+ */
+export function startFacePick(editor: EditorCore, clip: ElementRef): boolean {
+	const element = editor.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element;
+	if (element && "hidden" in element && element.hidden) return false;
+	editor.playback.pause();
+	const time = editor.playback.getCurrentTime();
+	if (element && (time < element.startTime || time >= element.startTime + element.duration)) {
+		editor.playback.seek({ time: element.startTime });
+	}
+	useFacePick.setState({ clip });
+	return true;
+}
 
 const FAILURES = {
 	"not-video": "reframe.followNotVideo",
