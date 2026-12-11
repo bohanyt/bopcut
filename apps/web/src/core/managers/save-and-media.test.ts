@@ -1024,6 +1024,133 @@ describe("navigation and thumbnails", () => {
 		}
 	});
 
+	test("Exit draws the card's thumbnail again only when the project changed since it was drawn", async () => {
+		const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+		const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+		const kept = new Map<string, string>();
+		Object.defineProperty(globalThis, "localStorage", {
+			configurable: true,
+			value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) },
+		});
+		Object.defineProperty(globalThis, "document", {
+			configurable: true,
+			value: { createElement: () => ({ width: 0, height: 0, toBlob: (callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })) }) },
+		});
+		let unreadable = false;
+		const render = spyOn(CanvasRenderer.prototype, "renderToCanvas").mockImplementation(async function (this: InstanceType<typeof CanvasRenderer>) {
+			if (unreadable) this.onMediaFailure?.("clip", new Error("unreadable"));
+		});
+		let missingFont = false;
+		const fontsIn = spyOn(fonts, "loadFontsChecked").mockImplementation(async () => !missingFont);
+		const saving = mock(async () => "/api/storage/projects/same/thumbnail?v=exit");
+		const stored = project("same", new Date(0));
+		memoryDisk([stored]);
+		stub({ saveProjectThumbnail: saving });
+		const leave = async (editor: ReturnType<typeof EditorCore.getInstance>) => {
+			await editor.project.prepareExit();
+			editor.project.closeProject();
+			await wait(20);
+		};
+		try {
+			// Never drawn from this browser: drawn once.
+			await leave(await load(stored));
+			await until(() => saving.mock.calls.length === 1);
+			// Opened and left without a change: the card keeps its picture.
+			await leave(await load(stored));
+			expect(saving).toHaveBeenCalledTimes(1);
+			expect(render).toHaveBeenCalledTimes(1);
+			// Changed: drawn again.
+			const editor = await load(stored);
+			edit(editor, "changed");
+			await leave(editor);
+			await until(() => saving.mock.calls.length === 2);
+			expect(render).toHaveBeenCalledTimes(2);
+			// Text whose font did not come in: drawn in a fallback, saved, but drawn again on the next Exit.
+			const titled = structuredClone(stored);
+			titled.scenes[0].tracks.overlay = [{
+				id: "t-title", name: "Text", type: "text", muted: false, hidden: false,
+				elements: [{ id: "title", name: "Title", type: "text", params: { content: "Hi", fontFamily: "Lobster" }, startTime: 0, duration: 30, trimStart: 0, trimEnd: 0 }],
+			}] as unknown as TProject["scenes"][number]["tracks"]["overlay"];
+			missingFont = true;
+			await leave(await load(titled));
+			await until(() => saving.mock.calls.length === 3);
+			await leave(await load(titled));
+			await until(() => saving.mock.calls.length === 4);
+			missingFont = false;
+			await leave(await load(titled));
+			await until(() => saving.mock.calls.length === 5);
+			await leave(await load(titled));
+			expect(saving).toHaveBeenCalledTimes(5);
+			// Changed while the font is missing (saved, not remembered), then changed back: drawn again, since the
+			// card shows the changed text.
+			missingFont = true;
+			const retitled = await load(titled);
+			edit(retitled, "retitled");
+			await leave(retitled);
+			await until(() => saving.mock.calls.length === 6);
+			missingFont = false;
+			await leave(await load(titled));
+			await until(() => saving.mock.calls.length === 7);
+			// A medium that cannot be read: drawn, but the card the project has stays, and the next Exit tries again.
+			unreadable = true;
+			const broken = await load(titled);
+			edit(broken, "broken media");
+			const renders = render.mock.calls.length;
+			await leave(broken);
+			expect(render.mock.calls.length).toBe(renders + 1);
+			expect(saving).toHaveBeenCalledTimes(7);
+			unreadable = false;
+			const readable = await load(titled);
+			edit(readable, "broken media");
+			await leave(readable);
+			await until(() => saving.mock.calls.length === 8);
+			// An image whose file did not load when the project opened is left out of the picture without a
+			// failure from the renderer: the card stays too.
+			const pictured = structuredClone(titled);
+			pictured.scenes[0].tracks.overlay.push({
+				id: "t-photo", name: "Photo", type: "video", muted: false, hidden: false,
+				elements: [{ id: "photo", name: "Photo", type: "image", mediaId: "photo-file", params: {}, startTime: 0, duration: 30, trimStart: 0, trimEnd: 0 }],
+			} as unknown as TProject["scenes"][number]["tracks"]["overlay"][number]);
+			const drawn = render.mock.calls.length;
+			await leave(await load(pictured, { failed: ["photo-file"] }));
+			expect(render.mock.calls.length).toBe(drawn + 1);
+			expect(saving).toHaveBeenCalledTimes(8);
+			// Read as a video clip, the picture is not drawn either: the card stays.
+			const mismatched = structuredClone(pictured);
+			const photo = mismatched.scenes[0].tracks.overlay.at(-1)!.elements[0] as unknown as { type: string };
+			photo.type = "video";
+			const image = { id: "photo-file", name: "photo", type: "image", url: "blob:photo", file: new File(["x"], "photo.png", { type: "image/png" }) } as MediaAsset;
+			await leave(await load(mismatched, { assets: [image] }));
+			expect(saving).toHaveBeenCalledTimes(8);
+			// A project without a card gets its first picture. One drawn later without a medium does not replace it,
+			// even though the project was opened before that card was saved (its metadata has no card).
+			const fresh = structuredClone(pictured);
+			fresh.metadata = { ...fresh.metadata, id: "fresh", thumbnail: undefined };
+			await leave(await load(fresh, { assets: [image] }));
+			await until(() => saving.mock.calls.length === 9);
+			await leave(await load(fresh, { failed: ["photo-file"] }));
+			expect(saving).toHaveBeenCalledTimes(9);
+			// While a project's first card is still uploading, a later picture missing a medium is not queued after it.
+			const gate = Promise.withResolvers<string>();
+			saving.mockImplementationOnce(() => gate.promise);
+			const uploading = structuredClone(pictured);
+			uploading.metadata = { ...uploading.metadata, id: "uploading", thumbnail: undefined };
+			await leave(await load(uploading, { assets: [image] }));
+			expect(saving).toHaveBeenCalledTimes(10);
+			await leave(await load(uploading, { failed: ["photo-file"] }));
+			gate.resolve("/api/storage/projects/uploading/thumbnail?v=1");
+			await wait(20);
+			expect(saving).toHaveBeenCalledTimes(10);
+		} finally {
+			fontsIn.mockRestore();
+			render.mockRestore();
+			if (originalDocument) Object.defineProperty(globalThis, "document", originalDocument);
+			else Reflect.deleteProperty(globalThis, "document");
+			if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
+			else Reflect.deleteProperty(globalThis, "localStorage");
+		}
+	});
+
 	test("opening a 4K project completes before the mounted editor renders its compact thumbnail", async () => {
 		const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 		const encode = mock((callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })));

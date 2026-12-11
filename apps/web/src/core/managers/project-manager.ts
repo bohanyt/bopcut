@@ -26,9 +26,10 @@ import { buildScene } from "@/services/renderer/scene-builder";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { holdMediaUrls } from "@/media/url-release";
 import { loadedModelTools } from "@/model3d/graphics";
-import { loadFonts } from "@/fonts/google-fonts";
+import { FONT_WAIT_MS, loadFonts, loadFontsChecked } from "@/fonts/google-fonts";
 import { DEFAULTS } from "@/timeline/defaults";
-import { getElementFontFamilies } from "@/timeline/element-utils";
+import { getElementFontFamilies, getFontFamiliesForElements } from "@/timeline/element-utils";
+import { drawsMedia } from "@/timeline/visual-tracks";
 import { ProjectNotFoundError } from "@/project/not-found";
 import { waitAtMost } from "@/utils/abort";
 import type { TScene } from "@/timeline/types";
@@ -38,6 +39,7 @@ import type { MediaAsset } from "@/media/types";
 import { mediaIdsInScenes } from "./media-manager";
 import { projectList } from "@/project/project-list";
 import { releaseTextScratch } from "@/text/draw-styled";
+import { firstFrameElements, rememberThumbnailKey, savedThumbnailKey, thumbnailKey } from "@/project/thumbnail-key";
 
 /** How long a thumbnail drawn after Exit may take before it is given up. */
 const THUMBNAIL_AFTER_CLOSE_MS = 30_000;
@@ -91,6 +93,8 @@ export class ProjectManager {
 	/** Per project: a newer thumbnail of the same project wins, another project's does not cancel it. */
 	private thumbnailGenerations = new Map<string, number>();
 	private thumbnailUploads = new Map<string, Promise<void>>();
+	/** Projects whose card was saved in this page session: a later picture missing a medium does not replace it. */
+	private cardsSaved = new Set<string>();
 
 	private fontScenes: TScene[] | null = null;
 
@@ -871,8 +875,9 @@ export class ProjectManager {
 		if (!this.active) return;
 		this.storePlayhead();
 		// The card's thumbnail is drawn while the project list opens: Exit does not wait for a fresh
-		// renderer to decode the first frame (about 0.4 s on a real project).
-		void this.updateThumbnailFromTimeline({ afterClose: true }).catch((error) => {
+		// renderer to decode the first frame (about 0.4 s on a real project). Nothing changed since the
+		// card's picture was drawn: it is not drawn again.
+		void this.updateThumbnailFromTimeline({ afterClose: true, unlessUnchanged: true }).catch((error) => {
 			console.error("Failed to generate project thumbnail on exit:", error);
 		});
 	}
@@ -1102,13 +1107,24 @@ export class ProjectManager {
 	/**
 	 * Draws the first frame as the project's thumbnail. `afterClose`: the project may close while it
 	 * draws (Exit): the scene is taken now, its media URLs are held until the frame is drawn, and the
-	 * thumbnail is saved in the background for the project it was taken from.
+	 * thumbnail is saved in the background for the project it was taken from. `unlessUnchanged`: not
+	 * when the saved thumbnail was drawn from the same project (see thumbnailKey).
 	 */
-	private async updateThumbnailFromTimeline({ afterClose = false } = {}): Promise<boolean> {
+	private async updateThumbnailFromTimeline({ afterClose = false, unlessUnchanged = false } = {}): Promise<boolean> {
 		const activeScene = this.editor.scenes.getActiveSceneOrNull();
 		if (!this.active || !activeScene || typeof document === "undefined") return false;
 		const taken = this.active.metadata;
 		const id = taken.id;
+		const scenes = this.editor.scenes.getScenes();
+		let drawnFrom: string | null = null;
+		try {
+			drawnFrom = thumbnailKey({ scenes, activeSceneId: activeScene.id, settings: this.active.settings, assets: this.editor.media.getAssets() });
+		} catch (error) {
+			console.error("Failed to read what the project thumbnail is drawn from:", error);
+		}
+		// Unchanged since the saved picture was drawn, and no newer one is still uploading: not drawn again.
+		if (unlessUnchanged && taken.thumbnail && drawnFrom !== null && savedThumbnailKey(id) === drawnFrom &&
+			!this.thumbnailUploads.has(id)) return false;
 		const generation = (this.thumbnailGenerations.get(id) ?? 0) + 1;
 		this.thumbnailGenerations.set(id, generation);
 		const signal = afterClose ? AbortSignal.timeout(THUMBNAIL_AFTER_CLOSE_MS) : this.getSessionSignal();
@@ -1124,19 +1140,38 @@ export class ProjectManager {
 			duration: duration || 1,
 			canvasSize,
 			background,
-			scenes: this.editor.scenes.getScenes(),
+			scenes,
 		});
 
+		const shown = firstFrameElements(scenes, activeScene.id);
+		const assetsById = new Map(mediaAssets.map((asset) => [asset.id, asset]));
+		let fontsIn = true;
+		// A medium the picture cannot draw (unreadable, not loaded, or of another type than its clip) replaces
+		// no card the project has.
+		let mediaFailed = shown.some((element) =>
+			(element.type === "video" || element.type === "image") && !drawsMedia(element, assetsById.get(element.mediaId)));
 		const renderer = new CanvasRenderer({
 			width: canvasSize.width,
 			height: canvasSize.height,
 			fps: this.active.settings.fps,
 			renderScale: Math.min(1, 480 / Math.max(canvasSize.width, canvasSize.height)),
 			exactFrames: true,
+			strictVideoDecoding: true,
+			onMediaFailure: () => { mediaFailed = true; },
 		});
 		// Closing the project revokes its media URLs: an image on the first frame must still load.
 		const releaseUrls = afterClose ? holdMediaUrls() : undefined;
 		try {
+			// Text is drawn in its fonts, when they come in time; otherwise in a fallback, and not remembered.
+			const families = getFontFamiliesForElements(shown);
+			if (families.length > 0) {
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				fontsIn = await Promise.race([
+					loadFontsChecked({ families }).catch(() => false),
+					new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), FONT_WAIT_MS); }),
+				]).finally(() => clearTimeout(timer));
+				if (signal.aborted) return false;
+			}
 			await renderer.render({ node: scene, time: 0, signal });
 		} catch (error) {
 			if (signal.aborted) return false;
@@ -1153,7 +1188,10 @@ export class ProjectManager {
 		);
 		const metadata = afterClose ? taken : this.active?.metadata;
 		if (!thumbnail || metadata?.id !== id || signal.aborted || generation !== this.thumbnailGenerations.get(id)) return false;
-		const upload = this.publishThumbnail(metadata, thumbnail);
+		// A medium could not be drawn: the card the project has, one still uploading, or one saved in this page
+		// session stays (a project without any still gets this one).
+		if (mediaFailed && (taken.thumbnail || this.thumbnailUploads.has(id) || this.cardsSaved.has(id))) return false;
+		const upload = this.publishThumbnail(metadata, thumbnail, fontsIn && !mediaFailed ? drawnFrom : null);
 		if (afterClose) {
 			void upload.catch((error) => console.error("Failed to save project thumbnail on exit:", error));
 		} else {
@@ -1162,7 +1200,8 @@ export class ProjectManager {
 		return true;
 	}
 
-	private async publishThumbnail(metadata: TProjectMetadata, thumbnail: Blob): Promise<void> {
+	/** `drawnFrom`: the key the picture was fully drawn from, remembered once it is saved (null: not remembered). */
+	private async publishThumbnail(metadata: TProjectMetadata, thumbnail: Blob, drawnFrom: string | null): Promise<void> {
 		const id = metadata.id;
 		const previous = this.thumbnailUploads.get(id) ?? Promise.resolve();
 		// An opening thumbnail still uploading must not replace a newer thumbnail from Exit.
@@ -1170,6 +1209,8 @@ export class ProjectManager {
 			if (this.deleted.has(id)) return;
 			const url = await storageService.saveProjectThumbnail({ id, thumbnail });
 			if (this.deleted.has(id)) return;
+			rememberThumbnailKey(id, drawnFrom);
+			this.cardsSaved.add(id);
 			projectList.putThumbnail(metadata, url);
 			if (this.active?.metadata.id === id) {
 				this.active = { ...this.active, metadata: { ...this.active.metadata, thumbnail: url } };

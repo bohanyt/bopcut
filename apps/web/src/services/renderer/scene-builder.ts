@@ -5,7 +5,7 @@ import {
 	CompoundCycleError,
 	expandCompoundMainTrackMedia,
 } from "@/timeline/compound";
-import { partsHiddenWithTheirClip } from "@/timeline/transition-link";
+import { drawsMedia, getVisualTracksBottomToTop } from "@/timeline/visual-tracks";
 import { CompoundNode } from "./nodes/compound-node";
 import type { MediaAsset } from "@/media/types";
 import { RootNode } from "./nodes/root-node";
@@ -50,21 +50,6 @@ type BuildContext = {
 	/** Compound scenes being built above this level; guards against cycles. */
 	sceneStack: string[];
 };
-
-function getVisualTracksBottomToTop(tracks: SceneTracks): TimelineTrack[] {
-	const visibleTracks = [
-		...tracks.overlay.filter((track) => !("hidden" in track && track.hidden)),
-		...(!tracks.main.hidden ? [tracks.main] : []),
-	];
-	// A transition part is hidden with the clip it leads into.
-	const hiddenParts = partsHiddenWithTheirClip(tracks);
-	const withoutHiddenParts = <TTrack extends TimelineTrack>(track: TTrack): TTrack =>
-		track.elements.some((element) => hiddenParts.has(element.id))
-			? { ...track, elements: track.elements.filter((element) => !hiddenParts.has(element.id)) }
-			: track;
-	const shown = hiddenParts.size === 0 ? visibleTracks : visibleTracks.map(withoutHiddenParts);
-	return shown.slice().reverse();
-}
 
 /** The visual media intersecting the export window, in each compound's local time. */
 export function collectVisibleMedia({ tracks, scenes, duration }: {
@@ -211,7 +196,7 @@ function buildTrackNodes({
 
 			if (element.type === "video" || element.type === "image") {
 				const mediaAsset = mediaMap.get(element.mediaId);
-				if (!mediaAsset?.file || !mediaAsset?.url) {
+				if (!drawsMedia(element, mediaAsset)) {
 					continue;
 				}
 

@@ -155,15 +155,21 @@ export function loadFullFont({
  * Loads the fonts text uses: the workspace's own font files first (never asked of Google Fonts), then
  * Google fonts; system fonts need no loading.
  */
-export async function loadFonts({
+export async function loadFonts({ families }: { families: string[] }): Promise<void> {
+	await loadFontsChecked({ families });
+}
+
+/** Loads the fonts as loadFonts does: whether every one of them is in (false: some text draws in a fallback). */
+export async function loadFontsChecked({
 	families,
 }: {
 	families: string[];
-}): Promise<void> {
+}): Promise<boolean> {
 	const named = families.filter((family) => !SYSTEM_FONTS.has(family));
-	if (named.length === 0) return;
-	const { custom, loaded } = await loadCustomFamilies(named);
+	if (named.length === 0) return true;
+	const { custom, loaded, complete } = await loadCustomFamilies(named);
 	if (loaded) for (const listener of [...loadListeners]) listener();
 	const googleFonts = named.filter((family) => !custom.has(familyKey(family)));
 	await Promise.all(googleFonts.map((family) => loadFullFont({ family })));
+	return complete && googleFonts.every((family) => fullLoaded.has(familyKey(family)));
 }
