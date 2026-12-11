@@ -25,6 +25,7 @@ import {
 	exportResolutionChoices,
 	offeredExportSize,
 	type ExportResult,
+	type ExportStep,
 } from "@/export";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { Check, Copy, Download, RotateCcw } from "lucide-react";
@@ -115,6 +116,25 @@ export function exportTimeLeftMessage({ t, seconds }: { t: ReturnType<typeof use
 		: t("export.minutesLeft", { count: Math.round(seconds / 60) });
 }
 
+/**
+ * What a running export is doing, under its bar: its stage, or before any (reading the media) that it is
+ * getting ready. None while the frames are being encoded: the percent says it then.
+ */
+export function exportStageMessage({ t, stage, encoding }: {
+	t: ReturnType<typeof useI18n>["t"];
+	stage: ExportStep | undefined;
+	encoding: boolean;
+}): string | null {
+	if (!stage) return encoding ? null : t("export.stage.preparing");
+	switch (stage.kind) {
+		case "checking-videos": return t("export.stage.checkingVideos", { checked: stage.checked, total: stage.total });
+		case "measuring-loudness": return t("export.stage.measuringLoudness");
+		case "mixing-audio": return t("export.stage.mixingAudio");
+		case "starting-encoding": return t("export.stage.startingEncoding");
+		case "finalizing": return t("export.stage.finalizing");
+	}
+}
+
 /** What an export will write, each part as shown on its section and in the summary line. */
 export function exportSettingsSummary(
 	t: ReturnType<typeof useI18n>["t"],
@@ -165,7 +185,7 @@ export function ExportButton() {
 	const editor = useEditor();
 	const activeProject = useEditor((e) => e.project.getActiveOrNull());
 	const hasProject = !!activeProject;
-	const { isExporting, progress, result } = useEditor((e) => e.project.getExportState());
+	const { isExporting, progress, encoding, result } = useEditor((e) => e.project.getExportState());
 	const exportFailed = !isExporting && !!result && !result.success;
 
 	// Closing the panel keeps a running export going (it downloads when done): only Cancel stops it.
@@ -218,7 +238,8 @@ export function ExportButton() {
 						<HugeiconsIcon icon={TransitionTopIcon} className="z-50 size-3.5" />
 						<span className="z-50 text-[0.875rem]">{t("export.action")}</span>
 						{isExporting && !isExportPopoverOpen && (
-							<span className="z-50 text-[0.75rem] tabular-nums">{Math.round(progress * 100)}%</span>
+							// No percent before the frames (checks, loudness passes): the open panel says what it is doing.
+							<span className="z-50 text-[0.75rem] tabular-nums">{encoding || progress > 0 ? `${Math.round(progress * 100)}%` : "…"}</span>
 						)}
 						{exportFailed && !isExportPopoverOpen && (
 							<span className="z-50 flex size-4 items-center justify-center rounded-full bg-red-600 text-[0.7rem] font-bold leading-none" title={t("export.failed")}>
@@ -246,7 +267,10 @@ function ExportPopover({
 	const editor = useEditor();
 	const activeProject = useEditor((e) => e.project.getActive());
 	const exportState = useEditor((e) => e.project.getExportState());
-	const { isExporting, progress, result: exportResult } = exportState;
+	const { isExporting, progress, stage, encoding = false, result: exportResult } = exportState;
+	const stageMessage = exportStageMessage({ t, stage, encoding });
+	// Before the frames (checks, loudness passes) there is no percent yet: the bar moves without one.
+	const measured = encoding || progress > 0;
 	// Another export (an agent's) is running: one runs at a time.
 	const otherExportRunning = useEditor(
 		(e) => e.renderer.isExportRunning() && !e.project.getExportState().isExporting,
@@ -547,13 +571,15 @@ function ExportPopover({
 								<div className="flex flex-col gap-2">
 									<div className="flex items-center justify-between text-center">
 										<p className="text-muted-foreground text-sm">
-											{Math.round(progress * 100)}%
+											{measured ? `${Math.round(progress * 100)}%` : null}
 										</p>
 										{secondsLeft !== null && (
 											<p className="text-muted-foreground text-sm">{exportTimeLeftMessage({ t, seconds: secondsLeft })}</p>
 										)}
 									</div>
-									<Progress value={progress * 100} aria-label={t("export.exporting")} className="w-full" />
+									<Progress value={measured ? progress * 100 : null} aria-label={t("export.exporting")} className="w-full" />
+									{/* Always there, so a screen reader hears each new stage. */}
+									<p role="status" data-export-stage="" className="text-sm empty:hidden">{stageMessage ?? ""}</p>
 									<p className="text-muted-foreground text-xs">{t("export.keepsRunning")}</p>
 								</div>
 

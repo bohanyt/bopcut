@@ -3,7 +3,7 @@
 import { getBrowserTranslator } from "@/i18n/browser";
 import { markAnswered, wasAnswered } from "./answered";
 import { defaultExportName, parseExportRequest } from "./export";
-import { type ExportResult, exportOutputSize } from "@/export";
+import { type ExportResult, exportOutputSize, exportStageText } from "@/export";
 import { releaseExportFile } from "@/export/output-file";
 import type { MediaLoadFailure } from "@/media/types";
 import { EditorCore } from "@/core";
@@ -267,7 +267,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 			result = await editor.renderer.exportProject({
 				options: { format: request.format, quality: request.quality, fps, includeAudio: request.includeAudio, allowMissing: request.allowMissing, sceneId: root.id, size: request.size, bitrate: request.bitrate, loudness: request.loudness },
 				onProgress: ({ progress: value, frame }) => progress(value, frame),
-				onStage: reportStage,
+				onStage: reportStage && ((stage) => reportStage(exportStageText(stage))),
 				signal,
 			});
 		} catch (error) {
