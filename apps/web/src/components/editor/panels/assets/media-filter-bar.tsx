@@ -37,7 +37,10 @@ export function MediaFilterBar({ filter, onChange }: {
 				size="sm"
 				value={filter.type}
 				// Choosing the type that is on again keeps it (one type is always chosen).
-				onValueChange={(value) => { if (value) onChange({ query: filter.query, type: value as MediaTypeFilter }); }}
+				onValueChange={(value) => {
+					const chosen = MEDIA_TYPE_FILTERS.find(({ type }) => type === value);
+					if (chosen) onChange({ query: filter.query, type: chosen.type });
+				}}
 				aria-label={t("assets.filterType")}
 				className="gap-0.5"
 			>
