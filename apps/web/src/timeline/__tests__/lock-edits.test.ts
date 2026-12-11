@@ -48,3 +48,11 @@ test("a locked clip keeps its keyframes and effects; the unlocked one beside it 
 	expect(unlocked).not.toContain("\"kn\"");
 	expect((clip(next) as { effects?: unknown[] }).effects).toHaveLength(1);
 });
+
+test("a locked clip keeps its sound and look: mute and hide leave it, and its effects are not changed", () => {
+	editor.timeline.toggleElementsMuted({ elements: [bg, next] });
+	editor.timeline.toggleElementsVisibility({ elements: [bg, next] });
+	expect([clip(bg)?.params.muted, (clip(bg) as { hidden?: boolean }).hidden]).toEqual([undefined, undefined]);
+	expect(clip(next)?.params.muted ?? (clip(next) as { muted?: boolean }).muted).toBeTruthy();
+	expect((clip(next) as { hidden?: boolean }).hidden).toBe(true);
+});

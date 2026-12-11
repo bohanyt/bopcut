@@ -137,7 +137,6 @@ export function CaptionProperties({
 	useEffect(() => setChosen(""), [element.id]);
 	/** Puts `preset`'s style on the selected text clips (this one when none is selected). */
 	const apply = (preset: TextStylePreset) => {
-		setChosen(preset.name);
 		const selected = editor.selection.getSelectedElements();
 		const refs = selected.length
 			? selected
@@ -151,17 +150,17 @@ export function CaptionProperties({
 			const target = track?.elements.find(
 				(target) => target.id === ref.elementId,
 			);
+			if (target?.type !== "text") return [];
 			// A locked clip keeps its style.
-			if (target && isLockedElement(track, target)) {
+			if (isLockedElement(track, target)) {
 				locked++;
 				return [];
 			}
-			return target?.type === "text"
-				? [{ ...ref, patch: applyTextPreset(target, preset) }]
-				: [];
+			return [{ ...ref, patch: applyTextPreset(target, preset) }];
 		});
 		if (locked) toastLockedClips(locked);
 		if (!updates.length) return;
+		setChosen(preset.name);
 		editor.timeline.updateElements({ updates });
 		toast.success(t("text.styleApplied", { count: updates.length }));
 	};

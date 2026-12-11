@@ -32,6 +32,10 @@ export function useKeyframeDrag({
 		selectKeyframeRange,
 	} = useKeyframeSelection();
 
+	const isLocked = () => {
+		const tracks = editor.scenes.getActiveSceneOrNull()?.tracks;
+		return !!tracks && lockedElementIds(tracks).has(element.id);
+	};
 	const config: KeyframeDragConfig = {
 		zoomLevel,
 		element,
@@ -42,13 +46,14 @@ export function useKeyframeDrag({
 		setKeyframeSelection,
 		toggleKeyframeSelection,
 		selectKeyframeRange,
-		// The drag's only commit, a retime: a locked clip keeps its keyframes where they are (its preview did not move them).
+		// A locked clip's keyframes do not drag (the press still selects them); the commit checks again.
+		refuseDrag: () => {
+			if (!isLocked()) return false;
+			toastLockedClips(1);
+			return true;
+		},
 		executeCommand: (command) => {
-			const tracks = editor.scenes.getActiveSceneOrNull()?.tracks;
-			if (tracks && lockedElementIds(tracks).has(element.id)) {
-				toastLockedClips(1);
-				return;
-			}
+			if (isLocked()) return;
 			editor.command.execute({ command });
 		},
 		beginPreviewGesture: editor.timeline.beginPreviewGesture,

@@ -1,5 +1,6 @@
 import { patchEditsHumanField, recordHumanTrackEdit } from "@/timeline/human-fields";
 import { lockedRefs } from "@/timeline/lock";
+import { isSeparatedAudioOf, isSourceAudioSeparated } from "@/timeline/audio-separation";
 import { ToggleTrackLockCommand } from "@/commands/timeline/track/toggle-track-lock";
 import { RenameTrackCommand } from "@/commands/timeline/track/rename-track";
 import type { EditorCore } from "@/core";
@@ -233,7 +234,8 @@ export class TimelineManager {
 		if (!tracks) return [...refs];
 		const locked = lockedRefs(tracks, refs);
 		if (!locked.length) return [...refs];
-		toastLockedClips(locked.length);
+		// Counted in clips: three keyframes of one locked clip are one.
+		toastLockedClips(new Set(locked.map((ref) => `${ref.trackId}:${ref.elementId}`)).size);
 		return refs.filter((ref) => !locked.some((item) => item.trackId === ref.trackId && item.elementId === ref.elementId));
 	}
 
@@ -409,6 +411,15 @@ export class TimelineManager {
 		elementId: string;
 	}): void {
 		if (!this.withoutLocked([{ trackId, elementId }]).length) return;
+		// Recovering the sound removes the separated clips: not while one of them is locked.
+		const video = this.getElementByRef({ trackId, elementId });
+		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+		if (video?.type === "video" && tracks && isSourceAudioSeparated({ element: video })) {
+			const separated = tracks.audio.flatMap((track) => track.elements
+				.filter((audio) => isSeparatedAudioOf({ audio, video }))
+				.map((audio) => ({ trackId: track.id, elementId: audio.id })));
+			if (this.withoutLocked(separated).length < separated.length) return;
+		}
 		const command = new ToggleSourceAudioSeparationCommand({
 			trackId,
 			elementId,
@@ -478,6 +489,7 @@ export class TimelineManager {
 		elementId: string;
 		effectId: string;
 	}): void {
+		if (!this.withoutLocked([{ trackId, elementId }]).length) return;
 		const command = new RemoveClipEffectCommand({
 			trackId,
 			elementId,
@@ -565,6 +577,7 @@ export class TimelineManager {
 		params: Partial<ParamValues>;
 		pushHistory?: boolean;
 	}): void {
+		if (!this.withoutLocked([{ trackId, elementId }]).length) return;
 		const command = new UpdateClipEffectParamsCommand({
 			trackId,
 			elementId,
@@ -587,6 +600,7 @@ export class TimelineManager {
 		elementId: string;
 		effectId: string;
 	}): void {
+		if (!this.withoutLocked([{ trackId, elementId }]).length) return;
 		const command = new ToggleClipEffectCommand({
 			trackId,
 			elementId,
@@ -623,6 +637,7 @@ export class TimelineManager {
 		fromIndex: number;
 		toIndex: number;
 	}): void {
+		if (!this.withoutLocked([{ trackId, elementId }]).length) return;
 		const command = new ReorderClipEffectsCommand({
 			trackId,
 			elementId,
@@ -645,7 +660,7 @@ export class TimelineManager {
 			keyframeId?: string;
 		}>;
 	}): void {
-		// A locked clip keeps its keyframes (told once, as moves and deletes do).
+		// A locked clip keeps its keyframes (with the locked toast, as moves and deletes).
 		keyframes = this.withoutLocked(keyframes);
 		if (keyframes.length === 0) {
 			return;
@@ -688,7 +703,7 @@ export class TimelineManager {
 			keyframeId: string;
 		}>;
 	}): void {
-		// A locked clip keeps its keyframes (told once, as moves and deletes do).
+		// A locked clip keeps its keyframes (with the locked toast, as moves and deletes).
 		keyframes = this.withoutLocked(keyframes);
 		if (keyframes.length === 0) {
 			return;
@@ -784,7 +799,7 @@ export class TimelineManager {
 			patch: ScalarCurveKeyframePatch;
 		}>;
 	}): void {
-		// A locked clip keeps its keyframes (told once, as moves and deletes do).
+		// A locked clip keeps its keyframes (with the locked toast, as moves and deletes).
 		keyframes = this.withoutLocked(keyframes);
 		if (keyframes.length === 0) {
 			return;
@@ -825,6 +840,7 @@ export class TimelineManager {
 		interpolation?: "linear" | "hold";
 		keyframeId?: string;
 	}): void {
+		if (!this.withoutLocked([{ trackId, elementId }]).length) return;
 		const command = new UpsertEffectParamKeyframeCommand({
 			trackId,
 			elementId,
@@ -851,6 +867,7 @@ export class TimelineManager {
 		paramKey: string;
 		keyframeId: string;
 	}): void {
+		if (!this.withoutLocked([{ trackId, elementId }]).length) return;
 		const command = new RemoveEffectParamKeyframeCommand({
 			trackId,
 			elementId,
@@ -1064,6 +1081,9 @@ export class TimelineManager {
 	}: {
 		elements: { trackId: string; elementId: string }[];
 	}): void {
+		// A locked clip keeps its sound and look (as Premiere's locked clips cannot be disabled).
+		elements = this.withoutLocked(elements);
+		if (!elements.length) return;
 		const shouldHide = elements.some(({ trackId, elementId }) => {
 			const element = this.getElementByRef({ trackId, elementId });
 			return element && canElementBeHidden(element) && !element.hidden;
@@ -1092,6 +1112,9 @@ export class TimelineManager {
 	}: {
 		elements: { trackId: string; elementId: string }[];
 	}): void {
+		// A locked clip keeps its sound and look (as Premiere's locked clips cannot be disabled).
+		elements = this.withoutLocked(elements);
+		if (!elements.length) return;
 		const shouldMute = elements.some(({ trackId, elementId }) => {
 			const element = this.getElementByRef({ trackId, elementId });
 			return element && canElementHaveAudio(element) && !isElementMuted({ element });
