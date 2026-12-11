@@ -18,6 +18,7 @@ import { EmptyView } from "./empty-view";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { MultiVolumeControl } from "./components/multi-volume";
 import { isLockedElement } from "@/timeline/lock";
+import { TightenPausesSection } from "@/editing/components/tighten-pauses-dialog";
 
 export function PropertiesPanel() {
 	const editor = useEditor();
@@ -36,11 +37,15 @@ export function PropertiesPanel() {
 	}
 
 	if (selectedElements.length > 1) {
-		const text = editor.timeline.getElementsWithTracks({ elements: selectedElements }).find(({ element }) => element.type === "text");
+		const selected = editor.timeline.getElementsWithTracks({ elements: selectedElements });
+		const text = selected.find(({ element }) => element.type === "text");
+		// The selected audio takes, as the clip menu's Tighten pauses takes them.
+		const takes = selected.filter(({ element }) => element.type === "audio").map(({ track, element }) => ({ trackId: track.id, elementId: element.id }));
 		return (
 			<div className="panel bg-background flex h-full flex-col overflow-auto rounded-sm border">
 				{text?.element.type === "text" && <CaptionProperties element={text.element} trackId={text.track.id} presetsOnly />}
 				<MultiVolumeControl refs={selectedElements} />
+				{takes.length > 0 && <TightenPausesSection takes={takes} />}
 				<p className="text-muted-foreground text-sm">
 					{t("properties.selected", { count: selectedElements.length })}
 				</p>

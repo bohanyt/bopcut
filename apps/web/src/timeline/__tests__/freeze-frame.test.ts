@@ -107,7 +107,7 @@ describe("freeze frame", () => {
 
 	test("the toolbar's Split menu and an action without a default key run it", async () => {
 		const toolbar = await Bun.file(new URL("../components/timeline-toolbar.tsx", import.meta.url)).text();
-		expect(toolbar).toContain('<SplitMenuItem action="freeze-frame" icon={SnowIcon} label={t("timeline.freezeFrame")} />');
+		expect(toolbar).toContain('"freeze-frame": { icon: SnowIcon, labelKey: "timeline.freezeFrame", needsSelection: false }');
 		expect(toolbar).toContain("onSelect={() => invokeAction(action)}");
 		const actions = await Bun.file(new URL("../../actions/use-editor-actions.ts", import.meta.url)).text();
 		expect(actions).toContain('"freeze-frame",');

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { Fragment, useRef } from "react";
 import { useHiddenEdges } from "@/hooks/use-hidden-edges";
 import { useI18n } from "@/i18n/provider";
 import { useEditor } from "@/editor/use-editor";
@@ -56,7 +56,9 @@ import {
 	ArrowLeft01Icon,
 	ArrowRight01Icon,
 } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import type { EditorStyle } from "@/editor/editor-style";
+import type { StaticMessageKey } from "@/i18n/translate";
 import { OcRippleIcon } from "@/components/icons";
 import { GraphEditorPopover } from "./graph-editor/popover";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -192,11 +194,15 @@ function ToolbarLeftSection() {
 						buttonWrapper={(button) => <DropdownMenuTrigger asChild data-split-more>{button}</DropdownMenuTrigger>}
 					/>
 					<DropdownMenuContent align="start" className="min-w-60" data-split-more>
-						<SplitMenuItem action="split-left" icon={AlignLeftIcon} label={t("timeline.splitLeft")} disabled={!hasSelection} />
-						<SplitMenuItem action="split-right" icon={AlignRightIcon} label={t("timeline.splitRight")} disabled={!hasSelection} />
-						<SplitMenuItem action="split-left-close" icon={ArrowLeftDoubleIcon} label={t("timeline.splitLeftClose")} disabled={!hasSelection} />
-						<DropdownMenuSeparator />
-						<SplitMenuItem action="freeze-frame" icon={SnowIcon} label={t("timeline.freezeFrame")} />
+						{splitMenuActions(style).map((action) => {
+							const { icon, labelKey, needsSelection } = SPLIT_MENU_ITEMS[action];
+							return (
+								<Fragment key={action}>
+									{action === "freeze-frame" && <DropdownMenuSeparator />}
+									<SplitMenuItem action={action} icon={icon} label={t(labelKey)} disabled={needsSelection && !hasSelection} />
+								</Fragment>
+							);
+						})}
 					</DropdownMenuContent>
 				</DropdownMenu>
 				{/* CapCut keeps Delete left and Delete right beside Split. */}
@@ -389,9 +395,24 @@ export function ToolbarRightSection({
 	);
 }
 
+const SPLIT_MENU_ITEMS = {
+	"split-left": { icon: AlignLeftIcon, labelKey: "timeline.splitLeft", needsSelection: true },
+	"split-right": { icon: AlignRightIcon, labelKey: "timeline.splitRight", needsSelection: true },
+	"split-left-close": { icon: ArrowLeftDoubleIcon, labelKey: "timeline.splitLeftClose", needsSelection: true },
+	"freeze-frame": { icon: SnowIcon, labelKey: "timeline.freezeFrame", needsSelection: false },
+} as const satisfies Record<string, { icon: IconSvgElement; labelKey: StaticMessageKey; needsSelection: boolean }>;
+
+/**
+ * What the arrow beside Split offers: the other cuts at the playhead, then Freeze frame. CapCut shows
+ * Delete left and Delete right as buttons of their own, so its menu leaves them out.
+ */
+export function splitMenuActions(style: EditorStyle): Array<keyof typeof SPLIT_MENU_ITEMS> {
+	return [...(style === "capcut" ? [] : (["split-left", "split-right"] as const)), "split-left-close", "freeze-frame"];
+}
+
 /** A cut in the Split menu, with the key set for it. */
 function SplitMenuItem({ action, icon, label, disabled }: {
-	action: TActionWithOptionalArgs; icon: typeof ScissorIcon; label: string; disabled?: boolean;
+	action: TActionWithOptionalArgs; icon: IconSvgElement; label: string; disabled?: boolean;
 }) {
 	const shortcut = useActionShortcut(action);
 	return (
@@ -461,7 +482,7 @@ function ToolbarButton({
 			onClick={onClick ? (event) => onClick({ event }) : undefined}
 			className={cn(
 				"rounded-sm",
-				narrow ? "-ml-1 w-4 pointer-coarse:w-7 [&_svg]:size-3.5" : "",
+				narrow ? "-ml-1 w-6 pointer-coarse:w-9 aria-expanded:bg-muted [&_svg]:size-3.5" : "",
 				badge ? "relative" : "",
 				disabled ? "cursor-not-allowed opacity-50" : "",
 			)}

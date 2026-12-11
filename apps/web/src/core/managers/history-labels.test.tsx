@@ -15,7 +15,7 @@ const { InsertElementCommand } = await import("@/commands/timeline/element/inser
 const { SplitElementsCommand } = await import("@/commands/timeline/element/split-elements");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { TooltipProvider } = await import("@/components/ui/tooltip");
-const { TimelineToolbar } = await import("@/timeline/components/timeline-toolbar");
+const { TimelineToolbar, splitMenuActions } = await import("@/timeline/components/timeline-toolbar");
 const { createTranslator } = await import("@/i18n/translate");
 
 let editor: ReturnType<typeof EditorCore.getInstance>;
@@ -151,6 +151,10 @@ test("the toolbar's Undo and Redo say the step, in the style's words", async () 
 				expect(shown.includes(tr(side))).toBe(style === "capcut");
 			}
 		}
+		// What the arrow's menu holds: CapCut's has no second Delete left and right.
+		expect(splitMenuActions("bopcut")).toEqual(["split-left", "split-right", "split-left-close", "freeze-frame"]);
+		expect(splitMenuActions("premiere")).toEqual(["split-left", "split-right", "split-left-close", "freeze-frame"]);
+		expect(splitMenuActions("capcut")).toEqual(["split-left-close", "freeze-frame"]);
 	} finally {
 		await act(async () => { root.unmount(); });
 		await dom.close();

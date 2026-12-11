@@ -38,13 +38,13 @@ export const useTightenPausesRequest = create<{ takes: ElementRef[] | null }>(()
 /** The cuts the open Tighten pauses dialog would make, shaded on the takes in the timeline. */
 export const useTightenPausesPreview = create<{ cuts: PauseCut[] }>(() => ({ cuts: [] }));
 
-/** Tighten pauses for one audio clip, from its Audio properties tab. */
-export function TightenPausesSection({ take }: { take: ElementRef }) {
+/** Tighten pauses for an audio clip, from its Audio properties tab, or for the audio clips selected. */
+export function TightenPausesSection({ takes }: { takes: ElementRef[] }) {
 	const { t } = useI18n();
 	return (
 		<Section sectionKey="tighten-pauses" className="border-t">
 			<SectionContent className="pt-4">
-				<Button variant="outline" size="sm" className="w-full" onClick={() => useTightenPausesRequest.setState({ takes: [take] })}>
+				<Button variant="outline" size="sm" className="w-full" data-tighten-pauses onClick={() => useTightenPausesRequest.setState({ takes })}>
 					{t("pauses.menu")}
 				</Button>
 			</SectionContent>
