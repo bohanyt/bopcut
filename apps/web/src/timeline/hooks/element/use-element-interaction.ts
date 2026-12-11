@@ -85,6 +85,15 @@ export function useElementInteraction({
 
 	useEffect(() => () => controller.destroy(), [controller]);
 
+	// The tracks scrolling under a still pointer (edge scrolling, a wheel) moves the dragged clips with it.
+	useEffect(() => {
+		const scrollEl = tracksScrollRef.current;
+		if (!isElementDragging || !scrollEl) return;
+		const follow = () => controller.followScroll();
+		scrollEl.addEventListener("scroll", follow, { passive: true });
+		return () => scrollEl.removeEventListener("scroll", follow);
+	}, [isElementDragging, controller, tracksScrollRef]);
+
 	return {
 		controller,
 		isElementDragging,

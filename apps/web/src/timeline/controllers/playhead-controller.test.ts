@@ -38,7 +38,8 @@ function setup({ autoScroll = false, isPlaying = false } = {}) {
 	const drawnAtSeek: Array<string | undefined> = [];
 	const saved: MediaTime[] = [];
 	const scrubbing: boolean[] = [];
-	const ruler = { getBoundingClientRect: () => ({ left: 0 }) } as HTMLDivElement;
+	// The ruler scrolls with its viewport: scrolled right, its left edge is off screen to the left.
+	const ruler = { getBoundingClientRect: () => ({ left: -rulerViewport.scrollLeft }) } as HTMLDivElement;
 	const rulerViewport = {
 		scrollLeft: 0, clientWidth: 200, scrollWidth: 500,
 		getBoundingClientRect: () => ({ left: 0 }),
@@ -236,11 +237,29 @@ test("playback draws the live time during a scrub without centering the viewport
 	// Space while the playhead is held plays again.
 	scrub.play();
 	scrub.controller.handlePlaybackUpdate(time(9), true);
+	const seeks = scrub.seek.length;
 	scrub.controller.handleScroll(time(9));
+	// A scroll meanwhile (edge scrolling, a wheel) does not pin playback to the pointer.
+	scrub.frame();
+	expect(scrub.seek.length).toBe(seeks);
 	expect(scrub.lineTime()).toBe(playheadAriaValue(time(9)));
 	expect(scrub.rulerViewport.scrollLeft).toBe(0);
 	scrub.controller.handlePlaybackUpdate(time(9), false);
 	expect(scrub.rulerViewport.scrollLeft).toBeGreaterThan(0);
+});
+
+test("a held playhead follows the ruler scrolling under a still pointer (#1418)", () => {
+	const scrub = setup({ autoScroll: true });
+	scrub.controller.onRulerPointerDown(scrub.event(100));
+	expect(scrub.seek).toEqual([time(2)]);
+	// The ruler scrolls two seconds (edge scrolling, a wheel) while the pointer has not moved since the press.
+	scrub.rulerViewport.scrollLeft = 100;
+	scrub.controller.handleScroll(time(2));
+	scrub.frame();
+	expect(scrub.seek).toEqual([time(2), time(4)]);
+	expect(scrub.lineTime()).toBe(playheadAriaValue(time(4)));
+	scrub.release(100);
+	expect(scrub.saved).toEqual([time(4)]);
 });
 
 test("a paused drag can seek back to a cached snap point after an external seek", () => {

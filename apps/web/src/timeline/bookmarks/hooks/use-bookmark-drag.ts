@@ -213,14 +213,21 @@ export function useBookmarkDrag({
 				return;
 			}
 
-			if (!dragState.isDragging || !dragState.bookmark) return;
+			followPointer(event.clientX);
+		};
+
+		// The time under the pointer while a bookmark is dragged, also when the timeline scrolls under a
+		// still pointer (edge scrolling, a wheel).
+		const followPointer = (clientX: number) => {
+			const scrollContainer = scrollRef.current;
+			if (!scrollContainer || !dragState.isDragging || !dragState.bookmark) return;
 
 			const activeProject = editor.project.getActive();
 			if (!activeProject) return;
 
 			const scrollLeft = scrollContainer.scrollLeft;
 			const mouseTime = getMouseTimeFromClientX({
-				clientX: event.clientX,
+				clientX,
 				containerRect: scrollContainer.getBoundingClientRect(),
 				zoomLevel,
 				scrollLeft,
@@ -246,7 +253,13 @@ export function useBookmarkDrag({
 		};
 
 		document.addEventListener("pointermove", handleMouseMove);
-		return () => document.removeEventListener("pointermove", handleMouseMove);
+		const scrollEl = dragState.isDragging ? scrollRef.current : null;
+		const onScroll = () => followPointer(lastMouseXRef.current);
+		scrollEl?.addEventListener("scroll", onScroll, { passive: true });
+		return () => {
+			document.removeEventListener("pointermove", handleMouseMove);
+			scrollEl?.removeEventListener("scroll", onScroll);
+		};
 	}, [
 		dragState.isDragging,
 		dragState.bookmark,

@@ -131,6 +131,30 @@ test.each(["middle press", "secondary release", "window blur"] as const)("clip m
 	expect(controller.view.kind).toBe(interruption === "secondary release" ? "dragging" : "idle");
 });
 
+test("a dragged clip follows the tracks scrolling under a still pointer, not only the next move (#1418)", async () => {
+	const scroll = { scrollLeft: 0, scrollTop: 0 };
+	const controller = mover({ scroll });
+	controller.onElementMouseDown({ event: mouseDown(2 * pps + 10), element: clip(), track: tracks().main });
+	// Pressed, not yet dragged: a scroll does not start a drag.
+	controller.followScroll();
+	expect(controller.view.kind).toBe("idle");
+	mouse("mousemove", 3 * pps + 10);
+	const at = () => controller.view.kind === "dragging" ? controller.view.currentTime : null;
+	expect(at()).toBe(t(3));
+	// Edge scrolling moves the tracks one second; the pointer stays where it is.
+	scroll.scrollLeft = pps;
+	controller.followScroll();
+	expect(at()).toBe(t(4));
+	mouse("mouseup", 3 * pps + 10);
+	expect(clip().startTime).toBe(t(4));
+	// Not dragging: a scroll moves nothing.
+	controller.followScroll();
+	expect(controller.view.kind).toBe("idle");
+	// The timeline runs it on every scroll of the tracks while a clip is dragged.
+	const hook = await Bun.file(new URL("../hooks/element/use-element-interaction.ts", import.meta.url)).text();
+	expect(hook).toMatch(/if \(!isElementDragging \|\| !scrollEl\) return;\s*const follow = \(\) => controller\.followScroll\(\);\s*scrollEl\.addEventListener\("scroll", follow, \{ passive: true \}\);\s*return \(\) => scrollEl\.removeEventListener\("scroll", follow\);\s*\}, \[isElementDragging, controller, tracksScrollRef\]\);/);
+});
+
 test.each(["secondary press", "secondary release", "window blur"] as const)("trim does not commit on %s", (interruption) => {
 	const controller = resizer();
 	controller.onResizeStart({
