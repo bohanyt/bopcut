@@ -129,6 +129,18 @@ describe("the feedback dialog", () => {
 		expect(frame.getAttribute("sandbox")!.split(" ")).not.toContain("allow-top-navigation");
 		expect(dom.document.body.textContent).toContain("Kirim masukan");
 		expect(dom.document.body.textContent).toContain("Memuat form…");
+		// Report a problem lives here now: GitHub's issues, in a new tab.
+		const report = dom.document.querySelector("[data-report-problem]")!;
+		expect(report.getAttribute("href")).toMatch(/^https:\/\/github\.com\/[^/]+\/[^/]+\/issues$/);
+		expect(report.getAttribute("target")).toBe("_blank");
+		expect(report.getAttribute("rel")).toContain("noopener");
+		expect(report.textContent).toBe("Atau laporkan masalah di GitHub, secara publik");
+	});
+
+	test("its header button is an icon with its name for screen readers and a tooltip", async () => {
+		const button = await render();
+		expect(button.textContent).toBe("");
+		expect(button.getAttribute("aria-label")).toBe("Send feedback: what is confusing, broken or missing");
 	});
 
 	test("answers the form, sizes to it, hands over the preview picture when asked, and closes with thanks once sent", async () => {

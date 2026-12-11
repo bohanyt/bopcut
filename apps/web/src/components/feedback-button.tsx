@@ -9,6 +9,9 @@ import { useI18n } from "@/i18n/provider";
 import { FEEDBACK_ORIGIN, feedbackEmbedUrl, feedbackUrl } from "@/site/brand";
 import { cn } from "@/utils/ui";
 import { Button } from "./ui/button";
+import { IconTooltip } from "./ui/icon-tooltip";
+import { FaGithub } from "react-icons/fa6";
+import { SOCIAL_LINKS } from "@/site/social";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Spinner } from "./ui/spinner";
 
@@ -68,19 +71,19 @@ export function FeedbackButton({ loadTimeoutMs = FEEDBACK_LOAD_TIMEOUT_MS }: { l
 	);
 	return (
 		<>
-			<Button
-				variant="ghost"
-				size="sm"
-				className="h-8 gap-1.5 px-2"
-				aria-label={t("editor.sendFeedback")}
-				title={t("editor.sendFeedback")}
-				aria-haspopup="dialog"
-				onClick={() => setOpen(true)}
-			>
-				<MessageSquareText className="size-4" aria-hidden />
-				{/* On a phone the header keeps only the icon. */}
-				<span className="hidden sm:inline">{t("editor.feedback")}</span>
-			</Button>
+			<IconTooltip label={t("editor.sendFeedback")}>
+				<Button
+					variant="ghost"
+					size="icon"
+					className="size-8"
+					data-feedback-button
+					aria-label={t("editor.sendFeedback")}
+					aria-haspopup="dialog"
+					onClick={() => setOpen(true)}
+				>
+					<MessageSquareText className="size-4" aria-hidden />
+				</Button>
+			</IconTooltip>
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent
 					className="max-w-xl gap-0 overflow-hidden"
@@ -92,6 +95,19 @@ export function FeedbackButton({ loadTimeoutMs = FEEDBACK_LOAD_TIMEOUT_MS }: { l
 						<DialogDescription>{t("feedbackForm.description")}</DialogDescription>
 					</DialogHeader>
 					<FeedbackFrame onSent={onSent} loadTimeoutMs={loadTimeoutMs} />
+					{/* A bug can also be reported in public, where others see it and can add to it. */}
+					<p className="text-muted-foreground border-t px-6 py-3 text-xs">
+						<a
+							href={`${SOCIAL_LINKS.github}/issues`}
+							target="_blank"
+							rel="noopener noreferrer"
+							data-report-problem
+							className="inline-flex items-center gap-1.5 underline-offset-2 hover:underline"
+						>
+							<FaGithub className="size-3.5" aria-hidden />
+							{t("feedbackForm.reportOnGithub")}
+						</a>
+					</p>
 				</DialogContent>
 			</Dialog>
 		</>

@@ -3,29 +3,23 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
 
 import { useI18n } from "@/i18n/provider";
-import { LanguageSwitch } from "@/i18n/language-switch";
-import { EditorStyleSwitch } from "./editor-style-switch";
+import { AppMenu } from "./app-menu";
 import { Button } from "../ui/button";
 import { useEffect, useRef, useState } from "react";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
-import Link from "next/link";
 import { RenameProjectDialog } from "@/project/components/rename-project-dialog";
 import { DeleteProjectDialog } from "@/project/components/delete-project-dialog";
 import { useRouter } from "next/navigation";
-import { FaGithub } from "react-icons/fa6";
 import { ExportButton } from "./export-button";
 import { MixSwitcher } from "./mix-switcher";
 import { SaveStatus } from "./save-status";
 import { AiIndicator } from "@/agent/components/ai-indicator";
-import { ThemeToggle } from "../theme-toggle";
 import { DEFAULT_LOGO_URL } from "@/site/brand";
-import { SOCIAL_LINKS } from "@/site/social";
 import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
 import { CommandIcon, Logout05Icon } from "@hugeicons/core-free-icons";
@@ -52,9 +46,7 @@ export function EditorHeader() {
 				<AiIndicator />
 				<ExportButton />
 				<FeedbackButton />
-				<EditorStyleSwitch />
-				<LanguageSwitch />
-				<ThemeToggle />
+				<AppMenu />
 			</nav>
 		</header>
 	);
@@ -181,17 +173,6 @@ export function ProjectDropdown() {
 						{t("editor.shortcuts")}
 					</DropdownMenuItem>
 
-					<DropdownMenuSeparator />
-
-					<DropdownMenuItem asChild icon={<FaGithub className="size-4!" />}>
-						<Link
-							href={`${SOCIAL_LINKS.github}/issues`}
-							target="_blank"
-							rel="noopener noreferrer"
-						>
-							{t("editor.reportProblem")}
-						</Link>
-					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<RenameProjectDialog
