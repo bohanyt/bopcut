@@ -21,10 +21,12 @@ import { useEditor } from "@/editor/use-editor";
 import type { EditorCore } from "@/core";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
-import type { TimelineElement } from "@/timeline";
+import type { SceneTracks, TimelineElement } from "@/timeline";
 import { isCompoundScene } from "@/timeline/compound";
-import { clipTransitionOf, isTransitionPart, nextTransition, type TransitionCurve } from "@/timeline/transition-link";
-import { TICKS_PER_SECOND } from "@/wasm";
+import { clipTransitionOf, isTransitionPart, nextTransition, transitionPartsOf, type TransitionCurve } from "@/timeline/transition-link";
+import { playSpanOnce } from "@/timeline/play-span";
+import { playsTransitionOnPick } from "@/editor/editor-style";
+import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import type { TransitionEasing, TransitionType } from "@/agent/clip-transition";
 import { isContinuationType, LEAVING } from "@/timeline/transition-types";
 import { isVisualElement } from "@/timeline/element-utils";
@@ -88,6 +90,7 @@ export async function applyClipTransition({
 	type,
 	duration,
 	easing,
+	preview = false,
 }: {
 	editor: EditorCore;
 	t: ReturnType<typeof useI18n>["t"];
@@ -97,6 +100,8 @@ export async function applyClipTransition({
 	duration: number;
 	/** Even, Smooth, or the curve an agent gave the transition (kept when another kind or length is picked). */
 	easing: TransitionCurve;
+	/** Play the new transition once, around its cut (unless playback is already running). */
+	preview?: boolean;
 }): Promise<void> {
 	const project = editor.project.getActiveOrNull();
 	const open = editor.scenes.getActiveSceneOrNull();
@@ -122,6 +127,22 @@ export async function applyClipTransition({
 	editor.command.execute({
 		command: new TracksSnapshotCommand({ before, after, ripples: false, selectedElements: [{ trackId, elementId }] }),
 	});
+	if (preview && type !== "none" && !editor.playback.getIsPlaying()) {
+		const span = previewSpanOf({ tracks: after, elementId });
+		if (span) playSpanOnce(editor.playback, span);
+	}
+}
+
+/** Half a second before and after a transition, so its cut is seen coming and going. */
+const PREVIEW_MARGIN = TICKS_PER_SECOND / 2;
+
+/** What a pick plays: the clip's transition parts, with a margin on each side. */
+export function previewSpanOf({ tracks, elementId }: { tracks: SceneTracks; elementId: string }): { from: MediaTime; to: MediaTime } | null {
+	const parts = transitionPartsOf({ tracks, elementId });
+	if (parts.length === 0) return null;
+	const start = Math.min(...parts.map(({ element }) => element.startTime));
+	const end = Math.max(...parts.map(({ element }) => element.startTime + element.duration));
+	return { from: Math.max(0, start - PREVIEW_MARGIN) as MediaTime, to: (end + PREVIEW_MARGIN) as MediaTime };
 }
 
 /** Unlocked clips on a video or overlay track of a timeline (not inside a compound clip), other than transition parts. */
@@ -134,7 +155,7 @@ export function canHaveTransition({ element, track, sceneIsCompound }: { element
 
 export function TransitionMenu({ element, track }: { element: TimelineElement; track: ClipLane }) {
 	const editor = useEditor();
-	const { t } = useI18n();
+	const { t, style } = useI18n();
 	const choice = useTransitionChoice();
 	const scene = editor.scenes.getActiveSceneOrNull();
 	if (!scene || !canHaveTransition({ element, track, sceneIsCompound: isCompoundScene(scene) })) return null;
@@ -159,7 +180,7 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 	const offered = currentSeconds === null ? choice.duration : DURATIONS.find((duration) => Math.abs(duration - currentSeconds) < 0.034);
 
 	const apply = (next: { type: TransitionType | "none"; duration: number; easing: TransitionCurve }) =>
-		applyClipTransition({ editor, t, elementId: element.id, trackId: track.id, ...next });
+		applyClipTransition({ editor, t, elementId: element.id, trackId: track.id, ...next, preview: playsTransitionOnPick(style) });
 
 	return (
 		<ContextMenuSub>

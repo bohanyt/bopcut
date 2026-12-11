@@ -60,7 +60,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 
 **Look and motion**
 - **Styled captions.** Per-word timing, double outlines, glow or shadow, colors for important words, and a highlight on the word being spoken. Save styles as presets. Captions made from the voice follow its clip: move, trim, split or delete the clip and its captions go along, keeping only the words it still plays.
-- **Transitions between clips.** Flash, dip to black, crossfade, blur, slides (left, right, up, down), whip, zoom in and out, and spin.
+- **Transitions between clips.** Flash, dip to black, crossfade, blur, slides (left, right, up, down), whip, zoom in and out, and spin. A picked transition plays once around its cut, then the playhead goes back where it was (not in the Premiere Pro and After Effects styles).
 - **In and out animations** per clip, such as fade, pop, and typewriter.
 - **Camera shake**, from a subtle handheld feel to a jolt.
 - **Motion graphics material.** Icons, lines and arrows with a draw effect, object groups, and 3D models (GLB/glTF).
