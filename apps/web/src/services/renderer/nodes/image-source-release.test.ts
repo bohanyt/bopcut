@@ -69,37 +69,68 @@ describe("decoded image sources and their media URLs", () => {
 		const memory = Object.getOwnPropertyDescriptor(navigator, "deviceMemory");
 		// 2 GB of memory: the 96 MiB floor, which holds two "mid" photos (about 34 MiB each) but not three.
 		Object.defineProperty(navigator, "deviceMemory", { configurable: true, value: 2 });
-		let now = 0;
+		// The clock runs on from the real one, so images from earlier tests count as long unused.
+		const start = performance.now();
+		let now = start;
+		const at = (ms: number) => { now = start + ms; };
 		const clock = spyOn(performance, "now").mockImplementation(() => now);
-		const base = cachedImageSourceBytes();
+		// The look again 2 s later is kept here and run by hand; other timers run as usual.
+		const realSetTimeout = globalThis.setTimeout;
+		const rechecks: Array<() => void> = [];
+		let fired = 0;
+		const fire = () => rechecks[fired++]();
+		const timeout = spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, ms?: number, ...rest: unknown[]) => {
+			if (ms !== 2000) return realSetTimeout(callback, ms, ...rest);
+			rechecks.push(callback);
+			return 0;
+		}) as unknown as typeof setTimeout);
 		const urls = ["a", "b", "c", "d", "e", "f", "pending"].map((name) => `blob:test/mid-${name}`);
 		const load = (name: string) => loadImageSource({ url: `blob:test/mid-${name}` });
+		const MID = 3000 * 3000 * 4;
 		try {
 			loads = 0;
 			await load("a");
-			now = 10_000;
+			at(10_000);
 			await load("b");
-			now = 20_000;
+			at(20_000);
 			await load("a");
-			now = 30_000;
+			at(30_000);
 			await load("c");
 			// b was used least recently: it went; a, used again since, stayed.
-			now = 30_100;
+			at(30_100);
 			await load("a");
 			await load("c");
 			expect(loads).toBe(3);
 			await load("b");
 			expect(loads).toBe(4);
+			// All three are in use and over the budget: it looks again later.
+			expect(rechecks).toHaveLength(1);
 
 			// Three drawn together (one frame) are over the budget, but none is decoded again on the next frame.
-			now = 100_000;
+			at(100_000);
 			await Promise.all(["d", "e", "f"].map(load));
 			expect(loads).toBe(7);
-			now = 100_040;
+			at(100_040);
 			await Promise.all(["d", "e", "f"].map(load));
 			expect(loads).toBe(7);
-			// Older small images from other tests may have gone to make room; these three all stayed.
-			expect(cachedImageSourceBytes()).toBeGreaterThanOrEqual(3 * 3000 * 3000 * 4);
+			// a, b, c went to make room; these three all stayed, and the small image from the first test went too.
+			expect(cachedImageSourceBytes()).toBe(3 * MID);
+			// One look again is waiting already: no second one.
+			expect(rechecks).toHaveLength(1);
+
+			// Looked at again while the three are still in use: nothing goes, and it looks again later.
+			at(100_500);
+			fire();
+			expect(cachedImageSourceBytes()).toBe(3 * MID);
+			expect(rechecks).toHaveLength(2);
+			// Once out of use, the least recently used goes until the cache fits, and it stops looking.
+			at(102_100);
+			fire();
+			expect(cachedImageSourceBytes()).toBe(2 * MID);
+			expect(rechecks).toHaveLength(2);
+			await load("e");
+			await load("f");
+			expect(loads).toBe(7);
 
 			// An image revoked while it loads, and one that fails, add nothing.
 			const before = cachedImageSourceBytes();
@@ -109,12 +140,30 @@ describe("decoded image sources and their media URLs", () => {
 			await expect(loadImageSource({ url: "blob:test/mid-fail" })).rejects.toThrow();
 			expect(cachedImageSourceBytes()).toBe(before);
 		} finally {
+			for (const url of urls) revokeMediaUrl(url);
+			while (fired < rechecks.length) fire();
+			timeout.mockRestore();
 			clock.mockRestore();
 			if (memory) Object.defineProperty(navigator, "deviceMemory", memory);
 			else Reflect.deleteProperty(navigator, "deviceMemory");
-			for (const url of urls) revokeMediaUrl(url);
 		}
-		expect(cachedImageSourceBytes()).toBeLessThanOrEqual(base);
+		// Nothing else in this file adds image bytes.
+		expect(cachedImageSourceBytes()).toBe(0);
+	});
+
+	test("a load that fails after its URL was revoked and asked for again leaves the new load alone", async () => {
+		loads = 0;
+		failNext = true;
+		const failing = loadImageSource({ url: "blob:test/again" });
+		revokeMediaUrl("blob:test/again");
+		const fresh = loadImageSource({ url: "blob:test/again" });
+		await expect(failing).rejects.toThrow();
+		const source = await fresh;
+		expect(await loadImageSource({ url: "blob:test/again" })).toBe(source);
+		expect(loads).toBe(2);
+		expect(cachedImageSourceBytes()).toBe(40 * 30 * 4);
+		revokeMediaUrl("blob:test/again");
+		expect(cachedImageSourceBytes()).toBe(0);
 	});
 
 	test("a sticker that failed to load is tried again instead of staying failed", async () => {

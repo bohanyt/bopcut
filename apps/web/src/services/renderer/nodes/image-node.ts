@@ -33,6 +33,8 @@ const MIB = 1024 * 1024;
 /**
  * An image asked for this recently is in use (on screen, or in the frames an export is drawing) and is
  * never let go, so drawing more images than the budget holds does not decode them again every frame.
+ * The time is when it was asked for, not when it was drawn: a frame whose other images take longer than
+ * this to decode may let it go before drawing it (it still draws; the next frame decodes it again).
  */
 const IN_USE_MS = 2000;
 
@@ -57,7 +59,7 @@ function forgetImageSource(key: string): void {
 
 /**
  * Lets go of the least recently used loaded images not in use until the cache fits its budget. When
- * images in use keep it over, it looks again once they may have gone out of use (an export ended).
+ * images in use keep it over, it looks again `IN_USE_MS` later, once they may have gone out of use.
  */
 function trimImageSources(): void {
 	const budget = imageCacheBudget();
