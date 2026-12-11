@@ -17,6 +17,9 @@ import { useProjectLayout } from "@/editor/project-layout";
 import { MissingProject } from "@/project/components/missing-project";
 import { ProjectNotFoundError } from "@/project/not-found";
 import { onTabStreamMessage, readProjectStreamEvent } from "@/agent/tab-stream";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { SOCIAL_LINKS } from "@/site/social";
 
 interface EditorProviderProps {
 	projectId: string;
@@ -30,6 +33,8 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 	const [error, setError] = useState<{ key: "projects.loadFailed"; detail?: string } | null>(null);
 	// Not there (deleted, or a wrong link): the page says so instead of making a new project in its place.
 	const [missing, setMissing] = useState(false);
+	// Raised by Retry after a failed load: the project loads again.
+	const [attempt, setAttempt] = useState(0);
 	const { setLoadingProject } = useKeybindingsStore();
 
 	useEffect(() => {
@@ -117,17 +122,10 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 			}
 			if (editor.playback.getIsPlaying()) editor.playback.pause();
 		};
-	}, [projectId]);
+	}, [projectId, attempt]);
 
 	if (error) {
-		return (
-			<div className="bg-background flex h-screen w-screen items-center justify-center">
-				<div className="flex flex-col items-center gap-4">
-					<p className="text-destructive text-sm">{t(error.key)}</p>
-					{error.detail && <p className="text-muted-foreground text-sm">{localizeErrorDetail(error.detail, t)}</p>}
-				</div>
-			</div>
-		);
+		return <ProjectLoadFailed message={t(error.key)} detail={error.detail && localizeErrorDetail(error.detail, t)} onRetry={() => setAttempt((count) => count + 1)} />;
 	}
 
 	if (missing) return <MissingProject />;
@@ -190,4 +188,36 @@ function EditorRuntimeBindings() {
 	useEditorActions();
 	useKeybindingsListener();
 	return null;
+}
+
+/**
+ * A project that could not be opened: what went wrong, and a way on from here (load it again, go back
+ * to the projects, or report it) instead of a dead end.
+ */
+export function ProjectLoadFailed({ message, detail, onRetry }: { message: string; detail?: string; onRetry: () => void }) {
+	const { t } = useI18n();
+	const router = useRouter();
+	const back = () => {
+		// A load can fail after the project became the open one: it does not stay open (saving, editable by an
+		// agent) behind the project list, as on Exit.
+		const { project } = EditorCore.getInstance();
+		if (project.getActiveOrNull()) project.closeProject();
+		router.replace("/");
+	};
+	return (
+		<div className="bg-background flex h-screen w-screen items-center justify-center p-4">
+			<div role="alert" className="flex max-w-md flex-col items-center gap-3 text-center">
+				<p className="text-destructive text-sm font-medium">{message}</p>
+				{detail && <p className="text-muted-foreground text-sm break-words">{detail}</p>}
+				<div className="flex flex-wrap justify-center gap-2 pt-1">
+					<Button onClick={onRetry}>{t("common.retry")}</Button>
+					{/* Replace: Back does not come back to the project that failed. */}
+					<Button variant="outline" onClick={back}>{t("projects.backToProjects")}</Button>
+					<Button variant="ghost" asChild>
+						<a href={`${SOCIAL_LINKS.github}/issues`} target="_blank" rel="noopener noreferrer">{t("editor.reportProblem")}</a>
+					</Button>
+				</div>
+			</div>
+		</div>
+	);
 }
