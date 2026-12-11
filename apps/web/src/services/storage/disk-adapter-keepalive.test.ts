@@ -61,6 +61,32 @@ test("saves that outlive the page share the browser's budget: one that does not 
 	expect(sent.map((init) => init.keepalive)).toEqual([true, false, true]);
 });
 
+test("the navigation record claims its room too, and gives it back when it fails", async () => {
+	let answer = () => {};
+	held = new Promise<void>((resolve) => { answer = resolve; });
+	const adapter = new DiskAdapter();
+	// 20 bytes under the limit: not even a small record fits beside it.
+	const nearlyFull = storedProject(KEEPALIVE_MAX_BYTES - JSON.stringify(storedProject(0)).length - 20);
+	const save = adapter.set({ key: "n", value: nearlyFull, saveRevision: { value: "r1" }, keepalive: true });
+	const navigation = { sceneId: "main", viewState: { zoom: 1, scrollLeft: 0, playheadTime: 0 } } as never;
+	try {
+		await sentAtLeast(1);
+		// A save near the limit is in flight: the record goes as an ordinary request.
+		const record = adapter.saveNavigation("m", navigation);
+		await sentAtLeast(2);
+		expect(sent.map((init) => init.keepalive)).toEqual([true, false]);
+		answer();
+		await record;
+	} finally {
+		answer();
+		await save;
+	}
+	fetchSpy.mockImplementationOnce(Object.assign(async () => { throw new TypeError("offline"); }, { preconnect: fetch.preconnect }));
+	await expect(adapter.saveNavigation("m", navigation)).rejects.toThrow();
+	await adapter.set({ key: "o", value: nearlyFull, saveRevision: { value: "r1" }, keepalive: true });
+	expect(sent.at(-1)?.keepalive).toBe(true);
+});
+
 test("a save that fails gives its room back", async () => {
 	const failing = fetchSpy.getMockImplementation();
 	fetchSpy.mockImplementationOnce(Object.assign(async () => { throw new TypeError("offline"); }, { preconnect: fetch.preconnect }));

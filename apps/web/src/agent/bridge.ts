@@ -152,9 +152,10 @@ export function installAgentBridge() {
 	const editLogger = createEditLogger(() => isActive() ? editSnapshot() : null, () => editor.timeline.isPreviewActive(), (lines) => {
 		const body = JSON.stringify(lines);
 		const release = pageLeaving ? claimKeepalive(body) : null;
-		fetch("/api/agent/edits", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: release !== null })
-			.catch(() => {})
-			.finally(() => release?.());
+		// Released also when fetch throws instead of rejecting.
+		void new Promise<Response>((resolve) => resolve(fetch("/api/agent/edits", {
+			method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: release !== null,
+		}))).catch(() => {}).finally(() => release?.());
 	});
 	setEditLogger(editLogger);
 	flushEditLog = () => editLogger.flush();

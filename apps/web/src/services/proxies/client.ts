@@ -243,10 +243,11 @@ export function useProxySession(editor: EditorCore, project: string) {
 			if (asked) {
 				const body = JSON.stringify({ id, action: "close" });
 				const release = claimKeepalive(body);
-				void fetch("/api/proxies", {
+				// Released also when fetch throws instead of rejecting.
+				void new Promise<Response>((resolve) => resolve(fetch("/api/proxies", {
 					method: "POST", body, keepalive: release !== null,
 					headers: { "Content-Type": "application/json" },
-				}).catch(() => {}).finally(() => release?.());
+				}))).catch(() => {}).finally(() => release?.());
 			}
 			document.removeEventListener("visibilitychange", onVisible);
 			dispose.forEach(fn => fn());
