@@ -52,3 +52,30 @@ test("with ripple editing, a speed change moves later clips together with their 
 	editor.timeline.updateElementRetime({ trackId: "t-main", elementId: "A", retime: { rate: 0.5 } });
 	expect([start("B"), start("flash")]).toEqual([8, 7.75]);
 });
+
+test("with ripple editing, a speed change moves later clips only up to a locked one, and refuses pushing clips into it", () => {
+	const { editor, start } = setup();
+	const tracks = editor.scenes.getActiveScene().tracks;
+	editor.timeline.updateTracks({ ...tracks, main: { ...tracks.main, elements: [...tracks.main.elements, { ...video("C", 8, 2), locked: true }] } });
+	const speed = (rate: number) => editor.timeline.updateElementRetime({ trackId: "t-main", elementId: "A", retime: { rate } });
+	const duration = (id: string) => editor.scenes.getActiveScene().tracks.main.elements.find((element) => element.id === id)!.duration / t(1);
+
+	// Faster: B moves back into the room, the locked C stays.
+	expect(speed(2)).toBeUndefined();
+	expect([start("B"), start("C")]).toEqual([2, 8]);
+	editor.command.undo();
+	// Slower: B would be pushed to 8 s, into C. Nothing changes.
+	expect(speed(0.5)).toBe("locked");
+	expect([duration("A"), start("B"), start("C")]).toEqual([4, 4, 8]);
+	expect(editor.command.canUndo()).toBe(false);
+	// A little slower still fits before C.
+	expect(speed(0.8)).toBeUndefined();
+	expect([duration("A"), start("B"), start("C")]).toEqual([5, 5, 8]);
+	editor.command.undo();
+
+	// A locked clip keeps its own speed, and the clips after it stay.
+	const now = editor.scenes.getActiveScene().tracks;
+	editor.timeline.updateTracks({ ...now, main: { ...now.main, elements: now.main.elements.map((element) => element.id === "A" ? { ...element, locked: true } : element) } });
+	expect(speed(2)).toBe("locked");
+	expect([duration("A"), start("B")]).toEqual([4, 4]);
+});

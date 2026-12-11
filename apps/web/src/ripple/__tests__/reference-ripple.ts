@@ -2,7 +2,16 @@
 // the tests check that the current ones give the same results.
 import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline/types";
 import type { RippleAdjustment } from "../apply";
-import { rippleShiftElements } from "../shift";
+
+/** The shift as it was then: every clip from `afterTime` on moves (no locked clips in these tests). */
+function rippleShiftElements<TElement extends TimelineElement>({ elements, afterTime, shiftAmount }: {
+	elements: TElement[];
+	afterTime: number;
+	shiftAmount: number;
+}): TElement[] {
+	return elements.map((element) =>
+		element.startTime >= afterTime ? ({ ...element, startTime: element.startTime - shiftAmount } as TElement) : element);
+}
 
 interface Interval {
 	startTime: number;
