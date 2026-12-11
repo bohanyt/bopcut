@@ -39,7 +39,12 @@ import {
 	SectionTitle,
 } from "@/components/section";
 import { useEditor } from "@/editor/use-editor";
-import { DEFAULT_EXPORT_OPTIONS } from "@/export/defaults";
+import { EXPORT_LOUDNESS_TARGETS, useExportChoicesStore } from "@/export/choices-store";
+
+const LOUDNESS_NAMES: Record<(typeof EXPORT_LOUDNESS_TARGETS)[number], StaticMessageKey> = {
+	[-14]: "export.loudness14",
+	[-16]: "export.loudness16",
+};
 import { DOWNLOAD_HOLD_MS, releaseExportFile } from "@/export/output-file";
 import { downloadBlob } from "@/utils/browser";
 import { toast } from "sonner";
@@ -164,6 +169,11 @@ export function ExportButton() {
 	// Closing the panel keeps a running export going (it downloads when done): only Cancel stops it.
 	// A failed export also stays, until Back or the next export: closing the panel (a tap outside on a
 	// phone) must not hide what went wrong, so the button marks it and reopening shows it again.
+	// Choices made in another tab since: read them again on open (a read; nothing is written).
+	useEffect(() => {
+		if (isExportPopoverOpen) void useExportChoicesStore.persist?.rehydrate();
+	}, [isExportPopoverOpen]);
+
 	const handlePopoverOpenChange = ({ open }: { open: boolean }) => {
 		const state = editor.project.getExportState();
 		if (!open && !state.isExporting && !(state.result && !state.result.success)) {
@@ -230,19 +240,13 @@ function ExportPopover({
 	const otherExportRunning = useEditor(
 		(e) => e.renderer.isExportRunning() && !e.project.getExportState().isExporting,
 	);
-	const [format, setFormat] = useState<ExportFormat>(
-		DEFAULT_EXPORT_OPTIONS.format,
-	);
-	const [quality, setQuality] = useState<ExportQuality>(
-		DEFAULT_EXPORT_OPTIONS.quality,
-	);
-	const [shouldIncludeAudio, setShouldIncludeAudio] = useState<boolean>(
-		DEFAULT_EXPORT_OPTIONS.includeAudio ?? true,
-	);
-	// The video's shorter side; unset exports at the canvas size.
-	const [chosenSize, setSize] = useState<number | undefined>(undefined);
-	// Integrated loudness (LUFS) to bring the audio to; unset keeps the mix as it is.
-	const [loudness, setLoudness] = useState<number | undefined>(undefined);
+	// The person's last choices, kept across reloads and projects (see ExportChoices).
+	const { format, quality, includeAudio: shouldIncludeAudio, size: chosenSize, loudness, choose } = useExportChoicesStore();
+	const setFormat = (format: ExportFormat) => choose({ format });
+	const setQuality = (quality: ExportQuality) => choose({ quality });
+	const setShouldIncludeAudio = (includeAudio: boolean) => choose({ includeAudio });
+	const setSize = (size: number | undefined) => choose({ size });
+	const setLoudness = (loudness: number | undefined) => choose({ loudness });
 	// The frame of the Mix being exported (the open one).
 	const canvas = useEditor((e) => e.project.getCanvasSizeOrNull()) ?? undefined;
 	const resolutions = canvas ? exportResolutionChoices(canvas) : [];
@@ -494,7 +498,7 @@ function ExportPopover({
 												onValueChange={(value) => setLoudness(value === "mix" ? undefined : Number(value))}
 											>
 												<p className="text-muted-foreground text-xs">{t("export.loudness")}</p>
-												{([["mix", t("export.loudnessMix")], ["-14", t("export.loudness14")], ["-16", t("export.loudness16")]] as const).map(([value, label]) => (
+												{[["mix", t("export.loudnessMix")] as const, ...EXPORT_LOUDNESS_TARGETS.map((target) => [String(target), t(LOUDNESS_NAMES[target])] as const)].map(([value, label]) => (
 													<div key={value} className="flex items-center space-x-2">
 														<RadioGroupItem value={value} id={`loudness-${value}`} />
 														<Label htmlFor={`loudness-${value}`}>{label}</Label>
