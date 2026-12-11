@@ -18,7 +18,7 @@ export interface KeyboardShortcut {
 
 export function useKeyboardShortcutsHelp() {
 	const { locale, t } = useI18n();
-	const { keybindings } = useKeybindingsStore();
+	const keybindings = useKeybindingsStore((state) => state.keybindings);
 
 	const shortcuts = useMemo(() => {
 		const actionToKeys = new Map<TActionWithOptionalArgs, string[]>();

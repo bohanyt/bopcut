@@ -32,16 +32,15 @@ export function ShortcutsDialog({
 	const [recordingShortcut, setRecordingShortcut] =
 		useState<KeyboardShortcut | null>(null);
 
-	const {
-		updateKeybinding,
-		removeKeybinding,
-		getKeybindingString,
-		validateKeybinding,
-		getKeybindingsForAction,
-		setIsRecording,
-		resetToDefaults,
-		isRecording,
-	} = useKeybindingsStore();
+	// One selector per field: the whole store would re-render the dialog on every change to it (an overlay opening, a project loading).
+	const updateKeybinding = useKeybindingsStore((state) => state.updateKeybinding);
+	const removeKeybinding = useKeybindingsStore((state) => state.removeKeybinding);
+	const getKeybindingString = useKeybindingsStore((state) => state.getKeybindingString);
+	const validateKeybinding = useKeybindingsStore((state) => state.validateKeybinding);
+	const getKeybindingsForAction = useKeybindingsStore((state) => state.getKeybindingsForAction);
+	const setIsRecording = useKeybindingsStore((state) => state.setIsRecording);
+	const resetToDefaults = useKeybindingsStore((state) => state.resetToDefaults);
+	const isRecording = useKeybindingsStore((state) => state.isRecording);
 
 	const { shortcuts } = useKeyboardShortcutsHelp();
 
