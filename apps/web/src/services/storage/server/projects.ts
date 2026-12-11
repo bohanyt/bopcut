@@ -104,6 +104,10 @@ function stamp(stat: Stats) {
 	return `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.birthtimeMs}`;
 }
 
+/** The same file before and after a rename (which may change only its ctime). */
+const sameFile = (a: Stats, b: Stats) =>
+	a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.birthtimeMs === b.birthtimeMs;
+
 type SummaryCache = { stamp: string; summary: ProjectSummary | null };
 
 async function cacheSummary(id: string, stat: Stats, summary: ProjectSummary | null) {
@@ -230,16 +234,17 @@ export async function writeProject(id: string, value: SerializedProject, current
 	// A committed reference makes staged media eligible. Preserve that fact before removing its last reference.
 	if (current) await preserveMediaEligibility(id, current, project);
 	const text = JSON.stringify(project);
-	await atomicWrite(projectFile(id), text);
+	const before = await atomicWrite(projectFile(id), text, undefined, { stat: true });
 	const written = textRevision(text);
 	const stat = await statFile(projectFile(id)).catch((error) => {
 		console.error(`Could not check project summary (${id}):`, error);
 		return null;
 	});
-	if (stat) {
-		knownRevisions.set(id, { stamp: stamp(stat), revision: written });
-		await cacheSummary(id, stat, summarize(id, project));
-	} else knownRevisions.delete(id);
+	// Remembered only for the file this wrote (the rename keeps its identity, size and time), not one
+	// another program put in place in between.
+	if (stat && before && sameFile(before, stat)) knownRevisions.set(id, { stamp: stamp(stat), revision: written });
+	else knownRevisions.delete(id);
+	if (stat) await cacheSummary(id, stat, summarize(id, project));
 	return written;
 }
 

@@ -91,9 +91,17 @@ test("a save checks the file it replaces against the revision written last, and 
 	expect((await save(second, "two")).headers.get("etag")).toBe("remembered");
 	const third = (await save("remembered", "two")).headers.get("etag")!;
 	expect(third).toBe(await hashOfFile());
+	// Another program putting a file of the same size in place, by a rename as this server writes.
+	const text = await fs.readFile(projectPath(id), "utf8");
+	await fs.writeFile(`${projectPath(id)}.other`, text.replace('"name":"two"', '"name":"owt"'));
+	await fs.rename(`${projectPath(id)}.other`, projectPath(id));
+	const renamed = await save(third, "x");
+	expect(renamed.status).toBe(409);
+	expect(renamed.headers.get("etag")).toBe(await hashOfFile());
+	expect(renamed.headers.get("etag")).not.toBe(third);
 	// Another program replacing the file: the save is checked against what the file now holds.
 	await writeLegacy({ ...fixture(id), metadata: { ...fixture(id).metadata, name: "elsewhere" } });
-	const conflict = await save(third, "three");
+	const conflict = await save(renamed.headers.get("etag")!, "three");
 	expect(conflict.status).toBe(409);
 	expect(conflict.headers.get("etag")).toBe(await hashOfFile());
 	// The same project written again in another layout keeps its revision.
