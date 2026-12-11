@@ -2,6 +2,7 @@
 
 import { useI18n } from "@/i18n/provider";
 import { getExportErrorMessage } from "@/i18n/export-messages";
+import { exportRetryHelps, restartGraphicsFor } from "@/export/retry";
 import { useEffect, useRef, useState } from "react";
 import { TransitionTopIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -345,6 +346,7 @@ function ExportPopover({
 		if (!exportResult) return;
 		setIsRetrying(true);
 		try {
+			await restartGraphicsFor(exportResult);
 			await handleExport({ retryResult: exportResult, restoreMissingMedia: true });
 		} finally {
 			setIsRetrying(false);
@@ -586,16 +588,26 @@ export function ExportError({
 }) {
 	const { t } = useI18n();
 	const [copied, setCopied] = useState(false);
-	// The Export or Cancel button that had focus is gone: focus goes to Retry, inside the popover.
-	const retryRef = useRef<HTMLButtonElement>(null);
-	useEffect(() => { retryRef.current?.focus(); }, []);
+	const [copyBlocked, setCopyBlocked] = useState(false);
+	// Size, dimension and encoder errors repeat on every try: the way on is other settings.
+	const canRetry = exportRetryHelps(result);
+	// The Export or Cancel button that had focus is gone: focus goes to the main action, inside the popover.
+	const mainRef = useRef<HTMLButtonElement>(null);
+	useEffect(() => { mainRef.current?.focus(); }, [canRetry]);
 	const error = result.error || t("export.unknownError");
 	const missingMedia = result.missingMedia ?? [];
+	const details = [error, ...missingMedia.map(({ name, error }) => `${name}: ${error}`)].join("\n");
 
 	const handleCopy = async () => {
-		await navigator.clipboard.writeText([error, ...missingMedia.map(({ name, error }) => `${name}: ${error}`)].join("\n"));
-		setCopied(true);
-		setTimeout(() => setCopied(false), 1000);
+		try {
+			// Missing on a plain-HTTP page (a phone opening the editor over the local network).
+			if (!navigator.clipboard?.writeText) throw new Error("No clipboard");
+			await navigator.clipboard.writeText(details);
+			setCopied(true);
+			setTimeout(() => setCopied(false), 1000);
+		} catch {
+			setCopyBlocked(true);
+		}
 	};
 
 	return (
@@ -610,6 +622,18 @@ export function ExportError({
 				)}
 			</div>
 
+			{copyBlocked && (
+				<label className="flex flex-col gap-1 text-xs">
+					<span className="text-muted-foreground">{t("export.copyBlocked")}</span>
+					<textarea
+						readOnly
+						value={details}
+						rows={3}
+						className="bg-muted w-full resize-none rounded-sm p-2 font-mono text-xs"
+						onFocus={(event) => event.currentTarget.select()}
+					/>
+				</label>
+			)}
 			<div className="flex gap-2">
 				<Button
 					variant="outline"
@@ -620,19 +644,27 @@ export function ExportError({
 					{copied ? <Check className="text-constructive" /> : <Copy />}
 					{t("export.copy")}
 				</Button>
-				<Button
-					ref={retryRef}
-					variant="outline"
-					size="sm"
-					className="h-8 flex-1 text-xs"
-					onClick={onRetry}
-					disabled={isRetrying}
-				>
-					<RotateCcw />
-					{t(isRetrying ? "export.retrying" : "export.retry")}
-				</Button>
+				{canRetry && (
+					<Button
+						ref={mainRef}
+						variant="outline"
+						size="sm"
+						className="h-8 flex-1 text-xs"
+						onClick={onRetry}
+						disabled={isRetrying}
+					>
+						<RotateCcw />
+						{t(isRetrying ? "export.retrying" : "export.retry")}
+					</Button>
+				)}
 			</div>
-			<Button variant="outline" size="sm" className="w-full text-xs" onClick={onBack}>
+			<Button
+				ref={canRetry ? undefined : mainRef}
+				variant={canRetry ? "outline" : "default"}
+				size="sm"
+				className="w-full text-xs"
+				onClick={onBack}
+			>
 				{t("export.changeSettings")}
 			</Button>
 			{missingMedia.length > 0 && (

@@ -73,6 +73,7 @@ export const en = {
 	"export.audio": "Audio",
 	"export.changeSettings": "Change export settings",
 	"export.copy": "Copy",
+	"export.copyBlocked": "This browser blocked copying here. Select the text below and copy it.",
 	"export.empty": "Project is empty",
 	"export.sizeOverLimit": "A {width} × {height} export exceeds this graphics device’s limit of {max} pixels per side. Choose a smaller size.",
 	"export.encoderUnsupported": "This browser cannot encode {format} video at {width} × {height}. Choose another format or a smaller size, or export in Chrome or Edge.",
