@@ -280,15 +280,16 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 	if (parts.length === 0) return after;
 	const was = indexById(before);
 	const now = indexById(after);
+	// The elements this edit added, per track. An edit usually adds a few, so each linked part looks only
+	// at those instead of at every clip again (a part at each cut of a long track made that quadratic).
+	const addedTracks = tracksOf(after).map((track) => ({ id: track.id, elements: track.elements.filter((element) => !was.has(element.id)) }));
 	// Pieces this edit made from a clip: new elements, on the clip's track.
-	const newPieces = (source: Located) => {
-		const track = tracksOf(after).find((candidate) => candidate.id === source.track.id);
-		return (track?.elements ?? []).filter((element) => !was.has(element.id) && continues({ source: source.element, piece: element }));
-	};
+	const newPieces = (source: Located) =>
+		(addedTracks.find((track) => track.id === source.track.id)?.elements ?? []).filter((piece) => continues({ source: source.element, piece }));
 	// A clip an agent draft replaced: the new element keeps its agentId.
-	const replacementOf = (source: Located) => source.element.agentId === undefined ? undefined : tracksOf(after)
-		.flatMap((track): TimelineElement[] => track.elements)
-		.find((element) => !was.has(element.id) && element.agentId === source.element.agentId);
+	const replacementOf = (source: Located) => source.element.agentId === undefined ? undefined : addedTracks
+		.flatMap((track) => track.elements)
+		.find((element) => element.agentId === source.element.agentId);
 	const updates: ElementUpdate[] = [];
 	const removed = new Set<string>();
 	const goOn = new Map<string, GoOn>();
