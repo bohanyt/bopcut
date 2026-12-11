@@ -58,6 +58,16 @@ export class CommandManager {
 
 	get isAgent(): boolean { return this.agent; }
 
+	/**
+	 * Runs an edit with ripple editing on, whatever the toggle says: for the tools that always ripple
+	 * (Premiere Pro's ripple trims and Ripple Delete). Redo replays the step with ripple too.
+	 */
+	withRipple<T>(action: () => T): T {
+		const previous = this.isRippleEnabled;
+		this.isRippleEnabled = true;
+		try { return action(); } finally { this.isRippleEnabled = previous; }
+	}
+
 	run<T>(command: Command, action: () => T): T {
 		const previous = this.recordsHumanFields;
 		this.recordsHumanFields = !this.agent && command.recordsHumanFields;

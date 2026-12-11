@@ -7,6 +7,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { useEffect, useState } from "react";
 import { useTimelineStore } from "@/timeline/timeline-store";
 import { useActionHandler } from "@/actions/use-action-handler";
+import { invokeAction } from "@/actions/registry";
 import { useEditor } from "@/editor/use-editor";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
 import {
@@ -373,6 +374,26 @@ export function useEditorActions() {
 		undefined,
 	);
 
+	// Premiere Pro's ripple trims: always ripple, whatever the ripple editing toggle says. As there, with
+	// nothing selected they trim the clips under the playhead (every track is targeted by default).
+	const rippleTrim = (retainSide: "left" | "right") => {
+		const time = editor.playback.getCurrentTime();
+		const elements = selectedElements.length > 0
+			? selectedElements
+			: getElementsAtTime({ tracks: editor.scenes.getActiveScene().tracks, time });
+		const kept = editor.command.withRipple(() =>
+			splitWithFeedback(editor, { elements, splitTime: time, retainSide }),
+		);
+		if (retainSide === "left") return;
+		// The playhead goes to the join, as Q does in Premiere.
+		const [first] = editor.timeline.getElementsWithTracks({ elements: kept })
+			.map(({ element }) => element.startTime)
+			.sort((a, b) => a - b);
+		if (first !== undefined) editor.playback.seek({ time: first });
+	};
+	useActionHandler("ripple-trim-left", () => rippleTrim("right"), undefined);
+	useActionHandler("ripple-trim-right", () => rippleTrim("left"), undefined);
+
 	useActionHandler(
 		"delete-selected",
 		() => {
@@ -406,6 +427,13 @@ export function useEditorActions() {
 					return;
 			}
 		},
+		undefined,
+	);
+
+	// Ripple Delete: what Delete does, and later clips move back into the space.
+	useActionHandler(
+		"ripple-delete-selected",
+		(_args, trigger) => editor.command.withRipple(() => invokeAction("delete-selected", undefined, trigger)),
 		undefined,
 	);
 

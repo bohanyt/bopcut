@@ -36,6 +36,9 @@ export const STYLE_TERMS: Record<Exclude<EditorStyle, "bopcut">, Record<Locale, 
 			"shortcuts.action.mark-in": "Mark In",
 			"shortcuts.action.mark-out": "Mark Out",
 			"shortcuts.action.cut-marked-range": "Extract",
+			"shortcuts.action.ripple-trim-left": "Ripple Trim Previous Edit to Playhead",
+			"shortcuts.action.ripple-trim-right": "Ripple Trim Next Edit to Playhead",
+			"shortcuts.action.ripple-delete-selected": "Ripple Delete",
 		},
 		{
 			en: {

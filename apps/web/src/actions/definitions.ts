@@ -119,12 +119,24 @@ export const ACTIONS = {
 		description: en["shortcuts.action.split-right"],
 		category: "editing",
 	},
+	"ripple-trim-left": {
+		description: en["shortcuts.action.ripple-trim-left"],
+		category: "editing",
+	},
+	"ripple-trim-right": {
+		description: en["shortcuts.action.ripple-trim-right"],
+		category: "editing",
+	},
 	"freeze-frame": {
 		description: en["shortcuts.action.freeze-frame"],
 		category: "editing",
 	},
 	"delete-selected": {
 		description: en["shortcuts.action.delete-selected"],
+		category: "editing",
+	},
+	"ripple-delete-selected": {
+		description: en["shortcuts.action.ripple-delete-selected"],
 		category: "editing",
 	},
 	"copy-selected": {
