@@ -5,17 +5,19 @@ import { rendererDevice } from "./renderer-device";
 
 type Frame = { time: number };
 const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
-const ready = spyOn(rendererDevice, "requireReady").mockReturnValue(new AbortController().signal);
 /** Per frame time: what its drawing waits for. */
 const drawing = new Map<number, Promise<void>>();
 const started: number[] = [];
-const draw = spyOn(CanvasRenderer.prototype as unknown as { renderFrame: (frame: Frame) => Promise<void> }, "renderFrame")
-	.mockImplementation(async ({ time }: Frame) => {
-		started.push(time);
-		await drawing.get(time);
-	});
+let ready: ReturnType<typeof spyOn>;
+let draw: ReturnType<typeof spyOn>;
 
 beforeAll(() => {
+	ready = spyOn(rendererDevice, "requireReady").mockReturnValue(new AbortController().signal);
+	draw = spyOn(CanvasRenderer.prototype as unknown as { renderFrame: (frame: Frame) => Promise<void> }, "renderFrame")
+		.mockImplementation(async ({ time }: Frame) => {
+			started.push(time);
+			await drawing.get(time);
+		});
 	Object.defineProperty(globalThis, "document", {
 		configurable: true, writable: true,
 		value: { createElement: () => ({ width: 0, height: 0, getContext: () => ({}) }) },
@@ -35,6 +37,7 @@ const frame = (target: CanvasRenderer, time: number, signal?: AbortSignal) =>
 const settled = async (promise: Promise<unknown>, ms: number) =>
 	Promise.race([promise.then(() => true, () => true), new Promise((resolve) => setTimeout(() => resolve(false), ms))]);
 
+// The order of frames only; the next test covers what a hung frame does when it finishes late.
 test("frames of every renderer are drawn one at a time", async () => {
 	started.length = 0;
 	const first = Promise.withResolvers<void>();
