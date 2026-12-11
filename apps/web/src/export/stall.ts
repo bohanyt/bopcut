@@ -36,14 +36,18 @@ export class ExportStalled extends Error {
 let hiddenTotal = 0;
 let hiddenSince: number | null = null;
 let watchedDocument: Document | null = null;
-/** The hidden render page is launched with background throttling off: hiding it does not pause it. */
+/**
+ * Whether hiding the page pauses an export on it. The hidden render page is launched with timer
+ * throttling and renderer backgrounding off (see launchBrowser), so a hidden state there says nothing
+ * about a stall.
+ */
 let pausesInBackground = true;
 const pageHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
 const hiddenMs = () => hiddenTotal + (hiddenSince === null ? 0 : performance.now() - hiddenSince);
 
 /** For a page the browser keeps running while hidden: a stall there is never put down to the background. */
-export function pageKeepsRunningHidden(): void {
-	pausesInBackground = false;
+export function pageKeepsRunningHidden(keeps = true): void {
+	pausesInBackground = !keeps;
 }
 
 /** False when there is no page to watch (a worker, a server, a stand-in document): nothing counts as background. */

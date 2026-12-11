@@ -15,7 +15,6 @@ import { registerDefaultMasks } from "@/masks";
 import { registerTranscriptionDiagnostics } from "@/transcription/diagnostics";
 import { VoiceOver } from "@/recording/voice-over";
 import { projectList } from "@/project/project-list";
-import { pageKeepsRunningHidden } from "@/export/stall";
 
 export class EditorCore {
 	private static instance: EditorCore | null = null;
@@ -79,8 +78,6 @@ export class EditorCore {
 
 	static createRenderOnly(): EditorCore {
 		if (EditorCore.instance) throw new Error("A render-only core needs its own page.");
-		// The hidden render page runs with background throttling off (see launchBrowser).
-		pageKeepsRunningHidden();
 		return EditorCore.instance = new EditorCore(true);
 	}
 

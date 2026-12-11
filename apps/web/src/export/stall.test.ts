@@ -98,12 +98,15 @@ describe("an export step that stops moving (#1444)", () => {
 		}
 	});
 
-	// Last: it lasts for the page's life.
 	test("on a page that keeps running hidden (the hidden render page), a stall is never put down to the background", async () => {
 		pageKeepsRunningHidden();
-		show("hidden");
-		const error = await stall();
-		show("visible");
-		expect(error.background).toBe(false);
+		try {
+			show("hidden");
+			const error = await stall();
+			show("visible");
+			expect(error.background).toBe(false);
+		} finally {
+			pageKeepsRunningHidden(false);
+		}
 	});
 });

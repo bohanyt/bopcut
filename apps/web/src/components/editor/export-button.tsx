@@ -50,6 +50,7 @@ const LOUDNESS_NAMES: Record<(typeof EXPORT_LOUDNESS_TARGETS)[number], StaticMes
 };
 import { DOWNLOAD_HOLD_MS, releaseExportFile } from "@/export/output-file";
 import { downloadBlob } from "@/utils/browser";
+import { isCoarsePointer } from "@/utils/platform";
 import { toast } from "sonner";
 import { saveRenderPresets } from "@/text/render-presets";
 
@@ -115,9 +116,6 @@ export function exportTimeLeftMessage({ t, seconds }: { t: ReturnType<typeof use
 		? t("export.secondsLeft", { count: seconds })
 		: t("export.minutesLeft", { count: Math.round(seconds / 60) });
 }
-
-/** A phone or tablet, where switching apps pauses the page. */
-const touchScreen = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
 
 /**
  * What a running export is doing, under its bar: its stage, or before any (reading the media) that it is
@@ -584,7 +582,7 @@ function ExportPopover({
 									{/* Always there, so a screen reader hears each new stage. */}
 									<p role="status" data-export-stage="" className="text-sm empty:hidden">{stageMessage ?? ""}</p>
 									{/* On a touch device another app or the screen turning off pauses the page, and the export with it. */}
-									<p className="text-muted-foreground text-xs">{t(touchScreen() ? "export.keepPageOpen" : "export.keepsRunning")}</p>
+									<p className="text-muted-foreground text-xs">{t(isCoarsePointer() ? "export.keepPageOpen" : "export.keepsRunning")}</p>
 								</div>
 
 								<Button
