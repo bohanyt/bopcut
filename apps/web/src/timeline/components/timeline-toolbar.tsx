@@ -23,14 +23,18 @@ import { sliderToZoom, zoomToSlider } from "@/timeline/zoom-utils";
 import { ScenesView } from "@/components/editor/scenes-view";
 import { type TActionWithOptionalArgs, invokeAction } from "@/actions";
 import { IconTooltip, ShortcutHint } from "@/components/ui/icon-tooltip";
-import {
-	canToggleSourceAudio,
-	isSourceAudioSeparated,
-} from "@/timeline/audio-separation";
-import { hasMediaId } from "@/timeline";
 import { cn } from "@/utils/ui";
 import { useTimelineStore } from "@/timeline/timeline-store";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuShortcut,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useActionShortcut } from "@/actions/shortcut-label";
 import {
 	Bookmark02Icon,
 	Delete02Icon,
@@ -42,14 +46,12 @@ import {
 	Copy01Icon,
 	AlignLeftIcon,
 	AlignRightIcon,
-	Link02Icon,
 	Layers01Icon,
 	Chart03Icon,
-	Unlink02Icon,
 	Undo02Icon,
 	Redo02Icon,
 	ArrowLeftDoubleIcon,
-	AudioWave01Icon,
+	ArrowDown01Icon,
 	Note01Icon,
 	ArrowLeft01Icon,
 	ArrowRight01Icon,
@@ -62,7 +64,6 @@ import { NotesList, useRootBookmarks, useSceneBookmarks } from "@/timeline/bookm
 import { noteBookmarks } from "@/timeline/bookmarks/open-notes";
 import { useGraphEditorController } from "./graph-editor/use-controller";
 import { ScriptToggle, VoiceOverControl } from "@/recording/voice-over-control";
-import { useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
 
 export function TimelineToolbar({
 	zoomLevel,
@@ -126,47 +127,13 @@ export function TimelineToolbar({
 }
 
 function ToolbarLeftSection() {
-	const { t } = useI18n();
-	const editor = useEditor();
-	const mediaAssets = useEditor((currentEditor) =>
-		currentEditor.media.getAssets(),
-	);
+	const { t, style } = useI18n();
 	const { selectedElements } = useElementSelection();
 	const graphEditor = useGraphEditorController();
 	const isCurrentlyBookmarked = useEditor((e) =>
 		e.scenes.isBookmarked({ time: e.playback.getCurrentTime() }),
 	);
-	const selectedElement =
-		selectedElements.length === 1
-			? (editor.timeline.getElementsWithTracks({
-					elements: selectedElements,
-				})[0] ?? null)
-			: null;
-	const selectedMediaAsset = (() => {
-		if (!selectedElement) {
-			return null;
-		}
-
-		const { element } = selectedElement;
-		if (!hasMediaId(element)) {
-			return null;
-		}
-
-		return mediaAssets.find((asset) => asset.id === element.mediaId) ?? null;
-	})();
-	const canToggleSelectedSourceAudio =
-		!!selectedElement &&
-		canToggleSourceAudio(selectedElement.element, selectedMediaAsset);
-	const isSelectedSourceAudioSeparated =
-		selectedElement?.element.type === "video" &&
-		isSourceAudioSeparated({
-			element: selectedElement.element,
-		});
-
-	// The selected audio clips (takes), for Tighten pauses.
-	const selectedTakes = editor.timeline.getElementsWithTracks({ elements: selectedElements })
-		.filter(({ element }) => element.type === "audio")
-		.map(({ track, element }) => ({ trackId: track.id, elementId: element.id }));
+	const hasSelection = selectedElements.length > 0;
 
 	const canUndo = useEditor((e) => e.command.canUndo());
 	const canRedo = useEditor((e) => e.command.canRedo());
@@ -174,7 +141,7 @@ function ToolbarLeftSection() {
 	const undoLabel = useEditor((e) => e.command.getUndoLabel());
 	const redoLabel = useEditor((e) => e.command.getRedoLabel());
 	// With a selection, Split cuts only the selected clips (as W does); without, every clip (as S does).
-	const splitAction = selectedElements.length > 0 ? "split-selected" : "split";
+	const splitAction = hasSelection ? "split-selected" : "split";
 
 	const handleAction = ({
 		action,
@@ -216,56 +183,41 @@ function ToolbarLeftSection() {
 					action={splitAction}
 					onClick={({ event }) => handleAction({ action: splitAction, event })}
 				/>
-
-				<ToolbarButton
-					icon={<HugeiconsIcon icon={AlignLeftIcon} />}
-					tooltip={t("timeline.splitLeft")}
-					action="split-left"
-					disabled={selectedElements.length === 0}
-					onClick={({ event }) => handleAction({ action: "split-left", event })}
-				/>
-
-				<ToolbarButton
-					icon={<HugeiconsIcon icon={AlignRightIcon} />}
-					tooltip={t("timeline.splitRight")}
-					action="split-right"
-					disabled={selectedElements.length === 0}
-					onClick={({ event }) =>
-						handleAction({ action: "split-right", event })
-					}
-				/>
-
-				<ToolbarButton
-					icon={<HugeiconsIcon icon={ArrowLeftDoubleIcon} />}
-					tooltip={t("timeline.splitLeftClose")}
-					action="split-left-close"
-					disabled={selectedElements.length === 0}
-					onClick={({ event }) => handleAction({ action: "split-left-close", event })}
-				/>
-
-				<ToolbarButton
-					icon={<HugeiconsIcon icon={AudioWave01Icon} />}
-					tooltip={t("pauses.menu")}
-					disabled={selectedTakes.length === 0}
-					onClick={({ event }) => {
-						event.stopPropagation();
-						useTightenPausesRequest.setState({ takes: selectedTakes });
-					}}
-				/>
-
-				<ToolbarButton
-					icon={
-						<HugeiconsIcon
-							icon={isSelectedSourceAudioSeparated ? Unlink02Icon : Link02Icon}
+				{/* The other cuts at the playhead, one click behind Split. */}
+				<DropdownMenu modal={false}>
+					<ToolbarButton
+						icon={<HugeiconsIcon icon={ArrowDown01Icon} />}
+						tooltip={t("timeline.moreSplits")}
+						narrow
+						buttonWrapper={(button) => <DropdownMenuTrigger asChild data-split-more>{button}</DropdownMenuTrigger>}
+					/>
+					<DropdownMenuContent align="start" className="min-w-60" data-split-more>
+						<SplitMenuItem action="split-left" icon={AlignLeftIcon} label={t("timeline.splitLeft")} disabled={!hasSelection} />
+						<SplitMenuItem action="split-right" icon={AlignRightIcon} label={t("timeline.splitRight")} disabled={!hasSelection} />
+						<SplitMenuItem action="split-left-close" icon={ArrowLeftDoubleIcon} label={t("timeline.splitLeftClose")} disabled={!hasSelection} />
+						<DropdownMenuSeparator />
+						<SplitMenuItem action="freeze-frame" icon={SnowIcon} label={t("timeline.freezeFrame")} />
+					</DropdownMenuContent>
+				</DropdownMenu>
+				{/* CapCut keeps Delete left and Delete right beside Split. */}
+				{style === "capcut" && (
+					<>
+						<ToolbarButton
+							icon={<HugeiconsIcon icon={AlignLeftIcon} />}
+							tooltip={t("timeline.splitLeft")}
+							action="split-left"
+							disabled={!hasSelection}
+							onClick={({ event }) => handleAction({ action: "split-left", event })}
 						/>
-					}
-					tooltip={t(isSelectedSourceAudioSeparated ? "timeline.recoverAudio" : "timeline.extractAudio")}
-					action="toggle-source-audio"
-					disabled={!canToggleSelectedSourceAudio}
-					onClick={({ event }) =>
-						handleAction({ action: "toggle-source-audio", event })
-					}
-				/>
+						<ToolbarButton
+							icon={<HugeiconsIcon icon={AlignRightIcon} />}
+							tooltip={t("timeline.splitRight")}
+							action="split-right"
+							disabled={!hasSelection}
+							onClick={({ event }) => handleAction({ action: "split-right", event })}
+						/>
+					</>
+				)}
 
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={Copy01Icon} />}
@@ -274,13 +226,6 @@ function ToolbarLeftSection() {
 					onClick={({ event }) =>
 						handleAction({ action: "duplicate-selected", event })
 					}
-				/>
-
-				<ToolbarButton
-					icon={<HugeiconsIcon icon={SnowIcon} />}
-					tooltip={t("timeline.freezeFrame")}
-					action="freeze-frame"
-					onClick={({ event }) => handleAction({ action: "freeze-frame", event })}
 				/>
 
 				<ToolbarButton
@@ -444,6 +389,19 @@ export function ToolbarRightSection({
 	);
 }
 
+/** A cut in the Split menu, with the key set for it. */
+function SplitMenuItem({ action, icon, label, disabled }: {
+	action: TActionWithOptionalArgs; icon: typeof ScissorIcon; label: string; disabled?: boolean;
+}) {
+	const shortcut = useActionShortcut(action);
+	return (
+		<DropdownMenuItem data-split-action={action} disabled={disabled} icon={<HugeiconsIcon icon={icon} />} onSelect={() => invokeAction(action)}>
+			{label}
+			{shortcut ? <DropdownMenuShortcut>{shortcut}</DropdownMenuShortcut> : null}
+		</DropdownMenuItem>
+	);
+}
+
 /** The scene's open notes, one click away when the person comes back from their AI app. */
 function NotesButton() {
 	const { t } = useI18n();
@@ -476,6 +434,7 @@ function ToolbarButton({
 	pressed,
 	badge,
 	buttonWrapper,
+	narrow,
 }: {
 	icon: React.ReactNode;
 	tooltip: string;
@@ -489,6 +448,8 @@ function ToolbarButton({
 	/** A count in the corner (left out at 0); the tooltip says it in words. */
 	badge?: number;
 	buttonWrapper?: (button: React.ReactElement) => React.ReactElement;
+	/** Half as wide: an arrow that opens a menu next to the button it belongs to. */
+	narrow?: boolean;
 }) {
 	const button = (
 		<Button
@@ -500,6 +461,7 @@ function ToolbarButton({
 			onClick={onClick ? (event) => onClick({ event }) : undefined}
 			className={cn(
 				"rounded-sm",
+				narrow ? "-ml-1 w-4 pointer-coarse:w-7 [&_svg]:size-3.5" : "",
 				badge ? "relative" : "",
 				disabled ? "cursor-not-allowed opacity-50" : "",
 			)}

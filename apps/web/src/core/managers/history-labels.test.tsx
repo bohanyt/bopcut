@@ -135,6 +135,22 @@ test("the toolbar's Undo and Redo say the step, in the style's words", async () 
 		expect(read()).toEqual(["Undo", "Redo Split"]);
 		await act(async () => { editor.command.redo(); });
 		expect(read()).toEqual(["Undo Split", "Redo Delete"]);
+
+		// The cuts other than Split sit under the arrow beside it; CapCut keeps Delete left and right in view.
+		const names = () => [...dom.document.querySelectorAll("button[aria-label]")].map((button) => button.getAttribute("aria-label"));
+		for (const style of ["bopcut", "premiere", "capcut"] as const) {
+			const tr = createTranslator("en", style);
+			await labels(style);
+			const shown = names();
+			expect(shown).toContain(tr("timeline.splitElement"));
+			expect(shown).toContain(tr("timeline.moreSplits"));
+			for (const gone of ["timeline.splitLeftClose", "timeline.freezeFrame", "pauses.menu", "timeline.extractAudio", "timeline.recoverAudio"] as const) {
+				expect(shown).not.toContain(tr(gone));
+			}
+			for (const side of ["timeline.splitLeft", "timeline.splitRight"] as const) {
+				expect(shown.includes(tr(side))).toBe(style === "capcut");
+			}
+		}
 	} finally {
 		await act(async () => { root.unmount(); });
 		await dom.close();

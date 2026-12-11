@@ -61,11 +61,12 @@ describe("word marks on a take's waveform", () => {
 });
 
 describe("the editor offers the voice-over tools", () => {
-	test("Tighten pauses and Trim left and close the gap on the timeline toolbar", async () => {
+	test("Trim left and close the gap under the toolbar's Split; Tighten pauses on an audio clip's menu, not the toolbar", async () => {
 		const toolbar = await Bun.file(new URL("../timeline/components/timeline-toolbar.tsx", import.meta.url)).text();
-		expect(toolbar).toContain('tooltip={t("pauses.menu")}');
-		expect(toolbar).toContain("useTightenPausesRequest.setState({ takes: selectedTakes })");
-		expect(toolbar).toContain('handleAction({ action: "split-left-close", event })');
+		expect(toolbar).toContain('<SplitMenuItem action="split-left-close"');
+		expect(toolbar).not.toContain("pauses.menu");
+		const menu = await Bun.file(new URL("../timeline/components/timeline-element.tsx", import.meta.url)).text();
+		expect(menu).toContain('t("pauses.menu")');
 	});
 
 	test("Tighten pauses in an audio clip's Audio tab", async () => {

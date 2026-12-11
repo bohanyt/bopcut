@@ -105,10 +105,10 @@ describe("freeze frame", () => {
 		expect(result.tracks.main.elements.find((e) => e.type === "image")?.name).toBe("shot (freeze)");
 	});
 
-	test("the toolbar button and an action without a default key run it", async () => {
+	test("the toolbar's Split menu and an action without a default key run it", async () => {
 		const toolbar = await Bun.file(new URL("../components/timeline-toolbar.tsx", import.meta.url)).text();
-		expect(toolbar).toContain('handleAction({ action: "freeze-frame", event })');
-		expect(toolbar).not.toMatch(/freezeFrame"\)\}\s*disabled=\{true\}/);
+		expect(toolbar).toContain('<SplitMenuItem action="freeze-frame" icon={SnowIcon} label={t("timeline.freezeFrame")} />');
+		expect(toolbar).toContain("onSelect={() => invokeAction(action)}");
 		const actions = await Bun.file(new URL("../../actions/use-editor-actions.ts", import.meta.url)).text();
 		expect(actions).toContain('"freeze-frame",');
 		expect(actions).toContain("freezeFrameAtPlayhead(editor)");
