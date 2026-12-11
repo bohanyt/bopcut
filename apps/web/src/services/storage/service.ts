@@ -538,12 +538,12 @@ class StorageService {
 		const id = metadata.id;
 		const url = this.projectsAdapter.mediaUrl(projectId, id);
 		const name = metadata.fileName ?? metadata.name;
-		// Video and sound are read from the server in parts as they are played, drawn or exported: a
-		// one-byte read checks the file is there. Images and 3D models are small and read whole.
-		// A reply that stops arriving is given up as for every read of a saved file, so a project's media
-		// load always ends (the file is then missing).
-		const inParts = metadata.type === "video" || metadata.type === "audio";
-		const response = await openSavedMedia({ url, name, range: inParts, signal }).catch((error) => {
+		// Saved files are read from the server when they are needed, not on open: a one-byte read checks
+		// the file is there and tells its size. Video and sound are then read in parts as they are played,
+		// drawn or exported; the preview draws an image from its URL; a 3D model or a thumbnail reads its
+		// file whole when it needs it (wholeMediaFile). A reply that stops arriving is given up as for every
+		// read of a saved file, so a project's media load always ends (the file is then missing).
+		const response = await openSavedMedia({ url, name, range: true, signal }).catch((error) => {
 			if (signal?.aborted) throw error;
 			throw new Error(`Media ${id} cannot be read`, { cause: error });
 		});

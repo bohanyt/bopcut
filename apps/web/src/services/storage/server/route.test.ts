@@ -8,6 +8,7 @@ import { MediaThumbnailCache, mediaThumbnailReference } from "./media-thumbnails
 import { KEEP_REMOVED_MEDIA_MS, SWEEP_REMOVED_MEDIA_MS, atomicWrite, purgeRemovedMedia, repairedThumbnailFile, resetRemovedMediaSweep, sweepRemovedMedia, withProjectLock } from "./files";
 import { StorageService } from "../service";
 import { RemovedMediaGone } from "../removed-media-gone";
+import { RemoteMediaFile, wholeMediaFile } from "@/media/media-file";
 import { addWakeTab } from "@/agent/wake-server";
 
 let root: string;
@@ -300,6 +301,50 @@ describe("media thumbnails", () => {
 			expect(seen).toEqual(["PUT kept", "POST"]);
 			expect(restored?.name).toBe("video");
 			expect((await storage.loadAllMediaAssets({ projectId: id })).map(({ id }) => id)).toEqual(["m"]);
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
+
+	test("an image opens without its bytes, which are read when needed; Undo puts it back without an upload; an empty one opens", async () => {
+		const id = "image-on-demand";
+		const dir = path.join(root, "projects", id, "media");
+		await fs.mkdir(path.join(dir, "_metadata"), { recursive: true });
+		for (const [mediaId, bytes] of [["pic", "png-bytes"], ["blank", ""]] as const) {
+			await fs.writeFile(path.join(dir, "_metadata", `${mediaId}.json`), JSON.stringify({
+				id: mediaId, name: mediaId, type: "image", fileType: "image/png", diskFile: `${mediaId}.png`,
+			}));
+			await fs.writeFile(path.join(dir, `${mediaId}.png`), bytes);
+		}
+		const seen: string[] = [];
+		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (url: RequestInfo | URL, init?: RequestInit) => {
+			const req = new Request(`http://localhost${String(url)}`, init);
+			const kept = req.headers.get("x-media-restore-kept") === "1";
+			const range = req.headers.get("range");
+			seen.push(`${req.method} ${new URL(req.url).pathname.split("/").pop()}${kept ? " kept" : ""}${range ? ` ${range}` : ""}${req.method === "PUT" && req.body ? " upload" : ""}`);
+			const methods = { GET, PUT, DELETE, POST };
+			return methods[req.method as keyof typeof methods](req, {
+				params: Promise.resolve({ slug: new URL(req.url).pathname.split("/").slice(3) }),
+			});
+		}, { preconnect: fetch.preconnect }));
+		const storage = new StorageService();
+		try {
+			const assets = await storage.loadAllMediaAssets({ projectId: id, concurrency: 1 });
+			const pic = assets.find((asset) => asset.id === "pic")!;
+			const blank = assets.find((asset) => asset.id === "blank")!;
+			// One byte asked for each: an empty file has none, and the server's 416 with its size 0 opens it empty.
+			expect(seen.filter((line) => line.startsWith("GET ") && !line.startsWith("GET media")).sort()).toEqual(["GET blank bytes=0-0", "GET pic bytes=0-0"]);
+			expect(pic.file).toBeInstanceOf(RemoteMediaFile);
+			expect(pic.file.size).toBe(9);
+			expect(blank.file).toBeInstanceOf(File);
+			expect(blank.file.size).toBe(0);
+			// Its bytes are read whole when something needs them (its thumbnail, a 3D model).
+			expect(await (await wholeMediaFile(pic.file)).text()).toBe("png-bytes");
+			await storage.deleteMediaAsset({ projectId: id, id: "pic", preserveForUndo: true });
+			seen.length = 0;
+			await storage.saveMediaAsset({ projectId: id, mediaAsset: pic, restore: true });
+			expect(seen).toEqual(["PUT pic kept", "POST pic"]);
+			expect((await storage.loadAllMediaAssets({ projectId: id })).map(({ id }) => id).sort()).toEqual(["blank", "pic"]);
 		} finally {
 			fetchSpy.mockRestore();
 		}
