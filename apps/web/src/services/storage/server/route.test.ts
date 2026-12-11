@@ -200,6 +200,15 @@ describe("project adapter", () => {
 			400,
 		);
 	});
+
+	test("refuses another local server's page, which the browser counts as the same site", async () => {
+		const from = (origin: string) => request("valid", "PUT", { origin, "sec-fetch-site": "same-site" }, { id: "valid" });
+		expect((await PUT(from("http://localhost:5173"), ctx("valid"))).status).toBe(403);
+		expect((await PUT(from("http://127.0.0.1:8080"), ctx("valid"))).status).toBe(403);
+		// The editor's own page, and clients that send no Origin (the CLI), still save.
+		expect((await GET(request("valid", "GET", { origin: "http://127.0.0.1:3021" }), ctx("valid"))).status).not.toBe(403);
+		expect((await GET(request("valid", "GET"), ctx("valid"))).status).not.toBe(403);
+	});
 });
 
 describe("media thumbnails", () => {
