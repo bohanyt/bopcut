@@ -57,6 +57,15 @@ export abstract class Command {
 		throw new Error("Undo not implemented for this command");
 	}
 
+	/**
+	 * Its changes outside the scenes (the media bin, files on the server), taken back when Undo moves only
+	 * its scene changes: after another tab's changes came in (live sync, see CommandManager.undo).
+	 */
+	undoOutsideScenes(): void {}
+
+	/** As `undoOutsideScenes`, made again for a Redo that moves only its scene changes. */
+	redoOutsideScenes(): void {}
+
 	redo(context?: CommandContext): CommandResult | undefined {
 		return this.execute(context);
 	}

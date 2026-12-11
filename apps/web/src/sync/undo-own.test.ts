@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import type { MediaAsset } from "@/media/types";
 import type { TProject } from "@/project/types";
 import type { TScene, TimelineElement } from "@/timeline/types";
 import { audio, fixture, getHost, t } from "@/timeline/__tests__/compound-fixtures";
@@ -9,6 +10,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
 const { EditorCore } = await import("@/core");
+const { AddMediaAssetCommand, BatchCommand, RemoveMediaAssetCommand, UpdateElementsCommand } = await import("@/commands");
 
 function setup() {
 	EditorCore.reset();
@@ -81,5 +83,66 @@ describe("undo with live sync", () => {
 		expect(take(editor, "take1").startTime).toBe(t(0));
 		editor.command.redo();
 		expect(take(editor, "take1").startTime).toBe(t(1));
+	});
+});
+
+describe("undo of media bin changes with live sync (#1502)", () => {
+	const bin = (editor: Editor) => editor.media.getAssets().map((asset) => asset.id);
+	const takes = (editor: Editor) => getHost(editor.scenes.getScenes()).tracks.audio.find((track) => track.id === "t-vo")!.elements.map((element) => element.id);
+	/** The bin holds take1's media and `extra`; what is sent to storage is recorded as the asset's id, or null for a delete. */
+	function withBin(editor: Editor, extra: string[] = []) {
+		(editor.media as unknown as { assets: MediaAsset[] }).assets = ["media-take1", ...extra].map((id) => ({ id, name: id, type: "audio", file: new File([], `${id}.wav`) }) as MediaAsset);
+		const persisted = spyOn(editor.media, "persistBinChange").mockImplementation(async () => {});
+		return () => persisted.mock.calls.map(([{ asset }]) => asset?.id ?? null);
+	}
+
+	test("a removed media item comes back to the bin with its clip after another tab's change; Redo takes both out again", () => {
+		const editor = setup();
+		const sent = withBin(editor);
+		editor.command.execute({ command: new RemoveMediaAssetCommand({ projectId: "p", assetId: "media-take1" }) });
+		expect([bin(editor), takes(editor)]).toEqual([[], ["take2"]]);
+		fromOtherTab(editor, "take2", "params.volume", -3);
+		editor.command.undo();
+		expect([bin(editor), takes(editor)]).toEqual([["media-take1"], ["take1", "take2"]]);
+		expect(take(editor, "take2").params.volume).toBe(-3);
+		expect(sent()).toEqual([null, "media-take1"]);
+		editor.command.redo();
+		expect([bin(editor), takes(editor)]).toEqual([[], ["take2"]]);
+		expect(sent()).toEqual([null, "media-take1", null]);
+	});
+
+	test("a delete still waiting for the save is not sent after that Undo", async () => {
+		const editor = setup();
+		const sent = withBin(editor);
+		let stopped = false;
+		spyOn(editor.save, "isRunning").mockReturnValue(true);
+		spyOn(editor.save, "getCurrent").mockReturnValue({
+			projectId: "p",
+			isDirty: () => true,
+			whenSaved: (_: unknown, signal?: AbortSignal) => new Promise((resolve) => signal?.addEventListener("abort", () => { stopped = true; resolve(null); })),
+		} as never);
+		editor.command.execute({ command: new RemoveMediaAssetCommand({ projectId: "p", assetId: "media-take1" }) });
+		fromOtherTab(editor, "take2", "params.volume", -3);
+		editor.command.undo();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(stopped).toBe(true);
+		// Only the restore went out: the delete never did.
+		expect(sent()).toEqual(["media-take1"]);
+		expect(bin(editor)).toEqual(["media-take1"]);
+	});
+
+	test("an import its step added leaves the bin on that Undo, and comes back on Redo", () => {
+		const editor = setup();
+		const sent = withBin(editor, ["media-new"]);
+		editor.command.execute({ command: new BatchCommand([
+			new AddMediaAssetCommand({ projectId: "p", assetId: "media-new", ratchetFps: false }),
+			new UpdateElementsCommand({ updates: [{ trackId: "t-vo", elementId: "take1", patch: { startTime: t(1) } }] }),
+		]) });
+		fromOtherTab(editor, "take2", "params.volume", -3);
+		editor.command.undo();
+		expect([bin(editor), take(editor, "take1").startTime]).toEqual([["media-take1"], t(0)]);
+		editor.command.redo();
+		expect([bin(editor), take(editor, "take1").startTime]).toEqual([["media-take1", "media-new"], t(1)]);
+		expect(sent()).toEqual([null, "media-new"]);
 	});
 });

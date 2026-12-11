@@ -38,6 +38,14 @@ export class BatchCommand extends Command {
 		return this.runAll(context, (command) => command.redo(context));
 	}
 
+	override undoOutsideScenes(): void {
+		for (const command of [...this.commands].reverse()) command.undoOutsideScenes();
+	}
+
+	override redoOutsideScenes(): void {
+		for (const command of this.commands) command.redoOutsideScenes();
+	}
+
 	private getContext(): CommandContext {
 		return { rippleEnabled: EditorCore.getInstance().command.isRippleEnabled };
 	}

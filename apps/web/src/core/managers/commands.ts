@@ -191,6 +191,7 @@ export class CommandManager {
 			this.cancelPreview();
 			this.history.pop();
 			this.stepByOps(entry, "undo");
+			entry.command.undoOutsideScenes();
 			// From now on this step only ever moves its own changes.
 			this.redoStack.push({ ...entry, own: { ...entry.own, external: -1 } });
 			return;
@@ -221,6 +222,7 @@ export class CommandManager {
 			this.cancelPreview();
 			this.redoStack.pop();
 			this.stepByOps(entry, "redo");
+			entry.command.redoOutsideScenes();
 			this.history.push({ ...entry, own: { ...entry.own, external: -1 } });
 			return;
 		}
