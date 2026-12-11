@@ -4,7 +4,7 @@ import { checkPresetParams } from "@/animation/presets";
 import { animateAgentElement } from "./animate";
 import { buildElementFromMedia, buildEffectElement, buildGraphicElement, buildTextElement } from "@/timeline/element-utils";
 import { fitNewTextToCanvas } from "@/text/fit-new-text";
-import { mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
+import { mediaTimeFromSeconds, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
 import { getGraphicDefinition } from "@/graphics";
 import type { ParamValues } from "@/params";
 import { generateUUID } from "@/utils/id";
@@ -234,11 +234,18 @@ export function checkAgentDuration(e: { agent_id?: string; name?: string; durati
 const isSizingPath = (path: string) => path === "fontSize" || path === "scale" || path.startsWith("transform.scale");
 const fitsToFrame = (e: AgentElement) => !Object.keys(e.params ?? {}).some(isSizingPath) && !(e.keyframes ?? []).some((k) => isSizingPath(k.path));
 
-/** The font a new text is measured in when it is fitted to the frame, so it can come in first. */
+/**
+ * The font a new text is measured in when it is fitted to the frame, so it can come in first. A malformed
+ * element gives none: building it fails, and its own op reports why.
+ */
 export function fittedTextFamily(e: AgentElement | undefined): string | undefined {
-	if (!e || e.caption || e.effect || e.text === undefined || !fitsToFrame(e)) return undefined;
-	const family = e.params?.fontFamily;
-	return typeof family === "string" && family ? family : undefined;
+	try {
+		if (!e || e.caption || e.effect || e.text === undefined || !fitsToFrame(e)) return undefined;
+		const family = e.params?.fontFamily ?? buildTextElement({ raw: {}, startTime: ZERO_MEDIA_TIME }).params.fontFamily;
+		return typeof family === "string" && family ? family : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: collected, trackType }: {
