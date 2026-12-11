@@ -1479,7 +1479,7 @@ export const en = {
 	"migration.upgradingProjects": "Upgrading projects from v{from} to v{to}",
 	"media.storageFull": "Not enough storage space",
 	"media.saveFailed": "Failed to save media",
-	"media.restoreGone": "Undo cannot bring back “{name}”: it was removed more than a day ago, and its file is no longer stored.",
+	"media.restoreGone": "Undo cannot bring back “{name}”: its file is no longer on the server. Removed media is kept for a day.",
 	"media.loadingProgress": "Loading media {loaded}/{total}",
 	"media.loadManyFailed": "{count} media files could not be loaded",
 	"timeline.historySceneGone": "Cannot {action}: the scene this change was made in no longer exists",

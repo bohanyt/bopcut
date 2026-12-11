@@ -1481,7 +1481,7 @@ export const id = {
 	"migration.upgradingProjects": "Memperbarui proyek dari v{from} ke v{to}",
 	"media.storageFull": "Ruang penyimpanan tidak cukup",
 	"media.saveFailed": "Media gagal disimpan",
-	"media.restoreGone": "Undo tidak bisa mengembalikan “{name}”: media ini dihapus lebih dari sehari lalu, dan filenya sudah tidak disimpan.",
+	"media.restoreGone": "Undo tidak bisa mengembalikan “{name}”: filenya sudah tidak ada di server. Media yang dihapus disimpan selama sehari.",
 	"media.loadingProgress": "Memuat media {loaded}/{total}",
 	"media.loadManyFailed": "{count} file media gagal dimuat",
 	"timeline.historySceneGone": "{action} gagal karena scene tempat perubahan dibuat sudah tidak ada",

@@ -141,8 +141,12 @@ export class RemoveMediaAssetCommand extends Command {
 
 			editor.media.persistBinChange({ projectId: this.projectId, id: this.assetId, asset: restoredAsset, ifMissing: !!pending }).catch((error) => {
 				console.error("Failed to restore media item on undo:", error);
-				// Its clips come back, showing their media as missing.
-				if (error instanceof RemovedMediaGone) toast.error(getBrowserTranslator()("media.restoreGone", { name: error.mediaName }));
+				if (!(error instanceof RemovedMediaGone)) return;
+				// Its file is gone from the server: the bin no longer lists it (as after a reload), and its
+				// clips come back showing their media as missing.
+				const current = editor.media.getAssets();
+				if (current.includes(restoredAsset)) editor.media.setAssets({ assets: current.filter((asset) => asset !== restoredAsset) });
+				toast.error(getBrowserTranslator()("media.restoreGone", { name: error.mediaName }));
 			});
 		}
 

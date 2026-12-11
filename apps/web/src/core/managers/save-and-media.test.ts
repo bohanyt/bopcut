@@ -24,6 +24,7 @@ const abortUtils = await import("@/utils/abort");
 const { OPEN_FONT_WAIT_MS } = await import("./project-manager");
 const { saveStatusOf } = await import("./save-manager");
 const { RemoteMediaFile } = await import("@/media/media-file");
+const { RemovedMediaGone } = await import("@/services/storage/removed-media-gone");
 
 const asset = (id: string) => ({ id, name: id, type: "image", file: new File([id], `${id}.png`) }) as MediaAsset;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -505,6 +506,29 @@ describe("removing used media", () => {
 			context.editor.media.setAssets({ assets: [...context.editor.media.getAssets(), { ...asset("clip"), type: "video", file }] });
 			return { ...context, file };
 		}
+
+		test("Undo when the server no longer has its file takes it out of the bin again and says why", async () => {
+			const { editor, remove, restore } = await setupServed();
+			const notify = spyOn(toast, "error");
+			const logged = spyOn(console, "error").mockImplementation(() => {});
+			restore.mockImplementationOnce(async () => {
+				throw new RemovedMediaGone("clip");
+			});
+			try {
+				editor.media.removeMediaAsset({ projectId: "a", id: "clip" });
+				await until(() => remove.mock.calls.length === 1);
+				editor.command.undo();
+				expect(editor.media.getAssets().some(({ id }) => id === "clip")).toBe(true);
+				await until(() => notify.mock.calls.length > 0);
+				// As after a reload: the bin no longer lists it.
+				expect(editor.media.getAssets().map(({ id }) => id)).not.toContain("clip");
+				expect(String(notify.mock.calls[0]?.[0])).toContain("“clip”: its file is no longer on the server");
+			} finally {
+				notify.mockRestore();
+				logged.mockRestore();
+				await editor.media.settleBinWrites("a");
+			}
+		});
 
 		test("removing it reads none of its bytes, and Undo brings back the same file, still on the server", async () => {
 			const { editor, remove, restore, file } = await setupServed();

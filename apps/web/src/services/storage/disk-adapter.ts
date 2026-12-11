@@ -4,6 +4,8 @@ import { claimKeepalive } from "@/utils/keepalive";
 import type { SerializedProject, MediaAssetData, ProjectNavigation, ProjectSummary } from "./types";
 
 const base = "/api/storage/projects";
+/** How long a media removal, or the Undo of one, may wait for the editor's server to answer. */
+const MEDIA_REQUEST_TIMEOUT_MS = 30_000;
 const projectUrl = (id: string) => `${base}/${encodeURIComponent(id)}`;
 async function checked(response: Response): Promise<Response> {
 	if (!response.ok)
@@ -257,11 +259,9 @@ export class DiskAdapter {
 	async restoreKeptMedia(id: string, metadata: MediaAssetData): Promise<string | null> {
 		const response = await fetch(this.mediaUrl(id, metadata.id), {
 			method: "PUT",
-			headers: {
-				"X-Media-Restore": "1",
-				"X-Media-Restore-Kept": "1",
-				"X-Media-Metadata": encodeURIComponent(JSON.stringify({ id: metadata.id, fileName: metadata.fileName, fileType: metadata.fileType })),
-			},
+			headers: { "X-Media-Restore-Kept": "1" },
+			// A later Redo waits for this reply (MediaManager.persistBinChange): it must come, or fail.
+			signal: AbortSignal.timeout(MEDIA_REQUEST_TIMEOUT_MS),
 		});
 		if (response.status === 409) return null;
 		await checked(response);
@@ -327,6 +327,9 @@ export class DiskAdapter {
 			await fetch(this.mediaUrl(id, mediaId), {
 				method: "DELETE",
 				...(preserveForUndo && { headers: { "X-Media-Preserve-For-Undo": "1" } }),
+				// Its Undo waits for this reply (MediaManager.persistBinChange): it must come, or fail. Requests
+				// that reached the server still run in order under the project lock.
+				signal: AbortSignal.timeout(MEDIA_REQUEST_TIMEOUT_MS),
 			}),
 		);
 	}

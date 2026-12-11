@@ -2334,7 +2334,7 @@ describe("media import lifecycle", () => {
 		expect(backend.state.saved).toEqual([later!.id, "m-old", "m-old"]);
 	});
 
-	test("undo persists the source for a fresh tab while the delete response is stalled", async () => {
+	test("undo of a removal whose delete is stalled restores the media once the delete answers, for a fresh tab too", async () => {
 		const editor = setup();
 		const project = editor.project.getActive();
 		const removal = gate();
@@ -2355,8 +2355,12 @@ describe("media import lifecycle", () => {
 		editor.media.removeMediaAsset({ projectId: "p", id: "m-new" });
 		await started.promise;
 		editor.command.undo();
+		const restoredSoon = () => Promise.race([restored.promise.then(() => true), Bun.sleep(100).then(() => false)]);
 		try {
-			expect(await Promise.race([restored.promise.then(() => true), Bun.sleep(100).then(() => false)])).toBe(true);
+			// The server keeps the file for Undo once its delete is done, so the restore goes after the reply.
+			expect(await restoredSoon()).toBe(false);
+			removal.open();
+			expect(await restoredSoon()).toBe(true);
 			const fresh = setup();
 			fresh.media.clearAllAssets();
 			fresh.project.setActiveProject({ project });
@@ -2383,9 +2387,10 @@ describe("media import lifecycle", () => {
 		restore = () => { remove.mockRestore(); save.mockRestore(); load.mockRestore(); };
 		editor.media.removeMediaAsset({ projectId: "p", id: "m-old" });
 		editor.command.undo();
-		await editor.media.settleBinWrites("p");
 		editor.media.removeMediaAsset({ projectId: "p", id: "m-new" });
+		// The older delete answers (and its Undo's restore follows) while the newer removal is pending.
 		firstResponse.open();
+		while (save.mock.calls.length === 0) await Bun.sleep(1);
 		await Bun.sleep(0);
 		editor.project.closeProject();
 		editor.project.setActiveProject({ project });

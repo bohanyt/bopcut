@@ -6,6 +6,7 @@ import {
 	mediaResponse,
 	projectDir,
 	purgeRemovedMedia,
+	sweepRemovedMedia,
 	readJson,
 	removeMedia,
 	restoreKeptMedia,
@@ -138,6 +139,8 @@ async function handle(
 				));
 				for (const summary of batch) if (summary) summaries.push(summary);
 			}
+			// Media removed for Undo in projects not opened again goes a day later (not waited for).
+			void sweepRemovedMedia(ids);
 			return Response.json(summaries);
 		}
 		if (s[0] === "projects" && s[1]) {
@@ -267,12 +270,12 @@ async function handle(
 				const idsIn = async (dir: string, pattern: RegExp) => (await names(dir))
 					.map((name) => pattern.exec(name)?.[1])
 					.filter((mediaId): mediaId is string => !!mediaId);
-				const [files, live, kept] = await Promise.all([
+				const [files, kept] = await Promise.all([
 					idsIn(media, /^([a-zA-Z0-9_-]{1,128})\.[a-z0-9]{1,10}$/),
-					idsIn(path.join(media, "_metadata"), /^([a-zA-Z0-9_-]{1,128})\.json$/),
 					idsIn(path.join(media, "_removed"), /^([a-zA-Z0-9_-]{1,128})\.json$/),
 				]);
-				const stored = new Set(live);
+				// The metadata folder (one entry per media) is read only when something is kept.
+				const stored = new Set(kept.length ? await idsIn(path.join(media, "_metadata"), /^([a-zA-Z0-9_-]{1,128})\.json$/) : []);
 				const removed = new Set(kept.filter((mediaId) => !stored.has(mediaId)));
 				const ids = files.filter((mediaId) => !removed.has(mediaId));
 				return Response.json({ ids }, { headers: { "Cache-Control": "no-store" } });

@@ -228,7 +228,7 @@ export class MediaManager {
 				// later write (a Redo) replaces the upload.
 				return storageService.hasStoredMediaAsset({ projectId, id, signal: AbortSignal.timeout(10_000) })
 					.catch(() => false)
-					.then((stored) => stored || projectWrites.get(id)?.done !== done ? started?.resolve() : send());
+					.then((stored) => stored || projectWrites.get(id)?.done !== done ? started.resolve() : send());
 			}
 			return reference && removedAsset
 				? storageService.captureRemovedThumbnail(removedAsset, pending?.asset?.file === removedAsset.file).then(send, send)
@@ -238,7 +238,7 @@ export class MediaManager {
 			if (projectWrites.get(id)?.done === done) projectWrites.delete(id);
 			if (!projectWrites.size && this.binWrites.get(projectId) === projectWrites) this.binWrites.delete(projectId);
 		});
-		projectWrites.set(id, { asset, done, started: started?.promise });
+		projectWrites.set(id, { asset, done, started: started.promise });
 		return done;
 	}
 

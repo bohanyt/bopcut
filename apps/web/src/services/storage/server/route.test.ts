@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { GET, HEAD, PUT, POST, DELETE } from "../../../app/api/storage/[...slug]/route";
 import { MediaThumbnailCache, mediaThumbnailReference } from "./media-thumbnails";
-import { KEEP_REMOVED_MEDIA_MS, atomicWrite, purgeRemovedMedia, repairedThumbnailFile, withProjectLock } from "./files";
+import { KEEP_REMOVED_MEDIA_MS, SWEEP_REMOVED_MEDIA_MS, atomicWrite, purgeRemovedMedia, repairedThumbnailFile, sweepRemovedMedia, withProjectLock } from "./files";
 import { StorageService } from "../service";
 import { RemovedMediaGone } from "../removed-media-gone";
 import { addWakeTab } from "@/agent/wake-server";
@@ -937,6 +937,86 @@ describe("media waveforms", () => {
 		}, "replacement");
 		expect(upload.ok).toBe(true);
 		expect(await fs.stat(path.join(dir, "_removed", "m.json")).catch(() => null)).toBeNull();
+	});
+
+	test("a removal for good after one for Undo deletes the kept file and what was kept for it", async () => {
+		const { dir, source } = await savedVideo("kept-then-gone");
+		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		expect((await call(source, "DELETE")).ok).toBe(true);
+		expect(await fs.stat(path.join(dir, "m.mp4")).catch(() => null)).toBeNull();
+		expect(await fs.stat(path.join(dir, "_removed", "m.json")).catch(() => null)).toBeNull();
+		expect((await call(source)).status).toBe(404);
+	});
+
+	test("Undo of a removal when the media is stored again answers with the stored file and drops what was kept", async () => {
+		const { dir, source } = await savedVideo("kept-stored-again");
+		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		// Put back by another tab, say, without clearing the kept metadata.
+		await fs.copyFile(path.join(dir, "_removed", "m.json"), path.join(dir, "_metadata", "m.json"));
+		const revision = await revisionOf(source);
+		const back = await call(source, "PUT", { "X-Media-Restore-Kept": "1" });
+		expect([back.status, back.headers.get("X-Media-Revision")]).toEqual([200, revision]);
+		expect(await fs.stat(path.join(dir, "_removed", "m.json")).catch(() => null)).toBeNull();
+		expect(await fs.readFile(path.join(dir, "m.mp4"), "utf8")).toBe("original");
+	});
+
+	test("a removal for Undo of media whose metadata cannot be read removes it, metadata included", async () => {
+		const { dir, source } = await savedVideo("kept-unreadable");
+		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		// Stored again, then its metadata was damaged: not a repeated removal of the kept file.
+		await fs.writeFile(path.join(dir, "_metadata", "m.json"), "{");
+		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		expect(await fs.stat(path.join(dir, "_metadata", "m.json")).catch(() => null)).toBeNull();
+		await withProjectLock("kept-unreadable", () => purgeRemovedMedia("kept-unreadable", Date.now() + KEEP_REMOVED_MEDIA_MS + 60_000));
+		expect(await fs.readdir(path.join(dir, "_removed"))).toEqual([]);
+	});
+
+	test("new bytes under a removed media's id, under another extension, replace the kept file", async () => {
+		const { dir, source } = await savedVideo("kept-replaced");
+		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		const upload = await call(source, "PUT", {
+			"X-Media-Metadata": encodeURIComponent(JSON.stringify({ id: "m", fileName: "video.webm", fileType: "video/webm" })),
+		}, "replacement");
+		expect(upload.ok).toBe(true);
+		expect((await fs.readdir(dir)).filter((name) => name.startsWith("m."))).toEqual(["m.webm"]);
+		expect(await fs.stat(path.join(dir, "_removed", "m.json")).catch(() => null)).toBeNull();
+	});
+
+	test("a kept file that cannot be deleted keeps its record for the next try, and the others still go", async () => {
+		const dir = path.join(root, "projects", "kept-purge-stuck", "media");
+		await fs.mkdir(path.join(dir, "_removed"), { recursive: true });
+		for (const mediaId of ["a", "b"]) {
+			await fs.writeFile(path.join(dir, "_removed", `${mediaId}.json`), JSON.stringify({ id: mediaId, name: mediaId, diskFile: `${mediaId}.mp4` }));
+		}
+		// A folder where the file should be: deleting it fails.
+		await fs.mkdir(path.join(dir, "a.mp4"));
+		await fs.writeFile(path.join(dir, "b.mp4"), "b");
+		const warnings: unknown[][] = [];
+		const warn = spyOn(console, "warn").mockImplementation((...args: unknown[]) => void warnings.push(args));
+		try {
+			await withProjectLock("kept-purge-stuck", () => purgeRemovedMedia("kept-purge-stuck", Date.now() + KEEP_REMOVED_MEDIA_MS + 60_000));
+		} finally {
+			warn.mockRestore();
+		}
+		expect(await fs.readdir(path.join(dir, "_removed"))).toEqual(["a.json"]);
+		expect(await fs.stat(path.join(dir, "b.mp4")).catch(() => null)).toBeNull();
+		expect(warnings.map(([message]) => message)).toEqual(["Could not delete media a removed earlier:"]);
+	});
+
+	test("reading the project list also deletes media removed in projects not opened again, at most once an hour", async () => {
+		const first = await savedVideo("kept-sweep-first");
+		expect((await call(first.source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		// Far enough ahead that a sweep run by an earlier project list read does not hold this one back.
+		const later = Date.now() + 1000 * KEEP_REMOVED_MEDIA_MS;
+		await sweepRemovedMedia(["kept-sweep-first", "missing-project"], later);
+		expect(await fs.stat(path.join(first.dir, "m.mp4")).catch(() => null)).toBeNull();
+
+		const second = await savedVideo("kept-sweep-second");
+		expect((await call(second.source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		await sweepRemovedMedia(["kept-sweep-second"], later + SWEEP_REMOVED_MEDIA_MS - 60_000);
+		expect(await fs.readFile(path.join(second.dir, "m.mp4"), "utf8")).toBe("original");
+		await sweepRemovedMedia(["kept-sweep-second"], later + SWEEP_REMOVED_MEDIA_MS);
+		expect(await fs.stat(path.join(second.dir, "m.mp4")).catch(() => null)).toBeNull();
 	});
 
 	test("media removed for Undo is deleted a day later, unless it is in use again", async () => {
