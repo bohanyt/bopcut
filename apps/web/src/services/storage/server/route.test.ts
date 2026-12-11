@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { GET, HEAD, PUT, POST, DELETE } from "../../../app/api/storage/[...slug]/route";
 import { MediaThumbnailCache, mediaThumbnailReference } from "./media-thumbnails";
-import { KEEP_REMOVED_MEDIA_MS, SWEEP_REMOVED_MEDIA_MS, atomicWrite, purgeRemovedMedia, repairedThumbnailFile, sweepRemovedMedia, withProjectLock } from "./files";
+import { KEEP_REMOVED_MEDIA_MS, SWEEP_REMOVED_MEDIA_MS, atomicWrite, purgeRemovedMedia, repairedThumbnailFile, resetRemovedMediaSweep, sweepRemovedMedia, withProjectLock } from "./files";
 import { StorageService } from "../service";
 import { RemovedMediaGone } from "../removed-media-gone";
 import { addWakeTab } from "@/agent/wake-server";
@@ -960,14 +960,15 @@ describe("media waveforms", () => {
 		expect(await fs.readFile(path.join(dir, "m.mp4"), "utf8")).toBe("original");
 	});
 
-	test("a removal for Undo of media whose metadata cannot be read removes it, metadata included", async () => {
+	test("a removal for Undo of media whose metadata cannot be read removes it for good, with what was kept", async () => {
 		const { dir, source } = await savedVideo("kept-unreadable");
 		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
-		// Stored again, then its metadata was damaged: not a repeated removal of the kept file.
+		// Metadata that cannot be read next to a kept record (written by hand, or a crash): this is not a
+		// repeated removal of the kept file, and nothing readable is there to keep.
 		await fs.writeFile(path.join(dir, "_metadata", "m.json"), "{");
 		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
 		expect(await fs.stat(path.join(dir, "_metadata", "m.json")).catch(() => null)).toBeNull();
-		await withProjectLock("kept-unreadable", () => purgeRemovedMedia("kept-unreadable", Date.now() + KEEP_REMOVED_MEDIA_MS + 60_000));
+		expect(await fs.stat(path.join(dir, "m.mp4")).catch(() => null)).toBeNull();
 		expect(await fs.readdir(path.join(dir, "_removed"))).toEqual([]);
 	});
 
@@ -1001,6 +1002,24 @@ describe("media waveforms", () => {
 		expect(await fs.readdir(path.join(dir, "_removed"))).toEqual(["a.json"]);
 		expect(await fs.stat(path.join(dir, "b.mp4")).catch(() => null)).toBeNull();
 		expect(warnings.map(([message]) => message)).toEqual(["Could not delete media a removed earlier:"]);
+	});
+
+	test("the project list starts the sweep", async () => {
+		const { dir, source } = await savedVideo("kept-sweep-list");
+		expect((await call(source, "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		// The purge after the removal is done before the file is made old: only the list's sweep can delete it.
+		await withProjectLock("kept-sweep-list", async () => {});
+		const dayAgo = new Date(Date.now() - KEEP_REMOVED_MEDIA_MS - 60_000);
+		await fs.utimes(path.join(dir, "_removed", "m.json"), dayAgo, dayAgo);
+		resetRemovedMediaSweep();
+		expect((await call("/api/storage/projects")).ok).toBe(true);
+		// Not waited for by the list.
+		const deadline = Date.now() + 2000;
+		while (await fs.stat(path.join(dir, "m.mp4")).catch(() => null)) {
+			if (Date.now() > deadline) throw new Error("the sweep did not delete the kept file");
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+		expect(await fs.readdir(path.join(dir, "_removed"))).toEqual([]);
 	});
 
 	test("reading the project list also deletes media removed in projects not opened again, at most once an hour", async () => {
@@ -1054,6 +1073,8 @@ describe("media waveforms", () => {
 		await fs.writeFile(path.join(old.dir, "n.mp4"), "second");
 		await fs.writeFile(path.join(old.dir, "_metadata", "n.json"), JSON.stringify({ id: "n", name: "second", type: "video", fileType: "video/mp4", diskFile: "n.mp4" }));
 		expect((await call(old.source.replace(/m$/, "n"), "DELETE", { "X-Media-Preserve-For-Undo": "1" })).ok).toBe(true);
+		// After its answer, under the project lock: done once the lock is free again.
+		await withProjectLock("kept-purge-later", async () => {});
 		expect(await fs.stat(path.join(old.dir, "m.mp4")).catch(() => null)).toBeNull();
 		expect(await fs.readFile(path.join(old.dir, "n.mp4"), "utf8")).toBe("second");
 	});

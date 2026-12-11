@@ -81,7 +81,27 @@ type MediaRetry = {
 
 type BinWrite = { asset: MediaAsset | null; done: Promise<void>; started?: Promise<void> };
 
+/**
+ * How long a bin write waits for the reply to the previous one on the same media before going ahead:
+ * a reply that never comes (a server that hangs) does not hold an Undo or Redo forever. A request that
+ * reached the server still runs in order there, under the project lock.
+ */
+export const BIN_WRITE_WAIT_MS = 30_000;
+
+/** Resolves once `reply` settles, or after `ms` if it has not by then. */
+function replyOrAfter(reply: Promise<void>, ms: number): Promise<void> {
+	return new Promise((resolve) => {
+		const timer = setTimeout(resolve, ms);
+		void reply.finally(() => {
+			clearTimeout(timer);
+			resolve();
+		});
+	});
+}
+
 export class MediaManager {
+	/** See BIN_WRITE_WAIT_MS; tests shorten it. */
+	binWriteWaitMs = BIN_WRITE_WAIT_MS;
 	private assets: MediaAsset[] = [];
 	private isLoading = false;
 	/** Bumped by every load and clear: a load that is no longer the latest never writes its result. */
@@ -195,7 +215,8 @@ export class MediaManager {
 		const previous = pending?.started;
 		const started = Promise.withResolvers<void>();
 		// A removed file stays on the server for a day, so Undo uploads nothing (see removeMedia). The next
-		// write waits for this one's reply: an Undo's small request must not reach the server before the delete.
+		// write waits for this one's reply (at most binWriteWaitMs): an Undo's small request must not reach
+		// the server before the delete.
 		const send = () => {
 			try {
 				return (asset
@@ -234,7 +255,7 @@ export class MediaManager {
 				? storageService.captureRemovedThumbnail(removedAsset, pending?.asset?.file === removedAsset.file).then(send, send)
 				: send();
 		};
-		const done: Promise<void> = (previous ? previous.then(write) : write()).finally(() => {
+		const done: Promise<void> = (previous ? replyOrAfter(previous, this.binWriteWaitMs).then(write) : write()).finally(() => {
 			if (projectWrites.get(id)?.done === done) projectWrites.delete(id);
 			if (!projectWrites.size && this.binWrites.get(projectId) === projectWrites) this.binWrites.delete(projectId);
 		});

@@ -397,6 +397,9 @@ async function handle(
 						if (await projectUsesMedia(id, mediaId))
 							return Response.json({ error: "The saved project still uses this media" }, { status: 409 });
 						await removeMedia(id, mediaId, req.headers.get("x-media-preserve-for-undo") === "1");
+						// Media removed for Undo more than a day ago goes too, after this answer (not waited for).
+						void withProjectLock(id, () => purgeRemovedMedia(id))
+							.catch((error) => console.warn("Could not delete media removed earlier:", error));
 						return Response.json({ ok: true });
 					});
 			}

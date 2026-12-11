@@ -29,6 +29,8 @@ export class RemoveMediaAssetCommand extends Command {
 	private savedScenes: TScene[] | null = null;
 	private removedAsset: MediaAsset | null = null;
 	private pendingRemoval: AbortController | null = null;
+	/** An Undo found the file gone from the server and took the asset out of the bin again. */
+	private fileGone = false;
 
 	constructor({
 		projectId,
@@ -48,28 +50,35 @@ export class RemoveMediaAssetCommand extends Command {
 	execute(): CommandResult | undefined {
 		const editor = EditorCore.getInstance();
 		const assets = editor.media.getAssets();
-
-		this.removedIndex = assets.findIndex((media) => media.id === this.assetId);
-		this.removedAsset = assets[this.removedIndex] ?? null;
+		const index = assets.findIndex((media) => media.id === this.assetId);
 		this.savedScenes = null;
-
-		if (!this.removedAsset) {
+		// Redo after an Undo that found the file gone: the bin no longer lists it, its clips still go.
+		const inBin = index >= 0;
+		if (inBin) {
+			this.removedIndex = index;
+			this.removedAsset = assets[index];
+			this.fileGone = false;
+		} else if (!this.fileGone || !this.removedAsset) {
+			this.removedAsset = null;
 			console.error("Media asset not found:", this.assetId);
 			return;
 		}
+		const removedAsset = this.removedAsset;
 
-		releaseMediaAssetUrls(this.removedAsset);
+		if (inBin) {
+			releaseMediaAssetUrls(removedAsset);
 
-		// Each audio track has its own waveform.
-		for (let track = 0; track < Math.max(1, this.removedAsset.audioTracks ?? 1); track++) {
-			waveformCache.clearSource({
-				sourceKey: buildWaveformSourceKey({ kind: "media", id: this.assetId, track }),
+			// Each audio track has its own waveform.
+			for (let track = 0; track < Math.max(1, removedAsset.audioTracks ?? 1); track++) {
+				waveformCache.clearSource({
+					sourceKey: buildWaveformSourceKey({ kind: "media", id: this.assetId, track }),
+				});
+			}
+
+			editor.media.setAssets({
+				assets: assets.filter((media) => media.id !== this.assetId),
 			});
 		}
-
-		editor.media.setAssets({
-			assets: assets.filter((media) => media.id !== this.assetId),
-		});
 
 		// Remove the clips here rather than through another command, so this stays one history
 		// entry and its selection intent is returned below.
@@ -95,9 +104,11 @@ export class RemoveMediaAssetCommand extends Command {
 			editor.timeline.updateTracks(editor.scenes.getActiveScene().tracks);
 		}
 
-		void this.deleteFromStorage(editor, this.removedAsset).catch((error) => {
-			console.error("Failed to delete media item:", error);
-		});
+		if (inBin) {
+			void this.deleteFromStorage(editor, removedAsset).catch((error) => {
+				console.error("Failed to delete media item:", error);
+			});
+		}
 
 		return removedClips ? createElementSelectionResult([]) : undefined;
 	}
@@ -125,7 +136,7 @@ export class RemoveMediaAssetCommand extends Command {
 		this.pendingRemoval = null;
 
 		const assets = editor.media.getAssets();
-		if (this.removedAsset && !assets.some((asset) => asset.id === this.assetId)) {
+		if (this.removedAsset && !this.fileGone && !assets.some((asset) => asset.id === this.assetId)) {
 			// A file read from the server stays there while its removal can be undone, and stays readable.
 			const file = this.removedAsset.file;
 			const restoredAsset: MediaAsset = {
@@ -143,9 +154,11 @@ export class RemoveMediaAssetCommand extends Command {
 				console.error("Failed to restore media item on undo:", error);
 				if (!(error instanceof RemovedMediaGone)) return;
 				// Its file is gone from the server: the bin no longer lists it (as after a reload), and its
-				// clips come back showing their media as missing.
+				// clips come back showing their media as missing. Redo removes them again.
 				const current = editor.media.getAssets();
-				if (current.includes(restoredAsset)) editor.media.setAssets({ assets: current.filter((asset) => asset !== restoredAsset) });
+				if (!current.includes(restoredAsset)) return;
+				this.fileGone = true;
+				editor.media.setAssets({ assets: current.filter((asset) => asset !== restoredAsset) });
 				toast.error(getBrowserTranslator()("media.restoreGone", { name: error.mediaName }));
 			});
 		}

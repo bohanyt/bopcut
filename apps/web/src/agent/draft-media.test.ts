@@ -2358,6 +2358,7 @@ describe("media import lifecycle", () => {
 		const restoredSoon = () => Promise.race([restored.promise.then(() => true), Bun.sleep(100).then(() => false)]);
 		try {
 			// The server keeps the file for Undo once its delete is done, so the restore goes after the reply.
+			// (The cost: a tab closed before the delete answers never sends the restore; the media is gone then.)
 			expect(await restoredSoon()).toBe(false);
 			removal.open();
 			expect(await restoredSoon()).toBe(true);
@@ -2388,17 +2389,22 @@ describe("media import lifecycle", () => {
 		editor.media.removeMediaAsset({ projectId: "p", id: "m-old" });
 		editor.command.undo();
 		editor.media.removeMediaAsset({ projectId: "p", id: "m-new" });
-		// The older delete answers (and its Undo's restore follows) while the newer removal is pending.
-		firstResponse.open();
-		while (save.mock.calls.length === 0) await Bun.sleep(1);
-		await Bun.sleep(0);
-		editor.project.closeProject();
-		editor.project.setActiveProject({ project });
-		editor.scenes.setScenes({ scenes: project.scenes, activeSceneId: "main" });
 		try {
+			// The older delete answers (and its Undo's restore follows) while the newer removal is pending.
+			firstResponse.open();
+			const deadline = Date.now() + 2000;
+			while (save.mock.calls.length === 0) {
+				if (Date.now() > deadline) throw new Error("the restore was not sent");
+				await Bun.sleep(1);
+			}
+			await Bun.sleep(0);
+			editor.project.closeProject();
+			editor.project.setActiveProject({ project });
+			editor.scenes.setScenes({ scenes: project.scenes, activeSceneId: "main" });
 			await editor.media.loadProjectMedia({ projectId: "p" });
 			expect(editor.media.getAssets().map(({ id }) => id)).toEqual(["m-old"]);
 		} finally {
+			firstResponse.open();
 			secondResponse.open();
 			await editor.media.settleBinWrites("p");
 		}

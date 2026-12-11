@@ -629,7 +629,13 @@ export async function purgeRemovedMedia(id: string, now = Date.now()): Promise<v
 
 /** How often reading the project list also purges removed media in every project (sweepRemovedMedia). */
 export const SWEEP_REMOVED_MEDIA_MS = 60 * 60 * 1000;
-let lastSweep = Number.NEGATIVE_INFINITY;
+// Shared by every copy of this module (route handlers can each get one), as the project locks are.
+const sweep = ((globalThis as { __bopcutRemovedSweep?: { last: number } }).__bopcutRemovedSweep ??= { last: Number.NEGATIVE_INFINITY });
+
+/** For tests: the next sweepRemovedMedia call runs whenever it is. */
+export function resetRemovedMediaSweep(): void {
+	sweep.last = Number.NEGATIVE_INFINITY;
+}
 
 /**
  * Purges media removed for Undo in each project that has some (purgeRemovedMedia), so a project that
@@ -637,8 +643,8 @@ let lastSweep = Number.NEGATIVE_INFINITY;
  * project with nothing kept costs one folder listing.
  */
 export async function sweepRemovedMedia(ids: readonly string[], now = Date.now()): Promise<void> {
-	if (now - lastSweep < SWEEP_REMOVED_MEDIA_MS) return;
-	lastSweep = now;
+	if (now - sweep.last < SWEEP_REMOVED_MEDIA_MS) return;
+	sweep.last = now;
 	for (const id of ids) {
 		const kept = await fs.readdir(path.join(projectDir(id), "media", "_removed")).catch(() => [] as string[]);
 		if (kept.length === 0) continue;
@@ -673,7 +679,7 @@ export async function restoreKeptMedia(id: string, mediaId: string): Promise<str
  * (`<mediaId>.<ext>` without metadata), so a failed import leaves nothing behind. With
  * `preserveForUndo`, the metadata moves to `_removed` and the file stays where it is, so Undo
  * (restoreKeptMedia) moves nothing back and the browser copies nothing; purgeRemovedMedia deletes
- * it a day later.
+ * it a day later (the route runs it after each removal, not waited for).
  */
 export async function removeMedia(id: string, mediaId: string, preserveForUndo = false): Promise<void> {
 	const dir = path.join(projectDir(id), "media");
@@ -698,12 +704,12 @@ export async function removeMedia(id: string, mediaId: string, preserveForUndo =
 	if (preserve) {
 		await fs.mkdir(path.dirname(undoFile), { recursive: true });
 		await atomicWrite(undoFile, JSON.stringify(meta));
-	} else if (!preserveForUndo) {
+	} else if (!preserveForUndo || unreadable) {
+		// For good: what was kept for an earlier Undo goes too (its file is deleted below).
 		await retryTransient(() => fs.rm(undoFile, { force: true }));
 	}
 	if (!preserve) for (const name of files) await retryTransient(() => fs.rm(path.join(dir, name), { force: true }));
 	await retryTransient(() => fs.rm(metaFile, { force: true }));
 	await removeRepairedThumbnail(id, mediaId);
 	if (!preserve) await removeMediaWaveforms(id, mediaId);
-	await purgeRemovedMedia(id).catch((error) => console.warn("Could not delete media removed earlier:", error));
 }
