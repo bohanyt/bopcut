@@ -441,35 +441,62 @@ describe("cut", () => {
 });
 
 describe("editor style keys", () => {
-	afterEach(() => {
-		useKeybindingsStore.getState().setEditorStyle("bopcut");
+	// In act: the listener reads the keys from its last render.
+	const useStyle = (style: "bopcut" | "premiere") => act(async () => { useKeybindingsStore.getState().setEditorStyle(style); });
+	const markOneSecond = async () => {
+		await act(async () => { editor.playback.seek({ time: t(1) }); });
+		await pressKey("i", "KeyI");
+		await act(async () => { editor.playback.seek({ time: t(2) }); });
+		await pressKey("o", "KeyO");
+	};
+	afterEach(async () => {
+		await useStyle("bopcut");
 		useRangeMarksStore.getState().clear();
 	});
 
-	test("in Premiere Pro style ' extracts the marked range, also as a dead key, and Shift+Delete does not", async () => {
-		const markOneSecond = async () => {
-			await act(async () => { editor.playback.seek({ time: t(1) }); });
-			await pressKey("i", "KeyI");
-			await act(async () => { editor.playback.seek({ time: t(2) }); });
-			await pressKey("o", "KeyO");
-		};
+	test("in Premiere Pro style the ' key extracts the marked range, wherever the layout puts it, and Shift+Delete does not", async () => {
 		await markOneSecond();
+		// bopcut's own style has nothing on the key.
+		await pressKey("'", "Quote");
+		expect(clips()).toEqual(whole);
 		await pressKey("Delete", "Delete", { shiftKey: true });
 		const extracted = clips();
 		expect(extracted).not.toEqual(whole);
 		await act(async () => { editor.command.undo(); });
 		expect(clips()).toEqual(whole);
 
-		useKeybindingsStore.getState().setEditorStyle("premiere");
+		await useStyle("premiere");
 		await markOneSecond();
 		await pressKey("Delete", "Delete", { shiftKey: true });
 		expect(clips()).toEqual(whole);
 		await pressKey("'", "Quote");
 		expect(clips()).toEqual(extracted);
-		await act(async () => { editor.command.undo(); });
+		// The same key as a dead key (US-International), and as another character (German Ä).
+		for (const key of ["Dead", "ä"]) {
+			await act(async () => { editor.command.undo(); });
+			expect(clips()).toEqual(whole);
+			await markOneSecond();
+			await pressKey(key, "Quote");
+			expect(clips()).toEqual(extracted);
+		}
+	});
+
+	test("typing ' in a text field cuts nothing", async () => {
+		await useStyle("premiere");
 		await markOneSecond();
-		await pressKey("Dead", "Quote");
-		expect(clips()).toEqual(extracted);
+		const input = dom.document.createElement("input");
+		dom.document.body.append(input);
+		input.focus();
+		try {
+			for (const key of ["'", "Dead"]) {
+				await act(async () => { input.dispatchEvent(new dom.KeyboardEvent("keydown", { key, code: "Quote", bubbles: true, cancelable: true })); });
+			}
+			expect(clips()).toEqual(whole);
+			// A cut would have cleared the marks.
+			expect(useRangeMarksStore.getState().marks?.out).toBeDefined();
+		} finally {
+			input.remove();
+		}
 	});
 });
 
