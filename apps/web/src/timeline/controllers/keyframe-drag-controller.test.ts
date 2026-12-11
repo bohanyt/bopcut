@@ -77,7 +77,7 @@ function harness(element: VideoElement, fps: FrameRate, selected = [keyRef("k0")
 	const up = (button = 0) => page.dispatchEvent(Object.assign(new Event("mouseup"), { button }));
 	const drag = (x: number) => { down(); move(START + DRAG); move(x); return c.keyframeDragState.deltaTicks; };
 	const xFor = (ticks: number) => START + (ticks / TICKS_PER_SECOND) * PPS;
-	return { drag, move, down, up, finger, fingerDown, view, commits, xFor, state: () => c.keyframeDragState, raw: (x: number) => Math.round(((x - START) / PPS) * TICKS_PER_SECOND) };
+	return { drag, move, down, up, finger, fingerDown, view, commits, xFor, destroy: () => c.destroy(), state: () => c.keyframeDragState, raw: (x: number) => Math.round(((x - START) / PPS) * TICKS_PER_SECOND) };
 }
 
 test("grabbed key anchors frame snapping when it is not the first selected key", () => {
@@ -159,6 +159,36 @@ test("secondary release leaves keyframe drag active and window blur cancels it",
 	expect(isTimelineGestureActive()).toBe(false);
 	h.up();
 	expect(h.commits).toHaveLength(0);
+});
+
+test("a keyframe drag that is cancelled or torn down stops the timeline's edge scroll (#1536)", () => {
+	const start = () => {
+		const h = harness(clip(0, [30_000]), { numerator: 30, denominator: 1 }, [keyRef("k0")], [keyRef("k0")], tracksArea());
+		h.down();
+		h.move(START + DRAG);
+		expect(currentEdgeScrollDrag()).not.toBeNull();
+		return h;
+	};
+	start().view.dispatchEvent(new Event("blur"));
+	expect(currentEdgeScrollDrag()).toBeNull();
+	start().destroy();
+	expect(currentEdgeScrollDrag()).toBeNull();
+	const finger = harness(clip(0, [30_000]), { numerator: 30, denominator: 1 }, [keyRef("k0")], [keyRef("k0")], tracksArea());
+	finger.fingerDown(7);
+	finger.finger({ type: "pointermove", x: START + DRAG, pointerId: 7 });
+	expect(currentEdgeScrollDrag()).not.toBeNull();
+	finger.finger({ type: "pointercancel", x: START + DRAG, pointerId: 7 });
+	expect(currentEdgeScrollDrag()).toBeNull();
+});
+
+test("a keyframe drag outside a tracks area does not scroll the timeline", () => {
+	const h = harness(clip(0, [30_000]), { numerator: 30, denominator: 1 });
+	h.down();
+	h.move(START + DRAG);
+	h.move(START + 200);
+	expect(h.state().deltaTicks).toBeGreaterThan(0);
+	expect(currentEdgeScrollDrag()).toBeNull();
+	h.up();
 });
 
 test("clamps at both clip ends", () => {

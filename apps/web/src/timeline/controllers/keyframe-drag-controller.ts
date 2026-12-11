@@ -315,15 +315,19 @@ export class KeyframeDragController {
 		return (session.pointerX - view.viewportLeft + view.viewport.scrollLeft) / this.pixelsPerSecond() - view.seconds;
 	}
 
-	/** While a drag runs: the timeline scrolls at its edges, and its scrolling moves the keyframes. */
+	/**
+	 * While a drag runs: the timeline scrolls at its edges, and its scrolling moves the keyframes. Without a
+	 * tracks area to read the scroll from, the keyframes could not follow it, so the timeline stays still.
+	 */
 	private followTimeline(session: ActiveSession): void {
-		const stopEdgeScroll = startEdgeScrollDrag(() => (this.session.kind === "active" ? this.session.pointerX : null));
 		const viewport = session.view?.viewport;
+		if (!viewport) return;
+		const stopEdgeScroll = startEdgeScrollDrag(() => (this.session.kind === "active" ? this.session.pointerX : null));
 		const onScroll = () => this.moveKeyframes();
-		viewport?.addEventListener("scroll", onScroll, { passive: true });
+		viewport.addEventListener("scroll", onScroll, { passive: true });
 		this.stopFollowing = () => {
 			stopEdgeScroll();
-			viewport?.removeEventListener("scroll", onScroll);
+			viewport.removeEventListener("scroll", onScroll);
 		};
 	}
 
