@@ -15,7 +15,7 @@ const { ToolbarRightSection } = await import("@/timeline/components/timeline-too
 const { ProjectsToolbar } = await import("@/home/projects-tab");
 const { SortMenuItem } = await import("./panels/assets/views/assets");
 const { BackgroundContent } = await import("./panels/assets/views/settings/background");
-const { SettingsView } = await import("./panels/assets/views/settings");
+const { ProjectSettings } = await import("./panels/assets/views/settings");
 
 afterEach(() => EditorCore.reset());
 
@@ -97,9 +97,9 @@ test("the background color in use is the pressed swatch", () => {
 
 test("the canvas size choice in use is the pressed one", () => {
 	withProject({ type: "color", color: "#000000" }, () => {
-		const markup = en(<SettingsView />);
+		const markup = en(<ProjectSettings />);
 		const states: Array<string | null> = [];
-		new HTMLRewriter().on("button[aria-pressed]", { element(button) { states.push(button.getAttribute("aria-pressed")); } }).transform(markup);
+		new HTMLRewriter().on("button[data-canvas-choice]", { element(button) { states.push(button.getAttribute("aria-pressed")); } }).transform(markup);
 		expect(states.length).toBeGreaterThan(2);
 		expect(states.filter((state) => state === "true")).toHaveLength(1);
 	});

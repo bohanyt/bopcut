@@ -10,17 +10,10 @@ import {
 	TooltipContent,
 } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
-import {
-	SplitButton,
-	SplitButtonLeft,
-	SplitButtonRight,
-	SplitButtonSeparator,
-} from "@/components/ui/split-button";
 import { Slider } from "@/components/ui/slider";
 import { TIMELINE_ZOOM_BUTTON_FACTOR } from "./interaction";
 import { TIMELINE_ZOOM_MAX } from "@/timeline/scale";
 import { sliderToZoom, zoomToSlider } from "@/timeline/zoom-utils";
-import { ScenesView } from "@/components/editor/scenes-view";
 import { type TActionWithOptionalArgs, invokeAction } from "@/actions";
 import { IconTooltip, ShortcutHint } from "@/components/ui/icon-tooltip";
 import { cn } from "@/utils/ui";
@@ -46,7 +39,6 @@ import {
 	Copy01Icon,
 	AlignLeftIcon,
 	AlignRightIcon,
-	Layers01Icon,
 	Chart03Icon,
 	Undo02Icon,
 	Redo02Icon,
@@ -100,7 +92,6 @@ export function TimelineToolbar({
 				<div ref={contentRef} className="flex h-10 pointer-coarse:h-12 w-max min-w-full items-center justify-between gap-2 px-2 py-1">
 					<ToolbarLeftSection />
 
-					<SceneSelector />
 
 					<ToolbarRightSection
 						zoomLevel={zoomLevel}
@@ -291,28 +282,6 @@ function ToolbarLeftSection() {
 					/>
 				</GraphEditorPopover>
 			</TooltipProvider>
-		</div>
-	);
-}
-
-function SceneSelector() {
-	const { t } = useI18n();
-	const editor = useEditor();
-	const currentScene = editor.scenes.getActiveScene();
-
-	return (
-		<div>
-			<SplitButton className="border-foreground/10 border">
-				<SplitButtonLeft>{currentScene?.name || t("timeline.noScene")}</SplitButtonLeft>
-				<SplitButtonSeparator />
-				<ScenesView>
-					<IconTooltip label={t("timeline.scenes")}>
-						<SplitButtonRight aria-label={t("timeline.scenes")} onClick={() => {}}>
-							<HugeiconsIcon icon={Layers01Icon} className="size-4" />
-						</SplitButtonRight>
-					</IconTooltip>
-				</ScenesView>
-			</SplitButton>
 		</div>
 	);
 }

@@ -2,8 +2,8 @@
 
 import { useI18n } from "@/i18n/provider";
 import { getCanvasIssueMessage } from "@/i18n/canvas-messages";
-import { useState } from "react";
-import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
+import { projectModeLabel } from "@/project/components/project-mode-dialog";
+import { isProjectMode, PROJECT_MODES } from "@/project/types";
 import {
 	Select,
 	SelectContent,
@@ -21,7 +21,6 @@ import {
 	SectionTitle,
 } from "@/components/section";
 import { BackgroundContent } from "./background";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { NumberField } from "@/components/ui/number-field";
 import { useEditorStore } from "@/editor/editor-store";
@@ -37,13 +36,8 @@ import { toast } from "sonner";
 import { getCanvasSizeIssue, getRendererLimits } from "@/services/renderer/renderer-device";
 import { MIN_GPU_CANVAS_DIMENSION } from "@/canvas/sizes";
 
-type SettingsView = "project-info" | "background";
-
-const SETTINGS_TAB_CLASS = "h-auto min-h-6.5 min-w-0 max-w-full wrap-anywhere whitespace-normal px-1.5";
-
-function isSettingsView(value: string): value is SettingsView {
-	return value === "project-info" || value === "background";
-}
+/** The mode Select's value for a project without one. */
+const NO_MODE = "none";
 
 const PRESET_LABELS: Record<string, string> = {
 	"1:1": "1:1",
@@ -100,9 +94,12 @@ function useCanvasDimensionDraft({
 	});
 }
 
-export function SettingsView() {
+/**
+ * The open project's settings, in the header's frame menu (beside the project name): its frame rate,
+ * the open scene's frame (aspect ratio or a size of its own), the background and the project's mode.
+ */
+export function ProjectSettings() {
 	const { t } = useI18n();
-	const [view, setView] = useState<SettingsView>("project-info");
 	const editor = useEditor();
 	const activeProject = useEditor((e) => e.project.getActive());
 	const fpsOption = getCurrentFpsOption(activeProject.settings.fps);
@@ -236,133 +233,133 @@ export function SettingsView() {
 
 	const isCustomSelected = canvasSizeMode === "custom";
 
+	// A mode this version does not know reads as none, as the layout reads it.
+	const mode = isProjectMode(activeProject.metadata.mode) ? activeProject.metadata.mode : NO_MODE;
+
 	return (
-		<PanelView
-			headerClassName="h-auto min-h-11 px-1.5 py-1"
-			contentClassName="px-0"
-			scrollClassName="pt-0"
-			actions={
-				<Tabs
-					className="min-w-0"
-					value={view}
-					onValueChange={(value) => {
-						if (isSettingsView(value)) {
-							setView(value);
-						}
-					}}
-				>
-					<TabsList className="flex flex-wrap gap-1">
-						<TabsTrigger value="project-info" className={SETTINGS_TAB_CLASS}>
-							{t("settings.projectInfo")}
-						</TabsTrigger>
-						<TabsTrigger value="background" className={SETTINGS_TAB_CLASS}>
-							{t("settings.background")}
-						</TabsTrigger>
-					</TabsList>
-				</Tabs>
-			}
-		>
-			{view === "project-info" && (
-				<div className="flex flex-col">
-					<Section showTopBorder={false}>
-						<SectionHeader>
-							<SectionTitle className="flex-1">{t("common.name")}</SectionTitle>
-							<span className="min-w-0 text-sm truncate">
-								{activeProject.metadata.name}
-							</span>
-						</SectionHeader>
-					</Section>
-					<Section showTopBorder={false}>
-						<SectionHeader className="justify-between">
-							<SectionTitle className="flex-1">{t("settings.frameRate")}</SectionTitle>
-							<Select
-								value={fpsOption.value}
-								onValueChange={(value) => {
-									if (value === fpsOption.value) return;
-									const fps = floatToFrameRate(Number(value));
-									editor.project.updateSettings({ settings: { fps } });
-								}}
-							>
-								<SelectTrigger
-									className="bg-transparent border-none p-1 h-auto"
-									aria-label={t("settings.frameRate")}
-								>
-									<SelectValue placeholder={t("settings.selectFrameRate")} />
-								</SelectTrigger>
-								<SelectContent>
-									{fpsOptions.map((preset) => (
-										<SelectItem key={preset.value} value={preset.value}>
-											{preset.label}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						</SectionHeader>
-					</Section>
-					<Section
-						showTopBorder={false}
-						collapsible
-						sectionKey="settings:aspect-ratio"
+		<div className="flex flex-col" data-project-settings>
+			<Section showTopBorder={false}>
+				<SectionHeader className="justify-between">
+					<SectionTitle className="flex-1">{t("settings.frameRate")}</SectionTitle>
+					<Select
+						value={fpsOption.value}
+						onValueChange={(value) => {
+							if (value === fpsOption.value) return;
+							const fps = floatToFrameRate(Number(value));
+							editor.project.updateSettings({ settings: { fps } });
+						}}
 					>
-						<SectionHeader>
-							<SectionTitle className="flex-1">{t("settings.aspectRatio")}</SectionTitle>
-						</SectionHeader>
-						<SectionContent className="px-2 flex flex-col gap-1 pb-2">
-							{sceneName && (
-								<p className="px-1 pb-1 text-xs text-muted-foreground" data-scene-frame>
-									{t("settings.sceneFrame", { name: sceneName })}
-								</p>
-							)}
-							{presetItems.map((preset) => (
-								<AspectRatioItem
-									key={preset.id}
-									label={preset.label}
-									previewIcon={<AspectRatioPreview ratio={preset.ratio} />}
-									isSelected={selectedPresetId === preset.id}
-									onClick={() => {
-										selectPresetCanvasSize({
-											canvasSize: preset.canvasSize,
-										});
-									}}
-								/>
+						<SelectTrigger
+							className="bg-transparent border-none p-1 h-auto"
+							aria-label={t("settings.frameRate")}
+						>
+							<SelectValue placeholder={t("settings.selectFrameRate")} />
+						</SelectTrigger>
+						<SelectContent>
+							{fpsOptions.map((preset) => (
+								<SelectItem key={preset.value} value={preset.value}>
+									{preset.label}
+								</SelectItem>
 							))}
-							<div className="pb-2">
-								<AspectRatioItem
-									label={t("common.custom")}
-									previewIcon={<OcSquarePlusIcon />}
-									isSelected={isCustomSelected}
-									onClick={selectCustomCanvasSize}
-									className={isCustomSelected ? "rounded-b-none border-b-0" : undefined}
+						</SelectContent>
+					</Select>
+				</SectionHeader>
+			</Section>
+			<Section
+				showTopBorder={false}
+				collapsible
+				sectionKey="settings:aspect-ratio"
+			>
+				<SectionHeader>
+					<SectionTitle className="flex-1">{t("settings.aspectRatio")}</SectionTitle>
+				</SectionHeader>
+				<SectionContent className="px-2 flex flex-col gap-1 pb-2">
+					{sceneName && (
+						<p className="px-1 pb-1 text-xs text-muted-foreground" data-scene-frame>
+							{t("settings.sceneFrame", { name: sceneName })}
+						</p>
+					)}
+					{presetItems.map((preset) => (
+						<AspectRatioItem
+							key={preset.id}
+							label={preset.label}
+							previewIcon={<AspectRatioPreview ratio={preset.ratio} />}
+							isSelected={selectedPresetId === preset.id}
+							onClick={() => {
+								selectPresetCanvasSize({
+									canvasSize: preset.canvasSize,
+								});
+							}}
+						/>
+					))}
+					<div className="pb-2">
+						<AspectRatioItem
+							label={t("common.custom")}
+							previewIcon={<OcSquarePlusIcon />}
+							isSelected={isCustomSelected}
+							onClick={selectCustomCanvasSize}
+							className={isCustomSelected ? "rounded-b-none border-b-0" : undefined}
+						/>
+						{isCustomSelected && (
+							<div className="flex items-center gap-2 rounded-b-md border border-t-0 border-secondary-border bg-secondary px-2 pb-2 text-foreground">
+								<NumberField
+									value={widthDraft.displayValue}
+									className="w-full min-w-0"
+									aria-label={t("settings.canvasWidth")}
+									onFocus={widthDraft.onFocus}
+									onChange={widthDraft.onChange}
+									onBlur={widthDraft.onBlur}
+									onKeyDown={widthDraft.onKeyDown}
 								/>
-								{isCustomSelected && (
-									<div className="flex items-center gap-2 rounded-b-md border border-t-0 border-secondary-border bg-secondary px-2 pb-2 text-foreground">
-										<NumberField
-											value={widthDraft.displayValue}
-											className="w-full min-w-0"
-											aria-label={t("settings.canvasWidth")}
-											onFocus={widthDraft.onFocus}
-											onChange={widthDraft.onChange}
-											onBlur={widthDraft.onBlur}
-											onKeyDown={widthDraft.onKeyDown}
-										/>
-										<NumberField
-											value={heightDraft.displayValue}
-											className="w-full min-w-0"
-											aria-label={t("settings.canvasHeight")}
-											onFocus={heightDraft.onFocus}
-											onChange={heightDraft.onChange}
-											onBlur={heightDraft.onBlur}
-											onKeyDown={heightDraft.onKeyDown}
-										/>
-									</div>
-								)}
+								<NumberField
+									value={heightDraft.displayValue}
+									className="w-full min-w-0"
+									aria-label={t("settings.canvasHeight")}
+									onFocus={heightDraft.onFocus}
+									onChange={heightDraft.onChange}
+									onBlur={heightDraft.onBlur}
+									onKeyDown={heightDraft.onKeyDown}
+								/>
 							</div>
-						</SectionContent>
-					</Section>
-				</div>
-			)}
-			{view === "background" && <BackgroundContent />}
-		</PanelView>
+						)}
+					</div>
+				</SectionContent>
+			</Section>
+			<Section showTopBorder={false} collapsible defaultOpen={false} sectionKey="settings:background">
+				<SectionHeader>
+					<SectionTitle className="flex-1">{t("settings.background")}</SectionTitle>
+				</SectionHeader>
+				<SectionContent className="px-0 pb-2">
+					<BackgroundContent />
+				</SectionContent>
+			</Section>
+			<Section showTopBorder={false}>
+				<SectionHeader className="justify-between">
+					<SectionTitle className="flex-1">{t("projectMode.changeTitle")}</SectionTitle>
+					<Select
+						value={mode}
+						onValueChange={(value) => {
+							if (value === mode) return;
+							if (value !== NO_MODE && !isProjectMode(value)) return;
+							void editor.project.setProjectMode({ id: activeProject.metadata.id, mode: value === NO_MODE ? null : value });
+						}}
+					>
+						<SelectTrigger className="bg-transparent border-none p-1 h-auto" aria-label={t("projectMode.changeTitle")}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{PROJECT_MODES.map((entry) => (
+								<SelectItem key={entry} value={entry} disabled={entry === "generating"}>
+									{t(projectModeLabel(entry))}
+									{entry === "generating" && <span className="text-muted-foreground ml-1 text-xs">{t("projectMode.comingSoon")}</span>}
+								</SelectItem>
+							))}
+							<SelectItem value={NO_MODE}>{t("projectMode.none")}</SelectItem>
+						</SelectContent>
+					</Select>
+				</SectionHeader>
+			</Section>
+		</div>
 	);
 }
 
@@ -388,6 +385,7 @@ function AspectRatioItem({
 				className,
 			)}
 			aria-pressed={isSelected}
+			data-canvas-choice
 			onClick={onClick}
 		>
 			<div className="w-full flex justify-between items-center h-8">

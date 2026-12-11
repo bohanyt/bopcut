@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { EditorCore } from "@/core";
 import { ZERO_MEDIA_TIME } from "@/wasm";
-import { SettingsView } from "./index";
+import { ProjectSettings } from "./index";
 
 test("custom dimension fields are outside the selection buttons", () => {
 	const date = new Date(0);
@@ -27,7 +27,7 @@ test("custom dimension fields are outside the selection buttons", () => {
 	});
 
 	try {
-		const markup = renderToStaticMarkup(<SettingsView />);
+		const markup = renderToStaticMarkup(<ProjectSettings />);
 		const width = 'input[aria-label="Canvas width"]';
 		const height = 'input[aria-label="Canvas height"]';
 		const labels: (string | null)[] = [];
