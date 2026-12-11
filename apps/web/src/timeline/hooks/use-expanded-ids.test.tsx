@@ -27,28 +27,30 @@ test("the timeline's open lanes keep each row's set across edits in a real rende
 		return null;
 	}
 	const { createRoot } = await import("react-dom/client");
-	const root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
-	const show = (tracks: Tracks, open: ReadonlySet<string>) => act(async () => { root.render(<StrictMode><Rows tracks={tracks} open={open} /></StrictMode>); });
+	const container = dom.document.createElement("div");
+	dom.document.body.appendChild(container);
+	const root = createRoot(container as unknown as Element);
+	const show = ({ tracks, open }: { tracks: Tracks; open: ReadonlySet<string> }) => act(async () => { root.render(<StrictMode><Rows tracks={tracks} open={open} /></StrictMode>); });
 	const last = () => seen.at(-1)!;
 	try {
 		// A lane already open on the first render.
 		const open = new Set(["a1"]);
-		await show(tracksOf({ a: ["a1", "a2"], b: ["b1"] }), open);
+		await show({ tracks: tracksOf({ a: ["a1", "a2"], b: ["b1"] }), open });
 		const first = last();
 		expect([...first.get("a")!]).toEqual(["a1"]);
 		// An edit: new tracks, the same open lanes. Both rows keep their sets.
 		const edited = tracksOf({ a: ["a2", "a1"], b: ["b1", "b2"] });
-		await show(edited, open);
+		await show({ tracks: edited, open });
 		expect(last().get("a")).toBe(first.get("a")!);
 		expect(last().get("b")).toBe(first.get("b")!);
 		// A lane opens on row b (the tracks unchanged): only row b gets a new set.
 		const more = new Set(["a1", "b2"]);
-		await show(edited, more);
+		await show({ tracks: edited, open: more });
 		expect(last().get("a")).toBe(first.get("a")!);
 		const opened = last().get("b")!;
 		expect([...opened]).toEqual(["b2"]);
 		// The next edit keeps that new set too: each render starts from the last one kept.
-		await show(tracksOf({ a: ["a1", "a2"], b: ["b2", "b1"] }), more);
+		await show({ tracks: tracksOf({ a: ["a1", "a2"], b: ["b2", "b1"] }), open: more });
 		expect(last().get("b")).toBe(opened);
 	} finally {
 		await act(async () => { root.unmount(); });
