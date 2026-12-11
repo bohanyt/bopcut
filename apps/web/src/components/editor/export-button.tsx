@@ -313,8 +313,9 @@ function ExportPopover({
 
 		if (result.success && result.file) {
 			const extension = getExportFileExtension({ format });
+			const exportedMix = editor.project.getActiveMix();
 			const filename = canvas
-				? exportFileName({ project: activeProject.metadata.name, canvas, size, extension })
+				? exportFileName({ project: activeProject.metadata.name, mix: exportedMix && !exportedMix.isMain ? exportedMix.name : undefined, canvas, size, extension })
 				: `${activeProject.metadata.name}${extension}`;
 			// Only "Export without missing media" allows missing media, after a failure that listed them.
 			const skipped = allowMissing ? retryResult?.missingMedia?.length ?? 0 : 0;
