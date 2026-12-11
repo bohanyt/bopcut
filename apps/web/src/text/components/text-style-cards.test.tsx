@@ -13,7 +13,8 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { CaptionProperties } = await import("@/text/components/caption-properties");
 const { TextView, presetCardStyle } = await import("@/text/components/assets-view");
-const { resetDefaultTextPreset } = await import("@/text/default-preset");
+const { loadDefaultTextPreset, resetDefaultTextPreset } = await import("@/text/default-preset");
+const { saveTextPreset } = await import("@/text/presets");
 const { DragDropController } = await import("@/timeline/controllers/drag-drop-controller");
 const { TimelineDragSource } = await import("@/timeline/drag-source");
 
@@ -25,10 +26,29 @@ const realFetch = globalThis.fetch;
 const loud: TextStylePreset = { name: "Loud", style: { fontSize: 120, color: "#ff2200", fontWeight: "bold", "background.enabled": true, "background.color": "#000000" } };
 const calm: TextStylePreset = { name: "Calm", style: { fontSize: 40, color: "#ddeeff" } };
 
-/** The workspace's presets and default (#6), as the server answers them. */
+/** The workspace's presets and default (#6), as the server answers them; what was asked is kept. */
+const asked: { method: string; url: string; body?: string }[] = [];
 function answer(presets: TextStylePreset[], defaultPreset: TextStylePreset | null) {
-	globalThis.fetch = (async (url: string) =>
-		String(url).endsWith("/default") ? Response.json({ preset: defaultPreset }) : Response.json(presets)) as unknown as typeof fetch;
+	asked.length = 0;
+	let list = presets;
+	let chosen = defaultPreset;
+	globalThis.fetch = (async (url: string, init?: RequestInit) => {
+		const method = init?.method ?? "GET";
+		asked.push({ method, url: String(url), body: init?.body ? String(init.body) : undefined });
+		if (String(url).endsWith("/default")) {
+			if (method === "PUT") {
+				const { name } = JSON.parse(String(init?.body)) as { name: string | null };
+				chosen = list.find((preset) => preset.name === name) ?? null;
+			}
+			return Response.json({ preset: chosen });
+		}
+		if (method === "POST") {
+			const saved = JSON.parse(String(init?.body)) as TextStylePreset;
+			list = [...list.filter(({ name }) => name !== saved.name), saved];
+			return Response.json(saved);
+		}
+		return Response.json(list);
+	}) as unknown as typeof fetch;
 }
 
 beforeEach(async () => {
@@ -72,37 +92,71 @@ const click = (element: unknown) =>
 		(element as unknown as HTMLElement).dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as unknown as Event);
 	});
 
-test("saved styles are chips right under the text: one tap styles the text, marks the chip and names the default switch", async () => {
-	answer([loud, calm], calm);
-	const element = text("title", 0, 4) as TextElement;
+function textScene(element: TextElement) {
 	const editor = EditorCore.getInstance();
 	spyOn(editor.selection, "getSelectedElements").mockReturnValue([]);
 	spyOn(editor.scenes, "getActiveScene").mockReturnValue({
 		tracks: { main: { id: "main", elements: [] }, overlay: [{ id: "overlay", type: "text", elements: [element] }], audio: [] },
 	} as never);
-	const update = spyOn(editor.timeline, "updateElements").mockImplementation(() => {});
+	return spyOn(editor.timeline, "updateElements").mockImplementation(() => {});
+}
+const chips = () => [...dom.document.querySelectorAll("[data-preset-chip]")];
+const applied = () => chips().filter((chip) => chip.hasAttribute("data-applied")).map((chip) => chip.getAttribute("data-preset-chip"));
+
+test("saved styles are chips right under the text: one tap styles the text and marks the chip", async () => {
+	answer([loud, calm], calm);
+	const element = text("title", 0, 4) as TextElement;
+	const update = textScene(element);
 
 	await act(async () => root.render(<CaptionProperties element={element} trackId="overlay" presetsOnly />));
-	const chips = () => [...dom.document.querySelectorAll("[data-preset-chip]")];
 	expect(chips().map((chip) => chip.textContent)).toEqual(["Loud", "Calm (default)"]);
-	expect(chips().map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
+	expect(chips()[0].getAttribute("title")).toBe("Apply “Loud” to the selected text");
+	expect(applied()).toEqual([]);
 	expect(dom.document.querySelector("[role='group']")?.getAttribute("aria-label")).toBe("Text style preset");
-	expect(dom.document.body.textContent).toContain("Default for new text and subtitles");
 
 	await click(chips()[0]);
 	const updates = update.mock.calls.at(-1)?.[0].updates as unknown as { elementId: string; patch: TextElement }[];
 	expect(updates.map(({ elementId, patch }) => [elementId, patch.params.fontSize, patch.params.color, patch.params.content])).toEqual([["title", 120, "#ff2200", "title"]]);
-	expect(chips().map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
-	expect(dom.document.body.textContent).toContain("Use “Loud” for new text and subtitles");
-	// Another style is the default: the line under the switch says which.
-	expect(dom.document.body.textContent).toContain("New text and subtitles use “Calm”");
+	expect(applied()).toEqual(["Loud"]);
+	// Another clip: the mark was for the one it was applied to.
+	await act(async () => root.render(<CaptionProperties element={text("other", 0, 4) as TextElement} trackId="overlay" presetsOnly />));
+	expect(applied()).toEqual([]);
 });
 
-test("with no saved style the chips' place says how to make one", async () => {
+test("the default for new text is its own choice: changing it leaves the selected text as it is", async () => {
+	answer([loud, calm], calm);
+	const element = text("title", 0, 4) as TextElement;
+	const update = textScene(element);
+	await act(async () => root.render(<CaptionProperties element={element} trackId="overlay" presetsOnly />));
+	const select = () => dom.document.querySelector("select[data-default-preset]") as unknown as HTMLSelectElement;
+	expect(dom.document.querySelector(`label[for='${select().id}']`)?.textContent).toBe("Default for new text and subtitles");
+	expect([...select().options].map((option) => option.textContent)).toEqual(["None (plain text)", "Loud", "Calm"]);
+	expect(select().value).toBe("Calm");
+
+	await act(async () => {
+		select().value = "Loud";
+		select().dispatchEvent(new dom.Event("change", { bubbles: true }) as unknown as Event);
+	});
+	expect(asked.filter(({ method }) => method === "PUT").map(({ body }) => body)).toEqual([JSON.stringify({ name: "Loud" })]);
+	expect(select().value).toBe("Loud");
+	expect(chips().map((chip) => chip.textContent)).toEqual(["Loud (default)", "Calm"]);
+	expect(update).not.toHaveBeenCalled();
+});
+
+test("with no saved style the chips' place says how to make one; a failed read says so instead", async () => {
 	answer([], null);
 	await act(async () => root.render(<CaptionProperties element={text("title", 0, 4) as TextElement} trackId="overlay" presetsOnly />));
-	expect(dom.document.querySelectorAll("[data-preset-chip]").length).toBe(0);
+	expect(chips().length).toBe(0);
+	expect(dom.document.querySelector("select[data-default-preset]")).toBeNull();
 	expect(dom.document.body.textContent).toContain("No saved styles yet: style this text, then save it below.");
+
+	await act(async () => root.unmount());
+	const { createRoot } = await import("react-dom/client");
+	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as unknown as HTMLElement);
+	globalThis.fetch = (async () => new Response("down", { status: 500 })) as unknown as typeof fetch;
+	await act(async () => root.render(<CaptionProperties element={text("title", 0, 4) as TextElement} trackId="overlay" presetsOnly />));
+	expect(dom.document.body.textContent).toContain("Saved styles could not be read.");
+	expect(dom.document.body.textContent).not.toContain("No saved styles yet");
 });
 
 test("a card's look is its style: font, colour, weight, and its background only when that is on", () => {
@@ -110,12 +164,12 @@ test("a card's look is its style: font, colour, weight, and its background only 
 		fontFamily: "Bangers", color: "#ff2200", fontWeight: "bold", fontStyle: "italic", backgroundColor: "#000000",
 	});
 	expect(presetCardStyle({ name: "B", style: { fontWeight: 700, "background.enabled": false, "background.color": "#000000" } })).toEqual({
-		fontFamily: undefined, color: undefined, fontWeight: 700, fontStyle: undefined, backgroundColor: undefined,
+		fontFamily: undefined, color: "#ffffff", fontWeight: 700, fontStyle: undefined, backgroundColor: undefined,
 	});
 });
 
 test("the Text tab shows a card per saved style after Default text; its + adds text in that style", async () => {
-	answer([loud], null);
+	answer([loud], calm);
 	const editor = EditorCore.getInstance();
 	spyOn(editor.playback, "getCurrentTime").mockReturnValue(0 as never);
 	spyOn(editor.scenes, "getActiveScene").mockReturnValue({ id: "main" } as never);
@@ -129,15 +183,27 @@ test("the Text tab shows a card per saved style after Default text; its + adds t
 	expect(card?.textContent).toBe("Loud");
 	const cards = [...dom.document.querySelectorAll("[data-text-cards] > *")];
 	expect(cards.length).toBe(2);
+	// Each card's + is named after its style.
+	const plus = card?.parentElement?.querySelector("button");
+	expect(plus?.getAttribute("aria-label")).toBe("Add text in “Loud”");
 
-	await click(card?.parentElement?.querySelector("button"));
+	await click(plus);
 	expect(inserted.map(({ params }) => [params.content, params.fontSize, params.color])).toEqual([["Default text", 120, "#ff2200"]]);
-	// Default text stays plain while no default style is set.
+	// Default text takes the default style.
 	await click(cards[0].querySelector("button"));
-	expect(inserted[1].params.color).not.toBe("#ff2200");
+	expect([inserted[1].params.fontSize, inserted[1].params.color]).toEqual([40, "#ddeeff"]);
 });
 
-test("text dragged from a style's card lands in that style", () => {
+test("a style saved while the Text tab is open gets its card", async () => {
+	answer([loud], null);
+	await act(async () => root.render(<TextView />));
+	expect([...dom.document.querySelectorAll("[data-text-preset-card]")].map((card) => card.getAttribute("data-text-preset-card"))).toEqual(["Loud"]);
+	await act(async () => saveTextPreset(calm));
+	expect([...dom.document.querySelectorAll("[data-text-preset-card]")].map((card) => card.getAttribute("data-text-preset-card"))).toEqual(["Loud", "Calm"]);
+});
+
+test("text dragged from a style's card lands in that style; Default text in the default style", async () => {
+	answer([loud, calm], calm);
 	const tracks = getHost(fixture()).tracks;
 	const rect = { left: 0, top: 0, width: 1200, height: 400, right: 1200, bottom: 400 };
 	const dragSource = new TimelineDragSource();
@@ -174,4 +240,11 @@ test("text dragged from a style's card lands in that style", () => {
 	controller.onDragOver(at);
 	controller.onDrop(at);
 	expect(dropped.map(({ params }) => [params.content, params.fontSize, params.color])).toEqual([["Hi", 120, "#ff2200"]]);
+
+	// Default text dragged in: the default style, when one is set.
+	await loadDefaultTextPreset();
+	dragSource.begin({ dataTransfer, dragData: { id: "temp-text-id", type: "text", name: "Text", content: "Plain" } });
+	controller.onDragOver(at);
+	controller.onDrop(at);
+	expect(dropped.slice(1).map(({ params }) => [params.content, params.fontSize, params.color])).toEqual([["Plain", 40, "#ddeeff"]]);
 });

@@ -7,7 +7,7 @@ import { DEFAULTS } from "@/timeline/defaults";
 import { buildTextElement } from "@/timeline/element-utils";
 import { fitNewTextToCanvas } from "@/text/fit-new-text";
 import { prepareDefaultTextPreset, withDefaultTextStyle } from "@/text/default-preset";
-import { loadTextPresets, type TextStylePreset } from "@/text/presets";
+import { loadTextPresets, onTextPresetSaved, type TextStylePreset } from "@/text/presets";
 import { waitAtMost } from "@/utils/abort";
 import type { MediaTime } from "@/wasm";
 import { type CSSProperties, useEffect, useState } from "react";
@@ -24,7 +24,8 @@ export function presetCardStyle(preset: TextStylePreset): CSSProperties {
 	const text = (key: string) => (typeof style[key] === "string" ? (style[key] as string) : undefined);
 	return {
 		fontFamily: text("fontFamily"),
-		color: text("color"),
+		// New text is white unless a style says otherwise.
+		color: text("color") ?? "#ffffff",
 		fontWeight: text("fontWeight") ?? (typeof style.fontWeight === "number" ? style.fontWeight : undefined),
 		fontStyle: text("fontStyle"),
 		backgroundColor: style["background.enabled"] === true ? text("background.color") : undefined,
@@ -34,7 +35,7 @@ export function presetCardStyle(preset: TextStylePreset): CSSProperties {
 /**
  * The Text tab: Default text, then each saved text style as a card of its own. A click adds text at the
  * playhead, a drag where it is dropped, already in that style (Default text in the default preset's,
- * when one is set). The styles are read once as the tab opens; nothing is written.
+ * when one is set). The styles are read as the tab opens and again after one is saved here; nothing is written.
  */
 export function TextView() {
 	const { t } = useI18n();
@@ -46,17 +47,22 @@ export function TextView() {
 	useEffect(() => {
 		void prepareDefaultTextPreset();
 		let current = true;
-		loadTextPresets()
-			.then((list) => {
-				if (!current) return;
-				setPresets(list);
-				// The cards show each style in its own font.
-				const families = [...new Set(list.map(({ style }) => style.fontFamily).filter((family): family is string => typeof family === "string" && !!family))];
-				if (families.length) void loadFonts({ families });
-			})
-			.catch((error) => console.error("Failed to load text presets:", error));
+		const read = () =>
+			loadTextPresets()
+				.then((list) => {
+					if (!current) return;
+					setPresets(list);
+					// The cards show each style in its own font.
+					const families = [...new Set(list.map(({ style }) => style.fontFamily).filter((family): family is string => typeof family === "string" && !!family))];
+					if (families.length) loadFonts({ families }).catch(() => {});
+				})
+				.catch((error) => console.error("Failed to load text presets:", error));
+		void read();
+		// A style saved in Properties gets its card (or its new look) while this tab is open.
+		const off = onTextPresetSaved(() => void read());
 		return () => {
 			current = false;
+			off();
 		};
 	}, []);
 
@@ -114,13 +120,15 @@ export function TextView() {
 						key={preset.name}
 						name={preset.name}
 						preview={
-							<div className="bg-muted/60 flex size-full items-center justify-center overflow-hidden rounded p-1" data-text-preset-card={preset.name}>
+							// A dark surface whatever the theme, as text usually sits on video: white text stays visible.
+							<div className="flex size-full items-center justify-center overflow-hidden rounded bg-neutral-800 p-1" data-text-preset-card={preset.name}>
 								<span className="line-clamp-2 rounded-sm px-1.5 text-center text-lg leading-tight break-words select-none" style={presetCardStyle(preset)}>
 									{preset.name}
 								</span>
 							</div>
 						}
 						dragData={dragData(preset)}
+						addLabel={t("text.addInStyle", { name: preset.name })}
 						aspectRatio={16 / 9}
 						onAddToTimeline={({ currentTime }) => addText({ currentTime, preset })}
 						onDragStart={() => void loadPresetFont(preset)}

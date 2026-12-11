@@ -51,6 +51,8 @@ export function CaptionProperties({
 	const timingsId = useId();
 	const takenId = useId();
 	const [presets, setPresets] = useState<TextStylePreset[]>([]);
+	// A failed read is not "no saved styles yet".
+	const [presetsFailed, setPresetsFailed] = useState(false);
 	const [name, setName] = useState("");
 	const [chosen, setChosen] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -61,7 +63,12 @@ export function CaptionProperties({
 	const report = (error: unknown) =>
 		toast.error(localizeErrorDetail(error instanceof Error ? error.message : String(error), t));
 	useEffect(() => {
-		loadTextPresets().then(setPresets).catch(report);
+		loadTextPresets()
+			.then(setPresets)
+			.catch((error) => {
+				setPresetsFailed(true);
+				report(error);
+			});
 		void loadDefaultTextPreset();
 	}, []);
 	/** The preset new text and subtitles take (#6), or none. */
@@ -124,6 +131,8 @@ export function CaptionProperties({
 			setBusy(false);
 		}
 	};
+	// The chip marked as just applied belongs to the clip it was applied to.
+	useEffect(() => setChosen(""), [element.id]);
 	/** Puts `preset`'s style on the selected text clips (this one when none is selected). */
 	const apply = (preset: TextStylePreset) => {
 		setChosen(preset.name);
@@ -148,9 +157,9 @@ export function CaptionProperties({
 	};
 	const presetForm = (
 		<>
-			{/* One tap puts a saved style on the selected text; the last one used is marked. */}
+			{/* One tap puts a saved style on the selected text; the one just applied is marked. */}
 			{presets.length === 0 ? (
-				<p className="text-muted-foreground text-xs">{t("text.noPresets")}</p>
+				<p className="text-muted-foreground text-xs">{t(presetsFailed ? "text.presetsFailed" : "text.noPresets")}</p>
 			) : (
 				<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("text.preset")}>
 					{presets.map((preset) => (
@@ -158,9 +167,9 @@ export function CaptionProperties({
 							key={preset.name}
 							size="sm"
 							variant={preset.name === chosen ? "secondary" : "outline"}
-							aria-pressed={preset.name === chosen}
 							title={t("text.applyPreset", { name: preset.name })}
 							data-preset-chip={preset.name}
+							data-applied={preset.name === chosen || undefined}
 							className="max-w-full"
 							onClick={() => apply(preset)}
 						>
@@ -171,18 +180,27 @@ export function CaptionProperties({
 					))}
 				</div>
 			)}
-			<div className="flex items-center justify-between gap-2 text-sm">
-				<label htmlFor={defaultId}>{chosen ? t("text.defaultPresetNamed", { name: chosen }) : t("text.defaultPreset")}</label>
-				<Switch
-					id={defaultId}
-					checked={!!chosen && chosen === defaultName}
-					disabled={!chosen || settingDefault}
-					onCheckedChange={(on) => void changeDefault(on ? chosen : null)}
-				/>
-			</div>
-			<p role="status" className="text-muted-foreground text-xs empty:hidden">
-				{defaultName && defaultName !== chosen ? t("text.defaultPresetIs", { name: defaultName }) : null}
-			</p>
+			{/* Its own choice: making a style the default does not restyle the selected text. */}
+			{(presets.length > 0 || defaultName) && (
+				<div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+					<label htmlFor={defaultId}>{t("text.defaultPreset")}</label>
+					<select
+						id={defaultId}
+						data-default-preset
+						className="bg-background h-7 pointer-coarse:h-9 min-w-32 max-w-full rounded border px-2 text-sm"
+						value={defaultName ?? ""}
+						disabled={settingDefault}
+						onChange={(event) => void changeDefault(event.target.value || null)}
+					>
+						<option value="">{t("text.noDefaultPreset")}</option>
+						{presets.map((preset) => (
+							<option key={preset.name} value={preset.name}>{preset.name}</option>
+						))}
+						{/* A default whose file is gone still shows as what it is. */}
+						{defaultName && !presets.some((preset) => preset.name === defaultName) && <option value={defaultName}>{defaultName}</option>}
+					</select>
+				</div>
+			)}
 			{/* A form: Enter in the name field saves too. */}
 			<form
 				className="flex gap-2"

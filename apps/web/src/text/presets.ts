@@ -110,6 +110,14 @@ export async function loadTextPresets(): Promise<TextStylePreset[]> {
 	return values.map(validateTextPreset);
 }
 
+const savedListeners = new Set<() => void>();
+
+/** Calls `listener` after a preset is saved from this page (the Text tab's cards read them again). */
+export function onTextPresetSaved(listener: () => void): () => void {
+	savedListeners.add(listener);
+	return () => savedListeners.delete(listener);
+}
+
 export async function saveTextPreset(preset: TextStylePreset): Promise<void> {
 	const response = await fetch("/api/agent/presets", {
 		method: "POST",
@@ -117,4 +125,5 @@ export async function saveTextPreset(preset: TextStylePreset): Promise<void> {
 		body: JSON.stringify(validateTextPreset(preset)),
 	});
 	if (!response.ok) throw new Error("Could not save text preset");
+	for (const listener of savedListeners) listener();
 }
