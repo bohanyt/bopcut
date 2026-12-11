@@ -38,7 +38,7 @@ import type { MediaAsset } from "@/media/types";
 import { mediaIdsInScenes } from "./media-manager";
 import { projectList } from "@/project/project-list";
 import { releaseTextScratch } from "@/text/draw-styled";
-import { rememberThumbnailKey, savedThumbnailKey, thumbnailKey } from "@/project/thumbnail-key";
+import { firstFrameFontFamilies, rememberThumbnailKey, savedThumbnailKey, thumbnailKey } from "@/project/thumbnail-key";
 
 /** How long a thumbnail drawn after Exit may take before it is given up. */
 const THUMBNAIL_AFTER_CLOSE_MS = 30_000;
@@ -1146,23 +1146,23 @@ export class ProjectManager {
 			fps: this.active.settings.fps,
 			renderScale: Math.min(1, 480 / Math.max(canvasSize.width, canvasSize.height)),
 			exactFrames: true,
-			// A medium that cannot be read is left out of the picture, which is then not remembered as drawn.
+			// A medium that cannot be read is left out of the picture: it replaces no card the project has.
 			strictVideoDecoding: true,
-			onMediaFailure: () => { complete = false; },
+			onMediaFailure: () => { mediaFailed = true; },
 		});
-		let complete = true;
+		let fontsIn = true;
+		let mediaFailed = false;
 		// Closing the project revokes its media URLs: an image on the first frame must still load.
 		const releaseUrls = afterClose ? holdMediaUrls() : undefined;
 		try {
 			// Text is drawn in its fonts, when they come in time; otherwise in a fallback, and not remembered.
-			const families = [...new Set(scenes.flatMap((each) => getElementFontFamilies({ tracks: each.tracks })))];
+			const families = firstFrameFontFamilies(scenes, activeScene.id);
 			if (families.length > 0) {
 				let timer: ReturnType<typeof setTimeout> | undefined;
-				const fontsIn = await Promise.race([
+				fontsIn = await Promise.race([
 					loadFontsChecked({ families }).catch(() => false),
 					new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), FONT_WAIT_MS); }),
 				]).finally(() => clearTimeout(timer));
-				if (!fontsIn) complete = false;
 				if (signal.aborted) return false;
 			}
 			await renderer.render({ node: scene, time: 0, signal });
@@ -1181,7 +1181,9 @@ export class ProjectManager {
 		);
 		const metadata = afterClose ? taken : this.active?.metadata;
 		if (!thumbnail || metadata?.id !== id || signal.aborted || generation !== this.thumbnailGenerations.get(id)) return false;
-		const upload = this.publishThumbnail(metadata, thumbnail, complete ? drawnFrom : null);
+		// A medium could not be read: the card the project has stays (one without a card still gets this one).
+		if (mediaFailed && taken.thumbnail) return false;
+		const upload = this.publishThumbnail(metadata, thumbnail, fontsIn && !mediaFailed ? drawnFrom : null);
 		if (afterClose) {
 			void upload.catch((error) => console.error("Failed to save project thumbnail on exit:", error));
 		} else {
@@ -1199,7 +1201,7 @@ export class ProjectManager {
 			if (this.deleted.has(id)) return;
 			const url = await storageService.saveProjectThumbnail({ id, thumbnail });
 			if (this.deleted.has(id)) return;
-			if (drawnFrom !== null) rememberThumbnailKey(id, drawnFrom);
+			rememberThumbnailKey(id, drawnFrom);
 			projectList.putThumbnail(metadata, url);
 			if (this.active?.metadata.id === id) {
 				this.active = { ...this.active, metadata: { ...this.active.metadata, thumbnail: url } };

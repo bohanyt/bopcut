@@ -1036,7 +1036,10 @@ describe("navigation and thumbnails", () => {
 			configurable: true,
 			value: { createElement: () => ({ width: 0, height: 0, toBlob: (callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })) }) },
 		});
-		const render = spyOn(CanvasRenderer.prototype, "renderToCanvas").mockImplementation(async () => {});
+		let unreadable = false;
+		const render = spyOn(CanvasRenderer.prototype, "renderToCanvas").mockImplementation(async function (this: InstanceType<typeof CanvasRenderer>) {
+			if (unreadable) this.onMediaFailure?.("clip", new Error("unreadable"));
+		});
 		let missingFont = false;
 		const fontsIn = spyOn(fonts, "loadFontsChecked").mockImplementation(async () => !missingFont);
 		const saving = mock(async () => "/api/storage/projects/same/thumbnail?v=exit");
@@ -1078,6 +1081,25 @@ describe("navigation and thumbnails", () => {
 			await until(() => saving.mock.calls.length === 5);
 			await leave(await load(titled));
 			expect(saving).toHaveBeenCalledTimes(5);
+			// Changed while the font is missing (saved, not remembered), then changed back: drawn again, since the
+			// card shows the changed text.
+			missingFont = true;
+			const retitled = await load(titled);
+			edit(retitled, "retitled");
+			await leave(retitled);
+			await until(() => saving.mock.calls.length === 6);
+			missingFont = false;
+			await leave(await load(titled));
+			await until(() => saving.mock.calls.length === 7);
+			// A medium that cannot be read: drawn, but the card the project has stays, and the next Exit tries again.
+			unreadable = true;
+			const broken = await load(titled);
+			edit(broken, "broken media");
+			const renders = render.mock.calls.length;
+			await leave(broken);
+			expect(render.mock.calls.length).toBe(renders + 1);
+			expect(saving).toHaveBeenCalledTimes(7);
+			unreadable = false;
 		} finally {
 			fontsIn.mockRestore();
 			render.mockRestore();
