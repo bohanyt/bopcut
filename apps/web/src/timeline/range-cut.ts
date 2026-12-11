@@ -136,7 +136,7 @@ function heldTransitionParts({ tracks, start, end, trackIds }: {
 
 /**
  * A held crossfade or slide continues the clip before the cut: it now carries on from where that clip
- * ends at `start`. When no piece of it ends there (the range took it away), the part goes too.
+ * ends at `start`, linked to it. When no piece of it ends there (the range took it away), the part goes too.
  */
 function continueHeldParts({ tracks, held, start, removed }: {
 	tracks: SceneTracks; held: Map<string, string>; start: MediaTime; removed: TimelineElement[];
@@ -158,8 +158,8 @@ function continueHeldParts({ tracks, held, start, removed }: {
 			const rate = ("retime" in before && before.retime?.rate) || 1;
 			const from = Math.round(before.trimStart + before.duration * rate);
 			const back = part.trimStart - from;
-			if (back === 0) return [part];
-			return [{ ...part, trimStart: from as MediaTime, trimEnd: Math.max(0, part.trimEnd + back) as MediaTime }];
+			if (back === 0 && part.transitionFrom === before.id) return [part];
+			return [{ ...part, trimStart: from as MediaTime, trimEnd: Math.max(0, part.trimEnd + back) as MediaTime, transitionFrom: before.id }];
 		});
 		return { ...track, elements };
 	};
