@@ -740,6 +740,7 @@ export const id = {
 	"params.partPositionY": "Geser Y",
 	"params.partPositionZ": "Geser Z",
 	"params.partScale": "Skala",
+	"properties.layout": "Tata letak",
 	"properties.modelParts": "Bagian",
 	"properties.modelPartsLoading": "Membaca bagian model…",
 	"properties.modelPartsNone": "Model ini tidak punya bagian bernama.",

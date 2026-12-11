@@ -738,6 +738,7 @@ export const en = {
 	"params.partPositionY": "Move Y",
 	"params.partPositionZ": "Move Z",
 	"params.partScale": "Scale",
+	"properties.layout": "Layout",
 	"properties.modelParts": "Parts",
 	"properties.modelPartsLoading": "Reading the model's parts…",
 	"properties.modelPartsNone": "This model has no named parts.",
