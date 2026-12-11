@@ -776,13 +776,6 @@ describe("the header's save status", () => {
 		expect(status(editor)).toBe("saved");
 		editor.project.closeProject();
 		expect(status(editor)).toBe("hidden");
-		// Stopping the save manager tells the header too.
-		const reopened = await load(project("p", new Date(0)));
-		let told = 0;
-		reopened.save.subscribe(() => { told++; });
-		reopened.save.stop();
-		expect(told).toBe(1);
-		expect(status(reopened)).toBe("hidden");
 	});
 });
 

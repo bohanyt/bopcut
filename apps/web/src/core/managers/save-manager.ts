@@ -550,7 +550,8 @@ export class SaveManager {
 		this.current = null;
 		for (const session of this.closing) session.discard();
 		this.closing.clear();
-		this.notify();
+		// No listener is told: they would read the editor again while it goes away (EditorCore.reset).
+		this.updateUnloadGuard();
 	}
 
 	/**
