@@ -20,4 +20,25 @@ test("focus handed back after Escape closes a menu is not keyboard focus: Space 
 	key("Escape");
 	button.focus();
 	expect(isKeyForFocusedControl({ element: button, key: "space" })).toBe(false);
+	// A keyboard user still opens it with Enter.
+	expect(isKeyForFocusedControl({ element: button, key: "enter" })).toBe(true);
+	// Reached again with Tab, Space is the button's again.
+	inside.focus();
+	key("Tab");
+	button.focus();
+	expect(isKeyForFocusedControl({ element: button, key: "space" })).toBe(true);
+});
+
+test("a clicked button that gets focus back after Escape stays clicked: its keys stay the editor's", () => {
+	const doc = dom.document as unknown as Document;
+	followFocusOrigin(doc);
+	const button = doc.body.appendChild(doc.createElement("button"));
+	const inside = doc.body.appendChild(doc.createElement("button"));
+	doc.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true }) as unknown as Event);
+	button.focus();
+	inside.focus();
+	doc.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event);
+	button.focus();
+	expect(isKeyForFocusedControl({ element: button, key: "space" })).toBe(false);
+	expect(isKeyForFocusedControl({ element: button, key: "enter" })).toBe(false);
 });

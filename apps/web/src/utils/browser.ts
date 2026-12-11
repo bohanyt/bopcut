@@ -75,6 +75,8 @@ function roleOf(element: Element): string {
 
 /** Elements whose focus came from a key (Tab, arrows, a key that moved it), in followed documents. */
 const focusedByKey = new WeakSet<Element>();
+/** Elements focus was handed back to right after Escape closed a menu or dialog (in followed documents). */
+const handedBackByEscape = new WeakSet<Element>();
 const followedDocuments = new WeakSet<Document>();
 
 /**
@@ -86,11 +88,18 @@ export function followFocusOrigin(doc: Document): void {
 	if (followedDocuments.has(doc)) return;
 	followedDocuments.add(doc);
 	let lastByKey = false;
-	// Escape closes a menu or dialog, which hands focus back to its button: that button was not reached with a key,
-	// so Space afterwards plays instead of opening the menu again.
-	doc.addEventListener("keydown", (event) => { lastByKey = event.key !== "Escape"; }, true);
+	// Escape closes a menu or dialog, which hands focus back to its button. That focus keeps how the button was
+	// reached before (Enter, arrows and letters still work for a keyboard user), but Space then plays instead of
+	// opening the menu again.
+	let afterEscape = false;
+	doc.addEventListener("keydown", (event) => {
+		const key = (event.key ?? "").toLowerCase();
+		afterEscape = key === "escape" || key === "esc";
+		if (!afterEscape) lastByKey = true;
+	}, true);
 	doc.addEventListener("pointerdown", () => {
 		lastByKey = false;
+		afterEscape = false;
 		// A press may move no focus (on the focused control itself, or where the page keeps focus).
 		// The focused control then counts as clicked.
 		if (doc.activeElement) focusedByKey.delete(doc.activeElement);
@@ -98,6 +107,11 @@ export function followFocusOrigin(doc: Document): void {
 	doc.addEventListener("focusin", (event) => {
 		const target = event.target as Element | null;
 		if (!target) return;
+		if (afterEscape) {
+			handedBackByEscape.add(target);
+			return;
+		}
+		handedBackByEscape.delete(target);
 		if (lastByKey) focusedByKey.add(target);
 		else focusedByKey.delete(target);
 	}, true);
@@ -114,6 +128,7 @@ export function isKeyForFocusedControl({ element, key }: { element: Element; key
 	if (followedDocuments.has(element.ownerDocument)) byKeyboard = focusedByKey.has(element);
 	else try { byKeyboard = element.matches(":focus-visible"); } catch { return false; }
 	if (!byKeyboard) return false;
+	if (key === "space" && handedBackByEscape.has(element)) return false;
 	const role = roleOf(element);
 	if (CHOOSING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key) || /^[a-z0-9]$/.test(key);
 	if (MOVING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key);
