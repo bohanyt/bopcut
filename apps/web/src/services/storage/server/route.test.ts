@@ -251,6 +251,20 @@ describe("media thumbnails", () => {
 		return handler(req, { params: Promise.resolve({ slug }) });
 	}
 
+	test("bodies over a route's limit answer 413 and change nothing", async () => {
+		const id = "too-large";
+		const { metadata, metadataFile } = await legacyMedia(id);
+		const before = await fs.readFile(metadataFile, "utf8");
+		// Media details past 64 MB (a word list cannot be that long).
+		const huge = JSON.stringify({ ...metadata, words: "w".repeat(64 * 1024 * 1024) });
+		expect((await call(`/api/storage/projects/${id}/media/m`, "POST", {}, huge)).status).toBe(413);
+		expect(await fs.readFile(metadataFile, "utf8")).toBe(before);
+		// A view position past 1 MB.
+		expect((await call(`/api/storage/projects/${id}/navigation`, "PUT", {}, JSON.stringify({ currentSceneId: "x".repeat(1024 * 1024) }))).status).toBe(413);
+		// Not JSON: 400, as before.
+		expect((await call(`/api/storage/projects/${id}/media/m`, "POST", {}, "{nope")).status).toBe(400);
+	});
+
 	test.each(["replace", "clear"])("bin undo preserves a transcript another tab wrote before removal (%s)", async (operation) => {
 		const id = `undo-media-${operation}`;
 		const { metadata, metadataFile } = await legacyMedia(id);
@@ -765,12 +779,16 @@ describe("media thumbnails", () => {
 		const { thumbnailUrl: _thumbnail, ...fields } = metadata;
 		const reading = Promise.withResolvers<void>();
 		const parsed = Promise.withResolvers<void>();
-		const req = new Request(`http://127.0.0.1:3021${base}`, { method: "POST" });
-		req.json = async () => {
-			reading.resolve();
-			await parsed.promise;
-			return { ...fields, name: "renamed", futureField: "stale" };
-		};
+		// A body that arrives only once the file on disk has changed.
+		const body = new ReadableStream<Uint8Array>({
+			async pull(controller) {
+				reading.resolve();
+				await parsed.promise;
+				controller.enqueue(new TextEncoder().encode(JSON.stringify({ ...fields, name: "renamed", futureField: "stale" })));
+				controller.close();
+			},
+		}, { highWaterMark: 0 });
+		const req = new Request(`http://127.0.0.1:3021${base}`, { method: "POST", body, duplex: "half" } as RequestInit);
 		const posting = POST(req, { params: Promise.resolve({ slug: ["projects", id, "media", "m"] }) });
 		await reading.promise;
 		const malformed = { unexpected: "thumbnail value" };

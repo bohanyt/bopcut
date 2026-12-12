@@ -3,6 +3,7 @@ import path from "node:path";
 import { projectDir, readJson } from "@/services/storage/server/files";
 import { fileInside } from "./inside";
 import { isForeignOrigin } from "./origin";
+import { readJsonLimited, TOO_LARGE, tooLargeResponse } from "./request-body";
 import { isCliRenderRunning, isPresenceSettled, isProjectOpen, startRender } from "./render-server";
 import { reserveEditorActivity, reserveReview } from "./review-activity";
 import { readSilencePlan, readTranscriptView } from "./transcript-view-server";
@@ -57,7 +58,10 @@ export async function handleCli(req: Request, action: string, workspace: string)
 	if (action === "packs" && req.method === "GET") return json(await listPacks({ ...process.env, AGENT_WORKSPACE: workspace }));
 	try {
 		if (action === "review" && req.method === "POST") {
-			const options = await req.json();
+			const read = await readJsonLimited(req, 64 * 1024);
+			if (read === TOO_LARGE) return tooLargeResponse();
+			// Checked field by field below (timeoutMs too, despite its type here).
+			const options = read as { file?: unknown; pictures?: unknown; timeoutMs?: number } | null;
 			if (!requested || typeof options?.file !== "string" || !options.file || typeof options.pictures !== "boolean" ||
 				(options.timeoutMs !== undefined && (!Number.isInteger(options.timeoutMs) || options.timeoutMs < 1 || options.timeoutMs > 86400000))) {
 				return json({ error: "Use review --project-id ID --file PATH [--pictures none]." }, 400);
@@ -120,6 +124,9 @@ export async function handleCli(req: Request, action: string, workspace: string)
 		// The timeline's small ops, as MCP read_timeline, apply_ops and read_changes (see mcp-ops.ts).
 		if (action === "read-timeline" || action === "read-changes" || action === "apply-ops") {
 			if (!requested) return json({ error: `Pass --project-id for ${action}.` }, 400);
+			// The ops, up to 16 MB (an agent's many): {} when they are not a JSON object, so the op says so.
+			const ops = action === "apply-ops" && req.method === "POST" ? await readJsonLimited(req, 16 * 1024 * 1024) : null;
+			if (ops === TOO_LARGE) return tooLargeResponse("The ops are larger than 16 MB: send them in parts.");
 			const list = (key: string) => {
 				const value = url.searchParams.get(key);
 				return value === null ? undefined : value.split(",").map((id) => id.trim()).filter(Boolean);
@@ -129,7 +136,7 @@ export async function handleCli(req: Request, action: string, workspace: string)
 				: action === "read-changes" && req.method === "GET"
 				? await readChanges({ after: Number(url.searchParams.get("after") ?? NaN) }, requested)
 				: action === "apply-ops" && req.method === "POST"
-				? await applyTimelineOps(await req.json().catch(() => ({})) as Record<string, unknown>, requested)
+				? await applyTimelineOps(ops && typeof ops === "object" ? ops as Record<string, unknown> : {}, requested)
 				: null;
 			if (!answer) return json({ error: `Use ${action === "apply-ops" ? "POST" : "GET"} for ${action}.` }, 405);
 			return json(answer.value, answer.isError ? 400 : 200);

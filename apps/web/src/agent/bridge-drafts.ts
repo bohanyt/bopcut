@@ -44,12 +44,25 @@ import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, mediaWords,
 /** Draft results that did not reach the server (it was restarting, or failed to store them): posted again by later polls. */
 const unpostedDrafts: Record<string, unknown>[] = [];
 
+/**
+ * A result too large for the server to store (a draft of very many ops): its outcome without the result of
+ * each op, and how many there were, so the agent still learns how the draft went.
+ */
+export function withoutOpResults(body: Record<string, unknown>): Record<string, unknown> {
+	const { results, ...outcome } = body;
+	return { ...outcome, results: [], resultsTooLarge: Array.isArray(results) ? results.length : 0 };
+}
+
 /** Posts a result; false when it should be posted again (no server, a server error, or no answer in time). */
 async function postDraftResult(body: Record<string, unknown>): Promise<boolean> {
-	return fetch("/api/agent/applied", {
-		method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+	const post = (value: Record<string, unknown>) => fetch("/api/agent/applied", {
+		method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value),
 		signal: AbortSignal.timeout(REQUEST_WAIT_MS),
-	}).then((response) => response.status < 500, () => false);
+	}).then((response) => response.status, () => 0);
+	let status = await post(body);
+	// Refused as too large: posting it again would be refused again, so its outcome goes without the op results.
+	if (status === 413) status = await post(withoutOpResults(body));
+	return status > 0 && status < 500;
 }
 
 /**

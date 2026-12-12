@@ -1,4 +1,5 @@
 import { isForeignOrigin } from "@/agent/origin";
+import { readJsonLimited, TOO_LARGE } from "@/agent/request-body";
 import { STREAM_TAB, tabChannel } from "@/agent/wake-server";
 import { clearProxies, openSession, pauseProxyJobs, proxyPath, updateSession } from "@/services/proxies/server";
 import { safeId, streamMediaFile } from "@/services/storage/server/files";
@@ -30,7 +31,11 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
 	if (!allowed(request)) return new Response(null, { status: 403 });
 	try {
-		const body = await request.json();
+		const read = await readJsonLimited(request, 1024 * 1024);
+		if (read === TOO_LARGE) return new Response(null, { status: 413 });
+		if (!read || typeof read !== "object") return new Response(null, { status: 400 });
+		// Each field is checked where it is used, as before.
+		const body = read as Record<string, any>;
 		const id = safeId(body.id ?? "");
 		if (body.action === "update") {
 			if (!Number.isSafeInteger(body.sequence) || body.sequence < 1) return new Response(null, { status: 400 });

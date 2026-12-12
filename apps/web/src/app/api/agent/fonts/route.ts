@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
+import { readBytesLimited } from "@/agent/request-body";
 import { fontFileFormat, fontFileName } from "@/fonts/font-file";
 import { listWorkspaceFonts, workspaceFontDirectory } from "@/fonts/workspace-fonts";
 
@@ -23,9 +24,12 @@ export async function POST(request: Request) {
 	const length = Number(request.headers.get("content-length") ?? 0);
 	if (length > MAX_FONT_BYTES + 64 * 1024)
 		return Response.json({ error: "Font file too large" }, { status: 413 });
+	// Read with a limit first (a body without a length could be any size), then parsed as the form.
+	const body = await readBytesLimited({ req: request, max: MAX_FONT_BYTES + 64 * 1024 }).catch(() => new Uint8Array(0));
+	if (body === null) return Response.json({ error: "Font file too large" }, { status: 413 });
 	let file: FormDataEntryValue | null;
 	try {
-		file = (await request.formData()).get("file");
+		file = (await new Response(body, { headers: { "Content-Type": request.headers.get("content-type") ?? "" } }).formData()).get("file");
 	} catch {
 		return Response.json({ error: "Send the font as form data, in a field named file" }, { status: 400 });
 	}

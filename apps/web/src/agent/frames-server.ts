@@ -9,6 +9,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { atomicWrite } from "@/services/storage/server/files";
 import { readBytesLimited } from "./export-server";
+import { readJsonLimited, TOO_LARGE, tooLargeResponse } from "./request-body";
 import { trimAgentOutputsLater } from "./output-budget";
 
 const ATTEMPT_ID = /^[a-zA-Z0-9_-]{1,100}$/;
@@ -121,7 +122,11 @@ export async function handleFrameUpload(req: Request, workspace: string): Promis
 
 /** `POST /api/agent/frames-result`: the answer, written once the pictures it lists are in place. */
 export async function handleFramesResult(req: Request, workspace: string): Promise<Response> {
-	const { attempt, ...result } = await req.json();
+	// The answer lists the pictures' files: small.
+	const body = await readJsonLimited(req, 4 * 1024 * 1024);
+	if (body === TOO_LARGE) return tooLargeResponse();
+	if (!body || typeof body !== "object" || Array.isArray(body)) return Response.json({ error: "Invalid result" }, { status: 400 });
+	const { attempt, ...result } = body as Record<string, unknown> & { rev?: unknown; files?: unknown; compare?: unknown };
 	if (typeof attempt === "string" && ATTEMPT_ID.test(attempt) && typeof result.rev === "string" && REV.test(result.rev)) {
 		const lists = (value: unknown) => Array.isArray(value) && value.length > 0;
 		await closeFramesAttempt(workspace, result.rev, attempt, lists(result.files) || lists(result.compare));

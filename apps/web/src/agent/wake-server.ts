@@ -6,6 +6,7 @@
 import { type FSWatcher, watch } from "node:fs";
 import path from "node:path";
 import { isForeignOrigin } from "./origin";
+import { readJsonLimited, TOO_LARGE } from "./request-body";
 import { liveSyncEnabled } from "@/sync/op-log-server";
 import { isDeletedProject } from "@/services/storage/server/project-delete";
 
@@ -176,7 +177,9 @@ export async function handleEditing(req: Request): Promise<Response> {
 		if (!projectId || !PROJECT_ID.test(projectId)) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
 		return Response.json({ editor: editingTab(projectId) }, { headers });
 	}
-	const body: unknown = await req.json().catch(() => null);
+	// Three short fields.
+	const read = await readJsonLimited(req, 64 * 1024);
+	const body: unknown = read === TOO_LARGE ? null : read;
 	const { action, projectId, tab } = (body && typeof body === "object" ? body : {}) as { action?: unknown; projectId?: unknown; tab?: unknown };
 	if (typeof projectId !== "string" || !PROJECT_ID.test(projectId) || typeof tab !== "string" || !STREAM_TAB.test(tab)) {
 		return Response.json({ error: "Pass a valid projectId and tab" }, { status: 400 });

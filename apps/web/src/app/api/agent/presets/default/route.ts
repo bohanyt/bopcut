@@ -1,4 +1,5 @@
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
+import { readTextLimited } from "@/agent/request-body";
 import { readDefaultPreset, writeDefaultPreset } from "@/text/preset-files";
 
 const MAX_BODY_BYTES = 4 * 1024;
@@ -25,8 +26,8 @@ export async function PUT(request: Request) {
 		return Response.json({ error: "The default preset must be sent as application/json" }, { status: 415 });
 	let name: unknown;
 	try {
-		const text = await request.text();
-		if (text.length > MAX_BODY_BYTES) return Response.json({ error: "Request too large" }, { status: 413 });
+		const text = await readTextLimited(request, MAX_BODY_BYTES);
+		if (text === null) return Response.json({ error: "Request too large" }, { status: 413 });
 		({ name } = JSON.parse(text) as { name?: unknown });
 	} catch {
 		return Response.json({ error: "Invalid request" }, { status: 400 });
