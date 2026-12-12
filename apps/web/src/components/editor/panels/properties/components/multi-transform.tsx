@@ -54,25 +54,21 @@ export function relativeTransformUpdates({ start, change, clips }: {
 		const now = from.target.values;
 		const values: Partial<Record<(typeof TRANSFORM_KEYS)[number], number>> = {};
 		let animations = from.target.animations;
-		const set = (propertyPath: (typeof TRANSFORM_KEYS)[number], map: (value: number) => number, { slope, keyMap = map }: {
-			slope?: (value: number, mapped: number) => number;
-			/** How each key changes, when it is not as the value does. */
-			keyMap?: (value: number) => number;
-		} = {}) => {
+		const set = (propertyPath: (typeof TRANSFORM_KEYS)[number], map: (value: number) => number, slope?: (value: number, mapped: number) => number) => {
 			if (!from.target.isWithinRange && hasKeyframesForPath({ animations: from.target.animations, propertyPath })) {
-				animations = mapKeyValues({ animations, propertyPath, map: keyMap, slope });
+				animations = mapKeyValues({ animations, propertyPath, map, slope });
 			} else values[propertyPath] = map(now[propertyPath]);
 		};
 		if (change.zoom !== 0) {
 			// The smallest size can stop a key short of the factor: its handles follow its own change.
 			const slope = (value: number, mapped: number) => value === 0 ? factor : mapped / value;
-			set("transform.scaleX", scaled, { slope });
-			set("transform.scaleY", scaled, { slope });
+			set("transform.scaleX", scaled, slope);
+			set("transform.scaleY", scaled, slope);
 		}
-		// The place shown and written lands on a whole pixel; keys all move by exactly the distance, as on
-		// the canvas (rounding each would bend a path a canvas drag left between pixels).
-		if (change.dx !== 0) set("transform.positionX", (value) => Math.round(value + change.dx), { keyMap: (value) => value + change.dx });
-		if (change.dy !== 0) set("transform.positionY", (value) => Math.round(value + change.dy), { keyMap: (value) => value + change.dy });
+		// Every place moves by exactly the distance, as on the canvas: a value, a key at the playhead and every
+		// key of a clip off it (rounding each would bend a path a canvas drag left between pixels).
+		if (change.dx !== 0) set("transform.positionX", (value) => value + change.dx);
+		if (change.dy !== 0) set("transform.positionY", (value) => value + change.dy);
 		const patch = buildTransformGesturePatch({ target: from.target, values });
 		// Outside the clip the patch writes no keys of its own: the moved ones are the clip's animation.
 		if (animations !== from.target.animations) patch.animations = animations;

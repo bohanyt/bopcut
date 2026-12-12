@@ -50,6 +50,9 @@ test("every clip zooms by the same percent and moves by the same distance, each 
 	const between = [{ trackId: "t", element: clip("s", "video", { "transform.positionX": 10.4, "transform.positionY": 3 }) }];
 	expect(relativeTransformUpdates({ start: transformStart(between, 0), change: { zoom: 0, dx: 0, dy: 5 }, clips: between })[0].patch.params)
 		.toEqual({ "transform.positionY": 8 });
+	// And on the side it moves, it moves by exactly the distance, as on the canvas.
+	expect(relativeTransformUpdates({ start: transformStart(between, 0), change: { zoom: 0, dx: 5, dy: 0 }, clips: between })[0].patch.params)
+		.toEqual({ "transform.positionX": 15.4 });
 	// Zooming all the way down stops at the smallest size, still mirrored.
 	const tiny = relativeTransformUpdates({ start, change: { zoom: -100, dx: 0, dy: 0 }, clips });
 	expect(tiny[1].patch.params).toEqual({ "transform.scaleX": -0.01, "transform.scaleY": 0.01 });
@@ -111,6 +114,12 @@ test("the playhead outside a clip with keyframes: its whole animation moves or s
 	const between = [{ trackId: "t", element: clip("between", "video", {}, key(keyed({ "transform.positionY": 20.25 }), "transform.positionY", 60_000, 80.5)) }];
 	const nudged = relativeTransformUpdates({ start: transformStart(between, 500_000), change: { zoom: 0, dx: 0, dy: 5 }, clips: between })[0].patch;
 	expect(values(nudged, "transform.positionY")).toEqual([25.25, 85.5]);
+	// The key at the playhead inside the clip too: where the path is there, plus the distance.
+	const midway = transformStart(between, 30_000);
+	const shown = midway.get("between")!.target.values["transform.positionY"];
+	expect(shown % 1).not.toBe(0);
+	const keyedHere = relativeTransformUpdates({ start: midway, change: { zoom: 0, dx: 0, dy: 5 }, clips: between })[0].patch;
+	expect(values(keyedHere, "transform.positionY")).toEqual([20.25, shown + 5, 80.5]);
 	// At the clip's very end the canvas shows the next clip, not this one: all its keys change too.
 	const atEnd = relativeTransformUpdates({ start: transformStart(clips, 120_000), change: { zoom: 10, dx: 0, dy: 0 }, clips })[1].patch;
 	expect(values(atEnd, "transform.scaleX")).toEqual([2.2, 3.3]);
