@@ -10,6 +10,27 @@ const MAX_HALF_LINES = 6;
 
 type Placed = { element: TextElement; x: number; y: number; top: number; bottom: number; halfLine: number };
 
+/**
+ * Where a subtitle's text box is on the frame, at its start: its vertical position, the top and bottom
+ * of its whole lines and background (without glyph overhangs, as the import placed it), and half a line.
+ */
+export function subtitleEdges({ element, canvasHeight, ctx }: {
+	element: TextElement;
+	canvasHeight: number;
+	ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+}): { y: number; top: number; bottom: number; halfLine: number } {
+	const measured = measureTextElement({ element, canvasHeight, localTime: 0, ctx });
+	const rect = getTextVisualRect({
+		textAlign: measured.textAlign,
+		block: measured.block,
+		background: measured.resolvedBackground,
+		fontSizeRatio: measured.fontSizeRatio,
+	});
+	const scale = Math.abs(Number(element.params["transform.scaleY"] ?? 1)) || 1;
+	const y = Number(element.params["transform.positionY"] ?? 0);
+	return { y, top: y + scale * rect.top, bottom: y + scale * (rect.top + rect.height), halfLine: (scale * measured.lineHeightPx) / 2 };
+}
+
 /** The value most of `values` share (within SAME_EDGE_PX), and how many share it. */
 function commonValue(values: number[]): { value: number; count: number } {
 	const sorted = [...values].sort((a, b) => a - b);
@@ -52,24 +73,7 @@ export function replacedSubtitlePlacements({
 			kept++;
 			continue;
 		}
-		const measured = measureTextElement({ element, canvasHeight, localTime: 0, ctx });
-		// The box the import placed: whole lines and the background, without glyph overhangs.
-		const rect = getTextVisualRect({
-			textAlign: measured.textAlign,
-			block: measured.block,
-			background: measured.resolvedBackground,
-			fontSizeRatio: measured.fontSizeRatio,
-		});
-		const scale = Math.abs(Number(element.params["transform.scaleY"] ?? 1)) || 1;
-		const y = Number(element.params["transform.positionY"] ?? 0);
-		placed.push({
-			element,
-			x: Number(element.params["transform.positionX"] ?? 0),
-			y,
-			top: y + scale * rect.top,
-			bottom: y + scale * (rect.top + rect.height),
-			halfLine: (scale * measured.lineHeightPx) / 2,
-		});
+		placed.push({ element, x: Number(element.params["transform.positionX"] ?? 0), ...subtitleEdges({ element, canvasHeight, ctx }) });
 	}
 	if (!placed.length) return { moves: [], kept };
 
