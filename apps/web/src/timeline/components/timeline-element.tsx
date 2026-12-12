@@ -64,6 +64,7 @@ import type {
 	ImageElement,
 	AudioElement,
 	CompoundElement,
+	TScene,
 } from "@/timeline";
 import { mediaSupportsAudio } from "@/media/media-utils";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
@@ -375,6 +376,7 @@ export const TimelineElement = memo(function TimelineElement({
 	const { t } = useI18n();
 	const editor = useEditor();
 	const toggleElementExpanded = useTimelineStore((s) => s.toggleElementExpanded);
+	const offline = useMediaOffline(element);
 	// The note a check request opens, or the graph editor, keeps the focus when the menu closes.
 	const keepFocusOnClose = useRef(false);
 	// The keyframes a right-click on a keyframe mark opened the menu for; null for the clip's own menu.
@@ -418,6 +420,7 @@ export const TimelineElement = memo(function TimelineElement({
 	const groupedLabel = element.groupId
 		? ungroupKey ? t("timeline.groupedWithKey", { key: ungroupKey }) : t("timeline.grouped")
 		: undefined;
+	const clipTitle = [offline ? t("timeline.mediaOfflineHint") : undefined, groupedLabel].filter(Boolean).join("\n") || undefined;
 	const renderContent = (
 		expandedContent: ReactNode,
 		expansionHeight: number,
@@ -426,7 +429,7 @@ export const TimelineElement = memo(function TimelineElement({
 		<div
 			className="absolute top-0 select-none"
 			data-timeline-element-id={element.id}
-			title={groupedLabel}
+			title={clipTitle}
 			style={{
 				left: `${elementLeft}px`,
 				width: `${elementWidth}px`,
@@ -513,6 +516,7 @@ export const TimelineElement = memo(function TimelineElement({
 				onElementMouseDown={onElementMouseDown}
 				isDropTarget={isDropTarget}
 			/>
+			{offline ? <OfflineMark width={elementWidth} height={baseTrackHeight} dimmed={isClipDimmed({ element: displayElement, track, isDropTarget })} /> : null}
 			{indicators}
 			{isSelected && (
 				// After the keyframe marks, so a key at the clip's start or end (a trim leaves one there) does not
@@ -1278,6 +1282,86 @@ const KEYFRAME_HIT_AREA = "touch-none before:absolute before:-inset-1 before:con
 export function cornerSlots({ locked, grouped }: { locked: boolean; grouped: boolean }) {
 	const slots = ["right-1", "right-5", "right-9"] as const;
 	return { group: slots[locked ? 1 : 0], keyframeToggle: slots[(locked ? 1 : 0) + (grouped ? 1 : 0)] };
+}
+
+/**
+ * Whether the clip's media file could not be read (see MediaManager.getMissingMedia). A compound clip is
+ * when a clip inside it is, at any depth.
+ */
+export function isMediaOffline({ element, missing, scenes = [] }: {
+	element: TimelineElementType;
+	missing: readonly { id: string }[];
+	/** Every scene, for a compound clip's content. */
+	scenes?: readonly TScene[];
+}): boolean {
+	if (missing.length === 0) return false;
+	const missingIds = new Set(missing.map(({ id }) => id));
+	if (hasMediaId(element)) return missingIds.has(element.mediaId);
+	if (element.type !== "compound") return false;
+	const seen = new Set<string>();
+	const sceneIsOffline = (sceneId: string): boolean => {
+		if (seen.has(sceneId)) return false;
+		seen.add(sceneId);
+		const scene = scenes.find(({ id }) => id === sceneId);
+		if (!scene) return false;
+		return [scene.tracks.main, ...scene.tracks.overlay, ...scene.tracks.audio].some((track) =>
+			track.elements.some((inner) => hasMediaId(inner) ? missingIds.has(inner.mediaId) : inner.type === "compound" && sceneIsOffline(inner.sceneId)));
+	};
+	return sceneIsOffline(element.sceneId);
+}
+
+/**
+ * isMediaOffline, read again only when the media change (and the scenes, for a compound clip): with
+ * thousands of clips, a timeline or selection change does not ask every clip.
+ */
+function useMediaOffline(element: TimelineElementType): boolean {
+	const { media, scenes } = useEditor();
+	const compound = element.type === "compound";
+	const subscribe = useCallback((listener: () => void) => {
+		const stopMedia = media.subscribe(listener);
+		const stopScenes = compound ? scenes.subscribe(listener) : undefined;
+		return () => {
+			stopMedia();
+			stopScenes?.();
+		};
+	}, [media, scenes, compound]);
+	const getSnapshot = useCallback(
+		() => isMediaOffline({ element, missing: media.getMissingMedia(), scenes: compound ? scenes.getScenes() : undefined }),
+		[element, media, scenes, compound],
+	);
+	return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/** A clip narrower than this shows the offline stripes without their label. */
+const OFFLINE_LABEL_MIN_WIDTH_PX = 56;
+const OFFLINE_STRIPES = "repeating-linear-gradient(135deg, rgb(220 38 38 / 0.5) 0 6px, rgb(220 38 38 / 0.22) 6px 12px)";
+
+/**
+ * A clip whose media file could not be read: red stripes over its row, and "Media offline" where it fits.
+ * Drawn over the clip's pictures and under its keyframe marks; it takes no pointer, so the clip still drags.
+ */
+export function OfflineMark({ width, height, dimmed = false }: {
+	width: number;
+	height: number;
+	/** Dimmed with its clip (hidden, on a hidden track, or a drop target). */
+	dimmed?: boolean;
+}) {
+	const { t } = useI18n();
+	return (
+		<div
+			data-media-offline=""
+			role="img"
+			aria-label={t("timeline.mediaOffline")}
+			className={cn("pointer-events-none absolute inset-x-0 top-0 overflow-hidden rounded-sm", dimmed && "opacity-50")}
+			style={{ height, backgroundImage: OFFLINE_STRIPES }}
+		>
+			{width >= OFFLINE_LABEL_MIN_WIDTH_PX ? (
+				<span className="absolute bottom-0.5 left-1 max-w-[calc(100%-0.5rem)] truncate rounded-sm bg-red-700/90 px-1 text-[10px] leading-tight font-medium text-white">
+					{t("timeline.mediaOffline")}
+				</span>
+			) : null}
+		</div>
+	);
 }
 
 /** The mark on a grouped clip: an icon, left of the lock mark when both show. */
