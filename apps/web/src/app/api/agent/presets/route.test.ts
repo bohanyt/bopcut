@@ -86,3 +86,24 @@ test("Delete removes every workspace file of that name, never a pack's preset, a
 		await fs.rm(workspace, { recursive: true, force: true });
 	}
 });
+
+test("a preset's animation is saved and listed with it, and a bad one is refused (#1455)", async () => {
+	const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "caption-presets-"));
+	const previous = process.env.AGENT_WORKSPACE;
+	process.env.AGENT_WORKSPACE = workspace;
+	const post = (body: unknown) => POST(new Request("http://localhost:3000/api/agent/presets", {
+		method: "POST", headers: { "Content-Type": "application/json", host: "localhost:3000" }, body: JSON.stringify(body),
+	}));
+	try {
+		expect((await post({ name: "Pop subs", style: { fontSize: 6 }, animation: { in: "pop" } })).status).toBe(200);
+		const listed = (await (await GET(new Request("http://localhost:3000/api/agent/presets", { headers: { host: "localhost:3000" } }))).json()) as { name: string; animation?: unknown }[];
+		expect(listed.find((p) => p.name === "Pop subs")?.animation).toEqual({ in: { type: "pop", duration: 0.35 } });
+		const refused = await post({ name: "Spin", style: {}, animation: { out: { type: "pop" } } });
+		expect(refused.status).toBe(400);
+		expect(((await refused.json()) as { error: string }).error).toStartWith("Preset out animation must be one of");
+	} finally {
+		if (previous === undefined) delete process.env.AGENT_WORKSPACE;
+		else process.env.AGENT_WORKSPACE = previous;
+		await fs.rm(workspace, { recursive: true, force: true });
+	}
+});

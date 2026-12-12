@@ -25,6 +25,7 @@ beforeEach(async () => {
 	await write("packs/shorts/skills/old-hook/SKILL.md", "---\nname: old-hook\n---\nOld.");
 	await write("packs/shorts/presets/bold.json", JSON.stringify({ name: "Bold", style: { fontSize: 12 } }));
 	await write("packs/shorts/presets/broken.json", JSON.stringify({ name: "Broken", style: { nope: 1 } }));
+	await write("packs/shorts/presets/bad-motion.json", JSON.stringify({ name: "Bad motion", style: {}, animation: { in: "spin" } }));
 	await write("packs/shorts/sfx/whoosh-fast.wav", "wav");
 	await write("packs/shorts/music/calm/loop.mp3", "mp3");
 	await write("packs/shorts/fonts/Display.otf", "otf");
@@ -69,6 +70,7 @@ describe("packs", () => {
 		expect(ignored["fonts/old/Display.ttf"]).toBe("fonts are read from the pack's fonts/ folder only");
 		expect(ignored["Stray.woff2"]).toBe("fonts are read from the pack's fonts/ folder only");
 		expect(ignored["presets/broken.json"]).toStartWith("not a text preset");
+		expect(ignored["presets/bad-motion.json"]).toStartWith("not a text preset");
 		expect(ignored["README.md"]).toBeUndefined();
 		expect(ignored.LICENSE).toBeUndefined();
 	});
