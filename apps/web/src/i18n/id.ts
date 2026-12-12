@@ -95,6 +95,8 @@ export const id = {
 	"export.stage.preparing": "Menyiapkan media…",
 	"export.stage.checkingVideos": "Memeriksa video ({checked} dari {total})…",
 	"export.stage.measuringLoudness": "Mengukur kenyaringan…",
+	"export.stage.measuringLoudnessPercent": "Mengukur kenyaringan… {percent}%",
+	"export.stage.checkingLoudness": "Mengecek kenyaringan setelah limiter… {percent}%",
 	"export.stage.mixingAudio": "Mencampur audio…",
 	"export.stage.startingEncoding": "Memulai encode video…",
 	"export.stage.finalizing": "Menyelesaikan file…",

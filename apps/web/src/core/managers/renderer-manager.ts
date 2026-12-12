@@ -1,13 +1,13 @@
 import type { EditorCore } from "@/core";
 import { editorActivity } from "@/agent/review-activity-client";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
-import { type ExportOptions, type ExportResult, type ExportStep, exportOutputSize, exportSizeIssue } from "@/export";
+import { type ExportOptions, type ExportResult, type ExportStep, exportOutputSize, exportSizeIssue, loudnessStages } from "@/export";
 import { getExportFailure } from "@/export/failure";
 import { releaseExportFile } from "@/export/output-file";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { buildScene, collectVisibleMedia, pictureSpans } from "@/services/renderer/scene-builder";
 import { collectAudibleCandidates } from "@/media/audio";
-import { EXPORT_SAMPLE_RATE, mixTimelineAudio } from "@/media/audio-mixdown";
+import { EXPORT_SAMPLE_RATE, mixFrames, mixTimelineAudio } from "@/media/audio-mixdown";
 import { type LoudnessReport, createLoudnessMeter, keptMixBytes, measureLoudnessGain } from "@/media/loudness-meter";
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -413,6 +413,8 @@ export class RendererManager {
 						mix: (options) => mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, onFailure, ceiling: LOUDNESS_PEAK_CEILING, ...options }),
 						keep: { bytes: keptMixBytes(), ceiling: LOUDNESS_PEAK_CEILING },
 						signal,
+						frames: mixFrames({ duration, sampleRate: EXPORT_SAMPLE_RATE }),
+						onProgress: onStage && loudnessStages({ onStage }),
 					});
 					const { before, gainDb } = measured;
 					replay = measured.replay;

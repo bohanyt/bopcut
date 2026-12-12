@@ -129,7 +129,11 @@ export function exportStageMessage({ t, stage, encoding }: {
 	if (!stage) return encoding ? null : t("export.stage.preparing");
 	switch (stage.kind) {
 		case "checking-videos": return t("export.stage.checkingVideos", { checked: stage.checked, total: stage.total });
-		case "measuring-loudness": return t("export.stage.measuringLoudness");
+		case "measuring-loudness":
+			if (stage.percent === undefined) return t("export.stage.measuringLoudness");
+			return (stage.pass ?? 1) > 1
+				? t("export.stage.checkingLoudness", { percent: stage.percent })
+				: t("export.stage.measuringLoudnessPercent", { percent: stage.percent });
 		case "mixing-audio": return t("export.stage.mixingAudio");
 		case "starting-encoding": return t("export.stage.startingEncoding");
 		case "finalizing": return t("export.stage.finalizing");

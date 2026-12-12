@@ -201,16 +201,30 @@ export interface ExportResult {
 /** What a running export is doing before and around its frames, for the panel and the agent's export result. */
 export type ExportStep =
 	| { kind: "checking-videos"; checked: number; total: number }
-	| { kind: "measuring-loudness" }
+	/** `pass` 1 measures the mix, 2 and 3 check it after the limiter; `percent` of that pass. */
+	| { kind: "measuring-loudness"; pass?: number; percent?: number }
 	| { kind: "mixing-audio" }
 	| { kind: "starting-encoding" }
 	| { kind: "finalizing" };
+
+/**
+ * The loudness passes' progress (measureLoudnessGain) as export stages. Each pass reads the whole mix, which
+ * takes a while for a long timeline: a new pass shows at once, its percent at most every half second.
+ */
+export function loudnessStages({ onStage, now = Date.now }: { onStage: (stage: ExportStep) => void; now?: () => number }) {
+	let last = { pass: 0, at: -Infinity };
+	return ({ pass, done }: { pass: number; done: number }) => {
+		if (pass === last.pass && now() - last.at < 500) return;
+		last = { pass, at: now() };
+		onStage({ kind: "measuring-loudness", pass, percent: Math.floor(done * 100) });
+	};
+}
 
 /** A stage as the agent's export result says it (English, not translated). */
 export function exportStageText(stage: ExportStep): string {
 	switch (stage.kind) {
 		case "checking-videos": return `checking video ${stage.checked}/${stage.total}`;
-		case "measuring-loudness": return "measuring loudness";
+		case "measuring-loudness": return `${(stage.pass ?? 1) > 1 ? "checking loudness after the limiter" : "measuring loudness"}${stage.percent === undefined ? "" : ` ${stage.percent}%`}`;
 		case "mixing-audio": return "mixing audio";
 		case "starting-encoding": return "starting encoding";
 		case "finalizing": return "finalizing video";
