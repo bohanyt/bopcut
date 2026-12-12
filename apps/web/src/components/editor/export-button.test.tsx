@@ -208,7 +208,7 @@ describe("a running export's time left", () => {
 		expect(exportStageMessage({ t: en, stage: { kind: "measuring-loudness", pass: 1, percent: 40 }, encoding: false })).toBe("Measuring loudness… 40%");
 		expect(exportStageMessage({ t: id, stage: { kind: "measuring-loudness", pass: 1, percent: 40 }, encoding: false })).toBe("Mengukur kenyaringan… 40%");
 		expect(exportStageMessage({ t: en, stage: { kind: "measuring-loudness", pass: 2, percent: 7 }, encoding: false })).toBe("Checking the loudness after the limiter… 7%");
-		expect(exportStageMessage({ t: id, stage: { kind: "measuring-loudness", pass: 3, percent: 7 }, encoding: false })).toBe("Mengecek kenyaringan setelah limiter… 7%");
+		expect(exportStageMessage({ t: id, stage: { kind: "measuring-loudness", pass: 3, percent: 7 }, encoding: false })).toBe("Memeriksa kenyaringan setelah limiter… 7%");
 		expect(exportStageText({ kind: "measuring-loudness" })).toBe("measuring loudness");
 		expect(exportStageText({ kind: "measuring-loudness", pass: 1, percent: 40 })).toBe("measuring loudness 40%");
 		expect(exportStageText({ kind: "measuring-loudness", pass: 2, percent: 7 })).toBe("checking loudness after the limiter 7%");
@@ -220,10 +220,14 @@ describe("a running export's time left", () => {
 		clock = 300; report({ pass: 1, done: 0.2 });
 		clock = 600; report({ pass: 1, done: 0.304 });
 		clock = 700; report({ pass: 2, done: 0.01 });
+		// The same whole percent later in the pass is not said again.
+		clock = 1300; report({ pass: 2, done: 0.019 });
+		clock = 1400; report({ pass: 2, done: 0.02 });
 		expect(stages).toEqual([
 			{ kind: "measuring-loudness", pass: 1, percent: 10 },
 			{ kind: "measuring-loudness", pass: 1, percent: 30 },
 			{ kind: "measuring-loudness", pass: 2, percent: 1 },
+			{ kind: "measuring-loudness", pass: 2, percent: 2 },
 		]);
 		expect(exportStageMessage({ t: en, stage: { kind: "mixing-audio" }, encoding: false })).toBe("Mixing the audio…");
 		expect(exportStageMessage({ t: en, stage: { kind: "starting-encoding" }, encoding: false })).toBe("Starting to encode the video…");

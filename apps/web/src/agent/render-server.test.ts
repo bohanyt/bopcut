@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { MAX_RENDER_QUEUE, renderPresence, renderRequest, renderWorker, startRender } from "./render-server";
+import { isWorkerStage, MAX_RENDER_QUEUE, renderPresence, renderRequest, renderWorker, startRender } from "./render-server";
 import { profileDirectory, recordOutput, recoverRenderJobs } from "./render-output";
 import { MAX_RANGE_PNG } from "./range-view";
 
@@ -61,6 +61,21 @@ test("a range view bypasses the visible editor and accepts one bounded PNG from 
 		await reader?.cancel();
 		await rm(workspace, { recursive: true, force: true });
 	}
+});
+
+test("the stages a render worker may report, by kind: the loudness passes with or without their percent (#1445)", () => {
+	for (const stage of ["measuring loudness", "measuring loudness 0%", "measuring loudness 40%", "checking loudness after the limiter",
+		"checking loudness after the limiter 7%", "checking loudness after the limiter 100%", "mixing audio", "checking video 3/12"]) {
+		expect(isWorkerStage("export", stage)).toBe(true);
+	}
+	for (const stage of ["measuring loudness 101%", "measuring loudness 040%", "measuring loudness -1%", "measuring loudness 4.5%",
+		"measuring loudness40%", "checking loudness 7%", "rendering frame 1/2", 40, undefined]) {
+		expect(isWorkerStage("export", stage)).toBe(false);
+	}
+	expect(isWorkerStage("frames", "rendering frame 1/2")).toBe(true);
+	expect(isWorkerStage("frames", "measuring loudness 40%")).toBe(false);
+	expect(isWorkerStage("frames", "mixing range audio")).toBe(false);
+	expect(isWorkerStage("view", "mixing range audio")).toBe(true);
 });
 
 test.each(["completes", "stalls"] as const)("a server render %s according to stage changes", async (outcome) => {
@@ -160,6 +175,8 @@ for (const owner of ["visible", "hidden"] as const) {
 			for (const action of ["draft", "applied", "sync", "selection", "edits", "retrieve", "gif"]) {
 				expect((await post(action, {})).status).toBe(403);
 			}
+			await post("stage", { stage: "measuring loudness 40%" });
+			expect(await next()).toEqual({ stage: "measuring loudness 40%" });
 			await post("export-result", { rev: request.rev, projectId: "project", status: "exporting", progress: 0.42 });
 			expect(await next()).toEqual({ stage: "encoding 42%" });
 			for (const frame of [4201, 4202]) {
@@ -516,6 +533,10 @@ test.each(["retry", "cancel"] as const)("a promoted frame survives failed result
 		expect((await post("stage", JSON.stringify({ stage: "graphics adapter: unknown" }))).ok).toBe(true);
 		expect(JSON.parse((await reader.read()).value!)).toEqual({ stage: "loading project" });
 		expect(JSON.parse((await reader.read()).value!)).toEqual({ stage: "graphics adapter: unknown" });
+		// An export's stage is not one a frames render goes through: it is not passed on.
+		await post("stage", JSON.stringify({ stage: "measuring loudness 40%" }));
+		await post("stage", JSON.stringify({ stage: "rendering frame 1/1" }));
+		expect(JSON.parse((await reader.read()).value!)).toEqual({ stage: "rendering frame 1/1" });
 		const form = new FormData();
 		form.set("rev", rev);
 		form.set("time", "0");

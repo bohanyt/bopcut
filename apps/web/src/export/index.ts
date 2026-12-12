@@ -209,14 +209,16 @@ export type ExportStep =
 
 /**
  * The loudness passes' progress (measureLoudnessGain) as export stages. Each pass reads the whole mix, which
- * takes a while for a long timeline: a new pass shows at once, its percent at most every half second.
+ * takes a while for a long timeline: a new pass shows at once, its percent when the whole percent changes, at most
+ * every half second.
  */
 export function loudnessStages({ onStage, now = Date.now }: { onStage: (stage: ExportStep) => void; now?: () => number }) {
-	let last = { pass: 0, at: -Infinity };
+	let last = { pass: 0, percent: -1, at: -Infinity };
 	return ({ pass, done }: { pass: number; done: number }) => {
-		if (pass === last.pass && now() - last.at < 500) return;
-		last = { pass, at: now() };
-		onStage({ kind: "measuring-loudness", pass, percent: Math.floor(done * 100) });
+		const percent = Math.floor(done * 100);
+		if (pass === last.pass && (percent === last.percent || now() - last.at < 500)) return;
+		last = { pass, percent, at: now() };
+		onStage({ kind: "measuring-loudness", pass, percent });
 	};
 }
 

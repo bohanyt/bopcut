@@ -126,9 +126,10 @@ describe("the gain to a loudness target, through a peak limiter", async () => {
 			expect(done.at(-1)).toBe(1);
 			expect(done.every((value, index) => index === 0 || value > done[index - 1])).toBe(true);
 		}
-		// The length an export gives: a mix of 2.5 s at 48 kHz.
-		const { mixFrames } = await import("./audio-mixdown");
+		// The length the export tells it: the frames the mixdown gives for the timeline, at the export's rate.
+		const { EXPORT_SAMPLE_RATE, mixFrames } = await import("./audio-mixdown");
 		const { TICKS_PER_SECOND } = await import("@/wasm");
+		expect(mixFrames({ duration: 2.5 * TICKS_PER_SECOND })).toBe(2.5 * EXPORT_SAMPLE_RATE);
 		expect(mixFrames({ duration: 2.5 * TICKS_PER_SECOND, sampleRate: 48_000 })).toBe(120_000);
 		// A mix longer than told (a last block past the end) stops at the whole.
 		const over: number[] = [];
@@ -195,9 +196,21 @@ describe("a kept mix: decoded once for every loudness pass (#1445)", async () =>
 		expect(plain.replay).toBeUndefined();
 
 		const once = counting();
-		const kept = await measureLoudnessGain({ target: -9, sampleRate: RATE, mix: once.mix, keep: { bytes: 64 * 1024 * 1024, ceiling: CEILING } });
+		const reports: { pass: number; done: number }[] = [];
+		const kept = await measureLoudnessGain({
+			target: -9, sampleRate: RATE, mix: once.mix, keep: { bytes: 64 * 1024 * 1024, ceiling: CEILING },
+			frames: RATE * 16, onProgress: (p) => reports.push(p),
+		});
 		expect(once.calls()).toBe(1);
 		expect(kept.before).toBe(plain.before);
+		// The passes from memory report their progress too, each from the start to the whole mix.
+		for (const pass of [1, 2, 3]) {
+			const done = reports.filter((report) => report.pass === pass).map((report) => report.done);
+			expect(done).toHaveLength(16 * 10);
+			expect(done[0]).toBeCloseTo(BLOCK / (RATE * 16), 9);
+			expect(done.at(-1)).toBe(1);
+		}
+		expect(reports.map((report) => report.pass)).toEqual([...reports.map((report) => report.pass)].sort());
 		expect(kept.gainDb).toBeCloseTo(plain.gainDb, 6);
 		// The encoded pass: the kept mix at the chosen gain is what mixing again would give.
 		const gain = 10 ** (kept.gainDb / 20);

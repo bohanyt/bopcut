@@ -274,7 +274,8 @@ function ExportPopover({
 	const exportState = useEditor((e) => e.project.getExportState());
 	const { isExporting, progress, stage, encoding = false, result: exportResult } = exportState;
 	const stageMessage = exportStageMessage({ t, stage, encoding });
-	// Before the frames (checks, loudness passes) there is no percent yet: the bar moves without one.
+	// Before the frames (checks, loudness passes) the bar has no percent of its own and moves without one; a
+	// loudness pass says how far it has got in the stage text.
 	const measured = encoding || progress > 0;
 	// Another export (an agent's) is running: one runs at a time.
 	const otherExportRunning = useEditor(
