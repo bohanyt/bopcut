@@ -2,7 +2,7 @@
 // around them are made again with another count, as the Captions panel would have made them.
 import { getElementKeyframes } from "@/animation/keyframe-query";
 import type { SourceWord } from "@/media/words";
-import { type CaptionData, captionTokens, makeCaption } from "@/text/caption";
+import { captionTokens, fittedCaption } from "@/text/caption";
 import type { TextElement, TimelineElement } from "@/timeline";
 import { changedHumanFields, withHumanFields } from "@/timeline/human-fields";
 import { wordsToCues } from "@/transcription/service-captions";
@@ -37,16 +37,6 @@ function shownWords(caption: TextElement): Word[] {
 				...(word.highlight ? { highlight: true } : {}), from: caption,
 			}));
 		});
-}
-
-/** The words' own times when they fit the caption, else even ones (as an import does for a cue an overlap shortened). */
-function captionData(text: string, duration: number, words: CaptionData["words"]): CaptionData {
-	try {
-		return makeCaption(text, duration, words);
-	} catch {
-		const even = makeCaption(text, duration);
-		return { ...even, words: even.words.map((word, index) => ({ ...word, ...(words[index]?.highlight ? { highlight: true } : {}) })) };
-	}
 }
 
 /**
@@ -135,7 +125,7 @@ export function rechunkCaptions({ captions, track, wordsPerCue, canvasHeight, ct
 				trimStart: mediaTimeFromSeconds({ seconds: 0 }),
 				trimEnd: mediaTimeFromSeconds({ seconds: 0 }),
 				params: { ...base.params, content: cue.text },
-				caption: captionData(cue.text, duration, timed),
+				caption: fittedCaption({ text: cue.text, duration, words: timed }),
 			};
 			if (!reuse) {
 				// A new clip: an agent id, human-edit marks and transition links name one clip only.

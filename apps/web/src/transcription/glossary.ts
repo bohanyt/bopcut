@@ -5,6 +5,8 @@
 // One entry per line; lines starting with # are notes:
 //   Budi, GTA VI, gokil     terms: a hint for the recogniser, nothing is replaced
 //   budi, bu di -> Budi     what is heard on the left becomes the right
+//   *gokil, *GTA VI         a * in front marks an emphasis word: captions highlight it wherever it is said
+//   bu di -> *Budi          a fix whose written side is one too
 import type { SourceWord } from "@/media/words";
 
 export const MAX_GLOSSARY_BYTES = 32 * 1024;
@@ -22,6 +24,8 @@ export type Glossary = {
 	/** Every spelling the glossary names, for the recogniser: plain terms and the right side of fixes. */
 	terms: string[];
 	fixes: GlossaryFix[];
+	/** Keywords (a term or a fix's right side with * in front), as compared words, longest first: captions highlight them. */
+	keywords: string[][];
 	/** Lines that were left out, numbered from 1, with why. */
 	problems: { line: number; reason: string }[];
 };
@@ -32,12 +36,28 @@ export const compared = (word: string) => word.replace(EDGE, "").toLowerCase();
 const splitWords = (text: string) => text.trim().split(/\s+/).filter(Boolean);
 
 export function parseGlossary(text: string | null | undefined): Glossary {
-	const glossary: Glossary = { terms: [], fixes: [], problems: [] };
+	const glossary: Glossary = { terms: [], fixes: [], keywords: [], problems: [] };
 	if (!text) return glossary;
 	const terms = new Set<string>();
 	const fixes = new Map<string, GlossaryFix>();
+	const keywords = new Map<string, string[]>();
 	const addTerm = (term: string) => {
 		if (![...terms].some((known) => known.toLowerCase() === term.toLowerCase())) terms.add(term);
+	};
+	/** Whether the term has a word to highlight (a keyword of punctuation only has none). */
+	const keywordOf = (term: string) => splitWords(term).map(compared).filter(Boolean);
+	/** A term without its keyword mark, whether it had one, and why it cannot be read. */
+	const unmark = (term: string): { name: string; keyword: boolean; problem?: string } => {
+		const name = term.replace(/^\*+\s*/, "");
+		const keyword = name !== term;
+		if (keyword && !name) return { name, keyword, problem: "a * needs a word after it: *gokil" };
+		if (name.includes("*")) return { name, keyword, problem: "a * goes only in front of a word: *gokil" };
+		if (keyword && !keywordOf(name).length) return { name, keyword, problem: "an emphasis word needs a letter or a number" };
+		return { name, keyword };
+	};
+	const addKeyword = (term: string) => {
+		const words = keywordOf(term);
+		keywords.set(words.join(" "), words);
 	};
 	const lines = text.replace(/^﻿/, "").split(/\r?\n/);
 	for (const [index, raw] of lines.entries()) {
@@ -51,15 +71,30 @@ export function parseGlossary(text: string | null | undefined): Glossary {
 		const arrow = /\s*(?:->|→)\s*/.exec(line);
 		if (!arrow) {
 			for (const term of line.split(",").map((part) => part.trim()).filter(Boolean)) {
-				if (term.length > MAX_ENTRY_LENGTH) problem(`longer than ${MAX_ENTRY_LENGTH} characters`);
-				else addTerm(term);
+				const { name, keyword, problem: unread } = unmark(term);
+				if (unread) problem(unread);
+				else if (name.length > MAX_ENTRY_LENGTH) problem(`longer than ${MAX_ENTRY_LENGTH} characters`);
+				else {
+					addTerm(name);
+					if (keyword) addKeyword(name);
+				}
 			}
 			continue;
 		}
-		const written = splitWords(line.slice(arrow.index + arrow[0].length)).join(" ");
-		const heardList = line.slice(0, arrow.index).split(",").map((part) => splitWords(part).map(compared)).filter((words) => words.length);
+		const { name: written, keyword, problem: unread } = unmark(splitWords(line.slice(arrow.index + arrow[0].length)).join(" "));
+		const heardText = line.slice(0, arrow.index);
+		const heardList = heardText.split(",").map((part) => splitWords(part).map(compared)).filter((words) => words.length);
 		if (!written || !heardList.length || /->|→/.test(written)) {
 			problem("a fix needs what is heard, an arrow, and how it is written: bu di -> Budi");
+			continue;
+		}
+		// "*gokil, bu di -> Budi" would make gokil a misheard Budi: a * marks only how a word is written.
+		if (heardText.includes("*")) {
+			problem("a * goes on how it is written, not on what is heard: bu di -> *Budi");
+			continue;
+		}
+		if (unread) {
+			problem(unread);
 			continue;
 		}
 		if (written.length > MAX_ENTRY_LENGTH) {
@@ -76,12 +111,36 @@ export function parseGlossary(text: string | null | undefined): Glossary {
 				kept = true;
 			}
 		}
-		if (kept) addTerm(written);
+		if (kept) {
+			addTerm(written);
+			if (keyword) addKeyword(written);
+		}
 	}
 	glossary.terms = [...terms];
+	glossary.keywords = [...keywords.values()].sort((a, b) => b.length - a.length);
 	// Longer matches first: "bu di" is tried before "bu".
 	glossary.fixes = [...fixes.values()].sort((a, b) => b.heard.length - a.heard.length);
 	return glossary;
+}
+
+/**
+ * Which of `words` are part of a keyword (compared as fixes compare words: "Gokil!" is "gokil"), longest
+ * keyword first at each word, each word in at most one match.
+ */
+export function keywordWords({ words, keywords }: { words: readonly string[]; keywords: readonly (readonly string[])[] }): boolean[] {
+	const marked = words.map(() => false);
+	if (!keywords.length) return marked;
+	const plain = words.map(compared);
+	for (let at = 0; at < words.length;) {
+		const keyword = keywords.find((parts) => parts.every((part, offset) => plain[at + offset] === part));
+		if (!keyword) {
+			at++;
+			continue;
+		}
+		for (let offset = 0; offset < keyword.length; offset++) marked[at + offset] = true;
+		at += keyword.length;
+	}
+	return marked;
 }
 
 /** The terms as a prompt for the recogniser ("Budi, GTA VI, gokil."), within `limit` characters. */
