@@ -1,6 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
+import { trimsAnyClipEdge } from "@/editor/editor-style";
 import { audioTrackOf } from "@/media/audio-track";
 import {
 	createContext,
@@ -373,7 +374,7 @@ export const TimelineElement = memo(function TimelineElement({
 	dragOffsetY,
 	isDropTarget = false,
 }: TimelineElementProps) {
-	const { t } = useI18n();
+	const { t, style } = useI18n();
 	const editor = useEditor();
 	const toggleElementExpanded = useTimelineStore((s) => s.toggleElementExpanded);
 	const offline = useMediaOffline(element);
@@ -518,6 +519,14 @@ export const TimelineElement = memo(function TimelineElement({
 			/>
 			{offline ? <OfflineMark width={elementWidth} height={baseTrackHeight} dimmed={isClipDimmed({ element: displayElement, track, isDropTarget })} /> : null}
 			{indicators}
+			{!isSelected && trimsAnyClipEdge(style) && !(element.locked || track.locked) && elementWidth >= EDGE_TRIM_MIN_WIDTH_PX && (
+				// Premiere Pro, After Effects and Filmora trim any clip at its edge with a mouse, selected or not.
+				// Inside the clip's own edges: at a cut, the selected neighbour's handle keeps its side of the seam.
+				<div className="pointer-events-none absolute inset-x-0 top-0 bottom-0 pointer-coarse:hidden">
+					<EdgeTrimZone side="left" element={element} height={baseTrackHeight} onResizeStart={onResizeStart} onElementClick={onElementClick} />
+					<EdgeTrimZone side="right" element={element} height={baseTrackHeight} onResizeStart={onResizeStart} onElementClick={onElementClick} />
+				</div>
+			)}
 			{isSelected && (
 				// After the keyframe marks, so a key at the clip's start or end (a trim leaves one there) does not
 				// take the drag meant for the edge; without a layer of its own, a neighbouring clip keeps its edge.
@@ -1255,6 +1264,48 @@ export function ResizeHandle({
 		>
 			{!locked && <span aria-hidden="true" data-trim-grip="" className="pointer-events-none absolute top-1/2 left-1/2 h-1/2 max-h-7 min-h-3 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.45)]" />}
 		</button>
+	);
+}
+
+/** An unselected clip narrower than this has no edge zones: they would cover it, so it could not be moved. */
+const EDGE_TRIM_MIN_WIDTH_PX = 24;
+
+/** A press that moved less than this along the timeline is a click, not a trim. */
+const EDGE_CLICK_SLOP_PX = 3;
+
+/**
+ * An unselected clip's edge in the styles that trim any clip (trimsAnyClipEdge): a press there trims the
+ * clip instead of moving it, and a click without a drag selects it, as anywhere else on the clip. No
+ * keyboard stop: the selected clip's handle is the slider.
+ */
+export function EdgeTrimZone({ side, element, height, onResizeStart, onElementClick }: {
+	side: "left" | "right";
+	element: TimelineElementType;
+	height: number;
+	onResizeStart: TimelineElementProps["onResizeStart"];
+	onElementClick: TimelineElementProps["onElementClick"];
+}) {
+	const isLeft = side === "left";
+	const pressX = useRef<number | null>(null);
+	return (
+		<div
+			aria-hidden="true"
+			data-edge-trim={side}
+			// A pen or finger trims too, as on the selected clip's handle, instead of panning the timeline.
+			className={cn("pointer-events-auto absolute top-0 w-2 touch-none", isLeft ? "left-0 cursor-w-resize" : "right-0 cursor-e-resize")}
+			style={{ height: `${height}px` }}
+			onPointerDown={(event) => { if (event.pointerType !== "mouse") onResizeStart({ event, element, side }); }}
+			onMouseDown={(event) => {
+				pressX.current = event.clientX;
+				onResizeStart({ event, element, side });
+			}}
+			onClick={(event) => {
+				event.stopPropagation();
+				const from = pressX.current;
+				pressX.current = null;
+				if (from !== null && Math.abs(event.clientX - from) < EDGE_CLICK_SLOP_PX) onElementClick({ event, element });
+			}}
+		/>
 	);
 }
 
