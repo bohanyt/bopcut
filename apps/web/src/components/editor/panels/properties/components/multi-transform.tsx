@@ -65,8 +65,10 @@ export function relativeTransformUpdates({ start, change, clips }: {
 			set("transform.scaleX", scaled, slope);
 			set("transform.scaleY", scaled, slope);
 		}
-		if (change.dx !== 0) set("transform.positionX", (value) => Math.round(value + change.dx));
-		if (change.dy !== 0) set("transform.positionY", (value) => Math.round(value + change.dy));
+		// Every place moves by exactly the distance, as on the canvas: a value, a key at the playhead and every
+		// key of a clip off it (rounding each would bend a path a canvas drag left between pixels).
+		if (change.dx !== 0) set("transform.positionX", (value) => value + change.dx);
+		if (change.dy !== 0) set("transform.positionY", (value) => value + change.dy);
 		const patch = buildTransformGesturePatch({ target: from.target, values });
 		// Outside the clip the patch writes no keys of its own: the moved ones are the clip's animation.
 		if (animations !== from.target.animations) patch.animations = animations;
