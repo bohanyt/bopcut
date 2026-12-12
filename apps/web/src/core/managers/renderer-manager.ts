@@ -8,7 +8,7 @@ import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { buildScene, collectVisibleMedia, pictureSpans } from "@/services/renderer/scene-builder";
 import { collectAudibleCandidates } from "@/media/audio";
 import { EXPORT_SAMPLE_RATE, mixTimelineAudio } from "@/media/audio-mixdown";
-import { type LoudnessReport, createLoudnessMeter, measureLoudnessGain } from "@/media/loudness-meter";
+import { type LoudnessReport, KEPT_MIX_BYTES, createLoudnessMeter, measureLoudnessGain } from "@/media/loudness-meter";
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 /**
@@ -403,14 +403,19 @@ export class RendererManager {
 					signal.throwIfAborted();
 				};
 				let gain = 1;
+				let replay: ((gain: number) => AsyncGenerator<AudioBuffer, void, unknown>) | undefined;
 				if (loudness !== undefined) {
-					// Passes over the whole mix choose one gain for the encoded pass (see measureLoudnessGain).
+					// Passes over the whole mix choose one gain for the encoded pass (see measureLoudnessGain). A mix
+					// short enough to keep is decoded once: the other passes and the encoded one take it from memory.
 					onStage?.({ kind: "measuring-loudness" });
-					const { before, gainDb } = await measureLoudnessGain({
+					const measured = await measureLoudnessGain({
 						target: loudness, sampleRate: EXPORT_SAMPLE_RATE,
 						mix: (options) => mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, onFailure, ceiling: LOUDNESS_PEAK_CEILING, ...options }),
+						keep: { bytes: KEPT_MIX_BYTES, ceiling: LOUDNESS_PEAK_CEILING },
 						signal,
 					});
+					const { before, gainDb } = measured;
+					replay = measured.replay;
 					gain = 10 ** (gainDb / 20);
 					afterMeter = createLoudnessMeter(EXPORT_SAMPLE_RATE);
 					loudnessReport = { target: loudness, before: Number.isFinite(before) ? round2(before) : null, gainDb: round2(gainDb), after: null };
@@ -418,7 +423,7 @@ export class RendererManager {
 				onStage?.({ kind: "mixing-audio" });
 				onProgress?.({ progress: 0.05 });
 				signal.throwIfAborted();
-				const mixed = mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, gain, onFailure, ...(loudness !== undefined ? { ceiling: LOUDNESS_PEAK_CEILING } : {}) });
+				const mixed = replay?.(gain) ?? mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, gain, onFailure, ...(loudness !== undefined ? { ceiling: LOUDNESS_PEAK_CEILING } : {}) });
 				audioBlocks = afterMeter ? metered(mixed, afterMeter) : mixed;
 				const first = await audioBlocks.next();
 				if (!first.done) firstAudioBlock = first.value;
