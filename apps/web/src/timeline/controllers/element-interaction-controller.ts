@@ -328,6 +328,9 @@ export class ElementInteractionController {
 	// has already returned to idle, so the "was this a drag?" answer must
 	// outlive the session. Reset on the next mousedown.
 	private lastGestureWasDrag = false;
+	// The clip that gesture pressed: the click ending a drag lands on it. A click on another clip (its edge
+	// zone, which starts no gesture here, so nothing resets the flag) is a click of its own.
+	private lastGestureElementId: string | null = null;
 	// Set while a move drag runs (agent drafts wait for its release, see gesture-state).
 	private endGesture: (() => void) | null = null;
 	private gestureOwner: PreviewGesture | null = null;
@@ -482,6 +485,7 @@ export class ElementInteractionController {
 		// From the press, not the drag threshold: a draft applied in between would be lost on release.
 		this.endGesture ??= beginTimelineGesture();
 		this.lastGestureWasDrag = false;
+		this.lastGestureElementId = element.id;
 
 		const ref = { trackId: track.id, elementId: element.id };
 
@@ -538,7 +542,7 @@ export class ElementInteractionController {
 
 		if (this.lastGestureWasDrag) {
 			this.lastGestureWasDrag = false;
-			return;
+			if (this.lastGestureElementId === element.id) return;
 		}
 
 		if (event.metaKey || event.ctrlKey || event.shiftKey) return;
