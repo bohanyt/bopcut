@@ -165,7 +165,8 @@ describe("the sync route", () => {
 			await rename("one");
 			expect((await syncSnapshot(ID))?.seq).toBe(1);
 			expect((await eventsAfter(ID, 0))?.map(({ seq, ...event }) => ({ seq, reset: "reset" in event }))).toEqual([{ seq: 1, reset: true }]);
-			await rename("two");
+			// A name of another length: rewritten in place within one timestamp tick, a file of the same size looks unchanged.
+			await rename("second");
 			expect((await eventsAfter(ID, 1))?.map(({ seq }) => seq)).toEqual([2]);
 			expect((await syncSnapshot(ID))?.seq).toBe(2);
 			expect(syncStateIds()).toEqual([]);
