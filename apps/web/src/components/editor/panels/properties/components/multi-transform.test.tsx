@@ -6,7 +6,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
 const { hasTransform, relativeTransformUpdates, transformStart } = await import("./multi-transform");
-const { getElementKeyframes, upsertPathKeyframe } = await import("@/animation");
+const { getChannel, getElementKeyframes, setChannel, upsertPathKeyframe } = await import("@/animation");
 const { NUMBER_CHANNEL_LAYOUT } = await import("@/params");
 const { mediaTime } = await import("@/wasm");
 
@@ -75,9 +75,38 @@ test("a property with keyframes gets a keyframe at the playhead, as a drag on th
 	// Moving only down leaves the panned side alone.
 	const down = relativeTransformUpdates({ start, change: { zoom: 0, dx: 0, dy: 5 }, clips })[1].patch;
 	expect([down.params, down.animations]).toEqual([{ "transform.positionY": 12 }, undefined]);
-	// The playhead outside the clip: the value is written, as on the canvas.
-	const outside = relativeTransformUpdates({ start: transformStart(clips, 500_000), change: { zoom: 0, dx: 5, dy: 0 }, clips })[1].patch;
-	expect([outside.params, outside.animations]).toEqual([{ "transform.positionX": 55 }, undefined]);
+});
+
+test("the playhead outside a clip with keyframes: its whole animation moves or scales, since a key at the playhead would not show", () => {
+	const key = (animations: unknown, propertyPath: string, ticks: number, value: number) => upsertPathKeyframe({
+		animations: animations as never, propertyPath: propertyPath as never, time: mediaTime({ ticks }), value,
+		channelLayout: NUMBER_CHANNEL_LAYOUT, coerceValue: ({ value }) => value,
+	}) as Record<string, unknown>;
+	// A pan from 50 to 150, and a push-in from 2 to 3 whose first key has a curve handle.
+	const pan = key(keyed({ "transform.positionX": 50 }), "transform.positionX", 60_000, 150);
+	let push = key(keyed({ "transform.scaleX": 2 }), "transform.scaleX", 60_000, 3);
+	const channel = getChannel({ animations: push as never, propertyPath: "transform.scaleX" as never }) as { keys: { rightHandle?: unknown }[] };
+	push = setChannel({ animations: push as never, propertyPath: "transform.scaleX" as never, channel: {
+		...channel, keys: channel.keys.map((entry, index) => index === 0 ? { ...entry, rightHandle: { dt: 10_000, dv: 0.5 } } : entry),
+	} as never }) as Record<string, unknown>;
+	const clips = [
+		{ trackId: "t", element: clip("panning", "video", { "transform.positionY": 7 }, pan) },
+		{ trackId: "t", element: clip("pushing", "video", {}, push) },
+	];
+	const values = (patch: Partial<TimelineElement>, propertyPath: string) => getElementKeyframes({ animations: patch.animations as never })
+		.filter((entry) => entry.propertyPath === propertyPath).map((entry) => entry.value);
+	const [panning, pushing] = relativeTransformUpdates({ start: transformStart(clips, 500_000), change: { zoom: 10, dx: 5, dy: 5 }, clips });
+	expect(values(panning.patch, "transform.positionX")).toEqual([55, 155]);
+	// What has no keys is written as before.
+	expect(panning.patch.params).toEqual({ "transform.scaleX": 1.1, "transform.scaleY": 1.1, "transform.positionY": 12 });
+	expect(values(pushing.patch, "transform.scaleX")).toEqual([2.2, 3.3]);
+	const handle = (getChannel({ animations: pushing.patch.animations as never, propertyPath: "transform.scaleX" as never }) as { keys: { rightHandle?: { dt: number; dv: number } }[] }).keys[0].rightHandle;
+	expect(handle?.dt).toBe(10_000);
+	expect(handle?.dv).toBeCloseTo(0.55, 9);
+	expect(pushing.patch.params).toEqual({ "transform.scaleY": 1.1, "transform.positionX": 5, "transform.positionY": 5 });
+	// Inside the clip it is still a key at the playhead, the other keys as they were.
+	const inside = relativeTransformUpdates({ start: transformStart(clips, 30_000), change: { zoom: 0, dx: 5, dy: 0 }, clips })[0].patch;
+	expect(values(inside, "transform.positionX")).toEqual([50, 105, 150]);
 });
 
 test("with several clips selected, Properties offers their zoom and place, leaving locked clips out (#1450)", async () => {
