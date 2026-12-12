@@ -7,6 +7,8 @@ import path from "node:path";
 import { atomicWrite, declaredBodyBytes, renameWithRetry } from "@/services/storage/server/files";
 import { safeName } from "./export";
 import { saveExportProfile } from "./export-profile";
+import { readTextLimited } from "./request-body";
+export { readBytesLimited, readJsonLimited, readTextLimited, TOO_LARGE, tooLargeResponse } from "./request-body";
 
 /** The largest export saved (8 GiB). */
 export const MAX_EXPORT_BYTES = 8 * 1024 ** 3;
@@ -308,36 +310,4 @@ export async function saveExport({ dir, name, format, body, expectedBytes, maxBy
 	} finally {
 		await fs.rm(temp, { force: true });
 	}
-}
-
-/** A request's text, or null when it has more than `max` bytes (checked while it is read, not after). */
-export async function readTextLimited(req: Request, max: number): Promise<string | null> {
-	const bytes = await readBytesLimited({ req, max });
-	return bytes === null ? null : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("utf8");
-}
-
-/** A request's bytes, or null when it has more than `max` (checked while it is read, not after). */
-export async function readBytesLimited({ req, max }: { req: Request; max: number }): Promise<Uint8Array<ArrayBuffer> | null> {
-	if (Number(req.headers.get("content-length") ?? 0) > max) return null;
-	if (!req.body) return new Uint8Array(0);
-	const reader = req.body.getReader();
-	const chunks: Uint8Array[] = [];
-	let size = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		size += value.byteLength;
-		if (size > max) {
-			await reader.cancel().catch(() => {});
-			return null;
-		}
-		chunks.push(value);
-	}
-	const bytes = new Uint8Array(size);
-	let at = 0;
-	for (const chunk of chunks) {
-		bytes.set(chunk, at);
-		at += chunk.byteLength;
-	}
-	return bytes;
 }

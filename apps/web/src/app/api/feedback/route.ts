@@ -3,6 +3,7 @@ import { z } from "zod";
 import { checkRateLimit } from "@/auth/rate-limit";
 import { submitFeedback, MAX_MESSAGE_LENGTH } from "@/feedback";
 import { isForeignOrigin } from "@/agent/origin";
+import { readJsonLimited, TOO_LARGE } from "@/agent/request-body";
 
 const submitSchema = z.object({
 	message: z
@@ -19,7 +20,9 @@ export async function POST(request: NextRequest) {
 		return NextResponse.json({ error: "Too many requests" }, { status: 429 });
 	}
 
-	const body = await request.json();
+	// A message of at most MAX_MESSAGE_LENGTH characters and a few fields: 256 KB is plenty.
+	const body = await readJsonLimited(request, 256 * 1024);
+	if (body === TOO_LARGE) return NextResponse.json({ error: "Message too long" }, { status: 413 });
 	const result = submitSchema.safeParse(body);
 
 	if (!result.success) {

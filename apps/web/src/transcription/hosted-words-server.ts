@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import type { SourceWord } from "@/media/words";
 import { toolsFromEnv } from "@/retrieval/server";
 import { storedMediaFile } from "@/services/storage/server/files";
+import { readJsonLimited, TOO_LARGE } from "@/agent/request-body";
 import { readProjectScript } from "@/agent/script-server";
 import { dropMadeUpWords, dropNoSpeechWords, MAX_PROMPT_CHARS, parseHostedWords, parseSilences, refineWordEdges, takeScriptPrompt, type Silence } from "./hosted-words";
 import { fixWords, glossaryPrompt, parseGlossary } from "./glossary";
@@ -276,7 +277,9 @@ export async function handleWords(req: Request, { workspace, env = process.env, 
 	const config = hostedWordsConfig(env);
 	if (req.method === "GET") return Response.json({ available: config !== null }, { headers: { "Cache-Control": "no-store" } });
 	if (!config) return Response.json({ error: NOT_SET_UP }, { status: 409 });
-	const body = await req.json().catch(() => null) as { projectId?: unknown; mediaId?: unknown; name?: unknown } | null;
+	// A few short fields.
+	const read = await readJsonLimited(req, 64 * 1024);
+	const body = (read === TOO_LARGE ? null : read) as { projectId?: unknown; mediaId?: unknown; name?: unknown } | null;
 	const projectId = typeof body?.projectId === "string" && ID.test(body.projectId) ? body.projectId : null;
 	const mediaId = typeof body?.mediaId === "string" && ID.test(body.mediaId) ? body.mediaId : null;
 	if (!projectId || !mediaId) return Response.json({ error: "projectId and mediaId are needed" }, { status: 400 });

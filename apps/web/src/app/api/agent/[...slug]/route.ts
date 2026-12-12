@@ -16,7 +16,7 @@ import { consumeAppliedDraft, recordDraftResult } from "@/agent/draft-store";
 import { handleEditing, handleWake } from "@/agent/wake-server";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { atomicWrite, streamMediaFile } from "@/services/storage/server/files";
-import { handleExportFile, handleExportResult, readTextLimited } from "@/agent/export-server";
+import { handleExportFile, handleExportResult, readJsonLimited, readTextLimited, TOO_LARGE, tooLargeResponse } from "@/agent/export-server";
 import { handleCli } from "@/agent/cli-api";
 import { inside as resolveInsideRoot } from "@/agent/inside";
 import { renderPresence, renderRequest, renderWorker } from "@/agent/render-server";
@@ -65,9 +65,17 @@ const writeAtomic = atomicWrite;
  */
 const foreignOrigin = isForeignOrigin;
 
-/** A request body read as JSON; null when it is not JSON (a cut-off or damaged body answers 400, not a crash). */
-async function jsonBody(req: Request): Promise<unknown> {
-	return req.json().catch(() => null);
+/**
+ * A request body read as JSON, up to `max` bytes (16 MB by default): null when it is not JSON (a cut-off
+ * or damaged body answers 400, not a crash), TOO_LARGE past the limit.
+ */
+async function jsonBody(req: Request, max = 16 * 1024 * 1024): Promise<unknown> {
+	return readJsonLimited(req, max);
+}
+/** The body of a sound, image or retrieval request (a few fields): null when it is not JSON or is over 1 MB. */
+async function smallBody(req: Request): Promise<unknown> {
+	const body = await readJsonLimited(req, 1024 * 1024);
+	return body === TOO_LARGE ? null : body;
 }
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 
@@ -148,7 +156,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "editing" && slug.length === 1) return handleEditing(req);
 	// One editor applies each draft: the person's tab and a hidden editor are separate browsers.
 	if (slug[0] === "draft-claim" && slug.length === 1) {
-		const body: unknown = await req.json().catch(() => null);
+		const body: unknown = await jsonBody(req, 64 * 1024);
+		if (body === TOO_LARGE) return tooLargeResponse();
 		const { rev, tab } = (body && typeof body === "object" ? body : {}) as { rev?: unknown; tab?: unknown };
 		if (typeof rev !== "string" || !rev || rev.length > 200 || typeof tab !== "string" || !/^[\w-]{1,64}$/.test(tab)) {
 			return Response.json({ error: "Pass rev and tab" }, { status: 400 });
@@ -179,8 +188,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "export-file") return handleExportFile(req, WORKSPACE);
 	if (slug[0] === "changes-result") {
 		// What changed since a snapshot, or for a draft; see AGENT.md.
-		const text = await req.text();
-		if (text.length > 16 * 1024 * 1024) return Response.json({ error: "Changes too large" }, { status: 413 });
+		const text = await readTextLimited(req, 16 * 1024 * 1024);
+		if (text === null) return tooLargeResponse("Changes too large");
 		let changes: unknown;
 		try {
 			changes = JSON.parse(text);
@@ -191,11 +200,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 		return Response.json({ ok: true });
 	}
 	if (slug[0] === "sync") {
-		if (!(await writeSyncSnapshot(WORKSPACE, await req.text().catch(() => "")))) return Response.json({ error: "Invalid project" }, { status: 400 });
+		// A whole project: generous, but not without end.
+		const text = await readTextLimited(req, 256 * 1024 * 1024).catch(() => "");
+		if (text === null) return tooLargeResponse("Project too large");
+		if (!(await writeSyncSnapshot(WORKSPACE, text))) return Response.json({ error: "Invalid project" }, { status: 400 });
 		return Response.json({ ok: true });
 	}
 	if (slug[0] === "edits") {
 		const lines = await jsonBody(req);
+		if (lines === TOO_LARGE) return tooLargeResponse();
 		if (!Array.isArray(lines) || !lines.length || lines.some((line) => !isObject(line) || typeof line.projectId !== "string" || !/^[a-zA-Z0-9-]+$/.test(line.projectId) || line.projectId !== lines[0].projectId || line.actor !== "user")) return Response.json({ error: "Invalid log" }, { status: 400 });
 		const dir = path.join(WORKSPACE, "edits");
 		await fs.mkdir(dir, { recursive: true });
@@ -223,6 +236,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], FILES_ROOT);
 	if (slug[0] === "applied") {
 		const result = await jsonBody(req);
+		if (result === TOO_LARGE) return tooLargeResponse();
 		if (!isObject(result)) return Response.json({ error: "Invalid result" }, { status: 400 });
 		// A result that arrives late (posted again after a server restart, or from a project closed while its
 		// draft finished) does not replace the one of a later draft; it is kept under its rev.
@@ -234,27 +248,27 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	}
 	if (slug[0] === "music") {
 		// Songs from the music folders, or found or linked online (sound only, via yt-dlp); see AGENT.md.
-		const result = await handleMusic(await req.json().catch(() => null), { filesRoot: FILES_ROOT, signal: req.signal });
+		const result = await handleMusic(await smallBody(req), { filesRoot: FILES_ROOT, signal: req.signal });
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "duck") {
 		// Volume keyframes that lower a music element while voices speak; see AGENT.md.
-		const result = await handleDuck(await req.json().catch(() => null), { filesRoot: FILES_ROOT });
+		const result = await handleDuck(await smallBody(req), { filesRoot: FILES_ROOT });
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "sfx") {
 		// Sound effects from the library folders and myinstants.com; see AGENT.md.
-		const result = await handleSfx(await req.json().catch(() => null), { filesRoot: FILES_ROOT, signal: req.signal });
+		const result = await handleSfx(await smallBody(req), { filesRoot: FILES_ROOT, signal: req.signal });
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "images") {
 		// Free images from Wikimedia Commons, with their license and author; see AGENT.md.
-		const result = await handleImages(await req.json().catch(() => null), { filesRoot: FILES_ROOT, signal: req.signal });
+		const result = await handleImages(await smallBody(req), { filesRoot: FILES_ROOT, signal: req.signal });
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "retrieve") {
 		// A section of an online video (or one frame of it) into AGENT_FILES_ROOT/retrieved/; see AGENT.md.
-		const result = await handleRetrieve(await req.json().catch(() => null), { filesRoot: FILES_ROOT, signal: req.signal });
+		const result = await handleRetrieve(await smallBody(req), { filesRoot: FILES_ROOT, signal: req.signal });
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "gif") return handleGif(req);

@@ -6,6 +6,7 @@
 //                                             with `tab`, other features can send the tab events on it
 // POST /api/sync/<projectId>/ops              {tab, ops, actor?: "agent", force?} -> {seq, refused}
 import { isForeignOrigin } from "@/agent/origin";
+import { readTextLimited } from "@/agent/request-body";
 import { decodeSyncJson, encodeSyncJson, type TimelineOp } from "./ops";
 import { eventsAfter, listen, liveSyncEnabled, postOps, syncHead, syncProjectExists, type SyncEvent } from "./op-log-server";
 import { onProjectActivity } from "@/agent/mcp-presence";
@@ -35,8 +36,8 @@ export async function handleSync(req: Request, slug: string[], workspace?: strin
 		if (isForeignOrigin(req)) return json({ error: "Requests must come from the editor itself" }, 403);
 		// Tabs only send ops while live sync is on; with it off nothing may change the stored project this way.
 		if (!liveSyncEnabled()) return json({ error: "Live sync is off on this server (BOPENCUT_LIVE_SYNC=1)" }, 409);
-		const text = await req.text();
-		if (text.length > MAX_BODY_BYTES) return json({ error: "Too many changes at once" }, 413);
+		const text = await readTextLimited(req, MAX_BODY_BYTES).catch(() => "");
+		if (text === null) return json({ error: "Too many changes at once" }, 413);
 		let body: { tab?: unknown; ops?: unknown };
 		try {
 			body = decodeSyncJson(text);

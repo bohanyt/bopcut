@@ -41,8 +41,28 @@ import {
 	storeMissingMediaThumbnail,
 } from "@/services/storage/server/media-thumbnails";
 import { readMediaWaveform, storeMediaWaveform } from "@/services/storage/server/media-waveforms";
-import type { MediaAssetData } from "@/services/storage/types";
+import type { MediaAssetData, ProjectNavigation, SerializedProject } from "@/services/storage/types";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
+import { readBytesLimited, readJsonLimited, readTextLimited, TOO_LARGE, tooLargeResponse } from "@/agent/request-body";
+
+/** The largest project (or sound list) saved: generous, but a body is never held in memory without end. */
+const MAX_PROJECT_BYTES = 256 * 1024 * 1024;
+/** A saved media's details, its word list included. */
+const MAX_MEDIA_METADATA_BYTES = 64 * 1024 * 1024;
+/** A thumbnail, as a picture or as text. */
+const MAX_THUMBNAIL_BYTES = 16 * 1024 * 1024;
+/** A few ids or a view position. */
+const MAX_SMALL_BYTES = 1024 * 1024;
+
+/**
+ * The body as JSON, up to `max` bytes: a 413 answer past it, a 400 one when it is not JSON. Its shape is
+ * the route's to check, as with `req.json()` before.
+ */
+async function jsonUpTo<T>(req: Request, max: number): Promise<{ value: T } | Response> {
+	const value = await readJsonLimited(req, max);
+	if (value === TOO_LARGE) return tooLargeResponse();
+	return value === null ? Response.json({ error: "Invalid JSON" }, { status: 400 }) : { value: value as T };
+}
 import { liveSyncEnabled, mergeSaveLocked } from "@/sync/op-log-server";
 import { encodeSyncJson } from "@/sync/ops";
 import {
@@ -101,7 +121,9 @@ async function handle(
 						((await readJson(file)) || (await readJson(markerFile)))
 					)
 						return Response.json({ skipped: true });
-					await atomicWrite(file, JSON.stringify(await req.json()));
+					const body = await jsonUpTo<unknown>(req, MAX_PROJECT_BYTES);
+					if (body instanceof Response) return body;
+					await atomicWrite(file, JSON.stringify(body.value));
 					if (migrating)
 						await atomicWrite(markerFile, JSON.stringify({ migrated: true }));
 					return Response.json({ skipped: false });
@@ -119,7 +141,9 @@ async function handle(
 		if (s[0] === "archived" && s.length === 1) {
 			if (method === "GET") return Response.json({ ids: await readArchivedProjectIds() });
 			if (method === "PUT") {
-				const body = await req.json().catch(() => null);
+				const read = await readJsonLimited(req, MAX_SMALL_BYTES);
+				if (read === TOO_LARGE) return tooLargeResponse();
+				const body = read as { ids?: unknown; archived?: unknown } | null;
 				if (!Array.isArray(body?.ids) || !body.ids.every((id: unknown) => typeof id === "string") || typeof body.archived !== "boolean")
 					return Response.json({ error: "Send {ids: string[], archived: boolean}." }, { status: 400 });
 				return Response.json({ ids: await setProjectsArchived({ ids: body.ids, archived: body.archived }) });
@@ -153,7 +177,9 @@ async function handle(
 			}
 			if (s.length === 2 && method === "PUT")
 				return await withProjectLock(id, async () => {
-					const value = await req.json();
+					const body = await jsonUpTo<SerializedProject>(req, MAX_PROJECT_BYTES);
+					if (body instanceof Response) return body;
+					const value = body.value;
 					if (value?.metadata?.id !== id)
 						return Response.json(
 							{ error: "Project ID mismatch" },
@@ -215,7 +241,9 @@ async function handle(
 						!!(await statFile(marker(id))),
 				});
 			if (s[2] === "navigation" && s.length === 3 && method === "PUT") {
-				const navigation = await req.json();
+				const body = await jsonUpTo<ProjectNavigation>(req, MAX_SMALL_BYTES);
+				if (body instanceof Response) return body;
+				const navigation = body.value;
 				return await withProjectLock(id, async () =>
 					(await statFile(projectFile(id)))
 						? writeProjectNavigation(id, navigation)
@@ -225,7 +253,8 @@ async function handle(
 			if (s[2] === "thumbnail" && s.length === 3) {
 				if (method === "GET") return await readProjectThumbnail(id, req.headers.get("if-none-match"));
 				if (method === "PUT") {
-					const bytes = new Uint8Array(await req.arrayBuffer());
+					const bytes = await readBytesLimited({ req, max: MAX_THUMBNAIL_BYTES });
+					if (bytes === null) return tooLargeResponse();
 					return await withProjectLock(id, async () =>
 						(await statFile(projectFile(id)))
 							? writeProjectThumbnail(id, bytes)
@@ -296,7 +325,9 @@ async function handle(
 				}
 			}
 			if (s[2] === "media" && s[3] && s[4] === "thumbnail" && s.length === 5 && method === "POST") {
-				return await storeMissingMediaThumbnail(id, safeId(s[3]), req.headers.get("x-media-revision"), await req.text(), req.signal);
+				const text = await readTextLimited(req, MAX_THUMBNAIL_BYTES);
+				if (text === null) return tooLargeResponse();
+				return await storeMissingMediaThumbnail(id, safeId(s[3]), req.headers.get("x-media-revision"), text, req.signal);
 			}
 			// The sound waveform summary of one audio track of a saved video or sound (see media-waveforms.ts).
 			if (s[2] === "media" && s[3] && s[4] === "waveform" && s.length === 6) {
@@ -365,7 +396,9 @@ async function handle(
 					}
 				}
 				if (method === "POST") {
-					const metadata = await req.json();
+					const body = await jsonUpTo<Record<string, unknown>>(req, MAX_MEDIA_METADATA_BYTES);
+					if (body instanceof Response) return body;
+					const metadata = body.value;
 					if (metadata?.id !== mediaId) return new Response(null, { status: 400 });
 					return await withProjectLock(id, async () => {
 						const dir = path.join(projectDir(id), "media", "_metadata");

@@ -8,6 +8,7 @@ import { runBackgroundProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
 import { cutoutCommand, MAX_CUTOUT_SECONDS } from "./cutout";
 import { MAX_SEPARATE_SECONDS, separateCommand } from "./separate";
+import { readJsonLimited, TOO_LARGE } from "./request-body";
 
 const ID = /^[\w-]{1,128}$/;
 const TOOLS = {
@@ -31,7 +32,9 @@ export async function handleToolPost(req: Request, tool: EditorTool, { filesRoot
 	filesRoot: string; setting?: string; runner?: Runner; ffmpeg?: string[]; ffprobe?: string[];
 }): Promise<Response> {
 	const { maxSeconds, run, failed } = TOOLS[tool];
-	const body: unknown = await req.json().catch(() => null);
+	// Four short fields.
+	const read = await readJsonLimited(req, 64 * 1024);
+	const body: unknown = read === TOO_LARGE ? null : read;
 	const { projectId, mediaId, start, end } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
 	if (typeof projectId !== "string" || !ID.test(projectId) || typeof mediaId !== "string" || !ID.test(mediaId) ||
 		typeof start !== "number" || !(start >= 0) || typeof end !== "number" || !(end > start) || end - start > maxSeconds) {

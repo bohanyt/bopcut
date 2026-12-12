@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
+import { readTextLimited } from "@/agent/request-body";
 import { type ListedTextPreset, validateTextPreset } from "@/text/presets";
 import { presetFileName, presetsDirectory, readPresets, writeWhole } from "@/text/preset-files";
 import { nameOrder } from "@/utils/string";
@@ -32,8 +33,8 @@ export async function POST(request: Request) {
 	if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json"))
 		return Response.json({ error: "Presets must be sent as application/json" }, { status: 415 });
 	try {
-		const text = await request.text();
-		if (text.length > MAX_PRESET_BYTES)
+		const text = await readTextLimited(request, MAX_PRESET_BYTES);
+		if (text === null)
 			return Response.json({ error: "Preset too large" }, { status: 413 });
 		const preset = validateTextPreset(JSON.parse(text));
 		// A file that already declares this exact name is replaced, whatever its file name is. A pack's preset is

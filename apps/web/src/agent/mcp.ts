@@ -12,6 +12,7 @@ import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContex
 import { openHiddenEditor } from "./hidden-editor";
 import { applyPendingDraftOnServer } from "./server-draft";
 import { isForeignOrigin } from "./origin";
+import { readJsonLimited, TOO_LARGE } from "./request-body";
 import { MAX_FRAMES } from "./render-input";
 import { MAX_VOICE_TEXT } from "./voice";
 import { applyTimelineOps, MAX_MCP_OPS, readChanges, readTimeline } from "./mcp-ops";
@@ -737,12 +738,10 @@ export async function handleMcp(req: Request, workspace: string, options: McpOpt
 		return json(rpcError(null, -32000, "Use the MCP endpoint of the local editor server."), 403);
 	}
 	if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
-	let body: unknown;
-	try {
-		body = await req.json();
-	} catch {
-		return json(rpcError(null, -32700, "Parse error"), 400);
-	}
+	// Up to 16 MB (an agent's many ops in one call), checked while it is read.
+	const body = await readJsonLimited(req, 16 * 1024 * 1024);
+	if (body === TOO_LARGE) return json(rpcError(null, -32600, "Request too large: send at most 16 MB at once."), 413);
+	if (body === null) return json(rpcError(null, -32700, "Parse error"), 400);
 	const messages = (Array.isArray(body) ? body : [body]) as JsonRpcMessage[];
 	if (!messages.length || messages.some((message) => !message || typeof message !== "object")) {
 		return json(rpcError(null, -32600, "Invalid request"), 400);
