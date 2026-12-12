@@ -208,7 +208,7 @@ describe("missing media", () => {
 		}
 	});
 
-	test("a read that succeeds after a relink dropped the media leaves it out of the bin, so Undo lists it once and Retry reads it", async () => {
+	test("a read that succeeds after a relink dropped the media puts it back in the bin, and an Undo of the relink leaves it there", async () => {
 		const { ReplaceClipMediaCommand } = await import("@/commands");
 		const stored = project("p", new Date(0));
 		stored.scenes[0].tracks.main.elements = [
@@ -224,9 +224,11 @@ describe("missing media", () => {
 			editor.command.execute({ command: new ReplaceClipMediaCommand({ fromId: "gone", media: { id: "fresh", type: "video", duration: 60 } }) });
 			pending.resolve({ ...asset("gone"), type: "video", duration: 30 } as MediaAsset);
 			expect(await retry).toEqual([]);
-			expect(editor.media.getAssets().map(({ id }) => id)).toEqual(["fresh"]);
+			expect(editor.media.getAssets().map(({ id }) => id).sort()).toEqual(["fresh", "gone"]);
 			editor.command.undo();
-			expect(editor.media.getMissingMedia().map(({ id }) => id)).toEqual(["gone"]);
+			// The clip uses it again, and it is in the bin, read well: not missing.
+			expect(editor.media.getMissingMedia()).toEqual([]);
+			expect(editor.media.getAssets().map(({ id }) => id).sort()).toEqual(["fresh", "gone"]);
 		} finally {
 			error.mockRestore();
 		}
