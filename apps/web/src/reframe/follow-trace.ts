@@ -105,6 +105,16 @@ export async function traceFace({ element, media, canvas, seed, seedLocal, readF
 }
 
 /** The clip with the plan's zoom and position keys; its other transform keyframes go, the rest stay. */
+/** How many zoom and rotate keyframes (by time) a follow replaces: its zoom is one value, and it turns the clip upright. */
+export function replacedZoomKeys(current: VideoElement): number {
+	const times = new Set<number>();
+	for (const path of ["transform.scaleX", "transform.scaleY", "transform.rotate"] as const) {
+		const keys = (current.animations?.[path] as { keys?: { time?: unknown }[] } | undefined)?.keys;
+		for (const key of Array.isArray(keys) ? keys : []) if (typeof key?.time === "number") times.add(key.time);
+	}
+	return times.size;
+}
+
 export function followedElement(current: VideoElement, plan: FollowPlan): VideoElement {
 	const kept = Object.fromEntries(Object.entries(current.animations ?? {}).filter(([path]) => !TRANSFORM_KEYS.includes(path)));
 	let followed: VideoElement = {

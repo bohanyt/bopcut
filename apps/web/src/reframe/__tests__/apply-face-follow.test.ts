@@ -77,7 +77,7 @@ test("a click on the nose makes the facecam follow it with editable keys, in one
 	const before = camClip(editor, cam.elementId);
 	expect(before.reframe?.facecam).toEqual(facecam);
 	const result = await followFace(editor, { clip: cam, point: onCanvas(before, nose(0)), readFrames });
-	expect(result).toMatchObject({ ok: true, lostShare: 0, zoom: 1.15 });
+	expect(result).toMatchObject({ ok: true, lostShare: 0, zoom: 1.15, replacedZoomKeys: 0 });
 	const after = camClip(editor, cam.elementId);
 	expect(Number(after.params["transform.scaleX"])).toBeCloseTo(Number(before.params["transform.scaleX"]) * 1.15, 6);
 	const keys = after.animations?.["transform.positionX"] as unknown as { keys?: unknown[] } | undefined;
@@ -100,6 +100,52 @@ test("a click on the nose makes the facecam follow it with editable keys, in one
 	editor.command.undo();
 	expect(camClip(editor, cam.elementId).animations?.["transform.positionX"]).toBeUndefined();
 	expect(camClip(editor, cam.elementId).params["transform.scaleX"]).toBe(before.params["transform.scaleX"]);
+});
+
+test("a follow stopped while its frames are read, or as they come in, changes nothing", async () => {
+	const { editor, cam } = setup();
+	const point = onCanvas(camClip(editor, cam.elementId), nose(0));
+	const steps = () => (editor.command as unknown as { history: unknown[] }).history.length;
+	const before = steps();
+	// Stopped mid-read: the reader gives up, as the editor's does.
+	const reading = new AbortController();
+	const stopsMidRead = async ({ signal }: { signal?: AbortSignal }) => {
+		reading.abort();
+		signal?.throwIfAborted();
+		return [];
+	};
+	expect(await followFace(editor, { clip: cam, point, readFrames: stopsMidRead, signal: reading.signal })).toEqual({ ok: false, reason: "stopped" });
+	// Stopped just as the last frames came in.
+	const late = new AbortController();
+	const stopsAtEnd = async (request: { crop: SourceRect; times: number[] }) => {
+		const frames = await readFrames(request);
+		late.abort();
+		return frames;
+	};
+	expect(await followFace(editor, { clip: cam, point, readFrames: stopsAtEnd, signal: late.signal })).toEqual({ ok: false, reason: "stopped" });
+	expect(camClip(editor, cam.elementId).animations).toBeUndefined();
+	expect(steps()).toBe(before);
+	// Another failure while not stopped still throws.
+	const broken = async () => { throw new Error("decoder gone"); };
+	expect(followFace(editor, { clip: cam, point, readFrames: broken, signal: new AbortController().signal })).rejects.toThrow("decoder gone");
+});
+
+test("a follow over a hand-made push-in says how many zoom and rotate keyframes it replaced", async () => {
+	const { editor, cam } = setup();
+	const key = (id: string, time: number, value: number) => ({ id, time: t(time), value, segmentToNext: "linear", tangentMode: "auto" });
+	const before = camClip(editor, cam.elementId);
+	// A push-in from the layout's own size, so the clip is drawn as before at the playhead (0 s).
+	const size = Number(before.params["transform.scaleX"]);
+	editor.timeline.updateElements({ updates: [{ trackId: cam.trackId, elementId: cam.elementId, patch: { animations: {
+		"transform.scaleX": { keys: [key("s1", 0, size), key("s2", 4, size * 1.3)] },
+		"transform.scaleY": { keys: [key("s3", 0, size), key("s4", 4, size * 1.3)] },
+		"transform.rotate": { keys: [key("r1", 2, 0), key("r2", 6, 5)] },
+	} as never } }] });
+	const result = await followFace(editor, { clip: cam, point: onCanvas(before, nose(0)), readFrames });
+	expect(result).toMatchObject({ ok: true, replacedZoomKeys: 4 });
+	expect(camClip(editor, cam.elementId).animations?.["transform.scaleX"]).toBeUndefined();
+	editor.command.undo();
+	expect(camClip(editor, cam.elementId).animations?.["transform.rotate"]).toBeDefined();
 });
 
 test("a click on a flat part of the picture says there is nothing to follow", async () => {

@@ -932,6 +932,8 @@ export const en = {
 	"reframe.followOutside": "Click on the face inside the clip (in a split layout, inside the facecam).",
 	"reframe.followHidden": "Show the clip to follow its face.",
 	"reframe.followGone": "The clip changed while the face was followed: try again.",
+	"reframe.followStopped": "Stopped following the face. The clip is unchanged.",
+	"reframe.followReplacedKeys": "Its {count} zoom and rotate keyframes were replaced by the follow's zoom. Undo brings them back.",
 	"reframe.failed": "This clip cannot be split",
 	"reframe.facecamTrack": "Facecam",
 	"reframe.facecamClip": "{name} (facecam)",

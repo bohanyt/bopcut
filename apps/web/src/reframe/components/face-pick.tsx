@@ -8,7 +8,7 @@ import { useI18n } from "@/i18n/provider";
 import { usePreviewViewport } from "@/preview/components/preview-viewport";
 import type { EditorCore } from "@/core";
 import type { ElementRef } from "@/timeline/types";
-import { followFace, type FollowFailure } from "../apply-face-follow";
+import { followFace, type FaceFollowFailure } from "../apply-face-follow";
 
 /** The clip waiting for a click on the nose, or null. */
 export const useFacePick = create<{ clip: ElementRef | null }>(() => ({ clip: null }));
@@ -35,7 +35,12 @@ const FAILURES = {
 	outside: "reframe.followOutside",
 	"no-detail": "reframe.followNoDetail",
 	gone: "reframe.followGone",
-} as const satisfies Record<FollowFailure, string>;
+	stopped: "reframe.followStopped",
+} as const satisfies Record<FaceFollowFailure, string>;
+
+/** The follow under way: Escape or the progress message's Cancel stops it (one at a time). */
+let running: AbortController | null = null;
+
 
 /** Over the preview while a nose is picked: one click starts the follow, Escape cancels. */
 export function FacePickLayer() {
@@ -56,24 +61,44 @@ export function FacePickLayer() {
 	if (!clip) return null;
 
 	const follow = async (point: { x: number; y: number }) => {
-		const id = toast.loading(t("reframe.following", { percent: 0 }));
+		running?.abort();
+		const controller = new AbortController();
+		running = controller;
+		const stopOnEscape = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || controller.signal.aborted) return;
+			event.stopImmediatePropagation();
+			controller.abort();
+		};
+		window.addEventListener("keydown", stopOnEscape, true);
+		const cancel = { label: t("common.cancel"), onClick: () => controller.abort() };
+		const id = toast.loading(t("reframe.following", { percent: 0 }), { action: cancel });
 		try {
 			const result = await followFace(editor, {
-				clip, point,
-				onProgress: (done, total) => toast.loading(t("reframe.following", { percent: Math.round((done / total) * 100) }), { id }),
+				clip, point, signal: controller.signal,
+				onProgress: (done, total) => {
+					if (!controller.signal.aborted) toast.loading(t("reframe.following", { percent: Math.round((done / total) * 100) }), { id, action: cancel });
+				},
 			});
 			// The result takes the progress toast's place: a refused click answers in the same task, before
 			// sonner has even shown the progress toast, so dismissing it here would leave it on screen.
 			if (!result.ok) {
-				toast.error(t(FAILURES[result.reason]), { id });
+				if (result.reason === "stopped") toast.info(t(FAILURES.stopped), { id, action: undefined });
+				else toast.error(t(FAILURES[result.reason]), { id, action: undefined });
 				return;
 			}
 			toast.success(result.inWindow
 				? t("reframe.followed", { keys: result.keys, zoom: result.zoom.toFixed(2) })
-				: t("reframe.followedFrame", { keys: result.keys }), { id });
+				: t("reframe.followedFrame", { keys: result.keys }), {
+				id, action: undefined,
+				// A push-in made by hand is replaced by the follow's one zoom: said, so it is not lost unseen.
+				...(result.replacedZoomKeys > 0 && { description: t("reframe.followReplacedKeys", { count: result.replacedZoomKeys }) }),
+			});
 			if (result.lostShare > 0.2) toast.warning(t("reframe.followLost", { percent: Math.round(result.lostShare * 100) }));
 		} catch (error) {
-			toast.error(t("reframe.followNoMedia"), { id, description: error instanceof Error ? error.message : String(error) });
+			toast.error(t("reframe.followNoMedia"), { id, action: undefined, description: error instanceof Error ? error.message : String(error) });
+		} finally {
+			window.removeEventListener("keydown", stopOnEscape, true);
+			if (running === controller) running = null;
 		}
 	};
 
