@@ -399,6 +399,16 @@ describe("undo of project settings with live sync (#1529)", () => {
 		}
 	});
 
+	test("the first clip of a Mix gave it its own frame: an ordinary Undo leaves the Mix without one again, and Redo gives it back", () => {
+		const { editor, clips } = emptyTimeline("cut");
+		const cut = () => editor.scenes.getScenes().find((scene) => scene.id === "cut")!.canvasSize;
+		expect([clips(), cut()]).toEqual([1, { width: 1280, height: 720 }]);
+		editor.command.undo();
+		expect([clips(), cut(), settings(editor)]).toEqual([0, undefined, original]);
+		editor.command.redo();
+		expect([clips(), cut(), settings(editor)]).toEqual([1, { width: 1280, height: 720 }, { ...original, fps: { numerator: 60, denominator: 1 } }]);
+	});
+
 	test("the first clip of a Mix gave it its own frame: Undo and Redo from another Mix leave the project's canvas alone", () => {
 		const { editor, clips } = emptyTimeline("cut");
 		const cut = () => editor.scenes.getScenes().find((scene) => scene.id === "cut")!.canvasSize;

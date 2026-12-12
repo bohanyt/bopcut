@@ -69,6 +69,8 @@ export class InsertElementCommand extends Command {
 	private appliedSettings: Partial<TProjectSettings> | null = null;
 	/** The canvas size went to the open Mix's own frame (a scene change), not to the project's. */
 	private canvasToMix = false;
+	/** That Mix: it had no frame of its own before (one that has keeps it, see execute). */
+	private frameMixId: string | null = null;
 	/** A canvas size waiting for the graphics to know their limits (see deferCanvasSize). */
 	private pendingCanvas: TCanvasSize | undefined;
 	private cancelCanvasSizing?: () => void;
@@ -96,6 +98,7 @@ export class InsertElementCommand extends Command {
 		this.savedSettings = null;
 		this.appliedSettings = null;
 		this.canvasToMix = false;
+		this.frameMixId = null;
 		this.pendingCanvas = undefined;
 		const editor = EditorCore.getInstance();
 		this.savedState = editor.scenes.getActiveScene().tracks;
@@ -193,9 +196,12 @@ export class InsertElementCommand extends Command {
 		if (this.savedState) {
 			const editor = EditorCore.getInstance();
 			editor.timeline.updateTracks(this.savedState);
-			if (this.savedSettings) {
+			if (this.frameMixId) this.clearMixFrame(editor, this.frameMixId);
+			// The Mix shows the project's frame again; the project gets back the rest.
+			const settings = this.frameMixId ? this.projectSettings(this.savedSettings) : this.savedSettings;
+			if (settings && Object.keys(settings).length) {
 				editor.project.updateSettings({
-					settings: this.savedSettings,
+					settings,
 					pushHistory: false,
 				});
 			}
@@ -246,6 +252,7 @@ export class InsertElementCommand extends Command {
 		// UpdateProjectSettingsCommand gives a canvas size to the open Mix when it is not the main one.
 		const mix = editor.project.getActiveMix();
 		this.canvasToMix = !!mix && !mix.isMain;
+		this.frameMixId = mix && !mix.isMain ? mix.id : null;
 		this.pendingCanvas = undefined;
 		this.savedSettings = { ...this.savedSettings, canvasSize, originalCanvasSize };
 		const next = fitSurfaceSize(source.width, source.height, max);
@@ -260,6 +267,14 @@ export class InsertElementCommand extends Command {
 		const applied = { canvasSize: next, ...(!originalCanvasSize ? { originalCanvasSize: next } : {}) };
 		this.appliedSettings = { ...this.appliedSettings, ...applied };
 		editor.project.updateSettings({ settings: applied, pushHistory: false });
+	}
+
+	private clearMixFrame(editor: EditorCore, id: string) {
+		const scenes = editor.scenes.getScenes();
+		const mix = scenes.find((scene) => scene.id === id);
+		if (!mix?.canvasSize) return;
+		const { canvasSize: _frame, ...rest } = mix;
+		editor.scenes.setScenes({ scenes: scenes.map((scene) => (scene === mix ? rest : scene)) });
 	}
 
 	private deferCanvasSize(editor: EditorCore, source: TCanvasSize) {
