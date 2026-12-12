@@ -85,6 +85,9 @@ export interface PreviewGesture {
 	cancel(): void;
 }
 
+/** What a speed change on several clips did: how many changed, and how many kept theirs because they would overlap the next clip or are locked. */
+export type RetimeCounts = { changed: number; overlap: number; locked: number };
+
 export class TimelineManager {
 	private listeners = new Set<() => void>();
 	private previewOverlay = new Map<string, Partial<TimelineElement>>();
@@ -197,6 +200,65 @@ export class TimelineManager {
 		if (pushHistory) this.editor.command.execute({ command });
 		else command.execute();
 		return undefined;
+	}
+
+	/**
+	 * Several clips' speed as one Undo step, each in turn as updateElementRetime does (with Ripple, the
+	 * clips after one move). A clip whose new length would overlap the next clip (Ripple off) or that is
+	 * locked keeps its speed; the counts say how many changed and why the others did not.
+	 */
+	updateElementsRetime({ updates }: { updates: readonly (ElementRef & { retime?: RetimeConfig })[] }): RetimeCounts {
+		const before = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+		if (!before) return { changed: 0, overlap: 0, locked: 0 };
+		const { tracks: after, counts } = this.applyRetimes({ tracks: before, updates, boundaryIdPrefix: generateUUID() });
+		if (after === before) {
+			this.discardPreview();
+			return counts;
+		}
+		const ids = new Set(updates.map(({ elementId }) => elementId));
+		const recorded = this.editor.command.isAgent
+			? after : recordHumanTrackEdit(before, after, undefined, (id, field) => ids.has(id) && (field === "retime" || field === "duration"));
+		// Clips that ripple moved, and the retimed clips, take their transition parts along.
+		const followed = followClipLinks({ before, after: recorded });
+		this.editor.command.execute({ command: new TracksSnapshotCommand({ before, after: followed, ripples: false }) });
+		return counts;
+	}
+
+	/** updateElementsRetime shown without an Undo step, for a drag or a value being typed. */
+	previewElementsRetime({ updates }: { updates: readonly (ElementRef & { retime?: RetimeConfig })[] }): void {
+		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks;
+		if (!tracks) return;
+		const { tracks: next } = this.applyRetimes({ tracks, updates, boundaryIdPrefix: "multi:retime-preview" });
+		if (next === tracks) {
+			this.discardPreview();
+			return;
+		}
+		this.previewTrackChanges(tracks, next);
+	}
+
+	private applyRetimes({ tracks, updates, boundaryIdPrefix }: {
+		tracks: SceneTracks;
+		updates: readonly (ElementRef & { retime?: RetimeConfig })[];
+		boundaryIdPrefix: string;
+	}): { tracks: SceneTracks; counts: RetimeCounts } {
+		const counts: RetimeCounts = { changed: 0, overlap: 0, locked: 0 };
+		// Each clip is found by id in the tracks so far: one that ripple pushed is retimed where it now is.
+		let current = tracks;
+		updates.forEach(({ trackId, elementId, retime }, index) => {
+			const next = applyElementRetime({
+				tracks: current, trackId, elementId, retime,
+				rippleEnabled: this.editor.command.isRippleEnabled,
+				boundaryIdPrefix: `${boundaryIdPrefix}:${index}`,
+				fps: this.editor.project.getActiveOrNull()?.settings.fps,
+			});
+			if (next === null) counts.overlap++;
+			else if (next === "locked") counts.locked++;
+			else if (next !== current) {
+				counts.changed++;
+				current = next;
+			}
+		});
+		return { tracks: current, counts };
 	}
 
 	previewElementRetime({ trackId, elementId, retime }: ElementRef & { retime?: RetimeConfig }): void {
