@@ -128,7 +128,7 @@ export function TextView() {
 							</div>
 						}
 						dragData={dragData(preset)}
-						addLabel={t("text.addInStyle", { name: preset.name })}
+						addLabel={t(preset.animation ? "text.addInStyleAnimated" : "text.addInStyle", { name: preset.name })}
 						aspectRatio={16 / 9}
 						onAddToTimeline={({ currentTime }) => addText({ currentTime, preset })}
 						onDragStart={() => void loadPresetFont(preset)}

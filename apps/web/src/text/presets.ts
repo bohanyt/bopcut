@@ -5,7 +5,7 @@ import { pickTextStyle, TEXT_STYLE_KEYS } from "./style";
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { getBuiltInElementParams } from "@/params/registry";
 import { coerceParamValue, parseColorToLinearRgba } from "@/params";
-import { ANIMATION_IN_TYPES, ANIMATION_OUT_TYPES, MAX_PRESET_SECONDS, MIN_PRESET_SECONDS, PRESET_PARAM, readAnimationPresets } from "@/animation/presets";
+import { ANIMATION_IN_TYPES, ANIMATION_OUT_TYPES, type AnimationInType, type AnimationOutType, DEFAULT_IN_SECONDS, DEFAULT_OUT_SECONDS, MAX_PRESET_SECONDS, MIN_PRESET_SECONDS, PRESET_PARAM, readAnimationPresets } from "@/animation/presets";
 
 /** An in or out animation preset by name, and its length in seconds. */
 export type PresetAnimationSide = { type: string; duration: number };
@@ -21,18 +21,23 @@ export interface TextStylePreset {
 	animation?: PresetAnimation;
 }
 
-/** A preset's animation checked (throws a message for a bad one), or undefined when it has none. */
+/**
+ * A preset's animation checked (throws a message for a bad one), or undefined when it has none. Each side is
+ * written as for `animate`: a preset name, or `{ type, duration? }`; a missing length is that preset's own
+ * (stored, so the file says what it does). A side that is null or left out is none.
+ */
 function checkPresetAnimation(value: unknown): PresetAnimation | undefined {
-	if (value === undefined) return undefined;
-	if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid preset animation");
+	if (value === undefined || value === null) return undefined;
+	if (typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid preset animation");
 	const sides: PresetAnimation = {};
 	for (const side of ["in", "out"] as const) {
 		const spec: unknown = side in value ? (value as Record<string, unknown>)[side] : undefined;
-		if (spec === undefined) continue;
+		if (spec === undefined || spec === null) continue;
 		const types: readonly string[] = side === "in" ? ANIMATION_IN_TYPES : ANIMATION_OUT_TYPES;
-		const type = spec && typeof spec === "object" && "type" in spec ? spec.type : undefined;
-		const duration = spec && typeof spec === "object" && "duration" in spec ? spec.duration : undefined;
+		const type = typeof spec === "string" ? spec : typeof spec === "object" && "type" in spec ? spec.type : undefined;
+		const given = typeof spec === "object" && "duration" in spec ? spec.duration : undefined;
 		if (typeof type !== "string" || !types.includes(type)) throw new Error(`Preset ${side} animation must be one of ${types.join(", ")}`);
+		const duration = given ?? (side === "in" ? DEFAULT_IN_SECONDS[type as AnimationInType] : DEFAULT_OUT_SECONDS[type as AnimationOutType]);
 		if (typeof duration !== "number" || !Number.isFinite(duration) || duration < MIN_PRESET_SECONDS || duration > MAX_PRESET_SECONDS)
 			throw new Error(`Preset ${side} animation duration must be ${MIN_PRESET_SECONDS} to ${MAX_PRESET_SECONDS} seconds`);
 		sides[side] = { type, duration };

@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Section, SectionContent, SectionHeader, SectionTitle } from "@/components/section";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
-import { Star } from "lucide-react";
+import { Sparkles, Star } from "lucide-react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Delete02Icon } from "@hugeicons/core-free-icons";
 import type { TextElement } from "@/timeline";
@@ -244,7 +244,9 @@ export function CaptionProperties({
 							>
 								{preset.name === defaultName && <Star className="size-3 fill-current" aria-hidden />}
 								<span className="truncate">{preset.name}</span>
+								{preset.animation && <Sparkles className="size-3 shrink-0" aria-hidden />}
 								{preset.name === defaultName && <span className="sr-only">{` ${t("text.defaultMark")}`}</span>}
+								{preset.animation && <span className="sr-only">{` ${t("text.withAnimation")}`}</span>}
 							</Button>
 							{!preset.pack && (
 								<Button

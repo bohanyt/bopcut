@@ -197,9 +197,14 @@ test("a preset's animation must name a preset of that side and a length in range
 	expect(check({ in: { type: "fall", duration: 0.3 } })).toThrow("Preset in animation must be one of");
 	expect(check({ out: { type: "pop", duration: 0.3 } })).toThrow("Preset out animation must be one of");
 	expect(check({ in: { type: "fade", duration: 0 } })).toThrow("Preset in animation duration must be");
-	expect(check({ in: { type: "fade" } })).toThrow("Preset in animation duration must be");
+	expect(check({ in: { type: "fade", duration: "1" } })).toThrow("Preset in animation duration must be");
 	expect(check("fade")).toThrow("Invalid preset animation");
-	// Nothing on either side is no animation.
+	// Written as for animate: a bare name, or a type without a length, takes that preset's own length.
+	expect(validateTextPreset({ name: "A", style: {}, animation: { in: "pop", out: { type: "fall" } } }).animation)
+		.toEqual({ in: { type: "pop", duration: 0.35 }, out: { type: "fall", duration: 0.5 } });
+	// Nothing on either side (or null) is no animation.
 	expect(validateTextPreset({ name: "A", style: {}, animation: {} })).toEqual({ name: "A", style: {} });
+	expect(validateTextPreset({ name: "A", style: {}, animation: null })).toEqual({ name: "A", style: {} });
+	expect(validateTextPreset({ name: "A", style: {}, animation: { in: null, out: "fade" } }).animation).toEqual({ out: { type: "fade", duration: 0.3 } });
 	expect(validateTextPreset({ name: "A", style: {} })).toEqual({ name: "A", style: {} });
 });

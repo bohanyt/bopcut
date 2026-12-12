@@ -86,3 +86,19 @@ test("a cue too big for the frame in the preset (a long word, many lines) is set
 		expect(y + visualRect.top + visualRect.height).toBeLessThanOrEqual(CANVAS.height / 2);
 	}
 });
+
+test("a default preset with an in and out animation gives every imported subtitle that animation (#1455)", () => {
+	const ctx = getTextMeasurementContext() as CanvasRenderingContext2D;
+	const animated = { ...preset({}), animation: { in: { type: "pop", duration: 0.35 }, out: { type: "fade", duration: 0.3 } } };
+	const cues = TEXTS.map((text, index) => styleSubtitleTextElement({
+		element: buildSubtitleTextElement({ index, caption: { text, startTime: index * 2, duration: 2 }, canvasSize: CANVAS, ctx }),
+		preset: animated,
+		canvasSize: CANVAS,
+		ctx,
+	}));
+	for (const cue of cues) {
+		expect(cue.params).toMatchObject({ "animation.in": "pop", "animation.inDuration": 0.35, "animation.out": "fade", "animation.outDuration": 0.3 });
+	}
+	// Without one, the subtitles have none.
+	expect(importStyled().some(({ params }) => "animation.in" in params)).toBe(false);
+});
