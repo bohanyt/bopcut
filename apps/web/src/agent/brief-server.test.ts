@@ -89,9 +89,9 @@ describe("rule candidates from the edit log", () => {
 	test("the brief lists edits made to agent work three times or more, the most repeated first, at most five", async () => {
 		await mkdir(edits("rules"), { recursive: true });
 		await writeFile(path.join(edits("rules"), "p1.jsonl"), log([
-			// Three separate actions: a candidate. Two in one action count once: not one.
+			// Three separate actions: a candidate. Three in one action count once: not one.
 			edit("startTime", "a"), edit("startTime", "b"), edit("startTime", "c", { from: 1, to: 4 }),
-			edit("opacity", "d"), edit("opacity", "d"),
+			edit("opacity", "d"), edit("opacity", "d"), edit("opacity", "d"),
 			// Malformed lines are left out, and so is a set without its field.
 			"{not json", edit("color", "e", { field: undefined }), edit("color", "f", { field: undefined }), edit("color", "g", { field: undefined }),
 			// The person's own clips make no rule.
@@ -106,22 +106,34 @@ describe("rule candidates from the edit log", () => {
 		const { readRuleCandidates } = await import("./edit-rules-server");
 		const found = await readRuleCandidates({ workspace: path.join(data, "rules") });
 		expect(found).toHaveLength(5);
-		expect(found[0]).toEqual({ track: "Captions", elementType: "text", field: "transform.scale", edits: 4, projects: 1, medianDelta: 1, typical: { from: 1, to: 2 } });
-		const all = await readRuleCandidates({ workspace: path.join(data, "rules") });
-		expect(all.map((entry) => entry.field)).not.toContain("opacity");
-		expect(all.map((entry) => entry.field)).not.toContain("fontSize");
+		expect(found[0]).toEqual({ track: "Captions", elementType: "text", field: "transform.scale", edits: 4, projects: 1, medianDelta: 1, typical: { from: 1, to: 2, times: 4 } });
+		expect(found.map((entry) => entry.field)).not.toContain("opacity");
+		expect(found.map((entry) => entry.field)).not.toContain("fontSize");
 
 		await rm(path.join(edits("rules"), "p2.jsonl"));
 		const fewer = await readRuleCandidates({ workspace: path.join(data, "rules") });
 		// An add or a delete is grouped by its kind.
 		expect(fewer.map((entry) => entry.field).sort()).toEqual(["delete", "startTime"]);
 		expect(fewer.find((entry) => entry.field === "delete")?.typical).toBeNull();
-		expect(fewer.find((entry) => entry.field === "startTime")).toMatchObject({ edits: 3, medianDelta: 1, typical: { from: 1, to: 2 } });
+		expect(fewer.find((entry) => entry.field === "startTime")).toMatchObject({ edits: 3, medianDelta: 1, typical: { from: 1, to: 2, times: 2 } });
 
 		const brief = await projectBrief({ workspace: path.join(data, "rules"), projectId: "p1", env: {} });
 		expect(brief?.ruleCandidates).toEqual(fewer);
 		expect(String(brief?.next)).toStartWith("Creating: a script comes first.");
-		expect(String(brief?.next)).toContain("ruleCandidates are edits the person made to agent-made clips");
+		expect(String(brief?.next)).toContain("They are not rules: weigh them as hints of taste");
+	});
+
+	test("projects count where the agent-made edits are; a change that never repeats is no typical one", async () => {
+		await mkdir(edits("spread"), { recursive: true });
+		// Three dragged moves of agent clips, each by a different amount, all in p1; the person's own clip in p2.
+		await writeFile(path.join(edits("spread"), "p1.jsonl"), log([
+			edit("startTime", "a", { from: 1.2, to: 1.5 }), edit("startTime", "b", { from: 4, to: 4.4 }), edit("startTime", "c", { from: 7.1, to: 7.3 }),
+		]));
+		await writeFile(path.join(edits("spread"), "p2.jsonl"), log([{ ...edit("startTime", "d", { agentMade: false }), projectId: "p2" }]));
+		const { readRuleCandidates } = await import("./edit-rules-server");
+		expect(await readRuleCandidates({ workspace: path.join(data, "spread") })).toEqual([
+			{ track: "Captions", elementType: "text", field: "startTime", edits: 3, projects: 1, medianDelta: 0.3, typical: null },
+		]);
 	});
 
 	test("only the end of a long log and the newest twenty logs are read", async () => {
@@ -131,6 +143,9 @@ describe("rule candidates from the edit log", () => {
 		await writeFile(path.join(edits("long"), "p1.jsonl"), log([edit("startTime", "a"), edit("startTime", "b"), edit("startTime", "c"), ...padding]));
 		const { readRuleCandidates } = await import("./edit-rules-server");
 		expect(await readRuleCandidates({ workspace: path.join(data, "long") })).toEqual([]);
+		// Its last lines are read.
+		await writeFile(path.join(edits("long"), "p1.jsonl"), log([...padding, edit("opacity", "x"), edit("opacity", "y"), edit("opacity", "z")]));
+		expect(await readRuleCandidates({ workspace: path.join(data, "long") })).toMatchObject([{ field: "opacity", edits: 3 }]);
 
 		await mkdir(edits("many"), { recursive: true });
 		const old = new Date(2020, 0, 1);

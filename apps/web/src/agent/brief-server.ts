@@ -24,7 +24,7 @@ async function readText(file: string): Promise<string | null> {
 	}
 }
 
-const RULES_NEXT = " ruleCandidates are edits the person made to agent-made clips the same way in three separate actions or more: do the same in your work, and offer to write each as a rule in PREFERENCES.md (the rule, the evidence with counts and projects, and the date).";
+const RULES_NEXT = " ruleCandidates are kinds of edit the person made to agent-made clips in three separate actions or more. They are not rules: weigh them as hints of taste, without narrowing what you try, and offer to write one into PREFERENCES.md as a rule (the rule, the evidence with counts and projects, and the date) only if the person agrees.";
 
 const NEXT: Record<string, string> = {
 	editing: "Editing: footage comes first. Bring in the sources (fetch only the sections you need from links), find the moments (footage-index for long recordings), then cut on the timeline with submit_draft or apply_ops, and tidy pauses and fillers.",

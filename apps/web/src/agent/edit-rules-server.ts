@@ -24,9 +24,12 @@ export type RuleCandidate = {
 	projects: number;
 	/** The median numeric change, when the values are numbers. */
 	medianDelta: number | null;
-	/** The change made most often; null when it is too long to list. */
-	typical: { from: unknown; to: unknown } | null;
+	/** The change made most often and how many times; null when no change repeats, or it is too long to list. */
+	typical: { from: unknown; to: unknown; times: number } | null;
 };
+
+/** Numbers to the millisecond, as the timeline shows them (logged values carry float noise such as 0.30000000000000004). */
+const tidy = (value: unknown) => (typeof value === "number" ? Math.round(value * 1000) / 1000 : value);
 
 /** A line summarizeEdits can group: a set names its field. */
 const isEditLine = (line: unknown): line is EditLine => {
@@ -41,10 +44,10 @@ async function readTail(file: string): Promise<string> {
 		const { size } = await handle.stat();
 		const start = Math.max(0, size - TAIL_BYTES);
 		const buffer = Buffer.alloc(size - start);
-		await handle.read(buffer, 0, buffer.length, start);
+		const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
 		// A tail that starts mid-file starts mid-line: that piece is no whole JSON object and is left out
 		// with the other lines that do not parse.
-		return buffer.toString("utf8");
+		return buffer.subarray(0, bytesRead).toString("utf8");
 	} finally {
 		await handle.close();
 	}
@@ -72,15 +75,22 @@ export async function readRuleCandidates({ workspace }: { workspace: string }): 
 			}
 		}
 	}
-	return summarizeEdits(lines)
+	let summary: ReturnType<typeof summarizeEdits>;
+	try {
+		summary = summarizeEdits(lines);
+	} catch {
+		// A line no summary can read (values nested too deep to serialize, say) leaves the brief without candidates.
+		return [];
+	}
+	return summary
 		.filter((entry) => entry.ruleCandidate)
 		.sort((a, b) => b.agentEdits - a.agentEdits || b.projects - a.projects)
 		.slice(0, MAX_CANDIDATES)
-		.map(({ track, elementType, field, agentEdits, projects, medianDelta, typical }) => {
+		.map(({ track, elementType, field, agentEdits, projects, medianDelta, typical, typicalCount }) => {
 			const [from, to] = typical as [unknown, unknown];
 			return {
-				track, elementType, field, edits: agentEdits, projects, medianDelta,
-				typical: JSON.stringify(typical).length > MAX_TYPICAL_CHARS ? null : { from, to },
+				track, elementType, field, edits: agentEdits, projects, medianDelta: medianDelta === null ? null : (tidy(medianDelta) as number),
+				typical: typicalCount < 2 || JSON.stringify(typical).length > MAX_TYPICAL_CHARS ? null : { from: tidy(from), to: tidy(to), times: typicalCount },
 			};
 		});
 }
