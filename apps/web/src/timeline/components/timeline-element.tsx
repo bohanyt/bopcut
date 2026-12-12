@@ -123,6 +123,7 @@ import { Fragment, useMemo, type ComponentProps, type ReactNode } from "react";
 import { type CutWarning, cutWarnings } from "@/timeline/word-cuts";
 import type { SourceWord } from "@/media/words";
 import { requestAgentCheck } from "@/timeline/bookmarks/agent-check";
+import { reviewHeldIds } from "@/timeline/bookmarks/review";
 import { useSplitLayoutRequest } from "@/reframe/components/split-layout-dialog";
 import { useTightenPausesPreview, useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
 import { isSeparableClip, separateClipVoice } from "@/editing/separate-voice";
@@ -381,6 +382,7 @@ export const TimelineElement = memo(function TimelineElement({
 	const editor = useEditor();
 	const toggleElementExpanded = useTimelineStore((s) => s.toggleElementExpanded);
 	const offline = useMediaOffline(element);
+	const held = useReviewHeld(element.id);
 	// The note a check request opens, or the graph editor, keeps the focus when the menu closes.
 	const keepFocusOnClose = useRef(false);
 	// The keyframes a right-click on a keyframe mark opened the menu for; null for the clip's own menu.
@@ -424,7 +426,7 @@ export const TimelineElement = memo(function TimelineElement({
 	const groupedLabel = element.groupId
 		? ungroupKey ? t("timeline.groupedWithKey", { key: ungroupKey }) : t("timeline.grouped")
 		: undefined;
-	const clipTitle = [offline ? t("timeline.mediaOfflineHint") : undefined, groupedLabel].filter(Boolean).join("\n") || undefined;
+	const clipTitle = [offline ? t("timeline.mediaOfflineHint") : undefined, held ? t(held === "clip" ? "timeline.heldForReview" : "timeline.heldForReviewInside") : undefined, groupedLabel].filter(Boolean).join("\n") || undefined;
 	const renderContent = (
 		expandedContent: ReactNode,
 		expansionHeight: number,
@@ -521,6 +523,7 @@ export const TimelineElement = memo(function TimelineElement({
 				isDropTarget={isDropTarget}
 			/>
 			{offline ? <OfflineMark width={elementWidth} height={baseTrackHeight} dimmed={isClipDimmed({ element: displayElement, track, isDropTarget })} /> : null}
+			{held ? <ReviewHeldMark height={baseTrackHeight} dimmed={isClipDimmed({ element: displayElement, track, isDropTarget })} /> : null}
 			{indicators}
 			{!isSelected && trimsAnyClipEdge(style) && !(element.locked || track.locked) && elementWidth >= EDGE_TRIM_MIN_WIDTH_PX && (
 				// Premiere Pro, After Effects and Filmora trim any clip at its edge with a mouse, selected or not.
@@ -1405,6 +1408,44 @@ function useMediaOffline(element: TimelineElementType): boolean {
 		[element, media, scenes, compound],
 	);
 	return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * Whether an open review (an agent's edit waiting for Keep or Reject) holds this clip ("clip") or a clip
+ * inside this compound clip ("inside"): read again only when the scenes change, from sets shared by
+ * every clip (reviewHeldIds).
+ */
+function useReviewHeld(elementId: string): "clip" | "inside" | null {
+	const { scenes } = useEditor();
+	const subscribe = useCallback((listener: () => void) => scenes.subscribe(listener), [scenes]);
+	const getSnapshot = useCallback(() => {
+		const { clips, compounds } = reviewHeldIds(scenes.getScenes());
+		return clips.has(elementId) ? "clip" : compounds.has(elementId) ? "inside" : null;
+	}, [scenes, elementId]);
+	return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * A dashed outline over a clip an open review holds: the agent may not change it until the person
+ * answers. Drawn on the clip's body (inside the selection ring), with dark lines on both sides so it
+ * shows on every clip colour.
+ */
+export function ReviewHeldMark({ height, dimmed = false }: {
+	height: number;
+	/** Dimmed with its clip (hidden, on a hidden track, or a drop target). */
+	dimmed?: boolean;
+}) {
+	return (
+		<div
+			aria-hidden="true"
+			data-review-held=""
+			className={cn(
+				"pointer-events-none absolute top-0 rounded-sm border-2 border-dashed border-amber-400 shadow-[0_0_0_1px_rgba(0,0,0,0.6),inset_0_0_0_1px_rgba(0,0,0,0.6)]",
+				dimmed && "opacity-50",
+			)}
+			style={{ height, left: ELEMENT_RING_WIDTH_PX, right: ELEMENT_RING_WIDTH_PX }}
+		/>
+	);
 }
 
 /** A clip narrower than this shows the offline stripes without their label. */

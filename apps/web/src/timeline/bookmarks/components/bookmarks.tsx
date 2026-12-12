@@ -254,8 +254,9 @@ function TimelineBookmark({
 					className="absolute top-0 h-full min-w-0.5 border-0 bg-transparent p-0 before:absolute before:inset-y-0 before:-inset-x-2.5 before:content-['']"
 					aria-label={`${t(bookmark.author === "agent" ? "bookmark.agentNote" : "bookmark.bookmarkAt", {
 						time: formatNumberForDisplay({ value: mediaTimeToSeconds({ time }), fractionDigits: 1 }),
-					})}${outdated ? `, ${t("bookmark.outdatedLabel")}` : ""}`}
+					})}${awaitingReview(bookmark) ? `, ${t("review.needs")}` : ""}${outdated ? `, ${t("bookmark.outdatedLabel")}` : ""}`}
 					data-outdated={outdated || undefined}
+					data-needs-answer={awaitingReview(bookmark) || undefined}
 					style={{
 						left: `${bookmarkLeft}px`,
 						width: `${bookmarkWidth}px`,
@@ -341,6 +342,15 @@ function TimelineBookmark({
 							}}
 						/>
 					</div>
+					{/* Waiting for the person's Keep or Reject: a dot no other note has, inside the ruler row, with a dark edge against the pin. */}
+					{awaitingReview(bookmark) ? (
+						<span
+							aria-hidden="true"
+							data-review-dot=""
+							className="absolute top-0 size-1.5 rounded-full bg-amber-400 shadow-[0_0_0_1px_rgba(0,0,0,0.7)]"
+							style={{ left: BOOKMARK_HALF_WIDTH_PX - 3 }}
+						/>
+					) : null}
 				</button>
 			</PopoverAnchor>
 			<PopoverContent

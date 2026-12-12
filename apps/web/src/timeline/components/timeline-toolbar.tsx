@@ -56,6 +56,7 @@ import { GraphEditorPopover } from "./graph-editor/popover";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { NotesList, useRootBookmarks, useSceneBookmarks } from "@/timeline/bookmarks/components/notes-list";
 import { noteBookmarks } from "@/timeline/bookmarks/open-notes";
+import { reviewCounts } from "@/timeline/bookmarks/review";
 import { useGraphEditorController } from "./graph-editor/use-controller";
 import { ScriptToggle, VoiceOverControl } from "@/recording/voice-over-control";
 
@@ -400,13 +401,18 @@ function NotesButton() {
 	const bookmarks = useSceneBookmarks();
 	// Inside a compound clip, the root timeline's notes count too (the list shows them).
 	const root = useRootBookmarks();
-	const open = noteBookmarks(bookmarks).length + noteBookmarks(root.bookmarks).length;
+	const notes = [...noteBookmarks(bookmarks), ...noteBookmarks(root.bookmarks)];
+	const open = notes.length;
+	// Reviews waiting for the person's answer come first: the badge counts only them, in their own
+	// colour; the tooltip also says how many other notes are open.
+	const { review, others } = reviewCounts(notes);
 	return (
 		<Popover>
 			<ToolbarButton
 				icon={<HugeiconsIcon icon={Note01Icon} />}
-				tooltip={open ? t("notes.openCount", { count: open }) : t("notes.title")}
-				badge={open}
+				tooltip={review ? (others ? t("notes.reviewCount", { review, count: others }) : t("notes.reviewOnly", { review })) : open ? t("notes.openCount", { count: open }) : t("notes.title")}
+				badge={review || open}
+				badgeTone={review ? "attention" : undefined}
 				buttonWrapper={(button) => <PopoverTrigger asChild>{button}</PopoverTrigger>}
 			/>
 			<PopoverContent align="start" className="w-80 p-3">
@@ -425,6 +431,7 @@ function ToolbarButton({
 	isActive,
 	pressed,
 	badge,
+	badgeTone,
 	buttonWrapper,
 	narrow,
 }: {
@@ -439,6 +446,8 @@ function ToolbarButton({
 	pressed?: boolean;
 	/** A count in the corner (left out at 0); the tooltip says it in words. */
 	badge?: number;
+	/** "attention": the count is of things waiting for the person, in amber. */
+	badgeTone?: "attention";
 	buttonWrapper?: (button: React.ReactElement) => React.ReactElement;
 	/** Half as wide: an arrow that opens a menu next to the button it belongs to. */
 	narrow?: boolean;
@@ -460,7 +469,7 @@ function ToolbarButton({
 		>
 			{icon}
 			{badge ? (
-				<span aria-hidden="true" data-badge className="bg-primary text-primary-foreground absolute -top-0.5 -right-0.5 min-w-3.5 rounded-full px-0.5 text-center text-[9px] leading-3.5 font-semibold">
+				<span aria-hidden="true" data-badge={badgeTone ?? ""} className={cn("absolute -top-0.5 -right-0.5 min-w-3.5 rounded-full px-0.5 text-center text-[9px] leading-3.5 font-semibold", badgeTone === "attention" ? "bg-amber-400 text-black" : "bg-primary text-primary-foreground")}>
 					{badge > 99 ? "99+" : badge}
 				</span>
 			) : null}
