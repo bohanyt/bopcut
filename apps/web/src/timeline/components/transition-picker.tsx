@@ -11,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { TracksSnapshotCommand } from "@/commands/timeline/tracks-snapshot";
+import { toastLockedClips } from "@/timeline/locked-toast";
 import type { EditorCore } from "@/core";
 import type { TransitionType } from "@/agent/clip-transition";
 import { useEditor } from "@/editor/use-editor";
@@ -139,7 +140,7 @@ export async function applyTransitionAtEveryCut({ editor, t, trackId, clipId, ty
 	const project = editor.project.getActiveOrNull();
 	const open = editor.scenes.getActiveSceneOrNull();
 	if (!project || !open) return;
-	const { setClipTransition } = await import("@/agent/clip-transition");
+	const { lockedTransitionParts, setClipTransition } = await import("@/agent/clip-transition");
 	if (editor.scenes.getActiveSceneOrNull()?.id !== open.id) return;
 	let scenes = editor.scenes.getScenes();
 	const before = scenes.find(({ id }) => id === open.id)?.tracks;
@@ -151,8 +152,15 @@ export async function applyTransitionAtEveryCut({ editor, t, trackId, clipId, ty
 	let after = before;
 	let skipped = 0;
 	let set = 0;
+	// Cuts whose transition has a locked part: they keep it, and the person is told why.
+	let locked = 0;
 	// Every cut, those with a transition too (none is left out): each gets this one.
 	for (const { after: clip } of cutsWithoutTransition({ track, withTransition: new Set(), frameTicks })) {
+		const lockedParts = lockedTransitionParts({ tracks: after, elementId: clip.id });
+		if (lockedParts > 0) {
+			locked += lockedParts;
+			continue;
+		}
 		const result = setClipTransition({ scenes, sceneId: open.id, elementId: clip.id, type, duration, easing, canvas, fps });
 		if ("error" in result) {
 			skipped += 1;
@@ -167,10 +175,12 @@ export async function applyTransitionAtEveryCut({ editor, t, trackId, clipId, ty
 			command: new TracksSnapshotCommand({ before, after, ripples: false, selectedElements: [{ trackId, elementId: clipId }] }),
 		});
 	}
-	if (set === 0 && skipped === 0) {
+	if (set === 0 && skipped === 0 && locked === 0) {
 		toast.info(t("transitionMenu.noCut"));
 		return;
 	}
+	if (locked > 0) toastLockedClips(locked);
+	if (set === 0 && skipped === 0) return;
 	const message = set === 0 ? t("transitionMenu.appliedNone", { kind: label }) : t("transitionMenu.appliedAll", { kind: label, count: set });
 	if (skipped > 0) toast.warning(message, { description: t("transitionMenu.appliedAllSkipped", { count: skipped }) });
 	else toast.success(message);

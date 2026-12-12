@@ -4,6 +4,7 @@ import { getChannel, removeElementKeyframe } from "@/animation/keyframes";
 import { isScalarChannel } from "@/animation/interpolation";
 import type { FrameRate } from "opencut-wasm";
 import type { SceneTracks, TScene, TimelineElement, TimelineTrack } from "@/timeline";
+import { isLockedElement } from "@/timeline/lock";
 import { transitionPartType, transitionPartsOf } from "@/timeline/transition-link";
 import { SLIDE_IN } from "@/timeline/transition-types";
 import { computeAgentDraft } from "./draft";
@@ -33,6 +34,17 @@ export function readClipTransition({ tracks, elementId }: { tracks: SceneTracks;
 		duration: Math.max(...parts.map(({ element }) => element.duration)) / TICKS_PER_SECOND,
 		parts,
 	};
+}
+
+/** The error for a transition with a locked part: it stays as it is. */
+export const LOCKED_TRANSITION_ERROR = "transition: a part of the transition is locked";
+
+/**
+ * How many parts of the transition into the clip `elementId` are locked, or sit on a locked track (the
+ * transition flashes track, say). Such a transition is neither changed nor removed.
+ */
+export function lockedTransitionParts({ tracks, elementId }: { tracks: SceneTracks; elementId: string }): number {
+	return transitionPartsOf({ tracks, elementId }).filter(({ element, track }) => isLockedElement(track, element)).length;
 }
 
 /**
@@ -111,6 +123,7 @@ export function setClipTransition({
 }): { tracks: SceneTracks } | { error: string } {
 	const scene = scenes.find(({ id }) => id === sceneId);
 	if (!scene) return { error: "scene not found" };
+	if (lockedTransitionParts({ tracks: scene.tracks, elementId }) > 0) return { error: LOCKED_TRANSITION_ERROR };
 	const cleared = withoutClipTransition({ tracks: scene.tracks, elementId, canvas });
 	const start = cleared === scene.tracks ? scenes : scenes.map((each) => (each.id === sceneId ? { ...each, tracks: cleared } : each));
 	const outcome = computeAgentDraft({

@@ -17,6 +17,7 @@ import {
 	ContextMenuSubTrigger,
 } from "@/components/ui/context-menu";
 import { TracksSnapshotCommand } from "@/commands/timeline/tracks-snapshot";
+import { toastLockedClips } from "@/timeline/locked-toast";
 import { useEditor } from "@/editor/use-editor";
 import type { EditorCore } from "@/core";
 import { useI18n } from "@/i18n/provider";
@@ -111,13 +112,19 @@ export async function applyClipTransition({
 	const project = editor.project.getActiveOrNull();
 	const open = editor.scenes.getActiveSceneOrNull();
 	if (!project || !open) return;
-	const { setClipTransition, withoutClipTransition } = await import("@/agent/clip-transition");
+	const { lockedTransitionParts, setClipTransition, withoutClipTransition } = await import("@/agent/clip-transition");
 	// Another scene opened while the code loaded: the pick was for the one that was open.
 	if (editor.scenes.getActiveSceneOrNull()?.id !== open.id) return;
 	// Read again after the import: the timeline may have changed meanwhile.
 	const scenes = editor.scenes.getScenes();
 	const before = scenes.find(({ id }) => id === open.id)?.tracks;
 	if (!before) return;
+	// A transition with a locked part (on a locked transition track, say) is neither changed nor removed.
+	const locked = lockedTransitionParts({ tracks: before, elementId });
+	if (locked > 0) {
+		toastLockedClips(locked);
+		return;
+	}
 	const canvas = editor.project.getCanvasSize();
 	let after = before;
 	if (type === "none") {
