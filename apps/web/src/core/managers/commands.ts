@@ -141,19 +141,28 @@ export class CommandManager {
 		return result;
 	}
 
-	push({ command }: { command: Command }): void {
-		this.keep({
+	/**
+	 * Keeps a step whose edit `apply` puts in without command-manager ripple (a committed canvas drag). The
+	 * step is kept first, so a listener woken by the edit sees it, then it notes the scenes before and after,
+	 * so that after another tab's change its Undo takes back only this step (as for execute).
+	 */
+	push({ command, apply }: { command: Command; apply: () => void }): void {
+		const scenesBefore = this.editor.scenes.getScenes();
+		const external = this.external;
+		const entry: CommandHistoryEntry = {
 			command,
 			label: this.stepName ?? command.label,
 			agent: this.agent,
 			projectSession: this.editor.project.getSession(),
-			// The edit has already been applied without command-manager ripple.
 			rippleEnabled: false,
 			sceneId: this.getActiveSceneId(),
 			derived: [],
 			previousSelection: this.getSelectionSnapshot(),
-		});
+		};
+		this.keep(entry);
 		this.redoStack = [];
+		apply();
+		entry.own = { before: scenesBefore, after: this.editor.scenes.getScenes(), external };
 	}
 
 	registerReactor(reactor: () => void): void {

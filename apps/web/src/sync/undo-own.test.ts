@@ -57,6 +57,24 @@ describe("undo with live sync", () => {
 		expect(take(editor, "take1").startTime).toBe(t(0));
 	});
 
+	test("a canvas drag's step takes back only the drag; a clip another tab added since stays, also through redo", () => {
+		const editor = setup();
+		// A drag on the canvas or a handle: shown as a preview, then committed as one step.
+		editor.timeline.previewElementUpdates({ updates: [{ trackId: "t-vo", elementId: "take1", patch: { params: { ...take(editor, "take1").params, volume: -3 } } }] });
+		editor.timeline.commitPreview();
+		expect(editor.command.canUndo()).toBe(true);
+		fromOtherTab(editor, "take2", "params.volume", -9);
+		const added = audio("take3", 10, 2);
+		const { scenes } = applyOps(editor.scenes.getScenes(), [{ op: "element.add", sceneId: "main", trackId: "t-vo", element: added, index: 2 }]);
+		editor.scenes.setScenes({ scenes });
+		editor.command.noteExternalChange();
+		const state = () => [take(editor, "take1").params.volume, take(editor, "take2").params.volume, take(editor, "take3")?.id];
+		editor.command.undo();
+		expect(state()).toEqual([audio("take1", 0, 4).params.volume, -9, "take3"]);
+		editor.command.redo();
+		expect(state()).toEqual([-3, -9, "take3"]);
+	});
+
 	test("a field another tab changed since keeps their value", () => {
 		const editor = setup();
 		editor.timeline.updateElements({ updates: [{ trackId: "t-vo", elementId: "take1", patch: { startTime: t(1) } }] });
@@ -276,7 +294,6 @@ describe("undo of project settings with live sync (#1529)", () => {
 			// The other tab's frame rate, as live sync shows it.
 			const current = editor.project.getActive().settings;
 			editor.project.showStoredSettings({ id: "p", settings: { ...current, fps: { numerator: 60, denominator: 1 } }, was: current });
-			editor.command.noteExternalChange();
 			editor.command.undo();
 			expect(settings(editor)).toEqual({ fps: { numerator: 60, denominator: 1 }, canvasSize: original.canvasSize });
 			expect(info).toHaveBeenCalledWith("Undone, except project settings another tab changed since");
