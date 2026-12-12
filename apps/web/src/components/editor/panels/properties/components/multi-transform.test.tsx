@@ -107,6 +107,33 @@ test("the playhead outside a clip with keyframes: its whole animation moves or s
 	// Inside the clip it is still a key at the playhead, the other keys as they were.
 	const inside = relativeTransformUpdates({ start: transformStart(clips, 30_000), change: { zoom: 0, dx: 5, dy: 0 }, clips })[0].patch;
 	expect(values(inside, "transform.positionX")).toEqual([50, 105, 150]);
+	// At the clip's very end the canvas shows the next clip, not this one: all its keys change too.
+	const atEnd = relativeTransformUpdates({ start: transformStart(clips, 120_000), change: { zoom: 10, dx: 0, dy: 0 }, clips })[1].patch;
+	expect(values(atEnd, "transform.scaleX")).toEqual([2.2, 3.3]);
+	// A mirrored clip stays mirrored; scaled down to nothing, each key stops at the smallest size and its
+	// handle shrinks with it, not to flat.
+	let mirrored = key(keyed({ "transform.scaleX": -2 }), "transform.scaleX", 60_000, -4);
+	const flipped = getChannel({ animations: mirrored as never, propertyPath: "transform.scaleX" as never }) as { keys: unknown[] };
+	mirrored = setChannel({ animations: mirrored as never, propertyPath: "transform.scaleX" as never, channel: {
+		...flipped, keys: flipped.keys.map((entry, index) => index === 0 ? { ...(entry as object), rightHandle: { dt: 10_000, dv: -1 } } : entry),
+	} as never }) as Record<string, unknown>;
+	const pair = [...clips, { trackId: "t", element: clip("mirrored", "video", {}, mirrored) }];
+	const shrunk = relativeTransformUpdates({ start: transformStart(pair, 500_000), change: { zoom: -100, dx: 0, dy: 0 }, clips: pair })[2].patch;
+	expect(values(shrunk, "transform.scaleX")).toEqual([-0.01, -0.01]);
+	const shrunkHandle = (getChannel({ animations: shrunk.animations as never, propertyPath: "transform.scaleX" as never }) as { keys: { rightHandle?: { dv: number } }[] }).keys[0].rightHandle;
+	expect(shrunkHandle?.dv).toBeCloseTo(-0.005, 9);
+	const grown = relativeTransformUpdates({ start: transformStart(pair, 500_000), change: { zoom: 50, dx: 0, dy: 0 }, clips: pair })[2].patch;
+	expect(values(grown, "transform.scaleX")).toEqual([-3, -6]);
+	// A key at no size at all: its handle scales by the drag's factor.
+	const none = key(keyed({ "transform.scaleY": 0 }), "transform.scaleY", 60_000, 1);
+	const zero = getChannel({ animations: none as never, propertyPath: "transform.scaleY" as never }) as { keys: unknown[] };
+	const flat = setChannel({ animations: none as never, propertyPath: "transform.scaleY" as never, channel: {
+		...zero, keys: zero.keys.map((entry, index) => index === 0 ? { ...(entry as object), rightHandle: { dt: 10_000, dv: 1 } } : entry),
+	} as never }) as Record<string, unknown>;
+	const nothing = [...clips, { trackId: "t", element: clip("nothing", "video", {}, flat) }];
+	const fromZero = relativeTransformUpdates({ start: transformStart(nothing, 500_000), change: { zoom: 10, dx: 0, dy: 0 }, clips: nothing })[2].patch;
+	const zeroHandle = (getChannel({ animations: fromZero.animations as never, propertyPath: "transform.scaleY" as never }) as { keys: { rightHandle?: { dv: number } }[] }).keys[0].rightHandle;
+	expect(zeroHandle?.dv).toBeCloseTo(1.1, 9);
 });
 
 test("with several clips selected, Properties offers their zoom and place, leaving locked clips out (#1450)", async () => {

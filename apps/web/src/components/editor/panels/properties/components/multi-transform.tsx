@@ -32,28 +32,33 @@ const keyframed = (element: TimelineElement) =>
 
 /**
  * Every key of a property with its value mapped: on a clip the playhead is not in, a keyframe at the
- * playhead would not show, so its whole animation moves (or scales, with `slope` for the curve handles).
+ * playhead would not show, so its whole animation moves (or scales: with `slope`, each key's curve
+ * handles scale by what that key's value was scaled by).
  */
-function mapKeyValues({ animations, propertyPath, map, slope = 1 }: {
+function mapKeyValues({ animations, propertyPath, map, slope }: {
 	animations: ElementAnimations | undefined;
 	propertyPath: (typeof TRANSFORM_KEYS)[number];
 	map: (value: number) => number;
-	slope?: number;
+	slope?: (value: number, mapped: number) => number;
 }): ElementAnimations | undefined {
 	const channel = getChannel({ animations, propertyPath });
 	if (!channel || !isScalarChannel(channel)) return animations;
-	const handle = (curve: CurveHandle | undefined) => curve && { ...curve, dv: curve.dv * slope };
 	return setChannel({
 		animations,
 		propertyPath,
 		channel: {
 			...channel,
-			keys: channel.keys.map((key) => ({
-				...key,
-				value: map(key.value),
-				...(key.leftHandle && { leftHandle: handle(key.leftHandle) }),
-				...(key.rightHandle && { rightHandle: handle(key.rightHandle) }),
-			})),
+			keys: channel.keys.map((key) => {
+				const value = map(key.value);
+				const by = slope ? slope(key.value, value) : 1;
+				const handle = (curve: CurveHandle | undefined) => curve && { ...curve, dv: curve.dv * by };
+				return {
+					...key,
+					value,
+					...(key.leftHandle && { leftHandle: handle(key.leftHandle) }),
+					...(key.rightHandle && { rightHandle: handle(key.rightHandle) }),
+				};
+			}),
 		},
 	});
 }
@@ -89,14 +94,16 @@ export function relativeTransformUpdates({ start, change, clips }: {
 		const now = from.target.values;
 		const values: Partial<Record<(typeof TRANSFORM_KEYS)[number], number>> = {};
 		let animations = from.target.animations;
-		const set = (propertyPath: (typeof TRANSFORM_KEYS)[number], map: (value: number) => number, slope = 1) => {
+		const set = (propertyPath: (typeof TRANSFORM_KEYS)[number], map: (value: number) => number, slope?: (value: number, mapped: number) => number) => {
 			if (!from.target.isWithinRange && hasKeyframesForPath({ animations: from.target.animations, propertyPath })) {
 				animations = mapKeyValues({ animations, propertyPath, map, slope });
 			} else values[propertyPath] = map(now[propertyPath]);
 		};
 		if (change.zoom !== 0) {
-			set("transform.scaleX", scaled, factor);
-			set("transform.scaleY", scaled, factor);
+			// The smallest size can stop a key short of the factor: its handles follow its own change.
+			const slope = (value: number, mapped: number) => value === 0 ? factor : mapped / value;
+			set("transform.scaleX", scaled, slope);
+			set("transform.scaleY", scaled, slope);
 		}
 		if (change.dx !== 0) set("transform.positionX", (value) => Math.round(value + change.dx));
 		if (change.dy !== 0) set("transform.positionY", (value) => Math.round(value + change.dy));
