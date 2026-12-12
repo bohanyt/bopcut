@@ -25,8 +25,8 @@ export async function readGlossary(workspace: string, projectId: string): Promis
 
 /** What a saved glossary holds, as the panel and MCP report it. */
 export function glossarySummary(text: string | null) {
-	const { terms, fixes, problems } = parseGlossary(text);
-	return { terms: terms.length, fixes: fixes.length, problems };
+	const { terms, fixes, keywords, problems } = parseGlossary(text);
+	return { terms: terms.length, fixes: fixes.length, keywords: keywords.length, problems };
 }
 
 /** Saves the glossary; an empty text removes it. Throws for a bad project ID or a text over the limit. */

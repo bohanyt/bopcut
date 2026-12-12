@@ -98,9 +98,9 @@ test("set_script refuses a script that uses a line code twice, and saves one wit
 });
 
 test("set_glossary saves the glossary the Captions panel and speech-to-text read; empty text removes it", async () => {
-	expect((await call("get_glossary", { projectId: "demo" })).structuredContent).toEqual({ text: null, terms: 0, fixes: 0, problems: [] });
+	expect((await call("get_glossary", { projectId: "demo" })).structuredContent).toEqual({ text: null, terms: 0, fixes: 0, keywords: 0, problems: [] });
 	const saved = await call("set_glossary", { projectId: "demo", text: "Budi, GTA VI\nbu di -> Budi\nbroken ->" });
-	expect(saved.structuredContent).toEqual({ terms: 2, fixes: 1, problems: [{ line: 3, reason: expect.stringContaining("arrow") }] });
+	expect(saved.structuredContent).toEqual({ terms: 2, fixes: 1, keywords: 0, problems: [{ line: 3, reason: expect.stringContaining("arrow") }] });
 	expect(await fs.readFile(path.join(workspace, "glossary", "demo.txt"), "utf8")).toBe("Budi, GTA VI\nbu di -> Budi\nbroken ->");
 	expect((await call("get_glossary", { projectId: "demo" })).structuredContent).toMatchObject({ text: "Budi, GTA VI\nbu di -> Budi\nbroken ->", terms: 2 });
 	expect((await call("set_glossary", { projectId: "missing", text: "Budi" })).content[0].text).toBe("No such project.");

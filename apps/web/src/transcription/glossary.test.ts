@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fixText, fixWords, glossaryPrompt, MAX_GLOSSARY_BYTES, parseGlossary } from "./glossary";
+import { fixText, fixWords, glossaryPrompt, keywordWords, MAX_GLOSSARY_BYTES, parseGlossary } from "./glossary";
 import { glossaryFile, handleGlossaryGet, handleGlossaryPost, readGlossary } from "./glossary-server";
 
 const GLOSSARY = [
@@ -28,13 +28,30 @@ describe("reading a glossary", () => {
 			{ heard: ["gg"], written: "good game" },
 		]);
 		expect(glossary.problems.map(({ line }) => line)).toEqual([7, 8]);
-		expect(parseGlossary(null)).toEqual({ terms: [], fixes: [], problems: [] });
+		expect(parseGlossary(null)).toEqual({ terms: [], fixes: [], keywords: [], problems: [] });
 	});
 
 	test("a term is named once whatever its case, and the last fix for the same words wins", () => {
 		const glossary = parseGlossary("Budi\nBUDI\nbudy -> Budy\nBudy -> Budi");
 		expect(glossary.terms).toEqual(["Budi", "Budy"]);
 		expect(glossary.fixes).toEqual([{ heard: ["budy"], written: "Budi" }]);
+	});
+
+	test("a * in front of a term or a fix's right side marks a keyword, longest first; the * is not part of the spelling", () => {
+		const glossary = parseGlossary("*gokil, Budi\nbu di -> *Budi\n*GTA  VI\n*\nrok star -> *\n* Wow!");
+		expect(glossary.terms).toEqual(["gokil", "Budi", "GTA  VI", "Wow!"]);
+		expect(glossary.fixes).toEqual([{ heard: ["bu", "di"], written: "Budi" }]);
+		expect(glossary.keywords).toEqual([["gta", "vi"], ["gokil"], ["budi"], ["wow"]]);
+		expect(glossary.problems.map(({ line, reason }) => [line, reason.slice(0, 14)])).toEqual([[4, "a * needs a wo"], [5, "a fix needs wh"]]);
+		expect(fixText("bu di", glossary.fixes)).toBe("Budi");
+	});
+
+	test("keyword words are found as fixes compare words, longest keyword first, each word once", () => {
+		const keywords = parseGlossary("*gta, *GTA VI, *gokil").keywords;
+		expect(keywordWords({ words: ["Main", "GTA", "VI!", "gokil,", "gta", "gokilnya"], keywords })).toEqual([false, true, true, true, true, false]);
+		expect(keywordWords({ words: ["gokil"], keywords: [] })).toEqual([false]);
+		// "VI" belongs to "GTA VI", so "VI gokil" cannot start there.
+		expect(keywordWords({ words: ["GTA", "VI", "gokil"], keywords: parseGlossary("*GTA VI, *vi gokil").keywords })).toEqual([true, true, false]);
 	});
 
 	test("overlong entries and heard phrases are left out with a reason", () => {
@@ -103,13 +120,13 @@ describe("the glossary file", () => {
 
 	test("is saved in the workspace, read back with what it holds, and removed when emptied", async () => {
 		const dir = await workspace();
-		expect(await (await handleGlossaryGet(new Request(url("p1")), dir)).json()).toEqual({ text: null, terms: 0, fixes: 0, problems: [] });
-		const saved = await handleGlossaryPost(new Request(url("p1"), { method: "POST", body: GLOSSARY }), dir);
-		expect(await saved.json()).toEqual({ ok: true, terms: 5, fixes: 4, problems: [
+		expect(await (await handleGlossaryGet(new Request(url("p1")), dir)).json()).toEqual({ text: null, terms: 0, fixes: 0, keywords: 0, problems: [] });
+		const saved = await handleGlossaryPost(new Request(url("p1"), { method: "POST", body: `${GLOSSARY}\n*gokil` }), dir);
+		expect(await saved.json()).toEqual({ ok: true, terms: 5, fixes: 4, keywords: 1, problems: [
 			{ line: 7, reason: expect.any(String) }, { line: 8, reason: expect.any(String) },
 		] });
-		expect(await readFile(glossaryFile(dir, "p1"), "utf8")).toBe(GLOSSARY);
-		expect(await (await handleGlossaryGet(new Request(url("p1")), dir)).json()).toMatchObject({ text: GLOSSARY, terms: 5, fixes: 4 });
+		expect(await readFile(glossaryFile(dir, "p1"), "utf8")).toBe(`${GLOSSARY}\n*gokil`);
+		expect(await (await handleGlossaryGet(new Request(url("p1")), dir)).json()).toMatchObject({ text: `${GLOSSARY}\n*gokil`, terms: 5, fixes: 4, keywords: 1 });
 
 		await handleGlossaryPost(new Request(url("p1"), { method: "POST", body: "  \n" }), dir);
 		expect(await readGlossary(dir, "p1")).toBeNull();
