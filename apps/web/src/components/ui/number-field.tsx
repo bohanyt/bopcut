@@ -119,6 +119,8 @@ interface NumberFieldProps
 	isDefault?: boolean;
 	/** What the drag handle is called for a screen reader, when "Drag to adjust value" does not say which. */
 	handleLabel?: string;
+	/** Where a drag starts when the field shows no number (several clips with different values). */
+	scrubStart?: number;
 }
 
 function NumberField({
@@ -143,6 +145,7 @@ function NumberField({
 	onReset,
 	isDefault = false,
 	handleLabel,
+	scrubStart = 0,
 	ref,
 	...props
 }: NumberFieldProps & { ref?: React.Ref<HTMLInputElement> }) {
@@ -190,7 +193,7 @@ function NumberField({
 		if (!onScrub || disabled || event.button !== 0 || !event.isPrimary) return;
 		cancelScrub.current?.();
 		const parsed = parseFloat(String(value ?? "0"));
-		const startValue = Number.isNaN(parsed) ? 0 : parsed;
+		const startValue = Number.isNaN(parsed) ? scrubStart : parsed;
 		finishFocusedField(event.currentTarget);
 		let pixelDelta = 0;
 

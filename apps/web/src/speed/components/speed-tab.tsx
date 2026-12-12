@@ -35,10 +35,15 @@ import {
 
 const SPEED_STEP = 0.01;
 const SPEED_FRACTION_DIGITS = getFractionDigitsForStep({ step: SPEED_STEP });
+/** How the speed field scrubs: finer below 1x. */
+export const SPEED_SCRUB_RANGES = [
+	{ from: 0.01, to: 1, pixelsPerUnit: 160 },
+	{ from: 1, to: 5, pixelsPerUnit: 48 },
+] as const;
 // Each doubling of speed takes the same travel, with 1x marked; typing still reaches the whole range.
 const SPEED_SLIDER: SliderScale = { min: 0.1, max: MAX_RETIME_RATE, curve: "log" };
 
-function rateToDisplay({ rate }: { rate: number }): string {
+export function rateToDisplay({ rate }: { rate: number }): string {
 	return formatNumberForDisplay({
 		value: rate,
 		fractionDigits: SPEED_FRACTION_DIGITS,
@@ -48,12 +53,12 @@ function rateToDisplay({ rate }: { rate: number }): string {
 const snapRate = ({ value }: { value: number }) =>
 	clampRetimeRate({ rate: snapToStep({ value, step: SPEED_STEP }) });
 
-function parseSpeedInput({ input }: { input: string }): number | null {
+export function parseSpeedInput({ input }: { input: string }): number | null {
 	const parsed = parseDecimalInput({ input });
 	return parsed === null ? null : snapRate({ value: parsed });
 }
 
-function buildRetime({
+export function buildRetime({
 	rate,
 	maintainPitch,
 }: {
@@ -154,10 +159,7 @@ export function SpeedTab({
 									aria-label={t("properties.speed")}
 									value={sliding !== null ? rateToDisplay({ rate: snapRate({ value: sliding }) }) : speedDraft.displayValue}
 									suffix="x"
-									scrubRanges={[
-										{ from: 0.01, to: 1, pixelsPerUnit: 160 },
-										{ from: 1, to: 5, pixelsPerUnit: 48 },
-									]}
+									scrubRanges={SPEED_SCRUB_RANGES}
 									scrubClamp={{ min: MIN_RETIME_RATE, max: MAX_RETIME_RATE }}
 									onFocus={speedDraft.onFocus}
 									onChange={speedDraft.onChange}
