@@ -5,10 +5,47 @@ import { pickTextStyle, TEXT_STYLE_KEYS } from "./style";
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { getBuiltInElementParams } from "@/params/registry";
 import { coerceParamValue, parseColorToLinearRgba } from "@/params";
+import { ANIMATION_IN_TYPES, ANIMATION_OUT_TYPES, MAX_PRESET_SECONDS, MIN_PRESET_SECONDS, PRESET_PARAM, readAnimationPresets } from "@/animation/presets";
+
+/** An in or out animation preset by name, and its length in seconds. */
+export type PresetAnimationSide = { type: string; duration: number };
+export type PresetAnimation = { in?: PresetAnimationSide; out?: PresetAnimationSide };
 
 export interface TextStylePreset {
 	name: string;
 	style: ParamValues;
+	/**
+	 * The in and out animation the preset also puts on the text (#1455), saved from a text that had one. A
+	 * side it does not have stays as the text has it, so a preset saved before this keeps working as it did.
+	 */
+	animation?: PresetAnimation;
+}
+
+/** A preset's animation checked (throws a message for a bad one), or undefined when it has none. */
+function checkPresetAnimation(value: unknown): PresetAnimation | undefined {
+	if (value === undefined) return undefined;
+	if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid preset animation");
+	const sides: PresetAnimation = {};
+	for (const side of ["in", "out"] as const) {
+		const spec: unknown = side in value ? (value as Record<string, unknown>)[side] : undefined;
+		if (spec === undefined) continue;
+		const types: readonly string[] = side === "in" ? ANIMATION_IN_TYPES : ANIMATION_OUT_TYPES;
+		const type = spec && typeof spec === "object" && "type" in spec ? spec.type : undefined;
+		const duration = spec && typeof spec === "object" && "duration" in spec ? spec.duration : undefined;
+		if (typeof type !== "string" || !types.includes(type)) throw new Error(`Preset ${side} animation must be one of ${types.join(", ")}`);
+		if (typeof duration !== "number" || !Number.isFinite(duration) || duration < MIN_PRESET_SECONDS || duration > MAX_PRESET_SECONDS)
+			throw new Error(`Preset ${side} animation duration must be ${MIN_PRESET_SECONDS} to ${MAX_PRESET_SECONDS} seconds`);
+		sides[side] = { type, duration };
+	}
+	return sides.in || sides.out ? sides : undefined;
+}
+
+/** The params that put a preset's animation on a clip: each side it has, the other side left alone. */
+function presetAnimationParams(animation: PresetAnimation | undefined): ParamValues {
+	const params: ParamValues = {};
+	if (animation?.in) Object.assign(params, { [PRESET_PARAM.in]: animation.in.type, [PRESET_PARAM.inDuration]: animation.in.duration });
+	if (animation?.out) Object.assign(params, { [PRESET_PARAM.out]: animation.out.type, [PRESET_PARAM.outDuration]: animation.out.duration });
+	return params;
 }
 
 /**
@@ -65,7 +102,8 @@ export function validateTextPreset(value: unknown): TextStylePreset {
 		// Numbers keep to the same range and step as the properties panel (a 10em outline becomes 2em).
 		checked[key] = definition.type === "number" ? coerceParamValue({ param: definition, value: entry }) ?? definition.default : entry;
 	}
-	return { name: name.trim(), style: checked as ParamValues };
+	const animation = checkPresetAnimation("animation" in value ? value.animation : undefined);
+	return { name: name.trim(), style: checked as ParamValues, ...(animation ? { animation } : {}) };
 }
 
 /** Whether two values of a property are the same to the eye: colours in any spelling, numbers on its step. */
@@ -101,20 +139,25 @@ export function createTextPreset(
 			],
 		),
 	);
-	// The renderer uses the em width when the pixel width is 0 and not animated. A preset has no animation,
+	// The renderer uses the em width when the pixel width is 0 and not animated. A preset has no keyframes,
 	// so a pixel width captured at an animated 0 would bring the em stroke back: zero the em width too.
 	for (const layer of ["outer", "inner"]) {
 		const px = `stroke.${layer}.widthPx`;
 		if (element.animations?.[px] && style[px] === 0) style[`stroke.${layer}.width`] = 0;
 	}
-	return validateTextPreset({ name, style });
+	// The text's in and out animation goes with its look (a length out of range is brought into it).
+	const fit = (side: { type: string; duration: number } | null) =>
+		side ? { type: side.type, duration: Math.min(MAX_PRESET_SECONDS, Math.max(MIN_PRESET_SECONDS, side.duration)) } : undefined;
+	const { in: inSide, out } = readAnimationPresets(element);
+	const animation = inSide || out ? { ...(inSide ? { in: fit(inSide) } : {}), ...(out ? { out: fit(out) } : {}) } : undefined;
+	return validateTextPreset({ name, style, ...(animation ? { animation } : {}) });
 }
 
 export function applyTextPreset<T extends CreateTextElement>(
 	element: T,
 	preset: TextStylePreset,
 ): T {
-	const { style } = validateTextPreset(preset);
+	const { style, animation } = validateTextPreset(preset);
 	// A saved base style replaces animation for the properties it changes. A preset carries every style key,
 	// so one it leaves at the clip's own base value keeps its keyframes (a keyframed colour survives a font
 	// change); the animation then still plays over that base, as it did before the chip.
@@ -130,7 +173,7 @@ export function applyTextPreset<T extends CreateTextElement>(
 		Object.fromEntries(
 			Object.entries(element.animations).filter(([key]) => !changes(key)),
 		);
-	return { ...element, params: { ...element.params, ...style }, animations };
+	return { ...element, params: { ...element.params, ...style, ...presetAnimationParams(animation) }, animations };
 }
 
 export async function loadTextPresets(): Promise<TextStylePreset[]> {

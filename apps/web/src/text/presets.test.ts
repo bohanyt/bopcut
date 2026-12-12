@@ -171,3 +171,35 @@ test("preset numbers keep to the range the properties panel allows", () => {
 	const preset = validateTextPreset({ name: "Thick", style: { "stroke.outer.width": definition.max * 5 } });
 	expect(preset.style["stroke.outer.width"]).toBe(definition.max);
 });
+
+test("a preset saved from animated text carries its in and out animation and puts it on the text it is applied to (#1455)", () => {
+	const plain = { ...buildTextElement({ raw: { params: { content: "x", fontSize: 8 } }, startTime: ZERO_MEDIA_TIME }), id: "text" };
+	const animated = { ...plain, params: { ...plain.params, "animation.in": "pop", "animation.inDuration": 0.5, "animation.out": "fade", "animation.outDuration": 0.01 } };
+	const preset = createTextPreset("Pop subs", animated, 0);
+	// A length out of range is brought into it; the style itself has no animation keys.
+	expect(preset.animation).toEqual({ in: { type: "pop", duration: 0.5 }, out: { type: "fade", duration: 0.05 } });
+	expect(Object.keys(preset.style).some((key) => key.startsWith("animation."))).toBe(false);
+	expect(createTextPreset("Plain", plain, 0).animation).toBeUndefined();
+
+	const styled = applyTextPreset(plain, preset);
+	expect(styled.params).toMatchObject({ "animation.in": "pop", "animation.inDuration": 0.5, "animation.out": "fade", "animation.outDuration": 0.05 });
+	// A side the preset does not have stays as the text has it; a preset without animation leaves it all.
+	const inOnly = validateTextPreset({ name: "In only", style: {}, animation: { in: { type: "fade", duration: 0.3 } } });
+	const kept = applyTextPreset(styled, inOnly);
+	expect(kept.params).toMatchObject({ "animation.in": "fade", "animation.inDuration": 0.3, "animation.out": "fade", "animation.outDuration": 0.05 });
+	expect(applyTextPreset(styled, createTextPreset("Plain", plain, 0)).params).toMatchObject({ "animation.in": "pop", "animation.out": "fade" });
+	// Saved and read back as it was.
+	expect(validateTextPreset(JSON.parse(JSON.stringify(preset)))).toEqual(preset);
+});
+
+test("a preset's animation must name a preset of that side and a length in range (#1455)", () => {
+	const check = (animation: unknown) => () => validateTextPreset({ name: "A", style: {}, animation });
+	expect(check({ in: { type: "fall", duration: 0.3 } })).toThrow("Preset in animation must be one of");
+	expect(check({ out: { type: "pop", duration: 0.3 } })).toThrow("Preset out animation must be one of");
+	expect(check({ in: { type: "fade", duration: 0 } })).toThrow("Preset in animation duration must be");
+	expect(check({ in: { type: "fade" } })).toThrow("Preset in animation duration must be");
+	expect(check("fade")).toThrow("Invalid preset animation");
+	// Nothing on either side is no animation.
+	expect(validateTextPreset({ name: "A", style: {}, animation: {} })).toEqual({ name: "A", style: {} });
+	expect(validateTextPreset({ name: "A", style: {} })).toEqual({ name: "A", style: {} });
+});

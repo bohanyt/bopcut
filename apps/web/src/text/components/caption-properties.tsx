@@ -126,7 +126,7 @@ export function CaptionProperties({
 					},
 				});
 			} else {
-				toast.success(t("text.styleSaved"));
+				toast.success(t(preset.animation ? "text.styleSavedAnimated" : "text.styleSaved"));
 			}
 		} catch (error) {
 			report(error);
@@ -186,7 +186,7 @@ export function CaptionProperties({
 							key={preset.name}
 							size="sm"
 							variant={preset.name === chosen ? "secondary" : "outline"}
-							title={t("text.applyPreset", { name: preset.name })}
+							title={t(preset.animation ? "text.applyPresetAnimated" : "text.applyPreset", { name: preset.name })}
 							data-preset-chip={preset.name}
 							data-applied={preset.name === chosen || undefined}
 							className="max-w-full"
