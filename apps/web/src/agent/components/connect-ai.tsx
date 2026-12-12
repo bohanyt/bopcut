@@ -70,9 +70,13 @@ export function candidatesPrompt(project: { id: string; name: string }): string 
 }
 
 /** The prompt that hands the person's open notes to the AI app: do what each asks, and answer it. */
-export function notesPrompt(project: { id: string; name: string }, open: number): string {
-	return `Use the bopcut MCP server. On the project "${project.name}" (id ${project.id}), call get_notes and work through the ${open} open note${open === 1 ? "" : "s"}: ` +
-		"make the change each one asks for in a draft, and answer each with a reply-note op.";
+export function notesPrompt(project: { id: string; name: string }, open: number, rejected = 0): string {
+	const start = `Use the bopcut MCP server. On the project "${project.name}" (id ${project.id}), call get_notes`;
+	const notes = open ? ` and work through the ${open} open note${open === 1 ? "" : "s"}: make the change each one asks for in a draft, and answer each with a reply-note op.` : ".";
+	const undo = rejected
+		? ` The person rejected ${rejected === 1 ? "1 edit" : `${rejected} edits`} you staged for review (review:"rejected"). Those notes are not requests: undo each edit in a draft, then resolve its note with a resolve-note op.`
+		: "";
+	return start + notes + undo;
 }
 
 /** How to connect an AI app to this editor over MCP: one tab per app, and the prompt to start with. */

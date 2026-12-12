@@ -17,7 +17,7 @@ const { LocaleProvider } = await import("@/i18n/provider");
 const { notesPrompt, startPrompt } = await import("@/agent/components/connect-ai");
 const { activityKey } = await import("@/agent/components/ai-indicator");
 const { mcpOutcome, noteMcpCall, noteMcpClient, projectActivity, resetMcpPresence } = await import("@/agent/mcp-presence");
-const { noteBookmarks, openPersonNotes } = await import("@/timeline/bookmarks/open-notes");
+const { noteBookmarks, notesToHandOff, openPersonNotes } = await import("@/timeline/bookmarks/open-notes");
 const { NotesList } = await import("@/timeline/bookmarks/components/notes-list");
 const { BriefView } = await import("./components/brief-view");
 
@@ -39,6 +39,21 @@ describe("the handoff to the AI app", () => {
 		expect(prompt).toContain('"Part 3" (id p1), call get_notes and work through the 2 open notes');
 		expect(prompt).toContain("reply-note");
 		expect(notesPrompt({ id: "p1", name: "Part 3" }, 1)).toContain("the 1 open note:");
+		expect(prompt).not.toContain("rejected");
+	});
+
+	test("reviews the person rejected go to the AI app too, to be undone (#1424)", () => {
+		const rejected = (id: string, extra: Partial<Bookmark> = {}) => ({ id, time: at(20), note: "Tight cut", author: "agent", review: "rejected", ...extra }) as Bookmark;
+		const notes = [...BOOKMARKS, rejected("r1"), rejected("r2", { resolved: true }), rejected("r3", { review: "open" })];
+		expect(notesToHandOff(notes)).toEqual({ open: 2, rejected: 1 });
+		const both = notesPrompt({ id: "p1", name: "Part 3" }, 2, 1);
+		expect(both).toContain("work through the 2 open notes");
+		expect(both).toContain('rejected 1 edit you staged for review (review:"rejected"). Those notes are not requests: undo each edit in a draft, then resolve its note with a resolve-note op.');
+		// A rejected review without text is not shown to the agent, so it is not counted.
+		expect(notesToHandOff([rejected("r4", { note: " " })])).toEqual({ open: 0, rejected: 0 });
+		const only = notesPrompt({ id: "p1", name: "Part 3" }, 0, 2);
+		expect(only).toContain("call get_notes. The person rejected 2 edits");
+		expect(only).not.toContain("open note");
 	});
 
 	test("a change says it applied only when its answer confirmed it", () => {
@@ -237,6 +252,34 @@ describe("the Brief", () => {
 			expect(add.parentElement?.querySelector("input")).not.toBeNull();
 			await act(async () => { button("+ remark")!.click(); });
 			expect(dom.document.querySelector('[aria-label="Remark"]')).not.toBeNull();
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
+
+	test("a rejected review alone still offers the notes prompt, asking to undo it (#1424)", async () => {
+		openProject([{ id: "r1", time: at(3), note: "Tight cut", author: "agent", review: "rejected" }]);
+		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ goal: "", sources: [], updatedAt: "2026-11-30T00:00:00.000Z" })) as never);
+		try {
+			await render(<BriefView />);
+			await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+			await act(async () => { button("Copy notes prompt (1)")!.click(); });
+			expect(copied).toEqual([notesPrompt({ id: "p1", name: "Part 3" }, 0, 1)]);
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
+
+	test("inside a compound clip the root timeline's notes and rejected reviews still offer the notes prompt (#1424)", async () => {
+		const editor = openProject([...BOOKMARKS, { id: "r1", time: at(3), note: "Tight cut", author: "agent", review: "rejected" }]);
+		const { compound } = editor.timeline.createCompound({ elements: [{ trackId: "t-text", elementId: "title" }] });
+		await editor.scenes.enterCompound(compound);
+		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ goal: "", sources: [], updatedAt: "2026-11-30T00:00:00.000Z" })) as never);
+		try {
+			await render(<BriefView />);
+			await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+			await act(async () => { button("Copy notes prompt (3)")!.click(); });
+			expect(copied).toEqual([notesPrompt({ id: "p1", name: "Part 3" }, 2, 1)]);
 		} finally {
 			fetchSpy.mockRestore();
 		}
