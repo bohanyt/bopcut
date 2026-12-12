@@ -133,17 +133,24 @@ export function applyTextPreset<T extends CreateTextElement>(
 	return { ...element, params: { ...element.params, ...style }, animations };
 }
 
-export async function loadTextPresets(): Promise<TextStylePreset[]> {
+/** A preset as the list gives it: a pack's preset also names its pack (it cannot be deleted). */
+export type ListedTextPreset = TextStylePreset & { pack?: string };
+
+export async function loadTextPresets(): Promise<ListedTextPreset[]> {
 	const response = await fetch("/api/agent/presets", { cache: "no-store" });
 	if (!response.ok) throw new Error("Could not load text presets");
 	const values: unknown = await response.json();
 	if (!Array.isArray(values)) throw new Error("Invalid preset list");
-	return values.map(validateTextPreset);
+	return values.map((value: unknown) => {
+		const preset = validateTextPreset(value);
+		const pack = value && typeof value === "object" && "pack" in value ? value.pack : undefined;
+		return typeof pack === "string" ? { ...preset, pack } : preset;
+	});
 }
 
 const savedListeners = new Set<() => void>();
 
-/** Calls `listener` after a preset is saved from this page (the Text tab's cards read them again). */
+/** Calls `listener` after a preset is saved or deleted from this page (the Text tab's cards read them again). */
 export function onTextPresetSaved(listener: () => void): () => void {
 	savedListeners.add(listener);
 	return () => savedListeners.delete(listener);
@@ -156,5 +163,12 @@ export async function saveTextPreset(preset: TextStylePreset): Promise<void> {
 		body: JSON.stringify(validateTextPreset(preset)),
 	});
 	if (!response.ok) throw new Error("Could not save text preset");
+	for (const listener of savedListeners) listener();
+}
+
+/** Deletes the workspace's preset of this name; a save of the same preset brings it back. */
+export async function deleteTextPreset(name: string): Promise<void> {
+	const response = await fetch(`/api/agent/presets?name=${encodeURIComponent(name)}`, { method: "DELETE" });
+	if (!response.ok) throw new Error("Could not delete text preset");
 	for (const listener of savedListeners) listener();
 }

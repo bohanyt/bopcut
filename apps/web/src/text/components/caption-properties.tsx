@@ -10,13 +10,15 @@ import { Input } from "@/components/ui/input";
 import { Section, SectionContent, SectionHeader, SectionTitle } from "@/components/section";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
-import { Star } from "lucide-react";
+import { Star, X } from "lucide-react";
 import type { TextElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { distributeWordTimings } from "../caption";
 import {
 	applyTextPreset,
 	createTextPreset,
+	deleteTextPreset,
+	type ListedTextPreset,
 	loadTextPresets,
 	saveTextPreset,
 	type TextStylePreset,
@@ -24,6 +26,7 @@ import {
 import {
 	loadDefaultTextPreset,
 	noteSavedTextPreset,
+	refreshDefaultTextPreset,
 	setDefaultTextPreset,
 	useDefaultTextPresetName,
 } from "../default-preset";
@@ -53,7 +56,7 @@ export function CaptionProperties({
 	const editor = useEditor();
 	const timingsId = useId();
 	const takenId = useId();
-	const [presets, setPresets] = useState<TextStylePreset[]>([]);
+	const [presets, setPresets] = useState<ListedTextPreset[]>([]);
 	// A failed read is not "no saved styles yet".
 	const [presetsFailed, setPresetsFailed] = useState(false);
 	const [name, setName] = useState("");
@@ -134,6 +137,34 @@ export function CaptionProperties({
 			setBusy(false);
 		}
 	};
+	/**
+	 * Deletes a workspace preset (a pack's has no Delete). Preset files are outside the editor's history:
+	 * Undo writes it back. Deleting the default leaves new text in the plain style until Undo.
+	 */
+	const remove = async (preset: TextStylePreset) => {
+		const wasDefault = preset.name === defaultName;
+		try {
+			await deleteTextPreset(preset.name);
+			setPresets(await loadTextPresets());
+			setChosen((current) => (current === preset.name ? "" : current));
+			if (wasDefault) void refreshDefaultTextPreset();
+			toast.success(t("text.presetDeleted", { name: preset.name }), {
+				...(wasDefault ? { description: t("text.presetDeletedDefault") } : {}),
+				action: {
+					label: t("shortcuts.action.undo"),
+					onClick: () => {
+						saveTextPreset(preset)
+							.then(() => (wasDefault ? refreshDefaultTextPreset() : undefined))
+							.then(loadTextPresets)
+							.then(setPresets)
+							.catch(report);
+					},
+				},
+			});
+		} catch (error) {
+			report(error);
+		}
+	};
 	// The chip marked as just applied belongs to the clip it was applied to.
 	useEffect(() => setChosen(""), [element.id]);
 	/** Puts `preset`'s style on the selected text clips (this one when none is selected). */
@@ -180,22 +211,36 @@ export function CaptionProperties({
 			{presets.length === 0 ? (
 				<p className="text-muted-foreground text-xs">{t(presetsFailed ? "text.presetsFailed" : "text.noPresets")}</p>
 			) : (
-				<div className="flex flex-wrap gap-1.5" role="group" aria-label={t("text.preset")}>
+				<div className="flex flex-wrap gap-1.5 pointer-coarse:gap-3 pointer-coarse:pt-2" role="group" aria-label={t("text.preset")}>
 					{presets.map((preset) => (
-						<Button
-							key={preset.name}
-							size="sm"
-							variant={preset.name === chosen ? "secondary" : "outline"}
-							title={t("text.applyPreset", { name: preset.name })}
-							data-preset-chip={preset.name}
-							data-applied={preset.name === chosen || undefined}
-							className="max-w-full"
-							onClick={() => apply(preset)}
-						>
-							{preset.name === defaultName && <Star className="size-3 fill-current" aria-hidden />}
-							<span className="truncate">{preset.name}</span>
-							{preset.name === defaultName && <span className="sr-only">{` ${t("text.defaultMark")}`}</span>}
-						</Button>
+						// The Delete mark sits on the chip's corner, shown on hover or focus (always on touch).
+						<span key={preset.name} className="group/preset relative inline-flex max-w-full">
+							<Button
+								size="sm"
+								variant={preset.name === chosen ? "secondary" : "outline"}
+								title={t("text.applyPreset", { name: preset.name })}
+								data-preset-chip={preset.name}
+								data-applied={preset.name === chosen || undefined}
+								className="max-w-full"
+								onClick={() => apply(preset)}
+							>
+								{preset.name === defaultName && <Star className="size-3 fill-current" aria-hidden />}
+								<span className="truncate">{preset.name}</span>
+								{preset.name === defaultName && <span className="sr-only">{` ${t("text.defaultMark")}`}</span>}
+							</Button>
+							{!preset.pack && (
+								<button
+									type="button"
+									aria-label={t("text.deletePreset", { name: preset.name })}
+									title={t("text.deletePreset", { name: preset.name })}
+									data-delete-preset={preset.name}
+									className="bg-background text-muted-foreground hover:text-foreground focus-visible:ring-ring pointer-events-none absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full border opacity-0 transition-opacity group-hover/preset:pointer-events-auto group-hover/preset:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-none pointer-coarse:pointer-events-auto pointer-coarse:-top-2.5 pointer-coarse:-right-2.5 pointer-coarse:size-6 pointer-coarse:opacity-100"
+									onClick={() => void remove(preset)}
+								>
+									<X className="size-3" aria-hidden />
+								</button>
+							)}
+						</span>
 					))}
 				</div>
 			)}

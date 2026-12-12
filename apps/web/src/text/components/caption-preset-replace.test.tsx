@@ -122,3 +122,43 @@ test("Enter in the preset name saves, and the replace warning is announced and t
 	await act(async () => { form.dispatchEvent(new dom.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event); });
 	expect(saved).toEqual(["Baru"]);
 });
+
+test("a workspace preset chip has a Delete mark, a pack's does not; Delete takes it off and Undo writes it back (#1455)", async () => {
+	const base = text("title", 0, 4) as TextElement;
+	const own = createTextPreset("Judul", base);
+	const fromPack = { ...createTextPreset("kit: Bold", base), pack: "kit" };
+	let listed: object[] = [own, fromPack];
+	const calls: string[] = [];
+	globalThis.fetch = (async (url: string, init?: RequestInit) => {
+		if (init?.method === "DELETE") {
+			calls.push(`DELETE ${url}`);
+			listed = listed.filter((preset) => preset !== own);
+			return Response.json(own);
+		}
+		if (init?.method === "POST") {
+			const preset = JSON.parse(String(init.body));
+			calls.push(`POST ${preset.name}`);
+			listed = [preset, fromPack];
+			return Response.json(preset);
+		}
+		return Response.json(listed);
+	}) as unknown as typeof fetch;
+	const success = spyOn(toast, "success");
+
+	await act(async () => root.render(<CaptionProperties element={base} trackId="overlay" presetsOnly />));
+	const chips = () => [...dom.document.querySelectorAll("[data-preset-chip]")].map((chip) => chip.getAttribute("data-preset-chip"));
+	expect(chips()).toEqual(["Judul", "kit: Bold"]);
+	const marks = [...dom.document.querySelectorAll("[data-delete-preset]")] as unknown as HTMLElement[];
+	expect(marks.map((mark) => mark.getAttribute("aria-label"))).toEqual(["Delete “Judul”"]);
+
+	await act(async () => marks[0].dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as unknown as Event));
+	expect(calls).toEqual(["DELETE /api/agent/presets?name=Judul"]);
+	expect(chips()).toEqual(["kit: Bold"]);
+	const [message, options] = success.mock.calls.at(-1)! as unknown as [string, { description?: string; action: { onClick: () => void } }];
+	expect(message).toBe("Preset “Judul” deleted");
+	expect(options.description).toBeUndefined();
+
+	await act(async () => options.action.onClick());
+	expect(calls.at(-1)).toBe("POST Judul");
+	expect(chips()).toEqual(["Judul", "kit: Bold"]);
+});

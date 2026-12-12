@@ -1,6 +1,7 @@
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
-import { type TextStylePreset, validateTextPreset } from "@/text/presets";
+import { type ListedTextPreset, validateTextPreset } from "@/text/presets";
 import { presetFileName, presetsDirectory, readPresets, writeWhole } from "@/text/preset-files";
 import { nameOrder } from "@/utils/string";
 
@@ -10,12 +11,13 @@ const MAX_PRESET_BYTES = 256 * 1024;
 export async function GET(request: Request) {
 	const refused = refusedResponse(request);
 	if (refused) return refused;
-	const presets: TextStylePreset[] = [];
+	const presets: ListedTextPreset[] = [];
 	const seen = new Set<string>();
-	for (const { preset } of await readPresets()) {
+	for (const { preset, pack } of await readPresets()) {
 		if (seen.has(preset.name)) continue;
 		seen.add(preset.name);
-		presets.push(preset);
+		// A pack's preset says which pack it is from: the editor offers no Delete for it.
+		presets.push(pack ? { ...preset, pack } : preset);
 	}
 	// By name as a person reads it ("Caption 2" before "Caption 10"); the files' order picks among duplicates above.
 	presets.sort((a, b) => nameOrder.compare(a.name, b.name));
@@ -47,4 +49,28 @@ export async function POST(request: Request) {
 			{ status: 400 },
 		);
 	}
+}
+
+/**
+ * Deletes the workspace's preset named `?name=` (every file that declares it, so a duplicate does not take
+ * its place). A pack's preset is never deleted (409); with a workspace copy of the same name, the copy goes
+ * and the pack's preset is listed again. Answers with the deleted preset, which a POST writes back.
+ */
+export async function DELETE(request: Request) {
+	const refused = refusedResponse(request);
+	if (refused) return refused;
+	if (isForeignOrigin(request))
+		return Response.json({ error: "Requests must come from the editor itself" }, { status: 403 });
+	const name = new URL(request.url).searchParams.get("name");
+	if (!name) return Response.json({ error: "Preset name is required" }, { status: 400 });
+	const named = (await readPresets()).filter((entry) => entry.preset.name === name);
+	const own = named.filter((entry) => !entry.pack);
+	if (!own.length) {
+		return named.length
+			? Response.json({ error: "A pack's preset cannot be deleted" }, { status: 409 })
+			: Response.json({ error: "No preset with that name" }, { status: 404 });
+	}
+	// The file names come from listing the presets folder, never from the request.
+	await Promise.all(own.map(({ file }) => fs.rm(path.join(presetsDirectory(), file), { force: true })));
+	return Response.json(own[0].preset);
 }
