@@ -1,3 +1,5 @@
+import { waitAtMost } from "@/utils/abort";
+
 // An export that stops moving fails instead of hanging: every step of it (a frame drawn, a frame or a
 // block of sound encoded, the file started or finished) must settle within a time limit. Without this a
 // step that never settles kept the job "alive" forever, since the editor still reports in every few seconds.
@@ -81,4 +83,27 @@ export function guardStall<T>(step: Promise<T>, ms: number, stalled: (wait: { ba
 		timer = setTimeout(() => reject(stalled({ background: watching && hiddenMs() - hiddenAtStart >= ms / 2 })), ms);
 	});
 	return Promise.race([step, limit]).finally(() => clearTimeout(timer));
+}
+
+/** How long a stalled mix is waited for to close once let go of (its stuck work may never settle). */
+export const STALLED_RELEASE_MS = 2_000;
+
+/**
+ * `blocks` (a mix of the timeline's sound), each block's wait guarded as `stage` (see guardStall): a block
+ * that does not come within `ms` ends them with ExportStalled instead of holding the export for good.
+ */
+export async function* guardBlockStalls<T>(
+	blocks: AsyncGenerator<T, void, unknown>,
+	stage: ExportStage,
+	ms = EXPORT_STALL_MS,
+): AsyncGenerator<T, void, unknown> {
+	try {
+		for (;;) {
+			const next = await guardStall(blocks.next(), ms, ({ background }) => new ExportStalled(stage, ms, undefined, background));
+			if (next.done) return;
+			yield next.value;
+		}
+	} finally {
+		await waitAtMost(blocks.return(), STALLED_RELEASE_MS);
+	}
 }

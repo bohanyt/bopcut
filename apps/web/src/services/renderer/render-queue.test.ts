@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createFrameQueue, frameSlot } from "./render-queue";
+import { createFrameQueue, frameDeadline, frameSlot } from "./render-queue";
 
 const settled = async (promise: Promise<unknown>, ms: number) =>
 	Promise.race([promise.then(() => true), new Promise((resolve) => setTimeout(() => resolve(false), ms))]);
@@ -66,4 +66,36 @@ test("a running frame that hangs aborted lets the next frame draw after the hung
 	expect(await settled(next, 20)).toBe(false);
 	stop.abort();
 	expect(await settled(next, 90)).toBe(true);
+});
+
+test("a frame no caller can abort that hangs stops holding the queue: its clock runs from its turn, not its wait", async () => {
+	const enqueue = createFrameQueue({ hungMs: 10 });
+	// The frame before it takes a while: that wait is not the snapshot's.
+	const before = Promise.withResolvers<void>();
+	void enqueue(() => before.promise, new AbortController().signal);
+	const snapshot = frameDeadline(undefined, 40);
+	const hung = enqueue(async () => {
+		snapshot.start();
+		await new Promise<never>(() => {});
+	}, snapshot.signal);
+	hung.catch(() => {});
+	await new Promise((resolve) => setTimeout(resolve, 60));
+	expect(snapshot.signal.aborted).toBe(false);
+	before.resolve();
+	const after = enqueue(async () => "drawn", new AbortController().signal);
+	expect(await settled(after, 20)).toBe(false);
+	// 40 ms drawing, then 10 ms aborted: the next frame draws.
+	expect(await settled(after, 120)).toBe(true);
+	expect(snapshot.signal.aborted).toBe(true);
+	expect(String(snapshot.signal.reason)).toContain("did not finish drawing");
+});
+
+test("a frame that finishes in time stops its clock; one a caller can abort keeps that caller's signal", async () => {
+	const snapshot = frameDeadline(undefined, 20);
+	snapshot.start();
+	snapshot.stop();
+	await new Promise((resolve) => setTimeout(resolve, 40));
+	expect(snapshot.signal.aborted).toBe(false);
+	const caller = new AbortController();
+	expect(frameDeadline(caller.signal).signal).toBe(caller.signal);
 });

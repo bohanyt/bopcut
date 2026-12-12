@@ -6,7 +6,7 @@ import { wasmCompositor } from "./compositor/wasm-compositor";
 import { resolveRenderTree } from "./resolve";
 import type { ProxyInfo } from "@/services/proxies/mapping";
 import { waitWithAbort } from "@/utils/abort";
-import { createFrameQueue } from "./render-queue";
+import { createFrameQueue, frameDeadline } from "./render-queue";
 import { VideoCache } from "@/services/video-cache/service";
 import { MIN_GPU_CANVAS_DIMENSION, previewCanvasSize } from "@/canvas/sizes";
 import { canvasSizeError, checkGraphicsContext, getRendererLimits, rendererDevice, rethrowGraphicsFailure } from "./renderer-device";
@@ -203,9 +203,11 @@ export class CanvasRenderer {
 	}) {
 		signal?.throwIfAborted();
 		const generation = rendererDevice.requireReady();
-		const frameSignal = signal ? AbortSignal.any([signal, generation]) : generation;
+		const deadline = frameDeadline(signal);
+		const frameSignal = AbortSignal.any([deadline.signal, generation]);
 		const frame = {};
 		const task = queueFrame(() => (async () => {
+			deadline.start();
 			this.drawing = frame;
 			frameSignal.throwIfAborted();
 			checkGraphicsContext();
@@ -214,6 +216,7 @@ export class CanvasRenderer {
 			frameSignal.throwIfAborted();
 			rethrowGraphicsFailure(error);
 		}).finally(() => {
+			deadline.stop();
 			// A hung frame let go of finishes late: the video cache is the frame's drawing now.
 			if (this.drawing !== frame) return;
 			this.drawing = null;

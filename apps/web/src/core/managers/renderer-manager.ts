@@ -3,6 +3,7 @@ import { editorActivity } from "@/agent/review-activity-client";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
 import { type ExportOptions, type ExportResult, type ExportStep, exportOutputSize, exportSizeIssue, loudnessStages } from "@/export";
 import { getExportFailure } from "@/export/failure";
+import { STALLED_RELEASE_MS, guardBlockStalls } from "@/export/stall";
 import { releaseExportFile } from "@/export/output-file";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { buildScene, collectVisibleMedia, pictureSpans } from "@/services/renderer/scene-builder";
@@ -310,8 +311,10 @@ export class RendererManager {
 	}): Promise<ExportResult> {
 		const { format, quality, fps, includeAudio, sceneId, allowMissing, size, bitrate, loudness } = options;
 		const mediaFailure = new AbortController();
-		const signal = AbortSignal.any([callerSignal, mediaFailure.signal, rendererDevice.signal]);
-		let audioBlocks: ReturnType<typeof mixTimelineAudio> | undefined;
+		// Aborted as the export ends, however it ends: a mix still waiting on a read lets go of it.
+		const finished = new AbortController();
+		const signal = AbortSignal.any([callerSignal, mediaFailure.signal, rendererDevice.signal, finished.signal]);
+		let audioBlocks: AsyncGenerator<AudioBuffer, void, unknown> | undefined;
 		const failures = new Map<string, MediaLoadFailure>();
 
 		try {
@@ -410,7 +413,7 @@ export class RendererManager {
 					onStage?.({ kind: "measuring-loudness" });
 					const measured = await measureLoudnessGain({
 						target: loudness, sampleRate: EXPORT_SAMPLE_RATE,
-						mix: (options) => mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, onFailure, ceiling: LOUDNESS_PEAK_CEILING, ...options }),
+						mix: (options) => guardBlockStalls(mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, onFailure, ceiling: LOUDNESS_PEAK_CEILING, ...options }), "mixing audio"),
 						keep: { bytes: keptMixBytes(), ceiling: LOUDNESS_PEAK_CEILING },
 						signal,
 						frames: mixFrames({ duration, sampleRate: EXPORT_SAMPLE_RATE }),
@@ -428,7 +431,8 @@ export class RendererManager {
 				// A kept mix is not read again: what is encoded is what was measured (a file that fails only on a
 				// second read no longer changes the encoded sound).
 				const mixed = replay?.(gain) ?? mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, gain, onFailure, ...(loudness !== undefined ? { ceiling: LOUDNESS_PEAK_CEILING } : {}) });
-				audioBlocks = afterMeter ? metered(mixed, afterMeter) : mixed;
+				// Each block must come in time (its first one here, before the encoder's own guard takes over).
+				audioBlocks = guardBlockStalls(afterMeter ? metered(mixed, afterMeter) : mixed, "mixing audio");
 				const first = await audioBlocks.next();
 				if (!first.done) firstAudioBlock = first.value;
 			}
@@ -493,7 +497,10 @@ export class RendererManager {
 			console.error("Export failed:", error);
 			return getExportFailure(error);
 		} finally {
-			await audioBlocks?.return();
+			// (No test makes a real mix hang: guardBlockStalls has its own; this wiring is checked by reading.)
+			finished.abort();
+			// A block the encoder gave up on may never come: closing the mix waits for it only so long.
+			if (audioBlocks) await waitAtMost(audioBlocks.return(), STALLED_RELEASE_MS);
 		}
 	}
 
