@@ -241,6 +241,8 @@ export class CommandManager {
 			this.history.pop();
 			this.stepByOps(entry, "undo");
 			entry.command.undoOutsideScenes();
+			// The selection comes back as a whole undo brings it back (see below).
+			if (entry.selectionOverride !== undefined) this.restoreOwnSelection(entry.previousSelection);
 			// From now on this step only ever moves its own changes.
 			this.redoStack.push({ ...entry, own: { ...entry.own, external: -1, settings: -1 } });
 			return;
@@ -272,6 +274,8 @@ export class CommandManager {
 			this.redoStack.pop();
 			this.stepByOps(entry, "redo");
 			entry.command.redoOutsideScenes();
+			// The selection the step made, as a whole redo makes it again.
+			if (entry.selectionOverride !== undefined) this.restoreOwnSelection(entry.selectionOverride);
 			this.keep({ ...entry, own: { ...entry.own, external: -1, settings: -1 } });
 			return;
 		}
@@ -365,6 +369,23 @@ export class CommandManager {
 
 	private getActiveSceneId(): string | null {
 		return this.editor.scenes.getActiveSceneOrNull()?.id ?? null;
+	}
+
+	/**
+	 * Restores a selection for a step moved by its own changes, leaving out what is not on the open
+	 * timeline now: another tab may have removed a clip it held.
+	 */
+	private restoreOwnSelection(snapshot: EditorSelectionSnapshot): void {
+		const refs = [...snapshot.selectedElements, ...snapshot.selectedKeyframes, ...(snapshot.selectedMaskPoints ? [snapshot.selectedMaskPoints] : [])];
+		const here = new Set(this.editor.timeline.getElementsWithTracks({ elements: refs }).map(({ track, element }) => `${track.id}/${element.id}`));
+		const kept = (ref: { trackId: string; elementId: string }) => here.has(`${ref.trackId}/${ref.elementId}`);
+		const anchor = snapshot.keyframeSelectionAnchor;
+		this.editor.selection.restoreSnapshot({ snapshot: {
+			selectedElements: snapshot.selectedElements.filter(kept),
+			selectedKeyframes: snapshot.selectedKeyframes.filter(kept),
+			keyframeSelectionAnchor: anchor && kept(anchor) ? anchor : null,
+			selectedMaskPoints: snapshot.selectedMaskPoints && kept(snapshot.selectedMaskPoints) ? snapshot.selectedMaskPoints : null,
+		} });
 	}
 
 	private getSelectionSnapshot(): EditorSelectionSnapshot {

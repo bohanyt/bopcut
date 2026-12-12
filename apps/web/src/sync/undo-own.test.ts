@@ -108,6 +108,25 @@ describe("undo with live sync", () => {
 		expect(take(editor, "take2").params.volume).toBe(-3);
 	});
 
+	test("undo and redo after another tab's change bring back the step's selection, without a clip that tab removed", () => {
+		const editor = setup();
+		const ref = (elementId: string) => ({ trackId: "t-vo", elementId });
+		editor.selection.applySelectionPatch({ patch: { selectedElements: [ref("take1"), ref("take2")] } });
+		editor.timeline.deleteElements({ elements: [ref("take1")] });
+		const after = editor.selection.getSnapshot().selectedElements;
+		expect(after.some((entry) => entry.elementId === "take1")).toBe(false);
+		// Another tab removes take2.
+		const { scenes } = applyOps(editor.scenes.getScenes(), [{ op: "element.remove", sceneId: "main", trackId: "t-vo", elementId: "take2", element: take(editor, "take2") }]);
+		editor.scenes.setScenes({ scenes });
+		editor.command.noteExternalChange();
+		editor.command.undo();
+		expect(take(editor, "take1")).toBeDefined();
+		expect(editor.selection.getSnapshot().selectedElements).toEqual([ref("take1")]);
+		editor.command.redo();
+		expect(take(editor, "take1")).toBeUndefined();
+		expect(editor.selection.getSnapshot().selectedElements).toEqual([]);
+	});
+
 	test("undoing a note change keeps another writer's change to a different note (#1427)", () => {
 		const editor = setup();
 		const a = { id: "a", time: t(1), note: "a", author: "agent", review: "open" } as Bookmark;
