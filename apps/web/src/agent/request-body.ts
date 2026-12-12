@@ -15,8 +15,8 @@ export async function readJsonLimited(req: Request, max: number): Promise<unknow
 	const text = await readTextLimited(req, max).catch(() => "");
 	if (text === null) return TOO_LARGE;
 	try {
-		// As req.json() reads it: a leading byte order mark is not part of the JSON.
-		return JSON.parse(text.replace(/^\uFEFF/, ""));
+		// The text was decoded as req.json() decodes it (a leading byte order mark dropped).
+		return JSON.parse(text);
 	} catch {
 		return null;
 	}
@@ -25,7 +25,8 @@ export async function readJsonLimited(req: Request, max: number): Promise<unknow
 /** A request's text, or null when it has more than `max` bytes (checked while it is read, not after). */
 export async function readTextLimited(req: Request, max: number): Promise<string | null> {
 	const bytes = await readBytesLimited({ req, max });
-	return bytes === null ? null : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("utf8");
+	// Decoded as req.text() does: a leading byte order mark is dropped.
+	return bytes === null ? null : new TextDecoder().decode(bytes);
 }
 
 /** A request's bytes, or null when it has more than `max` (checked while it is read, not after). */

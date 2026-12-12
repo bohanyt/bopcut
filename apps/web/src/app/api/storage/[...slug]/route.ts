@@ -45,6 +45,15 @@ import type { MediaAssetData, ProjectNavigation, SerializedProject } from "@/ser
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { readBytesLimited, readJsonLimited, readTextLimited, TOO_LARGE, tooLargeResponse } from "@/agent/request-body";
 
+import { liveSyncEnabled, mergeSaveLocked } from "@/sync/op-log-server";
+import { encodeSyncJson } from "@/sync/ops";
+import {
+	readArchivedProjectIds,
+	setProjectsArchived,
+} from "@/services/storage/server/archive";
+import { deleteProjectFiles, projectMarker } from "@/services/storage/server/project-delete";
+import { tellProjectTabs } from "@/agent/wake-server";
+
 /** The largest project (or sound list) saved: generous, but a body is never held in memory without end. */
 const MAX_PROJECT_BYTES = 256 * 1024 * 1024;
 /** A saved media's details, its word list included. */
@@ -63,14 +72,6 @@ async function jsonUpTo<T>(req: Request, max: number): Promise<{ value: T } | Re
 	if (value === TOO_LARGE) return tooLargeResponse();
 	return value === null ? Response.json({ error: "Invalid JSON" }, { status: 400 }) : { value: value as T };
 }
-import { liveSyncEnabled, mergeSaveLocked } from "@/sync/op-log-server";
-import { encodeSyncJson } from "@/sync/ops";
-import {
-	readArchivedProjectIds,
-	setProjectsArchived,
-} from "@/services/storage/server/archive";
-import { deleteProjectFiles, projectMarker } from "@/services/storage/server/project-delete";
-import { tellProjectTabs } from "@/agent/wake-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

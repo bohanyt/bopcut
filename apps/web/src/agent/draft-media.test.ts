@@ -1242,6 +1242,43 @@ describe("drafts belong to the project session they were queued in", () => {
 		}
 	});
 
+	test("a result too large to store is posted again without the op results, not dropped", async () => {
+		const editor = setup();
+		const store = new Map<string, string>();
+		const previousStorage = (globalThis as any).localStorage;
+		(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+		const backend = fakeBackend();
+		const realFetch = globalThis.fetch;
+		const queue = [textDraft("big", { rev: "big" })];
+		const posted: any[] = [];
+		globalThis.fetch = (async (url: string, init?: { body?: string }) => {
+			if (String(url) === "/api/agent/draft") return new Response(JSON.stringify(queue[0] ?? null));
+			if (String(url) === "/api/agent/applied") {
+				const body = JSON.parse(init?.body ?? "{}");
+				posted.push(body);
+				// The server takes the outcome only once the op results are left out.
+				if (body.results?.length) return new Response("{}", { status: 413 });
+				queue.shift();
+			}
+			return realFetch(url as never, init as never);
+		}) as typeof fetch;
+		try {
+			(editor.project as any).isLoading = false;
+			(editor.media as any).loadedProjectId = editor.project.getActive().metadata.id;
+			(editor.media as any).isLoading = false;
+			await pollDraft();
+			expect(posted.map((body) => [body.rev, body.results.length, body.resultsTooLarge])).toEqual([["big", 1, undefined], ["big", 0, 1]]);
+			expect(backend.state.results.map((r) => [r.rev, r.applied, r.resultsTooLarge])).toEqual([["big", true, 1]]);
+			// Posted, so not posted again by later polls.
+			await pollDraft();
+			expect(posted.length).toBe(2);
+		} finally {
+			globalThis.fetch = realFetch;
+			backend.restore();
+			(globalThis as any).localStorage = previousStorage;
+		}
+	});
+
 	test("a draft another editor took is left alone; once it is free here it applies", async () => {
 		const editor = setup();
 		const store = new Map<string, string>();

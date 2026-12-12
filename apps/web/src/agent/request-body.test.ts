@@ -34,3 +34,13 @@ test("JSON up to the limit: the value, null when it is not JSON, TOO_LARGE past 
 	expect(await readJsonLimited(new Request("http://localhost/x", { method: "POST" }), 100)).toBeNull();
 	expect(await readJsonLimited(streamed(['"', "y".repeat(200), '"']), 100)).toBe(TOO_LARGE);
 });
+
+test("text is decoded as req.text() decodes it, and a body that breaks off is not JSON", async () => {
+	expect(await readTextLimited(streamed(["\uFEFFhé", "llo"]), 100)).toBe("héllo");
+	const broken = new Request("http://localhost/x", {
+		method: "POST",
+		body: new ReadableStream<Uint8Array>({ pull: (controller) => controller.error(new Error("connection reset")) }),
+		duplex: "half",
+	} as RequestInit);
+	expect(await readJsonLimited(broken, 100)).toBeNull();
+});
