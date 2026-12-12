@@ -5,9 +5,8 @@ import { NumberField } from "@/components/ui/number-field";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { hasKeyframesForPath } from "@/animation/keyframe-query";
-import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
 import { getBuiltInElementParams } from "@/params/registry";
-import { buildTransformGesturePatch, captureTransformGestureTarget, mapKeyValues, type TransformGestureTarget } from "@/preview/transform-gesture";
+import { buildTransformGesturePatch, captureTransformGestureTarget, floorScale, mapKeyValues, type TransformGestureTarget } from "@/preview/transform-gesture";
 import type { ElementRef, TimelineElement, VisualElement } from "@/timeline/types";
 import type { ElementUpdate } from "@/timeline/update-pipeline";
 import { isLockedElement } from "@/timeline/lock";
@@ -48,10 +47,7 @@ export function relativeTransformUpdates({ start, change, clips }: {
 	clips: readonly { element: TimelineElement }[];
 }): ElementUpdate[] {
 	const factor = Math.max(0, 1 + change.zoom / 100);
-	const scaled = (value: number) => {
-		const next = Math.round(value * factor * 10000) / 10000;
-		return Math.sign(value || 1) * Math.max(MIN_TRANSFORM_SCALE, Math.abs(next));
-	};
+	const scaled = (value: number) => floorScale(Math.round(value * factor * 10000) / 10000, value);
 	return clips.flatMap(({ element }) => {
 		const from = start.get(element.id);
 		if (!from) return [];

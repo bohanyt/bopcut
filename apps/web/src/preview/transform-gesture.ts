@@ -71,24 +71,25 @@ export function mapKeyValues({ animations, propertyPath, map, slope }: {
 }): ElementAnimations | undefined {
 	const channel = getChannel({ animations, propertyPath });
 	if (!channel || !isScalarChannel(channel)) return animations;
-	return setChannel({
-		animations,
-		propertyPath,
-		channel: {
-			...channel,
-			keys: channel.keys.map((key) => {
-				const value = map(key.value);
-				const by = slope ? slope(key.value, value) : 1;
-				const handle = (curve: CurveHandle | undefined) => curve && { ...curve, dv: curve.dv * by };
-				return {
-					...key,
-					value,
-					...(key.leftHandle && { leftHandle: handle(key.leftHandle) }),
-					...(key.rightHandle && { rightHandle: handle(key.rightHandle) }),
-				};
-			}),
-		},
+	const keys = channel.keys.map((key) => {
+		const value = map(key.value);
+		const by = slope ? slope(key.value, value) : 1;
+		const handle = (curve: CurveHandle | undefined) => curve && { ...curve, dv: curve.dv * by };
+		return {
+			...key,
+			value,
+			...(key.leftHandle && { leftHandle: handle(key.leftHandle) }),
+			...(key.rightHandle && { rightHandle: handle(key.rightHandle) }),
+		};
 	});
+	// Nothing changed (a key already at the smallest size scaled down): no update, so no Undo step.
+	if (keys.every((key, index) => key.value === channel.keys[index].value)) return animations;
+	return setChannel({ animations, propertyPath, channel: { ...channel, keys } });
+}
+
+/** A scale never below the smallest size, on the side (mirrored or not) it has, or `side` had when it is 0. */
+export function floorScale(next: number, side: number): number {
+	return Math.sign(next || side || 1) * Math.max(MIN_TRANSFORM_SCALE, Math.abs(next));
 }
 
 const SCALE_PATHS: readonly string[] = ["transform.scaleX", "transform.scaleY"];
@@ -96,7 +97,9 @@ const SCALE_PATHS: readonly string[] = ["transform.scaleX", "transform.scaleY"];
 /**
  * A keyed property of a clip the playhead is not in, changed from `from` to `to` as the canvas drag
  * shows it: every key moves by the difference, or for a scale, scales by the ratio (never below the
- * smallest size, a flip kept), as Properties does for several clips.
+ * smallest size, a flip kept), as Properties does for several clips. A scale shown below the smallest size
+ * (or at none) gives no true ratio: there its keys move by the difference, still kept above it. A rotation
+ * about a shared point moves the position keys by the clip's own move; they are not turned with it.
  */
 function shiftAllKeys({ animations, propertyPath, from, to }: {
 	animations: ElementAnimations | undefined;
@@ -104,18 +107,17 @@ function shiftAllKeys({ animations, propertyPath, from, to }: {
 	from: number;
 	to: number;
 }): ElementAnimations | undefined {
-	if (!SCALE_PATHS.includes(propertyPath) || from === 0) {
-		return mapKeyValues({ animations, propertyPath, map: (value) => value + (to - from) });
+	const scale = SCALE_PATHS.includes(propertyPath);
+	if (!scale) return mapKeyValues({ animations, propertyPath, map: (value) => value + (to - from) });
+	if (Math.abs(from) < MIN_TRANSFORM_SCALE) {
+		return mapKeyValues({ animations, propertyPath, map: (value) => floorScale(value + (to - from), value) });
 	}
 	const ratio = to / from;
 	return mapKeyValues({
 		animations,
 		propertyPath,
-		map: (value) => {
-			const next = value * ratio;
-			// Scaled to nothing, a key keeps its side (mirrored or not) at the smallest size.
-			return Math.sign(next || value || 1) * Math.max(MIN_TRANSFORM_SCALE, Math.abs(next));
-		},
+		// Scaled to nothing, a key keeps its side (mirrored or not) at the smallest size.
+		map: (value) => floorScale(value * ratio, value),
 		slope: (value, mapped) => value === 0 ? ratio : mapped / value,
 	});
 }
