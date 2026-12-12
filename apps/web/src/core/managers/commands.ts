@@ -173,7 +173,8 @@ export class CommandManager {
 		const own = entry.own;
 		if (!own || own.external === this.external) return false;
 		const forward = diffScenes(own.before, own.after);
-		const { scenes, conflicts } = applyOps(this.editor.scenes.getScenes(), direction === "undo" ? invertOps(forward) : forward);
+		// Notes merge note by note: another writer's change to a different note stays (sync/ops.ts mergeNoteLists).
+		const { scenes, conflicts } = applyOps(this.editor.scenes.getScenes(), direction === "undo" ? invertOps(forward) : forward, { notes: "keep-current" });
 		this.editor.scenes.setScenes({ scenes });
 		if (conflicts.length) toast.info(getBrowserTranslator()(direction === "undo" ? "sync.undoPartial" : "sync.redoPartial"));
 		return true;

@@ -189,9 +189,11 @@ function applyEach(scenes: TScene[], ops: TimelineOp[], { guard, mergeNotes = fa
 	guard?: (scenes: TScene[], op: TimelineOp) => string | null;
 	/** A notes list changed meanwhile by another writer is merged note by note (a tab's save; see applyOps). */
 	mergeNotes?: boolean;
-} = {}): { scenes: TScene[]; accepted: TimelineOp[]; refused: RefusedOp[] } {
+} = {}): { scenes: TScene[]; accepted: TimelineOp[]; refused: RefusedOp[]; notes: MergedNotes[]; notesLost: number } {
 	const accepted: TimelineOp[] = [];
 	const refused: RefusedOp[] = [];
+	const notes: MergedNotes[] = [];
+	let notesLost = 0;
 	ops.forEach((op, index) => {
 		if (!isSyncedOp(op)) return;
 		const blocked = guard?.(scenes, op);
@@ -204,17 +206,23 @@ function applyEach(scenes: TScene[], ops: TimelineOp[], { guard, mergeNotes = fa
 			refused.push({ index, reason: result.conflicts[0].reason, current: currentValue(scenes, op) });
 			return;
 		}
+		notesLost += result.notesLost;
 		// A merged notes list is logged as what was stored and what it became, so other tabs apply it as is;
-		// one that keeps the stored list (the same notes changed by both) changes nothing.
-		const stored = currentValue(scenes, op);
+		// one that keeps the stored list (the same notes changed by both) changes nothing. The saving tab
+		// gets the list back with what it sent (its own list may have changed since).
+		const stored = op.op === "scene.set" ? currentValue(scenes, op) : undefined;
 		if (op.op === "scene.set" && !sameValue(stored, op.from)) {
 			const merged = currentValue(result.scenes, op);
 			if (!sameValue(merged, stored)) accepted.push({ ...op, from: stored, to: merged });
+			notes.push({ sceneId: op.sceneId, sent: op.to, stored: merged });
 		} else accepted.push(op);
 		scenes = result.scenes;
 	});
-	return { scenes, accepted, refused };
+	return { scenes, accepted, refused, notes, notesLost };
 }
+
+/** A notes list a save merged note by note: what the tab sent, and what is stored now. */
+export type MergedNotes = { sceneId: string; sent: unknown; stored: unknown };
 
 /** Writes the accepted ops' result, numbers them and tells the listeners. Under the lock. */
 async function commit(id: string, state: State, value: SerializedProject, current: SerializedProject, scenes: TScene[], tab: string, accepted: TimelineOp[]) {
@@ -235,6 +243,8 @@ async function commit(id: string, state: State, value: SerializedProject, curren
 export type MergedSave =
 	| {
 		revision: string; seq: number; refused: (RefusedOp & { op: TimelineOp })[]; missed: SyncEvent[]; wrote: boolean;
+		/** Notes lists merged note by note (mergeNoteLists), and how many of the tab's note changes lost to the stored ones. */
+		notes?: MergedNotes[]; notesLost?: number;
 		/**
 		 * What another tab changed that this tab did not have: the stored name (`was`: the one the tab saved)
 		 * and the stored settings (`settingsWas`: the ones the tab saved). Only the parts that differ.
@@ -261,7 +271,8 @@ export async function mergeSaveLocked(id: string, { base, tab, value, current, c
 	const from = state.history.get(base);
 	if (!from) return { reload: true, revision: state.revision };
 	const ops = diffScenes(from, scenesFromStored(value.scenes));
-	const { scenes, accepted, refused } = applyEach(state.scenes, ops, { mergeNotes: true });
+	const { scenes, accepted, refused, notes, notesLost } = applyEach(state.scenes, ops, { mergeNotes: true });
+	const mergedNotes = { ...(notes.length && { notes }), ...(notesLost && { notesLost }) };
 	const withRefused = refused.map((entry) => ({ ...entry, op: ops[entry.index] }));
 	// What the tab had for the other fields: what it saved last, else what they were at its base.
 	const tabFields = fieldsOf(value);
@@ -285,7 +296,7 @@ export async function mergeSaveLocked(id: string, { base, tab, value, current, c
 	// Other tabs' events the save was not based on: the tab applies them with the answer, so it can count
 	// this save's number at once (its next save then does not come from before its own changes).
 	const missed = () => state.recent.filter((event) => event.seq > base && !("tab" in event && event.tab === tab));
-	if (!accepted.length && !fieldsChanged) return { revision: state.revision, seq: state.seq, refused: withRefused, missed: missed(), wrote: false, ...renamed };
+	if (!accepted.length && !fieldsChanged) return { revision: state.revision, seq: state.seq, refused: withRefused, missed: missed(), wrote: false, ...renamed, ...mergedNotes };
 	if (accepted.length) {
 		await commit(id, state, value, project, scenes, tab, accepted);
 	} else {
@@ -295,7 +306,7 @@ export async function mergeSaveLocked(id: string, { base, tab, value, current, c
 		state.fields = fieldsOf(written);
 		await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: state.revision }));
 	}
-	return { revision: state.revision, seq: state.seq, refused: withRefused, missed: missed(), wrote: true, ...renamed };
+	return { revision: state.revision, seq: state.seq, refused: withRefused, missed: missed(), wrote: true, ...renamed, ...mergedNotes };
 }
 
 /** The number of the last event of the project (0 when it has none), for a tab that opens it. */

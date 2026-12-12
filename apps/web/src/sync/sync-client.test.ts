@@ -96,7 +96,7 @@ describe("live sync in a tab", () => {
 		let told = 0;
 		h.editor.notesOverridden = () => { told++; };
 		const note = (id: string, extra: Partial<Bookmark> = {}) => ({ id, time: t(1), note: `note ${id}`, author: "agent", ...extra }) as Bookmark;
-		const a = note("a", { review: "open" }), b = note("b");
+		const a = note("a", { review: "open" }), b = note("b", { time: t(2) });
 		const kept = { ...a, review: "kept", resolved: true } as Bookmark;
 		const replied = { ...b, replies: [{ id: "r1", author: "agent", text: "done", createdAt: "2026-01-01T00:00:00.000Z" }] } as Bookmark;
 		const withNotes = (bookmarks: Bookmark[]) => h.scenes().with(0, { ...h.scenes()[0], bookmarks });
@@ -108,17 +108,58 @@ describe("live sync in a tab", () => {
 		h.push({ seq: 5, tab: "agent", ops: [reply] });
 		expect(notes()).toEqual([kept, replied]);
 		expect(told).toBe(0);
-		// The tab's save of a changed note crossed the agent's reply to it: the reply shows, and the tab says so.
-		h.editor.setScenes(withNotes([a, { ...b, note: "mine" } as Bookmark]));
-		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: { seq: 7, missed: [{ seq: 6, tab: "agent", ops: [reply] }], refused: [] } }));
-		expect(notes()).toEqual([a, replied]);
+		// Another writer's change to a note this tab also changed, unsaved: the stored one shows, and it says so.
+		h.editor.setScenes(withNotes([kept, { ...replied, note: "mine" } as Bookmark]));
+		h.push({ seq: 6, tab: "agent", ops: [{ ...reply, from: [kept, replied], to: [kept, { ...replied, note: "theirs" }] }] });
+		expect(notes()).toEqual([kept, { ...replied, note: "theirs" }]);
+		expect(told).toBe(1);
+		// A list it cannot merge (two notes with one id) takes the stored one too, so its next save removes nothing.
+		h.editor.setScenes(withNotes([a, { ...a }]));
+		h.push({ seq: 7, tab: "agent", ops: [{ ...reply, from: [b], to: [b, replied] }] });
+		expect(notes()).toEqual([b, replied]);
+		expect(told).toBe(2);
+		told = 0;
+		// A save the server merged with the agent's reply: the answer's list shows, with the tab's later change on top.
+		const later = note("c", { time: t(3) });
+		h.editor.setScenes(withNotes([kept, b, later]));
+		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: {
+			seq: 9, missed: [{ seq: 8, tab: "agent", ops: [reply] }], refused: [],
+			notes: [{ sceneId: h.scenes()[0].id, sent: [kept, b], stored: [kept, replied] }],
+		} }));
+		expect(notes()).toEqual([kept, replied, later]);
+		expect(told).toBe(0);
+		// The tab's change lost to the stored one: the server says so.
+		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: {
+			seq: 10, missed: [], refused: [], notesLost: 1,
+			notes: [{ sceneId: h.scenes()[0].id, sent: [kept, replied, later], stored: [kept, replied, later] }],
+		} }));
 		expect(told).toBe(1);
 		// A refused notes list (one that cannot be merged) puts the stored one back and says so too.
+		h.editor.setScenes(withNotes([a, replied]));
 		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: { seq: 8, missed: [], refused: [
 			{ index: 0, reason: "scene bookmarks changed", current: [b], op: { ...reply, from: [a, b], to: [a, replied] } },
 		] } }));
 		expect(notes()).toEqual([b]);
 		expect(told).toBe(2);
+	});
+
+	test("another writer changing a note and back, before this tab's save, leaves the tab with what the server stored (#1427)", async () => {
+		const h = harness();
+		let told = 0;
+		h.editor.notesOverridden = () => { told++; };
+		const x = { id: "x", time: t(1), note: "x" } as Bookmark;
+		const sceneId = h.scenes()[0].id;
+		const set = (from: Bookmark[], to: Bookmark[]): TimelineOp => ({ op: "scene.set", sceneId, field: "bookmarks", from, to });
+		session = await h.start();
+		const mine = [{ ...x, note: "mine" } as Bookmark];
+		h.editor.setScenes(h.scenes().with(0, { ...h.scenes()[0], bookmarks: mine }));
+		// The server had x again by the time this save came, so it stored the save as it was: no merge.
+		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: {
+			seq: 7, refused: [],
+			missed: [{ seq: 5, tab: "other", ops: [set([x], [{ ...x, note: "x1" } as Bookmark])] }, { seq: 6, tab: "other", ops: [set([{ ...x, note: "x1" } as Bookmark], [x])] }],
+		} }));
+		expect(h.scenes()[0].bookmarks).toEqual(mine);
+		expect(told).toBe(0);
 	});
 
 	test("a refused change this tab made again since its save keeps the newer value; its own save decides", async () => {

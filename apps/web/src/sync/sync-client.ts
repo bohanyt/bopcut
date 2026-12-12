@@ -2,10 +2,10 @@
 // the tab listens to the project's events and applies other tabs' timeline changes as they come, and
 // its own saves go out "based on" the last event it applied, so the server merges them with changes
 // it has not seen yet. Changes it makes itself come back as its own events and are only counted.
-import { applyOps, decodeSyncJson, type TimelineOp } from "./ops";
+import { applyOps, decodeSyncJson, mergeNoteLists, sameValue, type TimelineOp } from "./ops";
 import { setSyncSaveHook } from "./save-hook";
 import { forwardTabStreamEvents, tabStreamClosed, tabStreamOpened } from "@/agent/tab-stream";
-import type { TScene } from "@/timeline/types";
+import type { Bookmark, TScene } from "@/timeline/types";
 
 /** What the sync client needs from the editor. */
 export type SyncEditor = {
@@ -171,7 +171,7 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 		headers: (id) => (id === projectId && !stopped ? { "x-sync-base": String(session.seq), "x-sync-tab": session.tab } : null),
 		saved: (id, body) => {
 			if (id !== projectId || stopped) return;
-			let answer: { sync?: { seq?: number; refused?: Refused[]; missed?: SyncEvent[]; project?: { name?: unknown; was?: unknown; settings?: unknown; settingsWas?: unknown } } } | null = null;
+			let answer: { sync?: { seq?: number; refused?: Refused[]; missed?: SyncEvent[]; notes?: { sceneId: string; sent: unknown; stored: unknown }[]; notesLost?: number; project?: { name?: unknown; was?: unknown; settings?: unknown; settingsWas?: unknown } } } | null = null;
 			try {
 				answer = decodeSyncJson(body);
 			} catch {
@@ -184,12 +184,10 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			if (settings && typeof settings === "object" && !Array.isArray(settings)) editor.followSettings?.(settings as Record<string, unknown>, sync.project?.settingsWas);
 			// Other tabs' changes this save was merged with, then the fields someone changed first (their
 			// value shows again). A refused change of anything else reads the timeline again.
-			// Notes merge note by note, the same way the server merged this save with them.
 			const ops: TimelineOp[] = (sync.missed ?? []).filter((event) => event.seq > session.seq && event.ops).flatMap((event) => event.ops!);
 			const scenes = editor.getScenes();
-			const applied = applyOps(scenes, ops, { notes: "take-op" });
-			let next = applied.scenes;
-			let notesLost = applied.notesLost > 0;
+			let next = applyOps(scenes, ops).scenes;
+			let notesLost = (sync.notesLost ?? 0) > 0;
 			const corrections: TimelineOp[] = [];
 			for (const { op, current, reason } of sync.refused ?? []) {
 				if (op.op === "scene.set" && op.field === "bookmarks") notesLost = true;
@@ -201,6 +199,17 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			}
 			// A field this tab changed again since this save keeps its new value; its own save decides it.
 			next = applyOps(next, corrections).scenes;
+			// Notes lists the server merged note by note: its list, with what this tab changed since the save
+			// on top, so the tab holds what the server holds and its next save removes nothing.
+			for (const { sceneId, sent, stored } of sync.notes ?? []) {
+				const index = next.findIndex((scene) => scene.id === sceneId);
+				if (index < 0 || !Array.isArray(stored)) continue;
+				const local = next[index].bookmarks;
+				const merged = mergeNoteLists({ base: sent, mine: local, theirs: stored });
+				if (merged ? merged.lost > 0 : !sameValue(local, sent)) notesLost = true;
+				const notes = (merged?.notes ?? stored) as Bookmark[];
+				if (!sameValue(local, notes)) next = next.with(index, { ...next[index], bookmarks: notes });
+			}
 			if (next !== scenes) editor.setScenes(next);
 			if (notesLost) editor.notesOverridden?.();
 			session.seq = Math.max(session.seq, sync.seq);

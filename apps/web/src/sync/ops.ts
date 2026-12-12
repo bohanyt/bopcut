@@ -282,6 +282,7 @@ function setField(target: Record<string, unknown>, field: string, value: unknown
 
 /** A note's key across writers: its id, or its time for an old note without one. */
 const noteKey = (note: Bookmark) => (typeof note.id === "string" && note.id ? note.id : `@${note.time}`);
+const hasId = (note: Bookmark) => typeof note.id === "string" && !!note.id;
 
 function keyedNotes(list: unknown): Map<string, Bookmark> | null {
 	if (list === undefined || list === null) return new Map();
@@ -296,16 +297,45 @@ function keyedNotes(list: unknown): Map<string, Bookmark> | null {
 	return keyed;
 }
 
+/** The notes without an id, which are told apart only by their time (moving one changes its key). */
+const idless = (notes: Map<string, Bookmark>) => [...notes.values()].filter((note) => !hasId(note));
+
+/**
+ * One note both writers changed, field by field: a field only one of them changed takes that change, and
+ * replies both added are all kept (Keep on one side, the agent's reply on the other). Null when they
+ * changed one field differently.
+ */
+function mergeNote(was: Bookmark, mine: Bookmark, theirs: Bookmark): Bookmark | null {
+	const [before, ours, others] = [was, mine, theirs] as unknown as Record<string, unknown>[];
+	const merged: Record<string, unknown> = {};
+	for (const key of new Set([...Object.keys(before), ...Object.keys(ours), ...Object.keys(others)])) {
+		const b = before[key], m = ours[key], t = others[key];
+		let value: unknown;
+		if (sameValue(m, t) || sameValue(b, m)) value = t;
+		else if (sameValue(b, t)) value = m;
+		else if (key === "replies" && (m === undefined || Array.isArray(m)) && (t === undefined || Array.isArray(t))) {
+			const known = new Set([...((b as { id?: unknown }[] | undefined) ?? []), ...((t as { id?: unknown }[] | undefined) ?? [])].map((reply) => reply?.id));
+			value = [...((t as unknown[] | undefined) ?? []), ...((m as { id?: unknown }[] | undefined) ?? []).filter((reply) => !known.has(reply?.id))];
+		} else return null;
+		if (value !== undefined) merged[key] = value;
+	}
+	return merged as unknown as Bookmark;
+}
+
 /**
  * Notes travel as a scene's whole `bookmarks` list, so two writers that change different notes at once
  * would refuse each other. This merges them note by note: from `base`, the changes of `mine` (added,
- * changed or removed notes) go onto `theirs`. A note both changed differently keeps `theirs` and is
- * counted in `lost`. Order: theirs, then notes only `mine` added. Null when a list cannot be told apart
- * by note (not a list, or two notes with one key).
+ * changed or removed notes) go onto `theirs`; a note both changed is merged field by field (mergeNote).
+ * Where they changed one field differently, or one removed a note the other changed, `theirs` stays and
+ * is counted in `lost`. Order: theirs, then notes only `mine` added. Null when the lists cannot be merged
+ * safely: not lists, two notes with one key, both sides changing notes without an id (moving one
+ * changes its key), or two notes left on one frame.
  */
 export function mergeNoteLists({ base, mine, theirs }: { base: unknown; mine: unknown; theirs: unknown }): { notes: Bookmark[]; lost: number } | null {
 	const [before, ours, others] = [keyedNotes(base), keyedNotes(mine), keyedNotes(theirs)];
 	if (!before || !ours || !others) return null;
+	const oldOnes = idless(before);
+	if (!sameValue(oldOnes, idless(ours)) && !sameValue(oldOnes, idless(others))) return null;
 	const notes: Bookmark[] = [];
 	let lost = 0;
 	for (const key of new Set([...others.keys(), ...ours.keys()])) {
@@ -313,10 +343,15 @@ export function mergeNoteLists({ base, mine, theirs }: { base: unknown; mine: un
 		let kept = theirsNow;
 		if (!sameValue(was, mineNow) && !sameValue(mineNow, theirsNow)) {
 			if (sameValue(was, theirsNow)) kept = mineNow;
-			else lost++;
+			else {
+				const merged = was && mineNow && theirsNow ? mergeNote(was, mineNow, theirsNow) : null;
+				if (merged) kept = merged;
+				else lost++;
+			}
 		}
 		if (kept) notes.push(kept);
 	}
+	if (new Set(notes.map((note) => note.time)).size !== notes.length) return null;
 	return { notes, lost };
 }
 
@@ -325,8 +360,9 @@ export function mergeNoteLists({ base, mine, theirs }: { base: unknown; mine: un
  * scene, track or element is missing (or already there, for an add), is skipped and reported.
  * `notes` merges a scene's notes list that changed since the op note by note instead (mergeNoteLists):
  * "keep-current" when the op is the newer writer's (a save merged into the stored timeline), "take-op"
- * when the op was stored first (another writer's event reaching a tab). `notesLost` counts the notes
- * both changed, where the stored version won.
+ * when the op was stored first (another writer's event reaching a tab; a list that cannot be merged then
+ * shows the op's). `notesLost` counts the notes both changed where the stored version won, and the lists
+ * that could not be merged.
  */
 export function applyOps(scenes: TScene[], ops: TimelineOp[], { check = true, notes }: {
 	check?: boolean;
@@ -367,9 +403,14 @@ export function applyOps(scenes: TScene[], ops: TimelineOp[], { check = true, no
 					const merged = notes && op.field === "bookmarks"
 						? mergeNoteLists(notes === "keep-current" ? { base: op.from, mine: op.to, theirs: current } : { base: op.from, mine: current, theirs: op.to })
 						: null;
-					if (!merged) { conflict(op, `scene ${op.field} changed`); break; }
-					notesLost += merged.lost;
-					to = merged.notes;
+					if (merged) {
+						notesLost += merged.lost;
+						to = merged.notes;
+					} else if (notes === "take-op" && op.field === "bookmarks") {
+						// Stored first and not mergeable: it shows, as the server has it, rather than being skipped
+						// (this tab's next save would then remove what the other writer added).
+						notesLost++;
+					} else { conflict(op, `scene ${op.field} changed`); break; }
 				}
 				result = result.with(index, setField(scene as unknown as Record<string, unknown>, op.field, to) as unknown as TScene);
 				break;

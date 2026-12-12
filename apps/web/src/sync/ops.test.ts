@@ -194,10 +194,16 @@ describe("notes merged note by note (#1427)", () => {
 		expect(mergeNoteLists({ base: [a, b], mine: [a, b, c], theirs: [a] })).toEqual({ notes: [a, c], lost: 0 });
 		// Mine removed a, theirs left it: removed.
 		expect(mergeNoteLists({ base: [a, b], mine: [b], theirs: [a, replied] })).toEqual({ notes: [replied], lost: 0 });
-		// Both changed b: the same way is no loss; differently, theirs stays.
+		// Both changed b: the same way is no loss; different fields merge (a Keep and a reply on one note).
 		expect(mergeNoteLists({ base: [a, b], mine: [a, replied], theirs: [a, replied] })).toEqual({ notes: [a, replied], lost: 0 });
 		const edited = { ...b, note: "mine" } as Bookmark;
-		expect(mergeNoteLists({ base: [a, b], mine: [a, edited], theirs: [a, replied] })).toEqual({ notes: [a, replied], lost: 1 });
+		expect(mergeNoteLists({ base: [a, b], mine: [a, edited], theirs: [a, replied] })).toEqual({ notes: [a, { ...replied, note: "mine" }], lost: 0 });
+		expect(mergeNoteLists({ base: [a, b], mine: [kept, b], theirs: [{ ...a, replies: replied.replies }, b] }))
+			.toEqual({ notes: [{ ...kept, replies: replied.replies }, b], lost: 0 });
+		// Replies added on both sides are all kept; the same field changed differently keeps theirs.
+		const mineReply = { ...b, replies: [{ id: "r2", author: "user", text: "thanks", createdAt: "2026-01-02T00:00:00.000Z" }] } as Bookmark;
+		expect(mergeNoteLists({ base: [b], mine: [mineReply], theirs: [replied] })).toEqual({ notes: [{ ...b, replies: [...replied.replies!, ...mineReply.replies!] }], lost: 0 });
+		expect(mergeNoteLists({ base: [a, b], mine: [a, edited], theirs: [a, { ...b, note: "theirs" }] })).toEqual({ notes: [a, { ...b, note: "theirs" }], lost: 1 });
 		// Mine removed b while theirs changed it: theirs stays.
 		expect(mergeNoteLists({ base: [a, b], mine: [a], theirs: [a, replied] })).toEqual({ notes: [a, replied], lost: 1 });
 		// A scene without notes yet.
@@ -210,6 +216,15 @@ describe("notes merged note by note (#1427)", () => {
 			.toEqual({ notes: [{ ...old, resolved: true }, older, a], lost: 0 });
 		expect(mergeNoteLists({ base: [a], mine: [a, { ...a }], theirs: [a] })).toBeNull();
 		expect(mergeNoteLists({ base: [a], mine: "x", theirs: [a] })).toBeNull();
+		// Both moved the same old note (its key is its time): not merged, rather than kept twice.
+		expect(mergeNoteLists({ base: [old], mine: [{ ...old, time: t(7) }], theirs: [{ ...old, time: t(6) }] })).toBeNull();
+		// One side moving an old note is fine.
+		expect(mergeNoteLists({ base: [old, a], mine: [{ ...old, time: t(7) }, a], theirs: [old, kept] })).toEqual({ notes: [kept, { ...old, time: t(7) }], lost: 0 });
+	});
+
+	test("a merge that would leave two notes on one frame is not made", () => {
+		const late = note("late", { time: t(1) });
+		expect(mergeNoteLists({ base: [b], mine: [b, late], theirs: [a, b] })).toBeNull();
 	});
 
 	test("a notes list changed since the op merges when asked; the side stored first wins a note both changed", () => {
@@ -226,13 +241,19 @@ describe("notes merged note by note (#1427)", () => {
 		const reply: TimelineOp = { op: "scene.set", sceneId: main.id, field: "bookmarks", from: [a, b], to: [a, replied] };
 		const local = withNotes([kept, b]);
 		expect(applyOps(local, [reply], { notes: "take-op" }).scenes[0].bookmarks).toEqual([kept, replied]);
-		// Both changed b: on the server the stored list stays; in a tab the event (stored first) wins.
-		const edited = { ...b, note: "mine" } as Bookmark;
+		// Both changed b's text: on the server the stored list stays; in a tab the event (stored first) wins.
+		const theirs = { ...b, note: "theirs" } as Bookmark, edited = { ...b, note: "mine" } as Bookmark;
 		const mine: TimelineOp = { op: "scene.set", sceneId: main.id, field: "bookmarks", from: [a, b], to: [a, edited] };
-		const server = applyOps(stored, [mine], { notes: "keep-current" });
-		expect([server.scenes[0].bookmarks, server.notesLost]).toEqual([[a, replied], 1]);
-		const tab = applyOps(withNotes([a, edited]), [reply], { notes: "take-op" });
-		expect([tab.scenes[0].bookmarks, tab.notesLost]).toEqual([[a, replied], 1]);
+		const server = applyOps(withNotes([a, theirs]), [mine], { notes: "keep-current" });
+		expect([server.scenes[0].bookmarks, server.notesLost]).toEqual([[a, theirs], 1]);
+		const rewrite: TimelineOp = { op: "scene.set", sceneId: main.id, field: "bookmarks", from: [a, b], to: [a, theirs] };
+		const tab = applyOps(withNotes([a, edited]), [rewrite], { notes: "take-op" });
+		expect([tab.scenes[0].bookmarks, tab.notesLost]).toEqual([[a, theirs], 1]);
+		// A tab whose list cannot be merged shows the stored one, rather than skipping it.
+		const broken = withNotes([a, { ...a }]);
+		const shown = applyOps(broken, [reply], { notes: "take-op" });
+		expect([shown.conflicts, shown.scenes[0].bookmarks, shown.notesLost]).toEqual([[], [a, replied], 1]);
+		expect(applyOps(broken, [reply], { notes: "keep-current" }).conflicts).toHaveLength(1);
 		// Other scene fields still conflict.
 		const rename: TimelineOp = { op: "scene.set", sceneId: main.id, field: "name", from: "old", to: "new" };
 		expect(applyOps(stored, [rename], { notes: "keep-current" }).conflicts).toHaveLength(1);

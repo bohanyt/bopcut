@@ -387,7 +387,7 @@ export const en = {
 	"sync.undoSettingsPartial": "Undone, except project settings another tab changed since",
 	"sync.redoSettingsPartial": "Redone, except project settings another tab changed since",
 	"sync.reloaded": "The timeline was replaced in another tab and was loaded again",
-	"sync.noteOverridden": "A note you changed was changed at the same time in another tab or by the agent. Their version is shown; check it in Notes.",
+	"sync.noteOverridden": "Notes you changed were also changed at the same time in another tab or by the agent. The saved version is shown; check it in Notes.",
 	"recording.wordsFailed": "Could not get the words of the take",
 	"shortcuts.action.split-left-close": "Split selected elements, remove left and close the gap",
 	"shortcuts.action.mark-in": "Mark In at the playhead",
