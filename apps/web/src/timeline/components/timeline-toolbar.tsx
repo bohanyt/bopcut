@@ -56,7 +56,7 @@ import { GraphEditorPopover } from "./graph-editor/popover";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { NotesList, useRootBookmarks, useSceneBookmarks } from "@/timeline/bookmarks/components/notes-list";
 import { noteBookmarks } from "@/timeline/bookmarks/open-notes";
-import { awaitingReview } from "@/timeline/bookmarks/review";
+import { reviewCounts } from "@/timeline/bookmarks/review";
 import { useGraphEditorController } from "./graph-editor/use-controller";
 import { ScriptToggle, VoiceOverControl } from "@/recording/voice-over-control";
 
@@ -403,13 +403,14 @@ function NotesButton() {
 	const root = useRootBookmarks();
 	const notes = [...noteBookmarks(bookmarks), ...noteBookmarks(root.bookmarks)];
 	const open = notes.length;
-	// Reviews waiting for the person's answer come first, in their own colour.
-	const review = notes.filter(awaitingReview).length;
+	// Reviews waiting for the person's answer come first: the badge counts only them, in their own
+	// colour; the tooltip also says how many other notes are open.
+	const { review, others } = reviewCounts(notes);
 	return (
 		<Popover>
 			<ToolbarButton
 				icon={<HugeiconsIcon icon={Note01Icon} />}
-				tooltip={review ? t("notes.reviewCount", { review, count: open }) : open ? t("notes.openCount", { count: open }) : t("notes.title")}
+				tooltip={review ? (others ? t("notes.reviewCount", { review, count: others }) : t("notes.reviewOnly", { review })) : open ? t("notes.openCount", { count: open }) : t("notes.title")}
 				badge={review || open}
 				badgeTone={review ? "attention" : undefined}
 				buttonWrapper={(button) => <PopoverTrigger asChild>{button}</PopoverTrigger>}

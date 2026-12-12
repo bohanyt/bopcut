@@ -49,19 +49,51 @@ export function reviewHolds(scenes: readonly TScene[]): ReviewHold[] {
 	return holds;
 }
 
-const heldCache = new WeakMap<readonly TScene[], ReadonlySet<string>>();
+/** The clips open reviews hold, and the compound clips with a held clip inside (at any depth). */
+export type ReviewHeld = { clips: ReadonlySet<string>; compounds: ReadonlySet<string> };
+
+// Keyed by the scenes array: every change of scenes or their notes makes a new one (scenes-manager).
+const heldCache = new WeakMap<readonly TScene[], ReviewHeld>();
 
 /**
- * The ids of every clip an open review holds (reviewHolds), worked out once per change of the scenes
- * and shared by all the clips that ask.
+ * What open reviews hold (reviewHolds), worked out once per change of the scenes and shared by all the
+ * clips that ask. A compound clip is listed when a clip inside it is held, so the root timeline shows it.
  */
-export function reviewHeldIds(scenes: readonly TScene[]): ReadonlySet<string> {
+export function reviewHeldIds(scenes: readonly TScene[]): ReviewHeld {
 	let held = heldCache.get(scenes);
 	if (!held) {
-		held = new Set(reviewHolds(scenes).flatMap(({ elementIds }) => elementIds));
+		held = findHeld(scenes);
 		heldCache.set(scenes, held);
 	}
 	return held;
+}
+
+function findHeld(scenes: readonly TScene[]): ReviewHeld {
+	const clips = new Set(reviewHolds(scenes).flatMap(({ elementIds }) => elementIds));
+	const compounds = new Set<string>();
+	if (!clips.size) return { clips, compounds };
+	const byId = new Map(scenes.map((scene) => [scene.id, scene]));
+	const holding = new Map<string, boolean>();
+	// Whether a scene has a held clip at any depth; a scene met again on the way holds nothing more.
+	const sceneHolds = (sceneId: string): boolean => {
+		const known = holding.get(sceneId);
+		if (known !== undefined) return known;
+		holding.set(sceneId, false);
+		const scene = byId.get(sceneId);
+		const result = !!scene && placed(scene).some(({ element }) => clips.has(element.id) || (element.type === "compound" && sceneHolds(element.sceneId)));
+		holding.set(sceneId, result);
+		return result;
+	};
+	for (const scene of scenes) {
+		for (const { element } of placed(scene)) if (element.type === "compound" && sceneHolds(element.sceneId)) compounds.add(element.id);
+	}
+	return { clips, compounds };
+}
+
+/** The toolbar's note counts: reviews waiting for the person's answer, and the other open notes. */
+export function reviewCounts(notes: readonly Bookmark[]): { review: number; others: number } {
+	const review = notes.filter(awaitingReview).length;
+	return { review, others: notes.length - review };
 }
 
 // The note itself, apart from where it is and the replies under it.

@@ -342,12 +342,13 @@ function TimelineBookmark({
 							}}
 						/>
 					</div>
-					{/* Waiting for the person's Keep or Reject: a dot no other note has. */}
+					{/* Waiting for the person's Keep or Reject: a dot no other note has, inside the ruler row, with a dark edge against the pin. */}
 					{awaitingReview(bookmark) ? (
 						<span
 							aria-hidden="true"
-							className="bg-amber-400 ring-background absolute -top-1 size-2 rounded-full ring-1"
-							style={{ left: BOOKMARK_HALF_WIDTH_PX - 4 }}
+							data-review-dot=""
+							className="absolute top-0 size-1.5 rounded-full bg-amber-400 shadow-[0_0_0_1px_rgba(0,0,0,0.7)]"
+							style={{ left: BOOKMARK_HALF_WIDTH_PX - 3 }}
 						/>
 					) : null}
 				</button>
