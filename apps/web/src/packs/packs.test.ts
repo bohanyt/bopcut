@@ -126,6 +126,35 @@ describe("packs", () => {
 		}
 	});
 
+	test("a pack's linked sound, music, skills or presets folder is not read", async () => {
+		// Files somewhere else on the computer (here a folder of this workspace, so the test cleans it up).
+		await write("elsewhere/private-call.wav", "wav");
+		await write("elsewhere/hook/SKILL.md", "---\nname: private-hook\n---\nNot this pack's.");
+		await write("elsewhere/look.json", JSON.stringify({ name: "Private look", style: { fontSize: 30 } }));
+		await write("packs/shared/pack.json", JSON.stringify({ name: "Shared" }));
+		const links = ["sfx", "music", "skills", "presets"].map((name) => path.join(workspace, "packs", "shared", name));
+		for (const link of links) await fs.symlink(path.join(workspace, "elsewhere"), link, "junction");
+		await write("packs/shared/pack-link.json", JSON.stringify({ name: "Linked manifest" }));
+		await fs.mkdir(path.join(workspace, "packs", "manifest-link"));
+		const manifestLink = await fs.symlink(path.join(workspace, "packs", "shared", "pack-link.json"), path.join(workspace, "packs", "manifest-link", "pack.json"))
+			.then(() => true, () => false);
+		try {
+			const filesRoot = path.join(workspace, "files");
+			const env = { AGENT_WORKSPACE: workspace };
+			expect(libraryRoots(filesRoot, env)).toEqual([path.join(filesRoot, "sfx"), path.join(workspace, "packs", "shorts", "sfx")]);
+			expect(libraryRoots(filesRoot, env, MUSIC_LIBRARY)).toEqual([path.join(filesRoot, "music"), path.join(workspace, "packs", "shorts", "music")]);
+			const found = await handleSfx({ kind: "search", query: "private call", sources: ["library"] }, { filesRoot, env });
+			expect((found.body as { results: unknown[] }).results).toEqual([]);
+			const shared = (await listPacks(env)).packs.find((pack) => pack.id === "shared");
+			expect(shared?.skills).toEqual([]);
+			expect((await readPackPresets(env)).filter(({ pack }) => pack === "shared")).toEqual([]);
+			// A linked pack.json is not read either (where links can be made).
+			if (manifestLink) expect((await listPacks(env)).packs.map((pack) => pack.id)).not.toContain("manifest-link");
+		} finally {
+			for (const link of links) await fs.unlink(link);
+		}
+	});
+
 	test("pack sounds join the sound and music libraries", async () => {
 		const filesRoot = path.join(workspace, "files");
 		const env = { AGENT_WORKSPACE: workspace };

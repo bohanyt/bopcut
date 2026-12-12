@@ -4,7 +4,7 @@
 import { type Dirent, promises as fs } from "node:fs";
 import path from "node:path";
 import { type TextStylePreset, validateTextPreset } from "@/text/presets";
-import { type Env, type PackFolder, type PackManifest, type PackProblem, packFolders, packsDirectory } from "./folders";
+import { type Env, type PackFolder, type PackManifest, type PackProblem, packFolders, packsDirectory, packSubfolder } from "./folders";
 
 export { packsDirectory } from "./folders";
 export type { PackManifest, PackProblem } from "./folders";
@@ -75,9 +75,12 @@ async function readSkills(pack: PackFolder, ignored: PackProblem[]) {
 	const skills: PackSkill[] = [];
 	const retiredSkills: { name: string; file: string }[] = [];
 	const retired = new Set(pack.manifest.retired.map((name) => name.toLowerCase()));
+	// A linked skills folder is not read (see packSubfolder).
+	const folder = packSubfolder(pack, "skills");
+	if (!folder) return { skills, retiredSkills };
 	let items: Dirent[] = [];
 	try {
-		items = await fs.readdir(path.join(pack.dir, "skills"), { withFileTypes: true });
+		items = await fs.readdir(folder, { withFileTypes: true });
 	} catch {
 		return { skills, retiredSkills };
 	}
@@ -112,7 +115,9 @@ async function readSkills(pack: PackFolder, ignored: PackProblem[]) {
 
 /** A pack's valid text presets, in file order; invalid files are reported in `ignored`. */
 async function readPresetFiles(pack: PackFolder, ignored?: PackProblem[]): Promise<{ file: string; preset: TextStylePreset }[]> {
-	const dir = path.join(pack.dir, "presets");
+	// A linked presets folder is not read (see packSubfolder).
+	const dir = packSubfolder(pack, "presets");
+	if (!dir) return [];
 	let files: string[];
 	try {
 		files = (await fs.readdir(dir)).filter((file) => file.toLowerCase().endsWith(".json")).sort();

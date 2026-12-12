@@ -97,3 +97,42 @@ test("fonts in a pack's fonts/ folder are listed after the workspace's and serve
 		}
 	});
 });
+
+test("a pack's fonts in a linked folder, or a linked font file, are neither listed nor served", async () => {
+	await inWorkspace(async (workspace) => {
+		const { ttf } = garisBoldItalic();
+		// Fonts somewhere else on the computer (here a folder of this workspace, so the test cleans it up).
+		const elsewhere = path.join(workspace, "elsewhere");
+		await fs.mkdir(elsewhere, { recursive: true });
+		await fs.writeFile(path.join(elsewhere, "Garis.ttf"), ttf);
+		const shared = path.join(workspace, "packs", "shared");
+		await fs.mkdir(shared, { recursive: true });
+		await fs.writeFile(path.join(shared, "pack.json"), JSON.stringify({ name: "Shared" }));
+		await fs.symlink(elsewhere, path.join(shared, "fonts"), "junction");
+		const own = path.join(workspace, "packs", "own");
+		await fs.mkdir(path.join(own, "fonts"), { recursive: true });
+		await fs.writeFile(path.join(own, "pack.json"), JSON.stringify({ name: "Own" }));
+		await fs.writeFile(path.join(own, "fonts", "Garis-BoldItalic.ttf"), ttf);
+		// A linked file needs a right Windows does not give every account: then that part is not checked.
+		const fileLink = await fs.symlink(path.join(elsewhere, "Garis.ttf"), path.join(own, "fonts", "Linked.ttf")).then(() => true, () => false);
+		const listed = (await (await GET(new Request("http://localhost:3000/api/agent/fonts", { headers: { host: "localhost:3000" } }))).json()) as { file: string }[];
+		expect(listed.map((entry) => entry.file)).toEqual(["pack~own~Garis-BoldItalic.ttf"]);
+		expect((await file("pack~own~Garis-BoldItalic.ttf")).status).toBe(200);
+		expect((await file("pack~shared~Garis.ttf")).status).toBe(404);
+		if (fileLink) expect((await file("pack~own~Linked.ttf")).status).toBe(404);
+	});
+});
+
+test("the workspace's own fonts folder may be a link: its fonts are listed and served", async () => {
+	await inWorkspace(async (workspace) => {
+		const { ttf } = garisBoldItalic();
+		// The owner's choice (here a folder of this workspace, so the test cleans it up).
+		const mine = path.join(workspace, "my-fonts");
+		await fs.mkdir(mine, { recursive: true });
+		await fs.writeFile(path.join(mine, "Garis-BoldItalic.ttf"), ttf);
+		await fs.symlink(mine, path.join(workspace, "fonts"), "junction");
+		const listed = (await (await GET(new Request("http://localhost:3000/api/agent/fonts", { headers: { host: "localhost:3000" } }))).json()) as { file: string }[];
+		expect(listed.map((entry) => entry.file)).toEqual(["Garis-BoldItalic.ttf"]);
+		expect((await file("Garis-BoldItalic.ttf")).status).toBe(200);
+	});
+});
