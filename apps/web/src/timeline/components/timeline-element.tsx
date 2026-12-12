@@ -529,8 +529,8 @@ export const TimelineElement = memo(function TimelineElement({
 				// Premiere Pro, After Effects and Filmora trim any clip at its edge with a mouse, selected or not.
 				// Inside the clip's own edges: at a cut, the selected neighbour's handle keeps its side of the seam.
 				<div className="pointer-events-none absolute inset-x-0 top-0 bottom-0 pointer-coarse:hidden">
-					<EdgeTrimZone side="left" element={element} height={baseTrackHeight} onResizeStart={onResizeStart} onElementClick={onElementClick} />
-					<EdgeTrimZone side="right" element={element} height={baseTrackHeight} onResizeStart={onResizeStart} onElementClick={onElementClick} />
+					<EdgeTrimZone side="left" element={element} height={baseTrackHeight} onResizeStart={onResizeStart} onElementClick={onElementClick} onElementMouseDown={onElementMouseDown} />
+					<EdgeTrimZone side="right" element={element} height={baseTrackHeight} onResizeStart={onResizeStart} onElementClick={onElementClick} onElementMouseDown={onElementMouseDown} />
 				</div>
 			)}
 			{isSelected && (
@@ -1300,17 +1300,26 @@ const EDGE_TRIM_MIN_WIDTH_PX = 24;
 /** A press that moved less than this along the timeline is a click, not a trim. */
 const EDGE_CLICK_SLOP_PX = 3;
 
+/** The zone's press as one on the whole clip (the zones' layer spans it, from the clip's start), for the clip's own mouse down. */
+function asClipPress(event: React.MouseEvent<HTMLDivElement>): React.MouseEvent<HTMLElement> {
+	const clip = event.currentTarget.parentElement ?? event.currentTarget;
+	return Object.create(event, { currentTarget: { value: clip } }) as React.MouseEvent<HTMLElement>;
+}
+
 /**
  * An unselected clip's edge in the styles that trim any clip (trimsAnyClipEdge): a press there trims the
- * clip instead of moving it, and a click without a drag selects it, as anywhere else on the clip. No
- * keyboard stop: the selected clip's handle is the slider.
+ * clip instead of moving it, and a click without a drag selects it, as anywhere else on the clip. With
+ * Ctrl, Cmd or Shift held at the press (left button) the press is the clip's own (it adds the clip to the
+ * selection, or drags the selection), as on its body; Shift pressed during a trim still turns snapping off.
+ * No keyboard stop: the selected clip's handle is the slider.
  */
-export function EdgeTrimZone({ side, element, height, onResizeStart, onElementClick }: {
+export function EdgeTrimZone({ side, element, height, onResizeStart, onElementClick, onElementMouseDown }: {
 	side: "left" | "right";
 	element: TimelineElementType;
 	height: number;
 	onResizeStart: TimelineElementProps["onResizeStart"];
 	onElementClick: TimelineElementProps["onElementClick"];
+	onElementMouseDown: TimelineElementProps["onElementMouseDown"];
 }) {
 	const isLeft = side === "left";
 	const pressX = useRef<number | null>(null);
@@ -1323,11 +1332,19 @@ export function EdgeTrimZone({ side, element, height, onResizeStart, onElementCl
 			style={{ height: `${height}px` }}
 			onPointerDown={(event) => { if (event.pointerType !== "mouse") onResizeStart({ event, element, side }); }}
 			onMouseDown={(event) => {
+				if (event.button === 0 && (event.metaKey || event.ctrlKey || event.shiftKey)) {
+					// Stopped here too: the clip's handler stops only its copy of the press.
+					event.stopPropagation();
+					pressX.current = null;
+					onElementMouseDown({ event: asClipPress(event), element });
+					return;
+				}
 				pressX.current = event.clientX;
 				onResizeStart({ event, element, side });
 			}}
 			onClick={(event) => {
 				event.stopPropagation();
+				// After a press with Ctrl, Cmd or Shift (pressX empty) the press has done the selecting.
 				const from = pressX.current;
 				pressX.current = null;
 				if (from !== null && Math.abs(event.clientX - from) < EDGE_CLICK_SLOP_PX) onElementClick({ event, element });

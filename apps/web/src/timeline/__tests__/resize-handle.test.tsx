@@ -86,12 +86,22 @@ test("Premiere Pro, After Effects and Filmora trim any clip at its edge; bopcut 
 	const onResizeStart = ({ side, element: pressed }: { side: string; element: unknown }) => starts.push({ side, element: pressed });
 	const clicks: unknown[] = [];
 	const onElementClick = ({ element: clicked }: { element: unknown }) => clicks.push(clicked);
+	const presses: { target: unknown; ctrlKey: boolean; button: number; clientX: number }[] = [];
+	// As the clip's controller does: it stops the press and measures where on the clip it was.
+	const onElementMouseDown = ({ event }: { event: { currentTarget: Element; ctrlKey: boolean; button: number; clientX: number; stopPropagation: () => void } }) => {
+		event.stopPropagation();
+		event.currentTarget.getBoundingClientRect();
+		presses.push({ target: event.currentTarget, ctrlKey: event.ctrlKey, button: event.button, clientX: event.clientX });
+	};
+	let outside = 0;
 	await act(async () => {
 		root.render(
-			<>
-				<EdgeTrimZone side="left" element={element} height={40} onResizeStart={onResizeStart} onElementClick={onElementClick} />
-				<EdgeTrimZone side="right" element={element} height={40} onResizeStart={onResizeStart} onElementClick={onElementClick} />
-			</>,
+			<div onMouseDown={() => { outside++; }}>
+				<div data-zones="">
+					<EdgeTrimZone side="left" element={element} height={40} onResizeStart={onResizeStart} onElementClick={onElementClick} onElementMouseDown={onElementMouseDown} />
+					<EdgeTrimZone side="right" element={element} height={40} onResizeStart={onResizeStart} onElementClick={onElementClick} onElementMouseDown={onElementMouseDown} />
+				</div>
+			</div>,
 		);
 	});
 	const zones = [...host.querySelectorAll("[data-edge-trim]")];
@@ -110,6 +120,23 @@ test("Premiere Pro, After Effects and Filmora trim any clip at its edge; bopcut 
 	zones[1].dispatchEvent(new dom.MouseEvent("mousedown", { bubbles: true, button: 0, clientX: 10 }) as never);
 	zones[1].dispatchEvent(new dom.MouseEvent("click", { bubbles: true, button: 0, clientX: 60 }) as never);
 	expect(clicks).toEqual([element]);
+	expect(presses).toEqual([]);
+	// Ctrl or Shift: the press is the clip's own, measured on the whole clip (the zones' layer), and goes no further.
+	starts.length = 0;
+	outside = 0;
+	zones[1].dispatchEvent(new dom.MouseEvent("mousedown", { bubbles: true, button: 0, clientX: 10, ctrlKey: true }) as never);
+	zones[0].dispatchEvent(new dom.MouseEvent("mousedown", { bubbles: true, button: 0, clientX: 10, shiftKey: true }) as never);
+	const layer = host.querySelector("[data-zones]");
+	expect(presses.map(({ ctrlKey, button, clientX }) => [ctrlKey, button, clientX])).toEqual([[true, 0, 10], [false, 0, 10]]);
+	expect(presses.every(({ target }) => target === layer)).toBe(true);
+	expect(starts).toEqual([]);
+	expect(outside).toBe(0);
+	// Its click selects nothing more: the press did.
+	zones[1].dispatchEvent(new dom.MouseEvent("click", { bubbles: true, button: 0, clientX: 10, ctrlKey: true }) as never);
+	expect(clicks).toEqual([element]);
+	// A right button press with Ctrl is not the clip's left press.
+	zones[1].dispatchEvent(new dom.MouseEvent("mousedown", { bubbles: true, button: 2, clientX: 10, ctrlKey: true }) as never);
+	expect(presses).toHaveLength(2);
 	await act(async () => root.unmount());
 
 	// On the clip: unselected, not locked, wide enough, mouse only, and after the keyframe marks like the handles.

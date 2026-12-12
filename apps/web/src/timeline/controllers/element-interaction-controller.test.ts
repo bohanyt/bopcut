@@ -165,6 +165,55 @@ test("the drag view stays the same object while what it shows is the same, and t
 	expect(h.idle()).toBe(true);
 });
 
+test("after a drag of one clip, a click on another clip that started no press here (its edge zone) still selects it", () => {
+	const picked: string[] = [];
+	const h = harness(scene([video("a"), video("b", 30_000)]), [{ trackId: "main", elementId: "a" }]);
+	h.deps.selection.select = (ref) => { picked.push(ref.elementId); };
+	const click = (id: string) => h.controller.onElementClick({
+		event: { stopPropagation: () => {}, metaKey: false, ctrlKey: false, shiftKey: false } as unknown as ReactMouseEvent,
+		element: video(id), track: scene([]).main,
+	});
+	h.mouseDown("a"); h.dragAndUp();
+	// The drag ended off its clip, so no click came for it; the next click is on b's edge zone.
+	click("b");
+	expect(picked).toEqual(["b"]);
+	// The click ending a drag on its own clip is still not a click (here a clip that was not selected).
+	h.deps.selection.isSelected = () => false;
+	h.mouseDown("a"); h.dragAndUp();
+	const afterDrag = [...picked];
+	click("a");
+	expect(picked).toEqual(afterDrag);
+});
+
+test("a drag released off its clip leaves no stale state: a later click on that clip's edge zone selects it", async () => {
+	const picked: string[] = [];
+	const h = harness(scene([video("a"), video("b", 30_000)]), []);
+	h.deps.selection.isSelected = () => false;
+	h.deps.selection.select = (ref) => { picked.push(ref.elementId); };
+	h.mouseDown("a"); h.dragAndUp();
+	// No click came (released on empty track); the person clicks elsewhere, then on a's edge zone.
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	picked.length = 0;
+	h.controller.onElementClick({
+		event: { stopPropagation: () => {}, metaKey: false, ctrlKey: false, shiftKey: false } as unknown as ReactMouseEvent,
+		element: video("a"), track: scene([]).main,
+	});
+	expect(picked).toEqual(["a"]);
+});
+
+test("Ctrl on a clip adds it to the selection once: its click after the press changes nothing", () => {
+	const toggles: string[] = [];
+	const h = harness(scene([video("a"), video("b", 30_000)]), [{ trackId: "main", elementId: "a" }]);
+	h.deps.selection.handleClick = ({ elementId, isMultiKey }) => { toggles.push(`${elementId}:${isMultiKey}`); };
+	h.deps.selection.select = (ref) => { toggles.push(`select ${ref.elementId}`); };
+	h.mouseDown("b", { ctrlKey: true });
+	h.controller.onElementClick({
+		event: { stopPropagation: () => {}, metaKey: false, ctrlKey: true, shiftKey: false } as unknown as ReactMouseEvent,
+		element: video("b"), track: scene([]).main,
+	});
+	expect(toggles).toEqual(["b:true"]);
+});
+
 test("Ctrl+Shift+click picks every clip on the track and drags them together; with Alt it adds the track", () => {
 	const selected: ElementRef[] = [];
 	const h = harness(scene([video("a"), video("b", 30_000), video("c", 60_000)]), selected);

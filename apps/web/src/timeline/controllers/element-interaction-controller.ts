@@ -328,6 +328,11 @@ export class ElementInteractionController {
 	// has already returned to idle, so the "was this a drag?" answer must
 	// outlive the session. Reset on the next mousedown.
 	private lastGestureWasDrag = false;
+	// The clip that gesture pressed: the click ending a drag lands on it. A click on another clip (its edge
+	// zone, which starts no gesture here, so nothing resets the flag) is a click of its own.
+	private lastGestureElementId: string | null = null;
+	// A drag released off its clip gets no click to reset the flag: it goes once that click would have come.
+	private dragFlagTimer: ReturnType<typeof setTimeout> | null = null;
 	// Set while a move drag runs (agent drafts wait for its release, see gesture-state).
 	private endGesture: (() => void) | null = null;
 	private gestureOwner: PreviewGesture | null = null;
@@ -399,6 +404,8 @@ export class ElementInteractionController {
 	}
 
 	destroy(): void {
+		if (this.dragFlagTimer) clearTimeout(this.dragFlagTimer);
+		this.dragFlagTimer = null;
 		this.subscribers.clear();
 		this.gestureOwner?.cancel();
 		this.endGesture?.();
@@ -482,6 +489,7 @@ export class ElementInteractionController {
 		// From the press, not the drag threshold: a draft applied in between would be lost on release.
 		this.endGesture ??= beginTimelineGesture();
 		this.lastGestureWasDrag = false;
+		this.lastGestureElementId = element.id;
 
 		const ref = { trackId: track.id, elementId: element.id };
 
@@ -538,7 +546,7 @@ export class ElementInteractionController {
 
 		if (this.lastGestureWasDrag) {
 			this.lastGestureWasDrag = false;
-			return;
+			if (this.lastGestureElementId === element.id) return;
 		}
 
 		if (event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -863,6 +871,12 @@ export class ElementInteractionController {
 		}
 
 		if (this.session.kind !== "dragging") return;
+		// The click ending the drag comes right after this mouseup, in the same task.
+		if (this.dragFlagTimer) clearTimeout(this.dragFlagTimer);
+		this.dragFlagTimer = setTimeout(() => {
+			this.dragFlagTimer = null;
+			this.lastGestureWasDrag = false;
+		}, 0);
 
 		const { mousedown, drag } = this.session;
 		const scrollContainer = this.deps.viewport.getTracksScrollEl();
