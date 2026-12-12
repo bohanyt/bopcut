@@ -13,6 +13,42 @@ export interface SourceRect {
 /** Shares of the canvas height the game may take: the rest is the facecam. */
 export const SPLIT_LIMITS = { min: 0.3, max: 0.8, default: 0.6 } as const;
 
+/** A box inside the picture, large enough to be a facecam. */
+function isFacecamBox(rect: SourceRect | undefined): rect is SourceRect {
+	if (!rect) return false;
+	const { x, y, width, height } = rect;
+	return [x, y, width, height].every(Number.isFinite) && x >= 0 && y >= 0 && width > 0.02 && height > 0.02 && x + width <= 1.0001 && y + height <= 1.0001;
+}
+
+/**
+ * The facecam box of a layout made from the same media, in any scene, whose part of the source is nearest
+ * to `source` (the clip's part, from its trim start, in ticks), or null. A stream keeps its facecam in one
+ * place for long stretches, so the next layout of it starts from that box; by source time, a facecam that
+ * moved during the stream is taken from the same stretch. The box is the clip's own (not a copy), so an
+ * editor selector reading it stays the same until the clip changes. Speed changes are not counted: the
+ * parts are measured as trim start plus timeline length.
+ */
+export function facecamOfMedia({ scenes, mediaId, source }: {
+	scenes: readonly { tracks: SceneTracks }[];
+	mediaId: string;
+	source: { start: number; end: number };
+}): SourceRect | null {
+	let nearest: { box: SourceRect; distance: number } | null = null;
+	for (const { tracks } of scenes) {
+		for (const track of [tracks.main, ...tracks.overlay, ...tracks.audio]) {
+			for (const element of track.elements) {
+				if (element.type !== "video" || element.mediaId !== mediaId) continue;
+				const box = element.reframe?.facecam;
+				if (!isFacecamBox(box)) continue;
+				const start = element.trimStart, end = element.trimStart + element.duration;
+				const distance = source.end < start ? start - source.end : source.start > end ? source.start - end : 0;
+				if (!nearest || distance < nearest.distance) nearest = { box, distance };
+			}
+		}
+	}
+	return nearest?.box ?? null;
+}
+
 /**
  * The CSS width of the picture the facecam box is drawn on: the dialog's width, or narrower so a tall
  * source is at most half the window high (dvh: the height a phone shows between its browser bars).
@@ -151,7 +187,8 @@ export function buildSplitLayout({ tracks, clip, facecam, split = SPLIT_LIMITS.d
 	const share = clampShare(split);
 	const top = { top: 0, height: Math.round(canvas.height * share) };
 	const bottom = { top: top.height, height: canvas.height - top.height };
-	const gameClip = placed(element, framePart({ part: game, window: top, media, canvas }), windowMask({ ...top, canvasHeight: canvas.height }));
+	// A facecam copy split again: its game half is not a facecam, so it does not keep the old box.
+	const gameClip: VideoElement = { ...placed(element, framePart({ part: game, window: top, media, canvas }), windowMask({ ...top, canvasHeight: canvas.height })), reframe: undefined };
 	const facecamPlaced = placed(element, framePart({ part: facecam, window: bottom, media, canvas }), windowMask({ ...bottom, canvasHeight: canvas.height }));
 	const facecamClip: VideoElement = {
 		...facecamPlaced,

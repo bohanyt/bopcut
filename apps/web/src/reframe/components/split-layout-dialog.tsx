@@ -9,7 +9,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { ElementRef } from "@/timeline/types";
 import { applySplitLayout, layoutCanvas } from "../apply-split-layout";
-import { gameCropWidth, gameCropX, pictureWidth, SPLIT_LIMITS, type SourceRect } from "../split-layout";
+import { facecamOfMedia, gameCropWidth, gameCropX, pictureWidth, SPLIT_LIMITS, type SourceRect } from "../split-layout";
 
 /** The clip whose split layout is being set up, or null. */
 export const useSplitLayoutRequest = create<{ clip: ElementRef | null }>(() => ({ clip: null }));
@@ -33,6 +33,14 @@ export function SplitLayoutHost() {
 		return element?.type === "video" ? e.media.getAssets().find(({ id }) => id === element.mediaId) ?? null : null;
 	});
 	const canvas = useEditor((e) => e.project.getCanvasSizeOrNull() ?? null);
+	// A layout already made from this video (in any scene) starts the box where its facecam is.
+	const remembered = useEditor((e) => {
+		if (!clip) return null;
+		const element = e.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element;
+		if (element?.type !== "video") return null;
+		const source = { start: element.trimStart, end: element.trimStart + element.duration };
+		return facecamOfMedia({ scenes: e.scenes.getScenes(), mediaId: element.mediaId, source });
+	});
 	const { t } = useI18n();
 	const unreadable = !!clip && !(asset?.width && asset.height);
 	// A clip with no known size cannot be split: the request ends here, not later when a size turns up.
@@ -47,6 +55,7 @@ export function SplitLayoutHost() {
 		<SplitLayoutDialog
 			key={`${clip.trackId}:${clip.elementId}`}
 			still={asset.thumbnailUrl}
+			initialFacecam={remembered ?? undefined}
 			aspect={asset.width / asset.height}
 			canvas={layoutCanvas(canvas ?? { width: 1080, height: 1920 })}
 			makesVertical={!!canvas && canvas.height <= canvas.width}
@@ -59,8 +68,10 @@ export function SplitLayoutHost() {
 	);
 }
 
-export function SplitLayoutDialog({ still, aspect, canvas, makesVertical, onCancel, onConfirm }: {
+export function SplitLayoutDialog({ still, initialFacecam, aspect, canvas, makesVertical, onCancel, onConfirm }: {
 	still?: string;
+	/** The facecam box of a layout already made from this video, to start from. */
+	initialFacecam?: SourceRect;
 	/** The source's width over its height. */
 	aspect: number;
 	/** The canvas the layout is made for. */
@@ -72,7 +83,9 @@ export function SplitLayoutDialog({ still, aspect, canvas, makesVertical, onCanc
 	const { t } = useI18n();
 	const picture = useRef<HTMLDivElement>(null);
 	const drag = useRef<{ id: number; anchor: { x: number; y: number } } | null>(null);
-	const [facecam, setFacecam] = useState<SourceRect>(DEFAULT_FACECAM);
+	const [facecam, setFacecam] = useState<SourceRect>(initialFacecam ?? DEFAULT_FACECAM);
+	// Read once, like the box: a layout made or removed while the dialog is open changes neither.
+	const [startedFromLayout] = useState(!!initialFacecam);
 	const [split, setSplit] = useState<number>(SPLIT_LIMITS.default);
 	// Where the game's crop starts: away from the facecam until the person moves it.
 	const [chosenGameX, setChosenGameX] = useState<number | null>(null);
@@ -90,7 +103,10 @@ export function SplitLayoutDialog({ still, aspect, canvas, makesVertical, onCanc
 			<DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
 				<DialogHeader>
 					<DialogTitle>{t("reframe.title")}</DialogTitle>
-					<DialogDescription>{t("reframe.drawFacecam")}</DialogDescription>
+					<DialogDescription>
+						{t("reframe.drawFacecam")}
+						{startedFromLayout ? ` ${t("reframe.facecamRemembered")}` : null}
+					</DialogDescription>
 				</DialogHeader>
 				<DialogBody className="min-h-0 gap-4 overflow-y-auto">
 					<div
