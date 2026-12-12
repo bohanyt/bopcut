@@ -117,6 +117,8 @@ interface NumberFieldProps
 	allowExpressions?: boolean;
 	onReset?: () => void;
 	isDefault?: boolean;
+	/** What the drag handle is called for a screen reader, when "Drag to adjust value" does not say which. */
+	handleLabel?: string;
 }
 
 function NumberField({
@@ -140,6 +142,7 @@ function NumberField({
 	onMouseDown,
 	onReset,
 	isDefault = false,
+	handleLabel,
 	ref,
 	...props
 }: NumberFieldProps & { ref?: React.Ref<HTMLInputElement> }) {
@@ -269,7 +272,7 @@ function NumberField({
 				(canScrub ? (
 					<button
 						type="button"
-						aria-label={t("common.dragToAdjust")}
+						aria-label={handleLabel ?? t("common.dragToAdjust")}
 						disabled={disabled}
 						className="text-muted-foreground [&_svg]:size-3.5! shrink-0 touch-none select-none pl-2.5 text-sm leading-none cursor-ew-resize"
 						onMouseDown={(event) => event.preventDefault()}
