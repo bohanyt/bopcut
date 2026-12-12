@@ -1,6 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
+import { trimsAnyClipEdge } from "@/editor/editor-style";
 import { audioTrackOf } from "@/media/audio-track";
 import {
 	createContext,
@@ -372,7 +373,7 @@ export const TimelineElement = memo(function TimelineElement({
 	dragOffsetY,
 	isDropTarget = false,
 }: TimelineElementProps) {
-	const { t } = useI18n();
+	const { t, style } = useI18n();
 	const editor = useEditor();
 	const toggleElementExpanded = useTimelineStore((s) => s.toggleElementExpanded);
 	// The note a check request opens, or the graph editor, keeps the focus when the menu closes.
@@ -514,6 +515,16 @@ export const TimelineElement = memo(function TimelineElement({
 				isDropTarget={isDropTarget}
 			/>
 			{indicators}
+			{!isSelected && trimsAnyClipEdge(style) && !(element.locked || track.locked) && elementWidth >= EDGE_TRIM_MIN_WIDTH_PX && (
+				// Premiere Pro, After Effects and Filmora trim any clip at its edge with a mouse, selected or not.
+				<div
+					className="pointer-events-none absolute top-0 bottom-0 pointer-coarse:hidden"
+					style={{ left: `${ELEMENT_RING_WIDTH_PX}px`, right: `${ELEMENT_RING_WIDTH_PX}px` }}
+				>
+					<EdgeTrimZone side="left" element={element} height={baseTrackHeight} onResizeStart={onResizeStart} />
+					<EdgeTrimZone side="right" element={element} height={baseTrackHeight} onResizeStart={onResizeStart} />
+				</div>
+			)}
 			{isSelected && (
 				// After the keyframe marks, so a key at the clip's start or end (a trim leaves one there) does not
 				// take the drag meant for the edge; without a layer of its own, a neighbouring clip keeps its edge.
@@ -1251,6 +1262,32 @@ export function ResizeHandle({
 		>
 			{!locked && <span aria-hidden="true" data-trim-grip="" className="pointer-events-none absolute top-1/2 left-1/2 h-1/2 max-h-7 min-h-3 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.45)]" />}
 		</button>
+	);
+}
+
+/** An unselected clip narrower than this has no edge zones: they would cover it, so it could not be moved. */
+const EDGE_TRIM_MIN_WIDTH_PX = 24;
+
+/**
+ * An unselected clip's edge in the styles that trim any clip (trimsAnyClipEdge): a mouse press there trims
+ * the clip instead of moving it. Mouse only, and no keyboard stop: the selected clip's handle is the slider.
+ */
+export function EdgeTrimZone({ side, element, height, onResizeStart }: {
+	side: "left" | "right";
+	element: TimelineElementType;
+	height: number;
+	onResizeStart: TimelineElementProps["onResizeStart"];
+}) {
+	const isLeft = side === "left";
+	return (
+		<div
+			aria-hidden="true"
+			data-edge-trim={side}
+			className={cn("pointer-events-auto absolute top-0 w-2", isLeft ? "-left-1 cursor-w-resize" : "-right-1 cursor-e-resize")}
+			style={{ height: `${height}px` }}
+			onMouseDown={(event) => onResizeStart({ event, element, side })}
+			onClick={(event) => event.stopPropagation()}
+		/>
 	);
 }
 

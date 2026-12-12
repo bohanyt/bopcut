@@ -5,7 +5,8 @@ import { act } from "react";
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { LocaleProvider } = await import("@/i18n/provider");
-const { ResizeHandle } = await import("@/timeline/components/timeline-element");
+const { EdgeTrimZone, ResizeHandle } = await import("@/timeline/components/timeline-element");
+const { EDITOR_STYLES, trimsAnyClipEdge } = await import("@/editor/editor-style");
 const { getTrackHeight } = await import("@/timeline/components/track-layout");
 
 const dom = new Window();
@@ -72,4 +73,38 @@ test("the trim handles come after the keyframe marks in the clip, with no layer 
 		expect(handle.className.split(/\s+/)).toContain("pointer-events-auto");
 	}
 	await act(async () => root.unmount());
+});
+
+test("Premiere Pro, After Effects and Filmora trim any clip at its edge; bopcut and CapCut only the selected one (#1420)", async () => {
+	expect(EDITOR_STYLES.filter(trimsAnyClipEdge)).toEqual(["premiere", "after-effects", "filmora"]);
+	const { createRoot } = await import("react-dom/client");
+	const host = dom.document.body.appendChild(dom.document.createElement("div"));
+	const root = createRoot(host as never);
+	const element = { id: "clip", type: "video" } as never;
+	const starts: { side: string; element: unknown }[] = [];
+	const onResizeStart = ({ side, element: pressed }: { side: string; element: unknown }) => starts.push({ side, element: pressed });
+	await act(async () => {
+		root.render(
+			<>
+				<EdgeTrimZone side="left" element={element} height={40} onResizeStart={onResizeStart} />
+				<EdgeTrimZone side="right" element={element} height={40} onResizeStart={onResizeStart} />
+			</>,
+		);
+	});
+	const zones = [...host.querySelectorAll("[data-edge-trim]")];
+	expect(zones.map((zone) => [zone.getAttribute("data-edge-trim"), zone.getAttribute("aria-hidden")])).toEqual([["left", "true"], ["right", "true"]]);
+	expect(zones[0].className).toContain("cursor-w-resize");
+	expect(zones[1].className).toContain("cursor-e-resize");
+	// No keyboard stop: the selected clip's handle is the slider.
+	expect(host.querySelectorAll("button, [tabindex]").length).toBe(0);
+	for (const zone of zones) zone.dispatchEvent(new dom.MouseEvent("mousedown", { bubbles: true, button: 0 }) as never);
+	expect(starts).toEqual([{ side: "left", element }, { side: "right", element }]);
+	await act(async () => root.unmount());
+
+	// On the clip: unselected, not locked, wide enough, mouse only, and after the keyframe marks like the handles.
+	const source = (await Bun.file(new URL("../components/timeline-element.tsx", import.meta.url)).text()).replace(/\r\n/g, "\n");
+	const clip = source.slice(source.indexOf("const renderContent = ("), source.indexOf("<PixelsPerSecondContext.Provider"));
+	expect(clip).toContain("{!isSelected && trimsAnyClipEdge(style) && !(element.locked || track.locked) && elementWidth >= EDGE_TRIM_MIN_WIDTH_PX && (");
+	expect(clip).toContain('className="pointer-events-none absolute top-0 bottom-0 pointer-coarse:hidden"');
+	expect(clip.indexOf("<EdgeTrimZone side=\"left\"")).toBeGreaterThan(clip.indexOf("{indicators}"));
 });

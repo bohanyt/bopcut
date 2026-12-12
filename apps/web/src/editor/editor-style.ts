@@ -39,3 +39,11 @@ const PLAY_TRANSITION_ON_PICK: readonly EditorStyle[] = ["bopcut", "capcut", "fi
 export function playsTransitionOnPick(style: EditorStyle): boolean {
 	return PLAY_TRANSITION_ON_PICK.includes(style);
 }
+
+/** The styles in which a mouse trims any clip at its edge, as Premiere Pro, After Effects and Filmora do. */
+const TRIM_ANY_CLIP_EDGE: readonly EditorStyle[] = ["premiere", "after-effects", "filmora"];
+
+/** Whether an unselected clip's edge trims it; bopcut and CapCut trim only the selected clip (an edge drag moves the others). */
+export function trimsAnyClipEdge(style: EditorStyle): boolean {
+	return TRIM_ANY_CLIP_EDGE.includes(style);
+}
