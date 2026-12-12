@@ -4,47 +4,42 @@ import { useRef, useState } from "react";
 import { NumberField } from "@/components/ui/number-field";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
+import { hasKeyframesForPath } from "@/animation/keyframe-query";
 import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
 import { getBuiltInElementParams } from "@/params/registry";
-import type { ElementRef, TimelineElement } from "@/timeline/types";
+import { buildTransformGesturePatch, captureTransformGestureTarget, type TransformGestureTarget } from "@/preview/transform-gesture";
+import type { ElementRef, TimelineElement, VisualElement } from "@/timeline/types";
 import type { ElementUpdate } from "@/timeline/update-pipeline";
 import { isLockedElement } from "@/timeline/lock";
 import { isTransitionPart } from "@/timeline/transition-link";
 
-type Start = { trackId: string; scaleX: number; scaleY: number; positionX: number; positionY: number };
-/** How far the handles were dragged: the zoom in percent, the move in canvas pixels. */
+type Start = { trackId: string; target: TransformGestureTarget };
+/** How far the handles were dragged: the scale in percent, the move in canvas pixels. */
 export type TransformChange = { zoom: number; dx: number; dy: number };
 
-const SCALE_KEYS = ["transform.scaleX", "transform.scaleY"];
-const POSITION_KEYS = ["transform.positionX", "transform.positionY"];
+const TRANSFORM_KEYS = ["transform.scaleX", "transform.scaleY", "transform.positionX", "transform.positionY"] as const;
 
-/** Clips with a picture to zoom and move (not sound, effect clips or transition parts). */
+/** Clips with a picture to scale and move (not sound, effect clips or transition parts). */
 export const hasTransform = (element: TimelineElement) =>
 	!isTransitionPart(element) && getBuiltInElementParams({ type: element.type }).some(({ key }) => key === "transform.scaleX");
 
-/** Whether keyframes drive any of these properties: then a new base value would not show, so the clip keeps its own. */
-const keyframed = (element: TimelineElement, keys: readonly string[]) => keys.some((key) => !!element.animations?.[key]);
+/** Whether keyframes drive the clip's scale or place: there a drag adds a keyframe at the playhead. */
+const keyframed = (element: TimelineElement) =>
+	TRANSFORM_KEYS.some((propertyPath) => hasKeyframesForPath({ animations: element.animations, propertyPath }));
 
-const number = (element: TimelineElement, key: string, fallback: number) => {
-	const value = (element.params as Record<string, unknown>)[key];
-	return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-};
-
-/** Each clip's transform as the drag starts. */
-export function transformStart(clips: readonly { trackId: string; element: TimelineElement }[]): Map<string, Start> {
+/** Each clip's transform at the playhead as the drag starts. */
+export function transformStart(clips: readonly { trackId: string; element: TimelineElement }[], timelineTime: number): Map<string, Start> {
 	return new Map(clips.map(({ trackId, element }) => [element.id, {
 		trackId,
-		scaleX: number(element, "transform.scaleX", 1),
-		scaleY: number(element, "transform.scaleY", 1),
-		positionX: number(element, "transform.positionX", 0),
-		positionY: number(element, "transform.positionY", 0),
+		target: captureTransformGestureTarget({ element: element as VisualElement, timelineTime }),
 	}]));
 }
 
 /**
- * The updates that zoom every clip by `zoom` percent (each from its own size, its mirroring and width to
- * height kept) and move it by `dx`, `dy` canvas pixels (each from its own place). A side a clip has keyframes
- * on is left out for that clip.
+ * The updates that scale every clip by `zoom` percent (each from its own size, its mirroring and width to
+ * height kept) and move it by `dx`, `dy` canvas pixels (each from its own place), as a drag on the canvas
+ * does: a property with keyframes gets a keyframe at the playhead (when it is in the clip), and only the
+ * properties that change are written.
  */
 export function relativeTransformUpdates({ start, change, clips }: {
 	start: ReadonlyMap<string, Start>;
@@ -59,23 +54,28 @@ export function relativeTransformUpdates({ start, change, clips }: {
 	return clips.flatMap(({ element }) => {
 		const from = start.get(element.id);
 		if (!from) return [];
-		const params: Record<string, number> = {};
-		if (change.zoom !== 0 && !keyframed(element, SCALE_KEYS)) {
-			params["transform.scaleX"] = scaled(from.scaleX);
-			params["transform.scaleY"] = scaled(from.scaleY);
+		const now = from.target.values;
+		const values: Partial<Record<(typeof TRANSFORM_KEYS)[number], number>> = {};
+		if (change.zoom !== 0) {
+			values["transform.scaleX"] = scaled(now["transform.scaleX"]);
+			values["transform.scaleY"] = scaled(now["transform.scaleY"]);
 		}
-		if ((change.dx !== 0 || change.dy !== 0) && !keyframed(element, POSITION_KEYS)) {
-			params["transform.positionX"] = Math.round(from.positionX + change.dx);
-			params["transform.positionY"] = Math.round(from.positionY + change.dy);
-		}
-		return Object.keys(params).length ? [{ trackId: from.trackId, elementId: element.id, patch: { params } as Partial<TimelineElement> }] : [];
+		if (change.dx !== 0) values["transform.positionX"] = Math.round(now["transform.positionX"] + change.dx);
+		if (change.dy !== 0) values["transform.positionY"] = Math.round(now["transform.positionY"] + change.dy);
+		const patch = buildTransformGesturePatch({ target: from.target, values });
+		const changed = Object.keys(patch.params ?? {}).length > 0 || patch.animations !== undefined;
+		return changed ? [{ trackId: from.trackId, elementId: element.id, patch }] : [];
 	});
 }
 
+/** How far one arrow key press changes the scale (percent) or place (pixels); ten times with Shift. */
+const KEY_STEP = 1;
+
 /**
- * With several clips selected: drag Zoom to zoom all their pictures by the same percent and X or Y to move
- * them all by the same distance, each from its own size and place, as one Undo step per drag. Locked clips
- * keep theirs (the count leaves them out); a clip with keyframes on its size or place keeps that side.
+ * With several clips selected: drag Scale to scale all their pictures by the same percent and X or Y to
+ * move them all by the same distance, each from its own size and place, as one Undo step per drag (or
+ * per arrow key press on a focused field). Locked clips keep theirs (the count leaves them out); a clip
+ * with keyframes on its scale or place gets a keyframe at the playhead, as on the canvas.
  */
 export function MultiTransformControl({ refs }: { refs: readonly ElementRef[] }) {
 	const editor = useEditor();
@@ -87,7 +87,7 @@ export function MultiTransformControl({ refs }: { refs: readonly ElementRef[] })
 		.filter(({ track, element }) => hasTransform(element) && !isLockedElement(track, element))
 		.map(({ track, element }) => ({ trackId: track.id, element }));
 	if (clips.length < 2) return null;
-	const kept = clips.filter(({ element }) => keyframed(element, SCALE_KEYS) || keyframed(element, POSITION_KEYS)).length;
+	const keyed = clips.filter(({ element }) => keyframed(element)).length;
 
 	const reset = () => {
 		start.current = null;
@@ -95,10 +95,22 @@ export function MultiTransformControl({ refs }: { refs: readonly ElementRef[] })
 		setChange(latest.current);
 	};
 	const scrub = (part: keyof TransformChange) => (value: number) => {
-		start.current ??= transformStart(clips);
-		latest.current = { ...latest.current, [part]: Math.round(value) };
+		start.current ??= transformStart(clips, editor.playback.getCurrentTime());
+		// Scaling down stops at nothing: the smallest size is the floor anyway.
+		latest.current = { ...latest.current, [part]: part === "zoom" ? Math.max(-100, Math.round(value)) : Math.round(value) };
 		setChange(latest.current);
-		editor.timeline.previewElementUpdates({ updates: relativeTransformUpdates({ start: start.current, change: latest.current, clips }) });
+		const updates = relativeTransformUpdates({ start: start.current, change: latest.current, clips });
+		// Back at no change: the clips show as they are.
+		if (updates.length) editor.timeline.previewElementUpdates({ updates });
+		else editor.timeline.discardPreview();
+	};
+	const nudge = (part: keyof TransformChange) => (event: React.KeyboardEvent<HTMLInputElement>) => {
+		const direction = event.key === "ArrowUp" || event.key === "ArrowRight" ? 1 : event.key === "ArrowDown" || event.key === "ArrowLeft" ? -1 : 0;
+		if (!direction || start.current) return;
+		event.preventDefault();
+		const change = { zoom: 0, dx: 0, dy: 0, [part]: direction * KEY_STEP * (event.shiftKey ? 10 : 1) };
+		const updates = relativeTransformUpdates({ start: transformStart(clips, editor.playback.getCurrentTime()), change, clips });
+		if (updates.length) editor.timeline.updateElements({ updates });
 	};
 	const commit = () => {
 		if (start.current) {
@@ -118,8 +130,10 @@ export function MultiTransformControl({ refs }: { refs: readonly ElementRef[] })
 			icon={icon}
 			aria-label={label}
 			title={label}
+			handleLabel={t("properties.transformAllHandle", { name: label })}
 			value={signed(change[part])}
 			readOnly
+			onKeyDown={nudge(part)}
 			dragSensitivity={sensitivity}
 			beginScrubGesture={editor.timeline.beginPreviewGesture}
 			onScrub={scrub(part)}
@@ -135,7 +149,7 @@ export function MultiTransformControl({ refs }: { refs: readonly ElementRef[] })
 				{field("dx", t("params.positionX"), "X", 2)}
 				{field("dy", t("params.positionY"), "Y", 2)}
 			</div>
-			{kept > 0 && <span className="text-muted-foreground text-xs">{t("properties.transformKeyframed", { count: kept })}</span>}
+			{keyed > 0 && <span className="text-muted-foreground text-xs">{t("properties.transformKeyframed", { count: keyed })}</span>}
 		</div>
 	);
 }

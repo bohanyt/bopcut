@@ -6,6 +6,15 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
 const { hasTransform, relativeTransformUpdates, transformStart } = await import("./multi-transform");
+const { getElementKeyframes, upsertPathKeyframe } = await import("@/animation");
+const { NUMBER_CHANNEL_LAYOUT } = await import("@/params");
+const { mediaTime } = await import("@/wasm");
+
+/** Keyframes on these properties, one key each at the clip's start. */
+const keyed = (values: Record<string, number>) => Object.entries(values).reduce<unknown>((animations, [propertyPath, value]) => upsertPathKeyframe({
+	animations: animations as never, propertyPath: propertyPath as never, time: mediaTime({ ticks: 0 }), value,
+	channelLayout: NUMBER_CHANNEL_LAYOUT, coerceValue: ({ value }) => value,
+}), undefined) as Record<string, unknown>;
 
 const clip = (id: string, type: string, params: Record<string, unknown> = {}, animations?: Record<string, unknown>) =>
 	({ id, type, name: id, startTime: 0, duration: 120_000, params, ...(animations ? { animations } : {}) }) as unknown as TimelineElement;
@@ -24,7 +33,7 @@ test("every clip zooms by the same percent and moves by the same distance, each 
 		// No transform params yet: the defaults.
 		{ trackId: "t2", element: clip("c", "text", {}) },
 	];
-	const start = transformStart(clips);
+	const start = transformStart(clips, 0);
 	const zoomed = relativeTransformUpdates({ start, change: { zoom: 20, dx: 0, dy: 0 }, clips });
 	expect(zoomed.map(({ trackId, elementId, patch }) => [trackId, elementId, patch.params])).toEqual([
 		["t1", "a", { "transform.scaleX": 1.2, "transform.scaleY": 1.2 }],
@@ -37,6 +46,10 @@ test("every clip zooms by the same percent and moves by the same distance, each 
 		{ "transform.positionX": 140, "transform.positionY": -60 },
 		{ "transform.positionX": 40, "transform.positionY": -10 },
 	]);
+	// Moving one way writes only that side: a place between pixels stays as it is on the other.
+	const between = [{ trackId: "t", element: clip("s", "video", { "transform.positionX": 10.4, "transform.positionY": 3 }) }];
+	expect(relativeTransformUpdates({ start: transformStart(between, 0), change: { zoom: 0, dx: 0, dy: 5 }, clips: between })[0].patch.params)
+		.toEqual({ "transform.positionY": 8 });
 	// Zooming all the way down stops at the smallest size, still mirrored.
 	const tiny = relativeTransformUpdates({ start, change: { zoom: -100, dx: 0, dy: 0 }, clips });
 	expect(tiny[1].patch.params).toEqual({ "transform.scaleX": -0.01, "transform.scaleY": 0.01 });
@@ -44,17 +57,27 @@ test("every clip zooms by the same percent and moves by the same distance, each 
 	expect(relativeTransformUpdates({ start, change: { zoom: 0, dx: 0, dy: 0 }, clips })).toEqual([]);
 });
 
-test("a clip with keyframes on its size or place keeps that side (#1450)", () => {
+test("a property with keyframes gets a keyframe at the playhead, as a drag on the canvas does (#1450)", () => {
 	const clips = [
-		{ trackId: "t", element: clip("zoomed", "video", {}, { "transform.scaleX": { keys: [] } }) },
-		{ trackId: "t", element: clip("moving", "video", {}, { "transform.positionY": { keys: [] } }) },
+		{ trackId: "t", element: clip("zoomed", "video", {}, keyed({ "transform.scaleX": 2, "transform.scaleY": 2 })) },
+		// A pan: only X has keys, so Y still moves on its own value.
+		{ trackId: "t", element: clip("panning", "video", { "transform.positionY": 7 }, keyed({ "transform.positionX": 50 })) },
 	];
-	const start = transformStart(clips);
-	const updates = relativeTransformUpdates({ start, change: { zoom: 10, dx: 5, dy: 5 }, clips });
-	expect(updates.map(({ elementId, patch }) => [elementId, Object.keys(patch.params ?? {})])).toEqual([
-		["zoomed", ["transform.positionX", "transform.positionY"]],
-		["moving", ["transform.scaleX", "transform.scaleY"]],
-	]);
+	const at = 60_000;
+	const keyAt = (patch: Partial<TimelineElement>, propertyPath: string) =>
+		getElementKeyframes({ animations: patch.animations as never }).find((key) => key.propertyPath === propertyPath && key.time === at)?.value;
+	const start = transformStart(clips, at);
+	const [zoomed, panning] = relativeTransformUpdates({ start, change: { zoom: 10, dx: 5, dy: 5 }, clips });
+	expect(zoomed.patch.params).toEqual({ "transform.positionX": 5, "transform.positionY": 5 });
+	expect([keyAt(zoomed.patch, "transform.scaleX"), keyAt(zoomed.patch, "transform.scaleY")]).toEqual([2.2, 2.2]);
+	expect(panning.patch.params).toEqual({ "transform.scaleX": 1.1, "transform.scaleY": 1.1, "transform.positionY": 12 });
+	expect(keyAt(panning.patch, "transform.positionX")).toBe(55);
+	// Moving only down leaves the panned side alone.
+	const down = relativeTransformUpdates({ start, change: { zoom: 0, dx: 0, dy: 5 }, clips })[1].patch;
+	expect([down.params, down.animations]).toEqual([{ "transform.positionY": 12 }, undefined]);
+	// The playhead outside the clip: the value is written, as on the canvas.
+	const outside = relativeTransformUpdates({ start: transformStart(clips, 500_000), change: { zoom: 0, dx: 5, dy: 0 }, clips })[1].patch;
+	expect([outside.params, outside.animations]).toEqual([{ "transform.positionX": 55 }, undefined]);
 });
 
 test("with several clips selected, Properties offers their zoom and place, leaving locked clips out (#1450)", async () => {
@@ -64,4 +87,9 @@ test("with several clips selected, Properties offers their zoom and place, leavi
 	expect(section).toContain(".filter(({ track, element }) => hasTransform(element) && !isLockedElement(track, element))");
 	expect(section).toContain("if (updates.length) editor.timeline.updateElements({ updates });");
 	expect(section).toContain("onScrubCancel={cancel}");
+	// Dragged back to no change mid-drag: the preview goes, so the canvas shows the clips as they are.
+	expect(section).toContain("if (updates.length) editor.timeline.previewElementUpdates({ updates });\n\t\telse editor.timeline.discardPreview();");
+	// Arrow keys on a focused field, and a handle named for what it changes.
+	expect(section).toContain("onKeyDown={nudge(part)}");
+	expect(section).toContain('handleLabel={t("properties.transformAllHandle", { name: label })}');
 });
