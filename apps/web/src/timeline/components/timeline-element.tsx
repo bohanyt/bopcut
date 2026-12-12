@@ -1300,7 +1300,7 @@ const EDGE_TRIM_MIN_WIDTH_PX = 24;
 /** A press that moved less than this along the timeline is a click, not a trim. */
 const EDGE_CLICK_SLOP_PX = 3;
 
-/** The zone's press as one on the whole clip (the zones' layer spans it), for the clip's own mouse down. */
+/** The zone's press as one on the whole clip (the zones' layer spans it, from the clip's start), for the clip's own mouse down. */
 function asClipPress(event: React.MouseEvent<HTMLDivElement>): React.MouseEvent<HTMLElement> {
 	const clip = event.currentTarget.parentElement ?? event.currentTarget;
 	return Object.create(event, { currentTarget: { value: clip } }) as React.MouseEvent<HTMLElement>;
@@ -1309,8 +1309,9 @@ function asClipPress(event: React.MouseEvent<HTMLDivElement>): React.MouseEvent<
 /**
  * An unselected clip's edge in the styles that trim any clip (trimsAnyClipEdge): a press there trims the
  * clip instead of moving it, and a click without a drag selects it, as anywhere else on the clip. With
- * Ctrl, Cmd or Shift the press is the clip's own (it adds the clip to the selection, or drags the
- * selection), as on its body. No keyboard stop: the selected clip's handle is the slider.
+ * Ctrl, Cmd or Shift held at the press (left button) the press is the clip's own (it adds the clip to the
+ * selection, or drags the selection), as on its body; Shift pressed during a trim still turns snapping off.
+ * No keyboard stop: the selected clip's handle is the slider.
  */
 export function EdgeTrimZone({ side, element, height, onResizeStart, onElementClick, onElementMouseDown }: {
 	side: "left" | "right";
@@ -1331,7 +1332,7 @@ export function EdgeTrimZone({ side, element, height, onResizeStart, onElementCl
 			style={{ height: `${height}px` }}
 			onPointerDown={(event) => { if (event.pointerType !== "mouse") onResizeStart({ event, element, side }); }}
 			onMouseDown={(event) => {
-				if (event.metaKey || event.ctrlKey || event.shiftKey) {
+				if (event.button === 0 && (event.metaKey || event.ctrlKey || event.shiftKey)) {
 					// Stopped here too: the clip's handler stops only its copy of the press.
 					event.stopPropagation();
 					pressX.current = null;
@@ -1343,11 +1344,7 @@ export function EdgeTrimZone({ side, element, height, onResizeStart, onElementCl
 			}}
 			onClick={(event) => {
 				event.stopPropagation();
-				// After a press with Ctrl, Cmd or Shift the clip's own click follows, as on its body.
-				if (event.metaKey || event.ctrlKey || event.shiftKey) {
-					onElementClick({ event, element });
-					return;
-				}
+				// After a press with Ctrl, Cmd or Shift (pressX empty) the press has done the selecting.
 				const from = pressX.current;
 				pressX.current = null;
 				if (from !== null && Math.abs(event.clientX - from) < EDGE_CLICK_SLOP_PX) onElementClick({ event, element });

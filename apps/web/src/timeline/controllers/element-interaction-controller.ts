@@ -331,6 +331,8 @@ export class ElementInteractionController {
 	// The clip that gesture pressed: the click ending a drag lands on it. A click on another clip (its edge
 	// zone, which starts no gesture here, so nothing resets the flag) is a click of its own.
 	private lastGestureElementId: string | null = null;
+	// A drag released off its clip gets no click to reset the flag: it goes once that click would have come.
+	private dragFlagTimer: ReturnType<typeof setTimeout> | null = null;
 	// Set while a move drag runs (agent drafts wait for its release, see gesture-state).
 	private endGesture: (() => void) | null = null;
 	private gestureOwner: PreviewGesture | null = null;
@@ -402,6 +404,8 @@ export class ElementInteractionController {
 	}
 
 	destroy(): void {
+		if (this.dragFlagTimer) clearTimeout(this.dragFlagTimer);
+		this.dragFlagTimer = null;
 		this.subscribers.clear();
 		this.gestureOwner?.cancel();
 		this.endGesture?.();
@@ -867,6 +871,12 @@ export class ElementInteractionController {
 		}
 
 		if (this.session.kind !== "dragging") return;
+		// The click ending the drag comes right after this mouseup, in the same task.
+		if (this.dragFlagTimer) clearTimeout(this.dragFlagTimer);
+		this.dragFlagTimer = setTimeout(() => {
+			this.dragFlagTimer = null;
+			this.lastGestureWasDrag = false;
+		}, 0);
 
 		const { mousedown, drag } = this.session;
 		const scrollContainer = this.deps.viewport.getTracksScrollEl();
