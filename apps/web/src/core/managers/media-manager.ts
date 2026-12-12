@@ -774,8 +774,9 @@ export class MediaManager {
 		for (const { retry, result } of uncommitted) {
 			const id = "asset" in result ? result.asset.id : result.failure.id;
 			if (current.get(id) !== retry.original) continue;
-			// Dropped while it was read (every clip got another file, forgetMissing): not listed again.
-			if (!("asset" in result) && !used.has(id) && !this.missing.some((missing) => missing.id === id)) continue;
+			// Dropped while it was read (every clip got another file, forgetMissing): not listed again, nor put
+			// back in the bin (an Undo of that relink lists it missing again, and its Retry reads it).
+			if (!used.has(id) && !this.missing.some((missing) => missing.id === id)) continue;
 			applied.add(id);
 			if ("asset" in result) {
 				restored.push(result.asset);

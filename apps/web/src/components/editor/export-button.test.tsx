@@ -208,7 +208,11 @@ describe("a running export's time left", () => {
 		expect(exportStageMessage({ t: en, stage: { kind: "measuring-loudness", pass: 1, percent: 40 }, encoding: false })).toBe("Measuring loudness… 40%");
 		expect(exportStageMessage({ t: id, stage: { kind: "measuring-loudness", pass: 1, percent: 40 }, encoding: false })).toBe("Mengukur kenyaringan… 40%");
 		expect(exportStageMessage({ t: en, stage: { kind: "measuring-loudness", pass: 2, percent: 7 }, encoding: false })).toBe("Checking the loudness after the limiter… 7%");
-		expect(exportStageMessage({ t: id, stage: { kind: "measuring-loudness", pass: 3, percent: 7 }, encoding: false })).toBe("Memeriksa kenyaringan setelah limiter… 7%");
+		expect(exportStageMessage({ t: id, stage: { kind: "measuring-loudness", pass: 2, percent: 7 }, encoding: false })).toBe("Memeriksa kenyaringan setelah limiter… 7%");
+		// A second check after the gain was corrected starts from 0% again, and says it is again.
+		expect(exportStageMessage({ t: en, stage: { kind: "measuring-loudness", pass: 3, percent: 0 }, encoding: false })).toBe("Checking the loudness again after the limiter… 0%");
+		expect(exportStageMessage({ t: id, stage: { kind: "measuring-loudness", pass: 3, percent: 0 }, encoding: false })).toBe("Memeriksa kenyaringan lagi setelah limiter… 0%");
+		expect(exportStageText({ kind: "measuring-loudness", pass: 3, percent: 0 })).toBe("checking loudness again after the limiter 0%");
 		expect(exportStageText({ kind: "measuring-loudness" })).toBe("measuring loudness");
 		expect(exportStageText({ kind: "measuring-loudness", pass: 1, percent: 40 })).toBe("measuring loudness 40%");
 		expect(exportStageText({ kind: "measuring-loudness", pass: 2, percent: 7 })).toBe("checking loudness after the limiter 7%");

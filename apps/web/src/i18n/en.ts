@@ -94,6 +94,7 @@ export const en = {
 	"export.stage.measuringLoudness": "Measuring loudness…",
 	"export.stage.measuringLoudnessPercent": "Measuring loudness… {percent}%",
 	"export.stage.checkingLoudness": "Checking the loudness after the limiter… {percent}%",
+	"export.stage.checkingLoudnessAgain": "Checking the loudness again after the limiter… {percent}%",
 	"export.stage.mixingAudio": "Mixing the audio…",
 	"export.stage.startingEncoding": "Starting to encode the video…",
 	"export.stage.finalizing": "Finishing the file…",

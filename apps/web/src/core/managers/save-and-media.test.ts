@@ -208,6 +208,30 @@ describe("missing media", () => {
 		}
 	});
 
+	test("a read that succeeds after a relink dropped the media leaves it out of the bin, so Undo lists it once and Retry reads it", async () => {
+		const { ReplaceClipMediaCommand } = await import("@/commands");
+		const stored = project("p", new Date(0));
+		stored.scenes[0].tracks.main.elements = [
+			{ id: "one", name: "Interview", type: "video", mediaId: "gone", startTime: 0, duration: 30, trimStart: 0, trimEnd: 0, params: {} },
+		] as unknown as TProject["scenes"][number]["tracks"]["main"]["elements"];
+		const editor = await load(stored, { assets: [{ ...asset("fresh"), type: "video", duration: 60 } as MediaAsset] });
+		const error = spyOn(toast, "error").mockImplementation(() => "missing");
+		const pending = Promise.withResolvers<MediaAsset>();
+		stub({ loadMediaAsset: async () => pending.promise });
+		try {
+			const retry = editor.media.retryMissingMedia({ projectId: "p" });
+			await Bun.sleep(0);
+			editor.command.execute({ command: new ReplaceClipMediaCommand({ fromId: "gone", media: { id: "fresh", type: "video", duration: 60 } }) });
+			pending.resolve({ ...asset("gone"), type: "video", duration: 30 } as MediaAsset);
+			expect(await retry).toEqual([]);
+			expect(editor.media.getAssets().map(({ id }) => id)).toEqual(["fresh"]);
+			editor.command.undo();
+			expect(editor.media.getMissingMedia().map(({ id }) => id)).toEqual(["gone"]);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
 	test("an export's retry of media the timeline uses still lists a failed read that was not listed before", async () => {
 		const stored = project("p", new Date(0));
 		stored.scenes[0].tracks.main.elements = [
