@@ -28,6 +28,7 @@ import {
 } from "@/services/transcription/service";
 import { decodeAudioToFloat32 } from "@/media/audio";
 import { buildCaptionChunks } from "@/transcription/caption";
+import { useCaptionChoicesStore, WORDS_PER_CAPTION_CHOICES } from "@/subtitles/caption-choices-store";
 import { fixText } from "@/transcription/glossary";
 import { encodeWav16, requestTimelineWords, serviceAvailable, wordsToCues } from "@/transcription/service-captions";
 import { WORDS_LANGUAGES, wordsLanguageName } from "@/accounts/types";
@@ -127,6 +128,8 @@ export function Captions() {
 		return () => controller.abort();
 	}, []);
 	const useService = service && (recognizer ?? "service") === "service";
+	const wordsPerCaption = useCaptionChoicesStore((state) => state.wordsPerCaption);
+	const setWordsPerCaption = useCaptionChoicesStore((state) => state.setWordsPerCaption);
 	const [processing, dispatch] = useReducer(processingReducer, IDLE_STATE);
 	const diagnosticsId = useId();
 	const containerRef = useRef<HTMLDivElement>(null);
@@ -218,7 +221,7 @@ export function Captions() {
 					return;
 				}
 				dispatch({ type: "update_step", step: "captions.generating" });
-				captionChunks = wordsToCues(words);
+				captionChunks = wordsToCues(words, { wordsPerCue: useCaptionChoicesStore.getState().wordsPerCaption });
 			} else {
 				const result = await transcriptionService.transcribe({
 					audioData: samples,
@@ -233,7 +236,7 @@ export function Captions() {
 				dispatch({ type: "update_step", step: "captions.generating" });
 				const glossary = await fixes;
 				const segments = glossary.length ? result.segments.map((segment) => ({ ...segment, text: fixText(segment.text, glossary) })) : result.segments;
-				captionChunks = buildCaptionChunks({ segments });
+				captionChunks = buildCaptionChunks({ segments, wordsPerChunk: useCaptionChoicesStore.getState().wordsPerCaption });
 			}
 			// Each caption follows the clip that speaks it, if the timeline is still the one that was heard.
 			if (editor.scenes.getActiveScene().tracks === heard.tracks) captionChunks = linkCuesToSpeakers(captionChunks, speakerAt(heard));
@@ -465,6 +468,18 @@ export function Captions() {
 							</Select>
 						</SectionField>
 						)}
+						<SectionField label={t("captions.wordsPerCaption")}>
+							<Select value={String(wordsPerCaption)} onValueChange={(value) => setWordsPerCaption(Number(value))}>
+								<SelectTrigger aria-label={t("captions.wordsPerCaption")}>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{WORDS_PER_CAPTION_CHOICES.map((count) => (
+										<SelectItem key={count} value={String(count)}>{count}</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</SectionField>
 					</SectionFields>
 					{projectId && <GlossaryField key={projectId} projectId={projectId} />}
 

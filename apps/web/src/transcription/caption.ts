@@ -29,8 +29,10 @@ export function buildCaptionChunks({
 		const wordsPerSecond = words.length / (end - segment.start);
 
 		const chunks: string[] = [];
-		for (let i = 0; i < words.length; i += wordsPerChunk) {
-			chunks.push(words.slice(i, i + wordsPerChunk).join(" "));
+		// At least one word each: a count below one would never move on.
+		const step = Math.max(1, Math.floor(wordsPerChunk));
+		for (let i = 0; i < words.length; i += step) {
+			chunks.push(words.slice(i, i + step).join(" "));
 		}
 
 		let chunkStartTime = segment.start;

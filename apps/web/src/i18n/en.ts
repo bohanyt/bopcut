@@ -617,6 +617,7 @@ export const en = {
 	"captions.lang.zh": "Chinese",
 	"captions.language": "Language",
 	"captions.recognizer": "Recognizer",
+	"captions.wordsPerCaption": "Words per caption",
 	"captions.recognizerService": "Speech-to-text service (Accounts)",
 	"captions.recognizerBrowser": "Model in this browser",
 	"captions.languageAccounts": "As chosen in Accounts",

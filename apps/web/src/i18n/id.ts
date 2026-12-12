@@ -619,6 +619,7 @@ export const id = {
 	"captions.lang.zh": "Mandarin",
 	"captions.language": "Bahasa",
 	"captions.recognizer": "Pengenal suara",
+	"captions.wordsPerCaption": "Kata per caption",
 	"captions.recognizerService": "Layanan speech-to-text (Accounts)",
 	"captions.recognizerBrowser": "Model di browser ini",
 	"captions.languageAccounts": "Sesuai pilihan di Accounts",
