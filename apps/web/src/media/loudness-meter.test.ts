@@ -110,3 +110,95 @@ describe("the gain to a loudness target, through a peak limiter", async () => {
 		expect(passes).toBe(1);
 	});
 });
+
+describe("a kept mix: decoded once for every loudness pass (#1445)", async () => {
+	const { measureLoudnessGain } = await import("./loudness-meter");
+	const { createBlockMastering } = await import("./audio-mastering");
+	const { TestAudioBuffer } = await import("./__tests__/audio-buffer");
+	const CEILING = 10 ** (-1.5 / 20);
+	// Quiet speech-like tone with loud bursts, and a silent stretch in the middle, as 0.1 s stereo blocks.
+	const tone = Float32Array.from({ length: RATE * 16 }, (_, i) => {
+		if (i >= RATE * 8 && i < RATE * 10) return 0;
+		const burst = i % (RATE / 2) < RATE / 20;
+		return (burst ? 0.5 : 0.04) * Math.sin((2 * Math.PI * 1000 * i) / RATE);
+	});
+	const signal = (i: number) => tone[i];
+	const BLOCK = RATE / 10;
+	/** Mixes like mixTimelineAudio: the raw block to onMixed, then the gain and the real peak limiter. */
+	const counting = () => {
+		let calls = 0;
+		const mix = ({ gain = 1, onMixed }: { gain?: number; onMixed?: (block: AudioBuffer) => void }) => (async function* () {
+			calls++;
+			const master = createBlockMastering(RATE, CEILING);
+			for (let start = 0; start < RATE * 16; start += BLOCK) {
+				const block = new TestAudioBuffer({ numberOfChannels: 2, length: BLOCK, sampleRate: RATE });
+				for (let i = 0; i < BLOCK; i++) block.getChannelData(0)[i] = block.getChannelData(1)[i] = signal(start + i);
+				onMixed?.(block);
+				for (const channel of [0, 1]) block.getChannelData(channel).forEach((sample, i, data) => { data[i] = sample * gain; });
+				await master.process(block);
+				yield block as AudioBuffer;
+			}
+		})();
+		return { mix, calls: () => calls };
+	};
+	const samples = async (blocks: AsyncGenerator<AudioBuffer, void, unknown>) => {
+		const out: number[] = [];
+		for await (const block of blocks) out.push(...block.getChannelData(0));
+		return out;
+	};
+	const withAudioBuffer = async (run: () => Promise<void>) => {
+		const previous = Object.getOwnPropertyDescriptor(globalThis, "AudioBuffer");
+		Object.defineProperty(globalThis, "AudioBuffer", { value: TestAudioBuffer, configurable: true, writable: true });
+		try {
+			await run();
+		} finally {
+			if (previous) Object.defineProperty(globalThis, "AudioBuffer", previous);
+			else Reflect.deleteProperty(globalThis, "AudioBuffer");
+		}
+	};
+
+	test("a mix that fits is mixed once; the passes and the encoded blocks come from memory, the same as mixing again", () => withAudioBuffer(async () => {
+		const again = counting();
+		const plain = await measureLoudnessGain({ target: -9, sampleRate: RATE, mix: again.mix });
+		// Loud enough that the limiter takes some back: both corrective passes run.
+		expect(again.calls()).toBe(3);
+		expect(plain.replay).toBeUndefined();
+
+		const once = counting();
+		const kept = await measureLoudnessGain({ target: -9, sampleRate: RATE, mix: once.mix, keep: { bytes: 64 * 1024 * 1024, ceiling: CEILING } });
+		expect(once.calls()).toBe(1);
+		expect(kept.before).toBe(plain.before);
+		expect(kept.gainDb).toBeCloseTo(plain.gainDb, 6);
+		// The encoded pass: the kept mix at the chosen gain is what mixing again would give.
+		const gain = 10 ** (kept.gainDb / 20);
+		const replayed = await samples(kept.replay!(gain));
+		const mixed = await samples(counting().mix({ gain }));
+		expect(replayed.length).toBe(mixed.length);
+		let worst = 0;
+		for (let i = 0; i < mixed.length; i++) worst = Math.max(worst, Math.abs(replayed[i] - mixed[i]));
+		expect(worst).toBeLessThan(1e-6);
+		// The silent stretch stays silent.
+		expect(replayed.slice(RATE * 8, RATE * 10).every((sample) => sample === 0)).toBe(true);
+	}));
+
+	test("the budget follows the device's memory, and the encoded replay lets the copy go as it goes", () => withAudioBuffer(async () => {
+		const { keptMixBytes } = await import("./loudness-meter");
+		expect([keptMixBytes(1), keptMixBytes(4), keptMixBytes(8), keptMixBytes(undefined)].map((bytes) => bytes / 1024 / 1024)).toEqual([16, 32, 48, 32]);
+		const once = counting();
+		const kept = await measureLoudnessGain({ target: -9, sampleRate: RATE, mix: once.mix, keep: { bytes: 64 * 1024 * 1024, ceiling: CEILING } });
+		const gain = 10 ** (kept.gainDb / 20);
+		const first = await samples(kept.replay!(gain));
+		// Replayed once more, every block is silent: its samples were let go.
+		const second = await samples(kept.replay!(gain));
+		expect(second.length).toBe(first.length);
+		expect(second.every((sample) => sample === 0)).toBe(true);
+	}));
+
+	// A guard: it passes before the change too, and fails if the budget is not checked.
+	test("a mix too long to keep is mixed again for each pass, with no replay", () => withAudioBuffer(async () => {
+		const tight = counting();
+		const result = await measureLoudnessGain({ target: -9, sampleRate: RATE, mix: tight.mix, keep: { bytes: 1024 * 1024, ceiling: CEILING } });
+		expect(tight.calls()).toBeGreaterThan(1);
+		expect(result.replay).toBeUndefined();
+	}));
+});

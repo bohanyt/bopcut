@@ -2,6 +2,8 @@
 // shelf, then a high pass), mean square over 400 ms blocks that overlap by 75%, an absolute gate at
 // -70 LUFS and a relative gate 10 LU under the loudness of the blocks above it. Streaming: blocks of
 // any length go in one after another.
+import { createBlockMastering } from "@/media/audio-mastering";
+import { yieldAudioTask } from "@/media/audio-window";
 
 type Biquad = { b0: number; b1: number; b2: number; a1: number; a2: number };
 
@@ -92,26 +94,106 @@ export function loudnessGainDb(measured: number, target: number): number {
 /** How close (LU) the limited mix must come to a loudness target before the gain stops being corrected. */
 const LOUDNESS_TOLERANCE = 0.3;
 
+const MIB = 1024 * 1024;
+
+/**
+ * The most memory (bytes) a measured mix is kept in, so the corrective passes and the encoded pass take it
+ * from memory instead of opening and decoding every file again (#1445): 8 MiB per GiB of device memory, from
+ * 16 to 48 MiB (32 MiB when the browser does not tell). 48 MiB holds about 2 minutes 20 seconds of stereo at
+ * the export's 44.1 kHz, 32 MiB about 95 seconds; silent stretches take no room. A mix with more sound than
+ * that is not kept and is mixed again for each pass.
+ */
+export function keptMixBytes(memoryGiB = typeof navigator === "undefined" ? undefined : (navigator as { deviceMemory?: number }).deviceMemory): number {
+	return Math.min(48 * MIB, Math.max(16 * MIB, (memoryGiB ?? 4) * 8 * MIB));
+}
+
+/** A block of a kept mix before the gain and the limiter: its samples, or only its length when it is silent. */
+type KeptBlock = { length: number; left?: Float32Array; right?: Float32Array };
+
+/**
+ * A kept mix again, with a gain and a fresh peak limiter, block by block as `mixTimelineAudio` makes them
+ * (the same limiter, from the same state, so the samples are the same; silent blocks stay silent). With
+ * `release`, each block's samples are let go once it is given out (the last pass, the encoded one).
+ */
+async function* replayKeptMix({ blocks, gain, sampleRate, ceiling, release = false, signal }: {
+	blocks: KeptBlock[];
+	gain: number;
+	sampleRate: number;
+	ceiling?: number;
+	release?: boolean;
+	signal?: AbortSignal;
+}): AsyncGenerator<AudioBuffer, void, unknown> {
+	const master = createBlockMastering(sampleRate, ceiling);
+	for (let index = 0; index < blocks.length; index++) {
+		signal?.throwIfAborted();
+		const kept = blocks[index];
+		if (release) blocks[index] = { length: kept.length };
+		const block = new AudioBuffer({ numberOfChannels: 2, length: kept.length, sampleRate });
+		if (kept.left && kept.right) {
+			const left = block.getChannelData(0);
+			const right = block.getChannelData(1);
+			for (let i = 0; i < kept.length; i++) {
+				left[i] = kept.left[i] * gain;
+				right[i] = kept.right[i] * gain;
+			}
+			await master.process(block, signal);
+		} else {
+			master.advanceSilence(kept.length);
+		}
+		await yieldAudioTask(signal);
+		yield block;
+	}
+}
+
 /**
  * The gain (dB) that brings a mix to `target` LUFS. The first pass measures the mix as it is; the gain
  * goes before the peak limiter, which takes some of it back on loud peaks, so the limited mix is measured
  * again and the gain corrected by what is missing, at most twice.
+ *
+ * With `keep`, the first pass also keeps the mix in memory when it fits `keep.bytes`: the corrective passes
+ * then limit that copy (with `keep.ceiling`, as `mix` does) instead of mixing again, and `replay` gives the
+ * encoded pass its blocks at a gain, once (it lets the copy go as it goes). Without it, or for a longer mix,
+ * each pass calls `mix` again.
  */
-export async function measureLoudnessGain({ target, sampleRate, mix, signal }: {
+export async function measureLoudnessGain({ target, sampleRate, mix, keep, signal }: {
 	target: number;
 	sampleRate: number;
 	mix: (options: { gain?: number; onMixed?: (block: AudioBuffer) => void }) => AsyncGenerator<AudioBuffer, void, unknown>;
+	keep?: { bytes: number; ceiling?: number };
 	signal?: AbortSignal;
-}): Promise<{ before: number; gainDb: number }> {
+}): Promise<{ before: number; gainDb: number; replay?: (gain: number) => AsyncGenerator<AudioBuffer, void, unknown> }> {
 	const raw = createLoudnessMeter(sampleRate);
-	for await (const _ of mix({ onMixed: (block) => raw.add([block.getChannelData(0), block.getChannelData(1)]) })) signal?.throwIfAborted();
+	let kept: KeptBlock[] | null = keep && keep.bytes > 0 ? [] : null;
+	let keptBytes = 0;
+	const onMixed = (block: AudioBuffer) => {
+		const left = block.getChannelData(0);
+		const right = block.getChannelData(1);
+		raw.add([left, right]);
+		if (!kept) return;
+		const silent = !left.some((sample) => sample !== 0) && !right.some((sample) => sample !== 0);
+		if (silent) {
+			kept.push({ length: block.length });
+			return;
+		}
+		keptBytes += left.byteLength + right.byteLength;
+		// Too long to keep: what was kept goes at once, and every pass mixes again.
+		if (keptBytes > keep!.bytes) kept = null;
+		else kept.push({ length: block.length, left: left.slice(), right: right.slice() });
+	};
+	for await (const _ of mix({ onMixed })) signal?.throwIfAborted();
+	const blocks = kept;
+	const limitedMix = (gain: number) => blocks
+		? replayKeptMix({ blocks, gain, sampleRate, ceiling: keep?.ceiling, signal })
+		: mix({ gain });
+	// The encoded pass: the copy goes block by block as it is encoded, so it can be replayed only once.
+	const replay = blocks ? (gain: number) => replayKeptMix({ blocks, gain, sampleRate, ceiling: keep?.ceiling, release: true, signal }) : undefined;
 	const before = raw.integrated();
 	let gainDb = loudnessGainDb(before, target);
-	if (!Number.isFinite(before) || gainDb <= 0) return { before, gainDb };
+	if (!Number.isFinite(before) || gainDb <= 0) return { before, gainDb, replay };
 	// A quieter target only lowers the mix, which the limiter then touches less: one pass is enough.
 	for (let pass = 0; pass < 2; pass++) {
 		const limited = createLoudnessMeter(sampleRate);
-		for await (const block of mix({ gain: 10 ** (gainDb / 20) })) {
+		for await (const block of limitedMix(10 ** (gainDb / 20))) {
 			signal?.throwIfAborted();
 			limited.add([block.getChannelData(0), block.getChannelData(1)]);
 		}
@@ -119,7 +201,7 @@ export async function measureLoudnessGain({ target, sampleRate, mix, signal }: {
 		if (!Number.isFinite(missing) || Math.abs(missing) <= LOUDNESS_TOLERANCE) break;
 		gainDb = Math.max(-30, Math.min(30, gainDb + missing));
 	}
-	return { before, gainDb };
+	return { before, gainDb, replay };
 }
 
 /** The loudness targets an export accepts (LUFS). */
