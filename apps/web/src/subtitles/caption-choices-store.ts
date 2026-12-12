@@ -23,9 +23,13 @@ export const createCaptionChoicesStore = (
 	getStorage: () => StateStorage = () => window.localStorage,
 ) => create<CaptionChoicesState>()(
 	persist(
-		(set) => ({
+		(set, get) => ({
 			wordsPerCaption: DEFAULT_WORDS_PER_CAPTION,
-			setWordsPerCaption: (count) => set({ wordsPerCaption: readWordsPerCaption({ wordsPerCaption: count }) }),
+			setWordsPerCaption: (count) => {
+				const wordsPerCaption = readWordsPerCaption({ wordsPerCaption: count });
+				// The same count writes nothing.
+				if (wordsPerCaption !== get().wordsPerCaption) set({ wordsPerCaption });
+			},
 		}),
 		{
 			name: "caption-choices",

@@ -19,6 +19,8 @@ test("words per caption starts at the default, is kept after a reload, and write
 	const store = createCaptionChoicesStore(() => storage);
 	expect(store.getState().wordsPerCaption).toBe(DEFAULT_WORDS_PER_CAPTION);
 	expect(storage.entries.size).toBe(0);
+	store.getState().setWordsPerCaption(DEFAULT_WORDS_PER_CAPTION);
+	expect(storage.entries.size).toBe(0);
 	store.getState().setWordsPerCaption(1);
 	expect(JSON.parse(storage.entries.get("caption-choices") ?? "{}").state).toEqual({ wordsPerCaption: 1 });
 	expect(createCaptionChoicesStore(() => storage).getState().wordsPerCaption).toBe(1);
@@ -43,6 +45,8 @@ test("the Captions panel offers the count and makes captions with it, from words
 	expect(wordsToCues(words, { wordsPerCue: 1 }).map(({ text }) => text)).toEqual(["satu", "dua", "tiga", "empat"]);
 	expect(buildCaptionChunks({ segments: [{ text: "satu dua tiga empat", start: 0, end: 1.2 }], wordsPerChunk: 2 }).map(({ text }) => text))
 		.toEqual(["satu dua", "tiga empat"]);
+	// A count below one still moves on, one word at a time.
+	expect(buildCaptionChunks({ segments: [{ text: "satu dua", start: 0, end: 1 }], wordsPerChunk: 0 }).map(({ text }) => text)).toEqual(["satu", "dua"]);
 	const source = (await Bun.file(new URL("./components/assets-view.tsx", import.meta.url)).text()).replace(/\r\n/g, "\n");
 	expect(source).toContain("wordsToCues(words, { wordsPerCue: useCaptionChoicesStore.getState().wordsPerCaption })");
 	expect(source).toContain("buildCaptionChunks({ segments, wordsPerChunk: useCaptionChoicesStore.getState().wordsPerCaption })");
