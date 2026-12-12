@@ -4,10 +4,12 @@ import type { StaticMessageKey } from "@/i18n/translate";
 import type { EditorCore } from "@/core";
 import type { Command, CommandResult } from "@/commands";
 import type { EditorSelectionSnapshot } from "@/selection/editor-selection";
+import type { SelectedKeyframeRef } from "@/animation/types";
 import { applyRippleAdjustments, computeRippleAdjustments } from "@/ripple";
 import { followClipLinks } from "@/timeline/caption-link";
 import type { SceneTracks, TScene } from "@/timeline/types";
 import { applyOps, diffScenes, invertOps } from "@/sync/ops";
+import { getElementKeyframes } from "@/animation/keyframe-query";
 import type { DerivedSceneChange } from "./scenes-manager";
 import { toast } from "sonner";
 
@@ -242,7 +244,7 @@ export class CommandManager {
 			this.stepByOps(entry, "undo");
 			entry.command.undoOutsideScenes();
 			// The selection comes back as a whole undo brings it back (see below).
-			if (entry.selectionOverride !== undefined) this.restoreOwnSelection(entry.previousSelection);
+			if (entry.selectionOverride !== undefined) this.restoreOwnSelection(entry, entry.previousSelection);
 			// From now on this step only ever moves its own changes.
 			this.redoStack.push({ ...entry, own: { ...entry.own, external: -1, settings: -1 } });
 			return;
@@ -274,9 +276,11 @@ export class CommandManager {
 			this.redoStack.pop();
 			this.stepByOps(entry, "redo");
 			entry.command.redoOutsideScenes();
-			// The selection the step made, as a whole redo makes it again.
-			if (entry.selectionOverride !== undefined) this.restoreOwnSelection(entry.selectionOverride);
-			this.keep({ ...entry, own: { ...entry.own, external: -1, settings: -1 } });
+			// The selection the step made, as a whole redo makes it again; an Undo then brings back the one
+			// from just before this redo, as after a whole redo.
+			const previousSelection = this.getSelectionSnapshot();
+			if (entry.selectionOverride !== undefined) this.restoreOwnSelection(entry, entry.selectionOverride);
+			this.keep({ ...entry, previousSelection, own: { ...entry.own, external: -1, settings: -1 } });
 			return;
 		}
 		if (!entry || !this.showSceneOf({ entry, direction: "redo" })) return;
@@ -373,18 +377,33 @@ export class CommandManager {
 
 	/**
 	 * Restores a selection for a step moved by its own changes, leaving out what is not on the open
-	 * timeline now: another tab may have removed a clip it held.
+	 * timeline now (another tab may have removed a clip, key or mask point it held), and keys a trim put
+	 * out of sight. These steps do not switch scenes: a step of another scene than the open one leaves
+	 * the selection as it is.
 	 */
-	private restoreOwnSelection(snapshot: EditorSelectionSnapshot): void {
+	private restoreOwnSelection(entry: CommandHistoryEntry, snapshot: EditorSelectionSnapshot): void {
+		if (entry.sceneId !== null && entry.sceneId !== this.getActiveSceneId()) return;
 		const refs = [...snapshot.selectedElements, ...snapshot.selectedKeyframes, ...(snapshot.selectedMaskPoints ? [snapshot.selectedMaskPoints] : [])];
-		const here = new Set(this.editor.timeline.getElementsWithTracks({ elements: refs }).map(({ track, element }) => `${track.id}/${element.id}`));
-		const kept = (ref: { trackId: string; elementId: string }) => here.has(`${ref.trackId}/${ref.elementId}`);
+		const here = new Map(this.editor.timeline.getElementsWithTracks({ elements: refs }).map(({ track, element }) => [`${track.id}/${element.id}`, element]));
+		const elementOf = (ref: { trackId: string; elementId: string }) => here.get(`${ref.trackId}/${ref.elementId}`);
+		const keyShown = (ref: SelectedKeyframeRef) => {
+			const element = elementOf(ref);
+			const key = element && getElementKeyframes({ animations: element.animations })
+				.find(({ id, propertyPath }) => id === ref.keyframeId && propertyPath === ref.propertyPath);
+			return !!element && !!key && key.time >= 0 && key.time <= element.duration;
+		};
+		const selectedKeyframes = snapshot.selectedKeyframes.filter(keyShown);
 		const anchor = snapshot.keyframeSelectionAnchor;
+		const points = snapshot.selectedMaskPoints;
+		const pointsElement = points ? elementOf(points) : undefined;
+		const mask = pointsElement && "masks" in pointsElement ? pointsElement.masks?.find((entry) => entry.id === points!.maskId) : undefined;
+		const path = mask && "path" in mask.params && Array.isArray(mask.params.path) ? mask.params.path as { id: string }[] : [];
+		const pointIds = points ? points.pointIds.filter((id) => path.some((point) => point.id === id)) : [];
 		this.editor.selection.restoreSnapshot({ snapshot: {
-			selectedElements: snapshot.selectedElements.filter(kept),
-			selectedKeyframes: snapshot.selectedKeyframes.filter(kept),
-			keyframeSelectionAnchor: anchor && kept(anchor) ? anchor : null,
-			selectedMaskPoints: snapshot.selectedMaskPoints && kept(snapshot.selectedMaskPoints) ? snapshot.selectedMaskPoints : null,
+			selectedElements: snapshot.selectedElements.filter((ref) => !!elementOf(ref)),
+			selectedKeyframes,
+			keyframeSelectionAnchor: anchor && keyShown(anchor) ? anchor : selectedKeyframes.at(-1) ?? null,
+			selectedMaskPoints: points && pointIds.length ? { ...points, pointIds } : null,
 		} });
 	}
 
