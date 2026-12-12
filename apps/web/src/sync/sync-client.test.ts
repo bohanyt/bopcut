@@ -180,6 +180,31 @@ describe("live sync in a tab", () => {
 		expect(told).toBe(1);
 	});
 
+	test("a note change made on top of another writer's change taken in while the save was on its way stays (#1427)", async () => {
+		const h = harness();
+		let told = 0;
+		h.editor.notesOverridden = () => { told++; };
+		const a = { id: "a", time: t(1), note: "a" } as Bookmark;
+		const sceneId = h.scenes()[0].id;
+		const notes = (bookmarks: Bookmark[]) => h.editor.setScenes(h.scenes().with(0, { ...h.scenes()[0], bookmarks }));
+		notes([a]);
+		session = await h.start();
+		// The save carried [a]; the agent's change to a came in on the stream before the answer, and the
+		// person then changed a again.
+		const theirs = { ...a, note: "a2" } as Bookmark;
+		const event = { seq: 5, tab: "agent", ops: [{ op: "scene.set", sceneId, field: "bookmarks", from: [a], to: [theirs] } as TimelineOp] };
+		h.push(event);
+		expect(h.scenes()[0].bookmarks).toEqual([theirs]);
+		const mine = { ...a, note: "a3" } as Bookmark;
+		notes([mine]);
+		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: {
+			seq: 6, refused: [], missed: [event],
+			notes: [{ sceneId, sent: [a], stored: [theirs] }],
+		} }));
+		expect(h.scenes()[0].bookmarks).toEqual([mine]);
+		expect(told).toBe(0);
+	});
+
 	test("another writer changing a note and back, before this tab's save, leaves the tab with what the server stored (#1427)", async () => {
 		const h = harness();
 		let told = 0;

@@ -176,7 +176,7 @@ export class CommandManager {
 		// Notes merge note by note: another writer's change to a different note stays (sync/ops.ts mergeNoteLists).
 		const { scenes, conflicts, notesLost } = applyOps(this.editor.scenes.getScenes(), direction === "undo" ? invertOps(forward) : forward, { notes: "keep-current" });
 		this.editor.scenes.setScenes({ scenes });
-		// A note someone else changed since stays as they left it, as any other item does.
+		// On a note someone else changed since, the fields they changed stay as they left them, as any other item's do.
 		if (conflicts.length || notesLost) toast.info(getBrowserTranslator()(direction === "undo" ? "sync.undoPartial" : "sync.redoPartial"));
 		return true;
 	}

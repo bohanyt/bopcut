@@ -313,6 +313,23 @@ describe("a tab's save merged with other tabs' changes", () => {
 		expect("notes" in (await mergeSaveLocked(ID, { base: 3, tab: "tab", ...(await saveFrom((scenes) => { bg(scenes).startTime = t(4); scenes[0].bookmarks = [edited, b, c]; }, base)) }))).toBe(false);
 	});
 
+	test("a notes list that cannot be merged is refused, and the answer gives the tab the stored list (#1427)", async () => {
+		const { mergeSaveLocked } = await import("./op-log-server");
+		// An old note without an id, moved by the agent and by the tab to different frames: not matched up.
+		const old = { time: t(5), note: "old" } as Bookmark;
+		const base = fixture();
+		base[0] = { ...base[0], bookmarks: [old] };
+		await storeProject(base);
+		await postOps(ID, { tab: "agent", ops: [{ op: "scene.set", sceneId: base[0].id, field: "bookmarks", from: [old], to: [{ ...old, time: t(6) }] }] });
+		const save = await mergeSaveLocked(ID, { base: 0, tab: "tab", ...(await saveFrom((scenes) => { scenes[0].bookmarks = [{ ...old, time: t(7) }]; }, base)) });
+		expect(save).toMatchObject({
+			seq: 1, wrote: false,
+			refused: [{ reason: "scene bookmarks changed", op: { field: "bookmarks" } }],
+			notes: [{ sceneId: base[0].id, sent: [{ ...old, time: t(7) }], stored: [{ ...old, time: t(6) }] }],
+		});
+		expect((await storedScenes())[0].bookmarks).toEqual([{ ...old, time: t(6) }]);
+	});
+
 	test("the same field from an old base is refused with the stored value", async () => {
 		const { mergeSaveLocked } = await import("./op-log-server");
 		await mergeSaveLocked(ID, { base: 0, tab: "a", ...(await saveFrom((scenes) => { bg(scenes).startTime = t(2); })) });

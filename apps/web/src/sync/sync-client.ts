@@ -179,6 +179,8 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			}
 			const sync = answer?.sync;
 			if (!sync || typeof sync.seq !== "number") return;
+			// Events this tab already applied while the save was on its way (drain): its later changes sit on them.
+			const seen = session.seq;
 			if (typeof sync.project?.name === "string") editor.followName?.(sync.project.name, sync.project.was);
 			const settings = sync.project?.settings;
 			if (settings && typeof settings === "object" && !Array.isArray(settings)) editor.followSettings?.(settings as Record<string, unknown>, sync.project?.settingsWas);
@@ -205,12 +207,20 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			// what the server holds and its next save neither removes nor reverts anything. A missed notes
 			// change applied above is in the stored list too, and one skipped above (this tab changed the
 			// list since) is merged here.
+			// The base is what the save sent, with the other writers' notes changes this tab had already taken
+			// in meanwhile (as drain took them), so a change made on top of one of those is not taken for a
+			// conflict with it.
+			const taken = (sync.missed ?? []).filter((event) => event.seq <= seen && event.ops).flatMap((event) => event.ops!);
 			for (const { sceneId, sent, stored } of sync.notes ?? []) {
 				const index = next.findIndex((scene) => scene.id === sceneId);
 				if (index < 0 || !Array.isArray(stored)) continue;
 				const local = next[index].bookmarks;
-				const merged = mergeNoteLists({ base: sent, mine: local, theirs: stored });
-				if (merged ? merged.lost > 0 : !sameValue(local, sent)) notesLost = true;
+				let base: unknown = sent;
+				for (const op of taken) {
+					if (op.op === "scene.set" && op.field === "bookmarks" && op.sceneId === sceneId) base = mergeNoteLists({ base: op.from, mine: base, theirs: op.to })?.notes ?? op.to;
+				}
+				const merged = mergeNoteLists({ base, mine: local, theirs: stored });
+				if (merged ? merged.lost > 0 : !sameValue(local, base)) notesLost = true;
 				const notes = (merged?.notes ?? stored) as Bookmark[];
 				if (!sameValue(local, notes)) next = next.with(index, { ...next[index], bookmarks: notes });
 			}

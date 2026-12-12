@@ -301,20 +301,42 @@ function keyedNotes(list: unknown): Map<string, Bookmark> | null {
 const idless = (notes: Map<string, Bookmark>) => [...notes.values()].filter((note) => !hasId(note));
 
 /**
+ * A note's answer to a review is one choice: Keep sets `review` and `resolved`, Reject sets `review` alone.
+ * Merged field by field, a Keep against a Reject would store a rejected note marked resolved, which hides
+ * the rejection from the agent (see timeline/bookmarks/review.ts), so the two fields go together.
+ */
+const ANSWER_FIELDS = ["review", "resolved"] as const;
+
+/** The value both sides agree on, or the one side that changed it; null when both changed it differently. */
+function oneSided(before: unknown, mine: unknown, theirs: unknown): { value: unknown } | null {
+	if (sameValue(mine, theirs) || sameValue(before, mine)) return { value: theirs };
+	if (sameValue(before, theirs)) return { value: mine };
+	return null;
+}
+
+/**
  * One note both writers changed, field by field: a field only one of them changed takes that change, and
  * replies both added are all kept (Keep on one side, the agent's reply on the other). A field they changed
  * differently keeps `theirs` (`lost`), and the other fields still merge, so a Keep stays beside another
- * writer's new text.
+ * writer's new text. The review answer (ANSWER_FIELDS) merges as one field.
  */
 function mergeNote(was: Bookmark, mine: Bookmark, theirs: Bookmark): { note: Bookmark; lost: boolean } {
 	const [before, ours, others] = [was, mine, theirs] as unknown as Record<string, unknown>[];
 	const merged: Record<string, unknown> = {};
 	let lost = false;
+	const answerOf = (note: Record<string, unknown>) => ANSWER_FIELDS.map((key) => note[key] ?? null);
+	const answer = oneSided(answerOf(before), answerOf(ours), answerOf(others));
+	if (!answer) lost = true;
+	const answerValue = (answer?.value ?? answerOf(others)) as unknown[];
+	ANSWER_FIELDS.forEach((key, index) => {
+		if (answerValue[index] !== null && answerValue[index] !== undefined) merged[key] = answerValue[index];
+	});
 	for (const key of new Set([...Object.keys(before), ...Object.keys(ours), ...Object.keys(others)])) {
+		if ((ANSWER_FIELDS as readonly string[]).includes(key)) continue;
 		const b = before[key], m = ours[key], t = others[key];
 		let value: unknown;
-		if (sameValue(m, t) || sameValue(b, m)) value = t;
-		else if (sameValue(b, t)) value = m;
+		const side = oneSided(b, m, t);
+		if (side) value = side.value;
 		else if (key === "replies" && (m === undefined || Array.isArray(m)) && (t === undefined || Array.isArray(t))) {
 			const known = new Set([...((b as { id?: unknown }[] | undefined) ?? []), ...((t as { id?: unknown }[] | undefined) ?? [])].map((reply) => reply?.id));
 			value = [...((t as unknown[] | undefined) ?? []), ...((m as { id?: unknown }[] | undefined) ?? []).filter((reply) => !known.has(reply?.id))];
@@ -340,7 +362,8 @@ export function mergeNoteLists({ base, mine, theirs }: { base: unknown; mine: un
 	const [before, ours, others] = [keyedNotes(base), keyedNotes(mine), keyedNotes(theirs)];
 	if (!before || !ours || !others) return null;
 	const oldOnes = idless(before);
-	if (!sameValue(oldOnes, idless(ours)) && !sameValue(oldOnes, idless(others))) return null;
+	// Both changed them, and not the same way: their keys cannot be matched up.
+	if (!sameValue(oldOnes, idless(ours)) && !sameValue(oldOnes, idless(others)) && !sameValue(idless(ours), idless(others))) return null;
 	const notes: Bookmark[] = [];
 	let lost = 0;
 	for (const key of new Set([...others.keys(), ...ours.keys()])) {

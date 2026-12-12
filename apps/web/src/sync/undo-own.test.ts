@@ -111,6 +111,15 @@ describe("undo with live sync", () => {
 			editor.command.undo();
 			expect(notes()).toEqual([theirs]);
 			expect(info).toHaveBeenCalledWith("Undone, except changes another tab made to the same items since");
+			// A step that changed the text and the colour: the colour is undone, the text they changed stays.
+			info.mockClear();
+			editor.scenes.updateBookmark({ time: a.time, bookmark: notes()[0], updates: { note: "mine", color: "#ff0000" } });
+			const later = { ...notes()[0], note: "theirs again" } as Bookmark;
+			editor.scenes.setScenes({ scenes: applyOps(editor.scenes.getScenes(), [{ op: "scene.set", sceneId: "main", field: "bookmarks", from: notes(), to: [later] }]).scenes });
+			editor.command.noteExternalChange();
+			editor.command.undo();
+			expect(notes()).toEqual([{ ...theirs, note: "theirs again" }]);
+			expect(info).toHaveBeenCalledWith("Undone, except changes another tab made to the same items since");
 		} finally {
 			info.mockRestore();
 		}

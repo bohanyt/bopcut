@@ -221,8 +221,20 @@ describe("notes merged note by note (#1427)", () => {
 		expect(mergeNoteLists({ base: [a], mine: "x", theirs: [a] })).toBeNull();
 		// Both moved the same old note (its key is its time): not merged, rather than kept twice.
 		expect(mergeNoteLists({ base: [old], mine: [{ ...old, time: t(7) }], theirs: [{ ...old, time: t(6) }] })).toBeNull();
-		// One side moving an old note is fine.
+		// One side moving an old note is fine, and so is both moving it the same way.
 		expect(mergeNoteLists({ base: [old, a], mine: [{ ...old, time: t(7) }, a], theirs: [old, kept] })).toEqual({ notes: [kept, { ...old, time: t(7) }], lost: 0 });
+		expect(mergeNoteLists({ base: [old, a], mine: [{ ...old, time: t(7) }, kept], theirs: [{ ...old, time: t(7) }, a] }))
+			.toEqual({ notes: [{ ...old, time: t(7) }, kept], lost: 0 });
+	});
+
+	test("a Keep against another writer's Reject keeps the Reject whole: never a rejected note marked resolved", () => {
+		const rejected = { ...a, review: "rejected" } as Bookmark;
+		expect(mergeNoteLists({ base: [a], mine: [kept], theirs: [rejected] })).toEqual({ notes: [rejected], lost: 1 });
+		expect(mergeNoteLists({ base: [a], mine: [rejected], theirs: [kept] })).toEqual({ notes: [kept], lost: 1 });
+		// The answer still merges with a change of another field.
+		expect(mergeNoteLists({ base: [a], mine: [kept], theirs: [{ ...a, note: "theirs" } as Bookmark] })).toEqual({ notes: [{ ...kept, note: "theirs" }], lost: 0 });
+		// Resolving by hand on one side, a Reject on the other: the stored answer stays whole too.
+		expect(mergeNoteLists({ base: [a], mine: [{ ...a, resolved: true } as Bookmark], theirs: [rejected] })).toEqual({ notes: [rejected], lost: 1 });
 	});
 
 	test("a merge that would leave two notes on one frame is not made", () => {
