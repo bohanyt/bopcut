@@ -51,7 +51,7 @@ test("an offline clip is striped and named, takes no pointer, and drops its labe
 	expect(wide).not.toContain("opacity-50");
 	expect(renderToStaticMarkup(<OfflineMark width={120} height={40} dimmed />)).toContain("opacity-50");
 	expect(createTranslator("id")("timeline.mediaOffline")).toBe("Media hilang");
-	expect(createTranslator("id")("timeline.mediaOfflineHint")).toContain("Ganti media");
+	expect(createTranslator("id")("timeline.mediaOfflineHint")).toContain("Tautkan ulang media");
 });
 
 test("the timeline draws the mark on offline clips and says why in the clip's tooltip (#1432)", async () => {

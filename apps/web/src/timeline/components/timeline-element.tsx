@@ -69,6 +69,7 @@ import type {
 } from "@/timeline";
 import { mediaSupportsAudio } from "@/media/media-utils";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
+import { relinkKind } from "@/timeline/replace-media";
 import type { MediaAsset } from "@/media/types";
 import {
 	canToggleSourceAudio,
@@ -987,9 +988,11 @@ function TimelineElementMenu({
 							key="relink"
 							icon={<HugeiconsIcon icon={Link01Icon} />}
 							data-relink-media
+							disabled={locked}
 							onClick={(event: React.MouseEvent) => {
 								stop(event);
-								pickReplacementMedia({ editor, fromId: element.mediaId, kind: element.type });
+								const kind = relinkKind({ scenes: editor.scenes.getScenes(), id: element.mediaId, kind: element.type });
+								pickReplacementMedia({ editor, fromId: element.mediaId, kind, skipMismatched: true });
 							}}
 						>
 							{t("timeline.relinkMedia")}
