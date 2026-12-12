@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { CanvasRenderer } from "./canvas-renderer";
-import { HUNG_FRAME_MS } from "./render-queue";
+import { frameLimits, frameTookTooLong, HUNG_FRAME_MS } from "./render-queue";
 import { rendererDevice } from "./renderer-device";
 
 type Frame = { time: number };
@@ -86,5 +86,35 @@ test("a hung frame told to stop lets the next one draw, and its late cleanup lea
 		hung.resolve();
 		next.resolve();
 		await following.catch(() => {});
+	}
+}, HUNG_FRAME_MS + 5000);
+
+test("a frame no caller can abort (a snapshot) that never finishes fails after the limit, and the next frame draws", async () => {
+	started.length = 0;
+	const limit = frameLimits.unwatchedMs;
+	frameLimits.unwatchedMs = 40;
+	const next = Promise.withResolvers<void>();
+	// Behind a frame that takes a while (a preview frame, which its caller can abort): the snapshot's clock
+	// runs from its own turn.
+	const before = Promise.withResolvers<void>();
+	drawing.set(19, before.promise);
+	drawing.set(20, new Promise<void>(() => {}));
+	drawing.set(21, next.promise);
+	try {
+		const slow = frame(renderer(), 19, new AbortController().signal);
+		const stuck = frame(renderer(), 20).then(() => null, (error: unknown) => error);
+		const following = frame(renderer(), 21);
+		await Bun.sleep(80);
+		expect(started).toEqual([19]);
+		before.resolve();
+		await slow;
+		expect(await stuck).toEqual(new Error(frameTookTooLong(40)));
+		expect(started).toEqual([19, 20]);
+		for (let waited = 0; started.length < 3 && waited < HUNG_FRAME_MS + 2000; waited += 20) await Bun.sleep(20);
+		expect(started).toEqual([19, 20, 21]);
+		next.resolve();
+		await following;
+	} finally {
+		frameLimits.unwatchedMs = limit;
 	}
 }, HUNG_FRAME_MS + 5000);

@@ -1,3 +1,5 @@
+import { EXPORT_STALL_MS } from "@/export/stall";
+
 // Frames are drawn one at a time (the WASM compositor and its textures are shared). A frame that is
 // aborted unwinds at its next check and lets the next one go; one whose work never settles (a decode
 // that hangs, the case the export stall guard is for) would hold every later frame, the preview
@@ -6,23 +8,27 @@
 export const HUNG_FRAME_MS = 5_000;
 
 /**
- * A frame no caller can abort (a snapshot: a saved or copied frame, the agent's frames) that has drawn
- * this long is taken as hung, so it does not hold every later frame, the preview included, for good.
+ * How long a frame no caller can abort (a snapshot: a saved or copied frame, the agent's frames, a
+ * compound's thumbnails) may draw before it is taken as hung, so it does not hold every later frame, the
+ * preview included, for good: as long as one step of an export may take. Tests shorten it.
  */
-export const UNWATCHED_FRAME_MS = 20_000;
+export const frameLimits = { unwatchedMs: EXPORT_STALL_MS };
+
+/** What a frame no caller can abort fails with once it has drawn too long. */
+export const frameTookTooLong = (ms: number) => `The frame did not finish drawing in ${Math.round(ms / 1000)} s`;
 
 /**
  * The signal a frame runs with: the caller's, or for a frame without one, a deadline whose clock runs
  * from `start` (the frame's turn) to `stop`, so the wait in the queue does not count.
  */
-export function frameDeadline(signal: AbortSignal | undefined, ms = UNWATCHED_FRAME_MS) {
+export function frameDeadline(signal: AbortSignal | undefined, ms = frameLimits.unwatchedMs) {
 	if (signal) return { signal, start: () => {}, stop: () => {} };
 	const deadline = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	return {
 		signal: deadline.signal,
 		start: () => {
-			timer = setTimeout(() => deadline.abort(new Error(`The frame did not finish drawing in ${Math.round(ms / 1000)} s`)), ms);
+			timer = setTimeout(() => deadline.abort(new Error(frameTookTooLong(ms))), ms);
 		},
 		stop: () => clearTimeout(timer),
 	};

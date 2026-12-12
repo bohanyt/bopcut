@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { normalizeSectionRequest } from "@/retrieval/time";
+import { frameTookTooLong } from "@/services/renderer/render-queue";
 import { getDraftRejectionDescription, localizeErrorDetail } from "./error-details";
 import { createTranslator } from "./translate";
 
@@ -29,6 +30,8 @@ test("localizes snapshot and draft errors without dropping what the user can do 
 		.toBe(t("timeline.compoundSelectionMissing"));
 	expect(localizeErrorDetail("These clips cannot be grouped without changing the layer order. Include the overlapping clips or select fewer clips.", t))
 		.toBe(t("timeline.compoundLayerConflict"));
+	// A snapshot frame that drew too long (see frameDeadline).
+	expect(localizeErrorDetail(frameTookTooLong(60_000), t)).toBe(t("render.frameTookTooLong", { seconds: 60 }));
 	expect(localizeErrorDetail("The 9000 × 1080 canvas exceeds this graphics device’s limit of 8192 pixels per side. Reduce the canvas size in Project Settings.", t))
 		.toBe(t("settings.canvasOverLimit", { width: 9000, height: 1080, max: 8192 }));
 });

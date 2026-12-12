@@ -497,6 +497,7 @@ export class RendererManager {
 			console.error("Export failed:", error);
 			return getExportFailure(error);
 		} finally {
+			// (No test makes a real mix hang: guardBlockStalls has its own; this wiring is checked by reading.)
 			finished.abort();
 			// A block the encoder gave up on may never come: closing the mix waits for it only so long.
 			if (audioBlocks) await waitAtMost(audioBlocks.return(), STALLED_RELEASE_MS);

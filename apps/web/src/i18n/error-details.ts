@@ -199,6 +199,9 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^Preview and export are unavailable\. Retry graphics initialization\.(?: ([\s\S]+))?$/.exec(detail))) {
 		return [t("export.graphicsUnavailable"), match[1] ? localizeErrorDetail(match[1], t) : null].filter(Boolean).join(" ");
 	}
+	if ((match = /^The frame did not finish drawing in (\d+) s$/.exec(detail))) {
+		return t("render.frameTookTooLong", { seconds: match[1] });
+	}
 	if ((match = /^Scene not found: (.+)$/.exec(detail))) {
 		return t("timeline.sceneIdNotFound", { id: match[1] });
 	}
