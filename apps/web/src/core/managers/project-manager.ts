@@ -1099,8 +1099,8 @@ export class ProjectManager {
 	showStoredSettings({ id, settings, was }: { id: string; settings: Record<string, unknown>; was: unknown }): void {
 		if (this.active?.metadata.id !== id || !sameValue(this.active.settings, was) || sameValue(settings, was)) return;
 		this.active = { ...this.active, settings: completeProjectSettings(settings) };
-		// Undo now takes back only this tab's own settings (settingsStillAt), not the ones just shown.
-		this.editor.command.noteExternalChange();
+		// A step that changed settings now takes back only this tab's own (settingsStillAt), not the ones just shown.
+		this.editor.command.noteExternalSettingsChange();
 		this.notify();
 	}
 

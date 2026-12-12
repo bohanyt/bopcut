@@ -1099,7 +1099,16 @@ export class TimelineManager {
 			before: committedTracks,
 			after: afterTracks,
 		});
-		this.editor.command.push({ command, apply: () => this.updateTracks(afterTracks) });
+		this.editor.command.push({
+			command,
+			apply: () => {
+				// The preview goes first, so nothing sees the tracks from before the edit once more.
+				this.previewOverlay.clear();
+				this.previewTracks = null;
+				this.retimePreviewTargets = undefined;
+				this.updateTracks(afterTracks);
+			},
+		});
 	}
 
 	discardPreview({ notify = true }: { notify?: boolean } = {}): void {

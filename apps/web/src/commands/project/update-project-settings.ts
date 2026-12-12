@@ -118,6 +118,10 @@ export class UpdateProjectSettingsCommand extends Command {
 	// After another tab's change came in, Undo and Redo move only the scene changes (a Mix's own canvas);
 	// the project's settings are taken back and set again here (live sync, see CommandManager.undo). A
 	// setting another tab changed since stays as they left it, as scene changes do.
+	override changesProjectSettings(): boolean {
+		return Object.keys(this.projectUpdates()).length > 0;
+	}
+
 	override undoOutsideScenes(): void {
 		const editor = EditorCore.getInstance();
 		const active = editor.project.getActiveOrNull();
