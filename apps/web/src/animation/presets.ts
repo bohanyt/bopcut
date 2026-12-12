@@ -167,9 +167,11 @@ export function presetLayerAt(settings: PresetSettings, localTime: number, durat
 				layer.scale *= lerp(1.6, 1, easeIn(p));
 				break;
 			case "push":
-				// A slow push in: shown from the first frame, it grows a tenth and slows to a stop. Set to the
-				// clip's length, it zooms through the whole clip (a subtitle chunk's zoom without keyframes).
-				layer.scale *= lerp(0.9, 1, 1 - (1 - p) ** 2);
+				// A slow push in: shown from the first frame, it grows from 0.92x at an even pace that eases into
+				// full size (a sine ease, gentler than the others'). Set to the clip's length, it zooms through the
+				// clip, its last tenth at full size: a subtitle chunk's zoom without keyframes. A clip that fills
+				// its frame (a video, a split layout window) shows what is behind its edges early on.
+				layer.scale *= lerp(0.92, 1, Math.sin((p * Math.PI) / 2));
 				break;
 			case "blur":
 				layer.opacity *= fadeBy(0.5);

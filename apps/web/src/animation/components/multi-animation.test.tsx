@@ -68,3 +68,11 @@ test("with several clips selected, Properties offers their animation as one edit
 	expect(section).toContain("if (updates.length) editor.timeline.updateElements({ updates });");
 	expect(section).toContain('<SelectValue placeholder={t("properties.animationMixed")} />');
 });
+
+test("every in and out preset has its own label, and push in is offered for several clips (#1455)", async () => {
+	const { PRESET_LABELS } = await import("@/animation/components/animation-tab");
+	const { ANIMATION_IN_TYPES, ANIMATION_OUT_TYPES } = await import("@/animation/presets");
+	for (const type of [...ANIMATION_IN_TYPES, ...ANIMATION_OUT_TYPES]) expect(PRESET_LABELS[type]).toBeDefined();
+	expect(new Set(Object.values(PRESET_LABELS)).size).toBe(Object.keys(PRESET_LABELS).length);
+	expect(offeredPresets({ side: "in", elements: [clip("a", "video"), clip("b", "text")] })).toContain("push");
+});
