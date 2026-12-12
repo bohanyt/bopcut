@@ -462,6 +462,54 @@ describe("importing several files into Media", () => {
 		expect(reported).toEqual([[0, "a.png", false], [1, "b.png", false], [2, "c.png", false], [3, "d.png", false], [4, "b.png", true]]);
 	});
 
+	test("Cancel during a save finishes that file, leaves the rest out and gives back what was read ahead (#1431)", async () => {
+		const { editor, files, reads, saves, saving, release, session } = setup();
+		const cancel = new AbortController();
+		const started: number[] = [];
+		const reported: [number, string | undefined][] = [];
+		const importing = editor.media.importFiles({
+			session, files, cancel: cancel.signal,
+			onFileStart: ({ index }) => started.push(index),
+			onFile: ({ index, asset }) => reported.push([index, asset?.name]),
+		});
+		await until(() => saves.length === 1 && reads.length === 3);
+		cancel.abort();
+		saving.resolve();
+		await importing;
+		expect(saves).toEqual(["a.png"]);
+		expect(started).toEqual([0]);
+		expect(reported).toEqual([[0, "a.png"]]);
+		expect(editor.media.getAssets().map((asset) => asset.name)).toEqual(["a.png"]);
+		await until(() => release.mock.calls.length >= 2);
+		expect(release.mock.calls.map(([asset]) => asset.url).sort()).toEqual(["blob:b.png", "blob:c.png"]);
+	});
+
+	test("Cancel while a file is read leaves it out without reporting it as failed (#1431)", async () => {
+		const { editor, files, saves } = setup();
+		const reading = deferred<void>();
+		const signals: AbortSignal[] = [];
+		const process = spyOn(mediaProcessing, "processMediaFile").mockImplementation(async ({ signal }) => {
+			signals.push(signal);
+			await reading.promise;
+			return null;
+		});
+		try {
+			const cancel = new AbortController();
+			const reported: number[] = [];
+			const importing = editor.media.importFiles({ session: editor.media.startImport()!, files, cancel: cancel.signal, onFile: ({ index }) => reported.push(index) });
+			await until(() => signals.length > 0);
+			cancel.abort();
+			// The reads see the cancel through their signal.
+			expect(signals.every((signal) => signal.aborted)).toBe(true);
+			reading.resolve();
+			await importing;
+			expect(reported).toEqual([]);
+			expect(saves).toEqual([]);
+		} finally {
+			process.mockRestore();
+		}
+	});
+
 	test("files read ahead give back their URLs when the project closes during the import", async () => {
 		const { editor, files, reads, saves, saving, release, session } = setup();
 		const importing = editor.media.importFiles({ session, files });

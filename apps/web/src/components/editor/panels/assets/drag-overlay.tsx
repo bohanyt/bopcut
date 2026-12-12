@@ -4,10 +4,22 @@ import { Link01Icon, UploadIcon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/ui";
 
+/** The file an import is on, and how to stop it. */
+export type ImportActivity = {
+	name: string;
+	/** 1 for the first file. */
+	position: number;
+	total: number;
+	/** Cancel was pressed: the file being saved finishes first. */
+	stopping: boolean;
+	onCancel: () => void;
+};
+
 interface MediaDragOverlayProps {
 	isVisible: boolean;
 	isProcessing?: boolean;
 	progress?: number;
+	importActivity?: ImportActivity | null;
 	onClick?: () => void;
 	/** Also offers to bring media in from a link (an empty bin: recordings or links come first). */
 	onFromUrl?: () => void;
@@ -17,6 +29,7 @@ export function MediaDragOverlay({
 	isVisible,
 	isProcessing = false,
 	progress = 0,
+	importActivity,
 	onClick,
 	onFromUrl,
 }: MediaDragOverlayProps) {
@@ -46,7 +59,7 @@ export function MediaDragOverlay({
 		return (
 			<div className={className}>
 				{icon}
-				<ImportProgress progress={progress} className="max-w-xs" />
+				<ImportProgress progress={progress} activity={importActivity} className="max-w-xs" />
 			</div>
 		);
 	}
@@ -77,13 +90,34 @@ export function MediaDragOverlay({
 }
 
 /** How far an import is: the percent, a named progress bar, and one announcement that it runs. */
-export function ImportProgress({ progress, className }: { progress: number; className?: string }) {
+/** An import's progress: how far it is, the file it is on (a long file can take a while), and Cancel. */
+export function ImportProgress({ progress, activity, className }: { progress: number; activity?: ImportActivity | null; className?: string }) {
 	const { t } = useI18n();
 	const percent = Math.round(progress);
 	return (
 		<div className={cn("flex w-full flex-col gap-2", className)}>
 			<span className="sr-only" role="status">{t("assets.importingFiles")}</span>
-			<p className="text-muted-foreground text-xs" aria-hidden>{t("assets.processingFiles", { progress: percent })}</p>
+			<div className="flex items-center gap-2">
+				<p className="text-muted-foreground min-w-0 flex-1 text-left text-xs" aria-hidden>{t("assets.processingFiles", { progress: percent })}</p>
+				{activity && (
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						className="h-6 text-xs"
+						disabled={activity.stopping}
+						aria-label={activity.stopping ? undefined : t("assets.cancelImport")}
+						onClick={activity.onCancel}
+					>
+						{activity.stopping ? t("assets.stoppingImport") : t("common.cancel")}
+					</Button>
+				)}
+			</div>
+			{activity && (
+				<p className="text-muted-foreground truncate text-left text-xs" title={activity.name}>
+					{t("assets.importingFile", { name: activity.name, position: activity.position, total: activity.total })}
+				</p>
+			)}
 			<div
 				role="progressbar"
 				aria-label={t("assets.importingFiles")}

@@ -551,6 +551,9 @@ export const en = {
 	"assets.ai": "AI",
 	"assets.processingFiles": "Processing your files ({progress}%)",
 	"assets.importingFiles": "Importing files",
+	"assets.importingFile": "{name} ({position} of {total})",
+	"assets.cancelImport": "Cancel import",
+	"assets.stoppingImport": "Stopping…",
 	"assets.tabs": "Asset categories",
 	"assets.sectionHint": "Only the part between start and end is downloaded. Times can be seconds, 1:02:03 or 1h2m3s; a link with t= sets the start.",
 	"assets.sort": "Sort media",
@@ -1552,6 +1555,8 @@ export const en = {
 	"media.uploadedMany": "{count} media assets have been uploaded",
 	"media.alreadyInBinNamed": "{name} is already in Media: the file there is used",
 	"media.alreadyInBinMany": "{count} files are already in Media: the files there are used",
+	"media.importCancelled": "Import cancelled",
+	"media.importCancelledAdded": "Import cancelled: {count} of {total} files were added",
 
 	"footer.tagline": "Edit video together with your AI, on your own computer.",
 	"footer.changelog": "Changelog",

@@ -6,6 +6,8 @@ export interface MediaUploadToastResult {
 	assetNames?: string[];
 	/** Files that were already in Media: the existing assets were used instead of a second copy. */
 	reusedNames?: string[];
+	/** The person cancelled the import: the files added before it stopped stay. */
+	cancelled?: boolean;
 }
 
 function reusedMessage(names: string[]): string {
@@ -47,6 +49,12 @@ export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 	} catch (error) {
 		toast.error(filesCount === 1 ? t("media.uploadOneFailed") : t("media.uploadManyFailed"), { id });
 		throw error;
+	}
+	if (result.cancelled) {
+		toast.info(result.uploadedCount > 0
+			? t("media.importCancelledAdded", { count: result.uploadedCount, total: filesCount })
+			: t("media.importCancelled"), { id });
+		return result;
 	}
 	const message = doneMessage(result);
 	if (message) toast.success(message, { id });

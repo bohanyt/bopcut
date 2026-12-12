@@ -554,6 +554,9 @@ export const id = {
 	"assets.ai": "AI",
 	"assets.processingFiles": "Memproses file ({progress}%)",
 	"assets.importingFiles": "Mengimpor file",
+	"assets.importingFile": "{name} ({position} dari {total})",
+	"assets.cancelImport": "Batalkan impor",
+	"assets.stoppingImport": "Menghentikan…",
 	"assets.tabs": "Kategori aset",
 	"assets.sectionHint": "Hanya bagian antara waktu mulai dan akhir yang diunduh. Waktu bisa ditulis dalam detik, 1:02:03, atau 1h2m3s. Parameter t= pada tautan menentukan waktu mulai.",
 	"assets.sort": "Urutkan media",
@@ -1555,6 +1558,8 @@ export const id = {
 	"media.uploadedMany": "{count} aset media berhasil diunggah",
 	"media.alreadyInBinNamed": "{name} sudah ada di Media: file yang ada dipakai",
 	"media.alreadyInBinMany": "{count} file sudah ada di Media: file yang ada dipakai",
+	"media.importCancelled": "Impor dibatalkan",
+	"media.importCancelledAdded": "Impor dibatalkan: {count} dari {total} file sudah ditambahkan",
 
 	"footer.tagline": "Edit video bareng AI kamu, di komputer kamu sendiri.",
 	"footer.changelog": "Catatan rilis",

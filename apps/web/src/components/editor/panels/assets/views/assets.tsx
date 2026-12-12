@@ -7,7 +7,7 @@ import type { StaticMessageKey } from "@/i18n/translate";
 import Image from "next/image";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
-import { ImportProgress, MediaDragOverlay } from "@/components/editor/panels/assets/drag-overlay";
+import { type ImportActivity, ImportProgress, MediaDragOverlay } from "@/components/editor/panels/assets/drag-overlay";
 import { FromUrlDialog } from "@/components/editor/panels/assets/from-url-dialog";
 import { WebImageSearch } from "@/media/web-image-search";
 import { canGetWords, getMediaWords, useWordsAvailable, WordsHint } from "@/media/media-words";
@@ -107,6 +107,14 @@ export function MediaView() {
 
 	const [isProcessing, setIsProcessing] = useState(false);
 	const [progress, setProgress] = useState(0);
+	// The file the import is on; Cancel aborts `importRef`'s controller.
+	const [importing, setImporting] = useState<Omit<ImportActivity, "onCancel"> | null>(null);
+	const importRef = useRef<AbortController | null>(null);
+	const cancelImport = useCallback(() => {
+		importRef.current?.abort();
+		setImporting((was) => was && { ...was, stopping: true });
+	}, []);
+	const importActivity = useMemo(() => importing && { ...importing, onCancel: cancelImport }, [importing, cancelImport]);
 	const [fromUrlOpen, setFromUrlOpen] = useState(false);
 
 	const processFiles = async (files: File[], session: MediaImportSession | null) => {
@@ -116,6 +124,8 @@ export function MediaView() {
 			return;
 		}
 
+		const controller = new AbortController();
+		importRef.current = controller;
 		// New files show, whatever the bin was filtered to.
 		clearMediaFilter();
 		setIsProcessing(true);
@@ -129,6 +139,10 @@ export function MediaView() {
 					await editor.media.importFiles({
 						session,
 						files,
+						cancel: controller.signal,
+						onFileStart: ({ index, name }) => setImporting(({
+							name, position: index + 1, total: files.length, stopping: controller.signal.aborted,
+						})),
 						onFile: ({ index, asset, reused }) => {
 							if (reused) {
 								if (asset) reusedNames.push(asset.name);
@@ -138,14 +152,16 @@ export function MediaView() {
 							if (asset) assetNames.push(asset.name);
 						},
 					});
-					return { uploadedCount: assetNames.length, assetNames, reusedNames };
+					return { uploadedCount: assetNames.length, assetNames, reusedNames, cancelled: controller.signal.aborted };
 				},
 			});
 		} catch (error) {
 			console.error("Error processing files:", error);
 		} finally {
+			if (importRef.current === controller) importRef.current = null;
 			setIsProcessing(false);
 			setProgress(0);
+			setImporting(null);
 		}
 	};
 
@@ -275,12 +291,13 @@ export function MediaView() {
 						isVisible={true}
 						isProcessing={isProcessing}
 						progress={progress}
+						importActivity={importActivity}
 						onClick={openFilePicker}
 						onFromUrl={isDragOver ? undefined : () => setFromUrlOpen(true)}
 					/>
 				) : view.content === "noMatch" ? (
 					<>
-					{isProcessing && <ImportProgress progress={progress} className="px-2 pb-2" />}
+					{isProcessing && <ImportProgress progress={progress} activity={importActivity} className="px-2 pb-2" />}
 					<div role="status" className="text-muted-foreground flex flex-col items-center gap-2 px-4 py-8 text-center text-sm">
 						<p>{t("assets.noMatch")}</p>
 						<Button variant="outline" size="sm" onClick={clearMediaFilter}>
@@ -291,7 +308,7 @@ export function MediaView() {
 				) : (
 					<>
 					{/* The rest of a batch keeps its progress once the first files are in the bin. */}
-					{isProcessing && <ImportProgress progress={progress} className="px-2 pb-2" />}
+					{isProcessing && <ImportProgress progress={progress} activity={importActivity} className="px-2 pb-2" />}
 					<SelectableSurface
 						ariaLabel={t("shortcuts.category.assets")}
 						orderedIds={orderedMediaIds}
