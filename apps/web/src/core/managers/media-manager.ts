@@ -306,20 +306,26 @@ export class MediaManager {
 	 * Imports `files` into Media in their order: each is saved and added before the next, while the next
 	 * few are already read (probes and thumbnails, most of an import's time). A file already in Media is
 	 * not imported again. `onFile` reports each file: the asset it added or reused, or null on failure.
+	 * `onFileStart` tells which file the import is on. `cancel` stops it: a file still being read and the
+	 * files after it are left out, while one already being saved is finished (and reported).
 	 */
-	async importFiles({ session, files, onFile }: {
+	async importFiles({ session, files, onFile, onFileStart, cancel }: {
 		session: MediaImportSession;
 		files: File[];
 		onFile?: (result: { index: number; asset: MediaAsset | null; reused: boolean }) => void;
+		onFileStart?: (file: { index: number; name: string }) => void;
+		cancel?: AbortSignal;
 	}): Promise<void> {
+		const signal = cancel ? AbortSignal.any([session.signal, cancel]) : session.signal;
 		const reading = new Map<number, Promise<ProcessedMediaAsset | null>>();
 		const read = (index: number) => {
 			if (reading.has(index) || this.findImportedFile(files[index])) return;
-			reading.set(index, processMediaFile({ file: files[index], signal: session.signal }));
+			reading.set(index, processMediaFile({ file: files[index], signal }));
 		};
 		try {
 			for (const [index, file] of files.entries()) {
-				if (!this.isCurrentImport(session)) break;
+				if (!this.isCurrentImport(session) || cancel?.aborted) break;
+				onFileStart?.({ index, name: file.name });
 				for (let next = index; next < Math.min(files.length, index + 1 + IMPORT_READ_AHEAD); next++) read(next);
 				const existing = this.reuseImportedFile({ session, file });
 				if (existing) {
@@ -331,6 +337,8 @@ export class MediaManager {
 				const before = new Set(this.assets.map(({ id }) => id));
 				const asset = await this.importFile({ session, file, processed, reuseConversion: true });
 				if (!this.isCurrentImport(session)) break;
+				// Cancelled while it was read: it was left out, not refused.
+				if (!asset && cancel?.aborted) break;
 				onFile?.({ index, asset, reused: !!asset && before.has(asset.id) });
 			}
 		} finally {
