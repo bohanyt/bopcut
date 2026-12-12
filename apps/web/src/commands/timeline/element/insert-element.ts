@@ -67,8 +67,11 @@ export class InsertElementCommand extends Command {
 	private savedSettings: Partial<TProjectSettings> | null = null;
 	/** The settings it set in their place, for a Redo that moves only the scene changes. */
 	private appliedSettings: Partial<TProjectSettings> | null = null;
-	/** The canvas size went to the open Mix's own frame (a scene change), not to the project's. */
-	private canvasToMix = false;
+	/**
+	 * The Mix whose own frame the canvas size went to (a scene change), not the project's: it had no frame of
+	 * its own before (one that has keeps it, see execute and setCanvasSize).
+	 */
+	private frameMixId: string | null = null;
 	/** A canvas size waiting for the graphics to know their limits (see deferCanvasSize). */
 	private pendingCanvas: TCanvasSize | undefined;
 	private cancelCanvasSizing?: () => void;
@@ -95,7 +98,7 @@ export class InsertElementCommand extends Command {
 		// A run that inserts nothing leaves no settings of an earlier run behind (a batch forwards to it).
 		this.savedSettings = null;
 		this.appliedSettings = null;
-		this.canvasToMix = false;
+		this.frameMixId = null;
 		this.pendingCanvas = undefined;
 		const editor = EditorCore.getInstance();
 		this.savedState = editor.scenes.getActiveScene().tracks;
@@ -193,9 +196,12 @@ export class InsertElementCommand extends Command {
 		if (this.savedState) {
 			const editor = EditorCore.getInstance();
 			editor.timeline.updateTracks(this.savedState);
-			if (this.savedSettings) {
+			if (this.frameMixId) this.clearMixFrame(editor, this.frameMixId);
+			// The Mix shows the project's frame again; the project gets back the rest.
+			const settings = this.projectSettings(this.savedSettings);
+			if (Object.keys(settings).length) {
 				editor.project.updateSettings({
-					settings: this.savedSettings,
+					settings,
 					pushHistory: false,
 				});
 			}
@@ -211,6 +217,10 @@ export class InsertElementCommand extends Command {
 
 	override undoOutsideScenes(): void {
 		this.cancelCanvasSizing?.();
+		// A frame that came once the graphics knew their limits is not among the step's scene changes.
+		if (this.frameMixId && this.appliedSettings?.canvasSize) {
+			this.clearMixFrame(EditorCore.getInstance(), this.frameMixId, this.appliedSettings.canvasSize);
+		}
 		const active = EditorCore.getInstance().project.getActiveOrNull();
 		const applied = this.projectSettings(this.appliedSettings);
 		const keys = Object.keys(applied) as (keyof TProjectSettings)[];
@@ -229,13 +239,15 @@ export class InsertElementCommand extends Command {
 			const again = settingsStillAt({ current: active.settings, expected: this.savedSettings ?? {}, next: applied, direction: "redo" });
 			if (again) new UpdateProjectSettingsCommand(again, undefined, false, true).execute();
 		}
-		// A canvas size still waiting for the graphics when this was undone waits again.
+		// A canvas size still waiting for the graphics when this was undone waits again; one that had come
+		// then (not among the step's scene changes) is given to its Mix again.
 		if (this.pendingCanvas) this.deferCanvasSize(editor, this.pendingCanvas);
+		else if (this.frameMixId && this.appliedSettings?.canvasSize) this.giveMixFrame(editor, this.frameMixId, this.appliedSettings.canvasSize);
 	}
 
 	/** Project settings among `settings`: all but a canvas size that went to a Mix's own frame. */
 	private projectSettings(settings: Partial<TProjectSettings> | null): Partial<TProjectSettings> {
-		if (!settings || !this.canvasToMix) return settings ?? {};
+		if (!settings || !this.frameMixId) return settings ?? {};
 		const { canvasSize: _canvas, ...rest } = settings;
 		return rest;
 	}
@@ -245,8 +257,10 @@ export class InsertElementCommand extends Command {
 		const canvasSize = editor.project.getCanvasSize();
 		// UpdateProjectSettingsCommand gives a canvas size to the open Mix when it is not the main one.
 		const mix = editor.project.getActiveMix();
-		this.canvasToMix = !!mix && !mix.isMain;
 		this.pendingCanvas = undefined;
+		// A Mix given a frame of its own while the size waited for the graphics keeps it.
+		if (mix && !mix.isMain && mix.canvasSize) return;
+		this.frameMixId = mix && !mix.isMain ? mix.id : null;
 		this.savedSettings = { ...this.savedSettings, canvasSize, originalCanvasSize };
 		const next = fitSurfaceSize(source.width, source.height, max);
 		if (next.width !== source.width || next.height !== source.height) {
@@ -260,6 +274,24 @@ export class InsertElementCommand extends Command {
 		const applied = { canvasSize: next, ...(!originalCanvasSize ? { originalCanvasSize: next } : {}) };
 		this.appliedSettings = { ...this.appliedSettings, ...applied };
 		editor.project.updateSettings({ settings: applied, pushHistory: false });
+	}
+
+	/** Takes the Mix's own frame away (only when it is still `only`, when given). */
+	private clearMixFrame(editor: EditorCore, id: string, only?: TCanvasSize) {
+		const scenes = editor.scenes.getScenes();
+		const mix = scenes.find((scene) => scene.id === id);
+		if (!mix?.canvasSize) return;
+		if (only && (mix.canvasSize.width !== only.width || mix.canvasSize.height !== only.height)) return;
+		const { canvasSize: _frame, ...rest } = mix;
+		editor.scenes.setScenes({ scenes: scenes.map((scene) => (scene === mix ? rest : scene)) });
+	}
+
+	/** Gives the Mix `canvasSize` as its own frame, when it has none. */
+	private giveMixFrame(editor: EditorCore, id: string, canvasSize: TCanvasSize) {
+		const scenes = editor.scenes.getScenes();
+		const mix = scenes.find((scene) => scene.id === id);
+		if (!mix || mix.canvasSize) return;
+		editor.scenes.setScenes({ scenes: scenes.map((scene) => (scene === mix ? { ...mix, canvasSize: { ...canvasSize } } : scene)) });
 	}
 
 	private deferCanvasSize(editor: EditorCore, source: TCanvasSize) {
