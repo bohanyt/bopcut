@@ -986,7 +986,7 @@ export const id = {
 	"properties.transform": "Transformasi",
 	"properties.transformAll": "Skala dan posisi {count} klip, masing-masing dari aslinya (geser, atau tombol panah)",
 	"properties.transformAllHandle": "Geser untuk mengubah {name} semua klip yang dipilih",
-	"properties.transformKeyframed": "{count} klip dengan keyframe pada skala atau posisi mendapat keyframe di playhead.",
+	"properties.transformKeyframed": "{count} klip dengan keyframe pada skala atau posisi mendapat keyframe di playhead. Jika playhead tidak ada di klip itu, semua keyframe-nya ikut berubah.",
 	"properties.uniformScale": "Skala seragam",
 	"properties.fill": "Penuh",
 	"properties.fillHint": "Menutupi seluruh layar; tepi yang keluar terpotong",

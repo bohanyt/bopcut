@@ -4,7 +4,10 @@ import { useRef, useState } from "react";
 import { NumberField } from "@/components/ui/number-field";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
+import { getChannel, setChannel } from "@/animation";
+import { isScalarChannel } from "@/animation/interpolation";
 import { hasKeyframesForPath } from "@/animation/keyframe-query";
+import type { CurveHandle, ElementAnimations } from "@/animation/types";
 import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
 import { getBuiltInElementParams } from "@/params/registry";
 import { buildTransformGesturePatch, captureTransformGestureTarget, type TransformGestureTarget } from "@/preview/transform-gesture";
@@ -27,6 +30,39 @@ export const hasTransform = (element: TimelineElement) =>
 const keyframed = (element: TimelineElement) =>
 	TRANSFORM_KEYS.some((propertyPath) => hasKeyframesForPath({ animations: element.animations, propertyPath }));
 
+/**
+ * Every key of a property with its value mapped: on a clip the playhead is not in, a keyframe at the
+ * playhead would not show, so its whole animation moves (or scales: with `slope`, each key's curve
+ * handles scale by what that key's value was scaled by).
+ */
+function mapKeyValues({ animations, propertyPath, map, slope }: {
+	animations: ElementAnimations | undefined;
+	propertyPath: (typeof TRANSFORM_KEYS)[number];
+	map: (value: number) => number;
+	slope?: (value: number, mapped: number) => number;
+}): ElementAnimations | undefined {
+	const channel = getChannel({ animations, propertyPath });
+	if (!channel || !isScalarChannel(channel)) return animations;
+	return setChannel({
+		animations,
+		propertyPath,
+		channel: {
+			...channel,
+			keys: channel.keys.map((key) => {
+				const value = map(key.value);
+				const by = slope ? slope(key.value, value) : 1;
+				const handle = (curve: CurveHandle | undefined) => curve && { ...curve, dv: curve.dv * by };
+				return {
+					...key,
+					value,
+					...(key.leftHandle && { leftHandle: handle(key.leftHandle) }),
+					...(key.rightHandle && { rightHandle: handle(key.rightHandle) }),
+				};
+			}),
+		},
+	});
+}
+
 /** Each clip's transform at the playhead as the drag starts. */
 export function transformStart(clips: readonly { trackId: string; element: TimelineElement }[], timelineTime: number): Map<string, Start> {
 	return new Map(clips.map(({ trackId, element }) => [element.id, {
@@ -38,7 +74,8 @@ export function transformStart(clips: readonly { trackId: string; element: Timel
 /**
  * The updates that scale every clip by `zoom` percent (each from its own size, its mirroring and width to
  * height kept) and move it by `dx`, `dy` canvas pixels (each from its own place), as a drag on the canvas
- * does: a property with keyframes gets a keyframe at the playhead (when it is in the clip), and only the
+ * does: a property with keyframes gets a keyframe at the playhead when the playhead is in the clip, and
+ * otherwise its every key moves or scales the same way (a key at the playhead would not show). Only the
  * properties that change are written.
  */
 export function relativeTransformUpdates({ start, change, clips }: {
@@ -56,13 +93,23 @@ export function relativeTransformUpdates({ start, change, clips }: {
 		if (!from) return [];
 		const now = from.target.values;
 		const values: Partial<Record<(typeof TRANSFORM_KEYS)[number], number>> = {};
+		let animations = from.target.animations;
+		const set = (propertyPath: (typeof TRANSFORM_KEYS)[number], map: (value: number) => number, slope?: (value: number, mapped: number) => number) => {
+			if (!from.target.isWithinRange && hasKeyframesForPath({ animations: from.target.animations, propertyPath })) {
+				animations = mapKeyValues({ animations, propertyPath, map, slope });
+			} else values[propertyPath] = map(now[propertyPath]);
+		};
 		if (change.zoom !== 0) {
-			values["transform.scaleX"] = scaled(now["transform.scaleX"]);
-			values["transform.scaleY"] = scaled(now["transform.scaleY"]);
+			// The smallest size can stop a key short of the factor: its handles follow its own change.
+			const slope = (value: number, mapped: number) => value === 0 ? factor : mapped / value;
+			set("transform.scaleX", scaled, slope);
+			set("transform.scaleY", scaled, slope);
 		}
-		if (change.dx !== 0) values["transform.positionX"] = Math.round(now["transform.positionX"] + change.dx);
-		if (change.dy !== 0) values["transform.positionY"] = Math.round(now["transform.positionY"] + change.dy);
+		if (change.dx !== 0) set("transform.positionX", (value) => Math.round(value + change.dx));
+		if (change.dy !== 0) set("transform.positionY", (value) => Math.round(value + change.dy));
 		const patch = buildTransformGesturePatch({ target: from.target, values });
+		// Outside the clip the patch writes no keys of its own: the moved ones are the clip's animation.
+		if (animations !== from.target.animations) patch.animations = animations;
 		const changed = Object.keys(patch.params ?? {}).length > 0 || patch.animations !== undefined;
 		return changed ? [{ trackId: from.trackId, elementId: element.id, patch }] : [];
 	});
@@ -75,7 +122,8 @@ const KEY_STEP = 1;
  * With several clips selected: drag Scale to scale all their pictures by the same percent and X or Y to
  * move them all by the same distance, each from its own size and place, as one Undo step per drag (or
  * per arrow key press on a focused field). Locked clips keep theirs (the count leaves them out); a clip
- * with keyframes on its scale or place gets a keyframe at the playhead, as on the canvas.
+ * with keyframes on its scale or place gets a keyframe at the playhead, as on the canvas, or has its whole
+ * animation moved when the playhead is not in it.
  */
 export function MultiTransformControl({ refs }: { refs: readonly ElementRef[] }) {
 	const editor = useEditor();

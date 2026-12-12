@@ -49,8 +49,9 @@ export function captureTransformGestureTarget({
 		values: transformValues(transform),
 		animations: element.animations,
 		localTime,
+		// As the canvas shows it: from its start up to, not at, its end (the next clip shows there).
 		isWithinRange: timelineTime >= element.startTime &&
-			timelineTime <= element.startTime + element.duration,
+			timelineTime < element.startTime + element.duration,
 	};
 }
 
