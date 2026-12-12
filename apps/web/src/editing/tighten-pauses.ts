@@ -174,7 +174,9 @@ export function planTightenPauses({ tracks, takes, fps, options = DEFAULT_PAUSE_
 
 /**
  * The tracks with the plan's cuts made: each on its take's own track, the latest first. A piece's new
- * agentId is none of `takenAgentIds` (those of the other scenes).
+ * agentId is none of `takenAgentIds` (those of the other scenes). A cut lies inside its take, which is
+ * not locked (see planTightenPauses), and clips on one track never overlap, so a locked clip is never cut
+ * or trimmed here: one after the take only moves up.
  */
 export function applyTightenPauses(tracks: SceneTracks, plan: PausePlan, newId: () => string, takenAgentIds?: Iterable<string>): SceneTracks {
 	const taken = [...(takenAgentIds ?? [])];
