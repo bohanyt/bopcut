@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { cachedImageSourceBytes, cachedImageSourceCount, loadImageSource } from "./image-node";
-import { loadStickerSource } from "./sticker-node";
+import { cachedStickerCount, loadStickerSource, STICKER_CACHE_LIMIT } from "./sticker-node";
 import { holdMediaUrls, revokeMediaUrl } from "@/media/url-release";
 
 /** An Image that loads (or fails, for URLs containing "fail") on the next microtask, counting loads. */
@@ -174,5 +174,20 @@ describe("decoded image sources and their media URLs", () => {
 		const sticker = await loadStickerSource({ stickerId: "icons:mdi:star" });
 		expect(sticker.width).toBe(40);
 		expect(loads).toBe(2);
+	});
+
+	test("past the limit, the sticker drawn longest ago is dropped and one drawn again stays", async () => {
+		const kept = await loadStickerSource({ stickerId: "icons:mdi:keep" });
+		for (let i = 0; i < STICKER_CACHE_LIMIT + 10; i++) {
+			await loadStickerSource({ stickerId: `icons:mdi:n${i}` });
+			// Drawn every frame, as a sticker on screen is.
+			expect(await loadStickerSource({ stickerId: "icons:mdi:keep" })).toBe(kept);
+		}
+		expect(cachedStickerCount()).toBe(STICKER_CACHE_LIMIT);
+		loads = 0;
+		await loadStickerSource({ stickerId: "icons:mdi:n0" });
+		expect(loads).toBe(1);
+		await loadStickerSource({ stickerId: `icons:mdi:n${STICKER_CACHE_LIMIT + 9}` });
+		expect(loads).toBe(1);
 	});
 });
