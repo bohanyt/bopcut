@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { cachedImageSourceBytes, cachedImageSourceCount, loadImageSource } from "./image-node";
 import { cachedStickerCount, loadStickerSource, STICKER_CACHE_LIMIT } from "./sticker-node";
 import { holdMediaUrls, revokeMediaUrl } from "@/media/url-release";
@@ -176,18 +176,52 @@ describe("decoded image sources and their media URLs", () => {
 		expect(loads).toBe(2);
 	});
 
-	test("past the limit, the sticker drawn longest ago is dropped and one drawn again stays", async () => {
-		const kept = await loadStickerSource({ stickerId: "icons:mdi:keep" });
-		for (let i = 0; i < STICKER_CACHE_LIMIT + 10; i++) {
-			await loadStickerSource({ stickerId: `icons:mdi:n${i}` });
-			// Drawn every frame, as a sticker on screen is.
-			expect(await loadStickerSource({ stickerId: "icons:mdi:keep" })).toBe(kept);
-		}
-		expect(cachedStickerCount()).toBe(STICKER_CACHE_LIMIT);
-		loads = 0;
-		await loadStickerSource({ stickerId: "icons:mdi:n0" });
-		expect(loads).toBe(1);
-		await loadStickerSource({ stickerId: `icons:mdi:n${STICKER_CACHE_LIMIT + 9}` });
-		expect(loads).toBe(1);
+	describe("stickers past the limit", () => {
+		// The clock runs on from the real one, so stickers from earlier tests count as long unused.
+		const start = performance.now();
+		let now = start;
+		const at = (ms: number) => { now = start + ms; };
+		let clock: ReturnType<typeof spyOn>;
+		beforeEach(() => { clock = spyOn(performance, "now").mockImplementation(() => now); });
+		afterEach(() => clock.mockRestore());
+
+		test("the sticker asked for longest ago is dropped; one asked for again stays", async () => {
+			at(10_000);
+			const kept = await loadStickerSource({ stickerId: "icons:mdi:keep" });
+			for (let i = 0; i < STICKER_CACHE_LIMIT + 10; i++) {
+				// A new sticker every 3 s, and the kept one asked for each time, as a sticker on screen is.
+				at(13_000 + i * 3000);
+				await loadStickerSource({ stickerId: `icons:mdi:n${i}` });
+				expect(await loadStickerSource({ stickerId: "icons:mdi:keep" })).toBe(kept);
+			}
+			expect(cachedStickerCount()).toBe(STICKER_CACHE_LIMIT);
+			loads = 0;
+			await loadStickerSource({ stickerId: `icons:mdi:n${STICKER_CACHE_LIMIT + 9}` });
+			expect(loads).toBe(0);
+			await loadStickerSource({ stickerId: "icons:mdi:n0" });
+			expect(loads).toBe(1);
+		});
+
+		test("more stickers at once than the limit are all kept while in use, not loaded again every frame", async () => {
+			const frame = () => Promise.all(Array.from({ length: STICKER_CACHE_LIMIT + 1 }, (_, i) => loadStickerSource({ stickerId: `icons:mdi:busy${i}` })));
+			at(1_000_000);
+			loads = 0;
+			await frame();
+			expect(loads).toBe(STICKER_CACHE_LIMIT + 1);
+			// Two more frames, 33 ms apart: nothing loads again.
+			at(1_000_033);
+			await frame();
+			at(1_000_066);
+			await frame();
+			expect(loads).toBe(STICKER_CACHE_LIMIT + 1);
+			// A new sticker while they are still in use (the last frame asked for them under 2 s ago): none goes.
+			at(1_002_050);
+			await loadStickerSource({ stickerId: "icons:mdi:another" });
+			expect(cachedStickerCount()).toBe(STICKER_CACHE_LIMIT + 2);
+			// Out of use for a while, then a new sticker: the cache trims back to the limit.
+			at(1_010_000);
+			await loadStickerSource({ stickerId: "icons:mdi:later" });
+			expect(cachedStickerCount()).toBe(STICKER_CACHE_LIMIT);
+		});
 	});
 });
