@@ -101,7 +101,7 @@ test("Generate transcript refuses a result after switching scenes", async () => 
 	}
 });
 
-test("Generate transcript writes misheard words as the project's glossary says", async () => {
+test("Generate transcript writes misheard words as the project's glossary says, and highlights its keywords", async () => {
 	const [media, audio, transcription, { Captions }] = await Promise.all([
 		import("@/media/mediabunny"), import("@/media/audio"),
 		import("@/services/transcription/service"), import("@/subtitles/components/assets-view"),
@@ -110,7 +110,7 @@ test("Generate transcript writes misheard words as the project's glossary says",
 	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input: string | URL | Request) => {
 		const url = String(input);
 		asked.push(url);
-		if (url.startsWith("/api/agent/glossary?projectId=p")) return Response.json({ text: "Budi\nrok star -> Rockstar" });
+		if (url.startsWith("/api/agent/glossary?projectId=p")) return Response.json({ text: "Budi\nrok star -> *Rockstar" });
 		throw new Error("offline");
 	}) as typeof fetch);
 	const extract = spyOn(media, "extractTimelineAudio").mockResolvedValue(new Blob());
@@ -128,6 +128,8 @@ test("Generate transcript writes misheard words as the project's glossary says",
 		expect(asked).toContain("/api/agent/glossary?projectId=p");
 		const placed = tracks().overlay.find((track) => track.id !== "captions")!;
 		expect(placed.elements.map((element) => (element as { params: { content?: unknown } }).params.content).join(" ")).toBe("main bareng Rockstar");
+		const words = placed.elements.flatMap((element) => (element as import("@/timeline").TextElement).caption?.words ?? []);
+		expect(words.map(({ text, highlight }) => [text, highlight === true])).toEqual([["main", false], ["bareng", false], ["Rockstar", true]]);
 	} finally {
 		fetchSpy.mockRestore();
 		extract.mockRestore();
@@ -223,7 +225,7 @@ test("the glossary is read when opened, and saved with what it holds", async () 
 
 test("the saved glossary fixes the text on the timeline as one Undo step, keeping the words that stay", async () => {
 	const { GlossaryField } = await import("@/subtitles/components/glossary-field");
-	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ text: "# names\nhello -> Halo", terms: 1, fixes: 1, problems: [] })) as unknown as typeof fetch);
+	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ text: "# names\nhello -> Halo\n*world", terms: 2, fixes: 1, keywords: 1, problems: [] })) as unknown as typeof fetch);
 	const words = [{ text: "hello", start: 1, end: 1.6 }, { text: "world", start: 1.6, end: 2.4 }];
 	editor.timeline.updateElements({ updates: [{ trackId: "captions", elementId: "hello world", patch: { caption: { approximate: false, words } } }], pushHistory: false });
 	const element = () => tracks().overlay[0].elements[0] as import("@/timeline").TextElement;
@@ -239,13 +241,59 @@ test("the saved glossary fixes the text on the timeline as one Undo step, keepin
 		await click(button("Fix captions on the timeline"));
 		expect(element().params.content).toBe("Halo world");
 		expect(element().caption?.words.map(({ text }) => text)).toEqual(["Halo", "world"]);
-		expect(element().caption?.words[1]).toMatchObject({ start: 1.6, end: 2.4 });
-		expect(document.body.textContent).toContain("Fixed 1 text clips. Undo puts them back.");
+		expect(element().caption?.words[1]).toMatchObject({ start: 1.6, end: 2.4, highlight: true });
+		expect(element().caption?.words[0].highlight).toBeUndefined();
+		expect(document.body.textContent).toContain("Updated 1 text clips. Undo puts them back.");
 		// Nothing left to fix the second time.
 		await click(button("Fix captions on the timeline"));
-		expect(document.body.textContent).toContain("No text on the timeline needs a fix.");
+		expect(document.body.textContent).toContain("No text on the timeline needs a change.");
 		editor.command.undo();
 		expect(element().params.content).toBe("hello world");
+		expect(element().caption?.words[1].highlight).toBeUndefined();
+	} finally {
+		fetchSpy.mockRestore();
+	}
+});
+
+test("a glossary of keywords only highlights them in the captions on the timeline", async () => {
+	const { GlossaryField } = await import("@/subtitles/components/glossary-field");
+	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ text: "*World", terms: 1, fixes: 0, keywords: 1, problems: [] })) as unknown as typeof fetch);
+	const words = [{ text: "hello", start: 1, end: 1.6 }, { text: "world", start: 1.6, end: 2.4 }];
+	editor.timeline.updateElements({ updates: [{ trackId: "captions", elementId: "hello world", patch: { caption: { approximate: false, words } } }], pushHistory: false });
+	const element = () => tracks().overlay[0].elements[0] as import("@/timeline").TextElement;
+	try {
+		await act(async () => root.render(<GlossaryField projectId="p" />));
+		const details = document.querySelector("details")!;
+		await act(async () => {
+			details.open = true;
+			details.dispatchEvent(new dom.Event("toggle") as unknown as Event);
+			for (let i = 0; i < 20 && !document.querySelector("textarea"); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+		});
+		await click([...document.querySelectorAll("button")].find((each) => each.textContent === "Fix captions on the timeline")!);
+		expect(element().params.content).toBe("hello world");
+		expect(element().caption?.words.map(({ highlight }) => highlight === true)).toEqual([false, true]);
+		expect(document.body.textContent).toContain("Updated 1 text clips. Undo puts them back.");
+	} finally {
+		fetchSpy.mockRestore();
+	}
+});
+
+test("imported subtitles highlight the glossary's keywords", async () => {
+	const { Captions } = await import("@/subtitles/components/assets-view");
+	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input: string | URL | Request) => {
+		if (String(input).startsWith("/api/agent/glossary?projectId=p")) return Response.json({ text: "*world" });
+		throw new Error("offline");
+	}) as typeof fetch);
+	try {
+		await act(async () => root.render(<Captions />));
+		const input = document.querySelector('input[type="file"]')!;
+		Object.defineProperty(input, "files", { configurable: true, value: [new File(["1\n00:00:01,000 --> 00:00:02,000\nHello world!\n"], "talk.srt")] });
+		await act(async () => {
+			input.dispatchEvent(new dom.Event("change", { bubbles: true }) as unknown as Event);
+			for (let i = 0; i < 40 && tracks().overlay.filter((track) => track.type === "text").length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+		});
+		const placed = tracks().overlay.find((track) => track.id !== "captions")!.elements[0] as import("@/timeline").TextElement;
+		expect(placed.caption?.words.map(({ text, highlight }) => [text, highlight === true])).toEqual([["Hello", false], ["world!", true]]);
 	} finally {
 		fetchSpy.mockRestore();
 	}

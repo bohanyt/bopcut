@@ -73,6 +73,32 @@ export function makeCaption(
 	};
 }
 
+/**
+ * The words' own times when they fit the caption, else even ones that keep each word's highlight (an
+ * overlapping next caption may have shortened it past its last words, or a word may have no length).
+ */
+export function fittedCaption({
+	text,
+	duration,
+	words,
+}: {
+	text: string;
+	duration: number;
+	words: readonly CaptionWord[];
+}): CaptionData {
+	try {
+		return makeCaption(text, duration, [...words]);
+	} catch {
+		const even = makeCaption(text, duration);
+		return {
+			...even,
+			words: even.words.map((word, index) =>
+				words[index]?.highlight ? { ...word, highlight: true } : word,
+			),
+		};
+	}
+}
+
 export function activeWordIndex(
 	words: readonly CaptionWord[],
 	time: number,

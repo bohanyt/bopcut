@@ -32,7 +32,8 @@ import { useCaptionChoicesStore, WORDS_PER_CAPTION_CHOICES } from "@/subtitles/c
 import { fixText } from "@/transcription/glossary";
 import { encodeWav16, requestTimelineWords, serviceAvailable, wordsToCues } from "@/transcription/service-captions";
 import { WORDS_LANGUAGES, wordsLanguageName } from "@/accounts/types";
-import { GlossaryField, loadGlossaryFixes } from "./glossary-field";
+import { GlossaryField, loadGlossary } from "./glossary-field";
+import { highlightCueKeywords } from "../glossary-captions";
 import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack, loadSubtitleFonts } from "@/subtitles/insert";
 import { linkCuesToSpeakers, speakerAt } from "@/subtitles/voice-link";
 import type { SubtitleCue } from "@/subtitles/types";
@@ -194,8 +195,8 @@ export function Captions() {
 		const sceneId = editor.scenes.getActiveScene().id;
 		const session = editor.project.getSessionSignal();
 		dispatch({ type: "start", step: "captions.extractingAudio" });
-		// The glossary's fixes, read while the audio is prepared: a misheard name is written as the glossary says.
-		const fixes = loadGlossaryFixes(projectId);
+		// The glossary, read while the audio is prepared: a misheard name is written as it says, and its keywords are highlighted.
+		const glossaryRead = loadGlossary(projectId);
 		try {
 			const heard = { tracks: editor.scenes.getActiveScene().tracks, mediaAssets: editor.media.getAssets(), scenes: editor.scenes.getScenes() };
 			const audioBlob = await extractTimelineAudio({ ...heard, totalDuration: editor.timeline.getTotalDuration() });
@@ -234,12 +235,14 @@ export function Captions() {
 					return;
 				}
 				dispatch({ type: "update_step", step: "captions.generating" });
-				const glossary = await fixes;
-				const segments = glossary.length ? result.segments.map((segment) => ({ ...segment, text: fixText(segment.text, glossary) })) : result.segments;
+				const { fixes } = await glossaryRead;
+				const segments = fixes.length ? result.segments.map((segment) => ({ ...segment, text: fixText(segment.text, fixes) })) : result.segments;
 				captionChunks = buildCaptionChunks({ segments, wordsPerChunk: useCaptionChoicesStore.getState().wordsPerCaption });
 			}
 			// Each caption follows the clip that speaks it, if the timeline is still the one that was heard.
 			if (editor.scenes.getActiveScene().tracks === heard.tracks) captionChunks = linkCuesToSpeakers(captionChunks, speakerAt(heard));
+			// Then the emphasis words: the even word times they give a caption must not split it between speakers.
+			captionChunks = highlightCueKeywords({ cues: captionChunks, keywords: (await glossaryRead).keywords });
 			// The default text preset's font, when one is set: the captions are placed by measuring their lines in it.
 			const preset = await loadSubtitleFonts(captionChunks);
 			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
@@ -275,6 +278,8 @@ export function Captions() {
 		const sceneId = editor.scenes.getActiveScene().id;
 		const session = editor.project.getSessionSignal();
 		dispatch({ type: "start", step: "captions.readingFile" });
+		// Its keywords are highlighted in the imported subtitles too.
+		const glossaryRead = loadGlossary(projectId);
 		try {
 			const input = await file.text();
 			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
@@ -295,7 +300,8 @@ export function Captions() {
 			}
 
 			dispatch({ type: "update_step", step: "captions.importing" });
-			const preset = await loadSubtitleFonts(result.captions);
+			const captions = highlightCueKeywords({ cues: result.captions, keywords: (await glossaryRead).keywords });
+			const preset = await loadSubtitleFonts(captions);
 			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
 				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
 				return;
@@ -308,7 +314,7 @@ export function Captions() {
 				);
 			}
 
-			placeCaptions({ captions: result.captions, warnings: nextWarnings, preset });
+			placeCaptions({ captions, warnings: nextWarnings, preset });
 		} catch (error) {
 			console.error("Subtitle import failed:", error);
 			dispatch({

@@ -16,24 +16,15 @@ import type {
 	TextFontWeight,
 } from "@/text/primitives";
 import type { SubtitleCue, SubtitleStyleOverrides } from "./types";
-import { type CaptionData, makeCaption } from "@/text/caption";
+import { type CaptionData, fittedCaption, makeCaption } from "@/text/caption";
 import { applyTextPreset, type TextStylePreset } from "@/text/presets";
 import { measureTextElement } from "@/text/measure-element";
 import { fitNewTextToCanvas } from "@/text/fit-new-text";
 import type { TextElement } from "@/timeline";
 
-/**
- * The file's word times when they fit the clip, else even ones: an overlapping next cue may have
- * shortened it past its last words, or a word may have no length.
- */
+/** The file's word times when they fit the clip, else even ones keeping the words' highlights (text/caption.ts fittedCaption). */
 function captionData(caption: SubtitleCue): CaptionData {
-	if (caption.words) {
-		try {
-			return makeCaption(caption.text, caption.duration, caption.words);
-		} catch {
-			// Fall through to even times.
-		}
-	}
+	if (caption.words) return fittedCaption({ text: caption.text, duration: caption.duration, words: caption.words });
 	return makeCaption(caption.text, caption.duration);
 }
 
