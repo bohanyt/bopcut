@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ImageElement, SceneTracks, TScene, TimelineElement, UploadAudioElement, VideoElement } from "@/timeline";
-import { relinkKind, replaceClipMedia, replaceMediaInScenes, replaceMediaMismatch } from "@/timeline/replace-media";
+import { hasUnlockedClip, relinkKind, replaceClipMedia, replaceMediaInScenes, replaceMediaMismatch, usedMediaKind } from "@/timeline/replace-media";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
@@ -122,6 +122,24 @@ describe("replacing a file in every clip", () => {
 		const scenes = [scene("root", [sound]), scene("inside", [video("A")])];
 		expect(relinkKind({ scenes, id: "old", kind: "audio" })).toBe("video");
 		expect(relinkKind({ scenes, id: "voice", kind: "audio" })).toBe("audio");
+		// From the bin, where only the clips tell the kind: none shows it, nothing to relink.
+		expect(usedMediaKind({ scenes, id: "old" })).toBe("video");
+		expect(usedMediaKind({ scenes, id: "voice" })).toBe("audio");
+		expect(usedMediaKind({ scenes, id: "nobody" })).toBeNull();
+		// A video clip anywhere wins over a sound or picture clip found first.
+		const both = [scene("root", [{ ...video("S"), type: "audio", sourceType: "upload" } as unknown as TimelineElement, image("P")]), scene("inside", [video("V")])];
+		expect(usedMediaKind({ scenes: both, id: "old" })).toBe("video");
+		expect(usedMediaKind({ scenes: [scene("root", [image("P")])], id: "old" })).toBe("image");
+		// Only clips that show a file of the project count (not library sound that happens to carry the id).
+		const library = { ...video("L"), type: "audio", sourceType: "library" } as unknown as TimelineElement;
+		expect(usedMediaKind({ scenes: [scene("root", [library])], id: "old" })).toBeNull();
+		// A relink can change only clips that are not locked, themselves or by their track.
+		expect(hasUnlockedClip({ scenes: [scene("root", [video("A")])], id: "old" })).toBe(true);
+		expect(hasUnlockedClip({ scenes: [scene("root", [video("A", { locked: true })])], id: "old" })).toBe(false);
+		expect(hasUnlockedClip({ scenes: [scene("root", [], [video("A")], true)], id: "old" })).toBe(false);
+		expect(hasUnlockedClip({ scenes: [scene("root", [video("A", { locked: true })]), scene("inside", [], [video("B")])], id: "old" })).toBe(true);
+		expect(hasUnlockedClip({ scenes: [scene("root", [video("A")])], id: "nobody" })).toBe(false);
+		expect(hasUnlockedClip({ scenes: [scene("root", [library])], id: "old" })).toBe(false);
 	});
 
 	test("only the listed clips, when given", () => {
