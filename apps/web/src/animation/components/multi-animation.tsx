@@ -9,11 +9,16 @@ import { PRESET_LABELS } from "@/animation/components/animation-tab";
 import type { ElementRef, TimelineElement } from "@/timeline/types";
 import type { ElementUpdate } from "@/timeline/update-pipeline";
 import { isLockedElement } from "@/timeline/lock";
+import { isTransitionPart } from "@/timeline/transition-link";
 
 type Side = "in" | "out";
 
-/** Clips an animation preset can go on: visual ones (not sound or effect clips). */
-export const isAnimatable = (element: TimelineElement) => element.type !== "audio" && element.type !== "effect";
+/**
+ * Clips an animation preset can go on: visual ones (not sound or effect clips), and not transition parts,
+ * which follow the clip they lead into.
+ */
+export const isAnimatable = (element: TimelineElement) =>
+	element.type !== "audio" && element.type !== "effect" && !isTransitionPart(element);
 
 /** Each side's preset when every clip has the same one ("none" when none has one), else "mixed". */
 export function sharedPresets(elements: readonly TimelineElement[]): Record<Side, string> {
@@ -32,19 +37,24 @@ export function offeredPresets({ side, elements }: { side: Side; elements: reado
 }
 
 /**
- * The updates that give every clip `type` on `side`, at that preset's own length, leaving the other side
- * and the rest of each clip's params as they were. A clip that cannot take it is left out.
+ * The updates that give every clip `type` on `side`, leaving the other side and the rest of each clip's
+ * params as they were. A clip that already has `type` there keeps its length; the others get the preset's
+ * own length. A clip that cannot take it is left out.
  */
 export function presetUpdates({ clips, side, type }: {
 	clips: readonly { trackId: string; element: TimelineElement }[];
 	side: Side;
 	type: string;
 }): ElementUpdate[] {
-	const request = { [side]: { type } } as AnimationPresetRequest;
 	return clips.flatMap(({ trackId, element }) => {
+		const current = readAnimationPresets(element)[side];
+		const duration = type !== "none" && current?.type === type ? current.duration : undefined;
+		const request = { [side]: { type, ...(duration === undefined ? {} : { duration }) } } as AnimationPresetRequest;
 		try {
 			return [{ trackId, elementId: element.id, patch: { params: applyAnimationPresets(element, request).params } }];
 		} catch {
+			// applyAnimationPresets throws only for a request this clip cannot take (typewriter on a
+			// non-text clip, or a stored length out of range): that clip keeps what it has.
 			return [];
 		}
 	});

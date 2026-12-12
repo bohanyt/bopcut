@@ -23,8 +23,22 @@ test("typewriter is offered only when every clip is text; sound and effect clips
 	expect(offeredPresets({ side: "in", elements: [clip("a", "text"), clip("b", "text")] })).toContain("typewriter");
 	expect(offeredPresets({ side: "in", elements: [clip("a", "text"), clip("b", "video")] })).not.toContain("typewriter");
 	expect(offeredPresets({ side: "out", elements: [clip("a", "video")] })[0]).toBe("none");
-	expect(["video", "image", "text", "graphic", "compound", "audio", "effect"].filter((type) => isAnimatable(clip("x", type))))
-		.toEqual(["video", "image", "text", "graphic", "compound"]);
+	expect(["video", "image", "text", "sticker", "graphic", "compound", "audio", "effect"].filter((type) => isAnimatable(clip("x", type))))
+		.toEqual(["video", "image", "text", "sticker", "graphic", "compound"]);
+	// A transition part follows the clip it leads into, linked or named by an agent before the link.
+	expect(isAnimatable({ ...clip("p", "video"), transitionOf: "b" } as TimelineElement)).toBe(false);
+	expect(isAnimatable({ ...clip("q", "graphic"), agentId: "b~flash" } as TimelineElement)).toBe(false);
+});
+
+test("a clip that already has the picked preset keeps its length; the others get the preset's own (#1450)", () => {
+	const clips = [
+		{ trackId: "t1", element: clip("a", "video", { "animation.in": "fade", "animation.inDuration": 0.8 }) },
+		{ trackId: "t1", element: clip("b", "video", { "animation.in": "pop", "animation.inDuration": 0.9 }) },
+		{ trackId: "t1", element: clip("c", "video") },
+	];
+	const after = presetUpdates({ clips, side: "in", type: "fade" })
+		.map(({ patch }, index) => readAnimationPresets({ ...clips[index].element, params: patch.params } as TimelineElement).in);
+	expect(after).toEqual([{ type: "fade", duration: 0.8 }, { type: "fade", duration: 0.3 }, { type: "fade", duration: 0.3 }]);
 });
 
 test("a preset goes on every clip at its own length, keeping the other side and the rest of the params (#1450)", () => {
