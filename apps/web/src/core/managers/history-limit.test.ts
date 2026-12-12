@@ -99,10 +99,9 @@ describe("the Undo history's length (#1438)", () => {
 	test("steps added as already made (a drag's commit) are held to the limit too", () => {
 		const editor = setup();
 		for (let step = 1; step <= MAX_UNDO_STEPS + 5; step++) {
-			// Made first, as a drag shows it, then added to Undo.
+			// Added to Undo as it is made, as a drag's commit does.
 			const command = new UpdateElementsCommand({ updates: [{ trackId: "t-gfx", elementId: "box", patch: { startTime: t(10 + step) } }] });
-			command.execute();
-			editor.command.push({ command });
+			editor.command.push({ command, apply: () => command.execute() });
 		}
 		let undone = 0;
 		while (editor.command.canUndo()) {

@@ -34,14 +34,18 @@ interface CommandHistoryEntry {
 	 * The timeline right before and after this step, and how many changes from other tabs had come in
 	 * then (live sync). Once more have come in, undo and redo take back or redo only this step's own
 	 * changes, as small ops checked against the timeline as it is now, instead of restoring whole tracks.
+	 * `settings` counts the project settings other tabs changed: those matter only to a step that changes
+	 * settings too (see `changesProjectSettings`).
 	 */
-	own?: { before: TScene[]; after: TScene[]; external: number };
+	own?: { before: TScene[]; after: TScene[]; external: number; settings: number };
 }
 
 export class CommandManager {
 	public isRippleEnabled = false;
 	/** Changes from other tabs taken in (live sync); see `own` on history entries. */
 	private external = 0;
+	/** Project settings changes from other tabs shown here (live sync). */
+	private externalSettings = 0;
 	private history: CommandHistoryEntry[] = [];
 	private redoStack: CommandHistoryEntry[] = [];
 	/** Older steps were let go (MAX_UNDO_STEPS): an Undo with none left says so. */
@@ -135,25 +139,34 @@ export class CommandManager {
 			derived,
 			previousSelection,
 			selectionOverride,
-			own: { before: scenesBefore, after: this.editor.scenes.getScenes(), external: this.external },
+			own: { before: scenesBefore, after: this.editor.scenes.getScenes(), external: this.external, settings: this.externalSettings },
 		});
 		this.redoStack = [];
 		return result;
 	}
 
-	push({ command }: { command: Command }): void {
-		this.keep({
+	/**
+	 * Keeps a step whose edit `apply` puts in without command-manager ripple (a committed canvas drag). The
+	 * step is kept first, so a listener woken by the edit sees it, then it notes the scenes before and after,
+	 * so that after another tab's change its Undo takes back only this step (as for execute).
+	 */
+	push({ command, apply }: { command: Command; apply: () => void }): void {
+		const scenesBefore = this.editor.scenes.getScenes();
+		const { external, externalSettings: settings } = this;
+		const entry: CommandHistoryEntry = {
 			command,
 			label: this.stepName ?? command.label,
 			agent: this.agent,
 			projectSession: this.editor.project.getSession(),
-			// The edit has already been applied without command-manager ripple.
 			rippleEnabled: false,
 			sceneId: this.getActiveSceneId(),
 			derived: [],
 			previousSelection: this.getSelectionSnapshot(),
-		});
+		};
+		this.keep(entry);
 		this.redoStack = [];
+		apply();
+		entry.own = { before: scenesBefore, after: this.editor.scenes.getScenes(), external, settings };
 	}
 
 	registerReactor(reactor: () => void): void {
@@ -165,14 +178,28 @@ export class CommandManager {
 		this.external++;
 	}
 
+	/** Another tab's project settings were shown here: later undo and redo of a step that changes settings too
+	 * take back or set again only that step's own (the timeline's other steps undo as before). */
+	noteExternalSettingsChange(): void {
+		this.externalSettings++;
+	}
+
+	/** Whether other tabs' changes came in since `entry`, so that it moves only its own changes. */
+	private movesOwnOnly(entry: CommandHistoryEntry): boolean {
+		const own = entry.own;
+		if (!own) return false;
+		return own.external !== this.external || (own.settings !== this.externalSettings && entry.command.changesProjectSettings());
+	}
+
 	/**
 	 * Takes back (or redoes) only a step's own changes, when other tabs changed the timeline after it.
 	 * A change someone else changed since stays as they left it, and the person is told.
 	 */
 	private stepByOps(entry: CommandHistoryEntry, direction: "undo" | "redo"): boolean {
 		const own = entry.own;
-		if (!own || own.external === this.external) return false;
-		const forward = diffScenes(own.before, own.after);
+		if (!own || !this.movesOwnOnly(entry)) return false;
+		// Every save stamps a changed scene's updatedAt: not a change of this step to check or take back.
+		const forward = diffScenes(own.before, own.after).filter((op) => !(op.op === "scene.set" && op.field === "updatedAt"));
 		// Notes merge note by note: another writer's change to a different note stays (sync/ops.ts mergeNoteLists).
 		const { scenes, conflicts, notesLost } = applyOps(this.editor.scenes.getScenes(), direction === "undo" ? invertOps(forward) : forward, { notes: "keep-current" });
 		this.editor.scenes.setScenes({ scenes });
@@ -189,7 +216,7 @@ export class CommandManager {
 	undoIfLast(command: Command): boolean {
 		const entry = this.history.at(-1);
 		if (entry?.command !== command) return false;
-		if (entry.own && entry.own.external !== this.external) return false;
+		if (this.movesOwnOnly(entry)) return false;
 		const steps = this.history.length;
 		this.undo();
 		return this.history.length < steps;
@@ -209,13 +236,13 @@ export class CommandManager {
 			toast.info(getBrowserTranslator()("history.olderStepsGone", { count: MAX_UNDO_STEPS }), { id: "history-older-steps" });
 			return;
 		}
-		if (entry && entry.projectSession === this.editor.project.getSession() && entry.own && entry.own.external !== this.external) {
+		if (entry && entry.projectSession === this.editor.project.getSession() && entry.own && this.movesOwnOnly(entry)) {
 			this.cancelPreview();
 			this.history.pop();
 			this.stepByOps(entry, "undo");
 			entry.command.undoOutsideScenes();
 			// From now on this step only ever moves its own changes.
-			this.redoStack.push({ ...entry, own: { ...entry.own, external: -1 } });
+			this.redoStack.push({ ...entry, own: { ...entry.own, external: -1, settings: -1 } });
 			return;
 		}
 		if (!entry || !this.showSceneOf({ entry, direction: "undo" })) return;
@@ -240,12 +267,12 @@ export class CommandManager {
 
 	redo(): void {
 		const entry = this.redoStack.at(-1);
-		if (entry && entry.projectSession === this.editor.project.getSession() && entry.own && entry.own.external !== this.external) {
+		if (entry && entry.projectSession === this.editor.project.getSession() && entry.own && this.movesOwnOnly(entry)) {
 			this.cancelPreview();
 			this.redoStack.pop();
 			this.stepByOps(entry, "redo");
 			entry.command.redoOutsideScenes();
-			this.keep({ ...entry, own: { ...entry.own, external: -1 } });
+			this.keep({ ...entry, own: { ...entry.own, external: -1, settings: -1 } });
 			return;
 		}
 		if (!entry || !this.showSceneOf({ entry, direction: "redo" })) return;

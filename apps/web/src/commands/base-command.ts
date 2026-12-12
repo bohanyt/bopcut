@@ -66,6 +66,12 @@ export abstract class Command {
 	/** As `undoOutsideScenes`, made again for a Redo that moves only its scene changes. */
 	redoOutsideScenes(): void {}
 
+	/** Whether it changed the project's settings: then another tab's settings change since makes its Undo
+	 * and Redo move only its own changes (see CommandManager.noteExternalSettingsChange). */
+	changesProjectSettings(): boolean {
+		return false;
+	}
+
 	redo(context?: CommandContext): CommandResult | undefined {
 		return this.execute(context);
 	}

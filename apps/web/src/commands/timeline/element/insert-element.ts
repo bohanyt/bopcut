@@ -205,6 +205,10 @@ export class InsertElementCommand extends Command {
 	// After another tab's change came in, Undo and Redo move only the clip (a scene change); the project
 	// settings the first clip set (canvas size, frame rate) are taken back and set again here, on the
 	// project whichever Mix is open (see CommandManager.undo). A Mix's own canvas moves with the scenes.
+	override changesProjectSettings(): boolean {
+		return Object.keys(this.projectSettings(this.appliedSettings)).length > 0;
+	}
+
 	override undoOutsideScenes(): void {
 		this.cancelCanvasSizing?.();
 		const active = EditorCore.getInstance().project.getActiveOrNull();

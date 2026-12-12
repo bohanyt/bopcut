@@ -46,6 +46,10 @@ export class BatchCommand extends Command {
 		for (const command of this.commands) command.redoOutsideScenes();
 	}
 
+	override changesProjectSettings(): boolean {
+		return this.commands.some((command) => command.changesProjectSettings());
+	}
+
 	private getContext(): CommandContext {
 		return { rippleEnabled: EditorCore.getInstance().command.isRippleEnabled };
 	}

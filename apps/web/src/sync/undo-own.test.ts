@@ -11,7 +11,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
 const { EditorCore } = await import("@/core");
-const { AddMediaAssetCommand, BatchCommand, InsertElementCommand, RemoveMediaAssetCommand, UpdateElementsCommand } = await import("@/commands");
+const { AddMediaAssetCommand, BatchCommand, InsertElementCommand, RemoveMediaAssetCommand, UpdateElementsCommand, UpdateProjectSettingsCommand } = await import("@/commands");
 
 function setup() {
 	EditorCore.reset();
@@ -55,6 +55,34 @@ describe("undo with live sync", () => {
 		expect([take(editor, "take1").startTime, take(editor, "take1").name, take(editor, "take2").params.volume]).toEqual([t(1), "Intro take", -9]);
 		editor.command.undo();
 		expect(take(editor, "take1").startTime).toBe(t(0));
+	});
+
+	test("a canvas drag's step takes back only the drag; a clip another tab added since stays, also through redo", () => {
+		const editor = setup();
+		// A drag on the canvas or a handle: shown as a preview, then committed as one step.
+		editor.timeline.previewElementUpdates({ updates: [{ trackId: "t-vo", elementId: "take1", patch: { params: { ...take(editor, "take1").params, volume: -3 } } }] });
+		editor.timeline.commitPreview();
+		expect(editor.command.canUndo()).toBe(true);
+		fromOtherTab(editor, "take2", "params.volume", -9);
+		const added = audio("take3", 10, 2);
+		const { scenes } = applyOps(editor.scenes.getScenes(), [{ op: "element.add", sceneId: "main", trackId: "t-vo", element: added, index: 2 }]);
+		editor.scenes.setScenes({ scenes });
+		editor.command.noteExternalChange();
+		const state = () => [take(editor, "take1").params.volume, take(editor, "take2").params.volume, take(editor, "take3")?.id];
+		editor.command.undo();
+		expect(state()).toEqual([audio("take1", 0, 4).params.volume, -9, "take3"]);
+		editor.command.redo();
+		expect(state()).toEqual([-3, -9, "take3"]);
+	});
+
+	test("a committed drag ends its gesture with the preview already gone, so nothing sees the old tracks again", () => {
+		const editor = setup();
+		const seen: boolean[] = [];
+		editor.timeline.beginPreviewGesture(() => { seen.push(editor.timeline.isPreviewActive()); });
+		editor.timeline.previewElementUpdates({ updates: [{ trackId: "t-vo", elementId: "take1", patch: { params: { ...take(editor, "take1").params, volume: -3 } } }] });
+		editor.timeline.commitPreview();
+		expect(seen).toEqual([false]);
+		expect(take(editor, "take1").params.volume).toBe(-3);
 	});
 
 	test("a field another tab changed since keeps their value", () => {
@@ -123,6 +151,39 @@ describe("undo with live sync", () => {
 		} finally {
 			info.mockRestore();
 		}
+	});
+
+	test("another tab's save of a different clip in the same Mix: Undo takes back this tab's change without a warning", () => {
+		const editor = setup();
+		const info = spyOn(toast, "info").mockImplementation(() => 0);
+		try {
+			editor.timeline.updateElements({ updates: [{ trackId: "t-vo", elementId: "take1", patch: { startTime: t(1) } }] });
+			// Their save stamps the Mix's updatedAt too, as every save does.
+			const main = editor.scenes.getScenes().find((scene) => scene.id === "main")!;
+			const volume = take(editor, "take2").params.volume;
+			const { scenes } = applyOps(editor.scenes.getScenes(), [
+				{ op: "element.set", sceneId: "main", trackId: "t-vo", elementId: "take2", field: "params.volume", from: volume, to: -9 },
+				{ op: "scene.set", sceneId: "main", field: "updatedAt", from: main.updatedAt, to: new Date(main.updatedAt.getTime() + 1000) },
+			]);
+			editor.scenes.setScenes({ scenes });
+			editor.command.noteExternalChange();
+			editor.command.undo();
+			expect([take(editor, "take1").startTime, take(editor, "take2").params.volume]).toEqual([t(0), -9]);
+			expect(info).not.toHaveBeenCalled();
+		} finally {
+			info.mockRestore();
+		}
+	});
+
+	test("another tab's settings shown here leave a clip step's Undo as it was (whole, and still the last step)", () => {
+		const editor = setup();
+		const command = new UpdateElementsCommand({ updates: [{ trackId: "t-vo", elementId: "take1", patch: { startTime: t(1) } }] });
+		editor.command.execute({ command });
+		const current = editor.project.getActive().settings;
+		editor.project.showStoredSettings({ id: "p", settings: { ...current, fps: { numerator: 60, denominator: 1 } }, was: current });
+		expect(editor.command.undoIfLast(command)).toBe(true);
+		expect(take(editor, "take1").startTime).toBe(t(0));
+		expect(editor.project.getActive().settings.fps).toEqual({ numerator: 60, denominator: 1 });
 	});
 
 	test("without changes from other tabs, undo works as before", () => {
@@ -276,7 +337,6 @@ describe("undo of project settings with live sync (#1529)", () => {
 			// The other tab's frame rate, as live sync shows it.
 			const current = editor.project.getActive().settings;
 			editor.project.showStoredSettings({ id: "p", settings: { ...current, fps: { numerator: 60, denominator: 1 } }, was: current });
-			editor.command.noteExternalChange();
 			editor.command.undo();
 			expect(settings(editor)).toEqual({ fps: { numerator: 60, denominator: 1 }, canvasSize: original.canvasSize });
 			expect(info).toHaveBeenCalledWith("Undone, except project settings another tab changed since");
@@ -310,6 +370,34 @@ describe("undo of project settings with live sync (#1529)", () => {
 		const clips = () => editor.scenes.getScenes().find((scene) => scene.id === sceneId)!.tracks.main.elements.length;
 		return { editor, clips };
 	}
+
+	test("the frame rate the first clip set, changed since by another tab, keeps theirs on Undo; its canvas comes back", () => {
+		const { editor, clips } = emptyTimeline("main");
+		const info = spyOn(toast, "info").mockImplementation(() => 0);
+		try {
+			const current = editor.project.getActive().settings;
+			editor.project.showStoredSettings({ id: "p", settings: { ...current, fps: { numerator: 25, denominator: 1 } }, was: current });
+			editor.command.undo();
+			expect([clips(), settings(editor)]).toEqual([0, { fps: { numerator: 25, denominator: 1 }, canvasSize: original.canvasSize }]);
+			expect(info).toHaveBeenCalledWith("Undone, except project settings another tab changed since");
+		} finally {
+			info.mockRestore();
+		}
+	});
+
+	test("a settings change inside a step of several changes keeps another tab's later value too", () => {
+		const editor = setup();
+		const info = spyOn(toast, "info").mockImplementation(() => 0);
+		try {
+			editor.command.execute({ command: new BatchCommand([new UpdateProjectSettingsCommand({ fps: { numerator: 25, denominator: 1 } })]) });
+			const current = editor.project.getActive().settings;
+			editor.project.showStoredSettings({ id: "p", settings: { ...current, fps: { numerator: 50, denominator: 1 } }, was: current });
+			editor.command.undo();
+			expect(settings(editor)).toEqual({ ...original, fps: { numerator: 50, denominator: 1 } });
+		} finally {
+			info.mockRestore();
+		}
+	});
 
 	test("the first clip of a Mix gave it its own frame: Undo and Redo from another Mix leave the project's canvas alone", () => {
 		const { editor, clips } = emptyTimeline("cut");
