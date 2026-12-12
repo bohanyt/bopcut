@@ -906,7 +906,7 @@ export const en = {
 	"reframe.menu": "Split into game and facecam (9:16)…",
 	"reframe.title": "Split into game and facecam",
 	"reframe.drawFacecam": "Draw a box around the facecam. The game goes on top and the facecam below, both from this clip.",
-	"reframe.facecamRemembered": "The box starts where this video's last layout had its facecam.",
+	"reframe.facecamRemembered": "The box starts where the facecam was in this video's nearest layout.",
 	"reframe.facecamArea": "Facecam area: drag to draw a box",
 	"reframe.gameShare": "Game height: {percent}%",
 	"reframe.makesVertical": "The canvas becomes 9:16 (1080×1920).",

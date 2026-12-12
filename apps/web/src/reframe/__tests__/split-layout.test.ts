@@ -66,6 +66,16 @@ test("the clip becomes the game on top and a silent copy on a new top track show
 	// The layout's frames replace transform keys; other keys stay.
 	expect(Object.keys(game.animations ?? {})).toEqual(["opacity"]);
 	expect(game.params["transform.scaleX"]).toBe(game.params["transform.scaleY"]);
+	expect(cam.reframe).toEqual({ facecam });
+	expect(game.reframe).toBeUndefined();
+
+	// The facecam copy split again: its game half does not keep the old box (#1452); only the new copy has one.
+	const again = buildSplitLayout({ tracks: result.tracks, clip: result.facecam, facecam: { x: 0.7, y: 0.1, width: 0.2, height: 0.3 }, media, canvas, names })!;
+	const overlay = again.tracks.overlay.flatMap(({ elements }): readonly { id: string }[] => elements);
+	const replaced = overlay.find(({ id }) => id === cam.id) as VideoElement;
+	const newCam = overlay.find(({ id }) => id === again.facecam.elementId) as VideoElement;
+	expect(replaced.reframe).toBeUndefined();
+	expect(newCam.reframe).toEqual({ facecam: { x: 0.7, y: 0.1, width: 0.2, height: 0.3 } });
 });
 
 test("a share outside the limits is clamped, and a clip that is not a video is left alone", () => {

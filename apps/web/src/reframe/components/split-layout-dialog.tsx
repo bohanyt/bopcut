@@ -33,12 +33,13 @@ export function SplitLayoutHost() {
 		return element?.type === "video" ? e.media.getAssets().find(({ id }) => id === element.mediaId) ?? null : null;
 	});
 	const canvas = useEditor((e) => e.project.getCanvasSizeOrNull() ?? null);
-	// A layout already made from this video starts the box where its facecam is.
+	// A layout already made from this video (in any scene) starts the box where its facecam is.
 	const remembered = useEditor((e) => {
 		if (!clip) return null;
 		const element = e.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element;
-		const tracks = e.scenes.getActiveSceneOrNull()?.tracks;
-		return element?.type === "video" && tracks ? facecamOfMedia({ tracks, mediaId: element.mediaId, at: element.startTime }) : null;
+		if (element?.type !== "video") return null;
+		const source = { start: element.trimStart, end: element.trimStart + element.duration };
+		return facecamOfMedia({ scenes: e.scenes.getScenes(), mediaId: element.mediaId, source });
 	});
 	const { t } = useI18n();
 	const unreadable = !!clip && !(asset?.width && asset.height);
@@ -83,6 +84,8 @@ export function SplitLayoutDialog({ still, initialFacecam, aspect, canvas, makes
 	const picture = useRef<HTMLDivElement>(null);
 	const drag = useRef<{ id: number; anchor: { x: number; y: number } } | null>(null);
 	const [facecam, setFacecam] = useState<SourceRect>(initialFacecam ?? DEFAULT_FACECAM);
+	// Read once, like the box: a layout made or removed while the dialog is open changes neither.
+	const [startedFromLayout] = useState(!!initialFacecam);
 	const [split, setSplit] = useState<number>(SPLIT_LIMITS.default);
 	// Where the game's crop starts: away from the facecam until the person moves it.
 	const [chosenGameX, setChosenGameX] = useState<number | null>(null);
@@ -102,7 +105,7 @@ export function SplitLayoutDialog({ still, initialFacecam, aspect, canvas, makes
 					<DialogTitle>{t("reframe.title")}</DialogTitle>
 					<DialogDescription>
 						{t("reframe.drawFacecam")}
-						{initialFacecam ? ` ${t("reframe.facecamRemembered")}` : null}
+						{startedFromLayout ? ` ${t("reframe.facecamRemembered")}` : null}
 					</DialogDescription>
 				</DialogHeader>
 				<DialogBody className="min-h-0 gap-4 overflow-y-auto">

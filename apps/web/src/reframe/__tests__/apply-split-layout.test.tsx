@@ -122,44 +122,55 @@ test("the dialog takes the facecam box drawn on the still and the game's height"
 	}
 });
 
-test("the next layout of a video starts from the facecam box of its nearest layout (#1452)", async () => {
+test("the next layout of a video starts from the facecam box of the layout nearest in the source, in any scene (#1452)", async () => {
 	const { facecamOfMedia } = await import("../split-layout");
 	const box = (x: number) => ({ x, y: 0.6, width: 0.25, height: 0.35 });
-	const video = (id: string, mediaId: string, start: number, facecam?: ReturnType<typeof box>) =>
-		({ id, type: "video", mediaId, startTime: start, duration: 10, ...(facecam ? { reframe: { facecam } } : {}) });
-	const tracks = {
-		main: { elements: [video("game-1", "stream", 0), video("game-2", "stream", 100)] },
-		overlay: [{ elements: [video("cam-1", "stream", 0, box(0.02)), video("cam-2", "stream", 100, box(0.7)), video("other", "other", 50, box(0.4))] }],
-		audio: [],
-	} as never;
-	expect(facecamOfMedia({ tracks, mediaId: "stream", at: 30 })).toEqual(box(0.02));
-	expect(facecamOfMedia({ tracks, mediaId: "stream", at: 90 })).toEqual(box(0.7));
-	expect(facecamOfMedia({ tracks, mediaId: "other", at: 0 })).toEqual(box(0.4));
-	expect(facecamOfMedia({ tracks, mediaId: "new", at: 0 })).toBeNull();
+	// startTime is where the clip sits on the timeline, trimStart where its part of the source starts.
+	const video = (id: string, mediaId: string, { start, trim }: { start: number; trim: number }, facecam?: ReturnType<typeof box>) =>
+		({ id, type: "video", mediaId, startTime: start, trimStart: trim, duration: 10, ...(facecam ? { reframe: { facecam } } : {}) });
+	const tracks = (overlay: object[], main: object[] = []) => ({ tracks: { main: { elements: main }, overlay: [{ elements: overlay }], audio: [] } }) as never;
+	// The stream moved its facecam an hour in: layout 1 is from its start but sits late on the timeline,
+	// layout 2 (in a compound) is from later in the stream but sits at the timeline's start.
+	const scenes = [
+		tracks([video("cam-1", "stream", { start: 4000, trim: 0 }, box(0.02)), video("other", "other", { start: 50, trim: 0 }, box(0.4))], [video("game-1", "stream", { start: 4000, trim: 0 })]),
+		tracks([video("cam-2", "stream", { start: 0, trim: 3600 }, box(0.7))]),
+	];
+	const source = (start: number) => ({ start, end: start + 10 });
+	// Picked by the part of the stream, not by where the clips sit on the timeline.
+	expect(facecamOfMedia({ scenes, mediaId: "stream", source: source(3000) })).toEqual(box(0.7));
+	expect(facecamOfMedia({ scenes, mediaId: "stream", source: source(100) })).toEqual(box(0.02));
+	expect(facecamOfMedia({ scenes, mediaId: "other", source: source(0) })).toEqual(box(0.4));
+	expect(facecamOfMedia({ scenes, mediaId: "new", source: source(0) })).toBeNull();
 	// The same box each time, so an editor selector reading it does not change.
-	expect(facecamOfMedia({ tracks, mediaId: "stream", at: 30 })).toBe(facecamOfMedia({ tracks, mediaId: "stream", at: 31 }));
+	expect(facecamOfMedia({ scenes, mediaId: "stream", source: source(30) })).toBe(facecamOfMedia({ scenes, mediaId: "stream", source: source(31) }));
 	// A box outside the picture or too small to be a facecam is not used.
-	const broken = { main: { elements: [video("bad", "s", 0, { x: 0.9, y: 0.9, width: 0.5, height: 0.5 }), video("tiny", "s", 0, { x: 0.1, y: 0.1, width: 0.01, height: 0.3 })] }, overlay: [], audio: [] } as never;
-	expect(facecamOfMedia({ tracks: broken, mediaId: "s", at: 0 })).toBeNull();
+	const broken = [tracks([video("bad", "s", { start: 0, trim: 0 }, { x: 0.9, y: 0.9, width: 0.5, height: 0.5 }), video("tiny", "s", { start: 0, trim: 0 }, { x: 0.1, y: 0.1, width: 0.01, height: 0.3 })])];
+	expect(facecamOfMedia({ scenes: broken, mediaId: "s", source: source(0) })).toBeNull();
 
 	// The dialog starts from it, and says so.
 	const chosen: { facecam: unknown }[] = [];
 	const { createRoot } = await import("react-dom/client");
 	const root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
-	await act(async () => {
-		root.render(<LocaleProvider initialLocale="en">
-			<SplitLayoutDialog still="still.jpg" initialFacecam={box(0.7)} aspect={16 / 9} canvas={{ width: 1080, height: 1920 }} makesVertical onCancel={() => {}} onConfirm={(choice) => chosen.push(choice)} />
-		</LocaleProvider>);
-	});
+	const dialog = (initialFacecam?: ReturnType<typeof box>) => (
+		<LocaleProvider initialLocale="en">
+			<SplitLayoutDialog still="still.jpg" initialFacecam={initialFacecam} aspect={16 / 9} canvas={{ width: 1080, height: 1920 }} makesVertical onCancel={() => {}} onConfirm={(choice) => chosen.push(choice)} />
+		</LocaleProvider>
+	);
+	await act(async () => { root.render(dialog(box(0.7))); });
 	try {
-		expect(dom.document.body.textContent).toContain("The box starts where this video's last layout had its facecam.");
+		const remembered = "The box starts where the facecam was in this video's nearest layout.";
+		expect(dom.document.body.textContent).toContain(remembered);
+		// That layout removed while the dialog is open: the box and the sentence stay as they started.
+		await act(async () => { root.render(dialog(undefined)); });
+		expect(dom.document.body.textContent).toContain(remembered);
 		const make = [...dom.document.querySelectorAll("button")].find((node) => node.textContent === "Make layout") as unknown as HTMLButtonElement;
 		await act(async () => { make.click(); });
 		expect(chosen[0]?.facecam).toEqual(box(0.7));
 	} finally {
 		await act(async () => { root.unmount(); });
 	}
-	const source = (await Bun.file(new URL("../components/split-layout-dialog.tsx", import.meta.url)).text()).replace(/\r\n/g, "\n");
-	expect(source).toContain("facecamOfMedia({ tracks, mediaId: element.mediaId, at: element.startTime })");
-	expect(source).toContain("initialFacecam={remembered ?? undefined}");
+	const host = (await Bun.file(new URL("../components/split-layout-dialog.tsx", import.meta.url)).text()).replace(/\r\n/g, "\n");
+	expect(host).toContain("facecamOfMedia({ scenes: e.scenes.getScenes(), mediaId: element.mediaId, source })");
+	expect(host).toContain("const source = { start: element.trimStart, end: element.trimStart + element.duration };");
+	expect(host).toContain("initialFacecam={remembered ?? undefined}");
 });
