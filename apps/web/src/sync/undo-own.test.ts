@@ -75,6 +75,16 @@ describe("undo with live sync", () => {
 		expect(state()).toEqual([-3, -9, "take3"]);
 	});
 
+	test("a committed drag ends its gesture with the preview already gone, so nothing sees the old tracks again", () => {
+		const editor = setup();
+		const seen: boolean[] = [];
+		editor.timeline.beginPreviewGesture(() => { seen.push(editor.timeline.isPreviewActive()); });
+		editor.timeline.previewElementUpdates({ updates: [{ trackId: "t-vo", elementId: "take1", patch: { params: { ...take(editor, "take1").params, volume: -3 } } }] });
+		editor.timeline.commitPreview();
+		expect(seen).toEqual([false]);
+		expect(take(editor, "take1").params.volume).toBe(-3);
+	});
+
 	test("a field another tab changed since keeps their value", () => {
 		const editor = setup();
 		editor.timeline.updateElements({ updates: [{ trackId: "t-vo", elementId: "take1", patch: { startTime: t(1) } }] });
