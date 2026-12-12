@@ -581,6 +581,8 @@ export const id = {
 	"assets.offline.why": "Filenya tidak bisa dibaca, jadi tidak ada di daftar media. Tautkan ulang memilih file lagi untuk semua klip yang memakainya.",
 	"assets.offline.relink": "Tautkan ulang",
 	"assets.offline.unused": "Tidak dipakai klip",
+	"assets.offline.locked": "Klipnya terkunci",
+	"assets.offline.relinkName": "Tautkan ulang {name}",
 	"assets.showAllMedia": "Tampilkan semua media",
 
 	"bookmark.outdated": "Mungkin usang:",

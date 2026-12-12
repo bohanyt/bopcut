@@ -88,6 +88,12 @@ export function usedMediaKind({ scenes, id }: { scenes: readonly TScene[]; id: s
 	return kind;
 }
 
+/** Whether a clip showing `id` can take another file: one that is not locked, itself or on a locked track (as replaceMediaInScenes). */
+export function hasUnlockedClip({ scenes, id }: { scenes: readonly TScene[]; id: string }): boolean {
+	return scenes.some((scene) => [scene.tracks.main, ...scene.tracks.overlay, ...scene.tracks.audio].some((track) =>
+		track.elements.some((element) => isMediaClip(element) && element.mediaId === id && !isLockedElement(track as { locked?: boolean }, element))));
+}
+
 /** Whether a clip shows a file of the project (and so can have it replaced). */
 export function isMediaClip(element: TimelineElement): element is MediaClip {
 	return (element.type === "video" || element.type === "image" || (element.type === "audio" && element.sourceType === "upload")) && typeof (element as { mediaId?: unknown }).mediaId === "string";

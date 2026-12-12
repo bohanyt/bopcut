@@ -50,9 +50,9 @@ const clip = (id: string, type: string, mediaId: string) => ({
 	...(type === "audio" && { sourceType: "upload" }),
 });
 const track = (id: string, type: string, elements: unknown[]) => ({ id, name: id, type, elements, muted: false, hidden: false });
-/** Main shows the camera; a compound's scene uses the voice-over as sound. */
+/** Main shows the camera and a locked logo; a compound's scene uses the voice-over as sound. */
 const scenes = () => [
-	{ id: "main", name: "Main", isMain: true, bookmarks: [], tracks: { main: track("m", "video", [clip("a", "video", "cam")]), overlay: [], audio: [] } },
+	{ id: "main", name: "Main", isMain: true, bookmarks: [], tracks: { main: track("m", "video", [clip("a", "video", "cam"), { ...clip("l", "image", "logo"), startTime: 30, locked: true }]), overlay: [], audio: [] } },
 	{ id: "inside", name: "Inside", isMain: false, bookmarks: [], tracks: { main: track("m2", "video", []), overlay: [], audio: [track("s", "audio", [clip("b", "audio", "voice")])] } },
 ];
 
@@ -95,24 +95,34 @@ describe("offline media in the Media tab (#1432)", () => {
 			{ id: "cam", name: "cam.mp4", error: "Media file is unavailable" },
 			{ id: "voice", name: "voice.wav", error: "not in storage" },
 			{ id: "spare", name: "spare.png", error: "Media file is unavailable" },
+			{ id: "logo", name: "logo.png", error: "Media file is unavailable" },
 		]);
 		const retried: unknown[] = [];
 		spyOn(editor.media, "retryMissingMedia").mockImplementation(async (options) => { retried.push(options); return []; });
 		const picked: string[] = [];
 		spyOn(dom.HTMLInputElement.prototype, "click").mockImplementation(function (this: HTMLInputElement) { picked.push(this.accept); });
 		await render();
-		expect(section()?.textContent).toContain("3 files are offline");
+		expect(section()?.textContent).toContain("4 files are offline");
+		expect(section()?.getAttribute("aria-labelledby")).toBe(section()?.querySelector("p")?.getAttribute("id"));
 		expect(section()?.textContent).toContain("Relink picks the file again for every clip that used it.");
 		expect(item("cam")?.textContent).toBe("cam.mp4Relink");
 		// The voice-over is used only inside a compound clip: still found, as sound.
 		expect(item("voice")?.textContent).toBe("voice.wavRelink");
 		// No clip shows it: nothing to relink.
 		expect(item("spare")?.textContent).toBe("spare.pngNo clip uses it");
+		// Its only clip is locked: a relink would change nothing.
+		expect(item("logo")?.textContent).toBe("logo.pngIts clips are locked");
+		expect(button(item("cam"), "Relink")?.getAttribute("aria-label")).toBe("Relink cam.mp4");
 		await act(async () => { button(item("cam"), "Relink")!.click(); });
 		await act(async () => { button(item("voice"), "Relink")!.click(); });
 		expect(picked).toEqual([replacementAccept("video"), replacementAccept("audio")]);
 		await act(async () => { button(section(), "Retry")!.click(); });
 		expect(retried).toEqual([{ projectId: "p-offline" }]);
+	});
+
+	test("Relink relinks every clip that used the file, as Relink media on a clip does", async () => {
+		const source = await Bun.file(new URL("./offline-media.tsx", import.meta.url)).text();
+		expect(source).toContain("pickReplacementMedia({ editor, fromId: id, kind, skipMismatched: true })");
 	});
 
 	test("one file says so in the page's language; with nothing missing the list is gone", async () => {

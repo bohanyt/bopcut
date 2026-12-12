@@ -578,6 +578,8 @@ export const en = {
 	"assets.offline.why": "Their files could not be read, so they are not in the bin. Relink picks the file again for every clip that used it.",
 	"assets.offline.relink": "Relink",
 	"assets.offline.unused": "No clip uses it",
+	"assets.offline.locked": "Its clips are locked",
+	"assets.offline.relinkName": "Relink {name}",
 	"assets.showAllMedia": "Show all media",
 
 	"bookmark.outdated": "May be outdated:",

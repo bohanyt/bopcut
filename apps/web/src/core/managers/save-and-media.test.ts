@@ -179,6 +179,52 @@ describe("missing media", () => {
 		}
 	});
 
+	test("a retry still reading when a relink drops the media does not list it again (#1432)", async () => {
+		const { ReplaceClipMediaCommand } = await import("@/commands");
+		const stored = project("p", new Date(0));
+		stored.scenes[0].tracks.main.elements = [
+			{ id: "one", name: "Interview", type: "video", mediaId: "gone", startTime: 0, duration: 30, trimStart: 0, trimEnd: 0, params: {} },
+		] as unknown as TProject["scenes"][number]["tracks"]["main"]["elements"];
+		const editor = await load(stored, { assets: [{ ...asset("fresh"), type: "video", duration: 60 } as MediaAsset] });
+		const error = spyOn(toast, "error").mockImplementation(() => "missing");
+		const pending = Promise.withResolvers<null>();
+		stub({ loadMediaAsset: async () => pending.promise });
+		try {
+			const retry = editor.media.retryMissingMedia({ projectId: "p" });
+			await Bun.sleep(0);
+			editor.command.execute({ command: new ReplaceClipMediaCommand({ fromId: "gone", media: { id: "fresh", type: "video", duration: 60 } }) });
+			expect(editor.media.getMissingMedia()).toEqual([]);
+			error.mockClear();
+			pending.resolve(null);
+			expect(await retry).toEqual([]);
+			expect(editor.media.getMissingMedia()).toEqual([]);
+			expect(error).not.toHaveBeenCalled();
+			// Undo shows the file missing again, as before.
+			editor.command.undo();
+			expect(editor.media.getMissingMedia().map(({ id }) => id)).toEqual(["gone"]);
+		} finally {
+			pending.resolve(null);
+			error.mockRestore();
+		}
+	});
+
+	test("an export's retry of media the timeline uses still lists a failed read that was not listed before", async () => {
+		const stored = project("p", new Date(0));
+		stored.scenes[0].tracks.main.elements = [
+			{ id: "l", name: "Logo", type: "image", mediaId: "logo", startTime: 0, duration: 30, trimStart: 0, trimEnd: 0, params: {} },
+		] as unknown as TProject["scenes"][number]["tracks"]["main"]["elements"];
+		const editor = await load(stored, { assets: [asset("logo")] });
+		const error = spyOn(toast, "error").mockImplementation(() => "missing");
+		stub({ loadMediaAsset: async () => null });
+		try {
+			expect(editor.media.getMissingMedia()).toEqual([]);
+			const failures = [{ id: "logo", name: "Logo", error: "Media type does not match the timeline reference", unreadable: true }];
+			expect((await editor.media.retryMissingMedia({ projectId: "p", failures })).map(({ id }) => id)).toEqual(["logo"]);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
 	test("the storage loader reports every unreadable file", async () => {
 		const realFetch = globalThis.fetch;
 		globalThis.fetch = (async (url: string) => (/\/media$/.test(String(url))
