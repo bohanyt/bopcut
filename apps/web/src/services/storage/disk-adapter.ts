@@ -13,6 +13,34 @@ async function checked(response: Response): Promise<Response> {
 	return response;
 }
 
+/** Reports an upload's bytes: those sent so far, and how many there are. */
+export type UploadProgress = (sent: number, total: number) => void;
+
+/**
+ * A PUT of `body` that reports its bytes as they are sent (fetch cannot), answered as a Response. It
+ * rejects like fetch when no answer comes.
+ */
+export function putWithProgress(url: string, headers: Record<string, string>, body: Blob, onProgress: UploadProgress): Promise<Response> {
+	return new Promise((resolve, reject) => {
+		const request = new XMLHttpRequest();
+		request.open("PUT", url);
+		for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
+		request.responseType = "blob";
+		request.upload.onprogress = (event) => onProgress(event.loaded, event.lengthComputable ? event.total : body.size);
+		request.onload = () => {
+			const answer = new Headers();
+			for (const line of request.getAllResponseHeaders().split(/\r?\n/)) {
+				const at = line.indexOf(":");
+				if (at > 0) answer.append(line.slice(0, at).trim(), line.slice(at + 1).trim());
+			}
+			const empty = [204, 205, 304].includes(request.status);
+			resolve(new Response(empty ? null : request.response, { status: request.status, statusText: request.statusText, headers: answer }));
+		};
+		request.onerror = request.onabort = request.ontimeout = () => reject(new TypeError("Failed to fetch"));
+		request.send(body);
+	});
+}
+
 /** Error of a project read or write that got no answer at all. */
 export const SERVER_AWAY = "The editor's server does not answer";
 export const PROJECT_SAVE_CONFLICT = "Another tab changed the saved project";
@@ -271,6 +299,8 @@ export class DiskAdapter {
 		metadata: MediaAssetData,
 		file: File,
 		restore = false,
+		/** Reports the file's bytes as they are sent (a long recording takes a while). */
+		onUpload?: UploadProgress,
 	): Promise<MediaAssetData> {
 		const url = this.mediaUrl(id, metadata.id);
 		const restoreHeaders: Record<string, string> = restore ? { "X-Media-Restore": "1" } : {};
@@ -279,14 +309,13 @@ export class DiskAdapter {
 			fileName: metadata.fileName,
 			fileType: metadata.fileType,
 		};
-		const uploadFile = () => fetch(url, {
-			method: "PUT",
-			headers: {
-				...restoreHeaders,
-				"X-Media-Metadata": encodeURIComponent(JSON.stringify(minimal)),
-			},
-			body: file,
-		});
+		const headers = {
+			...restoreHeaders,
+			"X-Media-Metadata": encodeURIComponent(JSON.stringify(minimal)),
+		};
+		const uploadFile = () => onUpload && typeof XMLHttpRequest !== "undefined"
+			? putWithProgress(url, headers, file, onUpload)
+			: fetch(url, { method: "PUT", headers, body: file });
 		let upload = await uploadFile();
 		if (restore && upload.status === 409) upload = await uploadFile();
 		await checked(upload);

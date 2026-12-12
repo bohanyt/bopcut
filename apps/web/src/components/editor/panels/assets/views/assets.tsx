@@ -8,7 +8,7 @@ import Image from "next/image";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import { type ImportActivity, ImportProgress, MediaDragOverlay } from "@/components/editor/panels/assets/drag-overlay";
-import { ImportRuns, leftFilesOut } from "@/components/editor/panels/assets/import-runs";
+import { ImportRuns, leftFilesOut, uploadPercent } from "@/components/editor/panels/assets/import-runs";
 import { FromUrlDialog } from "@/components/editor/panels/assets/from-url-dialog";
 import { OfflineMedia } from "@/media/offline-media";
 import { WebImageSearch } from "@/media/web-image-search";
@@ -145,6 +145,11 @@ export function MediaView() {
 						onFileStart: ({ index, name }) => setImporting(({
 							name, position: index + 1, total: files.length, stopping: controller.signal.aborted,
 						})),
+						// Read, the file is now saved: the bar follows its bytes (a long recording takes a while).
+						onFileUpload: ({ index, sent, total }) => {
+							setProgress(uploadPercent({ index, files: files.length, sent, total }));
+							setImporting((was) => was && was.position === index + 1 && !was.saving ? { ...was, saving: true } : was);
+						},
 						onFile: ({ index, asset, reused }) => {
 							reported += 1;
 							if (reused) {

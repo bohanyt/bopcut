@@ -112,7 +112,9 @@ test("an import in progress is a named progress bar with its percent, not a butt
 test("an import shows the file it is on and a named Cancel, which turns into Stopping once pressed (#1431)", () => {
 	const activity = { name: "long recording.mp4", position: 2, total: 3, stopping: false, onCancel: () => {} };
 	const html = en(<MediaDragOverlay isVisible isProcessing progress={33} importActivity={activity} />);
-	expect(html).toContain("long recording.mp4 (2 of 3)");
+	expect(html).toContain("Reading long recording.mp4 (2 of 3)");
+	// Read, its bytes are saved.
+	expect(en(<MediaDragOverlay isVisible isProcessing progress={40} importActivity={{ ...activity, saving: true }} />)).toContain("Saving long recording.mp4 (2 of 3)");
 	expect(html).toContain('aria-label="Cancel import"');
 	expect(html).toContain(">Cancel</button>");
 	const stopping = en(<MediaDragOverlay isVisible isProcessing progress={33} importActivity={{ ...activity, stopping: true }} />);
@@ -132,6 +134,7 @@ test("the Media panel cancels its import with the progress' Cancel and says so w
 	expect(source).toContain("leftFilesOut({ cancelled: controller.signal.aborted, reported, total: files.length })");
 	expect(source).toContain("cancel: controller.signal,");
 	expect(source).toContain("onFileStart: ({ index, name }) => setImporting(");
+	expect(source).toContain("setProgress(uploadPercent({ index, files: files.length, sent, total }));");
 	expect(source.match(/<ImportProgress progress=\{progress\} activity=\{importActivity\}/g)).toHaveLength(2);
 	expect(source).toContain("importActivity={importActivity}");
 });

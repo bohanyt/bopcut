@@ -429,8 +429,9 @@ describe("importing several files into Media", () => {
 		});
 		const saving = deferred<void>();
 		const saves: string[] = [];
-		const save = spyOn(storageService, "saveMediaAsset").mockImplementation(async ({ mediaAsset }) => {
+		const save = spyOn(storageService, "saveMediaAsset").mockImplementation(async ({ mediaAsset, onUpload }) => {
 			saves.push(mediaAsset.name);
+			onUpload?.(mediaAsset.file.size, mediaAsset.file.size * 2);
 			if (saves.length === 1) await saving.promise;
 		});
 		const release = spyOn(urlRelease, "releaseMediaAssetUrls");
@@ -460,6 +461,14 @@ describe("importing several files into Media", () => {
 		expect(editor.media.getAssets().map((asset) => asset.name)).toEqual(["a.png", "b.png", "c.png", "d.png"]);
 		// The same file chosen twice is added once.
 		expect(reported).toEqual([[0, "a.png", false], [1, "b.png", false], [2, "c.png", false], [3, "d.png", false], [4, "b.png", true]]);
+	});
+
+	test("each file's upload is reported with its place in the import; a file reused is not uploaded (#1431)", async () => {
+		const { editor, files, saving, session } = setup();
+		saving.resolve();
+		const uploads: [number, number, number][] = [];
+		await editor.media.importFiles({ session, files: [...files, files[1]], onFileUpload: ({ index, sent, total }) => uploads.push([index, sent, total]) });
+		expect(uploads).toEqual([[0, 1, 2], [1, 1, 2], [2, 1, 2], [3, 1, 2]]);
 	});
 
 	test("Cancel during a save finishes that file, leaves the rest out and gives back what was read ahead (#1431)", async () => {

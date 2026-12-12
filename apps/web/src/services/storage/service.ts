@@ -11,7 +11,7 @@ import { parseMediaThumbnailReference } from "./media-thumbnail-reference";
 import { RemovedMediaGone } from "./removed-media-gone";
 import { IndexedDBAdapter } from "./indexeddb-adapter";
 import { OPFSAdapter } from "./opfs-adapter";
-import { DiskAdapter, DiskSoundsAdapter } from "./disk-adapter";
+import { DiskAdapter, DiskSoundsAdapter, type UploadProgress } from "./disk-adapter";
 import { toast } from "sonner";
 import { audioTrackOf } from "@/media/audio-track";
 import { parseSourceWords } from "@/media/words";
@@ -333,6 +333,7 @@ class StorageService {
 		onThumbnailStored,
 		restore = false,
 		onRestored,
+		onUpload,
 	}: {
 		projectId: string;
 		mediaAsset: MediaAsset;
@@ -341,6 +342,8 @@ class StorageService {
 		onThumbnailStored?: (url: string | undefined) => void;
 		restore?: boolean;
 		onRestored?: (metadata: MediaAssetData) => void;
+		/** Reports the file's bytes as they are uploaded (nothing is uploaded when the server kept the file). */
+		onUpload?: UploadProgress;
 	}): Promise<void> {
 
 		let thumbnailUrl = mediaAsset.thumbnailUrl;
@@ -387,7 +390,7 @@ class StorageService {
 			if (restore && isRemoteMediaFile(mediaAsset.file)) throw new RemovedMediaGone(mediaAsset.name);
 			// A file read from the server is uploaded whole: to another project, or back after a removal.
 			const file = await wholeMediaFile(mediaAsset.file);
-			stored = await this.projectsAdapter.saveMedia(projectId, metadata, file, restore);
+			stored = await this.projectsAdapter.saveMedia(projectId, metadata, file, restore, onUpload);
 		}
 		this.manifests.get(projectId)?.set(stored.id, stored);
 		onThumbnailStored?.(stored.thumbnailUrl);
