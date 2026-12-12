@@ -1,4 +1,7 @@
-import { getElementLocalTime, hasKeyframesForPath, upsertPathKeyframe } from "@/animation";
+import { getChannel, getElementLocalTime, hasKeyframesForPath, setChannel, upsertPathKeyframe } from "@/animation";
+import { isScalarChannel } from "@/animation/interpolation";
+import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
+import type { AnimationPath, CurveHandle, ElementAnimations } from "@/animation/types";
 import { NUMBER_CHANNEL_LAYOUT, type ParamValues } from "@/params";
 import { buildTransformFromParams, type Transform } from "@/rendering";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
@@ -55,6 +58,70 @@ export function captureTransformGestureTarget({
 	};
 }
 
+/**
+ * Every key of a property with its value mapped: on a clip the playhead is not in, a keyframe at the
+ * playhead would not show, so its whole animation moves (or scales: with `slope`, each key's curve
+ * handles scale by what that key's value was scaled by).
+ */
+export function mapKeyValues({ animations, propertyPath, map, slope }: {
+	animations: ElementAnimations | undefined;
+	propertyPath: AnimationPath;
+	map: (value: number) => number;
+	slope?: (value: number, mapped: number) => number;
+}): ElementAnimations | undefined {
+	const channel = getChannel({ animations, propertyPath });
+	if (!channel || !isScalarChannel(channel)) return animations;
+	const keys = channel.keys.map((key) => {
+		const value = map(key.value);
+		const by = slope ? slope(key.value, value) : 1;
+		const handle = (curve: CurveHandle | undefined) => curve && { ...curve, dv: curve.dv * by };
+		return {
+			...key,
+			value,
+			...(key.leftHandle && { leftHandle: handle(key.leftHandle) }),
+			...(key.rightHandle && { rightHandle: handle(key.rightHandle) }),
+		};
+	});
+	// Nothing changed (a key already at the smallest size scaled down): no update, so no Undo step.
+	if (keys.every((key, index) => key.value === channel.keys[index].value)) return animations;
+	return setChannel({ animations, propertyPath, channel: { ...channel, keys } });
+}
+
+/** A scale never below the smallest size, on the side (mirrored or not) it has, or `side` had when it is 0. */
+export function floorScale(next: number, side: number): number {
+	return Math.sign(next || side || 1) * Math.max(MIN_TRANSFORM_SCALE, Math.abs(next));
+}
+
+const SCALE_PATHS: readonly string[] = ["transform.scaleX", "transform.scaleY"];
+
+/**
+ * A keyed property of a clip the playhead is not in, changed from `from` to `to` as the canvas drag
+ * shows it: every key moves by the difference, or for a scale, scales by the ratio (never below the
+ * smallest size, a flip kept), as Properties does for several clips. A scale shown below the smallest size
+ * (or at none) gives no true ratio: there its keys move by the difference, still kept above it. A rotation
+ * about a shared point moves the position keys by the clip's own move; they are not turned with it.
+ */
+function shiftAllKeys({ animations, propertyPath, from, to }: {
+	animations: ElementAnimations | undefined;
+	propertyPath: keyof TransformValues;
+	from: number;
+	to: number;
+}): ElementAnimations | undefined {
+	const scale = SCALE_PATHS.includes(propertyPath);
+	if (!scale) return mapKeyValues({ animations, propertyPath, map: (value) => value + (to - from) });
+	if (Math.abs(from) < MIN_TRANSFORM_SCALE) {
+		return mapKeyValues({ animations, propertyPath, map: (value) => floorScale(value + (to - from), value) });
+	}
+	const ratio = to / from;
+	return mapKeyValues({
+		animations,
+		propertyPath,
+		// Scaled to nothing, a key keeps its side (mirrored or not) at the smallest size.
+		map: (value) => floorScale(value * ratio, value),
+		slope: (value, mapped) => value === 0 ? ratio : mapped / value,
+	});
+}
+
 export function buildTransformGesturePatch({
 	target,
 	values,
@@ -69,7 +136,9 @@ export function buildTransformGesturePatch({
 		// A shared-pivot rotation can leave tiny floating-point residues on an unchanged axis.
 		if (value === undefined || !Number.isFinite(value) ||
 			Math.abs(value - target.values[propertyPath]) < 1e-9) continue;
-		if (target.isWithinRange && hasKeyframesForPath({ animations, propertyPath })) {
+		if (!hasKeyframesForPath({ animations, propertyPath })) {
+			params[propertyPath] = value;
+		} else if (target.isWithinRange) {
 			animations = upsertPathKeyframe({
 				animations,
 				propertyPath,
@@ -79,7 +148,8 @@ export function buildTransformGesturePatch({
 				coerceValue: ({ value }) => value,
 			});
 		} else {
-			params[propertyPath] = value;
+			// A plain value would never show (the keys draw it), and a key at the playhead would not either.
+			animations = shiftAllKeys({ animations, propertyPath, from: target.values[propertyPath], to: value });
 		}
 	}
 	return { params, ...(animations !== target.animations && { animations }) };

@@ -8,7 +8,11 @@ import { PreviewPointerCapture } from "@/preview/pointer-capture";
 import { getCornerPosition } from "@/preview/element-bounds";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import { buildTransformFromParams } from "@/rendering";
-import { getChannel } from "@/animation";
+import { getChannel, getElementKeyframes, setChannel, upsertPathKeyframe } from "@/animation";
+import { NUMBER_CHANNEL_LAYOUT } from "@/params";
+import { buildTransformGesturePatch, captureTransformGestureTarget } from "@/preview/transform-gesture";
+import type { VisualElement } from "@/timeline";
+import { mediaTime } from "@/wasm";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
 let dispose: (() => void) | undefined;
@@ -185,7 +189,7 @@ test.each([false, true])("rotation changes only the rotation property (keyed = %
 	expectOneUndo(h, before);
 });
 
-test("a group handle follows the property rules for in-range and out-of-range members", () => {
+test("a group handle keys an in-range member at the playhead and scales all the keys of an out-of-range one", () => {
 	const before = { ...clip(), animations: { "transform.scaleX": keys(0.2, 0.4) } };
 	const later = { ...clip("later", 100), startTime: t(2), animations: { "transform.scaleX": keys(0.2, 0.4) } };
 	const overlay: VideoTrack = { id: "overlay", name: "Overlay", type: "video", hidden: false, muted: false, elements: [later] };
@@ -200,11 +204,71 @@ test("a group handle follows the property rules for in-range and out-of-range me
 	h.handles.onPointerUp(h.event(x, y));
 	expect(getChannel({ animations: h.element().animations, propertyPath: "transform.scaleX" })?.keys.map(({ time }) => time))
 		.toEqual([t(0), t(1), t(2)]);
+	// The playhead is not in it: a key at the playhead would not show, and a plain value neither (the keys draw
+	// it), so its keys scale by the drag (here twice the size).
 	const other = h.tracks().overlay[0].elements[0];
-	expect(other.params["transform.scaleX"]).toBeCloseTo(0.4);
-	expect(other.animations).toEqual(later.animations);
+	expect(other.params["transform.scaleX"]).toBe(0.2);
+	const scaled = getChannel({ animations: other.animations, propertyPath: "transform.scaleX" })?.keys;
+	expect(scaled?.map(({ time }) => time)).toEqual([t(0), t(2)]);
+	expect(scaled?.[0].value).toBeCloseTo(0.4);
+	expect(scaled?.[1].value).toBeCloseTo(0.8);
 	h.editor.command.undo();
 	expect(h.element()).toEqual(before);
 	expect(h.tracks().overlay[0].elements[0]).toEqual(later);
 	expect(h.editor.command.canUndo()).toBe(false);
+});
+
+const key = (animations: unknown, propertyPath: string, ticks: number, value: number) => upsertPathKeyframe({
+	animations: animations as never, propertyPath: propertyPath as never, time: mediaTime({ ticks }), value,
+	channelLayout: NUMBER_CHANNEL_LAYOUT, coerceValue: ({ value }) => value,
+}) as Record<string, unknown>;
+const keyedClip = (animations: Record<string, unknown>) => ({
+	id: "a", type: "video", name: "a", startTime: 0, duration: 120_000,
+	params: { "transform.positionX": 0, "transform.positionY": 0, "transform.scaleX": 1, "transform.scaleY": 1, "transform.rotate": 0 },
+	animations,
+}) as unknown as VisualElement;
+const values = (animations: unknown, propertyPath: string) => getElementKeyframes({ animations: animations as never })
+	.filter((entry) => entry.propertyPath === propertyPath).map((entry) => entry.value);
+
+test("a canvas drag of several clips changes all the keys of a keyframed clip the playhead is not in (its end included)", () => {
+	// A pan from 50 to 150, and a mirrored push-in from -2 to -4 whose first key has a curve handle.
+	let animations = key(key(undefined, "transform.positionX", 0, 50), "transform.positionX", 60_000, 150);
+	animations = key(key(animations, "transform.scaleX", 0, -2), "transform.scaleX", 60_000, -4);
+	const channel = getChannel({ animations: animations as never, propertyPath: "transform.scaleX" as never }) as { keys: object[] };
+	animations = setChannel({ animations: animations as never, propertyPath: "transform.scaleX" as never, channel: {
+		...channel, keys: channel.keys.map((entry, index) => index === 0 ? { ...entry, rightHandle: { dt: 10_000, dv: -1 } } : entry),
+	} as never }) as Record<string, unknown>;
+	const element = keyedClip(animations);
+	// The playhead at the clip's end: the canvas shows the next clip there.
+	const target = captureTransformGestureTarget({ element, timelineTime: 120_000 });
+	expect(target.isWithinRange).toBe(false);
+	const patch = buildTransformGesturePatch({ target, values: {
+		"transform.positionX": target.values["transform.positionX"] + 40,
+		"transform.scaleX": target.values["transform.scaleX"] * 1.5,
+		"transform.positionY": 12,
+	} });
+	expect(values(patch.animations, "transform.positionX")).toEqual([90, 190]);
+	expect(values(patch.animations, "transform.scaleX")).toEqual([-3, -6]);
+	const handle = (getChannel({ animations: patch.animations as never, propertyPath: "transform.scaleX" as never }) as { keys: { rightHandle?: { dv: number } }[] }).keys[0].rightHandle;
+	expect(handle?.dv).toBeCloseTo(-1.5, 9);
+	// What has no keys is written as before.
+	expect(patch.params).toEqual({ "transform.positionY": 12 });
+	// Scaled to nothing, a key stops at the smallest size, still mirrored; scaled down again, nothing changes.
+	const shrunk = buildTransformGesturePatch({ target, values: { "transform.scaleX": 0 } });
+	expect(values(shrunk.animations, "transform.scaleX")).toEqual([-0.01, -0.01]);
+	const atFloor = captureTransformGestureTarget({ element: keyedClip(shrunk.animations as Record<string, unknown>), timelineTime: 120_000 });
+	expect(buildTransformGesturePatch({ target: atFloor, values: { "transform.scaleX": -0.005 } }).animations).toBeUndefined();
+	// Shown below the smallest size (a group shrink can leave a key there), there is no true ratio: its keys move
+	// by the difference instead, and none goes below the smallest size.
+	const tiny = key(key(undefined, "transform.scaleY", 0, 0.4), "transform.scaleY", 60_000, 0.005);
+	const tinyTarget = captureTransformGestureTarget({ element: keyedClip(tiny), timelineTime: 120_000 });
+	const lifted = buildTransformGesturePatch({ target: tinyTarget, values: { "transform.scaleY": 0.01 } });
+	expect(values(lifted.animations, "transform.scaleY").map((value) => Number(Number(value).toFixed(6)))).toEqual([0.405, 0.01]);
+	const through = buildTransformGesturePatch({ target: tinyTarget, values: { "transform.scaleY": -0.395 } });
+	expect(values(through.animations, "transform.scaleY").map((value) => Number(Number(value).toFixed(6)))).toEqual([0.01, -0.395]);
+	// Inside the clip it is still one key at the playhead, the others as they were.
+	const inside = captureTransformGestureTarget({ element, timelineTime: 30_000 });
+	const keyed = buildTransformGesturePatch({ target: inside, values: { "transform.positionX": inside.values["transform.positionX"] + 5 } });
+	expect(values(keyed.animations, "transform.positionX")).toEqual([50, 105, 150]);
+	expect(keyed.params).toEqual({});
 });

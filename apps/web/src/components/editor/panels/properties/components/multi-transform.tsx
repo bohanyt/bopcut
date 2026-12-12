@@ -4,13 +4,9 @@ import { useRef, useState } from "react";
 import { NumberField } from "@/components/ui/number-field";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
-import { getChannel, setChannel } from "@/animation";
-import { isScalarChannel } from "@/animation/interpolation";
 import { hasKeyframesForPath } from "@/animation/keyframe-query";
-import type { CurveHandle, ElementAnimations } from "@/animation/types";
-import { MIN_TRANSFORM_SCALE } from "@/animation/transform";
 import { getBuiltInElementParams } from "@/params/registry";
-import { buildTransformGesturePatch, captureTransformGestureTarget, type TransformGestureTarget } from "@/preview/transform-gesture";
+import { buildTransformGesturePatch, captureTransformGestureTarget, floorScale, mapKeyValues, type TransformGestureTarget } from "@/preview/transform-gesture";
 import type { ElementRef, TimelineElement, VisualElement } from "@/timeline/types";
 import type { ElementUpdate } from "@/timeline/update-pipeline";
 import { isLockedElement } from "@/timeline/lock";
@@ -29,39 +25,6 @@ export const hasTransform = (element: TimelineElement) =>
 /** Whether keyframes drive the clip's scale or place: there a drag adds a keyframe at the playhead. */
 const keyframed = (element: TimelineElement) =>
 	TRANSFORM_KEYS.some((propertyPath) => hasKeyframesForPath({ animations: element.animations, propertyPath }));
-
-/**
- * Every key of a property with its value mapped: on a clip the playhead is not in, a keyframe at the
- * playhead would not show, so its whole animation moves (or scales: with `slope`, each key's curve
- * handles scale by what that key's value was scaled by).
- */
-function mapKeyValues({ animations, propertyPath, map, slope }: {
-	animations: ElementAnimations | undefined;
-	propertyPath: (typeof TRANSFORM_KEYS)[number];
-	map: (value: number) => number;
-	slope?: (value: number, mapped: number) => number;
-}): ElementAnimations | undefined {
-	const channel = getChannel({ animations, propertyPath });
-	if (!channel || !isScalarChannel(channel)) return animations;
-	return setChannel({
-		animations,
-		propertyPath,
-		channel: {
-			...channel,
-			keys: channel.keys.map((key) => {
-				const value = map(key.value);
-				const by = slope ? slope(key.value, value) : 1;
-				const handle = (curve: CurveHandle | undefined) => curve && { ...curve, dv: curve.dv * by };
-				return {
-					...key,
-					value,
-					...(key.leftHandle && { leftHandle: handle(key.leftHandle) }),
-					...(key.rightHandle && { rightHandle: handle(key.rightHandle) }),
-				};
-			}),
-		},
-	});
-}
 
 /** Each clip's transform at the playhead as the drag starts. */
 export function transformStart(clips: readonly { trackId: string; element: TimelineElement }[], timelineTime: number): Map<string, Start> {
@@ -84,10 +47,7 @@ export function relativeTransformUpdates({ start, change, clips }: {
 	clips: readonly { element: TimelineElement }[];
 }): ElementUpdate[] {
 	const factor = Math.max(0, 1 + change.zoom / 100);
-	const scaled = (value: number) => {
-		const next = Math.round(value * factor * 10000) / 10000;
-		return Math.sign(value || 1) * Math.max(MIN_TRANSFORM_SCALE, Math.abs(next));
-	};
+	const scaled = (value: number) => floorScale(Math.round(value * factor * 10000) / 10000, value);
 	return clips.flatMap(({ element }) => {
 		const from = start.get(element.id);
 		if (!from) return [];
