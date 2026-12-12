@@ -127,7 +127,7 @@ test("a follow stopped while its frames are read, or as they come in, changes no
 	expect(steps()).toBe(before);
 	// Another failure while not stopped still throws.
 	const broken = async () => { throw new Error("decoder gone"); };
-	expect(followFace(editor, { clip: cam, point, readFrames: broken, signal: new AbortController().signal })).rejects.toThrow("decoder gone");
+	await expect(followFace(editor, { clip: cam, point, readFrames: broken, signal: new AbortController().signal })).rejects.toThrow("decoder gone");
 });
 
 test("a follow over a hand-made push-in says how many zoom and rotate keyframes it replaced", async () => {
