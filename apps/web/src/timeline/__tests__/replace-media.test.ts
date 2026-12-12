@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ImageElement, SceneTracks, TScene, TimelineElement, UploadAudioElement, VideoElement } from "@/timeline";
-import { replaceClipMedia, replaceMediaInScenes, replaceMediaMismatch } from "@/timeline/replace-media";
+import { relinkKind, replaceClipMedia, replaceMediaInScenes, replaceMediaMismatch } from "@/timeline/replace-media";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
@@ -100,6 +100,28 @@ describe("replacing a file in every clip", () => {
 		expect(mediaIds(1)).toEqual([["B", "new"], ["C", "old"]]);
 		expect(next[2]).toBe(scenes[2]);
 		expect(next[0].tracks.main.elements[1]).toBe(other);
+	});
+
+	test("a clip the file cannot serve throws, or with skipMismatched stays as it was and is counted (#1432)", () => {
+		const sound = { ...video("S"), type: "audio", sourceType: "upload" } as unknown as TimelineElement;
+		const scenes = [scene("root", [video("A")], [sound])];
+		const silent = { id: "new", type: "video", duration: 20, hasAudio: false } as const;
+		expect(() => replaceMediaInScenes({ scenes, fromId: "old", media: silent })).toThrow("an audio clip needs sound");
+		const { scenes: next, outcome } = replaceMediaInScenes({ scenes, fromId: "old", media: silent, skipMismatched: true });
+		expect(outcome.replaced.map(({ elementId }) => elementId)).toEqual(["A"]);
+		expect(outcome.mismatched).toBe(1);
+		expect(outcome.mismatch).toContain("an audio clip needs sound");
+		expect((next[0].tracks.overlay[0].elements[0] as VideoElement).mediaId).toBe("old");
+		const fine = replaceMediaInScenes({ scenes, fromId: "old", media: { ...silent, hasAudio: true }, skipMismatched: true }).outcome;
+		expect(fine).toMatchObject({ mismatched: 0, mismatch: null });
+		expect(fine.replaced).toHaveLength(2);
+	});
+
+	test("a relink asks for a video when a video clip uses the file, else the clip's own kind (#1432)", () => {
+		const sound = { ...video("S", { mediaId: "voice" }), type: "audio", sourceType: "upload" } as unknown as TimelineElement;
+		const scenes = [scene("root", [sound]), scene("inside", [video("A")])];
+		expect(relinkKind({ scenes, id: "old", kind: "audio" })).toBe("video");
+		expect(relinkKind({ scenes, id: "voice", kind: "audio" })).toBe("audio");
 	});
 
 	test("only the listed clips, when given", () => {

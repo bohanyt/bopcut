@@ -145,6 +145,40 @@ describe("missing media", () => {
 		expect(editor.media.getAssets().map((m) => m.id).sort()).toEqual(["a", "gone"]);
 	});
 
+	test("relinking missing media stops reporting it once no clip uses it, and Undo reports it again (#1432)", async () => {
+		const { ReplaceClipMediaCommand } = await import("@/commands");
+		const stored = project("p", new Date(0));
+		const clip = (id: string, locked = false) => ({ id, name: "Interview", type: "video", mediaId: "gone", startTime: 0, duration: 30, trimStart: 0, trimEnd: 0, params: {}, ...(locked ? { locked } : {}) });
+		stored.scenes[0].tracks.main.elements = [clip("one"), clip("two", true)] as unknown as TProject["scenes"][number]["tracks"]["main"]["elements"];
+		const fresh = { ...asset("fresh"), type: "video", duration: 60 } as MediaAsset;
+		const editor = await load(stored, { assets: [fresh] });
+		const dismiss = spyOn(toast, "dismiss");
+		const error = spyOn(toast, "error").mockImplementation(() => "missing");
+		try {
+			const media = { id: "fresh", type: "video", duration: 60 } as const;
+			// A locked clip still shows the missing file: it stays missing.
+			editor.command.execute({ command: new ReplaceClipMediaCommand({ fromId: "gone", media }) });
+			expect(editor.media.getMissingMedia().map(({ id }) => id)).toEqual(["gone"]);
+			editor.command.undo();
+			editor.timeline.updateElements({ updates: [{ trackId: "t-main", elementId: "two", patch: { locked: false } }] });
+			dismiss.mockClear();
+			error.mockClear();
+			editor.command.execute({ command: new ReplaceClipMediaCommand({ fromId: "gone", media }) });
+			expect(editor.media.getMissingMedia()).toEqual([]);
+			expect(agentReadiness().missingMedia).toEqual([]);
+			expect(dismiss.mock.calls.map(([id]) => id)).toContain("missing-media-p");
+			expect(error).not.toHaveBeenCalled();
+			editor.command.undo();
+			expect(editor.media.getMissingMedia()).toEqual([{ id: "gone", name: "Interview", error: "not in storage" }]);
+			expect(error.mock.calls.some(([, options]) => (options as { id?: string } | undefined)?.id === "missing-media-p")).toBe(true);
+			editor.command.redo();
+			expect(editor.media.getMissingMedia()).toEqual([]);
+		} finally {
+			dismiss.mockRestore();
+			error.mockRestore();
+		}
+	});
+
 	test("the storage loader reports every unreadable file", async () => {
 		const realFetch = globalThis.fetch;
 		globalThis.fetch = (async (url: string) => (/\/media$/.test(String(url))

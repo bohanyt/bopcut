@@ -42,6 +42,7 @@ Effects "composition").
 | Snapping | Snapping |
 | Ripple editing | Ripple editing |
 | Split | Bagi |
+| Relink | Tautkan ulang |
 | Undo / Redo | Undo / Redo |
 
 ## Words not to use

@@ -63,24 +63,45 @@ export function replaceClipMedia<T extends MediaClip>(element: T, media: Replace
 	};
 }
 
+/**
+ * The kind of file a relink of `id` asks for: a video when a video clip uses it (its separated sound
+ * plays from the same file), else the clip's own kind.
+ */
+export function relinkKind({ scenes, id, kind }: { scenes: readonly TScene[]; id: string; kind: "video" | "audio" | "image" }): "video" | "audio" | "image" {
+	const video = scenes.some((scene) => [scene.tracks.main, ...scene.tracks.overlay, ...scene.tracks.audio]
+		.some((track) => track.elements.some((element) => element.type === "video" && element.mediaId === id)));
+	return video ? "video" : kind;
+}
+
 /** Whether a clip shows a file of the project (and so can have it replaced). */
 export function isMediaClip(element: TimelineElement): element is MediaClip {
 	return (element.type === "video" || element.type === "image" || (element.type === "audio" && element.sourceType === "upload")) && typeof (element as { mediaId?: unknown }).mediaId === "string";
 }
 
-/** What a replacement changed: the clips now showing the new file (and how each fit), and the locked ones left as they were. */
-export type ReplaceMediaOutcome = { replaced: { sceneId: string; elementId: string; fit: ReplaceFit }[]; locked: number };
+/**
+ * What a replacement changed: the clips now showing the new file (and how each fit), the locked ones
+ * left as they were, and (with `skipMismatched`) the clips of a kind the file cannot serve, with the
+ * first reason.
+ */
+export type ReplaceMediaOutcome = {
+	replaced: { sceneId: string; elementId: string; fit: ReplaceFit }[];
+	locked: number;
+	mismatched: number;
+	mismatch: string | null;
+};
 
 /**
  * Every clip showing `fromId`, in every scene (compound content included), or only `clips`, shows
  * `media` instead: each keeps its place, length, trim, keyframes and effects (see replaceClipMedia).
- * Locked clips stay as they are. Pure: the editor's command below applies it.
+ * Locked clips stay as they are. A clip of a kind the file cannot serve throws, or with
+ * `skipMismatched` (a relink of missing media: the video gets its file even when its separated sound
+ * cannot use it) stays as it was and is counted. Pure: the editor's command below applies it.
  */
-export function replaceMediaInScenes({ scenes, fromId, media, clips, fps }: {
-	scenes: readonly TScene[]; fromId: string; media: ReplacementMedia; clips?: readonly string[]; fps?: FrameRate;
+export function replaceMediaInScenes({ scenes, fromId, media, clips, fps, skipMismatched = false }: {
+	scenes: readonly TScene[]; fromId: string; media: ReplacementMedia; clips?: readonly string[]; fps?: FrameRate; skipMismatched?: boolean;
 }): { scenes: TScene[]; outcome: ReplaceMediaOutcome } {
 	const only = clips ? new Set(clips) : null;
-	const outcome: ReplaceMediaOutcome = { replaced: [], locked: 0 };
+	const outcome: ReplaceMediaOutcome = { replaced: [], locked: 0, mismatched: 0, mismatch: null };
 	const next = scenes.map((scene) => {
 		let changed = false;
 		const swap = <T extends TimelineTrack>(track: T): T => {
@@ -89,6 +110,12 @@ export function replaceMediaInScenes({ scenes, fromId, media, clips, fps }: {
 				if (!isMediaClip(element) || element.mediaId !== fromId || (only && !only.has(element.id))) return element;
 				if (isLockedElement(track as { locked?: boolean }, element)) {
 					outcome.locked++;
+					return element;
+				}
+				const mismatch = skipMismatched ? replaceMediaMismatch(element, media) : null;
+				if (mismatch) {
+					outcome.mismatched++;
+					outcome.mismatch ??= mismatch;
 					return element;
 				}
 				const { element: swapped, fit } = replaceClipMedia(element, media, { fps });

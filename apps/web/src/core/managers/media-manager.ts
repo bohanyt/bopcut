@@ -23,6 +23,9 @@ import { LOCKED_CLIPS_TOAST_ID } from "@/timeline/locked-toast";
 import type { ImportedFile } from "@/services/storage/types";
 
 /** Media ids used by elements anywhere in these scenes. */
+/** A missing media forgetMissing dropped, for restoreMissing on Undo. */
+export type ForgottenMissing = { projectId: string; failure: MediaLoadFailure };
+
 export function mediaIdsInScenes(scenes: readonly { tracks: { main: { elements: readonly unknown[] }; overlay: readonly { elements: readonly unknown[] }[]; audio: readonly { elements: readonly unknown[] }[] } }[]): Set<string> {
 	return new Set(usedMediaNames(scenes).keys());
 }
@@ -691,6 +694,29 @@ export class MediaManager {
 		return this.missing;
 	}
 
+	/**
+	 * Stops reporting `id` missing once no clip uses it (every clip got another file): its toast, Retry
+	 * and the agent's readiness no longer name it. Returns what was dropped, for restoreMissing; null
+	 * when it is not missing or a clip (a locked one, say) still uses it.
+	 */
+	forgetMissing({ id }: { id: string }): ForgottenMissing | null {
+		const projectId = this.loadedProjectId;
+		const failure = this.missing.find((missing) => missing.id === id);
+		if (!projectId || !failure || mediaIdsInScenes(this.editor.scenes.getScenes()).has(id)) return null;
+		this.missing = this.missing.filter((missing) => missing !== failure);
+		this.reportMissingAgain({ projectId });
+		this.notify();
+		return { projectId, failure };
+	}
+
+	/** Reports media forgetMissing dropped as missing again (on Undo), while its project is the loaded one. */
+	restoreMissing({ projectId, failure }: ForgottenMissing): void {
+		if (this.loadedProjectId !== projectId || this.missing.some(({ id }) => id === failure.id)) return;
+		this.missing = [...this.missing, failure];
+		this.reportMissingAgain({ projectId });
+		this.notify();
+	}
+
 	getMissingReferences(references: { id: string; name: string; requiresUrl?: boolean; types: readonly MediaType[] }[]): MediaLoadFailure[] {
 		const byId = new Map(this.assets.map((asset) => [asset.id, asset]));
 		const failures = new Map(this.missing.map((failure) => [failure.id, failure]));
@@ -809,6 +835,11 @@ export class MediaManager {
 		} catch (error) {
 			return { failure: { ...failure, error: error instanceof Error ? error.message : String(error) } };
 		}
+	}
+
+	private reportMissingAgain({ projectId }: { projectId: string }): void {
+		toast.dismiss(`missing-media-${projectId}`);
+		if (this.missing.length) this.reportMissing({ projectId });
 	}
 
 	private reportMissing({ projectId }: { projectId: string }): void {
