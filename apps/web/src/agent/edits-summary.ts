@@ -22,6 +22,6 @@ export function summarizeEdits(lines: EditLine[]) {
 		const typical = JSON.parse([...pairs.entries()].sort((a, b) => b[1] - a[1])[0][0]);
 		// One action (one timestamp, such as a bulk delete) counts once.
 		const agentEdits = new Set(agentLines.map((e) => e.t)).size;
-		return { track, elementType, field, count: entries.length, projects: new Set(entries.map((e) => e.projectId)).size, medianDelta: median(deltas), typical, ruleCandidate: agentEdits >= 3 };
+		return { track, elementType, field, count: entries.length, agentEdits, projects: new Set(entries.map((e) => e.projectId)).size, medianDelta: median(deltas), typical, ruleCandidate: agentEdits >= 3 };
 	}).sort((a, b) => a.track.localeCompare(b.track) || a.elementType.localeCompare(b.elementType) || a.field.localeCompare(b.field));
 }
