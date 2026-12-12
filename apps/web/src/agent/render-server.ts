@@ -14,6 +14,8 @@ import { profileDirectory, recordOutput, recoverRenderJobs, removeRenderJob, ren
 import { enterForeground } from "@/services/jobs/job-gate";
 import { trimAgentOutputsLater } from "./output-budget";
 import { hasWakeStream, wakeTabs } from "./wake-server";
+import { MAX_FRAME_UPLOAD_BYTES } from "./frames-server";
+import { TOO_LARGE, tooLargeResponse } from "./request-body";
 
 type Kind = "export" | "frames" | "view";
 const json = Response.json;
@@ -79,8 +81,32 @@ export function isWorkerStage(kind: Kind, stage: unknown): stage is string {
 	}
 	return /^rendering frame \d{1,3}\/\d{1,3}$/.test(stage) || (kind === "view" && stage === "mixing range audio");
 }
-const requestBody = (req: Request, signal: AbortSignal) =>
-	new Response(req.body?.pipeThrough(new TransformStream(), { signal }), { headers: req.headers });
+/** A CLI render request (its command and options) has at most this many bytes. */
+export const MAX_RENDER_REQUEST_BYTES = 1024 * 1024;
+/** A render worker's message (a stage, an error, a result) has at most this many bytes. */
+export const MAX_RENDER_MESSAGE_BYTES = 4 * 1024 * 1024;
+/**
+ * Reads a request's body with `read`, cut off as it passes `max` bytes (TOO_LARGE then): `req.json()`
+ * and `req.formData()` would hold a body of any size in memory first. `signal` stops the read.
+ */
+async function readBody<T>(req: Request, signal: AbortSignal, max: number, read: (body: Response) => Promise<T>): Promise<T | typeof TOO_LARGE> {
+	if (Number(req.headers.get("content-length") ?? 0) > max) return TOO_LARGE;
+	let size = 0;
+	const bounded = req.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+		transform(chunk, stream) {
+			size += chunk.byteLength;
+			if (size > max) stream.error(new Error("Request too large"));
+			else stream.enqueue(chunk);
+		},
+	}), { signal });
+	try {
+		return await read(new Response(bounded, { headers: req.headers }));
+	} catch (error) {
+		if (size > max) return TOO_LARGE;
+		throw error;
+	}
+}
+class BodyTooLarge extends Error {}
 
 /**
  * Whether an editor tab of the project is open: it holds its wake stream open, or asked for agent
@@ -141,7 +167,9 @@ export async function startRender(req: Request, workspace: string, resolveProjec
 	if (queue.length >= MAX_RENDER_QUEUE) return json({ error: `The render queue is full (${MAX_RENDER_QUEUE} waiting). Retry later.` }, { status: 409 });
 	let body: string;
 	try {
-		body = await requestBody(req, AbortSignal.any([req.signal, AbortSignal.timeout(10_000)])).text();
+		const text = await readBody(req, AbortSignal.any([req.signal, AbortSignal.timeout(10_000)]), MAX_RENDER_REQUEST_BYTES, (read) => read.text());
+		if (text === TOO_LARGE) return tooLargeResponse("The render request is too large.");
+		body = text;
 	} catch {
 		return json({ error: "Invalid render request." }, { status: 400 });
 	}
@@ -210,7 +238,9 @@ async function beginRender(req: Request, workspace: string, resolveProject: () =
 	let running = false;
 	try {
 		const handshake = AbortSignal.any([req.signal, AbortSignal.timeout(10_000)]);
-		const { command: kind, request: options, timeoutMs } = await requestBody(req, handshake).json();
+		const message = await readBody(req, handshake, MAX_RENDER_REQUEST_BYTES, (read) => read.json());
+		if (message === TOO_LARGE) return tooLargeResponse("The render request is too large.");
+		const { command: kind, request: options, timeoutMs } = message;
 		if ((kind !== "export" && kind !== "frames" && kind !== "view") || !options || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 86400000) {
 			throw new Error("Invalid render request.");
 		}
@@ -399,10 +429,11 @@ export async function renderWorker(req: Request, workspace: string) {
 	// job with that error now, instead of waiting until the render times out.
 	if (req.method === "POST" && url.searchParams.get("action") === "page-error") {
 		if (!job.offered || job.owner || job.finishing || url.searchParams.get("key") !== job.launchKey) return json(null, { status: 404 });
-		const text = await requestBody(req, AbortSignal.any([req.signal, AbortSignal.timeout(5000)])).text().catch(() => "");
+		// The message is cut to 2000 characters below: a longer body is not read (the generic message then).
+		const text = await readBody(req, AbortSignal.any([req.signal, AbortSignal.timeout(5000)]), 64 * 1024, (read) => read.text()).catch(() => "");
 		let message = "";
 		try {
-			const parsed = JSON.parse(text) as { error?: unknown };
+			const parsed = JSON.parse(text === TOO_LARGE ? "" : text) as { error?: unknown };
 			if (typeof parsed?.error === "string") message = parsed.error.slice(0, 2000);
 		} catch {
 			// No readable message: the generic one below.
@@ -430,12 +461,17 @@ export async function renderWorker(req: Request, workspace: string) {
 
 async function publish(job: Job, req: Request, url: URL, workspace: string, signal: AbortSignal) {
 	const action = url.searchParams.get("action");
-	const body = () => requestBody(req, signal);
+	const read = async <T>(how: (body: Response) => Promise<T>, max = MAX_RENDER_MESSAGE_BYTES) => {
+		const value = await readBody(req, signal, max, how);
+		if (value === TOO_LARGE) throw new BodyTooLarge();
+		return value;
+	};
+	const message = () => read((body) => body.json());
 	const sequence = req.headers.get("x-bopencut-render-stage-sequence");
 	const reportStage = (stage: string) => job.reportStage(stage, sequence === null ? undefined : Number(sequence));
 	try {
 		if (action === "failure" && job.owner === "hidden") {
-			const { error } = await body().json();
+			const { error } = await message();
 			if (job.finishing) return json(null, { status: 409 });
 			await finish({ rev: job.rev, projectId: job.projectId, error, ...(job.kind === "frames" ? { files: [] } : {
 				status: "error", tab: job.owner, updatedAt: new Date().toISOString(),
@@ -443,7 +479,7 @@ async function publish(job: Job, req: Request, url: URL, workspace: string, sign
 			return json({ ok: true });
 		}
 		if (action === "stage") {
-			const { stage } = await body().json();
+			const { stage } = await message();
 			signal.throwIfAborted();
 			if (job.finishing) return json(null, { status: 409 });
 			const startup = job.owner === "hidden" && (
@@ -453,7 +489,7 @@ async function publish(job: Job, req: Request, url: URL, workspace: string, sign
 			return json({ ok: true });
 		}
 		if (job.kind === "export" && action === "export-result") {
-			const result = await body().json();
+			const result = await message();
 			signal.throwIfAborted();
 			if (job.finishing || result.rev !== job.rev || result.projectId !== job.projectId) return json(null, { status: 409 });
 			if (result.status === "exporting") {
@@ -492,7 +528,7 @@ async function publish(job: Job, req: Request, url: URL, workspace: string, sign
 			}
 		}
 		if (job.kind === "frames" && action === "frame") {
-			const form = await body().formData();
+			const form = await read((upload) => upload.formData(), MAX_FRAME_UPLOAD_BYTES);
 			if (job.finishing || job.framesPromoted) return json(null, { status: 409 });
 			const time = form.get("time"), image = form.get("image");
 			const crop = form.get("crop");
@@ -510,7 +546,7 @@ async function publish(job: Job, req: Request, url: URL, workspace: string, sign
 			return json({ file: `frames/${job.rev}/${time}.jpg` });
 		}
 		if (job.kind === "frames" && action === "frames-result") {
-			const result = await body().json();
+			const result = await message();
 			if (result.rev !== job.rev || result.projectId !== job.projectId) return json(null, { status: 409 });
 			if (job.finishing) return json(null, { status: 409 });
 			signal.throwIfAborted();
@@ -576,6 +612,7 @@ async function publish(job: Job, req: Request, url: URL, workspace: string, sign
 		}
 		return json({ error: "This action does not belong to the render job." }, { status: 403 });
 	} catch (error) {
+		if (error instanceof BodyTooLarge) return tooLargeResponse();
 		return json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
 	}
 
