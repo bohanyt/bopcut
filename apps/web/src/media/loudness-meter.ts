@@ -94,30 +94,40 @@ export function loudnessGainDb(measured: number, target: number): number {
 /** How close (LU) the limited mix must come to a loudness target before the gain stops being corrected. */
 const LOUDNESS_TOLERANCE = 0.3;
 
+const MIB = 1024 * 1024;
+
 /**
  * The most memory (bytes) a measured mix is kept in, so the corrective passes and the encoded pass take it
- * from memory instead of opening and decoding every file again (#1445): 48 MiB, about 2 minutes of stereo at
- * 48 kHz. A longer mix is not kept and is mixed again for each pass.
+ * from memory instead of opening and decoding every file again (#1445): 8 MiB per GiB of device memory, from
+ * 16 to 48 MiB (32 MiB when the browser does not tell). 48 MiB holds about 2 minutes 20 seconds of stereo at
+ * the export's 44.1 kHz, 32 MiB about 95 seconds; silent stretches take no room. A mix with more sound than
+ * that is not kept and is mixed again for each pass.
  */
-export const KEPT_MIX_BYTES = 48 * 1024 * 1024;
+export function keptMixBytes(memoryGiB = typeof navigator === "undefined" ? undefined : (navigator as { deviceMemory?: number }).deviceMemory): number {
+	return Math.min(48 * MIB, Math.max(16 * MIB, (memoryGiB ?? 4) * 8 * MIB));
+}
 
 /** A block of a kept mix before the gain and the limiter: its samples, or only its length when it is silent. */
 type KeptBlock = { length: number; left?: Float32Array; right?: Float32Array };
 
 /**
  * A kept mix again, with a gain and a fresh peak limiter, block by block as `mixTimelineAudio` makes them
- * (the same limiter, from the same state, so the samples are the same; silent blocks stay silent).
+ * (the same limiter, from the same state, so the samples are the same; silent blocks stay silent). With
+ * `release`, each block's samples are let go once it is given out (the last pass, the encoded one).
  */
-async function* replayKeptMix({ blocks, gain, sampleRate, ceiling, signal }: {
-	blocks: readonly KeptBlock[];
+async function* replayKeptMix({ blocks, gain, sampleRate, ceiling, release = false, signal }: {
+	blocks: KeptBlock[];
 	gain: number;
 	sampleRate: number;
 	ceiling?: number;
+	release?: boolean;
 	signal?: AbortSignal;
 }): AsyncGenerator<AudioBuffer, void, unknown> {
 	const master = createBlockMastering(sampleRate, ceiling);
-	for (const kept of blocks) {
+	for (let index = 0; index < blocks.length; index++) {
 		signal?.throwIfAborted();
+		const kept = blocks[index];
+		if (release) blocks[index] = { length: kept.length };
 		const block = new AudioBuffer({ numberOfChannels: 2, length: kept.length, sampleRate });
 		if (kept.left && kept.right) {
 			const left = block.getChannelData(0);
@@ -142,7 +152,8 @@ async function* replayKeptMix({ blocks, gain, sampleRate, ceiling, signal }: {
  *
  * With `keep`, the first pass also keeps the mix in memory when it fits `keep.bytes`: the corrective passes
  * then limit that copy (with `keep.ceiling`, as `mix` does) instead of mixing again, and `replay` gives the
- * encoded pass its blocks at a gain. Without it, or for a longer mix, each pass calls `mix` again.
+ * encoded pass its blocks at a gain, once (it lets the copy go as it goes). Without it, or for a longer mix,
+ * each pass calls `mix` again.
  */
 export async function measureLoudnessGain({ target, sampleRate, mix, keep, signal }: {
 	target: number;
@@ -174,7 +185,8 @@ export async function measureLoudnessGain({ target, sampleRate, mix, keep, signa
 	const limitedMix = (gain: number) => blocks
 		? replayKeptMix({ blocks, gain, sampleRate, ceiling: keep?.ceiling, signal })
 		: mix({ gain });
-	const replay = blocks ? (gain: number) => replayKeptMix({ blocks, gain, sampleRate, ceiling: keep?.ceiling, signal }) : undefined;
+	// The encoded pass: the copy goes block by block as it is encoded, so it can be replayed only once.
+	const replay = blocks ? (gain: number) => replayKeptMix({ blocks, gain, sampleRate, ceiling: keep?.ceiling, release: true, signal }) : undefined;
 	const before = raw.integrated();
 	let gainDb = loudnessGainDb(before, target);
 	if (!Number.isFinite(before) || gainDb <= 0) return { before, gainDb, replay };

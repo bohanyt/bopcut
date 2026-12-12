@@ -8,7 +8,7 @@ import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { buildScene, collectVisibleMedia, pictureSpans } from "@/services/renderer/scene-builder";
 import { collectAudibleCandidates } from "@/media/audio";
 import { EXPORT_SAMPLE_RATE, mixTimelineAudio } from "@/media/audio-mixdown";
-import { type LoudnessReport, KEPT_MIX_BYTES, createLoudnessMeter, measureLoudnessGain } from "@/media/loudness-meter";
+import { type LoudnessReport, createLoudnessMeter, keptMixBytes, measureLoudnessGain } from "@/media/loudness-meter";
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 /**
@@ -411,7 +411,7 @@ export class RendererManager {
 					const measured = await measureLoudnessGain({
 						target: loudness, sampleRate: EXPORT_SAMPLE_RATE,
 						mix: (options) => mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, onFailure, ceiling: LOUDNESS_PEAK_CEILING, ...options }),
-						keep: { bytes: KEPT_MIX_BYTES, ceiling: LOUDNESS_PEAK_CEILING },
+						keep: { bytes: keptMixBytes(), ceiling: LOUDNESS_PEAK_CEILING },
 						signal,
 					});
 					const { before, gainDb } = measured;
@@ -423,6 +423,8 @@ export class RendererManager {
 				onStage?.({ kind: "mixing-audio" });
 				onProgress?.({ progress: 0.05 });
 				signal.throwIfAborted();
+				// A kept mix is not read again: what is encoded is what was measured (a file that fails only on a
+				// second read no longer changes the encoded sound).
 				const mixed = replay?.(gain) ?? mixTimelineAudio({ tracks, mediaAssets: exportAssets, duration, scenes, signal, gain, onFailure, ...(loudness !== undefined ? { ceiling: LOUDNESS_PEAK_CEILING } : {}) });
 				audioBlocks = afterMeter ? metered(mixed, afterMeter) : mixed;
 				const first = await audioBlocks.next();

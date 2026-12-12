@@ -117,11 +117,12 @@ describe("a kept mix: decoded once for every loudness pass (#1445)", async () =>
 	const { TestAudioBuffer } = await import("./__tests__/audio-buffer");
 	const CEILING = 10 ** (-1.5 / 20);
 	// Quiet speech-like tone with loud bursts, and a silent stretch in the middle, as 0.1 s stereo blocks.
-	const signal = (i: number) => {
+	const tone = Float32Array.from({ length: RATE * 16 }, (_, i) => {
 		if (i >= RATE * 8 && i < RATE * 10) return 0;
 		const burst = i % (RATE / 2) < RATE / 20;
 		return (burst ? 0.5 : 0.04) * Math.sin((2 * Math.PI * 1000 * i) / RATE);
-	};
+	});
+	const signal = (i: number) => tone[i];
 	const BLOCK = RATE / 10;
 	/** Mixes like mixTimelineAudio: the raw block to onMixed, then the gain and the real peak limiter. */
 	const counting = () => {
@@ -180,6 +181,20 @@ describe("a kept mix: decoded once for every loudness pass (#1445)", async () =>
 		expect(replayed.slice(RATE * 8, RATE * 10).every((sample) => sample === 0)).toBe(true);
 	}));
 
+	test("the budget follows the device's memory, and the encoded replay lets the copy go as it goes", () => withAudioBuffer(async () => {
+		const { keptMixBytes } = await import("./loudness-meter");
+		expect([keptMixBytes(1), keptMixBytes(4), keptMixBytes(8), keptMixBytes(undefined)].map((bytes) => bytes / 1024 / 1024)).toEqual([16, 32, 48, 32]);
+		const once = counting();
+		const kept = await measureLoudnessGain({ target: -9, sampleRate: RATE, mix: once.mix, keep: { bytes: 64 * 1024 * 1024, ceiling: CEILING } });
+		const gain = 10 ** (kept.gainDb / 20);
+		const first = await samples(kept.replay!(gain));
+		// Replayed once more, every block is silent: its samples were let go.
+		const second = await samples(kept.replay!(gain));
+		expect(second.length).toBe(first.length);
+		expect(second.every((sample) => sample === 0)).toBe(true);
+	}));
+
+	// A guard: it passes before the change too, and fails if the budget is not checked.
 	test("a mix too long to keep is mixed again for each pass, with no replay", () => withAudioBuffer(async () => {
 		const tight = counting();
 		const result = await measureLoudnessGain({ target: -9, sampleRate: RATE, mix: tight.mix, keep: { bytes: 1024 * 1024, ceiling: CEILING } });
