@@ -104,6 +104,20 @@ export async function traceFace({ element, media, canvas, seed, seedLocal, readF
 	return { scale: plan.scale, zoom: plan.zoom, keys: plan.keys, lostShare: samples.filter(({ lost }) => lost).length / samples.length, inWindow };
 }
 
+/**
+ * At how many moments the clip has transform keyframes (position, zoom, rotation) that a follow replaces:
+ * it writes its own position keys and one zoom, and turns the clip upright. Keys of several properties at
+ * one moment (a zoom keyed on X and Y) count once.
+ */
+export function replacedTransformKeys(current: VideoElement): number {
+	const times = new Set<number>();
+	for (const path of TRANSFORM_KEYS) {
+		const keys = (current.animations?.[path] as { keys?: { time?: unknown }[] } | undefined)?.keys;
+		for (const key of Array.isArray(keys) ? keys : []) if (typeof key?.time === "number") times.add(key.time);
+	}
+	return times.size;
+}
+
 /** The clip with the plan's zoom and position keys; its other transform keyframes go, the rest stay. */
 export function followedElement(current: VideoElement, plan: FollowPlan): VideoElement {
 	const kept = Object.fromEntries(Object.entries(current.animations ?? {}).filter(([path]) => !TRANSFORM_KEYS.includes(path)));

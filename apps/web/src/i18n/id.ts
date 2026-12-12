@@ -935,6 +935,8 @@ export const id = {
 	"reframe.followOutside": "Klik wajah di dalam klip (di layout game dan facecam, di dalam kotak facecam).",
 	"reframe.followHidden": "Tampilkan klipnya dulu untuk mengikuti wajahnya.",
 	"reframe.followGone": "Klip berubah saat wajah diikuti: coba lagi.",
+	"reframe.followStopped": "Berhenti mengikuti wajah. Klip tidak berubah.",
+	"reframe.followReplacedKeys": "Ikuti wajah mengganti keyframe posisi, zoom, dan putar milik klip ini ({count}). Undo mengembalikannya.",
 	"reframe.failed": "Klip ini tidak bisa dipisah",
 	"reframe.facecamTrack": "Facecam",
 	"reframe.facecamClip": "{name} (facecam)",
