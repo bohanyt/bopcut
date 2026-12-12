@@ -1,7 +1,7 @@
 // What an AI app reads first about a project (MCP `get_brief`): the project and its pipeline, what the
 // person wants to make and its sources (the Brief, `briefs/<projectId>.json`), the script, open notes,
-// the person's preferences, and the next step for the pipeline. Read from files, so it works with the
-// editor closed.
+// the person's preferences, the edits they keep making to agent work (rule candidates from the edit
+// log), and the next step for the pipeline. Read from files, so it works with the editor closed.
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { readJson } from "@/services/storage/server/files";
@@ -9,6 +9,7 @@ import { projectFile, readProjectSummary } from "@/services/storage/server/proje
 import type { SerializedProject } from "@/services/storage/types";
 import { readProjectScript } from "./script-server";
 import { readBrief } from "@/brief/brief-store-server";
+import { readRuleCandidates } from "./edit-rules-server";
 
 const MAX_TEXT = 12_000;
 
@@ -22,6 +23,8 @@ async function readText(file: string): Promise<string | null> {
 		return null;
 	}
 }
+
+const RULES_NEXT = " ruleCandidates are kinds of edit the person made to agent-made clips in three separate actions or more. They are not rules: weigh them as hints of taste, without narrowing what you try, and offer to write one into PREFERENCES.md as a rule (the rule, the evidence with counts and projects, and the date) only if the person agrees.";
 
 const NEXT: Record<string, string> = {
 	editing: "Editing: footage comes first. Bring in the sources (fetch only the sections you need from links), find the moments (footage-index for long recordings), then cut on the timeline with submit_draft or apply_ops, and tidy pauses and fillers.",
@@ -49,6 +52,7 @@ export async function projectBrief({ workspace, projectId, env = process.env }: 
 	];
 	const prefs = (await Promise.all(preferences.map(async ({ scope, file }) => ({ scope, text: await readText(file) }))))
 		.filter((entry): entry is { scope: string; text: string } => entry.text !== null);
+	const ruleCandidates = await readRuleCandidates({ workspace });
 	return {
 		project: { id: projectId, name: summary.metadata.name, mode },
 		goal: brief.goal ? clip(brief.goal) : null,
@@ -57,7 +61,8 @@ export async function projectBrief({ workspace, projectId, env = process.env }: 
 		script: script === null ? null : { text: clip(script) },
 		openNotes,
 		preferences: prefs,
-		next: NEXT[mode ?? "none"] ?? NEXT.none,
+		ruleCandidates,
+		next: (NEXT[mode ?? "none"] ?? NEXT.none) + (ruleCandidates.length ? RULES_NEXT : ""),
 		...(!brief.goal && { ask: "The person has not written what they want to make yet: ask them, or suggest they write it in the editor's Brief tab." }),
 	};
 }

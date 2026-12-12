@@ -19,9 +19,11 @@ export function summarizeEdits(lines: EditLine[]) {
 		const median = (values: number[]) => values.length ? (values[Math.floor((values.length - 1) / 2)] + values[Math.floor(values.length / 2)]) / 2 : null;
 		const pairs = new Map<string, number>();
 		for (const e of basis) { const pair = JSON.stringify([e.from, e.to]); pairs.set(pair, (pairs.get(pair) ?? 0) + 1); }
-		const typical = JSON.parse([...pairs.entries()].sort((a, b) => b[1] - a[1])[0][0]);
+		const [typicalPair, typicalCount] = [...pairs.entries()].sort((a, b) => b[1] - a[1])[0];
+		const typical = JSON.parse(typicalPair);
 		// One action (one timestamp, such as a bulk delete) counts once.
 		const agentEdits = new Set(agentLines.map((e) => e.t)).size;
-		return { track, elementType, field, count: entries.length, projects: new Set(entries.map((e) => e.projectId)).size, medianDelta: median(deltas), typical, ruleCandidate: agentEdits >= 3 };
+		// `projects` counts where the pattern's edits are (the agent-made ones when there are any), like the rest.
+		return { track, elementType, field, count: entries.length, agentEdits, projects: new Set(basis.map((e) => e.projectId)).size, medianDelta: median(deltas), typical, typicalCount, ruleCandidate: agentEdits >= 3 };
 	}).sort((a, b) => a.track.localeCompare(b.track) || a.elementType.localeCompare(b.elementType) || a.field.localeCompare(b.field));
 }

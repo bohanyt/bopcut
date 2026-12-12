@@ -70,7 +70,7 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "get_brief", title: "Read the brief",
-		description: "Call this first for a project: what the person wants to make and its sources (links, files, documents, notes), the project's pipeline (editing, creating, generating), the script, how many notes are open, the person's preferences, and the next step for the pipeline. The editor shows the person that you are working on the project.",
+		description: "Call this first for a project: what the person wants to make and its sources (links, files, documents, notes), the project's pipeline (editing, creating, generating), the script, how many notes are open, the person's preferences, the edits they keep making to agent-made clips (ruleCandidates), and the next step for the pipeline. The editor shows the person that you are working on the project.",
 		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
 		annotations: readOnly,
 	},

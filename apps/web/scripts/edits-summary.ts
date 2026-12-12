@@ -22,5 +22,5 @@ const summary = summarizeEdits(lines);
 if (args.includes("--json")) console.log(JSON.stringify(summary, null, 2));
 else {
 	console.log("# Edit summary\n");
-	for (const p of summary) console.log(`- **${p.track} / ${p.elementType} / ${p.field}**: ${p.count} times, ${p.projects} projects; median delta ${p.medianDelta ?? "?"}; most often ${JSON.stringify(p.typical[0])} → ${JSON.stringify(p.typical[1])}${p.ruleCandidate ? " — **rule candidate**" : ""}`);
+	for (const p of summary) console.log(`- **${p.track} / ${p.elementType} / ${p.field}**: ${p.count} times, ${p.projects} projects; median delta ${p.medianDelta ?? "?"}; most often ${JSON.stringify(p.typical[0])} → ${JSON.stringify(p.typical[1])} (${p.typicalCount}×)${p.ruleCandidate ? " — **rule candidate**" : ""}`);
 }
