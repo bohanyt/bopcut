@@ -155,13 +155,23 @@ async function* replayKeptMix({ blocks, gain, sampleRate, ceiling, release = fal
  * encoded pass its blocks at a gain, once (it lets the copy go as it goes). Without it, or for a longer mix,
  * each pass calls `mix` again.
  */
-export async function measureLoudnessGain({ target, sampleRate, mix, keep, signal }: {
+export async function measureLoudnessGain({ target, sampleRate, mix, keep, signal, frames, onProgress }: {
 	target: number;
 	sampleRate: number;
 	mix: (options: { gain?: number; onMixed?: (block: AudioBuffer) => void }) => AsyncGenerator<AudioBuffer, void, unknown>;
 	keep?: { bytes: number; ceiling?: number };
 	signal?: AbortSignal;
+	/** How many sample frames the mix has, for `onProgress`. */
+	frames?: number;
+	/** Each pass's progress: its number (1 measures the mix, 2 and 3 check it after the limiter) and the share of the mix it has read. */
+	onProgress?: (progress: { pass: number; done: number }) => void;
 }): Promise<{ before: number; gainDb: number; replay?: (gain: number) => AsyncGenerator<AudioBuffer, void, unknown> }> {
+	let read = 0;
+	const progressed = (pass: number, block: AudioBuffer) => {
+		if (!onProgress || !frames) return;
+		read += block.length;
+		onProgress({ pass, done: Math.min(1, read / frames) });
+	};
 	const raw = createLoudnessMeter(sampleRate);
 	let kept: KeptBlock[] | null = keep && keep.bytes > 0 ? [] : null;
 	let keptBytes = 0;
@@ -180,7 +190,10 @@ export async function measureLoudnessGain({ target, sampleRate, mix, keep, signa
 		if (keptBytes > keep!.bytes) kept = null;
 		else kept.push({ length: block.length, left: left.slice(), right: right.slice() });
 	};
-	for await (const _ of mix({ onMixed })) signal?.throwIfAborted();
+	for await (const block of mix({ onMixed })) {
+		signal?.throwIfAborted();
+		progressed(1, block);
+	}
 	const blocks = kept;
 	const limitedMix = (gain: number) => blocks
 		? replayKeptMix({ blocks, gain, sampleRate, ceiling: keep?.ceiling, signal })
@@ -193,9 +206,11 @@ export async function measureLoudnessGain({ target, sampleRate, mix, keep, signa
 	// A quieter target only lowers the mix, which the limiter then touches less: one pass is enough.
 	for (let pass = 0; pass < 2; pass++) {
 		const limited = createLoudnessMeter(sampleRate);
+		read = 0;
 		for await (const block of limitedMix(10 ** (gainDb / 20))) {
 			signal?.throwIfAborted();
 			limited.add([block.getChannelData(0), block.getChannelData(1)]);
+			progressed(pass + 2, block);
 		}
 		const missing = target - limited.integrated();
 		if (!Number.isFinite(missing) || Math.abs(missing) <= LOUDNESS_TOLERANCE) break;

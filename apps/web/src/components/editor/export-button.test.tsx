@@ -13,6 +13,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 // Loaded before the globals below: some modules choose their code by the presence of a document.
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
+const { exportStageText, loudnessStages } = await import("@/export");
 const { ExportButton, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportStageMessage, exportTimeLeftMessage, keepsExportPanelOpen, nextExportPace } = await import("./export-button");
 const { PopoverContent } = await import("@/components/ui/popover");
 const { createTranslator } = await import("@/i18n/translate");
@@ -203,6 +204,31 @@ describe("a running export's time left", () => {
 		expect(exportStageMessage({ t: id, stage: { kind: "checking-videos", checked: 3, total: 10 }, encoding: false })).toBe("Memeriksa video (3 dari 10)…");
 		expect(exportStageMessage({ t: en, stage: { kind: "measuring-loudness" }, encoding: false })).toBe("Measuring loudness…");
 		expect(exportStageMessage({ t: id, stage: { kind: "measuring-loudness" }, encoding: false })).toBe("Mengukur kenyaringan…");
+		// Each pass over the mix shows its percent; the passes after the first check it after the limiter.
+		expect(exportStageMessage({ t: en, stage: { kind: "measuring-loudness", pass: 1, percent: 40 }, encoding: false })).toBe("Measuring loudness… 40%");
+		expect(exportStageMessage({ t: id, stage: { kind: "measuring-loudness", pass: 1, percent: 40 }, encoding: false })).toBe("Mengukur kenyaringan… 40%");
+		expect(exportStageMessage({ t: en, stage: { kind: "measuring-loudness", pass: 2, percent: 7 }, encoding: false })).toBe("Checking the loudness after the limiter… 7%");
+		expect(exportStageMessage({ t: id, stage: { kind: "measuring-loudness", pass: 3, percent: 7 }, encoding: false })).toBe("Memeriksa kenyaringan setelah limiter… 7%");
+		expect(exportStageText({ kind: "measuring-loudness" })).toBe("measuring loudness");
+		expect(exportStageText({ kind: "measuring-loudness", pass: 1, percent: 40 })).toBe("measuring loudness 40%");
+		expect(exportStageText({ kind: "measuring-loudness", pass: 2, percent: 7 })).toBe("checking loudness after the limiter 7%");
+		// Reported at most every half second within a pass; a new pass at once.
+		let clock = 0;
+		const stages: unknown[] = [];
+		const report = loudnessStages({ onStage: (stage) => stages.push(stage), now: () => clock });
+		report({ pass: 1, done: 0.1 });
+		clock = 300; report({ pass: 1, done: 0.2 });
+		clock = 600; report({ pass: 1, done: 0.304 });
+		clock = 700; report({ pass: 2, done: 0.01 });
+		// The same whole percent later in the pass is not said again.
+		clock = 1300; report({ pass: 2, done: 0.019 });
+		clock = 1400; report({ pass: 2, done: 0.02 });
+		expect(stages).toEqual([
+			{ kind: "measuring-loudness", pass: 1, percent: 10 },
+			{ kind: "measuring-loudness", pass: 1, percent: 30 },
+			{ kind: "measuring-loudness", pass: 2, percent: 1 },
+			{ kind: "measuring-loudness", pass: 2, percent: 2 },
+		]);
 		expect(exportStageMessage({ t: en, stage: { kind: "mixing-audio" }, encoding: false })).toBe("Mixing the audio…");
 		expect(exportStageMessage({ t: en, stage: { kind: "starting-encoding" }, encoding: false })).toBe("Starting to encode the video…");
 		expect(exportStageMessage({ t: en, stage: { kind: "finalizing" }, encoding: true })).toBe("Finishing the file…");

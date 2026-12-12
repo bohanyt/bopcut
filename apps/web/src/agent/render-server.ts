@@ -69,6 +69,16 @@ function release() {
 	// The next render announces the new places when it reports its first stage.
 	next.grant();
 }
+const exportStages = new Set(["mixing audio", "starting encoding", "finalizing video"]);
+/** Whether a stage the render worker reports is one a render of this kind goes through (see `exportStageText`). */
+export function isWorkerStage(kind: Kind, stage: unknown): stage is string {
+	if (typeof stage !== "string") return false;
+	if (kind === "export") {
+		return exportStages.has(stage) || /^checking video \d{1,12}\/\d{1,12}$/.test(stage)
+			|| /^(measuring loudness|checking loudness after the limiter)( (100|[1-9]?\d)%)?$/.test(stage);
+	}
+	return /^rendering frame \d{1,3}\/\d{1,3}$/.test(stage) || (kind === "view" && stage === "mixing range audio");
+}
 const requestBody = (req: Request, signal: AbortSignal) =>
 	new Response(req.body?.pipeThrough(new TransformStream(), { signal }), { headers: req.headers });
 
@@ -439,10 +449,7 @@ async function publish(job: Job, req: Request, url: URL, workspace: string, sign
 			const startup = job.owner === "hidden" && (
 				stage === "loading media" || stage === waitingForGraphics || isRenderAdapterStage(stage)
 			);
-			const valid = typeof stage === "string" && (job.kind === "export"
-				? stage === "measuring loudness" || stage === "mixing audio" || stage === "starting encoding" || stage === "finalizing video" || /^checking video \d{1,12}\/\d{1,12}$/.test(stage)
-				: /^rendering frame \d{1,3}\/\d{1,3}$/.test(stage) || (job.kind === "view" && stage === "mixing range audio"));
-			if (startup || valid) reportStage(stage);
+			if (startup || isWorkerStage(job.kind, stage)) reportStage(stage);
 			return json({ ok: true });
 		}
 		if (job.kind === "export" && action === "export-result") {

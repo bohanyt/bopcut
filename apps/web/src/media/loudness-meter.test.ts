@@ -105,9 +105,40 @@ describe("the gain to a loudness target, through a peak limiter", async () => {
 	test("a quieter target only lowers the mix: one pass", async () => {
 		let passes = 0;
 		const counted = (options: Parameters<typeof mix>[0]) => { passes++; return mix(options); };
-		const { before, gainDb } = await measureLoudnessGain({ target: -40, sampleRate: RATE, mix: counted });
+		const reports: { pass: number; done: number }[] = [];
+		const { before, gainDb } = await measureLoudnessGain({ target: -40, sampleRate: RATE, mix: counted, frames: raw.length, onProgress: (p) => reports.push(p) });
 		expect(gainDb).toBeCloseTo(-40 - before, 6);
 		expect(passes).toBe(1);
+		expect(new Set(reports.map((report) => report.pass))).toEqual(new Set([1]));
+		expect(reports.at(-1)?.done).toBe(1);
+	});
+
+	test("each pass reports how much of the mix it has read, from the start again (#1445)", async () => {
+		const reports: { pass: number; done: number }[] = [];
+		await measureLoudnessGain({ target: -14, sampleRate: RATE, mix, frames: raw.length, onProgress: (p) => reports.push(p) });
+		const passes = [...new Set(reports.map((report) => report.pass))];
+		expect(passes.slice(0, 2)).toEqual([1, 2]);
+		for (const pass of passes) {
+			const done = reports.filter((report) => report.pass === pass).map((report) => report.done);
+			// One report per 0.1 s block of the 20 s mix, rising to the whole mix.
+			expect(done).toHaveLength(raw.length / 4800);
+			expect(done[0]).toBeCloseTo(4800 / raw.length, 9);
+			expect(done.at(-1)).toBe(1);
+			expect(done.every((value, index) => index === 0 || value > done[index - 1])).toBe(true);
+		}
+		// The length the export tells it: the frames the mixdown gives for the timeline, at the export's rate.
+		const { EXPORT_SAMPLE_RATE, mixFrames } = await import("./audio-mixdown");
+		const { TICKS_PER_SECOND } = await import("@/wasm");
+		expect(mixFrames({ duration: 2.5 * TICKS_PER_SECOND })).toBe(2.5 * EXPORT_SAMPLE_RATE);
+		expect(mixFrames({ duration: 2.5 * TICKS_PER_SECOND, sampleRate: 48_000 })).toBe(120_000);
+		// A mix longer than told (a last block past the end) stops at the whole.
+		const over: number[] = [];
+		await measureLoudnessGain({ target: -40, sampleRate: RATE, mix, frames: raw.length / 2, onProgress: (p) => over.push(p.done) });
+		expect(Math.max(...over)).toBe(1);
+		// Without the mix's length nothing is reported.
+		const none: unknown[] = [];
+		await measureLoudnessGain({ target: -14, sampleRate: RATE, mix, onProgress: (p) => none.push(p) });
+		expect(none).toEqual([]);
 	});
 });
 
@@ -165,9 +196,21 @@ describe("a kept mix: decoded once for every loudness pass (#1445)", async () =>
 		expect(plain.replay).toBeUndefined();
 
 		const once = counting();
-		const kept = await measureLoudnessGain({ target: -9, sampleRate: RATE, mix: once.mix, keep: { bytes: 64 * 1024 * 1024, ceiling: CEILING } });
+		const reports: { pass: number; done: number }[] = [];
+		const kept = await measureLoudnessGain({
+			target: -9, sampleRate: RATE, mix: once.mix, keep: { bytes: 64 * 1024 * 1024, ceiling: CEILING },
+			frames: RATE * 16, onProgress: (p) => reports.push(p),
+		});
 		expect(once.calls()).toBe(1);
 		expect(kept.before).toBe(plain.before);
+		// The passes from memory report their progress too, each from the start to the whole mix.
+		for (const pass of [1, 2, 3]) {
+			const done = reports.filter((report) => report.pass === pass).map((report) => report.done);
+			expect(done).toHaveLength(16 * 10);
+			expect(done[0]).toBeCloseTo(BLOCK / (RATE * 16), 9);
+			expect(done.at(-1)).toBe(1);
+		}
+		expect(reports.map((report) => report.pass)).toEqual([...reports.map((report) => report.pass)].sort());
 		expect(kept.gainDb).toBeCloseTo(plain.gainDb, 6);
 		// The encoded pass: the kept mix at the chosen gain is what mixing again would give.
 		const gain = 10 ** (kept.gainDb / 20);

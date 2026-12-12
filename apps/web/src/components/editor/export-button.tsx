@@ -129,7 +129,11 @@ export function exportStageMessage({ t, stage, encoding }: {
 	if (!stage) return encoding ? null : t("export.stage.preparing");
 	switch (stage.kind) {
 		case "checking-videos": return t("export.stage.checkingVideos", { checked: stage.checked, total: stage.total });
-		case "measuring-loudness": return t("export.stage.measuringLoudness");
+		case "measuring-loudness":
+			if (stage.percent === undefined) return t("export.stage.measuringLoudness");
+			return (stage.pass ?? 1) > 1
+				? t("export.stage.checkingLoudness", { percent: stage.percent })
+				: t("export.stage.measuringLoudnessPercent", { percent: stage.percent });
 		case "mixing-audio": return t("export.stage.mixingAudio");
 		case "starting-encoding": return t("export.stage.startingEncoding");
 		case "finalizing": return t("export.stage.finalizing");
@@ -270,7 +274,8 @@ function ExportPopover({
 	const exportState = useEditor((e) => e.project.getExportState());
 	const { isExporting, progress, stage, encoding = false, result: exportResult } = exportState;
 	const stageMessage = exportStageMessage({ t, stage, encoding });
-	// Before the frames (checks, loudness passes) there is no percent yet: the bar moves without one.
+	// Before the frames (checks, loudness passes) the bar has no percent of its own and moves without one; a
+	// loudness pass says how far it has got in the stage text.
 	const measured = encoding || progress > 0;
 	// Another export (an agent's) is running: one runs at a time.
 	const otherExportRunning = useEditor(

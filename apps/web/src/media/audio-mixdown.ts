@@ -119,6 +119,11 @@ class AudioBufferCache<K, V extends DecodedAudioWindow> {
 	}
 }
 
+/** How many sample frames a mix of `duration` (timeline ticks) has. */
+export function mixFrames({ duration, sampleRate = EXPORT_SAMPLE_RATE }: { duration: number; sampleRate?: number }): number {
+	return Math.ceil(duration / TICKS_PER_SECOND * sampleRate);
+}
+
 export async function* mixTimelineAudio({
 	tracks, mediaAssets, duration, scenes, rangeStart = 0, sampleRate = EXPORT_SAMPLE_RATE, gain = 1, ceiling, onMixed, onFailure, signal,
 }: {
@@ -253,7 +258,7 @@ export async function* mixTimelineAudio({
 		}
 	};
 
-	const length = Math.ceil(duration / TICKS_PER_SECOND * sampleRate);
+	const length = mixFrames({ duration, sampleRate });
 	const master = createBlockMastering(sampleRate, ceiling);
 	const checkpoint = createAudioCheckpoint(signal);
 	let nextClip = 0;
