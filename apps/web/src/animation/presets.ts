@@ -6,13 +6,13 @@ import type { ParamValues } from "@/params";
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 
-export const ANIMATION_IN_TYPES = ["fade", "pop", "impact", "blur", "typewriter"] as const;
+export const ANIMATION_IN_TYPES = ["fade", "pop", "impact", "push", "blur", "typewriter"] as const;
 export const ANIMATION_OUT_TYPES = ["fade", "fall", "dissolve"] as const;
 export type AnimationInType = (typeof ANIMATION_IN_TYPES)[number];
 export type AnimationOutType = (typeof ANIMATION_OUT_TYPES)[number];
 
 /** Seconds each preset takes when no duration is given. */
-export const DEFAULT_IN_SECONDS: Record<AnimationInType, number> = { fade: 0.3, pop: 0.35, impact: 0.25, blur: 0.4, typewriter: 1 };
+export const DEFAULT_IN_SECONDS: Record<AnimationInType, number> = { fade: 0.3, pop: 0.35, impact: 0.25, push: 1, blur: 0.4, typewriter: 1 };
 export const DEFAULT_OUT_SECONDS: Record<AnimationOutType, number> = { fade: 0.3, fall: 0.5, dissolve: 0.5 };
 export const MIN_PRESET_SECONDS = 0.05;
 export const MAX_PRESET_SECONDS = 10;
@@ -165,6 +165,13 @@ export function presetLayerAt(settings: PresetSettings, localTime: number, durat
 				// Comes down from large and lands hard.
 				layer.opacity *= fadeBy(0.3);
 				layer.scale *= lerp(1.6, 1, easeIn(p));
+				break;
+			case "push":
+				// A slow push in: shown from the first frame, it grows from 0.92x at an even pace that eases into
+				// full size (a sine ease, gentler than the others'). Set to the clip's length, it zooms through the
+				// clip, its last tenth at full size: a subtitle chunk's zoom without keyframes. A clip that fills
+				// its frame (a video, a split layout window) shows what is behind its edges early on.
+				layer.scale *= lerp(0.92, 1, Math.sin((p * Math.PI) / 2));
 				break;
 			case "blur":
 				layer.opacity *= fadeBy(0.5);
