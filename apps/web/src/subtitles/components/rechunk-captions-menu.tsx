@@ -12,6 +12,7 @@ import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
 import { useI18n } from "@/i18n/provider";
 import { getTextMeasurementContext } from "@/text/measure-element";
 import type { ElementRef, TextElement, TimelineElement } from "@/timeline";
+import { followClipLinks } from "@/timeline/caption-link";
 import { getFontsForElements } from "@/timeline/element-utils";
 import { isLockedElement } from "@/timeline/lock";
 import { waitAtMost } from "@/utils/abort";
@@ -56,19 +57,14 @@ export function RechunkCaptionsMenu({ element, track, selected }: {
 		const before = scene?.id === opened.id ? scene.tracks : null;
 		const current = before && lane(before);
 		if (!before || !current) return;
-		let result: ReturnType<typeof rechunkCaptions>;
-		try {
-			result = rechunkCaptions({
-				captions: rechunkTargets({ element, track: current, selected }),
-				track: current.elements,
-				wordsPerCue,
-				canvasHeight: editor.project.getCanvasSize().height,
-				ctx: getTextMeasurementContext(),
-			});
-		} catch (error) {
-			toast.error(t("captions.rechunkFailed"), { description: error instanceof Error ? error.message : String(error) });
-			return;
-		}
+		const result = rechunkCaptions({
+			captions: rechunkTargets({ element, track: current, selected }),
+			track: current.elements,
+			wordsPerCue,
+			canvasHeight: editor.project.getCanvasSize().height,
+			ctx: getTextMeasurementContext(),
+			human: !editor.command.isAgent,
+		});
 		const keptNote = result.kept ? { description: t("captions.rechunkKept", { count: result.kept }) } : undefined;
 		if (!result.removed.length) {
 			toast(t("captions.rechunkNone"), keptNote);
@@ -80,7 +76,8 @@ export function RechunkCaptionsMenu({ element, track, selected }: {
 				...lane,
 				elements: [...lane.elements.filter(({ id }) => !removed.has(id)), ...result.added].sort((a, b) => a.startTime - b.startTime),
 			};
-		const after = { ...before, main: withChunks(before.main), overlay: before.overlay.map(withChunks) };
+		// Transition parts of a caption that became new clips follow them, in the same Undo step.
+		const after = followClipLinks({ before, after: { ...before, main: withChunks(before.main), overlay: before.overlay.map(withChunks) } });
 		editor.command.execute({
 			command: new TracksSnapshotCommand({
 				before, after, ripples: false,
@@ -101,7 +98,7 @@ export function RechunkCaptionsMenu({ element, track, selected }: {
 						key={count}
 						onClick={(event: React.MouseEvent) => {
 							event.stopPropagation();
-							void rechunk(count);
+							rechunk(count).catch(() => toast.error(t("captions.rechunkFailed")));
 						}}
 					>
 						{t("captions.rechunkTo", { count })}

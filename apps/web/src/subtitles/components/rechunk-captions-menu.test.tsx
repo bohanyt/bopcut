@@ -27,6 +27,9 @@ test("words per caption changes the selected captions of the track, or all of th
 test("the new captions replace the old ones as one Undo step, selected, and a failure changes nothing (#1453)", async () => {
 	const source = (await Bun.file(new URL("./rechunk-captions-menu.tsx", import.meta.url)).text()).replace(/\r\n/g, "\n");
 	expect(source).toContain("new TracksSnapshotCommand({\n\t\t\t\tbefore, after, ripples: false,\n\t\t\t\tselectedElements: result.added.map(({ id }) => ({ trackId: track.id, elementId: id })),");
-	expect(source).toContain('toast.error(t("captions.rechunkFailed")');
+	expect(source).toContain('rechunk(count).catch(() => toast.error(t("captions.rechunkFailed")));');
+	// Done by a person: an agent caption marks the change as the human's, and transition parts follow.
+	expect(source).toContain("human: !editor.command.isAgent,");
+	expect(source).toContain("const after = followClipLinks({ before, after: {");
 	expect(source).toContain("WORDS_PER_CAPTION_CHOICES.map((count) => (");
 });
