@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { CopyButton, notesPrompt, startPrompt } from "@/agent/components/connect-ai";
 import { useEditor } from "@/editor/use-editor";
 import { useSceneBookmarks } from "@/timeline/bookmarks/components/notes-list";
-import { openPersonNotes } from "@/timeline/bookmarks/open-notes";
+import { notesToHandOff } from "@/timeline/bookmarks/open-notes";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { cn } from "@/utils/ui";
@@ -29,7 +29,9 @@ export function BriefView() {
 	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
 	const projectName = useEditor((e) => e.project.getActiveOrNull()?.metadata.name ?? "");
 	const bookmarks = useSceneBookmarks();
-	const openNotes = useMemo(() => openPersonNotes(bookmarks), [bookmarks]);
+	// The person's open notes and the reviews they rejected: both wait for the AI app.
+	const handOff = useMemo(() => notesToHandOff(bookmarks), [bookmarks]);
+	const openNotes = handOff.open + handOff.rejected;
 	const [showRemark, setShowRemark] = useState(false);
 	const media = useEditor((e) => e.media.getAssets());
 	const [brief, setBrief] = useState<Brief>(emptyBrief);
@@ -204,7 +206,7 @@ export function BriefView() {
 				{/* The handoff: paste this into the AI app (the Brief is saved when the window loses focus). */}
 				<div className="flex flex-wrap gap-1.5 pt-1">
 					<CopyButton text={startPrompt({ id: projectId, name: projectName })} label={t("brief.copyPrompt")} />
-					{openNotes > 0 && <CopyButton text={notesPrompt({ id: projectId, name: projectName }, openNotes)} label={t("brief.copyNotesPrompt", { count: openNotes })} />}
+					{openNotes > 0 && <CopyButton text={notesPrompt({ id: projectId, name: projectName }, handOff.open, handOff.rejected)} label={t("brief.copyNotesPrompt", { count: openNotes })} />}
 				</div>
 			</div>
 			<div className="flex flex-col gap-2">
