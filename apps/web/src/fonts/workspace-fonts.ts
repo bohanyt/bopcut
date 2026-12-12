@@ -1,4 +1,4 @@
-import { promises as fs } from "node:fs";
+import { lstatSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { inflate } from "node:zlib";
@@ -10,7 +10,7 @@ import {
 	type ReadAt,
 } from "./font-file";
 import type { CustomFont } from "./custom-font-types";
-import { packFolder, packFolders } from "@/packs/folders";
+import { packFolder, packFolders, packSubfolder } from "@/packs/folders";
 import { nameOrder } from "@/utils/string";
 
 const inflateAsync = promisify(inflate);
@@ -25,9 +25,10 @@ export const workspaceFontDirectory = () =>
 /** What each file said about itself, kept while the file is unchanged (the list is read on each open). */
 const known = new Map<string, { stamp: string; font: CustomFont | null }>();
 
-async function describe(directory: string, file: string, format: FontFileFormat): Promise<CustomFont | null> {
+async function describe(directory: string, file: string, format: FontFileFormat, followLinks: boolean): Promise<CustomFont | null> {
 	const full = path.join(directory, file);
-	const stat = await fs.stat(full);
+	// A linked file is not a file here when links are not followed (a pack's fonts).
+	const stat = await (followLinks ? fs.stat(full) : fs.lstat(full));
 	if (!stat.isFile()) return null;
 	const stamp = `${stat.size}:${stat.mtimeMs}`;
 	const cached = known.get(full);
@@ -62,8 +63,8 @@ async function describe(directory: string, file: string, format: FontFileFormat)
 const PACK_FONT = /^pack~([^~]+)~(.+)$/;
 export const packFontFile = (packId: string, file: string) => `pack~${packId}~${file}`;
 
-/** The fonts of one folder (its files only), each named by `label`. */
-async function fontsIn(directory: string, label: (file: string) => string): Promise<CustomFont[]> {
+/** The fonts of one folder (its files only), each named by `label`; linked files only with `followLinks`. */
+async function fontsIn(directory: string, label: (file: string) => string, followLinks = true): Promise<CustomFont[]> {
 	let files: string[];
 	try {
 		files = await fs.readdir(directory);
@@ -74,7 +75,7 @@ async function fontsIn(directory: string, label: (file: string) => string): Prom
 		files.map(async (file) => {
 			const format = fontFileFormatOfName(file);
 			if (!format || file.startsWith(".")) return null;
-			const font = await describe(directory, file, format).catch(() => null);
+			const font = await describe(directory, file, format, followLinks).catch(() => null);
 			return font && { ...font, file: label(file) };
 		}),
 	);
@@ -88,7 +89,10 @@ async function fontsIn(directory: string, label: (file: string) => string): Prom
 export async function listWorkspaceFonts(): Promise<CustomFont[]> {
 	const fonts = [
 		...await fontsIn(workspaceFontDirectory(), (file) => file),
-		...(await Promise.all(packFolders().map((pack) => fontsIn(path.join(pack.dir, "fonts"), (file) => packFontFile(pack.id, file))))).flat(),
+		...(await Promise.all(packFolders().map((pack) => {
+			const fonts = packSubfolder(pack, "fonts");
+			return fonts ? fontsIn(fonts, (file) => packFontFile(pack.id, file), false) : [];
+		}))).flat(),
 	];
 	return fonts
 		.sort((a, b) => nameOrder.compare(a.family, b.family) || a.family.localeCompare(b.family) || a.weight - b.weight || a.style.localeCompare(b.style) || a.file.localeCompare(b.file));
@@ -104,7 +108,15 @@ export function fontFilePath(file: string): string | null {
 	const name = pack ? pack[2] : file;
 	if (!fontFileFormatOfName(name) || name !== path.basename(name) || name.startsWith(".") || name.includes("\\")) return null;
 	if (!pack) return path.join(workspaceFontDirectory(), name);
-	// Only a pack the font list reads from: a folder without a valid pack.json, or a linked one, is not a pack.
+	// Only a pack the font list reads from: a folder without a valid pack.json, or a linked one, is not a
+	// pack; nor are its fonts in a linked folder, or a linked file (see packSubfolder).
 	const folder = packFolder(pack[1]);
-	return folder && path.join(folder.dir, "fonts", name);
+	const fonts = folder && packSubfolder(folder, "fonts");
+	if (!fonts) return null;
+	const full = path.join(fonts, name);
+	try {
+		return lstatSync(full).isFile() ? full : null;
+	} catch {
+		return null;
+	}
 }

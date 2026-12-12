@@ -1,6 +1,6 @@
 // Pack folders: `AGENT_WORKSPACE/packs/<id>/` with a valid `pack.json` (#429). Kept free of editor modules,
 // so the sound library can find the packs' sound folders cheaply.
-import { type Dirent, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { type Dirent, lstatSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 export type Env = Record<string, string | undefined>;
@@ -55,8 +55,8 @@ export function validateManifest(value: unknown): PackManifest {
 
 function readManifest(dir: string): PackManifest {
 	const file = path.join(dir, MANIFEST);
-	const stat = statSync(file);
-	if (!stat.isFile()) throw new Error("pack.json is not a file");
+	const stat = lstatSync(file);
+	if (!stat.isFile()) throw new Error("pack.json is not a file (a linked one is not read)");
 	if (stat.size > MAX_MANIFEST_BYTES) throw new Error("pack.json is larger than 64 KB");
 	let parsed: unknown;
 	try {
@@ -120,15 +120,21 @@ export function packFolder(id: string, env: Env = process.env): PackFolder | nul
 	}
 }
 
+/**
+ * The folder `name` of a pack (`sfx`, `music`, `fonts`), or null when there is none. A linked one (a link
+ * or junction, which a pack made on another computer can carry) is not read, as a linked pack is not: its
+ * files could be anywhere on this computer, and checks that a file stays inside it would follow the link.
+ */
+export function packSubfolder(pack: PackFolder, name: string): string | null {
+	const dir = path.join(pack.dir, name);
+	try {
+		return lstatSync(dir).isDirectory() ? dir : null;
+	} catch {
+		return null;
+	}
+}
+
 /** Folders of the packs' sounds of one kind (`sfx` or `music`), for the sound library. */
 export function packSoundFolders(folder: string, env: Env = process.env): string[] {
-	return packFolders(env)
-		.map((pack) => path.join(pack.dir, folder))
-		.filter((dir) => {
-			try {
-				return statSync(dir).isDirectory();
-			} catch {
-				return false;
-			}
-		});
+	return packFolders(env).map((pack) => packSubfolder(pack, folder)).filter((dir): dir is string => dir !== null);
 }
