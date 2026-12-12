@@ -107,6 +107,10 @@ test("the playhead outside a clip with keyframes: its whole animation moves or s
 	// Inside the clip it is still a key at the playhead, the other keys as they were.
 	const inside = relativeTransformUpdates({ start: transformStart(clips, 30_000), change: { zoom: 0, dx: 5, dy: 0 }, clips })[0].patch;
 	expect(values(inside, "transform.positionX")).toEqual([50, 105, 150]);
+	// Keys a canvas drag left between pixels move by exactly the distance, not to whole pixels.
+	const between = [{ trackId: "t", element: clip("between", "video", {}, key(keyed({ "transform.positionY": 20.25 }), "transform.positionY", 60_000, 80.5)) }];
+	const nudged = relativeTransformUpdates({ start: transformStart(between, 500_000), change: { zoom: 0, dx: 0, dy: 5 }, clips: between })[0].patch;
+	expect(values(nudged, "transform.positionY")).toEqual([25.25, 85.5]);
 	// At the clip's very end the canvas shows the next clip, not this one: all its keys change too.
 	const atEnd = relativeTransformUpdates({ start: transformStart(clips, 120_000), change: { zoom: 10, dx: 0, dy: 0 }, clips })[1].patch;
 	expect(values(atEnd, "transform.scaleX")).toEqual([2.2, 3.3]);
