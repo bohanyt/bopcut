@@ -10,9 +10,11 @@ export const HUNG_FRAME_MS = 5_000;
 /**
  * How long a frame no caller can abort (a snapshot: a saved or copied frame, the agent's frames, a
  * compound's thumbnails) may draw before it is taken as hung, so it does not hold every later frame, the
- * preview included, for good: as long as one step of an export may take. Tests shorten it.
+ * preview included, for good. An export's frame queued behind it times its step from when it was
+ * queued (EXPORT_STALL_MS): the hung frame lets go `HUNG_FRAME_MS` after this, and the export's frame
+ * still has as long again to draw before its step runs out. Tests shorten it.
  */
-export const frameLimits = { unwatchedMs: EXPORT_STALL_MS };
+export const frameLimits = { unwatchedMs: EXPORT_STALL_MS - 2 * HUNG_FRAME_MS };
 
 /** What a frame no caller can abort fails with once it has drawn too long. */
 export const frameTookTooLong = (ms: number) => `The frame did not finish drawing in ${Math.round(ms / 1000)} s`;

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { createFrameQueue, frameDeadline, frameSlot } from "./render-queue";
+import { createFrameQueue, frameDeadline, frameLimits, frameSlot, HUNG_FRAME_MS } from "./render-queue";
+import { EXPORT_STALL_MS } from "@/export/stall";
 
 const settled = async (promise: Promise<unknown>, ms: number) =>
 	Promise.race([promise.then(() => true), new Promise((resolve) => setTimeout(() => resolve(false), ms))]);
@@ -88,6 +89,12 @@ test("a frame no caller can abort that hangs stops holding the queue: its clock 
 	expect(await settled(after, 120)).toBe(true);
 	expect(snapshot.signal.aborted).toBe(true);
 	expect(String(snapshot.signal.reason)).toContain("did not finish drawing");
+});
+
+test("a hung snapshot frame lets go early enough that an export frame queued behind it can still draw in its step", () => {
+	// The export frame's step runs from when it was queued, at the latest when the hung frame's turn began.
+	const lettingGo = frameLimits.unwatchedMs + HUNG_FRAME_MS;
+	expect(EXPORT_STALL_MS - lettingGo).toBeGreaterThanOrEqual(HUNG_FRAME_MS);
 });
 
 test("a frame that finishes in time stops its clock; one a caller can abort keeps that caller's signal", async () => {
