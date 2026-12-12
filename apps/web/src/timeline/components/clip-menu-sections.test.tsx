@@ -61,12 +61,14 @@ test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and of
 		"split", "cut", "copy", "duplicate",
 		"group", "ungroup", "compound", "open-compound", "break-apart",
 		"mute", "source-audio", "pauses", "separate",
-		"transition", "visibility", "split-layout", "follow-face", "cutout", "subtitles", "keyframes",
+		"transition", "visibility", "split-layout", "follow-face", "cutout", "subtitles", "words-per-caption", "keyframes",
 		"reveal", "relink", "replace", "lock", "human-fields", "agent-check",
 		"delete",
 	]);
 	expect(menu).toContain('transitionable && <TransitionMenu key="transition"');
 	expect(menu).toContain('canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles"');
+	// Words per caption, next to Re-place subtitles, on the same captions (#1453).
+	expect(menu).toContain('canReplaceSubtitles(element, track) && <RechunkCaptionsMenu key="words-per-caption" element={element} track={track} selected={selectedElements} />');
 	// Relink only on a clip whose file is missing, for every clip using that file (no clip list); Replace stays this clip's (#1432).
 	expect(menu).toContain("selectedElements.length === 1 && hasMediaId(element) && offline && (");
 	// It skips clips the file cannot serve (a separated sound, for a video without sound) and asks for a video when a video clip uses the file.

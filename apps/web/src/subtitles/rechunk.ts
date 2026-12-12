@@ -12,7 +12,7 @@ import { subtitleEdges } from "./replace-placement";
 /** Whether a caption can be made again from its words: its word times are real (not even guesses) and it has no keyframes. */
 export function canRechunkCaption(element: TimelineElement): element is TextElement {
 	return element.type === "text" && !!element.caption?.words.length && !element.caption.approximate
-		&& !element.caption.words.some((word) => word.approximate) && getElementKeyframes({ animations: element.animations }).length === 0;
+		&& getElementKeyframes({ animations: element.animations }).length === 0;
 }
 
 type Word = SourceWord & { highlight?: boolean; from: TextElement; first: boolean };

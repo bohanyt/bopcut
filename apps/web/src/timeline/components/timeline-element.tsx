@@ -134,6 +134,7 @@ import { canFollowFace } from "@/reframe/apply-face-follow";
 import { canHaveTransition, TransitionMenu } from "./transition-menu";
 import { isCompoundScene } from "@/timeline/compound";
 import { canReplaceSubtitles, ReplaceSubtitlesMenuItem } from "@/subtitles/components/replace-subtitles-menu-item";
+import { RechunkCaptionsMenu } from "@/subtitles/components/rechunk-captions-menu";
 import type { SelectedKeyframeRef, ElementKeyframe } from "@/animation/types";
 import { cn } from "@/utils/ui";
 import { isKeyForFocusedControl } from "@/utils/browser";
@@ -958,6 +959,7 @@ function TimelineElementMenu({
 						/>
 					),
 					canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles" element={element} track={track} />,
+					canReplaceSubtitles(element, track) && <RechunkCaptionsMenu key="words-per-caption" element={element} track={track} selected={selectedElements} />,
 					hasKeyframes && (
 						<ContextMenuItem
 							key="keyframes"
