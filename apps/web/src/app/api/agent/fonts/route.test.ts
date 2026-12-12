@@ -122,3 +122,17 @@ test("a pack's fonts in a linked folder, or a linked font file, are neither list
 		if (fileLink) expect((await file("pack~own~Linked.ttf")).status).toBe(404);
 	});
 });
+
+test("the workspace's own fonts folder may be a link: its fonts are listed and served", async () => {
+	await inWorkspace(async (workspace) => {
+		const { ttf } = garisBoldItalic();
+		// The owner's choice (here a folder of this workspace, so the test cleans it up).
+		const mine = path.join(workspace, "my-fonts");
+		await fs.mkdir(mine, { recursive: true });
+		await fs.writeFile(path.join(mine, "Garis-BoldItalic.ttf"), ttf);
+		await fs.symlink(mine, path.join(workspace, "fonts"), "junction");
+		const listed = (await (await GET(new Request("http://localhost:3000/api/agent/fonts", { headers: { host: "localhost:3000" } }))).json()) as { file: string }[];
+		expect(listed.map((entry) => entry.file)).toEqual(["Garis-BoldItalic.ttf"]);
+		expect((await file("Garis-BoldItalic.ttf")).status).toBe(200);
+	});
+});

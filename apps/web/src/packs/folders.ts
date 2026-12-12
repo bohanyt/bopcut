@@ -56,7 +56,7 @@ export function validateManifest(value: unknown): PackManifest {
 function readManifest(dir: string): PackManifest {
 	const file = path.join(dir, MANIFEST);
 	const stat = lstatSync(file);
-	if (!stat.isFile()) throw new Error("pack.json is not a file (a linked one is not read)");
+	if (!stat.isFile()) throw new Error("pack.json is not a regular file (links are not read)");
 	if (stat.size > MAX_MANIFEST_BYTES) throw new Error("pack.json is larger than 64 KB");
 	let parsed: unknown;
 	try {
@@ -121,7 +121,7 @@ export function packFolder(id: string, env: Env = process.env): PackFolder | nul
 }
 
 /**
- * The folder `name` of a pack (`sfx`, `music`, `fonts`), or null when there is none. A linked one (a link
+ * The folder `name` of a pack (`sfx`, `music`, `fonts`, `skills`, `presets`), or null when there is none. A linked one (a link
  * or junction, which a pack made on another computer can carry) is not read, as a linked pack is not: its
  * files could be anywhere on this computer, and checks that a file stays inside it would follow the link.
  */
