@@ -92,7 +92,8 @@ export class TimelineManager {
 	private listeners = new Set<() => void>();
 	private previewOverlay = new Map<string, Partial<TimelineElement>>();
 	private previewTracks: SceneTracks | null = null;
-	private retimePreviewTarget?: string;
+	/** The clips a speed preview retimes: a commit of it records only their speed and length as the person's. */
+	private retimePreviewTargets?: ReadonlySet<string>;
 	private previewGesture: PreviewGesture | null = null;
 	private durations = new WeakMap<SceneTracks, MediaTime>();
 	public readonly dragSource = new TimelineDragSource();
@@ -233,6 +234,7 @@ export class TimelineManager {
 			this.discardPreview();
 			return;
 		}
+		this.retimePreviewTargets = new Set(updates.map(({ elementId }) => elementId));
 		this.previewTrackChanges(tracks, next);
 	}
 
@@ -277,7 +279,7 @@ export class TimelineManager {
 			this.discardPreview();
 			return;
 		}
-		this.retimePreviewTarget = elementId;
+		this.retimePreviewTargets = new Set([elementId]);
 		this.previewTrackChanges(tracks, next);
 	}
 
@@ -1086,9 +1088,9 @@ export class TimelineManager {
 		}
 		const preview = this.previewTracks ?? this.applyPreviewOverlay(committedTracks);
 		const edited = this.editor.command.isAgent ? preview : recordHumanTrackEdit(
-			committedTracks, preview, this.retimePreviewTarget,
-			(id, field) => this.retimePreviewTarget
-				? field === "retime" || field === "duration"
+			committedTracks, preview, undefined,
+			(id, field) => this.retimePreviewTargets
+				? this.retimePreviewTargets.has(id) && (field === "retime" || field === "duration")
 				: patchEditsHumanField(this.previewOverlay.get(id) ?? {}, field),
 		);
 		// A clip's transition parts follow it, in the same undo step.
@@ -1100,7 +1102,7 @@ export class TimelineManager {
 		this.editor.command.push({ command });
 		this.previewOverlay.clear();
 		this.previewTracks = null;
-		this.retimePreviewTarget = undefined;
+		this.retimePreviewTargets = undefined;
 		this.updateTracks(afterTracks);
 	}
 
@@ -1109,7 +1111,7 @@ export class TimelineManager {
 		if (this.previewOverlay.size === 0) return;
 		this.previewOverlay.clear();
 		this.previewTracks = null;
-		this.retimePreviewTarget = undefined;
+		this.retimePreviewTargets = undefined;
 		if (notify) this.notify();
 	}
 
@@ -1292,7 +1294,7 @@ export class TimelineManager {
 		this.cancelPreviewGesture();
 		this.previewOverlay.clear();
 		this.previewTracks = null;
-		this.retimePreviewTarget = undefined;
+		this.retimePreviewTargets = undefined;
 		const before = this.editor.scenes.getActiveSceneOrNull()?.tracks;
 		const tracks = before && this.editor.command.recordsHumanFields ? recordHumanTrackEdit(before, newTracks) : newTracks;
 		this.editor.scenes.updateSceneTracks({ tracks });

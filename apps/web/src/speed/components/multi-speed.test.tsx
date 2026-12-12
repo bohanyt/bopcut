@@ -7,7 +7,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 }));
 const { EditorCore } = await import("@/core");
 const { audio, scene, t, video } = await import("@/timeline/__tests__/compound-fixtures");
-const { sharedRate, speedSkippedNotes, speedUpdates } = await import("./multi-speed");
+const { sharedRate, speedClips, speedSkippedNotes, speedUpdates } = await import("./multi-speed");
 const { createTranslator } = await import("@/i18n/translate");
 
 afterEach(() => EditorCore.reset());
@@ -66,6 +66,42 @@ test("without Ripple a clip that would overlap the next keeps its speed; with Ri
 	expect(clips(editor).map(({ id, start, duration }) => [id, start, duration])).toEqual([["a", 0, 4], ["b", 4, 4], ["c", 9, 1]]);
 });
 
+test("a committed speed preview marks only the retimed clips' speed and length as the person's (#1450)", () => {
+	const agent = (id: string, start: number) => ({ ...video(id, start, 2), agentId: `agent-${id}` }) as VideoElement;
+	const picture = { ...agent("a", 0), isSourceAudioEnabled: false } as VideoElement;
+	const sound = { ...audio("s", 0, 2), mediaId: picture.mediaId, agentId: "agent-s" } as AudioElement;
+	const editor = open([picture, agent("b", 2), agent("c", 4)], [sound]);
+	editor.command.isRippleEnabled = true;
+	const picked = [ref("t-main", picture), ref("t-main", agent("b", 2))];
+	editor.timeline.previewElementsRetime({ updates: speedUpdates({ clips: picked, rate: 0.5 }) });
+	editor.timeline.commitPreview();
+	const tracks = editor.scenes.getActiveScene().tracks;
+	const marks = Object.fromEntries([...tracks.main.elements, ...tracks.audio[0].elements].map((element) => [element.id, [...(element.humanFields ?? [])].sort()]));
+	// c only moved with the ripple, and the sound only followed its video: the agent may still change them.
+	expect(marks).toEqual({ a: ["duration", "retime"], b: ["duration", "retime"], c: [], s: [] });
+	expect(clips(editor).find(({ id }) => id === "s")?.duration).toBe(4);
+});
+
+test("the separated audio of a selected video goes with the video, also when the video keeps its speed (#1450)", () => {
+	const picture = { ...video("v", 0, 2), isSourceAudioEnabled: false } as VideoElement;
+	const sound = { ...audio("s", 0, 2), mediaId: picture.mediaId } as AudioElement;
+	const editor = open([picture, video("w", 2, 2)], [sound]);
+	const selection = [{ trackId: "t-main", elementId: "v" }, { trackId: "t-music", elementId: "s" }];
+	const picked = speedClips(editor.timeline.getElementsWithTracks({ elements: selection }));
+	expect(picked.map(({ element }) => element.id)).toEqual(["v"]);
+	// No room for the video at half speed: both keep theirs, still in sync.
+	expect(editor.timeline.updateElementsRetime({ updates: speedUpdates({ clips: picked, rate: 0.5 }) })).toEqual({ changed: 0, overlap: 1, locked: 0 });
+	expect(clips(editor).map(({ id, duration }) => [id, duration])).toEqual([["v", 2], ["w", 2], ["s", 2]]);
+	// With room: the sound follows the video.
+	expect(editor.timeline.updateElementsRetime({ updates: speedUpdates({ clips: picked, rate: 2 }) })).toMatchObject({ changed: 1 });
+	expect(clips(editor).map(({ id, duration }) => [id, duration])).toEqual([["v", 1], ["w", 2], ["s", 1]]);
+	// The video locked: its sound is still left to it.
+	const locked = [{ track: { id: "t-main", locked: true }, element: picture }, { track: { id: "t-music" }, element: sound }] as never;
+	expect(speedClips(locked)).toEqual([]);
+	// A sound clip on its own (not its video's) is changed as any clip.
+	expect(speedClips([{ track: { id: "t-music" }, element: { ...sound, startTime: t(5) } }] as never).map(({ element }) => element.id)).toEqual(["s"]);
+});
+
 test("the field shows the shared speed, else Mixed, and says which clips kept theirs (#1450)", async () => {
 	const fast = { ...video("f", 0, 1), retime: { rate: 2 } } as VideoElement;
 	expect(sharedRate([{ element: fast }, { element: { ...fast, id: "g" } }])).toBe(2);
@@ -80,7 +116,10 @@ test("the field shows the shared speed, else Mixed, and says which clips kept th
 	const panel = (await Bun.file(new URL("../../components/editor/panels/properties/index.tsx", import.meta.url)).text()).replace(/\r\n/g, "\n");
 	expect(panel).toContain("<MultiSpeedControl refs={selectedElements} />");
 	const section = (await Bun.file(new URL("./multi-speed.tsx", import.meta.url)).text()).replace(/\r\n/g, "\n");
-	expect(section).toContain(".filter(({ track, element }) => isRetimableElement(element) && !isTransitionPart(element) && !isLockedElement(track, element))");
+	expect(section).toContain("const clips = speedClips(editor.timeline.getElementsWithTracks({ elements: [...refs] }));");
+	// The number follows a drag, and no "x" sits over the Mixed placeholder.
+	expect(section).toContain("const shown = dragged !== null ? rateToDisplay({ rate: dragged }) : draft.displayValue;");
+	expect(section).toContain('suffix={shown ? "x" : undefined}');
 	expect(section).toContain('placeholder={shared === null ? t("properties.animationMixed") : undefined}');
 	expect(section).toContain("scrubStart={DEFAULT_RETIME_RATE}");
 });

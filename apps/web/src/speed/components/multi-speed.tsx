@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { toast } from "sonner";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { DashboardSpeed02Icon } from "@hugeicons/core-free-icons";
@@ -9,11 +10,25 @@ import type { RetimeCounts } from "@/core/managers/timeline-manager";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { clampRetimeRate, DEFAULT_RETIME_RATE, MAX_RETIME_RATE, MIN_RETIME_RATE } from "@/retime/rate";
-import type { ElementRef, RetimeConfig, TimelineElement } from "@/timeline/types";
+import type { ElementRef, RetimeConfig, TimelineElement, TimelineTrack } from "@/timeline/types";
+import { isSeparatedAudioOf, isSourceAudioSeparated } from "@/timeline/audio-separation";
 import { isRetimableElement } from "@/timeline/element-utils";
 import { isLockedElement } from "@/timeline/lock";
 import { isTransitionPart } from "@/timeline/transition-link";
 import { buildRetime, parseSpeedInput, rateToDisplay, SPEED_SCRUB_RANGES } from "./speed-tab";
+
+/**
+ * The selected clips one speed changes: video and audio, not transition parts or locked clips. The
+ * separated audio of a selected video (Extract audio) is left to the video, which moves it along, or
+ * keeps it in sync when the video keeps its speed (locked, or no room for it).
+ */
+export function speedClips(selected: readonly { track: TimelineTrack; element: TimelineElement }[]): { trackId: string; element: TimelineElement }[] {
+	const videos = selected.flatMap(({ element }) => element.type === "video" && isSourceAudioSeparated({ element }) ? [element] : []);
+	return selected
+		.filter(({ track, element }) => isRetimableElement(element) && !isTransitionPart(element) && !isLockedElement(track, element)
+			&& !videos.some((video) => isSeparatedAudioOf({ audio: element, video })))
+		.map(({ track, element }) => ({ trackId: track.id, element }));
+}
 
 /** The speed all `clips` share, or null when they differ. */
 export function sharedRate(clips: readonly { element: TimelineElement }[]): number | null {
@@ -47,10 +62,10 @@ export function speedSkippedNotes({ counts: { overlap, locked }, t }: { counts: 
 export function MultiSpeedControl({ refs }: { refs: readonly ElementRef[] }) {
 	const editor = useEditor();
 	const { t } = useI18n();
-	const clips = editor.timeline.getElementsWithTracks({ elements: [...refs] })
-		.filter(({ track, element }) => isRetimableElement(element) && !isTransitionPart(element) && !isLockedElement(track, element))
-		.map(({ track, element }) => ({ trackId: track.id, element }));
+	const clips = speedClips(editor.timeline.getElementsWithTracks({ elements: [...refs] }));
 	const shared = sharedRate(clips);
+	// The speed under the handle while it is dragged: the field follows it.
+	const [dragged, setDragged] = useState<number | null>(null);
 	const commit = (rate: number) => {
 		const notes = speedSkippedNotes({ counts: editor.timeline.updateElementsRetime({ updates: speedUpdates({ clips, rate }) }), t });
 		for (const note of notes) toast.warning(note);
@@ -65,6 +80,7 @@ export function MultiSpeedControl({ refs }: { refs: readonly ElementRef[] }) {
 	if (clips.length < 2) return null;
 
 	const label = t("properties.speedAll", { count: clips.length });
+	const shown = dragged !== null ? rateToDisplay({ rate: dragged }) : draft.displayValue;
 	return (
 		<div className="flex flex-col gap-1.5 px-4 pt-4" data-multi-speed="">
 			<span className="text-muted-foreground text-xs">{label}</span>
@@ -72,9 +88,10 @@ export function MultiSpeedControl({ refs }: { refs: readonly ElementRef[] }) {
 				icon={<HugeiconsIcon icon={DashboardSpeed02Icon} />}
 				aria-label={label}
 				handleLabel={t("properties.speedAllHandle")}
-				value={draft.displayValue}
+				value={shown}
 				placeholder={shared === null ? t("properties.animationMixed") : undefined}
-				suffix="x"
+				// No "x" over the Mixed placeholder.
+				suffix={shown ? "x" : undefined}
 				scrubRanges={SPEED_SCRUB_RANGES}
 				scrubClamp={{ min: MIN_RETIME_RATE, max: MAX_RETIME_RATE }}
 				// "Mixed" shows no number: a drag starts from normal speed.
@@ -83,9 +100,18 @@ export function MultiSpeedControl({ refs }: { refs: readonly ElementRef[] }) {
 				onChange={draft.onChange}
 				onBlur={draft.onBlur}
 				onKeyDown={draft.onKeyDown}
-				onScrub={draft.scrubTo}
-				onScrubEnd={draft.commitScrub}
-				onScrubCancel={draft.cancelScrub}
+				onScrub={(value) => {
+					setDragged(parseSpeedInput({ input: String(value) }));
+					draft.scrubTo(value);
+				}}
+				onScrubEnd={() => {
+					setDragged(null);
+					draft.commitScrub();
+				}}
+				onScrubCancel={() => {
+					setDragged(null);
+					draft.cancelScrub();
+				}}
 				beginScrubGesture={editor.timeline.beginPreviewGesture}
 				onReset={() => commit(DEFAULT_RETIME_RATE)}
 				isDefault={shared === DEFAULT_RETIME_RATE}
