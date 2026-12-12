@@ -12,6 +12,8 @@ export type ImportActivity = {
 	total: number;
 	/** Cancel was pressed: the file being saved finishes first. */
 	stopping: boolean;
+	/** The file is read (checked, its picture made): now its bytes are saved. */
+	saving?: boolean;
 	onCancel: () => void;
 };
 
@@ -115,7 +117,7 @@ export function ImportProgress({ progress, activity, className }: { progress: nu
 			</div>
 			{activity && (
 				<p className="text-muted-foreground truncate text-left text-xs" title={activity.name}>
-					{t("assets.importingFile", { name: activity.name, position: activity.position, total: activity.total })}
+					{t(activity.saving ? "assets.savingFile" : "assets.readingFile", { name: activity.name, position: activity.position, total: activity.total })}
 				</p>
 			)}
 			<div

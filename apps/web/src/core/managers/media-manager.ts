@@ -26,6 +26,7 @@ import { isLockedElement } from "@/timeline/lock";
 import { LOCKED_CLIPS_TOAST_ID } from "@/timeline/locked-toast";
 import type { ImportedFile } from "@/services/storage/types";
 import { readMediaCredit } from "@/sounds/sound-credit";
+import type { UploadProgress } from "@/services/storage/disk-adapter";
 
 /** Media ids used by elements anywhere in these scenes. */
 /** A missing media forgetMissing dropped, for restoreMissing on Undo. */
@@ -314,14 +315,16 @@ export class MediaManager {
 	 * not imported again. `onFile` reports each file: the asset it added or reused, or null on failure,
 	 * with the reason when one was given. With two files or more, a failed one shows no toast of its own:
 	 * the caller sums the batch's failures up (see upload-toast).
-	 * `onFileStart` tells which file the import is on. `cancel` stops it: a file still being read and the
-	 * files after it are left out, while one already being saved is finished (and reported).
+	 * `onFileStart` tells which file the import is on, and `onFileUpload` how many of its bytes are saved.
+	 * `cancel` stops it: a file still being read and the files after it are left out, while one already
+	 * being saved is finished (and reported).
 	 */
-	async importFiles({ session, files, onFile, onFileStart, cancel }: {
+	async importFiles({ session, files, onFile, onFileStart, onFileUpload, cancel }: {
 		session: MediaImportSession;
 		files: File[];
 		onFile?: (result: { index: number; asset: MediaAsset | null; reused: boolean; reason?: string }) => void;
 		onFileStart?: (file: { index: number; name: string }) => void;
+		onFileUpload?: (upload: { index: number; sent: number; total: number }) => void;
 		cancel?: AbortSignal;
 	}): Promise<void> {
 		const signal = cancel ? AbortSignal.any([session.signal, cancel]) : session.signal;
@@ -345,7 +348,10 @@ export class MediaManager {
 				const processed = reading.get(index);
 				reading.delete(index);
 				const before = new Set(this.assets.map(({ id }) => id));
-				const asset = await this.importFile({ session, file, processed, reuseConversion: true, quiet, onFailure: (why) => reasons.set(index, why) });
+				const asset = await this.importFile({
+					session, file, processed, reuseConversion: true, quiet, onFailure: (why) => reasons.set(index, why),
+					onUpload: onFileUpload && ((sent, total) => onFileUpload({ index, sent, total })),
+				});
 				if (!this.isCurrentImport(session)) break;
 				// Cancelled while it was read: it was left out, not refused.
 				if (!asset && cancel?.aborted) break;
@@ -373,7 +379,7 @@ export class MediaManager {
 		}
 	}
 
-	private async readAndSave({ session, file, processed: reading, name, words, credit, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, onFailure, quiet }: {
+	private async readAndSave({ session, file, processed: reading, name, words, credit, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, onFailure, quiet, onUpload }: {
 		session: MediaImportSession;
 		file: File;
 		/** `file` already being read (see importFiles). */
@@ -396,6 +402,8 @@ export class MediaManager {
 		onFailure?: (reason: string, video?: UndecodableVideoDetails) => void;
 		/** No error toast for a failure read here: the caller sums its batch up (see processMediaFile). */
 		quiet?: boolean;
+		/** Reports the file's bytes as they are uploaded (not for a staged file). */
+		onUpload?: UploadProgress;
 	}): Promise<MediaAsset | null> {
 		const { projectId, signal } = session;
 		if (!this.isCurrentImport(session)) {
@@ -418,7 +426,7 @@ export class MediaManager {
 		// Read like a stored one, so its page is a web link and its texts are not too long.
 		const kept = readMediaCredit(credit);
 		const asset = { ...processed, name: name ?? processed.name, words, ...(importedFrom && { importedFrom }), ...(kept && { credit: kept }) };
-		if (!stagedIds) return this.addMediaAsset({ projectId, asset, ratchetFps, session });
+		if (!stagedIds) return this.addMediaAsset({ projectId, asset, ratchetFps, session, onUpload });
 		const saved = await this.stageMediaAsset({ projectId, asset, onId: (id) => stagedIds.push(id) });
 		return this.isCurrentImport(session) ? saved : null;
 	}
@@ -463,11 +471,14 @@ export class MediaManager {
 		asset,
 		ratchetFps = true,
 		session = { projectId, signal: this.editor.project.getSessionSignal() },
+		onUpload,
 	}: {
 		projectId: string;
 		asset: Omit<MediaAsset, "id">;
 		ratchetFps?: boolean;
 		session?: MediaImportSession;
+		/** Reports the file's bytes as they are uploaded. */
+		onUpload?: UploadProgress;
 	}): Promise<MediaAsset | null> {
 		if (!this.isCurrentImport(session) || session.projectId !== projectId) {
 			releaseMediaAssetUrls(asset);
@@ -488,6 +499,7 @@ export class MediaManager {
 			await storageService.saveMediaAsset({
 				projectId, mediaAsset: newAsset,
 				onThumbnailStored: (url) => { newAsset.thumbnailUrl = url; },
+				onUpload,
 			});
 			if (!this.isCurrentImport(session)) {
 				release();
