@@ -409,6 +409,80 @@ describe("undo of project settings with live sync (#1529)", () => {
 		expect([clips(), cut(), settings(editor)]).toEqual([1, { width: 1280, height: 720 }, { ...original, fps: { numerator: 60, denominator: 1 } }]);
 	});
 
+	/** An empty Mix "cut" without a frame and a 4K video: its frame waits for the graphics to know their limits. */
+	async function waitingFrame() {
+		const graphics = await import("@/services/renderer/renderer-device");
+		const listeners: (() => void)[] = [];
+		const subscribe = spyOn(graphics.rendererDevice, "subscribe").mockImplementation((listener: () => void) => {
+			listeners.push(listener);
+			return () => {};
+		});
+		const limits = spyOn(graphics, "getRendererLimits").mockReturnValue({} as ReturnType<typeof graphics.getRendererLimits>);
+		const editor = setup();
+		const scenes = editor.scenes.getScenes();
+		const main = scenes.find((scene) => scene.isMain)!;
+		const empty = { ...main, tracks: { ...main.tracks, main: { ...main.tracks.main, elements: [] }, overlay: [], audio: [] } };
+		editor.scenes.setScenes({ scenes: [...scenes, { ...empty, id: "cut", name: "cut", isMain: false }], activeSceneId: "cut" });
+		(editor.media as unknown as { assets: MediaAsset[] }).assets = [
+			{ id: "m-4k", name: "clip", type: "video", width: 3840, height: 2160, fps: 30, file: new File([], "clip.mp4") } as MediaAsset,
+		];
+		editor.command.execute({ command: new InsertElementCommand({
+			element: { type: "video", mediaId: "m-4k", name: "clip", startTime: t(0), duration: t(2), trimStart: t(0), trimEnd: t(0) } as never,
+			placement: { mode: "auto" },
+		}) });
+		const cut = () => editor.scenes.getScenes().find((scene) => scene.id === "cut")!;
+		const land = () => {
+			limits.mockReturnValue({ maxTextureDimension: 8192, maxSurfaceDimension: 8192 } as ReturnType<typeof graphics.getRendererLimits>);
+			for (const listener of listeners.splice(0)) listener();
+		};
+		const restore = () => { subscribe.mockRestore(); limits.mockRestore(); };
+		return { editor, cut, land, restore };
+	}
+
+	test("a frame the first clip gave its Mix once the graphics were ready goes with an Undo after another tab's change, and comes back on Redo", async () => {
+		const { editor, cut, land, restore } = await waitingFrame();
+		try {
+			expect(cut().canvasSize).toBeUndefined();
+			land();
+			expect(cut().canvasSize).toEqual({ width: 3840, height: 2160 });
+			editor.command.noteExternalChange();
+			editor.command.undo();
+			expect([cut().tracks.main.elements.length, cut().canvasSize]).toEqual([0, undefined]);
+			editor.command.redo();
+			expect([cut().tracks.main.elements.length, cut().canvasSize]).toEqual([1, { width: 3840, height: 2160 }]);
+		} finally {
+			restore();
+		}
+	});
+
+	test("that frame comes back on a Redo after another tab's change, also after an ordinary Undo", async () => {
+		const { editor, cut, land, restore } = await waitingFrame();
+		try {
+			land();
+			editor.command.undo();
+			expect([cut().tracks.main.elements.length, cut().canvasSize]).toEqual([0, undefined]);
+			expect(editor.project.getActive().settings.originalCanvasSize).toBeUndefined();
+			editor.command.noteExternalChange();
+			editor.command.redo();
+			expect([cut().tracks.main.elements.length, cut().canvasSize]).toEqual([1, { width: 3840, height: 2160 }]);
+		} finally {
+			restore();
+		}
+	});
+
+	test("a Mix given a frame of its own while the size waited keeps it when the graphics are ready", async () => {
+		const { editor, cut, land, restore } = await waitingFrame();
+		try {
+			const scenes = editor.scenes.getScenes();
+			editor.scenes.setScenes({ scenes: scenes.map((scene) => scene.id === "cut" ? { ...scene, canvasSize: { width: 1080, height: 1920 } } : scene) });
+			land();
+			expect(cut().canvasSize).toEqual({ width: 1080, height: 1920 });
+			expect(editor.project.getActive().settings.canvasSize).toEqual(original.canvasSize);
+		} finally {
+			restore();
+		}
+	});
+
 	test("the first clip of a Mix gave it its own frame: Undo and Redo from another Mix leave the project's canvas alone", () => {
 		const { editor, clips } = emptyTimeline("cut");
 		const cut = () => editor.scenes.getScenes().find((scene) => scene.id === "cut")!.canvasSize;
