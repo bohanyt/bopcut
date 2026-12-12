@@ -962,6 +962,8 @@ export const id = {
 	"properties.toggleEffect": "Aktifkan atau nonaktifkan {name}",
 	"properties.toggleKeyframe": "Aktifkan atau nonaktifkan keyframe untuk {property}",
 	"properties.transform": "Transformasi",
+	"properties.transformAll": "Zoom dan posisi {count} klip, masing-masing dari aslinya (geser)",
+	"properties.transformKeyframed": "{count} klip dengan keyframe pada ukuran atau posisinya tetap pada bagian itu.",
 	"properties.uniformScale": "Skala seragam",
 	"properties.fill": "Penuh",
 	"properties.fillHint": "Menutupi seluruh layar; tepi yang keluar terpotong",

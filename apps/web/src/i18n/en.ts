@@ -959,6 +959,8 @@ export const en = {
 	"properties.toggleEffect": "Toggle {name}",
 	"properties.toggleKeyframe": "Toggle {property} keyframe",
 	"properties.transform": "Transform",
+	"properties.transformAll": "Zoom and place of {count} clips, each from its own (drag)",
+	"properties.transformKeyframed": "{count} clips with keyframes on their size or place keep that part.",
 	"properties.uniformScale": "Uniform scale",
 	"properties.fill": "Fill",
 	"properties.fillHint": "Cover the whole frame; the edges that stick out are cropped",
