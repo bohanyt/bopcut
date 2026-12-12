@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { isWorkerStage, MAX_RENDER_QUEUE, renderPresence, renderRequest, renderWorker, startRender } from "./render-server";
 import { profileDirectory, recordOutput, recoverRenderJobs } from "./render-output";
 import { MAX_RANGE_PNG } from "./range-view";
+import { MAX_FRAME_UPLOAD_BYTES } from "./frames-server";
 
 const url = "http://127.0.0.1/api/agent/cli/render";
 const tokenHeader = "x-bopencut-render-token";
@@ -746,6 +747,60 @@ test("cancelling a job also cancels a stalled result body", async () => {
 		await rm(workspace, { recursive: true, force: true });
 	}
 }, 1500);
+
+/** A body of `count` chunks of 1 MiB of spaces, sent without a length: its limit is checked while it is read. */
+const mebibytes = (count: number) => {
+	let sent = 0;
+	return new ReadableStream<Uint8Array>({
+		pull(controller) {
+			if (sent++ === count) controller.close();
+			else controller.enqueue(new Uint8Array(1024 * 1024).fill(32));
+		},
+	});
+};
+
+test("a render request or a worker message past its limit is refused with 413, and the render goes on", async () => {
+	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-limits-"));
+	const controller = new AbortController();
+	const frames = (body: BodyInit, signal?: AbortSignal) => new Request(url, { method: "POST", signal, body });
+	try {
+		// A render request has 1 MiB at most; the refused one leaves the slot free.
+		expect((await startRender(frames(mebibytes(2)), workspace, async () => "project")).status).toBe(413);
+		const response = await startRender(frames(JSON.stringify({ command: "frames", request: { times: [0] }, timeoutMs: 10_000 }), controller.signal),
+			workspace, async () => "project");
+		expect(response.ok).toBe(true);
+		// The same limit for a render that would wait in the queue.
+		expect((await startRender(frames(mebibytes(2)), workspace, async () => "project")).status).toBe(413);
+		const claim = await renderRequest(visible(), "frames", workspace);
+		const { rev } = await claim.json();
+		const post = (action: string, body: BodyInit, headers: Record<string, string> = {}) => renderWorker(new Request(`${url}?action=${action}`, {
+			method: "POST", headers: { [tokenHeader]: claim.headers.get(tokenHeader)!, ...headers }, body,
+		}), workspace);
+		// A message has 4 MiB at most.
+		expect((await post("stage", mebibytes(5))).status).toBe(413);
+		expect((await post("stage", JSON.stringify({ stage: "rendering frame 1/1" }))).ok).toBe(true);
+		// A frame may be larger than a message, up to the frame upload limit.
+		const form = () => {
+			const data = new FormData();
+			data.set("rev", rev);
+			data.set("time", "0");
+			data.set("image", new File([new Uint8Array(5 * 1024 * 1024)], "0.jpg", { type: "image/jpeg" }));
+			return data;
+		};
+		expect((await post("frame", form())).ok).toBe(true);
+		const tooLarge = new Request(url, { method: "POST", body: form() });
+		expect((await post("frame", tooLarge.body!, {
+			"Content-Type": tooLarge.headers.get("content-type")!, "Content-Length": String(MAX_FRAME_UPLOAD_BYTES + 1),
+		})).status).toBe(413);
+		expect((await post("frames-result", mebibytes(5))).status).toBe(413);
+		expect((await post("frames-result", JSON.stringify({ rev, projectId: "project", files: [] }))).ok).toBe(true);
+		const lines = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+		expect(lines.at(-1).result).toMatchObject({ rev, files: [] });
+	} finally {
+		controller.abort();
+		await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
+	}
+});
 
 test("renders queue behind the running one and start in turn; a full queue is refused", async () => {
 	const workspace = await mkdtemp(path.join(tmpdir(), "agent-render-queue-"));
