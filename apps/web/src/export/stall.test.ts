@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:te
 import { Window } from "happy-dom";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
-const { ExportStalled, guardStall, pageKeepsRunningHidden } = await import("./stall");
+const { ExportStalled, guardBlockStalls, guardStall, pageKeepsRunningHidden, STALLED_RELEASE_MS } = await import("./stall");
 const { getExportFailure } = await import("./failure");
 const { getExportErrorMessage } = await import("@/i18n/export-messages");
 const { createTranslator } = await import("@/i18n/translate");
@@ -108,5 +108,41 @@ describe("an export step that stops moving (#1444)", () => {
 		} finally {
 			pageKeepsRunningHidden(false);
 		}
+	});
+});
+
+describe("a mix of the timeline's sound", () => {
+	test("its blocks pass through, and closing it closes the mix", async () => {
+		let closed = false;
+		async function* mix() {
+			try {
+				yield 1;
+				yield 2;
+				yield 3;
+			} finally {
+				closed = true;
+			}
+		}
+		const blocks = guardBlockStalls(mix(), "mixing audio", 50);
+		expect((await blocks.next()).value).toBe(1);
+		expect((await blocks.next()).value).toBe(2);
+		await blocks.return();
+		expect(closed).toBe(true);
+	});
+
+	test("a block that never comes fails as stalled mixing, and closing it does not wait for that block for good", async () => {
+		async function* mix() {
+			yield 1;
+			await new Promise<never>(() => {});
+		}
+		const blocks = guardBlockStalls(mix(), "mixing audio", 30);
+		expect((await blocks.next()).value).toBe(1);
+		const started = performance.now();
+		const error = await blocks.next().then(() => null, (failure: unknown) => failure as InstanceType<typeof ExportStalled>);
+		expect(error).toBeInstanceOf(ExportStalled);
+		expect(error?.stage).toBe("mixing audio");
+		// The stalled mix is let go of after a short wait, not held on to.
+		expect(performance.now() - started).toBeLessThan(30 + STALLED_RELEASE_MS + 500);
+		expect(await blocks.next()).toEqual({ done: true, value: undefined });
 	});
 });

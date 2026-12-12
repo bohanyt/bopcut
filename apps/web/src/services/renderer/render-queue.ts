@@ -6,6 +6,29 @@
 export const HUNG_FRAME_MS = 5_000;
 
 /**
+ * A frame no caller can abort (a snapshot: a saved or copied frame, the agent's frames) that has drawn
+ * this long is taken as hung, so it does not hold every later frame, the preview included, for good.
+ */
+export const UNWATCHED_FRAME_MS = 20_000;
+
+/**
+ * The signal a frame runs with: the caller's, or for a frame without one, a deadline whose clock runs
+ * from `start` (the frame's turn) to `stop`, so the wait in the queue does not count.
+ */
+export function frameDeadline(signal: AbortSignal | undefined, ms = UNWATCHED_FRAME_MS) {
+	if (signal) return { signal, start: () => {}, stop: () => {} };
+	const deadline = new AbortController();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	return {
+		signal: deadline.signal,
+		start: () => {
+			timer = setTimeout(() => deadline.abort(new Error(`The frame did not finish drawing in ${Math.round(ms / 1000)} s`)), ms);
+		},
+		stop: () => clearTimeout(timer),
+	};
+}
+
+/**
  * Settles when `task` does, or once the frame is running (`running`) and `signal` has been aborted for
  * `hungMs` (whichever comes first): what the next frame waits for. A frame still waiting its turn holds
  * nothing, so its abort starts no clock. Cleans up after itself, so a long export adds nothing per frame.
