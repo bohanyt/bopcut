@@ -2,10 +2,10 @@
 // the tab listens to the project's events and applies other tabs' timeline changes as they come, and
 // its own saves go out "based on" the last event it applied, so the server merges them with changes
 // it has not seen yet. Changes it makes itself come back as its own events and are only counted.
-import { applyOps, decodeSyncJson, type TimelineOp } from "./ops";
+import { applyOps, decodeSyncJson, mergeNoteLists, sameValue, type TimelineOp } from "./ops";
 import { setSyncSaveHook } from "./save-hook";
 import { forwardTabStreamEvents, tabStreamClosed, tabStreamOpened } from "@/agent/tab-stream";
-import type { TScene } from "@/timeline/types";
+import type { Bookmark, TScene } from "@/timeline/types";
 
 /** What the sync client needs from the editor. */
 export type SyncEditor = {
@@ -20,6 +20,8 @@ export type SyncEditor = {
 	followName?(name: string, was: unknown): void;
 	/** Another tab changed the project's settings: shows the stored ones, unless this tab's are no longer `was`. */
 	followSettings?(settings: Record<string, unknown>, was: unknown): void;
+	/** A note this tab changed was changed by another writer at the same time: theirs, stored first, shows. */
+	notesOverridden?(): void;
 };
 
 type SyncEvent = { seq: number; tab?: string; ops?: TimelineOp[]; reset?: true };
@@ -106,10 +108,12 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			}
 			if (event.tab !== session.tab && event.ops?.length) {
 				// A change this tab also made, and has not saved yet, keeps this tab's value; its save then
-				// decides, so both tabs end the same.
+				// decides, so both tabs end the same. Notes merge note by note: this tab's unsaved Keep stays
+				// next to another writer's reply, as the server merges them.
 				const scenes = editor.getScenes();
-				const next = applyOps(scenes, event.ops).scenes;
+				const { scenes: next, notesLost } = applyOps(scenes, event.ops, { notes: "take-op" });
 				if (next !== scenes) editor.setScenes(next);
+				if (notesLost) editor.notesOverridden?.();
 			}
 			session.seq = event.seq;
 		}
@@ -167,7 +171,7 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 		headers: (id) => (id === projectId && !stopped ? { "x-sync-base": String(session.seq), "x-sync-tab": session.tab } : null),
 		saved: (id, body) => {
 			if (id !== projectId || stopped) return;
-			let answer: { sync?: { seq?: number; refused?: Refused[]; missed?: SyncEvent[]; project?: { name?: unknown; was?: unknown; settings?: unknown; settingsWas?: unknown } } } | null = null;
+			let answer: { sync?: { seq?: number; refused?: Refused[]; missed?: SyncEvent[]; notes?: { sceneId: string; sent: unknown; stored: unknown }[]; notesLost?: number; project?: { name?: unknown; was?: unknown; settings?: unknown; settingsWas?: unknown } } } | null = null;
 			try {
 				answer = decodeSyncJson(body);
 			} catch {
@@ -175,6 +179,8 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			}
 			const sync = answer?.sync;
 			if (!sync || typeof sync.seq !== "number") return;
+			// Events this tab already applied while the save was on its way (drain): its later changes sit on them.
+			const seen = session.seq;
 			if (typeof sync.project?.name === "string") editor.followName?.(sync.project.name, sync.project.was);
 			const settings = sync.project?.settings;
 			if (settings && typeof settings === "object" && !Array.isArray(settings)) editor.followSettings?.(settings as Record<string, unknown>, sync.project?.settingsWas);
@@ -183,17 +189,48 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			const ops: TimelineOp[] = (sync.missed ?? []).filter((event) => event.seq > session.seq && event.ops).flatMap((event) => event.ops!);
 			const scenes = editor.getScenes();
 			let next = applyOps(scenes, ops).scenes;
+			let notesLost = (sync.notesLost ?? 0) > 0;
 			const corrections: TimelineOp[] = [];
-			for (const { op, current, reason } of sync.refused ?? []) {
+			// A refused notes list comes back in `notes` below, with this tab's later changes on top.
+			const refusedNotes = ({ op, reason }: { op: TimelineOp; reason: string }) => op.op === "scene.set" && op.field === "bookmarks" && !reason.startsWith("no such");
+			if ((sync.refused ?? []).some(refusedNotes)) notesLost = true;
+			for (const refusal of sync.refused ?? []) {
+				const { op, current, reason } = refusal;
+				if (refusedNotes(refusal)) continue;
 				if ((op.op === "element.set" || op.op === "track.set" || op.op === "scene.set") && !reason.startsWith("no such")) corrections.push({ ...op, from: op.to, to: current });
 				else {
+					// Read again, the tab shows the stored notes: a change of its own among them is gone.
+					if (notesLost) editor.notesOverridden?.();
 					session.seq = Math.max(session.seq, sync.seq);
 					return void reload();
 				}
 			}
 			// A field this tab changed again since this save keeps its new value; its own save decides it.
 			next = applyOps(next, corrections).scenes;
+			// Scenes whose stored notes are not the ones this save carried (merged, changed by another writer,
+			// or refused): the stored list, with what this tab changed since the save on top, so the tab holds
+			// what the server holds and its next save neither removes nor reverts anything. A missed notes
+			// change applied above is in the stored list too, and one skipped above (this tab changed the
+			// list since) is merged here.
+			// The base is what the save sent, with the other writers' notes changes this tab had already taken
+			// in meanwhile (as drain took them), so a change made on top of one of those is not taken for a
+			// conflict with it.
+			const taken = (sync.missed ?? []).filter((event) => event.seq <= seen && event.ops).flatMap((event) => event.ops!);
+			for (const { sceneId, sent, stored } of sync.notes ?? []) {
+				const index = next.findIndex((scene) => scene.id === sceneId);
+				if (index < 0 || !Array.isArray(stored)) continue;
+				const local = next[index].bookmarks;
+				let base: unknown = sent;
+				for (const op of taken) {
+					if (op.op === "scene.set" && op.field === "bookmarks" && op.sceneId === sceneId) base = mergeNoteLists({ base: op.from, mine: base, theirs: op.to })?.notes ?? op.to;
+				}
+				const merged = mergeNoteLists({ base, mine: local, theirs: stored });
+				if (merged ? merged.lost > 0 : !sameValue(local, base)) notesLost = true;
+				const notes = (merged?.notes ?? stored) as Bookmark[];
+				if (!sameValue(local, notes)) next = next.with(index, { ...next[index], bookmarks: notes });
+			}
 			if (next !== scenes) editor.setScenes(next);
+			if (notesLost) editor.notesOverridden?.();
 			session.seq = Math.max(session.seq, sync.seq);
 		},
 		reload: (id) => {

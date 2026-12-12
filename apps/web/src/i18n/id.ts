@@ -392,6 +392,7 @@ export const id = {
 	"sync.undoSettingsPartial": "Dibatalkan, kecuali pengaturan proyek yang diubah tab lain sejak itu",
 	"sync.redoSettingsPartial": "Diulang, kecuali pengaturan proyek yang diubah tab lain sejak itu",
 	"sync.reloaded": "Timeline diganti di tab lain dan dimuat ulang",
+	"sync.noteOverridden": "Catatan yang kamu ubah juga diubah pada saat yang sama di tab lain atau oleh agen. Bagian yang sama-sama diubah menampilkan versi yang tersimpan; cek di Catatan.",
 	"recording.wordsFailed": "Kata-kata take tidak bisa diambil",
 	"shortcuts.action.split-left-close": "Bagi elemen terpilih, hapus bagian kiri dan rapatkan celahnya",
 	"shortcuts.action.mark-in": "Tandai awal (In) di playhead",

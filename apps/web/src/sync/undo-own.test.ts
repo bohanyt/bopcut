@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { MediaAsset } from "@/media/types";
 import type { TProject } from "@/project/types";
-import type { TScene, TimelineElement } from "@/timeline/types";
+import type { Bookmark, TScene, TimelineElement } from "@/timeline/types";
 import { audio, fixture, getHost, t } from "@/timeline/__tests__/compound-fixtures";
 import { toast } from "sonner";
 import { applyOps } from "./ops";
@@ -78,6 +78,51 @@ describe("undo with live sync", () => {
 		const ids = getHost(editor.scenes.getScenes()).tracks.audio.find((track) => track.id === "t-vo")!.elements.map((element) => element.id);
 		expect(ids).toEqual(["take1", "take2"]);
 		expect(take(editor, "take2").params.volume).toBe(-3);
+	});
+
+	test("undoing a note change keeps another writer's change to a different note (#1427)", () => {
+		const editor = setup();
+		const a = { id: "a", time: t(1), note: "a", author: "agent", review: "open" } as Bookmark;
+		const b = { id: "b", time: t(2), note: "b", author: "agent" } as Bookmark;
+		const notes = () => editor.scenes.getScenes().find((scene) => scene.id === "main")!.bookmarks;
+		editor.scenes.setScenes({ scenes: editor.scenes.getScenes().map((scene) => (scene.id === "main" ? { ...scene, bookmarks: [a, b] } : scene)) });
+		editor.scenes.updateBookmark({ time: a.time, bookmark: a, updates: { review: "kept", resolved: true } });
+		// The agent's reply to b comes in from the server.
+		const replied = { ...b, replies: [{ id: "r1", author: "agent", text: "done", createdAt: "2026-01-01T00:00:00.000Z" }] } as Bookmark;
+		const { scenes } = applyOps(editor.scenes.getScenes(), [{ op: "scene.set", sceneId: "main", field: "bookmarks", from: notes(), to: [notes()[0], replied] }]);
+		editor.scenes.setScenes({ scenes });
+		editor.command.noteExternalChange();
+		editor.command.undo();
+		expect(notes()).toEqual([a, replied]);
+	});
+
+	test("undoing a note change another writer changed again since keeps theirs, and the person is told (#1427)", () => {
+		const editor = setup();
+		const info = spyOn(toast, "info").mockImplementation(() => 0);
+		try {
+			const a = { id: "a", time: t(1), note: "a", author: "agent" } as Bookmark;
+			const notes = () => editor.scenes.getScenes().find((scene) => scene.id === "main")!.bookmarks;
+			editor.scenes.setScenes({ scenes: editor.scenes.getScenes().map((scene) => (scene.id === "main" ? { ...scene, bookmarks: [a] } : scene)) });
+			editor.scenes.updateBookmark({ time: a.time, bookmark: a, updates: { note: "mine" } });
+			const theirs = { ...a, note: "theirs" } as Bookmark;
+			const { scenes } = applyOps(editor.scenes.getScenes(), [{ op: "scene.set", sceneId: "main", field: "bookmarks", from: notes(), to: [theirs] }]);
+			editor.scenes.setScenes({ scenes });
+			editor.command.noteExternalChange();
+			editor.command.undo();
+			expect(notes()).toEqual([theirs]);
+			expect(info).toHaveBeenCalledWith("Undone, except changes another tab made to the same items since");
+			// A step that changed the text and the colour: the colour is undone, the text they changed stays.
+			info.mockClear();
+			editor.scenes.updateBookmark({ time: a.time, bookmark: notes()[0], updates: { note: "mine", color: "#ff0000" } });
+			const later = { ...notes()[0], note: "theirs again" } as Bookmark;
+			editor.scenes.setScenes({ scenes: applyOps(editor.scenes.getScenes(), [{ op: "scene.set", sceneId: "main", field: "bookmarks", from: notes(), to: [later] }]).scenes });
+			editor.command.noteExternalChange();
+			editor.command.undo();
+			expect(notes()).toEqual([{ ...theirs, note: "theirs again" }]);
+			expect(info).toHaveBeenCalledWith("Undone, except changes another tab made to the same items since");
+		} finally {
+			info.mockRestore();
+		}
 	});
 
 	test("without changes from other tabs, undo works as before", () => {
