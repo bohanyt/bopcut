@@ -48,6 +48,7 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["Could not load text presets", "text.presetsLoadFailed"],
 	["Invalid preset list", "text.invalidPresetList"],
 	["Could not save text preset", "text.presetSaveFailed"],
+	["Could not delete text preset", "text.presetDeleteFailed"],
 	["Unsupported subtitle format", "captions.unsupportedFormat"],
 	["Ignored unsupported ASS style features such as outline, shadow, rotation, or scaling.", "captions.assStylesIgnored"],
 	["Cannot delete main scene", "timeline.cannotDeleteMain"],
