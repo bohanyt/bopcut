@@ -46,6 +46,18 @@ describe("reading a glossary", () => {
 		expect(fixText("bu di", glossary.fixes)).toBe("Budi");
 	});
 
+	test("a * anywhere but in front of a written word leaves the line out, so a heard word is never fixed by mistake", () => {
+		const glossary = parseGlossary(["*gokil, bu di -> Budi", "*bu di -> Budi", "bu di -> *Budi*", "*gokil*", "GTA *VI", "*!!!", "**wow"].join("\n"));
+		expect(glossary.fixes).toEqual([]);
+		expect(fixText("gokil banget", glossary.fixes)).toBe("gokil banget");
+		expect(glossary.terms).toEqual(["wow"]);
+		expect(glossary.keywords).toEqual([["wow"]]);
+		expect(glossary.problems.map(({ line, reason }) => [line, reason.slice(0, 22)])).toEqual([
+			[1, "a * goes on how it is "], [2, "a * goes on how it is "], [3, "a * goes only in front"],
+			[4, "a * goes only in front"], [5, "a * goes only in front"], [6, "an emphasis word needs"],
+		]);
+	});
+
 	test("keyword words are found as fixes compare words, longest keyword first, each word once", () => {
 		const keywords = parseGlossary("*gta, *GTA VI, *gokil").keywords;
 		expect(keywordWords({ words: ["Main", "GTA", "VI!", "gokil,", "gta", "gokilnya"], keywords })).toEqual([false, true, true, true, true, false]);

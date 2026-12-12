@@ -143,7 +143,7 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "get_glossary", title: "Read the glossary",
-		description: "The project's glossary: names, game terms and slang spellings used when words are heard. text is null when the project has none.",
+		description: "The project's glossary: names, game terms and slang spellings used when words are heard, and the emphasis words captions highlight (*gokil). text is null when the project has none.",
 		inputSchema: { type: "object", properties: { projectId }, required: ["projectId"], additionalProperties: false },
 		annotations: readOnly,
 	},
@@ -151,8 +151,8 @@ export const MCP_TOOLS = [
 		name: "set_glossary", title: "Write the glossary",
 		description: "Replaces the project's glossary with text, one entry per line (# starts a note). A plain line of terms (Budi, GTA VI, gokil) tells speech-to-text how they are spelled; " +
 			"a fix (budi, bu di -> Budi) replaces what is heard on the left with the right, in words got from now on and in captions made in the editor. " +
-			"A * in front of a term or a fix's right side (*gokil, bu di -> *Budi) makes it a keyword that captions made or imported in the editor highlight. Empty text removes the glossary. " +
-			"Answers how many terms, fixes and keywords it has, and the lines that were left out.",
+			"A * in front of a term (*gokil) or of a fix's right side (bu di -> *Budi) makes it an emphasis word that captions made or imported in the editor highlight; a * goes nowhere else. Empty text removes the glossary. " +
+			"Answers how many terms, fixes and emphasis words (keywords) it has, and the lines that were left out.",
 		inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "text"], properties: {
 			projectId,
 			text: { type: "string", description: `The whole glossary, at most ${MAX_GLOSSARY_BYTES / 1024} KB.` },

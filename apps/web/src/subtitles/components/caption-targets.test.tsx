@@ -243,10 +243,10 @@ test("the saved glossary fixes the text on the timeline as one Undo step, keepin
 		expect(element().caption?.words.map(({ text }) => text)).toEqual(["Halo", "world"]);
 		expect(element().caption?.words[1]).toMatchObject({ start: 1.6, end: 2.4, highlight: true });
 		expect(element().caption?.words[0].highlight).toBeUndefined();
-		expect(document.body.textContent).toContain("Fixed 1 text clips. Undo puts them back.");
+		expect(document.body.textContent).toContain("Updated 1 text clips. Undo puts them back.");
 		// Nothing left to fix the second time.
 		await click(button("Fix captions on the timeline"));
-		expect(document.body.textContent).toContain("No text on the timeline needs a fix.");
+		expect(document.body.textContent).toContain("No text on the timeline needs a change.");
 		editor.command.undo();
 		expect(element().params.content).toBe("hello world");
 		expect(element().caption?.words[1].highlight).toBeUndefined();
@@ -272,7 +272,7 @@ test("a glossary of keywords only highlights them in the captions on the timelin
 		await click([...document.querySelectorAll("button")].find((each) => each.textContent === "Fix captions on the timeline")!);
 		expect(element().params.content).toBe("hello world");
 		expect(element().caption?.words.map(({ highlight }) => highlight === true)).toEqual([false, true]);
-		expect(document.body.textContent).toContain("Fixed 1 text clips. Undo puts them back.");
+		expect(document.body.textContent).toContain("Updated 1 text clips. Undo puts them back.");
 	} finally {
 		fetchSpy.mockRestore();
 	}

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { fittedCaption } from "@/text/caption";
 import type { SceneTracks, TextElement } from "@/timeline/types";
 import { glossaryCaptionUpdates, highlightCueKeywords, highlightKeywords } from "./glossary-captions";
+import { linkCuesToSpeakers } from "./voice-link";
 
 const keywords = [["gta", "vi"], ["gokil"]];
 
@@ -22,6 +23,19 @@ describe("glossary keywords in captions", () => {
 		expect(second.words?.map(({ text, start, highlight }) => [text, start, highlight === true])).toEqual([["main", 0, false], ["GTA", 2 / 3, true], ["VI", 4 / 3, true]]);
 		expect(third).toBe(plain);
 		expect(highlightCueKeywords({ cues: [untimed], keywords: [] })[0]).toBe(untimed);
+	});
+
+	test("captions are linked to their speaker before emphasis words give them even word times", async () => {
+		// Two clips speak during one caption without word times: it stays whole (and unlinked)...
+		const cue = { startTime: 0, duration: 1, text: "main GTA VI" };
+		const speaker = (seconds: number) => (seconds < 0.5 ? "a" : "b");
+		const linked = highlightCueKeywords({ cues: linkCuesToSpeakers([cue], speaker), keywords });
+		expect(linked.map(({ text, captionOf }) => [text, captionOf])).toEqual([["main GTA VI", undefined]]);
+		expect(linked[0].words?.map(({ highlight }) => highlight === true)).toEqual([false, true, true]);
+		// ...while its even word times, given first, would split it between them.
+		expect(linkCuesToSpeakers(highlightCueKeywords({ cues: [cue], keywords }), speaker)).toHaveLength(2);
+		const source = (await Bun.file(new URL("./components/assets-view.tsx", import.meta.url)).text());
+		expect(source.indexOf("captionChunks = linkCuesToSpeakers(")).toBeLessThan(source.indexOf("captionChunks = highlightCueKeywords("));
 	});
 
 	test("a caption shortened past its words keeps their highlights on the even times it falls back to", () => {

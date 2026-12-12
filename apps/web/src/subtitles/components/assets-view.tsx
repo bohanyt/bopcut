@@ -239,9 +239,10 @@ export function Captions() {
 				const segments = fixes.length ? result.segments.map((segment) => ({ ...segment, text: fixText(segment.text, fixes) })) : result.segments;
 				captionChunks = buildCaptionChunks({ segments, wordsPerChunk: useCaptionChoicesStore.getState().wordsPerCaption });
 			}
-			captionChunks = highlightCueKeywords({ cues: captionChunks, keywords: (await glossaryRead).keywords });
 			// Each caption follows the clip that speaks it, if the timeline is still the one that was heard.
 			if (editor.scenes.getActiveScene().tracks === heard.tracks) captionChunks = linkCuesToSpeakers(captionChunks, speakerAt(heard));
+			// Then the emphasis words: the even word times they give a caption must not split it between speakers.
+			captionChunks = highlightCueKeywords({ cues: captionChunks, keywords: (await glossaryRead).keywords });
 			// The default text preset's font, when one is set: the captions are placed by measuring their lines in it.
 			const preset = await loadSubtitleFonts(captionChunks);
 			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
