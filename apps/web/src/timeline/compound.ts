@@ -896,9 +896,12 @@ export function relocateVisualCompounds(scenes: TScene[]): TScene[] {
 	const next = scenes.map((scene) => {
 		const moving: { element: CompoundElement; from: AudioTrack }[] = [];
 		for (const track of scene.tracks.audio) {
+			// A locked compound, or one on a locked track, stays as it is: it moves once unlocked.
+			if (track.locked) continue;
 			for (const element of track.elements) {
 				if (
 					isCompoundElement(element) &&
+					!element.locked &&
 					sceneHasVisualContent({ scenes, sceneId: element.sceneId, cache: visualCache })
 				) {
 					moving.push({ element, from: track });

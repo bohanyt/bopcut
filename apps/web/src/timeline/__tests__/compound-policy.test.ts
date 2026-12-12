@@ -34,7 +34,7 @@ function setTrackFlags(
 	scenes: TScene[],
 	sceneId: string,
 	match: (track: TimelineTrack) => boolean,
-	flags: { muted?: boolean; hidden?: boolean },
+	flags: { muted?: boolean; hidden?: boolean; locked?: boolean },
 ): TScene[] {
 	return scenes.map((s) => {
 		if (s.id !== sceneId) return s;
@@ -170,6 +170,21 @@ describe("compound clip policy", () => {
 		expect(getHost(relocateVisualCompounds(withVisual)).tracks.overlay.map((track) => track.id)).toEqual(
 			host.tracks.overlay.map((track) => track.id),
 		);
+
+		// Locked, or on a locked track, it stays where it is until unlocked (#1492).
+		const lockClip = withVisual.map((s) => (s.id !== "main" ? s : {
+			...s, tracks: { ...s.tracks, audio: s.tracks.audio.map((track) => ({ ...track, elements: track.elements.map((e) => (e.id === clip.id ? { ...e, locked: true } : e)) })) },
+		}));
+		expect(relocateVisualCompounds(lockClip)).toBe(lockClip);
+		const lockTrack = setTrackFlags(withVisual, "main", (track) => track.id === created.compound.trackId, { locked: true });
+		expect(relocateVisualCompounds(lockTrack)).toBe(lockTrack);
+		// A free video track like it takes it; locked, it takes nothing and a new track is made instead.
+		const spare = withVisual.map((s) => (s.id !== "main" ? s : {
+			...s, tracks: { ...s.tracks, overlay: [...s.tracks.overlay, { id: "spare", name: "Spare", type: "video" as const, muted: true, hidden: false, elements: [] }] },
+		}));
+		const into = (scenes: TScene[]) => getHost(relocateVisualCompounds(scenes)).tracks.overlay.find((track) => track.elements.some((e) => e.id === clip.id))?.id;
+		expect(into(spare)).toBe("spare");
+		expect(into(setTrackFlags(spare, "main", (track) => track.id === "spare", { locked: true }))).toBe(videoTrack!.id);
 	});
 
 	test("cycle validation reads each referenced scene once, however many clips point at it", () => {
