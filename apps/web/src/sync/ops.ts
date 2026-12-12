@@ -302,12 +302,14 @@ const idless = (notes: Map<string, Bookmark>) => [...notes.values()].filter((not
 
 /**
  * One note both writers changed, field by field: a field only one of them changed takes that change, and
- * replies both added are all kept (Keep on one side, the agent's reply on the other). Null when they
- * changed one field differently.
+ * replies both added are all kept (Keep on one side, the agent's reply on the other). A field they changed
+ * differently keeps `theirs` (`lost`), and the other fields still merge, so a Keep stays beside another
+ * writer's new text.
  */
-function mergeNote(was: Bookmark, mine: Bookmark, theirs: Bookmark): Bookmark | null {
+function mergeNote(was: Bookmark, mine: Bookmark, theirs: Bookmark): { note: Bookmark; lost: boolean } {
 	const [before, ours, others] = [was, mine, theirs] as unknown as Record<string, unknown>[];
 	const merged: Record<string, unknown> = {};
+	let lost = false;
 	for (const key of new Set([...Object.keys(before), ...Object.keys(ours), ...Object.keys(others)])) {
 		const b = before[key], m = ours[key], t = others[key];
 		let value: unknown;
@@ -316,18 +318,21 @@ function mergeNote(was: Bookmark, mine: Bookmark, theirs: Bookmark): Bookmark | 
 		else if (key === "replies" && (m === undefined || Array.isArray(m)) && (t === undefined || Array.isArray(t))) {
 			const known = new Set([...((b as { id?: unknown }[] | undefined) ?? []), ...((t as { id?: unknown }[] | undefined) ?? [])].map((reply) => reply?.id));
 			value = [...((t as unknown[] | undefined) ?? []), ...((m as { id?: unknown }[] | undefined) ?? []).filter((reply) => !known.has(reply?.id))];
-		} else return null;
+		} else {
+			value = t;
+			lost = true;
+		}
 		if (value !== undefined) merged[key] = value;
 	}
-	return merged as unknown as Bookmark;
+	return { note: merged as unknown as Bookmark, lost };
 }
 
 /**
  * Notes travel as a scene's whole `bookmarks` list, so two writers that change different notes at once
  * would refuse each other. This merges them note by note: from `base`, the changes of `mine` (added,
  * changed or removed notes) go onto `theirs`; a note both changed is merged field by field (mergeNote).
- * Where they changed one field differently, or one removed a note the other changed, `theirs` stays and
- * is counted in `lost`. Order: theirs, then notes only `mine` added. Null when the lists cannot be merged
+ * Where they changed one field differently (that field), or one removed a note the other changed (the
+ * note), `theirs` stays and the note is counted in `lost`. Order: theirs, then notes only `mine` added. Null when the lists cannot be merged
  * safely: not lists, two notes with one key, both sides changing notes without an id (moving one
  * changes its key), or two notes left on one frame.
  */
@@ -343,11 +348,11 @@ export function mergeNoteLists({ base, mine, theirs }: { base: unknown; mine: un
 		let kept = theirsNow;
 		if (!sameValue(was, mineNow) && !sameValue(mineNow, theirsNow)) {
 			if (sameValue(was, theirsNow)) kept = mineNow;
-			else {
-				const merged = was && mineNow && theirsNow ? mergeNote(was, mineNow, theirsNow) : null;
-				if (merged) kept = merged;
-				else lost++;
-			}
+			else if (was && mineNow && theirsNow) {
+				const merged = mergeNote(was, mineNow, theirsNow);
+				kept = merged.note;
+				if (merged.lost) lost++;
+			} else lost++;
 		}
 		if (kept) notes.push(kept);
 	}

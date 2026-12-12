@@ -190,8 +190,9 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			let notesLost = (sync.notesLost ?? 0) > 0;
 			const corrections: TimelineOp[] = [];
 			for (const { op, current, reason } of sync.refused ?? []) {
-				if (op.op === "scene.set" && op.field === "bookmarks") notesLost = true;
-				if ((op.op === "element.set" || op.op === "track.set" || op.op === "scene.set") && !reason.startsWith("no such")) corrections.push({ ...op, from: op.to, to: current });
+				// A refused notes list comes back in `notes` below, with this tab's later changes on top.
+				if (op.op === "scene.set" && op.field === "bookmarks" && !reason.startsWith("no such")) notesLost = true;
+				else if ((op.op === "element.set" || op.op === "track.set" || op.op === "scene.set") && !reason.startsWith("no such")) corrections.push({ ...op, from: op.to, to: current });
 				else {
 					session.seq = Math.max(session.seq, sync.seq);
 					return void reload();
@@ -199,8 +200,11 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			}
 			// A field this tab changed again since this save keeps its new value; its own save decides it.
 			next = applyOps(next, corrections).scenes;
-			// Notes lists the server merged note by note: its list, with what this tab changed since the save
-			// on top, so the tab holds what the server holds and its next save removes nothing.
+			// Scenes whose stored notes are not the ones this save carried (merged, changed by another writer,
+			// or refused): the stored list, with what this tab changed since the save on top, so the tab holds
+			// what the server holds and its next save neither removes nor reverts anything. A missed notes
+			// change applied above is in the stored list too, and one skipped above (this tab changed the
+			// list since) is merged here.
 			for (const { sceneId, sent, stored } of sync.notes ?? []) {
 				const index = next.findIndex((scene) => scene.id === sceneId);
 				if (index < 0 || !Array.isArray(stored)) continue;

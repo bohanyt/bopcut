@@ -204,6 +204,9 @@ describe("notes merged note by note (#1427)", () => {
 		const mineReply = { ...b, replies: [{ id: "r2", author: "user", text: "thanks", createdAt: "2026-01-02T00:00:00.000Z" }] } as Bookmark;
 		expect(mergeNoteLists({ base: [b], mine: [mineReply], theirs: [replied] })).toEqual({ notes: [{ ...b, replies: [...replied.replies!, ...mineReply.replies!] }], lost: 0 });
 		expect(mergeNoteLists({ base: [a, b], mine: [a, edited], theirs: [a, { ...b, note: "theirs" }] })).toEqual({ notes: [a, { ...b, note: "theirs" }], lost: 1 });
+		// Only the field both changed keeps theirs: a Keep made with a new text stays beside their text.
+		expect(mergeNoteLists({ base: [a], mine: [{ ...kept, note: "mine" } as Bookmark], theirs: [{ ...a, note: "theirs" } as Bookmark] }))
+			.toEqual({ notes: [{ ...kept, note: "theirs" }], lost: 1 });
 		// Mine removed b while theirs changed it: theirs stays.
 		expect(mergeNoteLists({ base: [a, b], mine: [a], theirs: [a, replied] })).toEqual({ notes: [a, replied], lost: 1 });
 		// A scene without notes yet.

@@ -96,6 +96,26 @@ describe("undo with live sync", () => {
 		expect(notes()).toEqual([a, replied]);
 	});
 
+	test("undoing a note change another writer changed again since keeps theirs, and the person is told (#1427)", () => {
+		const editor = setup();
+		const info = spyOn(toast, "info").mockImplementation(() => 0);
+		try {
+			const a = { id: "a", time: t(1), note: "a", author: "agent" } as Bookmark;
+			const notes = () => editor.scenes.getScenes().find((scene) => scene.id === "main")!.bookmarks;
+			editor.scenes.setScenes({ scenes: editor.scenes.getScenes().map((scene) => (scene.id === "main" ? { ...scene, bookmarks: [a] } : scene)) });
+			editor.scenes.updateBookmark({ time: a.time, bookmark: a, updates: { note: "mine" } });
+			const theirs = { ...a, note: "theirs" } as Bookmark;
+			const { scenes } = applyOps(editor.scenes.getScenes(), [{ op: "scene.set", sceneId: "main", field: "bookmarks", from: notes(), to: [theirs] }]);
+			editor.scenes.setScenes({ scenes });
+			editor.command.noteExternalChange();
+			editor.command.undo();
+			expect(notes()).toEqual([theirs]);
+			expect(info).toHaveBeenCalledWith("Undone, except changes another tab made to the same items since");
+		} finally {
+			info.mockRestore();
+		}
+	});
+
 	test("without changes from other tabs, undo works as before", () => {
 		const editor = setup();
 		editor.timeline.updateElements({ updates: [{ trackId: "t-vo", elementId: "take1", patch: { startTime: t(1) } }] });

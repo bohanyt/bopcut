@@ -174,9 +174,10 @@ export class CommandManager {
 		if (!own || own.external === this.external) return false;
 		const forward = diffScenes(own.before, own.after);
 		// Notes merge note by note: another writer's change to a different note stays (sync/ops.ts mergeNoteLists).
-		const { scenes, conflicts } = applyOps(this.editor.scenes.getScenes(), direction === "undo" ? invertOps(forward) : forward, { notes: "keep-current" });
+		const { scenes, conflicts, notesLost } = applyOps(this.editor.scenes.getScenes(), direction === "undo" ? invertOps(forward) : forward, { notes: "keep-current" });
 		this.editor.scenes.setScenes({ scenes });
-		if (conflicts.length) toast.info(getBrowserTranslator()(direction === "undo" ? "sync.undoPartial" : "sync.redoPartial"));
+		// A note someone else changed since stays as they left it, as any other item does.
+		if (conflicts.length || notesLost) toast.info(getBrowserTranslator()(direction === "undo" ? "sync.undoPartial" : "sync.redoPartial"));
 		return true;
 	}
 

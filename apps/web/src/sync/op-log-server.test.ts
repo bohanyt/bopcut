@@ -293,6 +293,26 @@ describe("a tab's save merged with other tabs' changes", () => {
 		expect(agent?.refused.map(({ reason }) => reason)).toEqual(["scene bookmarks changed"]);
 	});
 
+	test("a save that did not touch the notes gets another writer's notes change back, and its next save keeps it (#1427)", async () => {
+		const { mergeSaveLocked } = await import("./op-log-server");
+		const a = { id: "a", time: t(1), note: "a" } as Bookmark, b = { id: "b", time: t(2), note: "b" } as Bookmark;
+		const edited = { ...a, note: "a by the agent" } as Bookmark, c = { id: "c", time: t(3), note: "c" } as Bookmark;
+		const base = fixture();
+		base[0] = { ...base[0], bookmarks: [a, b] };
+		await storeProject(base);
+		await postOps(ID, { tab: "agent", ops: [{ op: "scene.set", sceneId: base[0].id, field: "bookmarks", from: [a, b], to: [edited, b] }] });
+		// The tab moved a clip from event 0, with the notes as it had them.
+		const moved = await mergeSaveLocked(ID, { base: 0, tab: "tab", ...(await saveFrom((scenes) => { bg(scenes).startTime = t(2); }, base)) });
+		expect(moved).toMatchObject({ seq: 2, refused: [], wrote: true, notes: [{ sceneId: base[0].id, sent: [a, b], stored: [edited, b] }] });
+		// Its next save, from event 2, holds the stored list with the note it added: nothing goes back.
+		const next = await mergeSaveLocked(ID, { base: 2, tab: "tab", ...(await saveFrom((scenes) => { bg(scenes).startTime = t(2); scenes[0].bookmarks = [edited, b, c]; }, base)) });
+		expect(next).toMatchObject({ seq: 3, refused: [], wrote: true });
+		expect("notes" in next).toBe(false);
+		expect((await storedScenes())[0].bookmarks).toEqual([edited, b, c]);
+		// A save whose notes are what is stored gets none back.
+		expect("notes" in (await mergeSaveLocked(ID, { base: 3, tab: "tab", ...(await saveFrom((scenes) => { bg(scenes).startTime = t(4); scenes[0].bookmarks = [edited, b, c]; }, base)) }))).toBe(false);
+	});
+
 	test("the same field from an old base is refused with the stored value", async () => {
 		const { mergeSaveLocked } = await import("./op-log-server");
 		await mergeSaveLocked(ID, { base: 0, tab: "a", ...(await saveFrom((scenes) => { bg(scenes).startTime = t(2); })) });
