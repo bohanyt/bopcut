@@ -149,6 +149,38 @@ describe("live sync in a tab", () => {
 		expect(told).toBe(3);
 	});
 
+	test("old notes without an id: an unsaved change to one stays beside another writer's change to another (#1427)", async () => {
+		const h = harness();
+		let told = 0;
+		h.editor.notesOverridden = () => { told++; };
+		const old = { time: t(5), note: "old" } as Bookmark, older = { time: t(6), note: "older" } as Bookmark;
+		const withNotes = (bookmarks: Bookmark[]) => h.scenes().with(0, { ...h.scenes()[0], bookmarks });
+		session = await h.start();
+		h.editor.setScenes(withNotes([{ ...old, note: "mine" }, older]));
+		h.push({ seq: 5, tab: "other", ops: [{ op: "scene.set", sceneId: h.scenes()[0].id, field: "bookmarks", from: [old, older], to: [old, { ...older, note: "theirs" }] }] });
+		expect(h.scenes()[0].bookmarks).toEqual([{ ...old, note: "mine" }, { ...older, note: "theirs" }]);
+		expect(told).toBe(0);
+	});
+
+	test("a save refused in a way that reads the timeline again still says a note change of its was lost (#1427)", async () => {
+		const h = harness();
+		let told = 0;
+		h.editor.notesOverridden = () => { told++; };
+		const a = { id: "a", time: t(1), note: "a" } as Bookmark;
+		session = await h.start();
+		const notes = { index: 0, reason: "scene bookmarks changed", current: [], op: { op: "scene.set", sceneId: h.scenes()[0].id, field: "bookmarks", from: [], to: [a] } };
+		const gone = { index: 1, reason: "no such element", current: undefined, op: moveBg(0, 1) };
+		// Listed after the refusal that reads the timeline again, the notes are still counted.
+		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: { seq: 6, missed: [], refused: [gone, notes] } }));
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(h.reloads.length).toBe(1);
+		expect(told).toBe(1);
+		// Without a notes change of its own, reading again says nothing about notes.
+		syncSaveHook()!.saved("p1", encodeSyncJson({ skipped: false, sync: { seq: 7, missed: [], refused: [gone] } }));
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(told).toBe(1);
+	});
+
 	test("another writer's note change that a save did not touch is taken with this tab's later notes, so its next save keeps it (#1427)", async () => {
 		const h = harness();
 		let told = 0;

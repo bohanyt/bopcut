@@ -191,11 +191,16 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			let next = applyOps(scenes, ops).scenes;
 			let notesLost = (sync.notesLost ?? 0) > 0;
 			const corrections: TimelineOp[] = [];
-			for (const { op, current, reason } of sync.refused ?? []) {
-				// A refused notes list comes back in `notes` below, with this tab's later changes on top.
-				if (op.op === "scene.set" && op.field === "bookmarks" && !reason.startsWith("no such")) notesLost = true;
-				else if ((op.op === "element.set" || op.op === "track.set" || op.op === "scene.set") && !reason.startsWith("no such")) corrections.push({ ...op, from: op.to, to: current });
+			// A refused notes list comes back in `notes` below, with this tab's later changes on top.
+			const refusedNotes = ({ op, reason }: { op: TimelineOp; reason: string }) => op.op === "scene.set" && op.field === "bookmarks" && !reason.startsWith("no such");
+			if ((sync.refused ?? []).some(refusedNotes)) notesLost = true;
+			for (const refusal of sync.refused ?? []) {
+				const { op, current, reason } = refusal;
+				if (refusedNotes(refusal)) continue;
+				if ((op.op === "element.set" || op.op === "track.set" || op.op === "scene.set") && !reason.startsWith("no such")) corrections.push({ ...op, from: op.to, to: current });
 				else {
+					// Read again, the tab shows the stored notes: a change of its own among them is gone.
+					if (notesLost) editor.notesOverridden?.();
 					session.seq = Math.max(session.seq, sync.seq);
 					return void reload();
 				}

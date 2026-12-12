@@ -225,6 +225,31 @@ describe("notes merged note by note (#1427)", () => {
 		expect(mergeNoteLists({ base: [old, a], mine: [{ ...old, time: t(7) }, a], theirs: [old, kept] })).toEqual({ notes: [kept, { ...old, time: t(7) }], lost: 0 });
 		expect(mergeNoteLists({ base: [old, a], mine: [{ ...old, time: t(7) }, kept], theirs: [{ ...old, time: t(7) }, a] }))
 			.toEqual({ notes: [{ ...old, time: t(7) }, kept], lost: 0 });
+		// Each side changing a different old note in place matches up by time; the same one, field by field.
+		const mineText = { ...old, note: "mine" } as Bookmark, theirText = { ...older, note: "theirs" } as Bookmark;
+		expect(mergeNoteLists({ base: [old, older], mine: [mineText, older], theirs: [old, theirText] })).toEqual({ notes: [mineText, theirText], lost: 0 });
+		expect(mergeNoteLists({ base: [old], mine: [mineText], theirs: [{ ...old, note: "theirs" } as Bookmark] })).toEqual({ notes: [{ ...old, note: "theirs" }], lost: 1 });
+		// One side moves an old note, the other changes another one: both stay.
+		expect(mergeNoteLists({ base: [old, older], mine: [{ ...old, time: t(7) }, older], theirs: [old, theirText] }))
+			.toEqual({ notes: [theirText, { ...old, time: t(7) }], lost: 0 });
+		expect(mergeNoteLists({ base: [old, older], mine: [old, theirText], theirs: [{ ...old, time: t(7) }, older] }))
+			.toEqual({ notes: [{ ...old, time: t(7) }, theirText], lost: 0 });
+		// One side moves an old note the other changed or removed: it would show twice (or come back), so not merged.
+		expect(mergeNoteLists({ base: [old, older], mine: [{ ...old, time: t(7) }, older], theirs: [mineText, older] })).toBeNull();
+		expect(mergeNoteLists({ base: [old, older], mine: [mineText, older], theirs: [{ ...old, time: t(7) }, older] })).toBeNull();
+		expect(mergeNoteLists({ base: [old, older], mine: [{ ...old, time: t(7) }, older], theirs: [older] })).toBeNull();
+		// Each moving another old note: both moves stay. A move with a change in place of the note the other moved: not merged.
+		expect(mergeNoteLists({ base: [old, older], mine: [{ ...old, time: t(7) }, older], theirs: [old, { ...older, time: t(8) }] }))
+			.toEqual({ notes: [{ ...older, time: t(8) }, { ...old, time: t(7) }], lost: 0 });
+		expect(mergeNoteLists({ base: [old, older], mine: [{ ...old, time: t(7) }, theirText], theirs: [old, { ...older, time: t(8) }] })).toBeNull();
+		// Notes with an id beside a moved old note merge as usual: a removed one the other changed stays, counted.
+		expect(mergeNoteLists({ base: [old, a], mine: [{ ...old, time: t(7) }], theirs: [old, kept] })).toEqual({ notes: [kept, { ...old, time: t(7) }], lost: 1 });
+		// A new note with an id is not a moved old note: removing an old note the other changed keeps theirs, counted.
+		const c = note("c", { time: t(3) });
+		expect(mergeNoteLists({ base: [old, older], mine: [older, c], theirs: [mineText, older] })).toEqual({ notes: [mineText, older, c], lost: 1 });
+		// Removals match up by key: each removing another old note, or one removing a note the other changed (theirs stays).
+		expect(mergeNoteLists({ base: [old, older], mine: [older], theirs: [old] })).toEqual({ notes: [], lost: 0 });
+		expect(mergeNoteLists({ base: [old, older], mine: [older], theirs: [mineText, older] })).toEqual({ notes: [mineText, older], lost: 1 });
 	});
 
 	test("a Keep against another writer's Reject keeps the Reject whole: never a rejected note marked resolved", () => {

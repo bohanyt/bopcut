@@ -38,7 +38,9 @@ export function useProjectSync(): void {
 			},
 			followName: (name, was) => editor.project.showStoredName({ id: projectId, name, was }),
 			followSettings: (settings, was) => editor.project.showStoredSettings({ id: projectId, settings, was }),
-			notesOverridden: () => toast.info(getBrowserTranslator()("sync.noteOverridden")),
+			// One message for one clash: the tab can learn of it on taking in the other writer's change and
+			// again from its own save's answer.
+			notesOverridden: () => toast.info(getBrowserTranslator()("sync.noteOverridden"), { id: "sync-notes-overridden" }),
 		}).then((started) => {
 			if (cancelled) started?.stop();
 			else session = started;

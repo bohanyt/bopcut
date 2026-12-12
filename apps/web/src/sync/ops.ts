@@ -301,6 +301,20 @@ function keyedNotes(list: unknown): Map<string, Bookmark> | null {
 const idless = (notes: Map<string, Bookmark>) => [...notes.values()].filter((note) => !hasId(note));
 
 /**
+ * Whether notes without an id cannot be matched up by key. Moved, such a note gets a new key (its time),
+ * so a side with a key the base lacks may have moved one: refused when the other side changed, moved or
+ * removed a note at a key that side left (it would show twice, or come back). Changes in place and
+ * removals on both sides, and each side moving another note, match up by key.
+ */
+function idlessClash(before: Map<string, Bookmark>, ours: Map<string, Bookmark>, others: Map<string, Bookmark>): boolean {
+	if (sameValue(idless(ours), idless(others))) return false;
+	const moves = (moving: Map<string, Bookmark>, staying: Map<string, Bookmark>) =>
+		[...moving].some(([key, note]) => !hasId(note) && !before.has(key))
+		&& [...before].some(([key, note]) => !hasId(note) && !moving.has(key) && !sameValue(note, staying.get(key)));
+	return moves(ours, others) || moves(others, ours);
+}
+
+/**
  * A note's answer to a review is one choice: Keep sets `review` and `resolved`, Reject sets `review` alone.
  * Merged field by field, a Keep against a Reject would store a rejected note marked resolved, which hides
  * the rejection from the agent (see timeline/bookmarks/review.ts), so the two fields go together.
@@ -355,15 +369,13 @@ function mergeNote(was: Bookmark, mine: Bookmark, theirs: Bookmark): { note: Boo
  * changed or removed notes) go onto `theirs`; a note both changed is merged field by field (mergeNote).
  * Where they changed one field differently (that field), or one removed a note the other changed (the
  * note), `theirs` stays and the note is counted in `lost`. Order: theirs, then notes only `mine` added. Null when the lists cannot be merged
- * safely: not lists, two notes with one key, both sides changing notes without an id (moving one
- * changes its key), or two notes left on one frame.
+ * safely: not lists, two notes with one key, notes without an id that cannot be matched up (idlessClash),
+ * or two notes left on one frame.
  */
 export function mergeNoteLists({ base, mine, theirs }: { base: unknown; mine: unknown; theirs: unknown }): { notes: Bookmark[]; lost: number } | null {
 	const [before, ours, others] = [keyedNotes(base), keyedNotes(mine), keyedNotes(theirs)];
 	if (!before || !ours || !others) return null;
-	const oldOnes = idless(before);
-	// Both changed them, and not the same way: their keys cannot be matched up.
-	if (!sameValue(oldOnes, idless(ours)) && !sameValue(oldOnes, idless(others)) && !sameValue(idless(ours), idless(others))) return null;
+	if (idlessClash(before, ours, others)) return null;
 	const notes: Bookmark[] = [];
 	let lost = 0;
 	for (const key of new Set([...others.keys(), ...ours.keys()])) {
