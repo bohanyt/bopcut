@@ -73,6 +73,21 @@ export function relinkKind({ scenes, id, kind }: { scenes: readonly TScene[]; id
 	return video ? "video" : kind;
 }
 
+/** The kind a relink of `id` from the media bin asks for (as relinkKind, from the clips that show it); null when none does. */
+export function usedMediaKind({ scenes, id }: { scenes: readonly TScene[]; id: string }): "video" | "audio" | "image" | null {
+	let kind: "audio" | "image" | null = null;
+	for (const scene of scenes) {
+		for (const track of [scene.tracks.main, ...scene.tracks.overlay, ...scene.tracks.audio]) {
+			for (const element of track.elements) {
+				if (!isMediaClip(element) || element.mediaId !== id) continue;
+				if (element.type === "video") return "video";
+				kind ??= element.type;
+			}
+		}
+	}
+	return kind;
+}
+
 /** Whether a clip shows a file of the project (and so can have it replaced). */
 export function isMediaClip(element: TimelineElement): element is MediaClip {
 	return (element.type === "video" || element.type === "image" || (element.type === "audio" && element.sourceType === "upload")) && typeof (element as { mediaId?: unknown }).mediaId === "string";

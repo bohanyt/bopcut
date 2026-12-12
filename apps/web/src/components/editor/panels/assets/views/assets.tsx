@@ -10,6 +10,7 @@ import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import { type ImportActivity, ImportProgress, MediaDragOverlay } from "@/components/editor/panels/assets/drag-overlay";
 import { ImportRuns, leftFilesOut } from "@/components/editor/panels/assets/import-runs";
 import { FromUrlDialog } from "@/components/editor/panels/assets/from-url-dialog";
+import { OfflineMedia } from "@/media/offline-media";
 import { WebImageSearch } from "@/media/web-image-search";
 import { canGetWords, getMediaWords, useWordsAvailable, WordsHint } from "@/media/media-words";
 import { useTakeWordsStatus } from "@/recording/take-words";
@@ -284,6 +285,7 @@ export function MediaView() {
 				contentClassName="h-full"
 				{...dragProps}
 			>
+				<OfflineMedia />
 				<WordsHint />
 				<WebImageSearch />
 				{view.filterBar && (
