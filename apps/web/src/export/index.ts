@@ -226,7 +226,12 @@ export function loudnessStages({ onStage, now = Date.now }: { onStage: (stage: E
 export function exportStageText(stage: ExportStep): string {
 	switch (stage.kind) {
 		case "checking-videos": return `checking video ${stage.checked}/${stage.total}`;
-		case "measuring-loudness": return `${(stage.pass ?? 1) > 1 ? "checking loudness after the limiter" : "measuring loudness"}${stage.percent === undefined ? "" : ` ${stage.percent}%`}`;
+		case "measuring-loudness": {
+			// A second check (after the gain was corrected) says so, rather than starting again at 0% under the same words.
+			const pass = stage.pass ?? 1;
+			const what = pass > 2 ? "checking loudness again after the limiter" : pass > 1 ? "checking loudness after the limiter" : "measuring loudness";
+			return `${what}${stage.percent === undefined ? "" : ` ${stage.percent}%`}`;
+		}
 		case "mixing-audio": return "mixing audio";
 		case "starting-encoding": return "starting encoding";
 		case "finalizing": return "finalizing video";

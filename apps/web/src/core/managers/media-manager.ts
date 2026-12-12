@@ -712,6 +712,8 @@ export class MediaManager {
 	/** Reports media forgetMissing dropped as missing again (on Undo), while its project is the loaded one. */
 	restoreMissing({ projectId, failure }: ForgottenMissing): void {
 		if (this.loadedProjectId !== projectId || this.missing.some(({ id }) => id === failure.id)) return;
+		// Read well since (a Retry that was still reading when the relink dropped it): it is in the bin, not missing.
+		if (this.readFromDisk.has(failure.id) && this.assets.some(({ id }) => id === failure.id)) return;
 		this.missing = [...this.missing, failure];
 		this.reportMissingAgain({ projectId });
 		this.notify();
@@ -774,7 +776,8 @@ export class MediaManager {
 		for (const { retry, result } of uncommitted) {
 			const id = "asset" in result ? result.asset.id : result.failure.id;
 			if (current.get(id) !== retry.original) continue;
-			// Dropped while it was read (every clip got another file, forgetMissing): not listed again.
+			// Dropped while it was read (every clip got another file, forgetMissing): a failed read is not listed
+			// again; a file read well goes back to the bin (an Undo of that relink then leaves it there, see restoreMissing).
 			if (!("asset" in result) && !used.has(id) && !this.missing.some((missing) => missing.id === id)) continue;
 			applied.add(id);
 			if ("asset" in result) {

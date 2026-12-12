@@ -65,7 +65,8 @@ test("a range view bypasses the visible editor and accepts one bounded PNG from 
 
 test("the stages a render worker may report, by kind: the loudness passes with or without their percent (#1445)", () => {
 	for (const stage of ["measuring loudness", "measuring loudness 0%", "measuring loudness 40%", "checking loudness after the limiter",
-		"checking loudness after the limiter 7%", "checking loudness after the limiter 100%", "mixing audio", "checking video 3/12"]) {
+		"checking loudness after the limiter 7%", "checking loudness after the limiter 100%", "checking loudness again after the limiter 3%",
+		"mixing audio", "checking video 3/12"]) {
 		expect(isWorkerStage("export", stage)).toBe(true);
 	}
 	for (const stage of ["measuring loudness 101%", "measuring loudness 040%", "measuring loudness -1%", "measuring loudness 4.5%",

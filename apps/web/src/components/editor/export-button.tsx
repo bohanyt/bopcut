@@ -131,6 +131,8 @@ export function exportStageMessage({ t, stage, encoding }: {
 		case "checking-videos": return t("export.stage.checkingVideos", { checked: stage.checked, total: stage.total });
 		case "measuring-loudness":
 			if (stage.percent === undefined) return t("export.stage.measuringLoudness");
+			// A second check (after the gain was corrected) says so, rather than starting again at 0% under the same words.
+			if ((stage.pass ?? 1) > 2) return t("export.stage.checkingLoudnessAgain", { percent: stage.percent });
 			return (stage.pass ?? 1) > 1
 				? t("export.stage.checkingLoudness", { percent: stage.percent })
 				: t("export.stage.measuringLoudnessPercent", { percent: stage.percent });
