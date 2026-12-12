@@ -20,6 +20,8 @@ export type SyncEditor = {
 	followName?(name: string, was: unknown): void;
 	/** Another tab changed the project's settings: shows the stored ones, unless this tab's are no longer `was`. */
 	followSettings?(settings: Record<string, unknown>, was: unknown): void;
+	/** A note this tab changed was changed by another writer at the same time: theirs, stored first, shows. */
+	notesOverridden?(): void;
 };
 
 type SyncEvent = { seq: number; tab?: string; ops?: TimelineOp[]; reset?: true };
@@ -106,10 +108,12 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			}
 			if (event.tab !== session.tab && event.ops?.length) {
 				// A change this tab also made, and has not saved yet, keeps this tab's value; its save then
-				// decides, so both tabs end the same.
+				// decides, so both tabs end the same. Notes merge note by note: this tab's unsaved Keep stays
+				// next to another writer's reply, as the server merges them.
 				const scenes = editor.getScenes();
-				const next = applyOps(scenes, event.ops).scenes;
+				const { scenes: next, notesLost } = applyOps(scenes, event.ops, { notes: "take-op" });
 				if (next !== scenes) editor.setScenes(next);
+				if (notesLost) editor.notesOverridden?.();
 			}
 			session.seq = event.seq;
 		}
@@ -180,11 +184,15 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			if (settings && typeof settings === "object" && !Array.isArray(settings)) editor.followSettings?.(settings as Record<string, unknown>, sync.project?.settingsWas);
 			// Other tabs' changes this save was merged with, then the fields someone changed first (their
 			// value shows again). A refused change of anything else reads the timeline again.
+			// Notes merge note by note, the same way the server merged this save with them.
 			const ops: TimelineOp[] = (sync.missed ?? []).filter((event) => event.seq > session.seq && event.ops).flatMap((event) => event.ops!);
 			const scenes = editor.getScenes();
-			let next = applyOps(scenes, ops).scenes;
+			const applied = applyOps(scenes, ops, { notes: "take-op" });
+			let next = applied.scenes;
+			let notesLost = applied.notesLost > 0;
 			const corrections: TimelineOp[] = [];
 			for (const { op, current, reason } of sync.refused ?? []) {
+				if (op.op === "scene.set" && op.field === "bookmarks") notesLost = true;
 				if ((op.op === "element.set" || op.op === "track.set" || op.op === "scene.set") && !reason.startsWith("no such")) corrections.push({ ...op, from: op.to, to: current });
 				else {
 					session.seq = Math.max(session.seq, sync.seq);
@@ -194,6 +202,7 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			// A field this tab changed again since this save keeps its new value; its own save decides it.
 			next = applyOps(next, corrections).scenes;
 			if (next !== scenes) editor.setScenes(next);
+			if (notesLost) editor.notesOverridden?.();
 			session.seq = Math.max(session.seq, sync.seq);
 		},
 		reload: (id) => {

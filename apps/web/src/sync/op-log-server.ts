@@ -185,7 +185,11 @@ async function load(id: string, read?: SerializedProject | null, { light = false
 }
 
 /** Applies ops one by one to the stored timeline: the ones that still fit, and the refused ones. */
-function applyEach(scenes: TScene[], ops: TimelineOp[], guard?: (scenes: TScene[], op: TimelineOp) => string | null): { scenes: TScene[]; accepted: TimelineOp[]; refused: RefusedOp[] } {
+function applyEach(scenes: TScene[], ops: TimelineOp[], { guard, mergeNotes = false }: {
+	guard?: (scenes: TScene[], op: TimelineOp) => string | null;
+	/** A notes list changed meanwhile by another writer is merged note by note (a tab's save; see applyOps). */
+	mergeNotes?: boolean;
+} = {}): { scenes: TScene[]; accepted: TimelineOp[]; refused: RefusedOp[] } {
 	const accepted: TimelineOp[] = [];
 	const refused: RefusedOp[] = [];
 	ops.forEach((op, index) => {
@@ -195,13 +199,19 @@ function applyEach(scenes: TScene[], ops: TimelineOp[], guard?: (scenes: TScene[
 			refused.push({ index, reason: blocked, current: currentValue(scenes, op) });
 			return;
 		}
-		const result = applyOps(scenes, [op]);
+		const result = applyOps(scenes, [op], mergeNotes ? { notes: "keep-current" } : {});
 		if (result.conflicts.length) {
 			refused.push({ index, reason: result.conflicts[0].reason, current: currentValue(scenes, op) });
 			return;
 		}
+		// A merged notes list is logged as what was stored and what it became, so other tabs apply it as is;
+		// one that keeps the stored list (the same notes changed by both) changes nothing.
+		const stored = currentValue(scenes, op);
+		if (op.op === "scene.set" && !sameValue(stored, op.from)) {
+			const merged = currentValue(result.scenes, op);
+			if (!sameValue(merged, stored)) accepted.push({ ...op, from: stored, to: merged });
+		} else accepted.push(op);
 		scenes = result.scenes;
-		accepted.push(op);
 	});
 	return { scenes, accepted, refused };
 }
@@ -251,7 +261,7 @@ export async function mergeSaveLocked(id: string, { base, tab, value, current, c
 	const from = state.history.get(base);
 	if (!from) return { reload: true, revision: state.revision };
 	const ops = diffScenes(from, scenesFromStored(value.scenes));
-	const { scenes, accepted, refused } = applyEach(state.scenes, ops);
+	const { scenes, accepted, refused } = applyEach(state.scenes, ops, { mergeNotes: true });
 	const withRefused = refused.map((entry) => ({ ...entry, op: ops[entry.index] }));
 	// What the tab had for the other fields: what it saved last, else what they were at its base.
 	const tabFields = fieldsOf(value);
@@ -317,7 +327,7 @@ export async function postOps(id: string, { tab, ops, actor = "person", force = 
 		const { project, state } = loaded;
 		const guard = actor === "agent" ? (current: TScene[], op: TimelineOp) =>
 			(reviewed ? null : reviewGuard(current, op)) ?? (force ? null : agentGuard(current, op)) : undefined;
-		const { scenes, accepted, refused } = applyEach(state.scenes, ops, guard);
+		const { scenes, accepted, refused } = applyEach(state.scenes, ops, { guard });
 		if (!accepted.length) return { seq: state.seq, refused };
 		await commit(id, state, project, project, scenes, tab, accepted);
 		return { seq: state.seq, refused };

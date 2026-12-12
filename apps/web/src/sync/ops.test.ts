@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { TProject } from "@/project/types";
-import type { TScene, TimelineElement, TimelineTrack } from "@/timeline/types";
+import type { Bookmark, TScene, TimelineElement, TimelineTrack } from "@/timeline/types";
 import { audio, fixture, getHost, rect, t, text, video } from "@/timeline/__tests__/compound-fixtures";
-import { applyOps, decodeOps, diffScenes, encodeOps, invertOps, sameValue, type TimelineOp } from "./ops";
+import { applyOps, decodeOps, diffScenes, encodeOps, invertOps, mergeNoteLists, sameValue, type TimelineOp } from "./ops";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -179,4 +179,62 @@ test("sent ops keep scene times as Dates and text that looks like a date as text
 	expect(back[0]).toEqual(ops[0]);
 	expect((back[0] as { to: unknown }).to).toBeInstanceOf(Date);
 	expect(((back[1] as { to: { createdAt: unknown }[] }).to)[0].createdAt).toBe("2026-11-30T00:00:00.000Z");
+});
+
+describe("notes merged note by note (#1427)", () => {
+	const note = (id: string | undefined, extra: Partial<Bookmark> = {}) => ({ ...(id && { id }), time: t(1), note: `note ${id}`, ...extra }) as Bookmark;
+	const a = note("a", { author: "agent", review: "open" }), b = note("b", { time: t(2) });
+	const kept = { ...a, review: "kept", resolved: true } as Bookmark;
+	const replied = { ...b, replies: [{ id: "r1", author: "agent", text: "done", createdAt: "2026-01-01T00:00:00.000Z" }] } as Bookmark;
+
+	test("each writer's changes to different notes stay; a note both changed keeps theirs and is counted", () => {
+		expect(mergeNoteLists({ base: [a, b], mine: [kept, b], theirs: [a, replied] })).toEqual({ notes: [kept, replied], lost: 0 });
+		// Added and removed notes: theirs removed b, mine added c.
+		const c = note("c", { time: t(3) });
+		expect(mergeNoteLists({ base: [a, b], mine: [a, b, c], theirs: [a] })).toEqual({ notes: [a, c], lost: 0 });
+		// Mine removed a, theirs left it: removed.
+		expect(mergeNoteLists({ base: [a, b], mine: [b], theirs: [a, replied] })).toEqual({ notes: [replied], lost: 0 });
+		// Both changed b: the same way is no loss; differently, theirs stays.
+		expect(mergeNoteLists({ base: [a, b], mine: [a, replied], theirs: [a, replied] })).toEqual({ notes: [a, replied], lost: 0 });
+		const edited = { ...b, note: "mine" } as Bookmark;
+		expect(mergeNoteLists({ base: [a, b], mine: [a, edited], theirs: [a, replied] })).toEqual({ notes: [a, replied], lost: 1 });
+		// Mine removed b while theirs changed it: theirs stays.
+		expect(mergeNoteLists({ base: [a, b], mine: [a], theirs: [a, replied] })).toEqual({ notes: [a, replied], lost: 1 });
+		// A scene without notes yet.
+		expect(mergeNoteLists({ base: undefined, mine: [a], theirs: [b] })).toEqual({ notes: [b, a], lost: 0 });
+	});
+
+	test("old notes without an id are told apart by their time; lists that cannot be told apart do not merge", () => {
+		const old = note(undefined, { time: t(5) }), older = note(undefined, { time: t(6) });
+		expect(mergeNoteLists({ base: [old, older], mine: [{ ...old, resolved: true }, older], theirs: [old, older, a] }))
+			.toEqual({ notes: [{ ...old, resolved: true }, older, a], lost: 0 });
+		expect(mergeNoteLists({ base: [a], mine: [a, { ...a }], theirs: [a] })).toBeNull();
+		expect(mergeNoteLists({ base: [a], mine: "x", theirs: [a] })).toBeNull();
+	});
+
+	test("a notes list changed since the op merges when asked; the side stored first wins a note both changed", () => {
+		const scenes = fixture();
+		const main = scenes[0];
+		const withNotes = (bookmarks: Bookmark[]) => scenes.with(0, { ...main, bookmarks });
+		const stored = withNotes([a, replied]);
+		const keep: TimelineOp = { op: "scene.set", sceneId: main.id, field: "bookmarks", from: [a, b], to: [kept, b] };
+		expect(applyOps(stored, [keep]).conflicts.map(({ reason }) => reason)).toEqual(["scene bookmarks changed"]);
+		const merged = applyOps(stored, [keep], { notes: "keep-current" });
+		expect(merged).toMatchObject({ conflicts: [], notesLost: 0 });
+		expect(merged.scenes[0].bookmarks).toEqual([kept, replied]);
+		// Another writer's event reaching a tab with an unsaved Keep.
+		const reply: TimelineOp = { op: "scene.set", sceneId: main.id, field: "bookmarks", from: [a, b], to: [a, replied] };
+		const local = withNotes([kept, b]);
+		expect(applyOps(local, [reply], { notes: "take-op" }).scenes[0].bookmarks).toEqual([kept, replied]);
+		// Both changed b: on the server the stored list stays; in a tab the event (stored first) wins.
+		const edited = { ...b, note: "mine" } as Bookmark;
+		const mine: TimelineOp = { op: "scene.set", sceneId: main.id, field: "bookmarks", from: [a, b], to: [a, edited] };
+		const server = applyOps(stored, [mine], { notes: "keep-current" });
+		expect([server.scenes[0].bookmarks, server.notesLost]).toEqual([[a, replied], 1]);
+		const tab = applyOps(withNotes([a, edited]), [reply], { notes: "take-op" });
+		expect([tab.scenes[0].bookmarks, tab.notesLost]).toEqual([[a, replied], 1]);
+		// Other scene fields still conflict.
+		const rename: TimelineOp = { op: "scene.set", sceneId: main.id, field: "name", from: "old", to: "new" };
+		expect(applyOps(stored, [rename], { notes: "keep-current" }).conflicts).toHaveLength(1);
+	});
 });

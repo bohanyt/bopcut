@@ -3,7 +3,7 @@
 // meanwhile) from a change that merges. `diffScenes(before, after)` turns any edit into ops;
 // `applyOps(before, ops)` gives `after` back exactly. Edits, sync between tabs, the edit log and agent
 // tools can then share one vocabulary.
-import type { TScene, TimelineElement, TimelineTrack } from "@/timeline/types";
+import type { Bookmark, TScene, TimelineElement, TimelineTrack } from "@/timeline/types";
 
 export type TrackGroup = "overlay" | "main" | "audio";
 
@@ -280,12 +280,60 @@ function setField(target: Record<string, unknown>, field: string, value: unknown
 	return next;
 }
 
+/** A note's key across writers: its id, or its time for an old note without one. */
+const noteKey = (note: Bookmark) => (typeof note.id === "string" && note.id ? note.id : `@${note.time}`);
+
+function keyedNotes(list: unknown): Map<string, Bookmark> | null {
+	if (list === undefined || list === null) return new Map();
+	if (!Array.isArray(list)) return null;
+	const keyed = new Map<string, Bookmark>();
+	for (const note of list as Bookmark[]) {
+		if (!note || typeof note !== "object") return null;
+		const key = noteKey(note);
+		if (keyed.has(key)) return null;
+		keyed.set(key, note);
+	}
+	return keyed;
+}
+
+/**
+ * Notes travel as a scene's whole `bookmarks` list, so two writers that change different notes at once
+ * would refuse each other. This merges them note by note: from `base`, the changes of `mine` (added,
+ * changed or removed notes) go onto `theirs`. A note both changed differently keeps `theirs` and is
+ * counted in `lost`. Order: theirs, then notes only `mine` added. Null when a list cannot be told apart
+ * by note (not a list, or two notes with one key).
+ */
+export function mergeNoteLists({ base, mine, theirs }: { base: unknown; mine: unknown; theirs: unknown }): { notes: Bookmark[]; lost: number } | null {
+	const [before, ours, others] = [keyedNotes(base), keyedNotes(mine), keyedNotes(theirs)];
+	if (!before || !ours || !others) return null;
+	const notes: Bookmark[] = [];
+	let lost = 0;
+	for (const key of new Set([...others.keys(), ...ours.keys()])) {
+		const was = before.get(key), mineNow = ours.get(key), theirsNow = others.get(key);
+		let kept = theirsNow;
+		if (!sameValue(was, mineNow) && !sameValue(mineNow, theirsNow)) {
+			if (sameValue(was, theirsNow)) kept = mineNow;
+			else lost++;
+		}
+		if (kept) notes.push(kept);
+	}
+	return { notes, lost };
+}
+
 /**
  * Applies ops in order. With `check` (the default), an op whose `from` no longer matches, or whose
  * scene, track or element is missing (or already there, for an add), is skipped and reported.
+ * `notes` merges a scene's notes list that changed since the op note by note instead (mergeNoteLists):
+ * "keep-current" when the op is the newer writer's (a save merged into the stored timeline), "take-op"
+ * when the op was stored first (another writer's event reaching a tab). `notesLost` counts the notes
+ * both changed, where the stored version won.
  */
-export function applyOps(scenes: TScene[], ops: TimelineOp[], { check = true }: { check?: boolean } = {}): { scenes: TScene[]; conflicts: OpConflict[] } {
+export function applyOps(scenes: TScene[], ops: TimelineOp[], { check = true, notes }: {
+	check?: boolean;
+	notes?: "keep-current" | "take-op";
+} = {}): { scenes: TScene[]; conflicts: OpConflict[]; notesLost: number } {
 	let result = scenes;
+	let notesLost = 0;
 	const conflicts: OpConflict[] = [];
 	const conflict = (op: TimelineOp, reason: string) => conflicts.push({ op, reason });
 	const sceneIndex = (id: string) => result.findIndex((scene) => scene.id === id);
@@ -314,8 +362,16 @@ export function applyOps(scenes: TScene[], ops: TimelineOp[], { check = true }: 
 				break;
 			case "scene.set": {
 				const current = (scene as unknown as Record<string, unknown>)[op.field];
-				if (check && !sameValue(current, op.from)) { conflict(op, `scene ${op.field} changed`); break; }
-				result = result.with(index, setField(scene as unknown as Record<string, unknown>, op.field, op.to) as unknown as TScene);
+				let to = op.to;
+				if (check && !sameValue(current, op.from)) {
+					const merged = notes && op.field === "bookmarks"
+						? mergeNoteLists(notes === "keep-current" ? { base: op.from, mine: op.to, theirs: current } : { base: op.from, mine: current, theirs: op.to })
+						: null;
+					if (!merged) { conflict(op, `scene ${op.field} changed`); break; }
+					notesLost += merged.lost;
+					to = merged.notes;
+				}
+				result = result.with(index, setField(scene as unknown as Record<string, unknown>, op.field, to) as unknown as TScene);
 				break;
 			}
 			case "track.add": {
@@ -390,7 +446,7 @@ export function applyOps(scenes: TScene[], ops: TimelineOp[], { check = true }: 
 			}
 		}
 	}
-	return { scenes: result, conflicts };
+	return { scenes: result, conflicts, notesLost };
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { SerializedProject } from "@/services/storage/types";
-import type { TScene } from "@/timeline/types";
+import type { Bookmark, TScene } from "@/timeline/types";
 import { fixture, t } from "@/timeline/__tests__/compound-fixtures";
 import { writeProject } from "@/services/storage/server/projects";
 import { encodeSyncJson, sameValue, type TimelineOp } from "./ops";
@@ -259,6 +259,30 @@ describe("a tab's save merged with other tabs' changes", () => {
 		resetSyncStates();
 		const save = await saveFrom((scenes) => { bg(scenes).name = "Intro"; }, await storedScenes());
 		expect(await mergeSaveLocked(ID, { base: 2, tab: "b", ...save, currentRevision: "remembered" })).toMatchObject({ seq: 3, refused: [], wrote: true });
+	});
+
+	test("a tab's Keep on one note and an agent's reply on another both stay (#1427)", async () => {
+		const { mergeSaveLocked } = await import("./op-log-server");
+		const note = (id: string, extra: Partial<Bookmark> = {}) => ({ id, time: t(1), note: `note ${id}`, author: "agent", ...extra }) as Bookmark;
+		const a = note("a", { review: "open" }), b = note("b");
+		const base = fixture();
+		base[0] = { ...base[0], bookmarks: [a, b] };
+		await storeProject(base);
+		const replied = { ...b, replies: [{ id: "r1", author: "agent", text: "done", createdAt: "2026-01-01T00:00:00.000Z" }] } as Bookmark;
+		await postOps(ID, { tab: "agent", ops: [{ op: "scene.set", sceneId: base[0].id, field: "bookmarks", from: [a, b], to: [a, replied] }] });
+		// The tab Kept a from event 0, before it saw the reply.
+		const kept = { ...a, review: "kept", resolved: true } as Bookmark;
+		const keep = await mergeSaveLocked(ID, { base: 0, tab: "tab", ...(await saveFrom((scenes) => { scenes[0].bookmarks = [kept, b]; }, base)) });
+		expect(keep).toMatchObject({ seq: 2, refused: [], wrote: true });
+		expect((await storedScenes())[0].bookmarks).toEqual([kept, replied]);
+		// Logged as what was stored and what it became, so other tabs apply it as is.
+		expect((await eventsAfter(ID, 1))?.[0]).toMatchObject({ seq: 2, ops: [{ field: "bookmarks", from: [a, replied], to: [kept, replied] }] });
+		// Another tab changed the reply's note from event 0 too: the stored note stays, nothing is written,
+		// and the reply comes back with the answer for the tab to show.
+		const late = await mergeSaveLocked(ID, { base: 0, tab: "late", ...(await saveFrom((scenes) => { scenes[0].bookmarks = [a, { ...b, note: "mine" } as Bookmark]; }, base)) });
+		expect(late).toMatchObject({ seq: 2, refused: [], wrote: false });
+		expect("missed" in late && late.missed.map((event) => event.seq)).toEqual([1, 2]);
+		expect((await storedScenes())[0].bookmarks).toEqual([kept, replied]);
 	});
 
 	test("the same field from an old base is refused with the stored value", async () => {
