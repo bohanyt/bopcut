@@ -55,7 +55,7 @@ afterEach(async () => {
 	restore();
 });
 
-test("a property panel re-renders for its own clip's previews and edits, not for other clips' (#1476)", async () => {
+test("useElementPreview renders again for its own clip's previews and edits, not for other clips' (#1476)", async () => {
 	const { useElementPreview } = await import("./use-element-preview");
 	const element = getHost(editor.scenes.getScenes()).tracks.overlay[0].elements[0] as TextElement;
 	const seen: number[] = [];
@@ -74,11 +74,21 @@ test("a property panel re-renders for its own clip's previews and edits, not for
 	await act(async () => editor.timeline.updateElements({ updates: [{ trackId: "titles", elementId: "b", patch: { name: "B" } }] }));
 	expect(renders()).toBe(first);
 
-	// Its own preview shows at once, and its commit and cancel come back.
+	// Its own preview shows at once; a cancel goes back to the stored clip.
 	await act(async () => editor.timeline.previewElements({ updates: [{ trackId: "titles", elementId: "a", updates: { params: { opacity: 0.5 } } }] }));
 	expect(seen.at(-1)).toBe(0.5);
 	await act(async () => editor.timeline.discardPreview());
 	expect(seen.at(-1)).toBe(1);
+	// A committed preview stays, read from the scene rather than the fallback.
+	await act(async () => editor.timeline.previewElements({ updates: [{ trackId: "titles", elementId: "a", updates: { params: { opacity: 0.75 } } }] }));
+	await act(async () => editor.timeline.commitPreview());
+	expect(seen.at(-1)).toBe(0.75);
 	await act(async () => editor.timeline.updateElements({ updates: [{ trackId: "titles", elementId: "a", patch: { params: { ...element.params, opacity: 0.25 } } }] }));
+	expect(seen.at(-1)).toBe(0.25);
+
+	// In a scene without the clip it falls back to the given element, and back in its scene it reads the clip again.
+	await act(async () => editor.scenes.switchToScene({ sceneId: "next" }));
+	expect(seen.at(-1)).toBe(1);
+	await act(async () => editor.scenes.switchToScene({ sceneId: "main" }));
 	expect(seen.at(-1)).toBe(0.25);
 });
