@@ -62,11 +62,15 @@ test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and of
 		"group", "ungroup", "compound", "open-compound", "break-apart",
 		"mute", "source-audio", "pauses", "separate",
 		"transition", "visibility", "split-layout", "follow-face", "cutout", "subtitles", "keyframes",
-		"reveal", "replace", "lock", "human-fields", "agent-check",
+		"reveal", "relink", "replace", "lock", "human-fields", "agent-check",
 		"delete",
 	]);
 	expect(menu).toContain('transitionable && <TransitionMenu key="transition"');
 	expect(menu).toContain('canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles"');
+	// Relink only on a clip whose file is missing, for every clip using that file (no clip list); Replace stays this clip's (#1432).
+	expect(menu).toContain("selectedElements.length === 1 && hasMediaId(element) && offline && (");
+	expect(menu).toContain("pickReplacementMedia({ editor, fromId: element.mediaId, kind: element.type });");
+	expect(menu).toContain("pickReplacementMedia({ editor, fromId: element.mediaId, kind: element.type, clips: [element.id] });");
 	// Group only when the selected clips are not already one group.
 	expect(menu).toContain("canGroup && (");
 	// Edit first, Delete last, each in its own part.
