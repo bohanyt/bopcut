@@ -9,6 +9,7 @@ const { LOCKED_TRANSITION_ERROR, lockedTransitionParts, readClipTransition, setC
 const { upsertAgentKeyframe } = await import("./compound-content");
 const { clipTransitionOf, nextTransition, transitionSpansByTrack } = await import("@/timeline/transition-link");
 const { applyClipTransition, transitionErrorMessage } = await import("@/timeline/components/transition-menu");
+const { applyTransitionAtEveryCut } = await import("@/timeline/components/transition-picker");
 const { createTranslator } = await import("@/i18n/translate");
 const { TRANSITION_TYPES } = await import("@/timeline/transition-types");
 type TransitionType = (typeof TRANSITION_TYPES)[number];
@@ -59,6 +60,32 @@ describe("transitions from the editor", () => {
 			infos.mockRestore();
 		}
 		expect(executed).toEqual([]);
+	});
+
+	test("applied at every cut, a cut whose transition has a locked part keeps it, with the locked message", async () => {
+		const flashed = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2), video("C", 4, 2)]), "flash"));
+		const tracks = { ...flashed, overlay: [{ ...flashed.overlay[0], locked: true }] } as SceneTracks;
+		const executed: { after: SceneTracks }[] = [];
+		const editor = {
+			project: { getActiveOrNull: () => ({ settings: { fps } }), getCanvasSize: () => canvas },
+			scenes: { getActiveSceneOrNull: () => withTracks(tracks)[0], getScenes: () => withTracks(tracks) },
+			command: { execute: ({ command }: { command: { after: SceneTracks } }) => executed.push(command) },
+		} as unknown as Parameters<typeof applyTransitionAtEveryCut>[0]["editor"];
+		const calls = { info: spyOn(toast, "info"), success: spyOn(toast, "success"), warning: spyOn(toast, "warning") };
+		try {
+			await applyTransitionAtEveryCut({ editor, t: createTranslator("en"), trackId: "t-main", clipId: "B", type: "flash", label: "Flash", duration: 0.3, easing: "linear" });
+			expect(calls.info.mock.calls.map(([, options]) => (options as { id?: string } | undefined)?.id)).toEqual(["locked-clips"]);
+			expect(calls.success.mock.calls.map(([message]) => String(message))).toEqual(["Cuts with Flash: 1"]);
+			expect(calls.warning).not.toHaveBeenCalled();
+		} finally {
+			for (const spy of Object.values(calls)) spy.mockRestore();
+		}
+		// C got the flash; B kept its locked one.
+		expect(executed).toHaveLength(1);
+		const after = executed[0].after;
+		expect(readClipTransition({ tracks: after, elementId: "C" })?.type).toBe("flash");
+		expect(readClipTransition({ tracks: after, elementId: "B" })?.parts.map(({ element }) => element.id))
+			.toEqual(readClipTransition({ tracks, elementId: "B" })?.parts.map(({ element }) => element.id));
 	});
 
 	test("adds a transition into a clip, and reads its kind and length back", () => {
