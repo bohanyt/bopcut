@@ -1121,7 +1121,7 @@ export const en = {
 	"timeline.renameTrackHint": "double-click to rename",
 	"timeline.locked": "Locked",
 	"timeline.mediaOffline": "Media offline",
-	"timeline.mediaOfflineHint": "This clip's media file could not be loaded. Use Retry in the message, or Replace media.",
+	"timeline.mediaOfflineHint": "This clip's media file could not be loaded. Use Retry in the missing-media message, or Replace media in the clip's menu.",
 	"timeline.lockedClips": "Locked clips stay as they are ({count}). Unlock them first.",
 	"timeline.transitionPart": "Transition · {type}",
 	"timeline.transitionPartPlain": "Transition",
