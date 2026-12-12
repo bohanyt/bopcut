@@ -3,14 +3,16 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
 
 import { useI18n } from "@/i18n/provider";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Section, SectionContent, SectionHeader, SectionTitle } from "@/components/section";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
-import { Star, X } from "lucide-react";
+import { Star } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Delete02Icon } from "@hugeicons/core-free-icons";
 import type { TextElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { distributeWordTimings } from "../caption";
@@ -26,7 +28,6 @@ import {
 import {
 	loadDefaultTextPreset,
 	noteSavedTextPreset,
-	refreshDefaultTextPreset,
 	setDefaultTextPreset,
 	useDefaultTextPresetName,
 } from "../default-preset";
@@ -137,32 +138,47 @@ export function CaptionProperties({
 			setBusy(false);
 		}
 	};
+	const chips = useRef<HTMLDivElement>(null);
 	/**
 	 * Deletes a workspace preset (a pack's has no Delete). Preset files are outside the editor's history:
-	 * Undo writes it back. Deleting the default leaves new text in the plain style until Undo.
+	 * Undo writes it back. Deleting the default also sets no default, so new text is plain until Undo sets
+	 * it again. One save or delete at a time (busy).
 	 */
 	const remove = async (preset: TextStylePreset) => {
 		const wasDefault = preset.name === defaultName;
+		setBusy(true);
 		try {
 			await deleteTextPreset(preset.name);
-			setPresets(await loadTextPresets());
-			setChosen((current) => (current === preset.name ? "" : current));
-			if (wasDefault) void refreshDefaultTextPreset();
-			toast.success(t("text.presetDeleted", { name: preset.name }), {
-				...(wasDefault ? { description: t("text.presetDeletedDefault") } : {}),
-				action: {
-					label: t("shortcuts.action.undo"),
-					onClick: () => {
-						saveTextPreset(preset)
-							.then(() => (wasDefault ? refreshDefaultTextPreset() : undefined))
-							.then(loadTextPresets)
-							.then(setPresets)
-							.catch(report);
-					},
-				},
-			});
 		} catch (error) {
 			report(error);
+			setBusy(false);
+			return;
+		}
+		setPresets((list) => list.filter(({ name }) => name !== preset.name));
+		setChosen((current) => (current === preset.name ? "" : current));
+		// Its chip is gone: focus stays in the presets instead of falling to the page.
+		chips.current?.focus();
+		if (wasDefault) await setDefaultTextPreset(null).catch(report);
+		toast.success(t("text.presetDeleted", { name: preset.name }), {
+			...(wasDefault ? { description: t("text.presetDeletedDefault") } : {}),
+			action: {
+				label: t("shortcuts.action.undo"),
+				onClick: () => {
+					saveTextPreset(preset)
+						.then(() => (wasDefault ? setDefaultTextPreset(preset.name) : undefined))
+						.then(loadTextPresets)
+						.then(setPresets)
+						.catch(report);
+				},
+			},
+		});
+		// Read again: a pack's preset of the same name shows once the workspace copy is gone.
+		try {
+			setPresets(await loadTextPresets());
+		} catch (error) {
+			report(error);
+		} finally {
+			setBusy(false);
 		}
 	};
 	// The chip marked as just applied belongs to the clip it was applied to.
@@ -211,9 +227,11 @@ export function CaptionProperties({
 			{presets.length === 0 ? (
 				<p className="text-muted-foreground text-xs">{t(presetsFailed ? "text.presetsFailed" : "text.noPresets")}</p>
 			) : (
-				<div className="flex flex-wrap gap-1.5 pointer-coarse:gap-3 pointer-coarse:pt-2" role="group" aria-label={t("text.preset")}>
+				// Room above the chips for the Delete marks on their corners.
+				<div ref={chips} tabIndex={-1} className="flex flex-wrap gap-1.5 pt-1 outline-none pointer-coarse:gap-2.5" role="group" aria-label={t("text.preset")}>
 					{presets.map((preset) => (
-						// The Delete mark sits on the chip's corner, shown on hover or focus (always on touch).
+						// The Delete mark sits on the chip's corner, shown on hover or focus (always on touch), as on
+						// the graph editor's saved curves.
 						<span key={preset.name} className="group/preset relative inline-flex max-w-full">
 							<Button
 								size="sm"
@@ -221,7 +239,7 @@ export function CaptionProperties({
 								title={t("text.applyPreset", { name: preset.name })}
 								data-preset-chip={preset.name}
 								data-applied={preset.name === chosen || undefined}
-								className="max-w-full"
+								className={preset.pack ? "max-w-full" : "max-w-full pointer-coarse:pr-5"}
 								onClick={() => apply(preset)}
 							>
 								{preset.name === defaultName && <Star className="size-3 fill-current" aria-hidden />}
@@ -229,16 +247,19 @@ export function CaptionProperties({
 								{preset.name === defaultName && <span className="sr-only">{` ${t("text.defaultMark")}`}</span>}
 							</Button>
 							{!preset.pack && (
-								<button
+								<Button
 									type="button"
+									variant="destructive"
+									size="icon"
 									aria-label={t("text.deletePreset", { name: preset.name })}
 									title={t("text.deletePreset", { name: preset.name })}
 									data-delete-preset={preset.name}
-									className="bg-background text-muted-foreground hover:text-foreground focus-visible:ring-ring pointer-events-none absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full border opacity-0 transition-opacity group-hover/preset:pointer-events-auto group-hover/preset:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-none pointer-coarse:pointer-events-auto pointer-coarse:-top-2.5 pointer-coarse:-right-2.5 pointer-coarse:size-6 pointer-coarse:opacity-100"
+									disabled={busy}
+									className="absolute -top-1 -right-1 hidden size-5 rounded-full [&_svg]:size-3 group-hover/preset:flex group-focus-within/preset:flex pointer-coarse:flex"
 									onClick={() => void remove(preset)}
 								>
-									<X className="size-3" aria-hidden />
-								</button>
+									<HugeiconsIcon icon={Delete02Icon} />
+								</Button>
 							)}
 						</span>
 					))}

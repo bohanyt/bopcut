@@ -52,9 +52,10 @@ export async function POST(request: Request) {
 }
 
 /**
- * Deletes the workspace's preset named `?name=` (every file that declares it, so a duplicate does not take
- * its place). A pack's preset is never deleted (409); with a workspace copy of the same name, the copy goes
- * and the pack's preset is listed again. Answers with the deleted preset, which a POST writes back.
+ * Deletes the workspace's preset named `?name=` (every file that declares it, so a hidden duplicate does
+ * not take its place). A pack's preset is never deleted (409); with a workspace copy of the same name, the
+ * copy goes and the pack's preset is listed again. Answers with the preset as it was listed (the first
+ * file), which a POST writes back; hidden duplicates are not kept.
  */
 export async function DELETE(request: Request) {
 	const refused = refusedResponse(request);
@@ -71,6 +72,8 @@ export async function DELETE(request: Request) {
 			: Response.json({ error: "No preset with that name" }, { status: 404 });
 	}
 	// The file names come from listing the presets folder, never from the request.
-	await Promise.all(own.map(({ file }) => fs.rm(path.join(presetsDirectory(), file), { force: true })));
+	const removed = await Promise.allSettled(own.map(({ file }) => fs.rm(path.join(presetsDirectory(), file), { force: true })));
+	if (removed.some(({ status }) => status === "rejected"))
+		return Response.json({ error: "Could not delete preset" }, { status: 500 });
 	return Response.json(own[0].preset);
 }

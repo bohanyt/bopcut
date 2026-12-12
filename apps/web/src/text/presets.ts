@@ -151,7 +151,7 @@ export async function loadTextPresets(): Promise<ListedTextPreset[]> {
 const savedListeners = new Set<() => void>();
 
 /** Calls `listener` after a preset is saved or deleted from this page (the Text tab's cards read them again). */
-export function onTextPresetSaved(listener: () => void): () => void {
+export function onTextPresetsChanged(listener: () => void): () => void {
 	savedListeners.add(listener);
 	return () => savedListeners.delete(listener);
 }

@@ -7,7 +7,7 @@ import { DEFAULTS } from "@/timeline/defaults";
 import { buildTextElement } from "@/timeline/element-utils";
 import { fitNewTextToCanvas } from "@/text/fit-new-text";
 import { prepareDefaultTextPreset, withDefaultTextStyle } from "@/text/default-preset";
-import { loadTextPresets, onTextPresetSaved, presetFonts, type TextStylePreset } from "@/text/presets";
+import { loadTextPresets, onTextPresetsChanged, presetFonts, type TextStylePreset } from "@/text/presets";
 import { waitAtMost } from "@/utils/abort";
 import type { MediaTime } from "@/wasm";
 import { type CSSProperties, useEffect, useState } from "react";
@@ -35,7 +35,7 @@ export function presetCardStyle(preset: TextStylePreset): CSSProperties {
 /**
  * The Text tab: Default text, then each saved text style as a card of its own. A click adds text at the
  * playhead, a drag where it is dropped, already in that style (Default text in the default preset's,
- * when one is set). The styles are read as the tab opens and again after one is saved here; nothing is written.
+ * when one is set). The styles are read as the tab opens and again after one is saved or deleted here; nothing is written.
  */
 export function TextView() {
 	const { t } = useI18n();
@@ -58,8 +58,8 @@ export function TextView() {
 				})
 				.catch((error) => console.error("Failed to load text presets:", error));
 		void read();
-		// A style saved in Properties gets its card (or its new look) while this tab is open.
-		const off = onTextPresetSaved(() => void read());
+		// A style saved in Properties gets its card (or its new look) while this tab is open; a deleted one loses it.
+		const off = onTextPresetsChanged(() => void read());
 		return () => {
 			current = false;
 			off();
