@@ -108,6 +108,66 @@ describe("undo with live sync", () => {
 		expect(take(editor, "take2").params.volume).toBe(-3);
 	});
 
+	test("undo and redo after another tab's change bring back the step's selection, without a clip that tab removed", () => {
+		const editor = setup();
+		const ref = (elementId: string) => ({ trackId: "t-vo", elementId });
+		editor.selection.applySelectionPatch({ patch: { selectedElements: [ref("take1"), ref("take2")] } });
+		editor.timeline.deleteElements({ elements: [ref("take1")] });
+		const after = editor.selection.getSnapshot().selectedElements;
+		expect(after.some((entry) => entry.elementId === "take1")).toBe(false);
+		// Another tab removes take2.
+		const { scenes } = applyOps(editor.scenes.getScenes(), [{ op: "element.remove", sceneId: "main", trackId: "t-vo", elementId: "take2", element: take(editor, "take2") }]);
+		editor.scenes.setScenes({ scenes });
+		editor.command.noteExternalChange();
+		editor.command.undo();
+		expect(take(editor, "take1")).toBeDefined();
+		expect(editor.selection.getSnapshot().selectedElements).toEqual([ref("take1")]);
+		editor.command.redo();
+		expect(take(editor, "take1")).toBeUndefined();
+		expect(editor.selection.getSnapshot().selectedElements).toEqual([]);
+	});
+
+	test("after such a redo, Undo brings back the selection from just before the redo, as after a whole redo", () => {
+		const editor = setup();
+		const ref = (elementId: string) => ({ trackId: "t-vo", elementId });
+		editor.selection.applySelectionPatch({ patch: { selectedElements: [ref("take1"), ref("take2")] } });
+		editor.timeline.deleteElements({ elements: [ref("take1")] });
+		fromOtherTab(editor, "take2", "params.volume", -9);
+		editor.command.undo();
+		expect(editor.selection.getSnapshot().selectedElements).toEqual([ref("take1"), ref("take2")]);
+		editor.selection.applySelectionPatch({ patch: { selectedElements: [ref("take2")] } });
+		editor.command.redo();
+		editor.command.undo();
+		expect(editor.selection.getSnapshot().selectedElements).toEqual([ref("take2")]);
+	});
+
+	test("a selected key or mask point another tab removed does not come back with the selection", () => {
+		const editor = setup();
+		const key = { trackId: "t-vo", elementId: "take2", propertyPath: "params.volume", keyframeId: "gone" } as never;
+		const points = { trackId: "t-vo", elementId: "take2", maskId: "gone", pointIds: ["p1"] };
+		editor.selection.applySelectionPatch({ patch: { selectedKeyframes: [key], keyframeSelectionAnchor: key, selectedMaskPoints: points } });
+		editor.timeline.deleteElements({ elements: [{ trackId: "t-vo", elementId: "take1" }] });
+		fromOtherTab(editor, "take2", "params.volume", -9);
+		editor.command.undo();
+		const after = editor.selection.getSnapshot();
+		expect([after.selectedKeyframes, after.keyframeSelectionAnchor, after.selectedMaskPoints]).toEqual([[], null, null]);
+	});
+
+	test("a step of another scene than the open one leaves the open scene's selection as it is", () => {
+		const editor = setup();
+		const main = editor.scenes.getScenes()[0];
+		// A second scene with the same ids (as a test fixture can have): its clips must not be selected for main's step.
+		editor.scenes.setScenes({ scenes: [...editor.scenes.getScenes(), { ...main, id: "cut", name: "cut", isMain: false }], activeSceneId: "main" });
+		const ref = (elementId: string) => ({ trackId: "t-vo", elementId });
+		editor.selection.applySelectionPatch({ patch: { selectedElements: [ref("take1"), ref("take2")] } });
+		editor.timeline.deleteElements({ elements: [ref("take1")] });
+		editor.scenes.setScenes({ scenes: editor.scenes.getScenes(), activeSceneId: "cut" });
+		editor.selection.applySelectionPatch({ patch: { selectedElements: [ref("take2")] } });
+		fromOtherTab(editor, "take2", "params.volume", -9);
+		editor.command.undo();
+		expect(editor.selection.getSnapshot().selectedElements).toEqual([ref("take2")]);
+	});
+
 	test("undoing a note change keeps another writer's change to a different note (#1427)", () => {
 		const editor = setup();
 		const a = { id: "a", time: t(1), note: "a", author: "agent", review: "open" } as Bookmark;
