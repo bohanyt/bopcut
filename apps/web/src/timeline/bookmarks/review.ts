@@ -49,6 +49,21 @@ export function reviewHolds(scenes: readonly TScene[]): ReviewHold[] {
 	return holds;
 }
 
+const heldCache = new WeakMap<readonly TScene[], ReadonlySet<string>>();
+
+/**
+ * The ids of every clip an open review holds (reviewHolds), worked out once per change of the scenes
+ * and shared by all the clips that ask.
+ */
+export function reviewHeldIds(scenes: readonly TScene[]): ReadonlySet<string> {
+	let held = heldCache.get(scenes);
+	if (!held) {
+		held = new Set(reviewHolds(scenes).flatMap(({ elementIds }) => elementIds));
+		heldCache.set(scenes, held);
+	}
+	return held;
+}
+
 // The note itself, apart from where it is and the replies under it.
 const sameNote = (a: Bookmark, b: Bookmark) => sameValue({ ...a, time: 0, replies: undefined }, { ...b, time: 0, replies: undefined });
 const nameOf = (element: TimelineElement) => element.name || element.id;
