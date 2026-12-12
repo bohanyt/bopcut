@@ -17,6 +17,7 @@ import { cn } from "@/utils/ui";
 import { EmptyView } from "./empty-view";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { MultiVolumeControl } from "./components/multi-volume";
+import { MultiAnimationSection } from "@/animation/components/multi-animation";
 import { isLockedElement } from "@/timeline/lock";
 import { TightenPausesSection } from "@/editing/components/tighten-pauses-dialog";
 import { propertiesAsList } from "@/editor/editor-style";
@@ -47,6 +48,7 @@ export function PropertiesPanel() {
 		return (
 			<div className="panel bg-background flex h-full flex-col overflow-auto rounded-sm border">
 				{text?.element.type === "text" && <CaptionProperties element={text.element} trackId={text.track.id} presetsOnly />}
+				<MultiAnimationSection refs={selectedElements} />
 				<MultiVolumeControl refs={selectedElements} />
 				{takes.length > 0 && <TightenPausesSection takes={takes} />}
 				<p className="text-muted-foreground text-sm">

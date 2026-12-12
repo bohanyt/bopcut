@@ -38,7 +38,7 @@ import { getPresetDurationRange } from "@/animation/duration-control";
 import type { TimelineElement } from "@/timeline";
 import { useElementPreview } from "@/timeline/hooks/use-element-preview";
 
-const PRESET_LABELS: Partial<Record<string, StaticMessageKey>> = {
+export const PRESET_LABELS: Partial<Record<string, StaticMessageKey>> = {
 	none: "params.none",
 	fade: "properties.fade",
 	pop: "graph.pop",
