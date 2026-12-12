@@ -119,9 +119,9 @@ describe("tightening a take on the timeline", () => {
 		expect(result.skipped).toEqual([]);
 	});
 
-	test("the take closes up, what follows on its track moves up, and other tracks stay", () => {
+	test("the take closes up, what follows on its track moves up (a locked clip too), and other tracks stay", () => {
 		let n = 0;
-		const voice = [clip("take", 10, 5), clip("next", 20, 2)];
+		const voice = [clip("take", 10, 5), clip("next", 20, 2, { locked: true })];
 		const caption = clip("caption", 12, 1, { type: "text" });
 		const before = tracks(voice, [caption]);
 		const result = planTightenPauses({
@@ -134,6 +134,7 @@ describe("tightening a take on the timeline", () => {
 			["new-2", 11.3, 1.767, 2.367],
 			["next", 18.067, 2, 0],
 		]);
+		expect(after.audio[0].elements[2]).toMatchObject({ id: "next", locked: true });
 		expect(after.overlay[0].elements[0] as TimelineElement).toBe(caption);
 		// The same as the cuts made one by one on that track only.
 		let manual = before;
@@ -171,6 +172,19 @@ describe("tightening a take on the timeline", () => {
 			{ elementId: "quiet", reason: "noSound" },
 			{ elementId: "gone", reason: "notFound" },
 		]);
+	});
+
+	test("a locked take, or one on a locked track, is left whole; the take beside it is still cut", () => {
+		const takes = (ids: string[]) => ids.map((elementId) => ({ trackId: "t-voice", elementId, summary: TAKE }));
+		const locked = planTightenPauses({ tracks: tracks([clip("kept", 0, 5, { locked: true }), clip("take", 10, 5)]), takes: takes(["kept", "take"]), fps: 30 });
+		expect(locked.skipped).toEqual([{ elementId: "kept", reason: "locked" }]);
+		expect(locked.cuts.length).toBeGreaterThan(0);
+		expect(locked.cuts.every(({ start }) => s(start) >= 10)).toBe(true);
+		const lockedTrack = tracks([clip("take", 10, 5)]);
+		lockedTrack.audio[0] = { ...lockedTrack.audio[0], locked: true };
+		const onLockedTrack = planTightenPauses({ tracks: lockedTrack, takes: takes(["take"]), fps: 30 });
+		expect(onLockedTrack.cuts).toEqual([]);
+		expect(onLockedTrack.skipped).toEqual([{ elementId: "take", reason: "locked" }]);
 	});
 });
 

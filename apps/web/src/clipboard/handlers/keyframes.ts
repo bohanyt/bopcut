@@ -10,6 +10,8 @@ import type {
 	KeyframeClipboardItem,
 } from "../types";
 import { roundMediaTime, subMediaTime, type MediaTime } from "@/wasm";
+import { lockedRefs } from "@/timeline/lock";
+import { toastLockedClips } from "@/timeline/locked-toast";
 import { outgoingEasing } from "../paste-easing";
 
 function resolveSingleSourceElement({
@@ -162,10 +164,16 @@ export const KeyframesClipboardHandler = {
 
 	paste({
 		entry,
-		context: { selectedElements, time },
+		context: { editor, selectedElements, time },
 	}) {
 		const targetElement = selectedElements[0];
 		if (!targetElement || entry.items.length === 0) {
+			return null;
+		}
+		// A locked clip keeps its keyframes.
+		const tracks = editor.scenes.getActiveSceneOrNull()?.tracks;
+		if (tracks && lockedRefs(tracks, [targetElement]).length) {
+			toastLockedClips(1);
 			return null;
 		}
 
