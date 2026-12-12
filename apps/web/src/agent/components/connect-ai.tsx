@@ -74,7 +74,7 @@ export function notesPrompt(project: { id: string; name: string }, open: number,
 	const start = `Use the bopcut MCP server. On the project "${project.name}" (id ${project.id}), call get_notes`;
 	const notes = open ? ` and work through the ${open} open note${open === 1 ? "" : "s"}: make the change each one asks for in a draft, and answer each with a reply-note op.` : ".";
 	const undo = rejected
-		? ` The person rejected ${rejected === 1 ? "1 edit" : `${rejected} edits`} you staged for review (review:"rejected"): undo each in a draft, then resolve its note.`
+		? ` The person rejected ${rejected === 1 ? "1 edit" : `${rejected} edits`} you staged for review (review:"rejected"). Those notes are not requests: undo each edit in a draft, then resolve its note with a resolve-note op.`
 		: "";
 	return start + notes + undo;
 }

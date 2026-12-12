@@ -18,5 +18,5 @@ export function openPersonNotes(bookmarks: readonly Bookmark[]): number {
  * rejected and the agent has not undone yet (until it does, the edit stays on the timeline).
  */
 export function notesToHandOff(bookmarks: readonly Bookmark[]): { open: number; rejected: number } {
-	return { open: openPersonNotes(bookmarks), rejected: bookmarks.filter(awaitingUndo).length };
+	return { open: openPersonNotes(bookmarks), rejected: noteBookmarks(bookmarks).filter(awaitingUndo).length };
 }
