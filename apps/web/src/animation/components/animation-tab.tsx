@@ -43,6 +43,7 @@ export const PRESET_LABELS: Partial<Record<string, StaticMessageKey>> = {
 	fade: "properties.fade",
 	pop: "graph.pop",
 	impact: "properties.impact",
+	push: "properties.pushIn",
 	blur: "settings.blur",
 	typewriter: "properties.typewriter",
 	fall: "properties.fall",

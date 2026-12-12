@@ -57,6 +57,24 @@ describe("animation presets", () => {
 		expect(removed.params["animation.out"]).toBe("none");
 	});
 
+	test("push in is shown from the first frame and grows a tenth, slowing to a stop; at the clip's length it zooms through it (#1455)", () => {
+		const element = applyAnimationPresets(text(2), { in: { type: "push" } });
+		expect(readAnimationPresets(element).in).toEqual({ type: "push", duration: 1 });
+		expect(layer(element, 0)).toMatchObject({ opacity: 1, scale: 0.9, blur: 0, offsetY: 0 });
+		const scales = [0.25, 0.5, 0.75, 0.99].map((seconds) => layer(element, seconds).scale);
+		expect(scales).toEqual([...scales].sort((a, b) => a - b));
+		expect(scales[1]).toBeCloseTo(0.9 + 0.1 * 0.75, 6);
+		// Slowing down: the second half grows less than the first.
+		expect(scales[3] - scales[1]).toBeLessThan(scales[1] - 0.9);
+		expect(layer(element, 1).scale).toBe(1);
+		// Set to the clip's length (shortened to leave its last tenth whole), it is still growing late in the clip.
+		const whole = applyAnimationPresets(text(2), { in: { type: "push", duration: 2 } });
+		expect(layer(whole, 1.7).scale).toBeLessThan(1);
+		expect(layer(whole, 1.9).scale).toBe(1);
+		// Typewriter is for text only; push in goes on any visual clip.
+		expect(() => applyAnimationPresets({ ...text(2), type: "video" } as unknown as TimelineElement, { in: { type: "push" } })).not.toThrow();
+	});
+
 	test("bad requests are refused", () => {
 		expect(() => applyAnimationPresets(text(), { in: { type: "spin" as never } })).toThrow("in animation must be one of");
 		expect(() => applyAnimationPresets(text(), { out: { type: "fade", duration: 0 } })).toThrow("0.05 to 10 seconds");
