@@ -8,6 +8,7 @@ import Image from "next/image";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import { type ImportActivity, ImportProgress, MediaDragOverlay } from "@/components/editor/panels/assets/drag-overlay";
+import { ImportRuns, leftFilesOut } from "@/components/editor/panels/assets/import-runs";
 import { FromUrlDialog } from "@/components/editor/panels/assets/from-url-dialog";
 import { WebImageSearch } from "@/media/web-image-search";
 import { canGetWords, getMediaWords, useWordsAvailable, WordsHint } from "@/media/media-words";
@@ -107,13 +108,13 @@ export function MediaView() {
 
 	const [isProcessing, setIsProcessing] = useState(false);
 	const [progress, setProgress] = useState(0);
-	// The file the import is on; Cancel aborts `importRef`'s controller.
+	// The file an import is on; Cancel stops every import that runs (one progress shows for them all).
 	const [importing, setImporting] = useState<Omit<ImportActivity, "onCancel"> | null>(null);
-	const importRef = useRef<AbortController | null>(null);
+	const [importRuns] = useState(() => new ImportRuns());
 	const cancelImport = useCallback(() => {
-		importRef.current?.abort();
+		importRuns.cancelAll();
 		setImporting((was) => was && { ...was, stopping: true });
-	}, []);
+	}, [importRuns]);
 	const importActivity = useMemo(() => importing && { ...importing, onCancel: cancelImport }, [importing, cancelImport]);
 	const [fromUrlOpen, setFromUrlOpen] = useState(false);
 
@@ -124,8 +125,7 @@ export function MediaView() {
 			return;
 		}
 
-		const controller = new AbortController();
-		importRef.current = controller;
+		const controller = importRuns.start();
 		// New files show, whatever the bin was filtered to.
 		clearMediaFilter();
 		setIsProcessing(true);
@@ -136,6 +136,7 @@ export function MediaView() {
 				promise: async () => {
 					const assetNames: string[] = [];
 					const reusedNames: string[] = [];
+					let reported = 0;
 					await editor.media.importFiles({
 						session,
 						files,
@@ -144,6 +145,7 @@ export function MediaView() {
 							name, position: index + 1, total: files.length, stopping: controller.signal.aborted,
 						})),
 						onFile: ({ index, asset, reused }) => {
+							reported += 1;
 							if (reused) {
 								if (asset) reusedNames.push(asset.name);
 								return;
@@ -152,16 +154,20 @@ export function MediaView() {
 							if (asset) assetNames.push(asset.name);
 						},
 					});
-					return { uploadedCount: assetNames.length, assetNames, reusedNames, cancelled: controller.signal.aborted };
+					// Cancel pressed while the last file was saved left nothing out: that import just finished.
+					const cancelled = leftFilesOut({ cancelled: controller.signal.aborted, reported, total: files.length });
+					return { uploadedCount: assetNames.length, assetNames, reusedNames, cancelled };
 				},
 			});
 		} catch (error) {
 			console.error("Error processing files:", error);
 		} finally {
-			if (importRef.current === controller) importRef.current = null;
-			setIsProcessing(false);
-			setProgress(0);
-			setImporting(null);
+			// Another import still running keeps the progress and its Cancel.
+			if (importRuns.finish(controller)) {
+				setIsProcessing(false);
+				setProgress(0);
+				setImporting(null);
+			}
 		}
 	};
 

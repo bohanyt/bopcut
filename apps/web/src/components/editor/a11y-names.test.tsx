@@ -117,17 +117,21 @@ test("an import shows the file it is on and a named Cancel, which turns into Sto
 	expect(html).toContain(">Cancel</button>");
 	const stopping = en(<MediaDragOverlay isVisible isProcessing progress={33} importActivity={{ ...activity, stopping: true }} />);
 	expect(stopping).toContain("Stopping…");
-	expect(stopping).toMatch(/<button[^>]*disabled=""/);
+	// It keeps the focus: marked, not disabled.
+	expect(stopping).toMatch(/<button[^>]*aria-disabled="true"/);
+	expect(stopping).not.toMatch(/<button[^>]*\sdisabled=""/);
 	// Without an import running there is nothing to cancel.
 	expect(en(<MediaDragOverlay isVisible isProcessing progress={33} />)).not.toContain("<button");
 });
 
 test("the Media panel cancels its import with the progress' Cancel and says so when it is done (#1431)", async () => {
 	const source = (await Bun.file(new URL("./panels/assets/views/assets.tsx", import.meta.url)).text()).replace(/\r\n/g, "\n");
-	expect(source).toContain("importRef.current?.abort();");
+	expect(source).toContain("importRuns.cancelAll();");
+	expect(source).toContain("const controller = importRuns.start();");
+	expect(source).toContain("if (importRuns.finish(controller)) {");
+	expect(source).toContain("leftFilesOut({ cancelled: controller.signal.aborted, reported, total: files.length })");
 	expect(source).toContain("cancel: controller.signal,");
 	expect(source).toContain("onFileStart: ({ index, name }) => setImporting(");
-	expect(source).toContain("cancelled: controller.signal.aborted");
 	expect(source.match(/<ImportProgress progress=\{progress\} activity=\{importActivity\}/g)).toHaveLength(2);
 	expect(source).toContain("importActivity={importActivity}");
 });

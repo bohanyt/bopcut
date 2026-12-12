@@ -54,6 +54,7 @@ export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 		toast.info(result.uploadedCount > 0
 			? t("media.importCancelledAdded", { count: result.uploadedCount, total: filesCount })
 			: t("media.importCancelled"), { id });
+		if (result.reusedNames?.length) toast.info(reusedMessage(result.reusedNames));
 		return result;
 	}
 	const message = doneMessage(result);

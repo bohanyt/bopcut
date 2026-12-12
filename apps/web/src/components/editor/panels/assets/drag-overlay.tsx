@@ -89,7 +89,6 @@ export function MediaDragOverlay({
 	);
 }
 
-/** How far an import is: the percent, a named progress bar, and one announcement that it runs. */
 /** An import's progress: how far it is, the file it is on (a long file can take a while), and Cancel. */
 export function ImportProgress({ progress, activity, className }: { progress: number; activity?: ImportActivity | null; className?: string }) {
 	const { t } = useI18n();
@@ -104,10 +103,11 @@ export function ImportProgress({ progress, activity, className }: { progress: nu
 						type="button"
 						variant="ghost"
 						size="sm"
-						className="h-6 text-xs"
-						disabled={activity.stopping}
+						className="h-6 text-xs aria-disabled:opacity-60"
+						// Stopping keeps the button, and the keyboard focus on it, but it does nothing more.
+						aria-disabled={activity.stopping || undefined}
 						aria-label={activity.stopping ? undefined : t("assets.cancelImport")}
-						onClick={activity.onCancel}
+						onClick={activity.stopping ? undefined : activity.onCancel}
 					>
 						{activity.stopping ? t("assets.stoppingImport") : t("common.cancel")}
 					</Button>

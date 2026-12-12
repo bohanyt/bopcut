@@ -47,6 +47,9 @@ test("a cancelled import says so in the same toast, with how many files were add
 	expect(active.info).toHaveBeenCalledWith("Import cancelled: 1 of 3 files were added", { id: "upload" });
 	await showMediaUploadToast({ filesCount: 3, promise: async () => ({ uploadedCount: 0, cancelled: true }) });
 	expect(active.info).toHaveBeenLastCalledWith("Import cancelled", { id: "upload" });
+	// Files that were already in Media still say so.
+	await showMediaUploadToast({ filesCount: 3, promise: async () => ({ uploadedCount: 0, reusedNames: ["b.mp4"], cancelled: true }) });
+	expect(active.info).toHaveBeenLastCalledWith(expect.stringContaining("b.mp4"));
 	expect(active.success).not.toHaveBeenCalled();
 	expect(active.dismiss).not.toHaveBeenCalled();
 });

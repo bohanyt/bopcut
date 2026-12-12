@@ -436,7 +436,7 @@ describe("importing several files into Media", () => {
 		const release = spyOn(urlRelease, "releaseMediaAssetUrls");
 		restore = () => { process.mockRestore(); save.mockRestore(); release.mockRestore(); };
 		const session = editor.media.startImport()!;
-		return { editor, files, reads, saves, saving, release, session };
+		return { editor, files, reads, saves, saving, release, session, process };
 	};
 	const until = async (done: () => boolean) => {
 		for (let tries = 0; !done(); tries++) {
@@ -485,29 +485,25 @@ describe("importing several files into Media", () => {
 	});
 
 	test("Cancel while a file is read leaves it out without reporting it as failed (#1431)", async () => {
-		const { editor, files, saves } = setup();
+		const { editor, files, saves, session, process } = setup();
 		const reading = deferred<void>();
 		const signals: AbortSignal[] = [];
-		const process = spyOn(mediaProcessing, "processMediaFile").mockImplementation(async ({ signal }) => {
+		process.mockImplementation(async ({ signal }) => {
 			signals.push(signal);
 			await reading.promise;
 			return null;
 		});
-		try {
-			const cancel = new AbortController();
-			const reported: number[] = [];
-			const importing = editor.media.importFiles({ session: editor.media.startImport()!, files, cancel: cancel.signal, onFile: ({ index }) => reported.push(index) });
-			await until(() => signals.length > 0);
-			cancel.abort();
-			// The reads see the cancel through their signal.
-			expect(signals.every((signal) => signal.aborted)).toBe(true);
-			reading.resolve();
-			await importing;
-			expect(reported).toEqual([]);
-			expect(saves).toEqual([]);
-		} finally {
-			process.mockRestore();
-		}
+		const cancel = new AbortController();
+		const reported: number[] = [];
+		const importing = editor.media.importFiles({ session, files, cancel: cancel.signal, onFile: ({ index }) => reported.push(index) });
+		await until(() => signals.length > 0);
+		cancel.abort();
+		// The reads see the cancel through their signal.
+		expect(signals.every((signal) => signal.aborted)).toBe(true);
+		reading.resolve();
+		await importing;
+		expect(reported).toEqual([]);
+		expect(saves).toEqual([]);
 	});
 
 	test("files read ahead give back their URLs when the project closes during the import", async () => {

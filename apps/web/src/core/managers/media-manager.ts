@@ -332,7 +332,7 @@ export class MediaManager {
 					onFile?.({ index, asset: existing, reused: true });
 					continue;
 				}
-				const processed = reading.get(index) ?? processMediaFile({ file, signal });
+				const processed = reading.get(index);
 				reading.delete(index);
 				const before = new Set(this.assets.map(({ id }) => id));
 				const asset = await this.importFile({ session, file, processed, reuseConversion: true });
