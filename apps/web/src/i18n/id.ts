@@ -883,6 +883,8 @@ export const id = {
 	"properties.alignTop": "Rata atas layar",
 	"properties.animation": "Animasi",
 	"properties.animationHint": "Animasi ditambahkan di atas keyframe klip. Pada klip pendek, animasi masuk dan keluar dipersingkat agar muat.",
+	"properties.animationAll": "Animasi {count} klip",
+	"properties.animationMixed": "Campuran",
 	"properties.animationIn": "Masuk",
 	"properties.animationInLength": "Durasi masuk",
 	"properties.animationLength": "Durasi",

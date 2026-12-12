@@ -880,6 +880,8 @@ export const en = {
 	"properties.alignTop": "Align to the top of the frame",
 	"properties.animation": "Animation",
 	"properties.animationHint": "Drawn on top of the clip's own keyframes; on a short clip both are shortened to fit.",
+	"properties.animationAll": "Animation of {count} clips",
+	"properties.animationMixed": "Mixed",
 	"properties.animationIn": "In",
 	"properties.animationInLength": "In length",
 	"properties.animationLength": "Length",
