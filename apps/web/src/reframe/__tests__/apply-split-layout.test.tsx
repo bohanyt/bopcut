@@ -121,3 +121,45 @@ test("the dialog takes the facecam box drawn on the still and the game's height"
 		await act(async () => { root.unmount(); });
 	}
 });
+
+test("the next layout of a video starts from the facecam box of its nearest layout (#1452)", async () => {
+	const { facecamOfMedia } = await import("../split-layout");
+	const box = (x: number) => ({ x, y: 0.6, width: 0.25, height: 0.35 });
+	const video = (id: string, mediaId: string, start: number, facecam?: ReturnType<typeof box>) =>
+		({ id, type: "video", mediaId, startTime: start, duration: 10, ...(facecam ? { reframe: { facecam } } : {}) });
+	const tracks = {
+		main: { elements: [video("game-1", "stream", 0), video("game-2", "stream", 100)] },
+		overlay: [{ elements: [video("cam-1", "stream", 0, box(0.02)), video("cam-2", "stream", 100, box(0.7)), video("other", "other", 50, box(0.4))] }],
+		audio: [],
+	} as never;
+	expect(facecamOfMedia({ tracks, mediaId: "stream", at: 30 })).toEqual(box(0.02));
+	expect(facecamOfMedia({ tracks, mediaId: "stream", at: 90 })).toEqual(box(0.7));
+	expect(facecamOfMedia({ tracks, mediaId: "other", at: 0 })).toEqual(box(0.4));
+	expect(facecamOfMedia({ tracks, mediaId: "new", at: 0 })).toBeNull();
+	// The same box each time, so an editor selector reading it does not change.
+	expect(facecamOfMedia({ tracks, mediaId: "stream", at: 30 })).toBe(facecamOfMedia({ tracks, mediaId: "stream", at: 31 }));
+	// A box outside the picture or too small to be a facecam is not used.
+	const broken = { main: { elements: [video("bad", "s", 0, { x: 0.9, y: 0.9, width: 0.5, height: 0.5 }), video("tiny", "s", 0, { x: 0.1, y: 0.1, width: 0.01, height: 0.3 })] }, overlay: [], audio: [] } as never;
+	expect(facecamOfMedia({ tracks: broken, mediaId: "s", at: 0 })).toBeNull();
+
+	// The dialog starts from it, and says so.
+	const chosen: { facecam: unknown }[] = [];
+	const { createRoot } = await import("react-dom/client");
+	const root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	await act(async () => {
+		root.render(<LocaleProvider initialLocale="en">
+			<SplitLayoutDialog still="still.jpg" initialFacecam={box(0.7)} aspect={16 / 9} canvas={{ width: 1080, height: 1920 }} makesVertical onCancel={() => {}} onConfirm={(choice) => chosen.push(choice)} />
+		</LocaleProvider>);
+	});
+	try {
+		expect(dom.document.body.textContent).toContain("The box starts where this video's last layout had its facecam.");
+		const make = [...dom.document.querySelectorAll("button")].find((node) => node.textContent === "Make layout") as unknown as HTMLButtonElement;
+		await act(async () => { make.click(); });
+		expect(chosen[0]?.facecam).toEqual(box(0.7));
+	} finally {
+		await act(async () => { root.unmount(); });
+	}
+	const source = (await Bun.file(new URL("../components/split-layout-dialog.tsx", import.meta.url)).text()).replace(/\r\n/g, "\n");
+	expect(source).toContain("facecamOfMedia({ tracks, mediaId: element.mediaId, at: element.startTime })");
+	expect(source).toContain("initialFacecam={remembered ?? undefined}");
+});

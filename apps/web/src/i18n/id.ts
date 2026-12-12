@@ -909,6 +909,7 @@ export const id = {
 	"reframe.menu": "Pisah jadi game dan facecam (9:16)…",
 	"reframe.title": "Pisah jadi game dan facecam",
 	"reframe.drawFacecam": "Gambar kotak di sekitar facecam. Game di atas dan facecam di bawah, dua-duanya dari klip ini.",
+	"reframe.facecamRemembered": "Kotaknya mulai dari posisi facecam di layout terakhir video ini.",
 	"reframe.facecamArea": "Area facecam: seret untuk menggambar kotak",
 	"reframe.gameShare": "Tinggi game: {percent}%",
 	"reframe.makesVertical": "Kanvas jadi 9:16 (1080×1920).",
