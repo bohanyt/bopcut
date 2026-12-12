@@ -1120,6 +1120,8 @@ export const en = {
 	"timeline.defaultTrackName.effect": "Effect track",
 	"timeline.renameTrackHint": "double-click to rename",
 	"timeline.locked": "Locked",
+	"timeline.mediaOffline": "Media offline",
+	"timeline.mediaOfflineHint": "This clip's media file could not be loaded. Use Retry in the message, or Replace media.",
 	"timeline.lockedClips": "Locked clips stay as they are ({count}). Unlock them first.",
 	"timeline.transitionPart": "Transition · {type}",
 	"timeline.transitionPartPlain": "Transition",

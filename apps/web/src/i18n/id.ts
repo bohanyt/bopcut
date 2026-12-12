@@ -1123,6 +1123,8 @@ export const id = {
 	"timeline.defaultTrackName.effect": "Efek",
 	"timeline.renameTrackHint": "klik dua kali untuk mengganti nama",
 	"timeline.locked": "Terkunci",
+	"timeline.mediaOffline": "Media hilang",
+	"timeline.mediaOfflineHint": "File media klip ini gagal dimuat. Pakai Coba lagi di pesan, atau Ganti media.",
 	"timeline.lockedClips": "Klip terkunci tetap seperti semula ({count}). Buka kuncinya dulu.",
 	"timeline.transitionPart": "Transisi · {type}",
 	"timeline.transitionPartPlain": "Transisi",
