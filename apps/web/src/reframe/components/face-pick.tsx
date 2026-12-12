@@ -41,7 +41,6 @@ const FAILURES = {
 /** The follow under way: Escape or the progress message's Cancel stops it (one at a time). */
 let running: AbortController | null = null;
 
-
 /** Over the preview while a nose is picked: one click starts the follow, Escape cancels. */
 export function FacePickLayer() {
 	const clip = useFacePick((state) => state.clip);
@@ -64,15 +63,17 @@ export function FacePickLayer() {
 		running?.abort();
 		const controller = new AbortController();
 		running = controller;
+		// While another clip's nose is being picked, Escape cancels that pick (its own listener), not this follow.
 		const stopOnEscape = (event: KeyboardEvent) => {
-			if (event.key !== "Escape" || controller.signal.aborted) return;
+			if (event.key !== "Escape" || controller.signal.aborted || useFacePick.getState().clip) return;
 			event.stopImmediatePropagation();
 			controller.abort();
 		};
-		window.addEventListener("keydown", stopOnEscape, true);
 		const cancel = { label: t("common.cancel"), onClick: () => controller.abort() };
-		const id = toast.loading(t("reframe.following", { percent: 0 }), { action: cancel });
+		let id: string | number | undefined;
 		try {
+			window.addEventListener("keydown", stopOnEscape, true);
+			id = toast.loading(t("reframe.following", { percent: 0 }), { action: cancel });
 			const result = await followFace(editor, {
 				clip, point, signal: controller.signal,
 				onProgress: (done, total) => {
@@ -90,8 +91,8 @@ export function FacePickLayer() {
 				? t("reframe.followed", { keys: result.keys, zoom: result.zoom.toFixed(2) })
 				: t("reframe.followedFrame", { keys: result.keys }), {
 				id, action: undefined,
-				// A push-in made by hand is replaced by the follow's one zoom: said, so it is not lost unseen.
-				...(result.replacedZoomKeys > 0 && { description: t("reframe.followReplacedKeys", { count: result.replacedZoomKeys }) }),
+				// A pan or push-in made by hand is replaced by the follow's keys: said, so it is not lost unseen.
+				...(result.replacedKeys > 0 && { description: t("reframe.followReplacedKeys", { count: result.replacedKeys }), duration: 6000 }),
 			});
 			if (result.lostShare > 0.2) toast.warning(t("reframe.followLost", { percent: Math.round(result.lostShare * 100) }));
 		} catch (error) {

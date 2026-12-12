@@ -77,7 +77,7 @@ test("a click on the nose makes the facecam follow it with editable keys, in one
 	const before = camClip(editor, cam.elementId);
 	expect(before.reframe?.facecam).toEqual(facecam);
 	const result = await followFace(editor, { clip: cam, point: onCanvas(before, nose(0)), readFrames });
-	expect(result).toMatchObject({ ok: true, lostShare: 0, zoom: 1.15, replacedZoomKeys: 0 });
+	expect(result).toMatchObject({ ok: true, lostShare: 0, zoom: 1.15, replacedKeys: 0 });
 	const after = camClip(editor, cam.elementId);
 	expect(Number(after.params["transform.scaleX"])).toBeCloseTo(Number(before.params["transform.scaleX"]) * 1.15, 6);
 	const keys = after.animations?.["transform.positionX"] as unknown as { keys?: unknown[] } | undefined;
@@ -130,7 +130,7 @@ test("a follow stopped while its frames are read, or as they come in, changes no
 	await expect(followFace(editor, { clip: cam, point, readFrames: broken, signal: new AbortController().signal })).rejects.toThrow("decoder gone");
 });
 
-test("a follow over a hand-made push-in says how many zoom and rotate keyframes it replaced", async () => {
+test("a follow over a hand-made push-in or pan says at how many moments it replaced the clip's keyframes", async () => {
 	const { editor, cam } = setup();
 	const key = (id: string, time: number, value: number) => ({ id, time: t(time), value, segmentToNext: "linear", tangentMode: "auto" });
 	const before = camClip(editor, cam.elementId);
@@ -142,10 +142,20 @@ test("a follow over a hand-made push-in says how many zoom and rotate keyframes 
 		"transform.rotate": { keys: [key("r1", 2, 0), key("r2", 6, 5)] },
 	} as never } }] });
 	const result = await followFace(editor, { clip: cam, point: onCanvas(before, nose(0)), readFrames });
-	expect(result).toMatchObject({ ok: true, replacedZoomKeys: 4 });
+	// Zoom keyed on X and Y at 0 s and 4 s, rotation at 2 s and 6 s: four moments.
+	expect(result).toMatchObject({ ok: true, replacedKeys: 4 });
 	expect(camClip(editor, cam.elementId).animations?.["transform.scaleX"]).toBeUndefined();
 	editor.command.undo();
 	expect(camClip(editor, cam.elementId).animations?.["transform.rotate"]).toBeDefined();
+
+	// A pan alone counts too (the follow writes its own position keys); a later follow replaces the first one's.
+	editor.timeline.updateElements({ updates: [{ trackId: cam.trackId, elementId: cam.elementId, patch: { animations: {
+		"transform.positionX": { keys: [key("p1", 1, Number(before.params["transform.positionX"])), key("p2", 5, Number(before.params["transform.positionX"]) + 40)] },
+	} as never } }] });
+	const panned = await followFace(editor, { clip: cam, point: onCanvas(before, nose(0)), readFrames });
+	expect(panned).toMatchObject({ ok: true, replacedKeys: 2 });
+	const again = await followFace(editor, { clip: cam, point: onCanvas(camClip(editor, cam.elementId), nose(0)), readFrames });
+	expect(again.ok && again.replacedKeys).toBe(panned.ok && panned.keys);
 });
 
 test("a click on a flat part of the picture says there is nothing to follow", async () => {
