@@ -69,6 +69,7 @@ import type {
 } from "@/timeline";
 import { mediaSupportsAudio } from "@/media/media-utils";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
+import { relinkKind } from "@/timeline/replace-media";
 import type { MediaAsset } from "@/media/types";
 import {
 	canToggleSourceAudio,
@@ -97,6 +98,7 @@ import {
 	VolumeMute02Icon,
 	Search01Icon,
 	Exchange01Icon,
+	Link01Icon,
 	KeyframeIcon,
 	MagicWand05Icon,
 	Layers01Icon,
@@ -595,6 +597,7 @@ export const TimelineElement = memo(function TimelineElement({
 								track={track}
 								hasKeyframes={elementKeyframes.length > 0}
 								isExpanded={isExpanded}
+								offline={offline}
 								onAskAgent={() => { keepFocusOnClose.current = true; }}
 							/>
 						)}
@@ -737,12 +740,15 @@ function TimelineElementMenu({
 	track,
 	hasKeyframes,
 	isExpanded,
+	offline,
 	onAskAgent,
 }: {
 	element: TimelineElementType;
 	track: ClipTrack;
 	hasKeyframes: boolean;
 	isExpanded: boolean;
+	/** Its media file could not be loaded (the clip shows Media offline). */
+	offline: boolean;
 	onAskAgent: () => void;
 }) {
 	const { t } = useI18n();
@@ -974,6 +980,22 @@ function TimelineElementMenu({
 							onClick={(event: React.MouseEvent) => handleRevealInMedia({ event })}
 						>
 							{t("timeline.revealMedia")}
+						</ContextMenuItem>
+					),
+					// A clip whose file could not be loaded: one new file for every clip that used it, in every scene.
+					selectedElements.length === 1 && hasMediaId(element) && offline && (
+						<ContextMenuItem
+							key="relink"
+							icon={<HugeiconsIcon icon={Link01Icon} />}
+							data-relink-media
+							disabled={locked}
+							onClick={(event: React.MouseEvent) => {
+								stop(event);
+								const kind = relinkKind({ scenes: editor.scenes.getScenes(), id: element.mediaId, kind: element.type });
+								pickReplacementMedia({ editor, fromId: element.mediaId, kind, skipMismatched: true });
+							}}
+						>
+							{t("timeline.relinkMedia")}
 						</ContextMenuItem>
 					),
 					selectedElements.length === 1 && hasMediaId(element) && (

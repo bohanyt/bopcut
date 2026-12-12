@@ -16,23 +16,26 @@ export function replacementAccept(kind: "video" | "audio" | "image"): string {
 	return "image/*,.glb,.gltf";
 }
 
-/** Asks for a file, then replaces `fromId` with it in `clips` (or in every clip showing it). */
-export function pickReplacementMedia({ editor, fromId, kind, clips }: {
-	editor: EditorCore; fromId: string; kind: "video" | "audio" | "image"; clips?: readonly string[];
+/**
+ * Asks for a file, then replaces `fromId` with it in `clips` (or in every clip showing it). With
+ * `skipMismatched` (relink), clips the file cannot serve stay as they were instead of failing all.
+ */
+export function pickReplacementMedia({ editor, fromId, kind, clips, skipMismatched }: {
+	editor: EditorCore; fromId: string; kind: "video" | "audio" | "image"; clips?: readonly string[]; skipMismatched?: boolean;
 }): void {
 	const input = document.createElement("input");
 	input.type = "file";
 	input.accept = replacementAccept(kind);
 	input.addEventListener("change", () => {
 		const file = input.files?.[0];
-		if (file) void replaceMediaWithFile({ editor, fromId, clips, file });
+		if (file) void replaceMediaWithFile({ editor, fromId, clips, file, skipMismatched });
 	}, { once: true });
 	input.click();
 }
 
 /** Imports `file` and replaces `fromId` with it; says what changed, or why nothing did (and drops the import). */
-export async function replaceMediaWithFile({ editor, fromId, clips, file }: {
-	editor: EditorCore; fromId: string; clips?: readonly string[]; file: File;
+export async function replaceMediaWithFile({ editor, fromId, clips, file, skipMismatched }: {
+	editor: EditorCore; fromId: string; clips?: readonly string[]; file: File; skipMismatched?: boolean;
 }): Promise<void> {
 	const t = getBrowserTranslator();
 	const session = editor.media.startImport();
@@ -50,8 +53,8 @@ export async function replaceMediaWithFile({ editor, fromId, clips, file }: {
 		// A dry run first: a file of the wrong kind, or only locked clips, change nothing and leave no import behind.
 		let reason: string | null = null;
 		try {
-			const { outcome } = replaceMediaInScenes({ scenes: editor.scenes.getScenes(), fromId, media, clips });
-			if (!outcome.replaced.length) reason = outcome.locked ? t("media.replaceLocked") : t("media.replaceNoClips");
+			const { outcome } = replaceMediaInScenes({ scenes: editor.scenes.getScenes(), fromId, media, clips, skipMismatched });
+			if (!outcome.replaced.length) reason = outcome.mismatch ?? (outcome.locked ? t("media.replaceLocked") : t("media.replaceNoClips"));
 		} catch (error) {
 			reason = error instanceof Error ? error.message : String(error);
 		}
@@ -60,13 +63,14 @@ export async function replaceMediaWithFile({ editor, fromId, clips, file }: {
 			toast.error(t("media.replaceFailed", { reason }), { id: loading });
 			return;
 		}
-		const replace = new ReplaceClipMediaCommand({ fromId, media, clips });
+		const replace = new ReplaceClipMediaCommand({ fromId, media, clips, skipMismatched });
 		editor.command.execute({ command: existing ? replace : new BatchCommand([new AddMediaAssetCommand({ projectId: session.projectId, assetId: imported.id, ratchetFps: false }), replace]) });
-		const { replaced, locked } = replace.outcome;
+		const { replaced, locked, mismatched } = replace.outcome;
 		const shortened = replaced.filter(({ fit }) => fit === "shortened").length;
 		const notes = [
 			shortened ? t("media.replaceShortened", { count: shortened }) : "",
 			locked ? t("media.replaceSkippedLocked", { count: locked }) : "",
+			mismatched ? t("media.replaceSkippedKind", { count: mismatched }) : "",
 		].filter(Boolean).join(" ");
 		toast.success(t(replaced.length === 1 ? "media.replacedOne" : "media.replacedMany", { count: replaced.length }), { id: loading, ...(notes ? { description: notes } : {}) });
 	} catch (error) {
