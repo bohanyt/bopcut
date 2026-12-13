@@ -180,6 +180,58 @@ describe("a take getting its words", () => {
 		expect(useTakeWordsRuns.getState()).toEqual({});
 	});
 
+	test("a connection that breaks while the take is heard is said for that take", async () => {
+		const { editor } = editorWith("p1");
+		const s = streamingServer();
+		const warnings: string[] = [];
+		const failing = (async (url: string, init?: RequestInit) => {
+			const response = await s.fetchImpl(url, init);
+			if (!init?.method) return response;
+			const reader = response.body!.getReader();
+			let sent = false;
+			const body = new ReadableStream<Uint8Array>({
+				async pull(controller) {
+					if (sent) return controller.error(new TypeError("network error"));
+					const { value } = await reader.read();
+					if (value) controller.enqueue(value);
+					sent = true;
+				},
+			});
+			return new Response(body, { headers: response.headers });
+		}) as unknown as typeof fetch;
+		const pending = requestTakeWords(editor, { projectId: "p1", mediaId: "take1", name: "Stream" }, {
+			fetchImpl: failing, store: async () => {}, warn: (detail, take) => warnings.push(`${take.name}: ${detail}`),
+		});
+		await until(() => s.write.has("take1"));
+		s.line("take1", { part: 1, parts: 2 });
+		await pending;
+		expect(warnings).toEqual(["Stream: network error"]);
+		expect(useTakeWordsStatus.getState()).toEqual({ take1: "failed" });
+	});
+
+	test("Cancel while the service is still being asked about leaves no mark and sends nothing", async () => {
+		const { editor } = editorWith("p1");
+		const s = streamingServer();
+		let answer!: () => void;
+		const asked = new Promise<void>((resolve) => { answer = resolve; });
+		let asking = false;
+		const slow = (async (url: string, init?: RequestInit) => {
+			if (!init?.method) {
+				asking = true;
+				await asked;
+			}
+			return s.fetchImpl(url, init);
+		}) as unknown as typeof fetch;
+		const pending = requestTakeWords(editor, { projectId: "p1", mediaId: "take1", name: "Voice 1" }, { fetchImpl: slow, store: async () => {}, warn: () => {} });
+		await until(() => asking);
+		cancelTakeWords("take1");
+		answer();
+		await pending;
+		expect(s.posts).toEqual([]);
+		expect(useTakeWordsStatus.getState()).toEqual({});
+		expect(useTakeWordsRuns.getState()).toEqual({});
+	});
+
 	test("Cancel stops the take being heard and the one waiting; neither is failed, and either can be asked again", async () => {
 		const { editor, assets } = editorWith("p1");
 		const s = streamingServer();

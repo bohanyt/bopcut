@@ -142,15 +142,24 @@ async function readAnswer(response: Response, onPart: (part: number, parts: numb
 
 async function fetchTakeWords(editor: TakeWordsEditor, { projectId, mediaId, name }: { projectId: string; mediaId: string; name: string }, deps: Deps, signal: AbortSignal) {
 	const fetchImpl = deps.fetchImpl ?? fetch;
-	if (signal.aborted || !(await isAvailable(fetchImpl))) return;
+	// Checked after the answer about the service: Cancel may come while it is asked.
+	if (!(await isAvailable(fetchImpl)) || signal.aborted) return;
 	const open = () => editor.project.getActiveOrNull()?.metadata.id === projectId;
 	if (open() && editor.media.getAssets().find((asset) => asset.id === mediaId)?.words?.length) return;
 	setStatus(mediaId, "transcribing");
 	setRun(mediaId, { waiting: false });
-	const response = await fetchImpl("/api/agent/words", {
-		method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, body: JSON.stringify({ projectId, mediaId, name }), signal,
-	});
-	const { ok, status, body } = await readAnswer(response, (part, parts) => setRun(mediaId, { part, parts }));
+	let answer: Awaited<ReturnType<typeof readAnswer>>;
+	try {
+		const response = await fetchImpl("/api/agent/words", {
+			method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, body: JSON.stringify({ projectId, mediaId, name }), signal,
+		});
+		answer = await readAnswer(response, (part, parts) => setRun(mediaId, { part, parts }));
+	} catch (error) {
+		if (signal.aborted) throw error;
+		// The connection broke (the server stopped, the network went away): said for the take like any failure.
+		answer = { ok: false, status: 0, body: { error: error instanceof Error ? error.message : String(error) } };
+	}
+	const { ok, status, body } = answer;
 	const words = ok ? parseSourceWords(body?.words) : null;
 	if (signal.aborted) return;
 	if (!words) {
