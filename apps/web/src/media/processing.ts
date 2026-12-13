@@ -127,6 +127,7 @@ export async function generateImageThumbnail({
 export const UNSUPPORTED_TYPE = "The file type is not supported";
 export const STORAGE_FULL = "Not enough browser storage for the file";
 export const CONVERSION_CANCELLED = "The conversion was cancelled";
+export const FFMPEG_NEEDED = "Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.";
 
 export async function processMediaFile({
 	file: original,
@@ -290,7 +291,14 @@ export async function processMediaFile({
 							: getBrowserTranslator()("media.videoProcessFailed"));
 
 					if (!signal.aborted) {
-						if (!cancelled) toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(message, getBrowserTranslator()) });
+						if (!cancelled) {
+							const t = getBrowserTranslator();
+							toast.error(t("media.processFileFailed", { name: file.name }), {
+								description: localizeErrorDetail(message, t),
+								// FFmpeg missing: Setup says how to install it.
+								...(message === FFMPEG_NEEDED && { action: { label: t("media.openSetup"), onClick: () => window.open("/?tab=setup", "_blank", "noopener") } }),
+							});
+						}
 						onFailure?.(formatReason ?? (error instanceof Error ? error.message : "Could not process video"));
 					}
 					return null;
@@ -379,7 +387,22 @@ let conversions = 0;
  * FFmpeg, or no editor server at all); a conversion that fails throws its reason, and one cancelled from
  * its toast CONVERSION_CANCELLED. The toast follows the server's progress events while it runs.
  */
+/**
+ * Whether the editor's server has FFmpeg to convert with: false when it says it has not, null when it
+ * cannot tell (no editor server, a network error). The server remembers a yes, so asking costs little.
+ */
+async function serverHasFfmpeg(signal: AbortSignal): Promise<boolean | null> {
+	const res = await fetch("/api/agent/video-convert", { cache: "no-store", signal }).catch((error: unknown) => {
+		signal.throwIfAborted();
+		console.warn("Could not ask the editor's server for FFmpeg:", error);
+		return null;
+	});
+	return !res ? null : res.ok ? true : res.status === 503 ? false : null;
+}
+
 async function convertVideo({ file, signal }: { file: File; signal: AbortSignal }): Promise<File | null> {
+	// Nothing is sent, and no conversion toast shown, when the server has no FFmpeg to convert with.
+	if ((await serverHasFfmpeg(signal)) === false) throw new Error(FFMPEG_NEEDED);
 	const t = getBrowserTranslator();
 	const cancel = new AbortController();
 	const both = AbortSignal.any([signal, cancel.signal]);
@@ -432,7 +455,8 @@ async function convertVideo({ file, signal }: { file: File; signal: AbortSignal 
 			console.warn("The video could not be sent for conversion:", error);
 			return null;
 		}
-		if (res.status === 503 || res.status === 404) return null;
+		if (res.status === 503) throw new Error(FFMPEG_NEEDED);
+		if (res.status === 404) return null;
 		if (!res.ok) {
 			const body: unknown = await res.json().catch(() => null);
 			if (both.aborted) stopped(null);

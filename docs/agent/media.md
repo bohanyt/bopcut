@@ -116,8 +116,9 @@ The editor decodes video in the browser, so some files a tool such as ffprobe re
 - **Sound:** every audio track is kept (Opus in WebM, AAC in MP4).
 - **Name:** the asset is named after the file with the new extension (`take.mov` becomes `take.webm`). Importing the same file again reuses the converted asset.
 - **One at a time:** conversions run one after another, at low priority, behind the job gate. The editor sends one at a time too; its toast says when a file waits its turn, shows the percent done and about how long is left once FFmpeg reports it, and has Cancel.
+- **FFmpeg check:** before a file is sent, the editor asks `GET /api/agent/video-convert` (no `progress`): `200` when FFmpeg runs, `503` with `{error}` when it is missing or does not start. Nothing is uploaded after a `503`. The server remembers a found FFmpeg until it restarts.
 - **Progress:** a request with `X-Bopencut-Convert-Id: <id>` (8–64 letters, digits, `-` or `_`) reports on `GET /api/agent/video-convert?progress=<id>`, a server-sent event stream: `progress` events with `{"stage":"waiting"}` or `{"stage":"converting","fraction":0.42,"secondsLeft":31}` (either may be `null` while unknown), at most twice a second, then one `done` event.
-- **HTTP:** `POST /api/agent/video-convert` with the file as the body answers the converted file. `X-Bopencut-Video-Target: vp9` asks for VP9 instead of H.264; the answer has `X-Bopencut-Video-Alpha: 1` when transparency was kept. Errors, with `{error}`: `400` (empty file), `413` (too large), `422` (no video, or FFmpeg failed on the file), `503` (no FFmpeg; the import then fails with the codec's reason), `504` (over the time limit).
+- **HTTP:** `POST /api/agent/video-convert` with the file as the body answers the converted file. `X-Bopencut-Video-Target: vp9` asks for VP9 instead of H.264; the answer has `X-Bopencut-Video-Alpha: 1` when transparency was kept. Errors, with `{error}`: `400` (empty file), `413` (too large), `422` (no video, or FFmpeg failed on the file), `503` (no FFmpeg; the import then says FFmpeg is needed, with a button to Setup), `504` (over the time limit).
 
 Settings:
 ```

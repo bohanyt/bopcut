@@ -156,6 +156,33 @@ async function streamFile(file: string, done: () => Promise<void>): Promise<Read
  * probes before them are short and run at once. A request with CONVERT_ID_HEADER reports its progress
  * (waiting, then the share encoded and the time left) to `GET ?progress=<id>` (see convert-progress).
  */
+// FFmpeg commands found to run: asked once, then not again while the server runs.
+const ffmpegFound = new Set<string>();
+
+/**
+ * `GET /api/agent/video-convert`: whether FFmpeg runs here, asked before a file is sent so that a computer
+ * without it does not upload gigabytes to hear so. 503 with the reason when it is missing or does not
+ * start; 200 otherwise, also when it did not answer in time (the conversion itself then tells).
+ */
+export async function handleConvertCheck(request: Request, { runner = defaultRunner, env = process.env }: {
+	runner?: Runner;
+	env?: Record<string, string | undefined>;
+} = {}): Promise<Response> {
+	const ffmpeg = toolsFromEnv(env).ffmpeg;
+	const key = ffmpeg.join("\0");
+	if (!ffmpegFound.has(key)) {
+		try {
+			await runTool(runner, ffmpeg, ["-hide_banner", "-version"], "ffmpeg", AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]));
+			ffmpegFound.add(key);
+		} catch (error) {
+			if (request.signal.aborted) throw error;
+			if (error instanceof RetrievalError) return Response.json({ error: error.message }, { status: 503, headers: { "Cache-Control": "no-store" } });
+			if (!(error instanceof Cancelled)) throw error;
+		}
+	}
+	return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+}
+
 export async function handleVideoConvert(request: Request, { runner = defaultRunner, encodeRunner }: {
 	/** Runs the probes. */
 	runner?: Runner;

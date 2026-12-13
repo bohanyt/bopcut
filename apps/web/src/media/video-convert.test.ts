@@ -5,7 +5,7 @@ import path from "node:path";
 import { GET, POST } from "@/app/api/agent/[...slug]/route";
 import { runProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
-import { VP9_ALPHA_ARGS, handleVideoConvert } from "./video-convert-server";
+import { VP9_ALPHA_ARGS, handleConvertCheck, handleVideoConvert } from "./video-convert-server";
 import { handleConvertProgress } from "./convert-progress";
 
 const post = (body: BodyInit, headers: Record<string, string> = {}) => new Request("http://localhost/api/agent/video-convert", { method: "POST", body, headers });
@@ -223,6 +223,36 @@ test("the route serves a conversion's progress stream", async () => {
 	expect(response.headers.get("Content-Type")).toBe("text/event-stream");
 	controller.abort();
 	await response.body?.cancel();
+});
+
+test("the check before an upload says whether FFmpeg runs, and asks a found one only once (#1633)", async () => {
+	const check = (name: string, runner: Runner) =>
+		handleConvertCheck(new Request("http://localhost/api/agent/video-convert"), { runner, env: { BOPENCUT_FFMPEG: name } });
+	const missing = await check("ffmpeg-missing", async () => {
+		throw Object.assign(new Error("spawn ffmpeg-missing ENOENT"), { code: "ENOENT" });
+	});
+	expect(missing.status).toBe(503);
+	expect(await missing.json()).toEqual({ error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." });
+	const broken = await check("ffmpeg-broken", async () => {
+		throw Object.assign(new Error("exit 1"), { stderr: "error while loading shared libraries" });
+	});
+	expect(broken.status).toBe(503);
+	expect(await broken.json()).toEqual({ error: "ffmpeg failed: error while loading shared libraries" });
+	const calls: string[][] = [];
+	const found: Runner = async (command, args) => {
+		calls.push([command, ...args]);
+		return { stdout: "ffmpeg version 9.0", stderr: "" };
+	};
+	expect((await check("ffmpeg-found", found)).status).toBe(200);
+	expect((await check("ffmpeg-found", found)).status).toBe(200);
+	expect(calls).toEqual([["ffmpeg-found", "-hide_banner", "-version"]]);
+});
+
+test("the route answers the check for FFmpeg without a progress id (#1633)", async () => {
+	const response = await GET(new Request("http://localhost/api/agent/video-convert"), { params: Promise.resolve({ slug: ["video-convert"] }) });
+	// This computer may or may not have FFmpeg: either way the answer is the check's, not the progress stream's.
+	expect([200, 503]).toContain(response.status);
+	expect(response.headers.get("Content-Type")).toContain("application/json");
 });
 
 test("the route sends a conversion to the converter", async () => {
