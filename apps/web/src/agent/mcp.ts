@@ -8,7 +8,7 @@ import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, cutOutSubject, convertVideoJob } from "./mcp-jobs";
+import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, cutOutSubject, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { applyPendingDraftOnServer } from "./server-draft";
 import { isForeignOrigin } from "./origin";
@@ -43,7 +43,7 @@ const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work wi
 	"Look at the result with get_frames and export it with export_video; both run as jobs that get_job follows. " +
 	"make_voice, when the editor has a text-to-speech command, speaks narration for a draft, separate_voice, when it has a voice separation command, splits a recording's voice from its background, " +
 	"and cut_out_subject, when it has a subject cutout command, cuts a person out of a video so text can go behind them. " +
-	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it. " +
+	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files. " +
 	"With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
 	"they reach every open tab at once, and read_changes says what changed since a seq.";
 
@@ -59,7 +59,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const changesProject = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 /** Renders write new files into the workspace and leave the project as it is. */
 const writesFiles = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice, separate_voice, cut_out_subject or convert_video returned." };
+const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice, separate_voice, cut_out_subject, convert_video or join_recording returned." };
 /** Pictures for a client to look at: smaller than a full frame unless asked for. */
 const MCP_FRAME_WIDTH = 960;
 
@@ -426,6 +426,27 @@ export const MCP_TOOLS = [
 		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 	},
 	{
+		name: "join_recording", title: "Join a recording split into many files",
+		description: "Finds the recordings among videos under the agent files folder that a recorder split into parts (a new file every few minutes, " +
+			"or after a dropped NDI connection) and joins each into one video the browser plays, beside its first part: \"NAME joined.webm\" (VP9 with " +
+			"transparency) when its frames have transparent pixels, else \"NAME joined.mp4\" (H.264). Parts with a start timecode are joined in real time, " +
+			"each where it started and the gaps transparent or black and silent, so the join stays in sync with a separate audio recording; others back to back. " +
+			"Call it with plan: true first to see the recordings found. A recording ordered only by when its files were last written is not joined: pass its " +
+			"paths in order with inOrder. A join newer than every part is answered as it is. Each joined asset goes into a submit_draft add op as it is. " +
+			"Runs as a job like export_video; its stage gives the recording being joined and the share encoded.",
+		inputSchema: {
+			type: "object", additionalProperties: false,
+			properties: {
+				folder: { type: "string", description: "A folder under the agent files folder: its videos, not those in subfolders." },
+				paths: { type: "array", items: { type: "string" }, description: "Or the videos themselves, under the agent files folder." },
+				inOrder: { type: "boolean", description: "The paths are one recording in the order given: joined back to back without grouping." },
+				plan: { type: "boolean", description: "Only say which recordings would be joined, and how; nothing is written." },
+				replace: { type: "boolean", description: "Join again even when a newer join is there. The old one stays until the new one is done." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+	},
+	{
 		name: "import_bundle", title: "Make a project from a bundle",
 		description: "Makes a bundle (bundle.json's format, see AGENT.md) a new project, with no editor tab open: a hidden browser imports it " +
 			"as the home page's Import as a project does, media included. Pass the bundle itself or the path of a bundle file. Imports run one " +
@@ -690,6 +711,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "separate_voice": return structured(await separateVoice(args, context));
 		case "cut_out_subject": return structured(await cutOutSubject(args, context));
 		case "convert_video": return structured(await convertVideoJob(args, context));
+		case "join_recording": return structured(await joinRecordingJob(args, context));
 		case "import_bundle": return structured(await importBundleJob(args, context));
 		case "read_timeline": return structured(await readTimeline(args, requireProject(args)));
 		case "list_mixes": {

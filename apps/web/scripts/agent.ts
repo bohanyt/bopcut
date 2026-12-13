@@ -14,7 +14,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "cutout", "convert-video", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "assemble", "import", "packs"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "cutout", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "assemble", "import", "packs"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
@@ -41,10 +41,11 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		options: {
 			"project-id": { type: "string" }, timeout: { type: "string" },
 			...(transcript && { lang: { type: "string" }, range: { type: "string" } }),
-			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && command !== "separate" && command !== "cutout" && command !== "convert-video" && command !== "candidates" && command !== "find-media" && { url: { type: "string" } }),
+			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && command !== "separate" && command !== "cutout" && command !== "convert-video" && command !== "join-recording" && command !== "candidates" && command !== "find-media" && { url: { type: "string" } }),
 			...(command === "voice" && { name: { type: "string" }, text: { type: "string" }, "text-file": { type: "string" }, replace: { type: "boolean" } }),
 			...((command === "separate" || command === "cutout") && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, start: { type: "string" }, end: { type: "string" }, replace: { type: "boolean" } }),
 			...(command === "convert-video" && { file: { type: "string" }, replace: { type: "boolean" } }),
+			...(command === "join-recording" && { folder: { type: "string" }, file: { type: "string", multiple: true }, "in-order": { type: "boolean" }, plan: { type: "boolean" }, replace: { type: "boolean" } }),
 			...(command === "candidates" && { propose: { type: "string" } }),
 			...(command === "find-media" && { query: { type: "string" }, type: { type: "string" }, folder: { type: "string" }, limit: { type: "string" } }),
 			...(command === "assemble" && { script: { type: "string" }, plan: { type: "string" }, voices: { type: "string" }, gap: { type: "string" },
@@ -80,7 +81,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		},
 	});
 	// A conversion stops itself after BOPENCUT_CONVERT_MAX_MINUTES of encoding, counted once it has its turn.
-	const seconds = Number(values.timeout ?? (command === "convert-video" ? 86400 : command === "import" || command === "separate" || command === "cutout" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
+	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "import" || command === "separate" || command === "cutout" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
 		command === "scorecard" && values.pictures === true ? 300 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
@@ -123,6 +124,19 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			throw new Error("Use convert-video --file PATH [--replace] [--timeout SECONDS]: PATH is a video under AGENT_FILES_ROOT.");
 		}
 		return { command: "convert-video" as const, input: { file: values.file, replace: values.replace === true }, timeoutMs };
+	}
+	if (command === "join-recording") {
+		const folder = typeof values.folder === "string" && values.folder.trim() ? values.folder : undefined;
+		const files = Array.isArray(values.file) ? values.file.filter((file): file is string => typeof file === "string") : [];
+		if (!folder === !files.length || (values["in-order"] === true && !files.length)) {
+			throw new Error("Use join-recording --folder DIR | --file PATH --file PATH... [--in-order] [--plan] [--replace] [--timeout SECONDS]: " +
+				"videos under AGENT_FILES_ROOT; --in-order joins the files given, in that order.");
+		}
+		return {
+			command: "join-recording" as const,
+			input: { ...(folder ? { folder } : { files }), inOrder: values["in-order"] === true, plan: values.plan === true, replace: values.replace === true },
+			timeoutMs,
+		};
 	}
 	if (command === "candidates") {
 		if (!projectId) throw new Error("Use candidates --project-id ID [--propose FILE|-]: without --propose, the candidates and the person's choices.");
@@ -334,7 +348,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			? [...(Array.isArray(values.element) ? values.element : []), ...(typeof values.elements === "string" ? values.elements.split(",") : [])] : undefined;
 		request = parseFrameInput({ times, elements, noteId: values.note, sceneId: values["scene-id"], width: values.width === undefined ? undefined : Number(values.width), allowMissing });
 	}
-	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate" | "cutout" | "convert-video" | "candidates" | "find-media">, projectId, timeoutMs, origin: url.origin,
+	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate" | "cutout" | "convert-video" | "join-recording" | "candidates" | "find-media">, projectId, timeoutMs, origin: url.origin,
 		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(post && { post }) }; // silence: query parameters
 }
 
@@ -491,6 +505,31 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 		} catch (error) {
 			if (deadline.aborted) throw new Error("Timed out while converting the video. Increase --timeout and retry; an earlier conversion is unchanged.");
 			if (interrupt.signal.aborted) throw new Error("Interrupted while converting the video; an earlier conversion is unchanged.");
+			throw error;
+		} finally {
+			process.removeListener("SIGINT", stop);
+			process.removeListener("SIGTERM", stop);
+		}
+	}
+	if (options.command === "join-recording") {
+		const webDir = path.resolve(import.meta.dir, "..");
+		loadEnvLocal(path.join(webDir, ".env.local"));
+		const workspace = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(webDir, "..", "..", "workspace"));
+		const interrupt = new AbortController();
+		const deadline = AbortSignal.timeout(options.timeoutMs);
+		const stop = () => interrupt.abort(new Error("Interrupted by Ctrl+C."));
+		process.on("SIGINT", stop);
+		process.on("SIGTERM", stop);
+		try {
+			const { joinRecordingCommand } = await import("../src/agent/join-recording");
+			return await joinRecordingCommand(options.input, path.resolve(process.env.AGENT_FILES_ROOT ?? workspace), AbortSignal.any([interrupt.signal, deadline]), {
+				onStage: (next) => console.error(JSON.stringify({
+					stage: next.doing === "joining" ? `joining recording ${next.index} of ${next.count}` : next.doing === "waiting" ? "waiting for another conversion" : "reading the videos",
+				})),
+			});
+		} catch (error) {
+			if (deadline.aborted) throw new Error("Timed out while joining. Recordings joined before it are saved, and an earlier join of the one in progress is unchanged; increase --timeout and retry.");
+			if (interrupt.signal.aborted) throw new Error("Interrupted while joining. Recordings joined before it are saved, and an earlier join of the one in progress is unchanged.");
 			throw error;
 		} finally {
 			process.removeListener("SIGINT", stop);
