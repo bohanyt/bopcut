@@ -154,11 +154,16 @@ export async function processMediaFile({
 	let gifSourceFps: number | undefined;
 	let hasVariableGifDelay = false;
 	let stillGif = false;
+	// Why the GIF stayed a still picture, from the server's answer (none when no server answered).
+	let gifReason: string | null = null;
 	let importedFrom: ImportedFile | undefined;
 	if (original.type === "image/gif" || (hasGenericMediaMimeType(original) && /\.gif$/i.test(original.name))) {
 		try {
 			const res = await fetch("/api/agent/gif", { method: "POST", body: original, signal });
-			if (!res.ok) throw new Error(await res.text());
+			if (!res.ok) {
+				gifReason = await answerReason(res);
+				throw new Error(gifReason);
+			}
 			const converted = await res.blob();
 			const type = converted.type;
 			if (type !== "video/mp4" && type !== "video/webm") throw new Error("Unexpected GIF conversion format");
@@ -345,7 +350,10 @@ export async function processMediaFile({
 			return null;
 		}
 		url ??= URL.createObjectURL(file);
-		if (stillGif) toast.error(getBrowserTranslator()("media.gifFallback", { name: original.name }));
+		if (stillGif) {
+			const t = getBrowserTranslator();
+			toast.error(t("media.gifFallback", { name: original.name }), gifReason ? { description: localizeErrorDetail(gifReason, t) } : undefined);
+		}
 		return {
 			name: file.name, type: fileType, file, url, thumbnailUrl, duration, width, height, fps, hasAudio,
 			...(hasVariableGifDelay && { hasVariableGifDelay }),
@@ -363,6 +371,21 @@ export async function processMediaFile({
 		}
 		return null;
 	}
+}
+
+/**
+ * The reason in a failed answer from the editor's server: the `error` of a JSON body, else its text (a
+ * refused request answers in plain text), else its status.
+ */
+async function answerReason(res: Response): Promise<string> {
+	const text = (await res.text().catch(() => "")).trim();
+	try {
+		const body: unknown = JSON.parse(text);
+		if (body && typeof body === "object" && "error" in body && typeof body.error === "string") return body.error;
+	} catch {
+		// Not JSON: the text itself, unless it is a page.
+	}
+	return text && !text.startsWith("<") && text.length <= 300 ? text : `HTTP ${res.status}`;
 }
 
 /** Whether the browser decodes ordinary 8-bit H.264: some Chromium builds have no H.264 decoder at all. */

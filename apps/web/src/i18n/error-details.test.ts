@@ -64,6 +64,20 @@ test("keeps a stale atomic draft reason, recovery instructions, result file and 
 		.toBe([t("agentToast.atomicFailed"), t("agentToast.draftDetails")].join(" "));
 });
 
+test("localizes why a GIF stayed a still picture, and a request the editor's server refused (#1606)", () => {
+	expect(localizeErrorDetail("GIFs larger than 256 MB are not converted", t)).toBe("GIF lebih besar dari 256 MB tidak diubah.");
+	expect(localizeErrorDetail("The GIF has too many pixels to convert (8000x8000, 900 frames)", t)).toBe("Piksel GIF ini terlalu banyak untuk diubah (8000x8000, 900 frame).");
+	expect(localizeErrorDetail("The GIF would become a video larger than 512 MB", t)).toBe("GIF ini akan menjadi video lebih besar dari 512 MB.");
+	expect(localizeErrorDetail("The GIF was not converted within 10 minutes", t)).toBe("GIF tidak selesai diubah dalam 10 menit.");
+	expect(localizeErrorDetail("The GIF could not be converted: ffmpeg failed: x", t)).toBe("GIF gagal diubah: ffmpeg failed: x");
+	expect(localizeErrorDetail("The file is not a GIF", t)).toBe("File ini bukan GIF.");
+	expect(localizeErrorDetail("The GIF has no frames to convert", t)).toBe("GIF ini tidak punya frame untuk diubah.");
+	expect(localizeErrorDetail("The GIF is missing frame timing", t)).toBe("GIF ini tidak punya waktu frame.");
+	expect(localizeErrorDetail("This server only answers to requests addressed to this machine (localhost).", t))
+		.toBe("Server ini hanya menjawab permintaan ke komputer ini (localhost). Buka editor di komputer yang menjalankan bopcut.");
+	expect(localizeErrorDetail("Requests from other sites are refused.", t)).toBe("Permintaan dari situs lain ditolak.");
+});
+
 test("localizes why a video was not converted on the editor's server (#1605)", () => {
 	expect(localizeErrorDetail("The video could not be converted: ffmpeg failed: Invalid data found", t))
 		.toBe("Video gagal diubah: ffmpeg failed: Invalid data found");

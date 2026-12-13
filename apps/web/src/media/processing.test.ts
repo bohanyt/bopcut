@@ -875,6 +875,54 @@ test("a file of an unknown type or too big for storage is refused with its reaso
 	}
 });
 
+test.each([
+	[503, Response.json({ error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." }, { status: 503 }), "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG."],
+	[413, Response.json({ error: "GIFs larger than 256 MB are not converted" }, { status: 413 }), "GIFs larger than 256 MB are not converted."],
+	[422, Response.json({ error: "The GIF has no frames to convert" }, { status: 422 }), "The GIF has no frames to convert."],
+	[403, new Response("This server only answers to requests addressed to this machine (localhost).", { status: 403, headers: { "Content-Type": "text/plain; charset=utf-8" } }),
+		"This server only answers to requests addressed to this machine (localhost). Open the editor on the computer that runs bopcut."],
+	[500, new Response("<!DOCTYPE html><html>Internal Server Error</html>", { status: 500, headers: { "Content-Type": "text/html" } }), "HTTP 500"],
+] as const)("a GIF the server answers with HTTP %d stays a still picture and says why (#1606)", async (_status, answer, reason) => {
+	class FakeImage {
+		onload: (() => void) | null = null;
+		onerror: (() => void) | null = null;
+		naturalWidth = 0;
+		naturalHeight = 0;
+		removeAttribute() {}
+		set src(_url: string) {
+			queueMicrotask(() => {
+				this.naturalWidth = 320;
+				this.naturalHeight = 240;
+				this.onload?.();
+			});
+		}
+	}
+	const saved = Object.getOwnPropertyDescriptors(globalThis);
+	const globals = {
+		window: { Image: FakeImage },
+		document: { createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage: () => {} }), toDataURL: () => "data:image/jpeg;base64,thumb" }) },
+	};
+	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+	const errors = spyOn(toast, "error");
+	const stubs = [allowStorage(), spyOn(globalThis, "fetch").mockResolvedValue(answer)];
+	try {
+		const imported = await processMediaFile({ file: new File(["GIF89a"], "loop.gif", { type: "image/gif" }), signal: new AbortController().signal });
+		expect(imported).toMatchObject({ name: "loop.gif", type: "image" });
+		expect(errors).toHaveBeenCalledTimes(1);
+		expect(errors).toHaveBeenCalledWith("GIF loop.gif could not be converted to video. Using a still image.", { description: reason });
+		// The server's JSON is read, not shown.
+		expect(reason).not.toMatch(/[{"]/);
+		if (imported) releaseMediaAssetUrls(imported);
+	} finally {
+		for (const stub of stubs) stub.mockRestore();
+		errors.mockRestore();
+		for (const key of Object.keys(globals)) {
+			if (saved[key]) Object.defineProperty(globalThis, key, saved[key]);
+			else Reflect.deleteProperty(globalThis, key);
+		}
+	}
+});
+
 test.each([true, false])("a GIF that is not converted is kept as a still picture, or refused once when that cannot be read either (readable: %p)", async (readable) => {
 	class FakeImage {
 		onload: (() => void) | null = null;
