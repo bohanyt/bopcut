@@ -10,7 +10,7 @@ import { VP9_ALPHA_ARGS, handleVideoConvert } from "./video-convert-server";
 const post = (body: BodyInit, headers: Record<string, string> = {}) => new Request("http://localhost/api/agent/video-convert", { method: "POST", body, headers });
 
 /** Stand-in tools: ffprobe answers `pixelFormat`, each alpha sample is `alpha` (one byte per pixel), the encode writes "converted". */
-function tools({ pixelFormat, alpha = [255, 255], video = true }: { pixelFormat: string; alpha?: number[]; video?: boolean }) {
+function tools({ pixelFormat, alpha = [255, 255], video = true, videoDuration }: { pixelFormat: string; alpha?: number[]; video?: boolean; videoDuration?: string }) {
 	const calls: string[][] = [];
 	let directory: string | undefined;
 	const runner: Runner = async (command, args) => {
@@ -18,9 +18,9 @@ function tools({ pixelFormat, alpha = [255, 255], video = true }: { pixelFormat:
 		const input = args.includes("-i") ? args[args.indexOf("-i") + 1] : args.at(-1)!;
 		directory ??= path.dirname(input);
 		if (/ffprobe/.test(command)) {
-			return { stdout: JSON.stringify({ streams: video ? [{ pix_fmt: pixelFormat }] : [], format: { duration: "8.000000" } }), stderr: "" };
+			return { stdout: JSON.stringify({ streams: video ? [{ pix_fmt: pixelFormat, duration: videoDuration }] : [], format: { duration: "8.000000" } }), stderr: "" };
 		}
-		if (args.includes("alphaextract")) {
+		if (args.includes("format=rgba,alphaextract")) {
 			writeFileSync(args.at(-1)!, Uint8Array.from(alpha));
 			return { stdout: "", stderr: "" };
 		}
@@ -42,7 +42,7 @@ test("a video with transparent pixels becomes VP9 WebM with alpha, every audio t
 	expect(encode.join(" ")).toContain("-map 0:v:0 -map 0:a? ");
 	expect(encode).toContain("libopus");
 	// One sample frame was enough: its second pixel is transparent.
-	expect(fake.calls.filter((call) => call.includes("alphaextract"))).toHaveLength(1);
+	expect(fake.calls.filter((call) => call.includes("format=rgba,alphaextract"))).toHaveLength(1);
 	expect(path.basename(fake.directory()!)).toStartWith("oc-convert-");
 	expect(existsSync(fake.directory()!)).toBe(true);
 	expect(await response.text()).toBe("converted");
@@ -54,13 +54,14 @@ test("an alpha plane that is opaque in every sampled frame becomes H.264 MP4 wit
 	const original = process.env.BOPENCUT_VIDEO_ENCODER;
 	process.env.BOPENCUT_VIDEO_ENCODER = "h264_nvenc";
 	try {
-		const fake = tools({ pixelFormat: "yuva444p12le" });
+		// The picture is 4 s; the sound runs on to 8 s.
+		const fake = tools({ pixelFormat: "yuva444p12le", videoDuration: "4.000000" });
 		const response = await handleVideoConvert(post("prores-bytes"), { runner: fake.runner, encodeRunner: fake.runner });
 		expect(response.headers.get("Content-Type")).toBe("video/mp4");
 		expect(response.headers.get("X-Bopencut-Video-Alpha")).toBeNull();
-		// The start, a quarter, half and three quarters of the 8 s.
-		const samples = fake.calls.filter((call) => call.includes("alphaextract")).map((call) => call[call.indexOf("-ss") + 1]);
-		expect(samples).toEqual(["0.000", "2.000", "4.000", "6.000"]);
+		// The start, a quarter, half and three quarters of the picture's 4 s, not the file's 8 s.
+		const samples = fake.calls.filter((call) => call.includes("format=rgba,alphaextract")).map((call) => call[call.indexOf("-ss") + 1]);
+		expect(samples).toEqual(["0.000", "1.000", "2.000", "3.000"]);
 		const encode = fake.calls.at(-1)!;
 		expect(encode[encode.indexOf("-c:v") + 1]).toBe("h264_nvenc");
 		expect(encode[encode.indexOf("-pix_fmt") + 1]).toBe("yuv420p");
@@ -78,7 +79,7 @@ test("a video without alpha becomes VP9 WebM when the browser cannot decode H.26
 	const response = await handleVideoConvert(post("dnxhd", { "X-Bopencut-Video-Target": "vp9" }), { runner: fake.runner, encodeRunner: fake.runner });
 	expect(response.headers.get("Content-Type")).toBe("video/webm");
 	expect(response.headers.get("X-Bopencut-Video-Alpha")).toBeNull();
-	expect(fake.calls.some((call) => call.includes("alphaextract"))).toBe(false);
+	expect(fake.calls.some((call) => call.includes("format=rgba,alphaextract"))).toBe(false);
 	const encode = fake.calls.at(-1)!;
 	expect(encode[encode.indexOf("-c:v") + 1]).toBe("libvpx-vp9");
 	expect(encode[encode.indexOf("-pix_fmt") + 1]).toBe("yuv420p");
@@ -122,20 +123,66 @@ test("conversions run one at a time; one cancelled while it waits never starts (
 		return first.runner(command, args, signal);
 	};
 	const running = handleVideoConvert(post("a", { "X-Bopencut-Video-Target": "vp9" }), { runner: first.runner, encodeRunner: blocked });
+	// The second starts once the first encodes, so it waits behind it.
+	while (!release) await new Promise((resolve) => setTimeout(resolve, 5));
 	const second = tools({ pixelFormat: "yuv420p" });
 	const controller = new AbortController();
+	let probed!: () => void;
+	const probes = new Promise<void>((resolve) => { probed = resolve; });
 	const waiting = handleVideoConvert(new Request("http://localhost/api/agent/video-convert", { method: "POST", body: "b", signal: controller.signal }),
-		{ runner: second.runner, encodeRunner: second.runner });
-	while (!release) await new Promise((resolve) => setTimeout(resolve, 5));
-	controller.abort();
-	await expect(waiting).rejects.toBeDefined();
-	release();
+		{ runner: async (command, args, signal) => {
+			const result = await second.runner(command, args, signal);
+			probed();
+			return result;
+		}, encodeRunner: second.runner });
+	try {
+		await probes;
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		controller.abort();
+		await expect(waiting).rejects.toBeDefined();
+	} finally {
+		release();
+	}
 	const response = await running;
 	expect(response.status).toBe(200);
 	await response.body?.cancel();
-	// Only the probes of the cancelled one ran, never its encode.
+	// Only the probe of the cancelled one ran, never its encode.
 	expect(second.calls.some((call) => call.includes("-map"))).toBe(false);
 });
+
+test("the time limit counts the encode, not the wait for other conversions; an encode over it answers 504 (#1605)", async () => {
+	const original = process.env.BOPENCUT_CONVERT_MAX_MINUTES;
+	process.env.BOPENCUT_CONVERT_MAX_MINUTES = "0.02"; // 1.2 s
+	try {
+		const first = tools({ pixelFormat: "yuv420p" });
+		const slow: Runner = async (command, args, signal) => {
+			await new Promise((resolve) => setTimeout(resolve, 700));
+			return first.runner(command, args, signal);
+		};
+		const queued = tools({ pixelFormat: "yuv420p" });
+		const quick: Runner = async (command, args, signal) => {
+			await new Promise((resolve) => setTimeout(resolve, 700));
+			return queued.runner(command, args, signal);
+		};
+		// 0.7 s each: the second waits 0.7 s and encodes 0.7 s, over 1.2 s in all, but its encode is not.
+		const [one, two] = await Promise.all([
+			handleVideoConvert(post("a"), { runner: first.runner, encodeRunner: slow }),
+			handleVideoConvert(post("b"), { runner: queued.runner, encodeRunner: quick }),
+		]);
+		expect([one.status, two.status]).toEqual([200, 200]);
+		await Promise.all([one.body?.cancel(), two.body?.cancel()]);
+		const stuck = tools({ pixelFormat: "yuv420p" });
+		const hanging: Runner = (_command, _args, signal) => new Promise((_resolve, reject) => {
+			signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true });
+		});
+		const late = await handleVideoConvert(post("c"), { runner: stuck.runner, encodeRunner: hanging });
+		expect(late.status).toBe(504);
+		expect(await late.json()).toEqual({ error: "The video was not converted within 0.02 minutes" });
+	} finally {
+		if (original === undefined) delete process.env.BOPENCUT_CONVERT_MAX_MINUTES;
+		else process.env.BOPENCUT_CONVERT_MAX_MINUTES = original;
+	}
+}, 15_000);
 
 test("the route sends a conversion to the converter", async () => {
 	const response = await POST(post(""), { params: Promise.resolve({ slug: ["video-convert"] }) });

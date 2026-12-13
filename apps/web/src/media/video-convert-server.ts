@@ -10,6 +10,11 @@ import { RetrievalError, ToolNotFound } from "@/retrieval/server-errors";
 import { waitWithAbort } from "@/utils/abort";
 
 const MIB = 1024 * 1024;
+/** The longest timer the runtime keeps (about 24.8 days). */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** Removes a scratch folder, retrying a file a virus scanner still holds; a folder left behind is not an error. */
+const removeScratch = (dir: string) => fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
 
 function positive(value: string | undefined, fallback: number): number {
 	const n = Number(value);
@@ -28,7 +33,7 @@ export function convertLimits(env: Record<string, string | undefined> = process.
 }
 
 /** Pixel formats that carry an alpha plane (FFmpeg's names). */
-const ALPHA_PIXEL_FORMAT = /^(yuva|gbrap|rgba|bgra|argb|abgr|ya8|ya16|ayuv|vuya|pal8)/;
+const ALPHA_PIXEL_FORMAT = /^(yuva|gbrap|rgba|bgra|argb|abgr|ya8|ya16|yaf|ayuv|vuya|uyva|pal8)/;
 
 /**
  * VP9 with alpha, the one transparent format the editor decodes in every browser. Realtime at speed 8
@@ -42,12 +47,12 @@ export const VP9_ALPHA_ARGS = [
 
 type VideoFacts = { pixelFormat: string; duration: number };
 
-/** The first video stream's pixel format and the file's length, or null when there is no video stream. */
+/** The first video stream's pixel format and length (the file's when the stream has none), or null when there is no video stream. */
 async function probeVideo(run: (tool: string[], args: string[], label: string) => Promise<string>, ffprobe: string[], input: string): Promise<VideoFacts | null> {
 	const output = await run(ffprobe, [
-		"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=pix_fmt:format=duration", "-of", "json", input,
+		"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=pix_fmt,duration:format=duration", "-of", "json", input,
 	], "ffprobe");
-	let parsed: { streams?: { pix_fmt?: unknown }[]; format?: { duration?: unknown } };
+	let parsed: { streams?: { pix_fmt?: unknown; duration?: unknown }[]; format?: { duration?: unknown } };
 	try {
 		parsed = JSON.parse(output);
 	} catch {
@@ -55,8 +60,9 @@ async function probeVideo(run: (tool: string[], args: string[], label: string) =
 	}
 	const stream = parsed.streams?.[0];
 	if (!stream) return null;
-	const duration = Number(parsed.format?.duration);
-	return { pixelFormat: typeof stream.pix_fmt === "string" ? stream.pix_fmt : "", duration: Number.isFinite(duration) && duration > 0 ? duration : 0 };
+	// The video's own length: sound that runs on past the picture would put samples after its last frame.
+	const duration = [stream.duration, parsed.format?.duration].map(Number).find((value) => Number.isFinite(value) && value > 0) ?? 0;
+	return { pixelFormat: typeof stream.pix_fmt === "string" ? stream.pix_fmt : "", duration };
 }
 
 /**
@@ -76,7 +82,8 @@ async function hasTransparentPixel({ run, ffmpeg, input, dir, duration }: {
 		const frame = path.join(dir, `alpha-${index}.gray`);
 		await run(ffmpeg, [
 			"-hide_banner", "-loglevel", "error", "-nostdin", "-ss", time.toFixed(3), "-i", input,
-			"-map", "0:v:0", "-frames:v", "1", "-vf", "alphaextract", "-f", "rawvideo", "-pix_fmt", "gray", frame,
+			// Through RGBA first: alphaextract refuses a palette picture (pal8) that keeps its alpha in the palette.
+			"-map", "0:v:0", "-frames:v", "1", "-vf", "format=rgba,alphaextract", "-f", "rawvideo", "-pix_fmt", "gray", frame,
 		], "ffmpeg");
 		const alpha = await fs.readFile(frame).catch(() => null);
 		if (alpha?.some((value) => value < 255)) return true;
@@ -106,7 +113,7 @@ async function streamFile(file: string, done: () => Promise<void>): Promise<Read
 		if (closed) return;
 		closed = true;
 		await handle.close().catch(() => {});
-		await done();
+		await done().catch(() => {});
 	};
 	return new ReadableStream<Uint8Array>({
 		async pull(controller) {
@@ -135,7 +142,8 @@ async function streamFile(file: string, done: () => Promise<void>): Promise<Read
  * VP9 WebM when the request says the browser cannot decode H.264 either. Every audio track is kept.
  *
  * The file is streamed to disk and the converted one streamed back, so neither is held in memory.
- * Conversions run one at a time and at low priority, behind the job gate (services/jobs/job-gate).
+ * Encodes run one at a time and at low priority, behind the job gate (services/jobs/job-gate); the
+ * probes before them are short and run at once.
  */
 export async function handleVideoConvert(request: Request, { runner = defaultRunner, encodeRunner }: {
 	/** Runs the probes. */
@@ -153,8 +161,10 @@ export async function handleVideoConvert(request: Request, { runner = defaultRun
 			return Response.json({ error: `Videos larger than ${Math.round(maxBytes / MIB)} MB are not converted` }, { status: 413 });
 		}
 		if (!(await fs.stat(input)).size) return Response.json({ error: "The file is empty" }, { status: 400 });
-		// Counted from here: a large file that took long to arrive still gets the whole time to encode.
-		deadline = AbortSignal.timeout(Math.round(maxMinutes * 60_000));
+		// Counted from here for the probes, and again from the encode's start: a large file that took long
+		// to arrive, or waited for other conversions, still gets the whole time to encode.
+		const limit = Math.min(MAX_TIMER_MS, Math.round(maxMinutes * 60_000));
+		deadline = AbortSignal.timeout(limit);
 		const signal = AbortSignal.any([request.signal, deadline]);
 		const tools = toolsFromEnv();
 		const run = (tool: string[], args: string[], label: string) => runTool(runner, tool, args, label, signal);
@@ -172,15 +182,20 @@ export async function handleVideoConvert(request: Request, { runner = defaultRun
 		const audio = webm ? ["-c:a", "libopus", "-b:a", "160k"] : ["-c:a", "aac", "-b:a", "192k"];
 		const output = path.join(dir, webm ? "out.webm" : "out.mp4");
 		const encode = encodeRunner ?? ((command, args, activeSignal, filesRoot) => runProcess(command, args, activeSignal, filesRoot, { lowPriority: true }));
-		await oneAtATime(signal, () => runTool(encode, tools.ffmpeg, [
-			"-hide_banner", "-loglevel", "error", "-nostdin", "-i", input,
-			"-map", "0:v:0", "-map", "0:a?", ...video, ...audio, "-fs", String(maxBytes), output,
-		], "ffmpeg", signal));
+		await oneAtATime(request.signal, () => {
+			deadline = AbortSignal.timeout(limit);
+			return runTool(encode, tools.ffmpeg, [
+				"-hide_banner", "-loglevel", "error", "-nostdin", "-i", input,
+				"-map", "0:v:0", "-map", "0:a?", ...video, ...audio, "-fs", String(maxBytes), output,
+			], "ffmpeg", AbortSignal.any([request.signal, deadline]));
+		});
 		const size = (await fs.stat(output)).size;
 		if (size >= maxBytes) {
 			return Response.json({ error: `The converted video would be larger than ${Math.round(maxBytes / MIB)} MB` }, { status: 413 });
 		}
-		const body = await streamFile(output, () => fs.rm(dir, { recursive: true, force: true }));
+		// Only the converted file is kept while it is sent: the source can be gigabytes.
+		await fs.rm(input, { force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+		const body = await streamFile(output, () => removeScratch(dir));
 		streaming = true;
 		return new Response(body, {
 			headers: {
@@ -203,6 +218,6 @@ export async function handleVideoConvert(request: Request, { runner = defaultRun
 		if (error instanceof RetrievalError) return Response.json({ error: `The video could not be converted: ${error.message}` }, { status: 422 });
 		throw error;
 	} finally {
-		if (!streaming) await fs.rm(dir, { recursive: true, force: true });
+		if (!streaming) await removeScratch(dir);
 	}
 }

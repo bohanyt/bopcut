@@ -408,8 +408,22 @@ test("an H.264 file in a browser without an H.264 decoder says to open another b
 	}
 });
 
-/** A file whose video track the browser cannot decode, then (once converted) one it can. */
-function conversionStubs(response: Response | (() => Promise<Response>)) {
+/** WebCodecs as in a browser that has it; `h264` is what it says about plain H.264. Bun has none. */
+function stubVideoDecoder({ h264 }: { h264: boolean }) {
+	const saved = Object.getOwnPropertyDescriptor(globalThis, "VideoDecoder");
+	Object.defineProperty(globalThis, "VideoDecoder", {
+		value: { isConfigSupported: async () => ({ supported: h264 }) }, configurable: true, writable: true,
+	});
+	return {
+		mockRestore() {
+			if (saved) Object.defineProperty(globalThis, "VideoDecoder", saved);
+			else Reflect.deleteProperty(globalThis, "VideoDecoder");
+		},
+	};
+}
+
+/** A file whose video track the browser cannot decode, then (once converted, unless `stillUndecodable`) one it can. */
+function conversionStubs(response: Response | (() => Promise<Response>), { h264 = false, stillUndecodable = false }: { h264?: boolean; stillUndecodable?: boolean } = {}) {
 	const undecodable: InputVideoTrack = Object.create(InputVideoTrack.prototype, {
 		codec: { value: null }, internalCodecId: { value: "SHQ7" }, canDecode: { value: async () => false },
 	});
@@ -420,13 +434,16 @@ function conversionStubs(response: Response | (() => Promise<Response>)) {
 		getFirstTimestamp: { value: async () => 0 },
 		computeDuration: { value: async () => 2 },
 	});
+	const videoDecoder = stubVideoDecoder({ h264 });
 	const fetchStub = spyOn(globalThis, "fetch").mockImplementation((async () => (typeof response === "function" ? response() : response)) as unknown as typeof fetch);
 	return {
 		fetch: fetchStub,
+		videoDecoder,
 		stubs: [
 			allowStorage(),
 			fetchStub,
-			spyOn(Input.prototype, "getPrimaryVideoTrack").mockResolvedValueOnce(undecodable).mockResolvedValue(decodable),
+			spyOn(Input.prototype, "getPrimaryVideoTrack").mockResolvedValueOnce(undecodable).mockResolvedValue(stillUndecodable ? undecodable : decodable),
+			videoDecoder,
 			spyOn(Input.prototype, "getPrimaryAudioTrack").mockResolvedValue(null),
 			spyOn(EncodedPacketSink.prototype, "getPacket").mockResolvedValue(new EncodedPacket(Uint8Array.of(1), "key", 0, 1)),
 			spyOn(EncodedPacketSink.prototype, "getNextPacket").mockResolvedValue(null),
@@ -449,7 +466,7 @@ test("a video the browser cannot decode is converted on the editor's server and 
 			expect(url).toBe("/api/agent/video-convert");
 			expect(init.method).toBe("POST");
 			expect(init.body).toBe(file);
-			// No H.264 decoder here (Bun has no VideoDecoder): the server is asked for VP9.
+			// This browser has no H.264 decoder either: the server is asked for VP9.
 			expect(new Headers(init.headers).get("X-Bopencut-Video-Target")).toBe("vp9");
 			expect(imported).toMatchObject({ name: "camera (2).webm", type: "video", duration: 2, fps: expect.closeTo(60, 9) });
 			expect(imported?.file.type).toBe("video/webm");
@@ -477,6 +494,45 @@ test.each([
 		// Without FFmpeg the codec's own reason stands; a failed conversion says why it failed.
 		expect(reasons).toEqual([reason]);
 		expect(error).toHaveBeenCalledWith("Couldn't process camera.mov", { description: reason });
+	} finally {
+		error.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
+test("a browser that decodes H.264 asks for no target; one without WebCodecs sends nothing to convert (#1605)", async () => {
+	const withH264 = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/mp4" } }), { h264: true });
+	try {
+		const imported = await processMediaFile({ file: new File(["prores"], "grade.mov", { type: "video/quicktime" }), signal: new AbortController().signal });
+		expect(imported).toMatchObject({ name: "grade.mp4" });
+		expect(new Headers((withH264.fetch.mock.calls[0] as [string, RequestInit])[1].headers).get("X-Bopencut-Video-Target")).toBeNull();
+		if (imported) releaseMediaAssetUrls(imported);
+	} finally {
+		for (const stub of withH264.stubs) stub.mockRestore();
+	}
+	const noWebCodecs = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/webm" } }));
+	noWebCodecs.videoDecoder.mockRestore();
+	const error = spyOn(toast, "error");
+	try {
+		expect(await processMediaFile({ file: new File(["shq"], "camera.mov", { type: "video/quicktime" }), signal: new AbortController().signal })).toBeNull();
+		expect(noWebCodecs.fetch).not.toHaveBeenCalled();
+		expect(error).toHaveBeenCalledWith("Couldn't process camera.mov", { description: "SHQ7 cannot be decoded in this browser. Convert it to H.264 MP4." });
+	} finally {
+		error.mockRestore();
+		for (const stub of noWebCodecs.stubs) stub.mockRestore();
+	}
+});
+
+test("a converted file this browser still cannot decode is refused with the original's name and reason (#1605)", async () => {
+	const { fetch, stubs } = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/webm" } }), { stillUndecodable: true });
+	const error = spyOn(toast, "error");
+	const reasons: string[] = [];
+	try {
+		const file = new File(["shq"], "camera.mov", { type: "video/quicktime" });
+		expect(await processMediaFile({ file, signal: new AbortController().signal, onFailure: (why) => reasons.push(why) })).toBeNull();
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(reasons).toEqual(["SHQ7 cannot be decoded in this browser. Convert it to H.264 MP4."]);
+		expect(error).toHaveBeenCalledWith("Couldn't process camera.mov", { description: reasons[0] });
 	} finally {
 		error.mockRestore();
 		for (const stub of stubs) stub.mockRestore();

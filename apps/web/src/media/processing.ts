@@ -238,13 +238,17 @@ export async function processMediaFile({
 				} catch (error) {
 					// A codec the browser has no decoder for (SpeedHQ, ProRes, HEVC in some browsers) is converted
 					// on the editor's server; without FFmpeg there, the file is refused with the codec's reason.
-					if (!(error instanceof UndecodableVideo) || file !== original || signal.aborted) throw error;
+					// Without WebCodecs no video decodes at all, converted or not.
+					if (!(error instanceof UndecodableVideo) || file !== original || signal.aborted || typeof VideoDecoder === "undefined") throw error;
 					const converted = await convertVideo({ file, signal });
 					if (!converted) throw error;
+					// A converted file this browser still cannot decode is refused with the original's reason.
+					videoData = await readVideoFile({ file: converted, signal }).catch((again: unknown) => {
+						throw again instanceof UndecodableVideo ? error : again;
+					});
 					file = converted;
 					// Choosing the same file again reuses this asset instead of converting it again.
 					importedFrom = importedFileOf(original);
-					videoData = await readVideoFile({ file, signal });
 				}
 				if (signal.aborted) return null;
 				duration = videoData.duration;
@@ -339,7 +343,6 @@ export async function processMediaFile({
 
 /** Whether the browser decodes ordinary 8-bit H.264: some Chromium builds have no H.264 decoder at all. */
 async function decodesH264(): Promise<boolean> {
-	if (typeof VideoDecoder === "undefined") return false;
 	try {
 		return (await VideoDecoder.isConfigSupported({ codec: "avc1.640028", codedWidth: 1920, codedHeight: 1080 })).supported === true;
 	} catch {
@@ -369,7 +372,7 @@ async function convertVideo({ file, signal }: { file: File; signal: AbortSignal 
 		if (!res.ok) {
 			const body: unknown = await res.json().catch(() => null);
 			const reason = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : null;
-			throw new Error(reason ?? `The video could not be converted (HTTP ${res.status})`);
+			throw new Error(reason ?? `The video could not be converted: HTTP ${res.status}`);
 		}
 		const type = res.headers.get("Content-Type");
 		if (type !== "video/webm" && type !== "video/mp4") throw new Error("The video could not be converted: unexpected format");
