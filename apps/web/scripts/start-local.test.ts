@@ -14,6 +14,17 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", args, {
 	cwd, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
 }).trim();
 
+// The launcher runs the editor's server under a Node from 20.9 on when the computer has one, else under Bun.
+function expectedRuntime(): "bun" | "node" {
+	try {
+		const [major, minor] = execFileSync("node", ["--version"], { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] })
+			.trim().replace(/^v/, "").split(".").map(Number);
+		return major > 20 || (major === 20 && minor >= 9) ? "node" : "bun";
+	} catch {
+		return "bun";
+	}
+}
+
 async function freePort(): Promise<number> {
 	const socket = net.createServer();
 	await new Promise<void>((resolve) => socket.listen(0, "127.0.0.1", resolve));
@@ -49,7 +60,7 @@ const server = http.createServer((req, res) => {
   res.writeHead(307, { Location: "/" });
   return res.end();
  }
- res.end(JSON.stringify({ label: \${JSON.stringify(label)}, data: process.env.BOPENCUT_DATA }));
+ res.end(JSON.stringify({ label: \${JSON.stringify(label)}, data: process.env.BOPENCUT_DATA, runtime: process.versions.bun ? "bun" : "node" }));
  if (req.url === "/stop") server.close();
 });
 server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
@@ -79,10 +90,12 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 	const cached = async () => (await fs.readdir(path.join(state, "builds"))).sort();
 	const port = await freePort();
 	const url = `http://127.0.0.1:${port}`;
+	const runtime = expectedRuntime();
 	const start = (label: string, ...flags: string[]) => startWith(label, flags, { BOPENCUT_DATA: data }, data);
-	async function startWith(label: string, flags: string[], folders: Record<string, string>, served: string) {
+	async function startWith(label: string, flags: string[], folders: Record<string, string>, served: string, serverRuntime = runtime) {
 		const processEnv: NodeJS.ProcessEnv = { ...process.env, BOPENCUT_AUTO_UPDATE: "1", TEST_NEXT_ENV: nextEnv };
 		delete processEnv.BOPENCUT_DATA;
+		delete processEnv.BOPENCUT_SERVER_RUNTIME;
 		Object.assign(processEnv, folders);
 		const launch = spawn(process.execPath, ["--no-env-file", "script/start-local.mjs", `--port=${port}`, ...flags], {
 			cwd: clone, env: processEnv, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
@@ -100,7 +113,7 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 				throw new Error(`Editor startup failed (exit ${launch.exitCode}).\n${log}`);
 			}
 			const response = await fetch(url);
-			expect(await response.json()).toEqual({ label, data: served });
+			expect(await response.json()).toEqual({ label, data: served, runtime: serverRuntime });
 		} finally {
 			await fetch(`${url}/stop`, { signal: AbortSignal.timeout(1000) }).catch(() => launch.kill());
 			await exit;
@@ -119,8 +132,10 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 			holder.kill("SIGKILL");
 			await holder.exited;
 		}
-		await start("first", "--no-update");
+		expect(await start("first", "--no-update")).toContain(`Starting the editor with ${runtime === "node" ? "Node v" : "Bun"}`);
 		expect(await cached()).toEqual([first]);
+		// BOPENCUT_SERVER_RUNTIME=bun keeps the server on Bun even when Node is there.
+		await startWith("first", ["--no-update"], { BOPENCUT_DATA: data, BOPENCUT_SERVER_RUNTIME: "bun" }, data, "bun");
 		await fs.writeFile(path.join(web, "VERSION"), "next");
 		const next = commit("Editor update");
 		expect(await start("first", "--no-update")).not.toContain("Updated bopencut");
@@ -191,7 +206,7 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		// Only this test's temporary repositories are removed.
 		await fs.rm(root, { recursive: true, force: true });
 	}
-}, 60_000);
+}, 120_000);
 
 test("--open shows an editor that is already running in the browser", async () => {
 	const root = await fs.mkdtemp(path.join(os.tmpdir(), "bopencut-open-test-"));
