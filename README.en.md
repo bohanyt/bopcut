@@ -150,6 +150,7 @@ The launcher (`start-local`) keeps the editor up to date:
 - When it starts, it checks `origin/main` for a newer version. It does this only when the editor port is free and the checkout is clean.
 - It builds and starts the new version first, then advances the checkout. If the update fails, it runs the current version.
 - Turn this off with `--no-update` or `BOPENCUT_AUTO_UPDATE=0`.
+- The editor's server runs under Node 20.9 or later when one is on PATH, because on Windows Bun cannot load its pages. Without Node, or when the server fails to start under Node, Bun runs it. `BOPENCUT_SERVER_RUNTIME=bun` keeps it on Bun; set it in the shell environment, not in a `.env` file.
 - Choose another port with `--port=3100`.
 - Add `--open` to show the editor in your browser once it runs. On Windows, `script\bopcut.cmd` does this, and it is what the shortcut starts.
 - The launcher runs one editor per checkout, and keeps the current build and the previous working build.

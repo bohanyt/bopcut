@@ -11,6 +11,23 @@ const host = "127.0.0.1";
 const envFiles = [".env", ".env.local", ".env.production", ".env.production.local"];
 const bun = process.versions.bun ? process.execPath : "bun";
 const runtimeFlags = process.versions.bun ? ["--no-env-file"] : [];
+
+// Next's standalone server is made for Node. On Windows some Bun versions cannot load parts of it (every page
+// fails with "Expected CommonJS module to have a function wrapper"), so a recent Node runs it when the computer
+// has one, and Bun only when Node cannot. BOPENCUT_SERVER_RUNTIME=bun keeps it on Bun.
+const ownRuntime = { command: process.execPath, flags: runtimeFlags, name: process.versions.bun ? "Bun" : "Node" };
+function serverRuntime() {
+	if (!process.versions.bun || process.env.BOPENCUT_SERVER_RUNTIME === "bun") return ownRuntime;
+	try {
+		const version = execFileSync("node", ["--version"], {
+			encoding: "utf8", windowsHide: true, timeout: 10_000, stdio: ["ignore", "pipe", "ignore"],
+		}).trim();
+		const [major, minor] = version.replace(/^v/, "").split(".").map(Number);
+		// The oldest Node that Next 16 runs on.
+		if (major > 20 || (major === 20 && minor >= 9)) return { command: "node", flags: [], name: `Node ${version}` };
+	} catch { /* No Node on this computer (only node.exe counts on Windows): Bun runs the server. */ }
+	return ownRuntime;
+}
 const args = process.argv.slice(2);
 const portOption = args.find((argument) => argument.startsWith("--port="));
 const port = Number(portOption?.slice(7) ?? process.env.BOPENCUT_PORT ?? 3000);
@@ -318,7 +335,19 @@ async function startServer(server) {
 	const cwd = path.dirname(server);
 	const env = await runtimeEnv(server);
 	await syncEnv(cwd);
-	const running = child(process.execPath, [...runtimeFlags, server], { cwd, env });
+	const runtime = serverRuntime();
+	try {
+		return await runServer(server, cwd, env, runtime);
+	} catch (error) {
+		if (runtime === ownRuntime || interrupted) throw error;
+		console.log(`The editor did not start with ${runtime.name}. Trying ${ownRuntime.name}.`);
+		return runServer(server, cwd, env, ownRuntime);
+	}
+}
+
+async function runServer(server, cwd, env, runtime) {
+	console.log(`Starting the editor with ${runtime.name}.`);
+	const running = child(runtime.command, [...runtime.flags, server], { cwd, env });
 	const healthy = (async () => {
 		for (let attempt = 0; attempt < 100 && !running.process.exitCode && !interrupted; attempt++) {
 			try {
