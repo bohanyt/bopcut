@@ -210,6 +210,13 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^The video was not converted within (\d+(?:\.\d+)?) minutes$/.exec(detail))) return t("media.convertTimedOut", { minutes: match[1] });
 	if ((match = /^Videos larger than (\d+) MB are not converted$/.exec(detail))) return t("media.convertTooLarge", { size: match[1] });
 	if ((match = /^The converted video would be larger than (\d+) MB$/.exec(detail))) return t("media.convertOutputTooLarge", { size: match[1] });
+	// A full disk on the editor's server (convert-disk), for videos and GIFs alike.
+	if ((match = /^Not enough free disk space to convert this file: (\d+) MB needed, (\d+) MB free\. Free some space, then import again\.$/.exec(detail))) {
+		return t("media.convertNoSpace", { needed: match[1], free: match[2] });
+	}
+	if ((match = /^The disk filled up while the file was converted(?: \((\d+) MB free\))?\. Free some space, then import again\.$/.exec(detail))) {
+		return match[1] === undefined ? t("media.convertDiskFilledNoCount") : t("media.convertDiskFilled", { free: match[1] });
+	}
 	// The GIF route (gif-server), whose failures leave the GIF a still picture.
 	if ((match = /^GIFs larger than (\d+(?:\.\d+)?) MB are not converted$/.exec(detail))) return t("media.gifTooLarge", { size: match[1] });
 	if ((match = /^The GIF has too many pixels to convert \((\d+x\d+), (\d+) frames\)$/.exec(detail))) return t("media.gifTooManyPixels", { size: match[1], frames: match[2] });

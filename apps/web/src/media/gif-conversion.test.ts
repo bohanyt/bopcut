@@ -1,8 +1,13 @@
 import { expect, spyOn, test } from "bun:test";
 import { existsSync, promises as fsPromises, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import os from "node:os";
+import path, { dirname } from "node:path";
+import { ownedJobName } from "@/agent/job-scratch";
 import { POST } from "@/app/api/agent/[...slug]/route";
 import * as retrieval from "@/retrieval/server";
+import { diskFilled, notEnoughSpace, CONVERT_RESERVE_BYTES } from "./convert-disk";
 import { handleGif, MAX_GIF_BYTES, MAX_GIF_OUTPUT_BYTES, UPLOAD_STALLED } from "./gif-server";
 
 // A GIF header (a 4x2 canvas) and some bytes: the tools are stand-ins, so only the header is read.
@@ -207,29 +212,64 @@ const converting = () => spyOn(retrieval, "defaultRunner").mockImplementation(as
 });
 
 test("a GIF upload that stalls is answered 408 and leaves no temp folder; a slow but steady one keeps its conversion time (#1608)", async () => {
-	const made: string[] = [];
-	const mkdtemp = fsPromises.mkdtemp.bind(fsPromises);
-	const temp = spyOn(fsPromises, "mkdtemp").mockImplementation((async (prefix: string) => {
-		const dir = await mkdtemp(prefix);
-		made.push(dir);
-		return dir;
-	}) as typeof fsPromises.mkdtemp);
+	const scratchRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), "gif-scratch-test-"));
 	const runner = converting();
 	try {
-		const stalled = await handleGif(trickle({ chunks: [gif()], everyMs: 0, stalls: true }), { uploadIdleMs: 40 });
+		const stalled = await handleGif(trickle({ chunks: [gif()], everyMs: 0, stalls: true }), { uploadIdleMs: 40, scratchRoot });
 		expect(stalled.status).toBe(408);
 		expect((await stalled.json()).error).toBe(UPLOAD_STALLED);
 		expect(UPLOAD_STALLED).toBe("The upload stopped before it finished. Check the connection, then import the file again.");
 		expect(runner).not.toHaveBeenCalled();
 		// Four pieces 80 ms apart (240 ms in all), against a 200 ms limit counted from the end of the upload.
-		const slow = await handleGif(trickle({ chunks: pieces(gif(), 4), everyMs: 80 }), { deadlineMs: 200, uploadIdleMs: 1_000 });
+		const slow = await handleGif(trickle({ chunks: pieces(gif(), 4), everyMs: 80 }), { deadlineMs: 200, uploadIdleMs: 1_000, scratchRoot });
 		expect(slow.status).toBe(200);
 		expect(await slow.text()).toBe("converted");
-		expect(made).toHaveLength(2);
-		for (const dir of made) expect(existsSync(dir)).toBe(false);
+		// Both conversions had a folder there, and neither is left.
+		expect(await fsPromises.readdir(scratchRoot)).toEqual([]);
 	} finally {
 		runner.mockRestore();
-		temp.mockRestore();
+		await fsPromises.rm(scratchRoot, { recursive: true, force: true });
+	}
+});
+
+test("a disk without room is said before the GIF is taken in, and a disk that fills while it converts is said as such (#1609)", async () => {
+	const MIB = 1024 * 1024;
+	const scratchRoot = path.join(os.tmpdir(), `gif-scratch-test-${process.pid}-${Date.now()}`);
+	// A crash left a conversion's folder: it goes even when the answer is that there is no room.
+	const ended = spawnSync(process.execPath, ["-e", ""]).pid!;
+	const crashed = path.join(scratchRoot, ownedJobName(`gif-${randomUUID()}`).replace(/\.\d+$/, `.${ended}`));
+	await fsPromises.mkdir(crashed, { recursive: true });
+	const body = gif();
+	const full = async () => ({ drive: "C", free: 300 * MIB });
+	const runner = converting();
+	try {
+		const refused = await handleGif(new Request("http://localhost/api/agent/gif", {
+			method: "POST", body, headers: { "content-length": String(body.length) },
+		}), { scratchRoot, measure: full });
+		expect(refused.status).toBe(507);
+		expect((await refused.json()).error).toBe(notEnoughSpace(300 * MIB, body.length + CONVERT_RESERVE_BYTES));
+		expect(runner).not.toHaveBeenCalled();
+		// Nothing was written, and the crash's folder is gone.
+		expect(await fsPromises.readdir(scratchRoot)).toEqual([]);
+	} finally {
+		runner.mockRestore();
+	}
+
+	const filling = spyOn(retrieval, "defaultRunner").mockImplementation(async (_command, args) => {
+		if (args.includes("copy")) return { stdout: "0, 0, 0, 10, 20, 0x00000000\n", stderr: "" };
+		if (args.includes("rawvideo")) return { stdout: "#software: Lavf61.1.100\n", stderr: "" };
+		throw Object.assign(new Error("exit 1"), { stderr: "[out#0/mp4] Error writing trailer: No space left on device", exitCode: 1 });
+	});
+	let calls = 0;
+	const roomThenNone = async () => ({ drive: "C", free: calls++ === 0 ? 50_000 * MIB : 12 * MIB });
+	try {
+		const filled = await handleGif(new Request("http://localhost/api/agent/gif", { method: "POST", body }), { scratchRoot, measure: roomThenNone });
+		expect(filled.status).toBe(507);
+		expect((await filled.json()).error).toBe(diskFilled(12 * MIB));
+		expect(await fsPromises.readdir(scratchRoot)).toEqual([]);
+	} finally {
+		filling.mockRestore();
+		await fsPromises.rm(scratchRoot, { recursive: true, force: true });
 	}
 });
 
