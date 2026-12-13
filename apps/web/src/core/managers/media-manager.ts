@@ -1,5 +1,6 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { beginPageWork } from "@/core/page-work";
+import { readAheadFor } from "@/media/read-ahead";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { releaseMediaAssetUrls } from "@/media/url-release";
 import { generateImageThumbnail, processMediaFile, type ProcessedMediaAsset } from "@/media/processing";
@@ -75,8 +76,6 @@ function usedMediaNames(scenes: readonly { tracks: { main: { elements: readonly 
 /** Outcome of discarding staged imports: ids removed from storage, and those that could not be. */
 export type DiscardResult = { removed: string[]; failed: { id: string; error: string }[] };
 export type MediaImportSession = { projectId: string; signal: AbortSignal };
-/** Files read ahead of the one being saved when several are imported into Media at once. */
-const IMPORT_READ_AHEAD = 2;
 
 type MediaRetry = {
 	original: MediaAsset | undefined;
@@ -308,7 +307,7 @@ export class MediaManager {
 
 	/**
 	 * Imports `files` into Media in their order: each is saved and added before the next, while the next
-	 * few are already read (probes and thumbnails, most of an import's time). A file already in Media is
+	 * few are already read (probes and thumbnails, most of an import's time; see readAheadFor). A file already in Media is
 	 * not imported again. `onFile` reports each file: the asset it added or reused, or null on failure,
 	 * with the reason when one was given. With two files or more, a failed one shows no toast of its own:
 	 * the caller sums the batch's failures up (see upload-toast).
@@ -334,7 +333,7 @@ export class MediaManager {
 			for (const [index, file] of files.entries()) {
 				if (!this.isCurrentImport(session) || cancel?.aborted) break;
 				onFileStart?.({ index, name: file.name });
-				for (let next = index; next < Math.min(files.length, index + 1 + IMPORT_READ_AHEAD); next++) read(next);
+				for (let next = index; next < Math.min(files.length, index + 1 + readAheadFor(files, index)); next++) read(next);
 				const existing = this.reuseImportedFile({ session, file });
 				if (existing) {
 					onFile?.({ index, asset: existing, reused: true });
