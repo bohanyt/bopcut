@@ -20,13 +20,41 @@ export type TakeWordsEditor = {
 type Deps = {
 	fetchImpl?: typeof fetch;
 	store?: (args: { projectId: string; id: string; words: SourceWord[] }) => Promise<void>;
-	warn?: (detail: string) => void;
+	/** Says that a take's words could not be had: by default a toast naming the take. */
+	warn?: (detail: string, take: { mediaId: string; name: string }) => void;
 };
 
 /** A take whose words are being fetched, or could not be. A take with words has them on its media. */
 export type TakeWordsStatus = "transcribing" | "failed";
 /** The word status of takes by media id, for the mark on a take's clip. */
 export const useTakeWordsStatus = create<Record<string, TakeWordsStatus>>(() => ({}));
+
+/** A take asked for words: waiting its turn, or heard now (in parts, for a long recording). Cancel stops it. */
+export type TakeWordsRun = { name: string; projectId: string; waiting: boolean; part?: number; parts?: number };
+/** The takes asked for words that are not done, by media id, for the progress in the Media tab. */
+export const useTakeWordsRuns = create<Record<string, TakeWordsRun>>(() => ({}));
+const stops = new Map<string, AbortController>();
+
+function setRun(mediaId: string, run: Partial<TakeWordsRun> | null) {
+	useTakeWordsRuns.setState((current) => {
+		const { [mediaId]: was, ...rest } = current;
+		// Updated in place, so the list keeps the order the files were asked in.
+		return run && was ? { ...current, [mediaId]: { ...was, ...run } } : rest;
+	}, true);
+}
+
+/**
+ * Stops getting a take's words, waiting or heard now: the take is left without words, not failed, and
+ * leaves the progress at once (a waiting one would otherwise stay until its turn comes).
+ */
+export function cancelTakeWords(mediaId: string) {
+	const stop = stops.get(mediaId);
+	if (!stop) return;
+	stop.abort();
+	stops.delete(mediaId);
+	setRun(mediaId, null);
+	setStatus(mediaId, null);
+}
 
 function setStatus(mediaId: string, status: TakeWordsStatus | null) {
 	useTakeWordsStatus.setState((current) => {
@@ -37,7 +65,6 @@ function setStatus(mediaId: string, status: TakeWordsStatus | null) {
 
 let available: Promise<boolean> | null = null;
 let queue: Promise<unknown> = Promise.resolve();
-let warned = false;
 
 /** Asked once per page: whether the server has a speech-to-text service set up. */
 export function wordsServiceAvailable(fetchImpl: typeof fetch = fetch): Promise<boolean> {
@@ -51,11 +78,10 @@ function isAvailable(fetchImpl: typeof fetch): Promise<boolean> {
 	return available;
 }
 
-function warnOnce(detail: string) {
-	if (warned) return;
-	warned = true;
+/** One toast for each take that failed, named, so a second failure is not just a dot on its clip. */
+function warnTake(detail: string, { mediaId, name }: { mediaId: string; name: string }) {
 	const t = getBrowserTranslator();
-	toast.warning(t("recording.wordsFailed"), { description: localizeErrorDetail(detail, t) });
+	toast.warning(t("recording.wordsFailedFor", { name }), { id: `take-words-${mediaId}`, description: localizeErrorDetail(detail, t) });
 }
 
 /**
@@ -64,28 +90,72 @@ function warnOnce(detail: string) {
  * when that project is still open.
  */
 export function requestTakeWords(editor: TakeWordsEditor, take: { projectId: string; mediaId: string; name: string }, deps: Deps = {}): Promise<void> {
-	const run = queue.catch(() => {}).then(() => fetchTakeWords(editor, take, deps));
+	// Asked again while it waits or runs: the one asked first goes on.
+	if (stops.has(take.mediaId)) return Promise.resolve();
+	const stop = new AbortController();
+	stops.set(take.mediaId, stop);
+	useTakeWordsRuns.setState((current) => ({ ...current, [take.mediaId]: { name: take.name, projectId: take.projectId, waiting: true } }), true);
+	const run = queue.catch(() => {}).then(() => fetchTakeWords(editor, take, deps, stop.signal));
 	queue = run;
 	return run.catch((error) => {
+		// Cancelled: cancelTakeWords has cleared it, and the take may be asked for again by now.
+		if (stop.signal.aborted) return;
 		setStatus(take.mediaId, "failed");
 		console.error("Take words failed:", error);
+	}).finally(() => {
+		if (stops.get(take.mediaId) !== stop) return;
+		stops.delete(take.mediaId);
+		setRun(take.mediaId, null);
 	});
 }
 
-async function fetchTakeWords(editor: TakeWordsEditor, { projectId, mediaId, name }: { projectId: string; mediaId: string; name: string }, deps: Deps) {
+/** The words answer, read as lines of progress then the answer when the server sends them (see handleWords). */
+async function readAnswer(response: Response, onPart: (part: number, parts: number) => void): Promise<{ ok: boolean; status: number; body: { words?: unknown; error?: unknown } | null }> {
+	if (!response.headers.get("content-type")?.includes("application/x-ndjson") || !response.body) {
+		const body = await response.json().catch(() => null) as { words?: unknown; error?: unknown } | null;
+		return { ok: response.ok, status: response.status, body };
+	}
+	const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+	let buffered = "";
+	let last: { words?: unknown; error?: unknown; status?: unknown } | null = null;
+	for (;;) {
+		const { done, value } = await reader.read();
+		buffered += value ?? "";
+		const lines = buffered.split("\n");
+		buffered = done ? "" : lines.pop() ?? "";
+		for (const line of lines) {
+			if (!line.trim()) continue;
+			let parsed: Record<string, unknown>;
+			try {
+				parsed = JSON.parse(line) as Record<string, unknown>;
+			} catch {
+				continue;
+			}
+			if (typeof parsed.part === "number" && typeof parsed.parts === "number") onPart(parsed.part, parsed.parts);
+			else last = parsed;
+		}
+		if (done) break;
+	}
+	const status = typeof last?.status === "number" ? last.status : last ? 200 : 502;
+	return { ok: status < 400, status, body: last };
+}
+
+async function fetchTakeWords(editor: TakeWordsEditor, { projectId, mediaId, name }: { projectId: string; mediaId: string; name: string }, deps: Deps, signal: AbortSignal) {
 	const fetchImpl = deps.fetchImpl ?? fetch;
-	if (!(await isAvailable(fetchImpl))) return;
+	if (signal.aborted || !(await isAvailable(fetchImpl))) return;
 	const open = () => editor.project.getActiveOrNull()?.metadata.id === projectId;
 	if (open() && editor.media.getAssets().find((asset) => asset.id === mediaId)?.words?.length) return;
 	setStatus(mediaId, "transcribing");
+	setRun(mediaId, { waiting: false });
 	const response = await fetchImpl("/api/agent/words", {
-		method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId, mediaId, name }),
+		method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, body: JSON.stringify({ projectId, mediaId, name }), signal,
 	});
-	const body = await response.json().catch(() => null) as { words?: unknown; error?: unknown } | null;
-	const words = response.ok ? parseSourceWords(body?.words) : null;
+	const { ok, status, body } = await readAnswer(response, (part, parts) => setRun(mediaId, { part, parts }));
+	const words = ok ? parseSourceWords(body?.words) : null;
+	if (signal.aborted) return;
 	if (!words) {
 		setStatus(mediaId, "failed");
-		(deps.warn ?? warnOnce)(typeof body?.error === "string" ? body.error : `HTTP ${response.status}`);
+		(deps.warn ?? warnTake)(typeof body?.error === "string" ? body.error : `HTTP ${status}`, { mediaId, name });
 		return;
 	}
 	await (deps.store ?? ((args) => storageService.setMediaWords(args)))({ projectId, id: mediaId, words });
@@ -97,6 +167,8 @@ async function fetchTakeWords(editor: TakeWordsEditor, { projectId, mediaId, nam
 export function resetTakeWords() {
 	available = null;
 	queue = Promise.resolve();
-	warned = false;
+	for (const stop of stops.values()) stop.abort();
+	stops.clear();
 	useTakeWordsStatus.setState({}, true);
+	useTakeWordsRuns.setState({}, true);
 }

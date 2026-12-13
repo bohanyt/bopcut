@@ -12,7 +12,7 @@ import { ImportRuns, leftFilesOut } from "@/components/editor/panels/assets/impo
 import { FromUrlDialog } from "@/components/editor/panels/assets/from-url-dialog";
 import { OfflineMedia } from "@/media/offline-media";
 import { WebImageSearch } from "@/media/web-image-search";
-import { canGetWords, getMediaWords, useWordsAvailable, WordsHint } from "@/media/media-words";
+import { canGetWords, getMediaWords, useWordsAvailable, WordsHint, WordsProgress } from "@/media/media-words";
 import { useTakeWordsStatus } from "@/recording/take-words";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
 import { Button } from "@/components/ui/button";
@@ -288,6 +288,7 @@ export function MediaView() {
 				{...dragProps}
 			>
 				<OfflineMedia />
+				<WordsProgress />
 				<WordsHint />
 				<WebImageSearch />
 				{view.filterBar && (

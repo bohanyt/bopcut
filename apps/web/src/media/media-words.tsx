@@ -10,7 +10,10 @@ import { useEditor } from "@/editor/use-editor";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { useI18n } from "@/i18n/provider";
 import type { MediaAsset } from "@/media/types";
-import { requestTakeWords, type TakeWordsEditor, type TakeWordsStatus, useTakeWordsStatus, wordsServiceAvailable } from "@/recording/take-words";
+import {
+	cancelTakeWords, requestTakeWords, type TakeWordsEditor, type TakeWordsRun, type TakeWordsStatus, useTakeWordsRuns, useTakeWordsStatus,
+	wordsServiceAvailable,
+} from "@/recording/take-words";
 
 /** A recording this long without words gets the hint. */
 export const LONG_RECORDING_SECONDS = 5 * 60;
@@ -68,6 +71,41 @@ function dismiss(projectId: string) {
 	} catch {
 		// Not kept: it shows again next time.
 	}
+}
+
+/** What a take asked for words is at: waiting its turn, heard, or heard in parts. */
+export function takeWordsLine(run: TakeWordsRun, t: ReturnType<typeof useI18n>["t"]): string {
+	if (run.waiting) return t("assets.wordsWaiting");
+	if (run.part !== undefined && run.parts !== undefined && run.parts > 1) return t("assets.gettingWordsPart", { part: run.part, parts: run.parts });
+	return t("assets.gettingWords");
+}
+
+/** In the Media tab: each file of this project whose words are coming, how far, and Cancel. */
+export function WordsProgress() {
+	const { t } = useI18n();
+	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
+	const runs = useTakeWordsRuns();
+	const shown = Object.entries(runs).filter(([, run]) => run.projectId === projectId);
+	if (!shown.length) return null;
+	return (
+		<ul role="status" data-words-progress className="bg-muted/50 mb-2 flex flex-col gap-1 rounded-md border p-2 text-xs">
+			{shown.map(([mediaId, run]) => (
+				<li key={mediaId} className="flex min-w-0 items-center gap-2">
+					<span className="min-w-0 flex-1 truncate" title={run.name}>
+						<span className="font-medium">{run.name}</span>
+						<span className="text-muted-foreground"> · {takeWordsLine(run, t)}</span>
+					</span>
+					<Button
+						type="button" size="sm" variant="ghost" className="h-6 shrink-0 px-2 text-xs"
+						aria-label={t("assets.cancelWords", { name: run.name })}
+						onClick={() => cancelTakeWords(mediaId)}
+					>
+						{t("common.cancel")}
+					</Button>
+				</li>
+			))}
+		</ul>
+	);
 }
 
 /** In the Media tab: long recordings without words, and what words give. Dismissed once per project. */
