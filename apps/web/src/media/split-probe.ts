@@ -16,13 +16,16 @@ export async function probeFileForSplit(file: File, signal?: AbortSignal): Promi
 			const track = await input.getPrimaryVideoTrack();
 			if (!track) return unreadable;
 			const [duration, stats, alpha, sound, tags] = await Promise.all([
-				input.computeDuration(),
+				// The picture's own length: sound that runs on past it would move the next part's start.
+				track.computeDuration(),
 				track.computePacketStats(FPS_PACKETS),
 				mayCarryAlpha(track),
 				input.getPrimaryAudioTrack(),
 				// A date tag is a bonus: a file without one still joins by its other times.
 				input.getMetadataTags().catch(() => null),
 			]);
+			// No packets yet (a recording still being written): nothing to join by.
+			if (!(duration > 0) || !(stats.averagePacketRate > 0)) return unreadable;
 			const created = tags?.date?.getTime();
 			return {
 				name: file.name, readable: true, lastModified,

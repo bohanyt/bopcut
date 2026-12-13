@@ -8,10 +8,11 @@ afterEach(() => {
 });
 
 /** A SpeedHQ track the browser cannot decode: its format is still read from the index. */
-const shq7 = () => Object.create(InputVideoTrack.prototype, {
+const shq7 = ({ fps = 29.97, duration = 60 } = {}) => Object.create(InputVideoTrack.prototype, {
 	codec: { value: null }, internalCodecId: { value: "shq7" }, displayWidth: { value: 1920 }, displayHeight: { value: 1080 },
 	canDecode: { value: async () => false }, canBeTransparent: { value: async () => false },
-	computePacketStats: { value: async () => ({ packetCount: 120, averagePacketRate: 29.97, averageBitrate: 1 }) },
+	computeDuration: { value: async () => duration },
+	computePacketStats: { value: async () => ({ packetCount: fps ? 120 : 0, averagePacketRate: fps, averageBitrate: 1 }) },
 }) as InputVideoTrack;
 const stereo = Object.create(InputAudioTrack.prototype, { numberOfChannels: { value: 2 }, sampleRate: { value: 48_000 } }) as InputAudioTrack;
 const file = () => new File(["moov"], "arti (2).mov", { type: "video/quicktime", lastModified: Date.UTC(2026, 11, 13, 20, 1, 0) });
@@ -20,7 +21,8 @@ test("reads an undecodable recording's format, length and times without decoding
 	stubs.push(
 		spyOn(Input.prototype, "getPrimaryVideoTrack").mockResolvedValue(shq7()),
 		spyOn(Input.prototype, "getPrimaryAudioTrack").mockResolvedValue(stereo),
-		spyOn(Input.prototype, "computeDuration").mockResolvedValue(60),
+		// The sound runs on past the picture: the part's length is the picture's.
+		spyOn(Input.prototype, "computeDuration").mockResolvedValue(60.5),
 		spyOn(Input.prototype, "getMetadataTags").mockResolvedValue({ date: new Date(Date.UTC(2026, 11, 13, 20, 0, 0)) }),
 	);
 	expect(await probeFileForSplit(file())).toEqual({
@@ -39,10 +41,13 @@ test("no video, or an index that does not read, is unreadable; a missing date ta
 	stubs.push(
 		spyOn(Input.prototype, "getPrimaryVideoTrack").mockResolvedValue(shq7()),
 		spyOn(Input.prototype, "getPrimaryAudioTrack").mockResolvedValue(null),
-		spyOn(Input.prototype, "computeDuration").mockResolvedValue(60),
 		spyOn(Input.prototype, "getMetadataTags").mockRejectedValue(new Error("no tags")),
 	);
 	expect(await probeFileForSplit(file())).toMatchObject({ readable: true, audio: null, createdAt: null });
+	// No packets yet: a recording still being written.
+	stubs.splice(0).forEach((stub) => stub.mockRestore());
+	stubs.push(spyOn(Input.prototype, "getPrimaryVideoTrack").mockResolvedValue(shq7({ fps: 0, duration: 0 })), spyOn(Input.prototype, "getPrimaryAudioTrack").mockResolvedValue(null));
+	expect(await probeFileForSplit(file())).toMatchObject({ readable: false });
 });
 
 test("a stopped probe throws instead of calling the file unreadable (#1621)", async () => {

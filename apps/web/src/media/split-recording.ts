@@ -85,6 +85,8 @@ export function timecodeSeconds(timecode: string, fps: number): number | null {
 	// Drop-frame timecode skips the first frame numbers of each minute but every tenth, so its labels keep up
 	// with the clock at 29.97 (two numbers) and 59.94 (four).
 	if (match[4] !== ":" && nominal % 30 === 0 && Math.abs(nominal - fps) > 0.001) {
+		// Those numbers are never written: 00:01:00;00 does not exist at 29.97.
+		if (seconds === 0 && minutes % 10 !== 0 && frames < nominal / 15) return null;
 		const totalMinutes = hours * 60 + minutes;
 		frame -= (nominal / 15) * (totalMinutes - Math.floor(totalMinutes / 10));
 	}
@@ -112,8 +114,25 @@ const ranksBefore = (a: number[], b: number[]) => {
 	return false;
 };
 
-/** Each file's start in seconds by the strongest signal every file of the format has, or null when one has none. */
-function startTimes(members: { index: number; probe: SplitProbe }[]): { timing: SplitTiming; timed: Timed[] } | null {
+/**
+ * Times of day lie on a circle: it is cut at the longest stretch between two starts, so a recording that runs past
+ * midnight stays in order (and one that runs past noon is not cut there).
+ */
+function unwrapMidnight(files: Timed[]): Timed[] {
+	const sorted = [...files].sort((a, b) => a.start - b.start);
+	// From the last start round to the first: the cut stays at midnight unless a longer stretch is found.
+	let longest = sorted[0].start + DAY - sorted[sorted.length - 1].start;
+	let cut = -1;
+	for (let i = 0; i + 1 < sorted.length; i++) {
+		const stretch = sorted[i + 1].start - sorted[i].start;
+		if (stretch > longest) [longest, cut] = [stretch, i];
+	}
+	for (let i = 0; i <= cut; i++) sorted[i].start += DAY;
+	return files;
+}
+
+/** Each file's start in seconds by every signal all files of the format have, the strongest first. */
+function startTimes(members: { index: number; probe: SplitProbe }[]): { timing: SplitTiming; timed: Timed[] }[] {
 	const timed = (start: (probe: SplitProbe) => number | null): Timed[] | null => {
 		const list: Timed[] = [];
 		for (const { index, probe } of members) {
@@ -123,17 +142,14 @@ function startTimes(members: { index: number; probe: SplitProbe }[]): { timing: 
 		}
 		return list;
 	};
+	const signals: { timing: SplitTiming; timed: Timed[] }[] = [];
 	const byTimecode = timed((probe) => (probe.timecode ? timecodeSeconds(probe.timecode, probe.fps!) : null));
-	if (byTimecode) {
-		// A recording that runs past midnight starts again from 00:00:00:00.
-		const starts = byTimecode.map(({ start }) => start);
-		if (Math.max(...starts) - Math.min(...starts) > DAY / 2) for (const file of byTimecode) if (file.start < DAY / 2) file.start += DAY;
-		return { timing: "timecode", timed: byTimecode };
-	}
+	if (byTimecode) signals.push({ timing: "timecode", timed: unwrapMidnight(byTimecode) });
 	const byCreation = timed((probe) => (positive(probe.createdAt) ? probe.createdAt / 1000 : null));
-	if (byCreation) return { timing: "created", timed: byCreation };
+	if (byCreation) signals.push({ timing: "created", timed: byCreation });
 	const byWrite = timed((probe) => (positive(probe.lastModified) ? probe.lastModified / 1000 - probe.duration! : null));
-	return byWrite && { timing: "modified", timed: byWrite };
+	if (byWrite) signals.push({ timing: "modified", timed: byWrite });
+	return signals;
 }
 
 /** The chains of one format: each file goes after the open chain that ends closest to where it starts. */
@@ -162,8 +178,9 @@ function chains(timed: Timed[], timing: SplitTiming, fps: number, maxGap: number
  * The split recordings among `probes`. A group's parts share codec, picture size, frame rate (within 0.5),
  * transparency and sound layout, and each starts within one frame of the end of the part before (or within the
  * clock's slack: 3 s for creation times, 5 s for last-written times), or after a gap of at most `maxGap`. An
- * overlap of more than that slack breaks the chain. Names only break ties. Files with no time signal, or whose
- * format no other file shares, stay separate.
+ * overlap of more than that slack breaks the chain. Names only break ties. The strongest time signal that every
+ * file of the format has and that joins any two of them orders them. Files with no time signal, or whose format no
+ * other file shares, stay separate.
  */
 export function detectSplitRecordingGroups(probes: readonly SplitProbe[], { maxGap = DEFAULT_MAX_GAP_SECONDS }: SplitOptions = {}): SplitDetection {
 	const unreadable: number[] = [];
@@ -186,12 +203,21 @@ export function detectSplitRecordingGroups(probes: readonly SplitProbe[], { maxG
 			else classes.push([member]);
 		}
 		for (const same of classes) {
-			const times = same.length > 1 ? startTimes(same) : null;
+			// The strongest signal that joins anything: a recorder that starts each file's timecode at 00:00:00:00
+			// still joins by its creation times.
+			let times: { timing: SplitTiming; chains: Timed[][] } | null = null;
+			for (const { timing, timed } of same.length > 1 ? startTimes(same) : []) {
+				const made = chains(timed, timing, same[0].probe.fps!, maxGap);
+				if (made.some((chain) => chain.length > 1)) {
+					times = { timing, chains: made };
+					break;
+				}
+			}
 			if (!times) {
 				separate.push(...same.map(({ index }) => index));
 				continue;
 			}
-			for (const chain of chains(times.timed, times.timing, same[0].probe.fps!, maxGap)) {
+			for (const chain of times.chains) {
 				if (chain.length < 2) {
 					separate.push(chain[0].index);
 					continue;

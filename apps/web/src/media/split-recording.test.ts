@@ -94,17 +94,26 @@ describe("split recordings (#1621)", () => {
 	});
 
 	test("two cameras of one model recording at once stay two recordings, by their names", () => {
+		// camB_002 starts where camA_001 ends exactly, and half a second before camB_001 ends (within the clock's slack):
+		// the time alone would put it after camA_001.
 		const probes = [
-			part("camA_001.mov", { createdAt: at(0) }), part("camB_001.mov", { createdAt: at(1) }),
-			part("camA_002.mov", { createdAt: at(60) }), part("camB_002.mov", { createdAt: at(60) }),
+			part("camA_001.mov", { createdAt: at(0) }), part("camB_001.mov", { createdAt: at(0.5) }),
+			part("camA_002.mov", { createdAt: at(60.5) }), part("camB_002.mov", { createdAt: at(60) }),
 		];
 		const { groups } = detectSplitRecordingGroups(probes);
 		expect(groups.map((group) => order(probes, group.parts.map(({ index }) => index)))).toEqual([["camA_001.mov", "camA_002.mov"], ["camB_001.mov", "camB_002.mov"]]);
 	});
 
-	test("a recording that runs past midnight stays in order", () => {
+	test("a recording that runs past midnight stays in order, and one past noon is not cut there", () => {
 		const probes = [part("late (2).mov", { timecode: "00:00:30:00" }), part("late (1).mov", { timecode: "23:59:30:00" })];
 		expect(detectSplitRecordingGroups(probes).groups[0].parts.map(({ index }) => index)).toEqual([1, 0]);
+		const noon = [part("rec (1).mov", { timecode: "11:59:30:00" }), part("rec (2).mov", { timecode: "12:00:30:00" }), part("other.mov", { timecode: "00:00:00:00" })];
+		expect(detectSplitRecordingGroups(noon)).toMatchObject({ groups: [{ parts: [{ index: 0 }, { index: 1 }] }], separate: [2] });
+	});
+
+	test("timecode that starts at 00:00:00:00 in every file falls back to creation times", () => {
+		const probes = [0, 60, 120].map((seconds, i) => part(`ndi (${i + 1}).mov`, { timecode: "00:00:00:00", createdAt: at(seconds) }));
+		expect(detectSplitRecordingGroups(probes).groups).toMatchObject([{ timing: "created", parts: [{ index: 0 }, { index: 1 }, { index: 2 }] }]);
 	});
 });
 
@@ -119,8 +128,13 @@ describe("timecodeSeconds (#1621)", () => {
 		expect(timecodeSeconds("00:10:00;00", 59.94)).toBeCloseTo(600, 1);
 	});
 
-	test("refuses what does not read", () => {
+	test("refuses what does not read, and drop-frame numbers that are never written", () => {
 		for (const bad of ["", "1:2:3", "24:00:00:00", "00:60:00:00", "00:00:00:30", "aa:bb:cc:dd"]) expect(timecodeSeconds(bad, 30)).toBeNull();
 		expect(timecodeSeconds("00:00:00:00", 0)).toBeNull();
+		expect(timecodeSeconds("00:01:00;00", 29.97)).toBeNull();
+		expect(timecodeSeconds("00:01:00;03", 59.94)).toBeNull();
+		// The frame after 00:00:59;29 is 00:01:00;02; every tenth minute keeps its first numbers.
+		expect(timecodeSeconds("00:01:00;02", 29.97)! - timecodeSeconds("00:00:59;29", 29.97)!).toBeCloseTo(1 / 29.97, 6);
+		expect(timecodeSeconds("00:10:00;00", 29.97)).not.toBeNull();
 	});
 });
