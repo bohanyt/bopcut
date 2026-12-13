@@ -88,7 +88,7 @@ export async function readVideoFile({
 		await checkPacketTail(videoTrack, signal);
 		// Read side by side: none waits for another. Only the first frame uses the video decoder (a phone
 		// may have just one); the frame rate comes from packet times and the sound check from the audio decoder.
-		const [fps, transfer, thumbnailUrl, audio, audioTracks] = await Promise.all([
+		const [fps, transfer, thumbnailUrl, audio, audioTracks] = await allInOrder([
 			estimateFrameRate(videoTrack, signal),
 			// Color metadata only feeds a notice: a file without readable metadata imports as before.
 			// The DOM type lists only SDR curves; Mediabunny also reports "pq" and "hlg".
@@ -112,6 +112,17 @@ export async function readVideoFile({
 			thumbnailUrl,
 		};
 	});
+}
+
+/**
+ * The values of `reads` once every one has ended, or the first failure in their order. Unlike Promise.all
+ * it waits for the others before throwing, so none still decodes when the caller disposes the input.
+ */
+async function allInOrder<T extends readonly unknown[]>(reads: { [K in keyof T]: Promise<T[K]> }): Promise<T> {
+	const results = await Promise.allSettled(reads);
+	const failed = results.find((result) => result.status === "rejected");
+	if (failed) throw failed.reason;
+	return results.map((result) => (result as PromiseFulfilledResult<unknown>).value) as unknown as T;
 }
 
 function firstFrameThumbnail(track: InputVideoTrack, signal?: AbortSignal) {
