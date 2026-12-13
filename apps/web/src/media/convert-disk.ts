@@ -72,15 +72,35 @@ export function isDiskFull(error: unknown): boolean {
 }
 
 const SCRATCH_NAME = /^((?:gif|convert)-[a-f0-9-]{36})\.([a-f0-9]{16})\.([1-9]\d*)$/;
-const removeFolder = (dir: string) => fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+export const removeFolder = (dir: string) => fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+
+/** The folders conversions made before they had owners (fs.mkdtemp in the temp folder). */
+const LEGACY_NAME = /^oc-(?:gif|convert)-[A-Za-z0-9]{6}$/;
+/** Far past the longest conversion (180 minutes by default) and its sending. */
+const LEGACY_AGE_MS = 24 * 60 * 60_000;
+const legacySwept = new Set<string>();
 
 /**
- * A new folder for one conversion under `root`, named for this server process. Folders left by a server
- * that is gone (it crashed or was closed mid-conversion) are removed first; a folder still held by another
- * program stays for a later conversion to try again.
+ * Removes what conversions that are gone left behind, before the space for a new one is measured, so a
+ * crash's leftovers never keep the disk too full to convert: folders under `root` of a server that is gone
+ * (it crashed or was closed mid-conversion), and, once per server, folders of the older unnamed kind in
+ * `legacyDir` untouched for a day. A folder still held by another program stays for a later try.
  */
-export async function convertScratch(kind: "gif" | "convert", root: string): Promise<string> {
+export async function recoverConvertScratch(root: string, { legacyDir = os.tmpdir(), now = Date.now() }: { legacyDir?: string; now?: number } = {}): Promise<void> {
 	await recoverScratch(root, SCRATCH_NAME, removeFolder).catch(() => {});
+	if (legacySwept.has(legacyDir)) return;
+	legacySwept.add(legacyDir);
+	const entries = await fs.readdir(legacyDir, { withFileTypes: true }).catch(() => []);
+	for (const entry of entries) {
+		if (!entry.isDirectory() || !LEGACY_NAME.test(entry.name)) continue;
+		const dir = path.join(legacyDir, entry.name);
+		const stats = await fs.stat(dir).catch(() => null);
+		if (stats && now - stats.mtimeMs > LEGACY_AGE_MS) await removeFolder(dir).catch(() => {});
+	}
+}
+
+/** A new folder for one conversion under `root`, named for this server process (see recoverConvertScratch). */
+export async function convertScratch(kind: "gif" | "convert", root: string): Promise<string> {
 	await fs.mkdir(root, { recursive: true });
 	const dir = path.join(root, ownedJobName(`${kind}-${randomUUID()}`));
 	await fs.mkdir(dir);

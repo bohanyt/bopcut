@@ -6,7 +6,9 @@ import os from "node:os";
 import path from "node:path";
 import { ownedJobName } from "@/agent/job-scratch";
 import { RetrievalError } from "@/retrieval/server-errors";
-import { CONVERT_RESERVE_BYTES, convertScratch, convertSpaceProblem, diskFilled, type FreeSpace, freeSpace, isDiskFull, notEnoughSpace } from "./convert-disk";
+import {
+	CONVERT_RESERVE_BYTES, convertScratch, convertSpaceProblem, diskFilled, type FreeSpace, freeSpace, isDiskFull, notEnoughSpace, recoverConvertScratch,
+} from "./convert-disk";
 
 const MIB = 1024 * 1024;
 /** Drives by folder: each folder's drive and its free bytes. */
@@ -47,6 +49,7 @@ describe("room for a conversion (#1609)", () => {
 
 describe("the scratch of conversions (#1609)", () => {
 	test("each conversion gets its own folder; one left by a server that is gone is removed, one of a running server stays", async () => {
+		const legacyDir = await fs.mkdtemp(path.join(os.tmpdir(), "convert-legacy-test-"));
 		const root = await fs.mkdtemp(path.join(os.tmpdir(), "convert-scratch-test-"));
 		try {
 			// A process that has ended: its folder was left by a crash.
@@ -58,6 +61,19 @@ describe("the scratch of conversions (#1609)", () => {
 			for (const dir of [crashed, running, other]) await fs.mkdir(dir);
 			await fs.writeFile(path.join(crashed, "in"), "half a recording");
 
+			// Older unnamed folders: one untouched for two days goes, a fresh one and any other folder stay.
+			const stale = path.join(legacyDir, "oc-convert-Ab12Cd");
+			const fresh = path.join(legacyDir, "oc-gif-Zx98Yw");
+			const unrelated = path.join(legacyDir, "oc-other-Ab12Cd");
+			for (const dir of [stale, fresh, unrelated]) await fs.mkdir(dir);
+			const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60_000);
+			await fs.utimes(stale, twoDaysAgo, twoDaysAgo);
+			await fs.utimes(unrelated, twoDaysAgo, twoDaysAgo);
+
+			await recoverConvertScratch(root, { legacyDir });
+			expect(existsSync(stale)).toBe(false);
+			expect(existsSync(fresh)).toBe(true);
+			expect(existsSync(unrelated)).toBe(true);
 			const made = await convertScratch("gif", root);
 			expect(path.dirname(made)).toBe(root);
 			expect(path.basename(made)).toMatch(new RegExp(`^gif-[a-f0-9-]{36}\\.[a-f0-9]{16}\\.${process.pid}$`));
@@ -67,6 +83,7 @@ describe("the scratch of conversions (#1609)", () => {
 			expect(await convertScratch("convert", root)).not.toBe(made);
 		} finally {
 			await fs.rm(root, { recursive: true, force: true });
+			await fs.rm(legacyDir, { recursive: true, force: true });
 		}
 	});
 });

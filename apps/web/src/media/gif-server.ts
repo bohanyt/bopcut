@@ -1,6 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { convertScratch, convertSpaceProblem, defaultConvertScratchRoot, diskFilled, type FreeSpace, freeSpace, isDiskFull } from "@/media/convert-disk";
+import {
+	convertScratch, convertSpaceProblem, defaultConvertScratchRoot, diskFilled, type FreeSpace, freeSpace, isDiskFull, recoverConvertScratch, removeFolder,
+} from "@/media/convert-disk";
 import { Cancelled } from "@/retrieval/jobs";
 import { defaultRunner, runTool, toolsFromEnv, vp9Args } from "@/retrieval/server";
 import { RetrievalError, ToolNotFound } from "@/retrieval/server-errors";
@@ -102,6 +104,7 @@ export async function handleGif(request: Request, {
 	const tooLarge = () => Response.json({ error: `GIFs larger than ${MAX_GIF_BYTES / 1024 / 1024} MB are not converted` }, { status: 413 });
 	const declared = Number(request.headers.get("content-length")) || 0;
 	if (declared > MAX_GIF_BYTES) return tooLarge();
+	await recoverConvertScratch(scratchRoot);
 	const short = await convertSpaceProblem({ size: declared, scratchRoot, measure });
 	if (short) return Response.json({ error: short }, { status: 507 });
 	let dir: string | undefined;
@@ -192,7 +195,11 @@ export async function handleGif(request: Request, {
 			throw error;
 		}
 		// Checked before FFmpeg's failures: one that could not write its output is not the GIF's fault.
-		if (isDiskFull(error)) return Response.json({ error: diskFilled((await measure(scratchRoot))?.free ?? null) }, { status: 507 });
+		if (isDiskFull(error)) {
+			// The space told is the space there is once the part written is gone.
+			if (dir) await removeFolder(dir).catch(() => {});
+			return Response.json({ error: diskFilled((await measure(scratchRoot))?.free ?? null) }, { status: 507 });
+		}
 		// No FFmpeg is the setup's fault. FFmpeg failing on the file (a damaged GIF, a canvas it refuses) is the file's.
 		if (error instanceof ToolNotFound) return Response.json({ error: error.message }, { status: 503 });
 		if (error instanceof RetrievalError) return Response.json({ error: `The GIF could not be converted: ${error.message}` }, { status: 422 });

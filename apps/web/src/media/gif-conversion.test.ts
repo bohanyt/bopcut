@@ -1,7 +1,10 @@
 import { expect, spyOn, test } from "bun:test";
 import { existsSync, promises as fsPromises, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path, { dirname } from "node:path";
+import { ownedJobName } from "@/agent/job-scratch";
 import { POST } from "@/app/api/agent/[...slug]/route";
 import * as retrieval from "@/retrieval/server";
 import { diskFilled, notEnoughSpace, CONVERT_RESERVE_BYTES } from "./convert-disk";
@@ -232,6 +235,10 @@ test("a GIF upload that stalls is answered 408 and leaves no temp folder; a slow
 test("a disk without room is said before the GIF is taken in, and a disk that fills while it converts is said as such (#1609)", async () => {
 	const MIB = 1024 * 1024;
 	const scratchRoot = path.join(os.tmpdir(), `gif-scratch-test-${process.pid}-${Date.now()}`);
+	// A crash left a conversion's folder: it goes even when the answer is that there is no room.
+	const ended = spawnSync(process.execPath, ["-e", ""]).pid!;
+	const crashed = path.join(scratchRoot, ownedJobName(`gif-${randomUUID()}`).replace(/\.\d+$/, `.${ended}`));
+	await fsPromises.mkdir(crashed, { recursive: true });
 	const body = gif();
 	const full = async () => ({ drive: "C", free: 300 * MIB });
 	const runner = converting();
@@ -242,8 +249,8 @@ test("a disk without room is said before the GIF is taken in, and a disk that fi
 		expect(refused.status).toBe(507);
 		expect((await refused.json()).error).toBe(notEnoughSpace(300 * MIB, body.length + CONVERT_RESERVE_BYTES));
 		expect(runner).not.toHaveBeenCalled();
-		// Nothing was written: not even the folder conversions go in.
-		expect(existsSync(scratchRoot)).toBe(false);
+		// Nothing was written, and the crash's folder is gone.
+		expect(await fsPromises.readdir(scratchRoot)).toEqual([]);
 	} finally {
 		runner.mockRestore();
 	}

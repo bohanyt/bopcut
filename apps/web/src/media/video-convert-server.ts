@@ -1,6 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { convertScratch, convertSpaceProblem, defaultConvertScratchRoot, diskFilled, type FreeSpace, freeSpace, isDiskFull } from "@/media/convert-disk";
+import {
+	convertScratch, convertSpaceProblem, defaultConvertScratchRoot, diskFilled, type FreeSpace, freeSpace, isDiskFull, recoverConvertScratch, removeFolder,
+} from "@/media/convert-disk";
 import { CONVERT_ID_HEADER, ffmpegProgressReader, progressReporter, secondsLeft } from "@/media/convert-progress";
 import { UPLOAD_IDLE_MS, UploadStalled, saveLimited } from "@/media/gif-server";
 import { VIDEO_ALPHA_HEADER, VIDEO_TARGET_HEADER } from "@/media/media-utils";
@@ -201,6 +203,7 @@ export async function handleVideoConvert(request: Request, {
 	// Said before gigabytes are sent: the browser gives the file's size.
 	const declared = Number(request.headers.get("content-length")) || 0;
 	if (declared > maxBytes) return tooLarge();
+	await recoverConvertScratch(scratchRoot);
 	const short = await convertSpaceProblem({ size: declared, scratchRoot, measure });
 	if (short) return Response.json({ error: short }, { status: 507 });
 	let dir: string | undefined;
@@ -282,7 +285,11 @@ export async function handleVideoConvert(request: Request, {
 			throw error;
 		}
 		// Checked before FFmpeg's failures: one that could not write its output is not the file's fault.
-		if (isDiskFull(error)) return Response.json({ error: diskFilled((await measure(scratchRoot))?.free ?? null) }, { status: 507 });
+		if (isDiskFull(error)) {
+			// The space told is the space there is once the part written is gone.
+			if (dir) await removeFolder(dir).catch(() => {});
+			return Response.json({ error: diskFilled((await measure(scratchRoot))?.free ?? null) }, { status: 507 });
+		}
 		// No FFmpeg is the setup's fault. FFmpeg failing on the file (damaged data, a codec it lacks) is the file's.
 		if (error instanceof ToolNotFound) return Response.json({ error: error.message }, { status: 503 });
 		if (error instanceof RetrievalError) return Response.json({ error: `The video could not be converted: ${error.message}` }, { status: 422 });
