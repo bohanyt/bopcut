@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CONVERT_ID_HEADER, ffmpegProgressReader, progressReporter, secondsLeft } from "@/media/convert-progress";
-import { saveLimited } from "@/media/gif-server";
+import { UPLOAD_IDLE_MS, UploadStalled, saveLimited } from "@/media/gif-server";
 import { VIDEO_ALPHA_HEADER, VIDEO_TARGET_HEADER } from "@/media/media-utils";
 import { Cancelled } from "@/retrieval/jobs";
 import { runProcess } from "@/retrieval/process";
@@ -183,9 +183,11 @@ export async function handleConvertCheck(request: Request, { runner = defaultRun
 	return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 }
 
-export async function handleVideoConvert(request: Request, { runner = defaultRunner, encodeRunner }: {
+export async function handleVideoConvert(request: Request, { runner = defaultRunner, encodeRunner, uploadIdleMs = UPLOAD_IDLE_MS }: {
 	/** Runs the probes. */
 	runner?: Runner;
+	/** An upload that sends nothing for this long is answered 408. */
+	uploadIdleMs?: number;
 	/** The runner of the encode, given where FFmpeg's output goes as it prints it; by default at low priority, once a job slot is free. */
 	encodeRunner?: (onOutput: (text: string) => void) => Runner;
 } = {}): Promise<Response> {
@@ -197,7 +199,7 @@ export async function handleVideoConvert(request: Request, { runner = defaultRun
 	let deadline: AbortSignal | undefined;
 	try {
 		const input = path.join(dir, "in");
-		if (!(await saveLimited({ request, file: input, max: maxBytes }))) {
+		if (!(await saveLimited({ request, file: input, max: maxBytes, idleMs: uploadIdleMs }))) {
 			return Response.json({ error: `Videos larger than ${Math.round(maxBytes / MIB)} MB are not converted` }, { status: 413 });
 		}
 		if (!(await fs.stat(input)).size) return Response.json({ error: "The file is empty" }, { status: 400 });
@@ -261,6 +263,7 @@ export async function handleVideoConvert(request: Request, { runner = defaultRun
 			},
 		});
 	} catch (error) {
+		if (error instanceof UploadStalled) return Response.json({ error: error.message }, { status: 408 });
 		if (error instanceof Cancelled || request.signal.aborted || deadline?.aborted) {
 			if (deadline?.aborted && !request.signal.aborted) {
 				return Response.json({ error: `The video was not converted within ${maxMinutes} minutes` }, { status: 504 });

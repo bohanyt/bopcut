@@ -15,24 +15,47 @@ export const MAX_GIF_PIXELS = 4_000_000_000;
  * cannot fill the disk, and the answer (read into memory to send) stays bounded.
  */
 export const MAX_GIF_OUTPUT_BYTES = 256 * 1024 * 1024;
-/** A conversion still running after this is stopped. */
+/** A conversion still running this long after its GIF arrived is stopped. */
 export const GIF_DEADLINE_MS = 10 * 60_000;
+/**
+ * An upload that sends nothing for this long is given up: the connection stalled. Generous, since the browser
+ * reads the file as it sends it, and a file a cloud drive streams in can pause that long while it is fetched.
+ */
+export const UPLOAD_IDLE_MS = 180_000;
+export const UPLOAD_STALLED = "The upload stopped before it finished. Check the connection, then import the file again.";
+
+/** An upload that stalled (see saveLimited): answered 408 with UPLOAD_STALLED. */
+export class UploadStalled extends Error {
+	constructor() {
+		super(UPLOAD_STALLED);
+	}
+}
 
 function gcd(left: number, right: number): number {
 	while (right) [left, right] = [right, left % right];
 	return left;
 }
 
-/** Writes the request's body to `file`; false (and the read stopped) once it passes `max` bytes. */
-export async function saveLimited({ request, file, max }: { request: Request; file: string; max: number }): Promise<boolean> {
+/**
+ * Writes the request's body to `file`; false (and the read stopped) once it passes `max` bytes. A body that
+ * sends nothing for `idleMs` throws UploadStalled, with the read stopped.
+ */
+export async function saveLimited({ request, file, max, idleMs = UPLOAD_IDLE_MS }: { request: Request; file: string; max: number; idleMs?: number }): Promise<boolean> {
 	if (Number(request.headers.get("content-length") ?? 0) > max) return false;
 	const handle = await fs.open(file, "wx");
 	try {
 		if (!request.body) return true;
 		const reader = request.body.getReader();
+		const read = () => new Promise<Awaited<ReturnType<typeof reader.read>>>((resolve, reject) => {
+			const idle = setTimeout(() => {
+				void reader.cancel().catch(() => {});
+				reject(new UploadStalled());
+			}, idleMs);
+			reader.read().then(resolve, reject).finally(() => clearTimeout(idle));
+		});
 		let size = 0;
 		for (;;) {
-			const { done, value } = await reader.read();
+			const { done, value } = await read();
 			if (done) return true;
 			size += value.byteLength;
 			if (size > max) {
@@ -64,14 +87,20 @@ async function gifScreen(file: string): Promise<{ width: number; height: number 
  * before ffmpeg decodes anything, the converted video's size while it is written, and ffmpeg is stopped
  * when the tab cancels or the deadline passes.
  */
-export async function handleGif(request: Request, { maxOutputBytes = MAX_GIF_OUTPUT_BYTES }: { maxOutputBytes?: number } = {}): Promise<Response> {
+export async function handleGif(request: Request, { maxOutputBytes = MAX_GIF_OUTPUT_BYTES, deadlineMs = GIF_DEADLINE_MS, uploadIdleMs = UPLOAD_IDLE_MS }: {
+	maxOutputBytes?: number;
+	deadlineMs?: number;
+	uploadIdleMs?: number;
+} = {}): Promise<Response> {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "oc-gif-"));
-	const deadline = AbortSignal.timeout(GIF_DEADLINE_MS);
+	let deadline: AbortSignal | undefined;
 	try {
 		const input = path.join(dir, "in.gif");
-		if (!(await saveLimited({ request, file: input, max: MAX_GIF_BYTES }))) {
+		if (!(await saveLimited({ request, file: input, max: MAX_GIF_BYTES, idleMs: uploadIdleMs }))) {
 			return Response.json({ error: `GIFs larger than ${MAX_GIF_BYTES / 1024 / 1024} MB are not converted` }, { status: 413 });
 		}
+		// Counted from here: a slow upload leaves FFmpeg its whole time.
+		deadline = AbortSignal.timeout(deadlineMs);
 		const screen = await gifScreen(input);
 		if (!screen) return Response.json({ error: "The file is not a GIF" }, { status: 400 });
 		const { ffmpeg } = toolsFromEnv();
@@ -144,9 +173,10 @@ export async function handleGif(request: Request, { maxOutputBytes = MAX_GIF_OUT
 		}
 		return new Response(new Uint8Array(await fs.readFile(output)), { headers });
 	} catch (error) {
+		if (error instanceof UploadStalled) return Response.json({ error: error.message }, { status: 408 });
 		if (error instanceof Cancelled) {
-			if (deadline.aborted && !request.signal.aborted) {
-				return Response.json({ error: `The GIF was not converted within ${GIF_DEADLINE_MS / 60_000} minutes` }, { status: 504 });
+			if (deadline?.aborted && !request.signal.aborted) {
+				return Response.json({ error: `The GIF was not converted within ${Math.round(deadlineMs / 6_000) / 10} minutes` }, { status: 504 });
 			}
 			throw error;
 		}
@@ -155,6 +185,7 @@ export async function handleGif(request: Request, { maxOutputBytes = MAX_GIF_OUT
 		if (error instanceof RetrievalError) return Response.json({ error: `The GIF could not be converted: ${error.message}` }, { status: 422 });
 		throw error;
 	} finally {
-		await fs.rm(dir, { recursive: true, force: true });
+		// A folder held by another program (a virus scan) is left behind rather than turning the answer into an error.
+		await fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
 	}
 }

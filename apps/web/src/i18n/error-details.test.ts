@@ -78,6 +78,7 @@ test("localizes why a GIF stayed a still picture, and a request the editor's ser
 	expect(localizeErrorDetail("The GIF has too many pixels to convert (8000x8000, 900 frames)", t)).toBe("Piksel GIF ini terlalu banyak untuk diubah (8000x8000, 900 frame).");
 	expect(localizeErrorDetail("The GIF would become a video larger than 512 MB", t)).toBe("GIF ini akan menjadi video lebih besar dari 512 MB.");
 	expect(localizeErrorDetail("The GIF was not converted within 10 minutes", t)).toBe("GIF tidak selesai diubah dalam 10 menit.");
+	expect(localizeErrorDetail("The upload stopped before it finished. Check the connection, then import the file again.", t)).toBe("Pengunggahan berhenti sebelum selesai. Periksa koneksi, lalu impor file ini lagi.");
 	expect(localizeErrorDetail("The GIF could not be converted: ffmpeg failed: x", t)).toBe("GIF gagal diubah: ffmpeg failed: x");
 	expect(localizeErrorDetail("The file is not a GIF", t)).toBe("File ini bukan GIF.");
 	expect(localizeErrorDetail("The GIF has no frames to convert", t)).toBe("GIF ini tidak punya frame untuk diubah.");

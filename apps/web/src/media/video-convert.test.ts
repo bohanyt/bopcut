@@ -131,6 +131,22 @@ test("an empty file, a file without video, a file too large and a missing FFmpeg
 	}
 });
 
+test("an upload that stalls is answered 408 before anything runs (#1608)", async () => {
+	const fake = tools({ pixelFormat: "yuv420p" });
+	let sent = false;
+	const body = new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			if (sent) return new Promise(() => {});
+			sent = true;
+			controller.enqueue(new TextEncoder().encode("shq"));
+		},
+	});
+	const request = new Request("http://localhost/api/agent/video-convert", { method: "POST", body, duplex: "half" } as RequestInit);
+	const response = await handleVideoConvert(request, { runner: fake.runner, encodeRunner: () => fake.runner, uploadIdleMs: 40 });
+	expect([response.status, (await response.json()).error]).toEqual([408, "The upload stopped before it finished. Check the connection, then import the file again."]);
+	expect(fake.calls).toEqual([]);
+});
+
 test("conversions run one at a time; one cancelled while it waits never starts (#1605)", async () => {
 	let release!: () => void;
 	const first = tools({ pixelFormat: "yuv420p" });

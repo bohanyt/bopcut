@@ -1561,6 +1561,7 @@ export const id = {
 	"media.gifNoTiming": "GIF ini tidak punya waktu frame.",
 	"media.gifOutputTooLarge": "GIF ini akan menjadi video lebih besar dari {size} MB.",
 	"media.gifTimedOut": "GIF tidak selesai diubah dalam {minutes} menit.",
+	"media.uploadStalled": "Pengunggahan berhenti sebelum selesai. Periksa koneksi, lalu impor file ini lagi.",
 	"media.gifConvertFailed": "GIF gagal diubah: {detail}",
 	"server.notLocalhost": "Server ini hanya menjawab permintaan ke komputer ini (localhost). Buka editor di komputer yang menjalankan bopcut.",
 	"server.crossSite": "Permintaan dari situs lain ditolak.",
