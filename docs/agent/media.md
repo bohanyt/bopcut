@@ -124,6 +124,7 @@ Settings:
 ```
 BOPENCUT_CONVERT_MAX_MB=16384               # largest file converted, and largest converted file
 BOPENCUT_CONVERT_MAX_MINUTES=180            # time one conversion may take once the file is in
+BOPENCUT_VP9_CPU_USED=                      # 0-8, VP9 speed for conversions, GIFs and cutouts; higher is faster at some quality
 ```
 
 ## Local scrub proxies

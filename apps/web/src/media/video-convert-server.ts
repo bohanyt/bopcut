@@ -6,7 +6,7 @@ import { saveLimited } from "@/media/gif-server";
 import { VIDEO_ALPHA_HEADER, VIDEO_TARGET_HEADER } from "@/media/media-utils";
 import { Cancelled } from "@/retrieval/jobs";
 import { runProcess } from "@/retrieval/process";
-import { type Runner, defaultRunner, encoderArgs, fileProbeCommand, runTool, toolsFromEnv } from "@/retrieval/server";
+import { type Runner, defaultRunner, encoderArgs, fileProbeCommand, runTool, toolsFromEnv, vp9Args } from "@/retrieval/server";
 import { RetrievalError, ToolNotFound } from "@/retrieval/server-errors";
 import { waitWithAbort } from "@/utils/abort";
 
@@ -35,16 +35,6 @@ export function convertLimits(env: Record<string, string | undefined> = process.
 
 /** Pixel formats that carry an alpha plane (FFmpeg's names). */
 const ALPHA_PIXEL_FORMAT = /^(yuva|gbrap|rgba|bgra|argb|abgr|ya8|ya16|yaf|ayuv|vuya|uyva|pal8)/;
-
-/**
- * VP9 with alpha, the one transparent format the editor decodes in every browser. Realtime at speed 8
- * encodes about six times as fast as "good" at speed 5, at the same picture quality, into a file about
- * 1.7 times as large: this is a working copy for editing, so time counts more than size.
- */
-export const VP9_ALPHA_ARGS = [
-	"-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "24",
-	"-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-tile-columns", "2",
-];
 
 type VideoFacts = { pixelFormat: string; duration: number };
 
@@ -224,9 +214,9 @@ export async function handleVideoConvert(request: Request, { runner = defaultRun
 			await hasTransparentPixel({ run, ffmpeg: tools.ffmpeg, input, dir, duration: facts.duration });
 		const webm = alpha || request.headers.get(VIDEO_TARGET_HEADER) === "vp9";
 		const video = alpha
-			? VP9_ALPHA_ARGS
+			? vp9Args("import")
 			: webm
-				? VP9_ALPHA_ARGS.map((arg) => (arg === "yuva420p" ? "yuv420p" : arg))
+				? vp9Args("import", { alpha: false })
 				// H.264 at 4:2:0 needs an even width and height.
 				: [...encoderArgs(tools.videoEncoder), "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-movflags", "+faststart"];
 		const audio = webm ? ["-c:a", "libopus", "-b:a", "160k"] : ["-c:a", "aac", "-b:a", "192k"];

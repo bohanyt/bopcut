@@ -5,7 +5,8 @@ import path from "node:path";
 import { GET, POST } from "@/app/api/agent/[...slug]/route";
 import { runProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
-import { VP9_ALPHA_ARGS, handleConvertCheck, handleVideoConvert } from "./video-convert-server";
+import { vp9Args } from "@/retrieval/server";
+import { handleConvertCheck, handleVideoConvert } from "./video-convert-server";
 import { handleConvertProgress } from "./convert-progress";
 
 const post = (body: BodyInit, headers: Record<string, string> = {}) => new Request("http://localhost/api/agent/video-convert", { method: "POST", body, headers });
@@ -39,7 +40,8 @@ test("a video with transparent pixels becomes VP9 WebM with alpha, every audio t
 	expect(response.headers.get("X-Bopencut-Video-Alpha")).toBe("1");
 	expect(response.headers.get("X-File-Size")).toBe(String("converted".length));
 	const encode = fake.calls.at(-1)!;
-	expect(encode.join(" ")).toContain(VP9_ALPHA_ARGS.join(" "));
+	expect(encode.join(" ")).toContain(vp9Args("import").join(" "));
+	expect(encode.join(" ")).toContain("-row-mt 1 -tile-columns 2");
 	expect(encode.join(" ")).toContain("-map 0:v:0 -map 0:a? ");
 	expect(encode).toContain("libopus");
 	// One sample frame was enough: its second pixel is transparent.
@@ -84,6 +86,7 @@ test("a video without alpha becomes VP9 WebM when the browser cannot decode H.26
 	const encode = fake.calls.at(-1)!;
 	expect(encode[encode.indexOf("-c:v") + 1]).toBe("libvpx-vp9");
 	expect(encode[encode.indexOf("-pix_fmt") + 1]).toBe("yuv420p");
+	expect(encode.join(" ")).toContain("-row-mt 1 -tile-columns 2");
 	await response.body?.cancel();
 });
 

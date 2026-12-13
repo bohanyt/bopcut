@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type Probe, type Runner, downloadArgs, encoderArgs, fetchFrame, fetchSection, formatSelector, handleRetrieve, splitCommand, toolsFromEnv } from "./server";
+import { type Probe, type Runner, downloadArgs, encoderArgs, fetchFrame, fetchSection, formatSelector, handleRetrieve, splitCommand, toolsFromEnv, vp9Args } from "./server";
 import { formatTime, linkAt, normalizeFrameRequest, normalizeSectionRequest, parseTime, timeFromUrl } from "./time";
 import { assertPublicUrl, fetchPublic, isPrivateAddress, pinnedFetch, publicLookup } from "./net";
 import http from "node:http";
@@ -97,6 +97,23 @@ describe("tools", () => {
 		expect(encoderArgs("libx264")).toContain("-crf");
 		expect(encoderArgs("h264_nvenc")).toEqual(["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21"]);
 		expect(encoderArgs("h264_qsv")).toEqual(["-c:v", "h264_qsv", "-b:v", "12M"]);
+	});
+	test("VP9 settings thread by rows and tiles for every purpose, and BOPENCUT_VP9_CPU_USED sets the speed (#1611)", () => {
+		const at = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+		for (const purpose of ["import", "gif", "cutout"] as const) {
+			const args = vp9Args(purpose, { env: {} });
+			expect(args.join(" ")).toContain("-row-mt 1 -tile-columns 2");
+			expect(at(args, "-c:v")).toBe("libvpx-vp9");
+			expect(at(args, "-pix_fmt")).toBe("yuva420p");
+			expect(at(vp9Args(purpose, { alpha: false, env: {} }), "-pix_fmt")).toBe("yuv420p");
+		}
+		expect([at(vp9Args("import", { env: {} }), "-deadline"), at(vp9Args("import", { env: {} }), "-cpu-used")]).toEqual(["realtime", "8"]);
+		expect(at(vp9Args("gif", { env: {} }), "-crf")).toBe("18");
+		expect(at(vp9Args("cutout", { env: { BOPENCUT_VP9_CPU_USED: " 2 " } }), "-cpu-used")).toBe("2");
+		expect(at(vp9Args("gif", { env: { BOPENCUT_VP9_CPU_USED: "0" } }), "-cpu-used")).toBe("0");
+		for (const ignored of ["", "9", "-1", "2.5", "fast"]) {
+			expect(at(vp9Args("gif", { env: { BOPENCUT_VP9_CPU_USED: ignored } }), "-cpu-used")).toBe("4");
+		}
 	});
 });
 
