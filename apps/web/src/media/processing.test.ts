@@ -779,7 +779,8 @@ test("Cancel while an error answer is still read cancels instead of showing that
 });
 
 test("a video refused for its codec is not opened again to look for sound (#1636)", async () => {
-	const { stubs } = conversionStubs(Response.json({ error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." }, { status: 503 }));
+	// No editor server to convert on: the file is refused with its codec's reason.
+	const { stubs } = conversionStubs(new Response("Not Found", { status: 404 }));
 	const calls = (method: "getPrimaryVideoTrack" | "getPrimaryAudioTrack") =>
 		(Input.prototype[method] as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
 	const error = spyOn(toast, "error");
