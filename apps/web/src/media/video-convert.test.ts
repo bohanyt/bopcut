@@ -5,7 +5,7 @@ import path from "node:path";
 import { GET, POST } from "@/app/api/agent/[...slug]/route";
 import { runProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
-import { VP9_ALPHA_ARGS, handleVideoConvert } from "./video-convert-server";
+import { VP9_ALPHA_ARGS, handleConvertCheck, handleVideoConvert } from "./video-convert-server";
 import { handleConvertProgress } from "./convert-progress";
 
 const post = (body: BodyInit, headers: Record<string, string> = {}) => new Request("http://localhost/api/agent/video-convert", { method: "POST", body, headers });
@@ -223,6 +223,39 @@ test("the route serves a conversion's progress stream", async () => {
 	expect(response.headers.get("Content-Type")).toBe("text/event-stream");
 	controller.abort();
 	await response.body?.cancel();
+});
+
+test("the check before an upload says whether FFmpeg and ffprobe run, and asks found ones only once (#1633)", async () => {
+	const check = (ffmpeg: string, runner: Runner, { ffprobe = "ffprobe-ok", timeoutMs }: { ffprobe?: string; timeoutMs?: number } = {}) =>
+		handleConvertCheck(new Request("http://localhost/api/agent/video-convert"), { runner, env: { BOPENCUT_FFMPEG: ffmpeg, BOPENCUT_FFPROBE: ffprobe }, timeoutMs });
+	const calls: string[][] = [];
+	const runner: Runner = async (command, args, signal) => {
+		calls.push([command, ...args]);
+		if (command.endsWith("-missing")) throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: "ENOENT" });
+		if (command.endsWith("-broken")) throw Object.assign(new Error("exit 1"), { stderr: "error while loading shared libraries" });
+		if (command.endsWith("-slow")) await new Promise((resolve) => signal?.addEventListener("abort", resolve));
+		return { stdout: `${command} version 9.0`, stderr: "" };
+	};
+	const answer = async (response: Response) => [response.status, await response.json()];
+	expect(await answer(await check("ffmpeg-missing", runner))).toEqual([503, { error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." }]);
+	expect(await answer(await check("ffmpeg-ok", runner, { ffprobe: "ffprobe-missing" }))).toEqual([503, { error: "ffprobe was not found. Install it or set BOPENCUT_FFMPEG." }]);
+	expect(await answer(await check("ffmpeg-broken", runner))).toEqual([503, { error: "ffmpeg failed: error while loading shared libraries" }]);
+	// Too slow to answer is not missing: the conversion is tried, and the check asks again next time.
+	calls.length = 0;
+	expect(await answer(await check("ffmpeg-slow", runner, { timeoutMs: 30 }))).toEqual([200, { ok: true }]);
+	expect(await answer(await check("ffmpeg-slow", runner, { timeoutMs: 30 }))).toEqual([200, { ok: true }]);
+	expect(calls.filter(([command]) => command === "ffmpeg-slow")).toHaveLength(2);
+	calls.length = 0;
+	expect((await check("ffmpeg-found", runner)).status).toBe(200);
+	expect((await check("ffmpeg-found", runner)).status).toBe(200);
+	expect(calls).toEqual([["ffmpeg-found", "-hide_banner", "-version"], ["ffprobe-ok", "-hide_banner", "-version"]]);
+});
+
+test("the route answers the check for FFmpeg without a progress id (#1633)", async () => {
+	const response = await GET(new Request("http://localhost/api/agent/video-convert"), { params: Promise.resolve({ slug: ["video-convert"] }) });
+	// This computer may or may not have FFmpeg: either way the answer is the check's, not the progress stream's.
+	expect([200, 503]).toContain(response.status);
+	expect(response.headers.get("Content-Type")).toContain("application/json");
 });
 
 test("the route sends a conversion to the converter", async () => {

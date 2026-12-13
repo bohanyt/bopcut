@@ -425,7 +425,13 @@ function stubVideoDecoder({ h264 }: { h264: boolean }) {
 /** A file whose video track the browser cannot decode, then (once converted, unless `stillUndecodable`) one it can. */
 function conversionStubs(
 	response: Response | ((url: string, init: RequestInit) => Promise<Response>),
-	{ h264 = false, stillUndecodable = false, decodableWhen }: { h264?: boolean; stillUndecodable?: boolean; decodableWhen?: () => boolean } = {},
+	{ h264 = false, stillUndecodable = false, decodableWhen, ffmpeg = () => Promise.resolve(Response.json({ ok: true })) }: {
+		h264?: boolean;
+		stillUndecodable?: boolean;
+		decodableWhen?: () => boolean;
+		/** The answer to the check for FFmpeg that comes before a file is sent. */
+		ffmpeg?: () => Promise<Response>;
+	} = {},
 ) {
 	const undecodable: InputVideoTrack = Object.create(InputVideoTrack.prototype, {
 		codec: { value: null }, internalCodecId: { value: "SHQ7" }, canDecode: { value: async () => false },
@@ -438,12 +444,18 @@ function conversionStubs(
 		computeDuration: { value: async () => 2 },
 	});
 	const videoDecoder = stubVideoDecoder({ h264 });
-	const fetchStub = spyOn(globalThis, "fetch").mockImplementation((async (url: string, init: RequestInit) => (typeof response === "function" ? response(url, init) : response)) as unknown as typeof fetch);
+	const fetchStub = spyOn(globalThis, "fetch").mockImplementation((async (url: string, init: RequestInit) => {
+		if (init?.method !== "POST") return ffmpeg();
+		return typeof response === "function" ? response(url, init) : response;
+	}) as unknown as typeof fetch);
+	/** The files sent for conversion, after the check for FFmpeg. */
+	const posts = () => fetchStub.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST") as [string, RequestInit][];
 	const videoTrack = spyOn(Input.prototype, "getPrimaryVideoTrack");
 	if (decodableWhen) videoTrack.mockImplementation(async () => (decodableWhen() ? decodable : undecodable));
 	else videoTrack.mockResolvedValueOnce(undecodable).mockResolvedValue(stillUndecodable ? undecodable : decodable);
 	return {
 		fetch: fetchStub,
+		posts,
 		videoDecoder,
 		stubs: [
 			allowStorage(),
@@ -462,13 +474,16 @@ function conversionStubs(
 }
 
 test("a video the browser cannot decode is converted on the editor's server and imported as the converted file (#1605)", async () => {
-	const { fetch, stubs } = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/webm" } }));
+	const { fetch, posts, stubs } = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/webm" } }));
 	const file = new File(["shq"], "camera (2).mov", { type: "video/quicktime", lastModified: 1234 });
 	try {
 		const imported = await processMediaFile({ file, signal: new AbortController().signal });
 		try {
-			expect(fetch).toHaveBeenCalledTimes(1);
-			const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+			// FFmpeg is asked for first, then the file is sent.
+			expect(fetch.mock.calls[0]?.[0]).toBe("/api/agent/video-convert");
+			expect((fetch.mock.calls[0]?.[1] as RequestInit).method).toBeUndefined();
+			expect(posts()).toHaveLength(1);
+			const [url, init] = posts()[0];
 			expect(url).toBe("/api/agent/video-convert");
 			expect(init.method).toBe("POST");
 			expect(init.body).toBe(file);
@@ -488,7 +503,6 @@ test("a video the browser cannot decode is converted on the editor's server and 
 });
 
 test.each([
-	[503, { error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." }, "SHQ7 cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none."],
 	[422, { error: "The video could not be converted: ffmpeg failed: Invalid data found" }, "The video could not be converted: ffmpeg failed: Invalid data found"],
 ] as const)("a conversion answered with HTTP %d refuses the file with the right reason (#1605)", async (status, body, reason) => {
 	const { stubs } = conversionStubs(Response.json(body, { status }));
@@ -506,12 +520,61 @@ test.each([
 	}
 });
 
+test.each([
+	["the check before the upload", { ffmpeg: () => Promise.resolve(Response.json({ error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." }, { status: 503 })) }, 0],
+	["the conversion itself", {}, 1],
+] as const)("a server without FFmpeg, as %s says, refuses the file with a way to Setup (#1633)", async (_, options, sent) => {
+	const { posts, stubs } = conversionStubs(Response.json({ error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." }, { status: 503 }), options);
+	const error = spyOn(toast, "error");
+	const loading = spyOn(toast, "loading");
+	// Bun has no window: the one the Setup action opens a tab with.
+	const open = mock((..._args: unknown[]) => null);
+	const savedWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+	Object.defineProperty(globalThis, "window", { value: { open }, configurable: true, writable: true });
+	const reasons: string[] = [];
+	try {
+		const file = new File(["shq"], "camera.mov", { type: "video/quicktime" });
+		expect(await processMediaFile({ file, signal: new AbortController().signal, onFailure: (why) => reasons.push(why) })).toBeNull();
+		// Told by the check, the file is not uploaded and no conversion toast appears.
+		expect(posts()).toHaveLength(sent);
+		if (!sent) expect(loading).not.toHaveBeenCalled();
+		const needed = "Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.";
+		expect(reasons).toEqual([needed]);
+		const [title, details] = error.mock.calls[0] as [string, { description: string; action: { label: string; onClick: () => void } }];
+		expect([title, details.description, details.action.label]).toEqual(["Couldn't process camera.mov", needed, "Open Setup"]);
+		details.action.onClick();
+		expect(open).toHaveBeenCalledWith("/?tab=setup", "_blank", "noopener");
+	} finally {
+		if (savedWindow) Object.defineProperty(globalThis, "window", savedWindow);
+		else Reflect.deleteProperty(globalThis, "window");
+		loading.mockRestore();
+		error.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
+test("a check for FFmpeg that cannot reach the server still sends the file (#1633)", async () => {
+	const { posts, stubs } = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/webm" } }), {
+		ffmpeg: () => Promise.reject(new TypeError("Failed to fetch")),
+	});
+	const warn = spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const imported = await processMediaFile({ file: new File(["shq"], "camera.mov", { type: "video/quicktime" }), signal: new AbortController().signal });
+		expect(imported?.name).toBe("camera.webm");
+		expect(posts()).toHaveLength(1);
+		if (imported) releaseMediaAssetUrls(imported);
+	} finally {
+		warn.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
 test("a browser that decodes H.264 asks for no target; one without WebCodecs sends nothing to convert (#1605)", async () => {
 	const withH264 = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/mp4" } }), { h264: true });
 	try {
 		const imported = await processMediaFile({ file: new File(["prores"], "grade.mov", { type: "video/quicktime" }), signal: new AbortController().signal });
 		expect(imported).toMatchObject({ name: "grade.mp4" });
-		expect(new Headers((withH264.fetch.mock.calls[0] as [string, RequestInit])[1].headers).get("X-Bopencut-Video-Target")).toBeNull();
+		expect(new Headers(withH264.posts()[0][1].headers).get("X-Bopencut-Video-Target")).toBeNull();
 		if (imported) releaseMediaAssetUrls(imported);
 	} finally {
 		for (const stub of withH264.stubs) stub.mockRestore();
@@ -530,13 +593,13 @@ test("a browser that decodes H.264 asks for no target; one without WebCodecs sen
 });
 
 test("a converted file this browser still cannot decode is refused with the original's name and reason (#1605)", async () => {
-	const { fetch, stubs } = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/webm" } }), { stillUndecodable: true });
+	const { posts, stubs } = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/webm" } }), { stillUndecodable: true });
 	const error = spyOn(toast, "error");
 	const reasons: string[] = [];
 	try {
 		const file = new File(["shq"], "camera.mov", { type: "video/quicktime" });
 		expect(await processMediaFile({ file, signal: new AbortController().signal, onFailure: (why) => reasons.push(why) })).toBeNull();
-		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(posts()).toHaveLength(1);
 		expect(reasons).toEqual(["SHQ7 cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none."]);
 		expect(error).toHaveBeenCalledWith("Couldn't process camera.mov", { description: reasons[0] });
 	} finally {
@@ -576,7 +639,7 @@ test("the conversion toast says when a video waits, how far it is, and about how
 test("videos are converted one at a time, and one cancelled from its toast while it waits keeps the order (#1627)", async () => {
 	let converted = false;
 	const sent: { name: string; id: string | null; answer: (response: Response) => void }[] = [];
-	const { fetch, stubs } = conversionStubs((_url, init) => new Promise<Response>((resolve, reject) => {
+	const { posts, stubs } = conversionStubs((_url, init) => new Promise<Response>((resolve, reject) => {
 		sent.push({ name: (init.body as File).name, id: new Headers(init.headers).get("X-Bopencut-Convert-Id"), answer: resolve });
 		init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
 	}), { decodableWhen: () => converted });
@@ -616,7 +679,7 @@ test("videos are converted one at a time, and one cancelled from its toast while
 		expect(a?.name).toBe("a.webm");
 		expect(b).toBeNull();
 		expect(c?.name).toBe("c.webm");
-		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(posts()).toHaveLength(2);
 		for (const asset of [a, c]) if (asset) releaseMediaAssetUrls(asset);
 	} finally {
 		loading.mockRestore();
@@ -716,7 +779,8 @@ test("Cancel while an error answer is still read cancels instead of showing that
 });
 
 test("a video refused for its codec is not opened again to look for sound (#1636)", async () => {
-	const { stubs } = conversionStubs(Response.json({ error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." }, { status: 503 }));
+	// No editor server to convert on: the file is refused with its codec's reason.
+	const { stubs } = conversionStubs(new Response("Not Found", { status: 404 }));
 	const calls = (method: "getPrimaryVideoTrack" | "getPrimaryAudioTrack") =>
 		(Input.prototype[method] as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
 	const error = spyOn(toast, "error");

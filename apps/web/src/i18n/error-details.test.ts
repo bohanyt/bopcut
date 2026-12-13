@@ -71,6 +71,8 @@ test("localizes why a video was not converted on the editor's server (#1605)", (
 	expect(localizeErrorDetail("Videos larger than 16384 MB are not converted", t)).toBe("Video lebih besar dari 16384 MB tidak diubah.");
 	expect(localizeErrorDetail("The converted video would be larger than 16384 MB", t)).toBe("Hasil ubahan video akan lebih besar dari 16384 MB.");
 	expect(localizeErrorDetail("The file has no video to convert", t)).toBe("File ini tidak punya video untuk diubah.");
+	expect(localizeErrorDetail("Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.", t))
+		.toBe("Video ini perlu FFmpeg untuk diubah, tetapi FFmpeg tidak ditemukan. Instal FFmpeg, mulai ulang editor, lalu impor file ini lagi.");
 	expect(localizeErrorDetail("Failed to save asset: takes/cam.mov: The video could not be converted: ffprobe failed: x", t))
 		.toBe(t("agentImport.assetFailed", { path: "takes/cam.mov", detail: "Video gagal diubah: ffprobe failed: x" }));
 });

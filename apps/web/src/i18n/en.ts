@@ -1794,6 +1794,8 @@ export const en = {
 	"media.convertingPercent": "Converting {name}: {percent}%",
 	"media.convertWaiting": "{name} waits for another video to finish converting…",
 	"media.convertCancelled": "The conversion was cancelled.",
+	"media.convertNeedsFfmpeg": "Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.",
+	"media.openSetup": "Open Setup",
 	"media.convertFailed": "The video could not be converted: {detail}",
 	"media.convertTimedOut": "The video was not converted within {minutes} minutes.",
 	"media.convertTooLarge": "Videos larger than {size} MB are not converted.",
