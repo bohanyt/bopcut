@@ -1,6 +1,7 @@
 // Agent exports: answers `export-request.json` from the open editor (or a hidden render tab) and
 // posts progress, errors and the file.
 import { getBrowserTranslator } from "@/i18n/browser";
+import { beginPageWork } from "@/core/page-work";
 import { markAnswered, wasAnswered } from "./answered";
 import { defaultExportName, parseExportRequest } from "./export";
 import { type ExportResult, exportOutputSize, exportStageText } from "@/export";
@@ -262,6 +263,8 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	try {
 		const toastId = toast.loading(getBrowserTranslator()("agentToast.exporting"), { description: getBrowserTranslator()("agentToast.exportWait") });
 		let result: ExportResult;
+		// Closing the tab asks first while this renders (see page-work); a hidden renderer has no one to ask.
+		const endWork = editor.renderOnly ? () => {} : beginPageWork();
 		try {
 			// The export takes the timeline as it is now and stops when the project closes.
 			result = await editor.renderer.exportProject({
@@ -273,6 +276,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 		} catch (error) {
 			result = { success: false, error: errorText(error) };
 		} finally {
+			endWork();
 			// An export already running answers at once, before the loading toast is even added.
 			dismissToast(toastId);
 		}

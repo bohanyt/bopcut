@@ -4,7 +4,7 @@ import type { EditorCore } from "@/core";
 import type { TProject } from "@/project/types";
 import { ProjectSaveConflict, SERVER_AWAY, type ProjectSaveRevision } from "@/services/storage/disk-adapter";
 import { isTimelineGestureActive, subscribeTimelineGestures } from "@/timeline/gesture-state";
-import { isMediaImportActive, subscribeMediaImports } from "@/media/import-activity";
+import { isPageWorkActive, subscribePageWork } from "@/core/page-work";
 import { toast } from "sonner";
 import { createElement } from "react";
 import { syncSaveHook } from "@/sync/save-hook";
@@ -583,7 +583,7 @@ export class SaveManager {
 			subscribeTimelineGestures(() => this.updateUnloadGuard()),
 			// An export or an import that runs is lost with the page as well.
 			this.editor.project.subscribe(() => this.updateUnloadGuard()),
-			subscribeMediaImports(() => this.updateUnloadGuard()),
+			subscribePageWork(() => this.updateUnloadGuard()),
 			...(typeof window !== "undefined" && typeof window.addEventListener === "function" ? [(() => {
 				// The page is going away without a prompt (bfcache, or nothing was unsaved when it was asked).
 				const page = window;
@@ -788,13 +788,14 @@ export class SaveManager {
 
 	/**
 	 * Also covers a project closed a moment ago, after the editor page itself is gone, an export that runs
-	 * and a file still read or converted for Media: leaving would lose them.
+	 * and other work the page does (a file read, converted or saved for Media; see page-work): leaving
+	 * would lose them.
 	 */
 	private updateUnloadGuard(): void {
 		if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
 		const needed = this.running && (
 			this.hasUnsavedChanges() || this.editor.timeline.isPreviewActive() || isTimelineGestureActive() ||
-			this.editor.project.getExportState().isExporting || isMediaImportActive()
+			this.editor.project.getExportState().isExporting || isPageWorkActive()
 		);
 		if (needed && !this.unloadGuard) {
 			this.unloadGuard = (event) => {

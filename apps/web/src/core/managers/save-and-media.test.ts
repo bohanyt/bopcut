@@ -8,7 +8,7 @@ import { roundMediaTime } from "@/wasm";
 import { projectList } from "@/project/project-list";
 import { toast } from "sonner";
 import { isValidElement } from "react";
-import { beginMediaImport } from "@/media/import-activity";
+import { beginPageWork } from "@/core/page-work";
 
 // Stub the GPU modules (unused here) before EditorCore pulls them in; see scene-history.test.ts.
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -2014,13 +2014,16 @@ describe("save sessions: reads, renames, deletes and the page guard", () => {
 			const editor = await load(project("a", new Date(0)));
 			memoryDisk([project("a", new Date(0))]);
 			expect(listeners.size).toBe(0);
-			// A file being read or converted (a long conversion is lost with the page).
-			const done = beginMediaImport();
-			expect(listeners.size).toBe(1);
-			let prevented = false;
-			for (const listener of listeners) listener({ preventDefault: () => { prevented = true; } });
-			expect(prevented).toBe(true);
-			done();
+			// A file being read, converted or saved (a long conversion or upload is lost with the page).
+			const done = beginPageWork();
+			try {
+				expect(listeners.size).toBe(1);
+				let prevented = false;
+				for (const listener of listeners) listener({ preventDefault: () => { prevented = true; } });
+				expect(prevented).toBe(true);
+			} finally {
+				done();
+			}
 			expect(listeners.size).toBe(0);
 			// An export at 40 %.
 			const project_ = editor.project as unknown as { exportState: unknown; notify: () => void };

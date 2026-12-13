@@ -7,7 +7,7 @@ import { formatStorageBytes } from "@/services/storage/quota";
 import { storageService } from "@/services/storage/service";
 import type { MediaAsset } from "@/media/types";
 import { type VideoFileData, audioFileProblem, readAudioDuration, readVideoFile } from "./mediabunny";
-import { beginMediaImport } from "./import-activity";
+import { beginPageWork } from "@/core/page-work";
 import { NO_VIDEO_TRACK, UndecodableVideo } from "./video-probe";
 import { openAudioInput } from "./audio-window";
 import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
@@ -137,10 +137,10 @@ export function setupAction() {
 
 /**
  * `file` read for Media: probed, converted when the browser cannot use it as it is, with its thumbnail.
- * While one is read, closing the tab asks first (see import-activity and save-manager).
+ * While one is read, closing the tab asks first (see core/page-work and save-manager).
  */
 export async function processMediaFile(options: Parameters<typeof readMediaFile>[0]): Promise<ProcessedMediaAsset | null> {
-	const done = beginMediaImport();
+	const done = beginPageWork();
 	try {
 		return await readMediaFile(options);
 	} finally {
