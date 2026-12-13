@@ -419,10 +419,15 @@ describe("media manager loads", () => {
 });
 
 describe("importing several files into Media", () => {
-	const setup = () => {
+	/** Large files unless `small`: few are read ahead near a large one (see readAheadFor). */
+	const setup = ({ small = false, count = 4 }: { small?: boolean; count?: number } = {}) => {
 		const editor = EditorCore.getInstance();
 		editor.project.setActiveProject({ project: { metadata: { id: "p", name: "p" }, scenes: [], settings: { fps: { numerator: 30, denominator: 1 } } } as unknown as TProject });
-		const files = ["a", "b", "c", "d"].map((name, index) => new File([name], `${name}.png`, { type: "image/png", lastModified: 1_700_000_000_000 + index }));
+		const files = "abcdefghij".slice(0, count).split("").map((name, index) => {
+			const file = new File([name], `${name}.png`, { type: "image/png", lastModified: 1_700_000_000_000 + index });
+			if (!small) Object.defineProperty(file, "size", { value: 300 * 1024 * 1024 });
+			return file;
+		});
 		const reads: string[] = [];
 		const process = spyOn(mediaProcessing, "processMediaFile").mockImplementation(async ({ file }) => {
 			reads.push(file.name);
@@ -494,6 +499,17 @@ describe("importing several files into Media", () => {
 		saving.resolve();
 		await importing;
 		expect(isPageWorkActive()).toBe(false);
+	});
+
+	test("a batch of small files reads six ahead while one is saved (#1637)", async () => {
+		const { editor, files, reads, saves, saving, session } = setup({ small: true, count: 9 });
+		const importing = editor.media.importFiles({ session, files });
+		await until(() => saves.length === 1);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(reads).toEqual(["a.png", "b.png", "c.png", "d.png", "e.png", "f.png", "g.png"]);
+		saving.resolve();
+		await importing;
+		expect(saves).toEqual(files.map(({ name }) => name));
 	});
 
 	test("Cancel during a save finishes that file, leaves the rest out and gives back what was read ahead (#1431)", async () => {

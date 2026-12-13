@@ -923,6 +923,48 @@ test.each([
 	}
 });
 
+test("at most two GIFs are converted at once, and one cancelled while it waits never starts (#1637)", async () => {
+	const started: string[] = [];
+	const fetches = spyOn(globalThis, "fetch").mockImplementation(((_url: string, init: RequestInit) => {
+		started.push((init.body as File).name);
+		return new Promise<Response>((_resolve, reject) => {
+			init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+		});
+	}) as unknown as typeof fetch);
+	const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+	const controllers = Array.from({ length: 5 }, () => new AbortController());
+	const importGif = (index: number) => processMediaFile({
+		file: new File(["GIF89a"], `loop${index}.gif`, { type: "image/gif" }),
+		signal: controllers[index].signal,
+	});
+	try {
+		const first = [0, 1, 2].map(importGif);
+		await settle();
+		expect(started).toEqual(["loop0.gif", "loop1.gif"]);
+		// Cancelled while it waits: it ends without being sent.
+		controllers[2].abort();
+		expect(await first[2]).toBeNull();
+		controllers[0].abort();
+		expect(await first[0]).toBeNull();
+		await settle();
+		expect(started).toEqual(["loop0.gif", "loop1.gif"]);
+		// The turn the cancelled one gave back is free for the next GIF.
+		const later = [3, 4].map(importGif);
+		await settle();
+		expect(started).toEqual(["loop0.gif", "loop1.gif", "loop3.gif"]);
+		controllers[1].abort();
+		await first[1];
+		await settle();
+		expect(started).toEqual(["loop0.gif", "loop1.gif", "loop3.gif", "loop4.gif"]);
+		controllers[3].abort();
+		controllers[4].abort();
+		expect(await Promise.all(later)).toEqual([null, null]);
+	} finally {
+		for (const controller of controllers) controller.abort();
+		fetches.mockRestore();
+	}
+});
+
 test.each([true, false])("a GIF that is not converted is kept as a still picture, or refused once when that cannot be read either (readable: %p)", async (readable) => {
 	class FakeImage {
 		onload: (() => void) | null = null;

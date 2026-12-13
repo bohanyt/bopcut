@@ -135,6 +135,33 @@ export function setupAction() {
 	return { label: getBrowserTranslator()("media.openSetup"), onClick: () => window.open("/?tab=setup", "_blank", "noopener") };
 }
 
+/** GIFs converted at once on the local server: reading ahead starts several, each an FFmpeg job. */
+const GIF_CONVERSIONS_AT_ONCE = 2;
+let gifConversions = 0;
+let gifWaiting: (() => void)[] = [];
+
+/** Waits for a GIF conversion turn; gives the function that ends it, or null when cancelled first. */
+async function gifTurn(signal: AbortSignal): Promise<(() => void) | null> {
+	while (gifConversions >= GIF_CONVERSIONS_AT_ONCE && !signal.aborted) {
+		await new Promise<void>((resolve) => {
+			gifWaiting.push(resolve);
+			signal.addEventListener("abort", () => resolve(), { once: true });
+		});
+	}
+	if (signal.aborted) return null;
+	gifConversions++;
+	let ended = false;
+	return () => {
+		if (ended) return;
+		ended = true;
+		gifConversions--;
+		// Every waiter looks again: one takes the turn, the others wait on.
+		const waiting = gifWaiting;
+		gifWaiting = [];
+		for (const wake of waiting) wake();
+	};
+}
+
 /**
  * `file` read for Media: probed, converted when the browser cannot use it as it is, with its thumbnail.
  * While one is read, closing the tab asks first (see core/page-work and save-manager).
@@ -172,6 +199,8 @@ async function readMediaFile({
 	let gifReason: string | null = null;
 	let importedFrom: ImportedFile | undefined;
 	if (original.type === "image/gif" || (hasGenericMediaMimeType(original) && /\.gif$/i.test(original.name))) {
+		const endGifTurn = await gifTurn(signal);
+		if (!endGifTurn) return null;
 		try {
 			const res = await fetch("/api/agent/gif", { method: "POST", body: original, signal });
 			if (!res.ok) {
@@ -193,6 +222,8 @@ async function readMediaFile({
 			if (signal.aborted) return null;
 			// Said once the still picture is read: a GIF that cannot be read at all gets only the failure.
 			stillGif = true;
+		} finally {
+			endGifTurn();
 		}
 	}
 	let fileType = getMediaTypeFromFile({ file });
