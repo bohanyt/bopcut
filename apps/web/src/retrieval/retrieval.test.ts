@@ -7,7 +7,8 @@ import { formatTime, linkAt, normalizeFrameRequest, normalizeSectionRequest, par
 import { assertPublicUrl, fetchPublic, isPrivateAddress, pinnedFetch, publicLookup } from "./net";
 import http from "node:http";
 import type { lookup } from "node:dns/promises";
-import { commandFromSetting, isPlaylistOnly } from "./server";
+import { commandFromSetting, isPlaylistOnly, runTool } from "./server";
+import { RetrievalError, ToolCannotRun } from "./server-errors";
 
 /** Tests below fetch nothing real; skip the DNS check for their example links. */
 const LAN = { BOPENCUT_ALLOW_PRIVATE_URLS: "1" };
@@ -92,6 +93,27 @@ describe("tools", () => {
 		expect(tools.maxSectionSeconds).toBe(600);
 		expect(toolsFromEnv({})).toMatchObject({ ytdlp: ["yt-dlp"], ffmpeg: ["ffmpeg"], videoEncoder: "libx264", defaultHeight: 1080, maxSectionSeconds: 1800 });
 		expect(splitCommand("a 'b c' d")).toEqual(["a", "b c", "d"]);
+	});
+	test("an FFmpeg that cannot start or lacks an encoder is the setup's fault; its complaints about a file are not (#1607)", async () => {
+		const failing = (stderr: string, exitCode: number | null = 1): Runner => async () => {
+			throw Object.assign(new Error(`tool exited with code ${exitCode}`), { stderr, exitCode });
+		};
+		const caught = (runner: Runner, label = "ffmpeg") => runTool(runner, ["ffmpeg"], ["-i", "in"], label).then(() => null, (error: unknown) => error as Error);
+		// A missing DLL: the copy exits at once without a word.
+		const noStart = await caught(failing("", 3221225781));
+		expect([noStart instanceof ToolCannotRun, noStart?.message]).toEqual([true, "FFmpeg could not start on this computer (exit code 3221225781). Reinstall FFmpeg, or set BOPENCUT_FFMPEG to a working copy."]);
+		const probe = await caught(failing("  \n", 1), "ffprobe");
+		expect([probe instanceof ToolCannotRun, probe?.message]).toEqual([true, "FFprobe could not start on this computer (exit code 1). Reinstall FFmpeg, or set BOPENCUT_FFPROBE to a working copy."]);
+		const noVp9 = await caught(failing("Unknown encoder 'libvpx-vp9'\n"));
+		expect([noVp9 instanceof ToolCannotRun, noVp9?.message]).toEqual([true, "FFmpeg on this computer has no VP9 (libvpx-vp9) encoder. Install an FFmpeg build that includes it, then import again."]);
+		const other = await caught(failing("Unknown encoder 'h264_nvenc'"));
+		expect(other?.message).toBe("FFmpeg on this computer has no h264_nvenc encoder. Install an FFmpeg build that includes it, then import again.");
+		// FFmpeg's word about the input stays a failure with that file.
+		const damaged = await caught(failing("in: Invalid data found when processing input"));
+		expect([damaged instanceof RetrievalError, damaged instanceof ToolCannotRun, damaged?.message]).toEqual([true, false, "ffmpeg failed: in: Invalid data found when processing input"]);
+		// Stopped by a signal (no exit code), or another tool: not read as a broken FFmpeg.
+		expect((await caught(failing("", null))) instanceof ToolCannotRun).toBe(false);
+		expect((await caught(failing("", 1), "yt-dlp")) instanceof ToolCannotRun).toBe(false);
 	});
 	test("encoder settings", () => {
 		expect(encoderArgs("libx264")).toContain("-crf");

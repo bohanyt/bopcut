@@ -553,6 +553,27 @@ test.each([
 	}
 });
 
+test.each([
+	["the check before the upload", "FFmpeg could not start on this computer (exit code 3221225781). Reinstall FFmpeg, or set BOPENCUT_FFMPEG to a working copy.", 0],
+	["the conversion itself", "FFmpeg on this computer has no VP9 (libvpx-vp9) encoder. Install an FFmpeg build that includes it, then import again.", 1],
+] as const)("an FFmpeg that cannot convert, as %s says, refuses the file with the server's reason and a way to Setup (#1607)", async (_, reason, sent) => {
+	const refused = () => Promise.resolve(Response.json({ error: reason }, { status: 503 }));
+	const { posts, stubs } = conversionStubs(Response.json({ error: reason }, { status: 503 }), sent ? {} : { ffmpeg: refused });
+	const error = spyOn(toast, "error");
+	const reasons: string[] = [];
+	try {
+		const file = new File(["shq"], "camera.mov", { type: "video/quicktime" });
+		expect(await processMediaFile({ file, signal: new AbortController().signal, onFailure: (why) => reasons.push(why) })).toBeNull();
+		expect(posts()).toHaveLength(sent);
+		expect(reasons).toEqual([reason]);
+		const [, details] = error.mock.calls[0] as [string, { description: string; action?: { label: string } }];
+		expect([details.description, details.action?.label]).toEqual([reason, "Open Setup"]);
+	} finally {
+		error.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
 test("a check for FFmpeg that cannot reach the server still sends the file (#1633)", async () => {
 	const { posts, stubs } = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/webm" } }), {
 		ffmpeg: () => Promise.reject(new TypeError("Failed to fetch")),

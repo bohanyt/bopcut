@@ -195,6 +195,21 @@ test("a GIF sent while FFmpeg is not installed is answered as the setup's fault"
 	}
 });
 
+test("a GIF with transparency, sent to an FFmpeg without VP9, is answered as the setup's fault (#1607)", async () => {
+	const runner = spyOn(retrieval, "defaultRunner").mockImplementation(async (_command, args) => {
+		if (args.includes("copy")) return { stdout: "0, 0, 0, 10, 20, 0x00000000\n", stderr: "" };
+		if (args.includes("rawvideo")) return { stdout: "#software: Lavf61.1.100\n0, 0, 0, 1, 1, 0x00000000\n", stderr: "" };
+		throw Object.assign(new Error("tool exited with code 8"), { stderr: "Unknown encoder 'libvpx-vp9'\n", exitCode: 8 });
+	});
+	try {
+		const response = await post({ body: gif() });
+		expect(response.status).toBe(503);
+		expect((await response.json()).error).toBe("FFmpeg on this computer has no VP9 (libvpx-vp9) encoder. Install an FFmpeg build that includes it, then import again.");
+	} finally {
+		runner.mockRestore();
+	}
+});
+
 test("ffmpeg is stopped when the tab cancels the conversion", async () => {
 	const cancel = new AbortController();
 	let toolSignal: AbortSignal | undefined;

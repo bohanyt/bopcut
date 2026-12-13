@@ -1811,6 +1811,8 @@ export const en = {
 	"media.convertWaiting": "{name} waits for another video to finish converting…",
 	"media.convertCancelled": "The conversion was cancelled.",
 	"media.convertNeedsFfmpeg": "Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.",
+	"media.ffmpegNoEncoder": "FFmpeg on this computer has no {encoder} encoder. Install an FFmpeg build that includes it, then import again.",
+	"media.ffmpegCannotStart": "{tool} could not start on this computer (exit code {code}). Reinstall FFmpeg, or set {setting} to a working copy.",
 	"media.openSetup": "Open Setup",
 	"media.convertFailed": "The video could not be converted: {detail}",
 	"media.convertTimedOut": "The video was not converted within {minutes} minutes.",

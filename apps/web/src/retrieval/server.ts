@@ -3,7 +3,7 @@
 import { runProcess, runYtDlpProcess } from "./process";
 import { Cancelled, cacheTargets, checkCancelled, publishMedia, reusePublished, sharedJob, withScratch } from "./jobs";
 import { existsSync } from "node:fs";
-import { RetrievalError, ToolNotFound } from "./server-errors";
+import { RetrievalError, ToolCannotRun, ToolNotFound } from "./server-errors";
 import { cookiesFromBrowser } from "@/accounts/store";
 import { assertPublicUrl, fetchPublic, readCapped } from "./net";
 import { createHash } from "node:crypto";
@@ -132,7 +132,23 @@ export async function runTool(runner: Runner, tool: string[], args: string[], la
 	return (await runToolOutput(runner, tool, args, label, signal, filesRoot, workspace)).stdout;
 }
 
-/** Runs a configured tool; missing tools and failures become a RetrievalError with a short message. */
+/** FFmpeg was built without `encoder`, which a conversion needs. */
+export function missingEncoderMessage(encoder: string): string {
+	const named = encoder === "libvpx-vp9" ? "VP9 (libvpx-vp9)" : encoder === "libx264" ? "H.264 (libx264)" : encoder;
+	return `FFmpeg on this computer has no ${named} encoder. Install an FFmpeg build that includes it, then import again.`;
+}
+
+/** FFmpeg or ffprobe exited at once without a word: a missing library or a broken copy, not the file. */
+export function cannotStartMessage(label: "ffmpeg" | "ffprobe", exitCode: number): string {
+	return label === "ffprobe"
+		? `FFprobe could not start on this computer (exit code ${exitCode}). Reinstall FFmpeg, or set BOPENCUT_FFPROBE to a working copy.`
+		: `FFmpeg could not start on this computer (exit code ${exitCode}). Reinstall FFmpeg, or set BOPENCUT_FFMPEG to a working copy.`;
+}
+
+/**
+ * Runs a configured tool; missing tools and failures become a RetrievalError with a short message. An FFmpeg
+ * that cannot start, or lacks an encoder it is asked for, is a ToolCannotRun: the setup's fault, not the input's.
+ */
 export async function runToolOutput(runner: Runner, tool: string[], args: string[], label: string, signal?: AbortSignal, filesRoot?: string, workspace?: string): Promise<{ stdout: string; stderr: string }> {
 	try {
 		checkCancelled(signal, label);
@@ -144,10 +160,16 @@ export async function runToolOutput(runner: Runner, tool: string[], args: string
 		if (error instanceof Cancelled) throw new Cancelled(label);
 		checkCancelled(signal, label);
 		if (error instanceof RetrievalError) throw error;
-		const e = error as NodeJS.ErrnoException & { stderr?: string };
+		const e = error as NodeJS.ErrnoException & { stderr?: string; exitCode?: unknown };
 		if (e.code === "ENOENT") {
 			const env = label === "yt-dlp" ? "BOPENCUT_YTDLP (for example `python -m yt_dlp`)" : "BOPENCUT_FFMPEG";
 			throw new ToolNotFound(`${label} was not found. Install it or set ${env}.`);
+		}
+		if (label === "ffmpeg" || label === "ffprobe") {
+			const stderr = e.stderr?.trim() ?? "";
+			const encoder = /Unknown encoder '([^']+)'/.exec(stderr)?.[1];
+			if (encoder) throw new ToolCannotRun(missingEncoderMessage(encoder));
+			if (!stderr && typeof e.exitCode === "number") throw new ToolCannotRun(cannotStartMessage(label, e.exitCode));
 		}
 		const lines = (e.stderr || e.message || "").trim().split(/\r?\n/).filter((l) => l.trim() && !/^\s*size=/.test(l));
 		throw new RetrievalError(`${label} failed: ${lines.slice(-3).join(" ")}`);
