@@ -129,17 +129,26 @@ export const STORAGE_FULL = "Not enough browser storage for the file";
 export const CONVERSION_CANCELLED = "The conversion was cancelled";
 export const FFMPEG_NEEDED = "Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.";
 
+/** The toast button that opens Setup in a new tab, for a file refused because FFmpeg is missing. */
+export function setupAction() {
+	return { label: getBrowserTranslator()("media.openSetup"), onClick: () => window.open("/?tab=setup", "_blank", "noopener") };
+}
+
 export async function processMediaFile({
 	file: original,
 	signal,
 	onFailure,
+	quiet = false,
 }: {
 	file: File;
 	signal: AbortSignal;
 	/** Why the file was not imported (an English detail, as agents read it), besides the toast. Not called when cancelled. */
 	onFailure?: (reason: string) => void;
+	/** No error toast of its own: the caller sums a batch's failures up in one (see upload-toast). onFailure still says why. */
+	quiet?: boolean;
 }): Promise<ProcessedMediaAsset | null> {
 	if (signal.aborted) return null;
+	const refuse: typeof toast.error = (...args) => (quiet ? "" : toast.error(...args));
 	// Convert GIF to video on the local server to preserve animation and transparency.
 	let file = original;
 	let gifSourceFps: number | undefined;
@@ -173,7 +182,7 @@ export async function processMediaFile({
 		// A HEIC photo or an AVI the system gave no type says what it is and what to convert it to.
 		const formatReason = await unreadableFormatReason(file);
 		if (signal.aborted) return null;
-		toast.error(getBrowserTranslator()("media.unsupportedType", { name: file.name }), formatReason ? { description: localizeErrorDetail(formatReason, getBrowserTranslator()) } : undefined);
+		refuse(getBrowserTranslator()("media.unsupportedType", { name: file.name }), formatReason ? { description: localizeErrorDetail(formatReason, getBrowserTranslator()) } : undefined);
 		onFailure?.(formatReason ?? UNSUPPORTED_TYPE);
 		return null;
 	}
@@ -184,7 +193,7 @@ export async function processMediaFile({
 	if (signal.aborted) return null;
 
 	if (!storageCheck.canStore) {
-		toast.error(getBrowserTranslator()("media.fileStorageFull", { name: file.name }), {
+		refuse(getBrowserTranslator()("media.fileStorageFull", { name: file.name }), {
 			description: getStorageLimitDescription({
 				fileSize: file.size,
 				availableBytes: storageCheck.availableBytes,
@@ -211,7 +220,7 @@ export async function processMediaFile({
 			} catch (error) {
 				if (signal.aborted) return null;
 				const message = error instanceof Error ? error.message : "Could not process the file";
-				toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(message, getBrowserTranslator()) });
+				refuse(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(message, getBrowserTranslator()) });
 				onFailure?.(message);
 				return null;
 			}
@@ -293,10 +302,10 @@ export async function processMediaFile({
 					if (!signal.aborted) {
 						if (!cancelled) {
 							const t = getBrowserTranslator();
-							toast.error(t("media.processFileFailed", { name: file.name }), {
+							refuse(t("media.processFileFailed", { name: file.name }), {
 								description: localizeErrorDetail(message, t),
 								// FFmpeg missing: Setup says how to install it.
-								...(message === FFMPEG_NEEDED && { action: { label: t("media.openSetup"), onClick: () => window.open("/?tab=setup", "_blank", "noopener") } }),
+								...(message === FFMPEG_NEEDED && { action: setupAction() }),
 							});
 						}
 						onFailure?.(formatReason ?? (error instanceof Error ? error.message : "Could not process video"));
@@ -312,7 +321,7 @@ export async function processMediaFile({
 			if (problem) {
 				releaseMediaAssetUrls({ url, thumbnailUrl });
 				if (!signal.aborted) {
-					toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(problem, getBrowserTranslator()) });
+					refuse(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(problem, getBrowserTranslator()) });
 					onFailure?.(problem);
 				}
 				return null;
@@ -349,7 +358,7 @@ export async function processMediaFile({
 			console.error("Error processing file:", file.name, error);
 			const reason = error instanceof Error && error.message ? error.message : null;
 			// Why it failed, under the name: a HEIC photo, a damaged picture.
-			toast.error(getBrowserTranslator()("media.processFailed", { name: file.name }), reason ? { description: localizeErrorDetail(reason, getBrowserTranslator()) } : undefined);
+			refuse(getBrowserTranslator()("media.processFailed", { name: file.name }), reason ? { description: localizeErrorDetail(reason, getBrowserTranslator()) } : undefined);
 			onFailure?.(reason ?? "Could not process the file");
 		}
 		return null;

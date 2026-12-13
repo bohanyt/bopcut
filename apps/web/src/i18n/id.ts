@@ -1604,6 +1604,12 @@ export const id = {
 	"media.alreadyInBinMany": "{count} file sudah ada di Media: file yang ada dipakai",
 	"media.importCancelled": "Impor dibatalkan",
 	"media.importCancelledAdded": "Impor dibatalkan: {count} dari {total} file sudah ditambahkan",
+	"media.importSomeFailed": "{added} dari {total} file ditambahkan. {failed} gagal diimpor.",
+	"media.importAllFailed": "Semua {total} file gagal diimpor.",
+	"media.importFailedNames": "{names}: {reason}",
+	"media.importMoreNames": "{names} dan {count} lainnya",
+	"media.importOtherReasons": "{count} lainnya gagal diimpor karena alasan lain.",
+	"media.reasonProcessFailed": "File tidak bisa diproses.",
 
 	"footer.tagline": "Edit video bareng AI kamu, di komputer kamu sendiri.",
 	"footer.changelog": "Catatan rilis",
