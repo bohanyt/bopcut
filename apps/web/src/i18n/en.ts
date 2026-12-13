@@ -1821,6 +1821,7 @@ export const en = {
 	"media.converting": "Converting {name} so this browser can play it…",
 	"media.convertingPercent": "Converting {name}: {percent}%",
 	"media.convertWaiting": "{name} waits for another video to finish converting…",
+	"media.convertWaitingAhead": "{name} waits its turn to convert ({count} ahead)…",
 	"media.convertCancelled": "The conversion was cancelled.",
 	"media.convertNeedsFfmpeg": "Converting this video needs FFmpeg, which was not found. Install it, restart the editor, then import the file again.",
 	"media.ffmpegNoEncoder": "FFmpeg on this computer has no {encoder} encoder. Install an FFmpeg build that includes it, then import again.",

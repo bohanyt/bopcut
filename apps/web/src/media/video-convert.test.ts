@@ -7,7 +7,7 @@ import { runProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
 import { vp9Args } from "@/retrieval/server";
 import { resetH264Encoders } from "./h264-encoder";
-import { handleConvertCheck, handleVideoConvert } from "./video-convert-server";
+import { convertLowPriority, handleConvertCheck, handleVideoConvert } from "./video-convert-server";
 import { handleConvertProgress } from "./convert-progress";
 
 const post = (body: BodyInit, headers: Record<string, string> = {}) => new Request("http://localhost/api/agent/video-convert", { method: "POST", body, headers });
@@ -442,4 +442,10 @@ test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("ffmpeg itself turns 
 	} finally {
 		await fs.rm(root, { recursive: true, force: true });
 	}
+});
+
+test("conversions run at low priority unless BOPENCUT_CONVERT_NORMAL_PRIORITY is 1 (#1613)", () => {
+	expect(convertLowPriority({})).toBe(true);
+	expect(convertLowPriority({ BOPENCUT_CONVERT_NORMAL_PRIORITY: "0" })).toBe(true);
+	expect(convertLowPriority({ BOPENCUT_CONVERT_NORMAL_PRIORITY: " 1 " })).toBe(false);
 });

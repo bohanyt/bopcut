@@ -8,7 +8,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isDiskFull } from "@/media/convert-disk";
 import { ffmpegProgressReader } from "@/media/convert-progress";
-import { ALPHA_PIXEL_FORMAT, convertLimits, encodeForBrowser, hasTransparentPixel, oneAtATime, probeVideo, type VideoFacts } from "@/media/video-convert-server";
+import { ALPHA_PIXEL_FORMAT, convertLimits, convertLowPriority, encodeForBrowser, hasTransparentPixel, oneAtATime, probeVideo, type VideoFacts } from "@/media/video-convert-server";
 import { Cancelled } from "@/retrieval/jobs";
 import { runProcess, withToolScratch } from "@/retrieval/process";
 import { fileProbeCommand, type Runner, runTool, toolsFromEnv } from "@/retrieval/server";
@@ -124,7 +124,7 @@ export async function convertVideoCommand(input: ConvertVideoInput, filesRoot: s
 	// The name ends in the extension, which tells FFmpeg the container.
 	const staged = path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID().slice(0, 8)}${made.extension}`);
 	const encode = (encodeRunner ?? ((onOutput) => (command, args, active, root) =>
-		runProcess(command, args, active, root, { lowPriority: true, onStdout: onOutput })))(ffmpegProgressReader((seconds) => {
+		runProcess(command, args, active, root, { lowPriority: convertLowPriority(), onStdout: onOutput })))(ffmpegProgressReader((seconds) => {
 		if (facts.duration > 0) onProgress?.(Math.min(1, seconds / facts.duration));
 	}));
 	try {

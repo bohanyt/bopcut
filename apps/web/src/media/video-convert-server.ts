@@ -36,6 +36,15 @@ export function convertLimits(env: Record<string, string | undefined> = process.
 	};
 }
 
+/**
+ * Whether conversion encodes run at low priority behind the job gate (the default), so the editor and exports
+ * come first. BOPENCUT_CONVERT_NORMAL_PRIORITY=1 runs them at normal priority without a job slot: faster where
+ * the system keeps a low-priority job at base clock, at the cost of a slower editor meanwhile.
+ */
+export function convertLowPriority(env: Record<string, string | undefined> = process.env): boolean {
+	return env.BOPENCUT_CONVERT_NORMAL_PRIORITY?.trim() !== "1";
+}
+
 /** Pixel formats that carry an alpha plane (FFmpeg's names). */
 export const ALPHA_PIXEL_FORMAT = /^(yuva|gbrap|rgba|bgra|argb|abgr|ya8|ya16|yaf|ayuv|vuya|uyva|pal8)/;
 
@@ -296,7 +305,7 @@ export async function handleVideoConvert(request: Request, {
 		const webm = alpha || request.headers.get(VIDEO_TARGET_HEADER) === "vp9";
 		const output = path.join(dir, webm ? "out.webm" : "out.mp4");
 		const encode = (encodeRunner ?? ((onOutput) => (command, args, activeSignal, filesRoot) =>
-			runProcess(command, args, activeSignal, filesRoot, { lowPriority: true, onStdout: onOutput })))(ffmpegProgressReader((seconds) => {
+			runProcess(command, args, activeSignal, filesRoot, { lowPriority: convertLowPriority(), onStdout: onOutput })))(ffmpegProgressReader((seconds) => {
 			// Timed from FFmpeg's first report, not from the job slot it may have waited for.
 			encodeStart ??= Date.now();
 			const fraction = facts.duration > 0 ? Math.min(1, seconds / facts.duration) : null;

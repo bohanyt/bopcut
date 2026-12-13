@@ -1824,6 +1824,7 @@ export const id = {
 	"media.converting": "Mengubah {name} agar bisa diputar di browser ini…",
 	"media.convertingPercent": "Mengubah {name}: {percent}%",
 	"media.convertWaiting": "{name} menunggu video lain selesai diubah…",
+	"media.convertWaitingAhead": "{name} menunggu giliran diubah ({count} lagi di depannya)…",
 	"media.convertCancelled": "Pengubahan dibatalkan.",
 	"media.convertNeedsFfmpeg": "Video ini perlu FFmpeg untuk diubah, tetapi FFmpeg tidak ditemukan. Instal FFmpeg, mulai ulang editor, lalu impor file ini lagi.",
 	"media.ffmpegNoEncoder": "FFmpeg di komputer ini tidak punya encoder {encoder}. Instal versi FFmpeg yang menyertakannya, lalu impor lagi.",
