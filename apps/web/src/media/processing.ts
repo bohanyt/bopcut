@@ -304,9 +304,10 @@ async function readMediaFile({
 			width = result.width;
 			height = result.height;
 		} else if (fileType === "video") {
-			// A codec the browser cannot decode, and whether the editor's server could convert it (null: not asked).
+			// A codec the browser cannot decode, and whether the editor's server could convert it (null: not asked,
+			// or no answer). A GIF it converted already says its FFmpeg is there.
 			let undecodable: UndecodableVideo | undefined;
-			let ffmpegAvailable: boolean | null = null;
+			let ffmpegAvailable: boolean | null = file !== original ? true : null;
 			let conversionFailed = false;
 			try {
 				let videoData: VideoFileData;

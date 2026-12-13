@@ -31,7 +31,8 @@ export type VideoTarget = "vp9-webm-alpha" | "vp9-webm" | "h264-mp4";
 /**
  * What an agent reads of a video the browser could not decode, beside the reason (see the draft results in
  * docs/agent/media.md). `codec` is as the reason names it, null when the file does not say; `hasAlpha` is
- * true for a codec that can carry transparency; `ffmpegAvailable` is null when the editor's server was not asked.
+ * true for a codec that can carry transparency, and `target` is then VP9 WebM with alpha (an opaque file of that
+ * codec still converts to H.264 MP4); `ffmpegAvailable` is null when the editor's server was not asked or did not answer.
  */
 export type UndecodableVideoDetails = { codec: string | null; hasAlpha: boolean; target: VideoTarget; ffmpegAvailable: boolean | null };
 

@@ -404,6 +404,20 @@ describe("failed imports are cleaned up and reported", () => {
 			{ ok: false, undecodable: [video] },
 		] });
 		expect(backend.state.saved).toEqual([]);
+
+		// A server with FFmpeg that fails on the file: FFmpeg is there.
+		const convertFailed = "The video could not be converted: ffmpeg failed: Invalid data found when processing input";
+		globalThis.fetch = (async (url, init) => {
+			if (String(url).startsWith("/api/agent/file")) return new Response(new Blob(["shq"], { type: "video/mp4" }));
+			if (String(url) === "/api/agent/video-convert") {
+				return init?.method === "POST" ? Response.json({ error: convertFailed }, { status: 422 }) : Response.json({ ok: true });
+			}
+			return fetchBackend(url, init);
+		}) as typeof fetch;
+		await applyDraft(draft([{ op: "add", track: { name: "Main" }, element: { agent_id: "arti", name: "Arti", asset: { path: "ndi/arti.mp4", type: "video" }, start: 0 } }]));
+		expect(backend.state.results.at(-1)).toMatchObject({ applied: false, results: [
+			{ ok: false, error: expect.stringContaining(`Failed to save asset: ndi/arti.mp4: ${convertFailed}`), undecodable: [{ ...video, ffmpegAvailable: true }] },
+		] });
 	});
 
 	test("a save that fails after writing the file (metadata EPERM) deletes the partial file", async () => {
