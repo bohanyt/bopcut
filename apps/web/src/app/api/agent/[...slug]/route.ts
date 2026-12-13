@@ -8,6 +8,7 @@ import path from "node:path";
 import { handleRetrieve } from "@/retrieval/server";
 import { handleGif } from "@/media/gif-server";
 import { handleVideoConvert } from "@/media/video-convert-server";
+import { handleConvertProgress } from "@/media/convert-progress";
 import { handleSfx, libraryPreviewFile } from "@/sounds/sfx-server";
 import { handleImages } from "@/retrieval/commons";
 import { MUSIC_LIBRARY, handleMusic } from "@/sounds/music-server";
@@ -90,6 +91,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "accounts" && slug.length <= 2) return handleAccounts(req, slug[1], FILES_ROOT);
 	// What bopcut needs on this computer and whether it is there (the home page's Setup checklist).
 	if (slug[0] === "setup" && slug.length === 1) return handleSetup(req);
+	// How a video conversion an import started is getting on (an event stream; see convert-progress).
+	if (slug[0] === "video-convert" && slug.length === 1) return handleConvertProgress(req);
 	// A project's Brief (what to make, and its sources), for the editor's Brief tab.
 	if (slug[0] === "brief" && slug.length === 1) return handleBriefGet(req, WORKSPACE);
 	// The agent's footage candidates per goal and the person's choices, for the editor's Candidates tab.

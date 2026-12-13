@@ -2,6 +2,7 @@ import { localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { toast } from "sonner";
 import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER, VIDEO_TARGET_HEADER, getMediaTypeFromFile, hasGenericMediaMimeType, isModelFile } from "@/media/media-utils";
+import { CONVERT_ID_HEADER, type ConvertProgress } from "@/media/convert-progress";
 import { formatStorageBytes } from "@/services/storage/quota";
 import { storageService } from "@/services/storage/service";
 import type { MediaAsset } from "@/media/types";
@@ -125,6 +126,7 @@ export async function generateImageThumbnail({
 /** Reasons `processMediaFile` gives a caller (see onFailure); the editor shows them translated. */
 export const UNSUPPORTED_TYPE = "The file type is not supported";
 export const STORAGE_FULL = "Not enough browser storage for the file";
+export const CONVERSION_CANCELLED = "The conversion was cancelled";
 
 export async function processMediaFile({
 	file: original,
@@ -276,14 +278,16 @@ export async function processMediaFile({
 					fileType = "audio";
 				} else {
 					// A container the reader does not open (AVI, FLV, WMV, MPG) says so, instead of "no video track".
-					const formatReason = signal.aborted ? null : await unreadableFormatReason(file);
+					// A conversion cancelled from its toast closes that toast and says no more; the caller still learns why.
+					const cancelled = error instanceof Error && error.message === CONVERSION_CANCELLED;
+					const formatReason = signal.aborted || cancelled ? null : await unreadableFormatReason(file);
 					const message = formatReason ?? (
 						error instanceof Error
 							? error.message
 							: getBrowserTranslator()("media.videoProcessFailed"));
 
 					if (!signal.aborted) {
-						toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(message, getBrowserTranslator()) });
+						if (!cancelled) toast.error(getBrowserTranslator()("media.processFileFailed", { name: file.name }), { description: localizeErrorDetail(message, getBrowserTranslator()) });
 						onFailure?.(formatReason ?? (error instanceof Error ? error.message : "Could not process video"));
 					}
 					return null;
@@ -350,21 +354,71 @@ async function decodesH264(): Promise<boolean> {
 	}
 }
 
+/** The toast's text for a conversion's progress: its stage, percent, and time left once it is known. */
+export function conversionMessage(name: string, progress: ConvertProgress | null): { title: string; description?: string } {
+	const t = getBrowserTranslator();
+	if (progress?.stage === "waiting") return { title: t("media.convertWaiting", { name }) };
+	if (progress?.stage !== "converting" || progress.fraction === null) return { title: t("media.converting", { name }) };
+	const title = t("media.convertingPercent", { name, percent: Math.floor(progress.fraction * 100) });
+	const left = progress.secondsLeft;
+	if (left === null) return { title };
+	return { title, description: left < 90 ? t("export.secondsLeft", { count: left }) : t("export.minutesLeft", { count: Math.round(left / 60) }) };
+}
+
+// One conversion is sent at a time: each holds a connection to the server while it runs, and a page
+// gets only a few connections to it (the editor's saves and media reads need theirs).
+let lastConversion: Promise<unknown> = Promise.resolve();
+let conversions = 0;
+
 /**
  * `file` converted on the editor's server into a video this browser decodes (see video-convert-server):
  * VP9 WebM when it has transparent pixels, H.264 MP4 otherwise. Null when the server cannot convert (no
- * FFmpeg, or no editor server at all); a conversion that fails throws its reason.
+ * FFmpeg, or no editor server at all); a conversion that fails throws its reason, and one cancelled from
+ * its toast CONVERSION_CANCELLED. The toast follows the server's progress events while it runs.
  */
 async function convertVideo({ file, signal }: { file: File; signal: AbortSignal }): Promise<File | null> {
-	const id = toast.loading(getBrowserTranslator()("media.converting", { name: file.name }));
+	const t = getBrowserTranslator();
+	const cancel = new AbortController();
+	const both = AbortSignal.any([signal, cancel.signal]);
+	const id = `convert-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+	const show = (progress: ConvertProgress | null) => {
+		const { title, description } = conversionMessage(file.name, progress);
+		toast.loading(title, { id, description, action: { label: t("common.cancel"), onClick: () => cancel.abort() } });
+	};
+	const stopped = (error: unknown): never => {
+		signal.throwIfAborted();
+		if (cancel.signal.aborted) throw new Error(CONVERSION_CANCELLED);
+		throw error;
+	};
+	const previous = lastConversion;
+	let endTurn = () => {};
+	const ended = new Promise<void>((resolve) => { endTurn = resolve; });
+	// The next conversion waits for this one and every one before it, even when this one is cancelled
+	// while it still waits its turn.
+	lastConversion = previous.then(() => ended);
+	let events: EventSource | null = null;
+	show(conversions++ > 0 ? { stage: "waiting" } : null);
 	try {
+		await waitWithAbort(previous, both).catch(stopped);
+		show(null);
+		events = typeof EventSource === "function" ? new EventSource(`/api/agent/video-convert?progress=${id}`) : null;
+		events?.addEventListener("progress", (event) => {
+			try {
+				show(JSON.parse((event as MessageEvent<string>).data) as ConvertProgress);
+			} catch {
+				// A malformed event leaves the toast as it was.
+			}
+		});
+		events?.addEventListener("done", () => events?.close());
 		let res: Response;
 		try {
 			res = await fetch("/api/agent/video-convert", {
-				method: "POST", body: file, signal, headers: (await decodesH264()) ? {} : { [VIDEO_TARGET_HEADER]: "vp9" },
+				method: "POST", body: file, signal: both,
+				headers: { [CONVERT_ID_HEADER]: id, ...((await decodesH264()) ? {} : { [VIDEO_TARGET_HEADER]: "vp9" }) },
 			});
 		} catch (error) {
 			signal.throwIfAborted();
+			if (cancel.signal.aborted) throw new Error(CONVERSION_CANCELLED);
 			console.warn("The video could not be sent for conversion:", error);
 			return null;
 		}
@@ -376,11 +430,14 @@ async function convertVideo({ file, signal }: { file: File; signal: AbortSignal 
 		}
 		const type = res.headers.get("Content-Type");
 		if (type !== "video/webm" && type !== "video/mp4") throw new Error("The video could not be converted: unexpected format");
-		const converted = await res.blob();
+		const converted = await res.blob().catch(stopped);
 		const base = file.name.replace(/\.[^./\\]+$/, "") || file.name;
 		return new File([converted], `${base}.${type === "video/webm" ? "webm" : "mp4"}`, { type });
 	} finally {
+		events?.close();
 		toast.dismiss(id);
+		conversions--;
+		endTurn();
 	}
 }
 
