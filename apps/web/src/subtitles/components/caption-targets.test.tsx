@@ -101,6 +101,46 @@ test("Generate transcript refuses a result after switching scenes", async () => 
 	}
 });
 
+test("Generate shows the share heard, and Cancel stops it without an error (#1647)", async () => {
+	const [media, audio, transcription, { Captions }] = await Promise.all([
+		import("@/media/mediabunny"), import("@/media/audio"),
+		import("@/services/transcription/service"), import("@/subtitles/components/assets-view"),
+	]);
+	const signals: AbortSignal[] = [];
+	const extract = spyOn(media, "extractTimelineAudio").mockResolvedValue(new Blob());
+	const decode = spyOn(audio, "decodeAudioToFloat32").mockResolvedValue({ samples: new Float32Array(16), sampleRate: 16000 });
+	const transcribe = spyOn(transcription.transcriptionService, "transcribe").mockImplementation(({ onProgress, signal }) => {
+		signals.push(signal!);
+		onProgress?.({ status: "transcribing", progress: 40, message: "" });
+		return new Promise((_resolve, reject) => {
+			signal?.addEventListener("abort", () => reject(new Error(transcription.TRANSCRIPTION_CANCELLED)), { once: true });
+		});
+	});
+	const buttons = () => [...document.querySelectorAll("button")].map((button) => button.textContent);
+	try {
+		await act(async () => root.render(<Captions />));
+		const generate = [...document.querySelectorAll("button")].find((button) => button.textContent === "Generate transcript")!;
+		await act(async () => {
+			generate.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as unknown as Event);
+			for (let i = 0; i < 40 && !signals.length; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+		});
+		expect(buttons()).toContain("Transcribing... 40%");
+		const cancel = [...document.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!;
+		expect(cancel).toBeDefined();
+		await click(cancel);
+		await act(async () => { for (let i = 0; i < 20 && !buttons().includes("Generate transcript"); i++) await new Promise((resolve) => setTimeout(resolve, 5)); });
+		expect(signals[0].aborted).toBe(true);
+		expect(buttons()).toContain("Generate transcript");
+		expect(buttons()).not.toContain("Cancel");
+		expect(document.querySelector('[role="alert"]')).toBeNull();
+		expect(tracks().overlay.map(({ id }) => id)).toEqual(["captions"]);
+	} finally {
+		extract.mockRestore();
+		decode.mockRestore();
+		transcribe.mockRestore();
+	}
+});
+
 test("Generate transcript writes misheard words as the project's glossary says, and highlights its keywords", async () => {
 	const [media, audio, transcription, { Captions }] = await Promise.all([
 		import("@/media/mediabunny"), import("@/media/audio"),

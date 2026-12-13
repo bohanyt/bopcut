@@ -13,6 +13,8 @@ import type { WorkerMessage, WorkerResponse } from "./worker";
 
 type ProgressCallback = (progress: TranscriptionProgress) => void;
 
+export const TRANSCRIPTION_CANCELLED = "Transcription cancelled";
+
 export const TRANSCRIPTION_PANEL_ERROR_KEYS = new Map<string, StaticMessageKey>([
 	["Failed to load model", "captions.modelLoadFailed"],
 	["Model not initialized", "captions.modelNotReady"],
@@ -37,21 +39,62 @@ class TranscriptionService {
 	private currentModelId: TranscriptionModelId | null = null;
 	private isInitialized = false;
 	private isInitializing = false;
+	/** Ends each call waiting on the worker, when the worker is ended under it. */
+	private stops = new Set<(reason: Error) => void>();
 
+	/** A promise that `terminate` rejects as cancelled, unless it settled first. */
+	private untilWorker<T>(executor: (resolve: (value: T) => void, reject: (reason: Error) => void) => void): Promise<T> {
+		return new Promise<T>((resolve, reject) => {
+			const stop = (reason: Error) => {
+				this.stops.delete(stop);
+				reject(reason);
+			};
+			this.stops.add(stop);
+			executor((value) => {
+				this.stops.delete(stop);
+				resolve(value);
+			}, stop);
+		});
+	}
+
+	/**
+	 * `signal` ends the worker at once, model load or recognition: the next call loads the model again,
+	 * from the browser's cache once it was downloaded.
+	 */
 	async transcribe({
 		audioData,
 		language = "auto",
 		modelId = DEFAULT_TRANSCRIPTION_MODEL,
 		onProgress,
+		signal,
 	}: {
 		audioData: Float32Array;
 		language?: TranscriptionLanguage;
 		modelId?: TranscriptionModelId;
 		onProgress?: ProgressCallback;
+		signal?: AbortSignal;
 	}): Promise<TranscriptionResult> {
-		await this.ensureWorker({ modelId, onProgress });
+		if (signal?.aborted) throw new Error(TRANSCRIPTION_CANCELLED);
+		const stop = () => this.terminate();
+		signal?.addEventListener("abort", stop, { once: true });
+		try {
+			await this.ensureWorker({ modelId, onProgress });
+			return await this.recognize({ audioData, language, onProgress });
+		} finally {
+			signal?.removeEventListener("abort", stop);
+		}
+	}
 
-		return new Promise((resolve, reject) => {
+	private recognize({
+		audioData,
+		language,
+		onProgress,
+	}: {
+		audioData: Float32Array;
+		language: TranscriptionLanguage;
+		onProgress?: ProgressCallback;
+	}): Promise<TranscriptionResult> {
+		return this.untilWorker((resolve, reject) => {
 			if (!this.worker) {
 				reject(new Error("Worker not initialized"));
 				return;
@@ -85,13 +128,15 @@ class TranscriptionService {
 
 					case "cancelled":
 						this.worker?.removeEventListener("message", handleMessage);
-						reject(new Error("Transcription cancelled"));
+						reject(new Error(TRANSCRIPTION_CANCELLED));
 						break;
 				}
 			};
 
 			this.worker.addEventListener("message", handleMessage);
 
+			// The model is loaded: from here the share heard is reported.
+			onProgress?.({ status: "transcribing", progress: 0, message: "Transcribing audio..." });
 			this.worker.postMessage({
 				type: "transcribe",
 				audio: audioData,
@@ -100,8 +145,9 @@ class TranscriptionService {
 		});
 	}
 
+	/** Stops a running transcription at once: the worker is ended, not asked to drop a result it keeps computing. */
 	cancel() {
-		this.worker?.postMessage({ type: "cancel" } satisfies WorkerMessage);
+		this.terminate();
 	}
 
 	private async ensureWorker({
@@ -135,7 +181,7 @@ class TranscriptionService {
 			type: "module",
 		});
 
-		return new Promise((resolve, reject) => {
+		return this.untilWorker<void>((resolve, reject) => {
 			if (!this.worker) {
 				reject(new Error("Failed to create worker"));
 				return;
@@ -164,8 +210,9 @@ class TranscriptionService {
 					case "init-error":
 						this.worker?.removeEventListener("message", handleMessage);
 						this.isInitializing = false;
-						this.terminate();
+						// Its own reason first: ending the worker would report it as cancelled.
 						reject(new Error(response.error));
+						this.terminate();
 						break;
 				}
 			};
@@ -200,6 +247,9 @@ class TranscriptionService {
 		this.isInitialized = false;
 		this.isInitializing = false;
 		this.currentModelId = null;
+		const stops = [...this.stops];
+		this.stops.clear();
+		for (const stop of stops) stop(new Error(TRANSCRIPTION_CANCELLED));
 	}
 }
 

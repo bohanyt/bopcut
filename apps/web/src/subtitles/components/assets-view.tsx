@@ -63,7 +63,7 @@ const DIAGNOSTIC_BUTTON_VARIANT: Record<
 	error: "destructive-foreground",
 };
 
-type ProcessingStep = StaticMessageKey | { modelProgress: number };
+type ProcessingStep = StaticMessageKey | { modelProgress: number } | { transcribeProgress: number };
 
 // Keep message data so an in-flight operation can render in the current language.
 type PanelMessage = string | ((t: ReturnType<typeof useI18n>["t"]) => string);
@@ -135,6 +135,8 @@ export function Captions() {
 	const diagnosticsId = useId();
 	const containerRef = useRef<HTMLDivElement>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
+	// Stops the running Generate: the model in this browser or the request to the service.
+	const [generating, setGenerating] = useState<AbortController | null>(null);
 	const editor = useEditor();
 	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
 
@@ -155,7 +157,7 @@ export function Captions() {
 				step: { modelProgress: Math.round(progress.progress) },
 			});
 		} else if (progress.status === "transcribing") {
-			dispatch({ type: "update_step", step: "captions.transcribing" });
+			dispatch({ type: "update_step", step: { transcribeProgress: Math.round(progress.progress) } });
 		}
 	};
 
@@ -194,18 +196,29 @@ export function Captions() {
 	const handleGenerateTranscript = async () => {
 		const sceneId = editor.scenes.getActiveScene().id;
 		const session = editor.project.getSessionSignal();
+		const cancel = new AbortController();
+		setGenerating(cancel);
+		const signal = AbortSignal.any([session, cancel.signal]);
+		// Cancelled: back to the start, with nothing said; the work under way was stopped.
+		const cancelled = () => {
+			if (!cancel.signal.aborted || session.aborted) return false;
+			dispatch({ type: "cancel" });
+			return true;
+		};
 		dispatch({ type: "start", step: "captions.extractingAudio" });
 		// The glossary, read while the audio is prepared: a misheard name is written as it says, and its keywords are highlighted.
 		const glossaryRead = loadGlossary(projectId);
 		try {
 			const heard = { tracks: editor.scenes.getActiveScene().tracks, mediaAssets: editor.media.getAssets(), scenes: editor.scenes.getScenes() };
 			const audioBlob = await extractTimelineAudio({ ...heard, totalDuration: editor.timeline.getTotalDuration() });
+			if (cancelled()) return;
 
 			dispatch({ type: "update_step", step: "captions.preparingAudio" });
 			const { samples } = await decodeAudioToFloat32({
 				audioBlob,
 				sampleRate: DEFAULT_TRANSCRIPTION_SAMPLE_RATE,
 			});
+			if (cancelled()) return;
 
 			let captionChunks: SubtitleCue[];
 			if (useService && projectId) {
@@ -215,8 +228,9 @@ export function Captions() {
 					projectId,
 					audio: encodeWav16(samples, DEFAULT_TRANSCRIPTION_SAMPLE_RATE),
 					language: serviceLanguage === ACCOUNTS_LANGUAGE ? undefined : serviceLanguage,
-					signal: session,
+					signal,
 				});
+				if (cancelled()) return;
 				if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
 					dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
 					return;
@@ -228,7 +242,9 @@ export function Captions() {
 					audioData: samples,
 					language: selectedLanguage === "auto" ? undefined : selectedLanguage,
 					onProgress: handleProgress,
+					signal,
 				});
+				if (cancelled()) return;
 
 				if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
 					dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
@@ -245,6 +261,7 @@ export function Captions() {
 			captionChunks = highlightCueKeywords({ cues: captionChunks, keywords: (await glossaryRead).keywords });
 			// The default text preset's font, when one is set: the captions are placed by measuring their lines in it.
 			const preset = await loadSubtitleFonts(captionChunks);
+			if (cancelled()) return;
 			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
 				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
 				return;
@@ -255,6 +272,7 @@ export function Captions() {
 			}
 			placeCaptions({ captions: captionChunks, warnings: [], preset });
 		} catch (error) {
+			if (cancelled()) return;
 			if (session.aborted) {
 				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
 				return;
@@ -267,6 +285,8 @@ export function Captions() {
 						? error.message
 						: (t) => t("captions.unexpectedError"),
 			});
+		} finally {
+			setGenerating((current) => (current === cancel ? null : current));
 		}
 	};
 
@@ -363,6 +383,7 @@ export function Captions() {
 	const diagnosticMessages = activeDiagnostics.map(diagnosticMessage);
 	const processingLabel = processing.status !== "processing" ? ""
 		: typeof processing.step === "string" ? t(processing.step)
+		: "transcribeProgress" in processing.step ? t("captions.transcribingProgress", { progress: processing.step.transcribeProgress })
 		: t("captions.loadingModel", { progress: processing.step.modelProgress });
 	const localizeMessage = (message: PanelMessage) => {
 		if (typeof message !== "string") return message(t);
@@ -499,6 +520,11 @@ export function Captions() {
 						{isProcessing && <Spinner className="mr-1" />}
 						{!isProcessing ? t("captions.generateTranscript") : processingLabel}
 					</Button>
+					{isProcessing && generating && (
+						<Button type="button" variant="outline" className="w-full" onClick={() => generating.abort()}>
+							{t("common.cancel")}
+						</Button>
+					)}
 					{/* Why Generate is unavailable, and each step while it runs, for screen readers. */}
 					<p id={diagnosticsId} className="sr-only">{diagnosticMessages.join(" ")}</p>
 					<p role="status" className="sr-only">{isProcessing ? processingLabel : ""}</p>
