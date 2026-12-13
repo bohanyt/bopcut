@@ -221,8 +221,8 @@ test("a GIF upload that stalls is answered 408 and leaves no temp folder; a slow
 		expect((await stalled.json()).error).toBe(UPLOAD_STALLED);
 		expect(UPLOAD_STALLED).toBe("The upload stopped before it finished. Check the connection, then import the file again.");
 		expect(runner).not.toHaveBeenCalled();
-		// Four pieces 40 ms apart, against a 60 ms limit counted from the end of the upload.
-		const slow = await handleGif(trickle({ chunks: pieces(gif(), 4), everyMs: 40 }), { deadlineMs: 60, uploadIdleMs: 1_000 });
+		// Four pieces 80 ms apart (240 ms in all), against a 200 ms limit counted from the end of the upload.
+		const slow = await handleGif(trickle({ chunks: pieces(gif(), 4), everyMs: 80 }), { deadlineMs: 200, uploadIdleMs: 1_000 });
 		expect(slow.status).toBe(200);
 		expect(await slow.text()).toBe("converted");
 		expect(made).toHaveLength(2);

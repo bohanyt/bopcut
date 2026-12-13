@@ -17,8 +17,11 @@ export const MAX_GIF_PIXELS = 4_000_000_000;
 export const MAX_GIF_OUTPUT_BYTES = 256 * 1024 * 1024;
 /** A conversion still running this long after its GIF arrived is stopped. */
 export const GIF_DEADLINE_MS = 10 * 60_000;
-/** An upload that sends nothing for this long is given up: the connection stalled. */
-export const UPLOAD_IDLE_MS = 60_000;
+/**
+ * An upload that sends nothing for this long is given up: the connection stalled. Generous, since the browser
+ * reads the file as it sends it, and a file a cloud drive streams in can pause that long while it is fetched.
+ */
+export const UPLOAD_IDLE_MS = 180_000;
 export const UPLOAD_STALLED = "The upload stopped before it finished. Check the connection, then import the file again.";
 
 /** An upload that stalled (see saveLimited): answered 408 with UPLOAD_STALLED. */
@@ -182,6 +185,7 @@ export async function handleGif(request: Request, { maxOutputBytes = MAX_GIF_OUT
 		if (error instanceof RetrievalError) return Response.json({ error: `The GIF could not be converted: ${error.message}` }, { status: 422 });
 		throw error;
 	} finally {
-		await fs.rm(dir, { recursive: true, force: true });
+		// A folder held by another program (a virus scan) is left behind rather than turning the answer into an error.
+		await fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
 	}
 }
