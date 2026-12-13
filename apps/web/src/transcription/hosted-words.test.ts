@@ -257,6 +257,36 @@ describe("the speech-to-text service on the server", () => {
 			expect(requests).toBe(2);
 			expect(body.words).toEqual([{ text: "hi", start: 10, end: 10.4 }, { text: "hi", start: 2405, end: 2405.4 }]);
 		});
+
+		test("asked for lines, a recording in parts sends each part as it starts, then the answer with its status", async () => {
+			const media = path.join(data, "projects", "p1", "media");
+			await writeFile(path.join(media, "long.mp4"), "mp4");
+			await writeFile(path.join(media, "_metadata", "long.json"), JSON.stringify({ id: "long", diskFile: "long.mp4", fileType: "video/mp4", duration: 4000 }));
+			const ask = () => new Request("http://127.0.0.1/api/agent/words", {
+				method: "POST", headers: { Accept: "application/x-ndjson" }, body: JSON.stringify({ projectId: "p1", mediaId: "long" }),
+			});
+			const options = (fetchImpl: typeof fetch) => ({
+				workspace: path.join(data, "ws"), env: { GROQ_API_KEY: "k" }, fetchImpl,
+				encode: (async () => ({ audio: new Uint8Array([1]), silences: [] })) as SpeechEncoder,
+			});
+			const lines = async (response: Response) => (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+
+			const response = await handleWords(ask(), options((async () => ok([{ word: " hi", start: 10, end: 10.4 }])) as unknown as typeof fetch));
+			expect(response.headers.get("content-type")).toBe("application/x-ndjson");
+			const heard = await lines(response);
+			expect(heard.slice(0, 2)).toEqual([{ part: 1, parts: 2 }, { part: 2, parts: 2 }]);
+			expect(heard).toHaveLength(3);
+			expect(heard[2].status).toBe(200);
+			expect(heard[2].parts).toBe(2);
+			expect(heard[2].words).toEqual([{ text: "hi", start: 10, end: 10.4 }, { text: "hi", start: 2405, end: 2405.4 }]);
+
+			// A service that refuses: the last line carries the error and the status the plain answer has.
+			const refused = await lines(await handleWords(ask(), options((async () => new Response("{}", { status: 401 })) as unknown as typeof fetch)));
+			expect(refused[0]).toEqual({ part: 1, parts: 2 });
+			expect(refused.at(-1).status).toBe(502);
+			expect(typeof refused.at(-1).error).toBe("string");
+			expect(refused.at(-1).words).toBeUndefined();
+		});
 	});
 });
 
@@ -307,6 +337,16 @@ describe("a recording too long for one request", () => {
 		expect(ranges.map(({ start, end }) => [Number(start.toFixed(2)), Number(end.toFixed(2))])).toEqual([[0, 45], [35.95, 85.95], [75.95, 100]]);
 		expect(silences).toHaveLength(1);
 		expect(silences[0][0]).toBeCloseTo(40.75, 6);
+	});
+
+	test("each part is announced, from 1, as it starts", async () => {
+		const { encode, transcribe } = fake();
+		const announced: number[] = [];
+		await transcribeInParts({
+			file: "long.mp4", duration: 100, encode, transcribe, signal: new AbortController().signal, partSeconds: 40, margin: 5,
+			onPart: (part) => announced.push(part),
+		});
+		expect(announced).toEqual([1, 2, 3]);
 	});
 
 	test("a cut is the middle of the longest pause near it, inside the margins", () => {

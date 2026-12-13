@@ -157,9 +157,9 @@ export function cutNear(silences: readonly Silence[], at: number, margin: number
  * Words of a recording too long for one request, heard in parts of `partSeconds` one after another.
  * Each part reaches `margin` seconds past its cuts, and a cut falls in a pause where there is one, so a
  * word at a cut is heard whole; each word is kept from the part its middle falls in. Times are seconds
- * of the whole recording.
+ * of the whole recording. `onPart` hears the number of each part (from 1) as it starts.
  */
-export async function transcribeInParts({ file, track, duration, encode, transcribe, signal, partSeconds = PART_SECONDS, margin = PART_MARGIN }: {
+export async function transcribeInParts({ file, track, duration, encode, transcribe, signal, partSeconds = PART_SECONDS, margin = PART_MARGIN, onPart }: {
 	file: string;
 	track?: number;
 	duration: number;
@@ -168,11 +168,14 @@ export async function transcribeInParts({ file, track, duration, encode, transcr
 	signal: AbortSignal;
 	partSeconds?: number;
 	margin?: number;
+	onPart?: (part: number) => void;
 }): Promise<{ words: SourceWord[]; silences: Silence[] }> {
 	const words: SourceWord[] = [];
 	const silences: Silence[] = [];
+	let number = 0;
 	for (let from = 0; from < duration;) {
 		signal.throwIfAborted();
+		onPart?.(++number);
 		const start = Math.max(0, from - margin);
 		const nominal = from + partSeconds;
 		const last = nominal + margin >= duration;
@@ -227,7 +230,7 @@ const NOT_SET_UP = "Speech-to-text is not set up: paste a key in the Accounts ta
  * lines the take's `name` covers (or the start of the script). Words made up on silence are left out,
  * edges are moved to the pauses, and the glossary's fixes are applied.
  */
-async function answerWords({ file, track, duration, projectId, name, workspace, config, encode, fetchImpl, signal: asked }: {
+async function answerWords({ file, track, duration, projectId, name, workspace, config, encode, fetchImpl, signal: asked, onPart }: {
 	file: string;
 	track?: number;
 	/** Seconds, when known: a recording longer than ONE_REQUEST_SECONDS is sent in parts. */
@@ -239,6 +242,8 @@ async function answerWords({ file, track, duration, projectId, name, workspace, 
 	encode: SpeechEncoder;
 	fetchImpl: typeof fetch;
 	signal: AbortSignal;
+	/** A recording heard in parts: the part that starts, and how many there are about to be. */
+	onPart?: (progress: { part: number; parts: number }) => void;
 }): Promise<Response> {
 	const parts = duration !== undefined && duration > ONE_REQUEST_SECONDS ? Math.ceil((duration - PART_MARGIN) / PART_SECONDS) : 1;
 	const signal = AbortSignal.any([asked, AbortSignal.timeout(REQUEST_TIMEOUT_MS * parts)]);
@@ -251,7 +256,8 @@ async function answerWords({ file, track, duration, projectId, name, workspace, 
 		let heard: { words: SourceWord[]; silences: Silence[] };
 		const madeUp = { dropped: 0 };
 		if (parts > 1) {
-			heard = await transcribeInParts({ file, track, duration: duration!, encode, signal,
+			// The count is from the length: a cut moved to a pause can make one part more.
+			heard = await transcribeInParts({ file, track, duration: duration!, encode, signal, onPart: (part) => onPart?.({ part, parts: Math.max(parts, part) }),
 				transcribe: (audio) => requestHostedWords({ config, audio, prompt, fetchImpl, signal, madeUp }) });
 		} else {
 			const { audio, silences } = await encode(file, signal, track);
@@ -270,8 +276,38 @@ async function answerWords({ file, track, duration, projectId, name, workspace, 
 }
 
 /**
+ * The answer as lines of JSON, for a client that asks with `Accept: application/x-ndjson`: `{part, parts}`
+ * as each part of a long recording starts, then the answer's body with its `status`. A client that goes
+ * away stops the transcription, as with the plain answer.
+ */
+function streamedWords(answer: (onPart: (progress: { part: number; parts: number }) => void) => Promise<Response>): Response {
+	const encoder = new TextEncoder();
+	let open = true;
+	const body = new ReadableStream<Uint8Array>({
+		async start(controller) {
+			const send = (line: unknown) => {
+				if (open) controller.enqueue(encoder.encode(JSON.stringify(line) + "\n"));
+			};
+			try {
+				const response = await answer(send);
+				send({ ...(await response.json()), status: response.status });
+			} catch (error) {
+				send({ error: error instanceof Error ? error.message : String(error), status: 502 });
+			}
+			if (open) controller.close();
+			open = false;
+		},
+		cancel() {
+			open = false;
+		},
+	});
+	return new Response(body, { headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" } });
+}
+
+/**
  * GET: `{available}`, whether a service is set up. POST `{projectId, mediaId, name?}`: the words of that
- * stored media (see answerWords), with the script lines the take's name covers in the prompt.
+ * stored media (see answerWords), with the script lines the take's name covers in the prompt; as lines of
+ * progress, then the answer, when asked with `Accept: application/x-ndjson` (see streamedWords).
  */
 export async function handleWords(req: Request, { workspace, env = process.env, encode = ffmpegSpeechEncoder(env), fetchImpl = fetch }: WordsOptions): Promise<Response> {
 	const config = hostedWordsConfig(env);
@@ -286,7 +322,10 @@ export async function handleWords(req: Request, { workspace, env = process.env, 
 	const name = typeof body?.name === "string" ? body.name.slice(0, 200) : "";
 	const stored = await storedMediaFile(projectId, mediaId);
 	if (!stored) return Response.json({ error: "The media is not stored" }, { status: 404 });
-	return answerWords({ file: stored.file, track: stored.audioTrack, duration: stored.duration, projectId, name, workspace, config, encode, fetchImpl, signal: req.signal });
+	const answer = (onPart?: (progress: { part: number; parts: number }) => void) => answerWords({
+		file: stored.file, track: stored.audioTrack, duration: stored.duration, projectId, name, workspace, config, encode, fetchImpl, signal: req.signal, onPart,
+	});
+	return req.headers.get("accept")?.includes("application/x-ndjson") ? streamedWords(answer) : answer();
 }
 
 /** The most sound the editor may send for captions: 16 kHz mono 16-bit WAV is about 115 MB an hour. */

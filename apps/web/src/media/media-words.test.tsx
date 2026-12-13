@@ -12,8 +12,8 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 }));
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
-const { canGetWords, longWithoutWords, LONG_RECORDING_SECONDS, WordsHint } = await import("./media-words");
-const { resetTakeWords, useTakeWordsStatus } = await import("@/recording/take-words");
+const { canGetWords, longWithoutWords, LONG_RECORDING_SECONDS, WordsHint, WordsProgress } = await import("./media-words");
+const { requestTakeWords, resetTakeWords, useTakeWordsRuns, useTakeWordsStatus } = await import("@/recording/take-words");
 const { createPanelStore, EDITING_TIMELINE_SIZE } = await import("@/editor/panel-store");
 const { storageService } = await import("@/services/storage/service");
 
@@ -103,10 +103,10 @@ function openProject(assets: Record<string, unknown>[]) {
 	return editor;
 }
 
-async function render() {
+async function render(view = <WordsHint />) {
 	const { createRoot } = await import("react-dom/client");
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
-	await act(async () => { root?.render(<LocaleProvider initialLocale="en"><WordsHint /></LocaleProvider>); });
+	await act(async () => { root?.render(<LocaleProvider initialLocale="en">{view}</LocaleProvider>); });
 	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }
 const button = (text: string) => [...dom.document.querySelectorAll("button")].find((entry) => entry.textContent === text) as unknown as HTMLButtonElement | undefined;
@@ -164,11 +164,55 @@ describe("the words hint in the Media tab", () => {
 	});
 });
 
+describe("words on their way, in the Media tab", () => {
+	test("each file of the project shows how far it is, with Cancel; another project's are not shown", async () => {
+		const editor = openProject([asset("interview"), asset("clip")]);
+		const write = new Map<string, (line: unknown) => void>();
+		const fetchImpl = (async (_url: string, init?: RequestInit) => {
+			if (!init?.method) return Response.json({ available: true });
+			const { mediaId } = JSON.parse(String(init.body));
+			const body = new ReadableStream<Uint8Array>({
+				start(controller) {
+					write.set(mediaId, (line) => controller.enqueue(new TextEncoder().encode(JSON.stringify(line) + "\n")));
+					init.signal?.addEventListener("abort", () => controller.error(new DOMException("The operation was aborted.", "AbortError")));
+				},
+			});
+			return new Response(body, { headers: { "Content-Type": "application/x-ndjson" } });
+		}) as unknown as typeof fetch;
+		const deps = { fetchImpl, store: async () => {}, warn: () => {} };
+		const asked = [
+			requestTakeWords(editor, { projectId: "p-words", mediaId: "interview", name: "interview.mp4" }, deps),
+			requestTakeWords(editor, { projectId: "p-words", mediaId: "clip", name: "clip.mp4" }, deps),
+			requestTakeWords(editor, { projectId: "p-other", mediaId: "elsewhere", name: "elsewhere.mp4" }, deps),
+		];
+		for (let i = 0; i < 200 && !write.has("interview"); i++) await new Promise((resolve) => setTimeout(resolve, 1));
+		write.get("interview")!({ part: 2, parts: 3 });
+		for (let i = 0; i < 200 && useTakeWordsRuns.getState().interview?.part !== 2; i++) await new Promise((resolve) => setTimeout(resolve, 1));
+
+		await render(<WordsProgress />);
+		const rows = () => [...dom.document.querySelectorAll("[data-words-progress] li")].map((row) => row.textContent);
+		expect(rows()).toEqual(["interview.mp4 · Getting words: part 2 of 3Cancel", "clip.mp4 · Waiting to get wordsCancel"]);
+		const cancel = (name: string) => dom.document.querySelector(`button[aria-label="Stop getting the words of ${name}"]`) as unknown as HTMLButtonElement;
+		await act(async () => { cancel("clip.mp4").click(); });
+		expect(rows()).toEqual(["interview.mp4 · Getting words: part 2 of 3Cancel"]);
+		await act(async () => { cancel("interview.mp4").click(); });
+		expect(dom.document.querySelector("[data-words-progress]")).toBeNull();
+		// Cancelled, not failed: the clip has no mark (the other project's file has started by now).
+		expect(useTakeWordsStatus.getState().interview).toBeUndefined();
+
+		// The other project's file comes next; it stopped here only to end the test.
+		for (let i = 0; i < 200 && !write.has("elsewhere"); i++) await new Promise((resolve) => setTimeout(resolve, 1));
+		await act(async () => { resetTakeWords(); });
+		await Promise.all(asked);
+	});
+});
+
 describe("the media bin offers Get words", () => {
 	test("on audio and video, only on request", async () => {
 		const source = await Bun.file(new URL("../components/editor/panels/assets/views/assets.tsx", import.meta.url)).text();
 		expect(source).toContain("<GetWordsItem ids={idsToDelete} />");
 		expect(source).toContain("onClick={() => getMediaWords(editor, targets)}");
 		expect(source).toContain("<WordsHint />");
+		expect(source).toContain("<WordsProgress />");
 	});
 });
