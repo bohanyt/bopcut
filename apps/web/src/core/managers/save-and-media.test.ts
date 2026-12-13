@@ -8,6 +8,7 @@ import { roundMediaTime } from "@/wasm";
 import { projectList } from "@/project/project-list";
 import { toast } from "sonner";
 import { isValidElement } from "react";
+import { beginMediaImport } from "@/media/import-activity";
 
 // Stub the GPU modules (unused here) before EditorCore pulls them in; see scene-history.test.ts.
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -1994,6 +1995,40 @@ describe("save sessions: reads, renames, deletes and the page guard", () => {
 			const release = beginTimelineGesture();
 			expect(listeners.size).toBe(1);
 			release();
+			expect(listeners.size).toBe(0);
+		} finally {
+			EditorCore.reset();
+			if (previous === undefined) delete (globalThis as any).window;
+			else (globalThis as any).window = previous;
+		}
+	});
+
+	test("the page also asks while an export runs or a file is still read for Media (#1629)", async () => {
+		const listeners = new Set<(event: any) => void>();
+		const previous = (globalThis as any).window;
+		(globalThis as any).window = {
+			addEventListener: (type: string, listener: (event: any) => void) => type === "beforeunload" && listeners.add(listener),
+			removeEventListener: (type: string, listener: (event: any) => void) => type === "beforeunload" && listeners.delete(listener),
+		};
+		try {
+			const editor = await load(project("a", new Date(0)));
+			memoryDisk([project("a", new Date(0))]);
+			expect(listeners.size).toBe(0);
+			// A file being read or converted (a long conversion is lost with the page).
+			const done = beginMediaImport();
+			expect(listeners.size).toBe(1);
+			let prevented = false;
+			for (const listener of listeners) listener({ preventDefault: () => { prevented = true; } });
+			expect(prevented).toBe(true);
+			done();
+			expect(listeners.size).toBe(0);
+			// An export at 40 %.
+			const project_ = editor.project as unknown as { exportState: unknown; notify: () => void };
+			project_.exportState = { isExporting: true, progress: 0.4, result: null };
+			project_.notify();
+			expect(listeners.size).toBe(1);
+			project_.exportState = { isExporting: false, progress: 0, result: null };
+			project_.notify();
 			expect(listeners.size).toBe(0);
 		} finally {
 			EditorCore.reset();
