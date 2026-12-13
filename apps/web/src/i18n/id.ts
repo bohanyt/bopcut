@@ -1679,6 +1679,7 @@ export const id = {
 	"media.videoContainerUnsupported": "Format file video ini (AVI, FLV, WMV atau MPG) tidak didukung. Ubah dulu ke MP4.",
 	"media.imageUnreadable": "Gambar tidak bisa dibaca: filenya rusak, atau browser ini tidak bisa menampilkan formatnya.",
 	"media.incompleteTrack": "Ada data yang hilang dari trek ini",
+	"media.unfinishedRecording": "Rekaman ini tidak selesai: file tidak punya indeks di bagian akhirnya, jadi durasi dan treknya tidak bisa dibaca. Impor rekaman yang sudah selesai, atau perbaiki salinannya dengan alat pemulihan.",
 	"media.undecodableAudio": "Suara ini tidak bisa dibaca di sini. Ubah ke WAV, MP3, M4A, atau FLAC.",
 	"media.noDecodedFrames": "Tidak ada frame video yang bisa didekode",
 	"media.invalidVideoDuration": "Durasi video dalam file ini tidak valid",

@@ -34,6 +34,7 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["Could not load image", "media.imageUnreadable"],
 	["The file does not have a finite audio duration", "media.invalidAudioDuration"],
 	["The track has missing packet data", "media.incompleteTrack"],
+	["This recording did not finish: the file has no index at its end, so its length and tracks cannot be read. Import a finished recording, or repair a copy with a recovery tool.", "media.unfinishedRecording"],
 	["This sound cannot be decoded here. Convert it to WAV, MP3, M4A or FLAC.", "media.undecodableAudio"],
 	["No video frames could be decoded", "media.noDecodedFrames"],
 	["The file does not have a finite video duration", "media.invalidVideoDuration"],
