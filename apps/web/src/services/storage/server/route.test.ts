@@ -1076,10 +1076,11 @@ describe("media waveforms", () => {
 		await fs.utimes(path.join(dir, "_removed", "m.json"), dayAgo, dayAgo);
 		resetRemovedMediaSweep();
 		expect((await call("/api/storage/projects")).ok).toBe(true);
-		// Not waited for by the list.
+		// Not waited for by the list: the sweep deletes the kept file, then its record.
 		const deadline = Date.now() + 2000;
-		while (await fs.stat(path.join(dir, "m.mp4")).catch(() => null)) {
-			if (Date.now() > deadline) throw new Error("the sweep did not delete the kept file");
+		const swept = async () => !(await fs.stat(path.join(dir, "m.mp4")).catch(() => null)) && (await fs.readdir(path.join(dir, "_removed"))).length === 0;
+		while (!(await swept())) {
+			if (Date.now() > deadline) throw new Error("the sweep did not delete the kept file and its record");
 			await new Promise((resolve) => setTimeout(resolve, 5));
 		}
 		expect(await fs.readdir(path.join(dir, "_removed"))).toEqual([]);
