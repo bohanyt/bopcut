@@ -1,6 +1,6 @@
 import { getBrowserTranslator } from "@/i18n/browser";
 import { localizeErrorDetail } from "@/i18n/error-details";
-import { FFMPEG_NEEDED, setupAction } from "@/media/processing";
+import { CONVERSION_CANCELLED, FFMPEG_NEEDED, setupAction } from "@/media/processing";
 import { toast } from "sonner";
 
 /** A file a batch could not import, and why (an English detail; see processMediaFile). */
@@ -79,7 +79,9 @@ export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 		throw error;
 	}
 	// One file showed its own error; a batch's failures are summed up here.
-	const failed = filesCount > 1 && result.failed?.length ? result.failed : null;
+	// A conversion the person cancelled from its toast is no failure to report back.
+	const refused = result.failed?.filter(({ reason }) => reason !== CONVERSION_CANCELLED) ?? [];
+	const failed = filesCount > 1 && refused.length ? refused : null;
 	if (result.cancelled) {
 		toast.info(result.uploadedCount > 0
 			? t("media.importCancelledAdded", { count: result.uploadedCount, total: filesCount })
@@ -95,6 +97,7 @@ export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 		} else toast.error(t("media.importAllFailed", { total: filesCount }), { id, ...summary });
 	} else if (message) toast.success(message, { id });
 	else toast.dismiss(id);
-	if (result.uploadedCount > 0 && result.reusedNames?.length) toast.info(reusedMessage(result.reusedNames));
+	// The summary above replaced the toast that would have said so.
+	if ((result.uploadedCount > 0 || failed) && result.reusedNames?.length) toast.info(reusedMessage(result.reusedNames));
 	return result;
 }

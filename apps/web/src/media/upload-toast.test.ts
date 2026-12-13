@@ -85,6 +85,16 @@ test("a batch refused for missing FFmpeg offers Setup; one file keeps its own er
 	expect(active.dismiss).toHaveBeenCalledWith("upload");
 });
 
+test("a batch with reused and failed files still says which were used from Media; a cancelled conversion is no failure (#1630)", async () => {
+	active = spies();
+	await showMediaUploadToast({ filesCount: 2, promise: async () => ({ uploadedCount: 0, reusedNames: ["a.mp4"], failed: [{ name: "b.mov", reason: "The file type is not supported" }] }) });
+	expect(active.warning).toHaveBeenCalledWith("0 of 2 files added. 1 could not be imported.", { id: "upload", description: "b.mov: The file type is not supported." });
+	expect(active.info).toHaveBeenCalledWith(expect.stringContaining("a.mp4"));
+	await showMediaUploadToast({ filesCount: 2, promise: async () => ({ uploadedCount: 1, assetNames: ["a.mp4"], failed: [{ name: "b.mov", reason: "The conversion was cancelled" }] }) });
+	expect(active.success).toHaveBeenCalledWith("a.mp4 has been uploaded", { id: "upload" });
+	expect(active.warning).toHaveBeenCalledTimes(1);
+});
+
 test("a thrown import turns the toast into an error and rethrows", async () => {
 	active = spies();
 	const failure = new Error("boom");
