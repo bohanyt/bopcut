@@ -25,8 +25,29 @@ export async function withVideoInput<T>(
 	}
 }
 
+/** What a converted copy would be: VP9 WebM with alpha, VP9 WebM (a browser with no H.264 decoder), or H.264 MP4. */
+export type VideoTarget = "vp9-webm-alpha" | "vp9-webm" | "h264-mp4";
+
+/**
+ * What an agent reads of a video the browser could not decode, beside the reason (see the draft results in
+ * docs/agent/media.md). `codec` is as the reason names it, null when the file does not say; `hasAlpha` is
+ * true for a codec that can carry transparency, and `target` is then VP9 WebM with alpha (an opaque file of that
+ * codec still converts to H.264 MP4); `ffmpegAvailable` is null when the editor's server was not asked or did not answer.
+ */
+export type UndecodableVideoDetails = { codec: string | null; hasAlpha: boolean; target: VideoTarget; ffmpegAvailable: boolean | null };
+
 /** A video track the browser has no decoder for: the editor's server can convert the file (see processing). */
-export class UndecodableVideo extends Error {}
+export class UndecodableVideo extends Error {
+	readonly codec: string | null;
+	readonly hasAlpha: boolean;
+	readonly target: VideoTarget;
+	constructor(message: string, { codec, hasAlpha, target }: { codec: string | null; hasAlpha: boolean; target: VideoTarget }) {
+		super(message);
+		this.codec = codec;
+		this.hasAlpha = hasAlpha;
+		this.target = target;
+	}
+}
 
 /**
  * QuickTime codecs that can carry an alpha channel: SpeedHQ with alpha (SHQ1, 3, 5, 7, 9, as NDI records),
@@ -44,14 +65,21 @@ export async function getDecodableVideoTrack(input: Input): Promise<InputVideoTr
 	if (!await track.canDecode()) {
 		const codec = track.codec ?? track.internalCodecId;
 		// Some Chromium builds (such as the one test tools install) have no H.264 decoder.
-		if (codec === "avc") throw new UndecodableVideo("H.264 cannot be decoded in this browser. Open the editor in Chrome, Edge or Safari, or convert the file to VP9 WebM.");
-		const label = codec == null ? "The video codec" : String(codec).trim().toUpperCase();
+		if (codec === "avc") {
+			throw new UndecodableVideo("H.264 cannot be decoded in this browser. Open the editor in Chrome, Edge or Safari, or convert the file to VP9 WebM.",
+				{ codec: "H.264", hasAlpha: false, target: "vp9-webm" });
+		}
+		const named = codec == null ? null : String(codec).trim().toUpperCase();
+		const label = named ?? "The video codec";
 		// H.264 has no alpha: following "convert it to H.264" would turn a transparent background black.
 		const alpha = ALPHA_CAPABLE_CODEC.test(String(track.internalCodecId ?? "").trim()) ||
 			await Promise.resolve().then(() => track.canBeTransparent()).catch(() => false);
-		if (alpha) throw new UndecodableVideo(`${label} cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none.`);
+		if (alpha) {
+			throw new UndecodableVideo(`${label} cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none.`,
+				{ codec: named, hasAlpha: true, target: "vp9-webm-alpha" });
+		}
 		const advice = codec === "hevc" ? " or try importing it in Safari" : "";
-		throw new UndecodableVideo(`${label} cannot be decoded in this browser. Convert it to H.264 MP4${advice}.`);
+		throw new UndecodableVideo(`${label} cannot be decoded in this browser. Convert it to H.264 MP4${advice}.`, { codec: named, hasAlpha: false, target: "h264-mp4" });
 	}
 	return track;
 }

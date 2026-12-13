@@ -5,6 +5,7 @@ import { EditorCore } from "@/core";
 import type { MediaImportSession } from "@/core/managers/media-manager";
 import type { MediaAsset } from "@/media/types";
 import { processMediaFile } from "@/media/processing";
+import type { UndecodableVideoDetails } from "@/media/video-probe";
 import { generateUUID } from "@/utils/id";
 import type { SfxFile } from "@/sounds/sfx-types";
 import type { MusicFile } from "@/sounds/music-types";
@@ -13,6 +14,20 @@ import { isImportedFile } from "@/media/imported-file";
 import { checkMediaFileReadable } from "@/media/media-file";
 import type { ImportedFile } from "@/services/storage/types";
 import type { AgentAsset, AgentElement, LoadedMedia, RetrievedAsset } from "./elements";
+
+/**
+ * An asset that could not be imported: "Failed to save asset: <path>: <reason>", and `video` when the reason is
+ * a video the browser cannot decode (a draft's result then has it as data, see bridge-drafts).
+ */
+export class AssetLoadError extends Error {
+	readonly path: string;
+	readonly video: UndecodableVideoDetails | undefined;
+	constructor(path: string, reason: string, video?: UndecodableVideoDetails) {
+		super(`Failed to save asset: ${path}: ${reason}`);
+		this.path = path;
+		this.video = video;
+	}
+}
 
 /** Find a song by name (best match) and save it under AGENT_FILES_ROOT. */
 export async function findAgentMusic(asset: AgentAsset, signal?: AbortSignal): Promise<MusicFile> {
@@ -133,8 +148,9 @@ export async function prepareBundleAsset({ asset, signal }: { asset: AgentAsset;
 	const read = await readAgentAsset(asset, signal);
 	if (!("file" in read)) throw new Error(`Failed to read asset: ${read.filePath}`);
 	let reason = "media could not be imported";
-	const processed = await processMediaFile({ file: read.file, signal, onFailure: (why) => { reason = why; } });
-	if (!processed) throw new Error(`Failed to save asset: ${read.filePath}: ${reason}`);
+	let video: UndecodableVideoDetails | undefined;
+	const processed = await processMediaFile({ file: read.file, signal, onFailure: (why, details) => { reason = why; video = details; } });
+	if (!processed) throw new AssetLoadError(read.filePath, reason, video);
 	const mediaAsset = { ...processed, id: generateUUID(), name: read.name, words: read.words, ...(read.importedFrom && { importedFrom: read.importedFrom }) };
 	return { mediaAsset, loaded: loadedMedia(asset, mediaAsset, read) };
 }
@@ -148,17 +164,18 @@ export async function loadAgentAsset({ session, asset, stagedIds }: {
 	session.signal.throwIfAborted();
 	const read = await readAgentAsset(asset, session.signal, importedAgentFile);
 	if ("existing" in read) return loadedMedia(asset, read.existing, read);
+	let video: UndecodableVideoDetails | undefined;
 	try {
 		let reason = "media could not be imported";
 		// The project or bundle decides the frame rate for these imports.
 		const imported = await EditorCore.getInstance().media.importFile({
 			session, file: read.file, name: read.name, words: read.words, ratchetFps: false, stagedIds, importedFrom: read.importedFrom,
-			onFailure: (why) => { reason = why; },
+			onFailure: (why, details) => { reason = why; video = details; },
 		});
 		if (!imported) throw new Error(reason);
 		return loadedMedia(asset, imported, read);
 	} catch (error) {
-		throw new Error(`Failed to save asset: ${read.filePath}: ${error instanceof Error ? error.message : String(error)}`);
+		throw new AssetLoadError(read.filePath, error instanceof Error ? error.message : String(error), video);
 	}
 }
 

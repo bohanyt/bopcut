@@ -359,8 +359,65 @@ describe("failed imports are cleaned up and reported", () => {
 		await expect(importAgentBundle({ onStatus: () => {} })).rejects.toThrow(`Failed to save asset: hunt/clip.mp4: ${reason}`);
 		expect(editor.project.getActive()).toBe(before);
 		await applyDraft(draft([{ op: "add", track: { name: "Main" }, element: { agent_id: "clip", name: "Clip", asset: { path: "hunt/clip.mp4", type: "video" }, start: 3 } }]));
-		expect(backend.state.results.at(-1)).toMatchObject({ applied: false, results: [{ ok: false, error: expect.stringContaining(`Failed to save asset: hunt/clip.mp4: ${reason}`) }] });
+		expect(backend.state.results.at(-1)).toMatchObject({ applied: false, results: [{ ok: false, error: expect.stringContaining(`Failed to save asset: hunt/clip.mp4: ${reason}`),
+			// No WebCodecs here: the editor's server was not asked whether it could convert.
+			undecodable: [{ path: "hunt/clip.mp4", codec: "H.264", hasAlpha: false, target: "vp9-webm", ffmpegAvailable: null }] }] });
 		expect(backend.state.saved).toEqual([]);
+	});
+
+	test("a draft result gives an undecodable alpha video's codec, target and missing FFmpeg as data (#1645)", async () => {
+		setup();
+		restoreProcessing();
+		restoreProcessing = () => {};
+		const backend = fakeBackend();
+		const shq7: InputVideoTrack = Object.create(InputVideoTrack.prototype, {
+			codec: { value: null }, internalCodecId: { value: "shq7" }, canDecode: { value: async () => false }, canBeTransparent: { value: async () => false },
+		});
+		const stubs = [
+			spyOn(storageService, "canStoreFile").mockResolvedValue({ canStore: true, availableBytes: null, reason: "estimate-unavailable" }),
+			spyOn(Input.prototype, "getPrimaryVideoTrack").mockResolvedValue(shq7),
+		];
+		// A browser with WebCodecs asks the editor's server, which has no FFmpeg.
+		const hadDecoder = "VideoDecoder" in globalThis;
+		const decoder = (globalThis as { VideoDecoder?: unknown }).VideoDecoder;
+		(globalThis as { VideoDecoder?: unknown }).VideoDecoder = class {};
+		const fetchBackend = fetch;
+		globalThis.fetch = (async (url, init) => {
+			if (String(url).startsWith("/api/agent/file")) return new Response(new Blob(["shq"], { type: "video/mp4" }));
+			if (String(url) === "/api/agent/video-convert") return Response.json({ error: "ffprobe was not found. Install it or set BOPENCUT_FFMPEG." }, { status: 503 });
+			return fetchBackend(url, init);
+		}) as typeof fetch;
+		restore = () => {
+			for (const stub of stubs) stub.mockRestore();
+			backend.restore();
+			if (hadDecoder) (globalThis as { VideoDecoder?: unknown }).VideoDecoder = decoder;
+			else delete (globalThis as { VideoDecoder?: unknown }).VideoDecoder;
+		};
+		await applyDraft(draft([
+			{ op: "add", track: { name: "Main" }, element: { agent_id: "arti", name: "Arti", asset: { path: "ndi/arti.mp4", type: "video" }, start: 0 } },
+			{ op: "add", track: { name: "Main" }, element: { agent_id: "arti-again", name: "Arti again", asset: { path: "ndi/arti.mp4", type: "video" }, start: 20 } },
+		]));
+		const video = { path: "ndi/arti.mp4", codec: "SHQ7", hasAlpha: true, target: "vp9-webm-alpha", ffmpegAvailable: false };
+		expect(backend.state.results.at(-1)).toMatchObject({ applied: false, results: [
+			{ ok: false, error: expect.stringContaining(`Failed to save asset: ndi/arti.mp4: ${mediaProcessing.FFMPEG_NEEDED}`), undecodable: [video] },
+			// Each op that places it says so; the file was read once.
+			{ ok: false, undecodable: [video] },
+		] });
+		expect(backend.state.saved).toEqual([]);
+
+		// A server with FFmpeg that fails on the file: FFmpeg is there.
+		const convertFailed = "The video could not be converted: ffmpeg failed: Invalid data found when processing input";
+		globalThis.fetch = (async (url, init) => {
+			if (String(url).startsWith("/api/agent/file")) return new Response(new Blob(["shq"], { type: "video/mp4" }));
+			if (String(url) === "/api/agent/video-convert") {
+				return init?.method === "POST" ? Response.json({ error: convertFailed }, { status: 422 }) : Response.json({ ok: true });
+			}
+			return fetchBackend(url, init);
+		}) as typeof fetch;
+		await applyDraft(draft([{ op: "add", track: { name: "Main" }, element: { agent_id: "arti", name: "Arti", asset: { path: "ndi/arti.mp4", type: "video" }, start: 0 } }]));
+		expect(backend.state.results.at(-1)).toMatchObject({ applied: false, results: [
+			{ ok: false, error: expect.stringContaining(`Failed to save asset: ndi/arti.mp4: ${convertFailed}`), undecodable: [{ ...video, ffmpegAvailable: true }] },
+		] });
 	});
 
 	test("a save that fails after writing the file (metadata EPERM) deletes the partial file", async () => {
