@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { Input, InputAudioTrack, InputVideoTrack } from "mediabunny";
+import { quickTime } from "./__tests__/quicktime-fixture";
 import { probeFileForSplit } from "./split-probe";
 
 const stubs: { mockRestore: () => void }[] = [];
@@ -27,8 +28,19 @@ test("reads an undecodable recording's format, length and times without decoding
 	);
 	expect(await probeFileForSplit(file())).toEqual({
 		name: "arti (2).mov", readable: true, codec: "shq7", width: 1920, height: 1080, fps: 29.97, alpha: true, duration: 60,
-		audio: { channels: 2, sampleRate: 48_000 }, createdAt: Date.UTC(2026, 11, 13, 20, 0, 0), lastModified: Date.UTC(2026, 11, 13, 20, 1, 0),
+		audio: { channels: 2, sampleRate: 48_000 }, timecode: null, createdAt: Date.UTC(2026, 11, 13, 20, 0, 0), lastModified: Date.UTC(2026, 11, 13, 20, 1, 0),
 	});
+});
+
+test("takes the timecode and the movie header's time from a QuickTime index (#1622)", async () => {
+	stubs.push(
+		spyOn(Input.prototype, "getPrimaryVideoTrack").mockResolvedValue(shq7()),
+		spyOn(Input.prototype, "getPrimaryAudioTrack").mockResolvedValue(stereo),
+		spyOn(Input.prototype, "getMetadataTags").mockResolvedValue({ date: new Date(Date.UTC(2020, 0, 1)) }),
+	);
+	const made = Date.UTC(2026, 11, 13, 20, 0, 0);
+	const recording = new File([quickTime({ frame: 20 * 3600 * 30, createdAt: made })], "arti (2).mov", { type: "video/quicktime" });
+	expect(await probeFileForSplit(recording)).toMatchObject({ readable: true, timecode: "20:00:00:00", createdAt: made });
 });
 
 test("no video, or an index that does not read, is unreadable; a missing date tag is no time (#1621)", async () => {

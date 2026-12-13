@@ -1,6 +1,7 @@
 // What split-recording reads of a file in the browser, without decoding a frame (#1621). mediabunny reads the
-// container's index, so a codec the browser cannot decode (SpeedHQ, ProRes) still gives its format and length.
-// The start timecode and the creation time QuickTime keeps are not there: those come from ffprobe (#1622).
+// container's index, so a codec the browser cannot decode (SpeedHQ, ProRes) still gives its format and length;
+// the start timecode and the creation time QuickTime keeps are read from the same index (quicktime-times, #1622).
+import { readQuickTimeTimes } from "./quicktime-times";
 import type { SplitProbe } from "./split-recording";
 import { mayCarryAlpha, withVideoInput } from "./video-probe";
 
@@ -15,7 +16,7 @@ export async function probeFileForSplit(file: File, signal?: AbortSignal): Promi
 		return await withVideoInput(file, signal, async (input) => {
 			const track = await input.getPrimaryVideoTrack();
 			if (!track) return unreadable;
-			const [duration, stats, alpha, sound, tags] = await Promise.all([
+			const [duration, stats, alpha, sound, tags, times] = await Promise.all([
 				// The picture's own length: sound that runs on past it would move the next part's start.
 				track.computeDuration(),
 				track.computePacketStats(FPS_PACKETS),
@@ -23,6 +24,11 @@ export async function probeFileForSplit(file: File, signal?: AbortSignal): Promi
 				input.getPrimaryAudioTrack(),
 				// A date tag is a bonus: a file without one still joins by its other times.
 				input.getMetadataTags().catch(() => null),
+				// Not QuickTime or MP4, or an index that does not read: no timecode, and the other times still count.
+				readQuickTimeTimes(file, signal).catch(() => {
+					signal?.throwIfAborted();
+					return null;
+				}),
 			]);
 			// No packets yet (a recording still being written): nothing to join by.
 			if (!(duration > 0) || !(stats.averagePacketRate > 0)) return unreadable;
@@ -32,7 +38,9 @@ export async function probeFileForSplit(file: File, signal?: AbortSignal): Promi
 				codec: String(track.codec ?? track.internalCodecId ?? "").trim() || null,
 				width: track.displayWidth, height: track.displayHeight, fps: stats.averagePacketRate, alpha, duration,
 				audio: sound ? { channels: sound.numberOfChannels, sampleRate: sound.sampleRate } : null,
-				createdAt: created !== undefined && Number.isFinite(created) && created > 0 ? created : null,
+				timecode: times?.timecode ?? null,
+				// The movie header's time is when the recording was made; a date tag can be any date the file was given.
+				createdAt: times?.createdAt ?? (created !== undefined && Number.isFinite(created) && created > 0 ? created : null),
 			};
 		});
 	} catch {
