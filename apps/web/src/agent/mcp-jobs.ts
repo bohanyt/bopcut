@@ -13,6 +13,7 @@ import { importRequested, requestedBundle } from "./bundle-import-server";
 import { separateCommand, separateName } from "./separate";
 import { cutoutCommand } from "./cutout";
 import { convertVideoCommand } from "./convert-video";
+import { type JoinedRecording, joinRecordingCommand, PLANNED } from "./join-recording";
 
 /**
  * Exports, frames, voices, voice separations, subject cutouts, video conversions and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
@@ -38,7 +39,7 @@ export type JobContext = {
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
 };
-type Kind = "export" | "frames" | "voice" | "separate" | "cutout" | "convert" | "import";
+type Kind = "export" | "frames" | "voice" | "separate" | "cutout" | "convert" | "join" | "import";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -168,6 +169,21 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 			? `Converted ${String(result.source)}${codec} to ${String(result.path)}${result.hadAlpha ? ", keeping its transparency" : ""}. `
 			: `${String(result.path)} is a conversion of ${String(result.source)} newer than it, so nothing was converted (pass replace: true to convert again). `) +
 			"Its asset goes into a submit_draft add op as it is, in place of the source.";
+		return { value };
+	}
+	if (job.kind === "join") {
+		const recordings = (Array.isArray(result.recordings) ? result.recordings : []) as JoinedRecording[];
+		const joined = recordings.filter((recording) => recording.joined);
+		value.paths = joined.map((recording) => absolute(filesRoot, recording.path));
+		const said = recordings.map((recording) => recording.joined
+			? `${recording.parts[0]} and ${recording.parts.length - 1} more ${recording.converted ? "joined" : "were already joined"} as ${String(recording.path)}` +
+				`${recording.realTime ? ` in real time (${recording.gaps} gaps filled)` : " back to back"}`
+			: `${recording.parts[0]} and ${recording.parts.length - 1} more not joined: ${String(recording.reason)}`);
+		const found = recordings.map((recording) => `${recording.parts[0]} and ${recording.parts.length - 1} more by ${recording.timing}, ` +
+			(recording.reason === PLANNED ? `${recording.realTime ? "in real time" : "back to back"} (${recording.gaps} gaps)` : `not joined: ${String(recording.reason)}`));
+		value.message = (!recordings.length ? "No files form a split recording, so nothing was joined. "
+			: result.plan ? `Found ${recordings.length} recording(s): ${found.join("; ")}. Nothing was written. ` : `${said.join(". ")}. `) +
+			(joined.length ? "Each joined asset goes into a submit_draft add op as it is, in place of its parts." : "");
 		return { value };
 	}
 	const files = Array.isArray(result.files) ? result.files.filter((file): file is string => typeof file === "string") : [];
@@ -301,6 +317,34 @@ export async function convertVideoJob(args: Args, context: JobContext): Promise<
 	const job = track("convert", null, controller, "converting", (running) => convertVideoCommand({ file, replace: replace === true }, context.filesRoot, controller.signal, {
 		onProgress: (fraction) => { running.stage = `converting (${Math.floor(fraction * 100)}%)`; },
 		onStage: (stage) => { running.stage = stage === "waiting" ? "waiting for another conversion" : "converting"; },
+	}));
+	await waitFor(job, context.jobWaitMs, context.signal);
+	return describe(job, context);
+}
+
+/**
+ * Finds the split recordings among videos under AGENT_FILES_ROOT and joins each one into a video the browser
+ * plays, beside its first part (see join-recording); with plan, only says what it would join. Its stage gives
+ * the recording being joined and the share encoded; each encode stops after BOPENCUT_CONVERT_MAX_MINUTES.
+ */
+export async function joinRecordingJob(args: Args, context: JobContext): Promise<JobAnswer> {
+	const { folder, paths, inOrder, plan, replace } = args;
+	if (folder !== undefined && typeof folder !== "string") throw new Error("Pass folder as a path under the agent files folder.");
+	if (paths !== undefined && (!Array.isArray(paths) || paths.some((file) => typeof file !== "string"))) throw new Error("Pass paths as a list of paths under the agent files folder.");
+	for (const [name, flag] of Object.entries({ inOrder, plan, replace })) {
+		if (flag !== undefined && typeof flag !== "boolean") throw new Error(`Pass ${name} as true or false.`);
+	}
+	const controller = new AbortController();
+	let doing = "reading the videos";
+	const job = track("join", null, controller, doing, (running) => joinRecordingCommand({
+		...(typeof folder === "string" && { folder }), ...(Array.isArray(paths) && { files: paths as string[] }),
+		inOrder: inOrder === true, plan: plan === true, replace: replace === true,
+	}, context.filesRoot, controller.signal, {
+		onProgress: (fraction) => { running.stage = `${doing} (${Math.floor(fraction * 100)}%)`; },
+		onStage: (stage) => {
+			doing = stage.doing === "joining" ? `joining recording ${stage.index} of ${stage.count}` : stage.doing === "waiting" ? "waiting for another conversion" : "reading the videos";
+			running.stage = doing;
+		},
 	}));
 	await waitFor(job, context.jobWaitMs, context.signal);
 	return describe(job, context);

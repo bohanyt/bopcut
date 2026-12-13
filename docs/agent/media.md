@@ -129,6 +129,18 @@ The editor decodes video in the browser, so some files a tool such as ffprobe re
   - **Answer:** `{path, source, codec, hadAlpha, target, encoder, converted, asset}`. `codec` is the source's, `target` is `vp9-webm-alpha` or `h264-mp4`, `encoder` is the one that converted it (`null` when nothing was converted), and `asset` goes into a draft's add op as it is.
   - **Limits:** it runs at low priority, behind the job gate; in the editor's server (MCP), also one at a time with the imports' conversions. The encode stops after `BOPENCUT_CONVERT_MAX_MINUTES`, and a converted file of `BOPENCUT_CONVERT_MAX_MB` or more is not saved. The CLI's `--timeout` has no default limit of its own.
   - **Failures:** a failed, cancelled or timed-out run leaves an earlier conversion as it was. Without FFmpeg it says to install it or set `BOPENCUT_FFMPEG`.
+- **Split recordings (agents):** a recorder that starts a new file every few minutes, or after a dropped NDI connection, leaves one recording in many files. `bun run agent join-recording --folder DIR [--plan] [--replace]` (MCP `join_recording`, with `folder`, `plan` and `replace`) finds them among the folder's videos (not its subfolders) and joins each recording into one video the browser plays, beside its first part.
+  - **Finding them:** ffprobe reads each file's format, start timecode, creation time and length. Parts share one format, and each starts where the one before ended or after a gap of up to 60 s. The order comes from the start timecode, else the creation time, else when each file was last written.
+  - **Joining:** parts with a start timecode are joined in real time: each where it started, with the gaps transparent (or black) and silent, so the join stays in sync with a separate audio recording. Other parts are joined back to back: the gaps their creation times show (to a few seconds) are not filled, and `gaps` and `longestGap` say how many and how long. The join is `NAME joined.webm` (VP9 with transparency) when the first part's frames have transparent pixels, else `NAME joined.mp4` (H.264), NAME being the first part's name. It is encoded once, by the rules of a single conversion.
+  - **Check first:** `--plan` says which recordings it found and how it would join them, and writes nothing.
+  - **A guess is not joined:** a recording ordered only by last-written times is answered with `joined:false` and a reason. Pass its files in order with `--file PATH --file PATH... --in-order` (MCP `paths` and `inOrder`) to join them back to back.
+  - **Answer:** `{plan, recordings, separate, unreadable}`.
+    - Each recording has `{parts, timing, realTime, duration, gaps, longestGap, joined, reason?, path?, hadAlpha?, encoder?, converted?, asset?}`. `timing` is `timecode`, `created`, `modified` or `given`, and `asset` goes into a draft's add op in place of the parts.
+    - `separate` and `unreadable` list the files in no recording and the files ffprobe could not read as video.
+  - **Limits:**
+    - A join newer than every part is answered as it is (`converted:false`) unless `--replace` is given.
+    - Limits and failures are as for `convert-video`, per recording: a recording that fails (FFmpeg, the time limit, the size limit, a target in use) is answered with its reason, and the next one is still joined. A stop, a full disk or a missing FFmpeg ends the call. The CLI's `--timeout` covers the whole call.
+    - At most 500 gaps are filled in one join, and at most 2000 files are read in one call.
 
 Settings:
 ```
