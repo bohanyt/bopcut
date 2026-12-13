@@ -56,6 +56,11 @@ export class UndecodableVideo extends Error {
  */
 const ALPHA_CAPABLE_CODEC = /^(shq[13579]|ap4h|ap4x|rle|png|hap5|hapm|hapa|hap7)$/i;
 
+/** Whether a track's codec can carry transparency, read without decoding it (see split-probe). */
+export async function mayCarryAlpha(track: InputVideoTrack): Promise<boolean> {
+	return ALPHA_CAPABLE_CODEC.test(String(track.internalCodecId ?? "").trim()) || await Promise.resolve().then(() => track.canBeTransparent()).catch(() => false);
+}
+
 /** Why a file with no picture track at all is refused as video; it may still be sound (see processing). */
 export const NO_VIDEO_TRACK = "No video track found in the file";
 
