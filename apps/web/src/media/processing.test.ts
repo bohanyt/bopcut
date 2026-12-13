@@ -171,8 +171,8 @@ test.each(["application/octet-stream", "video/mp4"])("corrupt video with type %s
 		try {
 			expect(asset).toBeNull();
 			expect(create).not.toHaveBeenCalled();
-			// The video probe's input, and the one that checks for a file with only sound.
-			expect(dispose).toHaveBeenCalledTimes(2);
+			// Only the video probe's input: a file that does not open is not opened again to look for sound (#1636).
+			expect(dispose).toHaveBeenCalledTimes(1);
 		} finally {
 			if (asset) releaseMediaAssetUrls(asset);
 		}
@@ -710,6 +710,24 @@ test("Cancel while an error answer is still read cancels instead of showing that
 		expect(error).not.toHaveBeenCalled();
 	} finally {
 		loading.mockRestore();
+		error.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
+test("a video refused for its codec is not opened again to look for sound (#1636)", async () => {
+	const { stubs } = conversionStubs(Response.json({ error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." }, { status: 503 }));
+	const calls = (method: "getPrimaryVideoTrack" | "getPrimaryAudioTrack") =>
+		(Input.prototype[method] as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
+	const error = spyOn(toast, "error");
+	try {
+		const file = new File(["shq"], "camera.mov", { type: "video/quicktime" });
+		expect(await processMediaFile({ file, signal: new AbortController().signal })).toBeNull();
+		// The picture track was found, so the file is no sound-only file: one open, no audio lookup.
+		expect(calls("getPrimaryVideoTrack")).toBe(1);
+		expect(calls("getPrimaryAudioTrack")).toBe(0);
+		expect(error).toHaveBeenCalledWith("Couldn't process camera.mov", { description: "SHQ7 cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none." });
+	} finally {
 		error.mockRestore();
 		for (const stub of stubs) stub.mockRestore();
 	}
