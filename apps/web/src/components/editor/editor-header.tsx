@@ -12,6 +12,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { RenameProjectDialog } from "@/project/components/rename-project-dialog";
 import { DeleteProjectDialog } from "@/project/components/delete-project-dialog";
 import { useRouter } from "next/navigation";
@@ -70,10 +71,44 @@ function OpenTabsNote() {
 	);
 }
 
+/** Whether leaving the project now stops its export: a project change cancels it (see ProjectManager.advanceSession). */
+export function exitStopsExport(state: { isExporting: boolean }): boolean {
+	return state.isExporting;
+}
+
+/**
+ * Asked before Exit while the project's export runs, since leaving stops it: stay (the default), or stop it
+ * and leave. An export that ends meanwhile leaves nothing to stop, and the choice says so.
+ */
+export function LeaveWhileExporting({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
+	const { t } = useI18n();
+	const { isExporting, progress } = useEditor((e) => e.project.getExportState());
+	return (
+		<>
+			<DialogHeader>
+				<DialogTitle>{t(isExporting ? "editor.leaveExportTitle" : "editor.leaveExportDoneTitle")}</DialogTitle>
+			</DialogHeader>
+			<DialogBody>
+				<p className="text-muted-foreground text-sm">
+					{isExporting ? t("editor.leaveExportBody", { percent: Math.floor(progress * 100) }) : t("editor.leaveExportDone")}
+				</p>
+			</DialogBody>
+			<DialogFooter>
+				<Button variant="outline" onClick={onStay} autoFocus data-leave-export="stay">
+					{t(isExporting ? "editor.keepExporting" : "editor.stayInProject")}
+				</Button>
+				<Button variant={isExporting ? "destructive" : "default"} onClick={onLeave} data-leave-export="leave">
+					{t(isExporting ? "editor.stopExportAndLeave" : "editor.exitProject")}
+				</Button>
+			</DialogFooter>
+		</>
+	);
+}
+
 export function ProjectDropdown() {
 	const { t } = useI18n();
 	const [openDialog, setOpenDialog] = useState<
-		"delete" | "rename" | "shortcuts" | null
+		"delete" | "rename" | "shortcuts" | "leave-export" | null
 	>(null);
 	const [isExiting, setIsExiting] = useState(false);
 	const router = useRouter();
@@ -103,6 +138,12 @@ export function ProjectDropdown() {
 			editor.project.closeProject();
 			router.push("/");
 		}
+	};
+
+	// Exit while the export runs asks first: leaving would stop it with no notice.
+	const askExit = () => {
+		if (exitStopsExport(editor.project.getExportState())) setOpenDialog("leave-export");
+		else void handleExit();
 	};
 
 	const handleSaveProjectName = async (newName: string) => {
@@ -164,7 +205,7 @@ export function ProjectDropdown() {
 				</IconTooltip>
 				<DropdownMenuContent align="start" className="min-w-44">
 					<DropdownMenuItem
-						onClick={handleExit}
+						onClick={askExit}
 						disabled={isExiting}
 						icon={<HugeiconsIcon icon={Logout05Icon} />}
 					>
@@ -191,6 +232,17 @@ export function ProjectDropdown() {
 				onConfirm={handleDeleteProject}
 				projectNames={[activeProject?.metadata.name || ""]}
 			/>
+			<Dialog open={openDialog === "leave-export"} onOpenChange={(isOpen) => setOpenDialog(isOpen ? "leave-export" : null)}>
+				<DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); menuTriggerRef.current?.focus(); }}>
+					<LeaveWhileExporting
+						onStay={() => setOpenDialog(null)}
+						onLeave={() => {
+							setOpenDialog(null);
+							void handleExit();
+						}}
+					/>
+				</DialogContent>
+			</Dialog>
 			<ShortcutsDialog
 				isOpen={openDialog === "shortcuts"}
 				returnFocusTo={menuTriggerRef}
