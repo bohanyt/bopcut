@@ -44,7 +44,7 @@ export const en = {
 	"editor.exitProject": "Exit project",
 	"editor.leaveExportTitle": "The export is still running",
 	"editor.leaveExportBody": "Leaving the project stops it at {percent}%. Stay to let it finish.",
-	"editor.leaveExportDoneTitle": "The export has ended",
+	"editor.leaveExportDoneTitle": "The export is no longer running",
 	"editor.leaveExportDone": "There is nothing left to stop. You can leave the project.",
 	"editor.keepExporting": "Keep exporting",
 	"editor.stopExportAndLeave": "Stop export and leave",

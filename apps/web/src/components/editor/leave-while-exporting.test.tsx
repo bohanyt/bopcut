@@ -78,19 +78,28 @@ describe("leaving the project while it exports (#1629)", () => {
 	});
 
 	test("the question says how far the export is; staying is the first choice, leaving stops it", async () => {
-		const { said, button, text } = await ask({ isExporting: true, progress: 0.407 });
+		const { said, button, text } = await ask({ isExporting: true, progress: 0.405 });
 		expect(text()).toContain("The export is still running");
-		expect(text()).toContain("Leaving the project stops it at 40%. Stay to let it finish.");
+		// Rounded, as the export's own progress is.
+		expect(text()).toContain("Leaving the project stops it at 41%. Stay to let it finish.");
 		expect(button("stay").textContent).toBe("Keep exporting");
 		expect(button("leave").textContent).toBe("Stop export and leave");
 		await act(async () => { button("stay").click(); });
+		// Leaving ends the export under the fading dialog: its words stay as they were.
+		const editor = EditorCore.getInstance();
 		await act(async () => { button("leave").click(); });
+		(editor.project.getExportState as unknown as { mockReturnValue: (value: unknown) => void }).mockReturnValue({ isExporting: false, progress: 0, result: null });
+		await act(async () => { editor.project.setActiveProject({ project: {
+			metadata: { id: "other", name: "other", createdAt: new Date(0), updatedAt: new Date(0) }, scenes: [], currentSceneId: "main",
+			settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } },
+		} as never }); });
+		expect(text()).toContain("Leaving the project stops it at 41%.");
 		expect(said).toEqual(["stay", "leave"]);
 	});
 
 	test("an export that ended meanwhile leaves nothing to stop", async () => {
 		const { button, text } = await ask({ isExporting: false, progress: 1 });
-		expect(text()).toContain("The export has ended");
+		expect(text()).toContain("The export is no longer running");
 		expect(button("stay").textContent).toBe("Stay");
 		expect(button("leave").textContent).toBe("Exit project");
 	});

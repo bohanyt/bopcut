@@ -47,7 +47,7 @@ export const id = {
 	"editor.exitProject": "Keluar dari proyek",
 	"editor.leaveExportTitle": "Ekspor masih berjalan",
 	"editor.leaveExportBody": "Keluar dari proyek akan menghentikannya di {percent}%. Tetap di sini agar ekspor selesai.",
-	"editor.leaveExportDoneTitle": "Ekspor sudah selesai",
+	"editor.leaveExportDoneTitle": "Ekspor sudah tidak berjalan",
 	"editor.leaveExportDone": "Tidak ada lagi yang perlu dihentikan. Kamu bisa keluar dari proyek.",
 	"editor.keepExporting": "Lanjutkan ekspor",
 	"editor.stopExportAndLeave": "Hentikan ekspor dan keluar",

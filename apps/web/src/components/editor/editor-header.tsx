@@ -78,11 +78,14 @@ export function exitStopsExport(state: { isExporting: boolean }): boolean {
 
 /**
  * Asked before Exit while the project's export runs, since leaving stops it: stay (the default), or stop it
- * and leave. An export that ends meanwhile leaves nothing to stop, and the choice says so.
+ * and leave. An export that ends meanwhile leaves nothing to stop, and the choice says so. Once leaving, the
+ * words stay as they were while the dialog fades: the project closing ends the export under them.
  */
 export function LeaveWhileExporting({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
 	const { t } = useI18n();
-	const { isExporting, progress } = useEditor((e) => e.project.getExportState());
+	const live = useEditor((e) => e.project.getExportState());
+	const [leaving, setLeaving] = useState<{ isExporting: boolean; progress: number } | null>(null);
+	const { isExporting, progress } = leaving ?? live;
 	return (
 		<>
 			<DialogHeader>
@@ -90,14 +93,21 @@ export function LeaveWhileExporting({ onStay, onLeave }: { onStay: () => void; o
 			</DialogHeader>
 			<DialogBody>
 				<p className="text-muted-foreground text-sm">
-					{isExporting ? t("editor.leaveExportBody", { percent: Math.floor(progress * 100) }) : t("editor.leaveExportDone")}
+					{/* Rounded as the export's own progress is, so both say the same number. */}
+					{isExporting ? t("editor.leaveExportBody", { percent: Math.round(progress * 100) }) : t("editor.leaveExportDone")}
 				</p>
 			</DialogBody>
 			<DialogFooter>
 				<Button variant="outline" onClick={onStay} autoFocus data-leave-export="stay">
 					{t(isExporting ? "editor.keepExporting" : "editor.stayInProject")}
 				</Button>
-				<Button variant={isExporting ? "destructive" : "default"} onClick={onLeave} data-leave-export="leave">
+				<Button
+					variant={isExporting ? "destructive" : "default"} data-leave-export="leave"
+					onClick={() => {
+						setLeaving({ isExporting, progress });
+						onLeave();
+					}}
+				>
 					{t(isExporting ? "editor.stopExportAndLeave" : "editor.exitProject")}
 				</Button>
 			</DialogFooter>
