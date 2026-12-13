@@ -7,7 +7,7 @@ import { formatStorageBytes } from "@/services/storage/quota";
 import { storageService } from "@/services/storage/service";
 import type { MediaAsset } from "@/media/types";
 import { type VideoFileData, audioFileProblem, readAudioDuration, readVideoFile } from "./mediabunny";
-import { UndecodableVideo } from "./video-probe";
+import { NO_VIDEO_TRACK, UndecodableVideo } from "./video-probe";
 import { openAudioInput } from "./audio-window";
 import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
 import { waitWithAbort } from "@/utils/abort";
@@ -274,7 +274,10 @@ export async function processMediaFile({
 				}
 			} catch (error) {
 				// The system names a WebM, MKV or MP4 file video by its extension, also when it holds only sound.
-				if (!signal.aborted && (await isSoundOnly({ file, signal }))) {
+				// Only a file without a picture track can be that: after any other failure the track was there
+				// (a codec without a decoder, a cut-off tail) or the file did not open, so it is not opened again.
+				const noPictureTrack = error instanceof Error && error.message === NO_VIDEO_TRACK;
+				if (!signal.aborted && noPictureTrack && (await isSoundOnly({ file, signal }))) {
 					fileType = "audio";
 				} else {
 					// A container the reader does not open (AVI, FLV, WMV, MPG) says so, instead of "no video track".

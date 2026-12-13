@@ -86,15 +86,19 @@ export async function readVideoFile({
 			throw new Error("The file does not have a finite video duration");
 		}
 		await checkPacketTail(videoTrack, signal);
-		const fps = await estimateFrameRate(videoTrack, signal);
-		// Color metadata only feeds a notice: a file without readable metadata imports as before.
-		// The DOM type lists only SDR curves; Mediabunny also reports "pq" and "hlg".
-		const transfer: string | null | undefined = await Promise.resolve().then(() => videoTrack.getColorSpace()).then(({ transfer }) => transfer, () => null);
+		// Read side by side: none waits for another. Only the first frame uses the video decoder (a phone
+		// may have just one); the frame rate comes from packet times and the sound check from the audio decoder.
+		const [fps, transfer, thumbnailUrl, audio, audioTracks] = await Promise.all([
+			estimateFrameRate(videoTrack, signal),
+			// Color metadata only feeds a notice: a file without readable metadata imports as before.
+			// The DOM type lists only SDR curves; Mediabunny also reports "pq" and "hlg".
+			Promise.resolve().then(() => videoTrack.getColorSpace()).then(({ transfer }): string | null | undefined => transfer, () => null),
+			firstFrameThumbnail(videoTrack, signal),
+			readVideoAudio(input, signal),
+			// Only counted: a file whose track list cannot be read is still imported, as one with a single track.
+			input.getAudioTracks().then((tracks) => tracks.length, () => 0),
+		]);
 		const { displayWidth: width, displayHeight: height } = videoTrack;
-		const thumbnailUrl = await firstFrameThumbnail(videoTrack, signal);
-		const audio = await readVideoAudio(input, signal);
-		// Only counted: a file whose track list cannot be read is still imported, as one with a single track.
-		const audioTracks = await input.getAudioTracks().then((tracks) => tracks.length, () => 0);
 
 		return {
 			duration: Math.max(duration, audio.duration),

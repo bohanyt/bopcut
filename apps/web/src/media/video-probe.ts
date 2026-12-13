@@ -35,9 +35,12 @@ export class UndecodableVideo extends Error {}
  */
 const ALPHA_CAPABLE_CODEC = /^(shq[13579]|ap4h|ap4x|rle|png|hap5|hapm|hapa|hap7)$/i;
 
+/** Why a file with no picture track at all is refused as video; it may still be sound (see processing). */
+export const NO_VIDEO_TRACK = "No video track found in the file";
+
 export async function getDecodableVideoTrack(input: Input): Promise<InputVideoTrack> {
 	const track = await input.getPrimaryVideoTrack();
-	if (!track) throw new Error("No video track found in the file");
+	if (!track) throw new Error(NO_VIDEO_TRACK);
 	if (!await track.canDecode()) {
 		const codec = track.codec ?? track.internalCodecId;
 		// Some Chromium builds (such as the one test tools install) have no H.264 decoder.
