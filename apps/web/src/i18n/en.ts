@@ -1786,6 +1786,7 @@ export const en = {
 	"media.videoCodec": "The video codec",
 	"media.codecUnsupportedSafari": "{codec} cannot be decoded in this browser. Convert it to H.264 MP4 or try importing it in Safari.",
 	"media.codecUnsupported": "{codec} cannot be decoded in this browser. Convert it to H.264 MP4.",
+	"media.codecUnsupportedAlpha": "{codec} cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none.",
 	"render.frameTookTooLong": "The frame did not finish drawing in {seconds} s. Try again; if it stops again, check the clips at this point (a video that does not decode, a 3D model, a very large picture).",
 	"media.codecUnsupportedH264": "H.264 cannot be decoded in this browser. Open the editor in Chrome, Edge or Safari, or convert the file to VP9 WebM.",
 	"media.converting": "Converting {name} so this browser can play it…",

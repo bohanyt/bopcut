@@ -28,6 +28,13 @@ export async function withVideoInput<T>(
 /** A video track the browser has no decoder for: the editor's server can convert the file (see processing). */
 export class UndecodableVideo extends Error {}
 
+/**
+ * QuickTime codecs that can carry an alpha channel: SpeedHQ with alpha (SHQ1, 3, 5, 7, 9, as NDI records),
+ * ProRes 4444 (and XQ), QuickTime Animation and PNG. Their sample entry does not say whether this file
+ * uses it, so the advice names both targets.
+ */
+const ALPHA_CAPABLE_CODEC = /^(shq[13579]|ap4h|ap4x|rle|png)$/i;
+
 export async function getDecodableVideoTrack(input: Input): Promise<InputVideoTrack> {
 	const track = await input.getPrimaryVideoTrack();
 	if (!track) throw new Error("No video track found in the file");
@@ -35,7 +42,11 @@ export async function getDecodableVideoTrack(input: Input): Promise<InputVideoTr
 		const codec = track.codec ?? track.internalCodecId;
 		// Some Chromium builds (such as the one test tools install) have no H.264 decoder.
 		if (codec === "avc") throw new UndecodableVideo("H.264 cannot be decoded in this browser. Open the editor in Chrome, Edge or Safari, or convert the file to VP9 WebM.");
-		const label = codec == null ? "The video codec" : String(codec).toUpperCase();
+		const label = codec == null ? "The video codec" : String(codec).trim().toUpperCase();
+		// H.264 has no alpha: following "convert it to H.264" would turn a transparent background black.
+		const alpha = ALPHA_CAPABLE_CODEC.test(String(track.internalCodecId ?? "").trim()) ||
+			await Promise.resolve().then(() => track.canBeTransparent()).catch(() => false);
+		if (alpha) throw new UndecodableVideo(`${label} cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none.`);
 		const advice = codec === "hevc" ? " or try importing it in Safari" : "";
 		throw new UndecodableVideo(`${label} cannot be decoded in this browser. Convert it to H.264 MP4${advice}.`);
 	}
