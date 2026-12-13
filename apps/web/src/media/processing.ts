@@ -280,9 +280,9 @@ export async function processMediaFile({
 				if (!signal.aborted && noPictureTrack && (await isSoundOnly({ file, signal }))) {
 					fileType = "audio";
 				} else {
-					// A container the reader does not open (AVI, FLV, WMV, MPG) says so, instead of "no video track".
 					// A conversion cancelled from its toast closes that toast and says no more; the caller still learns why.
 					const cancelled = error instanceof Error && error.message === CONVERSION_CANCELLED;
+					// A container the reader does not open (AVI, FLV, WMV, MPG) says so, instead of "no video track".
 					const formatReason = signal.aborted || cancelled ? null : await unreadableFormatReason(file);
 					const message = formatReason ?? (
 						error instanceof Error
