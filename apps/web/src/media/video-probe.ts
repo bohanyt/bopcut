@@ -30,10 +30,10 @@ export class UndecodableVideo extends Error {}
 
 /**
  * QuickTime codecs that can carry an alpha channel: SpeedHQ with alpha (SHQ1, 3, 5, 7, 9, as NDI records),
- * ProRes 4444 (and XQ), QuickTime Animation and PNG. Their sample entry does not say whether this file
- * uses it, so the advice names both targets.
+ * ProRes 4444 (and XQ), QuickTime Animation, PNG and HAP with alpha (Alpha, Q Alpha, Alpha-Only, R).
+ * Their sample entry does not say whether this file uses it, so the advice names both targets.
  */
-const ALPHA_CAPABLE_CODEC = /^(shq[13579]|ap4h|ap4x|rle|png)$/i;
+const ALPHA_CAPABLE_CODEC = /^(shq[13579]|ap4h|ap4x|rle|png|hap5|hapm|hapa|hap7)$/i;
 
 export async function getDecodableVideoTrack(input: Input): Promise<InputVideoTrack> {
 	const track = await input.getPrimaryVideoTrack();

@@ -52,6 +52,8 @@ test("an aborted decode is not tried again", async () => {
 test.each([
 	["SHQ7", null, false, "SHQ7 cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none."],
 	["ap4h", null, false, "AP4H cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none."],
+	["Hap5", null, false, "HAP5 cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none."],
+	["Hap1", null, false, "HAP1 cannot be decoded in this browser. Convert it to H.264 MP4."],
 	["rle ", null, false, "RLE cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none."],
 	["V_VP9", "vp9", true, "VP9 cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none."],
 	["SHQ2", null, false, "SHQ2 cannot be decoded in this browser. Convert it to H.264 MP4."],
