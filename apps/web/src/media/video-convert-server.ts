@@ -85,6 +85,13 @@ export async function hasTransparentPixel({ run, ffmpeg, input, dir, duration }:
 	return false;
 }
 
+/** `args` with `filter` run first: put before the filter they already have (FFmpeg keeps only the last -vf), or added. */
+export function withVideoFilter(args: string[], filter?: string | null): string[] {
+	if (!filter) return args;
+	const at = args.indexOf("-vf");
+	return at < 0 || at === args.length - 1 ? [...args.slice(0, at < 0 ? args.length : at), "-vf", filter] : [...args.slice(0, at + 1), `${filter},${args[at + 1]}`, ...args.slice(at + 2)];
+}
+
 /** FFmpeg's words for data it cannot read: no other encoder would do better on the file. */
 const UNREADABLE_INPUT = /Invalid data found when processing input|Error while decoding|moov atom not found|could not find codec parameters/i;
 
@@ -94,13 +101,17 @@ const UNREADABLE_INPUT = /Invalid data found when processing input|Error while d
  * A GPU encoder that fails on the file (busy, out of memory, a size it refuses) leaves it to the next choice,
  * from a fresh output, and `onRetry` is told. A stop, a full disk, data FFmpeg cannot read, or the last choice
  * failing is thrown. `encode` runs the encode (FFmpeg writes `-progress` lines to its stdout); `runner` asks
- * FFmpeg which encoders work. Answers the encoder that converted it.
+ * FFmpeg which encoders work. `inputOptions` go before the input (a concat list's `-f concat`), and the
+ * filters run before the encoder's own. Answers the encoder that converted it.
  */
-export async function encodeForBrowser({ encode, runner, ffmpeg, input, output, alpha, webm, maxBytes, signal, onRetry }: {
+export async function encodeForBrowser({ encode, runner, ffmpeg, input, inputOptions = [], videoFilter, audioFilter, output, alpha, webm, maxBytes, signal, onRetry }: {
 	encode: Runner;
 	runner: Runner;
 	ffmpeg: string[];
 	input: string;
+	inputOptions?: string[];
+	videoFilter?: string | null;
+	audioFilter?: string | null;
 	output: string;
 	alpha: boolean;
 	webm: boolean;
@@ -116,11 +127,11 @@ export async function encodeForBrowser({ encode, runner, ffmpeg, input, output, 
 	const failed: string[] = [];
 	for (let index = 0; ; index++) {
 		const encoder = choices[index];
-		const video = webm ? vp9Args("import", { alpha }) : h264Args(encoder);
+		const video = withVideoFilter(webm ? vp9Args("import", { alpha }) : h264Args(encoder), videoFilter);
 		try {
 			await runTool(encode, ffmpeg, [
-				"-hide_banner", "-loglevel", "error", "-nostdin", "-i", input,
-				"-map", "0:v:0", "-map", "0:a?", ...video, ...audio, "-fs", String(maxBytes),
+				"-hide_banner", "-loglevel", "error", "-nostdin", ...inputOptions, "-i", input,
+				"-map", "0:v:0", "-map", "0:a?", ...video, ...audio, ...(audioFilter ? ["-af", audioFilter] : []), "-fs", String(maxBytes),
 				// key=value lines on stdout as it goes: the share encoded.
 				"-progress", "pipe:1", "-nostats", output,
 			], "ffmpeg", signal);

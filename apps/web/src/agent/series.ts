@@ -1,6 +1,7 @@
 // A series: several projects exported and joined into one video, with what a reviewer checks by hand
 // (the seams and the loudness of each part) and YouTube chapters from the parts' names and the chapter
 // notes on their timelines (pure helpers).
+import { concatFile } from "@/media/split-join";
 import type { TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm/ticks";
 
@@ -111,7 +112,7 @@ export function chapterLines(parts: readonly { name: string; duration: number; c
 
 /** The concat demuxer's list: one `file '...'` per part, quotes escaped as it expects. */
 export function concatList(files: readonly string[]): string {
-	return files.map((file) => `file '${file.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`).join("\n") + "\n";
+	return files.map(concatFile).join("\n") + "\n";
 }
 
 /** The integrated loudness (LUFS) from ffmpeg's ebur128 summary, or null when it is not there. */
