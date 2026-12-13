@@ -12,9 +12,10 @@ import { MAX_VOICE_TEXT, voiceCommand, voiceName } from "./voice";
 import { importRequested, requestedBundle } from "./bundle-import-server";
 import { separateCommand, separateName } from "./separate";
 import { cutoutCommand } from "./cutout";
+import { convertVideoCommand } from "./convert-video";
 
 /**
- * Exports, frames, voices, voice separations, subject cutouts and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
+ * Exports, frames, voices, voice separations, subject cutouts, video conversions and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
  * after a short wait, with the result or the job's ID, and get_job reads it later, so no call blocks for
  * minutes. Renders use the render route as the CLI does: an open editor tab renders, or a hidden browser
  * this server starts.
@@ -37,7 +38,7 @@ export type JobContext = {
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
 };
-type Kind = "export" | "frames" | "voice" | "separate" | "cutout" | "import";
+type Kind = "export" | "frames" | "voice" | "separate" | "cutout" | "convert" | "import";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -160,6 +161,15 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 			"Its asset goes into a submit_draft add op as it is, on a track above the clip it was cut from.";
 		return { value };
 	}
+	if (job.kind === "convert") {
+		value.path = absolute(filesRoot, result.path);
+		const codec = result.codec ? ` (${String(result.codec)})` : "";
+		value.message = (result.converted
+			? `Converted ${String(result.source)}${codec} to ${String(result.path)}${result.hadAlpha ? ", keeping its transparency" : ""}. `
+			: `${String(result.path)} is a conversion of ${String(result.source)} newer than it, so nothing was converted (pass replace: true to convert again). `) +
+			"Its asset goes into a submit_draft add op as it is, in place of the source.";
+		return { value };
+	}
 	const files = Array.isArray(result.files) ? result.files.filter((file): file is string => typeof file === "string") : [];
 	value.paths = files.map((file) => absolute(workspace, file));
 	const pictures: string[] = [];
@@ -275,6 +285,23 @@ async function rangeToolJob(kind: keyof typeof RANGE_TOOLS, args: Args, context:
 			throw error;
 		}
 	});
+	await waitFor(job, context.jobWaitMs, context.signal);
+	return describe(job, context);
+}
+
+/**
+ * Converts a video under AGENT_FILES_ROOT that the browser cannot decode into one it can, next to it (see
+ * convert-video). Its stage gives the share encoded; the encode stops after BOPENCUT_CONVERT_MAX_MINUTES.
+ */
+export async function convertVideoJob(args: Args, context: JobContext): Promise<JobAnswer> {
+	const { path: file, replace } = args;
+	if (typeof file !== "string" || !file.trim()) throw new Error("Pass the path of a video under the agent files folder.");
+	if (replace !== undefined && typeof replace !== "boolean") throw new Error("Pass replace as true or false.");
+	const controller = new AbortController();
+	const job = track("convert", null, controller, "converting", (running) => convertVideoCommand({ file, replace: replace === true }, context.filesRoot, controller.signal, {
+		onProgress: (fraction) => { running.stage = `converting (${Math.floor(fraction * 100)}%)`; },
+		onStage: (stage) => { running.stage = stage === "waiting" ? "waiting for another conversion" : "converting"; },
+	}));
 	await waitFor(job, context.jobWaitMs, context.signal);
 	return describe(job, context);
 }

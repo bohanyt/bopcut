@@ -8,7 +8,7 @@ import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, cutOutSubject } from "./mcp-jobs";
+import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, cutOutSubject, convertVideoJob } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { applyPendingDraftOnServer } from "./server-draft";
 import { isForeignOrigin } from "./origin";
@@ -43,6 +43,7 @@ const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work wi
 	"Look at the result with get_frames and export it with export_video; both run as jobs that get_job follows. " +
 	"make_voice, when the editor has a text-to-speech command, speaks narration for a draft, separate_voice, when it has a voice separation command, splits a recording's voice from its background, " +
 	"and cut_out_subject, when it has a subject cutout command, cuts a person out of a video so text can go behind them. " +
+	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it. " +
 	"With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
 	"they reach every open tab at once, and read_changes says what changed since a seq.";
 
@@ -58,7 +59,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const changesProject = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 /** Renders write new files into the workspace and leave the project as it is. */
 const writesFiles = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice, separate_voice or cut_out_subject returned." };
+const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice, separate_voice, cut_out_subject or convert_video returned." };
 /** Pictures for a client to look at: smaller than a full frame unless asked for. */
 const MCP_FRAME_WIDTH = 960;
 
@@ -409,6 +410,22 @@ export const MCP_TOOLS = [
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
 	},
 	{
+		name: "convert_video", title: "Convert a video the browser cannot play",
+		description: "Converts a video under the agent files folder that the browser cannot decode (SpeedHQ from NDI recordings, ProRes, DNxHD, " +
+			"QuickTime Animation, HEVC) to one it can, saved next to it, as the editor's import does: PATH.webm (VP9 with transparency) when a frame " +
+			"has transparent pixels, else PATH.mp4 (H.264), every audio track kept. Call it when submit_draft or import_bundle cannot save a video asset. " +
+			"A conversion newer than the file is answered as it is (converted: false). The result's asset goes into a submit_draft add op as it is. " +
+			"Runs as a job like export_video; its stage gives the share encoded.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["path"],
+			properties: {
+				path: { type: "string", description: "A video under the agent files folder." },
+				replace: { type: "boolean", description: "Convert again even when a newer conversion is there. The old one stays until the new one is done." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+	},
+	{
 		name: "import_bundle", title: "Make a project from a bundle",
 		description: "Makes a bundle (bundle.json's format, see AGENT.md) a new project, with no editor tab open: a hidden browser imports it " +
 			"as the home page's Import as a project does, media included. Pass the bundle itself or the path of a bundle file. Imports run one " +
@@ -672,6 +689,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "make_voice": return structured(await makeVoice(args, context));
 		case "separate_voice": return structured(await separateVoice(args, context));
 		case "cut_out_subject": return structured(await cutOutSubject(args, context));
+		case "convert_video": return structured(await convertVideoJob(args, context));
 		case "import_bundle": return structured(await importBundleJob(args, context));
 		case "read_timeline": return structured(await readTimeline(args, requireProject(args)));
 		case "list_mixes": {
