@@ -89,7 +89,7 @@ irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/install.ps1 | i
 Or download [install-bopcut.cmd](https://github.com/bohanyt/bopcut/releases/download/installer-windows/install-bopcut.cmd) and double-click it. Windows shows "Windows protected your PC" for a downloaded script: choose **More info**, then **Run anyway**.
 
 Either way, the installer:
-- downloads its own copies of Git and Bun if your computer lacks them, plus ffmpeg and yt-dlp, which only some features need. Nothing is installed into Windows, and no administrator permission is asked for.
+- downloads its own copies of Git, Bun and Node.js if your computer lacks them (Node.js also when its version is below 20.9), plus ffmpeg and yt-dlp, which only some features need. Nothing is installed into Windows, and no administrator permission is asked for.
 - downloads bopcut into a `bopcut` folder in your user folder.
 - puts a **bopcut** shortcut on the desktop and in the Start menu.
 - starts bopcut and opens it in your browser.

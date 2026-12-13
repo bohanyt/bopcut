@@ -6,6 +6,7 @@ if not defined BOPCUT_TOOLS set "BOPCUT_TOOLS=%LOCALAPPDATA%\bopcut\tools"
 if exist "%BOPCUT_TOOLS%\yt-dlp\yt-dlp.exe" set "PATH=%BOPCUT_TOOLS%\yt-dlp;%PATH%"
 if exist "%BOPCUT_TOOLS%\ffmpeg\bin\ffmpeg.exe" set "PATH=%BOPCUT_TOOLS%\ffmpeg\bin;%PATH%"
 if exist "%BOPCUT_TOOLS%\bun\bun.exe" set "PATH=%BOPCUT_TOOLS%\bun;%PATH%"
+if exist "%BOPCUT_TOOLS%\node\node.exe" set "PATH=%BOPCUT_TOOLS%\node;%PATH%"
 if exist "%BOPCUT_TOOLS%\git\cmd\git.exe" set "PATH=%BOPCUT_TOOLS%\git\cmd;%PATH%"
 echo Starting bopcut. Keep this window open while you edit, and close it to stop bopcut.
 echo A click inside this window pauses bopcut. If its title starts with Select, press Enter.

@@ -161,15 +161,15 @@ param(
 	# The tools: only the folders the installer puts there, each holding its program. In a tools folder
 	# of the user's own (BOPCUT_TOOLS), only those the installer marked as downloaded: the installer also
 	# uses a Git or ffmpeg that was already there.
-	$toolNames = @{ git = "Git"; bun = "Bun"; ffmpeg = "ffmpeg"; "yt-dlp" = "yt-dlp" }
-	$toolPrograms = @{ git = "cmd\git.exe"; bun = "bun.exe"; ffmpeg = "bin\ffmpeg.exe"; "yt-dlp" = "yt-dlp.exe" }
+	$toolNames = @{ git = "Git"; bun = "Bun"; node = "Node.js"; ffmpeg = "ffmpeg"; "yt-dlp" = "yt-dlp" }
+	$toolPrograms = @{ git = "cmd\git.exe"; bun = "bun.exe"; node = "node.exe"; ffmpeg = "bin\ffmpeg.exe"; "yt-dlp" = "yt-dlp.exe" }
 	$tools = @()
 	$toolsLeft = @()
 	if ($ToolsDir -and (Test-Path -LiteralPath $ToolsDir)) {
 		$ToolsDir = Get-FullPath $ToolsDir
 		$ownTools = $ToolsDir -eq (Get-FullPath (Join-Path $env:LOCALAPPDATA "bopcut\tools"))
 		foreach ($folder in @(Get-ChildItem -LiteralPath $ToolsDir -Directory -Force -ErrorAction SilentlyContinue)) {
-			if ($folder.Name -in @(".work-git", ".work-bun", ".work-ffmpeg", ".work-yt-dlp")) { $tools += $folder.FullName; continue }
+			if ($folder.Name -in @(".work-git", ".work-bun", ".work-node", ".work-ffmpeg", ".work-yt-dlp")) { $tools += $folder.FullName; continue }
 			if (-not $toolNames.ContainsKey($folder.Name) -or -not (Test-Path -LiteralPath (Join-Path $folder.FullName $toolPrograms[$folder.Name]))) { continue }
 			if ($ownTools -or (Test-Path -LiteralPath (Join-Path $folder.FullName ".bopcut-download"))) { $tools += $folder.FullName }
 			else { $toolsLeft += $toolNames[$folder.Name] }
