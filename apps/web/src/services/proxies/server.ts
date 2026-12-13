@@ -16,6 +16,11 @@ const reserve = () => byteSetting(process.env.BOPENCUT_PROXY_FREE_BYTES, 5_000_0
 const limit = () => byteSetting(process.env.BOPENCUT_PROXY_LIMIT_BYTES, 8_000_000_000);
 class LowDisk extends Error {}
 class EncoderBusy extends Error {}
+/** A source whose proxy failed in a way that says nothing about the tools (a transparent one): not tried again, and no step toward stopping. */
+class SkippedSource extends Error {}
+/** A proxy is H.264 in MP4, or VP9 with alpha in WebM for a transparent source (#1639); its sidecar is KEY.json either way. */
+const PROXY_VIDEO = /\.(?:mp4|webm)$/;
+const PROXY_EXTENSIONS = [".mp4", ".webm"];
 /** `failed` counts sources in a row: builds and drivers fail in more ways than the messages below. */
 type CudaSupport = { disabled: boolean; unsupported: Set<string>; failed: number };
 type EncoderCapabilities = { encoders: string[] | null; expiresAt: number; error?: string; busy?: boolean; cuda?: CudaSupport };
@@ -66,10 +71,13 @@ type Probe = {
 	streams: {
 		width: number; height: number; codec_name?: string; pix_fmt: string; time_base: string; duration?: string; sample_aspect_ratio?: string;
 		color_range?: string; color_space?: string; color_transfer?: string; color_primaries?: string;
-		tags?: { alpha_mode?: string }; side_data_list?: { rotation?: number; displaymatrix?: string }[];
+		tags?: Record<string, string | undefined>; side_data_list?: { rotation?: number; displaymatrix?: string }[];
 	}[];
 	frames: { best_effort_timestamp: number; key_frame: number; pict_type: string }[];
 };
+
+/** A stream's alpha_mode tag: Matroska's AlphaMode reads as `alpha_mode`, a tag copied from another file as `ALPHA_MODE`. */
+const alphaMode = (stream?: Probe["streams"][number]) => Object.entries(stream?.tags ?? {}).find(([name]) => name.toLowerCase() === "alpha_mode")?.[1];
 
 function command() { return toolsFromEnv().ffmpeg; }
 function probeCommand() {
@@ -124,11 +132,11 @@ function shortGop(frames: Probe["frames"]) {
 }
 async function files(dir: string) {
 	const entries = await fs.readdir(dir).catch(() => []);
-	const result = await Promise.all(entries.filter((name) => name.endsWith(".mp4") && cachedProxyKey.test(name.slice(0, -4)))
+	const result = await Promise.all(entries.filter((name) => PROXY_VIDEO.test(name) && cachedProxyKey.test(name.replace(PROXY_VIDEO, "")))
 		.map(async (name) => {
 			const video = await proxyFile(path.join(dir, name));
 			if (!video) return;
-			const sidecar = await proxyFile(path.join(dir, name.replace(/\.mp4$/, ".json")));
+			const sidecar = await proxyFile(path.join(dir, name.replace(PROXY_VIDEO, ".json")));
 			return { name, stat: { size: video.size + (sidecar?.size ?? 0), mtimeMs: video.mtimeMs } };
 		}));
 	return result.filter(entry => entry !== undefined);
@@ -139,9 +147,9 @@ async function cleanInterruptedJobs(dir: string) {
 	for (const name of names) {
 		const key = path.basename(name, path.extname(name));
 		const extension = path.extname(name);
-		if (/^\.job-[a-f0-9-]{36}\.mp4(?:\.json)?$/.test(name) ||
-			(cachedProxyKey.test(key) && (extension === ".mp4" || extension === ".json") &&
-				!names.has(key + (extension === ".mp4" ? ".json" : ".mp4")))) {
+		if (/^\.job-[a-f0-9-]{36}\.(?:mp4|webm)(?:\.json)?$/.test(name) ||
+			(cachedProxyKey.test(key) && (PROXY_EXTENSIONS.includes(extension) || extension === ".json") &&
+				!(extension === ".json" ? PROXY_EXTENSIONS.some(video => names.has(key + video)) : names.has(key + ".json")))) {
 			const file = path.join(dir, name);
 			if (await proxyFile(file)) {
 				await requireProxyWriter(dir);
@@ -166,24 +174,33 @@ export async function ensureProxySpace(bytes: number, alreadyWritten = 0, dir?: 
 		await requireProxyWriter(dir);
 		await fs.rm(video, { force: true }).catch(() => {});
 		if (await proxyFile(video)) continue;
-		const sidecar = path.join(dir, entry.name.replace(/\.mp4$/, ".json"));
+		const sidecar = path.join(dir, entry.name.replace(PROXY_VIDEO, ".json"));
 		if (await proxyFile(sidecar)) {
 			await requireProxyWriter(dir);
 			await fs.rm(sidecar, { force: true });
 		}
 		used -= entry.stat.size;
 		free += entry.stat.size;
-		notifyEvicted(entry.name.slice(0, -4));
+		notifyEvicted(entry.name.replace(PROXY_VIDEO, ""));
 	}
 	const remaining = await fs.statfs(dir);
 	if (used + bytes > limit() || remaining.bavail * remaining.bsize < required) throw new LowDisk();
 	return used;
 }
 
+/** The proxy video of `key`, whichever container it is in, or undefined. */
+async function proxyVideo(dir: string, key: string) {
+	for (const extension of PROXY_EXTENSIONS) {
+		const video = path.join(dir, key + extension);
+		const entry = await proxyFile(video);
+		if (entry) return { video, entry };
+	}
+}
+
 async function cached(dir: string, source: Source, writable: boolean): Promise<ProxyInfo | undefined> {
-	const video = path.join(dir, source.key + ".mp4");
+	const video = (await proxyVideo(dir, source.key))?.video;
 	const metadata = path.join(dir, source.key + ".json");
-	if (!await proxyFile(video) || !await proxyFile(metadata)) return;
+	if (!video || !await proxyFile(metadata)) return;
 	const info = await fs.readFile(metadata, "utf8").then(JSON.parse).catch(() => null);
 	if (info?.key !== source.key || info.size !== source.size || !await sameSource(source)) return;
 	if (writable && await ownsProxyWriter(dir)) { const now = new Date(); await fs.utimes(video, now, now).catch(() => {}); }
@@ -204,9 +221,8 @@ function quarterTurn(stream: Probe["streams"][number]) {
 
 async function prepare(dir: string, identity: Source, software: boolean, encoders: string[], cuda: CudaSupport | undefined, signal: AbortSignal): Promise<ProxyInfo | undefined> {
 	const { file, key, size } = identity;
-	const video = path.join(dir, key + ".mp4");
 	const metadata = path.join(dir, key + ".json");
-	for (const candidate of [video, metadata]) {
+	for (const candidate of [...PROXY_EXTENSIONS.map(extension => path.join(dir, key + extension)), metadata]) {
 		const existing = await fs.lstat(candidate).catch(() => undefined);
 		if (existing && (!existing.isFile() || existing.nlink !== 1)) return;
 	}
@@ -215,9 +231,15 @@ async function prepare(dir: string, identity: Source, software: boolean, encoder
 	if (source.streams.length !== 1) return;
 	const stream = source.streams[0];
 	const pts = timestamps(source);
-	// This profile is SDR, eight-bit YUV without alpha.
+	// A transparent VP9 WebM, as the editor converts transparent videos: FFmpeg's own VP9 decoder reads it without its
+	// alpha plane, as yuv420p with alpha_mode 1. Its proxy keeps the alpha (VP9 in WebM, decoded with libvpx).
+	const alpha = stream?.codec_name === "vp9" && alphaMode(stream) === "1" && stream.pix_fmt === "yuv420p";
+	// This profile is SDR, eight-bit YUV; alpha only as above (VP8 keeps it too, and has no proxy). Another codec has
+	// no alpha plane there, whatever tag it was given.
 	if (!stream || !pts || pts[0] < 0 || !/^(yuvj?420p|nv12)$/.test(stream.pix_fmt) ||
-		stream.tags?.alpha_mode === "1" || ["smpte2084", "arib-std-b67"].includes(stream.color_transfer ?? "")) return;
+		(alphaMode(stream) === "1" && /^vp[89]$/.test(stream.codec_name ?? "") && !alpha) || ["smpte2084", "arib-std-b67"].includes(stream.color_transfer ?? "")) return;
+	// VP9 with alpha has no hardware encoder: it is built only when the person allows software encoding.
+	if (alpha && !software) return;
 	if (stream.sample_aspect_ratio && !["1:1", "N/A"].includes(stream.sample_aspect_ratio)) return;
 	const duration = Number(stream.duration) || pts.at(-1)! - pts[0];
 	if (duration < 2) return;
@@ -237,9 +259,12 @@ async function prepare(dir: string, identity: Source, software: boolean, encoder
 		["-color_trc", known(stream.color_transfer)], ["-color_primaries", known(stream.color_primaries)],
 	];
 	const filter = `scale=${w}:${h}:flags=lanczos${range === "pc" ? ":in_range=full:out_range=full" : ""},setsar=1`;
-	const temp = path.join(dir, ".job-" + randomUUID() + ".mp4");
+	const extension = alpha ? ".webm" : ".mp4";
+	const video = path.join(dir, key + extension);
+	const temp = path.join(dir, ".job-" + randomUUID() + extension);
 	const sidecar = temp + ".json";
-	const estimate = Math.ceil(duration * 650_000 + pts.length * 48 + 4096);
+	// Every frame of the VP9 proxy is a key frame: about 2.2 MB/s at 540p in a busy test picture.
+	const estimate = Math.ceil(duration * (alpha ? 2_500_000 : 650_000) + pts.length * 48 + 4096);
 	const used = await ensureProxySpace(estimate, 0, dir);
 	const free = await fs.statfs(dir);
 	const maxBytes = Math.floor(Math.min(limit() - used, free.bavail * free.bsize - reserve()));
@@ -252,7 +277,7 @@ async function prepare(dir: string, identity: Source, software: boolean, encoder
 		const encoded = output.streams[0];
 		// A constant offset is fine. Drift, reordering or duplicated samples invalidate the proxy.
 		if (!proxy || proxy.length !== pts.length || output.frames.some(f => !f.key_frame || (fullCuda ? f.pict_type !== "I" : f.pict_type === "B")) ||
-			encoded?.width !== w || encoded.height !== h || (range && encoded.color_range !== range) ||
+			encoded?.width !== w || encoded.height !== h || (range && encoded.color_range !== range) || (alpha && alphaMode(encoded) !== "1") ||
 			(fullCuda && (quarterTurn(encoded) !== 0 || encoded.sample_aspect_ratio !== "1:1")) ||
 			(known(stream.color_space) && encoded.color_space !== stream.color_space) ||
 			(known(stream.color_transfer) && encoded.color_transfer !== stream.color_transfer) ||
@@ -266,7 +291,27 @@ async function prepare(dir: string, identity: Source, software: boolean, encoder
 		let encoding = "";
 		let busy = false;
 		let tooSmall = false;
-		attempts: for (const encoder of [...encoders, ...(software ? ["libx264"] : [])]) {
+		if (alpha) {
+			try {
+				// libvpx decodes the alpha plane, which FFmpeg's own decoder drops; every frame a key frame, so any seek is one decode.
+				await encode(dir, ["-v", "error", "-y", "-c:v", "libvpx-vp9", ...safeInput, "-i", file, "-map", "0:v:0", "-an", "-sn", "-dn",
+					"-vf", filter, "-pix_fmt", "yuva420p", "-fps_mode", "passthrough",
+					...colors.flatMap(([flag, value]) => flag && value ? [flag, value] : []),
+					"-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-b:v", "0", "-crf", "32",
+					"-g", "1", "-auto-alt-ref", "0", "-lag-in-frames", "0", "-fs", String(maxBytes), temp], temp, signal);
+			} catch (error) {
+				if (error instanceof ProxyWriterLost) throw error;
+				signal.throwIfAborted();
+				// An FFmpeg without libvpx, or a file it cannot read: this source has no proxy, and the others still get theirs.
+				throw new SkippedSource(errorText(error));
+			}
+			if (!await sameSource(identity)) throw new Error("Proxy source changed during encoding");
+			result = await inspect(false);
+			// Remembered, so the next opening does not encode it again.
+			if (!result) throw new SkippedSource("The transparent proxy did not match its source");
+			encoding = "libvpx-vp9";
+		}
+		attempts: for (const encoder of alpha ? [] : [...encoders, ...(software ? ["libx264"] : [])]) {
 			const hardware = encoder === "h264_nvenc" ? [["-hwaccel", "cuda"], []] : encoder === "libx264" ? [[]] : [["-hwaccel", "auto"], []];
 			if (encoder === "h264_nvenc" && cudaCodec && cuda && !cuda.disabled && !cuda.unsupported.has(cudaCodec)) {
 				hardware.unshift(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
@@ -614,7 +659,7 @@ async function pump() {
 					session.diskBlocked.delete(id);
 					if (failures.size >= 1024) failures.delete(failures.values().next().value!);
 					failures.add(key);
-					if (!failedBefore.has(key) && ++session.failedInRow >= failureLimit) session.stopped = errorText(error);
+					if (!(error instanceof SkippedSource) && !failedBefore.has(key) && ++session.failedInRow >= failureLimit) session.stopped = errorText(error);
 				}
 				session.done.add(id);
 			} finally {
@@ -656,8 +701,8 @@ export async function clearProxies() {
 		await idle?.promise;
 		await requireProxyWriter(dir);
 		for (const entry of await files(dir)) {
-			const key = entry.name.slice(0, -4);
-			for (const ext of [".mp4", ".json"]) {
+			const key = entry.name.replace(PROXY_VIDEO, "");
+			for (const ext of [...PROXY_EXTENSIONS, ".json"]) {
 				const file = path.join(dir, key + ext);
 				if (await proxyFile(file)) {
 					await requireProxyWriter(dir);
@@ -684,9 +729,9 @@ export async function proxyPath(key: string) {
 	if (!cachedProxyKey.test(key) || !key.endsWith("-" + proxyProfile)) return;
 	const dir = await proxyDirectory();
 	if (!dir) return;
-	const video = path.join(dir, key + ".mp4");
-	const [entry, metadata] = await Promise.all([proxyFile(video), proxyFile(path.join(dir, key + ".json"))]);
-	if (!entry || !metadata) return;
+	const [found, metadata] = await Promise.all([proxyVideo(dir, key), proxyFile(path.join(dir, key + ".json"))]);
+	if (!found || !metadata) return;
+	const { video, entry } = found;
 	if (Date.now() - entry.mtimeMs > 60_000 && await ownsProxyWriter(dir)) {
 		const now = new Date();
 		void fs.utimes(video, now, now).catch(() => {});
