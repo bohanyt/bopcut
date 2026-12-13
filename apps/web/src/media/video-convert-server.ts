@@ -163,8 +163,9 @@ export async function handleVideoConvert(request: Request, { runner = defaultRun
 	encodeRunner?: (onOutput: (text: string) => void) => Runner;
 } = {}): Promise<Response> {
 	const { maxBytes, maxMinutes } = convertLimits();
-	const progress = progressReporter(request.headers.get(CONVERT_ID_HEADER));
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "oc-convert-"));
+	// Made once the try below can finish it.
+	const progress = progressReporter(request.headers.get(CONVERT_ID_HEADER));
 	let streaming = false;
 	let deadline: AbortSignal | undefined;
 	try {
@@ -195,17 +196,19 @@ export async function handleVideoConvert(request: Request, { runner = defaultRun
 		const output = path.join(dir, webm ? "out.webm" : "out.mp4");
 		const encode = (encodeRunner ?? ((onOutput) => (command, args, activeSignal, filesRoot) =>
 			runProcess(command, args, activeSignal, filesRoot, { lowPriority: true, onStdout: onOutput })))(ffmpegProgressReader((seconds) => {
+			// Timed from FFmpeg's first report, not from the job slot it may have waited for.
+			encodeStart ??= Date.now();
 			const fraction = facts.duration > 0 ? Math.min(1, seconds / facts.duration) : null;
 			progress.report({
 				stage: "converting", fraction,
 				secondsLeft: fraction === null ? null : secondsLeft({ elapsedMs: Date.now() - encodeStart, fraction }),
 			});
 		}));
-		let encodeStart = Date.now();
+		let encodeStart: number | null = null;
 		await oneAtATime(request.signal, () => {
 			deadline = AbortSignal.timeout(limit);
-			encodeStart = Date.now();
-			progress.report({ stage: "converting", fraction: facts.duration > 0 ? 0 : null, secondsLeft: null });
+			// No share yet: the encode may still wait for a job slot behind other background work.
+			progress.report({ stage: "converting", fraction: null, secondsLeft: null });
 			return runTool(encode, tools.ffmpeg, [
 				"-hide_banner", "-loglevel", "error", "-nostdin", "-i", input,
 				"-map", "0:v:0", "-map", "0:a?", ...video, ...audio, "-fs", String(maxBytes),

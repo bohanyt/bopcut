@@ -625,6 +625,96 @@ test("videos are converted one at a time, and one cancelled from its toast while
 	}
 });
 
+/** The EventSource a browser has, recording its listeners; Bun has none. */
+function stubEventSource() {
+	const opened: { url: string; closed: boolean; emit: (type: string, data: unknown) => void }[] = [];
+	class FakeEventSource {
+		private listeners = new Map<string, (event: { data: string }) => void>();
+		private record: (typeof opened)[number];
+		constructor(url: string) {
+			this.record = { url, closed: false, emit: (type, data) => this.listeners.get(type)?.({ data: JSON.stringify(data) }) };
+			opened.push(this.record);
+		}
+		addEventListener(type: string, listener: (event: { data: string }) => void) {
+			this.listeners.set(type, listener);
+		}
+		close() {
+			this.record.closed = true;
+		}
+	}
+	const saved = Object.getOwnPropertyDescriptor(globalThis, "EventSource");
+	Object.defineProperty(globalThis, "EventSource", { value: FakeEventSource, configurable: true, writable: true });
+	return {
+		opened,
+		mockRestore() {
+			if (saved) Object.defineProperty(globalThis, "EventSource", saved);
+			else Reflect.deleteProperty(globalThis, "EventSource");
+		},
+	};
+}
+
+test("the conversion toast follows the server's progress, and one swiped away stays away (#1627)", async () => {
+	let converted = false;
+	const sent: { id: string | null; answer: (response: Response) => void }[] = [];
+	const { stubs } = conversionStubs((_url, init) => new Promise<Response>((resolve) => {
+		sent.push({ id: new Headers(init.headers).get("X-Bopencut-Convert-Id"), answer: resolve });
+	}), { decodableWhen: () => converted });
+	const events = stubEventSource();
+	const loading = spyOn(toast, "loading");
+	const dismiss = spyOn(toast, "dismiss");
+	try {
+		const importing = processMediaFile({ file: new File(["shq"], "clip.mov", { type: "video/quicktime" }), signal: new AbortController().signal });
+		for (let i = 0; i < 500 && sent.length === 0; i++) await Bun.sleep(1);
+		expect(events.opened.map((source) => source.url)).toEqual([`/api/agent/video-convert?progress=${sent[0].id}`]);
+		events.opened[0].emit("progress", { stage: "converting", fraction: 0.5, secondsLeft: 40 });
+		const [title, options] = loading.mock.calls.at(-1) as [string, { id: string; description?: string; onDismiss: () => void }];
+		expect([title, options.description]).toEqual(["Converting clip.mov: 50%", "About 40 s left"]);
+		expect(options.id).toBe(sent[0].id as string);
+		options.onDismiss();
+		const shown = loading.mock.calls.length;
+		events.opened[0].emit("progress", { stage: "converting", fraction: 0.8, secondsLeft: 10 });
+		expect(loading).toHaveBeenCalledTimes(shown);
+		converted = true;
+		sent[0].answer(new Response("converted", { headers: { "Content-Type": "video/webm" } }));
+		const imported = await importing;
+		expect(imported?.name).toBe("clip.webm");
+		expect(events.opened[0].closed).toBe(true);
+		expect(dismiss).toHaveBeenCalledWith(options.id);
+		if (imported) releaseMediaAssetUrls(imported);
+	} finally {
+		loading.mockRestore();
+		dismiss.mockRestore();
+		events.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
+test("Cancel while an error answer is still read cancels instead of showing that error (#1627)", async () => {
+	const { stubs } = conversionStubs((_url, init) => Promise.resolve(new Response(new ReadableStream({
+		start(controller) {
+			init.signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
+		},
+	}), { status: 422, headers: { "Content-Type": "application/json" } })));
+	const loading = spyOn(toast, "loading");
+	const error = spyOn(toast, "error");
+	const reasons: string[] = [];
+	try {
+		const importing = processMediaFile({
+			file: new File(["shq"], "clip.mov", { type: "video/quicktime" }), signal: new AbortController().signal, onFailure: (why) => reasons.push(why),
+		});
+		for (let i = 0; i < 500 && loading.mock.calls.length === 0; i++) await Bun.sleep(1);
+		await Bun.sleep(5);
+		(loading.mock.calls.at(-1)?.[1] as unknown as { action: { onClick: () => void } }).action.onClick();
+		expect(await importing).toBeNull();
+		expect(reasons).toEqual(["The conversion was cancelled"]);
+		expect(error).not.toHaveBeenCalled();
+	} finally {
+		loading.mockRestore();
+		error.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
 test("a truncated GLB is refused at import with its reason, not added to fail in the preview", async () => {
 	const header = new Uint8Array(40);
 	const view = new DataView(header.buffer);

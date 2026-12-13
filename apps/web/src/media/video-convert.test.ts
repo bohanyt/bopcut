@@ -212,7 +212,7 @@ test("a conversion with an id reports how far FFmpeg got to whoever listens, the
 	await response.body?.cancel();
 	expect(encodeArgs.join(" ")).toContain("-progress pipe:1 -nostats");
 	const text = await events;
-	expect(text).toContain('event: progress\ndata: {"stage":"converting","fraction":0,"secondsLeft":null}');
+	expect(text).toContain('event: progress\ndata: {"stage":"converting","fraction":null,"secondsLeft":null}');
 	expect(text).toContain('"fraction":0.5');
 	expect(text).toEndWith("event: done\ndata: {}\n\n");
 });

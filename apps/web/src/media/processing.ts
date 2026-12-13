@@ -381,9 +381,16 @@ async function convertVideo({ file, signal }: { file: File; signal: AbortSignal 
 	const cancel = new AbortController();
 	const both = AbortSignal.any([signal, cancel.signal]);
 	const id = `convert-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+	// A toast swiped away stays away: showing the next progress under its id would bring it back.
+	let hidden = false;
 	const show = (progress: ConvertProgress | null) => {
+		if (hidden || cancel.signal.aborted) return;
 		const { title, description } = conversionMessage(file.name, progress);
-		toast.loading(title, { id, description, action: { label: t("common.cancel"), onClick: () => cancel.abort() } });
+		toast.loading(title, {
+			id, description,
+			action: { label: t("common.cancel"), onClick: () => cancel.abort() },
+			onDismiss: () => { hidden = true; },
+		});
 	};
 	const stopped = (error: unknown): never => {
 		signal.throwIfAborted();
@@ -425,6 +432,7 @@ async function convertVideo({ file, signal }: { file: File; signal: AbortSignal 
 		if (res.status === 503 || res.status === 404) return null;
 		if (!res.ok) {
 			const body: unknown = await res.json().catch(() => null);
+			if (both.aborted) stopped(null);
 			const reason = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : null;
 			throw new Error(reason ?? `The video could not be converted: HTTP ${res.status}`);
 		}
