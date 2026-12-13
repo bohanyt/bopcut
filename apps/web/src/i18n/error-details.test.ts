@@ -13,6 +13,15 @@ test("localizes retrieval validation at the display boundary", () => {
 	expect(localizeErrorDetail(request.error, t)).toBe("Gunakan tautan HTTP atau HTTPS.");
 });
 
+test("an FFmpeg without an encoder, or one that cannot start, is said in Indonesian (#1607)", () => {
+	expect(localizeErrorDetail("FFmpeg on this computer has no VP9 (libvpx-vp9) encoder. Install an FFmpeg build that includes it, then import again.", t))
+		.toBe("FFmpeg di komputer ini tidak punya encoder VP9 (libvpx-vp9). Instal versi FFmpeg yang menyertakannya, lalu impor lagi.");
+	expect(localizeErrorDetail("FFmpeg could not start on this computer (exit code 3221225781). Reinstall FFmpeg, or set BOPENCUT_FFMPEG to a working copy.", t))
+		.toBe("FFmpeg tidak bisa berjalan di komputer ini (kode keluar 3221225781). Instal ulang FFmpeg, atau atur BOPENCUT_FFMPEG ke salinan yang berfungsi.");
+	expect(localizeErrorDetail("FFprobe could not start on this computer (exit code 1). Reinstall FFmpeg, or set BOPENCUT_FFPROBE to a working copy.", t))
+		.toBe("FFprobe tidak bisa berjalan di komputer ini (kode keluar 1). Instal ulang FFmpeg, atau atur BOPENCUT_FFPROBE ke salinan yang berfungsi.");
+});
+
 test("preserves interpolation values and unknown diagnostics", () => {
 	expect(localizeErrorDetail("section is 80 s; the limit is 60 s (whole videos are not fetched)", t))
 		.toBe("Bagian ini berdurasi 80 dtk. Batasnya 60 dtk. Video utuh tidak diunduh.");

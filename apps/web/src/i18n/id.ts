@@ -1815,6 +1815,8 @@ export const id = {
 	"media.convertWaiting": "{name} menunggu video lain selesai diubah…",
 	"media.convertCancelled": "Pengubahan dibatalkan.",
 	"media.convertNeedsFfmpeg": "Video ini perlu FFmpeg untuk diubah, tetapi FFmpeg tidak ditemukan. Instal FFmpeg, mulai ulang editor, lalu impor file ini lagi.",
+	"media.ffmpegNoEncoder": "FFmpeg di komputer ini tidak punya encoder {encoder}. Instal versi FFmpeg yang menyertakannya, lalu impor lagi.",
+	"media.ffmpegCannotStart": "{tool} tidak bisa berjalan di komputer ini (kode keluar {code}). Instal ulang FFmpeg, atau atur {setting} ke salinan yang berfungsi.",
 	"media.openSetup": "Buka Persiapan",
 	"media.convertFailed": "Video gagal diubah: {detail}",
 	"media.convertTimedOut": "Video tidak selesai diubah dalam {minutes} menit.",

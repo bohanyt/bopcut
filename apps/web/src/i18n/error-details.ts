@@ -159,6 +159,12 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 			? t("retrieval.toolMissingExample", { tool: match[1], setting: match[2], example: match[3] })
 			: t("retrieval.toolMissing", { tool: match[1], setting: match[2] });
 	}
+	if ((match = /^FFmpeg on this computer has no (.+) encoder\. Install an FFmpeg build that includes it, then import again\.$/.exec(detail))) {
+		return t("media.ffmpegNoEncoder", { encoder: match[1] });
+	}
+	if ((match = /^(FFmpeg|FFprobe) could not start on this computer \(exit code (-?\d+)\)\. Reinstall FFmpeg, or set (BOPENCUT_FFMPEG|BOPENCUT_FFPROBE) to a working copy\.$/.exec(detail))) {
+		return t("media.ffmpegCannotStart", { tool: match[1], code: match[2], setting: match[3] });
+	}
 	if ((match = /^(yt-dlp|ffmpeg) failed: (.+)$/.exec(detail))) {
 		return t("retrieval.toolFailed", { tool: match[1], detail: match[2] });
 	}

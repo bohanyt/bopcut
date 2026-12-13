@@ -1,6 +1,6 @@
 import { getBrowserTranslator } from "@/i18n/browser";
 import { localizeErrorDetail } from "@/i18n/error-details";
-import { CONVERSION_CANCELLED, FFMPEG_NEEDED, setupAction } from "@/media/processing";
+import { CONVERSION_CANCELLED, isFfmpegSetupProblem, setupAction } from "@/media/processing";
 import { toast } from "sonner";
 
 /** A file a batch could not import, and why (an English detail; see processMediaFile). */
@@ -34,7 +34,7 @@ export function failureSummary(failed: ImportFailure[]): { description: string; 
 	const rest = others.reduce((count, [, more]) => count + more.length, 0);
 	return {
 		description: rest ? `${line} ${t("media.importOtherReasons", { count: rest })}` : line,
-		...(reason === FFMPEG_NEEDED && { action: setupAction() }),
+		...(isFfmpegSetupProblem(reason) && { action: setupAction() }),
 	};
 }
 

@@ -117,6 +117,18 @@ test("an empty file, a file without video, a file too large and a missing FFmpeg
 	const damaged = await handleVideoConvert(post("shq"), { runner: failing, encodeRunner: () => failing });
 	expect(damaged.status).toBe(422);
 	expect((await damaged.json()).error).toBe("The video could not be converted: ffprobe failed: in: Invalid data found when processing input");
+	// The probes run, then the encode finds FFmpeg cannot do it: the setup's fault, said as such (#1607).
+	for (const [stderr, exitCode, reason] of [
+		["Unknown encoder 'libvpx-vp9'", 8, "FFmpeg on this computer has no VP9 (libvpx-vp9) encoder. Install an FFmpeg build that includes it, then import again."],
+		["", 3221225781, "FFmpeg could not start on this computer (exit code 3221225781). Reinstall FFmpeg, or set BOPENCUT_FFMPEG to a working copy."],
+	] as const) {
+		const fake = tools({ pixelFormat: "yuva444p", alpha: [255, 0] });
+		const broken: Runner = async () => {
+			throw Object.assign(new Error(`tool exited with code ${exitCode}`), { stderr, exitCode });
+		};
+		const response = await handleVideoConvert(post("shq"), { runner: fake.runner, encodeRunner: () => broken });
+		expect([response.status, (await response.json()).error]).toEqual([503, reason]);
+	}
 });
 
 test("conversions run one at a time; one cancelled while it waits never starts (#1605)", async () => {
@@ -236,6 +248,7 @@ test("the check before an upload says whether FFmpeg and ffprobe run, and asks f
 		calls.push([command, ...args]);
 		if (command.endsWith("-missing")) throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: "ENOENT" });
 		if (command.endsWith("-broken")) throw Object.assign(new Error("exit 1"), { stderr: "error while loading shared libraries" });
+		if (command.endsWith("-silent")) throw Object.assign(new Error("tool exited with code 3221225781"), { stderr: "", exitCode: 3221225781 });
 		if (command.endsWith("-slow")) await new Promise((resolve) => signal?.addEventListener("abort", resolve));
 		return { stdout: `${command} version 9.0`, stderr: "" };
 	};
@@ -243,6 +256,7 @@ test("the check before an upload says whether FFmpeg and ffprobe run, and asks f
 	expect(await answer(await check("ffmpeg-missing", runner))).toEqual([503, { error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." }]);
 	expect(await answer(await check("ffmpeg-ok", runner, { ffprobe: "ffprobe-missing" }))).toEqual([503, { error: "ffprobe was not found. Install it or set BOPENCUT_FFMPEG." }]);
 	expect(await answer(await check("ffmpeg-broken", runner))).toEqual([503, { error: "ffmpeg failed: error while loading shared libraries" }]);
+	expect(await answer(await check("ffmpeg-silent", runner))).toEqual([503, { error: "FFmpeg could not start on this computer (exit code 3221225781). Reinstall FFmpeg, or set BOPENCUT_FFMPEG to a working copy." }]);
 	// Too slow to answer is not missing: the conversion is tried, and the check asks again next time.
 	calls.length = 0;
 	expect(await answer(await check("ffmpeg-slow", runner, { timeoutMs: 30 }))).toEqual([200, { ok: true }]);
