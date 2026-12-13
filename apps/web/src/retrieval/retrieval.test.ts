@@ -102,8 +102,9 @@ describe("tools", () => {
 		// A missing DLL: the copy exits at once without a word.
 		const noStart = await caught(failing("", 3221225781));
 		expect([noStart instanceof ToolCannotRun, noStart?.message]).toEqual([true, "FFmpeg could not start on this computer (exit code 3221225781). Reinstall FFmpeg, or set BOPENCUT_FFMPEG to a working copy."]);
-		const probe = await caught(failing("  \n", 1), "ffprobe");
-		expect([probe instanceof ToolCannotRun, probe?.message]).toEqual([true, "FFprobe could not start on this computer (exit code 1). Reinstall FFmpeg, or set BOPENCUT_FFPROBE to a working copy."]);
+		// Linux: the loader says why, with the exit code a missing program gets.
+		const probe = await caught(failing("ffprobe: error while loading shared libraries: libavdevice.so.61: cannot open shared object file", 127), "ffprobe");
+		expect([probe instanceof ToolCannotRun, probe?.message]).toEqual([true, "FFprobe could not start on this computer (exit code 127). Reinstall FFmpeg, or set BOPENCUT_FFPROBE to a working copy."]);
 		const noVp9 = await caught(failing("Unknown encoder 'libvpx-vp9'\n"));
 		expect([noVp9 instanceof ToolCannotRun, noVp9?.message]).toEqual([true, "FFmpeg on this computer has no VP9 (libvpx-vp9) encoder. Install an FFmpeg build that includes it, then import again."]);
 		const other = await caught(failing("Unknown encoder 'h264_nvenc'"));
@@ -111,9 +112,16 @@ describe("tools", () => {
 		// FFmpeg's word about the input stays a failure with that file.
 		const damaged = await caught(failing("in: Invalid data found when processing input"));
 		expect([damaged instanceof RetrievalError, damaged instanceof ToolCannotRun, damaged?.message]).toEqual([true, false, "ffmpeg failed: in: Invalid data found when processing input"]);
-		// Stopped by a signal (no exit code), or another tool: not read as a broken FFmpeg.
-		expect((await caught(failing("", null))) instanceof ToolCannotRun).toBe(false);
-		expect((await caught(failing("", 1), "yt-dlp")) instanceof ToolCannotRun).toBe(false);
+		// Killed or crashed while it ran (the supervisor gives a killed tool exit code 1; a crash on Windows is
+		// 0xC0000005): silent too, but not a broken setup. Nor is another tool's silent exit.
+		for (const exitCode of [1, 137, 3221225477, null]) {
+			const stopped = await caught(failing("", exitCode));
+			expect([stopped instanceof ToolCannotRun, stopped?.message]).toEqual([false, `ffmpeg failed: tool exited with code ${exitCode}`]);
+		}
+		expect((await caught(failing("", 3221225781), "yt-dlp")) instanceof ToolCannotRun).toBe(false);
+		// A missing program is still "not found".
+		const missing = await caught(async () => { throw Object.assign(new Error("tool exited with code 127"), { stderr: "", exitCode: 127, code: "ENOENT" }); });
+		expect([missing instanceof ToolCannotRun, missing?.message]).toEqual([false, "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG."]);
 	});
 	test("encoder settings", () => {
 		expect(encoderArgs("libx264")).toContain("-crf");

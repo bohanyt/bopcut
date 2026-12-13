@@ -138,7 +138,15 @@ export function missingEncoderMessage(encoder: string): string {
 	return `FFmpeg on this computer has no ${named} encoder. Install an FFmpeg build that includes it, then import again.`;
 }
 
-/** FFmpeg or ffprobe exited at once without a word: a missing library or a broken copy, not the file. */
+/**
+ * Exit codes Windows gives a program its loader refused (a DLL missing, an entry point missing, a DLL of the
+ * wrong architecture, a DLL that failed to start), and what the loaders of Linux and macOS print then. A crash or
+ * a kill while FFmpeg runs ends silently too, but with other codes: that is not read as a broken setup.
+ */
+const LOADER_EXITS = new Set([0xc0000135, 0xc0000139, 0xc000007b, 0xc0000142]);
+const LOADER_STDERR = /error while loading shared libraries|Library not loaded/;
+
+/** FFmpeg or ffprobe could not start: its loader refused it, so the copy is broken, not the file. */
 export function cannotStartMessage(label: "ffmpeg" | "ffprobe", exitCode: number): string {
 	return label === "ffprobe"
 		? `FFprobe could not start on this computer (exit code ${exitCode}). Reinstall FFmpeg, or set BOPENCUT_FFPROBE to a working copy.`
@@ -161,16 +169,18 @@ export async function runToolOutput(runner: Runner, tool: string[], args: string
 		checkCancelled(signal, label);
 		if (error instanceof RetrievalError) throw error;
 		const e = error as NodeJS.ErrnoException & { stderr?: string; exitCode?: unknown };
+		const stderr = e.stderr?.trim() ?? "";
+		if ((label === "ffmpeg" || label === "ffprobe") && typeof e.exitCode === "number" &&
+			(LOADER_STDERR.test(stderr) || (!stderr && LOADER_EXITS.has(e.exitCode >>> 0)))) {
+			// Before "not found": on Linux a missing library exits 127, the code a missing program gets.
+			throw new ToolCannotRun(cannotStartMessage(label, e.exitCode));
+		}
 		if (e.code === "ENOENT") {
 			const env = label === "yt-dlp" ? "BOPENCUT_YTDLP (for example `python -m yt_dlp`)" : "BOPENCUT_FFMPEG";
 			throw new ToolNotFound(`${label} was not found. Install it or set ${env}.`);
 		}
-		if (label === "ffmpeg" || label === "ffprobe") {
-			const stderr = e.stderr?.trim() ?? "";
-			const encoder = /Unknown encoder '([^']+)'/.exec(stderr)?.[1];
-			if (encoder) throw new ToolCannotRun(missingEncoderMessage(encoder));
-			if (!stderr && typeof e.exitCode === "number") throw new ToolCannotRun(cannotStartMessage(label, e.exitCode));
-		}
+		const encoder = label === "ffmpeg" ? /Unknown encoder '([^']+)'/.exec(stderr)?.[1] : undefined;
+		if (encoder) throw new ToolCannotRun(missingEncoderMessage(encoder));
 		const lines = (e.stderr || e.message || "").trim().split(/\r?\n/).filter((l) => l.trim() && !/^\s*size=/.test(l));
 		throw new RetrievalError(`${label} failed: ${lines.slice(-3).join(" ")}`);
 	}
