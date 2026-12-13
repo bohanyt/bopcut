@@ -1,4 +1,5 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
+import { beginPageWork } from "@/core/page-work";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { releaseMediaAssetUrls } from "@/media/url-release";
 import { generateImageThumbnail, processMediaFile, type ProcessedMediaAsset } from "@/media/processing";
@@ -357,7 +358,20 @@ export class MediaManager {
 		}
 	}
 
-	async importFile({ session, file, processed: reading, name, words, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, onFailure, quiet }: {
+	/**
+	 * `file` read (see processMediaFile) and saved into Media. Saving sends the whole file to the editor's
+	 * server, which can take minutes for a large one: until it is done, closing the tab asks first (see page-work).
+	 */
+	async importFile(options: Parameters<MediaManager["readAndSave"]>[0]): Promise<MediaAsset | null> {
+		const done = beginPageWork();
+		try {
+			return await this.readAndSave(options);
+		} finally {
+			done();
+		}
+	}
+
+	private async readAndSave({ session, file, processed: reading, name, words, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, onFailure, quiet }: {
 		session: MediaImportSession;
 		file: File;
 		/** `file` already being read (see importFiles). */

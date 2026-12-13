@@ -1,3 +1,4 @@
+import { isPageWorkActive } from "@/core/page-work";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { TProject } from "@/project/types";
 import type { MediaAsset } from "@/media/types";
@@ -482,6 +483,17 @@ describe("importing several files into Media", () => {
 		// One file shows its own error, as before.
 		await editor.media.importFiles({ session, files: [new File(["e"], "e.png", { type: "image/png" })] });
 		expect(process.mock.calls.at(-1)?.[0].quiet).toBe(false);
+	});
+
+	test("while a file is still saved into Media, closing the tab asks first (#1629)", async () => {
+		const { editor, files, saves, saving, session } = setup();
+		const importing = editor.media.importFiles({ session, files: files.slice(0, 1) });
+		await until(() => saves.length === 1);
+		// The file is read (processMediaFile is stubbed here); its save, an upload of the whole file, still runs.
+		expect(isPageWorkActive()).toBe(true);
+		saving.resolve();
+		await importing;
+		expect(isPageWorkActive()).toBe(false);
 	});
 
 	test("Cancel during a save finishes that file, leaves the rest out and gives back what was read ahead (#1431)", async () => {

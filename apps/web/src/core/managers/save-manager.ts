@@ -4,6 +4,7 @@ import type { EditorCore } from "@/core";
 import type { TProject } from "@/project/types";
 import { ProjectSaveConflict, SERVER_AWAY, type ProjectSaveRevision } from "@/services/storage/disk-adapter";
 import { isTimelineGestureActive, subscribeTimelineGestures } from "@/timeline/gesture-state";
+import { isPageWorkActive, subscribePageWork } from "@/core/page-work";
 import { toast } from "sonner";
 import { createElement } from "react";
 import { syncSaveHook } from "@/sync/save-hook";
@@ -580,6 +581,9 @@ export class SaveManager {
 			}),
 			this.editor.timeline.subscribe(() => this.updateUnloadGuard()),
 			subscribeTimelineGestures(() => this.updateUnloadGuard()),
+			// An export or an import that runs is lost with the page as well.
+			this.editor.project.subscribe(() => this.updateUnloadGuard()),
+			subscribePageWork(() => this.updateUnloadGuard()),
 			...(typeof window !== "undefined" && typeof window.addEventListener === "function" ? [(() => {
 				// The page is going away without a prompt (bfcache, or nothing was unsaved when it was asked).
 				const page = window;
@@ -782,11 +786,16 @@ export class SaveManager {
 		for (const listener of this.listeners) listener();
 	}
 
-	/** Also covers a project closed a moment ago, after the editor page itself is gone. */
+	/**
+	 * Also covers a project closed a moment ago, after the editor page itself is gone, an export that runs
+	 * and other work the page does (a file read, converted or saved for Media; see page-work): leaving
+	 * would lose them.
+	 */
 	private updateUnloadGuard(): void {
 		if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
 		const needed = this.running && (
-			this.hasUnsavedChanges() || this.editor.timeline.isPreviewActive() || isTimelineGestureActive()
+			this.hasUnsavedChanges() || this.editor.timeline.isPreviewActive() || isTimelineGestureActive() ||
+			this.editor.project.getExportState().isExporting || isPageWorkActive()
 		);
 		if (needed && !this.unloadGuard) {
 			this.unloadGuard = (event) => {
