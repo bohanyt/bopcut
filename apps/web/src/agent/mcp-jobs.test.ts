@@ -243,6 +243,38 @@ test("separate_voice splits a range of a recording into a voice and a background
 	}
 });
 
+test("convert_video converts a video next to it as a job, and answers a newer conversion as it is (#1644)", async () => {
+	const filesRoot = path.join(workspace, "convert-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	await fs.writeFile(path.join(filesRoot, "rec.mov"), JSON.stringify({ seconds: 3, width: 64, height: 36, codec: "prores", pixelFormat: "yuv422p10le" }));
+	const tools = await writeFakeVideoTools(workspace);
+	const configured = { ffmpeg: process.env.BOPENCUT_FFMPEG, ffprobe: process.env.BOPENCUT_FFPROBE };
+	process.env.BOPENCUT_FFMPEG = tools.ffmpeg.map((part) => `"${part}"`).join(" ");
+	process.env.BOPENCUT_FFPROBE = tools.ffprobe.map((part) => `"${part}"`).join(" ");
+	try {
+		const options = { filesRoot, jobWaitMs: 20_000 };
+		const made = await call("convert_video", { path: "rec.mov" }, options);
+		expect(made.isError).toBeUndefined();
+		expect(made.structuredContent).toMatchObject({ kind: "convert", projectId: null, status: "done", path: path.join(filesRoot, "rec.mov.mp4"),
+			message: "Converted rec.mov (prores) to rec.mov.mp4. Its asset goes into a submit_draft add op as it is, in place of the source.",
+			result: { converted: true, hadAlpha: false, target: "h264-mp4", encoder: "libx264", asset: { path: "rec.mov.mp4", type: "video", name: "rec" } } });
+		expect(JSON.parse(await fs.readFile(path.join(filesRoot, "rec.mov.mp4"), "utf8"))).toMatchObject({ codec: "h264" });
+		const again = await call("convert_video", { path: "rec.mov" }, options);
+		expect(again.structuredContent).toMatchObject({ status: "done", result: { converted: false, encoder: null },
+			message: "rec.mov.mp4 is a conversion of rec.mov newer than it, so nothing was converted (pass replace: true to convert again). " +
+				"Its asset goes into a submit_draft add op as it is, in place of the source." });
+		expect(await call("convert_video", {}, options)).toMatchObject({ isError: true, content: [{ text: "Pass the path of a video under the agent files folder." }] });
+		expect(await call("convert_video", { path: "rec.mov", replace: "yes" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass replace as true or false." }] });
+		expect(await call("convert_video", { path: "gone.mov" }, options))
+			.toMatchObject({ isError: true, structuredContent: { status: "failed", message: "The job failed: No file at gone.mov under AGENT_FILES_ROOT." } });
+	} finally {
+		for (const [key, value] of [["BOPENCUT_FFMPEG", configured.ffmpeg], ["BOPENCUT_FFPROBE", configured.ffprobe]] as const) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	}
+});
+
 test("cut_out_subject cuts the subject out of a range of a video as a job", async () => {
 	const filesRoot = path.join(workspace, "cutout-files");
 	await fs.mkdir(filesRoot, { recursive: true });

@@ -37,16 +37,16 @@ export function convertLimits(env: Record<string, string | undefined> = process.
 }
 
 /** Pixel formats that carry an alpha plane (FFmpeg's names). */
-const ALPHA_PIXEL_FORMAT = /^(yuva|gbrap|rgba|bgra|argb|abgr|ya8|ya16|yaf|ayuv|vuya|uyva|pal8)/;
+export const ALPHA_PIXEL_FORMAT = /^(yuva|gbrap|rgba|bgra|argb|abgr|ya8|ya16|yaf|ayuv|vuya|uyva|pal8)/;
 
-type VideoFacts = { pixelFormat: string; duration: number };
+export type VideoFacts = { pixelFormat: string; duration: number; codec: string };
 
-/** The first video stream's pixel format and length (the file's when the stream has none), or null when there is no video stream. */
-async function probeVideo(run: (tool: string[], args: string[], label: string) => Promise<string>, ffprobe: string[], input: string): Promise<VideoFacts | null> {
+/** The first video stream's pixel format, codec and length (the file's when the stream has none), or null when there is no video stream. */
+export async function probeVideo(run: (tool: string[], args: string[], label: string) => Promise<string>, ffprobe: string[], input: string): Promise<VideoFacts | null> {
 	const output = await run(ffprobe, [
-		"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=pix_fmt,duration:format=duration", "-of", "json", input,
+		"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt,duration:format=duration", "-of", "json", input,
 	], "ffprobe");
-	let parsed: { streams?: { pix_fmt?: unknown; duration?: unknown }[]; format?: { duration?: unknown } };
+	let parsed: { streams?: { codec_name?: unknown; pix_fmt?: unknown; duration?: unknown }[]; format?: { duration?: unknown } };
 	try {
 		parsed = JSON.parse(output);
 	} catch {
@@ -56,7 +56,7 @@ async function probeVideo(run: (tool: string[], args: string[], label: string) =
 	if (!stream) return null;
 	// The video's own length: sound that runs on past the picture would put samples after its last frame.
 	const duration = [stream.duration, parsed.format?.duration].map(Number).find((value) => Number.isFinite(value) && value > 0) ?? 0;
-	return { pixelFormat: typeof stream.pix_fmt === "string" ? stream.pix_fmt : "", duration };
+	return { pixelFormat: typeof stream.pix_fmt === "string" ? stream.pix_fmt : "", duration, codec: typeof stream.codec_name === "string" ? stream.codec_name : "" };
 }
 
 /**
@@ -64,7 +64,7 @@ async function probeVideo(run: (tool: string[], args: string[], label: string) =
  * is not enough: many ProRes 4444 files keep the plane fully opaque. Frames are read at the start and at
  * a quarter, half and three quarters of the length, each one decoded alone.
  */
-async function hasTransparentPixel({ run, ffmpeg, input, dir, duration }: {
+export async function hasTransparentPixel({ run, ffmpeg, input, dir, duration }: {
 	run: (tool: string[], args: string[], label: string) => Promise<string>;
 	ffmpeg: string[];
 	input: string;
@@ -88,13 +88,63 @@ async function hasTransparentPixel({ run, ffmpeg, input, dir, duration }: {
 /** FFmpeg's words for data it cannot read: no other encoder would do better on the file. */
 const UNREADABLE_INPUT = /Invalid data found when processing input|Error while decoding|moov atom not found|could not find codec parameters/i;
 
+/**
+ * Encodes `input` into `output` as a video the browser decodes, every audio track kept: VP9 WebM when `webm`
+ * (with transparency when `alpha`), else H.264 MP4 on the GPU's encoder when one works (see h264-encoder).
+ * A GPU encoder that fails on the file (busy, out of memory, a size it refuses) leaves it to the next choice,
+ * from a fresh output, and `onRetry` is told. A stop, a full disk, data FFmpeg cannot read, or the last choice
+ * failing is thrown. `encode` runs the encode (FFmpeg writes `-progress` lines to its stdout); `runner` asks
+ * FFmpeg which encoders work. Answers the encoder that converted it.
+ */
+export async function encodeForBrowser({ encode, runner, ffmpeg, input, output, alpha, webm, maxBytes, signal, onRetry }: {
+	encode: Runner;
+	runner: Runner;
+	ffmpeg: string[];
+	input: string;
+	output: string;
+	alpha: boolean;
+	webm: boolean;
+	maxBytes: number;
+	signal: AbortSignal;
+	onRetry?: () => void;
+}): Promise<string> {
+	const audio = webm ? ["-c:a", "libopus", "-b:a", "160k"] : ["-c:a", "aac", "-b:a", "192k"];
+	// VP9 has no GPU encoder that keeps alpha; H.264 takes the GPU's when one works.
+	const choices = webm ? ["libvpx-vp9"] : await h264Encoders({ ffmpeg, configured: process.env.BOPENCUT_VIDEO_ENCODER, runner, signal });
+	// GPU encoders that failed on this file: remembered as failed once another encoder converts it, so a file
+	// that no encoder can convert does not turn the GPU off for the next ones.
+	const failed: string[] = [];
+	for (let index = 0; ; index++) {
+		const encoder = choices[index];
+		const video = webm ? vp9Args("import", { alpha }) : h264Args(encoder);
+		try {
+			await runTool(encode, ffmpeg, [
+				"-hide_banner", "-loglevel", "error", "-nostdin", "-i", input,
+				"-map", "0:v:0", "-map", "0:a?", ...video, ...audio, "-fs", String(maxBytes),
+				// key=value lines on stdout as it goes: the share encoded.
+				"-progress", "pipe:1", "-nostats", output,
+			], "ffmpeg", signal);
+			for (const gpu of failed) h264EncoderFailed(gpu);
+			return encoder;
+		} catch (error) {
+			const last = index === choices.length - 1;
+			if (last || webm || signal.aborted || !(error instanceof RetrievalError) || error instanceof Cancelled || isDiskFull(error) ||
+				UNREADABLE_INPUT.test(error.message)) throw error;
+			failed.push(encoder);
+			console.warn(`${encoder} could not convert the video, so the next encoder does:`, error.message);
+			await fs.rm(output, { force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+			onRetry?.();
+		}
+	}
+}
+
 // One conversion runs at a time: VP9 already uses every core, so a second one only slows both down.
 let lastConversion: Promise<unknown> = Promise.resolve();
 /** Conversions queued or running. */
 let conversions = 0;
 
-/** Runs `run` after the conversions before it; `onWait` is called first when it has to wait. */
-function oneAtATime<T>(signal: AbortSignal, run: () => Promise<T>, onWait?: () => void): Promise<T> {
+/** Runs `run` after the conversions before it (the editor's imports and the agent's convert_video); `onWait` is called first when it has to wait. */
+export function oneAtATime<T>(signal: AbortSignal, run: () => Promise<T>, onWait?: () => void): Promise<T> {
 	const previous = lastConversion;
 	if (conversions > 0) onWait?.();
 	conversions++;
@@ -233,7 +283,6 @@ export async function handleVideoConvert(request: Request, {
 		const alpha = ALPHA_PIXEL_FORMAT.test(facts.pixelFormat) &&
 			await hasTransparentPixel({ run, ffmpeg: tools.ffmpeg, input, dir, duration: facts.duration });
 		const webm = alpha || request.headers.get(VIDEO_TARGET_HEADER) === "vp9";
-		const audio = webm ? ["-c:a", "libopus", "-b:a", "160k"] : ["-c:a", "aac", "-b:a", "192k"];
 		const output = path.join(dir, webm ? "out.webm" : "out.mp4");
 		const encode = (encodeRunner ?? ((onOutput) => (command, args, activeSignal, filesRoot) =>
 			runProcess(command, args, activeSignal, filesRoot, { lowPriority: true, onStdout: onOutput })))(ffmpegProgressReader((seconds) => {
@@ -246,41 +295,18 @@ export async function handleVideoConvert(request: Request, {
 			});
 		}));
 		let encodeStart: number | null = null;
-		await oneAtATime(request.signal, async () => {
+		await oneAtATime(request.signal, () => {
 			const stop = AbortSignal.any([request.signal, deadline = AbortSignal.timeout(limit)]);
 			// No share yet: the encode may still wait for a job slot behind other background work.
 			progress.report({ stage: "converting", fraction: null, secondsLeft: null });
-			// VP9 has no GPU encoder that keeps alpha; H.264 takes the GPU's when one works (see h264-encoder).
-			const choices: (string | null)[] = webm
-				? [null]
-				: await h264Encoders({ ffmpeg: tools.ffmpeg, configured: process.env.BOPENCUT_VIDEO_ENCODER, runner, signal: stop });
-			// GPU encoders that failed on this file: remembered as failed once another encoder converts it, so a file
-			// that no encoder can convert does not turn the GPU off for the next ones.
-			const failed: string[] = [];
-			for (const [index, encoder] of choices.entries()) {
-				const video = encoder === null ? vp9Args("import", { alpha }) : h264Args(encoder);
-				try {
-					const done = await runTool(encode, tools.ffmpeg, [
-						"-hide_banner", "-loglevel", "error", "-nostdin", "-i", input,
-						"-map", "0:v:0", "-map", "0:a?", ...video, ...audio, "-fs", String(maxBytes),
-						// key=value lines on stdout as it goes: the share encoded for the import's toast.
-						"-progress", "pipe:1", "-nostats", output,
-					], "ffmpeg", stop);
-					for (const gpu of failed) h264EncoderFailed(gpu);
-					return done;
-				} catch (error) {
-					// A GPU encoder that fails on this file (busy, out of memory, a size it refuses) leaves it to the next
-					// choice. A stop, a full disk, data FFmpeg cannot read, or the last choice failing is the answer.
-					const last = index === choices.length - 1;
-					if (last || encoder === null || stop.aborted || !(error instanceof RetrievalError) || error instanceof Cancelled || isDiskFull(error) ||
-						UNREADABLE_INPUT.test(error.message)) throw error;
-					failed.push(encoder);
-					console.warn(`${encoder} could not convert the video, so the next encoder does:`, error.message);
-					await fs.rm(output, { force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+			return encodeForBrowser({
+				encode, runner, ffmpeg: tools.ffmpeg, input, output, alpha, webm, maxBytes, signal: stop,
+				// Another encoder starts over: so do the share and the time left.
+				onRetry: () => {
 					encodeStart = null;
 					progress.report({ stage: "converting", fraction: null, secondsLeft: null });
-				}
-			}
+				},
+			});
 		}, () => progress.report({ stage: "waiting" }));
 		const size = (await fs.stat(output)).size;
 		if (size >= maxBytes) {

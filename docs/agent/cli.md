@@ -29,6 +29,7 @@ bun run agent review --project-id ID --file exports/out.mp4
 bun run agent voice --name hook --text "Who wins this round?"
 bun run agent separate --name talk --project-id ID --media "Recording 1" --start 12 --end 42
 bun run agent cutout --name host --project-id ID --media "Recording 1" --start 12 --end 42
+bun run agent convert-video --file recordings/take.mov
 bun run agent candidates --project-id ID --propose candidates.json
 bun run agent find-media --query "crowd night" --type video
 bun run agent assemble --script script.txt --plan plan.json --submit --project-id ID
