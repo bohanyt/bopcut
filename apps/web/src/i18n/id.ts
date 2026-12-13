@@ -664,6 +664,7 @@ export const id = {
 	"captions.importTargetChanged": "Anda membuka adegan atau proyek lain. Subtitle tidak diimpor.",
 	"captions.selectLanguage": "Pilih bahasa",
 	"captions.transcribing": "Mentranskripsikan...",
+	"captions.transcribingProgress": "Mentranskripsikan... {progress}%",
 	"captions.unexpectedError": "Terjadi kesalahan tak terduga",
 	"captions.modelLoadFailed": "Model gagal dimuat.",
 	"captions.modelNotReady": "Model belum siap. Coba lagi.",

@@ -661,6 +661,7 @@ export const en = {
 	"captions.rechunkFailed": "Could not make the captions again",
 	"captions.selectLanguage": "Select a language",
 	"captions.transcribing": "Transcribing...",
+	"captions.transcribingProgress": "Transcribing... {progress}%",
 	"captions.unexpectedError": "An unexpected error occurred",
 	"captions.modelLoadFailed": "Failed to load model",
 	"captions.modelNotReady": "Model not initialized",
