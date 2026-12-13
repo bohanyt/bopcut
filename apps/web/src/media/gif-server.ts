@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { convertScratch, convertSpaceProblem, defaultConvertScratchRoot, diskFilled, type FreeSpace, freeSpace, isDiskFull } from "@/media/convert-disk";
 import { Cancelled } from "@/retrieval/jobs";
 import { defaultRunner, runTool, toolsFromEnv, vp9Args } from "@/retrieval/server";
 import { RetrievalError, ToolNotFound } from "@/retrieval/server-errors";
@@ -85,20 +85,31 @@ async function gifScreen(file: string): Promise<{ width: number; height: number 
 /**
  * `POST /api/agent/gif`: an imported GIF as a looping video. The file and its decoded size are limited
  * before ffmpeg decodes anything, the converted video's size while it is written, and ffmpeg is stopped
- * when the tab cancels or the deadline passes.
+ * when the tab cancels or the deadline passes. A disk without room is said before the file is taken in,
+ * and a disk that fills while it converts is said as such (507), not as a bad GIF.
  */
-export async function handleGif(request: Request, { maxOutputBytes = MAX_GIF_OUTPUT_BYTES, deadlineMs = GIF_DEADLINE_MS, uploadIdleMs = UPLOAD_IDLE_MS }: {
+export async function handleGif(request: Request, {
+	maxOutputBytes = MAX_GIF_OUTPUT_BYTES, deadlineMs = GIF_DEADLINE_MS, uploadIdleMs = UPLOAD_IDLE_MS,
+	scratchRoot = defaultConvertScratchRoot(), measure = freeSpace,
+}: {
 	maxOutputBytes?: number;
 	deadlineMs?: number;
 	uploadIdleMs?: number;
+	/** Where the conversion's files go while it runs (see convertScratch). */
+	scratchRoot?: string;
+	measure?: FreeSpace;
 } = {}): Promise<Response> {
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "oc-gif-"));
+	const tooLarge = () => Response.json({ error: `GIFs larger than ${MAX_GIF_BYTES / 1024 / 1024} MB are not converted` }, { status: 413 });
+	const declared = Number(request.headers.get("content-length")) || 0;
+	if (declared > MAX_GIF_BYTES) return tooLarge();
+	const short = await convertSpaceProblem({ size: declared, scratchRoot, measure });
+	if (short) return Response.json({ error: short }, { status: 507 });
+	let dir: string | undefined;
 	let deadline: AbortSignal | undefined;
 	try {
+		dir = await convertScratch("gif", scratchRoot);
 		const input = path.join(dir, "in.gif");
-		if (!(await saveLimited({ request, file: input, max: MAX_GIF_BYTES, idleMs: uploadIdleMs }))) {
-			return Response.json({ error: `GIFs larger than ${MAX_GIF_BYTES / 1024 / 1024} MB are not converted` }, { status: 413 });
-		}
+		if (!(await saveLimited({ request, file: input, max: MAX_GIF_BYTES, idleMs: uploadIdleMs }))) return tooLarge();
 		// Counted from here: a slow upload leaves FFmpeg its whole time.
 		deadline = AbortSignal.timeout(deadlineMs);
 		const screen = await gifScreen(input);
@@ -180,12 +191,15 @@ export async function handleGif(request: Request, { maxOutputBytes = MAX_GIF_OUT
 			}
 			throw error;
 		}
+		// Checked before FFmpeg's failures: one that could not write its output is not the GIF's fault.
+		if (isDiskFull(error)) return Response.json({ error: diskFilled((await measure(scratchRoot))?.free ?? null) }, { status: 507 });
 		// No FFmpeg is the setup's fault. FFmpeg failing on the file (a damaged GIF, a canvas it refuses) is the file's.
 		if (error instanceof ToolNotFound) return Response.json({ error: error.message }, { status: 503 });
 		if (error instanceof RetrievalError) return Response.json({ error: `The GIF could not be converted: ${error.message}` }, { status: 422 });
 		throw error;
 	} finally {
-		// A folder held by another program (a virus scan) is left behind rather than turning the answer into an error.
-		await fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+		// A folder held by another program (a virus scan) is left behind rather than turning the answer into an
+		// error; the next conversion after this server is gone removes it (see convertScratch).
+		if (dir) await fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
 	}
 }

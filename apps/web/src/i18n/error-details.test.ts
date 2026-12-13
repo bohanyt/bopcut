@@ -80,6 +80,13 @@ test("localizes why a GIF stayed a still picture, and a request the editor's ser
 	expect(localizeErrorDetail("The GIF was not converted within 10 minutes", t)).toBe("GIF tidak selesai diubah dalam 10 menit.");
 	expect(localizeErrorDetail("The upload stopped before it finished. Check the connection, then import the file again.", t)).toBe("Pengunggahan berhenti sebelum selesai. Periksa koneksi, lalu impor file ini lagi.");
 	expect(localizeErrorDetail("The GIF could not be converted: ffmpeg failed: x", t)).toBe("GIF gagal diubah: ffmpeg failed: x");
+	// A full disk on the editor's server (#1609).
+	expect(localizeErrorDetail("Not enough free disk space to convert this file: 7048 MB needed, 3000 MB free. Free some space, then import again.", t))
+		.toBe("Ruang disk tidak cukup untuk mengubah file ini: perlu 7048 MB, tersisa 3000 MB. Kosongkan ruang disk, lalu impor lagi.");
+	expect(localizeErrorDetail("The disk filled up while the file was converted (12 MB free). Free some space, then import again.", t))
+		.toBe("Disk penuh saat file ini diubah (tersisa 12 MB). Kosongkan ruang disk, lalu impor lagi.");
+	expect(localizeErrorDetail("The disk filled up while the file was converted. Free some space, then import again.", t))
+		.toBe("Disk penuh saat file ini diubah. Kosongkan ruang disk, lalu impor lagi.");
 	expect(localizeErrorDetail("The file is not a GIF", t)).toBe("File ini bukan GIF.");
 	expect(localizeErrorDetail("The GIF has no frames to convert", t)).toBe("GIF ini tidak punya frame untuk diubah.");
 	expect(localizeErrorDetail("The GIF is missing frame timing", t)).toBe("GIF ini tidak punya waktu frame.");

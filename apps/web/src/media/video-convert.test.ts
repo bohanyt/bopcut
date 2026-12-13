@@ -46,7 +46,9 @@ test("a video with transparent pixels becomes VP9 WebM with alpha, every audio t
 	expect(encode).toContain("libopus");
 	// One sample frame was enough: its second pixel is transparent.
 	expect(fake.calls.filter((call) => call.includes("format=rgba,alphaextract"))).toHaveLength(1);
-	expect(path.basename(fake.directory()!)).toStartWith("oc-convert-");
+	// A folder named for this server, so one a crash leaves is removed later (see convert-disk).
+	expect(path.basename(fake.directory()!)).toMatch(new RegExp(`^convert-[a-f0-9-]{36}\\.[a-f0-9]{16}\\.${process.pid}$`));
+	expect(path.dirname(fake.directory()!)).toBe(path.join(os.tmpdir(), "bopcut-convert"));
 	expect(existsSync(fake.directory()!)).toBe(true);
 	expect(await response.text()).toBe("converted");
 	// The scratch folder goes once the file is sent.
@@ -289,6 +291,33 @@ test("the route answers the check for FFmpeg without a progress id (#1633)", asy
 	// This computer may or may not have FFmpeg: either way the answer is the check's, not the progress stream's.
 	expect([200, 503]).toContain(response.status);
 	expect(response.headers.get("Content-Type")).toContain("application/json");
+});
+
+test("a video too large for the free disk space is refused before it is sent; one that fills the disk is said as such (#1609)", async () => {
+	const MIB = 1024 * 1024;
+	const scratchRoot = path.join(os.tmpdir(), `convert-scratch-test-${process.pid}-${Date.now()}`);
+	const fake = tools({ pixelFormat: "yuv422p" });
+	// Five GB declared, three free.
+	const refused = await handleVideoConvert(post("shq-bytes", { "content-length": String(5000 * MIB) }), {
+		runner: fake.runner, encodeRunner: () => fake.runner, scratchRoot, measure: async () => ({ drive: "C", free: 3000 * MIB }),
+	});
+	expect(refused.status).toBe(507);
+	expect((await refused.json()).error).toBe("Not enough free disk space to convert this file: 7048 MB needed, 3000 MB free. Free some space, then import again.");
+	expect(fake.calls).toEqual([]);
+	expect(existsSync(scratchRoot)).toBe(false);
+
+	const filling: Runner = async (command, args) => {
+		if (args.includes("-progress")) throw Object.assign(new Error("exit 1"), { stderr: "av_interleaved_write_frame(): No space left on device", exitCode: 1 });
+		return fake.runner(command, args);
+	};
+	try {
+		const filled = await handleVideoConvert(post("shq-bytes"), { runner: filling, encodeRunner: () => filling, scratchRoot, measure: async () => null });
+		expect(filled.status).toBe(507);
+		expect((await filled.json()).error).toBe("The disk filled up while the file was converted. Free some space, then import again.");
+		expect(await fs.readdir(scratchRoot)).toEqual([]);
+	} finally {
+		await fs.rm(scratchRoot, { recursive: true, force: true });
+	}
 });
 
 test("the route sends a conversion to the converter", async () => {

@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { convertScratch, convertSpaceProblem, defaultConvertScratchRoot, diskFilled, type FreeSpace, freeSpace, isDiskFull } from "@/media/convert-disk";
 import { CONVERT_ID_HEADER, ffmpegProgressReader, progressReporter, secondsLeft } from "@/media/convert-progress";
 import { UPLOAD_IDLE_MS, UploadStalled, saveLimited } from "@/media/gif-server";
 import { VIDEO_ALPHA_HEADER, VIDEO_TARGET_HEADER } from "@/media/media-utils";
@@ -183,25 +183,36 @@ export async function handleConvertCheck(request: Request, { runner = defaultRun
 	return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 }
 
-export async function handleVideoConvert(request: Request, { runner = defaultRunner, encodeRunner, uploadIdleMs = UPLOAD_IDLE_MS }: {
+export async function handleVideoConvert(request: Request, {
+	runner = defaultRunner, encodeRunner, uploadIdleMs = UPLOAD_IDLE_MS, scratchRoot = defaultConvertScratchRoot(), measure = freeSpace,
+}: {
 	/** Runs the probes. */
 	runner?: Runner;
 	/** An upload that sends nothing for this long is answered 408. */
 	uploadIdleMs?: number;
 	/** The runner of the encode, given where FFmpeg's output goes as it prints it; by default at low priority, once a job slot is free. */
 	encodeRunner?: (onOutput: (text: string) => void) => Runner;
+	/** Where the conversion's files go while it runs (see convertScratch). */
+	scratchRoot?: string;
+	measure?: FreeSpace;
 } = {}): Promise<Response> {
 	const { maxBytes, maxMinutes } = convertLimits();
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "oc-convert-"));
+	const tooLarge = () => Response.json({ error: `Videos larger than ${Math.round(maxBytes / MIB)} MB are not converted` }, { status: 413 });
+	// Said before gigabytes are sent: the browser gives the file's size.
+	const declared = Number(request.headers.get("content-length")) || 0;
+	if (declared > maxBytes) return tooLarge();
+	const short = await convertSpaceProblem({ size: declared, scratchRoot, measure });
+	if (short) return Response.json({ error: short }, { status: 507 });
+	let dir: string | undefined;
 	// Made once the try below can finish it.
 	const progress = progressReporter(request.headers.get(CONVERT_ID_HEADER));
 	let streaming = false;
 	let deadline: AbortSignal | undefined;
 	try {
+		dir = await convertScratch("convert", scratchRoot);
+		const scratch = dir;
 		const input = path.join(dir, "in");
-		if (!(await saveLimited({ request, file: input, max: maxBytes, idleMs: uploadIdleMs }))) {
-			return Response.json({ error: `Videos larger than ${Math.round(maxBytes / MIB)} MB are not converted` }, { status: 413 });
-		}
+		if (!(await saveLimited({ request, file: input, max: maxBytes, idleMs: uploadIdleMs }))) return tooLarge();
 		if (!(await fs.stat(input)).size) return Response.json({ error: "The file is empty" }, { status: 400 });
 		// Counted from here for the probes, and again from the encode's start: a large file that took long
 		// to arrive, or waited for other conversions, still gets the whole time to encode.
@@ -251,7 +262,7 @@ export async function handleVideoConvert(request: Request, { runner = defaultRun
 		}
 		// Only the converted file is kept while it is sent: the source can be gigabytes.
 		await fs.rm(input, { force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
-		const body = await streamFile(output, () => removeScratch(dir));
+		const body = await streamFile(output, () => removeScratch(scratch));
 		streaming = true;
 		return new Response(body, {
 			headers: {
@@ -270,12 +281,14 @@ export async function handleVideoConvert(request: Request, { runner = defaultRun
 			}
 			throw error;
 		}
+		// Checked before FFmpeg's failures: one that could not write its output is not the file's fault.
+		if (isDiskFull(error)) return Response.json({ error: diskFilled((await measure(scratchRoot))?.free ?? null) }, { status: 507 });
 		// No FFmpeg is the setup's fault. FFmpeg failing on the file (damaged data, a codec it lacks) is the file's.
 		if (error instanceof ToolNotFound) return Response.json({ error: error.message }, { status: 503 });
 		if (error instanceof RetrievalError) return Response.json({ error: `The video could not be converted: ${error.message}` }, { status: 422 });
 		throw error;
 	} finally {
 		progress.finish();
-		if (!streaming) await removeScratch(dir);
+		if (!streaming && dir) await removeScratch(dir);
 	}
 }
