@@ -300,6 +300,7 @@ export async function convertVideoJob(args: Args, context: JobContext): Promise<
 	const controller = new AbortController();
 	const job = track("convert", null, controller, "converting", (running) => convertVideoCommand({ file, replace: replace === true }, context.filesRoot, controller.signal, {
 		onProgress: (fraction) => { running.stage = `converting (${Math.floor(fraction * 100)}%)`; },
+		onStage: (stage) => { running.stage = stage === "waiting" ? "waiting for another conversion" : "converting"; },
 	}));
 	await waitFor(job, context.jobWaitMs, context.signal);
 	return describe(job, context);

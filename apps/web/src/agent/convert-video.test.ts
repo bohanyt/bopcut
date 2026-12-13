@@ -18,25 +18,32 @@ beforeEach(() => resetH264Encoders());
 
 /** A stand-in video: what ffprobe reads from it. */
 const video = (codec: string, pixelFormat: string) => JSON.stringify({ codec, pixelFormat });
+/** A stand-in file ffprobe reads with no video stream. */
+const noVideo = JSON.stringify({ noVideo: true });
 
 /**
  * Stand-in tools: ffprobe reads the JSON a stand-in video holds (anything else is data it cannot read), each
  * alpha sample is `alpha` (one byte per pixel), FFmpeg lists only libx264, and the encode writes a stand-in
- * video of the codec it was asked for, reporting half of the 8 s on the way.
+ * video of the codec it was asked for, reporting half of the 8 s on the way. With `hang`, ffprobe answers only
+ * when it is stopped.
  */
-function tools({ alpha = [255, 255], encodeError }: { alpha?: number[]; encodeError?: string } = {}) {
+function tools({ alpha = [255, 255], encodeError, hang = false }: { alpha?: number[]; encodeError?: string; hang?: boolean } = {}) {
 	const calls: string[][] = [];
-	const runner: Runner = async (command, args) => {
+	const runner: Runner = async (command, args, stop) => {
 		calls.push([command, ...args]);
 		if (args.includes("-encoders")) return { stdout: " V....D libx264              libx264 H.264 (codec h264)", stderr: "" };
+		if (command === "ffprobe" && hang) {
+			return new Promise((_, reject) => stop?.addEventListener("abort", () => reject(new Error("killed")), { once: true }));
+		}
 		if (command === "ffprobe") {
-			let facts: { codec: string; pixelFormat: string };
+			let facts: { codec: string; pixelFormat: string; noVideo?: boolean };
 			try {
 				facts = JSON.parse(readFileSync(args.at(-1)!, "utf8"));
 			} catch {
 				throw Object.assign(new Error("ffprobe failed"), { stderr: "Invalid data found when processing input" });
 			}
-			return { stdout: JSON.stringify({ streams: [{ codec_name: facts.codec, pix_fmt: facts.pixelFormat }], format: { duration: "8.000000" } }), stderr: "" };
+			const streams = facts.noVideo ? [] : [{ codec_name: facts.codec, pix_fmt: facts.pixelFormat }];
+			return { stdout: JSON.stringify({ streams, format: { duration: "8.000000" } }), stderr: "" };
 		}
 		if (args.includes("format=rgba,alphaextract")) {
 			writeFileSync(args.at(-1)!, Uint8Array.from(alpha));
@@ -63,7 +70,10 @@ test("a recording with transparent pixels becomes VP9 WebM with alpha next to it
 	await fs.writeFile(path.join(filesRoot, "ndi", "arti.mov"), video("speedhq", "yuva422p"));
 	const fake = tools({ alpha: [255, 0] });
 	const progress: number[] = [];
-	const answer = await convertVideoCommand({ file: "ndi/arti.mov", replace: false }, filesRoot, signal(), { ...fake.options, onProgress: (share) => progress.push(share) });
+	const stages: string[] = [];
+	const answer = await convertVideoCommand({ file: "ndi/arti.mov", replace: false }, filesRoot, signal(), {
+		...fake.options, onProgress: (share) => progress.push(share), onStage: (stage) => stages.push(stage),
+	});
 	expect(answer).toEqual({
 		path: "ndi/arti.mov.webm", source: "ndi/arti.mov", codec: "speedhq", hadAlpha: true, target: "vp9-webm-alpha", encoder: "libvpx-vp9", converted: true,
 		asset: { path: "ndi/arti.mov.webm", type: "video", name: "arti" },
@@ -72,6 +82,7 @@ test("a recording with transparent pixels becomes VP9 WebM with alpha next to it
 	expect(encode.join(" ")).toContain("-map 0:v:0 -map 0:a? -c:v libvpx-vp9");
 	expect(encode).toContain("libopus");
 	expect(progress).toEqual([0.5]);
+	expect(stages).toEqual(["converting"]);
 	// The sampled frames went to a private folder, and the file written while encoding was renamed.
 	const frame = fake.calls.find((call) => call.includes("format=rgba,alphaextract"))!.at(-1)!;
 	expect(path.relative(filesRoot, frame).startsWith("..")).toBe(true);
@@ -104,13 +115,40 @@ test("an opaque video becomes H.264 MP4, and a newer conversion is answered as i
 	expect(await listing("prores")).toEqual(["take.mov", "take.mov.mp4"]);
 });
 
-test("a file of the conversion's name that holds another codec, or that FFmpeg cannot read, is converted over (#1644)", async () => {
+test("a newer file of the conversion's name that is not this command's is converted over (#1644)", async () => {
 	await fs.mkdir(path.join(filesRoot, "other"), { recursive: true });
+	const fake = tools();
+	// FFmpeg cannot read it.
 	await fs.writeFile(path.join(filesRoot, "other", "clip.mkv"), video("hevc", "yuv420p10le"));
 	await fs.writeFile(path.join(filesRoot, "other", "clip.mkv.mp4"), "half written");
-	const fake = tools();
 	expect(await convertVideoCommand({ file: "other/clip.mkv", replace: false }, filesRoot, signal(), fake.options)).toMatchObject({ codec: "hevc", converted: true });
 	expect(JSON.parse(await fs.readFile(path.join(filesRoot, "other", "clip.mkv.mp4"), "utf8"))).toMatchObject({ codec: "h264" });
+	// It holds another codec.
+	await fs.writeFile(path.join(filesRoot, "other", "cam.mov"), video("prores", "yuv422p10le"));
+	await fs.writeFile(path.join(filesRoot, "other", "cam.mov.mp4"), video("hevc", "yuv420p"));
+	expect(await convertVideoCommand({ file: "other/cam.mov", replace: false }, filesRoot, signal(), fake.options)).toMatchObject({ converted: true });
+	expect(JSON.parse(await fs.readFile(path.join(filesRoot, "other", "cam.mov.mp4"), "utf8"))).toMatchObject({ codec: "h264" });
+	// A VP9 WebM next to a picture with no alpha plane: this command would have written MP4.
+	await fs.writeFile(path.join(filesRoot, "other", "game.mov"), video("dnxhd", "yuv422p"));
+	await fs.writeFile(path.join(filesRoot, "other", "game.mov.webm"), video("vp9", "yuva420p"));
+	expect(await convertVideoCommand({ file: "other/game.mov", replace: false }, filesRoot, signal(), fake.options))
+		.toMatchObject({ path: "other/game.mov.mp4", hadAlpha: false, converted: true });
+	expect(fake.encodes()).toHaveLength(3);
+});
+
+test("probes that do not answer are stopped by BOPENCUT_CONVERT_MAX_MINUTES too (#1644)", async () => {
+	await fs.mkdir(path.join(filesRoot, "share"), { recursive: true });
+	await fs.writeFile(path.join(filesRoot, "share", "slow.mov"), video("prores", "yuv422p10le"));
+	const configured = process.env.BOPENCUT_CONVERT_MAX_MINUTES;
+	// 30 ms.
+	process.env.BOPENCUT_CONVERT_MAX_MINUTES = "0.0005";
+	try {
+		await expect(convertVideoCommand({ file: "share/slow.mov", replace: false }, filesRoot, signal(), tools({ hang: true }).options))
+			.rejects.toThrow("share/slow.mov was not converted within 0.0005 minutes (BOPENCUT_CONVERT_MAX_MINUTES); nothing was saved.");
+	} finally {
+		if (configured === undefined) delete process.env.BOPENCUT_CONVERT_MAX_MINUTES;
+		else process.env.BOPENCUT_CONVERT_MAX_MINUTES = configured;
+	}
 });
 
 test("a failed encode keeps the earlier conversion and leaves nothing behind (#1644)", async () => {
@@ -146,7 +184,7 @@ test("a conversion larger than BOPENCUT_CONVERT_MAX_MB is not saved (#1644)", as
 	expect(await listing("large")).toEqual(["long.mov"]);
 });
 
-test("without FFmpeg the answer names BOPENCUT_FFMPEG; a missing file, a path outside the folder or no video is said (#1644)", async () => {
+test("without FFmpeg the answer names BOPENCUT_FFMPEG; a missing file, a path outside the folder, a folder or no video is said (#1644)", async () => {
 	await fs.writeFile(path.join(filesRoot, "song.mp3"), "not a stand-in video");
 	const missing: Runner = async () => {
 		throw Object.assign(new Error("spawn ffprobe ENOENT"), { code: "ENOENT" });
@@ -157,7 +195,19 @@ test("without FFmpeg the answer names BOPENCUT_FFMPEG; a missing file, a path ou
 	await expect(convertVideoCommand({ file: "song.mp3", replace: false }, filesRoot, signal(), fake.options))
 		.rejects.toThrow("song.mp3 could not be read as a video: ffprobe failed: Invalid data found when processing input");
 	await expect(convertVideoCommand({ file: "nope.mov", replace: false }, filesRoot, signal(), fake.options)).rejects.toThrow("No file at nope.mov under AGENT_FILES_ROOT.");
-	await expect(convertVideoCommand({ file: "../outside.mov", replace: false }, filesRoot, signal(), fake.options)).rejects.toThrow();
+	const outside = `${filesRoot}-outside.mov`;
+	await fs.writeFile(outside, video("prores", "yuv422p10le"));
+	try {
+		const file = `../${path.basename(outside)}`;
+		await expect(convertVideoCommand({ file, replace: false }, filesRoot, signal(), fake.options)).rejects.toThrow(`${file} is not a file under AGENT_FILES_ROOT.`);
+	} finally {
+		await fs.rm(outside, { force: true });
+	}
+	await fs.mkdir(path.join(filesRoot, "folder"), { recursive: true });
+	await expect(convertVideoCommand({ file: "folder", replace: false }, filesRoot, signal(), fake.options)).rejects.toThrow("folder is not a file under AGENT_FILES_ROOT.");
+	await fs.writeFile(path.join(filesRoot, "cover.mov"), noVideo);
+	await expect(convertVideoCommand({ file: "cover.mov", replace: false }, filesRoot, signal(), fake.options)).rejects.toThrow("cover.mov has no video to convert.");
+	expect(fake.encodes()).toHaveLength(0);
 	await expect(convertVideoCommand({ file: " ", replace: false }, filesRoot, signal(), fake.options)).rejects.toThrow("Pass --file");
 });
 
