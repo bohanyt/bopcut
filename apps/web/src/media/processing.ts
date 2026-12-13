@@ -1,11 +1,12 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { toast } from "sonner";
-import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER, getMediaTypeFromFile, hasGenericMediaMimeType, isModelFile } from "@/media/media-utils";
+import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER, VIDEO_TARGET_HEADER, getMediaTypeFromFile, hasGenericMediaMimeType, isModelFile } from "@/media/media-utils";
 import { formatStorageBytes } from "@/services/storage/quota";
 import { storageService } from "@/services/storage/service";
 import type { MediaAsset } from "@/media/types";
-import { audioFileProblem, readAudioDuration, readVideoFile } from "./mediabunny";
+import { type VideoFileData, audioFileProblem, readAudioDuration, readVideoFile } from "./mediabunny";
+import { UndecodableVideo } from "./video-probe";
 import { openAudioInput } from "./audio-window";
 import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
 import { waitWithAbort } from "@/utils/abort";
@@ -231,7 +232,24 @@ export async function processMediaFile({
 			height = result.height;
 		} else if (fileType === "video") {
 			try {
-				const videoData = await readVideoFile({ file, signal });
+				let videoData: VideoFileData;
+				try {
+					videoData = await readVideoFile({ file, signal });
+				} catch (error) {
+					// A codec the browser has no decoder for (SpeedHQ, ProRes, HEVC in some browsers) is converted
+					// on the editor's server; without FFmpeg there, the file is refused with the codec's reason.
+					// Without WebCodecs no video decodes at all, converted or not.
+					if (!(error instanceof UndecodableVideo) || file !== original || signal.aborted || typeof VideoDecoder === "undefined") throw error;
+					const converted = await convertVideo({ file, signal });
+					if (!converted) throw error;
+					// A converted file this browser still cannot decode is refused with the original's reason.
+					videoData = await readVideoFile({ file: converted, signal }).catch((again: unknown) => {
+						throw again instanceof UndecodableVideo ? error : again;
+					});
+					file = converted;
+					// Choosing the same file again reuses this asset instead of converting it again.
+					importedFrom = importedFileOf(original);
+				}
 				if (signal.aborted) return null;
 				duration = videoData.duration;
 				width = videoData.width;
@@ -320,6 +338,49 @@ export async function processMediaFile({
 			onFailure?.(reason ?? "Could not process the file");
 		}
 		return null;
+	}
+}
+
+/** Whether the browser decodes ordinary 8-bit H.264: some Chromium builds have no H.264 decoder at all. */
+async function decodesH264(): Promise<boolean> {
+	try {
+		return (await VideoDecoder.isConfigSupported({ codec: "avc1.640028", codedWidth: 1920, codedHeight: 1080 })).supported === true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * `file` converted on the editor's server into a video this browser decodes (see video-convert-server):
+ * VP9 WebM when it has transparent pixels, H.264 MP4 otherwise. Null when the server cannot convert (no
+ * FFmpeg, or no editor server at all); a conversion that fails throws its reason.
+ */
+async function convertVideo({ file, signal }: { file: File; signal: AbortSignal }): Promise<File | null> {
+	const id = toast.loading(getBrowserTranslator()("media.converting", { name: file.name }));
+	try {
+		let res: Response;
+		try {
+			res = await fetch("/api/agent/video-convert", {
+				method: "POST", body: file, signal, headers: (await decodesH264()) ? {} : { [VIDEO_TARGET_HEADER]: "vp9" },
+			});
+		} catch (error) {
+			signal.throwIfAborted();
+			console.warn("The video could not be sent for conversion:", error);
+			return null;
+		}
+		if (res.status === 503 || res.status === 404) return null;
+		if (!res.ok) {
+			const body: unknown = await res.json().catch(() => null);
+			const reason = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : null;
+			throw new Error(reason ?? `The video could not be converted: HTTP ${res.status}`);
+		}
+		const type = res.headers.get("Content-Type");
+		if (type !== "video/webm" && type !== "video/mp4") throw new Error("The video could not be converted: unexpected format");
+		const converted = await res.blob();
+		const base = file.name.replace(/\.[^./\\]+$/, "") || file.name;
+		return new File([converted], `${base}.${type === "video/webm" ? "webm" : "mp4"}`, { type });
+	} finally {
+		toast.dismiss(id);
 	}
 }
 

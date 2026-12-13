@@ -24,7 +24,7 @@ function gcd(left: number, right: number): number {
 }
 
 /** Writes the request's body to `file`; false (and the read stopped) once it passes `max` bytes. */
-async function saveLimited({ request, file, max }: { request: Request; file: string; max: number }): Promise<boolean> {
+export async function saveLimited({ request, file, max }: { request: Request; file: string; max: number }): Promise<boolean> {
 	if (Number(request.headers.get("content-length") ?? 0) > max) return false;
 	const handle = await fs.open(file, "wx");
 	try {

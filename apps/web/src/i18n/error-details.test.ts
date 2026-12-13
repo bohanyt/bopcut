@@ -63,3 +63,14 @@ test("keeps a stale atomic draft reason, recovery instructions, result file and 
 	expect(getDraftRejectionDescription({ error, stale: false, cleanupFailed: false }, t))
 		.toBe([t("agentToast.atomicFailed"), t("agentToast.draftDetails")].join(" "));
 });
+
+test("localizes why a video was not converted on the editor's server (#1605)", () => {
+	expect(localizeErrorDetail("The video could not be converted: ffmpeg failed: Invalid data found", t))
+		.toBe("Video gagal diubah: ffmpeg failed: Invalid data found");
+	expect(localizeErrorDetail("The video was not converted within 180 minutes", t)).toBe("Video tidak selesai diubah dalam 180 menit.");
+	expect(localizeErrorDetail("Videos larger than 16384 MB are not converted", t)).toBe("Video lebih besar dari 16384 MB tidak diubah.");
+	expect(localizeErrorDetail("The converted video would be larger than 16384 MB", t)).toBe("Hasil ubahan video akan lebih besar dari 16384 MB.");
+	expect(localizeErrorDetail("The file has no video to convert", t)).toBe("File ini tidak punya video untuk diubah.");
+	expect(localizeErrorDetail("Failed to save asset: takes/cam.mov: The video could not be converted: ffprobe failed: x", t))
+		.toBe(t("agentImport.assetFailed", { path: "takes/cam.mov", detail: "Video gagal diubah: ffprobe failed: x" }));
+});

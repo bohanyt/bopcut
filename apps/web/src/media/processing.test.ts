@@ -408,6 +408,156 @@ test("an H.264 file in a browser without an H.264 decoder says to open another b
 	}
 });
 
+/** WebCodecs as in a browser that has it; `h264` is what it says about plain H.264. Bun has none. */
+function stubVideoDecoder({ h264 }: { h264: boolean }) {
+	const saved = Object.getOwnPropertyDescriptor(globalThis, "VideoDecoder");
+	Object.defineProperty(globalThis, "VideoDecoder", {
+		value: { isConfigSupported: async () => ({ supported: h264 }) }, configurable: true, writable: true,
+	});
+	return {
+		mockRestore() {
+			if (saved) Object.defineProperty(globalThis, "VideoDecoder", saved);
+			else Reflect.deleteProperty(globalThis, "VideoDecoder");
+		},
+	};
+}
+
+/** A file whose video track the browser cannot decode, then (once converted, unless `stillUndecodable`) one it can. */
+function conversionStubs(response: Response | (() => Promise<Response>), { h264 = false, stillUndecodable = false }: { h264?: boolean; stillUndecodable?: boolean } = {}) {
+	const undecodable: InputVideoTrack = Object.create(InputVideoTrack.prototype, {
+		codec: { value: null }, internalCodecId: { value: "SHQ7" }, canDecode: { value: async () => false },
+	});
+	const decodable: InputVideoTrack = Object.create(InputVideoTrack.prototype, {
+		displayWidth: { value: 16 },
+		displayHeight: { value: 16 },
+		canDecode: { value: async () => true },
+		getFirstTimestamp: { value: async () => 0 },
+		computeDuration: { value: async () => 2 },
+	});
+	const videoDecoder = stubVideoDecoder({ h264 });
+	const fetchStub = spyOn(globalThis, "fetch").mockImplementation((async () => (typeof response === "function" ? response() : response)) as unknown as typeof fetch);
+	return {
+		fetch: fetchStub,
+		videoDecoder,
+		stubs: [
+			allowStorage(),
+			fetchStub,
+			spyOn(Input.prototype, "getPrimaryVideoTrack").mockResolvedValueOnce(undecodable).mockResolvedValue(stillUndecodable ? undecodable : decodable),
+			videoDecoder,
+			spyOn(Input.prototype, "getPrimaryAudioTrack").mockResolvedValue(null),
+			spyOn(EncodedPacketSink.prototype, "getPacket").mockResolvedValue(new EncodedPacket(Uint8Array.of(1), "key", 0, 1)),
+			spyOn(EncodedPacketSink.prototype, "getNextPacket").mockResolvedValue(null),
+			spyOn(VideoSampleSink.prototype, "samples").mockImplementation(async function* () {
+				yield Object.create(VideoSample.prototype, { close: { value: () => {} } });
+			}),
+			...packetsAt(60),
+		],
+	};
+}
+
+test("a video the browser cannot decode is converted on the editor's server and imported as the converted file (#1605)", async () => {
+	const { fetch, stubs } = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/webm" } }));
+	const file = new File(["shq"], "camera (2).mov", { type: "video/quicktime", lastModified: 1234 });
+	try {
+		const imported = await processMediaFile({ file, signal: new AbortController().signal });
+		try {
+			expect(fetch).toHaveBeenCalledTimes(1);
+			const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+			expect(url).toBe("/api/agent/video-convert");
+			expect(init.method).toBe("POST");
+			expect(init.body).toBe(file);
+			// This browser has no H.264 decoder either: the server is asked for VP9.
+			expect(new Headers(init.headers).get("X-Bopencut-Video-Target")).toBe("vp9");
+			expect(imported).toMatchObject({ name: "camera (2).webm", type: "video", duration: 2, fps: expect.closeTo(60, 9) });
+			expect(imported?.file.type).toBe("video/webm");
+			expect(await (imported?.file as File | undefined)?.text()).toBe("converted");
+			// The file as chosen, so choosing it again reuses this asset without converting it again.
+			expect(imported?.importedFrom).toEqual({ name: "camera (2).mov", size: 3, lastModified: 1234 });
+		} finally {
+			if (imported) releaseMediaAssetUrls(imported);
+		}
+	} finally {
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
+test.each([
+	[503, { error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." }, "SHQ7 cannot be decoded in this browser. Convert it to H.264 MP4."],
+	[422, { error: "The video could not be converted: ffmpeg failed: Invalid data found" }, "The video could not be converted: ffmpeg failed: Invalid data found"],
+] as const)("a conversion answered with HTTP %d refuses the file with the right reason (#1605)", async (status, body, reason) => {
+	const { stubs } = conversionStubs(Response.json(body, { status }));
+	const error = spyOn(toast, "error");
+	const reasons: string[] = [];
+	try {
+		const file = new File(["shq"], "camera.mov", { type: "video/quicktime" });
+		expect(await processMediaFile({ file, signal: new AbortController().signal, onFailure: (why) => reasons.push(why) })).toBeNull();
+		// Without FFmpeg the codec's own reason stands; a failed conversion says why it failed.
+		expect(reasons).toEqual([reason]);
+		expect(error).toHaveBeenCalledWith("Couldn't process camera.mov", { description: reason });
+	} finally {
+		error.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
+test("a browser that decodes H.264 asks for no target; one without WebCodecs sends nothing to convert (#1605)", async () => {
+	const withH264 = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/mp4" } }), { h264: true });
+	try {
+		const imported = await processMediaFile({ file: new File(["prores"], "grade.mov", { type: "video/quicktime" }), signal: new AbortController().signal });
+		expect(imported).toMatchObject({ name: "grade.mp4" });
+		expect(new Headers((withH264.fetch.mock.calls[0] as [string, RequestInit])[1].headers).get("X-Bopencut-Video-Target")).toBeNull();
+		if (imported) releaseMediaAssetUrls(imported);
+	} finally {
+		for (const stub of withH264.stubs) stub.mockRestore();
+	}
+	const noWebCodecs = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/webm" } }));
+	noWebCodecs.videoDecoder.mockRestore();
+	const error = spyOn(toast, "error");
+	try {
+		expect(await processMediaFile({ file: new File(["shq"], "camera.mov", { type: "video/quicktime" }), signal: new AbortController().signal })).toBeNull();
+		expect(noWebCodecs.fetch).not.toHaveBeenCalled();
+		expect(error).toHaveBeenCalledWith("Couldn't process camera.mov", { description: "SHQ7 cannot be decoded in this browser. Convert it to H.264 MP4." });
+	} finally {
+		error.mockRestore();
+		for (const stub of noWebCodecs.stubs) stub.mockRestore();
+	}
+});
+
+test("a converted file this browser still cannot decode is refused with the original's name and reason (#1605)", async () => {
+	const { fetch, stubs } = conversionStubs(new Response("converted", { headers: { "Content-Type": "video/webm" } }), { stillUndecodable: true });
+	const error = spyOn(toast, "error");
+	const reasons: string[] = [];
+	try {
+		const file = new File(["shq"], "camera.mov", { type: "video/quicktime" });
+		expect(await processMediaFile({ file, signal: new AbortController().signal, onFailure: (why) => reasons.push(why) })).toBeNull();
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(reasons).toEqual(["SHQ7 cannot be decoded in this browser. Convert it to H.264 MP4."]);
+		expect(error).toHaveBeenCalledWith("Couldn't process camera.mov", { description: reasons[0] });
+	} finally {
+		error.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
+test("cancelling while a video is converted gives no reason and no toast (#1605)", async () => {
+	const controller = new AbortController();
+	const { stubs } = conversionStubs(() => {
+		controller.abort();
+		return Promise.reject(new DOMException("aborted", "AbortError"));
+	});
+	const error = spyOn(toast, "error");
+	const reasons: string[] = [];
+	try {
+		const file = new File(["shq"], "camera.mov", { type: "video/quicktime" });
+		expect(await processMediaFile({ file, signal: controller.signal, onFailure: (why) => reasons.push(why) })).toBeNull();
+		expect(reasons).toEqual([]);
+		expect(error).not.toHaveBeenCalled();
+	} finally {
+		error.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
 test("a truncated GLB is refused at import with its reason, not added to fail in the preview", async () => {
 	const header = new Uint8Array(40);
 	const view = new DataView(header.buffer);

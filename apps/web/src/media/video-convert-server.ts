@@ -1,0 +1,223 @@
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { saveLimited } from "@/media/gif-server";
+import { VIDEO_ALPHA_HEADER, VIDEO_TARGET_HEADER } from "@/media/media-utils";
+import { Cancelled } from "@/retrieval/jobs";
+import { runProcess } from "@/retrieval/process";
+import { type Runner, defaultRunner, encoderArgs, fileProbeCommand, runTool, toolsFromEnv } from "@/retrieval/server";
+import { RetrievalError, ToolNotFound } from "@/retrieval/server-errors";
+import { waitWithAbort } from "@/utils/abort";
+
+const MIB = 1024 * 1024;
+/** The longest timer the runtime keeps (about 24.8 days). */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** Removes a scratch folder, retrying a file a virus scanner still holds; a folder left behind is not an error. */
+const removeScratch = (dir: string) => fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+
+function positive(value: string | undefined, fallback: number): number {
+	const n = Number(value);
+	return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+/**
+ * Limits of one conversion: BOPENCUT_CONVERT_MAX_MB (default 16384) for the file sent and for the
+ * converted file, BOPENCUT_CONVERT_MAX_MINUTES (default 180) of encoding, counted once the file is in.
+ */
+export function convertLimits(env: Record<string, string | undefined> = process.env): { maxBytes: number; maxMinutes: number } {
+	return {
+		maxBytes: Math.round(positive(env.BOPENCUT_CONVERT_MAX_MB, 16384) * MIB),
+		maxMinutes: positive(env.BOPENCUT_CONVERT_MAX_MINUTES, 180),
+	};
+}
+
+/** Pixel formats that carry an alpha plane (FFmpeg's names). */
+const ALPHA_PIXEL_FORMAT = /^(yuva|gbrap|rgba|bgra|argb|abgr|ya8|ya16|yaf|ayuv|vuya|uyva|pal8)/;
+
+/**
+ * VP9 with alpha, the one transparent format the editor decodes in every browser. Realtime at speed 8
+ * encodes about six times as fast as "good" at speed 5, at the same picture quality, into a file about
+ * 1.7 times as large: this is a working copy for editing, so time counts more than size.
+ */
+export const VP9_ALPHA_ARGS = [
+	"-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "24",
+	"-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-tile-columns", "2",
+];
+
+type VideoFacts = { pixelFormat: string; duration: number };
+
+/** The first video stream's pixel format and length (the file's when the stream has none), or null when there is no video stream. */
+async function probeVideo(run: (tool: string[], args: string[], label: string) => Promise<string>, ffprobe: string[], input: string): Promise<VideoFacts | null> {
+	const output = await run(ffprobe, [
+		"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=pix_fmt,duration:format=duration", "-of", "json", input,
+	], "ffprobe");
+	let parsed: { streams?: { pix_fmt?: unknown; duration?: unknown }[]; format?: { duration?: unknown } };
+	try {
+		parsed = JSON.parse(output);
+	} catch {
+		throw new RetrievalError("ffprobe failed: its answer could not be read");
+	}
+	const stream = parsed.streams?.[0];
+	if (!stream) return null;
+	// The video's own length: sound that runs on past the picture would put samples after its last frame.
+	const duration = [stream.duration, parsed.format?.duration].map(Number).find((value) => Number.isFinite(value) && value > 0) ?? 0;
+	return { pixelFormat: typeof stream.pix_fmt === "string" ? stream.pix_fmt : "", duration };
+}
+
+/**
+ * Whether a frame of the video has a pixel that is not fully opaque. A pixel format with an alpha plane
+ * is not enough: many ProRes 4444 files keep the plane fully opaque. Frames are read at the start and at
+ * a quarter, half and three quarters of the length, each one decoded alone.
+ */
+async function hasTransparentPixel({ run, ffmpeg, input, dir, duration }: {
+	run: (tool: string[], args: string[], label: string) => Promise<string>;
+	ffmpeg: string[];
+	input: string;
+	dir: string;
+	duration: number;
+}): Promise<boolean> {
+	const times = duration > 0 ? [0, 0.25, 0.5, 0.75].map((share) => share * duration) : [0];
+	for (const [index, time] of times.entries()) {
+		const frame = path.join(dir, `alpha-${index}.gray`);
+		await run(ffmpeg, [
+			"-hide_banner", "-loglevel", "error", "-nostdin", "-ss", time.toFixed(3), "-i", input,
+			// Through RGBA first: alphaextract refuses a palette picture (pal8) that keeps its alpha in the palette.
+			"-map", "0:v:0", "-frames:v", "1", "-vf", "format=rgba,alphaextract", "-f", "rawvideo", "-pix_fmt", "gray", frame,
+		], "ffmpeg");
+		const alpha = await fs.readFile(frame).catch(() => null);
+		if (alpha?.some((value) => value < 255)) return true;
+	}
+	return false;
+}
+
+// One conversion runs at a time: VP9 already uses every core, so a second one only slows both down.
+let lastConversion: Promise<unknown> = Promise.resolve();
+
+function oneAtATime<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+	const previous = lastConversion;
+	const result = (async () => {
+		await waitWithAbort(previous.catch(() => {}), signal);
+		signal.throwIfAborted();
+		return run();
+	})();
+	lastConversion = result.catch(() => {});
+	return result;
+}
+
+/** The file as a response body; `done` runs once it is sent or the reader stops. */
+async function streamFile(file: string, done: () => Promise<void>): Promise<ReadableStream<Uint8Array>> {
+	const handle = await fs.open(file, "r");
+	let closed = false;
+	const close = async () => {
+		if (closed) return;
+		closed = true;
+		await handle.close().catch(() => {});
+		await done().catch(() => {});
+	};
+	return new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			try {
+				const chunk = Buffer.alloc(MIB);
+				const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+				if (!bytesRead) {
+					await close();
+					controller.close();
+					return;
+				}
+				controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, bytesRead));
+			} catch (error) {
+				await close();
+				controller.error(error);
+			}
+		},
+		cancel: close,
+	});
+}
+
+/**
+ * `POST /api/agent/video-convert`: a video the browser cannot decode (SpeedHQ, ProRes, DNxHD, QuickTime
+ * Animation, HEVC where the browser lacks it), converted to one it can. A video with transparent pixels
+ * becomes VP9 WebM with alpha; any other becomes H.264 MP4 (the configured BOPENCUT_VIDEO_ENCODER), or
+ * VP9 WebM when the request says the browser cannot decode H.264 either. Every audio track is kept.
+ *
+ * The file is streamed to disk and the converted one streamed back, so neither is held in memory.
+ * Encodes run one at a time and at low priority, behind the job gate (services/jobs/job-gate); the
+ * probes before them are short and run at once.
+ */
+export async function handleVideoConvert(request: Request, { runner = defaultRunner, encodeRunner }: {
+	/** Runs the probes. */
+	runner?: Runner;
+	/** Runs the encode; by default at low priority, once a job slot is free. */
+	encodeRunner?: Runner;
+} = {}): Promise<Response> {
+	const { maxBytes, maxMinutes } = convertLimits();
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "oc-convert-"));
+	let streaming = false;
+	let deadline: AbortSignal | undefined;
+	try {
+		const input = path.join(dir, "in");
+		if (!(await saveLimited({ request, file: input, max: maxBytes }))) {
+			return Response.json({ error: `Videos larger than ${Math.round(maxBytes / MIB)} MB are not converted` }, { status: 413 });
+		}
+		if (!(await fs.stat(input)).size) return Response.json({ error: "The file is empty" }, { status: 400 });
+		// Counted from here for the probes, and again from the encode's start: a large file that took long
+		// to arrive, or waited for other conversions, still gets the whole time to encode.
+		const limit = Math.min(MAX_TIMER_MS, Math.round(maxMinutes * 60_000));
+		deadline = AbortSignal.timeout(limit);
+		const signal = AbortSignal.any([request.signal, deadline]);
+		const tools = toolsFromEnv();
+		const run = (tool: string[], args: string[], label: string) => runTool(runner, tool, args, label, signal);
+		const facts = await probeVideo(run, fileProbeCommand(tools.ffmpeg[0]), input);
+		if (!facts) return Response.json({ error: "The file has no video to convert" }, { status: 422 });
+		const alpha = ALPHA_PIXEL_FORMAT.test(facts.pixelFormat) &&
+			await hasTransparentPixel({ run, ffmpeg: tools.ffmpeg, input, dir, duration: facts.duration });
+		const webm = alpha || request.headers.get(VIDEO_TARGET_HEADER) === "vp9";
+		const video = alpha
+			? VP9_ALPHA_ARGS
+			: webm
+				? VP9_ALPHA_ARGS.map((arg) => (arg === "yuva420p" ? "yuv420p" : arg))
+				// H.264 at 4:2:0 needs an even width and height.
+				: [...encoderArgs(tools.videoEncoder), "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-movflags", "+faststart"];
+		const audio = webm ? ["-c:a", "libopus", "-b:a", "160k"] : ["-c:a", "aac", "-b:a", "192k"];
+		const output = path.join(dir, webm ? "out.webm" : "out.mp4");
+		const encode = encodeRunner ?? ((command, args, activeSignal, filesRoot) => runProcess(command, args, activeSignal, filesRoot, { lowPriority: true }));
+		await oneAtATime(request.signal, () => {
+			deadline = AbortSignal.timeout(limit);
+			return runTool(encode, tools.ffmpeg, [
+				"-hide_banner", "-loglevel", "error", "-nostdin", "-i", input,
+				"-map", "0:v:0", "-map", "0:a?", ...video, ...audio, "-fs", String(maxBytes), output,
+			], "ffmpeg", AbortSignal.any([request.signal, deadline]));
+		});
+		const size = (await fs.stat(output)).size;
+		if (size >= maxBytes) {
+			return Response.json({ error: `The converted video would be larger than ${Math.round(maxBytes / MIB)} MB` }, { status: 413 });
+		}
+		// Only the converted file is kept while it is sent: the source can be gigabytes.
+		await fs.rm(input, { force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+		const body = await streamFile(output, () => removeScratch(dir));
+		streaming = true;
+		return new Response(body, {
+			headers: {
+				"Content-Type": webm ? "video/webm" : "video/mp4",
+				"Cache-Control": "no-store",
+				// Next.js drops Content-Length from route responses.
+				"X-File-Size": String(size),
+				...(alpha && { [VIDEO_ALPHA_HEADER]: "1" }),
+			},
+		});
+	} catch (error) {
+		if (error instanceof Cancelled || request.signal.aborted || deadline?.aborted) {
+			if (deadline?.aborted && !request.signal.aborted) {
+				return Response.json({ error: `The video was not converted within ${maxMinutes} minutes` }, { status: 504 });
+			}
+			throw error;
+		}
+		// No FFmpeg is the setup's fault. FFmpeg failing on the file (damaged data, a codec it lacks) is the file's.
+		if (error instanceof ToolNotFound) return Response.json({ error: error.message }, { status: 503 });
+		if (error instanceof RetrievalError) return Response.json({ error: `The video could not be converted: ${error.message}` }, { status: 422 });
+		throw error;
+	} finally {
+		if (!streaming) await removeScratch(dir);
+	}
+}
