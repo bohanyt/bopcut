@@ -55,6 +55,7 @@ test("cuts the subject out of a range of a video into a transparent WebM that li
 	// The matte, scaled to the picture, becomes its transparency in VP9.
 	expect(join).toEqual(expect.arrayContaining(["-filter_complex", expect.stringContaining("[1:v]scale=64:36,format=gray[matte];[0:v][matte]alphamerge"),
 		"-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-an"]));
+	expect(join.join(" ")).toContain("-row-mt 1 -tile-columns 2");
 	// The whole file by default.
 	expect(await cutout({ file: "talk.mp4", replace: true })).toMatchObject({ start: 0, end: 3, duration: 3 });
 });

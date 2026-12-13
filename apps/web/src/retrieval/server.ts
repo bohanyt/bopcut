@@ -85,6 +85,35 @@ export function encoderArgs(encoder: string): string[] {
 	return ["-c:v", encoder, "-b:v", "12M"];
 }
 
+/** What a VP9 encode is for: each weighs time against size and quality its own way. */
+export type Vp9Purpose = "import" | "gif" | "cutout";
+
+const VP9_SETTINGS: Record<Vp9Purpose, { crf: number; deadline: "realtime" | "good"; cpuUsed: number }> = {
+	// A working copy for editing, where time counts more than size: realtime at speed 8 encodes about six times
+	// as fast as "good" at speed 5, at the same picture quality, into a file about 1.7 times as large.
+	import: { crf: 24, deadline: "realtime", cpuUsed: 8 },
+	// Small and looped: crf 18 keeps flat colours and edges clean.
+	gif: { crf: 18, deadline: "good", cpuUsed: 4 },
+	cutout: { crf: 24, deadline: "good", cpuUsed: 5 },
+};
+
+/**
+ * VP9 encoder arguments for `purpose`, with transparency (`yuva420p`) unless `alpha` is false: VP9 with alpha is
+ * the one transparent format the editor decodes in every browser. Every purpose threads by rows and splits the
+ * frame into tile columns: on a 1080p clip, row-mt made a GIF's encode about a quarter faster, and one tile
+ * column instead of libvpx's own choice took twice as long. BOPENCUT_VP9_CPU_USED (0 to 8; higher is faster,
+ * at some quality) replaces each purpose's speed.
+ */
+export function vp9Args(purpose: Vp9Purpose, { alpha = true, env = process.env }: { alpha?: boolean; env?: Record<string, string | undefined> } = {}): string[] {
+	const { crf, deadline, cpuUsed } = VP9_SETTINGS[purpose];
+	const configured = Number(env.BOPENCUT_VP9_CPU_USED?.trim() || Number.NaN);
+	const speed = Number.isInteger(configured) && configured >= 0 && configured <= 8 ? configured : cpuUsed;
+	return [
+		"-c:v", "libvpx-vp9", "-pix_fmt", alpha ? "yuva420p" : "yuv420p", "-b:v", "0", "-crf", String(crf),
+		"-deadline", deadline, "-cpu-used", String(speed), "-row-mt", "1", "-tile-columns", "2",
+	];
+}
+
 /** `filesRoot` is the caller's files root: private tool files must never be written inside it. */
 export type Runner = (command: string, args: string[], signal?: AbortSignal, filesRoot?: string) => Promise<{ stdout: string; stderr: string }>;
 export const defaultRunner: Runner = runProcess;

@@ -38,6 +38,7 @@ test.each([
 		}
 		expect(args).toContain(codec);
 		expect(args).toContain(pixelFormat);
+		if (mime === "video/webm") expect(args.join(" ")).toContain("-row-mt 1 -tile-columns 2");
 		if (mime === "video/mp4") expect(args[args.indexOf("-bf") + 1]).toBe("0");
 		expect(args[args.indexOf("-stream_loop") + 1]).toBe("2");
 		expect(args[args.indexOf("-fps_mode") + 1]).toBe("passthrough");

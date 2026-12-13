@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Cancelled } from "@/retrieval/jobs";
-import { defaultRunner, runTool, toolsFromEnv } from "@/retrieval/server";
+import { defaultRunner, runTool, toolsFromEnv, vp9Args } from "@/retrieval/server";
 import { RetrievalError, ToolNotFound } from "@/retrieval/server-errors";
 import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER } from "@/media/media-utils";
 
@@ -132,7 +132,7 @@ export async function handleGif(request: Request, { maxOutputBytes = MAX_GIF_OUT
 			}
 		}
 		const encoding = alpha
-			? ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "18", "-deadline", "good", "-cpu-used", "4"]
+			? vp9Args("gif")
 			: ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-bf", "0", "-movflags", "+faststart"];
 		const output = path.join(dir, alpha ? "out.webm" : "out.mp4");
 		await run([
