@@ -67,10 +67,13 @@ const unixSupervisor = String.raw `
 	process.stdin.on("error", stop);
 `;
 
-/** A low-priority run is background work: it waits for a job slot (services/jobs/job-gate). */
-export function runProcess(command: string, args: string[], signal?: AbortSignal, filesRoot?: string, options?: { lowPriority?: boolean }) {
+/**
+ * A low-priority run is background work: it waits for a job slot (services/jobs/job-gate). `onStdout`
+ * gets the tool's output as it prints it (FFmpeg's progress), besides the whole output at the end.
+ */
+export function runProcess(command: string, args: string[], signal?: AbortSignal, filesRoot?: string, options?: { lowPriority?: boolean; onStdout?: (text: string) => void }) {
 	const run = () => withToolScratch(signal, filesRoot, (temp, activeSignal) => supervise(command, args, activeSignal, temp,
-		options?.lowPriority ? { BOPENCUT_TOOL_LOW_PRIORITY: "1" } : undefined));
+		options?.lowPriority ? { BOPENCUT_TOOL_LOW_PRIORITY: "1" } : undefined, options?.onStdout));
 	return options?.lowPriority ? withJobSlot(signal, run) : run();
 }
 
@@ -171,7 +174,7 @@ export async function withToolScratch<T>(
 	throw new RetrievalError("no private tool temp folder is available outside the files root");
 }
 
-async function supervise(command: string, args: string[], signal: AbortSignal, scratch: string, extraEnv?: Record<string, string>) {
+async function supervise(command: string, args: string[], signal: AbortSignal, scratch: string, extraEnv?: Record<string, string>, onStdout?: (text: string) => void) {
 	checkCancelled(signal, "tool startup");
 	// A variable set here replaces the server's under any spelling (Windows names ignore case).
 	const replaced = new Set(Object.keys(extraEnv ?? {}).map((name) => name.toLowerCase()));
@@ -192,6 +195,8 @@ async function supervise(command: string, args: string[], signal: AbortSignal, s
 			else chunks.push(chunk);
 		};
 		child.stdout.on("data", append(stdout));
+		// Progress output is ASCII: a piece split mid-character cannot happen in it.
+		if (onStdout) child.stdout.on("data", (chunk: Buffer) => onStdout(chunk.toString("utf8")));
 		child.stderr.on("data", append(stderr));
 		child.stdin.on("error", () => {}); // The supervisor may exit while the command is being sent.
 		const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));

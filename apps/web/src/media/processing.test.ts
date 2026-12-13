@@ -6,7 +6,7 @@ import {
 import { toast } from "sonner";
 import { getRaisedProjectFpsForImportedMedia } from "@/fps/utils";
 import { storageService } from "@/services/storage/service";
-import { STORAGE_FULL, UNSUPPORTED_TYPE, processMediaFile } from "./processing";
+import { STORAGE_FULL, UNSUPPORTED_TYPE, conversionMessage, processMediaFile } from "./processing";
 import { releaseMediaAssetUrls } from "./url-release";
 import { HEIF_UNSUPPORTED, VIDEO_CONTAINER_UNSUPPORTED, sniffUnreadableFormat } from "./file-format";
 import { withFirstVideoFrame } from "./video-probe";
@@ -423,7 +423,10 @@ function stubVideoDecoder({ h264 }: { h264: boolean }) {
 }
 
 /** A file whose video track the browser cannot decode, then (once converted, unless `stillUndecodable`) one it can. */
-function conversionStubs(response: Response | (() => Promise<Response>), { h264 = false, stillUndecodable = false }: { h264?: boolean; stillUndecodable?: boolean } = {}) {
+function conversionStubs(
+	response: Response | ((url: string, init: RequestInit) => Promise<Response>),
+	{ h264 = false, stillUndecodable = false, decodableWhen }: { h264?: boolean; stillUndecodable?: boolean; decodableWhen?: () => boolean } = {},
+) {
 	const undecodable: InputVideoTrack = Object.create(InputVideoTrack.prototype, {
 		codec: { value: null }, internalCodecId: { value: "SHQ7" }, canDecode: { value: async () => false },
 	});
@@ -435,14 +438,17 @@ function conversionStubs(response: Response | (() => Promise<Response>), { h264 
 		computeDuration: { value: async () => 2 },
 	});
 	const videoDecoder = stubVideoDecoder({ h264 });
-	const fetchStub = spyOn(globalThis, "fetch").mockImplementation((async () => (typeof response === "function" ? response() : response)) as unknown as typeof fetch);
+	const fetchStub = spyOn(globalThis, "fetch").mockImplementation((async (url: string, init: RequestInit) => (typeof response === "function" ? response(url, init) : response)) as unknown as typeof fetch);
+	const videoTrack = spyOn(Input.prototype, "getPrimaryVideoTrack");
+	if (decodableWhen) videoTrack.mockImplementation(async () => (decodableWhen() ? decodable : undecodable));
+	else videoTrack.mockResolvedValueOnce(undecodable).mockResolvedValue(stillUndecodable ? undecodable : decodable);
 	return {
 		fetch: fetchStub,
 		videoDecoder,
 		stubs: [
 			allowStorage(),
 			fetchStub,
-			spyOn(Input.prototype, "getPrimaryVideoTrack").mockResolvedValueOnce(undecodable).mockResolvedValue(stillUndecodable ? undecodable : decodable),
+			videoTrack,
 			videoDecoder,
 			spyOn(Input.prototype, "getPrimaryAudioTrack").mockResolvedValue(null),
 			spyOn(EncodedPacketSink.prototype, "getPacket").mockResolvedValue(new EncodedPacket(Uint8Array.of(1), "key", 0, 1)),
@@ -553,6 +559,157 @@ test("cancelling while a video is converted gives no reason and no toast (#1605)
 		expect(reasons).toEqual([]);
 		expect(error).not.toHaveBeenCalled();
 	} finally {
+		error.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
+test("the conversion toast says when a video waits, how far it is, and about how long is left (#1627)", () => {
+	expect(conversionMessage("clip.mov", null)).toEqual({ title: "Converting clip.mov so this browser can play it…" });
+	expect(conversionMessage("clip.mov", { stage: "waiting" })).toEqual({ title: "clip.mov waits for another video to finish converting…" });
+	expect(conversionMessage("clip.mov", { stage: "converting", fraction: null, secondsLeft: null })).toEqual({ title: "Converting clip.mov so this browser can play it…" });
+	expect(conversionMessage("clip.mov", { stage: "converting", fraction: 0.428, secondsLeft: null })).toEqual({ title: "Converting clip.mov: 42%" });
+	expect(conversionMessage("clip.mov", { stage: "converting", fraction: 0.5, secondsLeft: 40 })).toEqual({ title: "Converting clip.mov: 50%", description: "About 40 s left" });
+	expect(conversionMessage("clip.mov", { stage: "converting", fraction: 0.1, secondsLeft: 600 })).toEqual({ title: "Converting clip.mov: 10%", description: "About 10 min left" });
+});
+
+test("videos are converted one at a time, and one cancelled from its toast while it waits keeps the order (#1627)", async () => {
+	let converted = false;
+	const sent: { name: string; id: string | null; answer: (response: Response) => void }[] = [];
+	const { fetch, stubs } = conversionStubs((_url, init) => new Promise<Response>((resolve, reject) => {
+		sent.push({ name: (init.body as File).name, id: new Headers(init.headers).get("X-Bopencut-Convert-Id"), answer: resolve });
+		init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+	}), { decodableWhen: () => converted });
+	const loading = spyOn(toast, "loading");
+	const error = spyOn(toast, "error");
+	const until = async (check: () => boolean) => {
+		for (let i = 0; i < 500 && !check(); i++) await Bun.sleep(1);
+		expect(check()).toBe(true);
+	};
+	const toastOf = (name: string) => loading.mock.calls.findLast(([title]) => String(title).includes(name));
+	const webm = () => new Response("converted", { headers: { "Content-Type": "video/webm" } });
+	const reasons: string[] = [];
+	try {
+		const imports = ["a.mov", "b.mov", "c.mov"].map((name) => processMediaFile({
+			file: new File(["shq"], name, { type: "video/quicktime" }), signal: new AbortController().signal, onFailure: (why) => reasons.push(why),
+		}));
+		await until(() => sent.length === 1 && !!toastOf("b.mov") && !!toastOf("c.mov"));
+		expect(sent[0].name).toBe("a.mov");
+		expect(sent[0].id).toMatch(/^convert-[\w-]+$/);
+		expect(toastOf("b.mov")?.[0]).toBe("b.mov waits for another video to finish converting…");
+		const cancelB = (toastOf("b.mov")?.[1] as { action: { label: string; onClick: () => void } }).action;
+		expect(cancelB.label).toBe("Cancel");
+		cancelB.onClick();
+		await until(() => reasons.length === 1);
+		// The caller learns why; no error toast follows a cancel the user chose.
+		expect(reasons).toEqual(["The conversion was cancelled"]);
+		expect(error).not.toHaveBeenCalled();
+		// c still waits for a: b leaving the queue does not let it start early.
+		await Bun.sleep(5);
+		expect(sent).toHaveLength(1);
+		converted = true;
+		sent[0].answer(webm());
+		await until(() => sent.length === 2);
+		expect(sent[1].name).toBe("c.mov");
+		sent[1].answer(webm());
+		const [a, b, c] = await Promise.all(imports);
+		expect(a?.name).toBe("a.webm");
+		expect(b).toBeNull();
+		expect(c?.name).toBe("c.webm");
+		expect(fetch).toHaveBeenCalledTimes(2);
+		for (const asset of [a, c]) if (asset) releaseMediaAssetUrls(asset);
+	} finally {
+		loading.mockRestore();
+		error.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
+/** The EventSource a browser has, recording its listeners; Bun has none. */
+function stubEventSource() {
+	const opened: { url: string; closed: boolean; emit: (type: string, data: unknown) => void }[] = [];
+	class FakeEventSource {
+		private listeners = new Map<string, (event: { data: string }) => void>();
+		private record: (typeof opened)[number];
+		constructor(url: string) {
+			this.record = { url, closed: false, emit: (type, data) => this.listeners.get(type)?.({ data: JSON.stringify(data) }) };
+			opened.push(this.record);
+		}
+		addEventListener(type: string, listener: (event: { data: string }) => void) {
+			this.listeners.set(type, listener);
+		}
+		close() {
+			this.record.closed = true;
+		}
+	}
+	const saved = Object.getOwnPropertyDescriptor(globalThis, "EventSource");
+	Object.defineProperty(globalThis, "EventSource", { value: FakeEventSource, configurable: true, writable: true });
+	return {
+		opened,
+		mockRestore() {
+			if (saved) Object.defineProperty(globalThis, "EventSource", saved);
+			else Reflect.deleteProperty(globalThis, "EventSource");
+		},
+	};
+}
+
+test("the conversion toast follows the server's progress, and one swiped away stays away (#1627)", async () => {
+	let converted = false;
+	const sent: { id: string | null; answer: (response: Response) => void }[] = [];
+	const { stubs } = conversionStubs((_url, init) => new Promise<Response>((resolve) => {
+		sent.push({ id: new Headers(init.headers).get("X-Bopencut-Convert-Id"), answer: resolve });
+	}), { decodableWhen: () => converted });
+	const events = stubEventSource();
+	const loading = spyOn(toast, "loading");
+	const dismiss = spyOn(toast, "dismiss");
+	try {
+		const importing = processMediaFile({ file: new File(["shq"], "clip.mov", { type: "video/quicktime" }), signal: new AbortController().signal });
+		for (let i = 0; i < 500 && sent.length === 0; i++) await Bun.sleep(1);
+		expect(events.opened.map((source) => source.url)).toEqual([`/api/agent/video-convert?progress=${sent[0].id}`]);
+		events.opened[0].emit("progress", { stage: "converting", fraction: 0.5, secondsLeft: 40 });
+		const [title, options] = loading.mock.calls.at(-1) as [string, { id: string; description?: string; onDismiss: () => void }];
+		expect([title, options.description]).toEqual(["Converting clip.mov: 50%", "About 40 s left"]);
+		expect(options.id).toBe(sent[0].id as string);
+		options.onDismiss();
+		const shown = loading.mock.calls.length;
+		events.opened[0].emit("progress", { stage: "converting", fraction: 0.8, secondsLeft: 10 });
+		expect(loading).toHaveBeenCalledTimes(shown);
+		converted = true;
+		sent[0].answer(new Response("converted", { headers: { "Content-Type": "video/webm" } }));
+		const imported = await importing;
+		expect(imported?.name).toBe("clip.webm");
+		expect(events.opened[0].closed).toBe(true);
+		expect(dismiss).toHaveBeenCalledWith(options.id);
+		if (imported) releaseMediaAssetUrls(imported);
+	} finally {
+		loading.mockRestore();
+		dismiss.mockRestore();
+		events.mockRestore();
+		for (const stub of stubs) stub.mockRestore();
+	}
+});
+
+test("Cancel while an error answer is still read cancels instead of showing that error (#1627)", async () => {
+	const { stubs } = conversionStubs((_url, init) => Promise.resolve(new Response(new ReadableStream({
+		start(controller) {
+			init.signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
+		},
+	}), { status: 422, headers: { "Content-Type": "application/json" } })));
+	const loading = spyOn(toast, "loading");
+	const error = spyOn(toast, "error");
+	const reasons: string[] = [];
+	try {
+		const importing = processMediaFile({
+			file: new File(["shq"], "clip.mov", { type: "video/quicktime" }), signal: new AbortController().signal, onFailure: (why) => reasons.push(why),
+		});
+		for (let i = 0; i < 500 && loading.mock.calls.length === 0; i++) await Bun.sleep(1);
+		await Bun.sleep(5);
+		(loading.mock.calls.at(-1)?.[1] as unknown as { action: { onClick: () => void } }).action.onClick();
+		expect(await importing).toBeNull();
+		expect(reasons).toEqual(["The conversion was cancelled"]);
+		expect(error).not.toHaveBeenCalled();
+	} finally {
+		loading.mockRestore();
 		error.mockRestore();
 		for (const stub of stubs) stub.mockRestore();
 	}

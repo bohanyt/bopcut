@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { CONVERT_ID_HEADER, ffmpegProgressReader, progressReporter, secondsLeft } from "@/media/convert-progress";
 import { saveLimited } from "@/media/gif-server";
 import { VIDEO_ALPHA_HEADER, VIDEO_TARGET_HEADER } from "@/media/media-utils";
 import { Cancelled } from "@/retrieval/jobs";
@@ -93,13 +94,22 @@ async function hasTransparentPixel({ run, ffmpeg, input, dir, duration }: {
 
 // One conversion runs at a time: VP9 already uses every core, so a second one only slows both down.
 let lastConversion: Promise<unknown> = Promise.resolve();
+/** Conversions queued or running. */
+let conversions = 0;
 
-function oneAtATime<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+/** Runs `run` after the conversions before it; `onWait` is called first when it has to wait. */
+function oneAtATime<T>(signal: AbortSignal, run: () => Promise<T>, onWait?: () => void): Promise<T> {
 	const previous = lastConversion;
+	if (conversions > 0) onWait?.();
+	conversions++;
 	const result = (async () => {
-		await waitWithAbort(previous.catch(() => {}), signal);
-		signal.throwIfAborted();
-		return run();
+		try {
+			await waitWithAbort(previous.catch(() => {}), signal);
+			signal.throwIfAborted();
+			return await run();
+		} finally {
+			conversions--;
+		}
 	})();
 	lastConversion = result.catch(() => {});
 	return result;
@@ -143,16 +153,19 @@ async function streamFile(file: string, done: () => Promise<void>): Promise<Read
  *
  * The file is streamed to disk and the converted one streamed back, so neither is held in memory.
  * Encodes run one at a time and at low priority, behind the job gate (services/jobs/job-gate); the
- * probes before them are short and run at once.
+ * probes before them are short and run at once. A request with CONVERT_ID_HEADER reports its progress
+ * (waiting, then the share encoded and the time left) to `GET ?progress=<id>` (see convert-progress).
  */
 export async function handleVideoConvert(request: Request, { runner = defaultRunner, encodeRunner }: {
 	/** Runs the probes. */
 	runner?: Runner;
-	/** Runs the encode; by default at low priority, once a job slot is free. */
-	encodeRunner?: Runner;
+	/** The runner of the encode, given where FFmpeg's output goes as it prints it; by default at low priority, once a job slot is free. */
+	encodeRunner?: (onOutput: (text: string) => void) => Runner;
 } = {}): Promise<Response> {
 	const { maxBytes, maxMinutes } = convertLimits();
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "oc-convert-"));
+	// Made once the try below can finish it.
+	const progress = progressReporter(request.headers.get(CONVERT_ID_HEADER));
 	let streaming = false;
 	let deadline: AbortSignal | undefined;
 	try {
@@ -181,14 +194,28 @@ export async function handleVideoConvert(request: Request, { runner = defaultRun
 				: [...encoderArgs(tools.videoEncoder), "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-movflags", "+faststart"];
 		const audio = webm ? ["-c:a", "libopus", "-b:a", "160k"] : ["-c:a", "aac", "-b:a", "192k"];
 		const output = path.join(dir, webm ? "out.webm" : "out.mp4");
-		const encode = encodeRunner ?? ((command, args, activeSignal, filesRoot) => runProcess(command, args, activeSignal, filesRoot, { lowPriority: true }));
+		const encode = (encodeRunner ?? ((onOutput) => (command, args, activeSignal, filesRoot) =>
+			runProcess(command, args, activeSignal, filesRoot, { lowPriority: true, onStdout: onOutput })))(ffmpegProgressReader((seconds) => {
+			// Timed from FFmpeg's first report, not from the job slot it may have waited for.
+			encodeStart ??= Date.now();
+			const fraction = facts.duration > 0 ? Math.min(1, seconds / facts.duration) : null;
+			progress.report({
+				stage: "converting", fraction,
+				secondsLeft: fraction === null ? null : secondsLeft({ elapsedMs: Date.now() - encodeStart, fraction }),
+			});
+		}));
+		let encodeStart: number | null = null;
 		await oneAtATime(request.signal, () => {
 			deadline = AbortSignal.timeout(limit);
+			// No share yet: the encode may still wait for a job slot behind other background work.
+			progress.report({ stage: "converting", fraction: null, secondsLeft: null });
 			return runTool(encode, tools.ffmpeg, [
 				"-hide_banner", "-loglevel", "error", "-nostdin", "-i", input,
-				"-map", "0:v:0", "-map", "0:a?", ...video, ...audio, "-fs", String(maxBytes), output,
+				"-map", "0:v:0", "-map", "0:a?", ...video, ...audio, "-fs", String(maxBytes),
+				// key=value lines on stdout as it goes: the share encoded for the import's toast.
+				"-progress", "pipe:1", "-nostats", output,
 			], "ffmpeg", AbortSignal.any([request.signal, deadline]));
-		});
+		}, () => progress.report({ stage: "waiting" }));
 		const size = (await fs.stat(output)).size;
 		if (size >= maxBytes) {
 			return Response.json({ error: `The converted video would be larger than ${Math.round(maxBytes / MIB)} MB` }, { status: 413 });
@@ -218,6 +245,7 @@ export async function handleVideoConvert(request: Request, { runner = defaultRun
 		if (error instanceof RetrievalError) return Response.json({ error: `The video could not be converted: ${error.message}` }, { status: 422 });
 		throw error;
 	} finally {
+		progress.finish();
 		if (!streaming) await removeScratch(dir);
 	}
 }

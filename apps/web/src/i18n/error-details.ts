@@ -31,6 +31,7 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["No audio track found", "media.noAudioTrack"],
 	["No video track found in the file", "media.noVideoTrack"],
 	["The file has no video to convert", "media.convertNoVideo"],
+	["The conversion was cancelled", "media.convertCancelled"],
 	["This video's file format (AVI, FLV, WMV or MPG) is not supported; convert it to MP4", "media.videoContainerUnsupported"],
 	["Could not load image", "media.imageUnreadable"],
 	["The file does not have a finite audio duration", "media.invalidAudioDuration"],

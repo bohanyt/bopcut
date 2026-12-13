@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { existsSync, promises as fs, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { POST } from "@/app/api/agent/[...slug]/route";
+import { GET, POST } from "@/app/api/agent/[...slug]/route";
 import { runProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
 import { VP9_ALPHA_ARGS, handleVideoConvert } from "./video-convert-server";
+import { handleConvertProgress } from "./convert-progress";
 
 const post = (body: BodyInit, headers: Record<string, string> = {}) => new Request("http://localhost/api/agent/video-convert", { method: "POST", body, headers });
 
@@ -32,7 +33,7 @@ function tools({ pixelFormat, alpha = [255, 255], video = true, videoDuration }:
 
 test("a video with transparent pixels becomes VP9 WebM with alpha, every audio track kept, streamed back (#1605)", async () => {
 	const fake = tools({ pixelFormat: "yuva444p", alpha: [255, 0] });
-	const response = await handleVideoConvert(post("shq-bytes"), { runner: fake.runner, encodeRunner: fake.runner });
+	const response = await handleVideoConvert(post("shq-bytes"), { runner: fake.runner, encodeRunner: () => fake.runner });
 	expect(response.status).toBe(200);
 	expect(response.headers.get("Content-Type")).toBe("video/webm");
 	expect(response.headers.get("X-Bopencut-Video-Alpha")).toBe("1");
@@ -56,7 +57,7 @@ test("an alpha plane that is opaque in every sampled frame becomes H.264 MP4 wit
 	try {
 		// The picture is 4 s; the sound runs on to 8 s.
 		const fake = tools({ pixelFormat: "yuva444p12le", videoDuration: "4.000000" });
-		const response = await handleVideoConvert(post("prores-bytes"), { runner: fake.runner, encodeRunner: fake.runner });
+		const response = await handleVideoConvert(post("prores-bytes"), { runner: fake.runner, encodeRunner: () => fake.runner });
 		expect(response.headers.get("Content-Type")).toBe("video/mp4");
 		expect(response.headers.get("X-Bopencut-Video-Alpha")).toBeNull();
 		// The start, a quarter, half and three quarters of the picture's 4 s, not the file's 8 s.
@@ -76,7 +77,7 @@ test("an alpha plane that is opaque in every sampled frame becomes H.264 MP4 wit
 
 test("a video without alpha becomes VP9 WebM when the browser cannot decode H.264 either; no frame is sampled (#1605)", async () => {
 	const fake = tools({ pixelFormat: "yuv422p10le" });
-	const response = await handleVideoConvert(post("dnxhd", { "X-Bopencut-Video-Target": "vp9" }), { runner: fake.runner, encodeRunner: fake.runner });
+	const response = await handleVideoConvert(post("dnxhd", { "X-Bopencut-Video-Target": "vp9" }), { runner: fake.runner, encodeRunner: () => fake.runner });
 	expect(response.headers.get("Content-Type")).toBe("video/webm");
 	expect(response.headers.get("X-Bopencut-Video-Alpha")).toBeNull();
 	expect(fake.calls.some((call) => call.includes("format=rgba,alphaextract"))).toBe(false);
@@ -88,14 +89,14 @@ test("a video without alpha becomes VP9 WebM when the browser cannot decode H.26
 
 test("an empty file, a file without video, a file too large and a missing FFmpeg are refused with their reasons (#1605)", async () => {
 	const fake = tools({ pixelFormat: "", video: false });
-	expect(await (await handleVideoConvert(post(""), { runner: fake.runner, encodeRunner: fake.runner })).json()).toEqual({ error: "The file is empty" });
-	const noVideo = await handleVideoConvert(post("wav"), { runner: fake.runner, encodeRunner: fake.runner });
+	expect(await (await handleVideoConvert(post(""), { runner: fake.runner, encodeRunner: () => fake.runner })).json()).toEqual({ error: "The file is empty" });
+	const noVideo = await handleVideoConvert(post("wav"), { runner: fake.runner, encodeRunner: () => fake.runner });
 	expect(noVideo.status).toBe(422);
 	expect(await noVideo.json()).toEqual({ error: "The file has no video to convert" });
 	const original = process.env.BOPENCUT_CONVERT_MAX_MB;
 	process.env.BOPENCUT_CONVERT_MAX_MB = "1";
 	try {
-		const large = await handleVideoConvert(post(new Uint8Array(1024 * 1024 + 1)), { runner: fake.runner, encodeRunner: fake.runner });
+		const large = await handleVideoConvert(post(new Uint8Array(1024 * 1024 + 1)), { runner: fake.runner, encodeRunner: () => fake.runner });
 		expect(large.status).toBe(413);
 		expect(await large.json()).toEqual({ error: "Videos larger than 1 MB are not converted" });
 	} finally {
@@ -105,12 +106,12 @@ test("an empty file, a file without video, a file too large and a missing FFmpeg
 	const missing: Runner = async () => {
 		throw Object.assign(new Error("spawn ffprobe ENOENT"), { code: "ENOENT" });
 	};
-	const noTool = await handleVideoConvert(post("shq"), { runner: missing, encodeRunner: missing });
+	const noTool = await handleVideoConvert(post("shq"), { runner: missing, encodeRunner: () => missing });
 	expect(noTool.status).toBe(503);
 	const failing: Runner = async () => {
 		throw Object.assign(new Error("exit 1"), { stderr: "in: Invalid data found when processing input" });
 	};
-	const damaged = await handleVideoConvert(post("shq"), { runner: failing, encodeRunner: failing });
+	const damaged = await handleVideoConvert(post("shq"), { runner: failing, encodeRunner: () => failing });
 	expect(damaged.status).toBe(422);
 	expect((await damaged.json()).error).toBe("The video could not be converted: ffprobe failed: in: Invalid data found when processing input");
 });
@@ -122,7 +123,7 @@ test("conversions run one at a time; one cancelled while it waits never starts (
 		await new Promise<void>((resolve) => { release = resolve; });
 		return first.runner(command, args, signal);
 	};
-	const running = handleVideoConvert(post("a", { "X-Bopencut-Video-Target": "vp9" }), { runner: first.runner, encodeRunner: blocked });
+	const running = handleVideoConvert(post("a", { "X-Bopencut-Video-Target": "vp9" }), { runner: first.runner, encodeRunner: () => blocked });
 	// The second starts once the first encodes, so it waits behind it.
 	while (!release) await new Promise((resolve) => setTimeout(resolve, 5));
 	const second = tools({ pixelFormat: "yuv420p" });
@@ -134,7 +135,7 @@ test("conversions run one at a time; one cancelled while it waits never starts (
 			const result = await second.runner(command, args, signal);
 			probed();
 			return result;
-		}, encodeRunner: second.runner });
+		}, encodeRunner: () => second.runner });
 	try {
 		await probes;
 		await new Promise((resolve) => setTimeout(resolve, 20));
@@ -166,8 +167,8 @@ test("the time limit counts the encode, not the wait for other conversions; an e
 		};
 		// 0.7 s each: the second waits 0.7 s and encodes 0.7 s, over 1.2 s in all, but its encode is not.
 		const [one, two] = await Promise.all([
-			handleVideoConvert(post("a"), { runner: first.runner, encodeRunner: slow }),
-			handleVideoConvert(post("b"), { runner: queued.runner, encodeRunner: quick }),
+			handleVideoConvert(post("a"), { runner: first.runner, encodeRunner: () => slow }),
+			handleVideoConvert(post("b"), { runner: queued.runner, encodeRunner: () => quick }),
 		]);
 		expect([one.status, two.status]).toEqual([200, 200]);
 		await Promise.all([one.body?.cancel(), two.body?.cancel()]);
@@ -175,7 +176,7 @@ test("the time limit counts the encode, not the wait for other conversions; an e
 		const hanging: Runner = (_command, _args, signal) => new Promise((_resolve, reject) => {
 			signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true });
 		});
-		const late = await handleVideoConvert(post("c"), { runner: stuck.runner, encodeRunner: hanging });
+		const late = await handleVideoConvert(post("c"), { runner: stuck.runner, encodeRunner: () => hanging });
 		expect(late.status).toBe(504);
 		expect(await late.json()).toEqual({ error: "The video was not converted within 0.02 minutes" });
 	} finally {
@@ -183,6 +184,46 @@ test("the time limit counts the encode, not the wait for other conversions; an e
 		else process.env.BOPENCUT_CONVERT_MAX_MINUTES = original;
 	}
 }, 15_000);
+
+test("a conversion with an id reports how far FFmpeg got to whoever listens, then done (#1627)", async () => {
+	const fake = tools({ pixelFormat: "yuv420p" });
+	const listening = handleConvertProgress(new Request("http://localhost/api/agent/video-convert?progress=convert-test-1"), { pingMs: 60_000 });
+	const events = (async () => {
+		const reader = listening.body!.getReader();
+		let text = "";
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) return text;
+			text += new TextDecoder().decode(value);
+		}
+	})();
+	let encodeArgs: string[] = [];
+	const response = await handleVideoConvert(post("a", { "X-Bopencut-Convert-Id": "convert-test-1", "X-Bopencut-Video-Target": "vp9" }), {
+		runner: fake.runner,
+		encodeRunner: (onOutput) => async (command, args, signal) => {
+			encodeArgs = args;
+			// 4 of the 8 s written, in two pieces.
+			onOutput("frame=240\nout_time_us=40");
+			onOutput("00000\nprogress=continue\n");
+			return fake.runner(command, args, signal);
+		},
+	});
+	expect(response.status).toBe(200);
+	await response.body?.cancel();
+	expect(encodeArgs.join(" ")).toContain("-progress pipe:1 -nostats");
+	const text = await events;
+	expect(text).toContain('event: progress\ndata: {"stage":"converting","fraction":null,"secondsLeft":null}');
+	expect(text).toContain('"fraction":0.5');
+	expect(text).toEndWith("event: done\ndata: {}\n\n");
+});
+
+test("the route serves a conversion's progress stream", async () => {
+	const controller = new AbortController();
+	const response = await GET(new Request("http://localhost/api/agent/video-convert?progress=convert-route-1", { signal: controller.signal }), { params: Promise.resolve({ slug: ["video-convert"] }) });
+	expect(response.headers.get("Content-Type")).toBe("text/event-stream");
+	controller.abort();
+	await response.body?.cancel();
+});
 
 test("the route sends a conversion to the converter", async () => {
 	const response = await POST(post(""), { params: Promise.resolve({ slug: ["video-convert"] }) });
@@ -196,7 +237,15 @@ test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("ffmpeg itself turns 
 		// A 64x36 clear frame with an opaque 16x16 square in the middle, and a sine tone.
 		await runProcess("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=black@0:s=64x36:r=30:d=1,format=rgba[bg];color=c=red:s=16x16:r=30:d=1,format=rgba[fg];[bg][fg]overlay=24:10:format=auto",
 			"-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:v", "qtrle", "-pix_fmt", "argb", "-c:a", "pcm_s16le", "-shortest", "-y", source]);
-		const response = await handleVideoConvert(post(await fs.readFile(source)), { encodeRunner: runProcess });
+		const said: string[] = [];
+		const response = await handleVideoConvert(post(await fs.readFile(source)), {
+			encodeRunner: (onOutput) => (command, args, signal, filesRoot) => runProcess(command, args, signal, filesRoot, { onStdout: (text) => {
+				said.push(text);
+				onOutput(text);
+			} }),
+		});
+		// FFmpeg's progress came while it encoded.
+		expect(said.join("")).toContain("progress=end");
 		expect(response.status).toBe(200);
 		expect(response.headers.get("X-Bopencut-Video-Alpha")).toBe("1");
 		const converted = path.join(root, "converted.webm");
