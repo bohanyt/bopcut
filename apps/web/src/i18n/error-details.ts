@@ -30,6 +30,7 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["Failed to submit", "feedback.submitFailed"],
 	["No audio track found", "media.noAudioTrack"],
 	["No video track found in the file", "media.noVideoTrack"],
+	["The file has no video to convert", "media.convertNoVideo"],
 	["This video's file format (AVI, FLV, WMV or MPG) is not supported; convert it to MP4", "media.videoContainerUnsupported"],
 	["Could not load image", "media.imageUnreadable"],
 	["The file does not have a finite audio duration", "media.invalidAudioDuration"],
@@ -184,6 +185,10 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 			? t("media.codecUnsupportedSafari", { codec })
 			: t("media.codecUnsupported", { codec });
 	}
+	if ((match = /^The video could not be converted: ([\s\S]+)$/.exec(detail))) return t("media.convertFailed", { detail: match[1] });
+	if ((match = /^The video was not converted within (\d+(?:\.\d+)?) minutes$/.exec(detail))) return t("media.convertTimedOut", { minutes: match[1] });
+	if ((match = /^Videos larger than (\d+) MB are not converted$/.exec(detail))) return t("media.convertTooLarge", { size: match[1] });
+	if ((match = /^The converted video would be larger than (\d+) MB$/.exec(detail))) return t("media.convertOutputTooLarge", { size: match[1] });
 
 	if ((match = /^media no longer in the project: (.+); nothing was applied$/.exec(detail))) {
 		return t("agentToast.mediaGone", { ids: match[1] });

@@ -7,6 +7,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { handleRetrieve } from "@/retrieval/server";
 import { handleGif } from "@/media/gif-server";
+import { handleVideoConvert } from "@/media/video-convert-server";
 import { handleSfx, libraryPreviewFile } from "@/sounds/sfx-server";
 import { handleImages } from "@/retrieval/commons";
 import { MUSIC_LIBRARY, handleMusic } from "@/sounds/music-server";
@@ -272,5 +273,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "gif") return handleGif(req);
+	if (slug[0] === "video-convert") return handleVideoConvert(req);
 	return Response.json({ error: "Not found" }, { status: 404 });
 }

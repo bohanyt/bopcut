@@ -3,6 +3,10 @@ import type { MediaAsset, MediaType } from "@/media/types";
 export const SUPPORTS_AUDIO: readonly MediaType[] = ["audio", "video"];
 export const GIF_SOURCE_FPS_HEADER = "X-Bopencut-GIF-FPS";
 export const GIF_VARIABLE_DELAY_HEADER = "X-Bopencut-GIF-Variable-Delay";
+/** Sent to the video conversion: "vp9" when the browser cannot decode H.264 either. */
+export const VIDEO_TARGET_HEADER = "X-Bopencut-Video-Target";
+/** Answered by the video conversion when the video kept its transparency. */
+export const VIDEO_ALPHA_HEADER = "X-Bopencut-Video-Alpha";
 
 export function mediaSupportsAudio({
 	media,

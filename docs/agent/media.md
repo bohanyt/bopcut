@@ -1,6 +1,6 @@
 # Agent guide: Media
 
-Part of the [bopcut agent guide](../../AGENT.md): footage candidates, sections from links, images, sound effects, music, moments in long footage and scrub proxies.
+Part of the [bopcut agent guide](../../AGENT.md): footage candidates, sections from links, images, sound effects, music, moments in long footage, videos the browser cannot decode and scrub proxies.
 
 ## Footage candidates
 
@@ -107,6 +107,22 @@ A payoff often has no words: a reaction, a jump, a crash, a cut to something une
 1. `bun apps/web/scripts/highlights.ts propose --project-id ID --clip AGENT_ID_OR_ID [--top 8]` (and the index options `--pre`, `--post`, `--gap`, `--max`, `--scene`, `--keyframes`, `--hwaccel`, `--fresh`) indexes the clip's media (read through the editor's server, nothing copied; the index is shared with `footage-index.ts`) and adds one note per window over the part of the recording the clip plays, as one draft. Each note's span is the window, and its text starts with `Highlight N` and says why it surfaced.
 2. The person plays each note, keeps it to use that window, moves it or changes its duration in the note's popover for more setup or a later end, or deletes it to skip. Their own notes are left alone.
 3. `bun apps/web/scripts/highlights.ts cut --project-id ID --clip AGENT_ID_OR_ID [--track Highlights]` turns the highlight notes left over the clip into a rough cut: the parts of the recording, in timeline order (notes that overlap or touch become one part, so nothing plays twice), back to back on a new track after everything on the timeline, each with the recording's sound and source handles to trim longer or shorter. AgentIds are `<clip>~highlight-N`. It is one draft and one Undo; the answer has the `cuts` (seconds of the file) and the draft result.
+
+## Videos the browser cannot decode
+
+The editor decodes video in the browser, so some files a tool such as ffprobe reads still cannot be imported as they are: SpeedHQ (NDI recordings), ProRes, DNxHD, QuickTime Animation, and HEVC in a browser without it. When the editor's server has FFmpeg, such a file is converted on import, also when it comes from a draft or bundle:
+- **Transparent pixels** (an alpha plane that is not fully opaque in the frames sampled at 0, ¼, ½ and ¾ of the length): VP9 WebM with alpha (`yuva420p`).
+- **Otherwise:** H.264 MP4 with `BOPENCUT_VIDEO_ENCODER`, or VP9 WebM when the browser has no H.264 decoder either.
+- **Sound:** every audio track is kept (Opus in WebM, AAC in MP4).
+- **Name:** the asset is named after the file with the new extension (`take.mov` becomes `take.webm`). Importing the same file again reuses the converted asset.
+- **One at a time:** conversions run one after another, at low priority, behind the job gate.
+- **HTTP:** `POST /api/agent/video-convert` with the file as the body answers the converted file. `X-Bopencut-Video-Target: vp9` asks for VP9 instead of H.264; the answer has `X-Bopencut-Video-Alpha: 1` when transparency was kept. Errors, with `{error}`: `400` (empty file), `413` (too large), `422` (no video, or FFmpeg failed on the file), `503` (no FFmpeg; the import then fails with the codec's reason), `504` (over the time limit).
+
+Settings:
+```
+BOPENCUT_CONVERT_MAX_MB=16384               # largest file converted, and largest converted file
+BOPENCUT_CONVERT_MAX_MINUTES=180            # time one conversion may take once the file is in
+```
 
 ## Local scrub proxies
 
