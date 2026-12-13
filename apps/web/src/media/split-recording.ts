@@ -1,8 +1,8 @@
 // Files that are one recording split into parts (#1605): a recorder that starts a new file every few minutes
 // or at a size limit, or one restarted after a dropped connection (NDI). Found from metadata only, before
 // anything is imported or converted: the parts share one format, and each starts where the one before it
-// ended, or after a short gap. Pure, so it runs anywhere: the probes come from split-probe (the browser) and,
-// when the server has it, ffprobe (timecode).
+// ended, or after a short gap. Pure, so it runs anywhere: the probes come from split-probe, which reads the start
+// timecode and the creation time from a QuickTime index too (quicktime-times).
 
 /** What is read of one file, without decoding it. */
 export type SplitProbe = {
