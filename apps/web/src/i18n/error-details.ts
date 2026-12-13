@@ -50,6 +50,12 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["Not enough browser storage for the file", "media.reasonStorageFull"],
 	["Could not process the file", "media.reasonProcessFailed"],
 	["Could not process video", "media.videoProcessFailed"],
+	["The file is not a GIF", "media.gifNotGif"],
+	["The GIF has no frames to convert", "media.gifNoFrames"],
+	["The GIF is missing frame timing", "media.gifNoTiming"],
+	// A request the editor's server refused (agent/origin): opened under another name, or from another site.
+	["This server only answers to requests addressed to this machine (localhost).", "server.notLocalhost"],
+	["Requests from other sites are refused.", "server.crossSite"],
 	["media could not be imported", "media.reasonNotImported"],
 	["Could not load text presets", "text.presetsLoadFailed"],
 	["Invalid preset list", "text.invalidPresetList"],
@@ -197,6 +203,12 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^The video was not converted within (\d+(?:\.\d+)?) minutes$/.exec(detail))) return t("media.convertTimedOut", { minutes: match[1] });
 	if ((match = /^Videos larger than (\d+) MB are not converted$/.exec(detail))) return t("media.convertTooLarge", { size: match[1] });
 	if ((match = /^The converted video would be larger than (\d+) MB$/.exec(detail))) return t("media.convertOutputTooLarge", { size: match[1] });
+	// The GIF route (gif-server), whose failures leave the GIF a still picture.
+	if ((match = /^GIFs larger than (\d+(?:\.\d+)?) MB are not converted$/.exec(detail))) return t("media.gifTooLarge", { size: match[1] });
+	if ((match = /^The GIF has too many pixels to convert \((\d+x\d+), (\d+) frames\)$/.exec(detail))) return t("media.gifTooManyPixels", { size: match[1], frames: match[2] });
+	if ((match = /^The GIF would become a video larger than (\d+) MB$/.exec(detail))) return t("media.gifOutputTooLarge", { size: match[1] });
+	if ((match = /^The GIF was not converted within (\d+(?:\.\d+)?) minutes$/.exec(detail))) return t("media.gifTimedOut", { minutes: match[1] });
+	if ((match = /^The GIF could not be converted: ([\s\S]+)$/.exec(detail))) return t("media.gifConvertFailed", { detail: match[1] });
 
 	if ((match = /^media no longer in the project: (.+); nothing was applied$/.exec(detail))) {
 		return t("agentToast.mediaGone", { ids: match[1] });
