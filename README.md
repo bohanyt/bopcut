@@ -90,7 +90,7 @@ irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/install.ps1 | i
 Atau unduh [install-bopcut.cmd](https://github.com/bohanyt/bopcut/releases/download/installer-windows/install-bopcut.cmd) lalu klik dua kali. Windows menampilkan "Windows protected your PC" untuk skrip hasil unduhan: pilih **More info**, lalu **Run anyway**.
 
 Dengan cara mana pun, pemasang ini:
-- mengunduh Git dan Bun miliknya sendiri kalau komputermu belum punya, ditambah ffmpeg dan yt-dlp yang hanya dipakai sebagian fitur. Tidak ada yang dipasang ke Windows, dan tidak ada izin administrator yang diminta.
+- mengunduh Git, Bun, dan Node.js miliknya sendiri kalau komputermu belum punya (Node.js juga kalau versinya di bawah 20.9), ditambah ffmpeg dan yt-dlp yang hanya dipakai sebagian fitur. Tidak ada yang dipasang ke Windows, dan tidak ada izin administrator yang diminta.
 - mengunduh bopcut ke folder `bopcut` di folder penggunamu.
 - menaruh shortcut **bopcut** di desktop dan di menu Start.
 - menjalankan bopcut dan membukanya di browser.
