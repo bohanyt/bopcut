@@ -151,6 +151,7 @@ Peluncur (`start-local`) memperbarui editor sendiri:
 - Saat dijalankan, peluncur memeriksa versi baru di `origin/main`. Ini hanya terjadi kalau port editor kosong dan checkout bersih.
 - Versi baru dibangun dan dijalankan dulu, baru checkout diperbarui. Kalau pembaruan gagal, yang dijalankan adalah versi saat ini.
 - Matikan dengan `--no-update` atau `BOPENCUT_AUTO_UPDATE=0`.
+- Server editor jalan dengan Node 20.9 atau lebih baru kalau ada di PATH, karena di Windows Bun tidak bisa memuat halamannya. Tanpa Node, atau kalau server gagal jalan dengan Node, Bun yang menjalankannya. `BOPENCUT_SERVER_RUNTIME=bun` tetap memakai Bun; isi di environment shell, bukan di file `.env`.
 - Pilih port lain dengan `--port=3100`.
 - Tambahkan `--open` supaya editor langsung terbuka di browser begitu jalan. Di Windows, `script\bopcut.cmd` melakukan ini, dan itulah yang dijalankan shortcut-nya.
 - Peluncur menjalankan satu editor per checkout, dan menyimpan build saat ini serta build sebelumnya yang berhasil dijalankan.

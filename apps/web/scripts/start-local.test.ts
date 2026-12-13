@@ -136,6 +136,16 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		expect(await cached()).toEqual([first]);
 		// BOPENCUT_SERVER_RUNTIME=bun keeps the server on Bun even when Node is there.
 		await startWith("first", ["--no-update"], { BOPENCUT_DATA: data, BOPENCUT_SERVER_RUNTIME: "bun" }, data, "bun");
+		if (process.platform !== "win32") {
+			// A Node that cannot run the server: the launcher starts it with Bun instead.
+			const brokenNode = path.join(root, "broken-node");
+			await fs.mkdir(brokenNode);
+			await fs.writeFile(path.join(brokenNode, "node"), '#!/bin/sh\n[ "$1" = "--version" ] && echo v22.0.0 && exit 0\nexit 1\n', { mode: 0o755 });
+			const fallback = await startWith("first", ["--no-update"], {
+				BOPENCUT_DATA: data, PATH: `${brokenNode}${path.delimiter}${process.env.PATH}`,
+			}, data, "bun");
+			expect(fallback).toContain("The editor did not start with Node v22.0.0. Trying Bun.");
+		}
 		await fs.writeFile(path.join(web, "VERSION"), "next");
 		const next = commit("Editor update");
 		expect(await start("first", "--no-update")).not.toContain("Updated bopencut");
