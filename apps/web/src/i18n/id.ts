@@ -1790,6 +1790,7 @@ export const id = {
 	"media.videoCodec": "Codec video",
 	"media.codecUnsupportedSafari": "{codec} tidak bisa didekode di browser ini. Ubah ke H.264 MP4 atau coba impor di Safari.",
 	"media.codecUnsupported": "{codec} tidak bisa didekode di browser ini. Ubah ke H.264 MP4.",
+	"media.codecUnsupportedAlpha": "{codec} tidak bisa didekode di browser ini. Ubah ke VP9 WebM dengan alpha agar latarnya tetap transparan, atau ke H.264 MP4 kalau tidak ada bagian transparan.",
 	"render.frameTookTooLong": "Frame tidak selesai digambar dalam {seconds} detik. Coba lagi; kalau berhenti lagi, periksa klip di titik ini (video yang tidak bisa didekode, model 3D, gambar yang sangat besar).",
 	"media.codecUnsupportedH264": "H.264 tidak bisa didekode di browser ini. Buka editor di Chrome, Edge, atau Safari, atau ubah file ke VP9 WebM.",
 	"media.converting": "Mengubah {name} agar bisa diputar di browser ini…",

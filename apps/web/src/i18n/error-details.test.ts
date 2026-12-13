@@ -74,3 +74,12 @@ test("localizes why a video was not converted on the editor's server (#1605)", (
 	expect(localizeErrorDetail("Failed to save asset: takes/cam.mov: The video could not be converted: ffprobe failed: x", t))
 		.toBe(t("agentImport.assetFailed", { path: "takes/cam.mov", detail: "Video gagal diubah: ffprobe failed: x" }));
 });
+
+test("advice for a codec that can be transparent names VP9 WebM with alpha, in both languages (#1643)", () => {
+	const detail = "SHQ7 cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none.";
+	expect(localizeErrorDetail(detail, t)).toBe("SHQ7 tidak bisa didekode di browser ini. Ubah ke VP9 WebM dengan alpha agar latarnya tetap transparan, atau ke H.264 MP4 kalau tidak ada bagian transparan.");
+	expect(localizeErrorDetail(`Failed to save asset: takes/cam.mov: ${detail}`, t))
+		.toBe(t("agentImport.assetFailed", { path: "takes/cam.mov", detail: localizeErrorDetail(detail, t) }));
+	// Other codecs keep the H.264 advice.
+	expect(localizeErrorDetail("APCH cannot be decoded in this browser. Convert it to H.264 MP4.", t)).toBe("APCH tidak bisa didekode di browser ini. Ubah ke H.264 MP4.");
+});

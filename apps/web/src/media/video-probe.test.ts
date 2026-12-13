@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { InputVideoTrack } from "mediabunny";
-import { softwareVideoTrack, withSoftwareRetry } from "./video-probe";
+import { type Input, InputVideoTrack } from "mediabunny";
+import { UndecodableVideo, getDecodableVideoTrack, softwareVideoTrack, withSoftwareRetry } from "./video-probe";
 
 const track = (): InputVideoTrack => Object.create(InputVideoTrack.prototype, {
 	displayWidth: { value: 1920 },
@@ -47,4 +47,26 @@ test("an aborted decode is not tried again", async () => {
 	};
 	await expect(withSoftwareRetry(track(), controller.signal, decode)).rejects.toThrow();
 	expect(calls).toBe(1);
+});
+
+test.each([
+	["SHQ7", null, false, "SHQ7 cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none."],
+	["ap4h", null, false, "AP4H cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none."],
+	["Hap5", null, false, "HAP5 cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none."],
+	["Hap1", null, false, "HAP1 cannot be decoded in this browser. Convert it to H.264 MP4."],
+	["rle ", null, false, "RLE cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none."],
+	["V_VP9", "vp9", true, "VP9 cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none."],
+	["SHQ2", null, false, "SHQ2 cannot be decoded in this browser. Convert it to H.264 MP4."],
+	["hvc1", "hevc", false, "HEVC cannot be decoded in this browser. Convert it to H.264 MP4 or try importing it in Safari."],
+] as const)("an undecodable %s track gets advice that keeps transparency where the codec can have it (#1643)", async (internalCodecId, codec, transparent, message) => {
+	const track: InputVideoTrack = Object.create(InputVideoTrack.prototype, {
+		codec: { value: codec },
+		internalCodecId: { value: internalCodecId },
+		canDecode: { value: async () => false },
+		canBeTransparent: { value: async () => transparent },
+	});
+	const input = { getPrimaryVideoTrack: async () => track } as unknown as Input;
+	const error = await getDecodableVideoTrack(input).catch((reason: unknown) => reason);
+	expect(error).toBeInstanceOf(UndecodableVideo);
+	expect((error as Error).message).toBe(message);
 });

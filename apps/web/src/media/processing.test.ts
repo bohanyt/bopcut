@@ -482,7 +482,7 @@ test("a video the browser cannot decode is converted on the editor's server and 
 });
 
 test.each([
-	[503, { error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." }, "SHQ7 cannot be decoded in this browser. Convert it to H.264 MP4."],
+	[503, { error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." }, "SHQ7 cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none."],
 	[422, { error: "The video could not be converted: ffmpeg failed: Invalid data found" }, "The video could not be converted: ffmpeg failed: Invalid data found"],
 ] as const)("a conversion answered with HTTP %d refuses the file with the right reason (#1605)", async (status, body, reason) => {
 	const { stubs } = conversionStubs(Response.json(body, { status }));
@@ -516,7 +516,7 @@ test("a browser that decodes H.264 asks for no target; one without WebCodecs sen
 	try {
 		expect(await processMediaFile({ file: new File(["shq"], "camera.mov", { type: "video/quicktime" }), signal: new AbortController().signal })).toBeNull();
 		expect(noWebCodecs.fetch).not.toHaveBeenCalled();
-		expect(error).toHaveBeenCalledWith("Couldn't process camera.mov", { description: "SHQ7 cannot be decoded in this browser. Convert it to H.264 MP4." });
+		expect(error).toHaveBeenCalledWith("Couldn't process camera.mov", { description: "SHQ7 cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none." });
 	} finally {
 		error.mockRestore();
 		for (const stub of noWebCodecs.stubs) stub.mockRestore();
@@ -531,7 +531,7 @@ test("a converted file this browser still cannot decode is refused with the orig
 		const file = new File(["shq"], "camera.mov", { type: "video/quicktime" });
 		expect(await processMediaFile({ file, signal: new AbortController().signal, onFailure: (why) => reasons.push(why) })).toBeNull();
 		expect(fetch).toHaveBeenCalledTimes(1);
-		expect(reasons).toEqual(["SHQ7 cannot be decoded in this browser. Convert it to H.264 MP4."]);
+		expect(reasons).toEqual(["SHQ7 cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none."]);
 		expect(error).toHaveBeenCalledWith("Couldn't process camera.mov", { description: reasons[0] });
 	} finally {
 		error.mockRestore();

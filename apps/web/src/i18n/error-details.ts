@@ -186,6 +186,9 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 			? t("media.codecUnsupportedSafari", { codec })
 			: t("media.codecUnsupported", { codec });
 	}
+	if ((match = /^(.+) cannot be decoded in this browser\. Convert it to VP9 WebM with alpha to keep its transparency, or to H\.264 MP4 if it has none\.$/.exec(detail))) {
+		return t("media.codecUnsupportedAlpha", { codec: match[1] === "The video codec" ? t("media.videoCodec") : match[1] });
+	}
 	if ((match = /^The video could not be converted: ([\s\S]+)$/.exec(detail))) return t("media.convertFailed", { detail: match[1] });
 	if ((match = /^The video was not converted within (\d+(?:\.\d+)?) minutes$/.exec(detail))) return t("media.convertTimedOut", { minutes: match[1] });
 	if ((match = /^Videos larger than (\d+) MB are not converted$/.exec(detail))) return t("media.convertTooLarge", { size: match[1] });
