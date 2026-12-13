@@ -10,10 +10,17 @@ export const UNFINISHED_RECORDING = "This recording did not finish: the file has
 
 const ascii = (bytes: Uint8Array, from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
 
+/** The brands an MP4-style file lists in its `ftyp` box (major, then compatible), from its first bytes. */
+const ftypBrands = (bytes: Uint8Array) => ascii(bytes, 4, 8) === "ftyp"
+	? [ascii(bytes, 8, 12), ...Array.from({ length: 6 }, (_, i) => ascii(bytes, 16 + i * 4, 20 + i * 4))]
+	: [];
+/** Brands of still pictures in the MP4 box layout (HEIF, AVIF): they have no `moov` by design. */
+const IMAGE_BRANDS = new Set([...HEIF_BRANDS, "avif", "avis", "miaf"]);
+
 /** A HEIC/HEIF photo, or a video container the editor's reader does not open, by the file's first bytes. */
 export function sniffUnreadableFormat(bytes: Uint8Array): "heif" | "video container" | null {
 	if (ascii(bytes, 4, 8) === "ftyp") {
-		const brands = [ascii(bytes, 8, 12), ...Array.from({ length: 6 }, (_, i) => ascii(bytes, 16 + i * 4, 20 + i * 4))];
+		const brands = ftypBrands(bytes);
 		// An AVIF also lists the general image brand (mif1) the HEIF set holds; browsers decode AVIF.
 		if (brands.some((brand) => brand === "avif" || brand === "avis")) return null;
 		return brands.some((brand) => HEIF_BRANDS.has(brand)) ? "heif" : null;
@@ -28,7 +35,7 @@ export function sniffUnreadableFormat(bytes: Uint8Array): "heif" | "video contai
 }
 
 /** Boxes an MP4 or QuickTime file can start with. */
-const FIRST_BOXES = new Set(["ftyp", "wide", "mdat", "free", "skip", "moov", "pnot", "uuid"]);
+const FIRST_BOXES = new Set(["ftyp", "wide", "mdat", "free", "skip", "junk", "moov", "pnot", "uuid"]);
 /** A walk this long without reaching the end gives up: the file is not judged. */
 const MAX_BOXES = 64;
 
@@ -66,6 +73,6 @@ export async function unreadableFormatReason(file: Blob): Promise<string | null>
 	const format = sniffUnreadableFormat(bytes);
 	if (format === "heif") return HEIF_UNSUPPORTED;
 	if (format === "video container") return VIDEO_CONTAINER_UNSUPPORTED;
-	if (await missesMovieIndex(file)) return UNFINISHED_RECORDING;
+	if (!ftypBrands(bytes).some((brand) => IMAGE_BRANDS.has(brand)) && await missesMovieIndex(file)) return UNFINISHED_RECORDING;
 	return null;
 }

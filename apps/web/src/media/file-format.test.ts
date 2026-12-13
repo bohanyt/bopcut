@@ -65,6 +65,15 @@ test("a recording without its index is told apart by walking its box headers, 16
 	// A walk that does not reach the end in 64 boxes is not judged.
 	expect(await missesMovieIndex(blob(box("ftyp", 12), ...Array.from({ length: 70 }, () => box("free", 0))))).toBe(false);
 	expect(await unreadableFormatReason(blob(box("ftyp", 12), box("mdat", 64)))).toBe(UNFINISHED_RECORDING);
+	// AVIF and HEIF pictures share the layout and have no moov by design: they are not recordings.
+	const brand = (major: string, compatible: string) => {
+		const ftyp = box("ftyp", 12);
+		ftyp.set(Array.from(major + "\0\0\0\0" + compatible, (c) => c.charCodeAt(0)), 8);
+		return ftyp;
+	};
+	expect(await unreadableFormatReason(blob(brand("avif", "mif1"), box("meta", 32), box("mdat", 64)))).toBeNull();
+	expect(await unreadableFormatReason(blob(brand("avis", "msf1"), box("meta", 32), box("mdat", 64)))).toBeNull();
+	expect(await unreadableFormatReason(blob(brand("qt  ", "qt  "), box("wide", 0), box("mdat", 64)))).toBe(UNFINISHED_RECORDING);
 });
 
 test("an unfinished recording says it did not finish instead of that it has no video, in both languages (#1631)", async () => {
