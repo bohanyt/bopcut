@@ -563,84 +563,86 @@ export class DragDropController {
 					reading.set(index, readMedia({ file: files[index], signal: readSignal, quiet, onFailure: (reason) => reasons.set(index, reason) }));
 				};
 
-				// Sequential on purpose: each iteration reads getSceneTracks()
-				// to decide placement (reuse empty main vs new track) and that
-				// decision depends on the effects of prior inserts.
-				for (const [index, file] of files.entries()) {
-					if (session.signal.aborted || this.config.getSceneId() !== sceneId) break;
-					if (quiet) for (let next = index; next < Math.min(files.length, index + 1 + readAheadFor(files, index)); next++) read(next);
-					const existing = this.config.findImportedMedia?.(file, session);
-					const processed = reading.get(index);
-					reading.delete(index);
-					if (existing && processed) void processed.then((asset) => asset && releaseMediaAssetUrls(asset), () => {});
-					const createdAsset = existing ?? await this.config.importMediaFile({
-						session, file, processed, quiet, onFailure: (reason) => reasons.set(index, reason),
-					});
-					const reason = createdAsset ? undefined : reasons.get(index);
-					if (reason !== undefined && !session.signal.aborted) failed.push({ name: file.name, reason });
-					if (session.signal.aborted) break;
-					const imported = createdAsset && this.config.getMediaAssets().some(({ id }) => id === createdAsset.id);
-					if (imported) (existing ? reusedNames : assetNames).push(createdAsset.name);
-					if (this.config.getSceneId() !== sceneId) break;
-					if (!imported) continue;
+				try {
+					// Sequential on purpose: each iteration reads getSceneTracks()
+					// to decide placement (reuse empty main vs new track) and that
+					// decision depends on the effects of prior inserts.
+					for (const [index, file] of files.entries()) {
+						if (session.signal.aborted || this.config.getSceneId() !== sceneId) break;
+						if (quiet) for (let next = index; next < Math.min(files.length, index + 1 + readAheadFor(files, index)); next++) read(next);
+						const existing = this.config.findImportedMedia?.(file, session);
+						const processed = reading.get(index);
+						reading.delete(index);
+						if (existing && processed) void processed.then((asset) => asset && releaseMediaAssetUrls(asset), () => {});
+						const createdAsset = existing ?? await this.config.importMediaFile({
+							session, file, processed, quiet, onFailure: (reason) => reasons.set(index, reason),
+						});
+						const reason = createdAsset ? undefined : reasons.get(index);
+						if (reason !== undefined && !session.signal.aborted) failed.push({ name: file.name, reason });
+						if (session.signal.aborted) break;
+						const imported = createdAsset && this.config.getMediaAssets().some(({ id }) => id === createdAsset.id);
+						if (imported) (existing ? reusedNames : assetNames).push(createdAsset.name);
+						if (this.config.getSceneId() !== sceneId) break;
+						if (!imported) continue;
 
-					const duration = toElementDurationTicks({
-						seconds: createdAsset.duration,
-					});
+						const duration = toElementDurationTicks({
+							seconds: createdAsset.duration,
+						});
 
-					const sceneTracks = this.config.getSceneTracks();
-					const currentTime = this.config.getCurrentPlayheadTime();
+						const sceneTracks = this.config.getSceneTracks();
+						const currentTime = this.config.getCurrentPlayheadTime();
 
-					const reuseMainTrackId = emptyMainTakesDrop(sceneTracks, createdAsset.type) ? sceneTracks.main.id : null;
+						const reuseMainTrackId = emptyMainTakesDrop(sceneTracks, createdAsset.type) ? sceneTracks.main.id : null;
 
-					if (reuseMainTrackId) {
-						this.config.insertElement({
-							placement: { mode: "explicit", trackId: reuseMainTrackId },
+						if (reuseMainTrackId) {
+							this.config.insertElement({
+								placement: { mode: "explicit", trackId: reuseMainTrackId },
+								element: buildElementFromMedia({
+									mediaId: createdAsset.id,
+									mediaType: createdAsset.type,
+									name: createdAsset.name,
+									duration,
+									startTime: currentTime,
+								}),
+							});
+							continue;
+						}
+
+						const dropTarget = computeDropTarget({
+							elementType: createdAsset.type,
+							mouseX,
+							mouseY,
+							tracks: sceneTracks,
+							playheadTime: currentTime,
+							isExternalDrop: true,
+							elementDuration: duration,
+							pixelsPerSecond: BASE_TIMELINE_PIXELS_PER_SECOND,
+							zoomLevel: this.config.zoomLevel,
+							getTrackExtraHeight: this.config.getTrackExtraHeight,
+							frameRate: this.config.getActiveProjectFps(),
+						});
+
+						const trackType: TrackType =
+							createdAsset.type === "audio" ? "audio" : "video";
+						this.insertAtTarget({
 							element: buildElementFromMedia({
 								mediaId: createdAsset.id,
 								mediaType: createdAsset.type,
 								name: createdAsset.name,
 								duration,
-								startTime: currentTime,
+								startTime: dropTarget.xPosition,
 							}),
+							target: dropTarget,
+							trackType,
 						});
-						continue;
 					}
-
-					const dropTarget = computeDropTarget({
-						elementType: createdAsset.type,
-						mouseX,
-						mouseY,
-						tracks: sceneTracks,
-						playheadTime: currentTime,
-						isExternalDrop: true,
-						elementDuration: duration,
-						pixelsPerSecond: BASE_TIMELINE_PIXELS_PER_SECOND,
-						zoomLevel: this.config.zoomLevel,
-						getTrackExtraHeight: this.config.getTrackExtraHeight,
-						frameRate: this.config.getActiveProjectFps(),
-					});
-
-					const trackType: TrackType =
-						createdAsset.type === "audio" ? "audio" : "video";
-					this.insertAtTarget({
-						element: buildElementFromMedia({
-							mediaId: createdAsset.id,
-							mediaType: createdAsset.type,
-							name: createdAsset.name,
-							duration,
-							startTime: dropTarget.xPosition,
-						}),
-						target: dropTarget,
-						trackType,
-					});
-				}
-
-				// Read ahead but not placed (the scene changed, or the import was cancelled): stop those reads
-				// and give back their URLs.
-				stopReads.abort();
-				for (const pending of reading.values()) {
-					void pending.then((asset) => asset && releaseMediaAssetUrls(asset), () => {});
+				} finally {
+					// Read ahead but not placed (the scene changed, the import was cancelled or failed): stop those
+					// reads and give back their URLs.
+					stopReads.abort();
+					for (const pending of reading.values()) {
+						void pending.then((asset) => asset && releaseMediaAssetUrls(asset), () => {});
+					}
 				}
 				if (!session.signal.aborted && this.config.getSceneId() !== sceneId) {
 					toast.info(getBrowserTranslator()("media.dropSceneChanged"));

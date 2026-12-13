@@ -79,3 +79,44 @@ test("a timeline drop of many small files reads the next ones while one is saved
 		release.mockRestore();
 	}
 });
+
+test("a timeline drop that fails part way stops the reads ahead and gives back their URLs (#1637)", async () => {
+	const tracks = getHost(fixture()).tracks;
+	const files = Array.from({ length: 5 }, (_, index) => new File([String(index)], `part${index}.png`, { type: "image/png" }));
+	const readSignals: AbortSignal[] = [];
+	const assets: ProcessedMediaAsset[] = [];
+	const session = { projectId: "p", signal: new AbortController().signal };
+	const config: DragDropConfig = {
+		dragSource: new TimelineDragSource(), zoomLevel: 1, getContainerEl: () => null, getHeaderEl: () => null, getTracksScrollEl: () => null,
+		getActiveProjectFps: () => ({ numerator: 30, denominator: 1 }), startMediaImport: () => session, getSceneId: () => "main",
+		getSceneTracks: () => tracks, getCurrentPlayheadTime: () => t(0), getMediaAssets: () => [],
+		readMediaFile: async ({ file, signal }) => {
+			readSignals.push(signal);
+			const asset = { name: file.name, type: "image", file, url: `blob:${file.name}`, width: 1, height: 1 } as ProcessedMediaAsset;
+			assets.push(asset);
+			return asset;
+		},
+		importMediaFile: async () => {
+			throw new Error("saving failed");
+		},
+		executeCommand: () => undefined, insertElement: () => undefined, addClipEffect: () => {},
+	};
+	const loading = spyOn(toast, "loading").mockImplementation(() => "drop");
+	const error = spyOn(toast, "error").mockImplementation(() => "drop");
+	const release = spyOn(urlRelease, "releaseMediaAssetUrls").mockImplementation(() => {});
+	try {
+		const controller = new DragDropController({ configRef: { current: config } });
+		const dropping = (controller as unknown as { executeFileDrop: (args: object) => Promise<void> })
+			.executeFileDrop({ session, sceneId: "main", files, mouseX: 0, mouseY: 0 });
+		await expect(dropping).rejects.toThrow("saving failed");
+		await until(() => release.mock.calls.length === 4);
+		// The first was handed to the failed save; the four read ahead are stopped and given back.
+		expect(readSignals).toHaveLength(5);
+		expect(readSignals.every((signal) => signal.aborted)).toBe(true);
+		expect(release.mock.calls.map(([asset]) => asset.url).sort()).toEqual(["blob:part1.png", "blob:part2.png", "blob:part3.png", "blob:part4.png"]);
+	} finally {
+		loading.mockRestore();
+		error.mockRestore();
+		release.mockRestore();
+	}
+});
