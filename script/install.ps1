@@ -79,20 +79,30 @@ param(
 
 	function Test-Tool($name) { [bool](Get-Command $name -ErrorAction SilentlyContinue) }
 
-	# A Node the editor's server runs on: 20.9 or later, the oldest that Next supports. With an older one, or
-	# none, bopcut gets its own: under Bun the server cannot load its pages on Windows.
-	function Test-Node {
-		$node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-		if (-not $node) { return $false }
-		try { $version = [version](((& $node.Source --version) -replace '^v', '') -replace '-.*$', '') } catch { return $false }
+	# A Node the editor's server runs on: 20.9 or later, the oldest that Next 16 (the editor's) supports. With an
+	# older one, or none, bopcut gets its own: under Bun the server cannot load its pages on Windows.
+	function Test-NodeVersion($program) {
+		try { $version = [version](((& $program --version) -replace '^v', '') -replace '-.*$', '') } catch { return $false }
 		return $version -ge [version]"20.9"
+	}
+
+	# The shortcut starts bopcut from Explorer, so only the saved PATH counts, not a change made in this window
+	# (a version manager's profile script, say). The launcher looks for node.exe, the first one on that PATH.
+	function Test-Node {
+		$saved = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+		foreach ($folder in [Environment]::ExpandEnvironmentVariables($saved) -split ";") {
+			if (-not $folder.Trim()) { continue }
+			try { $program = [IO.Path]::Combine($folder.Trim().Trim('"'), "node.exe") } catch { continue }
+			if (Test-Path -LiteralPath $program -PathType Leaf) { return (Test-NodeVersion $program) }
+		}
+		return $false
 	}
 
 	# The newest Node 24, a long-term support line. A fixed version stands in when the list cannot be read.
 	function Get-NodeVersion {
 		try {
 			[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-			# Windows PowerShell passes the whole list on as one item: @() hands on its entries one by one.
+			# Read into a variable first: Windows PowerShell hands the parsed list on as one item when piped directly.
 			$releases = Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 "https://nodejs.org/dist/index.json"
 			$release = @($releases) | Where-Object { $_.version -like "v24.*" -and $_.files -contains "win-x64-zip" } | Select-Object -First 1
 			if ($release) { return $release.version }
@@ -162,7 +172,7 @@ param(
 			Move-Item (Get-ChildItem (Join-Path $work "bun") -Recurse -Filter "bun.exe" | Select-Object -First 1).FullName (Join-Path $target "bun.exe")
 		} },
 		# Only node.exe is kept: the editor's server needs nothing else from the archive.
-		@{ name = "node"; label = "Node.js"; bin = "node"; size = 35; needed = $true; present = { Test-Node }; fetch = {
+		@{ name = "node"; label = "Node.js"; bin = "node"; size = 38; needed = $true; present = { Test-Node }; usable = { param($program) Test-NodeVersion $program }; fetch = {
 			param($work, $target)
 			$version = Get-NodeVersion
 			$name = "node-$version-win-x64"
@@ -211,7 +221,9 @@ param(
 		$bin = Join-Path $ToolsDir $tool.bin
 		$program = Join-Path $bin "$($tool.name).exe"
 		$present = if ($tool.present) { & $tool.present } else { Test-Tool $tool.name }
-		if (-not $present -and -not (Test-Path $program)) {
+		# A copy in the tools folder counts only when it is new enough (an old node.exe in a folder of the user's own).
+		$own = (Test-Path $program) -and (-not $tool.usable -or (& $tool.usable $program))
+		if (-not $present -and -not $own) {
 			$target = Join-Path $ToolsDir ($tool.bin -split "\\")[0]
 			if (-not $ownTools -and (Test-Path -LiteralPath $target) -and -not (Test-Path -LiteralPath (Join-Path $target ".bopcut-download")) -and
 				(Get-ChildItem -LiteralPath $target -Force | Select-Object -First 1)) {
