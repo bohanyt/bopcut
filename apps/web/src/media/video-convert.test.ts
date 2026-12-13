@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
 import { existsSync, promises as fs, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,16 +6,32 @@ import { GET, POST } from "@/app/api/agent/[...slug]/route";
 import { runProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
 import { vp9Args } from "@/retrieval/server";
+import { resetH264Encoders } from "./h264-encoder";
 import { handleConvertCheck, handleVideoConvert } from "./video-convert-server";
 import { handleConvertProgress } from "./convert-progress";
 
 const post = (body: BodyInit, headers: Record<string, string> = {}) => new Request("http://localhost/api/agent/video-convert", { method: "POST", body, headers });
 
-/** Stand-in tools: ffprobe answers `pixelFormat`, each alpha sample is `alpha` (one byte per pixel), the encode writes "converted". */
-function tools({ pixelFormat, alpha = [255, 255], video = true, videoDuration }: { pixelFormat: string; alpha?: number[]; video?: boolean; videoDuration?: string }) {
+beforeEach(() => resetH264Encoders());
+
+/**
+ * Stand-in tools: ffprobe answers `pixelFormat`, each alpha sample is `alpha` (one byte per pixel), FFmpeg lists
+ * `encoders` (each encodes a test frame), the encode writes "converted".
+ */
+function tools({ pixelFormat, alpha = [255, 255], video = true, videoDuration, encoders = [] }: {
+	pixelFormat: string;
+	alpha?: number[];
+	video?: boolean;
+	videoDuration?: string;
+	encoders?: string[];
+}) {
 	const calls: string[][] = [];
 	let directory: string | undefined;
 	const runner: Runner = async (command, args) => {
+		if (args.includes("-encoders")) {
+			return { stdout: [" V....D libx264              libx264 H.264 (codec h264)", ...encoders.map((name) => ` V....D ${name}           ${name} (codec h264)`)].join("\n"), stderr: "" };
+		}
+		if (args.at(-1) === "-") return { stdout: "", stderr: "" };
 		calls.push([command, ...args]);
 		const input = args.includes("-i") ? args[args.indexOf("-i") + 1] : args.at(-1)!;
 		directory ??= path.dirname(input);
@@ -60,7 +76,7 @@ test("an alpha plane that is opaque in every sampled frame becomes H.264 MP4 wit
 	process.env.BOPENCUT_VIDEO_ENCODER = "h264_nvenc";
 	try {
 		// The picture is 4 s; the sound runs on to 8 s.
-		const fake = tools({ pixelFormat: "yuva444p12le", videoDuration: "4.000000" });
+		const fake = tools({ pixelFormat: "yuva444p12le", videoDuration: "4.000000", encoders: ["h264_nvenc"] });
 		const response = await handleVideoConvert(post("prores-bytes"), { runner: fake.runner, encodeRunner: () => fake.runner });
 		expect(response.headers.get("Content-Type")).toBe("video/mp4");
 		expect(response.headers.get("X-Bopencut-Video-Alpha")).toBeNull();
@@ -317,6 +333,55 @@ test("a video too large for the free disk space is refused before it is sent; on
 		expect(await fs.readdir(scratchRoot)).toEqual([]);
 	} finally {
 		await fs.rm(scratchRoot, { recursive: true, force: true });
+	}
+});
+
+test("without a setting, a video without alpha converts on the GPU's H.264 encoder; one it fails on falls back to libx264 (#1612)", async () => {
+	const original = process.env.BOPENCUT_VIDEO_ENCODER;
+	delete process.env.BOPENCUT_VIDEO_ENCODER;
+	try {
+		const fast = tools({ pixelFormat: "yuv422p10le", encoders: ["h264_nvenc"] });
+		const gpu = await handleVideoConvert(post("prores"), { runner: fast.runner, encodeRunner: () => fast.runner });
+		expect(gpu.status).toBe(200);
+		expect(await gpu.text()).toBe("converted");
+		const encode = fast.calls.at(-1)!;
+		expect(encode[encode.indexOf("-c:v") + 1]).toBe("h264_nvenc");
+		expect(encode[encode.indexOf("-pix_fmt") + 1]).toBe("yuv420p");
+
+		// The GPU's encoder fails on this file: libx264 converts it, from a fresh output.
+		const fake = tools({ pixelFormat: "yuv422p10le", encoders: ["h264_nvenc"] });
+		const failing: Runner = async (command, args, signal) => {
+			if (args.includes("h264_nvenc") && args.includes("-progress")) {
+				writeFileSync(args.at(-1)!, "half");
+				throw Object.assign(new Error("exit 1"), { stderr: "OpenEncodeSessionEx failed: out of memory (10)", exitCode: 1 });
+			}
+			return fake.runner(command, args, signal);
+		};
+		const fallback = await handleVideoConvert(post("prores"), { runner: fake.runner, encodeRunner: () => failing });
+		expect(fallback.status).toBe(200);
+		expect(await fallback.text()).toBe("converted");
+		const encoded = fake.calls.filter((call) => call.includes("-progress")).map((call) => call[call.indexOf("-c:v") + 1]);
+		expect(encoded).toEqual(["libx264"]);
+
+		// For a while, the next file goes straight to libx264.
+		const next = tools({ pixelFormat: "yuv422p10le", encoders: ["h264_nvenc"] });
+		const after = await handleVideoConvert(post("prores"), { runner: next.runner, encodeRunner: () => next.runner });
+		await after.body?.cancel();
+		expect(next.calls.at(-1)![next.calls.at(-1)!.indexOf("-c:v") + 1]).toBe("libx264");
+
+		// A setting of libx264 keeps the processor only; a transparent video stays VP9 whatever the GPU has.
+		resetH264Encoders();
+		process.env.BOPENCUT_VIDEO_ENCODER = "libx264";
+		const cpu = tools({ pixelFormat: "yuv422p10le", encoders: ["h264_nvenc"] });
+		await (await handleVideoConvert(post("prores"), { runner: cpu.runner, encodeRunner: () => cpu.runner })).body?.cancel();
+		expect(cpu.calls.at(-1)![cpu.calls.at(-1)!.indexOf("-c:v") + 1]).toBe("libx264");
+		delete process.env.BOPENCUT_VIDEO_ENCODER;
+		const clear = tools({ pixelFormat: "yuva444p", alpha: [0, 255], encoders: ["h264_nvenc"] });
+		await (await handleVideoConvert(post("shq"), { runner: clear.runner, encodeRunner: () => clear.runner })).body?.cancel();
+		expect(clear.calls.at(-1)!.join(" ")).toContain(vp9Args("import").join(" "));
+	} finally {
+		if (original === undefined) delete process.env.BOPENCUT_VIDEO_ENCODER;
+		else process.env.BOPENCUT_VIDEO_ENCODER = original;
 	}
 });
 

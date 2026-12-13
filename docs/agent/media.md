@@ -38,7 +38,7 @@ Settings, in `apps/web/.env.local` or the environment:
 BOPENCUT_YTDLP=yt-dlp                       # or a command, e.g. "python -m yt_dlp"
 BOPENCUT_FFMPEG=ffmpeg                      # or a full path to ffmpeg
 BOPENCUT_YTDLP_COOKIES_FROM_BROWSER=        # e.g. firefox, for sites that need a login (a browser chosen in the home page's Accounts tab comes first)
-BOPENCUT_VIDEO_ENCODER=libx264              # h264_nvenc, h264_qsv, h264_amf, h264_videotoolbox use the GPU
+BOPENCUT_VIDEO_ENCODER=libx264              # h264_nvenc, h264_qsv, h264_amf, h264_videotoolbox use the GPU (see conversions for the default there)
 BOPENCUT_RETRIEVE_HEIGHT=1080               # maximum video height
 BOPENCUT_RETRIEVE_MAX_SECONDS=1800          # longest section allowed
 BOPENCUT_RETRIEVE_MAX_MB=4096               # data one yt-dlp run may receive from the sites
@@ -112,7 +112,7 @@ A payoff often has no words: a reaction, a jump, a crash, a cut to something une
 
 The editor decodes video in the browser, so some files a tool such as ffprobe reads still cannot be imported as they are: SpeedHQ (NDI recordings), ProRes, DNxHD, QuickTime Animation, and HEVC in a browser without it. When the editor's server has FFmpeg, such a file is converted on import, also when it comes from a draft or bundle:
 - **Transparent pixels** (an alpha plane that is not fully opaque in the frames sampled at 0, ¼, ½ and ¾ of the length): VP9 WebM with alpha (`yuva420p`).
-- **Otherwise:** H.264 MP4 with `BOPENCUT_VIDEO_ENCODER`, or VP9 WebM when the browser has no H.264 decoder either.
+- **Otherwise:** H.264 MP4, or VP9 WebM when the browser has no H.264 decoder either. The H.264 encoder is `BOPENCUT_VIDEO_ENCODER` when FFmpeg lists it. Unset, it is the first GPU encoder (`h264_nvenc`, `h264_qsv`, `h264_amf`; `h264_videotoolbox` on macOS) that encodes a test frame, found once while the server runs. `libx264` is used when there is none, when the setting is `libx264`, and for any file the GPU's encoder fails on; an encoder that failed is skipped for five minutes.
 - **Sound:** every audio track is kept (Opus in WebM, AAC in MP4).
 - **Name:** the asset is named after the file with the new extension (`take.mov` becomes `take.webm`). Importing the same file again reuses the converted asset.
 - **One at a time:** conversions run one after another, at low priority, behind the job gate. The editor sends one at a time too; its toast says when a file waits its turn, shows the percent done and about how long is left once FFmpeg reports it, and has Cancel.

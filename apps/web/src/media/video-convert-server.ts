@@ -4,11 +4,12 @@ import {
 	convertScratch, convertSpaceProblem, defaultConvertScratchRoot, diskFilled, type FreeSpace, freeSpace, isDiskFull, recoverConvertScratch, removeFolder,
 } from "@/media/convert-disk";
 import { CONVERT_ID_HEADER, ffmpegProgressReader, progressReporter, secondsLeft } from "@/media/convert-progress";
+import { h264Args, h264EncoderFailed, h264Encoders } from "@/media/h264-encoder";
 import { UPLOAD_IDLE_MS, UploadStalled, saveLimited } from "@/media/gif-server";
 import { VIDEO_ALPHA_HEADER, VIDEO_TARGET_HEADER } from "@/media/media-utils";
 import { Cancelled } from "@/retrieval/jobs";
 import { runProcess } from "@/retrieval/process";
-import { type Runner, defaultRunner, encoderArgs, fileProbeCommand, runTool, toolsFromEnv, vp9Args } from "@/retrieval/server";
+import { type Runner, defaultRunner, fileProbeCommand, runTool, toolsFromEnv, vp9Args } from "@/retrieval/server";
 import { RetrievalError, ToolNotFound } from "@/retrieval/server-errors";
 import { waitWithAbort } from "@/utils/abort";
 
@@ -140,7 +141,7 @@ async function streamFile(file: string, done: () => Promise<void>): Promise<Read
 /**
  * `POST /api/agent/video-convert`: a video the browser cannot decode (SpeedHQ, ProRes, DNxHD, QuickTime
  * Animation, HEVC where the browser lacks it), converted to one it can. A video with transparent pixels
- * becomes VP9 WebM with alpha; any other becomes H.264 MP4 (the configured BOPENCUT_VIDEO_ENCODER), or
+ * becomes VP9 WebM with alpha; any other becomes H.264 MP4 (the GPU's encoder when one works, see h264-encoder), or
  * VP9 WebM when the request says the browser cannot decode H.264 either. Every audio track is kept.
  *
  * The file is streamed to disk and the converted one streamed back, so neither is held in memory.
@@ -229,12 +230,6 @@ export async function handleVideoConvert(request: Request, {
 		const alpha = ALPHA_PIXEL_FORMAT.test(facts.pixelFormat) &&
 			await hasTransparentPixel({ run, ffmpeg: tools.ffmpeg, input, dir, duration: facts.duration });
 		const webm = alpha || request.headers.get(VIDEO_TARGET_HEADER) === "vp9";
-		const video = alpha
-			? vp9Args("import")
-			: webm
-				? vp9Args("import", { alpha: false })
-				// H.264 at 4:2:0 needs an even width and height.
-				: [...encoderArgs(tools.videoEncoder), "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-movflags", "+faststart"];
 		const audio = webm ? ["-c:a", "libopus", "-b:a", "160k"] : ["-c:a", "aac", "-b:a", "192k"];
 		const output = path.join(dir, webm ? "out.webm" : "out.mp4");
 		const encode = (encodeRunner ?? ((onOutput) => (command, args, activeSignal, filesRoot) =>
@@ -248,16 +243,35 @@ export async function handleVideoConvert(request: Request, {
 			});
 		}));
 		let encodeStart: number | null = null;
-		await oneAtATime(request.signal, () => {
-			deadline = AbortSignal.timeout(limit);
+		await oneAtATime(request.signal, async () => {
+			const stop = AbortSignal.any([request.signal, deadline = AbortSignal.timeout(limit)]);
 			// No share yet: the encode may still wait for a job slot behind other background work.
 			progress.report({ stage: "converting", fraction: null, secondsLeft: null });
-			return runTool(encode, tools.ffmpeg, [
-				"-hide_banner", "-loglevel", "error", "-nostdin", "-i", input,
-				"-map", "0:v:0", "-map", "0:a?", ...video, ...audio, "-fs", String(maxBytes),
-				// key=value lines on stdout as it goes: the share encoded for the import's toast.
-				"-progress", "pipe:1", "-nostats", output,
-			], "ffmpeg", AbortSignal.any([request.signal, deadline]));
+			// VP9 has no GPU encoder that keeps alpha; H.264 takes the GPU's when one works (see h264-encoder).
+			const choices: (string | null)[] = webm
+				? [null]
+				: await h264Encoders({ ffmpeg: tools.ffmpeg, configured: process.env.BOPENCUT_VIDEO_ENCODER, runner, signal: stop });
+			for (const [index, encoder] of choices.entries()) {
+				const video = encoder === null ? vp9Args("import", { alpha }) : h264Args(encoder);
+				try {
+					return await runTool(encode, tools.ffmpeg, [
+						"-hide_banner", "-loglevel", "error", "-nostdin", "-i", input,
+						"-map", "0:v:0", "-map", "0:a?", ...video, ...audio, "-fs", String(maxBytes),
+						// key=value lines on stdout as it goes: the share encoded for the import's toast.
+						"-progress", "pipe:1", "-nostats", output,
+					], "ffmpeg", stop);
+				} catch (error) {
+					// A GPU encoder that fails on this file (busy, out of memory, a size it refuses) leaves it to the next
+					// choice. A stop, a full disk or the last choice failing is the answer.
+					const last = index === choices.length - 1;
+					if (last || encoder === null || stop.aborted || !(error instanceof RetrievalError) || error instanceof Cancelled || isDiskFull(error)) throw error;
+					h264EncoderFailed(encoder);
+					console.warn(`${encoder} could not convert the video, so the next encoder does:`, error.message);
+					await fs.rm(output, { force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+					encodeStart = null;
+					progress.report({ stage: "converting", fraction: null, secondsLeft: null });
+				}
+			}
 		}, () => progress.report({ stage: "waiting" }));
 		const size = (await fs.stat(output)).size;
 		if (size >= maxBytes) {
