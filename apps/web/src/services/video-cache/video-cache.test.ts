@@ -3,6 +3,7 @@ import { Canvas } from "@napi-rs/canvas";
 import { EncodedPacket, EncodedPacketSink, Input, InputVideoTrack, VideoSample, VideoSampleSink } from "mediabunny";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { VideoCache } from "./service";
+import * as renderPerf from "@/diagnostics/render-perf";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { buildFrameDescriptor } from "@/services/renderer/compositor/frame-descriptor";
 import { BlurBackgroundNode } from "@/services/renderer/nodes/blur-background-node";
@@ -33,8 +34,10 @@ async function withVideo(
 		pixels: Map<OffscreenCanvas, TestFrame>;
 		decoders: string[];
 	}) => Promise<void>,
-	{ width = 3840, height = 2160, rotation = 0, seekError, hardwareError, softwareError, draw }: {
+	{ width = 3840, height = 2160, rotation = 0, seekError, hardwareError, softwareError, draw, transparent = false }: {
 		width?: number; height?: number; rotation?: number; seekError?: Error;
+		/** What the track says about transparency. */
+		transparent?: boolean;
 		/** Thrown by a decoder the browser picks itself, as a phone does once its hardware decoders are in use. */
 		hardwareError?: Error;
 		/** Thrown by a decoder asked for software. */
@@ -55,6 +58,7 @@ async function withVideo(
 		displayHeight: { value: height },
 		rotation: { value: rotation },
 		canDecode: { value: async () => true },
+		canBeTransparent: { value: async () => transparent },
 		getDecoderConfig: { value: async () => ({ codec: "avc1.640028", codedWidth: width, codedHeight: height }) },
 	});
 	const starts: number[] = [];
@@ -312,6 +316,56 @@ test("skipped display ticks keep the cursor current after two seconds of playbac
 			cache.clear();
 		}
 	}));
+
+test("render diagnostics count a scrub's steps, restarts, decoded frames and redraws; nothing is counted while they are off (#1640)", () =>
+	withVideo(constantRate(4), async ({ file, starts }) => {
+		const counted = spyOn(renderPerf, "incrementCounter");
+		const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+		const cache = new VideoCache();
+		try {
+			await cache.getFrameAt({ file, time: 0 });
+			cache.finishFrame();
+			expect(counted).not.toHaveBeenCalled();
+			Object.defineProperty(globalThis, "window", { value: { __renderPerf: true }, configurable: true, writable: true });
+			// Forward under 2 s steps; back, or 2 s and more ahead, restarts from a key frame.
+			for (const time of [1, 0.5, 3]) {
+				await cache.getFrameAt({ file, time });
+				cache.finishFrame();
+			}
+			const totals = new Map<string, number>();
+			for (const [{ name, by = 1 }] of counted.mock.calls) totals.set(name, (totals.get(name) ?? 0) + by);
+			expect(starts).toEqual([0, 0.5, 3]);
+			expect(totals.get("videoSeekRestart")).toBe(2);
+			expect(totals.get("videoSeekStep")).toBe(1);
+			expect(totals.get("videoRasterize")).toBe(3);
+			expect(totals.get("videoFrameAdvanced")).toBeGreaterThanOrEqual(30);
+		} finally {
+			cache.clear();
+			counted.mockRestore();
+			if (saved) Object.defineProperty(globalThis, "window", saved);
+			else Reflect.deleteProperty(globalThis, "window");
+		}
+	}));
+
+test("a video that can be transparent is counted under its own names (#1640)", () =>
+	withVideo(constantRate(2), async ({ file }) => {
+		const counted = spyOn(renderPerf, "incrementCounter");
+		const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+		Object.defineProperty(globalThis, "window", { value: { __renderPerf: true }, configurable: true, writable: true });
+		const cache = new VideoCache();
+		try {
+			await cache.getFrameAt({ file, time: 0 });
+			cache.finishFrame();
+			await cache.getFrameAt({ file, time: 1.5 });
+			cache.finishFrame();
+			expect(counted.mock.calls.map(([{ name }]) => name)).toContain("videoRasterize.alpha");
+		} finally {
+			cache.clear();
+			counted.mockRestore();
+			if (saved) Object.defineProperty(globalThis, "window", saved);
+			else Reflect.deleteProperty(globalThis, "window");
+		}
+	}, { transparent: true }));
 
 test("a delayed first sample is visible before its presentation timestamp without repeated seeks", () =>
 	withVideo([

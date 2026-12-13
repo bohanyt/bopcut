@@ -11,6 +11,7 @@ import { getDecodableVideoTrack, softwareVideoTrack } from "@/media/video-probe"
 import { mediaSource, type MediaFile } from "@/media/media-file";
 import { fitSurfaceSize } from "@/services/renderer/scale";
 import { waitWithAbort } from "@/utils/abort";
+import { incrementCounter, isRenderPerfEnabled } from "@/diagnostics/render-perf";
 
 type VideoSize = { width: number; height: number };
 type VideoFrame = {
@@ -41,10 +42,27 @@ class VideoCursor {
 	private sink: VideoSampleSink;
 	private surfaces: { canvas: OffscreenCanvas; timestamp: number }[] = [];
 	private frames = new Map<string, VideoFrame>();
+	/**
+	 * Render diagnostics count this cursor's work under names ending in ".alpha" when its video can be
+	 * transparent; asked once they are on.
+	 */
+	private counterSuffix: string | undefined;
 
 	/** software: decodes with softwareVideoTrack, after a hardware decoder failed for its file. */
-	constructor(track: InputVideoTrack, readonly software = false) {
+	constructor(private readonly track: InputVideoTrack, readonly software = false) {
 		this.sink = new VideoSampleSink(track);
+	}
+
+	/** Counts for the render diagnostics (window.__renderPerf): seeks, restarts, frames and redraws. */
+	private count(name: string): void {
+		if (!isRenderPerfEnabled()) return;
+		if (this.counterSuffix === undefined) {
+			this.counterSuffix = "";
+			void Promise.resolve().then(() => this.track.canBeTransparent()).then((alpha) => {
+				if (alpha) this.counterSuffix = ".alpha";
+			}, () => {});
+		}
+		incrementCounter({ name: name + this.counterSuffix });
 	}
 
 	distanceFrom(time: number): number {
@@ -57,7 +75,10 @@ class VideoCursor {
 		if (iterator && time >= start) {
 			if (this.current && time < this.current.timestamp) return this.current;
 			try {
-				if (time < start + 2) return await this.advanceTo(time);
+				if (time < start + 2) {
+					this.count("videoSeekStep");
+					return await this.advanceTo(time);
+				}
 				const next = await this.next;
 				if (iterator !== this.iterator) return null;
 				// A known gap or end of stream is cheaper to hold than to seek again.
@@ -69,6 +90,7 @@ class VideoCursor {
 		}
 
 		this.reset();
+		this.count("videoSeekRestart");
 		this.currentStart = time;
 		this.iterator = this.sink.samples(time);
 		this.prefetch(this.iterator);
@@ -88,6 +110,7 @@ class VideoCursor {
 
 			this.current?.close();
 			this.current = next;
+			this.count("videoFrameAdvanced");
 			// A seek before the first presentation timestamp displays the first sample immediately.
 			this.currentStart = Math.min(next.timestamp, time);
 			this.prefetch(iterator);
@@ -143,6 +166,7 @@ class VideoCursor {
 			if (!ctx) throw new Error("Failed to get 2d context for video frame");
 			ctx.clearRect(0, 0, width, height);
 			sample.drawWithFit(ctx, { fit: "fill", rotation: track.rotation });
+			this.count("videoRasterize");
 			surface.timestamp = sample.timestamp;
 		}
 		this.surfaces[index] = surface;
