@@ -85,6 +85,9 @@ async function hasTransparentPixel({ run, ffmpeg, input, dir, duration }: {
 	return false;
 }
 
+/** FFmpeg's words for data it cannot read: no other encoder would do better on the file. */
+const UNREADABLE_INPUT = /Invalid data found when processing input|Error while decoding|moov atom not found|could not find codec parameters/i;
+
 // One conversion runs at a time: VP9 already uses every core, so a second one only slows both down.
 let lastConversion: Promise<unknown> = Promise.resolve();
 /** Conversions queued or running. */
@@ -251,21 +254,27 @@ export async function handleVideoConvert(request: Request, {
 			const choices: (string | null)[] = webm
 				? [null]
 				: await h264Encoders({ ffmpeg: tools.ffmpeg, configured: process.env.BOPENCUT_VIDEO_ENCODER, runner, signal: stop });
+			// GPU encoders that failed on this file: remembered as failed once another encoder converts it, so a file
+			// that no encoder can convert does not turn the GPU off for the next ones.
+			const failed: string[] = [];
 			for (const [index, encoder] of choices.entries()) {
 				const video = encoder === null ? vp9Args("import", { alpha }) : h264Args(encoder);
 				try {
-					return await runTool(encode, tools.ffmpeg, [
+					const done = await runTool(encode, tools.ffmpeg, [
 						"-hide_banner", "-loglevel", "error", "-nostdin", "-i", input,
 						"-map", "0:v:0", "-map", "0:a?", ...video, ...audio, "-fs", String(maxBytes),
 						// key=value lines on stdout as it goes: the share encoded for the import's toast.
 						"-progress", "pipe:1", "-nostats", output,
 					], "ffmpeg", stop);
+					for (const gpu of failed) h264EncoderFailed(gpu);
+					return done;
 				} catch (error) {
 					// A GPU encoder that fails on this file (busy, out of memory, a size it refuses) leaves it to the next
-					// choice. A stop, a full disk or the last choice failing is the answer.
+					// choice. A stop, a full disk, data FFmpeg cannot read, or the last choice failing is the answer.
 					const last = index === choices.length - 1;
-					if (last || encoder === null || stop.aborted || !(error instanceof RetrievalError) || error instanceof Cancelled || isDiskFull(error)) throw error;
-					h264EncoderFailed(encoder);
+					if (last || encoder === null || stop.aborted || !(error instanceof RetrievalError) || error instanceof Cancelled || isDiskFull(error) ||
+						UNREADABLE_INPUT.test(error.message)) throw error;
+					failed.push(encoder);
 					console.warn(`${encoder} could not convert the video, so the next encoder does:`, error.message);
 					await fs.rm(output, { force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
 					encodeStart = null;

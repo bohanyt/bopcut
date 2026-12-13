@@ -350,11 +350,13 @@ test("without a setting, a video without alpha converts on the GPU's H.264 encod
 
 		// The GPU's encoder fails on this file: libx264 converts it, from a fresh output.
 		const fake = tools({ pixelFormat: "yuv422p10le", encoders: ["h264_nvenc"] });
+		const partLeft: boolean[] = [];
 		const failing: Runner = async (command, args, signal) => {
 			if (args.includes("h264_nvenc") && args.includes("-progress")) {
 				writeFileSync(args.at(-1)!, "half");
 				throw Object.assign(new Error("exit 1"), { stderr: "OpenEncodeSessionEx failed: out of memory (10)", exitCode: 1 });
 			}
+			if (args.includes("-progress")) partLeft.push(existsSync(args.at(-1)!));
 			return fake.runner(command, args, signal);
 		};
 		const fallback = await handleVideoConvert(post("prores"), { runner: fake.runner, encodeRunner: () => failing });
@@ -362,12 +364,31 @@ test("without a setting, a video without alpha converts on the GPU's H.264 encod
 		expect(await fallback.text()).toBe("converted");
 		const encoded = fake.calls.filter((call) => call.includes("-progress")).map((call) => call[call.indexOf("-c:v") + 1]);
 		expect(encoded).toEqual(["libx264"]);
+		// The GPU's half-written output was gone before libx264 started.
+		expect(partLeft).toEqual([false]);
 
 		// For a while, the next file goes straight to libx264.
 		const next = tools({ pixelFormat: "yuv422p10le", encoders: ["h264_nvenc"] });
 		const after = await handleVideoConvert(post("prores"), { runner: next.runner, encodeRunner: () => next.runner });
 		await after.body?.cancel();
 		expect(next.calls.at(-1)![next.calls.at(-1)!.indexOf("-c:v") + 1]).toBe("libx264");
+
+		// A file no encoder can read does not turn the GPU off: no second encode, and NVENC stays the choice.
+		resetH264Encoders();
+		const damaged = tools({ pixelFormat: "yuv422p10le", encoders: ["h264_nvenc"] });
+		const unreadable: Runner = async (command, args, signal) => {
+			if (args.includes("-progress")) {
+				damaged.calls.push([command, ...args]);
+				throw Object.assign(new Error("exit 1"), { stderr: "Error while decoding stream #0:0: Invalid data found when processing input", exitCode: 1 });
+			}
+			return damaged.runner(command, args, signal);
+		};
+		const refused = await handleVideoConvert(post("prores"), { runner: damaged.runner, encodeRunner: () => unreadable });
+		expect(refused.status).toBe(422);
+		expect(damaged.calls.filter((call) => call.includes("-progress"))).toHaveLength(1);
+		const again = tools({ pixelFormat: "yuv422p10le", encoders: ["h264_nvenc"] });
+		await (await handleVideoConvert(post("prores"), { runner: again.runner, encodeRunner: () => again.runner })).body?.cancel();
+		expect(again.calls.at(-1)![again.calls.at(-1)!.indexOf("-c:v") + 1]).toBe("h264_nvenc");
 
 		// A setting of libx264 keeps the processor only; a transparent video stays VP9 whatever the GPU has.
 		resetH264Encoders();
