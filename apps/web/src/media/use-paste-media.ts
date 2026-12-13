@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useEditor } from "@/editor/use-editor";
-import { showMediaUploadToast } from "@/media/upload-toast";
+import { type ImportFailure, showMediaUploadToast } from "@/media/upload-toast";
 import { buildElementFromMedia } from "@/timeline/element-utils";
 import { AddMediaAssetCommand, BatchCommand } from "@/commands";
 import { InsertElementCommand } from "@/commands/timeline";
@@ -62,12 +62,17 @@ export function usePasteMedia() {
 						const startTime = editor.playback.getCurrentTime();
 						const assetNames: string[] = [];
 						const reusedNames: string[] = [];
+						const failed: ImportFailure[] = [];
 
 						for (const file of files) {
 							if (session.signal.aborted) break;
 							// A file already in Media is placed from there: no second copy, and Undo leaves it in Media.
 							const existing = editor.media.reuseImportedFile({ session, file });
-							const asset = existing ?? await editor.media.importFile({ session, file, ratchetFps: false });
+							const asset = existing ?? await editor.media.importFile({
+								session, file, ratchetFps: false,
+								// Two files or more: a failure shows no toast of its own, the batch sums them up.
+								quiet: files.length > 1, onFailure: (reason) => failed.push({ name: file.name, reason }),
+							});
 							if (session.signal.aborted) break;
 							if (!asset || !editor.media.getAssets().some(({ id }) => id === asset.id)) continue;
 							const adjustFps = editor.project.getFpsEditRevision() === fpsEditRevision;
@@ -107,7 +112,7 @@ export function usePasteMedia() {
 							assetNames.push(asset.name);
 						}
 
-						return { uploadedCount: assetNames.length, assetNames, reusedNames };
+						return { uploadedCount: assetNames.length, assetNames, reusedNames, failed };
 					},
 				});
 			} catch (error) {

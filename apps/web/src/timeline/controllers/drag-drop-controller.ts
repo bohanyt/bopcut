@@ -6,7 +6,7 @@ import { fetchDroppedMedia } from "@/media/web-drop-import";
 import { parseStickerId } from "@/stickers/sticker-id";
 import type { DragEvent } from "react";
 import type { MediaImportSession, MediaManager } from "@/core/managers/media-manager";
-import { showMediaUploadToast } from "@/media/upload-toast";
+import { type ImportFailure, showMediaUploadToast } from "@/media/upload-toast";
 import {
 	DEFAULT_NEW_ELEMENT_DURATION,
 	toElementDurationTicks,
@@ -539,6 +539,7 @@ export class DragDropController {
 			promise: async () => {
 				const assetNames: string[] = [];
 				const reusedNames: string[] = [];
+				const failed: ImportFailure[] = [];
 
 				// Sequential on purpose: each iteration reads getSceneTracks()
 				// to decide placement (reuse empty main vs new track) and that
@@ -546,7 +547,10 @@ export class DragDropController {
 				for (const file of files) {
 					if (session.signal.aborted || this.config.getSceneId() !== sceneId) break;
 					const existing = this.config.findImportedMedia?.(file, session);
-					const createdAsset = existing ?? await this.config.importMediaFile({ session, file });
+					// Two files or more: a failure shows no toast of its own, the batch sums them up.
+					const createdAsset = existing ?? await this.config.importMediaFile({
+						session, file, quiet: files.length > 1, onFailure: (reason) => failed.push({ name: file.name, reason }),
+					});
 					if (session.signal.aborted) break;
 					const imported = createdAsset && this.config.getMediaAssets().some(({ id }) => id === createdAsset.id);
 					if (imported) (existing ? reusedNames : assetNames).push(createdAsset.name);
@@ -608,7 +612,7 @@ export class DragDropController {
 				if (!session.signal.aborted && this.config.getSceneId() !== sceneId) {
 					toast.info(getBrowserTranslator()("media.dropSceneChanged"));
 				}
-				return { uploadedCount: assetNames.length, assetNames, reusedNames };
+				return { uploadedCount: assetNames.length, assetNames, reusedNames, failed };
 			},
 		});
 	}

@@ -308,22 +308,26 @@ export class MediaManager {
 	/**
 	 * Imports `files` into Media in their order: each is saved and added before the next, while the next
 	 * few are already read (probes and thumbnails, most of an import's time). A file already in Media is
-	 * not imported again. `onFile` reports each file: the asset it added or reused, or null on failure.
+	 * not imported again. `onFile` reports each file: the asset it added or reused, or null on failure,
+	 * with the reason when one was given. With two files or more, a failed one shows no toast of its own:
+	 * the caller sums the batch's failures up (see upload-toast).
 	 * `onFileStart` tells which file the import is on. `cancel` stops it: a file still being read and the
 	 * files after it are left out, while one already being saved is finished (and reported).
 	 */
 	async importFiles({ session, files, onFile, onFileStart, cancel }: {
 		session: MediaImportSession;
 		files: File[];
-		onFile?: (result: { index: number; asset: MediaAsset | null; reused: boolean }) => void;
+		onFile?: (result: { index: number; asset: MediaAsset | null; reused: boolean; reason?: string }) => void;
 		onFileStart?: (file: { index: number; name: string }) => void;
 		cancel?: AbortSignal;
 	}): Promise<void> {
 		const signal = cancel ? AbortSignal.any([session.signal, cancel]) : session.signal;
 		const reading = new Map<number, Promise<ProcessedMediaAsset | null>>();
+		const reasons = new Map<number, string>();
+		const quiet = files.length > 1;
 		const read = (index: number) => {
 			if (reading.has(index) || this.findImportedFile(files[index])) return;
-			reading.set(index, processMediaFile({ file: files[index], signal }));
+			reading.set(index, processMediaFile({ file: files[index], signal, quiet, onFailure: (why) => reasons.set(index, why) }));
 		};
 		try {
 			for (const [index, file] of files.entries()) {
@@ -338,11 +342,12 @@ export class MediaManager {
 				const processed = reading.get(index);
 				reading.delete(index);
 				const before = new Set(this.assets.map(({ id }) => id));
-				const asset = await this.importFile({ session, file, processed, reuseConversion: true });
+				const asset = await this.importFile({ session, file, processed, reuseConversion: true, quiet, onFailure: (why) => reasons.set(index, why) });
 				if (!this.isCurrentImport(session)) break;
 				// Cancelled while it was read: it was left out, not refused.
 				if (!asset && cancel?.aborted) break;
-				onFile?.({ index, asset, reused: !!asset && before.has(asset.id) });
+				const reason = asset ? undefined : reasons.get(index);
+				onFile?.({ index, asset, reused: !!asset && before.has(asset.id), ...(reason !== undefined && { reason }) });
 			}
 		} finally {
 			// Read ahead but not imported (cancelled, or the same file was added meanwhile): give back their URLs.
@@ -352,7 +357,7 @@ export class MediaManager {
 		}
 	}
 
-	async importFile({ session, file, processed: reading, name, words, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, onFailure }: {
+	async importFile({ session, file, processed: reading, name, words, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, onFailure, quiet }: {
 		session: MediaImportSession;
 		file: File;
 		/** `file` already being read (see importFiles). */
@@ -371,13 +376,15 @@ export class MediaManager {
 		reuseConversion?: boolean;
 		/** Why `file` was not imported (see processMediaFile); only when it is read here, not with `processed`. */
 		onFailure?: (reason: string) => void;
+		/** No error toast for a failure read here: the caller sums its batch up (see processMediaFile). */
+		quiet?: boolean;
 	}): Promise<MediaAsset | null> {
 		const { projectId, signal } = session;
 		if (!this.isCurrentImport(session)) {
 			void reading?.then((processed) => processed && releaseMediaAssetUrls(processed), () => {});
 			return null;
 		}
-		const processed = await (reading ?? processMediaFile({ file, signal, onFailure }));
+		const processed = await (reading ?? processMediaFile({ file, signal, onFailure, quiet }));
 		if (!processed) return null;
 		if (!this.isCurrentImport(session)) {
 			releaseMediaAssetUrls(processed);

@@ -462,6 +462,28 @@ describe("importing several files into Media", () => {
 		expect(reported).toEqual([[0, "a.png", false], [1, "b.png", false], [2, "c.png", false], [3, "d.png", false], [4, "b.png", true]]);
 	});
 
+	test("a batch reads its files quietly and reports why each failed one was refused (#1630)", async () => {
+		const { editor, files, saving, session, process } = setup();
+		saving.resolve();
+		process.mockImplementation(async ({ file, onFailure }) => {
+			if (file.name !== "b.png") return { name: file.name, type: "image", file, url: `blob:${file.name}`, width: 1, height: 1 };
+			onFailure?.("The file type is not supported");
+			return null;
+		});
+		const reported: { index: number; name?: string; reason?: string }[] = [];
+		await editor.media.importFiles({ session, files: files.slice(0, 3), onFile: ({ index, asset, reason }) => reported.push({ index, name: asset?.name, reason }) });
+		expect(reported).toEqual([
+			{ index: 0, name: "a.png", reason: undefined },
+			{ index: 1, name: undefined, reason: "The file type is not supported" },
+			{ index: 2, name: "c.png", reason: undefined },
+		]);
+		// No toast per file: the batch's toast sums the failures up.
+		expect(process.mock.calls.every(([options]) => options.quiet === true)).toBe(true);
+		// One file shows its own error, as before.
+		await editor.media.importFiles({ session, files: [new File(["e"], "e.png", { type: "image/png" })] });
+		expect(process.mock.calls.at(-1)?.[0].quiet).toBe(false);
+	});
+
 	test("Cancel during a save finishes that file, leaves the rest out and gives back what was read ahead (#1431)", async () => {
 		const { editor, files, reads, saves, saving, release, session } = setup();
 		const cancel = new AbortController();

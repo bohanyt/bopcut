@@ -797,6 +797,21 @@ test("a video refused for its codec is not opened again to look for sound (#1636
 	}
 });
 
+test("a quiet import shows no error toast of its own but still says why (#1630)", async () => {
+	const allow = allowStorage();
+	const error = spyOn(toast, "error");
+	const reasons: string[] = [];
+	try {
+		const file = new File(["text"], "notes.txt", { type: "text/plain" });
+		expect(await processMediaFile({ file, signal: new AbortController().signal, quiet: true, onFailure: (why) => reasons.push(why) })).toBeNull();
+		expect(reasons).toEqual(["The file type is not supported"]);
+		expect(error).not.toHaveBeenCalled();
+	} finally {
+		error.mockRestore();
+		allow.mockRestore();
+	}
+});
+
 test("a truncated GLB is refused at import with its reason, not added to fail in the preview", async () => {
 	const header = new Uint8Array(40);
 	const view = new DataView(header.buffer);

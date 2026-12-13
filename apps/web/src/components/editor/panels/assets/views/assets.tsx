@@ -51,7 +51,7 @@ import { invokeAction } from "@/actions";
 import { isModelFile } from "@/media/media-utils";
 import { clipsUsingMedia, lockedClipsUsingMedia, mediaIdsInScenes, type MediaImportSession } from "@/core/managers/media-manager";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
-import { showMediaUploadToast } from "@/media/upload-toast";
+import { type ImportFailure, showMediaUploadToast } from "@/media/upload-toast";
 import {
 	SelectableItem,
 	SelectableSurface,
@@ -137,6 +137,7 @@ export function MediaView() {
 				promise: async () => {
 					const assetNames: string[] = [];
 					const reusedNames: string[] = [];
+					const failed: ImportFailure[] = [];
 					let reported = 0;
 					await editor.media.importFiles({
 						session,
@@ -145,8 +146,9 @@ export function MediaView() {
 						onFileStart: ({ index, name }) => setImporting(({
 							name, position: index + 1, total: files.length, stopping: controller.signal.aborted,
 						})),
-						onFile: ({ index, asset, reused }) => {
+						onFile: ({ index, asset, reused, reason }) => {
 							reported += 1;
+							if (!asset && reason !== undefined) failed.push({ name: files[index].name, reason });
 							if (reused) {
 								if (asset) reusedNames.push(asset.name);
 								return;
@@ -157,7 +159,7 @@ export function MediaView() {
 					});
 					// Cancel pressed while the last file was saved left nothing out: that import just finished.
 					const cancelled = leftFilesOut({ cancelled: controller.signal.aborted, reported, total: files.length });
-					return { uploadedCount: assetNames.length, assetNames, reusedNames, cancelled };
+					return { uploadedCount: assetNames.length, assetNames, reusedNames, failed, cancelled };
 				},
 			});
 		} catch (error) {

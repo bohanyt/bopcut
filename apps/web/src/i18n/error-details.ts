@@ -48,6 +48,8 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["glTF resources must be embedded; use GLB or a self-contained glTF", "media.modelExternal"],
 	["The 3D model declares more geometry than can be drawn", "media.modelTooLarge"],
 	["Not enough browser storage for the file", "media.reasonStorageFull"],
+	["Could not process the file", "media.reasonProcessFailed"],
+	["Could not process video", "media.videoProcessFailed"],
 	["media could not be imported", "media.reasonNotImported"],
 	["Could not load text presets", "text.presetsLoadFailed"],
 	["Invalid preset list", "text.invalidPresetList"],

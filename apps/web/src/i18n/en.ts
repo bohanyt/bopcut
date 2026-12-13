@@ -1601,6 +1601,12 @@ export const en = {
 	"media.alreadyInBinMany": "{count} files are already in Media: the files there are used",
 	"media.importCancelled": "Import cancelled",
 	"media.importCancelledAdded": "Import cancelled: {count} of {total} files were added",
+	"media.importSomeFailed": "{added} of {total} files added. {failed} could not be imported.",
+	"media.importAllFailed": "None of the {total} files could be imported.",
+	"media.importFailedNames": "{names}: {reason}",
+	"media.importMoreNames": "{names} and {count} more",
+	"media.importOtherReasons": "{count} more could not be imported for other reasons.",
+	"media.reasonProcessFailed": "The file could not be processed.",
 
 	"footer.tagline": "Edit video together with your AI, on your own computer.",
 	"footer.changelog": "Changelog",
