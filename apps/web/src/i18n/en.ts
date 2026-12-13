@@ -1558,6 +1558,7 @@ export const en = {
 	"media.gifNoTiming": "The GIF is missing frame timing.",
 	"media.gifOutputTooLarge": "The GIF would become a video larger than {size} MB.",
 	"media.gifTimedOut": "The GIF was not converted within {minutes} minutes.",
+	"media.uploadStalled": "The upload stopped before it finished. Check the connection, then import the file again.",
 	"media.gifConvertFailed": "The GIF could not be converted: {detail}",
 	"server.notLocalhost": "This server only answers to requests addressed to this machine (localhost). Open the editor on the computer that runs bopcut.",
 	"server.crossSite": "Requests from other sites are refused.",

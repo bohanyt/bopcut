@@ -1,9 +1,9 @@
 import { expect, spyOn, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, promises as fsPromises, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { POST } from "@/app/api/agent/[...slug]/route";
 import * as retrieval from "@/retrieval/server";
-import { handleGif, MAX_GIF_BYTES, MAX_GIF_OUTPUT_BYTES } from "./gif-server";
+import { handleGif, MAX_GIF_BYTES, MAX_GIF_OUTPUT_BYTES, UPLOAD_STALLED } from "./gif-server";
 
 // A GIF header (a 4x2 canvas) and some bytes: the tools are stand-ins, so only the header is read.
 const gif = ({ width = 4, height = 2 }: { width?: number; height?: number } = {}) => {
@@ -177,6 +177,73 @@ test("a GIF ffmpeg cannot read is refused with ffmpeg's reason, not a server err
 		expect(empty.status).toBe(422);
 		expect((await empty.json()).error).toBe("The GIF has no frames to convert");
 		expect(calls).toHaveLength(1);
+	} finally {
+		runner.mockRestore();
+	}
+});
+
+/** A body that sends `chunks` one by one, `everyMs` apart, then ends, or sends nothing more when it `stalls`. */
+function trickle({ chunks, everyMs, stalls = false }: { chunks: Uint8Array[]; everyMs: number; stalls?: boolean }) {
+	let sent = 0;
+	const body = new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			if (sent < chunks.length) {
+				if (sent) await new Promise((resolve) => setTimeout(resolve, everyMs));
+				controller.enqueue(chunks[sent++]);
+			} else if (!stalls) controller.close();
+			else await new Promise(() => {});
+		},
+	});
+	return new Request("http://localhost/api/agent/gif", { method: "POST", body, duplex: "half" } as RequestInit);
+}
+const pieces = (bytes: Uint8Array, count: number) => Array.from({ length: count }, (_, index) =>
+	bytes.subarray(Math.floor((index * bytes.length) / count), Math.floor(((index + 1) * bytes.length) / count)));
+/** Stand-in tools for an opaque GIF that converts at once. */
+const converting = () => spyOn(retrieval, "defaultRunner").mockImplementation(async (_command, args) => {
+	if (args.includes("copy")) return { stdout: "0, 0, 0, 10, 20, 0x00000000\n", stderr: "" };
+	if (args.includes("rawvideo")) return { stdout: "#software: Lavf61.1.100\n", stderr: "" };
+	writeFileSync(args.at(-1)!, "converted");
+	return { stdout: "", stderr: "" };
+});
+
+test("a GIF upload that stalls is answered 408 and leaves no temp folder; a slow but steady one keeps its conversion time (#1608)", async () => {
+	const made: string[] = [];
+	const mkdtemp = fsPromises.mkdtemp.bind(fsPromises);
+	const temp = spyOn(fsPromises, "mkdtemp").mockImplementation((async (prefix: string) => {
+		const dir = await mkdtemp(prefix);
+		made.push(dir);
+		return dir;
+	}) as typeof fsPromises.mkdtemp);
+	const runner = converting();
+	try {
+		const stalled = await handleGif(trickle({ chunks: [gif()], everyMs: 0, stalls: true }), { uploadIdleMs: 40 });
+		expect(stalled.status).toBe(408);
+		expect((await stalled.json()).error).toBe(UPLOAD_STALLED);
+		expect(UPLOAD_STALLED).toBe("The upload stopped before it finished. Check the connection, then import the file again.");
+		expect(runner).not.toHaveBeenCalled();
+		// Four pieces 40 ms apart, against a 60 ms limit counted from the end of the upload.
+		const slow = await handleGif(trickle({ chunks: pieces(gif(), 4), everyMs: 40 }), { deadlineMs: 60, uploadIdleMs: 1_000 });
+		expect(slow.status).toBe(200);
+		expect(await slow.text()).toBe("converted");
+		expect(made).toHaveLength(2);
+		for (const dir of made) expect(existsSync(dir)).toBe(false);
+	} finally {
+		runner.mockRestore();
+		temp.mockRestore();
+	}
+});
+
+test("FFmpeg still running at the GIF's deadline is stopped and answered 504 (#1608)", async () => {
+	const runner = spyOn(retrieval, "defaultRunner").mockImplementation(async (_command, args, signal) => {
+		if (args.includes("copy")) return { stdout: "0, 0, 0, 10, 20, 0x00000000\n", stderr: "" };
+		if (args.includes("rawvideo")) return { stdout: "#software: Lavf61.1.100\n", stderr: "" };
+		await new Promise((resolve) => signal?.addEventListener("abort", resolve, { once: true }));
+		throw new Error("stopped");
+	});
+	try {
+		const response = await handleGif(new Request("http://localhost/api/agent/gif", { method: "POST", body: gif() }), { deadlineMs: 30 });
+		expect(response.status).toBe(504);
+		expect((await response.json()).error).toMatch(/^The GIF was not converted within \d+(\.\d+)? minutes$/);
 	} finally {
 		runner.mockRestore();
 	}
