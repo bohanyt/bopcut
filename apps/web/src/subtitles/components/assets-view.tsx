@@ -10,7 +10,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { useEffect, useId, useReducer, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { loadDefaultTextPreset } from "@/text/default-preset";
 import type { TextStylePreset } from "@/text/presets";
 import { extractTimelineAudio } from "@/media/mediabunny";
@@ -111,6 +111,28 @@ function processingReducer(
 }
 /* eslint-enable opencut/prefer-object-params */
 
+/**
+ * The panel's state, kept outside it: switching tabs unmounts the panel while Generate runs. The run reports
+ * here, and the panel shown again shows the run, with its Cancel.
+ */
+const processingStore = {
+	state: IDLE_STATE as ProcessingState,
+	listeners: new Set<() => void>(),
+	get: () => processingStore.state,
+	subscribe: (listener: () => void) => {
+		processingStore.listeners.add(listener);
+		return () => {
+			processingStore.listeners.delete(listener);
+		};
+	},
+	dispatch: (action: ProcessingAction) => {
+		processingStore.state = processingReducer(processingStore.state, action);
+		for (const listener of processingStore.listeners) listener();
+	},
+};
+/** Stops the Generate that runs: the model in this browser or the request to the service. */
+let generateCancel: AbortController | null = null;
+
 /** The language chosen in Accounts (or the server's), for captions made with the service. */
 const ACCOUNTS_LANGUAGE = "accounts";
 
@@ -131,12 +153,15 @@ export function Captions() {
 	const useService = service && (recognizer ?? "service") === "service";
 	const wordsPerCaption = useCaptionChoicesStore((state) => state.wordsPerCaption);
 	const setWordsPerCaption = useCaptionChoicesStore((state) => state.setWordsPerCaption);
-	const [processing, dispatch] = useReducer(processingReducer, IDLE_STATE);
+	const processing = useSyncExternalStore(processingStore.subscribe, processingStore.get, processingStore.get);
+	const dispatch = processingStore.dispatch;
+	// Shown again, the panel starts clean (a message may be about another project), unless a run goes on.
+	useEffect(() => {
+		if (processingStore.get().status === "idle") processingStore.dispatch({ type: "cancel" });
+	}, []);
 	const diagnosticsId = useId();
 	const containerRef = useRef<HTMLDivElement>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
-	// Stops the running Generate: the model in this browser or the request to the service.
-	const [generating, setGenerating] = useState<AbortController | null>(null);
 	const editor = useEditor();
 	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
 
@@ -197,14 +222,10 @@ export function Captions() {
 		const sceneId = editor.scenes.getActiveScene().id;
 		const session = editor.project.getSessionSignal();
 		const cancel = new AbortController();
-		setGenerating(cancel);
+		generateCancel = cancel;
 		const signal = AbortSignal.any([session, cancel.signal]);
-		// Cancelled: back to the start, with nothing said; the work under way was stopped.
-		const cancelled = () => {
-			if (!cancel.signal.aborted || session.aborted) return false;
-			dispatch({ type: "cancel" });
-			return true;
-		};
+		// Cancel already brought the panel back to the start (see cancelGenerate): what still finishes is dropped.
+		const cancelled = () => cancel.signal.aborted && !session.aborted;
 		dispatch({ type: "start", step: "captions.extractingAudio" });
 		// The glossary, read while the audio is prepared: a misheard name is written as it says, and its keywords are highlighted.
 		const glossaryRead = loadGlossary(projectId);
@@ -286,8 +307,16 @@ export function Captions() {
 						: (t) => t("captions.unexpectedError"),
 			});
 		} finally {
-			setGenerating((current) => (current === cancel ? null : current));
+			if (generateCancel === cancel) generateCancel = null;
 		}
+	};
+
+	// At once, also while the timeline's sound is still read (that cannot be stopped): the rest is dropped.
+	const cancelGenerate = () => {
+		if (!generateCancel) return;
+		generateCancel.abort();
+		generateCancel = null;
+		dispatch({ type: "cancel" });
 	};
 
 	const handleImportClick = () => {
@@ -520,8 +549,8 @@ export function Captions() {
 						{isProcessing && <Spinner className="mr-1" />}
 						{!isProcessing ? t("captions.generateTranscript") : processingLabel}
 					</Button>
-					{isProcessing && generating && (
-						<Button type="button" variant="outline" className="w-full" onClick={() => generating.abort()}>
+					{isProcessing && generateCancel && (
+						<Button type="button" variant="outline" className="w-full" onClick={cancelGenerate}>
 							{t("common.cancel")}
 						</Button>
 					)}

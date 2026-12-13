@@ -101,7 +101,7 @@ test("Generate transcript refuses a result after switching scenes", async () => 
 	}
 });
 
-test("Generate shows the share heard, and Cancel stops it without an error (#1647)", async () => {
+test("Generate shows the share heard, also after a tab switch, and Cancel stops it without an error (#1647)", async () => {
 	const [media, audio, transcription, { Captions }] = await Promise.all([
 		import("@/media/mediabunny"), import("@/media/audio"),
 		import("@/services/transcription/service"), import("@/subtitles/components/assets-view"),
@@ -125,6 +125,11 @@ test("Generate shows the share heard, and Cancel stops it without an error (#164
 			for (let i = 0; i < 40 && !signals.length; i++) await new Promise((resolve) => setTimeout(resolve, 5));
 		});
 		expect(buttons()).toContain("Transcribing... 40%");
+		// Another tab and back: the panel is made again and still shows the run, with its Cancel.
+		await act(async () => root.render(<div />));
+		await act(async () => root.render(<Captions />));
+		expect(buttons()).toContain("Transcribing... 40%");
+		expect(buttons()).not.toContain("Generate transcript");
 		const cancel = [...document.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!;
 		expect(cancel).toBeDefined();
 		await click(cancel);
@@ -134,6 +139,37 @@ test("Generate shows the share heard, and Cancel stops it without an error (#164
 		expect(buttons()).not.toContain("Cancel");
 		expect(document.querySelector('[role="alert"]')).toBeNull();
 		expect(tracks().overlay.map(({ id }) => id)).toEqual(["captions"]);
+	} finally {
+		extract.mockRestore();
+		decode.mockRestore();
+		transcribe.mockRestore();
+	}
+});
+
+test("Cancel while the timeline's sound is read brings Generate back at once, and nothing is heard after (#1647)", async () => {
+	const [media, audio, transcription, { Captions }] = await Promise.all([
+		import("@/media/mediabunny"), import("@/media/audio"),
+		import("@/services/transcription/service"), import("@/subtitles/components/assets-view"),
+	]);
+	const reading = Promise.withResolvers<Blob>();
+	const extract = spyOn(media, "extractTimelineAudio").mockReturnValue(reading.promise);
+	const decode = spyOn(audio, "decodeAudioToFloat32").mockResolvedValue({ samples: new Float32Array(16), sampleRate: 16000 });
+	const transcribe = spyOn(transcription.transcriptionService, "transcribe");
+	const buttons = () => [...document.querySelectorAll("button")].map((button) => button.textContent);
+	try {
+		await act(async () => root.render(<Captions />));
+		await click([...document.querySelectorAll("button")].find((button) => button.textContent === "Generate transcript")!);
+		expect(extract).toHaveBeenCalledTimes(1);
+		await click([...document.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!);
+		expect(buttons()).toContain("Generate transcript");
+		await act(async () => {
+			reading.resolve(new Blob());
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		});
+		expect(decode).not.toHaveBeenCalled();
+		expect(transcribe).not.toHaveBeenCalled();
+		expect(buttons()).toContain("Generate transcript");
+		expect(document.querySelector('[role="alert"]')).toBeNull();
 	} finally {
 		extract.mockRestore();
 		decode.mockRestore();
