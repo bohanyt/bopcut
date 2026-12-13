@@ -22,8 +22,8 @@ import { isAudioTrackIndex } from "./draft-ops/media";
 import { toast } from "sonner";
 import { loadIcon } from "@/stickers/providers/iconify";
 import { type AgentElement, type LoadedMedia, assetKey, fittedTextFamily } from "./elements";
-import { checkExistingMediaReadable, existingAgentMedia, loadAgentAsset } from "./asset-loading";
-import { assetFailureReport } from "./asset-failures";
+import { AssetLoadError, checkExistingMediaReadable, existingAgentMedia, loadAgentAsset } from "./asset-loading";
+import { assetFailureReport, type UndecodableVideo } from "./asset-failures";
 import { walkAgentElements } from "./compound-content";
 import { type Draft, type DraftOp, computeAgentDraft } from "./draft";
 import { AgentDraftCommand } from "./draft-command";
@@ -360,6 +360,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	// Every import attempted, recorded before anything is written (also those whose save failed).
 	const staged: string[] = [];
 	const failures: (string | undefined)[] = [];
+	// Each op's videos the browser could not decode, by path: the codec, alpha and target as data.
+	const undecodable: Map<string, UndecodableVideo>[] = [];
 	// What following the face of each face-follow op found, or why not (the op then fails alone).
 	const follows = new Map<DraftOp, FollowPlan | string>();
 	// Element trees are walked once, before anything is imported: a malformed tree (e.g. a null element
@@ -537,6 +539,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 				}
 			} catch (error) {
 				errors.push(`${e.agent_id ?? e.name}: ${errorText(error)}`);
+				if (error instanceof AssetLoadError && error.video) (undecodable[i] ??= new Map()).set(error.path, { path: error.path, ...error.video });
 			}
 		}
 		if (errors.length) failures[i] = errors.join("; ");
@@ -608,7 +611,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	if (failures.some(Boolean) || !root) {
 		const cleanup = await discard();
 		// The ops whose assets failed come first in the error, so the cause is the first thing an agent reads.
-		const failedAssets = assetFailureReport(ops.map((op) => ({ op: op?.op, ...opLabel(op) })), failures);
+		const failedAssets = assetFailureReport(ops.map((op) => ({ op: op?.op, ...opLabel(op) })), failures, undecodable.map((videos) => videos && [...videos.values()]));
 		const count = failedAssets.failed;
 		const results = failedAssets.results;
 		const error = (root ? failedAssets.error : "no scene") + cleanupNote(cleanup);

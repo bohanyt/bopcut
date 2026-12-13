@@ -13,6 +13,7 @@ import type { EditorCore } from "@/core";
 import { toast } from "sonner";
 import { dismissToast } from "@/utils/toast";
 import type { MediaAsset, MediaLoadFailure, MediaType } from "@/media/types";
+import type { UndecodableVideoDetails } from "@/media/video-probe";
 import { storageService } from "@/services/storage/service";
 import { parseMediaThumbnailReference } from "@/services/storage/media-thumbnail-reference";
 import { generateUUID } from "@/utils/id";
@@ -388,7 +389,7 @@ export class MediaManager {
 		 */
 		reuseConversion?: boolean;
 		/** Why `file` was not imported (see processMediaFile); only when it is read here, not with `processed`. */
-		onFailure?: (reason: string) => void;
+		onFailure?: (reason: string, video?: UndecodableVideoDetails) => void;
 		/** No error toast for a failure read here: the caller sums its batch up (see processMediaFile). */
 		quiet?: boolean;
 	}): Promise<MediaAsset | null> {

@@ -69,4 +69,17 @@ test.each([
 	const error = await getDecodableVideoTrack(input).catch((reason: unknown) => reason);
 	expect(error).toBeInstanceOf(UndecodableVideo);
 	expect((error as Error).message).toBe(message);
+	// The same as data, for a draft's result (#1645).
+	const alpha = message.includes("VP9 WebM with alpha");
+	expect(error).toMatchObject({ codec: message.slice(0, message.indexOf(" cannot")), hasAlpha: alpha, target: alpha ? "vp9-webm-alpha" : "h264-mp4" });
+});
+
+test("H.264 without a decoder would become VP9 WebM, and a codec the file does not name is null (#1645)", async () => {
+	const undecodable = async (codec: string | null, internalCodecId: string | null) => getDecodableVideoTrack({
+		getPrimaryVideoTrack: async () => Object.create(InputVideoTrack.prototype, {
+			codec: { value: codec }, internalCodecId: { value: internalCodecId }, canDecode: { value: async () => false }, canBeTransparent: { value: async () => false },
+		}),
+	} as unknown as Input).catch((reason: unknown) => reason);
+	expect(await undecodable("avc", "avc1")).toMatchObject({ codec: "H.264", hasAlpha: false, target: "vp9-webm" });
+	expect(await undecodable(null, null)).toMatchObject({ message: "The video codec cannot be decoded in this browser. Convert it to H.264 MP4.", codec: null, hasAlpha: false, target: "h264-mp4" });
 });

@@ -8,7 +8,7 @@ import { storageService } from "@/services/storage/service";
 import type { MediaAsset } from "@/media/types";
 import { type VideoFileData, audioFileProblem, readAudioDuration, readVideoFile } from "./mediabunny";
 import { beginPageWork } from "@/core/page-work";
-import { NO_VIDEO_TRACK, UndecodableVideo } from "./video-probe";
+import { NO_VIDEO_TRACK, UndecodableVideo, type UndecodableVideoDetails } from "./video-probe";
 import { openAudioInput } from "./audio-window";
 import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
 import { waitWithAbort } from "@/utils/abort";
@@ -191,8 +191,11 @@ async function readMediaFile({
 }: {
 	file: File;
 	signal: AbortSignal;
-	/** Why the file was not imported (an English detail, as agents read it), besides the toast. Not called when cancelled. */
-	onFailure?: (reason: string) => void;
+	/**
+	 * Why the file was not imported (an English detail, as agents read it), besides the toast. Not called when
+	 * cancelled. `video` tells more of a video the browser cannot decode, when that is why.
+	 */
+	onFailure?: (reason: string, video?: UndecodableVideoDetails) => void;
 	/** No error toast of its own: the caller sums a batch's failures up in one (see upload-toast). onFailure still says why. */
 	quiet?: boolean;
 }): Promise<ProcessedMediaAsset | null> {
@@ -301,17 +304,28 @@ async function readMediaFile({
 			width = result.width;
 			height = result.height;
 		} else if (fileType === "video") {
+			// A codec the browser cannot decode, and whether the editor's server could convert it (null: not asked).
+			let undecodable: UndecodableVideo | undefined;
+			let ffmpegAvailable: boolean | null = null;
+			let conversionFailed = false;
 			try {
 				let videoData: VideoFileData;
 				try {
 					videoData = await readVideoFile({ file, signal });
 				} catch (error) {
+					if (error instanceof UndecodableVideo) undecodable = error;
 					// A codec the browser has no decoder for (SpeedHQ, ProRes, HEVC in some browsers) is converted
 					// on the editor's server; without FFmpeg there, the file is refused with the codec's reason.
 					// Without WebCodecs no video decodes at all, converted or not.
 					if (!(error instanceof UndecodableVideo) || file !== original || signal.aborted || typeof VideoDecoder === "undefined") throw error;
-					const converted = await convertVideo({ file, signal });
+					const converted = await convertVideo({ file, signal }).catch((failed: unknown) => {
+						// No FFmpeg there, or one that cannot convert, is said before anything is sent.
+						ffmpegAvailable = !(failed instanceof Error && isFfmpegSetupProblem(failed.message));
+						conversionFailed = true;
+						throw failed;
+					});
 					if (!converted) throw error;
+					ffmpegAvailable = true;
 					// A converted file this browser still cannot decode is refused with the original's reason.
 					videoData = await readVideoFile({ file: converted, signal }).catch((again: unknown) => {
 						throw again instanceof UndecodableVideo ? error : again;
@@ -366,7 +380,11 @@ async function readMediaFile({
 								...(isFfmpegSetupProblem(message) && { action: setupAction() }),
 							});
 						}
-						onFailure?.(formatReason ?? (error instanceof Error ? error.message : "Could not process video"));
+						// More of the codec when it is why: the browser had no decoder, and no conversion made one it has.
+						const video = undecodable && !formatReason && (error === undecodable || conversionFailed)
+							? { codec: undecodable.codec, hasAlpha: undecodable.hasAlpha, target: undecodable.target, ffmpegAvailable }
+							: undefined;
+						onFailure?.(formatReason ?? (error instanceof Error ? error.message : "Could not process video"), video);
 					}
 					return null;
 				}
