@@ -56,7 +56,7 @@ export class UndecodableVideo extends Error {
  */
 const ALPHA_CAPABLE_CODEC = /^(shq[13579]|ap4h|ap4x|rle|png|hap5|hapm|hapa|hap7)$/i;
 
-/** Whether a track's codec can carry transparency, read without decoding it (see split-probe). */
+/** Whether a track's codec can carry transparency, read without decoding it (the advice below, and split-probe). */
 export async function mayCarryAlpha(track: InputVideoTrack): Promise<boolean> {
 	return ALPHA_CAPABLE_CODEC.test(String(track.internalCodecId ?? "").trim()) || await Promise.resolve().then(() => track.canBeTransparent()).catch(() => false);
 }
@@ -77,8 +77,7 @@ export async function getDecodableVideoTrack(input: Input): Promise<InputVideoTr
 		const named = codec == null ? null : String(codec).trim().toUpperCase();
 		const label = named ?? "The video codec";
 		// H.264 has no alpha: following "convert it to H.264" would turn a transparent background black.
-		const alpha = ALPHA_CAPABLE_CODEC.test(String(track.internalCodecId ?? "").trim()) ||
-			await Promise.resolve().then(() => track.canBeTransparent()).catch(() => false);
+		const alpha = await mayCarryAlpha(track);
 		if (alpha) {
 			throw new UndecodableVideo(`${label} cannot be decoded in this browser. Convert it to VP9 WebM with alpha to keep its transparency, or to H.264 MP4 if it has none.`,
 				{ codec: named, hasAlpha: true, target: "vp9-webm-alpha" });
