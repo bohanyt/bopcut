@@ -225,27 +225,30 @@ test("the route serves a conversion's progress stream", async () => {
 	await response.body?.cancel();
 });
 
-test("the check before an upload says whether FFmpeg runs, and asks a found one only once (#1633)", async () => {
-	const check = (name: string, runner: Runner) =>
-		handleConvertCheck(new Request("http://localhost/api/agent/video-convert"), { runner, env: { BOPENCUT_FFMPEG: name } });
-	const missing = await check("ffmpeg-missing", async () => {
-		throw Object.assign(new Error("spawn ffmpeg-missing ENOENT"), { code: "ENOENT" });
-	});
-	expect(missing.status).toBe(503);
-	expect(await missing.json()).toEqual({ error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." });
-	const broken = await check("ffmpeg-broken", async () => {
-		throw Object.assign(new Error("exit 1"), { stderr: "error while loading shared libraries" });
-	});
-	expect(broken.status).toBe(503);
-	expect(await broken.json()).toEqual({ error: "ffmpeg failed: error while loading shared libraries" });
+test("the check before an upload says whether FFmpeg and ffprobe run, and asks found ones only once (#1633)", async () => {
+	const check = (ffmpeg: string, runner: Runner, { ffprobe = "ffprobe-ok", timeoutMs }: { ffprobe?: string; timeoutMs?: number } = {}) =>
+		handleConvertCheck(new Request("http://localhost/api/agent/video-convert"), { runner, env: { BOPENCUT_FFMPEG: ffmpeg, BOPENCUT_FFPROBE: ffprobe }, timeoutMs });
 	const calls: string[][] = [];
-	const found: Runner = async (command, args) => {
+	const runner: Runner = async (command, args, signal) => {
 		calls.push([command, ...args]);
-		return { stdout: "ffmpeg version 9.0", stderr: "" };
+		if (command.endsWith("-missing")) throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: "ENOENT" });
+		if (command.endsWith("-broken")) throw Object.assign(new Error("exit 1"), { stderr: "error while loading shared libraries" });
+		if (command.endsWith("-slow")) await new Promise((resolve) => signal?.addEventListener("abort", resolve));
+		return { stdout: `${command} version 9.0`, stderr: "" };
 	};
-	expect((await check("ffmpeg-found", found)).status).toBe(200);
-	expect((await check("ffmpeg-found", found)).status).toBe(200);
-	expect(calls).toEqual([["ffmpeg-found", "-hide_banner", "-version"]]);
+	const answer = async (response: Response) => [response.status, await response.json()];
+	expect(await answer(await check("ffmpeg-missing", runner))).toEqual([503, { error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." }]);
+	expect(await answer(await check("ffmpeg-ok", runner, { ffprobe: "ffprobe-missing" }))).toEqual([503, { error: "ffprobe was not found. Install it or set BOPENCUT_FFMPEG." }]);
+	expect(await answer(await check("ffmpeg-broken", runner))).toEqual([503, { error: "ffmpeg failed: error while loading shared libraries" }]);
+	// Too slow to answer is not missing: the conversion is tried, and the check asks again next time.
+	calls.length = 0;
+	expect(await answer(await check("ffmpeg-slow", runner, { timeoutMs: 30 }))).toEqual([200, { ok: true }]);
+	expect(await answer(await check("ffmpeg-slow", runner, { timeoutMs: 30 }))).toEqual([200, { ok: true }]);
+	expect(calls.filter(([command]) => command === "ffmpeg-slow")).toHaveLength(2);
+	calls.length = 0;
+	expect((await check("ffmpeg-found", runner)).status).toBe(200);
+	expect((await check("ffmpeg-found", runner)).status).toBe(200);
+	expect(calls).toEqual([["ffmpeg-found", "-hide_banner", "-version"], ["ffprobe-ok", "-hide_banner", "-version"]]);
 });
 
 test("the route answers the check for FFmpeg without a progress id (#1633)", async () => {

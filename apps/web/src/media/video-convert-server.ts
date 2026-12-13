@@ -156,28 +156,38 @@ async function streamFile(file: string, done: () => Promise<void>): Promise<Read
  * probes before them are short and run at once. A request with CONVERT_ID_HEADER reports its progress
  * (waiting, then the share encoded and the time left) to `GET ?progress=<id>` (see convert-progress).
  */
-// FFmpeg commands found to run: asked once, then not again while the server runs.
+// FFmpeg commands found to run, with their ffprobe: asked once, then not again while the server runs.
 const ffmpegFound = new Set<string>();
 
 /**
- * `GET /api/agent/video-convert`: whether FFmpeg runs here, asked before a file is sent so that a computer
- * without it does not upload gigabytes to hear so. 503 with the reason when it is missing or does not
- * start; 200 otherwise, also when it did not answer in time (the conversion itself then tells).
+ * `GET /api/agent/video-convert`: whether FFmpeg and its ffprobe run here, asked before a file is sent so
+ * that a computer without them does not upload gigabytes to hear so. 503 with the reason when one is
+ * missing or fails to start; 200 otherwise. A tool that does not answer in time, or a problem that is not
+ * the tool's (no private temp folder), answers 200 too: the conversion itself then says what is wrong.
  */
-export async function handleConvertCheck(request: Request, { runner = defaultRunner, env = process.env }: {
+export async function handleConvertCheck(request: Request, { runner = defaultRunner, env = process.env, timeoutMs = 10_000 }: {
 	runner?: Runner;
 	env?: Record<string, string | undefined>;
+	timeoutMs?: number;
 } = {}): Promise<Response> {
 	const ffmpeg = toolsFromEnv(env).ffmpeg;
-	const key = ffmpeg.join("\0");
+	const ffprobe = fileProbeCommand(ffmpeg[0], env.BOPENCUT_FFPROBE);
+	const key = [...ffmpeg, "", ...ffprobe].join("\0");
 	if (!ffmpegFound.has(key)) {
+		const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]);
 		try {
-			await runTool(runner, ffmpeg, ["-hide_banner", "-version"], "ffmpeg", AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]));
+			await Promise.all([
+				runTool(runner, ffmpeg, ["-hide_banner", "-version"], "ffmpeg", signal),
+				runTool(runner, ffprobe, ["-hide_banner", "-version"], "ffprobe", signal),
+			]);
 			ffmpegFound.add(key);
 		} catch (error) {
 			if (request.signal.aborted) throw error;
-			if (error instanceof RetrievalError) return Response.json({ error: error.message }, { status: 503, headers: { "Cache-Control": "no-store" } });
-			if (!(error instanceof Cancelled)) throw error;
+			// Cancelled is a RetrievalError too: a slow start is no missing tool.
+			const toolProblem = error instanceof ToolNotFound ||
+				(error instanceof RetrievalError && !(error instanceof Cancelled) && /^(ffmpeg|ffprobe) failed: /.test(error.message));
+			if (toolProblem) return Response.json({ error: (error as Error).message }, { status: 503, headers: { "Cache-Control": "no-store" } });
+			if (!(error instanceof RetrievalError)) throw error;
 		}
 	}
 	return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });

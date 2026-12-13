@@ -382,12 +382,6 @@ let lastConversion: Promise<unknown> = Promise.resolve();
 let conversions = 0;
 
 /**
- * `file` converted on the editor's server into a video this browser decodes (see video-convert-server):
- * VP9 WebM when it has transparent pixels, H.264 MP4 otherwise. Null when the server cannot convert (no
- * FFmpeg, or no editor server at all); a conversion that fails throws its reason, and one cancelled from
- * its toast CONVERSION_CANCELLED. The toast follows the server's progress events while it runs.
- */
-/**
  * Whether the editor's server has FFmpeg to convert with: false when it says it has not, null when it
  * cannot tell (no editor server, a network error). The server remembers a yes, so asking costs little.
  */
@@ -400,6 +394,12 @@ async function serverHasFfmpeg(signal: AbortSignal): Promise<boolean | null> {
 	return !res ? null : res.ok ? true : res.status === 503 ? false : null;
 }
 
+/**
+ * `file` converted on the editor's server into a video this browser decodes (see video-convert-server):
+ * VP9 WebM when it has transparent pixels, H.264 MP4 otherwise. Null when there is no editor server to
+ * convert on; without FFmpeg there it throws FFMPEG_NEEDED, a conversion that fails throws its reason, and
+ * one cancelled from its toast CONVERSION_CANCELLED. The toast follows the server's progress events while it runs.
+ */
 async function convertVideo({ file, signal }: { file: File; signal: AbortSignal }): Promise<File | null> {
 	// Nothing is sent, and no conversion toast shown, when the server has no FFmpeg to convert with.
 	if ((await serverHasFfmpeg(signal)) === false) throw new Error(FFMPEG_NEEDED);
