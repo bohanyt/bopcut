@@ -7,8 +7,8 @@ import { runProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
 import { vp9Args } from "@/retrieval/server";
 import { resetH264Encoders } from "./h264-encoder";
-import { convertLowPriority, handleConvertCheck, handleVideoConvert } from "./video-convert-server";
-import { handleConvertProgress } from "./convert-progress";
+import { convertLowPriority, EncodeStalled, encodeStallGuard, handleConvertCheck, handleVideoConvert } from "./video-convert-server";
+import { ffmpegProgressReader, handleConvertProgress } from "./convert-progress";
 
 const post = (body: BodyInit, headers: Record<string, string> = {}) => new Request("http://localhost/api/agent/video-convert", { method: "POST", body, headers });
 
@@ -448,4 +448,117 @@ test("conversions run at low priority unless BOPENCUT_CONVERT_NORMAL_PRIORITY is
 	expect(convertLowPriority({})).toBe(true);
 	expect(convertLowPriority({ BOPENCUT_CONVERT_NORMAL_PRIORITY: "0" })).toBe(true);
 	expect(convertLowPriority({ BOPENCUT_CONVERT_NORMAL_PRIORITY: " 1 " })).toBe(false);
+});
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A run that says `reports` (seconds written, each `everyMs` apart), then ends after `thenMs` or, without it, once it is stopped. */
+function reporting(guard: { advanced(seconds: number): void }, reports: number[], { everyMs = 10, thenMs }: { everyMs?: number; thenMs?: number } = {}): Runner {
+	return (_command, _args, signal) => new Promise((resolve, reject) => {
+		signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true });
+		void (async () => {
+			for (const seconds of reports) {
+				guard.advanced(seconds);
+				await wait(everyMs);
+			}
+			if (thenMs !== undefined) {
+				await wait(thenMs);
+				resolve({ stdout: "", stderr: "" });
+			}
+		})();
+	});
+}
+
+test("an encode whose written time stops growing is stopped; a slow one, one finishing its file and one not yet reporting are not (#1614)", async () => {
+	const guard = encodeStallGuard({ duration: 8, stallMs: 300, checkMs: 10 });
+	// Reports 1 s, then the same 1 s (newer FFmpeg keeps reporting while stuck), then nothing.
+	const stopped = await guard.wrap(reporting(guard, [1, 1, 1]))("ffmpeg", [], new AbortController().signal).catch((error: unknown) => error);
+	expect(stopped).toBeInstanceOf(EncodeStalled);
+	expect((stopped as Error).message).toBe("FFmpeg wrote nothing new for 1 minute, so it was stopped");
+	// Slow but moving: 0.1 s written every 60 ms, over twice the stall time in all.
+	await guard.wrap(reporting(guard, Array.from({ length: 12 }, (_, i) => (i + 1) / 10), { everyMs: 60, thenMs: 0 }))("ffmpeg", []);
+	// At 99% of the 8 s FFmpeg finishes the file without writing more video: not a stall.
+	await guard.wrap(reporting(guard, [7.95], { thenMs: 600 }))("ffmpeg", []);
+	// Each run starts unwatched: the last report of the run before is long past, but this one has not reported yet.
+	await guard.wrap(reporting(guard, [2], { thenMs: 0 }))("ffmpeg", []);
+	await wait(400);
+	await guard.wrap(reporting(guard, [], { thenMs: 600 }))("ffmpeg", []);
+});
+
+test("an encode that reports but writes no first frame is stopped too, from its reports (#1614)", async () => {
+	const guard = encodeStallGuard({ duration: 8, stallMs: 300, checkMs: 10 });
+	const read = ffmpegProgressReader(guard.advanced, guard.reported);
+	const noFrame: Runner = (_command, _args, signal) => new Promise((_resolve, reject) => {
+		const reports = setInterval(() => read("frame=0\nout_time_us=N/A\nprogress=continue\n"), 20);
+		signal?.addEventListener("abort", () => {
+			clearInterval(reports);
+			reject(new Error("stopped"));
+		}, { once: true });
+	});
+	expect(await guard.wrap(noFrame)("ffmpeg", []).catch((error: unknown) => error)).toBeInstanceOf(EncodeStalled);
+});
+
+test("a stall stopped from outside, or the computer sleeping, is not reported as a stall (#1614)", async () => {
+	// Stopped by the caller while the stall stops it too: the caller's reason.
+	const guard = encodeStallGuard({ duration: 8, stallMs: 100, checkMs: 10 });
+	let sawStop = () => {};
+	const stopping = new Promise<void>((resolve) => { sawStop = resolve; });
+	const slowToStop: Runner = (_command, _args, signal) => new Promise((_resolve, reject) => {
+		guard.advanced(1);
+		signal?.addEventListener("abort", () => {
+			sawStop();
+			setTimeout(() => reject(new Error("stopped")), 50);
+		}, { once: true });
+	});
+	const outside = new AbortController();
+	const result = guard.wrap(slowToStop)("ffmpeg", [], outside.signal).catch((error: unknown) => error);
+	await stopping;
+	outside.abort();
+	expect(await result).not.toBeInstanceOf(EncodeStalled);
+
+	// Ten seconds asleep between two checks: FFmpeg slept too, so that time is not counted.
+	let slept = 0;
+	const sleeper = encodeStallGuard({ duration: 8, stallMs: 300, checkMs: 10, now: () => Date.now() + slept });
+	const asleep: Runner = async (_command, _args, signal) => {
+		sleeper.advanced(1);
+		await wait(50);
+		slept += 10_000;
+		await wait(50);
+		sleeper.advanced(2);
+		await wait(50);
+		signal?.throwIfAborted();
+		return { stdout: "", stderr: "" };
+	};
+	await sleeper.wrap(asleep)("ffmpeg", []);
+});
+
+test("a GPU encoder that stalls gives way to libx264; a stalled VP9 encode is answered 422 with the reason (#1614)", async () => {
+	const original = process.env.BOPENCUT_VIDEO_ENCODER;
+	delete process.env.BOPENCUT_VIDEO_ENCODER;
+	try {
+		const fake = tools({ pixelFormat: "yuv422p10le", encoders: ["h264_nvenc"] });
+		const encodeRunner = (onOutput: (text: string) => void): Runner => (command, args, signal) => {
+			if (!args.includes("h264_nvenc") || !args.includes("-progress")) return fake.runner(command, args, signal);
+			onOutput("out_time_us=1000000\nprogress=continue\n");
+			return new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true }));
+		};
+		const fallback = await handleVideoConvert(post("prores"), { runner: fake.runner, encodeRunner, stallMs: 80 });
+		expect(fallback.status).toBe(200);
+		expect(await fallback.text()).toBe("converted");
+		expect(fake.calls.filter((call) => call.includes("-progress")).map((call) => call[call.indexOf("-c:v") + 1])).toEqual(["libx264"]);
+
+		const clear = tools({ pixelFormat: "yuva444p", alpha: [0, 255] });
+		const hanging = (onOutput: (text: string) => void): Runner => (command, args, signal) => {
+			if (!args.includes("-progress")) return clear.runner(command, args, signal);
+			onOutput("out_time_us=2000000\nprogress=continue\n");
+			return new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true }));
+		};
+		const refused = await handleVideoConvert(post("shq"), { runner: clear.runner, encodeRunner: hanging, stallMs: 80 });
+		expect(refused.status).toBe(422);
+		expect(await refused.json()).toEqual({ error: "The video could not be converted: FFmpeg wrote nothing new for 1 minute, so it was stopped" });
+	} finally {
+		resetH264Encoders();
+		if (original === undefined) delete process.env.BOPENCUT_VIDEO_ENCODER;
+		else process.env.BOPENCUT_VIDEO_ENCODER = original;
+	}
 });

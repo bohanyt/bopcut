@@ -13,7 +13,7 @@ import { ffmpegProgressReader } from "@/media/convert-progress";
 import { planSplitJoin } from "@/media/split-join";
 import { joinSplitRecording } from "@/media/split-join-server";
 import { detectSplitRecordingGroups, type SplitGroup, type SplitProbe, type SplitTiming } from "@/media/split-recording";
-import { ALPHA_PIXEL_FORMAT, convertLimits, convertLowPriority, hasTransparentPixel, oneAtATime, probeVideo } from "@/media/video-convert-server";
+import { ALPHA_PIXEL_FORMAT, convertLimits, convertLowPriority, encodeStallGuard, hasTransparentPixel, oneAtATime, probeVideo } from "@/media/video-convert-server";
 import { Cancelled } from "@/retrieval/jobs";
 import { runProcess, withToolScratch } from "@/retrieval/process";
 import { fileProbeCommand, type Runner, runTool, toolsFromEnv } from "@/retrieval/server";
@@ -291,17 +291,19 @@ export async function joinRecordingCommand(input: JoinRecordingInput, filesRoot:
 				// Written beside the target and renamed over it once done; the name ends in the extension, which tells FFmpeg the container.
 				const staged = path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID().slice(0, 8)}${made.extension}`);
 				const plan = summary.duration;
+				const stall = encodeStallGuard({ duration: plan });
 				const encode = (encodeRunner ?? ((onOutput) => (command, args, running, root) =>
 					runProcess(command, args, running, root, { lowPriority: convertLowPriority(), onStdout: onOutput })))(ffmpegProgressReader((seconds) => {
+					stall.advanced(seconds);
 					if (plan > 0) onProgress?.(Math.min(1, seconds / plan));
-				}));
+				}, stall.reported));
 				try {
 					// One conversion at a time with the editor's imports: VP9 already uses every core.
 					const { encoder } = await oneAtATime(signal, () => {
 						onStage?.({ doing: "joining", index: toJoin.indexOf(recording) + 1, count: toJoin.length });
 						return joinSplitRecording({
 							parts: parts.map(({ probe, start }) => ({ file: probe.file, start, duration: probe.duration! })), fps: first.fps!, realTime: summary.realTime,
-							alpha, webm: alpha, output: staged, scratch, encode, runner, ffmpeg, maxBytes,
+							alpha, webm: alpha, output: staged, scratch, encode: stall.wrap(encode), runner, ffmpeg, maxBytes,
 							signal: AbortSignal.any([active, deadline = AbortSignal.timeout(limit)]),
 						});
 					}, () => onStage?.({ doing: "waiting" }));
