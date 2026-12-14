@@ -152,10 +152,10 @@ test("dragging the ratio dot down squeezes harder; a cancelled drag leaves the c
 	expect(stored().compRatio).toBe(2);
 	expect(EditorCore.getInstance().timeline.isPreviewActive()).toBe(false);
 	await pointer(target, "pointerdown", 290, 100);
-	await pointer(target, "pointermove", 290, 130);
-	await pointer(target, "pointerup", 290, 130);
-	// 30 px of 300 is 6 dB lower at 0 dB in: 15 dB over the threshold came out as 15, now 9.
-	expect(stored().compRatio).toBeCloseTo(30 / 9, 1);
+	await pointer(target, "pointermove", 290, 145);
+	await pointer(target, "pointerup", 290, 145);
+	// 15% of the graph's height down doubles it.
+	expect(stored().compRatio).toBe(4);
 });
 
 test("keys move a dot, a double-click puts it back, and Delete is left to the editor", async () => {
@@ -169,6 +169,26 @@ test("keys move a dot, a double-click puts it back, and Delete is left to the ed
 	const event = new dom.KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true });
 	await act(async () => { dot("threshold").dispatchEvent(event as never); });
 	expect(event.defaultPrevented).toBe(false);
+});
+
+test("a trackpad's small turns on the ratio dot add up to a whole step before it changes", async () => {
+	await render({ compOn: true, compRatio: 3.3 });
+	const turn = async (deltaY: number) => {
+		await act(async () => { dot("ratio").dispatchEvent(new dom.WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }) as never); });
+	};
+	await turn(-20);
+	await turn(-20);
+	expect(EditorCore.getInstance().timeline.getPreviewTracks()?.audio[0].elements[0]).toMatchObject({ params: { compRatio: 3.3 } });
+	await turn(-20);
+	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 450)); });
+	expect(stored().compRatio).toBe(3);
+});
+
+test("without a secure page, the section says preview plays the clip without its compressor", async () => {
+	await render({ compOn: true }, (editor) => {
+		editor.audio.canPreviewCompressor = () => false;
+	});
+	expect(dom.document.querySelector("[data-compressor-unheard]")?.textContent).toContain("https");
 });
 
 test("the wheel on the threshold dot softens the knee, as one change", async () => {

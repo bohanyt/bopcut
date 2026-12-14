@@ -36,16 +36,16 @@ test("the threshold dot follows the pointer sideways; Shift moves it a fifth as 
 	expect(dragThreshold({ start: -18, dx: -400, width: 300, fine: false })).toBe(-60);
 });
 
-test("the ratio dot follows the pointer up and down, within 1:1 and 20:1", () => {
-	const start = on({ threshold: -30, ratio: 2, knee: 0, makeup: 0 });
-	// 30 px down on a 300 px graph is 6 dB lower at 0 dB in.
-	const ratio = dragRatio({ start, dy: 30, height: 300, fine: false });
-	expect(ratioDotDb({ ...start, ratio })).toBeCloseTo(ratioDotDb(start) - 6, 0);
-	expect(dragRatio({ start, dy: -1000, height: 300, fine: false })).toBe(1);
-	expect(dragRatio({ start, dy: 1000, height: 300, fine: false })).toBe(20);
-	expect(dragRatio({ start, dy: 0, height: 300, fine: false })).toBe(2);
-	// Near 0 dB the threshold leaves little room: it is measured over 12 dB, so it does not jump.
-	expect(dragRatio({ start: on({ threshold: -0.5, ratio: 4 }), dy: 3, height: 300, fine: false })).toBeLessThan(6);
+test("dragging the ratio dot down doubles the ratio every 15% of the graph, whatever the threshold", () => {
+	expect(dragRatio({ start: 2, dy: 45, height: 300, fine: false })).toBe(4);
+	expect(dragRatio({ start: 4, dy: -45, height: 300, fine: false })).toBe(2);
+	expect(dragRatio({ start: 4, dy: 45, height: 300, fine: true })).toBe(4.6);
+	expect(dragRatio({ start: 4, dy: 0, height: 300, fine: false })).toBe(4);
+	// A short drag is a small change, even next to 0 dB or at 20:1.
+	expect(dragRatio({ start: 4, dy: 12, height: 300, fine: false })).toBe(4.8);
+	expect(dragRatio({ start: 20, dy: -12, height: 300, fine: false })).toBe(16.6);
+	expect(dragRatio({ start: 4, dy: -1000, height: 300, fine: false })).toBe(1);
+	expect(dragRatio({ start: 4, dy: 1000, height: 300, fine: false })).toBe(20);
 });
 
 test("ratio keys step through the usual ratios, from between two as well", () => {
@@ -56,6 +56,8 @@ test("ratio keys step through the usual ratios, from between two as well", () =>
 	expect(stepRatio(5.5, -1)).toBe(4);
 	expect(stepRatio(20, 1)).toBe(20);
 	expect(stepRatio(1, -1)).toBe(1);
+	// No whole step yet (a trackpad's small turn): the ratio stays as it is.
+	expect(stepRatio(3.3, 0)).toBe(3.3);
 });
 
 test("keys on a dot: arrows move the threshold, Up and Down change the ratio as the dot moves", () => {

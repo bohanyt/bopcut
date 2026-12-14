@@ -1040,6 +1040,7 @@ export const id = {
 	"properties.compressorInputHint": "Seberapa keras suara klip yang masuk",
 	"properties.compressorReduction": "GR",
 	"properties.compressorReductionHint": "Gain reduction: seberapa jauh suaranya diturunkan sekarang",
+	"properties.compressorNoPreview": "Di sini preview memutar klip ini tanpa compressor: editor perlu dibuka lewat https atau di localhost. Hasil ekspor tetap memakai compressor.",
 	"properties.compPresetGentleVoice": "Suara lembut",
 	"properties.compPresetPodcastVoice": "Suara podcast",
 	"properties.compPresetStrongVoice": "Suara keras dan rata",

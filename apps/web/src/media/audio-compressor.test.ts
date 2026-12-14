@@ -207,3 +207,24 @@ test("the worklet passes the sound through when off, meters on request, and ends
 	processor.port.send({ stop: true });
 	expect(processor.process(block(), outputs)).toBe(false);
 });
+
+test("a broken sample does not leave the compressor stuck at no sound", () => {
+	const kernel = compressorKernel(sampleRate);
+	setKernel(kernel, on({ threshold: -20, ratio: 4, attack: 1, release: 20, knee: 0 }));
+	kernel.gain(Number.POSITIVE_INFINITY, 0);
+	let gain = 0;
+	for (let i = 0; i < sampleRate; i++) gain = kernel.gain(0.01, 0.01);
+	expect(gain).toBeCloseTo(1, 6);
+});
+
+test("set to do nothing while playing, the worklet lets the sound through at once, as the export does", () => {
+	const { Processor } = loadWorklet();
+	const processor = new Processor({ processorOptions: { settings: on({ threshold: -30, ratio: 8, attack: 0, release: 500, knee: 0 }) } });
+	const block = () => [[Float32Array.from({ length: 128 }, () => 0.5), Float32Array.from({ length: 128 }, () => 0.5)]];
+	const outputs = [[new Float32Array(128), new Float32Array(128)]];
+	processor.process(block(), outputs);
+	expect(outputs[0][0][127]).toBeLessThan(0.1);
+	processor.port.send({ settings: on({ threshold: -30, ratio: 1, makeup: 0 }) });
+	processor.process(block(), outputs);
+	expect(outputs[0][0][0]).toBe(0.5);
+});

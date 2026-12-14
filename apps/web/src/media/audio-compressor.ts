@@ -175,6 +175,8 @@ export function compressorKernel(sampleRate: number): CompressorKernel {
 		gain: function (left: number, right: number) {
 			var peak = Math.max(Math.abs(left), Math.abs(right));
 			var level = peak > 1e-6 ? 20 * Math.log10(peak) : -120;
+			// A broken sample (Infinity) must not leave it stuck at no sound.
+			if (level > 120) level = 120;
 			var over = level - threshold;
 			var target = 0;
 			if (2 * over < -knee) target = 0;
@@ -182,6 +184,11 @@ export function compressorKernel(sampleRate: number): CompressorKernel {
 			else target = (1 / ratio - 1) * over;
 			var coef = target < smoothed ? attackCoef : releaseCoef;
 			smoothed = coef * smoothed + (1 - coef) * target;
+			// Let go all the way once it is too little to hear, so quiet stretches cost no work.
+			if (smoothed > -1e-6) {
+				smoothed = 0;
+				return makeup;
+			}
 			return Math.pow(10, smoothed / 20) * makeup;
 		},
 		reduction: function () {
@@ -231,10 +238,12 @@ class CompressorProcessor extends AudioWorkletProcessor {
 		};
 	}
 	apply(s) {
+		// As the export: at 1:1 with no make-up gain it does nothing at all.
+		const active = s.on && (s.ratio > 1 || s.makeup !== 0);
 		// Turned on, it starts from no reduction, as a clip's export does at its start.
-		if (s.on && !this.on) this.kernel = createKernel(sampleRate);
+		if (active && !this.on) this.kernel = createKernel(sampleRate);
 		this.kernel.set(s.threshold, s.ratio, s.attack, s.release, s.knee, s.makeup);
-		this.on = s.on;
+		this.on = active;
 	}
 	process(inputs, outputs) {
 		const input = inputs[0];

@@ -77,6 +77,11 @@ function findElement(tracks: SceneTracks | null, id: string): TimelineElement | 
 	return null;
 }
 
+/** A share of the graph (0–1) as a CSS position that keeps a 24 px dot whole inside it. */
+function inside(share: number): string {
+	return `clamp(0.75rem, ${(share * 100).toFixed(2)}%, calc(100% - 0.75rem))`;
+}
+
 function pathOf(points: readonly [number, number][]): string {
 	return points.map(([x, y], i) => `${i === 0 ? "M" : "L"}${(x * 100).toFixed(2)} ${(y * 100).toFixed(2)}`).join(" ");
 }
@@ -106,6 +111,8 @@ export function CompressorSection({ element, trackId }: { element: TimelineEleme
 
 	const preset = settings.on ? matchingCompPreset(settings) : null;
 	const sectionKey = `${element.id}:audio:compressor`;
+	// Checked once: whether this page can run it in preview at all.
+	const [previewable] = useState(() => editor.audio.canPreviewCompressor());
 
 	return (
 		<Section sectionKey={sectionKey} collapsible defaultOpen={compressorIsActive(settings)} className="border-t">
@@ -133,6 +140,9 @@ export function CompressorSection({ element, trackId }: { element: TimelineEleme
 							))}
 						</SelectContent>
 					</Select>
+					{!previewable && settings.on && (
+						<p className="text-muted-foreground text-xs" data-compressor-unheard="">{t("properties.compressorNoPreview")}</p>
+					)}
 					<CompressorGraph
 						elementId={element.id}
 						settings={settings}
@@ -196,11 +206,15 @@ function CompressorGraph({ elementId, settings, onPreview, onCommit, onApply }: 
 	// The wheel on the threshold dot softens or hardens the bend; on the ratio dot it steps the ratio.
 	const wheel = useCommittedRef((dot: Dot, event: WheelEvent): boolean => {
 		if (event.deltaY === 0) return false;
+		// Mid-drag the drag owns the change (and its one Undo step); the panel still does not scroll.
+		if (drag.current) return true;
 		if (wheelTurn.current?.dot !== dot) wheelTurn.current = { dot, from: dot === "threshold" ? settings.knee : settings.ratio, notches: 0 };
 		const turn = wheelTurn.current;
 		turn.notches += wheelNotches(event);
-		// Up moves the ratio dot up, to a gentler ratio.
-		onPreview(dot === "threshold" ? { on: true, knee: wheelKnee(turn.from, turn.notches) } : { on: true, ratio: stepRatio(turn.from, -Math.round(turn.notches)) });
+		// Up moves the ratio dot up, to a gentler ratio, a whole step at a time: a trackpad's small turns add up first.
+		const steps = -Math.round(turn.notches);
+		if (dot === "ratio" && steps === 0 && !wheelTimer.current) return true;
+		onPreview(dot === "threshold" ? { on: true, knee: wheelKnee(turn.from, turn.notches) } : { on: true, ratio: stepRatio(turn.from, steps) });
 		if (wheelTimer.current) clearTimeout(wheelTimer.current);
 		wheelTimer.current = setTimeout(() => {
 			wheelTimer.current = null;
@@ -248,7 +262,7 @@ function CompressorGraph({ elementId, settings, onPreview, onCommit, onApply }: 
 		// Dragging a dot turns the compressor on, so what moves is heard.
 		const next: Partial<CompressorSettings> = current.dot === "threshold"
 			? { on: true, threshold: dragThreshold({ start: current.start.threshold, dx, width: rect.width, fine: current.fine }) }
-			: { on: true, ratio: dragRatio({ start: current.start, dy, height: rect.height, fine: current.fine }) };
+			: { on: true, ratio: dragRatio({ start: current.start.ratio, dy, height: rect.height, fine: current.fine }) };
 		current.last = { ...current.last, ...next };
 		onPreview(next);
 	};
@@ -270,6 +284,8 @@ function CompressorGraph({ elementId, settings, onPreview, onCommit, onApply }: 
 		const next = nudgeCompressor({ dot, settings, key: event.key, shift: event.shiftKey });
 		if (!next) return;
 		event.preventDefault();
+		// A wheel turn still open is its own Undo step, and the next turn starts from here.
+		flushWheel();
 		onApply(next);
 	};
 
@@ -304,7 +320,7 @@ function CompressorGraph({ elementId, settings, onPreview, onCommit, onApply }: 
 				{LABEL_DB.map(([db, text]) => (
 					<span key={db} className="text-muted-foreground pointer-events-none absolute bottom-0.5 -translate-x-1/2 text-[10px] leading-none" style={{ left: `${levelToX(db) * 100}%` }}>{text}</span>
 				))}
-				<LevelDot elementId={elementId} settings={shown} active={settings.on} />
+				<LevelDot graphRef={graphRef} elementId={elementId} settings={shown} active={settings.on} />
 				{dots.map(({ dot, x, y, label, min, max, now, text }) => (
 					<div
 						key={dot}
@@ -321,14 +337,17 @@ function CompressorGraph({ elementId, settings, onPreview, onCommit, onApply }: 
 							"focus-visible:ring-ring absolute z-10 flex size-6 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center rounded-full outline-none focus-visible:ring-2",
 							dot === "threshold" ? "cursor-ew-resize" : "cursor-ns-resize",
 						)}
-						// The ratio dot sits at the right edge: keep all of it inside the graph.
-						style={{ left: `${Math.min(x * 100, 94)}%`, top: `${Math.min(Math.max(y * 100, 6), 94)}%` }}
+						// Kept whole inside the graph: the ratio dot sits on its right edge.
+						style={{ left: inside(x), top: inside(y) }}
 						onPointerDown={onPointerDown(dot)}
 						onPointerMove={onPointerMove}
 						onPointerUp={(event) => endDrag(event, true)}
 						onPointerCancel={(event) => endDrag(event, false)}
 						onLostPointerCapture={(event) => endDrag(event, true)}
-						onDoubleClick={() => onApply({ on: true, ...resetDot(dot) })}
+						onDoubleClick={() => {
+							flushWheel();
+							onApply({ on: true, ...resetDot(dot) });
+						}}
 						onKeyDown={onKeyDown(dot)}
 					>
 						<span className="bg-primary border-background block size-3 rounded-full border-2 shadow-sm" />
@@ -361,10 +380,10 @@ function useLive(ref: RefObject<Element | null>): boolean {
 }
 
 /** The level going in, as a dot riding the curve while the clip plays. */
-function LevelDot({ elementId, settings, active }: { elementId: string; settings: CompressorSettings; active: boolean }) {
+function LevelDot({ graphRef, elementId, settings, active }: { graphRef: RefObject<HTMLDivElement | null>; elementId: string; settings: CompressorSettings; active: boolean }) {
 	const editor = useEditor();
 	const dotRef = useRef<HTMLSpanElement>(null);
-	const live = useLive(dotRef);
+	const live = useLive(graphRef);
 	const settingsRef = useCommittedRef(settings);
 
 	useEffect(() => {

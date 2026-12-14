@@ -1037,6 +1037,7 @@ export const en = {
 	"properties.compressorInputHint": "How loud the clip goes in",
 	"properties.compressorReduction": "GR",
 	"properties.compressorReductionHint": "Gain reduction: how far it turns the sound down right now",
+	"properties.compressorNoPreview": "Preview plays this clip without the compressor here: it needs the editor opened over https or on localhost. The export still has it.",
 	"properties.compPresetGentleVoice": "Gentle voice",
 	"properties.compPresetPodcastVoice": "Podcast voice",
 	"properties.compPresetStrongVoice": "Loud, even voice",

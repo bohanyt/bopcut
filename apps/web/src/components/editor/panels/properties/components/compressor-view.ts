@@ -21,8 +21,8 @@ export const REDUCTION_METER_DB = 24;
 export const RATIO_STEPS = [1, 1.5, 2, 3, 4, 6, 8, 10, 20] as const;
 /** How fast a meter falls back, in dB per second; it rises at once. */
 const METER_FALL_DB_PER_SECOND = 24;
-/** The narrowest span the ratio dot is measured over, so a threshold near 0 dB does not make it jump. */
-const MIN_RATIO_SPAN_DB = 12;
+/** Dragging the ratio dot this share of the graph's height doubles or halves the ratio. */
+const RATIO_DOUBLING_SHARE = 0.15;
 
 function clamp(value: number, min: number, max: number): number {
 	return Math.min(max, Math.max(min, value));
@@ -50,19 +50,18 @@ export function dragThreshold({ start, dx, width, fine }: { start: number; dx: n
 }
 
 /**
- * The ratio after the ratio dot (at 0 dBFS in) is dragged `dy` pixels on a graph `height` high: the dot
- * follows the pointer while the ratio stays in 1–20. Up is a gentler ratio.
+ * The ratio after the ratio dot is dragged `dy` pixels on a graph `height` high: down is stronger, up
+ * gentler, the same distance always doubling or halving it (as the ear hears ratios), whatever the
+ * threshold. `fine` (Shift) changes it a fifth as fast.
  */
-export function dragRatio({ start, dy, height, fine }: { start: CompressorSettings; dy: number; height: number; fine: boolean }): number {
-	const span = Math.max(MIN_RATIO_SPAN_DB, -start.threshold);
-	// The rise over the threshold a 0 dBFS input keeps: span at 1:1, span / 20 at 20:1.
-	const rise = span / start.ratio - (dy / Math.max(1, height)) * -GRAPH_MIN_DB * (fine ? 0.2 : 1);
-	const ratio = rise > 0 ? span / rise : COMP_RATIO_MAX;
-	return clamp(Math.round(ratio * 10) / 10, 1, COMP_RATIO_MAX);
+export function dragRatio({ start, dy, height, fine }: { start: number; dy: number; height: number; fine: boolean }): number {
+	const doublings = (dy / Math.max(1, height) / RATIO_DOUBLING_SHARE) * (fine ? 0.2 : 1);
+	return clamp(Math.round(start * 2 ** doublings * 10) / 10, 1, COMP_RATIO_MAX);
 }
 
 /** The ratio `by` steps along RATIO_STEPS from `ratio` (from the nearest step when it is between). */
 export function stepRatio(ratio: number, by: number): number {
+	if (by === 0) return ratio;
 	let index = 0;
 	for (let i = 0; i < RATIO_STEPS.length; i++) if (Math.abs(RATIO_STEPS[i] - ratio) < Math.abs(RATIO_STEPS[index] - ratio)) index = i;
 	// Between two steps, the first step goes to the neighbour in that direction, not past it.

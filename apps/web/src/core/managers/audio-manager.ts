@@ -234,7 +234,20 @@ export class AudioManager {
 
 	/** What the clip's compressor did just now, for its meter; null when it is not playing or not on. */
 	clipCompressorReading(elementId: string): CompressorReading | null {
-		return this.clipChains.get(elementId)?.chain.compressorReading() ?? null;
+		return this.chainOf(elementId)?.compressorReading() ?? null;
+	}
+
+	/** Whether preview can play compressors here: AudioWorklet needs a secure page (https or localhost). */
+	canPreviewCompressor(): boolean {
+		return typeof window !== "undefined" && window.isSecureContext !== false && typeof AudioWorkletNode !== "undefined";
+	}
+
+	/** The playing chain of a clip, also when it plays inside a compound (`<compound id>/<clip id>`). */
+	private chainOf(elementId: string): ClipAudioChain | null {
+		const direct = this.clipChains.get(elementId);
+		if (direct) return direct.chain;
+		for (const [clipId, entry] of this.clipChains) if (AudioManager.elementIdOf(clipId) === elementId) return entry.chain;
+		return null;
 	}
 
 	/**
@@ -242,7 +255,7 @@ export class AudioManager {
 	 * null when it is not playing.
 	 */
 	clipAnalyser(elementId: string): AnalyserNode | null {
-		return this.clipChains.get(elementId)?.chain.analyser() ?? null;
+		return this.chainOf(elementId)?.analyser() ?? null;
 	}
 
 	private handleMediaChange = (): void => {
