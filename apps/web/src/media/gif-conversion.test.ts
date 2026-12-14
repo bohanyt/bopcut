@@ -54,6 +54,8 @@ test.each([
 	});
 	try {
 		const response = await post({ body: gif() });
+		// The answer is sent as it is read (#1610): until then its folder holds it, and the GIF is already gone.
+		expect(await fsPromises.readdir(directory!)).toEqual([mime === "video/webm" ? "out.webm" : "out.mp4"]);
 		expect(response.headers.get("Content-Type")).toBe(mime);
 		expect(await response.text()).toBe("converted");
 		expect(response.headers.get("X-Bopencut-GIF-Variable-Delay")).toBeNull();

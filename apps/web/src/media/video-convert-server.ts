@@ -5,7 +5,7 @@ import {
 } from "@/media/convert-disk";
 import { CONVERT_ID_HEADER, ffmpegProgressReader, progressReporter, secondsLeft } from "@/media/convert-progress";
 import { h264Args, h264EncoderFailed, h264Encoders } from "@/media/h264-encoder";
-import { UPLOAD_IDLE_MS, UploadStalled, saveLimited } from "@/media/gif-server";
+import { UPLOAD_IDLE_MS, UploadStalled, saveLimited, streamFile } from "@/media/gif-server";
 import { VIDEO_ALPHA_HEADER, VIDEO_TARGET_HEADER } from "@/media/media-utils";
 import { Cancelled } from "@/retrieval/jobs";
 import { runProcess } from "@/retrieval/process";
@@ -236,36 +236,6 @@ export function oneAtATime<T>(signal: AbortSignal, run: () => Promise<T>, onWait
 	})();
 	lastConversion = result.catch(() => {});
 	return result;
-}
-
-/** The file as a response body; `done` runs once it is sent or the reader stops. */
-async function streamFile(file: string, done: () => Promise<void>): Promise<ReadableStream<Uint8Array>> {
-	const handle = await fs.open(file, "r");
-	let closed = false;
-	const close = async () => {
-		if (closed) return;
-		closed = true;
-		await handle.close().catch(() => {});
-		await done().catch(() => {});
-	};
-	return new ReadableStream<Uint8Array>({
-		async pull(controller) {
-			try {
-				const chunk = Buffer.alloc(MIB);
-				const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
-				if (!bytesRead) {
-					await close();
-					controller.close();
-					return;
-				}
-				controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, bytesRead));
-			} catch (error) {
-				await close();
-				controller.error(error);
-			}
-		},
-		cancel: close,
-	});
 }
 
 /**
