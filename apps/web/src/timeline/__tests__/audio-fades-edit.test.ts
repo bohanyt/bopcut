@@ -73,6 +73,13 @@ describe("fades when editing clips", () => {
 		const separated = buildSeparatedAudioElement({ sourceElement: clip });
 		expect(separated.params).toMatchObject({ volume: -3, fadeIn: 0.4, fadeOut: 2 });
 	});
+
+	test("separating a video's sound keeps its equalizer and audio effect, and nothing it shows", () => {
+		const params = { volume: 0, eqLowCut: true, eqMid2Db: 3, audioEffect: "echo", audioEffectAmount: 20, "transform.scaleX": 2 };
+		const clip = { ...video("bg", 0, 10), params } as unknown as VideoElement;
+		const separated = buildSeparatedAudioElement({ sourceElement: clip });
+		expect(separated.params).toEqual({ volume: 0, muted: false, eqLowCut: true, eqMid2Db: 3, audioEffect: "echo", audioEffectAmount: 20 });
+	});
 });
 
 describe("fade playback paths", () => {

@@ -149,7 +149,7 @@ describe("the tab strip", () => {
 		usePropertiesStore.setState({ activeTabPerType: { audio: "speed" } });
 		await panel("t-music", "music");
 		expect(dom.document.querySelector("[data-properties-tabs]")).toBeNull();
-		// In order: the sound, titled now that no tab names it, then Speed, then Tighten pauses.
+		// In order: the sound, titled now that no tab names it, its equalizer, then Speed, then Tighten pauses.
 		const at = (selector: string) => {
 			const node = dom.document.querySelector(selector);
 			if (!node) throw new Error(`no ${selector}`);
@@ -157,7 +157,7 @@ describe("the tab strip", () => {
 		};
 		const before = (a: ReturnType<typeof at>, b: ReturnType<typeof at>) => (a.compareDocumentPosition(b) & dom.Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 		const titles = [...dom.document.querySelectorAll("span.text-sm.font-medium")].map((node) => node.textContent);
-		expect(titles.slice(0, 2)).toEqual(["Audio", "Speed"]);
+		expect(titles.slice(0, 3)).toEqual(["Audio", "Equalizer", "Speed"]);
 		expect(before(at('input[aria-label="Volume"]'), at('[role=slider][aria-label="Speed"]'))).toBe(true);
 		expect(before(at('[role=slider][aria-label="Speed"]'), at("[data-tighten-pauses]"))).toBe(true);
 		usePropertiesStore.setState({ activeTabPerType: {} });

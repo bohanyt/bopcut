@@ -797,7 +797,8 @@ test("pausing releases queued audio and a parked decoder, and project close susp
 	editor.playback.pause();
 	await flush();
 	expect(stops).toHaveBeenCalledTimes(1);
-	expect(disconnect).toHaveBeenCalledTimes(2);
+	// The source and its gain, and the clip's sound chain (its input and output).
+	expect(disconnect).toHaveBeenCalledTimes(4);
 	expect(finished).toHaveBeenCalledTimes(1);
 	expect(audio.state).toBe("suspended");
 

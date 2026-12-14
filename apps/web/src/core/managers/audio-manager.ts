@@ -7,7 +7,10 @@ import type { AudioClipSource, LibraryAudioRequest } from "@/media/audio";
 import { createAudioContext, fetchLibraryAudioClip, gatherAudioClips, resolvePitchSourceEnd } from "@/media/audio";
 import { buildAudioGainAutomation, hasAnimatedVolume } from "@/timeline/audio-state";
 import { createAudioMasteringChain } from "@/media/audio-mastering";
-import { connectAudioEffect, designAudioEffect, readAudioEffect } from "@/media/audio-effects";
+import { connectClipAudio, type ClipAudioChain } from "@/media/clip-audio-chain";
+import { readEq } from "@/media/audio-eq";
+import { collectElementsById, scenesDifferOnlyLive, tracksDifferOnlyLive } from "@/media/live-audio";
+import type { SceneTracks, TimelineElement, TScene } from "@/timeline/types";
 import { createPitchReader } from "@/retime";
 import { decodeAudioWindow, downmixToStereo, openAudioInput } from "@/media/audio-window";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -70,15 +73,19 @@ export class AudioManager {
 	private streamWaiters = new Set<{ resumeAt: number; resolve: () => void }>();
 	private queuedSources = new Map<AudioBufferSourceNode, GainNode>();
 	/** The audio effect of each playing clip that has one, by clip id, until playback stops. */
-	private clipEffects = new Map<string, ReturnType<typeof connectAudioEffect>>();
+	/**
+	 * Each playing clip's sound after its volume (equalizer and effect), by clip id, with the clip
+	 * settings its equalizer last followed.
+	 */
+	private clipChains = new Map<string, { chain: ClipAudioChain; heard: unknown }>();
 	private pitchRead = Promise.resolve();
 	private playbackSession: AbortController | null = null;
 	private lastIsPlaying = false;
 	private lastSpeed = 1;
 	private lastVolume = 1;
 	private unsubscribers: Array<() => void> = [];
-	private heardTracks: unknown = null;
-	private heardScenes: unknown = null;
+	private heardTracks: SceneTracks | null = null;
+	private heardScenes: readonly TScene[] | null = null;
 
 	constructor(private editor: EditorCore) {
 		this.lastVolume = this.editor.playback.getOutputVolume();
@@ -145,16 +152,68 @@ export class AudioManager {
 
 	/**
 	 * Playback reads the saved scene tracks, not the preview overlay. A preview change (a drag in
-	 * progress) leaves them as they are, so the sound has nothing to restart for.
+	 * progress) leaves them as they are, so the sound has nothing to restart for; only the settings it
+	 * can change while it plays (the equalizer's) follow the drag. A saved change to only those keeps
+	 * the sound playing too.
 	 */
 	private handleTimelineChange = (): void => {
 		const tracks = this.editor.scenes.getActiveSceneOrNull()?.tracks ?? null;
 		const scenes = this.editor.scenes.getScenes();
-		if (tracks !== null && tracks === this.heardTracks && scenes === this.heardScenes) return;
+		if (tracks !== null && tracks === this.heardTracks && scenes === this.heardScenes) {
+			this.followLiveSettings();
+			return;
+		}
+		const onlyLive = tracks !== null && this.heardTracks !== null && this.heardScenes !== null
+			&& tracksDifferOnlyLive(this.heardTracks, tracks) && scenesDifferOnlyLive(this.heardScenes, scenes);
 		this.heardTracks = tracks;
 		this.heardScenes = scenes;
+		if (onlyLive) {
+			this.followLiveSettings();
+			return;
+		}
 		this.handleMediaChange();
 	};
+
+	/**
+	 * Every clip as preview shows it now, by its own id: the saved scenes (a compound's clips as stored
+	 * in its scene), with the active one's change in progress.
+	 */
+	private liveElements(): Map<string, TimelineElement> {
+		const elements = new Map<string, TimelineElement>();
+		for (const scene of this.editor.scenes.getScenes()) collectElementsById(scene.tracks, elements);
+		const preview = this.editor.timeline.getPreviewTracks();
+		if (preview) collectElementsById(preview, elements);
+		return elements;
+	}
+
+	/** A clip inside a compound plays as `<compound id>/<clip id>`. */
+	private static elementIdOf(clipId: string): string {
+		return clipId.slice(clipId.lastIndexOf("/") + 1);
+	}
+
+	/**
+	 * Gives the playing clips' equalizers their live settings. The clips playback holds keep theirs: a
+	 * compound's clip there carries the compound's volume, and nothing else of it changed.
+	 */
+	private followLiveSettings(): void {
+		if (this.clipChains.size === 0) return;
+		const elements = this.liveElements();
+		for (const [clipId, entry] of this.clipChains) this.followElement(entry, elements.get(AudioManager.elementIdOf(clipId)));
+	}
+
+	private followElement(entry: { chain: ClipAudioChain; heard: unknown }, element: TimelineElement | undefined): void {
+		if (!element || !("params" in element) || element.params === entry.heard) return;
+		entry.heard = element.params;
+		entry.chain.setEq(readEq(element.params));
+	}
+
+	/**
+	 * What the clip with this id sounds like right now, after its equalizer and effect, while it plays;
+	 * null when it is not playing.
+	 */
+	clipAnalyser(elementId: string): AnalyserNode | null {
+		return this.clipChains.get(elementId)?.chain.analyser() ?? null;
+	}
 
 	private handleMediaChange = (): void => {
 		this.disposeSinks();
@@ -360,8 +419,8 @@ export class AudioManager {
 			gain.disconnect();
 		}
 		this.queuedSources.clear();
-		for (const effect of this.clipEffects.values()) effect.dispose();
-		this.clipEffects.clear();
+		for (const { chain } of this.clipChains.values()) chain.dispose();
+		this.clipChains.clear();
 		if (suspend && hadSession) this.suspendAudioContext();
 	}
 
@@ -491,7 +550,7 @@ export class AudioManager {
 
 		node.connect(clipGain);
 		const clipEnd = startTimestamp + (clip.duration - startLocalTime) / anchor.speed;
-		clipGain.connect(this.clipEffectInput({ clip, clipEnd }) ?? this.masterGain ?? audioContext.destination);
+		clipGain.connect(this.clipChainInput({ clip, clipEnd }) ?? this.masterGain ?? audioContext.destination);
 		node.start(startTimestamp, offset, duration);
 		this.queuedSources.set(node, clipGain);
 		node.addEventListener("ended", () => {
@@ -502,23 +561,25 @@ export class AudioManager {
 	}
 
 	/**
-	 * The input of the clip's audio effect, built on its first buffer and silenced at the clip's end
-	 * (`clipEnd`, in context time) as the export cuts it there; null when the clip has none.
+	 * The input of the clip's sound chain (its equalizer and audio effect), built on its first buffer;
+	 * the effect's tail is silenced at the clip's end (`clipEnd`, in context time) as the export cuts it
+	 * there. Every clip has one, so an equalizer turned on while it plays is heard at once.
 	 */
-	private clipEffectInput({ clip, clipEnd }: { clip: AudioClipSource; clipEnd: number }): AudioNode | null {
+	private clipChainInput({ clip, clipEnd }: { clip: AudioClipSource; clipEnd: number }): AudioNode | null {
 		const audioContext = this.audioContext;
 		if (!audioContext) return null;
-		const existing = this.clipEffects.get(clip.id);
-		if (existing) return existing.input;
-		const effect = readAudioEffect({ params: clip.timelineElement.params });
-		if (!effect) return null;
-		const chain = connectAudioEffect({
+		const existing = this.clipChains.get(clip.id);
+		if (existing) return existing.chain.input;
+		const chain = connectClipAudio({
 			context: audioContext,
-			design: designAudioEffect({ ...effect, sampleRate: audioContext.sampleRate }),
+			params: clip.timelineElement.params,
 			destination: this.masterGain ?? audioContext.destination,
 		});
 		chain.end(clipEnd);
-		this.clipEffects.set(clip.id, chain);
+		const entry = { chain, heard: clip.timelineElement.params as unknown };
+		// An equalizer saved or being dragged since playback began is heard from the clip's start.
+		this.followElement(entry, this.liveElements().get(AudioManager.elementIdOf(clip.id)));
+		this.clipChains.set(clip.id, entry);
 		return chain.input;
 	}
 
