@@ -12,6 +12,7 @@ import { NO_VIDEO_TRACK, UndecodableVideo, type UndecodableVideoDetails } from "
 import { openAudioInput } from "./audio-window";
 import { renderThumbnailDataUrl, thumbnailSize } from "./thumbnail";
 import { waitWithAbort } from "@/utils/abort";
+import { timeLeftMessage } from "@/utils/time-left";
 import { releaseMediaAssetUrls } from "./url-release";
 import { unreadableFormatReason } from "./file-format";
 import { importedFileOf } from "./imported-file";
@@ -480,7 +481,7 @@ export function conversionMessage(name: string, progress: ConvertProgress | null
 	const title = t("media.convertingPercent", { name, percent: Math.floor(progress.fraction * 100) });
 	const left = progress.secondsLeft;
 	if (left === null) return { title };
-	return { title, description: left < 90 ? t("export.secondsLeft", { count: left }) : t("export.minutesLeft", { count: Math.round(left / 60) }) };
+	return { title, description: timeLeftMessage(t, left) };
 }
 
 // One conversion is sent at a time: each holds a connection to the server while it runs, and a page

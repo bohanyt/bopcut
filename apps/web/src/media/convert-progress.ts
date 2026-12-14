@@ -2,6 +2,8 @@
 // with an id (CONVERT_ID_HEADER) and listens on `GET /api/agent/video-convert?progress=<id>`, an event
 // stream: the server sends each change as it happens, nothing polls.
 
+import { secondsLeftAtPace } from "@/utils/time-left";
+
 export const CONVERT_ID_HEADER = "X-Bopencut-Convert-Id";
 
 export type ConvertProgress =
@@ -95,9 +97,7 @@ export function ffmpegProgressReader(onSeconds: (seconds: number) => void, onRep
  * and written 2%, and from 99% on (the file is being finished).
  */
 export function secondsLeft({ elapsedMs, fraction }: { elapsedMs: number; fraction: number }): number | null {
-	const elapsed = elapsedMs / 1000;
-	if (elapsed < 2 || fraction < 0.02 || fraction >= 0.99) return null;
-	return Math.max(1, Math.round((elapsed * (1 - fraction)) / fraction));
+	return secondsLeftAtPace({ elapsedMs, done: fraction, fraction });
 }
 
 /** `GET /api/agent/video-convert?progress=<id>`: the conversion's progress events, then `done`. */
