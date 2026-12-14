@@ -14,6 +14,7 @@ import { DEFAULTS, DEFAULT_TEXT_CONTENT } from "@/timeline/defaults";
 import { textStyleParams } from "@/text/style";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "@/timeline/audio-constants";
 import { parsePartKey, partParamDefinition } from "@/model3d/parts";
+import { eqParamDefinition } from "@/media/audio-eq";
 import {
 	CORNER_RADIUS_MAX,
 	CORNER_RADIUS_MIN,
@@ -638,6 +639,11 @@ export function getElementParam({
 }): ElementParamDefinition | null {
 	const found = getElementParams({ element }).find((param) => param.key === key);
 	if (found) return found;
+	// The equalizer of a clip with sound (media/audio-eq): stored only once set, shown by its own section.
+	if (element.type === "audio" || element.type === "video") {
+		const eq = eqParamDefinition(key);
+		if (eq) return eq;
+	}
 	// A part of a 3D model (shown by an image clip): `part.<node>.<channel>`.
 	const part = element.type === "image" ? parsePartKey(key) : null;
 	return part ? partParamDefinition(part.name, part.channel) : null;

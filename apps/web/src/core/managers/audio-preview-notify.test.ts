@@ -63,6 +63,30 @@ test("a drag in progress in the preview leaves the playing sound alone; its comm
 	}
 });
 
+test("an equalizer change keeps the sound playing: the drag is heard live, and its commit and undo too", () => {
+	const { editor, ref, disposeSinks } = setup();
+	const follow = spyOn(AudioManager.prototype as unknown as { followLiveSettings: () => void }, "followLiveSettings");
+	try {
+		for (let move = 0; move < 5; move++) {
+			editor.timeline.previewElements({ updates: [{ ...ref, updates: { params: { eqMid2Db: move } } }], replace: true });
+		}
+		expect(follow).toHaveBeenCalledTimes(5);
+		editor.timeline.commitPreview();
+		expect(follow).toHaveBeenCalledTimes(6);
+		editor.command.undo();
+		expect(follow).toHaveBeenCalledTimes(7);
+		expect(disposeSinks).toHaveBeenCalledTimes(0);
+
+		// With any other change in the same edit, the sound starts again.
+		editor.timeline.previewElements({ updates: [{ ...ref, updates: { params: { eqMid2Db: 2, volume: -6 } } }], replace: true });
+		editor.timeline.commitPreview();
+		expect(disposeSinks.mock.calls.length).toBeGreaterThan(0);
+	} finally {
+		follow.mockRestore();
+		disposeSinks.mockRestore();
+	}
+});
+
 test("a discarded preview and an undone edit still reach the sound when the tracks change", () => {
 	const { editor, ref, disposeSinks } = setup();
 	try {

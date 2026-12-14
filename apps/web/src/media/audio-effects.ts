@@ -1,7 +1,10 @@
 // Per-clip audio effects (muffled, echo, radio): one design, run by the export mixdown sample by
 // sample (createAudioEffectProcessor) and by preview as Web Audio nodes (connectAudioEffect). Both
 // use the same filter coefficients and structure, so a clip sounds the same in preview and export.
-// An effect works on the clip's sound after its volume and ends with the clip (no tail past its end).
+// An effect works on the clip's sound after its volume and equalizer (media/audio-eq) and ends with
+// the clip (no tail past its end).
+
+import { designEqFilters, readEq } from "./audio-eq";
 
 export const AUDIO_EFFECTS = ["none", "muffled", "echo", "radio"] as const;
 /** Echo repeats stop once they are this quiet (-60 dB). */
@@ -66,6 +69,18 @@ export function designAudioEffect({ type, amount, sampleRate }: { type: Exclude<
 	const highpass = biquad({ kind: "highpass", frequency: 300 + 500 * amount, sampleRate });
 	const lowpass = biquad({ kind: "lowpass", frequency: 3400 - 1400 * amount, sampleRate });
 	return { filters: [highpass, highpass, lowpass, lowpass], drive: 1 + 3 * amount };
+}
+
+/**
+ * Everything on a clip's sound after its volume, for the export: its equalizer, then its effect. Null
+ * when it has neither.
+ */
+export function designClipAudio({ params, sampleRate }: { params: Record<string, unknown>; sampleRate: number }): AudioEffectDesign | null {
+	const eq = designEqFilters(readEq(params), sampleRate);
+	const effect = readAudioEffect({ params });
+	if (!effect) return eq.length > 0 ? { filters: eq } : null;
+	const design = designAudioEffect({ ...effect, sampleRate });
+	return { ...design, filters: [...eq, ...design.filters] };
 }
 
 function shape({ x, drive }: { x: number; drive: number }): number {

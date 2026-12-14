@@ -8,6 +8,18 @@ Audio clips and the sound of video clips accept `params.fadeIn` and `params.fade
 
 Audio clips and the sound of video clips also take an audio effect: `params.audioEffect` is `muffled` (as if through a wall), `echo` (repeats 0.22 s apart) or `radio` (a radio or phone voice), with `params.audioEffectAmount` from 0 to 100 (default 50; for muffled, more amount muffles more; for echo, louder repeats; for radio, a narrower and rougher voice). It works on the clip's sound after its volume, ends with the clip (an echo does not ring past its end), and sounds the same in preview and export. `none` or no `audioEffect` removes it. Neither is keyframed, and compound clips do not take it.
 
+They also take an equalizer, which works before the audio effect. Each setting is stored only once it is set; a missing one keeps its default:
+
+| Band | Settings (default) |
+| --- | --- |
+| Low cut (high-pass) | `eqLowCut` true/false (false), `eqLowCutHz` (80), `eqLowCutSlope` `"12"`, `"24"` or `"48"` dB per octave (`"12"`) |
+| Low shelf | `eqLowHz` (100), `eqLowDb` (0) |
+| Bells | `eqMid1Hz` (300), `eqMid2Hz` (1000), `eqMid3Hz` (3500); `eqMid1Db`… (0); `eqMid1Q`… (1; from 0.1, widest, to 18, narrowest) |
+| High shelf | `eqHighHz` (8000), `eqHighDb` (0) |
+| High cut (low-pass) | `eqHighCut` (false), `eqHighCutHz` (16000), `eqHighCutSlope` (`"12"`) |
+
+Frequencies run from 20 to 20000 Hz and gains from -24 to +24 dB. A shelf or bell at 0 dB and a cut that is off change nothing. `eqBypass: true` turns the whole equalizer off and keeps its bands. A cut is 3 dB down at its frequency. A bell's `Q` sets its width: about 0.7 is wide and 4 is narrow. For a clearer voice, a common start is the low cut at 80 Hz with `"24"`, `eqMid1Db` -3 at 300 Hz and `eqMid3Db` +3 at 3500 Hz. The equalizer sounds the same in preview and export, and a change is heard at once while the clip plays. It is not keyframed, and compound clips do not take it.
+
 ## Ducking (music under voices)
 
 Ducking is written as `volume` keyframes (dB) on the music element, so each step can be moved or deleted in the editor.

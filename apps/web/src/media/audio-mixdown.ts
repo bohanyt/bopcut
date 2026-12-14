@@ -3,7 +3,7 @@ import { collectAudibleCandidates, resolvePitchSourceEnd } from "@/media/audio";
 import { audioTrackKey, audioTrackOf } from "@/media/audio-track";
 import { createStereoSampler, resamplePadding } from "@/media/audio-resample";
 import { createBlockMastering } from "@/media/audio-mastering";
-import { createAudioEffectProcessor, designAudioEffect, readAudioEffect } from "@/media/audio-effects";
+import { createAudioEffectProcessor, designClipAudio } from "@/media/audio-effects";
 import { createAudioCheckpoint, decodeAudioWindow, openAudioInput, sliceAudioWindow, STEREO_CHANNELS, yieldAudioTask, type DecodedAudioWindow } from "@/media/audio-window";
 import { mediaSupportsAudio } from "@/media/media-utils";
 import type { MediaAsset, MediaLoadFailure } from "@/media/types";
@@ -38,7 +38,7 @@ interface MixClip {
 	animated: boolean;
 	/** The clip's gain at a time from its start, with its volume keys prepared once. */
 	gainAt: (localTime: number) => number;
-	/** The clip's audio effect: changes one stereo sample in place, called in time order across blocks. */
+	/** The clip's equalizer and audio effect: changes one stereo sample in place, called in time order across blocks. */
 	effect?: (stereo: Float64Array) => void;
 }
 
@@ -168,7 +168,7 @@ export async function* mixTimelineAudio({
 		source.buffer ??= library?.buffer;
 		source.requiresAudio ||= element.type === "audio" || mediaAsset?.hasAudio === true;
 		const rate = clampRetimeRate({ rate: element.retime?.rate ?? 1 });
-		const audioEffect = readAudioEffect({ params: element.params });
+		const sound = designClipAudio({ params: element.params, sampleRate });
 		const startSeconds = element.startTime / TICKS_PER_SECOND;
 		const seconds = element.duration / TICKS_PER_SECOND;
 		clips.push({
@@ -181,7 +181,7 @@ export async function* mixTimelineAudio({
 			gain: resolveEffectiveAudioGain({ element, localTime: 0 }),
 			animated: hasAnimatedVolume({ element }),
 			gainAt: createAudioGainResolver({ element }),
-			effect: audioEffect ? createAudioEffectProcessor({ design: designAudioEffect({ ...audioEffect, sampleRate }), sampleRate }) : undefined,
+			effect: sound ? createAudioEffectProcessor({ design: sound, sampleRate }) : undefined,
 		});
 	}
 	if (!clips.length) return;
