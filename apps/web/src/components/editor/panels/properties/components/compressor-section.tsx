@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { Section, SectionContent, SectionFields, SectionHeader, SectionTitle } from "@/components/section";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -95,9 +95,15 @@ function pathOf(points: readonly [number, number][]): string {
  * A clip's compressor, as sound editors show one: its curve (input level across, output up) with a dot
  * for where it starts (threshold) and one for how hard it squeezes (ratio), meters for the level going
  * in and how far it turns the sound down, presets to start from, and a switch to hear the clip without
- * it. Each change is heard at once while the clip plays.
+ * it. Each change is heard at once while the clip plays. In a clip's effect chain, `controls` (its grip
+ * and menu) sit before the switch and `open` unfolds it even if it was folded before (just added).
  */
-export function CompressorSection({ element, trackId }: { element: TimelineElement; trackId: string }) {
+export function CompressorSection({ element, trackId, controls, open }: {
+	element: TimelineElement;
+	trackId: string;
+	controls?: ReactNode;
+	open?: boolean;
+}) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	// The clip as preview shows it, so a drag in progress moves the curve too.
@@ -120,15 +126,18 @@ export function CompressorSection({ element, trackId }: { element: TimelineEleme
 	const [previewable] = useState(() => editor.audio.canPreviewCompressor());
 
 	return (
-		<Section sectionKey={sectionKey} collapsible defaultOpen={compressorIsActive(settings)} className="border-t">
+		<Section sectionKey={sectionKey} collapsible defaultOpen={compressorIsActive(settings)} forceOpen={open} className="border-t">
 			<SectionHeader
 				trailing={
-					<Switch
-						checked={settings.on}
-						aria-label={t("properties.compressorOn")}
-						title={t("properties.compressorOnHint")}
-						onCheckedChange={(checked) => apply(writeCompressor({ on: checked }))}
-					/>
+					<>
+						{controls}
+						<Switch
+							checked={settings.on}
+							aria-label={t("properties.compressorOn")}
+							title={t("properties.compressorOnHint")}
+							onCheckedChange={(checked) => apply(writeCompressor({ on: checked }))}
+						/>
+					</>
 				}
 			>
 				<SectionTitle>{t("properties.compressor")}</SectionTitle>

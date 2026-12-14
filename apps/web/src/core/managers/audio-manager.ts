@@ -91,12 +91,13 @@ export class AudioManager {
 	>();
 	private streamWaiters = new Set<{ resumeAt: number; resolve: () => void }>();
 	private queuedSources = new Map<AudioBufferSourceNode, GainNode>();
-	/** The audio effect of each playing clip that has one, by clip id, until playback stops. */
 	/**
-	 * Each playing clip's sound after its volume (equalizer and effect), by clip id, with the clip
+	 * Each playing clip's sound after its volume (its chain of effects), by clip id, with the clip
 	 * settings its equalizer last followed.
 	 */
 	private clipChains = new Map<string, { chain: ClipAudioChain; heard: unknown }>();
+	/** Clips (by their own id) heard without their effects, to compare; preview only, never saved. */
+	private bypassedClips = new Set<string>();
 	/** Whether the context has the compressor's worklet module; loaded once with the context. */
 	private compressorModule: Promise<boolean> | null = null;
 	private hasCompressor = false;
@@ -235,6 +236,18 @@ export class AudioManager {
 	/** What the clip's compressor did just now, for its meter; null when it is not playing or not on. */
 	clipCompressorReading(elementId: string): CompressorReading | null {
 		return this.chainOf(elementId)?.compressorReading() ?? null;
+	}
+
+	/**
+	 * Hears a clip without its effects (true) or with them again, at once while it plays: a comparison
+	 * in preview only, which the export and the saved project never see.
+	 */
+	setClipEffectsBypassed(elementId: string, bypassed: boolean): void {
+		if (bypassed) this.bypassedClips.add(elementId);
+		else this.bypassedClips.delete(elementId);
+		for (const [clipId, entry] of this.clipChains) {
+			if (AudioManager.elementIdOf(clipId) === elementId) entry.chain.setBypass(bypassed);
+		}
 	}
 
 	/** Whether preview can play compressors here: AudioWorklet needs a secure page (https or localhost). */
@@ -625,6 +638,7 @@ export class AudioManager {
 			compressor: this.hasCompressor,
 		});
 		chain.end(clipEnd);
+		if (this.bypassedClips.has(AudioManager.elementIdOf(clip.id))) chain.setBypass(true);
 		const entry = { chain, heard: clip.timelineElement.params as unknown };
 		// An equalizer saved or being dragged since playback began is heard from the clip's start.
 		this.followElement(entry, this.liveElements().get(AudioManager.elementIdOf(clip.id)));

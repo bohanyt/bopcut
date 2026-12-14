@@ -8,6 +8,7 @@ import { splitElementAt } from "@/timeline/split";
 import { followTransitionSources } from "@/timeline/transition-link";
 import { isLockedElement } from "@/timeline/lock";
 import { EQ_PARAM_KEYS } from "@/media/audio-eq";
+import { AUDIO_CHAIN_PARAM_KEYS } from "@/media/audio-chain";
 import { COMP_PARAM_KEYS } from "@/media/audio-compressor";
 import type { MediaTime } from "@/wasm";
 
@@ -21,7 +22,7 @@ export function stillFileName(clipName: string, sourceSeconds: number): string {
 export const DEFAULT_FREEZE_SECONDS = 2;
 
 /** Params of a video that only concern its sound: a still has none. */
-const SOUND_PARAMS = ["volume", "fadeIn", "fadeOut", "muted", "audioEffect", "audioEffectAmount", ...EQ_PARAM_KEYS, ...COMP_PARAM_KEYS];
+const SOUND_PARAMS = ["volume", "fadeIn", "fadeOut", "muted", "audioEffect", "audioEffectAmount", ...EQ_PARAM_KEYS, ...COMP_PARAM_KEYS, ...AUDIO_CHAIN_PARAM_KEYS];
 
 type ClipTrack = { id: string; elements: TimelineElement[] };
 

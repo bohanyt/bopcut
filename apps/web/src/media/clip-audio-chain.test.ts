@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { COMPRESSOR_PROCESSOR, DEFAULT_COMPRESSOR } from "./audio-compressor";
 import { connectClipAudio } from "./clip-audio-chain";
+import { readEq } from "./audio-eq";
 
 class FakeNode {
 	outputs: FakeNode[] = [];
@@ -129,4 +130,86 @@ test("auto make-up reaches the worklet as the gain it chose", () => {
 	expect(node.options.processorOptions.settings).toMatchObject({ makeup: 15, autoMakeup: false });
 	chain.setCompressor({ ...squeeze, threshold: -24, knee: 0, autoMakeup: true });
 	expect(node.port.sent).toEqual([{ settings: { ...squeeze, threshold: -24, knee: 0, makeup: 20, autoMakeup: false } }]);
+});
+
+class FakeIIR extends FakeNode {}
+class FakeGain extends FakeNode {
+	silencedAt: number | null = null;
+	gain = {
+		value: 1,
+		setValueAtTime: (value: number, time: number) => { if (value === 0) this.silencedAt = time; },
+		cancelScheduledValues: () => {},
+		setTargetAtTime: (value: number) => { this.gain.value = value; },
+	};
+}
+const fullContext = {
+	...context,
+	createGain: () => new FakeGain(),
+	createBiquadFilter: () => new FakeFilter(),
+	createIIRFilter: () => new FakeIIR(),
+	createAnalyser: () => new FakeNode(),
+} as unknown as BaseAudioContext;
+
+test("preview runs the parts in the clip's chain order", () => {
+	FakeWorkletNode.made = [];
+	const chain = connectClipAudio({
+		context: fullContext,
+		params: { audioChain: "fx,comp,eq", audioEffect: "muffled", compOn: true, compRatio: 6, eqMid2Db: 6 },
+		destination: new FakeNode() as never,
+		compressor: true,
+	});
+	const nodes = path(chain.input as unknown as FakeNode);
+	const effect = nodes.findIndex((node) => node instanceof FakeIIR);
+	const compressor = nodes.indexOf(FakeWorkletNode.made[0] as never);
+	const eq = nodes.findIndex((node) => node instanceof FakeFilter);
+	expect(effect).toBeGreaterThanOrEqual(0);
+	expect(effect).toBeLessThan(compressor);
+	expect(compressor).toBeLessThan(eq);
+});
+
+test("an equalizer turned on while playing joins in its place in the chain", () => {
+	FakeWorkletNode.made = [];
+	const chain = connectClipAudio({
+		context: fullContext,
+		params: { audioChain: "comp,eq", compOn: true, compRatio: 6 },
+		destination: new FakeNode() as never,
+		compressor: true,
+	});
+	expect(path(chain.input as unknown as FakeNode).some((node) => node instanceof FakeFilter)).toBe(false);
+	chain.setEq({ ...readEq({ eqMid2Db: 6 }) });
+	const nodes = path(chain.input as unknown as FakeNode);
+	expect(nodes.indexOf(FakeWorkletNode.made[0] as never)).toBeLessThan(nodes.findIndex((node) => node instanceof FakeFilter));
+});
+
+test("bypassed, the dry sound fades in and the effects out; they keep running, so coming back is in step", () => {
+	FakeWorkletNode.made = [];
+	const destination = new FakeNode();
+	const chain = connectClipAudio({ context: fullContext, params: { compOn: true, compRatio: 6, eqMid2Db: 6 }, destination: destination as never, compressor: true });
+	const input = chain.input as unknown as FakeNode;
+	const output = path(input).at(-2) as unknown as FakeGain;
+	expect(input.outputs).toHaveLength(1);
+	chain.setBypass(true);
+	// Through the effects to `wet`, and straight to `dry`; both into the output.
+	const effects = path(input);
+	const wet = effects.at(-3) as unknown as FakeGain;
+	const dry = input.outputs[1] as unknown as FakeGain;
+	expect(effects.includes(FakeWorkletNode.made[0] as never)).toBe(true);
+	expect(effects.at(-2)).toBe(output as never);
+	expect(dry.outputs[0]).toBe(output as never);
+	expect([dry.gain.value, wet.gain.value]).toEqual([1, 0]);
+	// A part changed while bypassed keeps both paths.
+	chain.setEq(readEq({ eqMid2Db: -3 }));
+	expect(input.outputs[1]).toBe(dry as never);
+	chain.setBypass(false);
+	expect([dry.gain.value, wet.gain.value]).toEqual([0, 1]);
+	chain.setBypass(false);
+	expect([dry.gain.value, wet.gain.value]).toEqual([0, 1]);
+});
+
+test("the clip's end silences the whole chain, so an echo stops there wherever it sits", () => {
+	const chain = connectClipAudio({ context: fullContext, params: { audioChain: "fx,eq", audioEffect: "muffled", eqMid2Db: 6 }, destination: new FakeNode() as never });
+	chain.end(3.5);
+	const nodes = path(chain.input as unknown as FakeNode);
+	const output = nodes.at(-2) as unknown as FakeGain;
+	expect(output.silencedAt).toBe(3.5);
 });
