@@ -89,7 +89,7 @@ describe("freeze frame", () => {
 		};
 		const clip = video("A", 0, 4, {
 			animations: zoom as never,
-			params: { "transform.scaleX": 1, "transform.scaleY": 1, opacity: 0.9, volume: 0.8, fadeIn: 0.5, fadeOut: 0.5, eqMid2Db: 3, audioEffect: "echo", "animation.in": "pop", "animation.out": "fade" },
+			params: { "transform.scaleX": 1, "transform.scaleY": 1, opacity: 0.9, volume: 0.8, fadeIn: 0.5, fadeOut: 0.5, eqMid2Db: 3, compOn: true, compRatio: 6, audioEffect: "echo", "animation.in": "pop", "animation.out": "fade" },
 			effects: [{ id: "e1", type: "blur", params: { amount: 3 } }] as never,
 			masks: [{ id: "mask", type: "rectangle", params: {} }] as never,
 		});
@@ -97,7 +97,7 @@ describe("freeze frame", () => {
 		const still = result.tracks.main.elements.find((e) => e.type === "image") as ImageElement;
 		expect(still.params["transform.scaleX"]).toBeCloseTo(1.5, 5);
 		expect(still.params.opacity).toBe(0.9);
-		for (const key of ["volume", "fadeIn", "fadeOut", "eqMid2Db", "audioEffect"]) expect(still.params).not.toHaveProperty(key);
+		for (const key of ["volume", "fadeIn", "fadeOut", "eqMid2Db", "compOn", "compRatio", "audioEffect"]) expect(still.params).not.toHaveProperty(key);
 		expect(still.params["animation.in"] ?? "none").toBe("none");
 		expect(still.params["animation.out"] ?? "none").toBe("none");
 		expect(still.animations).toBeUndefined();

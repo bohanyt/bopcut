@@ -4,6 +4,7 @@ import type { MediaAsset } from "@/media/types";
 import { getSourceSpanAtClipTime } from "@/retime";
 import { DEFAULTS } from "@/timeline/defaults";
 import { EQ_PARAM_KEYS } from "@/media/audio-eq";
+import { COMP_PARAM_KEYS } from "@/media/audio-compressor";
 import type {
 	CreateUploadAudioElement,
 	TimelineElement,
@@ -96,7 +97,7 @@ export function doesElementHaveEnabledAudio({
 }
 
 /** What shapes a clip's sound after its volume: its equalizer and audio effect. */
-const SOUND_SHAPING = new Set([...EQ_PARAM_KEYS, "audioEffect", "audioEffectAmount"]);
+const SOUND_SHAPING = new Set([...EQ_PARAM_KEYS, ...COMP_PARAM_KEYS, "audioEffect", "audioEffectAmount"]);
 
 /**
  * An audio clip that plays a clip's sound as it plays (its timing, speed, volume, fades, volume keys,

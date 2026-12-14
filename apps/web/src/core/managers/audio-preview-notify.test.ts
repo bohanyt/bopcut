@@ -75,6 +75,10 @@ test("an equalizer change keeps the sound playing: the drag is heard live, and i
 		expect(follow).toHaveBeenCalledTimes(6);
 		editor.command.undo();
 		expect(follow).toHaveBeenCalledTimes(7);
+		// The compressor too.
+		editor.timeline.previewElements({ updates: [{ ...ref, updates: { params: { compOn: true, compThreshold: -30, compRatio: 6 } } }], replace: true });
+		editor.timeline.commitPreview();
+		expect(follow).toHaveBeenCalledTimes(9);
 		expect(disposeSinks).toHaveBeenCalledTimes(0);
 
 		// With any other change in the same edit, the sound starts again.

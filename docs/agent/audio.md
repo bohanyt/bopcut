@@ -20,6 +20,20 @@ They also take an equalizer, which works before the audio effect. Each setting i
 
 Frequencies run from 20 to 20000 Hz and gains from -24 to +24 dB. A shelf or bell at 0 dB and a cut that is off change nothing. `eqBypass: true` turns the whole equalizer off and keeps its bands. A cut is 3 dB down at its frequency. A bell's `Q` sets its width: about 0.7 is wide and 4 is narrow. For a clearer voice, a common start is the low cut at 80 Hz with `"24"`, `eqMid1Db` -3 at 300 Hz and `eqMid3Db` +3 at 3500 Hz. The equalizer sounds the same in preview and export, and a change is heard at once while the clip plays. It is not keyframed, and compound clips do not take it.
 
+After the equalizer comes a compressor, which turns loud parts down so a voice sits at an even level. It works the same way, a setting stored only once set:
+
+| Setting | Parameter (default) |
+| --- | --- |
+| On | `compOn` true/false (false) |
+| Threshold | `compThreshold` dBFS where it starts, -60 to 0 (-18) |
+| Ratio | `compRatio` 1 to 20 (4): 4 dB over the threshold comes out as 1 dB over |
+| Attack | `compAttack` ms, 0 to 300 (10) |
+| Release | `compRelease` ms, 5 to 3000 (150) |
+| Knee | `compKnee` dB, 0 (hard) to 24 (6) |
+| Make-up gain | `compMakeup` dB, -12 to +24 (0) |
+
+It reads the louder of the two channels and turns both down together. At 1:1 with no make-up gain it changes nothing. For speech, a common start is threshold -20, ratio 3, attack 5, release 100 and make-up +5; to catch only peaks, threshold -3, ratio 20, attack 0.5 and knee 0. The compressor sounds the same in preview and export, and a change is heard at once while the clip plays. Preview needs the editor opened over https or on localhost (the browser runs it as an AudioWorklet); elsewhere preview plays without it, says so in the section, and the export still has it. It is not keyframed, and compound clips do not take it.
+
 ## Ducking (music under voices)
 
 Ducking is written as `volume` keyframes (dB) on the music element, so each step can be moved or deleted in the editor.

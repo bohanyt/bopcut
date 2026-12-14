@@ -102,8 +102,8 @@ test("the export changes the sound by what the curve shows", () => {
 test("the equalizer goes before the effect, which keeps its own filters and soft clipping", () => {
 	const radio = designAudioEffect({ type: "radio", amount: 0.5, sampleRate });
 	const design = designClipAudio({ params: { eqMid2Db: 4, audioEffect: "radio", audioEffectAmount: 50 }, sampleRate });
-	expect(design?.filters).toHaveLength(1 + radio.filters.length);
-	expect(design?.filters.slice(1)).toEqual(radio.filters);
+	expect(design?.eq).toHaveLength(1);
+	expect(design?.filters).toEqual(radio.filters);
 	expect(design?.drive).toBe(radio.drive);
 	expect(designClipAudio({ params: { audioEffect: "echo" }, sampleRate })?.echo).toBeDefined();
 });

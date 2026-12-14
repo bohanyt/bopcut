@@ -1,18 +1,32 @@
 // A clip's sound in preview after its volume: its equalizer, as BiquadFilterNodes that follow a change
-// while the sound plays, then its audio effect, into the mix. The export runs the same filters and
-// effect sample by sample (designClipAudio in media/audio-effects).
+// while the sound plays, its compressor (an AudioWorklet running the export's own code), then its audio
+// effect, into the mix. The export runs the same filters, compressor and effect sample by sample
+// (designClipAudio in media/audio-effects).
 
 import { connectAudioEffect, designAudioEffect, readAudioEffect } from "./audio-effects";
 import { eqIsActive, eqNodeSettings, readEq, type EqFilter, type EqSettings } from "./audio-eq";
+import { COMPRESSOR_PROCESSOR, compressorIsActive, readCompressor, type CompressorSettings } from "./audio-compressor";
 
 /** How fast a changed band moves to its new setting while the sound plays (a time constant, in seconds). */
 const GLIDE_SECONDS = 0.012;
+/** The meter stops this long after it was last read (ms), so a closed section costs nothing. */
+const METER_IDLE_MS = 500;
+
+/** What the compressor did in the last ~1/30 s: its deepest reduction and the loudest input (both dB). */
+export interface CompressorReading {
+	reduction: number;
+	level: number;
+}
 
 export interface ClipAudioChain {
 	/** Where the clip's sound goes in, after its volume. */
 	input: AudioNode;
 	/** Changes the equalizer while the sound plays. */
 	setEq: (settings: EqSettings) => void;
+	/** Changes the compressor while the sound plays. */
+	setCompressor: (settings: CompressorSettings) => void;
+	/** The compressor's latest reading while it plays; null before its first one or without a compressor. */
+	compressorReading: () => CompressorReading | null;
 	/** Hears the clip after its equalizer and effect, for a spectrum; made the first time it is asked for. */
 	analyser: () => AnalyserNode;
 	/** Silences the effect's tail at the clip's end (`time` in context time), as the export cuts it there. */
@@ -38,10 +52,12 @@ function applyFilter({ node, filter, glideFrom }: { node: BiquadFilterNode; filt
 	set(node.gain, filter.gain);
 }
 
-export function connectClipAudio({ context, params, destination }: {
+export function connectClipAudio({ context, params, destination, compressor: canCompress = false }: {
 	context: BaseAudioContext;
 	params: Record<string, unknown>;
 	destination: AudioNode;
+	/** Whether the context has the compressor's worklet module (AudioManager loads it). */
+	compressor?: boolean;
 }): ClipAudioChain {
 	const input = context.createGain();
 	const output = context.createGain();
@@ -56,6 +72,25 @@ export function connectClipAudio({ context, params, destination }: {
 	let filters: BiquadFilterNode[] | null = null;
 	let applied: EqFilter[] = [];
 	let analyser: AnalyserNode | null = null;
+	// Made when the compressor is first on, like the filters.
+	let compressor: AudioWorkletNode | null = null;
+	let compressorSent = "";
+	let reading: CompressorReading | null = null;
+	let meterAskedAt = 0;
+	let metering = false;
+
+	/** input → filters → compressor → effect, after a node joins. */
+	const patch = () => {
+		const nodes: AudioNode[] = [...(filters ?? []), ...(compressor ? [compressor] : [])];
+		input.disconnect();
+		for (const node of nodes) node.disconnect();
+		let last: AudioNode = input;
+		for (const node of nodes) {
+			last.connect(node);
+			last = node;
+		}
+		last.connect(afterEq);
+	};
 
 	/** `glide`: while the sound plays; the clip's first setting is there from its first sample. */
 	const update = (settings: EqSettings, glide: boolean) => {
@@ -70,13 +105,7 @@ export function connectClipAudio({ context, params, destination }: {
 				return node;
 			});
 			applied = start;
-			input.disconnect();
-			let last: AudioNode = input;
-			for (const node of filters) {
-				last.connect(node);
-				last = node;
-			}
-			last.connect(afterEq);
+			patch();
 		}
 		const now = context.currentTime;
 		next.forEach((filter, index) => {
@@ -88,9 +117,50 @@ export function connectClipAudio({ context, params, destination }: {
 	};
 	update(readEq(params), false);
 
+	const setCompressor = (settings: CompressorSettings) => {
+		const key = JSON.stringify(settings);
+		if (key === compressorSent) return;
+		if (!compressor) {
+			if (!canCompress || !compressorIsActive(settings)) return;
+			compressor = new AudioWorkletNode(context, COMPRESSOR_PROCESSOR, {
+				numberOfInputs: 1,
+				numberOfOutputs: 1,
+				outputChannelCount: [2],
+				channelCount: 2,
+				channelCountMode: "explicit",
+				channelInterpretation: "speakers",
+				// From its first sample, as the export.
+				processorOptions: { settings },
+			});
+			compressor.port.onmessage = ({ data }: MessageEvent<CompressorReading>) => {
+				reading = data;
+				if (metering && performance.now() - meterAskedAt > METER_IDLE_MS) {
+					metering = false;
+					compressor?.port.postMessage({ meter: false });
+				}
+			};
+			compressorSent = key;
+			patch();
+			return;
+		}
+		compressorSent = key;
+		compressor.port.postMessage({ settings });
+	};
+	setCompressor(readCompressor(params));
+
 	return {
 		input,
 		setEq: (settings) => update(settings, true),
+		setCompressor,
+		compressorReading: () => {
+			if (!compressor) return null;
+			meterAskedAt = performance.now();
+			if (!metering) {
+				metering = true;
+				compressor.port.postMessage({ meter: true });
+			}
+			return reading;
+		},
 		analyser: () => {
 			if (!analyser) {
 				analyser = context.createAnalyser();
@@ -103,7 +173,11 @@ export function connectClipAudio({ context, params, destination }: {
 		end: (time) => effectChain?.end(time),
 		dispose: () => {
 			effectChain?.dispose();
-			for (const node of [input, output, ...(filters ?? []), ...(analyser ? [analyser] : [])]) node.disconnect();
+			if (compressor) {
+				compressor.port.postMessage({ stop: true });
+				compressor.port.onmessage = null;
+			}
+			for (const node of [input, output, ...(filters ?? []), ...(compressor ? [compressor] : []), ...(analyser ? [analyser] : [])]) node.disconnect();
 		},
 	};
 }

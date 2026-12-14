@@ -3,9 +3,10 @@
 
 import type { SceneTracks, TimelineElement, TimelineTrack, TScene } from "@/timeline/types";
 import { EQ_PARAM_KEYS } from "./audio-eq";
+import { COMP_PARAM_KEYS } from "./audio-compressor";
 
 export function isLiveAudioParam(key: string): boolean {
-	return EQ_PARAM_KEYS.has(key);
+	return EQ_PARAM_KEYS.has(key) || COMP_PARAM_KEYS.has(key);
 }
 
 function sameExcept(a: object, b: object, skip: (key: string) => boolean): boolean {
