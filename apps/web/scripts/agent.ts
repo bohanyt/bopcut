@@ -1,6 +1,7 @@
 import { parseArgs as parse } from "node:util";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import type { DenoiseStrength } from "../src/agent/denoise";
 import type { DraftThresholds } from "../src/agent/draft-check";
 import type { PictureOptions } from "../src/agent/draft-check-pictures";
 import { parseExportRequest } from "../src/agent/export";
@@ -14,7 +15,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "cutout", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "assemble", "import", "packs"] as const;
+const commands = ["status", "selection", "notes", "export", "frames", "transcript", "transcript-view", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "read-timeline", "apply-ops", "read-changes", "mixes", "assemble", "import", "packs"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
@@ -41,9 +42,10 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		options: {
 			"project-id": { type: "string" }, timeout: { type: "string" },
 			...(transcript && { lang: { type: "string" }, range: { type: "string" } }),
-			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && command !== "separate" && command !== "cutout" && command !== "convert-video" && command !== "join-recording" && command !== "candidates" && command !== "find-media" && { url: { type: "string" } }),
+			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && command !== "separate" && command !== "denoise" && command !== "cutout" && command !== "convert-video" && command !== "join-recording" && command !== "candidates" && command !== "find-media" && { url: { type: "string" } }),
 			...(command === "voice" && { name: { type: "string" }, text: { type: "string" }, "text-file": { type: "string" }, replace: { type: "boolean" } }),
-			...((command === "separate" || command === "cutout") && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, start: { type: "string" }, end: { type: "string" }, replace: { type: "boolean" } }),
+			...((command === "separate" || command === "denoise" || command === "cutout") && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, start: { type: "string" }, end: { type: "string" }, replace: { type: "boolean" } }),
+			...(command === "denoise" && { strength: { type: "string" }, "noise-start": { type: "string" }, "noise-end": { type: "string" } }),
 			...(command === "convert-video" && { file: { type: "string" }, replace: { type: "boolean" } }),
 			...(command === "join-recording" && { folder: { type: "string" }, file: { type: "string", multiple: true }, "in-order": { type: "boolean" }, plan: { type: "boolean" }, replace: { type: "boolean" } }),
 			...(command === "candidates" && { propose: { type: "string" } }),
@@ -81,7 +83,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		},
 	});
 	// A conversion stops itself after BOPENCUT_CONVERT_MAX_MINUTES of encoding, counted once it has its turn.
-	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "import" || command === "separate" || command === "cutout" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
+	const seconds = Number(values.timeout ?? (command === "convert-video" || command === "join-recording" ? 86400 : command === "import" || command === "separate" || command === "denoise" || command === "cutout" ? 1800 : render || command === "voice" ? 600 : command === "review" ? 180 : command === "silence-plan" || command === "beats" ? 120 : command === "draft-check" && (values.pictures === true || values["close-gaps"] === true) ? 55 :
 		command === "scorecard" && values.pictures === true ? 300 : 30));
 	if (!Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) throw new Error("Set --timeout to a positive number of seconds, up to 86400.");
 	if (render && !values.file && seconds < minRenderSeconds) throw new Error(`Set --timeout to at least ${minRenderSeconds} seconds for a render.`);
@@ -107,16 +109,23 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		}
 		return { command: "voice" as const, input: { name: values.name, text, textFile, replace: values.replace === true }, timeoutMs };
 	}
-	if (command === "separate" || command === "cutout") {
+	if (command === "separate" || command === "denoise" || command === "cutout") {
 		const file = typeof values.file === "string" ? values.file : undefined;
 		const media = typeof values.media === "string" ? values.media : undefined;
-		const time = (key: "start" | "end") => typeof values[key] === "string" ? Number(values[key]) : undefined;
+		const time = (key: "start" | "end" | "noise-start" | "noise-end") => typeof values[key] === "string" ? Number(values[key]) : undefined;
 		const start = time("start"), end = time("end");
 		if (typeof values.name !== "string" || (file === undefined) === (media === undefined) || (media !== undefined && projectId === undefined) ||
 			(start !== undefined && !(start >= 0)) || (end !== undefined && !(end > (start ?? 0)))) {
-			throw new Error(`Use ${command} --name NAME (--file PATH | --project-id ID --media NAME) [--start SECONDS] [--end SECONDS] [--replace] [--timeout SECONDS].`);
+			throw new Error(`Use ${command} --name NAME (--file PATH | --project-id ID --media NAME) [--start SECONDS] [--end SECONDS]` +
+				`${command === "denoise" ? " [--strength light|medium|strong] [--noise-start SECONDS --noise-end SECONDS]" : ""} [--replace] [--timeout SECONDS].`);
 		}
 		const input = { name: values.name, file, projectId, media, start, end, replace: values.replace === true };
+		if (command === "denoise") {
+			// The strength and the noise sample are checked by the command itself, with the rest of the input.
+			const strength = typeof values.strength === "string" ? values.strength as DenoiseStrength : undefined;
+			const noiseStart = time("noise-start"), noiseEnd = time("noise-end");
+			return { command: "denoise" as const, input: { ...input, strength, noiseStart, noiseEnd }, timeoutMs };
+		}
 		return command === "separate" ? { command: "separate" as const, input, timeoutMs } : { command: "cutout" as const, input, timeoutMs };
 	}
 	if (command === "convert-video") {
@@ -348,7 +357,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			? [...(Array.isArray(values.element) ? values.element : []), ...(typeof values.elements === "string" ? values.elements.split(",") : [])] : undefined;
 		request = parseFrameInput({ times, elements, noteId: values.note, sceneId: values["scene-id"], width: values.width === undefined ? undefined : Number(values.width), allowMissing });
 	}
-	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate" | "cutout" | "convert-video" | "join-recording" | "candidates" | "find-media">, projectId, timeoutMs, origin: url.origin,
+	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate" | "denoise" | "cutout" | "convert-video" | "join-recording" | "candidates" | "find-media">, projectId, timeoutMs, origin: url.origin,
 		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(post && { post }) }; // silence: query parameters
 }
 
@@ -464,7 +473,7 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 			process.removeListener("SIGTERM", stop);
 		}
 	}
-	if (options.command === "separate" || options.command === "cutout") {
+	if (options.command === "separate" || options.command === "denoise" || options.command === "cutout") {
 		const webDir = path.resolve(import.meta.dir, "..");
 		loadEnvLocal(path.join(webDir, ".env.local"));
 		const workspace = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(webDir, "..", "..", "workspace"));
@@ -477,11 +486,12 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 		process.on("SIGTERM", stop);
 		try {
 			const filesRoot = path.resolve(process.env.AGENT_FILES_ROOT ?? workspace), signal = AbortSignal.any([interrupt.signal, deadline]);
+			if (options.command === "denoise") return await (await import("../src/agent/denoise")).denoiseCommand(options.input, filesRoot, signal);
 			return options.command === "separate"
 				? await (await import("../src/agent/separate")).separateCommand(options.input, filesRoot, signal)
 				: await (await import("../src/agent/cutout")).cutoutCommand(options.input, filesRoot, signal);
 		} catch (error) {
-			const doing = options.command === "separate" ? "separating the voice" : "cutting out the subject";
+			const doing = options.command === "separate" ? "separating the voice" : options.command === "denoise" ? "reducing the noise" : "cutting out the subject";
 			if (deadline.aborted) throw new Error(`Timed out while ${doing}. Increase --timeout and retry; earlier files are unchanged.`);
 			if (interrupt.signal.aborted) throw new Error(`Interrupted while ${doing}; earlier files are unchanged.`);
 			throw error;

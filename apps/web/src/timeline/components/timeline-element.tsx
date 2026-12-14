@@ -127,6 +127,7 @@ import { reviewHeldIds } from "@/timeline/bookmarks/review";
 import { useSplitLayoutRequest } from "@/reframe/components/split-layout-dialog";
 import { useTightenPausesPreview, useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
 import { isSeparableClip, separateClipVoice } from "@/editing/separate-voice";
+import { DenoiseMenu } from "@/editing/components/denoise-section";
 import { NormalizeLoudnessMenu } from "@/editing/components/normalize-loudness-section";
 import { hasNormalizableSound } from "@/media/clip-loudness";
 import { cutOutClipSubject } from "@/editing/cut-out-subject";
@@ -907,6 +908,9 @@ function TimelineElementMenu({
 					),
 					hasNormalizableSound(element, hasAudio && mediaAsset?.hasAudio !== false) && (
 						<NormalizeLoudnessMenu key="normalize" clip={thisClip} selected={selectedElements} disabled={locked} />
+					),
+					selectedElements.length <= 1 && isSeparableClip(element, hasAudio && mediaAsset?.hasAudio !== false) && (
+						<DenoiseMenu key="denoise" clip={thisClip} disabled={locked} />
 					),
 					selectedElements.length <= 1 && isSeparableClip(element, hasAudio) && (
 						<ClipToolMenuItem

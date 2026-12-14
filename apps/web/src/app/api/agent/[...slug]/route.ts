@@ -114,7 +114,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	// The project's glossary (names and spellings for speech-to-text): glossary/<projectId>.txt.
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryGet(req, WORKSPACE);
 	// Whether Separate voice and Cut out subject can run (BOPENCUT_SEPARATE, BOPENCUT_CUTOUT are set).
-	if ((slug[0] === "separate" || slug[0] === "cutout") && slug.length === 1) return handleToolGet(slug[0]);
+	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "denoise") && slug.length === 1) return handleToolGet(slug[0]);
 	// A bundle an agent sent, for the hidden browser that imports it (key: its import).
 	if (slug[0] === "import" && slug.length === 2) return importedBundleResponse(slug[1]);
 	try {
@@ -186,7 +186,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "words" && slug[1] === "timeline" && slug.length === 2) return handleTimelineWords(req, { workspace: WORKSPACE });
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryPost(req, WORKSPACE);
 	// Separate voice or cut out the subject of a clip: its source range through the tool (agent/tool-route.ts).
-	if ((slug[0] === "separate" || slug[0] === "cutout") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: FILES_ROOT });
+	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "denoise") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: FILES_ROOT });
 	// Frames for frames-request.json: each picture, then the answer (agent/frames-server.ts).
 	if (slug[0] === "frame") return handleFrameUpload(req, WORKSPACE);
 	if (slug[0] === "frames-result") return handleFramesResult(req, WORKSPACE);
