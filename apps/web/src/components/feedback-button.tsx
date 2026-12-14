@@ -1,5 +1,7 @@
 "use client";
 
+import { GithubIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { MessageSquareText } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -10,7 +12,6 @@ import { FEEDBACK_ORIGIN, feedbackEmbedUrl, feedbackUrl } from "@/site/brand";
 import { cn } from "@/utils/ui";
 import { Button } from "./ui/button";
 import { IconTooltip } from "./ui/icon-tooltip";
-import { FaGithub } from "react-icons/fa6";
 import { SOCIAL_LINKS } from "@/site/social";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Spinner } from "./ui/spinner";
@@ -104,7 +105,7 @@ export function FeedbackButton({ loadTimeoutMs = FEEDBACK_LOAD_TIMEOUT_MS }: { l
 							data-report-problem
 							className="inline-flex items-center gap-1.5 underline-offset-2 hover:underline"
 						>
-							<FaGithub className="size-3.5" aria-hidden />
+							<HugeiconsIcon icon={GithubIcon} className="size-3.5" aria-hidden />
 							{t("feedbackForm.reportOnGithub")}
 						</a>
 					</p>
