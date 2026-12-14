@@ -17,6 +17,7 @@ import {
 	compParamDefinition,
 	compressorCurveDb,
 	compressorIsActive,
+	compressorMakeupDb,
 	readCompressor,
 	writeCompressor,
 	type CompressorField,
@@ -56,7 +57,11 @@ const PRESET_LABELS: Record<CompressorPreset, StaticMessageKey> = {
 	musicGlue: "properties.compPresetMusicGlue",
 	punch: "properties.compPresetPunch",
 	limitPeaks: "properties.compPresetLimitPeaks",
+	voiceOverLeveler: "properties.compPresetVoiceOverLeveler",
+	tameShouts: "properties.compPresetTameShouts",
 };
+/** Set side by side; the rest take a whole row each. */
+const PAIRED_FIELDS = new Set<CompressorField>(["threshold", "ratio", "attack", "release"]);
 
 const SUFFIXES: Record<CompressorField, string | undefined> = {
 	threshold: "dB", ratio: ":1", attack: "ms", release: "ms", knee: "dB", makeup: "dB",
@@ -154,15 +159,30 @@ export function CompressorSection({ element, trackId }: { element: TimelineEleme
 						{COMP_FIELDS.map((field) => {
 							const param = compParamDefinition(compFieldKey(field));
 							if (!param) return null;
+							const makeup = field === "makeup";
 							return (
-								<PropertyParamField
-									key={field}
-									param={param}
-									value={settings[field]}
-									suffix={SUFFIXES[field]}
-									onPreview={(value) => preview(writeCompressor({ on: true, [field]: Number(value) }))}
-									onCommit={commit}
-								/>
+								<div key={field} className={cn(!PAIRED_FIELDS.has(field) && "col-span-2")}>
+									<PropertyParamField
+										param={param}
+										// With auto make-up the field shows the gain it chose; changing it takes over by hand.
+										value={makeup && settings.autoMakeup ? Math.round(compressorMakeupDb(settings) * 10) / 10 : settings[field]}
+										suffix={SUFFIXES[field]}
+										afterLabel={makeup ? (
+											<>
+												<span className="text-muted-foreground text-xs">{t("properties.compressorAuto")}</span>
+												<Switch
+													aria-label={t("params.compAutoMakeup")}
+													title={t("properties.compressorAutoHint")}
+													checked={settings.autoMakeup}
+													// Turned off, it keeps the gain auto chose, so the level does not jump.
+													onCheckedChange={(checked) => apply(writeCompressor({ on: true, autoMakeup: checked, ...(!checked && { makeup: compressorMakeupDb(settings) }) }))}
+												/>
+											</>
+										) : undefined}
+										onPreview={(value) => preview(writeCompressor({ on: true, [field]: Number(value), ...(makeup && { autoMakeup: false }) }))}
+										onCommit={commit}
+									/>
+								</div>
 							);
 						})}
 					</div>

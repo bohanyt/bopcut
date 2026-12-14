@@ -226,3 +226,31 @@ test("while the clip plays, the meters show what the compressor does", async () 
 	expect(input.style.height).toBe("90%");
 	expect(reduction.style.height).toBe("25%");
 });
+
+test("Auto make-up shows the gain it chose; typing a gain takes over by hand", async () => {
+	await render({ compOn: true, compThreshold: -20, compRatio: 4, compKnee: 0, compMakeup: 2 });
+	const field = () => dom.document.querySelector("input[aria-label='Make-up gain']") as unknown as HTMLInputElement;
+	expect(field().value).toContain("2");
+	await act(async () => { (dom.document.querySelector("[aria-label='Auto make-up gain']") as unknown as HTMLElement).click(); });
+	expect(stored()).toMatchObject({ compAutoMakeup: true, compMakeup: 2 });
+	expect(field().value).toContain("15");
+	await act(async () => {
+		const input = field();
+		input.focus();
+		Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")?.set?.call(input, "6");
+		input.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+		input.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as never);
+	});
+	expect(stored()).toMatchObject({ compAutoMakeup: false, compMakeup: 6 });
+});
+
+test("turning Auto make-up off keeps the gain it chose, so the level does not jump", async () => {
+	await render({ compOn: true, compThreshold: -20, compRatio: 4, compKnee: 0, compMakeup: 2, compAutoMakeup: true });
+	await act(async () => { (dom.document.querySelector("[aria-label='Auto make-up gain']") as unknown as HTMLElement).click(); });
+	expect(stored()).toMatchObject({ compAutoMakeup: false, compMakeup: 15 });
+});
+
+test("the ratio dot at the top of its range reads ∞", async () => {
+	await render({ compOn: true, compRatio: 100 });
+	expect(dot("ratio").getAttribute("aria-valuetext")).toBe("∞:1");
+});

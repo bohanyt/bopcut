@@ -17,8 +17,8 @@ import {
 export const GRAPH_MIN_DB = COMP_THRESHOLD_MIN;
 /** The reduction meter's depth, in dB. */
 export const REDUCTION_METER_DB = 24;
-/** Ratios the keys step through. */
-export const RATIO_STEPS = [1, 1.5, 2, 3, 4, 6, 8, 10, 20] as const;
+/** Ratios the keys step through; the last is ∞. */
+export const RATIO_STEPS = [1, 1.5, 2, 3, 4, 6, 8, 10, 20, COMP_RATIO_MAX] as const;
 /** How fast a meter falls back, in dB per second; it rises at once. */
 const METER_FALL_DB_PER_SECOND = 24;
 /** Dragging the ratio dot this share of the graph's height doubles or halves the ratio. */
@@ -101,7 +101,7 @@ export function resetDot(dot: "threshold" | "ratio"): Partial<CompressorSettings
 }
 
 export function formatRatio(ratio: number): string {
-	return `${Number(ratio.toFixed(1))}:1`;
+	return ratio >= COMP_RATIO_MAX ? "∞:1" : `${Number(ratio.toFixed(1))}:1`;
 }
 
 /** The preset the settings are exactly, if any. */

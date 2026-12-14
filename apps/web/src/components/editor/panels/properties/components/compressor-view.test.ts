@@ -45,7 +45,7 @@ test("dragging the ratio dot down doubles the ratio every 15% of the graph, what
 	expect(dragRatio({ start: 4, dy: 12, height: 300, fine: false })).toBe(4.8);
 	expect(dragRatio({ start: 20, dy: -12, height: 300, fine: false })).toBe(16.6);
 	expect(dragRatio({ start: 4, dy: -1000, height: 300, fine: false })).toBe(1);
-	expect(dragRatio({ start: 4, dy: 1000, height: 300, fine: false })).toBe(20);
+	expect(dragRatio({ start: 4, dy: 1000, height: 300, fine: false })).toBe(100);
 });
 
 test("ratio keys step through the usual ratios, from between two as well", () => {
@@ -54,7 +54,8 @@ test("ratio keys step through the usual ratios, from between two as well", () =>
 	expect(stepRatio(5, 1)).toBe(6);
 	expect(stepRatio(5, -1)).toBe(4);
 	expect(stepRatio(5.5, -1)).toBe(4);
-	expect(stepRatio(20, 1)).toBe(20);
+	expect(stepRatio(20, 1)).toBe(100);
+	expect(stepRatio(100, 1)).toBe(100);
 	expect(stepRatio(1, -1)).toBe(1);
 	// No whole step yet (a trackpad's small turn): the ratio stays as it is.
 	expect(stepRatio(3.3, 0)).toBe(3.3);
@@ -84,6 +85,7 @@ test("a preset is named only while every setting is still its", () => {
 	expect(matchingCompPreset({ ...podcast, attack: 6 })).toBeNull();
 	expect(formatRatio(4)).toBe("4:1");
 	expect(formatRatio(2.5)).toBe("2.5:1");
+	expect(formatRatio(100)).toBe("∞:1");
 });
 
 test("the curve starts on the 1:1 line and ends at the ratio dot", () => {
