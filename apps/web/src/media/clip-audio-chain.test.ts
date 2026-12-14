@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { COMPRESSOR_PROCESSOR, DEFAULT_COMPRESSOR } from "./audio-compressor";
 import { connectClipAudio } from "./clip-audio-chain";
 import { readEq } from "./audio-eq";
+import { DYNAMICS_SPECS, defaultDynamics, dynamicsWorkletSettings } from "./audio-dynamics";
 
 class FakeNode {
 	outputs: FakeNode[] = [];
@@ -62,7 +63,7 @@ const squeeze = { ...DEFAULT_COMPRESSOR, on: true, threshold: -24, ratio: 6 };
 test("a clip's compressor joins the chain the first time it is on, after the equalizer", () => {
 	FakeWorkletNode.made = [];
 	const destination = new FakeNode();
-	const chain = connectClipAudio({ context, params: { eqMid2Db: 6 }, destination: destination as never, compressor: true });
+	const chain = connectClipAudio({ context, params: { eqMid2Db: 6 }, destination: destination as never, worklets: true });
 	const input = chain.input as unknown as FakeNode;
 	expect(path(input).filter((node) => node instanceof FakeFilter).length).toBeGreaterThan(0);
 	expect(FakeWorkletNode.made).toHaveLength(0);
@@ -107,7 +108,7 @@ test("a context without the worklet module plays the clip without a compressor",
 
 test("the meter runs only while it is read", async () => {
 	FakeWorkletNode.made = [];
-	const chain = connectClipAudio({ context, params: { compOn: true, compRatio: 6 }, destination: new FakeNode() as never, compressor: true });
+	const chain = connectClipAudio({ context, params: { compOn: true, compRatio: 6 }, destination: new FakeNode() as never, worklets: true });
 	const [node] = FakeWorkletNode.made;
 	expect(node.port.sent).toEqual([]);
 	expect(chain.compressorReading()).toBeNull();
@@ -125,7 +126,7 @@ test("the meter runs only while it is read", async () => {
 
 test("auto make-up reaches the worklet as the gain it chose", () => {
 	FakeWorkletNode.made = [];
-	const chain = connectClipAudio({ context, params: { compOn: true, compThreshold: -20, compRatio: 4, compKnee: 0, compAutoMakeup: true }, destination: new FakeNode() as never, compressor: true });
+	const chain = connectClipAudio({ context, params: { compOn: true, compThreshold: -20, compRatio: 4, compKnee: 0, compAutoMakeup: true }, destination: new FakeNode() as never, worklets: true });
 	const [node] = FakeWorkletNode.made;
 	expect(node.options.processorOptions.settings).toMatchObject({ makeup: 15, autoMakeup: false });
 	chain.setCompressor({ ...squeeze, threshold: -24, knee: 0, autoMakeup: true });
@@ -156,7 +157,7 @@ test("preview runs the parts in the clip's chain order", () => {
 		context: fullContext,
 		params: { audioChain: "fx,comp,eq", audioEffect: "muffled", compOn: true, compRatio: 6, eqMid2Db: 6 },
 		destination: new FakeNode() as never,
-		compressor: true,
+		worklets: true,
 	});
 	const nodes = path(chain.input as unknown as FakeNode);
 	const effect = nodes.findIndex((node) => node instanceof FakeIIR);
@@ -173,7 +174,7 @@ test("an equalizer turned on while playing joins in its place in the chain", () 
 		context: fullContext,
 		params: { audioChain: "comp,eq", compOn: true, compRatio: 6 },
 		destination: new FakeNode() as never,
-		compressor: true,
+		worklets: true,
 	});
 	expect(path(chain.input as unknown as FakeNode).some((node) => node instanceof FakeFilter)).toBe(false);
 	chain.setEq({ ...readEq({ eqMid2Db: 6 }) });
@@ -184,7 +185,7 @@ test("an equalizer turned on while playing joins in its place in the chain", () 
 test("bypassed, the dry sound fades in and the effects out; they keep running, so coming back is in step", () => {
 	FakeWorkletNode.made = [];
 	const destination = new FakeNode();
-	const chain = connectClipAudio({ context: fullContext, params: { compOn: true, compRatio: 6, eqMid2Db: 6 }, destination: destination as never, compressor: true });
+	const chain = connectClipAudio({ context: fullContext, params: { compOn: true, compRatio: 6, eqMid2Db: 6 }, destination: destination as never, worklets: true });
 	const input = chain.input as unknown as FakeNode;
 	const output = path(input).at(-2) as unknown as FakeGain;
 	expect(input.outputs).toHaveLength(1);
@@ -212,4 +213,51 @@ test("the clip's end silences the whole chain, so an echo stops there wherever i
 	const nodes = path(chain.input as unknown as FakeNode);
 	const output = nodes.at(-2) as unknown as FakeGain;
 	expect(output.silencedAt).toBe(3.5);
+});
+
+test("a gate, de-esser and limiter join in the chain's order the first time each is on, and meter while read", () => {
+	FakeWorkletNode.made = [];
+	const destination = new FakeNode();
+	const chain = connectClipAudio({
+		context,
+		params: { audioChain: "limit,gate", limitOn: true, gateOn: true, gateReduction: 0 },
+		destination: destination as never,
+		worklets: true,
+	});
+	// The gate turns down by 0 dB: it does nothing yet, so only the limiter is there.
+	expect(FakeWorkletNode.made.map((node) => node.name)).toEqual([DYNAMICS_SPECS.limit.processor]);
+	const limiter = FakeWorkletNode.made[0];
+	expect(limiter.options.processorOptions.settings).toEqual({ active: true, values: [-1, 50] });
+
+	const gate = { ...defaultDynamics("gate"), on: true };
+	chain.setDynamics("gate", gate);
+	const gateNode = FakeWorkletNode.made[1];
+	expect(gateNode.name).toBe(DYNAMICS_SPECS.gate.processor);
+	// input → limiter → gate → the chain's output → the mix, as the clip's chain says.
+	const nodes = path(chain.input as unknown as FakeNode);
+	expect(nodes.slice(0, 2)).toEqual([limiter, gateNode] as never);
+	expect(nodes.at(-1)).toBe(destination);
+
+	// The same settings send nothing; a change is sent once; off keeps the node, passing the sound through.
+	chain.setDynamics("gate", { ...gate });
+	expect(gateNode.port.sent).toEqual([]);
+	chain.setDynamics("gate", { ...gate, on: false });
+	expect(gateNode.port.sent).toEqual([{ settings: dynamicsWorkletSettings("gate", { ...gate, on: false }) }]);
+
+	expect(chain.dynamicsReading("gate")).toBeNull();
+	expect(gateNode.port.sent.at(-1)).toEqual({ meter: true });
+	gateNode.port.onmessage?.({ data: { reduction: -24, level: -50 } });
+	expect(chain.dynamicsReading("gate")).toEqual({ reduction: -24, level: -50 });
+	expect(chain.dynamicsReading("deess")).toBeNull();
+
+	chain.dispose();
+	expect(limiter.port.sent.at(-1)).toEqual({ stop: true });
+	expect(gateNode.port.sent.at(-1)).toEqual({ stop: true });
+});
+
+test("without the worklet module, a gate, de-esser or limiter is not played in preview", () => {
+	FakeWorkletNode.made = [];
+	const chain = connectClipAudio({ context, params: { gateOn: true, deessOn: true, limitOn: true }, destination: new FakeNode() as never });
+	expect(FakeWorkletNode.made).toHaveLength(0);
+	expect(chain.dynamicsReading("limit")).toBeNull();
 });

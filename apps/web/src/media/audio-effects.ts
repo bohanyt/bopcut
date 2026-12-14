@@ -1,13 +1,23 @@
 // Per-clip audio effects (muffled, echo, radio): one design, run by the export mixdown sample by
 // sample (createAudioEffectProcessor) and by preview as Web Audio nodes (connectAudioEffect). Both
 // use the same filter coefficients and structure, so a clip sounds the same in preview and export.
-// An effect works on the clip's sound after its volume, with its equalizer (media/audio-eq) and
-// compressor (media/audio-compressor) in the clip's chain order (media/audio-chain), and ends with
-// the clip (no tail past its end).
+// An effect works on the clip's sound after its volume, with its equalizer (media/audio-eq),
+// compressor (media/audio-compressor), gate, de-esser and limiter (media/audio-dynamics) in the clip's
+// chain order (media/audio-chain), and ends with the clip (no tail past its end).
 
 import { designEqFilters, readEq } from "./audio-eq";
 import { compressorIsActive, compressorKernel, readCompressor, setKernel, type CompressorSettings } from "./audio-compressor";
 import { AUDIO_FX, readAudioChain, type AudioFx } from "./audio-chain";
+import {
+	DYNAMICS_FX,
+	createDynamicsKernel,
+	dynamicsIsActive,
+	isDynamicsFx,
+	readDynamics,
+	type DynamicsFx,
+	type DynamicsKernel,
+	type DynamicsSettings,
+} from "./audio-dynamics";
 
 export const AUDIO_EFFECTS = ["none", "muffled", "echo", "radio"] as const;
 /** Echo repeats stop once they are this quiet (-60 dB). */
@@ -22,12 +32,14 @@ export interface Biquad {
 }
 
 export interface AudioEffectDesign {
-	/** The order its parts run in (the clip's chain); equalizer, compressor, effect when not given. */
+	/** The order its parts run in (the clip's chain); the recommended order when not given. */
 	order?: readonly AudioFx[];
 	/** The clip's equalizer: filters in series. */
 	eq?: Biquad[];
 	/** The clip's compressor (on). */
 	compressor?: CompressorSettings;
+	/** The clip's gate, de-esser and limiter, each only when it works. */
+	dynamics?: Partial<Record<DynamicsFx, DynamicsSettings>>;
 	/** The effect's filters in series. */
 	filters: Biquad[];
 	/**
@@ -83,19 +95,26 @@ export function designAudioEffect({ type, amount, sampleRate }: { type: Exclude<
 }
 
 /**
- * Everything on a clip's sound after its volume, for the export: its equalizer, its compressor and its
- * effect, in its chain's order. Null when it has none of them.
+ * Everything on a clip's sound after its volume, for the export: its equalizer, compressor, gate,
+ * de-esser, limiter and effect, in its chain's order. Null when it has none of them.
  */
 export function designClipAudio({ params, sampleRate }: { params: Record<string, unknown>; sampleRate: number }): AudioEffectDesign | null {
 	const eq = designEqFilters(readEq(params), sampleRate);
 	const compressor = readCompressor(params);
 	const effect = readAudioEffect({ params });
-	if (!effect && eq.length === 0 && !compressorIsActive(compressor)) return null;
+	const dynamics: Partial<Record<DynamicsFx, DynamicsSettings>> = {};
+	for (const fx of DYNAMICS_FX) {
+		const settings = readDynamics(fx, params);
+		if (dynamicsIsActive(fx, settings)) dynamics[fx] = settings;
+	}
+	const hasDynamics = Object.keys(dynamics).length > 0;
+	if (!effect && eq.length === 0 && !compressorIsActive(compressor) && !hasDynamics) return null;
 	return {
 		order: readAudioChain(params),
 		...(effect ? designAudioEffect({ ...effect, sampleRate }) : { filters: [] }),
 		...(eq.length > 0 && { eq }),
 		...(compressorIsActive(compressor) && { compressor }),
+		...(hasDynamics && { dynamics }),
 	};
 }
 
@@ -163,9 +182,18 @@ export function createAudioEffectProcessor({ design, sampleRate }: { design: Aud
 		if (echo) position = (position + 1) % span;
 	};
 	const hasEffect = design.filters.length > 0 || design.drive !== undefined || echo !== undefined;
-	// The parts this clip has, in its chain's order (a design without one: equalizer, compressor, effect).
+	const kernels: Partial<Record<DynamicsFx, DynamicsKernel>> = {};
+	for (const fx of DYNAMICS_FX) {
+		const settings = design.dynamics?.[fx];
+		if (settings && dynamicsIsActive(fx, settings)) kernels[fx] = createDynamicsKernel(fx, settings, sampleRate);
+	}
+	// The parts this clip has, in its chain's order (a design without one: the recommended order).
 	const order = [...(design.order ?? []), ...AUDIO_FX.filter((fx) => !design.order?.includes(fx))];
-	const stages = order.flatMap((fx) => {
+	const stages = order.flatMap((fx): ((stereo: Float64Array) => void)[] => {
+		if (isDynamicsFx(fx)) {
+			const kernel = kernels[fx];
+			return kernel ? [(stereo) => kernel.run(stereo)] : [];
+		}
 		if (fx === "eq") return eq.length > 0 ? [runEq] : [];
 		if (fx === "comp") return compressor ? [runCompressor] : [];
 		return hasEffect ? [runEffect] : [];

@@ -7,9 +7,10 @@ import type { AudioClipSource, LibraryAudioRequest } from "@/media/audio";
 import { createAudioContext, fetchLibraryAudioClip, gatherAudioClips, resolvePitchSourceEnd } from "@/media/audio";
 import { buildAudioGainAutomation, hasAnimatedVolume } from "@/timeline/audio-state";
 import { createAudioMasteringChain } from "@/media/audio-mastering";
-import { connectClipAudio, type ClipAudioChain, type CompressorReading } from "@/media/clip-audio-chain";
+import { connectClipAudio, type ClipAudioChain, type CompressorReading, type DynamicsReading } from "@/media/clip-audio-chain";
 import { readEq } from "@/media/audio-eq";
 import { compressorWorkletSource, readCompressor } from "@/media/audio-compressor";
+import { DYNAMICS_FX, dynamicsWorkletSource, readDynamics, type DynamicsFx } from "@/media/audio-dynamics";
 import { collectElementsById, scenesDifferOnlyLive, tracksDifferOnlyLive } from "@/media/live-audio";
 import type { SceneTracks, TimelineElement, TScene } from "@/timeline/types";
 import { createPitchReader } from "@/retime";
@@ -57,17 +58,18 @@ export function placeBuffer({ anchor, speed, now, clipStart, clipDuration, buffe
 }
 
 /**
- * Registers the compressor's processor (media/audio-compressor) on the context, from the same code
- * the export runs. False where the browser has no AudioWorklet: the clip then plays without it.
+ * Registers the compressor's processor (media/audio-compressor) and the gate's, de-esser's and
+ * limiter's (media/audio-dynamics) on the context, from the same code the export runs. False where the
+ * browser has no AudioWorklet: the clip then plays without them.
  */
-async function loadCompressorModule(context: AudioContext): Promise<boolean> {
+async function loadWorkletModule(context: AudioContext): Promise<boolean> {
 	if (!context.audioWorklet || typeof AudioWorkletNode === "undefined") return false;
-	const url = URL.createObjectURL(new Blob([compressorWorkletSource()], { type: "text/javascript" }));
+	const url = URL.createObjectURL(new Blob([compressorWorkletSource(), dynamicsWorkletSource()], { type: "text/javascript" }));
 	try {
 		await context.audioWorklet.addModule(url);
 		return true;
 	} catch (error) {
-		console.warn("Compressor preview unavailable", error);
+		console.warn("Compressor, gate, de-esser and limiter preview unavailable", error);
 		return false;
 	} finally {
 		URL.revokeObjectURL(url);
@@ -98,9 +100,9 @@ export class AudioManager {
 	private clipChains = new Map<string, { chain: ClipAudioChain; heard: unknown }>();
 	/** Clips (by their own id) heard without their effects, to compare; preview only, never saved. */
 	private bypassedClips = new Set<string>();
-	/** Whether the context has the compressor's worklet module; loaded once with the context. */
-	private compressorModule: Promise<boolean> | null = null;
-	private hasCompressor = false;
+	/** Whether the context has the worklet module (compressor, gate, de-esser, limiter); loaded once with the context. */
+	private workletModule: Promise<boolean> | null = null;
+	private hasWorklets = false;
 	private pitchRead = Promise.resolve();
 	private playbackSession: AbortController | null = null;
 	private lastIsPlaying = false;
@@ -134,8 +136,8 @@ export class AudioManager {
 				console.warn("Failed to close preview audio:", error);
 			});
 			this.audioContext = null;
-			this.compressorModule = null;
-			this.hasCompressor = false;
+			this.workletModule = null;
+			this.hasWorklets = false;
 			this.masterGain = null;
 		}
 	}
@@ -217,7 +219,7 @@ export class AudioManager {
 	}
 
 	/**
-	 * Gives the playing clips' equalizers and compressors their live settings. The clips playback holds keep theirs: a
+	 * Gives the playing clips' equalizers, compressors, gates, de-essers and limiters their live settings. The clips playback holds keep theirs: a
 	 * compound's clip there carries the compound's volume, and nothing else of it changed.
 	 */
 	private followLiveSettings(): void {
@@ -231,11 +233,17 @@ export class AudioManager {
 		entry.heard = element.params;
 		entry.chain.setEq(readEq(element.params));
 		entry.chain.setCompressor(readCompressor(element.params));
+		for (const fx of DYNAMICS_FX) entry.chain.setDynamics(fx, readDynamics(fx, element.params));
 	}
 
 	/** What the clip's compressor did just now, for its meter; null when it is not playing or not on. */
 	clipCompressorReading(elementId: string): CompressorReading | null {
 		return this.chainOf(elementId)?.compressorReading() ?? null;
+	}
+
+	/** What the clip's gate, de-esser or limiter did just now, for its meter; null when it is not playing or not on. */
+	clipDynamicsReading(elementId: string, fx: DynamicsFx): DynamicsReading | null {
+		return this.chainOf(elementId)?.dynamicsReading(fx) ?? null;
 	}
 
 	/**
@@ -250,7 +258,10 @@ export class AudioManager {
 		}
 	}
 
-	/** Whether preview can play compressors here: AudioWorklet needs a secure page (https or localhost). */
+	/**
+	 * Whether preview can play compressors (gates, de-essers, limiters) here: AudioWorklet needs a
+	 * secure page (https or localhost).
+	 */
 	canPreviewCompressor(): boolean {
 		return typeof window !== "undefined" && window.isSecureContext !== false && typeof AudioWorkletNode !== "undefined";
 	}
@@ -353,8 +364,8 @@ export class AudioManager {
 		this.masterGain = input;
 		this.masterGain.gain.value = this.lastVolume;
 		const context = this.audioContext;
-		this.compressorModule = loadCompressorModule(context).then((loaded) => {
-			if (this.audioContext === context) this.hasCompressor = loaded;
+		this.workletModule = loadWorkletModule(context).then((loaded) => {
+			if (this.audioContext === context) this.hasWorklets = loaded;
 			return loaded;
 		});
 		return this.audioContext;
@@ -384,7 +395,7 @@ export class AudioManager {
 			if (!audioContext) return;
 
 			// Resume even if a pending suspend has not changed the reported state yet.
-			await Promise.all([audioContext.resume(), this.compressorModule]);
+			await Promise.all([audioContext.resume(), this.workletModule]);
 			if (signal.aborted) return;
 
 			const { clips, library } = gatherAudioClips({
@@ -635,7 +646,7 @@ export class AudioManager {
 			context: audioContext,
 			params: clip.timelineElement.params,
 			destination: this.masterGain ?? audioContext.destination,
-			compressor: this.hasCompressor,
+			worklets: this.hasWorklets,
 		});
 		chain.end(clipEnd);
 		if (this.bypassedClips.has(AudioManager.elementIdOf(clip.id))) chain.setBypass(true);

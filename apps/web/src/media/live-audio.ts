@@ -1,12 +1,14 @@
-// Clip settings preview can change while the sound plays (the equalizer's), so a change to only these
+// Clip settings preview can change while the sound plays (the equalizer's, compressor's, gate's,
+// de-esser's and limiter's), so a change to only these
 // leaves the playing sound running instead of starting it again.
 
 import type { SceneTracks, TimelineElement, TimelineTrack, TScene } from "@/timeline/types";
 import { EQ_PARAM_KEYS } from "./audio-eq";
 import { COMP_PARAM_KEYS } from "./audio-compressor";
+import { DYNAMICS_PARAM_KEYS } from "./audio-dynamics";
 
 export function isLiveAudioParam(key: string): boolean {
-	return EQ_PARAM_KEYS.has(key) || COMP_PARAM_KEYS.has(key);
+	return EQ_PARAM_KEYS.has(key) || COMP_PARAM_KEYS.has(key) || DYNAMICS_PARAM_KEYS.has(key);
 }
 
 function sameExcept(a: object, b: object, skip: (key: string) => boolean): boolean {
