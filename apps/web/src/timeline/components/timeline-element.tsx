@@ -127,6 +127,8 @@ import { reviewHeldIds } from "@/timeline/bookmarks/review";
 import { useSplitLayoutRequest } from "@/reframe/components/split-layout-dialog";
 import { useTightenPausesPreview, useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
 import { isSeparableClip, separateClipVoice } from "@/editing/separate-voice";
+import { NormalizeLoudnessMenu } from "@/editing/components/normalize-loudness-section";
+import { hasNormalizableSound } from "@/media/clip-loudness";
 import { cutOutClipSubject } from "@/editing/cut-out-subject";
 import { type ClipTool, loadClipTool, useClipTools } from "@/editing/clip-tool";
 import { type TakeWordsStatus, useTakeWordsStatus } from "@/recording/take-words";
@@ -902,6 +904,9 @@ function TimelineElementMenu({
 						>
 							{t("pauses.menu")}
 						</ContextMenuItem>
+					),
+					hasNormalizableSound(element, hasAudio) && (
+						<NormalizeLoudnessMenu key="normalize" clip={thisClip} selected={selectedElements} disabled={locked} />
 					),
 					selectedElements.length <= 1 && isSeparableClip(element, hasAudio) && (
 						<ClipToolMenuItem
