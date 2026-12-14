@@ -1,0 +1,283 @@
+// A compressor on a clip's sound, after its equalizer and before its audio effect: above the threshold,
+// the sound rises `ratio` times less, with a soft knee, attack and release, then make-up gain. It is a
+// feed-forward compressor that reads the louder of the two channels, so both are turned down
+// together. One kernel does the work for both paths: the export calls it sample by sample, and
+// preview runs the same source text inside an AudioWorklet, so a clip sounds the same in both.
+// A setting is stored on the clip only once it is changed; a clip without `compOn` has no compressor.
+
+import type { ParamDefinition } from "@/params";
+
+export const COMP_THRESHOLD_MIN = -60;
+export const COMP_RATIO_MAX = 20;
+export const COMP_KNEE_MAX = 24;
+export const COMP_MAKEUP_MIN = -12;
+export const COMP_MAKEUP_MAX = 24;
+
+export interface CompressorSettings {
+	on: boolean;
+	/** dBFS where it starts to turn the sound down. */
+	threshold: number;
+	/** 4 means 4 dB over the threshold comes out as 1 dB over. 1 does nothing. */
+	ratio: number;
+	/** How fast it turns down once the sound is over, in ms. */
+	attack: number;
+	/** How fast it lets go once the sound falls back, in ms. */
+	release: number;
+	/** The width of the soft bend around the threshold, in dB; 0 is a hard knee. */
+	knee: number;
+	/** Gain after it, in dB, to bring the level back up. */
+	makeup: number;
+}
+
+interface Range { key: string; min: number; max: number; fallback: number; step: number }
+
+const RANGES: Record<Exclude<keyof CompressorSettings, "on">, Range> = {
+	threshold: { key: "compThreshold", min: COMP_THRESHOLD_MIN, max: 0, fallback: -18, step: 0.1 },
+	ratio: { key: "compRatio", min: 1, max: COMP_RATIO_MAX, fallback: 4, step: 0.1 },
+	attack: { key: "compAttack", min: 0, max: 300, fallback: 10, step: 0.1 },
+	release: { key: "compRelease", min: 5, max: 3000, fallback: 150, step: 1 },
+	knee: { key: "compKnee", min: 0, max: COMP_KNEE_MAX, fallback: 6, step: 0.1 },
+	makeup: { key: "compMakeup", min: COMP_MAKEUP_MIN, max: COMP_MAKEUP_MAX, fallback: 0, step: 0.1 },
+};
+export const COMP_FIELDS = ["threshold", "ratio", "attack", "release", "knee", "makeup"] as const;
+export type CompressorField = (typeof COMP_FIELDS)[number];
+
+export const DEFAULT_COMPRESSOR: CompressorSettings = {
+	on: false,
+	threshold: RANGES.threshold.fallback,
+	ratio: RANGES.ratio.fallback,
+	attack: RANGES.attack.fallback,
+	release: RANGES.release.fallback,
+	knee: RANGES.knee.fallback,
+	makeup: RANGES.makeup.fallback,
+};
+
+/** The compressor's settings as clip parameters: kept out of the parameter list, read here and by "paste attributes". */
+export const COMP_PARAMS: readonly ParamDefinition[] = [
+	{ key: "compOn", labelKey: "params.compOn", type: "boolean", default: false, keyframable: false },
+	{
+		key: "compThreshold", labelKey: "params.compThreshold", type: "number", default: RANGES.threshold.fallback,
+		min: RANGES.threshold.min, max: 0, step: 0.1, keyframable: false, scrubPerPixel: 0.1, slider: {},
+	},
+	{
+		key: "compRatio", labelKey: "params.compRatio", type: "number", default: RANGES.ratio.fallback,
+		min: 1, max: COMP_RATIO_MAX, step: 0.1, keyframable: false, scrubPerPixel: 0.05, slider: { curve: "log" },
+	},
+	{
+		key: "compAttack", labelKey: "params.compAttack", type: "number", default: RANGES.attack.fallback,
+		min: 0, max: RANGES.attack.max, step: 0.1, keyframable: false, scrubPerPixel: 0.2, slider: { min: 0, max: 100, curve: "quadratic" },
+	},
+	{
+		key: "compRelease", labelKey: "params.compRelease", type: "number", default: RANGES.release.fallback,
+		min: RANGES.release.min, max: RANGES.release.max, step: 1, keyframable: false, scrubPerPixel: 2, slider: { min: 5, max: 1000, curve: "log" },
+	},
+	{
+		key: "compKnee", labelKey: "params.compKnee", type: "number", default: RANGES.knee.fallback,
+		min: 0, max: COMP_KNEE_MAX, step: 0.1, keyframable: false, scrubPerPixel: 0.1, slider: {},
+	},
+	{
+		key: "compMakeup", labelKey: "params.compMakeup", type: "number", default: RANGES.makeup.fallback,
+		min: COMP_MAKEUP_MIN, max: COMP_MAKEUP_MAX, step: 0.1, keyframable: false, scrubPerPixel: 0.1, slider: { detent: 0 },
+	},
+];
+
+const COMP_PARAM_BY_KEY = new Map(COMP_PARAMS.map((param) => [param.key, param]));
+export const COMP_PARAM_KEYS: ReadonlySet<string> = new Set(COMP_PARAM_BY_KEY.keys());
+
+export function compParamDefinition(key: string): ParamDefinition | null {
+	return COMP_PARAM_BY_KEY.get(key) ?? null;
+}
+
+export function compFieldKey(field: CompressorField): string {
+	return RANGES[field].key;
+}
+
+function numberOf(value: unknown, { min, max, fallback }: Range): number {
+	const number = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN;
+	return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
+}
+
+/** The clip's compressor, defaults where a setting is not stored and each value held to its range. */
+export function readCompressor(params: Record<string, unknown>): CompressorSettings {
+	const settings = { on: params.compOn === true } as CompressorSettings;
+	for (const field of COMP_FIELDS) settings[field] = numberOf(params[RANGES[field].key], RANGES[field]);
+	return settings;
+}
+
+/** Whether the compressor changes the sound at all. */
+export function compressorIsActive(settings: CompressorSettings): boolean {
+	return settings.on && (settings.ratio > 1 || settings.makeup !== 0);
+}
+
+/** The stored settings for a change, each rounded to its step. */
+export function writeCompressor(settings: Partial<CompressorSettings>): Record<string, boolean | number> {
+	const out: Record<string, boolean | number> = {};
+	if (settings.on !== undefined) out.compOn = settings.on;
+	for (const field of COMP_FIELDS) {
+		const value = settings[field];
+		if (value === undefined) continue;
+		const range = RANGES[field];
+		out[range.key] = Math.round(numberOf(value, range) / range.step) * range.step;
+		// 0.1 steps: no 0.30000000000000004 in a project file.
+		out[range.key] = Number((out[range.key] as number).toFixed(range.step < 1 ? 1 : 0));
+	}
+	return out;
+}
+
+/**
+ * The output level for a steady input level (both dBFS), make-up gain included: the curve the
+ * section draws. The soft knee follows Giannoulis, Massberg and Reiss (2012).
+ */
+export function compressorCurveDb(settings: CompressorSettings, inputDb: number): number {
+	if (!settings.on) return inputDb;
+	const { threshold, ratio, knee, makeup } = settings;
+	const over = inputDb - threshold;
+	let reduction = 0;
+	if (2 * over < -knee) reduction = 0;
+	else if (knee > 0 && 2 * Math.abs(over) <= knee) reduction = ((1 / ratio - 1) * (over + knee / 2) ** 2) / (2 * knee);
+	else reduction = (1 / ratio - 1) * over;
+	return inputDb + reduction + makeup;
+}
+
+export interface CompressorKernel {
+	set: (threshold: number, ratio: number, attack: number, release: number, knee: number, makeup: number) => void;
+	/** One stereo frame: the gain (linear) for both channels. */
+	gain: (left: number, right: number) => number;
+	/** How far it turns the sound down right now, in dB (0 or less; make-up not counted). */
+	reduction: () => number;
+}
+
+/**
+ * The compressor's per-sample work. It must stay self-contained, with plain syntax and no outside
+ * names: preview builds its AudioWorklet from this function's source text.
+ */
+export function compressorKernel(sampleRate: number): CompressorKernel {
+	var threshold = -18;
+	var ratio = 4;
+	var knee = 6;
+	var makeup = 1;
+	var attackCoef = 0;
+	var releaseCoef = 0;
+	// The smoothed reduction, in dB.
+	var smoothed = 0;
+	function coefficient(ms: number): number {
+		return ms > 0 ? Math.exp(-1 / ((ms / 1000) * sampleRate)) : 0;
+	}
+	return {
+		set: function (nextThreshold: number, nextRatio: number, attack: number, release: number, nextKnee: number, makeupDb: number) {
+			threshold = nextThreshold;
+			ratio = nextRatio < 1 ? 1 : nextRatio;
+			knee = nextKnee < 0 ? 0 : nextKnee;
+			makeup = Math.pow(10, makeupDb / 20);
+			attackCoef = coefficient(attack);
+			releaseCoef = coefficient(release);
+		},
+		gain: function (left: number, right: number) {
+			var peak = Math.max(Math.abs(left), Math.abs(right));
+			var level = peak > 1e-6 ? 20 * Math.log10(peak) : -120;
+			var over = level - threshold;
+			var target = 0;
+			if (2 * over < -knee) target = 0;
+			else if (knee > 0 && 2 * Math.abs(over) <= knee) target = ((1 / ratio - 1) * (over + knee / 2) * (over + knee / 2)) / (2 * knee);
+			else target = (1 / ratio - 1) * over;
+			var coef = target < smoothed ? attackCoef : releaseCoef;
+			smoothed = coef * smoothed + (1 - coef) * target;
+			return Math.pow(10, smoothed / 20) * makeup;
+		},
+		reduction: function () {
+			return smoothed;
+		},
+	};
+}
+
+export function setKernel(kernel: CompressorKernel, settings: CompressorSettings): void {
+	kernel.set(settings.threshold, settings.ratio, settings.attack, settings.release, settings.knee, settings.makeup);
+}
+
+/** The AudioWorklet processor preview registers, named so. */
+export const COMPRESSOR_PROCESSOR = "bopcut-compressor";
+/** Messages per second the processor sends for the meter, once asked. */
+const METER_RATE = 30;
+
+/**
+ * The AudioWorklet module: the kernel above, run on the clip's stereo sound. Its first settings come in
+ * `processorOptions.settings`, later ones as `{ settings }` messages; `{ meter: true }` asks for
+ * `{ reduction, level }` (dB) about METER_RATE times a second until `{ meter: false }`, and
+ * `{ stop: true }` lets it end.
+ */
+export function compressorWorkletSource(): string {
+	return `const createKernel = (${compressorKernel.toString()});
+class CompressorProcessor extends AudioWorkletProcessor {
+	constructor(options) {
+		super();
+		this.kernel = createKernel(sampleRate);
+		this.on = false;
+		this.meter = false;
+		this.alive = true;
+		this.frames = 0;
+		this.peak = 0;
+		this.least = 0;
+		const first = options && options.processorOptions && options.processorOptions.settings;
+		if (first) this.apply(first);
+		this.port.onmessage = ({ data }) => {
+			if (data.settings) this.apply(data.settings);
+			if (data.meter !== undefined) {
+				this.meter = data.meter;
+				this.frames = 0;
+				this.peak = 0;
+				this.least = 0;
+			}
+			if (data.stop) this.alive = false;
+		};
+	}
+	apply(s) {
+		// Turned on, it starts from no reduction, as a clip's export does at its start.
+		if (s.on && !this.on) this.kernel = createKernel(sampleRate);
+		this.kernel.set(s.threshold, s.ratio, s.attack, s.release, s.knee, s.makeup);
+		this.on = s.on;
+	}
+	process(inputs, outputs) {
+		const input = inputs[0];
+		const output = outputs[0];
+		const left = input[0];
+		const right = input[1] || left;
+		if (!left) return this.alive;
+		for (let i = 0; i < left.length; i++) {
+			const gain = this.on ? this.kernel.gain(left[i], right[i]) : 1;
+			output[0][i] = left[i] * gain;
+			output[1][i] = right[i] * gain;
+			if (this.meter) {
+				const peak = Math.max(Math.abs(left[i]), Math.abs(right[i]));
+				if (peak > this.peak) this.peak = peak;
+				const reduction = this.on ? this.kernel.reduction() : 0;
+				if (reduction < this.least) this.least = reduction;
+			}
+		}
+		if (this.meter) {
+			this.frames += left.length;
+			if (this.frames >= sampleRate / ${METER_RATE}) {
+				this.port.postMessage({ reduction: this.least, level: this.peak > 1e-6 ? 20 * Math.log10(this.peak) : -120 });
+				this.frames = 0;
+				this.peak = 0;
+				this.least = 0;
+			}
+		}
+		return this.alive;
+	}
+}
+registerProcessor(${JSON.stringify(COMPRESSOR_PROCESSOR)}, CompressorProcessor);
+`;
+}
+
+export const COMP_PRESETS = ["gentleVoice", "podcastVoice", "strongVoice", "musicGlue", "punch", "limitPeaks"] as const;
+export type CompressorPreset = (typeof COMP_PRESETS)[number];
+
+/** Starting points; each turns the compressor on and sets every setting. */
+export const COMP_PRESET_SETTINGS: Record<CompressorPreset, Omit<CompressorSettings, "on">> = {
+	gentleVoice: { threshold: -18, ratio: 2, attack: 15, release: 150, knee: 6, makeup: 3 },
+	podcastVoice: { threshold: -20, ratio: 3, attack: 5, release: 100, knee: 6, makeup: 5 },
+	strongVoice: { threshold: -24, ratio: 6, attack: 3, release: 80, knee: 4, makeup: 8 },
+	musicGlue: { threshold: -12, ratio: 2, attack: 30, release: 300, knee: 10, makeup: 2 },
+	punch: { threshold: -15, ratio: 4, attack: 30, release: 120, knee: 4, makeup: 4 },
+	limitPeaks: { threshold: -3, ratio: 20, attack: 0.5, release: 50, knee: 0, makeup: 0 },
+};

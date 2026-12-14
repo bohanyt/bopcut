@@ -30,6 +30,7 @@ import { ElementParamsTab, type ParamGroup } from "./components/element-params-t
 import { TextOffCanvasHint } from "./components/text-off-canvas-hint";
 import { ExtractAudioButton, SourceAudioOffHint } from "./components/source-audio-off-hint";
 import { EqualizerSection } from "./components/equalizer-section";
+import { CompressorSection } from "./components/compressor-section";
 import { isSourceAudioEnabled } from "@/timeline/audio-separation";
 import { CompoundTab } from "./components/compound-tab";
 import { ClipEffectsTab, StandaloneEffectTab } from "@/effects/components/effects-tab";
@@ -210,7 +211,10 @@ function buildAudioTab({
 					/>
 				)}
 				{(element.type === "audio" || (element.type === "video" && isSourceAudioEnabled({ element }))) && (
-					<EqualizerSection key={element.id} element={element} trackId={trackId} />
+					<>
+						<EqualizerSection key={element.id} element={element} trackId={trackId} />
+						<CompressorSection key={`${element.id}:compressor`} element={element} trackId={trackId} />
+					</>
 				)}
 				{element.type === "audio" && <SpeedTab element={element} trackId={trackId} />}
 				{element.type === "audio" && <TightenPausesSection takes={[{ trackId, elementId: element.id }]} />}
