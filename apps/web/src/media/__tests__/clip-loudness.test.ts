@@ -3,7 +3,7 @@ import { AudioBufferSink, Input, InputAudioTrack, type WrappedAudioBuffer } from
 import { TestAudioBuffer } from "./audio-buffer";
 import { addAudioFx } from "@/media/audio-chain";
 import {
-	clipAlone, findNormalizeShift, hasNormalizableSound, levelDependent, measureClipLevel, NORMALIZE_TARGETS,
+	clipAlone, ClipUnreadable, findNormalizeShift, hasNormalizableSound, levelDependent, measureClipLevel, NORMALIZE_TARGETS,
 	NORMALIZE_TOLERANCE, volumeRoom, volumeShiftPatch, type ClipLevel,
 } from "@/media/clip-loudness";
 import type { MediaAsset } from "@/media/types";
@@ -114,6 +114,13 @@ describe("normalize loudness: measuring a clip", () => {
 		expect(Math.abs(moved!.loudness - NORMALIZE_TARGETS.music)).toBeLessThan(Math.abs(guessed!.loudness - NORMALIZE_TARGETS.music) - 1);
 	});
 
+	test("a clip whose file is not in Media is unreadable, not silent", async () => {
+		installBuffer();
+		stubSine(-23, 2);
+		const tracks = timeline([clip("voice", 0, 2)]);
+		await expect(measureClipLevel({ tracks, scenes: [], mediaAssets: [other], clip: { trackId: "audio", elementId: "voice" } })).rejects.toBeInstanceOf(ClipUnreadable);
+	});
+
 	test("the clip alone: only it, heard, and null when it is gone", () => {
 		const tracks = timeline([clip("a", 0, 1), clip("b", 1, 1, { muted: true })], { muted: true });
 		const alone = clipAlone(tracks, { trackId: "audio", elementId: "b" }, 3)!;
@@ -139,17 +146,30 @@ describe("normalize loudness: the volume change", () => {
 		expect(result).toMatchObject({ shift: 9, after: { loudness: -16, peak: -13 }, limited: false });
 	});
 
-	test("a level-dependent clip is corrected until it is within the tolerance, at most twice more", async () => {
+	test("a level-dependent clip is corrected by what a dB was seen to add, and stops once within the tolerance", async () => {
 		const calls: number[] = [];
 		// Half a dB of loudness per dB of volume.
 		const result = await findNormalizeShift({
 			target: -14, room: { down: -60, up: 20 }, checks: true,
 			measure: async (shift) => { calls.push(shift); return level(-20 + shift / 2); },
 		});
-		expect(calls).toEqual([0, 6, 9]);
-		// The last correction is worked out from the last measurement.
-		expect(result!.shift).toBe(10.5);
-		expect(result!.after.loudness).toBeCloseTo(-14, 5);
+		expect(calls).toEqual([0, 6, 12]);
+		expect(result).toMatchObject({ shift: 12, after: { loudness: -14 }, limited: false });
+	});
+
+	test("a clip a limiter holds gets at most 2.5 dB of volume per LU missing, and is marked short of the target", async () => {
+		const calls: number[] = [];
+		// A tenth of a dB per dB: the volume would have to rise 60 dB.
+		const result = await findNormalizeShift({
+			target: -14, room: { down: -60, up: 20 }, checks: true,
+			measure: async (shift) => { calls.push(shift); return level(-20 + shift / 10); },
+		});
+		expect(calls).toHaveLength(3);
+		// Each correction is at most 2.5 dB of volume per LU missing.
+		expect(calls[2]).toBeCloseTo(6 + 5.4 / 0.4, 5);
+		expect(result!.limited).toBe(true);
+		// The last, unmeasured step is worked out with the slope it was taken with, not one for one.
+		expect(result!.after.loudness).toBeCloseTo(-20 + calls[2] / 10 + (result!.shift - calls[2]) * 0.4, 1);
 	});
 
 	test("the volume range stops the change, and the clip is marked short of the target", async () => {
@@ -169,6 +189,8 @@ describe("normalize loudness: the volume change", () => {
 		expect(volumeShiftPatch(plain, 5.004)).toEqual({ params: { volume: 2 } } as Partial<TimelineElement>);
 		const withKeys = keyed(plain, [-10, 12]);
 		expect(volumeRoom(withKeys)).toEqual({ down: -50, up: 8 });
+		// A keyframed volume plays its keys: the plain volume does not limit the room.
+		expect(volumeRoom(keyed(clip("a", 0, 1, { volume: 20 }), [-10, -4]))).toEqual({ down: -50, up: 24 });
 		const patch = volumeShiftPatch(withKeys, 8);
 		expect((patch.params as { volume: number }).volume).toBe(5);
 		expect((patch.animations!.volume as { keys: { value: number; id: string }[] }).keys.map(({ id, value }) => [id, value])).toEqual([["k0", -2], ["k1", 20]]);
@@ -187,6 +209,9 @@ describe("normalize loudness: the volume change", () => {
 
 		expect(levelDependent(clip("a", 0, 1, addAudioFx({}, "eq")))).toBe(false);
 		expect(levelDependent(clip("a", 0, 1, addAudioFx({}, "fx", "echo")))).toBe(false);
+		expect(levelDependent(clip("a", 0, 1, addAudioFx({}, "fx", "muffled")))).toBe(false);
+		// The radio voice saturates.
+		expect(levelDependent(clip("a", 0, 1, addAudioFx({}, "fx", "radio")))).toBe(true);
 		expect(levelDependent(clip("a", 0, 1, addAudioFx({}, "limit")))).toBe(true);
 		expect(levelDependent(clip("a", 0, 1, { ...addAudioFx({}, "comp"), compOn: false }))).toBe(false);
 		expect(levelDependent({ ...clip("c", 0, 1), type: "compound" } as unknown as TimelineElement)).toBe(true);

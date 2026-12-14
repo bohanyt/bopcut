@@ -119,6 +119,20 @@ describe("normalize loudness in the editor", () => {
 		expect(spies.success.mock.calls[0]?.[0]).toMatch(/^voice: -23\.\d → -14\.\d LUFS \(\+9\.\d dB\)$/);
 	});
 
+	test("a compressed clip is checked at its new volume, and the progress never goes back", async () => {
+		stubSine();
+		const spies = toasts();
+		const { editor, updates } = fakeEditor(timeline([clip("voice", 0, { params: { volume: 0, compOn: true, compThreshold: -30, compRatio: 3, audioChain: "comp" } })]));
+		await normalizeLoudness({ editor, clips: [ref("voice")], target: "voice" });
+		const texts = spies.loading.mock.calls.map(([text]) => String(text));
+		expect(texts[0]).toBe("Measuring loudness… 0%");
+		expect(texts.some((text) => text.startsWith("Checking at the new volume…"))).toBe(true);
+		const firsts = texts.filter((text) => text.startsWith("Measuring")).map((text) => Number(text.match(/(\d+)%/)![1]));
+		expect(firsts).toEqual([...firsts].sort((a, b) => a - b));
+		// Over the threshold a dB adds less than a dB: more than the 7 dB a plain clip gets.
+		expect((updates[0][0].patch.params as { volume: number }).volume).toBeGreaterThan(8);
+	});
+
 	test("a clip changed while it was measured stays as it is", async () => {
 		const { editor, state, updates } = fakeEditor(timeline([clip("voice", 0)]));
 		stubSine(() => { state.tracks = timeline([{ ...clip("voice", 0), name: "renamed" }]); });

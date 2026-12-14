@@ -905,7 +905,7 @@ function TimelineElementMenu({
 							{t("pauses.menu")}
 						</ContextMenuItem>
 					),
-					hasNormalizableSound(element, hasAudio) && (
+					hasNormalizableSound(element, hasAudio && mediaAsset?.hasAudio !== false) && (
 						<NormalizeLoudnessMenu key="normalize" clip={thisClip} selected={selectedElements} disabled={locked} />
 					),
 					selectedElements.length <= 1 && isSeparableClip(element, hasAudio) && (

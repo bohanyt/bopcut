@@ -59,12 +59,18 @@ export async function normalizeLoudness({ editor, clips, target }: { editor: Edi
 	const cancel = new AbortController();
 	const signal = AbortSignal.any([cancel.signal, sessionSignal]);
 	const count = chosen.length;
-	const progressText = (index: number, done: number) => {
+	// The first measurement of each clip moves the share of all clips measured; a check at the new volume
+	// counts its own percent, so the number never goes back.
+	const progressText = (index: number, done: number, check: boolean) => {
+		if (check) {
+			const percent = Math.floor(done * 100);
+			return count === 1 ? t("loudness.checking", { percent }) : t("loudness.checkingMany", { index: index + 1, count, percent });
+		}
 		const percent = Math.floor(((index + done) / count) * 100);
 		return count === 1 ? t("loudness.measuring", { percent }) : t("loudness.measuringMany", { index: index + 1, count, percent });
 	};
 	let shown = "";
-	const id = toast.loading(progressText(0, 0), {
+	const id = toast.loading(progressText(0, 0, false), {
 		duration: Number.POSITIVE_INFINITY,
 		action: { label: t("common.cancel"), onClick: () => cancel.abort() },
 	});
@@ -75,14 +81,18 @@ export async function normalizeLoudness({ editor, clips, target }: { editor: Edi
 		const unreadable: string[] = [];
 		for (const [index, { track, element }] of chosen.entries()) {
 			const ref = { trackId: track.id, elementId: element.id };
-			const onProgress = (done: number) => {
-				const text = progressText(index, done);
-				if (text !== shown) toast.loading((shown = text), { id });
-			};
+			let passes = 0;
 			try {
 				const result = await findNormalizeShift({
 					target: lufs, room: volumeRoom(element), checks: levelDependent(element),
-					measure: (shift) => measureClipLevel({ tracks, scenes, mediaAssets, clip: ref, shift, signal, onProgress }),
+					measure: (shift) => {
+						const check = passes++ > 0;
+						const onProgress = (done: number) => {
+							const text = progressText(index, done, check);
+							if (text !== shown) toast.loading((shown = text), { id });
+						};
+						return measureClipLevel({ tracks, scenes, mediaAssets, clip: ref, shift, signal, onProgress });
+					},
 				});
 				if (result) measured.push({ ref, element, result });
 				else silent.push(element.name);

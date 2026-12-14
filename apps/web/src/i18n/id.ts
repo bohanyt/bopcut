@@ -213,6 +213,8 @@ export const id = {
 	"loudness.hint": "Mengatur volume supaya klip, beserta efeknya, terukur di kenyaringan target. Setiap klip yang dipilih dibawa ke sana.",
 	"loudness.measuring": "Mengukur kenyaringan… {percent}%",
 	"loudness.measuringMany": "Mengukur kenyaringan, klip {index} dari {count}… {percent}%",
+	"loudness.checking": "Memeriksa di volume baru… {percent}%",
+	"loudness.checkingMany": "Memeriksa klip {index} dari {count} di volume barunya… {percent}%",
 	"loudness.doneOne": "{name}: {before} → {after} LUFS ({shift} dB)",
 	"loudness.doneMany": "{count} klip disamakan ke {target} LUFS",
 	"loudness.none": "Tidak ada klip bersuara yang bisa diukur.",

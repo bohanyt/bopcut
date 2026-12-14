@@ -210,6 +210,8 @@ export const en = {
 	"loudness.hint": "Sets the volume so the clip, with its effects, measures the target loudness. Each selected clip is brought there.",
 	"loudness.measuring": "Measuring loudness… {percent}%",
 	"loudness.measuringMany": "Measuring loudness, clip {index} of {count}… {percent}%",
+	"loudness.checking": "Checking at the new volume… {percent}%",
+	"loudness.checkingMany": "Checking clip {index} of {count} at its new volume… {percent}%",
 	"loudness.doneOne": "{name}: {before} → {after} LUFS ({shift} dB)",
 	"loudness.doneMany": "{count} clips brought to {target} LUFS",
 	"loudness.none": "None of these clips has sound to measure.",

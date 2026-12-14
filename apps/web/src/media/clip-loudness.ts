@@ -21,6 +21,12 @@ export type NormalizeTarget = keyof typeof NORMALIZE_TARGETS;
 export const NORMALIZE_TOLERANCE = 0.3;
 /** Measurements after the first, for a clip whose effects depend on its level. */
 const CHECK_PASSES = 2;
+/**
+ * The loudness a dB of volume adds, as measured, is taken within these: a compressor or limiter that
+ * holds the clip would otherwise call for a jump that only crushes it (it is then short of the target).
+ */
+const MIN_SLOPE = 0.4;
+const MAX_SLOPE = 1.5;
 
 /** A clip whose volume this sets: one with sound of its own, or a compound clip (its volume moves all it holds). */
 export function hasNormalizableSound(element: TimelineElement, hasAudio: boolean): boolean {
@@ -33,7 +39,8 @@ export function levelDependent(element: TimelineElement): boolean {
 	if (element.type === "compound") return true;
 	if (element.type !== "audio" && element.type !== "video") return false;
 	const params = element.params as Record<string, unknown>;
-	return readAudioChain(params).some((fx) => fx !== "eq" && fx !== "fx" && audioFxActive(fx, params));
+	// The radio voice saturates (louder input, less added); muffled and echo are filters.
+	return readAudioChain(params).some((fx) => fx !== "eq" && (fx !== "fx" || params.audioEffect === "radio") && audioFxActive(fx, params));
 }
 
 /** The clip's volume keys, when its volume is keyframed. */
@@ -52,7 +59,8 @@ const volumeOf = (element: TimelineElement) => {
  * and every volume key, so a keyframed volume keeps its shape.
  */
 export function volumeRoom(element: TimelineElement): { down: number; up: number } {
-	const values = [volumeOf(element), ...(volumeKeys(element)?.keys.map(({ value }) => value) ?? [])];
+	// A keyframed volume plays its keys; the plain volume is not heard then.
+	const values = volumeKeys(element)?.keys.map(({ value }) => value) ?? [volumeOf(element)];
 	return { down: VOLUME_DB_MIN - Math.min(...values), up: VOLUME_DB_MAX - Math.max(...values) };
 }
 
@@ -108,6 +116,10 @@ export async function measureClipLevel({ tracks, scenes, mediaAssets, clip, shif
 	const alone = clipAlone(tracks, clip, shift);
 	const element = alone && ([...alone.overlay, alone.main, ...alone.audio] as TimelineTrack[]).flatMap(({ elements }): TimelineElement[] => elements)[0];
 	if (!alone || !element) return null;
+	// The mix leaves out a clip whose file is not in Media; it is not silent.
+	if ("mediaId" in element && !mediaAssets.some(({ id, file }) => id === element.mediaId && file)) {
+		throw new ClipUnreadable(element.name);
+	}
 	const sampleRate = EXPORT_SAMPLE_RATE;
 	const meter = createLoudnessMeter(sampleRate);
 	const frames = mixFrames({ duration: element.duration, sampleRate });
@@ -157,8 +169,8 @@ export type NormalizeResult = {
 
 /**
  * The volume change that brings a clip to `target` LUFS. `measure` mixes the clip with its volume moved
- * by a number of dB; a level-dependent clip is measured again at the new volume and corrected, at most
- * twice. Null for a silent clip.
+ * by a number of dB; a level-dependent clip is measured again at the new volume and corrected by what a
+ * dB was seen to add, at most twice. Null for a silent clip.
  */
 export async function findNormalizeShift({ measure, target, room, checks }: {
 	measure: (shift: number) => Promise<ClipLevel | null>;
@@ -173,16 +185,21 @@ export async function findNormalizeShift({ measure, target, room, checks }: {
 	let shift = fit(target - before.loudness);
 	let measured = before;
 	let measuredAt = 0;
+	// How much loudness a dB of volume adds, from the last two measurements (a secant step).
+	let slope = 1;
 	for (let pass = 0; checks && pass < CHECK_PASSES && shift !== measuredAt; pass++) {
 		const level = await measure(shift);
 		if (!level || !Number.isFinite(level.loudness)) break;
+		const seen = (level.loudness - measured.loudness) / (shift - measuredAt);
+		slope = Math.max(MIN_SLOPE, Math.min(MAX_SLOPE, Number.isFinite(seen) ? seen : 1));
 		measured = level;
 		measuredAt = shift;
-		const corrected = fit(shift + target - level.loudness);
-		if (Math.abs(target - level.loudness) <= NORMALIZE_TOLERANCE) break;
-		shift = corrected;
+		const missing = target - level.loudness;
+		if (Math.abs(missing) <= NORMALIZE_TOLERANCE) break;
+		shift = fit(shift + missing / slope);
 	}
-	const rest = shift - measuredAt;
+	// The last change is not measured: it is worked out with the slope last seen.
+	const rest = (shift - measuredAt) * slope;
 	shift = Math.round(shift * 100) / 100;
 	const after = { loudness: measured.loudness + rest, peak: measured.peak + rest };
 	return { before, shift, after, limited: Math.abs(target - after.loudness) > NORMALIZE_TOLERANCE };
