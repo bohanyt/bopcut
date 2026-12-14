@@ -8,7 +8,9 @@ import {
 	compressorCurveDb,
 	compressorIsActive,
 	compressorKernel,
+	compressorMakeupDb,
 	compressorWorkletSource,
+	resolveCompressor,
 	readCompressor,
 	setKernel,
 	writeCompressor,
@@ -227,4 +229,82 @@ test("set to do nothing while playing, the worklet lets the sound through at onc
 	processor.port.send({ settings: on({ threshold: -30, ratio: 1, makeup: 0 }) });
 	processor.process(block(), outputs);
 	expect(outputs[0][0][0]).toBe(0.5);
+});
+
+test("the issue's check: a 0 dBFS tone, threshold -20 dB, 4:1, settles at -15 dBFS before make-up", () => {
+	const kernel = compressorKernel(sampleRate);
+	setKernel(kernel, on({ threshold: -20, ratio: 4, attack: 5, release: 50, makeup: 0 }));
+	for (let i = 0; i < sampleRate / 2; i++) kernel.gain(1, 1);
+	expect(db(kernel.gain(1, 1))).toBeCloseTo(-15, 2);
+});
+
+test("the highest ratio is ∞: nothing over the threshold gets through", () => {
+	const settings = on({ threshold: -20, ratio: 100, knee: 0, makeup: 0 });
+	expect(compressorCurveDb(settings, -5)).toBeCloseTo(-20);
+	expect(compressorCurveDb(settings, 0)).toBeCloseTo(-20);
+	const kernel = compressorKernel(sampleRate);
+	setKernel(kernel, { ...settings, attack: 0 });
+	let gain = 1;
+	for (let i = 0; i < 100; i++) gain = kernel.gain(0.9, 0.9);
+	expect(db(0.9 * gain)).toBeCloseTo(-20, 6);
+});
+
+test("auto make-up brings a 0 dBFS sound back to 0 dBFS and replaces the make-up setting", () => {
+	const settings = on({ threshold: -20, ratio: 4, knee: 6, makeup: 3, autoMakeup: true });
+	expect(compressorMakeupDb(settings)).toBeCloseTo(15);
+	expect(compressorCurveDb(settings, 0)).toBeCloseTo(0);
+	expect(resolveCompressor(settings)).toEqual({ ...settings, makeup: compressorMakeupDb(settings), autoMakeup: false });
+	expect(resolveCompressor(on({ makeup: 2 }))).toEqual(on({ makeup: 2 }));
+	// At 1:1 there is nothing to make up: it does nothing.
+	expect(compressorIsActive(on({ ratio: 1, makeup: 4, autoMakeup: true }))).toBe(false);
+	expect(writeCompressor({ autoMakeup: true })).toEqual({ compAutoMakeup: true });
+	expect(readCompressor({ compAutoMakeup: true }).autoMakeup).toBe(true);
+	// The export runs it with the gain it chose.
+	const design = designClipAudio({ params: { compOn: true, compThreshold: -20, compRatio: 4, compKnee: 0, compAttack: 0, compAutoMakeup: true }, sampleRate });
+	const run = createAudioEffectProcessor({ design: design!, sampleRate });
+	const stereo = new Float64Array(2);
+	for (let i = 0; i < 200; i++) {
+		stereo[0] = 1;
+		stereo[1] = 1;
+		run(stereo);
+	}
+	expect(stereo[0]).toBeCloseTo(1, 6);
+});
+
+test("a setting changed while the sound plays glides there, without a jump in gain", () => {
+	const kernel = compressorKernel(sampleRate);
+	setKernel(kernel, on({ threshold: -40, ratio: 8, attack: 0, release: 0, knee: 0, makeup: 0 }));
+	const level = 0.5;
+	let last = db(kernel.gain(level, level));
+	for (let i = 0; i < 100; i++) last = db(kernel.gain(level, level));
+	// Threshold up 40 dB and make-up up 12 dB at once: with no attack or release, only the glide smooths it.
+	setKernel(kernel, on({ threshold: 0, ratio: 8, attack: 0, release: 0, knee: 0, makeup: 12 }));
+	let biggest = 0;
+	for (let i = 0; i < sampleRate / 5; i++) {
+		const now = db(kernel.gain(level, level));
+		biggest = Math.max(biggest, Math.abs(now - last));
+		last = now;
+	}
+	// About 10 ms to get there: the first step is 1/480 of the 47 dB change.
+	expect(biggest).toBeLessThan(0.15);
+	expect(last).toBeCloseTo(12, 3);
+});
+
+test("the worklet glides a change the same way, sample for sample", () => {
+	const { Processor } = loadWorklet();
+	const first = on({ threshold: -30, ratio: 4, attack: 2, release: 60, knee: 2, makeup: 0 });
+	const next = on({ threshold: -12, ratio: 100, attack: 2, release: 60, knee: 8, makeup: 6 });
+	const processor = new Processor({ processorOptions: { settings: first } });
+	const kernel = compressorKernel(sampleRate);
+	setKernel(kernel, first);
+	for (let block = 0; block < 60; block++) {
+		if (block === 20) {
+			processor.port.send({ settings: next });
+			setKernel(kernel, next);
+		}
+		const left = Float32Array.from({ length: 128 }, (_, i) => 0.7 * Math.sin((block * 128 + i) / 7));
+		const outputs = [[new Float32Array(128), new Float32Array(128)]];
+		processor.process([[left, left]], outputs);
+		for (let i = 0; i < 128; i++) expect(outputs[0][0][i]).toBeCloseTo(left[i] * kernel.gain(left[i], left[i]), 6);
+	}
 });

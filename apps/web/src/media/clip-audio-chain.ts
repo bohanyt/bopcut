@@ -5,7 +5,7 @@
 
 import { connectAudioEffect, designAudioEffect, readAudioEffect } from "./audio-effects";
 import { eqIsActive, eqNodeSettings, readEq, type EqFilter, type EqSettings } from "./audio-eq";
-import { COMPRESSOR_PROCESSOR, compressorIsActive, readCompressor, type CompressorSettings } from "./audio-compressor";
+import { COMPRESSOR_PROCESSOR, compressorIsActive, readCompressor, resolveCompressor, type CompressorSettings } from "./audio-compressor";
 
 /** How fast a changed band moves to its new setting while the sound plays (a time constant, in seconds). */
 const GLIDE_SECONDS = 0.012;
@@ -117,7 +117,9 @@ export function connectClipAudio({ context, params, destination, compressor: can
 	};
 	update(readEq(params), false);
 
-	const setCompressor = (settings: CompressorSettings) => {
+	const setCompressor = (chosen: CompressorSettings) => {
+		// The processor gets auto make-up as its gain, worked out here.
+		const settings = resolveCompressor(chosen);
 		const key = JSON.stringify(settings);
 		if (key === compressorSent) return;
 		if (!compressor) {

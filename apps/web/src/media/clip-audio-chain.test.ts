@@ -121,3 +121,12 @@ test("the meter runs only while it is read", async () => {
 	chain.compressorReading();
 	expect(node.port.sent.at(-1)).toEqual({ meter: true });
 });
+
+test("auto make-up reaches the worklet as the gain it chose", () => {
+	FakeWorkletNode.made = [];
+	const chain = connectClipAudio({ context, params: { compOn: true, compThreshold: -20, compRatio: 4, compKnee: 0, compAutoMakeup: true }, destination: new FakeNode() as never, compressor: true });
+	const [node] = FakeWorkletNode.made;
+	expect(node.options.processorOptions.settings).toMatchObject({ makeup: 15, autoMakeup: false });
+	chain.setCompressor({ ...squeeze, threshold: -24, knee: 0, autoMakeup: true });
+	expect(node.port.sent).toEqual([{ settings: { ...squeeze, threshold: -24, knee: 0, makeup: 20, autoMakeup: false } }]);
+});
