@@ -31,9 +31,9 @@ After the equalizer comes a compressor, which turns loud parts down so a voice s
 | Release | `compRelease` ms, 5 to 3000 (150) |
 | Knee | `compKnee` dB, 0 (hard) to 24 (6) |
 | Make-up gain | `compMakeup` dB, -12 to +24 (0) |
-| Auto make-up | `compAutoMakeup` true/false (false): the gain that brings a 0 dBFS sound back to 0 dBFS, used instead of `compMakeup` |
+| Auto make-up | `compAutoMakeup` true/false (false): the gain that brings a 0 dBFS sound back to 0 dBFS (at most +24), used instead of `compMakeup` |
 
-It reads the louder of the two channels and turns both down together. At 1:1 with no make-up gain it changes nothing. For speech, a common start is threshold -20, ratio 3, attack 5, release 100 and make-up +5; to catch only peaks, threshold -3, ratio 100, attack 0.5 and knee 0. A setting changed while the clip plays glides there over about 10 ms, so it does not click. The compressor sounds the same in preview and export, and a change is heard at once while the clip plays. Preview needs the editor opened over https or on localhost (the browser runs it as an AudioWorklet); elsewhere preview plays without it, says so in the section, and the export still has it. It is not keyframed, and compound clips do not take it.
+It reads the louder of the two channels and turns both down together. At 1:1 with no make-up gain it changes nothing. For speech, a common start is threshold -20, ratio 3, attack 5, release 100 and make-up +5; to catch only peaks, threshold -3, ratio 100, attack 0.5 and knee 0. A threshold, ratio, knee or make-up change while the clip plays glides there over about 10 ms, so it does not click; attack and release apply at once. The compressor sounds the same in preview and export, and a change is heard at once while the clip plays. Preview needs the editor opened over https or on localhost (the browser runs it as an AudioWorklet); elsewhere preview plays without it, says so in the section, and the export still has it. It is not keyframed, and compound clips do not take it.
 
 ## Ducking (music under voices)
 

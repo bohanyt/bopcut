@@ -174,7 +174,8 @@ export function CompressorSection({ element, trackId }: { element: TimelineEleme
 													aria-label={t("params.compAutoMakeup")}
 													title={t("properties.compressorAutoHint")}
 													checked={settings.autoMakeup}
-													onCheckedChange={(checked) => apply(writeCompressor({ on: true, autoMakeup: checked }))}
+													// Turned off, it keeps the gain auto chose, so the level does not jump.
+													onCheckedChange={(checked) => apply(writeCompressor({ on: true, autoMakeup: checked, ...(!checked && { makeup: compressorMakeupDb(settings) }) }))}
 												/>
 											</>
 										) : undefined}

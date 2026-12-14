@@ -244,6 +244,12 @@ test("Auto make-up shows the gain it chose; typing a gain takes over by hand", a
 	expect(stored()).toMatchObject({ compAutoMakeup: false, compMakeup: 6 });
 });
 
+test("turning Auto make-up off keeps the gain it chose, so the level does not jump", async () => {
+	await render({ compOn: true, compThreshold: -20, compRatio: 4, compKnee: 0, compMakeup: 2, compAutoMakeup: true });
+	await act(async () => { (dom.document.querySelector("[aria-label='Auto make-up gain']") as unknown as HTMLElement).click(); });
+	expect(stored()).toMatchObject({ compAutoMakeup: false, compMakeup: 15 });
+});
+
 test("the ratio dot at the top of its range reads ∞", async () => {
 	await render({ compOn: true, compRatio: 100 });
 	expect(dot("ratio").getAttribute("aria-valuetext")).toBe("∞:1");

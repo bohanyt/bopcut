@@ -4,7 +4,8 @@
 // together. One kernel does the work for both paths: the export calls it sample by sample, and
 // preview runs the same source text inside an AudioWorklet, so a clip sounds the same in both.
 // A setting is stored on the clip only once it is changed; a clip without `compOn` has no compressor.
-// A change while the sound plays glides there over about 10 ms, so dragging a setting does not click.
+// A threshold, ratio, knee or make-up change while the sound plays glides there over about 10 ms, so
+// dragging one does not click; attack and release apply at once.
 
 import type { ParamDefinition } from "@/params";
 
@@ -124,9 +125,12 @@ function reductionAt({ threshold, ratio, knee }: CompressorSettings, inputDb: nu
 	return slope * over;
 }
 
-/** The make-up gain it applies (dB): the setting, or with auto make-up what brings 0 dBFS back to 0 dBFS. */
+/**
+ * The make-up gain it applies (dB): the setting, or with auto make-up what brings 0 dBFS back to
+ * 0 dBFS, held to the setting's range.
+ */
 export function compressorMakeupDb(settings: CompressorSettings): number {
-	return settings.autoMakeup ? -reductionAt(settings, 0) : settings.makeup;
+	return settings.autoMakeup ? Math.min(COMP_MAKEUP_MAX, -reductionAt(settings, 0)) : settings.makeup;
 }
 
 /** The settings as the processor runs them: auto make-up turned into its gain. */

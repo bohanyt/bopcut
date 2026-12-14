@@ -255,6 +255,8 @@ test("auto make-up brings a 0 dBFS sound back to 0 dBFS and replaces the make-up
 	expect(compressorCurveDb(settings, 0)).toBeCloseTo(0);
 	expect(resolveCompressor(settings)).toEqual({ ...settings, makeup: compressorMakeupDb(settings), autoMakeup: false });
 	expect(resolveCompressor(on({ makeup: 2 }))).toEqual(on({ makeup: 2 }));
+	// Held to the make-up range: a deep setting does not get +60 dB.
+	expect(compressorMakeupDb(on({ threshold: -60, ratio: 100, autoMakeup: true }))).toBe(24);
 	// At 1:1 there is nothing to make up: it does nothing.
 	expect(compressorIsActive(on({ ratio: 1, makeup: 4, autoMakeup: true }))).toBe(false);
 	expect(writeCompressor({ autoMakeup: true })).toEqual({ compAutoMakeup: true });
