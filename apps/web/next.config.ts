@@ -39,6 +39,8 @@ const nextConfig: NextConfig = {
 		output: "standalone",
 		outputFileTracingRoot: repositoryRoot,
 		turbopack: { root: repositoryRoot },
+		// CI type-checks every change before it reaches main: a launcher build skips Next's second check (about 43 s).
+		typescript: { ignoreBuildErrors: true },
 	}),
 	serverExternalPackages: ["@napi-rs/canvas"],
 	images: {
