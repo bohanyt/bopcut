@@ -2,7 +2,8 @@
 
 import { useI18n } from "@/i18n/provider";
 import Link from "next/link";
-import { FaGithub } from "react-icons/fa6";
+import { GithubIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import Image from "next/image";
 import { DEFAULT_LOGO_URL, PUBLIC_SITE } from "@/site/brand";
 import { SOCIAL_LINKS } from "@/site/social";
@@ -59,7 +60,7 @@ export function Footer() {
 								target="_blank"
 								rel="noopener noreferrer"
 							>
-								<FaGithub aria-hidden="true" className="size-5" />
+								<HugeiconsIcon icon={GithubIcon} aria-hidden="true" className="size-5" />
 							</Link>
 						</div>
 					</div>
