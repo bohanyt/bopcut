@@ -176,6 +176,24 @@ test("the limiter leaves sound under its ceiling untouched and lets go over its 
 	expect(kernel.gain()).toBe(1);
 });
 
+test("the limiter holds even an absurd sample under its ceiling, and silences a broken one without ducking", () => {
+	const kernel = kernelOf("limit", { ceiling: -1, release: 50 });
+	const ceiling = 10 ** (-1 / 20);
+	const frame = new Float64Array([2e6, -1e7]);
+	kernel.run(frame);
+	expect(Math.max(Math.abs(frame[0]), Math.abs(frame[1]))).toBeLessThanOrEqual(ceiling * (1 + 1e-12));
+	run(kernel, () => 0.01, 2 * sampleRate);
+	// Just over the ceiling is still turned down.
+	const close = new Float64Array([ceiling * (1 + 1e-6), 0]);
+	kernel.run(close);
+	expect(close[0]).toBeLessThanOrEqual(ceiling * (1 + 1e-12));
+	run(kernel, () => 0.01, 2 * sampleRate);
+	const broken = new Float64Array([Number.NaN, Number.POSITIVE_INFINITY]);
+	kernel.run(broken);
+	expect([...broken]).toEqual([0, 0]);
+	expect(kernel.gain()).toBe(1);
+});
+
 test("a broken sample does not leave any of them stuck", () => {
 	for (const fx of DYNAMICS_FX) {
 		const kernel = kernelOf(fx, fx === "deess" ? { threshold: -60, amount: 24 } : {});

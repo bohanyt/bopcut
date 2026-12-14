@@ -81,8 +81,8 @@ export function gateKernel(sampleRate: number): DynamicsKernel {
 		},
 		run: function (frame: Float64Array) {
 			var peak = Math.max(Math.abs(frame[0]), Math.abs(frame[1]));
-			// A broken sample (Infinity, NaN) must not keep it open for long.
-			if (!(peak <= 10)) peak = 10;
+			// A broken sample (Infinity, NaN) is not heard: it must not open the gate.
+			if (!(peak < Infinity)) peak = 0;
 			envelope = peak > envelope ? peak : envelope * detectCoef;
 			var target = floor;
 			if (envelope >= threshold) {
@@ -205,6 +205,7 @@ export function deesserKernel(sampleRate: number): DynamicsKernel {
 /**
  * A limiter: no sample comes out over the ceiling. A peak over it is turned down at once, from that
  * very sample (no look-ahead, so the clip keeps its timing), and the gain comes back over `release` ms.
+ * A broken sample (Infinity, NaN) comes out silent and leaves the gain as it was.
  * Values: ceiling (dB), release (ms).
  * Self-contained, with plain syntax and no outside names: preview builds its worklet from this source.
  */
@@ -219,13 +220,19 @@ export function limiterKernel(sampleRate: number): DynamicsKernel {
 			releaseCoef = values[1] > 0 ? Math.exp(-1 / ((values[1] / 1000) * sampleRate)) : 0;
 		},
 		run: function (frame: Float64Array) {
-			peak = Math.max(Math.abs(frame[0]), Math.abs(frame[1]));
-			if (!(peak <= 1e6)) peak = 1e6;
+			var loudest = Math.max(Math.abs(frame[0]), Math.abs(frame[1]));
+			if (!(loudest < Infinity)) {
+				frame[0] = 0;
+				frame[1] = 0;
+				return;
+			}
+			peak = loudest;
 			// Back toward no reduction at the release's pace, but never more than keeps this sample under the ceiling.
 			var free = releaseCoef * gain + (1 - releaseCoef);
 			var need = peak > ceiling ? ceiling / peak : 1;
 			gain = free < need ? free : need;
-			if (gain > 1 - 1e-6) gain = 1;
+			// All the way back once too little is left to hear, only while this sample is under the ceiling anyway.
+			if (need === 1 && gain > 1 - 1e-6) gain = 1;
 			if (gain !== 1) {
 				frame[0] *= gain;
 				frame[1] *= gain;
