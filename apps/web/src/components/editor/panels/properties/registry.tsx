@@ -44,6 +44,7 @@ import { OcShapesIcon } from "@/components/icons";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { AnimationTab } from "@/animation/components/animation-tab";
 import { VideoLayoutRow } from "./components/video-layout-row";
+import { NormalizeLoudnessSection } from "@/editing/components/normalize-loudness-section";
 
 // Position in a pair with buttons that line the clip up with the frame, scale as one percent slider (or one per side), rotate and opacity in view without scrolling; camera shake folds while off.
 export const TRANSFORM_GROUPS: ParamGroup[] = [
@@ -212,6 +213,7 @@ function buildAudioTab({
 						sectionKey="audio"
 					/>
 				)}
+				{(hasOwnSound(element) || element.type === "compound") && <NormalizeLoudnessSection clips={[{ trackId, elementId: element.id }]} />}
 				{hasOwnSound(element) && <AudioEffectsSummary element={element} />}
 				{element.type === "audio" && <SpeedTab element={element} trackId={trackId} />}
 				{element.type === "audio" && <TightenPausesSection takes={[{ trackId, elementId: element.id }]} />}

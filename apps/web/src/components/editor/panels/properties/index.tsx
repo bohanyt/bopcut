@@ -17,6 +17,8 @@ import { cn } from "@/utils/ui";
 import { EmptyView } from "./empty-view";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { MultiVolumeControl } from "./components/multi-volume";
+import { NormalizeLoudnessSection } from "@/editing/components/normalize-loudness-section";
+import { normalizableClips } from "@/editing/normalize-loudness";
 import { MultiTransformControl } from "./components/multi-transform";
 import { MultiSpeedControl } from "@/speed/components/multi-speed";
 import { MultiAnimationSection } from "@/animation/components/multi-animation";
@@ -47,6 +49,7 @@ export function PropertiesPanel() {
 		const text = selected.find(({ element }) => element.type === "text");
 		// The selected audio takes, as the clip menu's Tighten pauses takes them.
 		const takes = selected.filter(({ element }) => element.type === "audio").map(({ track, element }) => ({ trackId: track.id, elementId: element.id }));
+		const loud = normalizableClips(editor, selectedElements);
 		return (
 			<div className="panel bg-background flex h-full flex-col overflow-auto rounded-sm border">
 				{text?.element.type === "text" && <CaptionProperties element={text.element} trackId={text.track.id} presetsOnly />}
@@ -54,6 +57,7 @@ export function PropertiesPanel() {
 				<MultiTransformControl refs={selectedElements} />
 				<MultiSpeedControl refs={selectedElements} />
 				<MultiVolumeControl refs={selectedElements} />
+				{loud.length > 0 && <NormalizeLoudnessSection clips={loud} />}
 				{takes.length > 0 && <TightenPausesSection takes={takes} />}
 				<p className="text-muted-foreground text-sm">
 					{t("properties.selected", { count: selectedElements.length })}
