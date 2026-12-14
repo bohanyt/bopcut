@@ -243,6 +243,66 @@ test("separate_voice splits a range of a recording into a voice and a background
 	}
 });
 
+test("reduce_noise cleans a range of a recording as a job, with no setting to make", async () => {
+	const filesRoot = path.join(workspace, "denoise-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	// Two seconds of 8 kHz mono: a tone with a quiet pause, and a stand-in for ffmpeg (CI has none) that makes
+	// the filter delay measurement's tone, cuts -ss/-t of it and copies the input through the noise filter.
+	const count = 16_000;
+	const clip = Buffer.alloc(44 + count * 2);
+	clip.write("RIFF", 0); clip.writeUInt32LE(36 + count * 2, 4); clip.write("WAVE", 8); clip.write("fmt ", 12);
+	clip.writeUInt32LE(16, 16); clip.writeUInt16LE(1, 20); clip.writeUInt16LE(1, 22); clip.writeUInt32LE(8000, 24);
+	clip.writeUInt32LE(16000, 28); clip.writeUInt16LE(2, 32); clip.writeUInt16LE(16, 34); clip.write("data", 36); clip.writeUInt32LE(count * 2, 40);
+	for (let i = 0; i < count; i++) {
+		const pause = i >= 8000 && i < 10_400;
+		clip.writeInt16LE(Math.round((pause ? 0 : Math.sin(i / 3) * 8000) + ((i * 7919) % 401) - 200), 44 + i * 2);
+	}
+	await fs.writeFile(path.join(filesRoot, "clip.wav"), clip);
+	const ffmpeg = path.join(workspace, "denoise-ffmpeg.js");
+	await fs.writeFile(ffmpeg, `
+		const fs = require("node:fs");
+		const argv = process.argv.slice(2);
+		const value = (flag) => argv[argv.indexOf(flag) + 1];
+		if (argv.includes("lavfi")) {
+			const rate = Number(/:s=(\\d+)/.exec(value("-i"))[1]);
+			const out = Buffer.alloc(44 + rate * 2);
+			out.write("RIFF", 0); out.writeUInt32LE(36 + rate * 2, 4); out.write("WAVE", 8); out.write("fmt ", 12); out.writeUInt32LE(16, 16);
+			out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22); out.writeUInt32LE(rate, 24); out.writeUInt32LE(rate * 2, 28); out.writeUInt16LE(2, 32);
+			out.writeUInt16LE(16, 34); out.write("data", 36); out.writeUInt32LE(rate * 2, 40);
+			for (let n = Math.ceil(rate / 2); n < rate; n++) out.writeInt16LE(Math.round(16384 * Math.sin((2 * Math.PI * 1000 * n) / rate)), 44 + n * 2);
+			fs.writeFileSync(argv.at(-1), out);
+			process.exit(0);
+		}
+		const source = fs.readFileSync(value("-i"));
+		if (argv.includes("-filter_complex")) { fs.writeFileSync(argv.at(-1), source); process.exit(0); }
+		const data = source.subarray(44);
+		const from = Math.min(data.length, Math.round(Number(value("-ss")) * 8000) * 2);
+		const bytes = Math.min(data.length - from, Math.round(Number(value("-t")) * 8000) * 2);
+		const out = Buffer.concat([source.subarray(0, 44), data.subarray(from, from + bytes)]);
+		out.writeUInt32LE(36 + bytes, 4); out.writeUInt32LE(bytes, 40);
+		fs.writeFileSync(argv.at(-1), out);
+	`);
+	const configured = process.env.BOPENCUT_FFMPEG;
+	process.env.BOPENCUT_FFMPEG = `"${process.execPath}" "${ffmpeg}"`;
+	try {
+		const options = { filesRoot, jobWaitMs: 20_000 };
+		const made = await call("reduce_noise", { name: "talk", path: "clip.wav", start: 0.5, end: 1.5, strength: "light" }, options);
+		// The pause starts 0.5 s into the range; a 1 s range learns from a quarter of itself.
+		expect(made.isError).toBeUndefined();
+		expect(made.structuredContent).toMatchObject({ kind: "denoise", projectId: null, status: "done", path: path.join(filesRoot, "denoised", "talk.wav"),
+			message: expect.stringMatching(/^Saved 0\.5-1\.5 s of clip\.wav with less noise \(light; second 0 is 0\.5 s of the source\), learning the noise from 0\.5-0\.75 s of the range\. /),
+			result: { duration: 1, strength: "light", noise: { start: 0.5, end: 0.75 }, assets: { denoised: { path: "denoised/talk.wav", type: "audio" } } } });
+		expect(await call("reduce_noise", { name: "talk", path: "clip.wav" }, options))
+			.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("denoised/talk.wav already exists") } });
+		expect(await call("reduce_noise", { name: "talk", path: "clip.wav", strength: "max" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass strength as light, medium or strong." }] });
+		expect(await call("reduce_noise", { name: "talk", path: "clip.wav", noiseStart: "1" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass noiseStart in seconds from the range's start." }] });
+		expect(await call("reduce_noise", { name: "talk" }, options)).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Pass a path") }] });
+	} finally {
+		if (configured === undefined) delete process.env.BOPENCUT_FFMPEG;
+		else process.env.BOPENCUT_FFMPEG = configured;
+	}
+});
+
 test("convert_video converts a video next to it as a job, and answers a newer conversion as it is (#1644)", async () => {
 	const filesRoot = path.join(workspace, "convert-files");
 	await fs.mkdir(filesRoot, { recursive: true });

@@ -1,7 +1,8 @@
-// The optional tools the server can run on a clip's source range (voice separation, subject cutout):
-// whether the server has each one, asked once per page, and a run that brings the tool's files into
-// Media and changes the timeline in one Undo step if the clip is still the same. The person keeps
-// editing meanwhile; the notice can cancel the run.
+// The tools the server can run on a clip's source range: the optional voice separation and subject cutout
+// (whether the server has each one, asked once per page) and FFmpeg's noise reduction, which it always has;
+// and a run that brings the tool's files into Media and changes the timeline in one Undo step if the clip is
+// still the same. The person keeps editing meanwhile; the notice can cancel the run. One tool runs on a clip
+// at a time, so its sound is never laid under the clip twice.
 import { create } from "zustand";
 import { toast } from "sonner";
 import { dismissToast } from "@/utils/toast";
@@ -15,6 +16,8 @@ import type { ElementRef, TimelineElement } from "@/timeline/types";
 import { type MediaTime, mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
 
 export type ClipTool = "separate" | "cutout";
+/** The server routes a clip tool runs on: the optional tools, and noise reduction. */
+export type ClipToolRoute = ClipTool | "denoise";
 
 /** Whether the server has each tool's command: null until asked (once per page). */
 export const useClipTools = create<Record<ClipTool, boolean | null>>(() => ({ separate: null, cutout: null }));
@@ -33,10 +36,17 @@ export function loadClipTool(tool: ClipTool, fetchImpl: typeof fetch = fetch): P
 	return asking;
 }
 
+/** The clips a tool is running on (element ids). */
+export const useClipToolRuns = create<{ running: readonly string[] }>(() => ({ running: [] }));
+const markRunning = (elementId: string, on: boolean) => useClipToolRuns.setState(({ running }) => ({
+	running: on ? [...running, elementId] : running.filter((id) => id !== elementId),
+}));
+
 /** For tests: ask again. */
 export function resetClipTools() {
 	asked.clear();
 	useClipTools.setState({ separate: null, cutout: null });
+	useClipToolRuns.setState({ running: [] });
 }
 
 /** One file of the tool's answer, as it goes into Media. */
@@ -54,8 +64,10 @@ export const safeFileName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, " "
  * Runs `tool` on the range of its file that a clip plays, imports the `files` of its answer into Media,
  * and executes `command` with them if the clip still plays the same range of the same media.
  */
-export async function runClipTool<Answer extends { duration: number }>({ editor, clip, tool, t, accepts, files, command, fetchImpl = fetch, texts }: {
-	editor: EditorCore; clip: ElementRef; tool: ClipTool; t: Translate; fetchImpl?: typeof fetch;
+export async function runClipTool<Answer extends { duration: number }>({ editor, clip, tool, t, accepts, files, command, fetchImpl = fetch, texts, options }: {
+	editor: EditorCore; clip: ElementRef; tool: ClipToolRoute; t: Translate; fetchImpl?: typeof fetch;
+	/** More for the server, beside the clip's range (Reduce noise's strength). */
+	options?: Record<string, string | number>;
 	accepts: (element: TimelineElement) => element is SeparableClip;
 	files: (answer: Answer, clipName: string) => ClipToolFile[];
 	command: (parts: ImportedPart[]) => Command;
@@ -68,6 +80,10 @@ export async function runClipTool<Answer extends { duration: number }>({ editor,
 	const projectId = editor.project.getActiveOrNull()?.metadata.id;
 	const element = find();
 	if (!projectId || !element) return;
+	if (useClipToolRuns.getState().running.includes(clip.elementId)) {
+		toast.info(t("clipTool.busy"), { duration: 4000 });
+		return;
+	}
 	const say = texts(element.name);
 	const mediaId = element.mediaId;
 	const { start, span } = clipSourceRange(element);
@@ -79,10 +95,11 @@ export async function runClipTool<Answer extends { duration: number }>({ editor,
 		duration: Number.POSITIVE_INFINITY,
 		action: { label: t("common.cancel"), onClick: () => cancel.abort() },
 	});
+	markRunning(clip.elementId, true);
 	try {
 		const response = await fetchImpl(`/api/agent/${tool}`, {
 			method: "POST", headers: { "Content-Type": "application/json" }, signal,
-			body: JSON.stringify({ projectId, mediaId, start: from, end: from + mediaTimeToSeconds({ time: span }) }),
+			body: JSON.stringify({ ...options, projectId, mediaId, start: from, end: from + mediaTimeToSeconds({ time: span }) }),
 		});
 		const answer = (await response.json().catch(() => ({ error: say.failedServer }))) as Answer & { error?: string };
 		if (!response.ok || answer.error !== undefined) throw new Error(answer.error ?? say.failedServer);
@@ -117,5 +134,7 @@ export async function runClipTool<Answer extends { duration: number }>({ editor,
 			return;
 		}
 		toast.error(say.failed, { id, duration: 10_000, action: undefined, description: localizeErrorDetail(error instanceof Error ? error.message : String(error), t) });
+	} finally {
+		markRunning(clip.elementId, false);
 	}
 }

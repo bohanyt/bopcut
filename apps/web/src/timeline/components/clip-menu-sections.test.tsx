@@ -60,7 +60,7 @@ test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and of
 	expect(items).toEqual([
 		"split", "cut", "copy", "duplicate",
 		"group", "ungroup", "compound", "open-compound", "break-apart",
-		"mute", "source-audio", "pauses", "normalize", "separate",
+		"mute", "source-audio", "pauses", "normalize", "denoise", "separate",
 		"transition", "visibility", "split-layout", "follow-face", "cutout", "subtitles", "words-per-caption", "keyframes",
 		"reveal", "relink", "replace", "lock", "human-fields", "agent-check",
 		"delete",

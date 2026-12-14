@@ -13,7 +13,8 @@ const { CutOutSubjectCommand, SeparateVoiceCommand } = await import("@/commands/
 const { clipSourceRange } = await import("./separate-voice");
 const { separateClipVoice } = await import("@/editing/separate-voice");
 const { cutOutClipSubject } = await import("@/editing/cut-out-subject");
-const { loadClipTool, resetClipTools, useClipTools } = await import("@/editing/clip-tool");
+const { denoiseClip } = await import("@/editing/denoise-clip");
+const { loadClipTool, resetClipTools, useClipToolRuns, useClipTools } = await import("@/editing/clip-tool");
 const { updateElementInSceneTracks } = await import("@/timeline/track-element-update");
 
 function setup(clip: TimelineElement, onMain: boolean, music?: TimelineElement, overlay: TimelineElement[] = []) {
@@ -149,6 +150,63 @@ describe("Separate voice from the editor", () => {
 		await failed.run();
 		expect(failed.imported).toEqual([]);
 		expect(names()).toEqual([["take"]]);
+	});
+});
+
+describe("Reduce noise from the editor", () => {
+	test("sends the clip's source range and the strength, brings the clean sound into Media and lays it under the muted clip", async () => {
+		const clip = { ...audio("take", 5, 10, -3), trimStart: t(2), trimEnd: t(8), sourceDuration: t(20), params: { volume: -3, compOn: true } } as UploadAudioElement;
+		const editor = setup(clip, false);
+		const imported: string[] = [];
+		editor.media.importFile = (async ({ file, name }: { file: File; name?: string }) => {
+			imported.push(`${file.name} | ${file.type} | ${name}`);
+			return { id: "imported-clean", duration: 10 } as MediaAsset;
+		}) as unknown as typeof editor.media.importFile;
+		const sent: unknown[] = [];
+		const fetched: string[] = [];
+		const fetchImpl = (async (url: string, init?: RequestInit) => {
+			fetched.push(url);
+			if (url !== "/api/agent/denoise") return new Response(new Uint8Array(8));
+			sent.push(JSON.parse(String(init?.body)));
+			return Response.json({ denoised: "denoised/clip-1-strong.wav", duration: 10, noise: { start: 3, end: 3.5, level: -52 } });
+		}) as unknown as typeof fetch;
+		await denoiseClip({ editor, clip: { trackId: "t-voice", elementId: "take" }, strength: "strong", fetchImpl });
+		expect(sent).toEqual([{ projectId: "p", mediaId: "media-take", start: 2, end: 12, strength: "strong" }]);
+		expect(fetched[1]).toBe("/api/agent/file?p=denoised%2Fclip-1-strong.wav");
+		expect(imported).toEqual(["take less noise (Strong).wav | audio/wav | take · less noise (Strong)"]);
+		// One track under the clip, with its timing, volume and audio effects; the clip is muted.
+		expect(tracks().audio.map((track) => track.elements.map((element) => element.name))).toEqual([["take"], ["take · less noise (Strong)"]]);
+		const [original, clean] = all() as UploadAudioElement[];
+		expect(original.params.muted).toBe(true);
+		expect(clean).toMatchObject({ mediaId: "imported-clean", startTime: t(5), duration: t(10), trimStart: t(0), params: { volume: -3, compOn: true, muted: false } });
+		editor.command.undo();
+		expect(all().map((element) => element.id)).toEqual(["take"]);
+		expect(all()[0].params.muted).toBeUndefined();
+	});
+
+	test("one tool at a time per clip: a second click while one runs starts nothing", async () => {
+		const clip = { ...audio("take", 5, 10), trimStart: t(2), trimEnd: t(8), sourceDuration: t(20) } as UploadAudioElement;
+		const editor = setup(clip, false);
+		editor.media.importFile = (async () => ({ id: "imported-clean", duration: 10 }) as MediaAsset) as unknown as typeof editor.media.importFile;
+		let answer!: () => void;
+		const answered = new Promise<void>((resolve) => { answer = resolve; });
+		const posted: string[] = [];
+		const fetchImpl = (async (url: string) => {
+			if (!url.startsWith("/api/agent/denoise") && !url.startsWith("/api/agent/separate")) return new Response(new Uint8Array(8));
+			posted.push(url);
+			await answered;
+			return Response.json({ denoised: "denoised/clip-1-light.wav", duration: 10, noise: null });
+		}) as unknown as typeof fetch;
+		const ref = { trackId: "t-voice", elementId: "take" };
+		const first = denoiseClip({ editor, clip: ref, strength: "light", fetchImpl });
+		expect(useClipToolRuns.getState().running).toEqual(["take"]);
+		await denoiseClip({ editor, clip: ref, strength: "strong", fetchImpl });
+		await separateClipVoice({ editor, clip: ref, fetchImpl });
+		answer();
+		await first;
+		expect(posted).toEqual(["/api/agent/denoise"]);
+		expect(tracks().audio.map((track) => track.elements.length)).toEqual([1, 1]);
+		expect(useClipToolRuns.getState().running).toEqual([]);
 	});
 });
 

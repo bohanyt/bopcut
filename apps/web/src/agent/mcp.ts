@@ -8,7 +8,7 @@ import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, cutOutSubject, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
+import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { applyPendingDraftOnServer } from "./server-draft";
 import { isForeignOrigin } from "./origin";
@@ -42,6 +42,7 @@ const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work wi
 	"Put the snapshot's syncedAt from get_status in basedOn, so ops on clips the person changed since are refused. " +
 	"Look at the result with get_frames and export it with export_video; both run as jobs that get_job follows. " +
 	"make_voice, when the editor has a text-to-speech command, speaks narration for a draft, separate_voice, when it has a voice separation command, splits a recording's voice from its background, " +
+	"reduce_noise takes steady noise (hiss, hum, fans, room tone) out of a recording, " +
 	"and cut_out_subject, when it has a subject cutout command, cuts a person out of a video so text can go behind them. " +
 	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files. " +
 	"With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
@@ -59,7 +60,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const changesProject = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 /** Renders write new files into the workspace and leave the project as it is. */
 const writesFiles = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice, separate_voice, cut_out_subject, convert_video or join_recording returned." };
+const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice, separate_voice, reduce_noise, cut_out_subject, convert_video or join_recording returned." };
 /** Pictures for a client to look at: smaller than a full frame unless asked for. */
 const MCP_FRAME_WIDTH = 960;
 
@@ -390,6 +391,31 @@ export const MCP_TOOLS = [
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
 	},
 	{
+		name: "reduce_noise", title: "Reduce noise",
+		description: "Takes steady noise (hiss, hum, fans, room tone) out of a recording, or a range of it, with FFmpeg's own noise reduction, " +
+			"and saves denoised/<name>.wav under the agent files folder, as long as the range. Second 0 is `start` of the source, " +
+			"so a clip that plays the source from trimStart T lines up when start is T. The noise is learned from the range's quietest half second " +
+			"(a pause between words), or from noiseStart-noiseEnd; the answer's `noise` says which stretch, or null when the range had no pause. " +
+			"It does not take out music, voices or sudden sounds. The result's asset goes into a submit_draft add op as it is, " +
+			"in place of the clip's own sound (turn the clip's volume down or off). Runs as a job like export_video.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["name"],
+			properties: {
+				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Names the file: 1 to 64 letters, digits, - or _." },
+				path: { type: "string", description: "A file under the agent files folder (or pass projectId and media)." },
+				projectId: { type: "string", description: "The project whose stored media to clean, with media." },
+				media: { type: "string", description: "A media name or ID of the project." },
+				start: { type: "number", minimum: 0, description: "Source seconds where the range starts (default 0)." },
+				end: { type: "number", minimum: 0, description: "Source seconds where it ends (default: the end of the file, at most 3 hours)." },
+				strength: { type: "string", enum: ["light", "medium", "strong"], description: "How far the noise goes down: light 6 dB, medium 12 dB (default), strong 20 dB. Strong can make a voice sound thin." },
+				noiseStart: { type: "number", minimum: 0, description: "Seconds from the range's start where a stretch of only noise starts, at least 0.1 s long, with noiseEnd." },
+				noiseEnd: { type: "number", minimum: 0, description: "Seconds from the range's start where that stretch ends." },
+				replace: { type: "boolean", description: "Make a name that exists again. The old file stays until the new one is done." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+	},
+	{
 		name: "cut_out_subject", title: "Cut out the subject",
 		description: "Cuts the subject (a person) out of a video, or a range of it, with the editor's subject cutout command (BOPENCUT_CUTOUT), " +
 			"and saves cutouts/<name>.webm, a video with a transparent background, under the agent files folder. Second 0 is `start` of the source. " +
@@ -709,6 +735,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "cancel_job": return structured(await cancelJob(args, context));
 		case "make_voice": return structured(await makeVoice(args, context));
 		case "separate_voice": return structured(await separateVoice(args, context));
+		case "reduce_noise": return structured(await reduceNoise(args, context));
 		case "cut_out_subject": return structured(await cutOutSubject(args, context));
 		case "convert_video": return structured(await convertVideoJob(args, context));
 		case "join_recording": return structured(await joinRecordingJob(args, context));

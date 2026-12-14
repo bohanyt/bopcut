@@ -11,6 +11,7 @@ import { waitingForRender } from "./render-timeout";
 import { MAX_VOICE_TEXT, voiceCommand, voiceName } from "./voice";
 import { importRequested, requestedBundle } from "./bundle-import-server";
 import { separateCommand, separateName } from "./separate";
+import { denoiseCommand, isDenoiseStrength } from "./denoise";
 import { cutoutCommand } from "./cutout";
 import { convertVideoCommand } from "./convert-video";
 import { type JoinedRecording, joinRecordingCommand, PLANNED } from "./join-recording";
@@ -39,7 +40,7 @@ export type JobContext = {
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
 };
-type Kind = "export" | "frames" | "voice" | "separate" | "cutout" | "convert" | "join" | "import";
+type Kind = "export" | "frames" | "voice" | "separate" | "denoise" | "cutout" | "convert" | "join" | "import";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -156,6 +157,14 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 			"Their assets go into submit_draft add ops as they are.";
 		return { value };
 	}
+	if (job.kind === "denoise") {
+		value.path = absolute(filesRoot, result.denoised);
+		const noise = result.noise as { start: number; end: number } | null;
+		value.message = `Saved ${String(result.start)}-${String(result.end)} s of ${String(result.source)} with less noise (${String(result.strength)}; second 0 is ${String(result.start)} s of the source), ` +
+			(noise ? `learning the noise from ${noise.start}-${noise.end} s of the range. ` : "with no pause to learn the noise from, so it followed the noise as it went (pass noiseStart and noiseEnd for a stretch with only noise). ") +
+			"Its asset goes into a submit_draft add op as it is, in place of the clip's own sound.";
+		return { value };
+	}
 	if (job.kind === "cutout") {
 		value.path = absolute(filesRoot, result.cutout);
 		value.message = `Saved the cutout of ${String(result.start)}-${String(result.end)} s of ${String(result.source)} (second 0 is ${String(result.start)} s of the source). ` +
@@ -264,18 +273,44 @@ export async function makeVoice(args: Args, context: JobContext): Promise<JobAns
 	return describe(job, context);
 }
 
-/** A separation or a cutout that takes longer than the CLI's default --timeout is stopped; earlier files stay. */
+/** A separation, a noise reduction or a cutout that takes longer than the CLI's default --timeout is stopped; earlier files stay. */
 const RANGE_TOOL_TIMEOUT_MS = 1_800_000;
 const RANGE_TOOLS = {
 	separate: { stage: "separating", doing: "separating the voice", missing: "Set BOPENCUT_SEPARATE to a voice separation command first (see AGENT.md, voice isolation).", run: separateCommand },
 	cutout: { stage: "cutting out", doing: "cutting out the subject", missing: "Set BOPENCUT_CUTOUT to a subject cutout command first (see AGENT.md, subject cutout).", run: cutoutCommand },
 };
 
-export const separateVoice = (args: Args, context: JobContext) => rangeToolJob("separate", args, context);
-export const cutOutSubject = (args: Args, context: JobContext) => rangeToolJob("cutout", args, context);
+export const separateVoice = (args: Args, context: JobContext) => {
+	const input = rangeInput(args);
+	const tool = RANGE_TOOLS.separate;
+	const setting = context.separate;
+	if (!setting?.trim()) throw new Error(tool.missing);
+	return rangeJob("separate", input, tool.stage, tool.doing, (signal) => tool.run(input, context.filesRoot, signal, { setting }), context);
+};
+export const cutOutSubject = (args: Args, context: JobContext) => {
+	const input = rangeInput(args);
+	const tool = RANGE_TOOLS.cutout;
+	const setting = context.cutout;
+	if (!setting?.trim()) throw new Error(tool.missing);
+	return rangeJob("cutout", input, tool.stage, tool.doing, (signal) => tool.run(input, context.filesRoot, signal, { setting }), context);
+};
 
-/** A tool the person installs that reads a range of a file or a project's media (separate_voice, cut_out_subject). */
-async function rangeToolJob(kind: keyof typeof RANGE_TOOLS, args: Args, context: JobContext): Promise<JobAnswer> {
+/** reduce_noise: FFmpeg's own noise reduction, so it needs no setting. */
+export const reduceNoise = (args: Args, context: JobContext) => {
+	const input = rangeInput(args);
+	const { strength, noiseStart, noiseEnd } = args;
+	if (strength !== undefined && !isDenoiseStrength(strength)) throw new Error("Pass strength as light, medium or strong.");
+	for (const [key, value] of [["noiseStart", noiseStart], ["noiseEnd", noiseEnd]] as const) {
+		if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) throw new Error(`Pass ${key} in seconds from the range's start.`);
+	}
+	const full = { ...input, ...(strength !== undefined && { strength }), ...(typeof noiseStart === "number" && { noiseStart }), ...(typeof noiseEnd === "number" && { noiseEnd }) };
+	return rangeJob("denoise", input, "reducing noise", "reducing the noise", (signal) => denoiseCommand(full, context.filesRoot, signal), context);
+};
+
+type RangeInput = { name: string; file?: string; projectId?: string; media?: string; start?: number; end?: number; replace: boolean };
+
+/** The arguments of a tool that reads a range of a file or a project's media (separate_voice, reduce_noise, cut_out_subject). */
+function rangeInput(args: Args): RangeInput {
 	const { name, path: file, projectId, media, start, end, replace } = args;
 	if (typeof name !== "string" || !separateName.test(name)) throw new Error("Pass a name of 1 to 64 letters, digits, - or _.");
 	if ((file === undefined) === (media === undefined) || (file !== undefined && typeof file !== "string") ||
@@ -286,18 +321,20 @@ async function rangeToolJob(kind: keyof typeof RANGE_TOOLS, args: Args, context:
 		if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) throw new Error(`Pass ${key} in seconds of the source.`);
 	}
 	if (replace !== undefined && typeof replace !== "boolean") throw new Error("Pass replace as true or false.");
-	const tool = RANGE_TOOLS[kind];
-	const setting = context[kind];
-	if (!setting?.trim()) throw new Error(tool.missing);
+	return { name, ...(typeof file === "string" && { file }), ...(typeof media === "string" && { projectId: projectId as string, media }),
+		...(typeof start === "number" && { start }), ...(typeof end === "number" && { end }), replace: replace === true };
+}
+
+/** Runs a range tool as a job; one that takes longer than the CLI's default --timeout is stopped, and earlier files stay. */
+async function rangeJob(kind: "separate" | "denoise" | "cutout", input: RangeInput, stage: string, doing: string,
+	run: (signal: AbortSignal) => Promise<Record<string, unknown>>, context: JobContext): Promise<JobAnswer> {
 	const controller = new AbortController();
 	const deadline = AbortSignal.timeout(RANGE_TOOL_TIMEOUT_MS);
-	const job = track(kind, typeof media === "string" ? projectId as string : null, controller, tool.stage, async () => {
+	const job = track(kind, input.media !== undefined ? input.projectId ?? null : null, controller, stage, async () => {
 		try {
-			return await tool.run({ name, ...(typeof file === "string" && { file }), ...(typeof media === "string" && { projectId: projectId as string, media }),
-				...(typeof start === "number" && { start }), ...(typeof end === "number" && { end }), replace: replace === true },
-			context.filesRoot, AbortSignal.any([controller.signal, deadline]), { setting });
+			return await run(AbortSignal.any([controller.signal, deadline]));
 		} catch (error) {
-			if (deadline.aborted) throw new Error(`Timed out after ${RANGE_TOOL_TIMEOUT_MS / 1000} s while ${tool.doing}; earlier files are unchanged.`);
+			if (deadline.aborted) throw new Error(`Timed out after ${RANGE_TOOL_TIMEOUT_MS / 1000} s while ${doing}; earlier files are unchanged.`);
 			throw error;
 		}
 	});
