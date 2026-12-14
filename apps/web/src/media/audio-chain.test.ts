@@ -158,3 +158,35 @@ test("the chain's settings belong to clips with sound, so paste attributes carri
 	clip.params = { ...clip.params, audioChain: "comp,eq", audioEffectOff: true };
 	expect(changedAttributes(clip)).toMatchObject({ audioChain: "comp,eq", audioEffectOff: true });
 });
+
+test("the gate goes first, the de-esser after the compressor, and the limiter last", () => {
+	expect(readAudioChain({ limitOn: true, gateOn: true, deessOn: true, compOn: true, eqMid2Db: 3, audioEffect: "radio" })).toEqual([
+		"gate", "eq", "comp", "deess", "fx", "limit",
+	]);
+	// Added to a chain someone reordered, each still finds its usual neighbours.
+	expect(insertRecommended(["fx", "comp"], "limit")).toEqual(["fx", "comp", "limit"]);
+	expect(insertRecommended(["comp", "eq"], "gate")).toEqual(["gate", "comp", "eq"]);
+	expect(insertRecommended(["fx", "comp"], "deess")).toEqual(["fx", "comp", "deess"]);
+	expect(readAudioChain({ audioChain: "comp", deessOn: true })).toEqual(["comp", "deess"]);
+});
+
+test("a limiter before other effects, or a gate after the compressor, gets a note", () => {
+	expect(unusualOrder(["limit", "eq"], {})).toEqual({ first: "eq", then: "limit" });
+	expect(unusualOrder(["limit", "fx"], { audioEffect: "muffled" })).toEqual({ first: "fx", then: "limit" });
+	expect(unusualOrder(["comp", "gate"], {})).toEqual({ first: "gate", then: "comp" });
+	// A gate or de-esser after the limiter only turns the sound down: no note.
+	expect(unusualOrder(["limit", "gate", "deess"], {})).toBeNull();
+	expect(unusualOrder(["deess", "comp"], {})).toBeNull();
+});
+
+test("added, a gate, de-esser or limiter starts on at its usual settings; removed, it does nothing", () => {
+	const added = addAudioFx({ compOn: true }, "limit");
+	expect(added).toMatchObject({ limitOn: true, limitCeiling: -1, limitRelease: 50, audioChain: "comp,limit" });
+	const gate = addAudioFx({}, "gate");
+	expect(gate).toMatchObject({ gateOn: true, gateReduction: -24, audioChain: "gate" });
+	const removed = removeAudioFx({ ...added }, "limit");
+	expect(removed).toMatchObject({ limitOn: false, audioChain: "comp" });
+	expect(readAudioChain({ ...added, ...removed })).toEqual(["comp"]);
+	expect(audioFxOn("deess", addAudioFx({}, "deess"))).toBe(true);
+	expect(audioFxOnPatch("deess", false)).toEqual({ deessOn: false });
+});

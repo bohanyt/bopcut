@@ -255,3 +255,27 @@ test("added from the menu, an effect goes to its usual place and opens, even aft
 		restore();
 	}
 });
+
+test("the menu offers a gate and a de-esser to clean up and a limiter beside the compressor, each in its usual place", async () => {
+	const restore = inlineMenus();
+	try {
+		await render({ compOn: true });
+		const labels = [...dom.document.querySelectorAll("body > div > [data-audio-effects] > div:last-child [data-inline-menu] span")].map((label) => label.textContent);
+		expect(labels).toEqual(["Clean up", "Tone", "Dynamics", "Character (one per clip)"]);
+		await act(async () => { menuItem("body", "Limiter")!.click(); });
+		await act(async () => { menuItem("body", "Noise gate")!.click(); });
+		await act(async () => { menuItem("body", "De-esser")!.click(); });
+		expect(stored().audioChain).toBe("gate,comp,deess,limit");
+		expect(cards()).toEqual(["gate", "comp", "deess", "limit"]);
+		expect(stored()).toMatchObject({ gateOn: true, deessOn: true, limitOn: true });
+		expect(q("[data-audio-effects-summary]")?.textContent).toContain("Noise gate → Compressor → De-esser → Limiter");
+		for (const fx of ["gate", "deess", "limit"]) expect(q(`[data-audio-effect="${fx}"] [data-dynamics-meter="${fx}"]`)).not.toBeNull();
+		expect(menuItem("body", "Limiter")?.disabled).toBe(true);
+		// Moved above the compressor, the limiter gets a note.
+		await act(async () => { menuItem('[data-audio-effect="limit"]', "Move up")!.click(); });
+		await act(async () => { menuItem('[data-audio-effect="limit"]', "Move up")!.click(); });
+		expect(q("[data-audio-effects-unusual]")?.textContent).toContain("Compressor usually goes before Limiter.");
+	} finally {
+		restore();
+	}
+});

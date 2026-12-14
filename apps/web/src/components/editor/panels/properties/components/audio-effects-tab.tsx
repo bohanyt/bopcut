@@ -32,6 +32,7 @@ import {
 	type AudioFx,
 	type CharacterEffect,
 } from "@/media/audio-chain";
+import { isDynamicsFx } from "@/media/audio-dynamics";
 import type { ParamValue } from "@/params";
 import { getElementParam } from "@/params/registry";
 import { usePropertiesStore } from "@/components/editor/panels/properties/stores/properties-store";
@@ -39,6 +40,7 @@ import { InPropertiesList } from "@/components/editor/panels/properties/in-list"
 import type { SceneTracks, TimelineElement } from "@/timeline";
 import { cn } from "@/utils/ui";
 import { CompressorSection } from "./compressor-section";
+import { DynamicsSection, dynamicsNameKey } from "./dynamics-section";
 import { EqualizerSection } from "./equalizer-section";
 import { PropertyParamField } from "./property-param-field";
 
@@ -58,6 +60,7 @@ function characterOf(params: Record<string, unknown>): CharacterEffect {
 
 /** The effect's name as the chain shows it: the muffled/echo/radio one by the kind it is. */
 export function audioFxNameKey(fx: AudioFx, params: Record<string, unknown>): StaticMessageKey {
+	if (isDynamicsFx(fx)) return dynamicsNameKey(fx);
 	if (fx === "eq") return "properties.equalizer";
 	if (fx === "comp") return "properties.compressor";
 	return CHARACTER_NAMES[characterOf(params)];
@@ -212,6 +215,7 @@ export function AudioEffectsTab({ element, trackId }: { element: TimelineElement
 								>
 									{fx === "eq" && <EqualizerSection element={element} trackId={trackId} controls={controls} open={added === "eq" || undefined} />}
 									{fx === "comp" && <CompressorSection element={element} trackId={trackId} controls={controls} open={added === "comp" || undefined} />}
+									{isDynamicsFx(fx) && <DynamicsSection fx={fx} element={element} trackId={trackId} controls={controls} open={added === fx || undefined} />}
 									{fx === "fx" && (
 										<CharacterEffectSection element={element} params={params} name={name} controls={controls} open={added === "fx" || undefined} apply={apply} trackId={trackId} />
 									)}
@@ -283,8 +287,15 @@ function ChainControls({ name, onDragStart, onDragEnd, onMoveUp, onMoveDown, onR
 
 /** The effects to add, grouped by what they do; one already in the chain is greyed. */
 export const ADD_EFFECT_GROUPS: readonly { labelKey: StaticMessageKey; items: readonly { fx: AudioFx; character?: CharacterEffect; nameKey: StaticMessageKey }[] }[] = [
+	{
+		labelKey: "properties.audioEffectsCleanup",
+		items: [{ fx: "gate", nameKey: "properties.noiseGate" }, { fx: "deess", nameKey: "properties.deEsser" }],
+	},
 	{ labelKey: "properties.audioEffectsTone", items: [{ fx: "eq", nameKey: "properties.equalizer" }] },
-	{ labelKey: "properties.audioEffectsDynamics", items: [{ fx: "comp", nameKey: "properties.compressor" }] },
+	{
+		labelKey: "properties.audioEffectsDynamics",
+		items: [{ fx: "comp", nameKey: "properties.compressor" }, { fx: "limit", nameKey: "properties.limiter" }],
+	},
 	{
 		labelKey: "properties.audioEffectsCharacter",
 		items: CHARACTER_EFFECTS.map((character) => ({ fx: "fx" as const, character, nameKey: CHARACTER_NAMES[character] })),

@@ -1,12 +1,13 @@
 // A clip's sound in preview after its volume, in its chain's order (media/audio-chain): its equalizer,
-// as BiquadFilterNodes that follow a change while the sound plays, its compressor (an AudioWorklet
-// running the export's own code) and its audio effect, into the mix. The export runs the same filters,
-// compressor and effect sample by sample (designClipAudio in media/audio-effects).
+// as BiquadFilterNodes that follow a change while the sound plays, its compressor, gate, de-esser and
+// limiter (AudioWorklets running the export's own code) and its audio effect, into the mix. The export
+// runs the same filters, processors and effect sample by sample (designClipAudio in media/audio-effects).
 
 import { connectAudioEffect, designAudioEffect, readAudioEffect } from "./audio-effects";
 import { eqIsActive, eqNodeSettings, readEq, type EqFilter, type EqSettings } from "./audio-eq";
 import { COMPRESSOR_PROCESSOR, compressorIsActive, readCompressor, resolveCompressor, type CompressorSettings } from "./audio-compressor";
 import { insertRecommended, readAudioChain, type AudioFx } from "./audio-chain";
+import { DYNAMICS_FX, DYNAMICS_SPECS, dynamicsWorkletSettings, readDynamics, type DynamicsFx, type DynamicsSettings } from "./audio-dynamics";
 
 /** How fast a changed band moves to its new setting while the sound plays (a time constant, in seconds). */
 const GLIDE_SECONDS = 0.012;
@@ -20,6 +21,11 @@ export interface CompressorReading {
 	reduction: number;
 	level: number;
 }
+/**
+ * The same for a gate, de-esser or limiter: its deepest reduction and the loudest it heard (both dB);
+ * the de-esser hears the sound above its frequency.
+ */
+export type DynamicsReading = CompressorReading;
 
 export interface ClipAudioChain {
 	/** Where the clip's sound goes in, after its volume. */
@@ -30,6 +36,10 @@ export interface ClipAudioChain {
 	setCompressor: (settings: CompressorSettings) => void;
 	/** The compressor's latest reading while it plays; null before its first one or without a compressor. */
 	compressorReading: () => CompressorReading | null;
+	/** Changes the gate, de-esser or limiter while the sound plays. */
+	setDynamics: (fx: DynamicsFx, settings: DynamicsSettings) => void;
+	/** Its latest reading while it plays; null before its first one or while it is not on. */
+	dynamicsReading: (fx: DynamicsFx) => DynamicsReading | null;
 	/** Hears the clip after its equalizer and effect, for a spectrum; made the first time it is asked for. */
 	analyser: () => AnalyserNode;
 	/** Lets the sound past its effects (true) or back through them: to compare, in preview only. */
@@ -57,12 +67,66 @@ function applyFilter({ node, filter, glideFrom }: { node: BiquadFilterNode; filt
 	set(node.gain, filter.gain);
 }
 
-export function connectClipAudio({ context, params, destination, compressor: canCompress = false }: {
+/** A part of the chain that runs in an AudioWorklet, with the meter it sends while asked. */
+interface WorkletPart {
+	node: AudioWorkletNode;
+	/** The settings it has, as sent. */
+	sent: string;
+	reading: CompressorReading | null;
+	askedAt: number;
+	metering: boolean;
+}
+
+function createWorkletPart(context: BaseAudioContext, processor: string, settings: unknown): WorkletPart {
+	const node = new AudioWorkletNode(context, processor, {
+		numberOfInputs: 1,
+		numberOfOutputs: 1,
+		outputChannelCount: [2],
+		channelCount: 2,
+		channelCountMode: "explicit",
+		channelInterpretation: "speakers",
+		// From its first sample, as the export.
+		processorOptions: { settings },
+	});
+	const part: WorkletPart = { node, sent: JSON.stringify(settings), reading: null, askedAt: 0, metering: false };
+	node.port.onmessage = ({ data }: MessageEvent<CompressorReading>) => {
+		part.reading = data;
+		if (part.metering && performance.now() - part.askedAt > METER_IDLE_MS) {
+			part.metering = false;
+			node.port.postMessage({ meter: false });
+		}
+	};
+	return part;
+}
+
+/** Its latest reading, asking for the meter if it is not running. */
+function readingOf(part: WorkletPart | null | undefined): CompressorReading | null {
+	if (!part) return null;
+	part.askedAt = performance.now();
+	if (!part.metering) {
+		part.metering = true;
+		part.node.port.postMessage({ meter: true });
+	}
+	return part.reading;
+}
+
+function sendSettings(part: WorkletPart, settings: unknown, key: string): void {
+	if (key === part.sent) return;
+	part.sent = key;
+	part.node.port.postMessage({ settings });
+}
+
+function stopWorklet(part: WorkletPart): void {
+	part.node.port.postMessage({ stop: true });
+	part.node.port.onmessage = null;
+}
+
+export function connectClipAudio({ context, params, destination, worklets = false }: {
 	context: BaseAudioContext;
 	params: Record<string, unknown>;
 	destination: AudioNode;
-	/** Whether the context has the compressor's worklet module (AudioManager loads it). */
-	compressor?: boolean;
+	/** Whether the context has the worklet module (compressor, gate, de-esser, limiter; AudioManager loads it). */
+	worklets?: boolean;
 }): ClipAudioChain {
 	const input = context.createGain();
 	const output = context.createGain();
@@ -84,12 +148,9 @@ export function connectClipAudio({ context, params, destination, compressor: can
 	let filters: BiquadFilterNode[] | null = null;
 	let applied: EqFilter[] = [];
 	let analyser: AnalyserNode | null = null;
-	// Made when the compressor is first on, like the filters.
-	let compressor: AudioWorkletNode | null = null;
-	let compressorSent = "";
-	let reading: CompressorReading | null = null;
-	let meterAskedAt = 0;
-	let metering = false;
+	// Made when the compressor (gate, de-esser, limiter) is first on, like the filters.
+	let compressor: WorkletPart | null = null;
+	const dynamics: Partial<Record<DynamicsFx, WorkletPart>> = {};
 
 	/**
 	 * input → the parts in the chain's order → output, after a part joins (one the clip's order leaves
@@ -99,7 +160,11 @@ export function connectClipAudio({ context, params, destination, compressor: can
 	const patch = () => {
 		const parts: { fx: AudioFx; nodes: AudioNode[]; out: AudioNode }[] = [];
 		if (filters) parts.push({ fx: "eq", nodes: filters, out: filters[filters.length - 1] });
-		if (compressor) parts.push({ fx: "comp", nodes: [compressor], out: compressor });
+		if (compressor) parts.push({ fx: "comp", nodes: [compressor.node], out: compressor.node });
+		for (const fx of DYNAMICS_FX) {
+			const part = dynamics[fx];
+			if (part) parts.push({ fx, nodes: [part.node], out: part.node });
+		}
 		if (effectChain && effectOut) parts.push({ fx: "fx", nodes: [effectChain.input], out: effectOut });
 		let sequence = order;
 		for (const part of parts) if (!sequence.includes(part.fx)) sequence = insertRecommended(sequence, part.fx);
@@ -157,34 +222,29 @@ export function connectClipAudio({ context, params, destination, compressor: can
 		// The processor gets auto make-up as its gain, worked out here.
 		const settings = resolveCompressor(chosen);
 		const key = JSON.stringify(settings);
-		if (key === compressorSent) return;
-		if (!compressor) {
-			if (!canCompress || !compressorIsActive(settings)) return;
-			compressor = new AudioWorkletNode(context, COMPRESSOR_PROCESSOR, {
-				numberOfInputs: 1,
-				numberOfOutputs: 1,
-				outputChannelCount: [2],
-				channelCount: 2,
-				channelCountMode: "explicit",
-				channelInterpretation: "speakers",
-				// From its first sample, as the export.
-				processorOptions: { settings },
-			});
-			compressor.port.onmessage = ({ data }: MessageEvent<CompressorReading>) => {
-				reading = data;
-				if (metering && performance.now() - meterAskedAt > METER_IDLE_MS) {
-					metering = false;
-					compressor?.port.postMessage({ meter: false });
-				}
-			};
-			compressorSent = key;
-			patch();
+		if (compressor) {
+			sendSettings(compressor, settings, key);
 			return;
 		}
-		compressorSent = key;
-		compressor.port.postMessage({ settings });
+		if (!worklets || !compressorIsActive(settings)) return;
+		compressor = createWorkletPart(context, COMPRESSOR_PROCESSOR, settings);
+		patch();
 	};
 	setCompressor(readCompressor(params));
+
+	const setDynamics = (fx: DynamicsFx, chosen: DynamicsSettings) => {
+		const settings = dynamicsWorkletSettings(fx, chosen);
+		const key = JSON.stringify(settings);
+		const existing = dynamics[fx];
+		if (existing) {
+			sendSettings(existing, settings, key);
+			return;
+		}
+		if (!worklets || !settings.active) return;
+		dynamics[fx] = createWorkletPart(context, DYNAMICS_SPECS[fx].processor, settings);
+		patch();
+	};
+	for (const fx of DYNAMICS_FX) setDynamics(fx, readDynamics(fx, params));
 
 	return {
 		input,
@@ -209,15 +269,9 @@ export function connectClipAudio({ context, params, destination, compressor: can
 			dry.gain.setTargetAtTime(bypass ? 1 : 0, now, BYPASS_FADE_SECONDS);
 			wet.gain.setTargetAtTime(bypass ? 0 : 1, now, BYPASS_FADE_SECONDS);
 		},
-		compressorReading: () => {
-			if (!compressor) return null;
-			meterAskedAt = performance.now();
-			if (!metering) {
-				metering = true;
-				compressor.port.postMessage({ meter: true });
-			}
-			return reading;
-		},
+		compressorReading: () => readingOf(compressor),
+		setDynamics,
+		dynamicsReading: (fx) => readingOf(dynamics[fx]),
 		analyser: () => {
 			if (!analyser) {
 				analyser = context.createAnalyser();
@@ -231,11 +285,9 @@ export function connectClipAudio({ context, params, destination, compressor: can
 		end: (time) => output.gain.setValueAtTime(0, Math.max(time, context.currentTime)),
 		dispose: () => {
 			effectChain?.dispose();
-			if (compressor) {
-				compressor.port.postMessage({ stop: true });
-				compressor.port.onmessage = null;
-			}
-			for (const node of [input, output, ...(effectOut ? [effectOut] : []), ...(dry ? [dry] : []), ...(wet ? [wet] : []), ...(filters ?? []), ...(compressor ? [compressor] : []), ...(analyser ? [analyser] : [])]) node.disconnect();
+			const workletParts = [...(compressor ? [compressor] : []), ...DYNAMICS_FX.flatMap((fx) => dynamics[fx] ?? [])];
+			for (const part of workletParts) stopWorklet(part);
+			for (const node of [input, output, ...(effectOut ? [effectOut] : []), ...(dry ? [dry] : []), ...(wet ? [wet] : []), ...(filters ?? []), ...workletParts.map((part) => part.node), ...(analyser ? [analyser] : [])]) node.disconnect();
 		},
 	};
 }

@@ -35,9 +35,45 @@ After the equalizer comes a compressor, which turns loud parts down so a voice s
 
 It reads the louder of the two channels and turns both down together. At 1:1 with no make-up gain it changes nothing. For speech, a common start is threshold -20, ratio 3, attack 5, release 100 and make-up +5; to catch only peaks, threshold -3, ratio 100, attack 0.5 and knee 0. A threshold, ratio, knee or make-up change while the clip plays glides there over about 10 ms, so it does not click; attack and release apply at once. The compressor sounds the same in preview and export, and a change is heard at once while the clip plays. Preview needs the editor opened over https or on localhost (the browser runs it as an AudioWorklet); elsewhere preview plays without it, says so in the section, and the export still has it. It is not keyframed, and compound clips do not take it.
 
+Three more processors turn parts of the sound down by level, stored the same way. A noise gate quiets the room between words:
+
+| Setting | Parameter (default) |
+| --- | --- |
+| On | `gateOn` true/false (false) |
+| Threshold | `gateThreshold` dBFS, -80 to 0 (-45): under it, the gate closes |
+| Turn down by | `gateReduction` dB, -100 to 0 (-24): how far a closed gate turns the sound down; 0 does nothing |
+| Attack | `gateAttack` ms, 0 to 100 (1): how fast it opens |
+| Hold | `gateHold` ms, 0 to 1000 (60): how long it stays open after the sound falls under the threshold |
+| Release | `gateRelease` ms, 5 to 3000 (150): how fast it closes |
+
+It listens to the louder channel and starts closed, so a quiet start is already down. Set the threshold between the room and the quietest words; -100 makes the gaps silent, while -12 to -24 keeps some room sound and sounds more natural.
+
+A de-esser turns down only sharp S sounds:
+
+| Setting | Parameter (default) |
+| --- | --- |
+| On | `deessOn` true/false (false) |
+| Frequency | `deessFrequency` Hz, 4000 to 10000 (6000): it listens above it and turns down the sound above it |
+| Threshold | `deessThreshold` dBFS, -60 to 0 (-30) |
+| Max reduction | `deessAmount` dB, 0 to 24 (6): it turns the sound above the frequency down to the threshold, by at most this; 0 does nothing |
+
+It catches an S in about half a millisecond and lets go over about 60 ms. Under the threshold the sound passes untouched, and the result is never louder than the original at any frequency. A deeper voice usually needs about 5000 Hz and a higher one about 7500 Hz.
+
+A limiter keeps the clip under a ceiling:
+
+| Setting | Parameter (default) |
+| --- | --- |
+| On | `limitOn` true/false (false) |
+| Ceiling | `limitCeiling` dBFS, -24 to 0 (-1): no sample of the clip comes out over it |
+| Release | `limitRelease` ms, 1 to 1000 (50): how fast the gain comes back after a peak |
+
+It turns a peak down from its very first sample, with no look-ahead, so the clip keeps its timing. It does not make the clip louder; for that, raise `volume` or add a compressor's make-up gain before it. It holds the clip under its ceiling only as the last effect in the chain. The ceiling is per clip: several clips playing at once can still add up to more.
+
+All three sound the same in preview and export, and a change is heard at once while the clip plays. Like the compressor, preview needs the editor over https or on localhost. They are not keyframed, and compound clips do not take them.
+
 ### Effect order
 
-The equalizer, the compressor and the audio effect form the clip's chain, shown in the Audio effects tab top to bottom in the order they run. `params.audioChain` stores that order as names joined by commas: `eq`, `comp` and `fx` (the audio effect), for example `"eq,comp,fx"`. Without it, the order is equalizer, compressor, audio effect, the same as before the chain existed. An effect that is at work but missing from `audioChain` runs in its usual place, so setting an effect's own parameters is enough; set `audioChain` only to run them in another order. A person adding an effect in the tab gets it in its usual place; dragging it elsewhere is allowed, and the tab shows a note when the equalizer comes after the compressor or an echo comes before it. To take an effect off, set it back to doing nothing (`compOn: false`, `audioEffect: "none"`, every band flat) and leave it out of `audioChain`. "Hear without effects" in the tab is a preview comparison only: nothing is saved and the export keeps every effect.
+The noise gate, the equalizer, the compressor, the de-esser, the audio effect and the limiter form the clip's chain, shown in the Audio effects tab top to bottom in the order they run. `params.audioChain` stores that order as names joined by commas: `gate`, `eq`, `comp`, `deess`, `fx` (the audio effect) and `limit`, for example `"gate,eq,comp,fx"`. Without it, the effects run in the order just listed, which for an older clip is equalizer, compressor, audio effect, as before the chain existed. An effect that is at work but missing from `audioChain` runs in its usual place, so setting an effect's own parameters is enough; set `audioChain` only to run them in another order. A person adding an effect in the tab gets it in its usual place; dragging it elsewhere is allowed, and the tab shows a note when the gate or the equalizer comes after the compressor, an echo comes before it, or the equalizer, the compressor or the audio effect comes after the limiter. To take an effect off, set it back to doing nothing (`compOn: false`, `gateOn: false`, `deessOn: false`, `limitOn: false`, `audioEffect: "none"`, every band flat) and leave it out of `audioChain`. "Hear without effects" in the tab is a preview comparison only: nothing is saved and the export keeps every effect.
 
 ## Ducking (music under voices)
 

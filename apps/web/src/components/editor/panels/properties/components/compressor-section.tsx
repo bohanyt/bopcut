@@ -394,7 +394,7 @@ function CompressorGraph({ elementId, settings, onPreview, onCommit, onApply }: 
 }
 
 /** While the clip plays and the graph is in view: true. The meters run only then. */
-function useLive(ref: RefObject<Element | null>): boolean {
+export function useLive(ref: RefObject<Element | null>): boolean {
 	const playing = useEditor((e) => e.playback.getIsPlaying());
 	const [inView, setInView] = useState(false);
 	useEffect(() => {
