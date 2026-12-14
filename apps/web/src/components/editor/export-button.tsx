@@ -51,6 +51,7 @@ const LOUDNESS_NAMES: Record<(typeof EXPORT_LOUDNESS_TARGETS)[number], StaticMes
 import { DOWNLOAD_HOLD_MS, releaseExportFile } from "@/export/output-file";
 import { downloadBlob } from "@/utils/browser";
 import { isCoarsePointer } from "@/utils/platform";
+import { secondsLeftAtPace, timeLeftMessage } from "@/utils/time-left";
 import { toast } from "sonner";
 import { saveRenderPresets } from "@/text/render-presets";
 
@@ -87,10 +88,7 @@ export function exportSecondsLeft({ start, now, progress }: {
 	now: number;
 	progress: number;
 }): number | null {
-	const done = progress - start.progress;
-	const elapsed = (now - start.time) / 1000;
-	if (elapsed < 2 || done < 0.02 || progress >= 0.99) return null;
-	return Math.max(1, Math.round((elapsed * (1 - progress)) / done));
+	return secondsLeftAtPace({ elapsedMs: now - start.time, done: progress - start.progress, fraction: progress });
 }
 
 /**
@@ -112,9 +110,7 @@ export function nextExportPace(start: ExportPaceStart | null, { isExporting, now
 
 /** The time left of an export, in seconds up to a minute and a half, then in minutes. */
 export function exportTimeLeftMessage({ t, seconds }: { t: ReturnType<typeof useI18n>["t"]; seconds: number }): string {
-	return seconds < 90
-		? t("export.secondsLeft", { count: seconds })
-		: t("export.minutesLeft", { count: Math.round(seconds / 60) });
+	return timeLeftMessage(t, seconds);
 }
 
 /**
