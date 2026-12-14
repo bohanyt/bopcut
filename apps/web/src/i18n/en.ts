@@ -1272,11 +1272,6 @@ export const en = {
 	"timeline.zoomIn": "Zoom in",
 	"timeline.zoomOut": "Zoom out",
 
-	"landing.heroAlt": "OpenCut video editor landing page background",
-	"landing.openSource": "The open source",
-	"landing.videoEditor": "Video editor",
-	"landing.description": "A simple but powerful video editor that gets the job done. Works on any platform.",
-	"landing.tryBeta": "Try early beta",
 	"storage.protectTitle": "Don't lose your projects",
 	"storage.protectDescription": "Your browser can automatically delete your projects when storage runs low.",
 	"storage.protectQuestion": "Allow bopcut to protect them?",
