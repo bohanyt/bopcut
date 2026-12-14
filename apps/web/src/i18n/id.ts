@@ -1275,11 +1275,6 @@ export const id = {
 	"timeline.zoomIn": "Perbesar",
 	"timeline.zoomOut": "Perkecil",
 
-	"landing.heroAlt": "Latar halaman editor video OpenCut",
-	"landing.openSource": "Editor video",
-	"landing.videoEditor": "Sumber terbuka",
-	"landing.description": "Editor video yang mudah dipakai dengan fitur lengkap. Bisa digunakan di platform apa pun.",
-	"landing.tryBeta": "Coba beta awal",
 	"storage.protectTitle": "Lindungi proyekmu",
 	"storage.protectDescription": "Browser bisa otomatis menghapus proyek saat ruang penyimpanan hampir habis.",
 	"storage.protectQuestion": "Izinkan bopcut melindungi proyekmu?",

@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import ts from "typescript";
 
 const surfaces = [
-	"components/landing/hero.tsx",
 	"home/accounts-tab.tsx",
 	"reframe/components/split-layout-dialog.tsx",
 	"reframe/components/face-pick.tsx",
@@ -14,7 +13,7 @@ const surfaces = [
 	"services/storage/components/storage-persistence-dialog.tsx",
 ];
 
-test("the landing hero, preview menus and storage prompts use message keys for JSX text", async () => {
+test("preview menus, dialogs and storage prompts use message keys for JSX text", async () => {
 	const offenders: string[] = [];
 	for (const path of surfaces) {
 		const source = await Bun.file(new URL("../" + path, import.meta.url)).text();
