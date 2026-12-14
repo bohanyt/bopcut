@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Section, SectionContent, SectionFields, SectionHeader, SectionTitle } from "@/components/section";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -111,9 +111,15 @@ function areaPath(db: readonly number[]): string {
 /**
  * A clip's equalizer, as sound editors show one: a curve over the clip's live spectrum with a dot
  * per band to drag, presets to start from, and a switch to hear the clip without it. Each change is
- * heard at once while the clip plays.
+ * heard at once while the clip plays. In a clip's effect chain, `controls` (its grip and menu) sit
+ * before the switch and `open` unfolds it even if it was folded before (just added).
  */
-export function EqualizerSection({ element, trackId }: { element: TimelineElement; trackId: string }) {
+export function EqualizerSection({ element, trackId, controls, open }: {
+	element: TimelineElement;
+	trackId: string;
+	controls?: ReactNode;
+	open?: boolean;
+}) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	// The clip as preview shows it, so a drag in progress moves the curve too.
@@ -137,15 +143,18 @@ export function EqualizerSection({ element, trackId }: { element: TimelineElemen
 	const label = t("properties.equalizer");
 
 	return (
-		<Section sectionKey={sectionKey} collapsible defaultOpen={eqIsActive({ ...settings, bypass: false })} className="border-t">
+		<Section sectionKey={sectionKey} collapsible defaultOpen={eqIsActive({ ...settings, bypass: false })} forceOpen={open} className="border-t">
 			<SectionHeader
 				trailing={
-					<Switch
-						checked={enabled}
-						aria-label={t("properties.equalizerOn")}
-						title={t("properties.equalizerOnHint")}
-						onCheckedChange={(checked) => apply({ eqBypass: !checked })}
-					/>
+					<>
+						{controls}
+						<Switch
+							checked={enabled}
+							aria-label={t("properties.equalizerOn")}
+							title={t("properties.equalizerOnHint")}
+							onCheckedChange={(checked) => apply({ eqBypass: !checked })}
+						/>
+					</>
 				}
 			>
 				<SectionTitle>{label}</SectionTitle>

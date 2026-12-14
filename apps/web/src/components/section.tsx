@@ -27,6 +27,8 @@ interface SectionProps {
 	children: React.ReactNode;
 	collapsible?: boolean;
 	defaultOpen?: boolean;
+	/** Opens it when it mounts even if it was folded last time (a part just added). */
+	forceOpen?: boolean;
 	sectionKey?: string;
 	className?: string;
 	showTopBorder?: boolean;
@@ -37,13 +39,18 @@ export function Section({
 	children,
 	collapsible = false,
 	defaultOpen = true,
+	forceOpen = false,
 	sectionKey,
 	className,
 	showTopBorder = false,
 	showBottomBorder = true,
 }: SectionProps) {
 	const cached = sectionKey ? sectionExpandedCache.get(sectionKey) : undefined;
-	const [isOpen, setIsOpen] = useState(cached ?? defaultOpen);
+	const [isOpen, setIsOpen] = useState(() => {
+		if (!forceOpen) return cached ?? defaultOpen;
+		if (sectionKey) sectionExpandedCache.set(sectionKey, true);
+		return true;
+	});
 	const contentId = useId();
 
 	useEffect(() => {

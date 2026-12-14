@@ -25,12 +25,12 @@ import {
 	DashboardSpeed02Icon,
 	Layers01Icon,
 	KeyframeAddIcon,
+	SlidersVerticalIcon,
 } from "@hugeicons/core-free-icons";
 import { ElementParamsTab, type ParamGroup } from "./components/element-params-tab";
 import { TextOffCanvasHint } from "./components/text-off-canvas-hint";
 import { ExtractAudioButton, SourceAudioOffHint } from "./components/source-audio-off-hint";
-import { EqualizerSection } from "./components/equalizer-section";
-import { CompressorSection } from "./components/compressor-section";
+import { AudioEffectsSummary, AudioEffectsTab } from "./components/audio-effects-tab";
 import { isSourceAudioEnabled } from "@/timeline/audio-separation";
 import { CompoundTab } from "./components/compound-tab";
 import { ClipEffectsTab, StandaloneEffectTab } from "@/effects/components/effects-tab";
@@ -62,7 +62,8 @@ export const TRANSFORM_GROUPS: ParamGroup[] = [
 		closedWhen: (values) => !values["shake.intensity"],
 	},
 ];
-const AUDIO_PARAM_KEYS = ["volume", "fadeIn", "fadeOut", "muted", "audioEffect", "audioEffectAmount"] as const;
+// Muffled, echo and radio are in the Audio effects tab, with the equalizer and compressor.
+const AUDIO_PARAM_KEYS = ["volume", "fadeIn", "fadeOut", "muted"] as const;
 const strokeWidths = (values: Record<string, unknown>) =>
 	["outer", "inner"].some((layer) => Number(values[`stroke.${layer}.width`] ?? 0) > 0 || Number(values[`stroke.${layer}.widthPx`] ?? 0) > 0);
 // A setting with a slider takes a whole row, so the slider has room; colors and lists share rows.
@@ -190,12 +191,13 @@ function buildAudioTab({
 }: {
 	element: AudioElement | VideoElement | CompoundElement;
 }): PropertiesTabDef {
-	// An audio clip's only tab, with no strip to name it: its sound and its speed are one list, each titled.
+	// An audio clip's sound and its speed are one tab, each titled; its effects are the next tab.
 	const audioClip = element.type === "audio";
 	return {
 		id: "audio",
 		labelKey: "common.audio",
 		icon: <HugeiconsIcon icon={MusicNote03Icon} size={16} />,
+		titled: audioClip,
 		content: ({ trackId }) => (
 			<>
 				{element.type === "video" && !isSourceAudioEnabled({ element }) && <SourceAudioOffHint trackId={trackId} elementId={element.id} />}
@@ -210,16 +212,27 @@ function buildAudioTab({
 						sectionKey="audio"
 					/>
 				)}
-				{(element.type === "audio" || (element.type === "video" && isSourceAudioEnabled({ element }))) && (
-					<>
-						<EqualizerSection key={element.id} element={element} trackId={trackId} />
-						<CompressorSection key={`${element.id}:compressor`} element={element} trackId={trackId} />
-					</>
-				)}
+				{hasOwnSound(element) && <AudioEffectsSummary element={element} />}
 				{element.type === "audio" && <SpeedTab element={element} trackId={trackId} />}
 				{element.type === "audio" && <TightenPausesSection takes={[{ trackId, elementId: element.id }]} />}
 			</>
 		),
+	};
+}
+
+/** Whether the clip plays its own sound: an audio clip, or a video clip whose sound is not split off. */
+function hasOwnSound(element: TimelineElement): element is AudioElement | VideoElement {
+	return element.type === "audio" || (element.type === "video" && isSourceAudioEnabled({ element }));
+}
+
+/** The chain of effects on a clip's sound: equalizer, compressor, muffled/echo/radio, in their order. */
+function buildAudioEffectsTab({ element }: { element: AudioElement | VideoElement }): PropertiesTabDef {
+	return {
+		id: "audioEffects",
+		labelKey: "properties.audioEffects",
+		icon: <HugeiconsIcon icon={SlidersVerticalIcon} size={16} />,
+		titled: true,
+		content: ({ trackId }) => <AudioEffectsTab key={element.id} element={element} trackId={trackId} />,
 	};
 }
 
@@ -344,6 +357,7 @@ function getVideoConfig({
 			buildVideoTransformTab({ element }),
 			buildAnimationTab({ element }),
 			...(showAudioTab ? [buildAudioTab({ element })] : []),
+			...(showAudioTab && hasOwnSound(element) ? [buildAudioEffectsTab({ element })] : []),
 			buildSpeedTab({ element }),
 			buildMasksTab({ element }),
 			buildClipEffectsTab({ element }),
@@ -415,7 +429,7 @@ function getAudioConfig({
 }): ElementPropertiesConfig {
 	return {
 		defaultTab: "audio",
-		tabs: [buildAudioTab({ element })],
+		tabs: [buildAudioTab({ element }), buildAudioEffectsTab({ element })],
 	};
 }
 

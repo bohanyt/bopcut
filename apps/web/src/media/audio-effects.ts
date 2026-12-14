@@ -1,11 +1,13 @@
 // Per-clip audio effects (muffled, echo, radio): one design, run by the export mixdown sample by
 // sample (createAudioEffectProcessor) and by preview as Web Audio nodes (connectAudioEffect). Both
 // use the same filter coefficients and structure, so a clip sounds the same in preview and export.
-// An effect works on the clip's sound after its volume, equalizer (media/audio-eq) and compressor
-// (media/audio-compressor), and ends with the clip (no tail past its end).
+// An effect works on the clip's sound after its volume, with its equalizer (media/audio-eq) and
+// compressor (media/audio-compressor) in the clip's chain order (media/audio-chain), and ends with
+// the clip (no tail past its end).
 
 import { designEqFilters, readEq } from "./audio-eq";
 import { compressorIsActive, compressorKernel, readCompressor, setKernel, type CompressorSettings } from "./audio-compressor";
+import { AUDIO_FX, readAudioChain, type AudioFx } from "./audio-chain";
 
 export const AUDIO_EFFECTS = ["none", "muffled", "echo", "radio"] as const;
 /** Echo repeats stop once they are this quiet (-60 dB). */
@@ -20,9 +22,11 @@ export interface Biquad {
 }
 
 export interface AudioEffectDesign {
-	/** The clip's equalizer: filters in series, first. */
+	/** The order its parts run in (the clip's chain); equalizer, compressor, effect when not given. */
+	order?: readonly AudioFx[];
+	/** The clip's equalizer: filters in series. */
 	eq?: Biquad[];
-	/** The clip's compressor, after the equalizer (on). */
+	/** The clip's compressor (on). */
 	compressor?: CompressorSettings;
 	/** The effect's filters in series. */
 	filters: Biquad[];
@@ -53,6 +57,8 @@ function biquad({ kind, frequency, sampleRate }: { kind: "lowpass" | "highpass";
 export function readAudioEffect({ params }: { params: Record<string, unknown> }): { type: Exclude<AudioEffectType, "none">; amount: number } | null {
 	const type = params.audioEffect;
 	if (type !== "muffled" && type !== "echo" && type !== "radio") return null;
+	// Switched off in the clip's chain: it keeps its settings but does nothing.
+	if (params.audioEffectOff === true) return null;
 	const raw = Number(params.audioEffectAmount ?? 50);
 	return { type, amount: Number.isFinite(raw) ? Math.max(0, Math.min(1, raw / 100)) : 0.5 };
 }
@@ -77,8 +83,8 @@ export function designAudioEffect({ type, amount, sampleRate }: { type: Exclude<
 }
 
 /**
- * Everything on a clip's sound after its volume, for the export: its equalizer, its compressor, then
- * its effect. Null when it has none of them.
+ * Everything on a clip's sound after its volume, for the export: its equalizer, its compressor and its
+ * effect, in its chain's order. Null when it has none of them.
  */
 export function designClipAudio({ params, sampleRate }: { params: Record<string, unknown>; sampleRate: number }): AudioEffectDesign | null {
 	const eq = designEqFilters(readEq(params), sampleRate);
@@ -86,6 +92,7 @@ export function designClipAudio({ params, sampleRate }: { params: Record<string,
 	const effect = readAudioEffect({ params });
 	if (!effect && eq.length === 0 && !compressorIsActive(compressor)) return null;
 	return {
+		order: readAudioChain(params),
 		...(effect ? designAudioEffect({ ...effect, sampleRate }) : { filters: [] }),
 		...(eq.length > 0 && { eq }),
 		...(compressorIsActive(compressor) && { compressor }),
@@ -127,17 +134,17 @@ export function createAudioEffectProcessor({ design, sampleRate }: { design: Aud
 	const lines = echo ? [new Float64Array(span), new Float64Array(span)] : [];
 	const tapGains = echo ? Array.from({ length: echo.repeats }, (_, k) => echo.wet * echo.feedback ** k) : [];
 	let position = 0;
-	return (stereo) => {
-		if (eq.length > 0) {
-			stereo[0] = runFilters(eq, eqStates, 0, stereo[0]);
-			stereo[1] = runFilters(eq, eqStates, 1, stereo[1]);
-		}
-		if (compressor) {
-			// One gain for both channels, from the louder one.
-			const gain = compressor.gain(stereo[0], stereo[1]);
-			stereo[0] *= gain;
-			stereo[1] *= gain;
-		}
+	const runEq = (stereo: Float64Array) => {
+		stereo[0] = runFilters(eq, eqStates, 0, stereo[0]);
+		stereo[1] = runFilters(eq, eqStates, 1, stereo[1]);
+	};
+	const runCompressor = (stereo: Float64Array) => {
+		// One gain for both channels, from the louder one.
+		const gain = compressor!.gain(stereo[0], stereo[1]);
+		stereo[0] *= gain;
+		stereo[1] *= gain;
+	};
+	const runEffect = (stereo: Float64Array) => {
 		for (let channel = 0; channel < 2; channel++) {
 			let x = runFilters(design.filters, states, channel, stereo[channel]);
 			if (design.drive !== undefined) x = shape({ x, drive: design.drive });
@@ -154,6 +161,17 @@ export function createAudioEffectProcessor({ design, sampleRate }: { design: Aud
 			stereo[channel] = x;
 		}
 		if (echo) position = (position + 1) % span;
+	};
+	const hasEffect = design.filters.length > 0 || design.drive !== undefined || echo !== undefined;
+	// The parts this clip has, in its chain's order (a design without one: equalizer, compressor, effect).
+	const order = [...(design.order ?? []), ...AUDIO_FX.filter((fx) => !design.order?.includes(fx))];
+	const stages = order.flatMap((fx) => {
+		if (fx === "eq") return eq.length > 0 ? [runEq] : [];
+		if (fx === "comp") return compressor ? [runCompressor] : [];
+		return hasEffect ? [runEffect] : [];
+	});
+	return (stereo) => {
+		for (let index = 0; index < stages.length; index++) stages[index](stereo);
 	};
 }
 
