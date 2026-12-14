@@ -8,7 +8,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isDiskFull } from "@/media/convert-disk";
 import { ffmpegProgressReader } from "@/media/convert-progress";
-import { ALPHA_PIXEL_FORMAT, convertLimits, convertLowPriority, encodeForBrowser, hasTransparentPixel, oneAtATime, probeVideo, type VideoFacts } from "@/media/video-convert-server";
+import { ALPHA_PIXEL_FORMAT, convertLimits, convertLowPriority, encodeForBrowser, encodeStallGuard, hasTransparentPixel, oneAtATime, probeVideo, type VideoFacts } from "@/media/video-convert-server";
 import { Cancelled } from "@/retrieval/jobs";
 import { runProcess, withToolScratch } from "@/retrieval/process";
 import { fileProbeCommand, type Runner, runTool, toolsFromEnv } from "@/retrieval/server";
@@ -123,16 +123,18 @@ export async function convertVideoCommand(input: ConvertVideoInput, filesRoot: s
 	// Written beside the target and renamed over it once done: one write, and an earlier conversion stays until then.
 	// The name ends in the extension, which tells FFmpeg the container.
 	const staged = path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID().slice(0, 8)}${made.extension}`);
+	const stall = encodeStallGuard({ duration: facts.duration });
 	const encode = (encodeRunner ?? ((onOutput) => (command, args, active, root) =>
 		runProcess(command, args, active, root, { lowPriority: convertLowPriority(), onStdout: onOutput })))(ffmpegProgressReader((seconds) => {
+		stall.advanced(seconds);
 		if (facts.duration > 0) onProgress?.(Math.min(1, seconds / facts.duration));
-	}));
+	}, stall.reported));
 	try {
 		// One conversion at a time with the editor's imports: VP9 already uses every core.
 		const encoder = await oneAtATime(signal, () => {
 			onStage?.("converting");
 			return encodeForBrowser({
-				encode, runner, ffmpeg, input: source, output: staged, alpha, webm: alpha, maxBytes,
+				encode: stall.wrap(encode), runner, ffmpeg, input: source, output: staged, alpha, webm: alpha, maxBytes,
 				signal: AbortSignal.any([signal, deadline = AbortSignal.timeout(limit)]),
 			});
 		}, () => onStage?.("waiting"));

@@ -18,12 +18,12 @@ async function readEvents(response: Response, until?: RegExp): Promise<string> {
 }
 
 test("FFmpeg's -progress output gives the seconds written, in whatever pieces it arrives (#1627)", () => {
-	const seen: number[] = [];
-	const read = ffmpegProgressReader((seconds) => seen.push(seconds));
+	const seen: (number | "report")[] = [];
+	const read = ffmpegProgressReader((seconds) => seen.push(seconds), () => seen.push("report"));
 	read("frame=10\nout_time_us=1500");
 	read("000\nprogress=continue\nframe=20\r\nout_time_ms=3000000\r\n");
 	read("out_time=00:00:03.000000\nout_time_us=N/A\nprogress=end\n");
-	expect(seen).toEqual([1.5, 3]);
+	expect(seen).toEqual([1.5, "report", 3, "report"]);
 });
 
 test("the time left follows the pace so far, and is unknown at first and while the file is finished (#1627)", () => {

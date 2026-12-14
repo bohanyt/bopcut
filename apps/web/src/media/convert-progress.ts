@@ -73,9 +73,10 @@ export function progressReporter(id: string | null, now: () => number = Date.now
 
 /**
  * Turns FFmpeg's `-progress` output (key=value lines, a block per report) into progress: `onSeconds` gets
- * the seconds of output written, at each report. Feed it the output as it comes, in any pieces.
+ * the seconds of output written, at each report. `onReport` is called as each report ends, also the ones
+ * before the first frame is written, whose time is N/A. Feed it the output as it comes, in any pieces.
  */
-export function ffmpegProgressReader(onSeconds: (seconds: number) => void): (text: string) => void {
+export function ffmpegProgressReader(onSeconds: (seconds: number) => void, onReport?: () => void): (text: string) => void {
 	let rest = "";
 	return (text) => {
 		const lines = (rest + text).split(/\r?\n/);
@@ -84,6 +85,7 @@ export function ffmpegProgressReader(onSeconds: (seconds: number) => void): (tex
 			// out_time_ms is microseconds too, in every FFmpeg that prints it.
 			const match = /^out_time_(?:us|ms)=(\d+)$/.exec(line.trim());
 			if (match) onSeconds(Number(match[1]) / 1e6);
+			else if (line.trim().startsWith("progress=")) onReport?.();
 		}
 	};
 }

@@ -45,6 +45,63 @@ export function convertLowPriority(env: Record<string, string | undefined> = pro
 	return env.BOPENCUT_CONVERT_NORMAL_PRIORITY?.trim() !== "1";
 }
 
+/** How long an encode may write nothing new once FFmpeg reports, before it is stopped. */
+export const ENCODE_STALL_MS = 5 * 60_000;
+
+/** An encode that stopped moving forward (FFmpeg hung on the file, or a stuck GPU encoder): the next encoder may still convert it. */
+export class EncodeStalled extends RetrievalError {}
+
+/**
+ * Stops an encode that stopped making progress, instead of letting it run until the time limit. Feed it what
+ * ffmpegProgressReader reads: `advanced` gets the seconds of output FFmpeg says it wrote, `reported` the end of
+ * each report. Runs through `wrap(runner)` are watched, each from its first report, so the wait for a job slot
+ * is not counted; a run that reports but writes no first frame is watched too. Newer FFmpeg keeps reporting
+ * while stuck, older FFmpeg goes quiet: either way the seconds stop growing. Not watched from 99% of `duration`
+ * on, while FFmpeg finishes the file (an MP4's index moved to the front) without writing more video, nor while
+ * the computer sleeps.
+ */
+export function encodeStallGuard({ duration, stallMs = ENCODE_STALL_MS, checkMs = Math.min(5_000, stallMs / 4), now = Date.now }: {
+	duration: number;
+	stallMs?: number;
+	checkMs?: number;
+	now?: () => number;
+}): { advanced(seconds: number): void; reported(): void; wrap(runner: Runner): Runner } {
+	// The furthest point written and when it was reached; -1 s while FFmpeg reports no time yet.
+	let last: { seconds: number; at: number } | null = null;
+	return {
+		advanced(seconds) {
+			if (!last || seconds > last.seconds) last = { seconds, at: now() };
+		},
+		reported() {
+			last ??= { seconds: -1, at: now() };
+		},
+		wrap: (runner) => async (command, args, signal, filesRoot) => {
+			last = null;
+			const stall = new AbortController();
+			let checked = now();
+			const check = setInterval(() => {
+				const at = now();
+				// A check far later than due: the computer slept, or the server froze, and FFmpeg with it.
+				if (last && at - checked > checkMs * 4) last.at += at - checked - checkMs;
+				checked = at;
+				const finishing = last && duration > 0 && last.seconds >= duration * 0.99;
+				if (last && !finishing && at - last.at >= stallMs) stall.abort();
+			}, checkMs);
+			try {
+				return await runner(command, args, signal ? AbortSignal.any([signal, stall.signal]) : stall.signal, filesRoot);
+			} catch (error) {
+				if (stall.signal.aborted && !signal?.aborted) {
+					const minutes = Math.max(1, Math.round(stallMs / 60_000));
+					throw new EncodeStalled(`FFmpeg wrote nothing new for ${minutes} minute${minutes === 1 ? "" : "s"}, so it was stopped`);
+				}
+				throw error;
+			} finally {
+				clearInterval(check);
+			}
+		},
+	};
+}
+
 /** Pixel formats that carry an alpha plane (FFmpeg's names). */
 export const ALPHA_PIXEL_FORMAT = /^(yuva|gbrap|rgba|bgra|argb|abgr|ya8|ya16|yaf|ayuv|vuya|uyva|pal8)/;
 
@@ -260,12 +317,14 @@ export async function handleConvertCheck(request: Request, { runner = defaultRun
 }
 
 export async function handleVideoConvert(request: Request, {
-	runner = defaultRunner, encodeRunner, uploadIdleMs = UPLOAD_IDLE_MS, scratchRoot = defaultConvertScratchRoot(), measure = freeSpace,
+	runner = defaultRunner, encodeRunner, uploadIdleMs = UPLOAD_IDLE_MS, stallMs = ENCODE_STALL_MS, scratchRoot = defaultConvertScratchRoot(), measure = freeSpace,
 }: {
 	/** Runs the probes. */
 	runner?: Runner;
 	/** An upload that sends nothing for this long is answered 408. */
 	uploadIdleMs?: number;
+	/** An encode that writes nothing new for this long is stopped (see encodeStallGuard). */
+	stallMs?: number;
 	/** The runner of the encode, given where FFmpeg's output goes as it prints it; by default at low priority, once a job slot is free. */
 	encodeRunner?: (onOutput: (text: string) => void) => Runner;
 	/** Where the conversion's files go while it runs (see convertScratch). */
@@ -304,8 +363,10 @@ export async function handleVideoConvert(request: Request, {
 			await hasTransparentPixel({ run, ffmpeg: tools.ffmpeg, input, dir, duration: facts.duration });
 		const webm = alpha || request.headers.get(VIDEO_TARGET_HEADER) === "vp9";
 		const output = path.join(dir, webm ? "out.webm" : "out.mp4");
+		const stall = encodeStallGuard({ duration: facts.duration, stallMs });
 		const encode = (encodeRunner ?? ((onOutput) => (command, args, activeSignal, filesRoot) =>
 			runProcess(command, args, activeSignal, filesRoot, { lowPriority: convertLowPriority(), onStdout: onOutput })))(ffmpegProgressReader((seconds) => {
+			stall.advanced(seconds);
 			// Timed from FFmpeg's first report, not from the job slot it may have waited for.
 			encodeStart ??= Date.now();
 			const fraction = facts.duration > 0 ? Math.min(1, seconds / facts.duration) : null;
@@ -313,14 +374,14 @@ export async function handleVideoConvert(request: Request, {
 				stage: "converting", fraction,
 				secondsLeft: fraction === null ? null : secondsLeft({ elapsedMs: Date.now() - encodeStart, fraction }),
 			});
-		}));
+		}, stall.reported));
 		let encodeStart: number | null = null;
 		await oneAtATime(request.signal, () => {
 			const stop = AbortSignal.any([request.signal, deadline = AbortSignal.timeout(limit)]);
 			// No share yet: the encode may still wait for a job slot behind other background work.
 			progress.report({ stage: "converting", fraction: null, secondsLeft: null });
 			return encodeForBrowser({
-				encode, runner, ffmpeg: tools.ffmpeg, input, output, alpha, webm, maxBytes, signal: stop,
+				encode: stall.wrap(encode), runner, ffmpeg: tools.ffmpeg, input, output, alpha, webm, maxBytes, signal: stop,
 				// Another encoder starts over: so do the share and the time left.
 				onRetry: () => {
 					encodeStart = null;
