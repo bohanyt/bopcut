@@ -13,7 +13,7 @@ import { ffmpegProgressReader } from "@/media/convert-progress";
 import { planSplitJoin } from "@/media/split-join";
 import { joinSplitRecording } from "@/media/split-join-server";
 import { detectSplitRecordingGroups, type SplitGroup, type SplitProbe, type SplitTiming } from "@/media/split-recording";
-import { ALPHA_PIXEL_FORMAT, convertLimits, hasTransparentPixel, oneAtATime, probeVideo } from "@/media/video-convert-server";
+import { ALPHA_PIXEL_FORMAT, convertLimits, convertLowPriority, hasTransparentPixel, oneAtATime, probeVideo } from "@/media/video-convert-server";
 import { Cancelled } from "@/retrieval/jobs";
 import { runProcess, withToolScratch } from "@/retrieval/process";
 import { fileProbeCommand, type Runner, runTool, toolsFromEnv } from "@/retrieval/server";
@@ -292,7 +292,7 @@ export async function joinRecordingCommand(input: JoinRecordingInput, filesRoot:
 				const staged = path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID().slice(0, 8)}${made.extension}`);
 				const plan = summary.duration;
 				const encode = (encodeRunner ?? ((onOutput) => (command, args, running, root) =>
-					runProcess(command, args, running, root, { lowPriority: true, onStdout: onOutput })))(ffmpegProgressReader((seconds) => {
+					runProcess(command, args, running, root, { lowPriority: convertLowPriority(), onStdout: onOutput })))(ffmpegProgressReader((seconds) => {
 					if (plan > 0) onProgress?.(Math.min(1, seconds / plan));
 				}));
 				try {

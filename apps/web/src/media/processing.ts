@@ -469,10 +469,13 @@ async function decodesH264(): Promise<boolean> {
 	}
 }
 
-/** The toast's text for a conversion's progress: its stage, percent, and time left once it is known. */
-export function conversionMessage(name: string, progress: ConvertProgress | null): { title: string; description?: string } {
+/**
+ * The toast's text for a conversion's progress: its stage, percent, and time left once it is known. `ahead`: the
+ * videos of this page before it in line, while it waits for them; unknown when the server makes it wait.
+ */
+export function conversionMessage(name: string, progress: ConvertProgress | null, ahead?: number): { title: string; description?: string } {
 	const t = getBrowserTranslator();
-	if (progress?.stage === "waiting") return { title: t("media.convertWaiting", { name }) };
+	if (progress?.stage === "waiting") return { title: ahead ? t("media.convertWaitingAhead", { name, count: ahead }) : t("media.convertWaiting", { name }) };
 	if (progress?.stage !== "converting" || progress.fraction === null) return { title: t("media.converting", { name }) };
 	const title = t("media.convertingPercent", { name, percent: Math.floor(progress.fraction * 100) });
 	const left = progress.secondsLeft;
@@ -483,7 +486,8 @@ export function conversionMessage(name: string, progress: ConvertProgress | null
 // One conversion is sent at a time: each holds a connection to the server while it runs, and a page
 // gets only a few connections to it (the editor's saves and media reads need theirs).
 let lastConversion: Promise<unknown> = Promise.resolve();
-let conversions = 0;
+/** This page's conversions in line, the one being sent first; each that waits says how many are ahead of it. */
+const inLine: { refresh: () => void }[] = [];
 
 /**
  * Why the editor's server cannot convert, when it says so: its FFmpeg cannot start, or FFMPEG_NEEDED. Null
@@ -521,9 +525,10 @@ async function convertVideo({ file, signal }: { file: File; signal: AbortSignal 
 	const id = `convert-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
 	// A toast swiped away stays away: showing the next progress under its id would bring it back.
 	let hidden = false;
-	const show = (progress: ConvertProgress | null) => {
-		if (hidden || cancel.signal.aborted) return;
-		const { title, description } = conversionMessage(file.name, progress);
+	const turn = { refresh: () => {} };
+	const show = (progress: ConvertProgress | null, ahead?: number) => {
+		if (hidden || both.aborted) return;
+		const { title, description } = conversionMessage(file.name, progress, ahead);
 		toast.loading(title, {
 			id, description,
 			action: { label: t("common.cancel"), onClick: () => cancel.abort() },
@@ -542,9 +547,18 @@ async function convertVideo({ file, signal }: { file: File; signal: AbortSignal 
 	// while it still waits its turn.
 	lastConversion = previous.then(() => ended);
 	let events: EventSource | null = null;
-	show(conversions++ > 0 ? { stage: "waiting" } : null);
+	inLine.push(turn);
+	let waiting = true;
+	// Said again each time one before it leaves the line.
+	turn.refresh = () => {
+		const ahead = inLine.indexOf(turn);
+		if (waiting && ahead > 0) show({ stage: "waiting" }, ahead);
+	};
 	try {
+		if (inLine.length > 1) turn.refresh();
+		else show(null);
 		await waitWithAbort(previous, both).catch(stopped);
+		waiting = false;
 		show(null);
 		events = typeof EventSource === "function" ? new EventSource(`/api/agent/video-convert?progress=${id}`) : null;
 		events?.addEventListener("progress", (event) => {
@@ -583,7 +597,9 @@ async function convertVideo({ file, signal }: { file: File; signal: AbortSignal 
 	} finally {
 		events?.close();
 		toast.dismiss(id);
-		conversions--;
+		waiting = false;
+		inLine.splice(inLine.indexOf(turn), 1);
+		for (const other of inLine) other.refresh();
 		endTurn();
 	}
 }

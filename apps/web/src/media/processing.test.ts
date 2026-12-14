@@ -651,6 +651,7 @@ test("cancelling while a video is converted gives no reason and no toast (#1605)
 test("the conversion toast says when a video waits, how far it is, and about how long is left (#1627)", () => {
 	expect(conversionMessage("clip.mov", null)).toEqual({ title: "Converting clip.mov so this browser can play it…" });
 	expect(conversionMessage("clip.mov", { stage: "waiting" })).toEqual({ title: "clip.mov waits for another video to finish converting…" });
+	expect(conversionMessage("clip.mov", { stage: "waiting" }, 2)).toEqual({ title: "clip.mov waits its turn to convert (2 ahead)…" });
 	expect(conversionMessage("clip.mov", { stage: "converting", fraction: null, secondsLeft: null })).toEqual({ title: "Converting clip.mov so this browser can play it…" });
 	expect(conversionMessage("clip.mov", { stage: "converting", fraction: 0.428, secondsLeft: null })).toEqual({ title: "Converting clip.mov: 42%" });
 	expect(conversionMessage("clip.mov", { stage: "converting", fraction: 0.5, secondsLeft: 40 })).toEqual({ title: "Converting clip.mov: 50%", description: "About 40 s left" });
@@ -680,7 +681,8 @@ test("videos are converted one at a time, and one cancelled from its toast while
 		await until(() => sent.length === 1 && !!toastOf("b.mov") && !!toastOf("c.mov"));
 		expect(sent[0].name).toBe("a.mov");
 		expect(sent[0].id).toMatch(/^convert-[\w-]+$/);
-		expect(toastOf("b.mov")?.[0]).toBe("b.mov waits for another video to finish converting…");
+		expect(toastOf("b.mov")?.[0]).toBe("b.mov waits its turn to convert (1 ahead)…");
+		expect(toastOf("c.mov")?.[0]).toBe("c.mov waits its turn to convert (2 ahead)…");
 		const cancelB = (toastOf("b.mov")?.[1] as { action: { label: string; onClick: () => void } }).action;
 		expect(cancelB.label).toBe("Cancel");
 		cancelB.onClick();
@@ -688,9 +690,10 @@ test("videos are converted one at a time, and one cancelled from its toast while
 		// The caller learns why; no error toast follows a cancel the user chose.
 		expect(reasons).toEqual(["The conversion was cancelled"]);
 		expect(error).not.toHaveBeenCalled();
-		// c still waits for a: b leaving the queue does not let it start early.
+		// c still waits for a: b leaving the queue does not let it start early, and c's toast counts one fewer ahead.
 		await Bun.sleep(5);
 		expect(sent).toHaveLength(1);
+		expect(toastOf("c.mov")?.[0]).toBe("c.mov waits its turn to convert (1 ahead)…");
 		converted = true;
 		sent[0].answer(webm());
 		await until(() => sent.length === 2);
