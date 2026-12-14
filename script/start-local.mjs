@@ -289,12 +289,29 @@ async function copyTracedAliases(directory, source, output) {
 	}
 }
 
+/**
+ * Removes what a build leaves in the source checkout once its standalone server is in builds/ (static files,
+ * server output with source maps, types): tens of MB kept for nothing. Next's cache stays, for faster update builds.
+ */
+async function clearBuildOutput(app) {
+	const output = path.join(app, ".next");
+	for (const name of await fs.readdir(output).catch(() => [])) {
+		if (name === "cache") continue;
+		await fs.rm(path.join(output, name), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
+			.catch((error) => console.warn(`Could not remove the build's leftover ${name}: ${error.message}`));
+	}
+}
+
 async function buildCommit(state, commit) {
 	const builds = path.join(state, "builds");
 	const build = path.join(builds, commit);
-	const existing = await serverFile(build);
-	if (existing) return existing;
 	const source = path.join(state, "source");
+	const existing = await serverFile(build);
+	if (existing) {
+		// Also what an earlier launcher left behind.
+		await clearBuildOutput(path.join(source, web));
+		return existing;
+	}
 	if (await exists(path.join(source, ".git"))) {
 		// The source checkout is always detached. A hard reset also completes one stopped halfway, as when the
 		// window was closed while it was written; files it ignores, such as node_modules, stay. The lock a
@@ -325,9 +342,14 @@ async function buildCommit(state, commit) {
 	const publicDir = path.join(app, "public");
 	if (await exists(publicDir)) await fs.cp(publicDir, path.join(path.dirname(server), "public"), { recursive: true });
 	const staticDir = path.join(app, ".next", "static");
-	if (await exists(staticDir)) await fs.cp(staticDir, path.join(path.dirname(server), ".next", "static"), { recursive: true });
+	if (await exists(staticDir)) {
+		// Moved, not copied: the build's copy is the only one kept.
+		await fs.mkdir(path.join(path.dirname(server), ".next"), { recursive: true });
+		await renameWithRetry(staticDir, path.join(path.dirname(server), ".next", "static"));
+	}
 	await fs.mkdir(builds, { recursive: true });
 	await renameWithRetry(output, build);
+	await clearBuildOutput(app);
 	return path.join(build, path.relative(output, server));
 }
 

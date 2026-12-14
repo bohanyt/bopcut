@@ -43,6 +43,12 @@ test("startup updates a temporary clone and falls back after a failed build", as
 	const build = `import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 const label = (await readFile("VERSION", "utf8")).trim();
 if (label === "broken") process.exit(1);
+// What next build leaves beside the standalone server.
+await mkdir(".next/static", { recursive: true });
+await writeFile(".next/static/chunk.js", label);
+await mkdir(".next/server", { recursive: true });
+await mkdir(".next/cache", { recursive: true });
+await writeFile(".next/cache/entry", label);
 const out = ".next/standalone/apps/web";
 await mkdir(out, { recursive: true });
 await mkdir(".next/standalone/node_modules/next", { recursive: true });
@@ -134,8 +140,15 @@ server.listen(Number(process.env.PORT), process.env.HOSTNAME);\`);`;
 		}
 		expect(await start("first", "--no-update")).toContain(`Starting the editor with ${runtime === "node" ? "Node v" : "Bun"}`);
 		expect(await cached()).toEqual([first]);
+		// The static files moved into the build; the source checkout keeps only Next's cache (#1594).
+		const sourceNext = path.join(state, "source", "apps", "web", ".next");
+		expect(await fs.readdir(sourceNext)).toEqual(["cache"]);
+		expect(await fs.readFile(path.join(state, "builds", first, "apps", "web", ".next", "static", "chunk.js"), "utf8")).toBe("first");
+		// What an earlier launcher left goes at the next start, also when the build is already there.
+		await fs.mkdir(path.join(sourceNext, "server"));
 		// BOPENCUT_SERVER_RUNTIME=bun keeps the server on Bun even when Node is there.
 		await startWith("first", ["--no-update"], { BOPENCUT_DATA: data, BOPENCUT_SERVER_RUNTIME: "bun" }, data, "bun");
+		expect(await fs.readdir(sourceNext)).toEqual(["cache"]);
 		if (process.platform !== "win32") {
 			// A Node that cannot run the server: the launcher starts it with Bun instead.
 			const brokenNode = path.join(root, "broken-node");
