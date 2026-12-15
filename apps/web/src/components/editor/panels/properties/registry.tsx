@@ -78,6 +78,13 @@ export const MODEL3D_GROUPS: ParamGroup[] = [
 		rows: ["cameraOrbit", "cameraElevation", "cameraDistance", "cameraFov", "cameraTargetX", "cameraTargetY", "cameraTargetZ", "cameraRoll"],
 	},
 	{ titleKey: "properties.modelLight", rows: ["lightIntensity", "lightX", "lightY", "lightZ"] },
+	{
+		titleKey: "properties.modelStage",
+		rows: [
+			"modelShadow", "modelShadowOpacity", "modelShadowSoftness", "modelShadowColor", "modelGround",
+			"modelBackground", "modelBackgroundColor", "modelBackgroundBottom", "skyClouds", "skyHaze",
+		],
+	},
 ];
 // Muffled, echo and radio are in the Audio effects tab, with the equalizer and compressor.
 const AUDIO_PARAM_KEYS = ["volume", "fadeIn", "fadeOut", "muted"] as const;

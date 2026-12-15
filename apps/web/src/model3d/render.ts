@@ -11,6 +11,7 @@ import { applyShading, releaseShading } from "./flat-light";
 import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
+import { addStageLight, drawSky, fillBackground, releaseStage, removeStage, restBox, standingBox } from "./stage";
 
 /**
  * A loaded model, ready for either placement. The file's scene (`root`) moves between the two: under
@@ -23,6 +24,8 @@ export type PreparedModel = {
 	asFile: THREE.Group;
 	/** As stored, the params turn and scale this node around its own origin: the scene's single top node, else the scene. */
 	fileNode: { node: THREE.Object3D; quaternion: THREE.Quaternion; scale: THREE.Vector3 };
+	/** The bounds of what the model draws as stored, in that node's space: the ground goes under it. */
+	restBox: THREE.Box3;
 	/** The file's own animations, each played once and held on its last frame; null when it has none. */
 	mixer: THREE.AnimationMixer | null;
 	/** Seconds until the last of those animations holds its last frame (0 without any). */
@@ -112,6 +115,7 @@ function retireModel(entry: CachedModel): void {
  */
 export function releaseModels(): void {
 	retireModels();
+	releaseStage();
 	const released = renderer;
 	renderer = undefined;
 	released?.dispose();
@@ -120,6 +124,7 @@ export function releaseModels(): void {
 
 onModelGraphicsRetry(() => {
 	retireModels();
+	releaseStage();
 	renderer?.dispose();
 	renderer = undefined;
 });
@@ -151,6 +156,7 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 	fit.add(normalized);
 	fitInner.add(root);
 	const node = root.children.length === 1 ? root.children[0] : root;
+	const rest = restBox(root, node);
 	const mixer = animations.length ? new THREE.AnimationMixer(root) : null;
 	for (const clip of animations) {
 		const action = mixer!.clipAction(clip);
@@ -165,7 +171,7 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 		}
 	});
 	const animationEnd = Math.max(0, ...animations.map((clip) => clip.duration));
-	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, mixer, animationEnd, parts, moved: new Set() };
+	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, restBox: rest, mixer, animationEnd, parts, moved: new Set() };
 }
 
 /** The names of a model's parts (its named nodes), in the file's order. */
@@ -292,6 +298,9 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 		}
 		renderer.setPixelRatio(1);
 		renderer.setClearColor(0x000000, 0);
+		// Only a light that casts a shadow (shadows on) makes materials draw one.
+		renderer.shadowMap.enabled = true;
+		renderer.shadowMap.type = THREE.PCFShadowMap;
 		// Three.js registers its own loss and restoration handlers during construction.
 		// Its restoration handler rebuilds GL resources before this listener runs.
 		const current = renderer;
@@ -313,21 +322,35 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	scene.add(posed);
 	const camera = modelCamera(state, width / height);
 	scene.add(new THREE.AmbientLight(0xffffff, 0.5));
-	const light = new THREE.DirectionalLight(0xffffff, state.intensity);
-	light.position.set(...state.light);
-	scene.add(light);
+	const ground = addStageLight({ scene, root: posed, state, box: standingBox(model.restBox, model.fileNode.node) });
+	const background = state.background.mode;
 	try {
+		if (background === "sky") drawSky(renderer, camera, state);
+		// Over the sky, without clearing it.
+		renderer.autoClear = background !== "sky";
 		renderer.render(scene, camera);
+		renderer.autoClear = true;
 		if (state.shading === "toon") {
-			drawOutlines({ renderer, scene, camera, root: posed, width: state.toon.outline * pixelScale, color: state.toon.outlineColor, size: [width, height] });
+			// The outline goes round the model alone: the ground is not drawn again, nor its shadow worked out.
+			const shadowUpdate = renderer.shadowMap.autoUpdate;
+			if (ground) ground.visible = false;
+			renderer.shadowMap.autoUpdate = false;
+			try {
+				drawOutlines({ renderer, scene, camera, root: posed, width: state.toon.outline * pixelScale, color: state.toon.outlineColor, size: [width, height] });
+			} finally {
+				renderer.shadowMap.autoUpdate = shadowUpdate;
+				if (ground) ground.visible = true;
+			}
 		}
 		checkModelContext(renderer);
 		const canvas = new OffscreenCanvas(width, height);
 		const ctx = canvas.getContext("2d");
 		if (!ctx) throw new Error("Could not create model canvas");
+		fillBackground(ctx, state, width, height);
 		ctx.drawImage(renderer.domElement, 0, 0);
 		checkModelContext(renderer);
-		const picture = softenEdges(canvas, (state.softEdge / 2) * pixelScale);
+		// Behind a background the picture has no edge to soften.
+		const picture = background === "none" ? softenEdges(canvas, (state.softEdge / 2) * pixelScale) : canvas;
 		// A model released while this render loaded it is not kept: its picture would outlive it.
 		if (models.get(id)?.model === model) {
 			frames.delete(key);
@@ -336,6 +359,8 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 		}
 		return picture;
 	} finally {
+		renderer.autoClear = true;
+		removeStage(scene);
 		scene.remove(posed);
 	}
 }

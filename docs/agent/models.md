@@ -61,6 +61,18 @@ The defaults are a common flat look: `flatAmbient` 0.5, `flatDiffuse` 0.62, `fla
 
 It follows the surface (smooth normals; a mesh stored without normals gets them worked out) and uses the light `lightX/Y/Z` in sRGB, like flat light; the file's own lights do not apply. Transparent (`BLEND`) and cut-out (`MASK`) materials get no outline, nor does a material whose glTF `extras` has `"outline": false` (a thin cable whose line would be too heavy). `"flatLight": false` keeps a material's baked colors under toon light too. `toonSoftness`, `toonHighlight` and `toonOutline` take keyframes.
 
+**Shadow and background.** `modelShadow` makes the light (`lightX/Y/Z`) cast a real shadow, so a model stands on the ground instead of floating:
+- `"ground"`: on a ground under the model. The ground itself is invisible; only the shadow on it is drawn, so it falls on the clips below (a floor in footage, a color).
+- `"all"`: on the model too (an arm's shadow on the body), with the file's own shading. Flat and toon light still draw the ground shadow but none on the model.
+- `modelShadowOpacity` (0–1, default 0.45), `modelShadowSoftness` (0–20, default 2; 0 is a hard edge) and `modelShadowColor` (default black) set its look.
+- The ground is level with the model's lowest point as stored, so an animation or parts moving a character (a jump) move it away from its shadow. `modelGround` raises it (negative lowers it), in the model's units, for a model standing on something in its own file or one turned on its side.
+
+`modelBackground` draws behind the model: `"none"` (default; the model sits on the clips below), `"color"` (`modelBackgroundColor`), `"gradient"` (top `modelBackgroundColor`, bottom `modelBackgroundBottom`, over the clip's picture) or `"sky"`: a daylight sky whose sun is where the light comes from, so a light low in the sky gives a sunset, with `skyClouds` (0–1, default 0.3) and `skyHaze` (0–1, default 0: clear). The sky turns with the camera, its horizon at the camera's height: it is bluest high up, pale near the horizon and below it, so look level or up at a model to show it. Under `"fit"` placement the background fills the model's square; under `"file"` the whole canvas. A background leaves no edge, so `modelSoftEdge` does nothing with one. The opacities, softness, ground, clouds and haze take keyframes. In the editor these settings are in the 3D tab's Shadow & background section.
+
+```json
+{"op":"set","match":{"agentId":"hero"},"params":{"modelShadow":"ground","modelShadowOpacity":0.5,"modelBackground":"sky","lightX":-4,"lightY":2,"lightZ":3}}
+```
+
 **Pixel textures.** `modelTexture:"pixel"` samples every texture of the model at its nearest texel, with no blending and no mipmaps, so small pixel-art textures (a 16 × 16 block face, a 64 × 64 character skin) keep hard pixel edges at any size. `"smooth"` (default) keeps the file's own filtering. Blockbench exports blocky models with their pixel textures and pivots as GLB.
 
 **Blocky characters from a skin.** `bun apps/web/scripts/blocky-character.ts --skin skin.png --out character.glb [--slim]` builds a character GLB from a skin picture in the common 64 × 64 box layout (or the older 64 × 32 one, whose left limbs reuse the right ones). A skin PNG that is cut off or has no picture data is refused.

@@ -292,6 +292,40 @@ export const model3dParams: ElementParamDefinition[] = [
 	{ key: "lightX", labelKey: "params.lightX", type: "number", default: 3, min: -20, max: 20, step: 0.1, slider: { min: -10, max: 10, detent: 0 } },
 	{ key: "lightY", labelKey: "params.lightY", type: "number", default: 4, min: -20, max: 20, step: 0.1, slider: { min: -10, max: 10, detent: 0 } },
 	{ key: "lightZ", labelKey: "params.lightZ", type: "number", default: 5, min: -20, max: 20, step: 0.1, slider: { min: -10, max: 10, detent: 0 } },
+	// The light's shadow on a ground under the model (and on the model itself), and what is drawn behind it.
+	{
+		key: "modelShadow",
+		labelKey: "params.modelShadow",
+		type: "select",
+		default: "off",
+		keyframable: false,
+		options: [
+			{ value: "off", labelKey: "params.modelShadowOff" },
+			{ value: "ground", labelKey: "params.modelShadowGround" },
+			{ value: "all", labelKey: "params.modelShadowAll" },
+		],
+	},
+	{ key: "modelShadowOpacity", labelKey: "params.modelShadowOpacity", type: "number", default: 0.45, min: 0, max: 1, step: 0.01, slider: {}, dependencies: [{ param: "modelShadow", notEquals: "off" }] },
+	{ key: "modelShadowSoftness", labelKey: "params.modelShadowSoftness", type: "number", default: 2, min: 0, max: 20, step: 0.1, slider: { max: 10 }, dependencies: [{ param: "modelShadow", notEquals: "off" }] },
+	{ key: "modelShadowColor", labelKey: "params.modelShadowColor", type: "color", default: "#000000", dependencies: [{ param: "modelShadow", notEquals: "off" }] },
+	{ key: "modelGround", labelKey: "params.modelGround", type: "number", default: 0, min: -1000, max: 1000, step: 0.01, slider: { min: -2, max: 2, detent: 0 }, dependencies: [{ param: "modelShadow", notEquals: "off" }] },
+	{
+		key: "modelBackground",
+		labelKey: "params.modelBackground",
+		type: "select",
+		default: "none",
+		keyframable: false,
+		options: [
+			{ value: "none", labelKey: "params.modelBackgroundNone" },
+			{ value: "color", labelKey: "params.modelBackgroundColorMode" },
+			{ value: "gradient", labelKey: "params.modelBackgroundGradient" },
+			{ value: "sky", labelKey: "params.modelBackgroundSky" },
+		],
+	},
+	{ key: "modelBackgroundColor", labelKey: "params.modelBackgroundColor", type: "color", default: "#8ec5ff", dependencies: [{ param: "modelBackground", notEquals: "none" }, { param: "modelBackground", notEquals: "sky" }] },
+	{ key: "modelBackgroundBottom", labelKey: "params.modelBackgroundBottom", type: "color", default: "#f2f6fb", dependencies: [{ param: "modelBackground", equals: "gradient" }] },
+	{ key: "skyClouds", labelKey: "params.skyClouds", type: "number", default: 0.3, min: 0, max: 1, step: 0.01, slider: {}, dependencies: [{ param: "modelBackground", equals: "sky" }] },
+	{ key: "skyHaze", labelKey: "params.skyHaze", type: "number", default: 0, min: 0, max: 1, step: 0.01, slider: {}, dependencies: [{ param: "modelBackground", equals: "sky" }] },
 ];
 
 const audioElementParams: ElementParamDefinition[] = [
