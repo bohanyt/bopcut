@@ -19,6 +19,9 @@ import { useNormalizing } from "./normalize-loudness";
 const sampleRate = 48_000;
 const asset: MediaAsset = { id: "source", name: "Recording", type: "audio", file: new File(["audio"], "audio.wav") };
 const silentVideo: MediaAsset = { id: "silent", name: "Screen", type: "video", hasAudio: false, file: new File(["video"], "screen.mp4") };
+const song: MediaAsset = { id: "song", name: "Song", type: "audio", file: new File(["audio"], "song.mp3") };
+const noSpeech: MediaAsset = { id: "ambience", name: "Ambience", type: "audio", words: [], file: new File(["audio"], "room.wav") };
+const offline = { id: "offline", name: "Offline", type: "audio" } as MediaAsset;
 const cleanup: Array<() => void> = [];
 
 afterEach(() => {
@@ -73,6 +76,9 @@ function clip(id: string, start: number, extra: Partial<UploadAudioElement> = {}
 	} as UploadAudioElement;
 }
 
+/** A music clip, of a file of its own. */
+const bed = (id: string, start: number, extra: Partial<UploadAudioElement> = {}) => clip(id, start, { mediaId: song.id, ...extra });
+
 /** An editor with one timeline: its tracks can be replaced meanwhile, and its changes are recorded. */
 function fakeEditor(initial: SceneTracks) {
 	const state = { tracks: initial };
@@ -80,7 +86,7 @@ function fakeEditor(initial: SceneTracks) {
 	const all = () => [...state.tracks.overlay, state.tracks.main, ...state.tracks.audio];
 	const editor = {
 		scenes: { getActiveSceneOrNull: () => ({ tracks: state.tracks }), getScenes: () => [] },
-		media: { getAssets: () => [asset, silentVideo] },
+		media: { getAssets: () => [asset, silentVideo, song, noSpeech, offline] },
 		project: { getSessionSignal: () => new AbortController().signal },
 		timeline: {
 			getElementsWithTracks: ({ elements }: { elements: ElementRef[] }) => elements.flatMap((ref) => {
@@ -173,19 +179,23 @@ function volumeKeys(animations: TimelineElement["animations"]): Array<[number, n
 
 describe("lower music under speech", () => {
 	test("hears only the clips that can speak under the music", () => {
-		const music = clip("music", 0, { duration: t(10) });
+		const music = bed("music", 0, { duration: t(10) });
 		const library = { ...clip("library", 1), sourceType: "library", sourceUrl: "https://example.test/song.mp3" } as unknown as TimelineElement;
 		const screen = { ...clip("screen", 0), type: "video", mediaId: silentVideo.id, isSourceAudioEnabled: true } as unknown as TimelineElement;
 		const camera = { ...clip("camera", 3), type: "video", isSourceAudioEnabled: true } as unknown as TimelineElement;
 		const tracks = timeline([clip("voice", 2), clip("later", 12), library], [music], [screen, camera]);
-		expect(speakingClips(tracks, music, [asset, silentVideo])).toEqual([ref("camera", "main"), ref("voice")]);
+		expect(speakingClips(tracks, music, [asset, silentVideo, song])).toEqual([ref("camera", "main"), ref("voice")]);
+		// A copy of the bed, and media whose words were read and held none, are not voices.
+		const music2 = bed("bed", 0, { duration: t(10) });
+		const withCopy = timeline([clip("voice", 2), bed("copy", 0), clip("room", 0, { mediaId: noSpeech.id })], [music2]);
+		expect(speakingClips(withCopy, music2, [asset, song, noSpeech])).toEqual([ref("voice")]);
 	});
 
 	test("lowers the music where the voice speaks, in one change", async () => {
 		// Speech in the first and the last second, a pause between.
 		stubTone((second) => (second === 1 ? null : -12));
 		const spies = toasts();
-		const music = clip("music", 0, { params: { volume: -8 } });
+		const music = bed("music", 0, { params: { volume: -8 } });
 		const { editor, updates } = fakeEditor(timeline([clip("voice", 0)], [music]));
 		await lowerMusicUnderSpeech({ editor, clip: ref("music", "music") });
 		expect(updates).toHaveLength(1);
@@ -195,8 +205,35 @@ describe("lower music under speech", () => {
 		expect(useNormalizing.getState().running).toBe(false);
 	});
 
+	test("a bed that starts later and is trimmed gets its keys in its own time", async () => {
+		// The voice speaks from 0 to 1 s and from 2 to 3 s of the timeline; the bed starts at 1.5 s, 4 s into its file.
+		stubTone((second) => (second === 1 ? null : -12));
+		toasts();
+		const music = bed("music", 1.5, { trimStart: t(4) });
+		const { editor, updates } = fakeEditor(timeline([clip("voice", 0)], [music]));
+		await lowerMusicUnderSpeech({ editor, clip: ref("music", "music") });
+		// Speech from 0.5 s into the bed (2 s on the timeline) to the voice's end at 1.5 s.
+		expect(volumeKeys(updates[0][0].patch.animations)).toEqual([[0, 0], [0.35, 0], [0.5, -12], [1.5, -12], [2, 0]]);
+	});
+
+	test("a voice whose file is not in Media is left out and named; a voice changed meanwhile leaves the music as it is", async () => {
+		const spies = toasts();
+		stubTone((second) => (second === 1 ? null : -12));
+		const lost = fakeEditor(timeline([clip("voice", 0), clip("lost", 0, { mediaId: offline.id })], [bed("music", 0)]));
+		await lowerMusicUnderSpeech({ editor: lost.editor, clip: ref("music", "music") });
+		expect(lost.updates).toHaveLength(1);
+		expect((spies.success.mock.calls[0] as unknown as [string, { description?: string }])[1].description).toBe("Their file could not be read: lost");
+
+		const { editor, state, updates } = fakeEditor(timeline([clip("voice", 0)], [bed("music", 0)]));
+		cleanup.splice(0).reverse().forEach((restore) => restore());
+		toasts();
+		stubTone(() => -12, () => { state.tracks = timeline([{ ...clip("voice", 0), startTime: t(1) }], [bed("music", 0)]); });
+		await lowerMusicUnderSpeech({ editor, clip: ref("music", "music") });
+		expect(updates).toHaveLength(0);
+	});
+
 	test("replaces the music's volume keys and keeps its other animations", () => {
-		const music = clip("music", 0);
+		const music = bed("music", 0);
 		const first = duckedAnimations(music, [{ path: "volume", time: 0, value: -3 }, { path: "volume", time: 2, value: -9 }]);
 		const withOther = { ...first, other: first?.volume };
 		const again = duckedAnimations({ ...music, animations: withOther }, [{ path: "volume", time: 1, value: -12 }, { path: "volume", time: 5, value: 0 }]);
@@ -207,12 +244,12 @@ describe("lower music under speech", () => {
 
 	test("says so when nothing speaks under the music", async () => {
 		const spies = toasts();
-		const alone = fakeEditor(timeline([], [clip("music", 0)]));
+		const alone = fakeEditor(timeline([], [bed("music", 0)]));
 		await lowerMusicUnderSpeech({ editor: alone.editor, clip: ref("music", "music") });
 		expect(spies.info.mock.calls[0]?.[0]).toBe("No clip with sound plays under music.");
 
 		stubTone(() => null);
-		const { editor, updates } = fakeEditor(timeline([clip("voice", 0)], [clip("music", 0)]));
+		const { editor, updates } = fakeEditor(timeline([clip("voice", 0)], [bed("music", 0)]));
 		await lowerMusicUnderSpeech({ editor, clip: ref("music", "music") });
 		expect(updates).toHaveLength(0);
 		expect(spies.info.mock.calls[1]?.[0]).toBe("No speech was heard under music.");

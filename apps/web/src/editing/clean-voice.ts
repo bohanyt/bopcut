@@ -26,9 +26,10 @@ export const CLEAN_VOICE_CHAIN: readonly AudioFx[] = ["gate", "eq", "comp", "dee
 const GATE = DYNAMICS_SPECS.gate.presets.softenRoom;
 const DEESS = DYNAMICS_SPECS.deess.presets.gentle;
 
-/** Whether Clean voice works on the clip: one that plays its own sound. */
+/** Whether Clean voice works on the clip: one that plays its own sound, other than a library sound (music, effects). */
 export function canCleanVoice(element: TimelineElement): boolean {
-	return element.type === "audio" || (element.type === "video" && element.isSourceAudioEnabled !== false);
+	if (element.type === "audio") return element.sourceType !== "library";
+	return element.type === "video" && element.isSourceAudioEnabled !== false;
 }
 
 /**

@@ -240,7 +240,7 @@ export const en = {
 	"cutout.failed": "The subject could not be cut out",
 	"cutout.failedImport": "The cutout could not be added to Media.",
 	"cleanVoice.button": "Clean voice",
-	"cleanVoice.hint": "Adds a noise gate, equalizer, compressor and de-esser set for speech, then sets the volume to -16 LUFS. Each effect stays in Audio effects to change; one Undo takes it all back.",
+	"cleanVoice.hint": "Sets the noise gate, equalizer, compressor and de-esser for speech (replacing their settings; other effects stay), then sets the volume to -16 LUFS. Each effect stays in Audio effects to change; one Undo takes it all back.",
 	"cleanVoice.running": "Cleaning the voice in {name}… {percent}%",
 	"cleanVoice.done": "{name}: voice cleaned, {after} LUFS",
 	"cleanVoice.doneChainOnly": "{name}: voice effects added",

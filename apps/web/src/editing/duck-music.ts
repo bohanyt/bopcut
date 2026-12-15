@@ -35,16 +35,23 @@ const seconds = (time: number) => mediaTimeToSeconds({ time: time as never });
 
 /**
  * The clips that can speak under the music: those that play sound and overlap it, other than the music
- * itself and sounds from the library (music and sound effects).
+ * itself, other clips of the same file (a copy of the bed), sounds from the library (music and sound
+ * effects), and media whose words were read and held none (Get words found no speech in it).
  */
 export function speakingClips(tracks: SceneTracks, music: TimelineElement, mediaAssets: readonly MediaAsset[]): ElementRef[] {
 	const from = music.startTime;
 	const to = music.startTime + music.duration;
 	const assets = new Map(mediaAssets.map((asset) => [asset.id, asset]));
+	const musicMedia = "mediaId" in music ? music.mediaId : null;
 	return allTracks(tracks).flatMap((track) => track.elements
 		.filter((element) => element.id !== music.id && element.startTime < to && element.startTime + element.duration > from)
 		.filter((element) => !(element.type === "audio" && element.sourceType === "library"))
-		.filter((element) => hasNormalizableSound(element, !("mediaId" in element) || assets.get(element.mediaId)?.hasAudio !== false))
+		.filter((element) => {
+			if (!("mediaId" in element)) return hasNormalizableSound(element, true);
+			const asset = assets.get(element.mediaId);
+			if (element.mediaId === musicMedia || (Array.isArray(asset?.words) && asset.words.length === 0)) return false;
+			return hasNormalizableSound(element, asset?.hasAudio !== false);
+		})
 		.map((element) => ({ trackId: track.id, elementId: element.id })));
 }
 
@@ -83,8 +90,9 @@ function levelCollector(sampleRate: number) {
 }
 
 /**
- * Where the clips speak under the music, in seconds from the music's start. Each clip is mixed alone
- * over the part it shares with the music, so a quiet voice finds its own threshold.
+ * Where the clips speak under the music, in seconds from the music's start, and the names of the clips
+ * whose file could not be read (left out). Each clip is mixed alone over the part it shares with the
+ * music, so a quiet voice finds its own threshold (down to -60 dBFS, as `speechSegments` sets it).
  */
 export async function speechUnderMusic({ tracks, scenes, mediaAssets, music, voices, signal, onProgress }: {
 	tracks: SceneTracks;
@@ -94,7 +102,7 @@ export async function speechUnderMusic({ tracks, scenes, mediaAssets, music, voi
 	voices: readonly ElementRef[];
 	signal?: AbortSignal;
 	onProgress?: (done: number) => void;
-}): Promise<Segment[]> {
+}): Promise<{ segments: Segment[]; unreadable: string[] }> {
 	const sampleRate = EXPORT_SAMPLE_RATE;
 	const musicEnd = music.startTime + music.duration;
 	const parts = voices.flatMap((ref) => {
@@ -102,21 +110,34 @@ export async function speechUnderMusic({ tracks, scenes, mediaAssets, music, voi
 		if (!element) return [];
 		const from = Math.max(music.startTime, element.startTime);
 		const to = Math.min(musicEnd, element.startTime + element.duration);
-		return to > from ? [{ ref, from, to }] : [];
+		return to > from ? [{ ref, element, from, to }] : [];
 	});
 	const total = parts.reduce((sum, { from, to }) => sum + (to - from), 0);
 	let done = 0;
 	const found: Segment[] = [];
-	for (const { ref, from, to } of parts) {
+	const unreadable: string[] = [];
+	for (const { ref, element, from, to } of parts) {
+		// The mix leaves out a clip whose file is not in Media: it is not silent, it is unread.
+		if ("mediaId" in element && !mediaAssets.some(({ id, file }) => id === element.mediaId && file)) {
+			unreadable.push(element.name);
+			done += to - from;
+			continue;
+		}
 		const collector = levelCollector(sampleRate);
+		let failed = false;
 		const blocks = mixTimelineAudio({
 			tracks: onlyClip(tracks, ref), scenes, mediaAssets, sampleRate, signal, rangeStart: from, duration: to,
 			onMixed: (block) => collector.add(block.getChannelData(0), block.getChannelData(1)),
+			onFailure: () => { failed = true; },
 		});
 		for await (const block of blocks) {
 			signal?.throwIfAborted();
 			done += (block.length / sampleRate) * TICKS_PER_SECOND;
 			onProgress?.(total ? Math.min(1, done / total) : 1);
+		}
+		if (failed) {
+			unreadable.push(element.name);
+			continue;
 		}
 		const offset = seconds(from - music.startTime);
 		const length = seconds(to - from);
@@ -124,7 +145,7 @@ export async function speechUnderMusic({ tracks, scenes, mediaAssets, music, voi
 			found.push({ start: segment.start + offset, end: Math.min(segment.end, length) + offset });
 		}
 	}
-	return mergeSegments(found, 0);
+	return { segments: mergeSegments(found, 0), unreadable };
 }
 
 /** The music's animations with its volume keys replaced by `keyframes` (seconds from its start, dB). */
@@ -156,6 +177,8 @@ export async function lowerMusicUnderSpeech({ editor, clip }: { editor: EditorCo
 	}
 	const mediaAssets = editor.media.getAssets();
 	const voices = speakingClips(tracks, music, mediaAssets);
+	// The clips as they were heard, to tell whether one changed meanwhile.
+	const heard = editor.timeline.getElementsWithTracks({ elements: voices }).map(({ element }) => element);
 	if (!voices.length) {
 		toast.info(t("duck.noClips", { name: music.name }));
 		return;
@@ -171,29 +194,32 @@ export async function lowerMusicUnderSpeech({ editor, clip }: { editor: EditorCo
 	});
 	useNormalizing.setState({ running: true });
 	try {
-		const segments = await speechUnderMusic({
+		const { segments, unreadable } = await speechUnderMusic({
 			tracks, scenes: editor.scenes.getScenes(), mediaAssets, music, voices, signal,
 			onProgress: (done) => {
 				const text = t("duck.running", { percent: Math.floor(done * 100) });
 				if (text !== shown) toast.loading((shown = text), { id });
 			},
 		});
+		const unread = unreadable.length ? t("loudness.unreadable", { names: unreadable.join(", ") }) : undefined;
 		const volume = (music.params as { volume?: unknown }).volume;
 		const keyframes = duckKeyframes(segments, { duration: seconds(music.duration), baseDb: typeof volume === "number" ? volume : 0, amountDb: DUCK_AMOUNT_DB });
 		if (!keyframes.length) {
-			toast.info(t("duck.noSpeech", { name: music.name }), { id, duration: 6000, action: undefined });
+			toast.info(t("duck.noSpeech", { name: music.name }), { id, description: unread, duration: unread ? 10_000 : 6000, action: undefined });
 			return;
 		}
+		// The music and the clips heard must be as they were: speech found in a clip moved meanwhile is in the wrong place.
 		const tracksNow = editor.scenes.getActiveSceneOrNull()?.tracks;
-		const now = editor.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element;
-		if (now !== music || !tracksNow || lockedRefs(tracksNow, [clip]).length) {
+		const now = editor.timeline.getElementsWithTracks({ elements: [clip, ...voices] }).map(({ element }) => element);
+		if (now[0] !== music || now.length !== heard.length + 1 || now.slice(1).some((element, index) => element !== heard[index]) || !tracksNow || lockedRefs(tracksNow, [clip]).length) {
 			toast.warning(t("duck.changed", { name: music.name }), { id, duration: 10_000, action: undefined });
 			return;
 		}
 		const hadKeys = !!music.animations?.[VOLUME];
 		editor.timeline.updateElements({ updates: [{ ...clip, patch: { animations: duckedAnimations(music, keyframes) } as Partial<TimelineElement> }] });
+		const description = [hadKeys && t("duck.replacedKeys"), unread].filter(Boolean).join("\n") || undefined;
 		toast.success(t("duck.done", { name: music.name }), {
-			id, description: hadKeys ? t("duck.replacedKeys") : undefined, duration: hadKeys ? 10_000 : 6000, action: undefined,
+			id, description, duration: description ? 10_000 : 6000, action: undefined,
 		});
 	} catch (error) {
 		if (signal.aborted) {

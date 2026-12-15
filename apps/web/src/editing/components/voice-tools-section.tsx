@@ -17,7 +17,9 @@ export function VoiceToolsSection({ clip, element }: { clip: ElementRef; element
 	const editor = useEditor();
 	const { t } = useI18n();
 	const running = useNormalizing((state) => state.running);
-	const clean = canCleanVoice(element);
+	// A video whose file has no sound has no voice to clean.
+	const silentFile = useEditor((e) => element.type === "video" && e.media.getAssets().find(({ id }) => id === element.mediaId)?.hasAudio === false);
+	const clean = canCleanVoice(element) && !silentFile;
 	const duck = canDuckMusic(element);
 	if (!clean && !duck) return null;
 	const disabled = running || !!element.locked;

@@ -243,7 +243,7 @@ export const id = {
 	"cutout.failed": "Subjek tidak bisa dipotong",
 	"cutout.failedImport": "Potongan subjek tidak bisa dimasukkan ke Media.",
 	"cleanVoice.button": "Jernihkan suara",
-	"cleanVoice.hint": "Menambahkan noise gate, equalizer, compressor, dan de-esser untuk suara bicara, lalu mengatur volume ke -16 LUFS. Setiap efek tetap ada di Efek audio untuk diubah; satu Undo membatalkan semuanya.",
+	"cleanVoice.hint": "Mengatur noise gate, equalizer, compressor, dan de-esser untuk suara bicara (pengaturan lamanya diganti; efek lain tetap), lalu mengatur volume ke -16 LUFS. Setiap efek tetap ada di Efek audio untuk diubah; satu Undo membatalkan semuanya.",
 	"cleanVoice.running": "Menjernihkan suara {name}… {percent}%",
 	"cleanVoice.done": "{name}: suara dijernihkan, {after} LUFS",
 	"cleanVoice.doneChainOnly": "{name}: efek suara ditambahkan",
