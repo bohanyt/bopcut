@@ -4,6 +4,7 @@ import { useI18n } from "@/i18n/provider";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
 	AiSearchIcon,
+	ArrowShrinkIcon,
 	Delete02Icon,
 	MagicWand05Icon,
 	MusicNote03Icon,
@@ -45,6 +46,8 @@ import { useBoxSelect } from "@/selection/hooks/use-box-select";
 import { SnapIndicator } from "./snap-indicator";
 import { sameSnapPoint, type SnapPoint } from "@/timeline/snapping";
 import { lockedClipCount } from "@/timeline/lock";
+import { closeGaps } from "@/timeline/close-gaps";
+import { trackGaps } from "@/timeline/track-gaps";
 import type { TimelineTrack } from "@/timeline";
 import { OffscreenJumps } from "./offscreen-jumps";
 import {
@@ -951,6 +954,10 @@ function TimelineTrackRows({
 							onContextMenu={(event) => {
 								menuTime.current = timeAtClientX({ clientX: event.clientX, element: event.currentTarget, zoomLevel });
 							}}
+							// A long press opens the menu without a contextmenu event on some phones.
+							onPointerDown={(event) => {
+								if (event.pointerType !== "mouse") menuTime.current = timeAtClientX({ clientX: event.clientX, element: event.currentTarget, zoomLevel });
+							}}
 							className={cn(
 								"group/row absolute right-0 left-0 transition-colors",
 								selectedByTrack.has(track.id) && SELECTED_TRACK_ROW_CLASS,
@@ -1025,6 +1032,7 @@ function TimelineTrackRows({
 						>
 							{t("timeline.pasteElements")}
 						</ContextMenuItem>
+						<GapMenuItems track={track} menuTime={menuTime} />
 						<ContextMenuItem
 							icon={<HugeiconsIcon icon={AiSearchIcon} />}
 							onClick={(event: React.MouseEvent) => {
@@ -1104,6 +1112,47 @@ export function EmptyTimelineHint({ tracks, hidden, top }: { tracks: TimelineTra
 		>
 			{t("timeline.emptyHint")}
 		</p>
+	);
+}
+
+/**
+ * Close gap, for the gap where the row's menu was opened, and Close all gaps on the row (#1722). Mounted as
+ * the menu opens, so it reads where that was.
+ */
+export function GapMenuItems({ track, menuTime }: { track: TimelineTrack; menuTime: { readonly current: MediaTime } }) {
+	const { t } = useI18n();
+	const editor = useEditor();
+	const [time] = useState(() => menuTime.current);
+	const gaps = useMemo(() => trackGaps(track), [track]);
+	if (gaps.length === 0) return null;
+	const here = gaps.find((gap) => gap.from <= time && time < gap.to);
+	return (
+		<>
+			{here && (
+				<ContextMenuItem
+					data-close-gap
+					disabled={track.locked}
+					icon={<HugeiconsIcon icon={ArrowShrinkIcon} />}
+					onClick={(event: React.MouseEvent) => {
+						event.stopPropagation();
+						closeGaps(editor, [here]);
+					}}
+				>
+					{t("timeline.closeGap")}
+				</ContextMenuItem>
+			)}
+			<ContextMenuItem
+				data-close-all-gaps
+				disabled={track.locked}
+				icon={<HugeiconsIcon icon={ArrowShrinkIcon} />}
+				onClick={(event: React.MouseEvent) => {
+					event.stopPropagation();
+					closeGaps(editor, gaps);
+				}}
+			>
+				{t("timeline.closeAllGaps")}
+			</ContextMenuItem>
+		</>
 	);
 }
 

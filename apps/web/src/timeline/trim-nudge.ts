@@ -6,6 +6,7 @@ import { buildResizeMembers, hasResizeChanges } from "@/timeline/controllers/res
 import { isLockedElement, lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
 import { isHeldAtMainStart, showMainStartHint } from "@/timeline/main-start";
+import { closeMainStartGap } from "@/timeline/close-gaps";
 
 /** The edge a held arrow is moving: the frames so far, and the Undo step they made (none if nothing moved). */
 let holding: { elementId: string; side: ResizeSide; frames: number; command: Command | null } | null = null;
@@ -62,6 +63,6 @@ export function nudgeTrimEdge({ editor, elementId, side, frames, repeat = false 
 		isHeldAtMainStart({ tracks, trackId: update.trackId, elementId: update.elementId, startTime: update.patch.startTime }));
 	holding.command = editor.timeline.updateElements({ updates: result.updates }) ?? null;
 	// With Ripple editing the clips after it follow, so no gap opens and nothing needs saying.
-	if (atMainStart && !editor.command.isRippleEnabled) showMainStartHint("trim");
+	if (atMainStart && !editor.command.isRippleEnabled) showMainStartHint("trim", () => closeMainStartGap(editor));
 	return true;
 }
