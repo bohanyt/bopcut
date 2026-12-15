@@ -2,7 +2,7 @@
 // the one before, judged against how much the frames around it change (as PySceneDetect's adaptive
 // detector does), so fast motion and pans are not taken for cuts. A flash that goes back to the same
 // picture is not a cut either, and shots shorter than a set length are not made. The editor reads the
-// frames with WebCodecs (scene-cut-frames) and splits the clip as one step (splitClipAtFrames).
+// frames with WebCodecs (scene-cut-frames) and splits the clip as one step (splitClipAtTimes).
 import type { FrameRate } from "opencut-wasm";
 import { getSourceTimeAtClipTime } from "@/retime/resolve";
 import type { RetimeConfig, SceneTracks, TimelineElement, VideoElement } from "@/timeline";

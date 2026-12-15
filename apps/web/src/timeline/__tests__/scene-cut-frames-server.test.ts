@@ -38,6 +38,27 @@ describe.skipIf(!ffmpeg)("the shot detector's frames read with ffmpeg on the ser
 		});
 	}
 
+	test("an MPEG-TS file that starts after 0, with key frames 2 s apart: times are its own timestamps, as the editor's", async () => {
+		// Red for 3 s, then blue; the muxer starts the file at about 1.4 s, so blue starts at that plus 3 s.
+		const file = path.join(dir, "late-start.ts");
+		const made = spawnSync(ffmpeg!, [
+			"-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=red:s=96x54:r=30:d=3", "-f", "lavfi", "-i", "color=blue:s=96x54:r=30:d=3",
+			"-filter_complex", "[0][1]concat=n=2:v=1", "-c:v", "libx264", "-g", "60", "-pix_fmt", "yuv420p", "-f", "mpegts", file,
+		], { windowsHide: true });
+		expect(made.status).toBe(0);
+		const probe = spawnSync(ffmpeg!.replace(/ffmpeg(\.exe)?$/i, (_, ext) => `ffprobe${ext ?? ""}`), ["-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", file], { windowsHide: true, encoding: "utf8" });
+		const fileStart = Number(probe.stdout.trim());
+		expect(fileStart).toBeGreaterThan(1);
+		// Clips that start 1.5 s and 2.5 s into the picture, 3 s long: the cut is at blue's first frame.
+		for (const into of [1.5, 2.5]) {
+			const frames = clipFrames({ startTime: 0, duration: 3 * TICKS_PER_SECOND, trimStart: (fileStart + into) * TICKS_PER_SECOND }, { numerator: 30, denominator: 1 });
+			const blue = frames.times.findIndex((time) => time >= fileStart + 3 - 1e-6);
+			const signal = await ffmpegSceneSignal({ file, media: { width: 96, height: 54 }, times: frames.times, signal: AbortSignal.timeout(30_000), ffmpeg: [ffmpeg!] });
+			// No black frames where a seek landed late: the only cut is red to blue.
+			expect(findSceneCuts(signal, { sensitivity: 50, shortestFrames: 3, settleFrames: 7 })).toEqual([blue]);
+		}
+	});
+
 	test("times past the end of the file show its last frame", async () => {
 		const file = path.join(dir, "cut-30.mp4");
 		const times = [2.3, 2.45, 2.6, 2.9];
