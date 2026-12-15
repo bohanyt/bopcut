@@ -41,6 +41,8 @@ type VideoSource = {
 const RESTART_COST = 0.1;
 /** Without the key frames' times (packets that cannot say), how far ahead (seconds) is decoded on to. */
 const STEP_WITHOUT_KEYS = 2;
+/** Failed key frame lookups after which a cursor stops asking, and STEP_WITHOUT_KEYS decides. */
+const KEY_LOOKUP_FAILURES = 3;
 
 class VideoCursor {
 	private iterator: AsyncGenerator<VideoSample, void, unknown> | null = null;
@@ -51,8 +53,10 @@ class VideoCursor {
 	private sink: VideoSampleSink;
 	private surfaces: { canvas: OffscreenCanvas; timestamp: number }[] = [];
 	private frames = new Map<string, VideoFrame>();
-	/** null until a key frame is looked up; false once the file could not say. */
-	private packets: EncodedPacketSink | false | null = null;
+	/** null until a key frame is looked up. */
+	private packets: EncodedPacketSink | null = null;
+	/** Key frame lookups that failed (a read error); see KEY_LOOKUP_FAILURES. */
+	private keyLookupFailures = 0;
 	/** The key frame interval looked up last: its key frame's time and the next one's (Infinity after the last). */
 	private keyRange: { key: number; next: number } | null = null;
 	/**
@@ -88,7 +92,8 @@ class VideoCursor {
 		if (iterator && time >= start) {
 			if (this.current && time < this.current.timestamp) return this.current;
 			try {
-				const steps = await this.stepsTo(time, start);
+				// From the frame shown: after a seek before the first frame, that is later than the seek's time.
+				const steps = await this.stepsTo(time, Math.max(start, this.current?.timestamp ?? start));
 				if (iterator !== this.iterator) return null;
 				if (steps) {
 					this.count("videoSeekStep");
@@ -127,18 +132,20 @@ class VideoCursor {
 	private async keyFrameBefore(time: number): Promise<number | null> {
 		const known = this.keyRange;
 		if (known && time >= known.key && time < known.next) return known.key;
-		if (this.packets === false) return null;
+		if (this.keyLookupFailures >= KEY_LOOKUP_FAILURES) return null;
 		this.count("videoKeyLookup");
 		try {
-			const packets = this.packets || (this.packets = new EncodedPacketSink(this.track));
-			const key = await packets.getKeyPacket(time, { verifyKeyPackets: true });
+			this.packets ??= new EncodedPacketSink(this.track);
+			const key = await this.packets.getKeyPacket(time, { verifyKeyPackets: true });
 			if (!key) return null;
-			const next = await packets.getNextKeyPacket(key, { verifyKeyPackets: true });
+			// Only the next key frame's time is needed, so its data is not read. Not verified, it can be a
+			// packet only marked as a key frame: the interval kept is then shorter, never wrong.
+			const next = await this.packets.getNextKeyPacket(key, { metadataOnly: true });
 			this.keyRange = { key: key.timestamp, next: next?.timestamp ?? Infinity };
 			return key.timestamp;
 		} catch {
-			// Not asked again for this cursor: the 2 s rule decides.
-			this.packets = false;
+			// A read failed: the 2 s rule decides this time, and the next lookup tries again.
+			this.keyLookupFailures++;
 			return null;
 		}
 	}

@@ -345,7 +345,8 @@ test("render diagnostics count a scrub's steps, restarts, decoded frames and red
 			cache.finishFrame();
 			expect(counted).not.toHaveBeenCalled();
 			Object.defineProperty(globalThis, "window", { value: { __renderPerf: true }, configurable: true, writable: true });
-			// Forward under 2 s steps; back, or 2 s and more ahead, restarts from a key frame.
+			// Packets that cannot say where key frames are: forward under 2 s steps; back, or 2 s and more ahead,
+			// restarts from a key frame.
 			for (const time of [1, 0.5, 3]) {
 				await cache.getFrameAt({ file, time });
 				cache.finishFrame();
@@ -607,7 +608,7 @@ test("a jump past the next key frame restarts from the target's key frame; withi
 			cache.finishFrame();
 			expect((await cache.getFrameAt({ file, time: 1.5 }))?.timestamp).toBe(1.5);
 			cache.finishFrame();
-			// 3 s on, past the 2 s the step used to stop at, is still in the same interval.
+			// 2 s on, where the step used to stop, is still in the same interval.
 			expect((await cache.getFrameAt({ file, time: 3.5 }))?.timestamp).toBe(3.5);
 			cache.finishFrame();
 			expect(starts).toEqual([0]);
@@ -616,6 +617,45 @@ test("a jump past the next key frame restarts from the target's key frame; withi
 		}
 	}, { gop: 240 });
 });
+
+test("a failed key frame lookup decides by the 2 s rule once; the next lookup is asked again (#1641)", () =>
+	withVideo(at60(4), async ({ file, starts }) => {
+		const cache = new VideoCache();
+		const lookup = EncodedPacketSink.prototype.getKeyPacket as unknown as { mockImplementationOnce(read: () => Promise<never>): void };
+		try {
+			await cache.getFrameAt({ file, time: 0 });
+			cache.finishFrame();
+			lookup.mockImplementationOnce(async () => {
+				throw new Error("read failed");
+			});
+			// 1.5 s on, without the key frame's time: decoded on.
+			expect((await cache.getFrameAt({ file, time: 1.5 }))?.timestamp).toBe(1.5);
+			cache.finishFrame();
+			expect(starts).toEqual([0]);
+			// 1.5 s further, the key frame at 3 s is known again: restarted there.
+			expect((await cache.getFrameAt({ file, time: 3 }))?.timestamp).toBe(3);
+			cache.finishFrame();
+			expect(starts).toEqual([0, 3]);
+		} finally {
+			cache.clear();
+		}
+	}, { gop: 12 }));
+
+test("after a seek before the first frame, a jump within that frame's key frame interval decodes on (#1641)", () =>
+	withVideo(at60(2).slice(30), async ({ file, starts }) => {
+		const cache = new VideoCache();
+		try {
+			// The picture starts at 0.5 s: a read at 0 shows that frame.
+			expect((await cache.getFrameAt({ file, time: 0 }))?.timestamp).toBe(0.5);
+			cache.finishFrame();
+			// 40/60 has the key frame at 0.5 s, the frame shown: decoding on is cheaper than restarting there.
+			expect((await cache.getFrameAt({ file, time: 40 / 60 }))?.timestamp).toBe(40 / 60);
+			cache.finishFrame();
+			expect(starts).toEqual([0]);
+		} finally {
+			cache.clear();
+		}
+	}, { gop: 12 }));
 
 test("two seconds of playback read on with one samples() call, across key frames (#1641)", () =>
 	withVideo(at60(3), async ({ file, starts }) => {
