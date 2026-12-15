@@ -76,6 +76,10 @@ describe("the split-shots op", () => {
 		// Only a video clip.
 		const withText = fixture();
 		expect(run(withText, { match: { id: "title" } }, () => planFor(clipOf(scenes()), [3])).results[0].error).toBe("split-shots needs a video clip");
+		// Not a transition part: its shots are its clip's.
+		const withPart = scenes();
+		getHost(withPart).tracks.main.elements = [{ ...clipOf(withPart), transitionOf: "earlier" }];
+		expect(run(withPart, { match: { agentId: "stream" } }, () => planFor(clipOf(withPart), [3])).results[0].error).toContain("transition part");
 	});
 });
 

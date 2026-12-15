@@ -6,6 +6,7 @@ import { assertNotStale } from "../stale";
 import { sameAsRead } from "../split-shots-prep";
 import { followClipLinks } from "@/timeline/caption-link";
 import { agentIdsOf, freeAgentId } from "@/timeline/range-cut";
+import { isTransitionPart } from "@/timeline/transition-link";
 import { splitClipAtTimes } from "@/timeline/scene-cuts";
 import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -16,6 +17,8 @@ export function splitShotsOp(ctx: DraftContext, op: OpOf<"split-shots">, result:
 	if (hit.sceneId !== rootSceneId) throw new Error("split-shots works on the root timeline");
 	if (hit.element.type !== "video") throw new Error("split-shots needs a video clip");
 	const clip = hit.element;
+	// The editor does not offer it there either: the part's shots are its clip's.
+	if (isTransitionPart(clip)) throw new Error("split-shots: that is a transition part; match the clip it belongs to");
 	const plan = ctx.shotsOf?.(op);
 	if (plan === undefined) {
 		throw new Error("split-shots: the clip's frames were not read; it must be on the timeline before this draft, with its media loaded");
