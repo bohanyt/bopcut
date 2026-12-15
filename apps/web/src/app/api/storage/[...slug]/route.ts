@@ -46,7 +46,8 @@ import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { readBytesLimited, readJsonLimited, readTextLimited, TOO_LARGE, tooLargeResponse } from "@/agent/request-body";
 
 import { liveSyncEnabled, mergeSaveLocked } from "@/sync/op-log-server";
-import { encodeSyncJson } from "@/sync/ops";
+import { applyOps, decodeSyncJson, encodeSyncJson, TIMELINE_OP_KINDS, type TimelineOp } from "@/sync/ops";
+import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
 import {
 	readArchivedProjectIds,
 	setProjectsArchived,
@@ -71,6 +72,32 @@ async function jsonUpTo<T>(req: Request, max: number): Promise<{ value: T } | Re
 	const value = await readJsonLimited(req, max);
 	if (value === TOO_LARGE) return tooLargeResponse();
 	return value === null ? Response.json({ error: "Invalid JSON" }, { status: 400 }) : { value: value as T };
+}
+
+/**
+ * Writes a whole project the caller checked (its revision, or a migration), under the project lock, and
+ * answers with the new revision.
+ */
+async function saveWhole({ id, value, current, currentRevision, migrating }: {
+	id: string;
+	value: SerializedProject;
+	current: SerializedProject | null;
+	currentRevision: string;
+	migrating: boolean;
+}): Promise<Response> {
+	const renamed = !migrating && current && typeof value.metadata.name === "string" && value.metadata.name !== current.metadata?.name;
+	// Compared before the write, which changes what it is given.
+	const nameOnly = renamed ? onlyNameChanged(value, current) : false;
+	const etag = await writeProject(id, value, current);
+	if (migrating)
+		await atomicWrite(projectMarker(id), JSON.stringify({ migrated: true }));
+	// Its open tabs show the new name; one whose saves were based on the copy renamed goes on from this one.
+	if (renamed)
+		tellProjectTabs(id, "project", { name: value.metadata.name, was: current.metadata?.name ?? null, revision: etag, previous: currentRevision, nameOnly });
+	return Response.json(
+		{ skipped: false },
+		{ headers: { ETag: etag } },
+	);
 }
 
 export const runtime = "nodejs";
@@ -214,19 +241,39 @@ async function handle(
 							status: 409,
 							...(current && { headers: { ETag: currentRevision } }),
 						});
-					const renamed = !migrating && current && typeof value.metadata.name === "string" && value.metadata.name !== current.metadata?.name;
-					// Compared before the write, which changes what it is given.
-					const nameOnly = renamed ? onlyNameChanged(value, current) : false;
-					const etag = await writeProject(id, value, current);
-					if (migrating)
-						await atomicWrite(marker(id), JSON.stringify({ migrated: true }));
-					// Its open tabs show the new name; one whose saves were based on the copy renamed goes on from this one.
-					if (renamed)
-						tellProjectTabs(id, "project", { name: value.metadata.name, was: current.metadata?.name ?? null, revision: etag, previous: currentRevision, nameOnly });
-					return Response.json(
-						{ skipped: false },
-						{ headers: { ETag: etag } },
-					);
+					return await saveWhole({ id, value, current, currentRevision, migrating });
+				});
+			// The changes of a save since the copy it names (If-Match), when the whole project is too big to
+			// send as the page closes: put together with the stored timeline, then saved as a PUT of it is.
+			if (s.length === 2 && method === "PATCH")
+				return await withProjectLock(id, async () => {
+					const text = await readTextLimited(req, MAX_PROJECT_BYTES);
+					if (text === null) return tooLargeResponse();
+					let patch: { ops?: unknown; project?: Partial<SerializedProject> };
+					try {
+						patch = decodeSyncJson(text);
+					} catch {
+						return Response.json({ error: "Invalid JSON" }, { status: 400 });
+					}
+					const ops = patch?.ops;
+					if (!Array.isArray(ops) || ops.some((op) => !TIMELINE_OP_KINDS.has((op as { op?: unknown })?.op as string)) || !patch.project || typeof patch.project !== "object")
+						return Response.json({ error: "Send {ops, project}." }, { status: 400 });
+					if (patch.project.metadata?.id !== id)
+						return Response.json({ error: "Project ID mismatch" }, { status: 400 });
+					const stored = await readStoredProject(id);
+					// Deleted (or never saved): answered as a PUT based on a copy is, so the tab learns it is gone.
+					if (!stored) return Response.json({ error: "Project changed" }, { status: 409 });
+					if (req.headers.get("if-match") !== stored.revision)
+						return Response.json({ error: "Project changed" }, { status: 409, headers: { ETag: stored.revision } });
+					const applied = applyOps(scenesFromStored(stored.project.scenes), ops as TimelineOp[]);
+					// Never a partial save: the tab sends the whole project instead.
+					if (applied.conflicts.length)
+						return Response.json({ error: "The changes do not fit the saved timeline" }, {
+							status: 409,
+							headers: { ETag: stored.revision, "X-Patch-Conflict": "1" },
+						});
+					const value = { ...patch.project, scenes: scenesToStored(applied.scenes) } as SerializedProject;
+					return await saveWhole({ id, value, current: stored.project, currentRevision: stored.revision, migrating: false });
 				});
 			if (s.length === 2 && method === "DELETE")
 				return await withProjectLock(id, async () => {
@@ -448,6 +495,7 @@ async function handle(
 export const GET = handle;
 export const PUT = handle;
 export const DELETE = handle;
+export const PATCH = handle;
 
 export const POST = handle;
 export const HEAD = handle;

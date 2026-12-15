@@ -559,6 +559,13 @@ export const decodeOps = (text: string): TimelineOp[] => decodeSyncJson<Timeline
 /** Ops that only touch what stays in memory (decoded audio): not sent. */
 export const isSyncedOp = (op: TimelineOp): boolean => !(op.op === "element.set" && op.field === "buffer");
 
+/** Every kind of op: ops from a request are checked against it (`applyOps` passes over a kind it does not know). */
+export const TIMELINE_OP_KINDS: ReadonlySet<string> = new Set(Object.keys({
+	"scene.add": true, "scene.remove": true, "scene.set": true, "scenes.order": true,
+	"track.add": true, "track.remove": true, "track.set": true, "tracks.order": true,
+	"element.add": true, "element.remove": true, "element.set": true, "element.move": true, "elements.order": true,
+} satisfies Record<TimelineOp["op"], true>));
+
 // ---------------------------------------------------------------------------------------------
 // Inverse
 

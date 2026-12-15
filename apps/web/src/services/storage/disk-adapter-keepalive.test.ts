@@ -2,6 +2,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { DiskAdapter } from "./disk-adapter";
 import type { ProjectNavigation, SerializedProject } from "./types";
 import { KEEPALIVE_MAX_BYTES } from "@/utils/keepalive";
+import { setSyncSaveHook } from "@/sync/save-hook";
 import { ZERO_MEDIA_TIME } from "@/wasm";
 
 const sent: RequestInit[] = [];
@@ -98,4 +99,40 @@ test("a save that fails gives its room back", async () => {
 	await adapter.set({ key: "e", value: storedProject(40 * 1024), saveRevision: { value: "r1" }, keepalive: true });
 	expect(sent.at(-1)?.keepalive).toBe(true);
 	expect(fetchSpy.getMockImplementation()).toBe(failing);
+});
+
+/** A project with a big timeline (not a big name): its changes alone are small. */
+function bigTimeline(name: string): SerializedProject {
+	const project = storedProject(0);
+	const scene = { id: "main", name: "x".repeat(KEEPALIVE_MAX_BYTES), isMain: true, tracks: { overlay: [], main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [] }, audio: [] }, bookmarks: [], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
+	return { ...project, metadata: { ...project.metadata, name }, scenes: [scene as never] };
+}
+
+test("a save too big to outlive the page whose changes do not fit the stored copy goes whole (#1456)", async () => {
+	const adapter = new DiskAdapter();
+	const saveRevision = { value: "r1" };
+	await adapter.set({ key: "f", value: bigTimeline("a"), saveRevision });
+	fetchSpy.mockImplementationOnce(Object.assign(async (_input: RequestInfo | URL, init?: RequestInit) => {
+		sent.push(init ?? {});
+		return new Response("{}", { status: 409, headers: { etag: "next", "x-patch-conflict": "1" } });
+	}, { preconnect: fetch.preconnect }));
+	await adapter.set({ key: "f", value: bigTimeline("b"), saveRevision, keepalive: true });
+	expect(sent.map((init) => [init.method, init.keepalive])).toEqual([["PUT", false], ["PATCH", true], ["PUT", false]]);
+	// No stored copy of that revision (saved elsewhere since): whole, as before.
+	await adapter.set({ key: "f", value: bigTimeline("c"), saveRevision: { value: "elsewhere" }, keepalive: true });
+	expect(sent.at(-1)).toMatchObject({ method: "PUT", keepalive: false });
+});
+
+test("a live-synced save too big to outlive the page goes whole, with its sync headers (#1456)", async () => {
+	setSyncSaveHook({ headers: () => ({ "x-sync-base": "1", "x-sync-tab": "t" }), saved: () => {}, reload: () => {} });
+	try {
+		const adapter = new DiskAdapter();
+		const saveRevision = { value: "r1" };
+		await adapter.set({ key: "s", value: bigTimeline("a"), saveRevision });
+		await adapter.set({ key: "s", value: bigTimeline("b"), saveRevision, keepalive: true });
+		expect(sent.map((init) => [init.method, init.keepalive])).toEqual([["PUT", false], ["PUT", false]]);
+		expect(sent[1].headers).toMatchObject({ "x-sync-base": "1", "x-sync-tab": "t" });
+	} finally {
+		setSyncSaveHook(null);
+	}
 });
