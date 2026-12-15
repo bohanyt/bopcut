@@ -138,15 +138,17 @@ export class InsertElementCommand extends Command {
 		let deferredCanvasSize: TCanvasSize | undefined;
 		if (isFirstElement && isVisualMedia) {
 			const mediaAssets = editor.media.getAssets();
-			const { fps } = editor.project.getActive().settings;
+			const { fps, canvasSizeChosen } = editor.project.getActive().settings;
 			const asset = mediaAssets.find(
 				(item: MediaAsset) => item.id === newElement.mediaId,
 			);
 
-			// A Mix made with its own frame (a 9:16 cut of a 16:9 project) keeps it.
+			// A Mix made with its own frame (a 9:16 cut of a 16:9 project) keeps it, and a frame the person
+			// picked for the project stays, in the main scene and in a Mix that shows it. The clip still sets
+			// the frame rate below.
 			const mix = editor.project.getActiveMix();
 			const ownFrame = !!mix && !mix.isMain && !!mix.canvasSize;
-			if (asset?.width && asset?.height && !ownFrame) {
+			if (asset?.width && asset?.height && !ownFrame && !canvasSizeChosen) {
 				const source = { width: asset.width, height: asset.height };
 				const { maxSurfaceDimension } = getRendererLimits();
 				if (isValidCanvasSize(source)) {
@@ -253,13 +255,15 @@ export class InsertElementCommand extends Command {
 	}
 
 	private setCanvasSize(editor: EditorCore, source: TCanvasSize, max: number) {
-		const { originalCanvasSize } = editor.project.getActive().settings;
+		const { originalCanvasSize, canvasSizeChosen } = editor.project.getActive().settings;
 		const canvasSize = editor.project.getCanvasSize();
 		// UpdateProjectSettingsCommand gives a canvas size to the open Mix when it is not the main one.
 		const mix = editor.project.getActiveMix();
 		this.pendingCanvas = undefined;
-		// A Mix given a frame of its own while the size waited for the graphics keeps it.
+		// A Mix given a frame of its own while the size waited for the graphics keeps it, as does a frame
+		// the person picked for the project meanwhile.
 		if (mix && !mix.isMain && mix.canvasSize) return;
+		if (canvasSizeChosen) return;
 		this.frameMixId = mix && !mix.isMain ? mix.id : null;
 		this.savedSettings = { ...this.savedSettings, canvasSize, originalCanvasSize };
 		const next = fitSurfaceSize(source.width, source.height, max);
