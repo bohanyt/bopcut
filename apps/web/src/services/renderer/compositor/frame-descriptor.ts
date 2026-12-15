@@ -39,6 +39,7 @@ import type {
 	TextureUploadDescriptor,
 } from "./types";
 import { DEFAULT_GRAPHIC_SOURCE_SIZE } from "@/graphics";
+import { TICKS_PER_SECOND } from "@/wasm";
 import { checkGraphicsContext, getRendererLimits } from "../renderer-device";
 
 export async function buildFrameDescriptor({
@@ -315,6 +316,10 @@ async function collectVisualSourceNode({
 					height,
 					logicalWidth,
 					logicalHeight,
+					time: {
+						seconds: node.resolved.localTime / TICKS_PER_SECOND,
+						duration: node.resolved.duration / TICKS_PER_SECOND,
+					},
 				})
 			: node.resolved.source;
 	if (!source) return;
@@ -325,7 +330,7 @@ async function collectVisualSourceNode({
 		source,
 		width,
 		height,
-		version: node instanceof GraphicNode ? undefined : (node.resolved as ResolvedVisualSourceNodeState).sourceVersion,
+		version: node instanceof GraphicNode ? node.sourceVersion : (node.resolved as ResolvedVisualSourceNodeState).sourceVersion,
 	});
 	const { mask, strokeLayer } = buildMaskArtifacts({
 		node,

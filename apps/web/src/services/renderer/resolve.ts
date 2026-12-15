@@ -608,6 +608,7 @@ function resolveGraphicNode({
 			element: node.params,
 			localTime: visualState.localTime,
 		}),
+		duration: node.params.duration,
 	};
 }
 
