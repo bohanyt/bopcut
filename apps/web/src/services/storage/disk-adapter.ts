@@ -1,5 +1,7 @@
 import { recordMediaFileVersion } from "./media-file-version";
 import { syncSaveHook } from "@/sync/save-hook";
+import { diffScenes, encodeSyncJson, isSyncedOp } from "@/sync/ops";
+import { scenesFromStored } from "@/sync/stored-scenes";
 import { claimKeepalive } from "@/utils/keepalive";
 import type { SerializedProject, MediaAssetData, ProjectNavigation, ProjectSummary } from "./types";
 
@@ -16,6 +18,8 @@ async function checked(response: Response): Promise<Response> {
 /** Error of a project read or write that got no answer at all. */
 export const SERVER_AWAY = "The editor's server does not answer";
 export const PROJECT_SAVE_CONFLICT = "Another tab changed the saved project";
+/** The stored copies kept to send only a save's changes as the page closes (see DiskAdapter.changesSince). */
+const KEPT_COPIES = 3;
 export class ProjectSaveConflict extends Error {
 	constructor(readonly diskRevision: string | null) {
 		super(PROJECT_SAVE_CONFLICT);
@@ -41,6 +45,12 @@ export async function fetchProjectSummaries(): Promise<ProjectSummary[]> {
 
 export class DiskAdapter {
 	private revisions = new Map<string, string>();
+	/**
+	 * The text of the copy of each project last read or written here, with its revision: as the page
+	 * closes, a save too big to outlive it sends only its changes since that copy. Text, so no edit can
+	 * change it.
+	 */
+	private copies = new Map<string, { revision: string; text: string }>();
 	private loadedRevisions = new WeakMap<SerializedProject, string>();
 	private writes = new Map<string, Promise<void>>();
 	/**
@@ -60,13 +70,16 @@ export class DiskAdapter {
 		if (response.status === 404) {
 			if (this.revisions.has(id)) this.gone.add(id);
 			this.revisions.delete(id);
+			this.copies.delete(id);
 			return null;
 		}
 		await checked(response);
 		const revision = response.headers.get("etag") ?? "new";
 		this.revisions.set(id, revision);
-		const value: SerializedProject = await response.json();
+		const text = await response.text();
+		const value: SerializedProject = JSON.parse(text);
 		if (value && typeof value === "object") this.loadedRevisions.set(value, revision);
+		this.keepCopy(id, revision, text);
 		return { value, revision };
 	}
 	summaries(): Promise<ProjectSummary[]> {
@@ -138,16 +151,18 @@ export class DiskAdapter {
 				}
 				// The revision of the copy that was changed, not the shared cache: another read may have moved
 				// that on (to a newer copy, or to "gone"), and the write must not pass on its strength.
+				const body = JSON.stringify(next);
 				const response = await fetch(projectUrl(key), {
 					method: "PUT",
 					headers: { "Content-Type": "application/json", "If-Match": current.revision },
-					body: JSON.stringify(next),
+					body,
 				});
 				if (response.status === 409) continue;
 				await checked(response);
 				const revision = response.headers.get("etag") ?? "new";
 				this.revisions.set(key, revision);
 				this.loadedRevisions.set(next, revision);
+				this.keepCopy(key, revision, body);
 				result = next;
 				return;
 			}
@@ -181,15 +196,29 @@ export class DiskAdapter {
 			expected = this.revisions.get(key) ?? "new";
 		}
 		const body = JSON.stringify(value);
+		const put = (version: string, release: (() => void) | null) =>
+			fetch(projectUrl(key), {
+				method: "PUT",
+				headers: { "Content-Type": "application/json", "If-Match": version, ...sync },
+				body,
+				keepalive: release !== null,
+			}).catch(serverAway);
 		const write = async (version: string) => {
-			const release = keepalive ? claimKeepalive(body) : null;
+			let release = keepalive ? claimKeepalive(body) : null;
+			// Too big to outlive the page: only its changes, when they fit (a live-synced save merges instead).
+			const changes = keepalive && !release && !sync ? this.changesSince(key, version, value) : null;
+			const patch = changes === null ? null : claimKeepalive(changes);
 			try {
-				return await fetch(projectUrl(key), {
-					method: "PUT",
-					headers: { "Content-Type": "application/json", "If-Match": version, ...sync },
-					body,
-					keepalive: release !== null,
+				if (changes === null || !patch) return await put(version, release);
+				release = patch;
+				const response = await fetch(projectUrl(key), {
+					method: "PATCH",
+					headers: { "Content-Type": "application/json", "If-Match": version },
+					body: changes,
+					keepalive: true,
 				}).catch(serverAway);
+				// The changes did not fit the stored copy after all: the whole project, as before.
+				return response.status === 409 && response.headers.get("x-patch-conflict") ? await put(version, null) : response;
 			} finally {
 				release?.();
 			}
@@ -208,7 +237,32 @@ export class DiskAdapter {
 		const revision = response.headers.get("etag") ?? "new";
 		this.revisions.set(key, revision);
 		if (saveRevision) saveRevision.value = revision;
+		// A live-synced save is merged with other tabs' changes: the stored copy is not this one.
+		if (sync) this.copies.delete(key);
+		else this.keepCopy(key, revision, body);
 		if (sync) syncSaveHook()?.saved(key, await response.text());
+	}
+	private keepCopy(key: string, revision: string, text: string): void {
+		this.copies.delete(key);
+		this.copies.set(key, { revision, text });
+		if (this.copies.size > KEPT_COPIES) this.copies.delete(this.copies.keys().next().value as string);
+	}
+	/**
+	 * The changes from the stored copy `revision` of the project to `value`, as a PATCH body: its timeline
+	 * as ops, the rest whole. Null when this adapter does not hold that copy.
+	 */
+	private changesSince(key: string, revision: string, value: SerializedProject): string | null {
+		const copy = this.copies.get(key);
+		if (copy?.revision !== revision) return null;
+		try {
+			const before = scenesFromStored((JSON.parse(copy.text) as SerializedProject).scenes);
+			const ops = diffScenes(before, scenesFromStored(value.scenes)).filter(isSyncedOp);
+			const { scenes: _scenes, navigation: _navigation, ...project } = value;
+			return encodeSyncJson({ ops, project });
+		} catch (error) {
+			console.warn("Could not list the changes of a save:", error);
+			return null;
+		}
 	}
 	async migrate(value: SerializedProject): Promise<boolean> {
 		const response = await checked(
@@ -232,6 +286,7 @@ export class DiskAdapter {
 	async remove(id: string): Promise<void> {
 		await checked(await fetch(projectUrl(id), { method: "DELETE" }));
 		this.revisions.delete(id);
+		this.copies.delete(id);
 		this.gone.add(id);
 	}
 	async clear(): Promise<void> {
