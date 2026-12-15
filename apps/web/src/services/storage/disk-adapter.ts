@@ -22,6 +22,12 @@ export class ProjectSaveConflict extends Error {
 	}
 }
 
+/**
+ * Error of a live-sync save whose base the server no longer knows: the tab reads the stored timeline
+ * again, with its unsaved edits back on top, and writes them after that. Not a conflict.
+ */
+export const SYNC_RELOAD = "The project is read again before this save";
+
 /** Updated only on a successful write by the save session that owns it. */
 export type ProjectSaveRevision = { value?: string };
 const serverAway = () => {
@@ -189,7 +195,10 @@ export class DiskAdapter {
 			}
 		};
 		const response = await write(expected);
-		if (response.status === 409 && sync && response.headers.get("x-sync-reload")) syncSaveHook()?.reload(key);
+		if (response.status === 409 && sync && response.headers.get("x-sync-reload")) {
+			syncSaveHook()?.reload(key);
+			throw new Error(SYNC_RELOAD);
+		}
 		if (response.status === 409) {
 			const diskRevision = response.headers.get("etag");
 			if (!diskRevision && !(await this.get(key))) throw new Error("The project was deleted; not saved");

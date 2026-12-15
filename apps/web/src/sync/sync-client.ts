@@ -1,8 +1,9 @@
 // The editor's side of live sync. While a project is open and the server syncs (BOPENCUT_LIVE_SYNC=1),
 // the tab listens to the project's events and applies other tabs' timeline changes as they come, and
 // its own saves go out "based on" the last event it applied, so the server merges them with changes
-// it has not seen yet. Changes it makes itself come back as its own events and are only counted.
-import { applyOps, decodeSyncJson, mergeNoteLists, sameValue, type TimelineOp } from "./ops";
+// it has not seen yet. Changes it makes itself come back as its own events and are only counted. When
+// the stored timeline has to be read again, this tab's unsaved changes go back on top of it.
+import { applyOps, decodeSyncJson, diffScenes, isSyncedOp, mergeNoteLists, sameValue, type TimelineOp } from "./ops";
 import { setSyncSaveHook } from "./save-hook";
 import { forwardTabStreamEvents, tabStreamClosed, tabStreamOpened } from "@/agent/tab-stream";
 import type { Bookmark, TScene } from "@/timeline/types";
@@ -14,8 +15,16 @@ export type SyncEditor = {
 	setScenes(scenes: TScene[]): void;
 	/** While a clip is dragged or trimmed, other tabs' changes wait. */
 	isBusy(): boolean;
-	/** Reads the stored timeline again (after a reset, or when a change of this tab was refused). */
-	reload(): Promise<void>;
+	/** This tab has changes that are not saved yet. */
+	hasUnsaved(): boolean;
+	/** Reads the stored timeline (after a reset, or when a change of this tab was refused); null when it cannot be read or the project is no longer open. */
+	readStored(): Promise<TScene[] | null>;
+	/**
+	 * Puts the stored timeline read again in place of this tab's, or `kept` when that differs from it:
+	 * the stored timeline with this tab's unsaved changes back on top, as this tab's edit (saved as usual).
+	 * Undo starts over, as its steps refer to the timeline replaced.
+	 */
+	showReloaded(stored: TScene[], kept: TScene[]): void;
 	/** Another tab renamed the project: shows the stored `name`, unless this tab's name is no longer `was`. */
 	followName?(name: string, was: unknown): void;
 	/** Another tab changed the project's settings: shows the stored ones, unless this tab's are no longer `was`. */
@@ -71,6 +80,13 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 	const pending: SyncEvent[] = [];
 	const session: SyncSession = { projectId, tab: newTab(), seq: head.seq, stop: () => {} };
 	current = session;
+	/**
+	 * The stored timeline after event `seq`, as this tab took it in: every event goes on it, also the ones
+	 * the editor already has (its own, or those a save's answer brought), so the difference to the editor's
+	 * timeline is what this tab changed and the server does not have yet. Null when the stored timeline
+	 * could not be read again.
+	 */
+	let known: { seq: number; scenes: TScene[] } | null = { seq: head.seq, scenes: editor.getScenes() };
 
 	const reload = () => {
 		reloading ??= (async () => {
@@ -80,8 +96,15 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 				const latest = await fetchImpl(`/api/sync/${encodeURIComponent(projectId)}/head`, { cache: "no-store" })
 					.then((response) => response.json())
 					.catch(() => null) as { seq?: number } | null;
-				await editor.reload();
+				const stored = await editor.readStored();
+				if (stored && !stopped) {
+					// This tab's unsaved changes, counted now (edits made during the read count too), back on top
+					// of the stored timeline where they still apply; a value changed there as well keeps the stored one.
+					const mine = known && editor.hasUnsaved() ? diffScenes(known.scenes, editor.getScenes()).filter(isSyncedOp) : [];
+					editor.showReloaded(stored, mine.length ? applyOps(stored, mine, { notes: "keep-current" }).scenes : stored);
+				}
 				if (typeof latest?.seq === "number") session.seq = latest.seq;
+				known = stored ? { seq: session.seq, scenes: stored } : null;
 			} finally {
 				reloading = null;
 				// Events that came while it read wait for no further event.
@@ -100,6 +123,10 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 		}
 		while (pending.length) {
 			const event = pending.shift()!;
+			// A reset leaves it as it was: this tab's unsaved changes are counted from it once the timeline is read again.
+			if (known && event.seq > known.seq && !event.reset) {
+				known = { seq: event.seq, scenes: event.ops?.length ? applyOps(known.scenes, event.ops, { check: false }).scenes : known.scenes };
+			}
 			if (event.seq <= session.seq) continue;
 			if (event.reset) {
 				pending.length = 0;
@@ -236,6 +263,7 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 		reload: (id) => {
 			if (id === projectId && !stopped) void reload();
 		},
+		reloading: (id) => id === projectId && !stopped && reloading !== null,
 	});
 
 	session.stop = () => {

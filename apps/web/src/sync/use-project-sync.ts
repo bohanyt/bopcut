@@ -3,6 +3,7 @@
 // Starts live sync for the open project (when the server syncs) and stops it when the project closes.
 import { useEffect } from "react";
 import { toast } from "sonner";
+import { withoutEditLog } from "@/agent/bridge-core";
 import { useEditor } from "@/editor/use-editor";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { storageService } from "@/services/storage/service";
@@ -28,13 +29,19 @@ export function useProjectSync(): void {
 				editor.command.noteExternalChange();
 			},
 			isBusy: () => editor.timeline.isPreviewActive() || isTimelineGestureActive(),
-			reload: async () => {
+			hasUnsaved: () => editor.save.getIsDirty(),
+			readStored: async () => {
 				const loaded = await storageService.loadProject({ id: projectId });
-				if (!loaded || !open()) return;
-				showStoredScenes({ editor, scenes: loaded.project.scenes });
+				return loaded && open() ? loaded.project.scenes : null;
+			},
+			showReloaded: (stored, kept) => {
+				if (!open()) return;
+				// This tab's unsaved changes put back are its edit, saved as usual, but already in the edit log.
+				if (kept === stored) showStoredScenes({ editor, scenes: stored });
+				else withoutEditLog(() => editor.scenes.setScenes({ scenes: kept }));
 				// Undo steps refer to the timeline before it was replaced.
 				editor.command.clear();
-				toast.info(getBrowserTranslator()("sync.reloaded"));
+				toast.info(getBrowserTranslator()(kept === stored ? "sync.reloaded" : "sync.reloadedKept"));
 			},
 			followName: (name, was) => editor.project.showStoredName({ id: projectId, name, was }),
 			followSettings: (settings, was) => editor.project.showStoredSettings({ id: projectId, settings, was }),

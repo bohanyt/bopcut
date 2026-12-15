@@ -7,7 +7,7 @@ import type { Bookmark, TScene } from "@/timeline/types";
 import { fixture, t } from "@/timeline/__tests__/compound-fixtures";
 import { writeProject } from "@/services/storage/server/projects";
 import { encodeSyncJson, sameValue, type TimelineOp } from "./ops";
-import { eventsAfter, listen, postOps, resetSyncStates, syncHead, syncSnapshot, syncStateIds, type SyncEvent } from "./op-log-server";
+import { eventsAfter, FILE_WRITER, listen, postOps, resetSyncStates, syncHead, syncSnapshot, syncStateIds, type SyncEvent } from "./op-log-server";
 import { scenesFromStored, scenesToStored } from "./stored-scenes";
 import { handleSync } from "./sync-route";
 
@@ -83,7 +83,7 @@ describe("the server's op log", () => {
 		expect(await postOps(ID, { tab: "b", ops: [moveBg(0, t(7))] })).toMatchObject({ seq: 2, refused: [{ index: 0 }] });
 	});
 
-	test("a whole-project save from elsewhere starts over with a reset", async () => {
+	test("a whole-project save from elsewhere comes to the listeners as the ops it made (#1457)", async () => {
 		await postOps(ID, { tab: "a", ops: [moveBg(0, t(2))] });
 		const heard: SyncEvent[] = [];
 		const stop = listen(ID, (event) => heard.push(event));
@@ -93,9 +93,29 @@ describe("the server's op log", () => {
 		await writeProject(ID, { ...current, scenes: scenesToStored(replaced) }, current);
 		expect(await syncHead(ID)).toBe(2);
 		stop();
-		expect(heard).toEqual([expect.objectContaining({ seq: 2, reset: true })]);
+		expect(heard).toEqual([{ seq: 2, at: expect.any(String), tab: FILE_WRITER, ops: [moveBg(t(2), t(9))] }]);
 		// Ops now apply to the replaced timeline.
 		expect(await postOps(ID, { tab: "a", ops: [moveBg(t(9), t(10))] })).toEqual({ seq: 3, refused: [] });
+	});
+
+	test("a rename from elsewhere changes no number; a tab's save from before it still merges and hears the name (#1457)", async () => {
+		const { mergeSaveLocked } = await import("./op-log-server");
+		await postOps(ID, { tab: "a", ops: [moveBg(0, t(2))] });
+		const heard: SyncEvent[] = [];
+		const stop = listen(ID, (event) => heard.push(event));
+		const opened = JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8")) as SerializedProject;
+		await writeProject(ID, { ...opened, metadata: { ...opened.metadata, name: "Renamed" } }, opened);
+		expect(await syncHead(ID)).toBe(1);
+		stop();
+		expect(heard).toEqual([]);
+		// Tab b, based on event 1 and still named "p", moves the clip on.
+		const scenes = await storedScenes();
+		scenes[0].tracks.main.elements[0] = { ...scenes[0].tracks.main.elements[0], startTime: t(4) } as never;
+		const current = JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8")) as SerializedProject;
+		const answer = await mergeSaveLocked(ID, { base: 1, tab: "b", current, value: { ...opened, scenes: scenesToStored(scenes) } });
+		expect(answer).toMatchObject({ seq: 2, refused: [], wrote: true, project: { name: "Renamed", was: "p" } });
+		const stored = JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8")) as SerializedProject;
+		expect([stored.metadata.name, bgStart(await storedScenes())]).toEqual(["Renamed", t(4)]);
 	});
 
 	test("the numbering survives a restart, and a file changed while the server was down resets it", async () => {

@@ -12,14 +12,19 @@ const bgStart = (scenes: TScene[]): number => getHost(scenes).tracks.main.elemen
 function harness({ enabled = true, seq = 4 } = {}) {
 	let scenes = fixture();
 	let busy = false;
+	let unsaved = false;
+	let stored: TScene[] | null = null;
 	const reloads: number[] = [];
+	const shown: { stored: TScene[]; kept: TScene[] }[] = [];
 	const names: [string, unknown][] = [];
 	const settings: [Record<string, unknown>, unknown][] = [];
 	const editor: SyncEditor = {
 		getScenes: () => scenes,
 		setScenes: (next) => { scenes = next; },
 		isBusy: () => busy,
-		reload: async () => { reloads.push(1); },
+		hasUnsaved: () => unsaved,
+		readStored: async () => { reloads.push(1); return stored ?? scenes; },
+		showReloaded: (read, kept) => { shown.push({ stored: read, kept }); scenes = kept; },
 		followName: (name, was) => { names.push([name, was]); },
 		followSettings: (stored, was) => { settings.push([stored, was]); },
 	};
@@ -29,8 +34,11 @@ function harness({ enabled = true, seq = 4 } = {}) {
 	const fetchImpl = (async () => Response.json({ seq, enabled })) as unknown as typeof fetch;
 	const push = (event: unknown) => source.onmessage?.({ data: encodeSyncJson(event) });
 	return {
-		editor, source, listeners, reloads, push, names, settings,
+		editor, source, listeners, reloads, push, names, settings, shown,
 		scenes: () => scenes,
+		/** What reading the stored timeline gives (else the tab's own). */
+		setStored: (next: TScene[]) => { stored = next; },
+		setUnsaved: (value: boolean) => { unsaved = value; },
 		setBusy: (value: boolean) => { busy = value; },
 		opened: () => opened,
 		start: () => startProjectSync("p1", editor, { fetchImpl, openEvents: (url) => { opened = url; return source; }, retryMs: 5 }),
@@ -281,9 +289,10 @@ describe("live sync in a tab", () => {
 		const h = harness();
 		const order: string[] = [];
 		let reading: () => void = () => {};
-		h.editor.reload = async () => {
+		h.editor.readStored = async () => {
 			order.push("timeline");
 			await new Promise<void>((resolve) => { reading = resolve; });
+			return h.scenes();
 		};
 		let heads = 0;
 		const fetchImpl = (async () => {
@@ -351,6 +360,70 @@ describe("live sync in a tab", () => {
 		session!.stop();
 		expect(h.source.closed).toBe(true);
 		expect(syncSaveHook()).toBeNull();
+	});
+
+	test("reading the timeline again puts this tab's unsaved edits back on top; a value changed there too keeps the stored one (#1457)", async () => {
+		const h = harness();
+		session = await h.start();
+		const rename = (from: string, to: string): TimelineOp => ({ op: "element.set", sceneId: "main", trackId: "t-main", elementId: "bg", field: "name", from, to });
+		// Another tab renames the clip; this tab moves it to 2 s, saved (its own event comes back).
+		h.push({ seq: 5, tab: "other", ops: [rename("bg", "Theirs")] });
+		h.editor.setScenes(getHostScenes(h.scenes(), (bg) => ({ ...bg, startTime: t(2) })));
+		h.push({ seq: 6, tab: session!.tab, ops: [moveBg(0, t(2))] });
+		// Unsaved: on to 5 s, and its own name.
+		h.editor.setScenes(getHostScenes(h.scenes(), (bg) => ({ ...bg, startTime: t(5), name: "Mine" })));
+		h.setUnsaved(true);
+		// The stored timeline was replaced: the clip renamed again, where this tab saved it.
+		const stored = getHostScenes(fixture(), (bg) => ({ ...bg, startTime: t(2), name: "Restored" }));
+		h.setStored(stored);
+		h.push({ seq: 7, at: "", reset: true });
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(h.shown).toHaveLength(1);
+		expect(h.shown[0].stored).toBe(stored);
+		const bg = getHost(h.scenes()).tracks.main.elements[0];
+		expect([bg.startTime, bg.name]).toEqual([t(5), "Restored"]);
+		// Nothing unsaved: the stored timeline as it is.
+		h.setUnsaved(false);
+		h.listeners.get("reload")?.();
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(h.shown[1].kept).toBe(h.shown[1].stored);
+	});
+
+	test("unsaved edits are counted from the timeline read again, and from the events after it (#1457)", async () => {
+		const h = harness();
+		session = await h.start();
+		h.setStored(getHostScenes(fixture(), (bg) => ({ ...bg, startTime: t(1) })));
+		h.listeners.get("reload")?.();
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(bgStart(h.scenes())).toBe(t(1));
+		h.push({ seq: 5, tab: "other", ops: [moveBg(t(1), t(3))] });
+		// Unsaved: from 3 s on to 4 s.
+		h.editor.setScenes(getHostScenes(h.scenes(), (bg) => ({ ...bg, startTime: t(4) })));
+		h.setUnsaved(true);
+		h.setStored(getHostScenes(fixture(), (bg) => ({ ...bg, startTime: t(3), name: "Stored" })));
+		syncSaveHook()!.reload("p1");
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		const bg = getHost(h.scenes()).tracks.main.elements[0];
+		expect([bg.startTime, bg.name]).toEqual([t(4), "Stored"]);
+	});
+
+	test("saves wait while the timeline is read again (#1457)", async () => {
+		const h = harness();
+		session = await h.start();
+		let reading: () => void = () => {};
+		const read = h.editor.readStored;
+		h.editor.readStored = async () => {
+			await new Promise<void>((resolve) => { reading = resolve; });
+			return read();
+		};
+		expect(syncSaveHook()?.reloading?.("p1")).toBe(false);
+		syncSaveHook()!.reload("p1");
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(syncSaveHook()?.reloading?.("p1")).toBe(true);
+		expect(syncSaveHook()?.reloading?.("other")).toBe(false);
+		reading();
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(syncSaveHook()?.reloading?.("p1")).toBe(false);
 	});
 
 	test("its open stream is the tab's stream for other features, under the session's tab id", async () => {

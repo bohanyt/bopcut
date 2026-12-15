@@ -2660,7 +2660,7 @@ describe("changes the stored project already has (#1459)", () => {
 		await wait(30);
 		expect(disk.writes).toEqual([]);
 		const source = await Bun.file(new URL("../../sync/use-project-sync.ts", import.meta.url)).text();
-		expect(source.match(/showStoredScenes\(\{ editor, scenes(: loaded\.project\.scenes)? \}\);/g)).toHaveLength(2);
+		expect(source.match(/showStoredScenes\(\{ editor, scenes(: stored)? \}\);/g)).toHaveLength(2);
 	});
 
 	test("an edit made while a write runs goes out within the longest wait of it, not after the full delay", async () => {
@@ -2797,6 +2797,58 @@ describe("changes the stored project already has (#1459)", () => {
 			setSyncSaveHook(null);
 		}
 		expect(bases).toEqual(["4", "4"]);
+	});
+
+	test("a live-sync save whose base the server no longer knows reads the project again, not a conflict (#1457)", async () => {
+		const { DiskAdapter, SYNC_RELOAD } = await import("@/services/storage/disk-adapter");
+		const { setSyncSaveHook } = await import("@/sync/save-hook");
+		const adapter = new DiskAdapter();
+		(adapter as any).revisions.set("s", "r1");
+		const reloads: string[] = [];
+		setSyncSaveHook({ headers: () => ({ "x-sync-base": "4", "x-sync-tab": "t" }), saved: () => {}, reload: (id) => { reloads.push(id); } });
+		const realFetch = globalThis.fetch;
+		globalThis.fetch = (async () => Response.json({ error: "Project changed" }, { status: 409, headers: { "x-sync-reload": "1", etag: "r2" } })) as unknown as typeof fetch;
+		try {
+			await expect(adapter.set({ key: "s", value: project("s", new Date(0)) as any })).rejects.toThrow(SYNC_RELOAD);
+		} finally {
+			globalThis.fetch = realFetch;
+			setSyncSaveHook(null);
+		}
+		expect(reloads).toEqual(["s"]);
+	});
+
+	test("edits whose save waits for live sync to read the project again are written after that, with no error shown (#1457)", async () => {
+		const { SYNC_RELOAD } = await import("@/services/storage/disk-adapter");
+		const { setSyncSaveHook } = await import("@/sync/save-hook");
+		const editor = await load(project("p", new Date(0)));
+		(editor.save as any).debounceMs = 5;
+		const disk = memoryDisk([project("p", new Date(0))]);
+		let reloading = false;
+		setSyncSaveHook({ headers: () => null, saved: () => {}, reload: () => {}, reloading: (id) => id === "p" && reloading });
+		// The first save is answered "read again", and live sync starts reading the project.
+		disk.hooks.write = () => {
+			if (disk.writes.length > 1) return;
+			reloading = true;
+			throw new Error(SYNC_RELOAD);
+		};
+		const notify = spyOn(toast, "error");
+		try {
+			edit(editor, "unsaved");
+			await until(() => disk.writes.length === 1);
+			// The next one waits while the project is read.
+			await wait(30);
+			expect(disk.writes).toHaveLength(1);
+			expect(editor.save.getIsDirty()).toBe(true);
+			reloading = false;
+			await until(() => !editor.save.getIsDirty());
+			expect(disk.writes.map(({ main }) => main)).toEqual(["unsaved", "unsaved"]);
+			expect(mainName(disk.files.get("p")!)).toBe("unsaved");
+			expect(notify).not.toHaveBeenCalled();
+			expect(editor.save.getLastError()).toBeNull();
+		} finally {
+			notify.mockRestore();
+			setSyncSaveHook(null);
+		}
 	});
 
 	test("edits that keep coming still save within the longest wait of the first; the next ones wait from scratch", async () => {
