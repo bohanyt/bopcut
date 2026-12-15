@@ -119,12 +119,14 @@ export function MediaView() {
 	const importActivity = useMemo(() => importing && { ...importing, onCancel: cancelImport }, [importing, cancelImport]);
 	const [fromUrlOpen, setFromUrlOpen] = useState(false);
 
-	const processFiles = async (files: File[], session: MediaImportSession | null) => {
-		if (!files || files.length === 0) return;
+	/** Imports the files; gives back the assets made or reused for them, in the files' order. */
+	const processFiles = async (files: File[], session: MediaImportSession | null): Promise<MediaAsset[]> => {
+		if (!files || files.length === 0) return [];
 		if (!session) {
 			toast.error(getBrowserTranslator()("projects.noneActive"));
-			return;
+			return [];
 		}
+		const added: (MediaAsset | null)[] = [];
 
 		const controller = importRuns.start();
 		// New files show, whatever the bin was filtered to.
@@ -148,6 +150,7 @@ export function MediaView() {
 						})),
 						onFile: ({ index, asset, reused, reason }) => {
 							reported += 1;
+							added[index] = asset;
 							if (!asset && reason !== undefined) failed.push({ name: files[index].name, reason });
 							if (reused) {
 								if (asset) reusedNames.push(asset.name);
@@ -172,6 +175,7 @@ export function MediaView() {
 				setImporting(null);
 			}
 		}
+		return added.filter((asset): asset is MediaAsset => !!asset);
 	};
 
 	const { isDragOver, dragProps, openFilePicker, fileInputProps } =
