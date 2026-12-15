@@ -585,6 +585,38 @@ test("write-on: each letter's outline is drawn, then it is filled, one letter af
 	expect(Buffer.from(done.pixels).equals(Buffer.from(whole.pixels))).toBe(true);
 });
 
+test("write-on: the pen line is long enough for a wide letter's whole outline, and shorter for a narrow letter", () => {
+	const penLine = (content: string) => {
+		const canvas = createCanvas(640, 360);
+		const ctx = canvas.getContext("2d");
+		const dash = spyOn(ctx, "setLineDash");
+		const context = ctx as unknown as CanvasRenderingContext2D;
+		const layout = measureTextElement({ element: lettersText("write-on", { content, fontSize: 40 }), canvasHeight: 360, localTime: time(0.3), ctx: context });
+		ctx.translate(320, 180);
+		drawStyledText({ ctx: context, layout, textColor: "#ffffff", backgroundColor: "transparent" });
+		// The pen's dash: the drawn part, then a gap as long as the whole line.
+		const length = dash.mock.calls.at(-1)?.[0][1] ?? 0;
+		return { length, font: layout.fontString };
+	};
+	// What the outline of a letter covers, drawn whole or by a line of a given length.
+	const outline = (content: string, font: string, length?: number) => {
+		const canvas = createCanvas(200, 120);
+		const ctx = canvas.getContext("2d");
+		ctx.font = font;
+		ctx.lineWidth = 1.4;
+		if (length) ctx.setLineDash([length, 1e6]);
+		ctx.strokeText(content, 40, 90);
+		const pixels = ctx.getImageData(0, 0, 200, 120).data;
+		let count = 0;
+		for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 64) count++;
+		return count;
+	};
+	const at = penLine("@");
+	expect(at.length).toBeGreaterThan(0);
+	expect(outline("@", at.font, at.length)).toBeGreaterThanOrEqual(outline("@", at.font) * 0.95);
+	expect(penLine("i").length).toBeLessThan(penLine("W").length);
+});
+
 test("scramble: random letters in the real letters' places settle in reading order, and a frame always looks the same", () => {
 	const whole = inkAt(lettersText("scramble"), 1.5);
 	const at = (seconds: number) => inkAt(lettersText("scramble"), seconds);

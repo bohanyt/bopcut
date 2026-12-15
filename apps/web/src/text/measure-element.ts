@@ -42,7 +42,7 @@ export interface MeasuredTextElement extends MeasuredTextLayout {
 	wordCut?: boolean[];
 	/** Share of the characters shown, in reading order (1 = all; the typewriter animation). */
 	typed: number;
-	/** The letters, words or scramble preset while it runs. */
+	/** The letters, words, scramble or write-on preset while it runs. */
 	letters?: LetterReveal;
 }
 
@@ -98,7 +98,7 @@ export function measureTextElement({
 	ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 	/** The typewriter preset's share at this moment, when the caller has it (else read from the element). */
 	presetTyped?: number;
-	/** The letters, words or scramble preset at this moment (null: none), when the caller has it. */
+	/** The letters, words, scramble or write-on preset at this moment (null: none), when the caller has it. */
 	presetLetters?: LetterReveal | null;
 }): MeasuredTextElement {
 	const text = buildTextLayoutParamsFromElement({ element });
