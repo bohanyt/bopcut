@@ -574,7 +574,7 @@ describe("export requests", () => {
 		expect(parseExportRequest({ rev: "g2", format: "gif", gif: { width: 320, loop: false, colors: "better" } }))
 			.toMatchObject({ gif: { width: 320, fps: 15, loop: false, colors: "better" } });
 		// The video's own size, frame rate and sound settings are refused, naming what to use instead.
-		expect(parseExportRequest({ rev: "g3", format: "gif", size: 540, fps: 30 })).toBe("with format gif, set gif.width and gif.fps instead of size, fps");
+		expect(parseExportRequest({ rev: "g3", format: "gif", size: 540, fps: 30, quality: "low" })).toBe("with format gif, set gif.width, gif.fps and gif.colors instead of size, fps, quality");
 		expect(parseExportRequest({ rev: "g4", format: "gif", preview: true })).toContain("instead of preview");
 		expect(parseExportRequest({ rev: "g5", format: "gif", includeAudio: true })).toContain("no sound");
 		expect(parseExportRequest({ rev: "g6", gif: { width: 320 } })).toBe("gif needs format gif");

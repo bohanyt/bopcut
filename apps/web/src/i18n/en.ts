@@ -168,6 +168,7 @@ export const en = {
 	"export.gifTooLarge": "The GIF would be larger than {size} MB. Choose a smaller size, a lower frame rate or a shorter timeline.",
 	"export.gifTimedOut": "The GIF was not made within {minutes} minutes.",
 	"export.gifFailed": "The GIF could not be made: {detail}",
+	"export.gifUploadStalled": "The video stopped arriving at the editor's server before the GIF was made. Export again.",
 
 	"feedback.back": "← Back",
 	"feedback.days": "{count}d ago",

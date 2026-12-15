@@ -4,7 +4,7 @@ import os from "node:os";
 import path, { dirname } from "node:path";
 import { POST } from "@/app/api/agent/[...slug]/route";
 import * as retrieval from "@/retrieval/server";
-import { GIF_NO_SPACE, gifPasses, handleGifExport, MAX_GIF_EXPORT_BYTES } from "./gif-export-server";
+import { GIF_NO_SPACE, GIF_UPLOAD_STALLED, gifPasses, handleGifExport, MAX_GIF_EXPORT_BYTES } from "./gif-export-server";
 
 const video = Buffer.from("a rendered video");
 const request = (query: string, init: RequestInit = {}) =>
@@ -82,6 +82,28 @@ test("options that are not a GIF's, and a video too large, are refused before FF
 		expect(tool.calls).toHaveLength(0);
 	} finally {
 		tool.runner.mockRestore();
+	}
+});
+
+test("a video that stops arriving is answered 408 as an export, and leaves no folder", async () => {
+	const scratchRoot = await fs.mkdtemp(path.join(os.tmpdir(), "gif-export-stall-"));
+	const tool = ffmpeg();
+	try {
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) { controller.enqueue(video); },
+			pull: () => new Promise(() => {}),
+		});
+		const stalled = await handleGifExport(
+			new Request("http://localhost/api/agent/gif-export?fps=15&loop=1&colors=smaller", { method: "POST", body, duplex: "half" } as RequestInit),
+			{ scratchRoot, uploadIdleMs: 40 },
+		);
+		expect(stalled.status).toBe(408);
+		expect((await stalled.json()).error).toBe(GIF_UPLOAD_STALLED);
+		expect(tool.calls).toHaveLength(0);
+		expect(await fs.readdir(scratchRoot)).toEqual([]);
+	} finally {
+		tool.runner.mockRestore();
+		await fs.rm(scratchRoot, { recursive: true, force: true });
 	}
 });
 

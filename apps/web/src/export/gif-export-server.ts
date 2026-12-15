@@ -44,6 +44,7 @@ export function gifPasses({ fps, loop, colors }: Pick<GifOptions, "fps" | "loop"
 const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
 export const GIF_NO_SPACE = "Not enough free disk space to make the GIF. Free some space, then export again.";
 export const GIF_DISK_FILLED = "The disk filled up while the GIF was made. Free some space, then export again.";
+export const GIF_UPLOAD_STALLED = "The video stopped arriving at the editor's server before the GIF was made. Export again.";
 
 export async function handleGifExport(request: Request, {
 	maxSourceBytes = MAX_GIF_SOURCE_BYTES, maxOutputBytes = MAX_GIF_EXPORT_BYTES, deadlineMs = GIF_EXPORT_DEADLINE_MS,
@@ -91,7 +92,7 @@ export async function handleGifExport(request: Request, {
 		streaming = true;
 		return new Response(body, { headers: { "Content-Type": "image/gif" } });
 	} catch (error) {
-		if (error instanceof UploadStalled) return Response.json({ error: error.message }, { status: 408 });
+		if (error instanceof UploadStalled) return Response.json({ error: GIF_UPLOAD_STALLED }, { status: 408 });
 		if (error instanceof Cancelled) {
 			if (deadline?.aborted && !request.signal.aborted) {
 				return Response.json({ error: `The GIF was not made within ${Math.round(deadlineMs / 6_000) / 10} minutes` }, { status: 504 });

@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { DEFAULT_EXPORT_OPTIONS } from "./defaults";
 import { EXPORT_FORMAT_VALUES, EXPORT_QUALITY_VALUES, LARGER_EXPORT_SIZES, type ExportFormat, type ExportQuality } from "./index";
-import { DEFAULT_GIF_OPTIONS, GIF_FRAME_RATES, GIF_WIDTHS, readGifOptions, type GifOptions } from "./gif";
+import { DEFAULT_GIF_OPTIONS, GIF_FRAME_RATES, readGifOptions, type GifOptions } from "./gif";
 
 /** Loudness targets (LUFS) the export popover offers. */
 export const EXPORT_LOUDNESS_TARGETS = [-14, -16] as const;
@@ -47,14 +47,13 @@ export function readExportChoices(saved: unknown): ExportChoices {
 	};
 }
 
-/** Saved GIF choices: a width or frame rate the popover no longer offers is the default. */
+/**
+ * Saved GIF choices: a frame rate the popover no longer offers is the default. Any width is kept (a canvas's
+ * own width is offered too); the popover takes the widest it offers up to it (offeredGifWidth).
+ */
 function readGifChoice(saved: unknown): GifOptions {
 	const gif = readGifOptions(saved);
-	return {
-		...gif,
-		width: isOneOf(GIF_WIDTHS, gif.width) ? gif.width : DEFAULT_GIF_OPTIONS.width,
-		fps: isOneOf(GIF_FRAME_RATES, gif.fps) ? gif.fps : DEFAULT_GIF_OPTIONS.fps,
-	};
+	return { ...gif, fps: isOneOf(GIF_FRAME_RATES, gif.fps) ? gif.fps : DEFAULT_GIF_OPTIONS.fps };
 }
 
 /** Written only when the person changes a choice. Agent exports use their own options, not these. */

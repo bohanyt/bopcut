@@ -51,9 +51,10 @@ test("a saved choice bopcut no longer offers falls back to the default, and the 
 	expect(readExportChoices({ format: "mov", quality: "ultra", includeAudio: "yes", size: 720, loudness: -23, gif: "small" })).toEqual(defaults);
 	expect(readExportChoices({ format: "webm", quality: "low", includeAudio: false, size: 1440, loudness: -16 }))
 		.toEqual({ format: "webm", quality: "low", includeAudio: false, size: 1440, loudness: -16, gif: DEFAULT_GIF_OPTIONS });
-	// A GIF width or frame rate the popover does not offer (an agent may ask for any) is the default; the rest stays.
-	expect(readExportChoices({ format: "gif", gif: { width: 500, fps: 12, loop: false, colors: "better" } }))
-		.toEqual({ ...defaults, format: "gif", gif: { ...DEFAULT_GIF_OPTIONS, loop: false, colors: "better" } });
+	// A canvas's own width (540) stays; a frame rate the popover does not offer, or a width out of range, is the default.
+	expect(readExportChoices({ format: "gif", gif: { width: 540, fps: 12, loop: false, colors: "better" } }))
+		.toEqual({ ...defaults, format: "gif", gif: { ...DEFAULT_GIF_OPTIONS, width: 540, loop: false, colors: "better" } });
+	expect(readExportChoices({ format: "gif", gif: { width: 5000 } })).toEqual({ ...defaults, format: "gif" });
 	expect(readExportChoices({ format: "webm", size: "1080" })).toEqual({ ...defaults, format: "webm" });
 	for (const saved of [undefined, null, "mp4", 7, []]) expect(readExportChoices(saved)).toEqual(defaults);
 

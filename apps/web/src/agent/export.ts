@@ -66,8 +66,8 @@ export function parseExportRequest(value: unknown): ExportRequest | string | nul
 	if (raw.gif !== undefined && format !== "gif") return "gif needs format gif";
 	if (format === "gif") {
 		// A GIF's size and frame rate are gif.width and gif.fps; it has no sound.
-		const video = (["size", "fps", "bitrate", "loudness", "preview"] as const).filter((key) => raw[key] !== undefined);
-		if (video.length) return `with format gif, set gif.width and gif.fps instead of ${video.join(", ")}`;
+		const video = (["size", "fps", "quality", "bitrate", "loudness", "preview"] as const).filter((key) => raw[key] !== undefined);
+		if (video.length) return `with format gif, set gif.width, gif.fps and gif.colors instead of ${video.join(", ")}`;
 		if (raw.includeAudio === true) return "a GIF has no sound: leave includeAudio out";
 	}
 	return {

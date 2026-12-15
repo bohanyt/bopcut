@@ -171,6 +171,7 @@ export const id = {
 	"export.gifTooLarge": "GIF akan lebih besar dari {size} MB. Pilih ukuran lebih kecil, frame rate lebih rendah, atau timeline lebih pendek.",
 	"export.gifTimedOut": "GIF tidak selesai dibuat dalam {minutes} menit.",
 	"export.gifFailed": "GIF gagal dibuat: {detail}",
+	"export.gifUploadStalled": "Video berhenti terkirim ke server editor sebelum GIF dibuat. Ekspor lagi.",
 
 	"feedback.back": "← Kembali",
 	"feedback.days": "{count} hari lalu",

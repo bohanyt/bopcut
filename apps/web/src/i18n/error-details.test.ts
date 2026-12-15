@@ -4,7 +4,7 @@ import { frameTookTooLong } from "@/services/renderer/render-queue";
 import { getDraftRejectionDescription, localizeErrorDetail } from "./error-details";
 import { createTranslator } from "./translate";
 import { GIF_SERVER_UNREACHABLE } from "@/export/gif";
-import { GIF_DISK_FILLED, GIF_NO_SPACE } from "@/export/gif-export-server";
+import { GIF_DISK_FILLED, GIF_NO_SPACE, GIF_UPLOAD_STALLED } from "@/export/gif-export-server";
 
 const t = createTranslator("id");
 
@@ -107,6 +107,8 @@ test("a GIF export the editor's server could not make is said in Indonesian, wit
 		.toBe("GIF akan lebih besar dari 256 MB. Pilih ukuran lebih kecil, frame rate lebih rendah, atau timeline lebih pendek.");
 	expect(localizeErrorDetail("The GIF was not made within 10 minutes", t)).toBe("GIF tidak selesai dibuat dalam 10 menit.");
 	expect(localizeErrorDetail("The GIF could not be made: ffmpeg failed: Invalid data", t)).toBe("GIF gagal dibuat: ffmpeg failed: Invalid data");
+	expect(localizeErrorDetail("The GIF could not be made (500)", t)).toBe("GIF gagal dibuat: HTTP 500");
+	expect(localizeErrorDetail(GIF_UPLOAD_STALLED, t)).toBe("Video berhenti terkirim ke server editor sebelum GIF dibuat. Ekspor lagi.");
 });
 
 test("localizes why a video was not converted on the editor's server (#1605)", () => {

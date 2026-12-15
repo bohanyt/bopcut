@@ -291,7 +291,7 @@ export const MCP_TOOLS = [
 			properties: {
 				projectId,
 				name: { type: "string", maxLength: 80, description: "File name without extension (default: the project name). A name in use gets a number." },
-				format: { type: "string", enum: [...EXPORT_FORMAT_VALUES], description: "Default mp4. gif: a looping GIF without sound, made with the editor's FFmpeg; set it with gif, not size, fps, bitrate or loudness." },
+				format: { type: "string", enum: [...EXPORT_FORMAT_VALUES], description: "Default mp4. gif: a looping GIF without sound, made with the editor's FFmpeg; set it with gif, not size, fps, quality, bitrate or loudness." },
 				quality: { type: "string", enum: [...EXPORT_QUALITY_VALUES], description: "Default very_high." },
 				fps: { type: "number", minimum: 1, maximum: 240, description: "Frame rate (default: the project's)." },
 				allowMissing: { type: "boolean", description: "Export even when media files are missing." },
@@ -304,7 +304,7 @@ export const MCP_TOOLS = [
 					type: "object", additionalProperties: false,
 					description: "With format gif. GIFs grow fast with length: keep them short (a few seconds) and small.",
 					properties: {
-						width: { type: "integer", minimum: GIF_WIDTH_MIN, maximum: GIF_WIDTH_MAX, description: `Width in pixels, at most the canvas's; the height follows the canvas (default ${DEFAULT_GIF_OPTIONS.width}).` },
+						width: { type: "integer", minimum: GIF_WIDTH_MIN, maximum: GIF_WIDTH_MAX, description: `Width in pixels, at most the canvas's; the height follows the canvas, and the shorter side is at least 144 (default ${DEFAULT_GIF_OPTIONS.width}).` },
 						fps: { type: "integer", minimum: GIF_FPS_MIN, maximum: GIF_FPS_MAX, description: `Frames per second (default ${DEFAULT_GIF_OPTIONS.fps}).` },
 						loop: { type: "boolean", description: "Plays again and again (default true), or once." },
 						colors: { type: "string", enum: [...GIF_COLOR_MODES], description: "smaller: one palette for the whole GIF, only changed pixels stored (default). better: a palette per frame, for clips whose shots look very different; larger file." },
