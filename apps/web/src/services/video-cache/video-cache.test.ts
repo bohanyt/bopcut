@@ -33,9 +33,13 @@ async function withVideo(
 		closed: number[];
 		pixels: Map<OffscreenCanvas, TestFrame>;
 		decoders: string[];
+		/** With `gop`: every frame the decoder works through, the ones from the key frame up to a seek's time too. */
+		work: number[];
 	}) => Promise<void>,
-	{ width = 3840, height = 2160, rotation = 0, seekError, hardwareError, softwareError, draw, transparent = false }: {
+	{ width = 3840, height = 2160, rotation = 0, seekError, hardwareError, softwareError, draw, transparent = false, gop }: {
 		width?: number; height?: number; rotation?: number; seekError?: Error;
+		/** Frames from one key frame to the next: the packets say where key frames are, and a seek decodes from one. */
+		gop?: number;
 		/** What the track says about transparency. */
 		transparent?: boolean;
 		/** Thrown by a decoder the browser picks itself, as a phone does once its hardware decoders are in use. */
@@ -66,7 +70,18 @@ async function withVideo(
 	const closed: number[] = [];
 	const pixels = new Map<OffscreenCanvas, TestFrame>();
 	const decoders: string[] = [];
+	const work: number[] = [];
 	const trackSpy = spyOn(Input.prototype, "getPrimaryVideoTrack").mockResolvedValue(track);
+	const keyAt = (index: number) => frames[Math.floor(index / gop!) * gop!];
+	const indexAt = (time: number) => Math.max(0, frames.findLastIndex((frame) => frame.timestamp <= time));
+	const keySpies = gop === undefined ? [] : [
+		spyOn(EncodedPacketSink.prototype, "getKeyPacket").mockImplementation(async (time: number) =>
+			({ timestamp: keyAt(indexAt(time)).timestamp }) as EncodedPacket),
+		spyOn(EncodedPacketSink.prototype, "getNextKeyPacket").mockImplementation(async (packet: EncodedPacket) => {
+			const next = frames[indexAt(packet.timestamp) + gop];
+			return next ? ({ timestamp: next.timestamp }) as EncodedPacket : null;
+		}),
+	];
 	const sampleSpy = spyOn(VideoSampleSink.prototype, "samples").mockImplementation(
 		async function* (this: VideoSampleSink, start = 0) {
 			starts.push(start);
@@ -78,8 +93,10 @@ async function withVideo(
 			if (softwareError && decoder === "prefer-software") throw softwareError;
 			const after = frames.findIndex((frame) => frame.timestamp > start);
 			const first = after < 0 ? frames.length - 1 : Math.max(0, after - 1);
+			if (gop !== undefined) work.push(...frames.slice(frames.indexOf(keyAt(first)), first).map(({ timestamp }) => timestamp));
 			for (const frame of frames.slice(first)) {
 				decoded.push(frame.timestamp);
+				work.push(frame.timestamp);
 				const sample: VideoSample = Object.create(VideoSample.prototype, {
 					timestamp: { value: frame.timestamp },
 					duration: { value: frame.duration },
@@ -97,8 +114,9 @@ async function withVideo(
 		},
 	);
 	try {
-		await run({ file: new File([], "source.webm"), starts, decoded, closed, pixels, decoders });
+		await run({ file: new File([], "source.webm"), starts, decoded, closed, pixels, decoders, work });
 	} finally {
+		for (const spy of keySpies) spy.mockRestore();
 		sampleSpy.mockRestore();
 		trackSpy.mockRestore();
 		for (const key of Object.keys(globals)) {
@@ -556,3 +574,63 @@ test("a video that fails in software too reports the software error after one mo
 			cache.clear();
 		}
 	}, { hardwareError: new Error("Decoding error"), softwareError: new Error("Invalid packet") }));
+
+const at60 = (seconds: number) => Array.from({ length: seconds * 60 }, (_, i) => ({ timestamp: i / 60, duration: 1 / 60 }));
+
+test("a jump past the next key frame restarts from the target's key frame; within a long key frame interval it decodes on (#1641)", async () => {
+	// A key frame every 12 frames: 1.5 s ahead, the restart decodes at most one interval to get there.
+	await withVideo(at60(4), async ({ file, starts, work }) => {
+		const cache = new VideoCache();
+		try {
+			await cache.getFrameAt({ file, time: 0 });
+			cache.finishFrame();
+			const before = work.length;
+			expect((await cache.getFrameAt({ file, time: 1.5 }))?.timestamp).toBe(1.5);
+			cache.finishFrame();
+			expect(starts).toEqual([0, 1.5]);
+			expect(work.length - before).toBeLessThanOrEqual(12);
+			// A key frame just past the frame shown (1.6 s, from 92/60): decoding on is no dearer than restarting there.
+			for (const time of [92 / 60, 1.75]) {
+				expect((await cache.getFrameAt({ file, time }))?.timestamp).toBe(time);
+				cache.finishFrame();
+			}
+			expect(starts).toEqual([0, 1.5]);
+		} finally {
+			cache.clear();
+		}
+	}, { gop: 12 });
+	// A key frame every 240 frames: the same jump decodes on from the frame shown.
+	await withVideo(at60(6), async ({ file, starts }) => {
+		const cache = new VideoCache();
+		try {
+			await cache.getFrameAt({ file, time: 0 });
+			cache.finishFrame();
+			expect((await cache.getFrameAt({ file, time: 1.5 }))?.timestamp).toBe(1.5);
+			cache.finishFrame();
+			// 3 s on, past the 2 s the step used to stop at, is still in the same interval.
+			expect((await cache.getFrameAt({ file, time: 3.5 }))?.timestamp).toBe(3.5);
+			cache.finishFrame();
+			expect(starts).toEqual([0]);
+		} finally {
+			cache.clear();
+		}
+	}, { gop: 240 });
+});
+
+test("two seconds of playback read on with one samples() call, across key frames (#1641)", () =>
+	withVideo(at60(3), async ({ file, starts }) => {
+		const cache = new VideoCache();
+		const lookups = spyOn(EncodedPacketSink.prototype, "getKeyPacket");
+		try {
+			for (let index = 0; index <= 120; index++) {
+				expect((await cache.getFrameAt({ file, time: index / 60 }))?.timestamp).toBe(index / 60);
+				cache.finishFrame();
+			}
+			expect(starts).toEqual([0]);
+			// Frame by frame, no key frame is looked up.
+			expect(lookups).not.toHaveBeenCalled();
+		} finally {
+			cache.clear();
+			lookups.mockRestore();
+		}
+	}, { gop: 12 }));

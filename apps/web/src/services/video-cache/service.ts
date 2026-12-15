@@ -33,6 +33,15 @@ type VideoSource = {
 	softwareTrack?: InputVideoTrack;
 };
 
+/**
+ * How far past the frame shown a target's key frame may be (seconds) for decoding on to the target to
+ * cost no more than restarting from that key frame: a restart flushes the decoder and starts a new read,
+ * worth a few frames (#1641).
+ */
+const RESTART_COST = 0.1;
+/** Without the key frames' times (packets that cannot say), how far ahead (seconds) is decoded on to. */
+const STEP_WITHOUT_KEYS = 2;
+
 class VideoCursor {
 	private iterator: AsyncGenerator<VideoSample, void, unknown> | null = null;
 	private currentStart = 0;
@@ -42,6 +51,10 @@ class VideoCursor {
 	private sink: VideoSampleSink;
 	private surfaces: { canvas: OffscreenCanvas; timestamp: number }[] = [];
 	private frames = new Map<string, VideoFrame>();
+	/** null until a key frame is looked up; false once the file could not say. */
+	private packets: EncodedPacketSink | false | null = null;
+	/** The key frame interval looked up last: its key frame's time and the next one's (Infinity after the last). */
+	private keyRange: { key: number; next: number } | null = null;
 	/**
 	 * Render diagnostics count this cursor's work under names ending in ".alpha" when its video can be
 	 * transparent; asked once they are on.
@@ -53,7 +66,7 @@ class VideoCursor {
 		this.sink = new VideoSampleSink(track);
 	}
 
-	/** Counts for the render diagnostics (window.__renderPerf): seeks, restarts, frames and redraws. */
+	/** Counts for the render diagnostics (window.__renderPerf): seeks, restarts, key frame lookups, frames and redraws. */
 	private count(name: string): void {
 		if (!isRenderPerfEnabled()) return;
 		if (this.counterSuffix === undefined) {
@@ -75,7 +88,9 @@ class VideoCursor {
 		if (iterator && time >= start) {
 			if (this.current && time < this.current.timestamp) return this.current;
 			try {
-				if (time < start + 2) {
+				const steps = await this.stepsTo(time, start);
+				if (iterator !== this.iterator) return null;
+				if (steps) {
 					this.count("videoSeekStep");
 					return await this.advanceTo(time);
 				}
@@ -95,6 +110,37 @@ class VideoCursor {
 		this.iterator = this.sink.samples(time);
 		this.prefetch(this.iterator);
 		return this.advanceTo(time);
+	}
+
+	/**
+	 * Whether decoding on from the frame shown at `from` to `time` costs no more than restarting at `time`,
+	 * which decodes from its key frame: so when that key frame is not past the frame shown (by more than a
+	 * restart's own cost). Sequential playback never looks a key frame up.
+	 */
+	private async stepsTo(time: number, from: number): Promise<boolean> {
+		if (time < from + RESTART_COST) return true;
+		const key = await this.keyFrameBefore(time);
+		return key === null ? time < from + STEP_WITHOUT_KEYS : key < from + RESTART_COST;
+	}
+
+	/** The time of the key frame a decode of `time` starts from, kept per key frame interval; null when the file cannot say. */
+	private async keyFrameBefore(time: number): Promise<number | null> {
+		const known = this.keyRange;
+		if (known && time >= known.key && time < known.next) return known.key;
+		if (this.packets === false) return null;
+		this.count("videoKeyLookup");
+		try {
+			const packets = this.packets || (this.packets = new EncodedPacketSink(this.track));
+			const key = await packets.getKeyPacket(time, { verifyKeyPackets: true });
+			if (!key) return null;
+			const next = await packets.getNextKeyPacket(key, { verifyKeyPackets: true });
+			this.keyRange = { key: key.timestamp, next: next?.timestamp ?? Infinity };
+			return key.timestamp;
+		} catch {
+			// Not asked again for this cursor: the 2 s rule decides.
+			this.packets = false;
+			return null;
+		}
 	}
 
 	private async advanceTo(time: number): Promise<VideoSample | null> {
