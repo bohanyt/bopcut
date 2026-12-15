@@ -152,6 +152,9 @@ const WRITE_ON_LEAST = 3.5;
  * compositor leaves around a text's layer).
  */
 const UNIT_RISE = 0.35;
+/** How blurred a letter or word of a blur preset starts, in font sizes (the blur's radius; it reaches about three times as far). */
+const UNIT_BLUR = 0.2;
+const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 /** The typing cursor's width and its gap from the last letter, in font sizes. */
 const CARET_WIDTH = 0.06;
 const CARET_GAP = 0.04;
@@ -372,8 +375,12 @@ function drawGlyphs(
 	setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing, kerning: layout.kerning });
 	const { runs, typing, split, caret } = drawnRuns(ctx, layout);
 	ctx.textAlign = layout.wordRuns || typing || split ? "left" : layout.textAlign;
-	// Letters and words rise into place (and sink as they leave); scrambled letters fade where they are.
-	const rise = layout.letters?.kind === "scramble" ? 0 : UNIT_RISE * layout.scaledFontSize;
+	// Letters and words rise into place (and sink as they leave); scrambled letters fade where they are, and
+	// popping or blurred ones grow or come into focus there.
+	const motion = layout.letters?.motion;
+	const rise = layout.letters?.kind === "scramble" || motion ? 0 : UNIT_RISE * layout.scaledFontSize;
+	// A blur is measured on the canvas, not in the text's own size.
+	const blurScale = motion === "blur" ? Math.max(0.01, Math.hypot(ctx.getTransform().a, ctx.getTransform().b)) : 1;
 	const writing = layout.letters?.kind === "write-on";
 	const pen = Math.max(1, layout.scaledFontSize * 0.035);
 	// The typing cursor: a bar as tall as the letters with their descenders, a little way past the last one
@@ -417,7 +424,8 @@ function drawGlyphs(
 			const ink = writing && run.unit && unitShown < 1 ? writtenInk(unitShown) : null;
 			const unitEased = ink ? 1 : easeOutCubic(unitShown);
 			ctx.translate(fromRight ? run.x + run.width : run.x, run.y + (1 - unitEased) * rise);
-			if (unitShown < 1 && !ink) ctx.globalAlpha *= unitEased;
+			// A popping letter is seen before it is full size.
+			if (unitShown < 1 && !ink) ctx.globalAlpha *= motion === "pop" ? easeOutCubic(Math.min(1, unitShown / 0.4)) : unitEased;
 			if (fromRight) ctx.textAlign = "right";
 			let scale = active ? layout.style.activeScale : 1;
 			if (shown < 1) {
@@ -430,6 +438,20 @@ function drawGlyphs(
 				ctx.translate(middle, 0);
 				ctx.scale(scale, scale);
 				ctx.translate(-middle, 0);
+			}
+			if (motion && run.unit && unitShown < 1) {
+				if (motion === "pop") {
+					// Grows from small past its size and settles, about its own middle.
+					const grow = unitShown < 0.65
+						? 0.3 + 0.8 * easeOutCubic(unitShown / 0.65)
+						: 1.1 - 0.1 * easeInOutCubic((unitShown - 0.65) / 0.35);
+					ctx.translate(run.width / 2, 0);
+					ctx.scale(grow, grow);
+					ctx.translate(-run.width / 2, 0);
+				} else {
+					const radius = UNIT_BLUR * layout.scaledFontSize * (1 - unitEased) * blurScale;
+					if (radius > 0.05) ctx.filter = `blur(${radius}px)`;
+				}
 			}
 			if (run.unit?.scrambled) {
 				// A random letter stays in the real letter's place: centred there, and narrowed when it is wider.
@@ -613,9 +635,11 @@ export function drawStyledText({
 	}
 	// Letters rising into place start below the text, and scrambled ones can reach past its letters. A
 	// typing cursor (and its outline) stands past the last letter of a line.
-	const reach = layout.letters ? UNIT_RISE * layout.scaledFontSize : 0;
+	const reach = layout.letters ? (layout.letters.motion === "blur" ? 3 * UNIT_BLUR : UNIT_RISE) * layout.scaledFontSize : 0;
+	// Popping and blurred letters and words reach past their places at the sides too.
+	const spread = layout.letters?.motion ? reach + layout.visualRect.width * 0.05 : 0;
 	const outline = layout.caret ? Math.max(0, ...layout.style.strokes.map((stroke) => stroke.width)) + 1 : 0;
-	const side = layout.caret ? (CARET_GAP + CARET_WIDTH) * layout.scaledFontSize + outline : 0;
+	const side = Math.max(spread, layout.caret ? (CARET_GAP + CARET_WIDTH) * layout.scaledFontSize + outline : 0);
 	const above = Math.max(reach, outline);
 	const rect = above || side
 		? {

@@ -1373,6 +1373,10 @@ export const id = {
 	"properties.typewriter": "Mesin tik",
 	"properties.letterByLetter": "Per huruf",
 	"properties.wordByWord": "Per kata",
+	"properties.letterByLetterPop": "Per huruf, pop",
+	"properties.letterByLetterBlur": "Per huruf, blur",
+	"properties.wordByWordPop": "Per kata, pop",
+	"properties.wordByWordBlur": "Per kata, blur",
 	"properties.scramble": "Huruf acak",
 	"properties.writeOn": "Tulis tangan",
 

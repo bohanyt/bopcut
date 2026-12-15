@@ -1370,6 +1370,10 @@ export const en = {
 	"properties.typewriter": "Typewriter",
 	"properties.letterByLetter": "Letter by letter",
 	"properties.wordByWord": "Word by word",
+	"properties.letterByLetterPop": "Letter by letter, pop",
+	"properties.letterByLetterBlur": "Letter by letter, blur",
+	"properties.wordByWordPop": "Word by word, pop",
+	"properties.wordByWordBlur": "Word by word, blur",
 	"properties.scramble": "Scramble",
 	"properties.writeOn": "Write-on",
 

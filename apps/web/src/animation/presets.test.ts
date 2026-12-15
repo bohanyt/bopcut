@@ -164,6 +164,19 @@ describe("animation presets", () => {
 		expect(layer(both, 2.25).letters).toMatchObject({ kind: "write-on", progress: 0.5, leaving: true });
 	});
 
+	test("letters and words also pop or blur, in and out, for text only", () => {
+		const video = { ...text(), type: "video" } as unknown as TextElement;
+		const lengths = { "letters-pop": [1, 0.8], "letters-blur": [1, 0.8], "words-pop": [0.8, 0.6], "words-blur": [0.8, 0.6] } as const;
+		for (const [type, [inLength, outLength]] of Object.entries(lengths) as [keyof typeof lengths, readonly [number, number]][]) {
+			expect(() => applyAnimationPresets(video, { in: { type } })).toThrow(`${type} is for text`);
+			const el = applyAnimationPresets(text(3), { in: { type }, out: { type } });
+			expect(readAnimationPresets(el)).toEqual({ in: { type, duration: inLength }, out: { type, duration: outLength } });
+			const [kind, motion] = type.split("-") as ["letters" | "words", "pop" | "blur"];
+			expect(layer(el, inLength / 2).letters).toEqual({ kind, motion, progress: expect.closeTo(0.5, 6), step: Math.floor((inLength / 2) * 20) });
+			expect(layer(el, 3 - outLength / 2).letters).toMatchObject({ kind, motion, progress: expect.closeTo(0.5, 6), leaving: true });
+		}
+	});
+
 	test("on a short clip both sides are shortened alike; a longer clip keeps the out preset at its end", () => {
 		const short = applyAnimationPresets(text(0.4), { in: { type: "fade", duration: 0.3 }, out: { type: "fade", duration: 0.3 } });
 		expect(layer(short, 0.1).opacity).toBeLessThan(1); // the in side runs to 0.2 s

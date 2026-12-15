@@ -479,7 +479,8 @@ test("typewriter: right-to-left text grows from its right edge; underlines come 
 });
 
 /** An in preset of the letters kind on plain centred text, 1 s long on a 2 s clip. */
-function lettersText(type: "letters" | "words" | "scramble" | "write-on", params: Record<string, unknown> = {}): TextElement {
+type SplitPreset = "letters" | "letters-pop" | "letters-blur" | "words" | "words-pop" | "words-blur" | "scramble" | "write-on";
+function lettersText(type: SplitPreset, params: Record<string, unknown> = {}): TextElement {
 	const plain: TextElement = {
 		...element,
 		caption: undefined,
@@ -563,6 +564,50 @@ test("letters and typewriter: caption words a trim cut off take none of the pres
 	// The typewriter too: 0.3 s in, a quarter of the shown letters are typed ("c"), not of all of them.
 	const typing = applyAnimationPresets(trimmed, { in: { type: "typewriter", duration: 1 } });
 	expect(inkAt(typing, 0.3).count).toBeGreaterThan(0);
+});
+
+test("pop and blur: letters and words grow or come into focus in their places, in reading order, without rising (#1703)", () => {
+	const big = { content: "Hello", fontSize: 40 };
+	const whole = inkAt(lettersText("letters", big), 1.5);
+	// Top and bottom of the inked rows.
+	const rows = (pixels: Uint8ClampedArray) => {
+		let top = 360;
+		let bottom = 0;
+		for (let y = 0; y < 360; y++)
+			for (let x = 0; x < 640; x++)
+				if (pixels[(y * 640 + x) * 4 + 3] > 20) {
+					top = Math.min(top, y);
+					bottom = Math.max(bottom, y);
+				}
+		return { top, bottom };
+	};
+	const wholeRows = rows(whole.pixels);
+	for (const type of ["letters-pop", "letters-blur", "words-pop", "words-blur"] as const) {
+		expect(inkAt(lettersText(type, big), 0).count).toBe(0);
+		const early = inkAt(lettersText(type, big), 0.15);
+		expect(early.layout.letters).toMatchObject({ kind: type.split("-")[0], motion: type.split("-")[1] });
+		expect(early.count).toBeGreaterThan(0);
+		// In the first letter's or word's place (a blurred one spreads a little past it), not below it.
+		expect(early.left).toBeGreaterThanOrEqual(whole.left - early.layout.scaledFontSize * 0.5);
+		const { top, bottom } = rows(early.pixels);
+		expect((top + bottom) / 2).toBeCloseTo((wholeRows.top + wholeRows.bottom) / 2, -1.5);
+		const done = inkAt(lettersText(type, big), 1.5);
+		expect(Buffer.from(done.pixels).equals(Buffer.from(whole.pixels))).toBe(true);
+	}
+	// A popping letter starts small, about its middle: early on, the first letter is narrower than whole.
+	const pop = inkAt(lettersText("letters-pop", big), 0.05);
+	const H = inkAt(lettersText("letters", { content: "H", fontSize: 40 }), 1.5);
+	expect(pop.right - pop.left).toBeLessThan((H.right - H.left) * 0.8);
+	// A blurred letter starts soft: it spreads past the letter's edge.
+	const soft = inkAt(lettersText("letters-blur", big), 0.15);
+	expect(soft.left).toBeLessThan(whole.left);
+	// Going out, the first letter goes first, and the last ones stay whole.
+	for (const type of ["letters-pop", "letters-blur"] as const) {
+		const leaving = inkAt(leavingText(type, big), 1.5);
+		expect(leaving.layout.letters).toMatchObject({ leaving: true, motion: type.split("-")[1] });
+		expect(leaving.left).toBeGreaterThan(whole.left);
+		expect(Math.abs(leaving.right - whole.right)).toBeLessThanOrEqual(2);
+	}
 });
 
 test("write-on: each letter's outline is drawn, then it is filled, one letter after another", () => {
@@ -661,7 +706,7 @@ test("letters: right-to-left text comes in as one piece (its letters join), and 
 });
 
 /** Plain text going out with a text preset over its last second (the clip is 2 s long). */
-function leavingText(type: "typewriter" | "letters" | "words" | "scramble" | "write-on", params: Record<string, unknown> = {}): TextElement {
+function leavingText(type: "typewriter" | SplitPreset, params: Record<string, unknown> = {}): TextElement {
 	const plain: TextElement = {
 		...element,
 		caption: undefined,
