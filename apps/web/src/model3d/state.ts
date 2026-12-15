@@ -7,8 +7,10 @@ import { partOffsets } from "./parts";
  * canvas, so models placed with the same camera line up as in the scene they came from.
  */
 export type Model3dPlacement = "fit" | "file";
-/** The file's own animation: played with the clip's time (holding its last frame), or held on its first frame. */
+/** The file's own animation: played with the clip's time, or held on one frame (at `start`). */
 export type Model3dAnimation = "play" | "still";
+/** Past its end an animation holds its last frame (`once`), starts again (`loop`) or plays back (`pingpong`). */
+export type Model3dLoop = "once" | "loop" | "pingpong";
 /**
  * How faces are lit. `file`: the file's own materials and the scene's lights. `flat`: each face one color
  * from a single light, worked out in sRGB (see flat-light): the base color times `ambient + diffuse ×
@@ -39,6 +41,13 @@ export function model3dState(params: ParamValues) {
 	return {
 		placement: (params.modelPlacement === "file" ? "file" : "fit") as Model3dPlacement,
 		animation: (params.modelAnimation === "still" ? "still" : "play") as Model3dAnimation,
+		/** Which of the file's animations plays, by name; "" plays them all together. */
+		animationName: typeof params.modelAnimationName === "string" ? params.modelAnimationName : "",
+		loop: (params.modelAnimationLoop === "loop" || params.modelAnimationLoop === "pingpong" ? params.modelAnimationLoop : "once") as Model3dLoop,
+		/** How fast it plays (1: as stored; 0: held at `start`). */
+		speed: Math.max(0, Math.min(10, value("modelAnimationSpeed", 1))),
+		/** Seconds into the animation shown at the start of the clip's source. */
+		start: Math.max(0, value("modelAnimationStart", 0)),
 		shading: (params.modelShading === "flat" || params.modelShading === "toon" ? params.modelShading : "file") as Model3dShading,
 		/** Textures sampled at their nearest texel (crisp pixel art), or as the file filters them. */
 		pixelTextures: params.modelTexture === "pixel",

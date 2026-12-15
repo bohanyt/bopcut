@@ -11,6 +11,7 @@ import { applyShading, releaseShading } from "./flat-light";
 import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
+import { animationClock, animationTimeAt } from "./animation-time";
 import { addStageLight, drawSky, fillBackground, releaseStage, removeStage, restShape, standingBox, type RestShape } from "./stage";
 
 /**
@@ -26,15 +27,20 @@ export type PreparedModel = {
 	fileNode: { node: THREE.Object3D; quaternion: THREE.Quaternion; scale: THREE.Vector3 };
 	/** What the model shows as stored, in that node's space: the ground goes under its lowest point. */
 	rest: RestShape;
-	/** The file's own animations, each played once and held on its last frame; null when it has none. */
+	/** Plays the file's own animations; null when it has none. */
 	mixer: THREE.AnimationMixer | null;
-	/** Seconds until the last of those animations holds its last frame (0 without any). */
+	/** Those animations, in the file's order, each set to its own time on every pose (see animation-time). */
+	animations: ModelAnimation[];
+	/** The animations the last pose played; the others hold the nodes as stored. */
+	playing: Set<ModelAnimation>;
+	/** Seconds until the longest of them ends (0 without any). */
 	animationEnd: number;
 	/** Every named node and its pose as stored, for parts moved on their own (see parts). */
 	parts: Map<string, { node: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }>;
 	/** Nodes the last pose moved as parts, put back as stored before the next one. */
 	moved: Set<string>;
 };
+type ModelAnimation = { name: string; duration: number; action: THREE.AnimationAction };
 type CachedModel = { file: MediaFile; promise: Promise<PreparedModel>; model?: PreparedModel };
 const models = new Map<string, CachedModel>();
 let renderer: THREE.WebGLRenderer | undefined;
@@ -51,9 +57,48 @@ const FRAME_LIMIT = 6;
 export function frameKey({ id, model, state, width, height, time, pixelScale }: {
 	id: string; model: PreparedModel; state: Model3dState; width: number; height: number; time: number; pixelScale: number;
 }): string {
-	// The file's animation plays once and holds its last frame: held still, or past its end, time changes nothing.
-	const at = model.mixer && state.animation === "play" ? Math.min(Math.max(0, time), model.animationEnd) : 0;
+	// Held still, or played once and past its end, an animation is the same picture whatever the time.
+	let at = 0;
+	if (model.mixer) {
+		const clock = animationClock(state, time);
+		const end = Math.max(0, ...shownAnimations(model, state.animationName).map((animation) => animation.duration));
+		at = state.loop === "once" ? Math.min(Math.max(0, clock), end) : clock;
+	}
 	return JSON.stringify([id, width, height, pixelScale, at, state], (_key, value: unknown) => (value instanceof Map ? [...value] : value));
+}
+
+/** The animations a clip plays: the one named, or all of them (also when none has that name). */
+export function shownAnimations(model: PreparedModel, name: string): ModelAnimation[] {
+	const named = name ? model.animations.filter((animation) => animation.name === name) : [];
+	return named.length ? named.slice(0, 1) : model.animations;
+}
+
+/**
+ * Sets every shown animation to where it is at `seconds` into the clip's source. Each is put at its own
+ * time and drawn without stepping the mixer, so a pose depends on the time alone, never on the poses
+ * drawn before it (stepping past a held end would leave the animation stuck there).
+ */
+function setAnimations(model: PreparedModel, state: Model3dState, seconds: number): void {
+	if (!model.mixer) return;
+	const shown = new Set(shownAnimations(model, state.animationName));
+	for (const animation of model.animations) {
+		if (shown.has(animation) === model.playing.has(animation)) continue;
+		// A stopped animation gives the nodes it moved back as stored.
+		if (shown.has(animation)) {
+			animation.action.play();
+			model.playing.add(animation);
+		} else {
+			animation.action.stop();
+			model.playing.delete(animation);
+		}
+	}
+	const clock = animationClock(state, seconds);
+	for (const animation of shown) {
+		animation.action.enabled = true;
+		animation.action.paused = false;
+		animation.action.time = animationTimeAt(clock, animation.duration, state.loop);
+	}
+	model.mixer.update(0);
 }
 
 // The graphics state lives in graphics.ts, which the editor loads without three.js.
@@ -158,12 +203,7 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 	const node = root.children.length === 1 ? root.children[0] : root;
 	const rest = restShape(root, node);
 	const mixer = animations.length ? new THREE.AnimationMixer(root) : null;
-	for (const clip of animations) {
-		const action = mixer!.clipAction(clip);
-		action.setLoop(THREE.LoopOnce, 1);
-		action.clampWhenFinished = true;
-		action.play();
-	}
+	const actions: ModelAnimation[] = animations.map((clip, index) => ({ name: clip.name || `animation_${index}`, duration: clip.duration, action: mixer!.clipAction(clip) }));
 	const parts: PreparedModel["parts"] = new Map();
 	root.traverse((object) => {
 		if (object !== root && object.name && !parts.has(object.name) && isNode(object)) {
@@ -171,7 +211,12 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 		}
 	});
 	const animationEnd = Math.max(0, ...animations.map((clip) => clip.duration));
-	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, rest, mixer, animationEnd, parts, moved: new Set() };
+	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, rest, mixer, animations: actions, playing: new Set(), animationEnd, parts, moved: new Set() };
+}
+
+/** The names of a model's own animations, in the file's order, each once. */
+export async function modelAnimationNames(id: string, file: MediaFile): Promise<string[]> {
+	return [...new Set((await loadModel(id, file)).animations.map((animation) => animation.name))];
 }
 
 /** The names of a model's parts (its named nodes), in the file's order. */
@@ -202,7 +247,8 @@ export function modelCamera(state: Model3dState, aspect: number): THREE.Perspect
 }
 
 /**
- * Puts the model in the placement and pose of `state` at `time` (seconds into the clip), and answers the
+ * Puts the model in the placement and pose of `state` at `time` (seconds into the clip's source: its trim
+ * start plus its local time, see animation-time), and answers the
  * object to add to the scene. The stored pose first, then the file's own animation at that time, then the
  * params on top: an animated object can still be turned and scaled.
  */
@@ -220,7 +266,7 @@ export function poseModel(model: PreparedModel, state: Model3dState, time = 0): 
 	const { node, quaternion, scale } = model.fileNode;
 	node.quaternion.copy(quaternion);
 	node.scale.copy(scale);
-	model.mixer?.setTime(state.animation === "play" ? Math.max(0, time) : 0);
+	setAnimations(model, state, time);
 	// Parts move on top of the animation: an offset in the parent's space, a turn about the node's own axes, a scale.
 	for (const [name, offset] of state.parts) {
 		const part = model.parts.get(name);
@@ -267,7 +313,7 @@ async function loadModel(id: string, file: MediaFile): Promise<PreparedModel> {
 
 export async function renderModel3d({ id, file, params, width, height, time = 0, pixelScale = 1, signal }: {
 	id: string; file: MediaFile; params: ParamValues; width: number; height: number;
-	/** Seconds into the clip, for the file's own animation. */
+	/** Seconds into the clip's source (its trim start plus its local time), for the file's own animation. */
 	time?: number;
 	/** Rendered pixels per canvas pixel, for widths given in canvas pixels (the soft edge). */
 	pixelScale?: number;

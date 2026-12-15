@@ -20,7 +20,18 @@ They and `cameraFov` take keyframes, so a camera can circle (`cameraOrbit` from 
   {"path":"cameraElevation","time":0,"value":10},{"path":"cameraElevation","time":3,"value":25,"easing":"ease-in-out"}]}
 ```
 
-A model's own glTF animations play with the clip: second 0 of the animation at the clip's start, each animation once, holding its last frame. `modelAnimation: "still"` holds the first frame instead. The params apply on top of the animation, so an animated object can still be turned and scaled. Bake moving parts (a character's arms, a shaking lock) into the GLB's animation, or move them on the clip as parts (below).
+**The file's own animations.** A model's glTF animations play with the clip: second 0 of the animation at the clip's start, all of them together, each once, holding its last frame. The clip's time counts from the start of its source, like a video's: the second part of a split goes on where the first stopped, and trimming the clip's start skips that much of the animation.
+- `modelAnimationName`: play only the animation with this name (the glTF animation's `name`; an unnamed one is `animation_<index>`). `""` (default), or a name the file does not have, plays them all.
+- `modelAnimationLoop`: past its end an animation `"once"` holds its last frame (default), `"loop"` starts again, `"pingpong"` plays back and forth. With all of them playing, each loops on its own length.
+- `modelAnimationSpeed` (0–10, default 1): 2 plays twice as fast, 0.5 half as fast, 0 holds the start frame.
+- `modelAnimationStart` (seconds, default 0): where in the animation the clip's source starts. A walk cycle can start mid-stride.
+- `modelAnimation: "still"` holds the frame at `modelAnimationStart` for the whole clip: a pose picked from an animation.
+
+These do not take keyframes. In the editor they are in the 3D tab's Animation section, shown for a model that has animations. The params apply on top of the animation, so an animated object can still be turned and scaled. Bake moving parts (a character's arms, a shaking lock) into the GLB's animation, or move them on the clip as parts (below).
+
+```json
+{"op":"set","match":{"agentId":"runner"},"params":{"modelAnimationName":"Run","modelAnimationLoop":"loop","modelAnimationSpeed":1.2,"modelAnimationStart":0.3}}
+```
 
 **Parts.** Every named node of the file (a character's arm, a lock's shackle, a fan's blades) can be moved on its own with clip params `part.<node>.<channel>`. They take keyframes like any other param.
 - **Channels:**
