@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { create } from "zustand";
 import { Check, ChevronDown, CopyPlus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,9 @@ import { canDeleteScene } from "@/timeline/scenes";
 import type { TScene } from "@/timeline/types";
 import { dimensionToAspectRatio } from "@/utils/geometry";
 import { cn } from "@/utils/ui";
+
+/** Whether the frame menu beside the project name is open: empty Properties opens it with Change frame (#1737). */
+export const useMixMenu = create<{ open: boolean }>(() => ({ open: false }));
 
 /** "16:9", or the size itself when the ratio has no short form (1279 × 720). */
 export function aspectLabel(canvas: TCanvasSize): string {
@@ -68,7 +72,10 @@ export function MixSwitcher() {
 	const open = useEditor((e) => e.project.getActiveMix());
 	const projectCanvas = useEditor((e) => e.project.getActiveOrNull()?.settings.canvasSize ?? null);
 	const mixes = useMemo(() => getUserScenes({ scenes }), [scenes]);
-	const [menuOpen, setMenuOpen] = useState(false);
+	const menuOpen = useMixMenu((state) => state.open);
+	const setMenuOpen = (open: boolean) => useMixMenu.setState({ open });
+	// Closed with the editor: the next one starts with it shut.
+	useEffect(() => () => useMixMenu.setState({ open: false }), []);
 	const activeSceneId = useEditor((e) => e.scenes.getActiveSceneOrNull()?.id ?? null);
 	const [renaming, setRenaming] = useState<string | null>(null);
 	// The first of Enter, Escape or leaving the field ends a rename; the others do nothing.

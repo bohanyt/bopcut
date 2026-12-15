@@ -14,7 +14,7 @@ import { useElementSelection } from "@/timeline/hooks/element/use-element-select
 import { usePropertiesStore } from "./stores/properties-store";
 import { getPropertiesConfig } from "./registry";
 import { cn } from "@/utils/ui";
-import { EmptyView } from "./empty-view";
+import { EmptyView, ProjectFrameSummary } from "./empty-view";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { MultiVolumeControl } from "./components/multi-volume";
 import { NormalizeLoudnessSection } from "@/editing/components/normalize-loudness-section";
@@ -39,7 +39,9 @@ export function PropertiesPanel() {
 	if (selectedElements.length === 0) {
 		return (
 			<div className="panel bg-background flex h-full flex-col items-center justify-center overflow-hidden rounded-sm border">
-				<EmptyView />
+				<EmptyView>
+					<ProjectFrameSummary />
+				</EmptyView>
 			</div>
 		);
 	}
