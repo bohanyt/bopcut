@@ -6,6 +6,7 @@ import {
 	SAT_PARAM_KEYS,
 	SAT_PRESETS,
 	SAT_PRESET_SETTINGS,
+	SAT_STYLES,
 	createSaturationKernel,
 	matchingSatPreset,
 	readSaturation,
@@ -61,6 +62,17 @@ describe("the sound", () => {
 		const amplitude = 0.1;
 		const out = render(on({ style: "tape", drive: 0, mix: 100, tone: 0, output: 0 }), sine(1000, amplitude), 9600);
 		expect(Math.abs(db(amplitudeAt(out, 1000) / amplitude))).toBeLessThan(0.1);
+	});
+
+	test("the oversampling keeps the top of the band: a quiet 18 or 20 kHz sine within 0.25 dB", () => {
+		for (const style of SAT_STYLES) {
+			for (const frequency of [18000, 20000]) {
+				const out = render(on({ style, drive: 0 }), sine(frequency, 0.01), 9600);
+				// Tube's slope at silence is 0.7, so it is measured against its own level at 1 kHz.
+				const reference = style === "tube" ? amplitudeAt(render(on({ style, drive: 0 }), sine(1000, 0.01), 9600), 1000) : 0.01;
+				expect(Math.abs(db(amplitudeAt(out, frequency) / reference))).toBeLessThan(0.25);
+			}
+		}
 	});
 
 	test("a 10 kHz sine keeps whatever folds back at least 60 dB under it, in every style and drive", () => {
@@ -150,6 +162,30 @@ describe("the sound", () => {
 		}
 		// A 100 Hz sine moves a little each sample; a click would be a jump many times that.
 		expect(largest).toBeLessThan(4 * steadiest);
+	});
+	test("a second style change during a crossfade waits for it instead of jumping, then takes effect", () => {
+		const kernel = createSaturationKernel(on({ style: "tube", drive: 18 }), sampleRate);
+		const frame = new Float64Array(2);
+		const signal = sine(100, 0.4);
+		const out = new Float64Array(36000);
+		let previous = 0;
+		let steadiest = 0;
+		let largest = 0;
+		for (let i = 0; i < out.length; i++) {
+			if (i === 12000) kernel.set(2, 18, 0, 100, 0);
+			if (i === 12200) kernel.set(0, 18, 0, 100, 0);
+			frame[0] = signal(i);
+			frame[1] = frame[0];
+			kernel.run(frame);
+			out[i] = frame[0];
+			const jump = Math.abs(frame[0] - previous);
+			previous = frame[0];
+			if (i > 2000 && i < 12000) steadiest = Math.max(steadiest, jump);
+			if (i >= 12000 && i < 12000 + 2400) largest = Math.max(largest, jump);
+		}
+		expect(largest).toBeLessThan(4 * steadiest);
+		// Tape at the end: no even harmonics, as Tube would leave.
+		expect(db(amplitudeAt(out, 200) / amplitudeAt(out, 100))).toBeLessThan(-60);
 	});
 });
 

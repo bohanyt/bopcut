@@ -160,7 +160,7 @@ export function matchingSatPreset(settings: SaturationSettings): SaturationPrese
 
 const STYLE_CODES: Record<SaturationStyle, number> = { tape: 0, tube: 1, hard: 2 };
 
-/** Where Tube's curve is centred, and the scale that brings its slope at silence to 1 and its low side near full level. */
+/** Where Tube's curve is centred, and the scale that brings its low side to just under full level (its slope at silence is then 0.7, about 3 dB below Tape's). */
 const TUBE_BIAS = 0.3;
 const TUBE_SCALE = 0.7 / (1 - Math.tanh(TUBE_BIAS) ** 2);
 /** Hard clip: straight up to here, then a knee this wide to flat at 1. */
@@ -327,6 +327,8 @@ export function saturationKernel(sampleRate: number): SaturationKernel {
 	// 1 once a style change has crossfaded (over about 10 ms at the oversampled rate).
 	var fade = 1;
 	var fadeStep = 1 / (0.01 * sampleRate * 8);
+	// A style asked for while a crossfade runs, started when it ends (-1 for none).
+	var pendingStyle = -1;
 	var drive = 1;
 	var toDrive = 1;
 	var mix = 1;
@@ -447,6 +449,17 @@ export function saturationKernel(sampleRate: number): SaturationKernel {
 		return output * (dry + mix * (wet - dry));
 	}
 
+	// Crossfades from the style now to code; each channel's integral for the new style from its last input.
+	function startFade(code: number): void {
+		fromStyle = style;
+		style = code;
+		fade = 0;
+		for (var c = 0; c < 2; c++) {
+			channels[c].fromF = channels[c].lastF;
+			channels[c].lastF = integral(style, channels[c].lastU);
+		}
+	}
+
 	return {
 		set: function (nextStyle: number, nextDrive: number, nextTone: number, nextMix: number, nextOutput: number) {
 			var code = nextStyle === 1 || nextStyle === 2 ? nextStyle : 0;
@@ -464,23 +477,22 @@ export function saturationKernel(sampleRate: number): SaturationKernel {
 				shelfCoefficients();
 				return;
 			}
-			if (code !== style) {
-				// From where the last fade got to; each channel's integral for the new style from its last input.
-				fromStyle = style;
-				style = code;
-				fade = 0;
-				for (var c = 0; c < 2; c++) {
-					channels[c].fromF = channels[c].lastF;
-					channels[c].lastF = integral(style, channels[c].lastU);
-				}
-			}
+			// A change mid-crossfade waits for it to end, so the sound never jumps from a blend.
+			if (fade < 1) pendingStyle = code === style ? -1 : code;
+			else if (code !== style) startFade(code);
 			gliding = true;
 		},
 		run: function (frame: Float64Array) {
 			if (gliding) glide();
 			frame[0] = runChannel(channels[0], frame[0]);
 			frame[1] = runChannel(channels[1], frame[1]);
-			if (fade < 1) fade = Math.min(1, fade + 8 * fadeStep);
+			if (fade < 1) {
+				fade = Math.min(1, fade + 8 * fadeStep);
+				if (fade === 1 && pendingStyle >= 0) {
+					startFade(pendingStyle);
+					pendingStyle = -1;
+				}
+			}
 		},
 	};
 }

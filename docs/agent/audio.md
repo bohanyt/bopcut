@@ -57,12 +57,12 @@ Saturation pushes the sound into a curve that rounds off its peaks: a little war
 | Output | `satOutput` dB, -24 to +12 (0): the level after |
 
 - `"tape"` is soft and even: it rounds off peaks.
-- `"tube"` bends its two sides differently and adds mostly even harmonics: warm. The offset this leaves is taken out.
+- `"tube"` bends its two sides differently and adds mostly even harmonics: warm. The offset this leaves is taken out. Its curve is gentler, so at the same drive it comes out about 3 dB quieter than Tape.
 - `"hard"` stays straight up to near full level, then goes flat within a short, smooth knee: gritty.
 
 Drive raises the level going in, so a quiet sound gets louder by about the drive and loud parts are held near full level; set Output to bring the level back, so switching it off compares at the same loudness. At drive 0 a quiet sound passes nearly unchanged (Tape changes a -20 dBFS sine by under 0.1 dB). Tone changes only what the curve adds, above about 2 kHz, by up to 9 dB either way; a quiet sound and the low end are left as they are. Presets in the section: "Warm voice (subtle)" (tape, drive 4, tone -20, output -2), "Tape glue" (tape, drive 9, output -5), "Crunchy" (tube, drive 15, tone 30, mix 70, output -8) and "Lo-fi" (hard, drive 18, tone -70, output -12).
 
-The curve runs at 8 times the sample rate, in its antiderivative form, so harmonics above half the sample rate do not fold back into what is heard (a 10 kHz sine at 48 kHz keeps them at least 60 dB down at any drive). That oversampling delays the clip's sound by 37 samples (under 1 ms at 48 kHz) while saturation is on, in preview and export alike, and the dry sound for Mix is delayed to match. It sounds the same in preview and export, a change glides and a style change crossfades while the clip plays, and it needs the same https or localhost as the compressor for preview. It is not keyframed, and compound clips do not take it.
+The curve runs at 8 times the sample rate, in its antiderivative form, so harmonics above half the sample rate do not fold back into what is heard (a 10 kHz sine at 48 kHz keeps them at least 60 dB down at any drive). That oversampling delays the clip's sound by 37 samples (under 1 ms at 48 kHz) while saturation is on, in preview and export alike, and the dry sound for Mix is delayed to match. It sounds the same in preview and export, a change glides and a style change crossfades while the clip plays (one made during a crossfade starts when it ends), and it needs the same https or localhost as the compressor for preview. It is not keyframed, and compound clips do not take it.
 
 Three more processors turn parts of the sound down by level, stored the same way. A noise gate quiets the room between words:
 
