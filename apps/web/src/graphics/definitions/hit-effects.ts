@@ -1,7 +1,7 @@
 // Hit effects for gaming and meme clips (#1707): an impact burst, speed lines, sparkles, a slash, a smoke
-// puff, a dust ring and a splash, drawn
-// in code for each moment of their clip from its own time. Nothing is a video file: they stay sharp at any
-// size, have a transparent background and look the same in the preview and in an export. Each plays once
+// puff, a dust ring and a splash, drawn in code for each moment of their clip from its own time. Nothing is
+// a video file: they stay sharp at any size, have a transparent background and look the same in the
+// preview and in an export. Each plays once
 // over its clip's length (make the clip shorter or longer to change how long it lasts), and `seed` gives
 // another variation of the same effect.
 import type { ParamDefinition, ParamValues } from "@/params";
@@ -319,7 +319,10 @@ export const slashGraphicDefinition: GraphicDefinition = {
 	},
 };
 
-/** Round two-tone clouds: the shade of each first, a little down and right, then its light part over it. */
+/**
+ * Round two-tone clouds, each a shade a little down and right with its light part over it. All the shades go
+ * first, so overlapping clouds read as one cloud.
+ */
 function drawClouds(ctx: GraphicRenderContext["ctx"], clouds: { x: number; y: number; r: number }[], light: string, shade: string) {
 	ctx.fillStyle = shade;
 	for (const { x, y, r } of clouds) {
@@ -397,9 +400,11 @@ export const smokeRingGraphicDefinition: GraphicDefinition = {
 				r: side * (0.07 + 0.06 * random()) * (0.4 + 0.6 * clamp01(progress / 0.15)) * (1 - gone) * (0.95 + 0.1 * wobble()),
 			};
 		});
-		// The far side of the ring first, so the near side is drawn over it.
+		// One cloud at a time, the far side of the ring first, so the near side is drawn over it.
 		clouds.sort((a, b) => a.y - b.y);
-		drawClouds(ctx, clouds, colorParam(params, "color", "#f4f4f6"), colorParam(params, "accent", "#9ea3b5"));
+		const light = colorParam(params, "color", "#f4f4f6");
+		const shade = colorParam(params, "accent", "#9ea3b5");
+		for (const cloud of clouds) drawClouds(ctx, [cloud], light, shade);
 	},
 };
 
