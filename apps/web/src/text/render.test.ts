@@ -548,7 +548,7 @@ test("letters: a rising letter of a text with a shadow is drawn whole, as withou
 	expect(Math.abs(shadowed - plain)).toBeLessThanOrEqual(1);
 });
 
-test("letters: caption words a trim cut off take none of the preset's time", () => {
+test("letters and typewriter: caption words a trim cut off take none of the preset's time", () => {
 	const words = ["aa", "bb", "cc", "dd"].map((text, index) => ({ text, start: index, end: index + 1 }));
 	const trimmed: TextElement = {
 		...element,
@@ -560,6 +560,9 @@ test("letters: caption words a trim cut off take none of the preset's time", () 
 	const animated = applyAnimationPresets(trimmed, { in: { type: "letters", duration: 1 } });
 	// 0.1 s in, "cc" is spoken: its first letter is already coming in, not waiting behind "aa" and "bb".
 	expect(inkAt(animated, 0.1).count).toBeGreaterThan(0);
+	// The typewriter too: 0.3 s in, a quarter of the shown letters are typed ("c"), not of all of them.
+	const typing = applyAnimationPresets(trimmed, { in: { type: "typewriter", duration: 1 } });
+	expect(inkAt(typing, 0.3).count).toBeGreaterThan(0);
 });
 
 test("write-on: each letter's outline is drawn, then it is filled, one letter after another", () => {

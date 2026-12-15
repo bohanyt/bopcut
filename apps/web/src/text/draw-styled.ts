@@ -103,7 +103,7 @@ function drawnRuns(ctx: TextCanvasContext, layout: MeasuredTextElement): { runs:
 			width: layout.lineMetrics[index].width,
 		}));
 	const runs = layout.wordRuns ?? lineRuns();
-	if (typing) return { runs: typedRuns(runs, layout.typed), typing, split };
+	if (typing) return { runs: typedRuns(runs, layout.typed, layout.wordCut), typing, split };
 	if (split && layout.letters) return { runs: splitRuns(ctx, runs, layout.letters, layout.wordCut), typing, split };
 	return { runs, typing, split };
 }
@@ -497,8 +497,15 @@ function revealCharacters(text: string): string[] {
  * The runs cut to the first `typed` share of their characters (in reading order); a right-to-left run is
  * marked so it is drawn from its right edge.
  */
-function typedRuns<T extends { text: string }>(runs: T[], typed: number): (T & { rtl: boolean })[] {
-	const segmented = runs.map((run) => ({ run, characters: revealCharacters(run.text) }));
+function typedRuns<T extends { text: string; index: number }>(
+	runs: T[],
+	typed: number,
+	/** Caption words a trim cut off: they never appear, so they take no time. */
+	cut?: boolean[],
+): (T & { rtl: boolean })[] {
+	const segmented = runs
+		.filter((run) => !(run.index >= 0 && cut?.[run.index]))
+		.map((run) => ({ run, characters: revealCharacters(run.text) }));
 	const total = segmented.reduce((sum, { characters }) => sum + characters.length, 0);
 	let left = Math.floor(typed * total + 1e-9);
 	const shown: (T & { rtl: boolean })[] = [];

@@ -87,6 +87,28 @@ describe("animate for agents", () => {
 		expect(keys[0]).toBeCloseTo(1 - ((2 - 1 / 30 - 1.7) / 0.3) ** 3, 2); // opacity keys keep two decimals
 	});
 
+	test("text that went out a letter at a time stays gone in the continuation; a typewriter's share carries over", () => {
+		for (const out of ["letters", "write-on", "typewriter"] as const) {
+			const titles = run(scenesWith([]), [
+				{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "A", name: "A", text: "Hello world", start: 0, duration: 2, animate: { out } } },
+				{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "B", name: "B", text: "Next", start: 2, duration: 2 } },
+			]);
+			expect(titles.results.every((result) => result.ok)).toBe(true);
+			const done = run(titles.scenes, [{ op: "transition", match: { agentId: "B" }, type: "crossfade", duration: 0.5 }]);
+			expect(done.results[0]).toMatchObject({ ok: true });
+			const tail = done.scenes[0].tracks.overlay.flatMap((track): TimelineElement[] => track.elements).find((element) => element.transitionFrom)!;
+			const opacity = ((tail.animations?.opacity as { keys?: { value: number }[] } | undefined)?.keys ?? [])[0]?.value ?? tail.params?.opacity;
+			if (out === "typewriter") {
+				expect(opacity).toBe(1);
+				// 0.6 s out, its last frame (1/30 s before the end) shows a eighteenth of the letters.
+				expect(tail.params?.typewriter).toBeCloseTo(1 / 18, 2);
+			} else {
+				expect(opacity).toBe(0);
+				expect(tail.params?.typewriter ?? 1).toBe(1);
+			}
+		}
+	});
+
 	test("a transition's continuation samples the clip's last drawn frame", () => {
 		const scenes = scenesWith([video("A", 0, 2), video("B", 2, 2)]);
 		const quick = run(scenes, [{ op: "animate", match: { agentId: "A" }, out: { type: "fade", duration: 0.05 } }]).scenes;
