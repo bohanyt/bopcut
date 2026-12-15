@@ -123,6 +123,8 @@ export async function upscaleCommand(input: UpscaleInput, filesRoot: string, sig
 		const original = await probe(ffprobe, source.file, runner, active, filesRoot);
 		if (!original) throw new Error(`No picture in ${source.label}.`);
 		if (original.still && ranged) throw new Error(`${source.label} is a picture: leave out --start and --end.`);
+		// A whole file longer than one run is refused before anything is encoded.
+		if (input.end === undefined && original.seconds !== null && original.seconds - start > MAX_UPSCALE_SECONDS) throw new Error(tooLong);
 		const box = original.still ? MAX_UPSCALED_IMAGE : MAX_UPSCALED_VIDEO;
 		const largest = fitUpscaled(original.width * scale, original.height * scale, box);
 		if (largest.width <= original.width && largest.height <= original.height) {
@@ -151,7 +153,8 @@ export async function upscaleCommand(input: UpscaleInput, filesRoot: string, sig
 		}
 		if (!original.still) {
 			length = picture.seconds!;
-			if (input.end === undefined && length >= MAX_UPSCALE_SECONDS - 1) throw new Error(tooLong);
+			// A file whose length ffprobe did not give is cut at the limit: reaching it means there was more.
+			if (input.end === undefined && original.seconds === null && length >= MAX_UPSCALE_SECONDS - 1) throw new Error(tooLong);
 		}
 		await run(tool, ["--in", from, "--out", made, "--scale", String(scale)], "upscaling command", "BOPENCUT_UPSCALE");
 		const result = await probe(ffprobe, made, runner, active, filesRoot);
