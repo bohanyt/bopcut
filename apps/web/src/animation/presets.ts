@@ -6,17 +6,17 @@ import type { ParamValues } from "@/params";
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 
-export const ANIMATION_IN_TYPES = ["fade", "pop", "impact", "push", "blur", "typewriter", "letters", "words", "scramble"] as const;
+export const ANIMATION_IN_TYPES = ["fade", "pop", "impact", "push", "blur", "typewriter", "letters", "words", "scramble", "write-on"] as const;
 export const ANIMATION_OUT_TYPES = ["fade", "fall", "dissolve"] as const;
 export type AnimationInType = (typeof ANIMATION_IN_TYPES)[number];
 export type AnimationOutType = (typeof ANIMATION_OUT_TYPES)[number];
 
 /** In presets drawn letter by letter or word by word: for text only. */
-export const TEXT_ONLY_PRESETS: ReadonlySet<string> = new Set<AnimationInType>(["typewriter", "letters", "words", "scramble"]);
+export const TEXT_ONLY_PRESETS: ReadonlySet<string> = new Set<AnimationInType>(["typewriter", "letters", "words", "scramble", "write-on"]);
 
 /** Seconds each preset takes when no duration is given. */
 export const DEFAULT_IN_SECONDS: Record<AnimationInType, number> = {
-	fade: 0.3, pop: 0.35, impact: 0.25, push: 1, blur: 0.4, typewriter: 1, letters: 1, words: 0.8, scramble: 1,
+	fade: 0.3, pop: 0.35, impact: 0.25, push: 1, blur: 0.4, typewriter: 1, letters: 1, words: 0.8, scramble: 1, "write-on": 2,
 };
 export const DEFAULT_OUT_SECONDS: Record<AnimationOutType, number> = { fade: 0.3, fall: 0.5, dissolve: 0.5 };
 export const MIN_PRESET_SECONDS = 0.05;
@@ -68,7 +68,7 @@ export function readAnimationPresets(element: TimelineElement): { in: { type: st
 /**
  * The clip with these presets (pure; the sides not asked about stay). Throws a message for a request the
  * clip cannot take: an unknown preset, a length out of range, a text preset (typewriter, letters, words,
- * scramble) on something other than text.
+ * scramble, write-on) on something other than text.
  */
 export function applyAnimationPresets<T extends TimelineElement>(element: T, request: AnimationPresetRequest): T {
 	const params: ParamValues = { ...element.params };
@@ -128,9 +128,9 @@ export function withoutPresetSide(params: ParamValues, side: "in" | "out"): Para
 /**
  * Text coming in a letter or a word at a time while `progress` runs from 0 to 1: `letters` and `words` rise
  * and fade in one after another; `scramble` shows random letters that settle into the text in reading order,
- * changing at each `step`.
+ * changing at each `step`; `write-on` draws each letter's outline, then fills it, one letter after another.
  */
-export type LetterReveal = { kind: "letters" | "words" | "scramble"; progress: number; step: number };
+export type LetterReveal = { kind: "letters" | "words" | "scramble" | "write-on"; progress: number; step: number };
 
 /** How often scrambled letters change, per second. */
 export const SCRAMBLE_STEPS_PER_SECOND = 20;
@@ -202,6 +202,7 @@ export function presetLayerAt(settings: PresetSettings, localTime: number, durat
 			case "letters":
 			case "words":
 			case "scramble":
+			case "write-on":
 				layer.letters = {
 					kind: settings.in.type,
 					progress: p,

@@ -50,6 +50,7 @@ export const PRESET_LABELS: Partial<Record<string, StaticMessageKey>> = {
 	letters: "properties.letterByLetter",
 	words: "properties.wordByWord",
 	scramble: "properties.scramble",
+	"write-on": "properties.writeOn",
 	fall: "properties.fall",
 	dissolve: "properties.dissolve",
 };

@@ -1373,6 +1373,7 @@ export const id = {
 	"properties.letterByLetter": "Per huruf",
 	"properties.wordByWord": "Per kata",
 	"properties.scramble": "Huruf acak",
+	"properties.writeOn": "Tulis tangan",
 
 	"shapes.arrow": "Panah",
 	"shapes.cinematicBars": "Bilah sinematik",

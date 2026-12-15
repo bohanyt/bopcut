@@ -82,11 +82,13 @@ type RunUnit = {
 	word: Span | null;
 	/** A random letter of the scramble preset in place of the real one (`width` is the real one's). */
 	scrambled?: boolean;
+	/** The width of one of its letters (of a right-to-left piece, on average): sizes the write-on pen line. */
+	letterWidth?: number;
 };
 
 /**
  * The words (a caption's) or lines (plain text's) as they are drawn now, cut by the typewriter, or split
- * into letters or words by the letters, words and scramble presets.
+ * into letters or words by the letters, words, scramble and write-on presets.
  */
 function drawnRuns(ctx: TextCanvasContext, layout: MeasuredTextElement): { runs: DrawnRun[]; typing: boolean; split: boolean } {
 	const typing = (layout.typed ?? 1) < 1;
@@ -105,6 +107,23 @@ function drawnRuns(ctx: TextCanvasContext, layout: MeasuredTextElement): { runs:
 	if (split && layout.letters) return { runs: splitRuns(ctx, runs, layout.letters, layout.wordCut), typing, split };
 	return { runs, typing, split };
 }
+
+/**
+ * A written letter (the write-on preset) at `shown` of its time: how far its outline is drawn and how far
+ * it is filled (0 to 1 each). The fill starts before the outline is complete, and the pen line fades as
+ * the fill comes in.
+ */
+function writtenInk(shown: number): { outline: number; fill: number } {
+	return { outline: Math.min(1, shown / 0.65), fill: easeOutCubic(Math.min(1, Math.max(0, (shown - 0.55) / 0.45))) };
+}
+
+/**
+ * The length of pen line that draws a letter's outline whole: 8 letter widths, at least 3.5 font sizes.
+ * Each outline of a letter (and each letter of a right-to-left piece) is drawn from its own start, so a
+ * piece needs the length of its longest outline (about 7.5 font sizes for an @, under 4 for most letters).
+ */
+const WRITE_ON_PER_WIDTH = 8;
+const WRITE_ON_LEAST = 3.5;
 
 /**
  * How far a letter or word rises into place, in font sizes (inside the margin of one font size that the
@@ -159,10 +178,12 @@ function splitRuns(
 		}
 	}
 	const count = pieces.length;
-	// Each piece takes a share of the time and starts a little after the one before.
-	const share = count <= 1 ? 1 : Math.min(0.6, Math.max(0.2, 2 / count));
+	// Each piece takes a share of the time and starts a little after the one before (a written letter
+	// takes longer: its outline is drawn, then it is filled).
+	const share = count <= 1 ? 1 : letters.kind === "write-on" ? Math.min(0.7, Math.max(0.3, 3 / count)) : Math.min(0.6, Math.max(0.2, 2 / count));
 	const gap = count <= 1 ? 0 : (1 - share) / (count - 1);
 	const scramble = letters.kind === "scramble";
+	const writeOn = letters.kind === "write-on";
 	// Random letters from the text's own (its font has them), with a few more when it has few.
 	let pool: string[] = [];
 	if (scramble) {
@@ -188,6 +209,11 @@ function splitRuns(
 				pivot: piece.run.x + piece.run.width / 2,
 				word: piece.word,
 				...(scrambled && { scrambled }),
+				...(writeOn && {
+					letterWidth: piece.whole
+						? piece.width / Math.max(1, revealCharacters(piece.text).filter((character) => character.trim()).length)
+						: piece.width,
+				}),
 			},
 		};
 	});
@@ -312,6 +338,8 @@ function drawGlyphs(
 	const { runs, typing, split } = drawnRuns(ctx, layout);
 	ctx.textAlign = layout.wordRuns || typing || split ? "left" : layout.textAlign;
 	const rise = UNIT_RISE * layout.scaledFontSize;
+	const writing = layout.letters?.kind === "write-on";
+	const pen = Math.max(1, layout.scaledFontSize * 0.035);
 	const draw = (stroke?: { color: string; width: number }) => {
 		for (const run of runs) {
 			const active =
@@ -329,9 +357,11 @@ function drawGlyphs(
 			if (run.index >= 0 && "rtl" in run && run.rtl) ctx.direction = "rtl";
 			// A right-to-left run being typed grows from its right edge (where its first letters are).
 			const fromRight = typing && "rtl" in run && run.rtl;
-			const unitEased = easeOutCubic(unitShown);
+			// A written letter stays in its place; the others rise and fade in.
+			const ink = writing && run.unit && unitShown < 1 ? writtenInk(unitShown) : null;
+			const unitEased = ink ? 1 : easeOutCubic(unitShown);
 			ctx.translate(fromRight ? run.x + run.width : run.x, run.y + (1 - unitEased) * rise);
-			if (unitShown < 1) ctx.globalAlpha *= unitEased;
+			if (unitShown < 1 && !ink) ctx.globalAlpha *= unitEased;
 			if (fromRight) ctx.textAlign = "right";
 			let scale = active ? layout.style.activeScale : 1;
 			if (shown < 1) {
@@ -352,17 +382,38 @@ function drawGlyphs(
 				ctx.translate((run.width - width * fit) / 2, 0);
 				if (fit !== 1) ctx.scale(fit, 1);
 			}
+			const fill = active
+				? layout.style.activeColor
+				: layout.emphasisWords.includes(run.index)
+					? layout.style.highlightColor
+					: color;
+			if (ink && !stroke && ink.fill < 1) {
+				// The pen draws along each outline of the letter, then fades as the fill comes in.
+				ctx.save();
+				ctx.globalAlpha *= 1 - ink.fill;
+				ctx.strokeStyle = fill;
+				ctx.lineWidth = pen;
+				const outlineLength = Math.max(
+					WRITE_ON_LEAST * layout.scaledFontSize,
+					WRITE_ON_PER_WIDTH * (run.unit?.letterWidth ?? run.width),
+				);
+				ctx.setLineDash([ink.outline * outlineLength, outlineLength]);
+				ctx.strokeText(run.text, 0, 0);
+				ctx.restore();
+			}
+			// The text's own outlines and its fill come in together.
+			if (ink) ctx.globalAlpha *= ink.fill;
+			if (ink && ink.fill <= 0) {
+				ctx.restore();
+				continue;
+			}
 			if (stroke) {
 				ctx.strokeStyle = stroke.color;
 				// Canvas strokes straddle the glyph edge; public widths describe the outward radius.
 				ctx.lineWidth = stroke.width * 2;
 				ctx.strokeText(run.text, 0, 0);
 			} else {
-				ctx.fillStyle = active
-					? layout.style.activeColor
-					: layout.emphasisWords.includes(run.index)
-						? layout.style.highlightColor
-						: color;
+				ctx.fillStyle = fill;
 				ctx.fillText(run.text, 0, 0);
 			}
 			ctx.restore();

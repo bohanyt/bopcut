@@ -127,10 +127,12 @@ describe("animation presets", () => {
 
 	test("letters, words and scramble run over their length, for text only (#1703)", () => {
 		const video = { ...text(), type: "video" } as unknown as TextElement;
-		for (const type of ["letters", "words", "scramble"] as const) {
+		const lengths = { letters: 1, words: 0.8, scramble: 1, "write-on": 2 };
+		for (const type of ["letters", "words", "scramble", "write-on"] as const) {
 			expect(() => applyAnimationPresets(video, { in: { type } })).toThrow(`${type} is for text`);
-			expect(readAnimationPresets(applyAnimationPresets(text(3), { in: { type } })).in).toEqual({ type, duration: type === "words" ? 0.8 : 1 });
+			expect(readAnimationPresets(applyAnimationPresets(text(3), { in: { type } })).in).toEqual({ type, duration: lengths[type] });
 		}
+		expect(layer(applyAnimationPresets(text(3), { in: { type: "write-on" } }), 1).letters).toMatchObject({ kind: "write-on", progress: 0.5 });
 		const el = applyAnimationPresets(text(3), { in: { type: "scramble", duration: 2 } });
 		expect(layer(el, 0).letters).toEqual({ kind: "scramble", progress: 0, step: 0 });
 		// The random letters change 20 times a second, counted from the clip's start.
