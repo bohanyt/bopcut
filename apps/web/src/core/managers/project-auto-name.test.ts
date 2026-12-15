@@ -41,6 +41,10 @@ test("a new project takes the name of its first media, without the extension, on
 	const other = await openNew({ autoNamed: true });
 	other.editor.project.nameAfterMedia({ projectId: other.id, name: `v1.2 final ${"x".repeat(200)}.mov` });
 	expect(nameOf(other.editor).name).toBe(`v1.2 final ${"x".repeat(200)}`.slice(0, 80));
+	// Only a file extension is dropped, not words after a dot.
+	const dotted = await openNew({ autoNamed: true });
+	dotted.editor.project.nameAfterMedia({ projectId: dotted.id, name: "Patch 2.5 hype" });
+	expect(nameOf(dotted.editor).name).toBe("Patch 2.5 hype");
 });
 
 test("a project named by the person, here or in another tab, or made by an agent, keeps its name", async () => {
@@ -87,4 +91,16 @@ test("adding media to the project names it after the first one", async () => {
 	expect(await editor.media.addMediaAsset({ projectId: id, asset: { name: "Gameplay day 3.mp4", type: "video", file }, ratchetFps: false })).not.toBeNull();
 	expect(await editor.media.addMediaAsset({ projectId: id, asset: { name: "song.mp3", type: "audio", file }, ratchetFps: false })).not.toBeNull();
 	expect(nameOf(editor).name).toBe("Gameplay day 3");
+});
+
+test("media an agent's draft imported names the project when the draft is applied, not before", async () => {
+	const { editor, id } = await openNew({ autoNamed: true });
+	spy(storageService, "saveMediaAsset", async () => {});
+	spy(editor.save, "markDirty", () => {});
+	const file = new File(["x"], "x");
+	const first = await editor.media.stageMediaAsset({ projectId: id, asset: { name: "Raid night.mkv", type: "video", file } });
+	const second = await editor.media.stageMediaAsset({ projectId: id, asset: { name: "song.mp3", type: "audio", file } });
+	expect(nameOf(editor).name).toBe("New project");
+	editor.media.publishStagedMediaAssets({ ids: [first.id, second.id] });
+	expect(nameOf(editor).name).toBe("Raid night");
 });

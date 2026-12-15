@@ -1121,7 +1121,7 @@ export class ProjectManager {
 	 */
 	nameAfterMedia({ projectId, name }: { projectId: string; name: string }): void {
 		if (this.active?.metadata.id !== projectId || !this.active.metadata.autoNamed) return;
-		const named = name.replace(/\.[^./\\]{1,8}$/, "").trim().slice(0, MAX_AUTO_NAME);
+		const named = name.replace(/\.[A-Za-z0-9]{1,8}$/, "").trim().slice(0, MAX_AUTO_NAME);
 		if (named) this.renameActive({ id: projectId, name: named });
 	}
 
