@@ -104,13 +104,32 @@ describe("hand-drawn annotations (#1704)", () => {
 		expect(inkedRows(box, 40, SIZE)).toBe(0);
 	});
 
-	test("brackets go on the sides asked for", () => {
+	test("brackets go on the sides asked for, each keeping its own wobble", () => {
 		const brackets = handBracketsGraphicDefinition;
 		const both = draw(brackets, null);
 		expect(inkedColumns(both, 0, SIZE / 2)).toBeGreaterThan(0);
 		expect(inkedColumns(both, SIZE / 2, SIZE)).toBeGreaterThan(0);
+		const rightOnly = draw(brackets, null, { sides: "right" });
 		expect(inkedColumns(draw(brackets, null, { sides: "left" }), SIZE / 2, SIZE)).toBe(0);
-		expect(inkedColumns(draw(brackets, null, { sides: "right" }), 0, SIZE / 2)).toBe(0);
+		expect(inkedColumns(rightOnly, 0, SIZE / 2)).toBe(0);
+		// Turning the left one off leaves the right one as it was.
+		const rightHalf = (alpha: Uint8ClampedArray) => alpha.filter((_, index) => index % SIZE >= SIZE / 2);
+		expect(same(rightHalf(rightOnly), rightHalf(both))).toBe(true);
+	});
+
+	test("the stroke takes the colour; a stroke thicker than its box is centred on it", () => {
+		const canvas = createCanvas(SIZE, SIZE);
+		const ctx = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;
+		const definition = handBoxGraphicDefinition;
+		definition.render({ ctx, params: { ...buildDefaultParamValues(definition.params), color: "#00ff00", roughness: 0 }, width: SIZE, height: SIZE });
+		const pixels = ctx.getImageData(0, 0, SIZE, SIZE).data;
+		const solid = Array.from({ length: SIZE * SIZE }, (_, index) => index).filter((index) => pixels[index * 4 + 3] === 255);
+		expect(solid.length).toBeGreaterThan(0);
+		for (const index of solid) expect([pixels[index * 4], pixels[index * 4 + 1], pixels[index * 4 + 2]]).toEqual([0, 255, 0]);
+		// 40 px thick in a box 24 px high: it spills over both edges alike instead of lying low.
+		const line = draw(handUnderlineGraphicDefinition, null, { strokeWidth: 40, roughness: 0 }, { width: SIZE, height: 24 });
+		expect(inkedRows(line, 0, 1)).toBeGreaterThan(0);
+		expect(inkedRows(line, 23, 24)).toBeGreaterThan(0);
 	});
 
 	test("even rough, thick and traced three times, a drawing stays inside its box", () => {

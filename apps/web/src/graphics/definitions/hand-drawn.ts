@@ -140,9 +140,13 @@ function handLine(from: Point, to: Point, rough: number, lineWidth: number, rand
 	);
 }
 
-/** Moves (and if needed shrinks) the drawing along one axis so that it stays between `min` and `max`. */
+/**
+ * Moves (and if needed shrinks) the drawing along one axis so that it stays between `min` and `max`. A
+ * stroke wider than the box itself cannot stay inside: the drawing is then flattened onto the box's middle.
+ */
 function fitAxis(low: number, high: number, min: number, max: number): (value: number) => number {
-	const room = Math.max(0, max - min);
+	const room = max - min;
+	if (room <= 0) return () => (min + max) / 2;
 	if (high - low <= room) {
 		const shift = low < min ? min - low : high > max ? max - high : 0;
 		return (value) => value + shift;
@@ -427,7 +431,8 @@ export const handBracketsGraphicDefinition: GraphicDefinition = {
 	render(context) {
 		renderSketch(context, 53, ({ width, height, lineWidth, rough, passes, params, random }) => {
 			const pad = lineWidth / 2 + 1;
-			const arm = Math.max(lineWidth * 1.5, Math.min(width * 0.12, height * 0.25));
+			// The arms are long enough to see under a thick stroke, but never reach the box's middle.
+			const arm = Math.min(Math.max(lineWidth * 1.5, Math.min(width * 0.12, height * 0.25)), Math.max(0, width - 2 * pad) * 0.4);
 			const bracket = (edge: number, inward: number): PenLine =>
 				Array.from({ length: passes }, () =>
 					roughen(
@@ -443,10 +448,11 @@ export const handBracketsGraphicDefinition: GraphicDefinition = {
 					),
 				);
 			const sides = params.sides === "left" || params.sides === "right" ? params.sides : "both";
-			return [
-				...(sides !== "right" ? [bracket(pad, 1)] : []),
-				...(sides !== "left" ? [bracket(width - pad, -1)] : []),
-			];
+			// Both are always made, and each is kept inside the box by itself, so a bracket stays as it was
+			// when the other side is turned off.
+			const [left] = fitInBox([bracket(pad, 1)], width, height, lineWidth);
+			const [right] = fitInBox([bracket(width - pad, -1)], width, height, lineWidth);
+			return [...(sides !== "right" ? [left] : []), ...(sides !== "left" ? [right] : [])];
 		});
 	},
 };
