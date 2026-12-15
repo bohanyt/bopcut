@@ -125,7 +125,11 @@ export async function startProjectSync(projectId: string, editor: SyncEditor, {
 			const event = pending.shift()!;
 			// A reset leaves it as it was: this tab's unsaved changes are counted from it once the timeline is read again.
 			if (known && event.seq > known.seq && !event.reset) {
-				known = { seq: event.seq, scenes: event.ops?.length ? applyOps(known.scenes, event.ops, { check: false }).scenes : known.scenes };
+				const next = event.ops?.length ? applyOps(known.scenes, event.ops, { notes: "take-op" }) : null;
+				// The stored timeline takes every event as it was accepted: one that does not fit shows this copy
+				// is not it (the editor's timeline was older than the number it started from). A reload then
+				// shows the stored timeline as it is rather than count a difference from a wrong copy.
+				known = next?.conflicts.length ? null : { seq: event.seq, scenes: next?.scenes ?? known.scenes };
 			}
 			if (event.seq <= session.seq) continue;
 			if (event.reset) {

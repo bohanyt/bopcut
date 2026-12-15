@@ -407,6 +407,23 @@ describe("live sync in a tab", () => {
 		expect([bg.startTime, bg.name]).toEqual([t(4), "Stored"]);
 	});
 
+	test("an event that does not fit the copy unsaved edits are counted from: a reload shows the stored timeline as it is (#1457)", async () => {
+		const h = harness();
+		session = await h.start();
+		// Committed before this tab started, after its timeline was read: the clip was at 2 s, not at 0.
+		h.push({ seq: 5, tab: "other", ops: [moveBg(t(2), t(3))] });
+		h.editor.setScenes(getHostScenes(h.scenes(), (bg) => ({ ...bg, name: "Mine" })));
+		h.setUnsaved(true);
+		const stored = getHostScenes(fixture(), (bg) => ({ ...bg, startTime: t(3) }));
+		h.setStored(stored);
+		h.push({ seq: 6, at: "", reset: true });
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		// Never "back to 0": that difference came from a wrong copy.
+		expect(h.shown).toHaveLength(1);
+		expect(h.shown[0].kept).toBe(stored);
+		expect(bgStart(h.scenes())).toBe(t(3));
+	});
+
 	test("saves wait while the timeline is read again (#1457)", async () => {
 		const h = harness();
 		session = await h.start();

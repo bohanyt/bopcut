@@ -118,6 +118,25 @@ describe("the server's op log", () => {
 		expect([stored.metadata.name, bgStart(await storedScenes())]).toEqual(["Renamed", t(4)]);
 	});
 
+	test("a whole-project save from elsewhere that also changes the settings: a tab based on its ops keeps them (#1457)", async () => {
+		const { mergeSaveLocked } = await import("./op-log-server");
+		await postOps(ID, { tab: "a", ops: [moveBg(0, t(2))] });
+		const opened = JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8")) as SerializedProject;
+		const replaced = fixture();
+		replaced[0].tracks.main.elements[0] = { ...replaced[0].tracks.main.elements[0], startTime: t(9) } as never;
+		const vertical = { ...opened.settings, canvasSize: { width: 1080, height: 1920 } };
+		await writeProject(ID, { ...opened, settings: vertical, metadata: { ...opened.metadata, name: "Replaced" }, scenes: scenesToStored(replaced) }, opened);
+		expect(await syncHead(ID)).toBe(2);
+		// Tab b never saved: it took in event 2 (the timeline only), and still has the old settings and name.
+		const scenes = await storedScenes();
+		scenes[0].tracks.main.elements[0] = { ...scenes[0].tracks.main.elements[0], startTime: t(4) } as never;
+		const current = JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8")) as SerializedProject;
+		const answer = await mergeSaveLocked(ID, { base: 2, tab: "b", current, value: { ...opened, scenes: scenesToStored(scenes) } });
+		expect(answer).toMatchObject({ seq: 3, refused: [], wrote: true, project: { name: "Replaced", was: "p", settings: vertical } });
+		const stored = JSON.parse(await readFile(path.join(dir(), "project.json"), "utf8")) as SerializedProject;
+		expect([stored.metadata.name, stored.settings.canvasSize, bgStart(await storedScenes())]).toEqual(["Replaced", vertical.canvasSize, t(4)]);
+	});
+
 	test("the numbering survives a restart, and a file changed while the server was down resets it", async () => {
 		await postOps(ID, { tab: "a", ops: [moveBg(0, t(2))] });
 		resetSyncStates();

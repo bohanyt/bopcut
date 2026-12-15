@@ -181,12 +181,16 @@ async function load(id: string, read?: SerializedProject | null, { light = false
 		// on an earlier number still merge. Only other fields changed (a rename): nothing to apply.
 		const scenes = scenesFromStored(project.scenes);
 		const ops = diffScenes(held, scenes).filter(isSyncedOp);
+		const fields = state.fields;
 		state.revision = stored;
 		state.scenes = scenes;
 		state.fields = fieldsOf(project);
 		if (ops.length) {
 			state.seq += 1;
 			remember(state);
+			// The event carries only the timeline: tabs that take it in still hold the other fields as they
+			// were, so a save based on it changes only what that tab changed (a new setting stays).
+			state.fieldsAt.set(state.seq, fields);
 			await appendEvent(id, state, { seq: state.seq, at: now(), tab: FILE_WRITER, ops });
 		}
 		await fs.writeFile(headFile(id), JSON.stringify({ seq: state.seq, revision: stored }));
