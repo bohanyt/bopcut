@@ -1708,6 +1708,8 @@ export const id = {
 	"notes.reviewOnly": "Catatan: {review} perlu dicek",
 	"notes.showResolved": "Selesai ({count})",
 	"notes.none": "Tidak ada catatan terbuka. Tambahkan lewat tombol penanda atau di gambar.",
+	"notes.sendToAi": "Kirim catatan ke AI kamu",
+	"notes.sentToAi": "Tersalin. Tempel di AI kamu.",
 	"notes.jump": "Ke catatan di {time}",
 	"notes.inScene": "Catatan di {name}",
 	"notes.byYou": "Kamu",

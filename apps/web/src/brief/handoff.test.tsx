@@ -168,6 +168,26 @@ describe("the notes list", () => {
 		expect(items()).toEqual(["2", "5", "7", "9"]);
 	});
 
+	test("hands its notes to the AI app with the Brief's prompt, and says where to paste it (#1730)", async () => {
+		const rejected = { id: "r1", time: at(20), note: "Tight cut", author: "agent", review: "rejected" } as Bookmark;
+		const editor = openProject([...BOOKMARKS, rejected]);
+		// Inside a compound clip: the root timeline's notes and rejected reviews count, as in the Brief.
+		const { compound } = editor.timeline.createCompound({ elements: [{ trackId: "t-text", elementId: "title" }] });
+		await editor.scenes.enterCompound(compound);
+		await render(<NotesList />);
+		await act(async () => { button("Send notes to your AI")?.click(); });
+		expect(copied).toEqual([notesPrompt({ id: "p1", name: "Part 3" }, 2, 1)]);
+		expect(button("Copied. Paste it in your AI.")).toBeDefined();
+	});
+
+	test("with nothing to hand over, the notes list offers no prompt", async () => {
+		openProject(BOOKMARKS.map((bookmark) => (bookmark.author === "user" ? { ...bookmark, resolved: true } : bookmark)));
+		await render(<NotesList />);
+		// The AI's own note is listed, but is not a request.
+		expect(dom.document.querySelectorAll("[data-note-time]")).toHaveLength(1);
+		expect(button("Send notes to your AI")).toBeUndefined();
+	});
+
 	test("inside a compound clip the root timeline's notes follow under its name: Resolve works there, a jump goes back there", async () => {
 		const editor = openProject(BOOKMARKS);
 		const { compound, sceneId } = editor.timeline.createCompound({ elements: [{ trackId: "t-text", elementId: "title" }] });
