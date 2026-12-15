@@ -123,7 +123,7 @@ test("a save too big to outlive the page whose changes do not fit the stored cop
 	expect(sent.at(-1)).toMatchObject({ method: "PUT", keepalive: false });
 });
 
-test("a live-synced save too big to outlive the page goes whole: the server merges it (#1456)", async () => {
+test("a live-synced save too big to outlive the page goes whole, with its sync headers (#1456)", async () => {
 	setSyncSaveHook({ headers: () => ({ "x-sync-base": "1", "x-sync-tab": "t" }), saved: () => {}, reload: () => {} });
 	try {
 		const adapter = new DiskAdapter();
@@ -131,6 +131,7 @@ test("a live-synced save too big to outlive the page goes whole: the server merg
 		await adapter.set({ key: "s", value: bigTimeline("a"), saveRevision });
 		await adapter.set({ key: "s", value: bigTimeline("b"), saveRevision, keepalive: true });
 		expect(sent.map((init) => [init.method, init.keepalive])).toEqual([["PUT", false], ["PUT", false]]);
+		expect(sent[1].headers).toMatchObject({ "x-sync-base": "1", "x-sync-tab": "t" });
 	} finally {
 		setSyncSaveHook(null);
 	}

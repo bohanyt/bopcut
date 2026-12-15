@@ -313,6 +313,9 @@ describe("a save as the page closes (#1456)", () => {
 		const misfit = await patch(revision, [move(t(1), t(2)), { op: "element.set", sceneId: "main", trackId: "t-main", elementId: "bg", field: "name", from: "bg", to: "Kept?" }]);
 		expect([misfit.status, misfit.headers.get("x-patch-conflict")]).toEqual([409, "1"]);
 		expect((await readStoredProject(id))!.revision).toBe(revision);
+		// A kind of op the server does not know is refused, not passed over.
+		const unknown = await patch(revision, [{ op: "element.nudge", sceneId: "main" } as never]);
+		expect(unknown.status).toBe(400);
 		// Another project's id in the body is refused.
 		const other = await PATCH(new Request(`http://127.0.0.1:3021/api/storage/projects/${id}`, {
 			method: "PATCH", headers: { "if-match": revision }, body: encodeSyncJson({ ops: [], project: { metadata: { id: "else" } } }),
@@ -321,6 +324,10 @@ describe("a save as the page closes (#1456)", () => {
 		const fits = await patch(revision, [move(0, t(1))]);
 		expect(fits.status).toBe(200);
 		expect((await stored(id)).metadata.name).toBe("After");
+		// Deleted meanwhile: refused as a PUT based on a copy is, with no revision to go on from.
+		expect((await DELETE(request(id, "DELETE"), ctx(id))).status).toBe(200);
+		const gone = await patch(fits.headers.get("etag")!, [move(t(1), t(2))]);
+		expect([gone.status, gone.headers.get("etag")]).toEqual([409, null]);
 	});
 });
 

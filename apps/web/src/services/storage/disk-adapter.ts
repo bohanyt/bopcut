@@ -217,8 +217,11 @@ export class DiskAdapter {
 					body: changes,
 					keepalive: true,
 				}).catch(serverAway);
-				// The changes did not fit the stored copy after all: the whole project, as before.
-				return response.status === 409 && response.headers.get("x-patch-conflict") ? await put(version, null) : response;
+				if (response.status !== 409 || !response.headers.get("x-patch-conflict")) return response;
+				// The changes did not fit the stored copy after all: the whole project, as before, and their room
+				// goes back first.
+				release();
+				return await put(version, null);
 			} finally {
 				release?.();
 			}

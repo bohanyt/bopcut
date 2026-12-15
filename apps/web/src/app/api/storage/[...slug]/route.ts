@@ -46,7 +46,7 @@ import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { readBytesLimited, readJsonLimited, readTextLimited, TOO_LARGE, tooLargeResponse } from "@/agent/request-body";
 
 import { liveSyncEnabled, mergeSaveLocked } from "@/sync/op-log-server";
-import { applyOps, decodeSyncJson, encodeSyncJson, type TimelineOp } from "@/sync/ops";
+import { applyOps, decodeSyncJson, encodeSyncJson, TIMELINE_OP_KINDS, type TimelineOp } from "@/sync/ops";
 import { scenesFromStored, scenesToStored } from "@/sync/stored-scenes";
 import {
 	readArchivedProjectIds,
@@ -256,12 +256,13 @@ async function handle(
 						return Response.json({ error: "Invalid JSON" }, { status: 400 });
 					}
 					const ops = patch?.ops;
-					if (!Array.isArray(ops) || ops.some((op) => typeof (op as { op?: unknown })?.op !== "string") || !patch.project || typeof patch.project !== "object")
+					if (!Array.isArray(ops) || ops.some((op) => !TIMELINE_OP_KINDS.has((op as { op?: unknown })?.op as string)) || !patch.project || typeof patch.project !== "object")
 						return Response.json({ error: "Send {ops, project}." }, { status: 400 });
 					if (patch.project.metadata?.id !== id)
 						return Response.json({ error: "Project ID mismatch" }, { status: 400 });
 					const stored = await readStoredProject(id);
-					if (!stored) return new Response(null, { status: 404 });
+					// Deleted (or never saved): answered as a PUT based on a copy is, so the tab learns it is gone.
+					if (!stored) return Response.json({ error: "Project changed" }, { status: 409 });
 					if (req.headers.get("if-match") !== stored.revision)
 						return Response.json({ error: "Project changed" }, { status: 409, headers: { ETag: stored.revision } });
 					const applied = applyOps(scenesFromStored(stored.project.scenes), ops as TimelineOp[]);
