@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
 	COMP_PARAM_KEYS,
 	COMP_PRESET_SETTINGS,
@@ -13,6 +13,7 @@ import {
 	resolveCompressor,
 	readCompressor,
 	setKernel,
+	styledCompressor,
 	writeCompressor,
 	type CompressorSettings,
 } from "./audio-compressor";
@@ -309,4 +310,154 @@ test("the worklet glides a change the same way, sample for sample", () => {
 		processor.process([[left, left]], outputs);
 		for (let i = 0; i < 128; i++) expect(outputs[0][0][i]).toBeCloseTo(left[i] * kernel.gain(left[i], left[i]), 6);
 	}
+});
+
+describe("styles", () => {
+	/** Seconds until the reduction is back within 1 dB, the kernel fed a quiet sound from now on. */
+	const releaseSeconds = (kernel: ReturnType<typeof compressorKernel>) => {
+		for (let i = 0; i < 30 * sampleRate; i++) {
+			kernel.gain(0.001, 0.001);
+			if (kernel.reduction() > -1) return i / sampleRate;
+		}
+		return Number.POSITIVE_INFINITY;
+	};
+	const feed = (kernel: ReturnType<typeof compressorKernel>, level: number, seconds: number) => {
+		for (let i = 0; i < seconds * sampleRate; i++) kernel.gain(level, level);
+	};
+
+	test("each style runs its own settings: Clean as set, Punchy its ratios and fast times, Smooth 3:1 and 10 ms", () => {
+		const set = on({ threshold: -20, ratio: 6, attack: 25, release: 2000, knee: 8, makeup: 2 });
+		expect(styledCompressor(set)).toEqual(set);
+		expect(styledCompressor({ ...set, style: "punchy" })).toMatchObject({ ratio: 8, attack: 0.8, release: 1100, knee: 2, threshold: -20, makeup: 2 });
+		expect(styledCompressor({ ...set, style: "punchy", ratio: 15 })).toMatchObject({ ratio: 12 });
+		expect(styledCompressor({ ...set, style: "punchy", all: true })).toMatchObject({ ratio: 20, knee: 0 });
+		expect(styledCompressor({ ...set, style: "smooth", all: true })).toMatchObject({ ratio: 3, knee: 10, attack: 10, all: false });
+		// The curve and auto make-up follow the style.
+		expect(compressorCurveDb({ ...set, style: "smooth", makeup: 0 }, 0)).toBeCloseTo(-20 + 20 / 3);
+		expect(compressorMakeupDb({ ...set, style: "smooth", autoMakeup: true })).toBeCloseTo(20 - 20 / 3);
+		// Stored, read back, and anything unknown is Clean.
+		const punchy = { ...set, style: "punchy" as const, all: true, attack: 0.02 };
+		expect(readCompressor(writeCompressor(punchy))).toEqual(punchy);
+		expect(writeCompressor({ attack: 0.024 })).toEqual({ compAttack: 0.02 });
+		expect(readCompressor({ compStyle: "vintage" }).style).toBe("clean");
+	});
+
+	test("Punchy catches a 1 ms burst at its 0.02 ms attack; Clean at 10 ms lets most of it through", () => {
+		const caught = (settings: CompressorSettings) => {
+			const kernel = compressorKernel(sampleRate);
+			setKernel(kernel, settings);
+			feed(kernel, 0.001, 0.1);
+			let deepest = 0;
+			for (let i = 0; i < 0.001 * sampleRate; i++) {
+				kernel.gain(1, 1);
+				deepest = Math.min(deepest, kernel.reduction());
+			}
+			return deepest;
+		};
+		// 20 dB over at 20:1 (hard knee with All): about 19 dB down.
+		const full = (1 / 20 - 1) * 20;
+		expect(caught(on({ style: "punchy", all: true, threshold: -20, attack: 0.02 }))).toBeLessThan(0.95 * full);
+		expect(caught(on({ threshold: -20, ratio: 20, knee: 0, attack: 10 }))).toBeGreaterThan(0.2 * full);
+	});
+
+	test("Punchy lets go of a short peak faster than of a long stretch, and colours the sound only while it works", () => {
+		const after = (seconds: number) => {
+			const kernel = compressorKernel(sampleRate);
+			setKernel(kernel, on({ style: "punchy", threshold: -20, ratio: 8, attack: 0.1, release: 400 }));
+			feed(kernel, 1, seconds);
+			return releaseSeconds(kernel);
+		};
+		expect(after(0.02)).toBeLessThan(0.6 * after(1));
+
+		const kernel = compressorKernel(sampleRate);
+		setKernel(kernel, on({ style: "punchy", threshold: -20, ratio: 8, attack: 0.1, release: 400 }));
+		kernel.gain(0.01, 0.01);
+		expect(kernel.color(0.5)).toBe(0.5);
+		feed(kernel, 1, 0.2);
+		const colored = kernel.color(0.9);
+		expect(colored).toBeLessThan(0.9);
+		expect(colored).toBeGreaterThan(Math.tanh(0.9));
+		// Clean and Smooth never colour.
+		for (const style of ["clean", "smooth"] as const) {
+			const plain = compressorKernel(sampleRate);
+			setKernel(plain, on({ style, threshold: -40, ratio: 20 }));
+			feed(plain, 1, 0.2);
+			expect(plain.color(0.9)).toBe(0.9);
+		}
+	});
+
+	test("Smooth: half the way back quickly, then slowly, and slower after 5 s of work than after 1 s", () => {
+		// -5 dBFS against -20 dB at 3:1 (past the 10 dB knee): 10 dB of reduction.
+		const level = 10 ** (-5 / 20);
+		const after = (seconds: number) => {
+			const kernel = compressorKernel(sampleRate);
+			setKernel(kernel, on({ style: "smooth", threshold: -20 }));
+			feed(kernel, level, seconds);
+			expect(kernel.reduction()).toBeCloseTo(-10, 0);
+			return kernel;
+		};
+		const shortWork = releaseSeconds(after(1));
+		const longWork = releaseSeconds(after(5));
+		expect(longWork).toBeGreaterThan(1.5 * shortWork);
+		// The first half (to -5 dB) goes in a fraction of a second, the rest takes over a second.
+		const kernel = after(1);
+		let firstHalf = 0;
+		while (kernel.reduction() < -5) {
+			kernel.gain(0.001, 0.001);
+			firstHalf++;
+		}
+		expect(firstHalf / sampleRate).toBeLessThan(0.1);
+		expect(shortWork).toBeGreaterThan(1);
+	});
+
+	test("the preview worklet runs each style as the export does, colour included", () => {
+		const { Processor } = loadWorklet();
+		for (const settings of [on({ style: "punchy", all: true, threshold: -24, attack: 0.05, release: 200, makeup: 6 }), on({ style: "smooth", threshold: -30, makeup: 4 })]) {
+			const processor = new Processor({ processorOptions: { settings: resolveCompressor(settings) } });
+			const kernel = compressorKernel(sampleRate);
+			setKernel(kernel, settings);
+			for (let block = 0; block < 60; block++) {
+				const left = Float32Array.from({ length: 128 }, (_, i) => 0.9 * Math.sin((block * 128 + i) / 7) * (block % 20 < 10 ? 1 : 0.05));
+				const right = Float32Array.from({ length: 128 }, (_, i) => 0.4 * Math.cos((block * 128 + i) / 11));
+				const outputs = [[new Float32Array(128), new Float32Array(128)]];
+				processor.process([[left, right]], outputs);
+				for (let i = 0; i < 128; i++) {
+					const gain = kernel.gain(left[i], right[i]);
+					expect(outputs[0][0][i]).toBeCloseTo(kernel.color(left[i] * gain), 6);
+					expect(outputs[0][1][i]).toBeCloseTo(kernel.color(right[i] * gain), 6);
+				}
+			}
+		}
+	});
+
+	test("the export colours the sound as the kernel does", () => {
+		const params = writeCompressor(on({ style: "punchy", all: true, threshold: -30, attack: 0.02, release: 100 }));
+		const design = designClipAudio({ params, sampleRate });
+		if (!design) throw new Error("expected a design");
+		const run = createAudioEffectProcessor({ design, sampleRate });
+		const kernel = compressorKernel(sampleRate);
+		setKernel(kernel, readCompressor(params));
+		for (let i = 0; i < 4800; i++) {
+			const x = 0.9 * Math.sin(i / 5);
+			const stereo = Float64Array.of(x, -x);
+			run(stereo);
+			const gain = kernel.gain(x, -x);
+			expect(stereo[0]).toBeCloseTo(kernel.color(x * gain), 9);
+		}
+	});
+
+	test("a style changed while the sound plays glides there, without a jump in gain", () => {
+		const kernel = compressorKernel(sampleRate);
+		setKernel(kernel, on({ threshold: -30, ratio: 8, attack: 1, release: 100, knee: 0 }));
+		feed(kernel, 0.5, 0.5);
+		let last = db(kernel.gain(0.5, 0.5));
+		setKernel(kernel, on({ style: "smooth", threshold: -30 }));
+		let biggest = 0;
+		for (let i = 0; i < 0.1 * sampleRate; i++) {
+			const now = db(kernel.gain(0.5, 0.5));
+			biggest = Math.max(biggest, Math.abs(now - last));
+			last = now;
+		}
+		expect(biggest).toBeLessThan(0.05);
+	});
 });

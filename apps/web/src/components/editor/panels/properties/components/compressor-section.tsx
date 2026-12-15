@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { Section, SectionContent, SectionFields, SectionHeader, SectionTitle } from "@/components/section";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useEditor } from "@/editor/use-editor";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { useI18n } from "@/i18n/provider";
@@ -13,6 +14,12 @@ import {
 	COMP_PRESET_SETTINGS,
 	COMP_PRESETS,
 	COMP_RATIO_MAX,
+	COMP_STYLES,
+	PUNCHY_ATTACK,
+	PUNCHY_RATIOS,
+	PUNCHY_RELEASE,
+	punchyRatio,
+	styledCompressor,
 	compFieldKey,
 	compParamDefinition,
 	compressorCurveDb,
@@ -23,8 +30,9 @@ import {
 	type CompressorField,
 	type CompressorPreset,
 	type CompressorSettings,
+	type CompressorStyle,
 } from "@/media/audio-compressor";
-import type { ParamValue } from "@/params";
+import type { ParamDefinition, ParamValue } from "@/params";
 import type { PreviewGesture } from "@/core/managers/timeline-manager";
 import type { SceneTracks, TimelineElement } from "@/timeline";
 import { cn } from "@/utils/ui";
@@ -59,9 +67,38 @@ const PRESET_LABELS: Record<CompressorPreset, StaticMessageKey> = {
 	limitPeaks: "properties.compPresetLimitPeaks",
 	voiceOverLeveler: "properties.compPresetVoiceOverLeveler",
 	tameShouts: "properties.compPresetTameShouts",
+	catchShouts: "properties.compPresetCatchShouts",
+	evenVoiceOver: "properties.compPresetEvenVoiceOver",
 };
-/** Set side by side; the rest take a whole row each. */
-const PAIRED_FIELDS = new Set<CompressorField>(["threshold", "ratio", "attack", "release"]);
+const STYLE_LABELS: Record<CompressorStyle, { label: StaticMessageKey; hint: StaticMessageKey }> = {
+	clean: { label: "properties.compStyleClean", hint: "properties.compStyleCleanHint" },
+	punchy: { label: "properties.compStylePunchy", hint: "properties.compStylePunchyHint" },
+	smooth: { label: "properties.compStyleSmooth", hint: "properties.compStyleSmoothHint" },
+};
+/** The fields each style shows: Punchy has its ratios as buttons and no knee; Smooth only how far down and the gain. */
+const STYLE_FIELDS: Record<CompressorStyle, readonly CompressorField[]> = {
+	clean: COMP_FIELDS,
+	punchy: ["threshold", "attack", "release", "makeup"],
+	smooth: ["makeup"],
+};
+/** Punchy's attack and release, over their own ranges. */
+function punchyParam(field: CompressorField, param: ParamDefinition): ParamDefinition {
+	if (param.type !== "number") return param;
+	if (field === "attack") return { ...param, min: PUNCHY_ATTACK.min, max: PUNCHY_ATTACK.max, scrubPerPixel: 0.005, slider: { min: PUNCHY_ATTACK.min, max: PUNCHY_ATTACK.max, curve: "log" } };
+	if (field === "release") return { ...param, min: PUNCHY_RELEASE.min, max: PUNCHY_RELEASE.max, slider: { min: PUNCHY_RELEASE.min, max: PUNCHY_RELEASE.max, curve: "log" } };
+	return param;
+}
+/** Smooth's one level control: how far under 0 dBFS it starts (the threshold, counted down). */
+const PEAK_REDUCTION: ParamDefinition = {
+	key: "compPeakReduction", labelKey: "params.compPeakReduction", type: "number", default: 18,
+	min: 0, max: 60, step: 0.1, keyframable: false, scrubPerPixel: 0.1, slider: {},
+};
+/** Set side by side; the rest take a whole row each. Punchy's threshold has no ratio field beside it. */
+const PAIRED_FIELDS: Record<CompressorStyle, ReadonlySet<CompressorField>> = {
+	clean: new Set(["threshold", "ratio", "attack", "release"]),
+	punchy: new Set(["attack", "release"]),
+	smooth: new Set(),
+};
 
 const SUFFIXES: Record<CompressorField, string | undefined> = {
 	threshold: "dB", ratio: ":1", attack: "ms", release: "ms", knee: "dB", makeup: "dB",
@@ -154,23 +191,79 @@ export function CompressorSection({ element, trackId, controls, open }: {
 							))}
 						</SelectContent>
 					</Select>
+					<ToggleGroup
+						type="single"
+						variant="outline"
+						size="sm"
+						className="w-full"
+						aria-label={t("params.compStyle")}
+						value={settings.style}
+						onValueChange={(next) => {
+							const style = COMP_STYLES.find((option) => option === next);
+							if (!style || style === settings.style) return;
+							// Punchy stores the ratio and times it runs, so the fields show what is heard.
+							const styled = styledCompressor({ ...settings, style });
+							apply(writeCompressor({ on: true, style, ...(style === "punchy" && { ratio: styled.ratio, attack: styled.attack, release: styled.release }) }));
+						}}
+					>
+						{COMP_STYLES.map((style) => (
+							<ToggleGroupItem key={style} value={style} className="flex-1" title={t(STYLE_LABELS[style].hint)} data-comp-style={style}>
+								{t(STYLE_LABELS[style].label)}
+							</ToggleGroupItem>
+						))}
+					</ToggleGroup>
 					{!previewable && settings.on && (
 						<p className="text-muted-foreground text-xs" data-compressor-unheard="">{t("properties.compressorNoPreview")}</p>
 					)}
 					<CompressorGraph
 						elementId={element.id}
 						settings={settings}
+						onlyThreshold={settings.style !== "clean"}
 						onPreview={(change) => preview(writeCompressor(change))}
 						onCommit={commit}
 						onApply={(change) => apply(writeCompressor(change))}
 					/>
+					{settings.style === "punchy" && (
+						<div className="flex flex-col gap-1">
+							<span className="text-muted-foreground text-xs">{t("params.compRatio")}</span>
+							<ToggleGroup
+								type="single"
+								variant="outline"
+								size="sm"
+								className="w-full"
+								aria-label={t("params.compRatio")}
+								value={settings.all ? "all" : String(punchyRatio(settings.ratio))}
+								onValueChange={(next) => {
+									if (!next) return;
+									apply(writeCompressor(next === "all" ? { on: true, all: true } : { on: true, all: false, ratio: Number(next) }));
+								}}
+							>
+								{PUNCHY_RATIOS.map((ratio) => (
+									<ToggleGroupItem key={ratio} value={String(ratio)} className="flex-1">{ratio}</ToggleGroupItem>
+								))}
+								<ToggleGroupItem value="all" className="flex-1" title={t("properties.compRatioAllHint")}>{t("properties.compRatioAll")}</ToggleGroupItem>
+							</ToggleGroup>
+						</div>
+					)}
 					<div className="grid grid-cols-2 gap-2">
-						{COMP_FIELDS.map((field) => {
-							const param = compParamDefinition(compFieldKey(field));
-							if (!param) return null;
+						{settings.style === "smooth" && (
+							<div className="col-span-2">
+								<PropertyParamField
+									param={PEAK_REDUCTION}
+									value={Math.round(-settings.threshold * 10) / 10}
+									suffix="dB"
+									onPreview={(value) => preview(writeCompressor({ on: true, threshold: -Number(value) }))}
+									onCommit={commit}
+								/>
+							</div>
+						)}
+						{STYLE_FIELDS[settings.style].map((field) => {
+							const found = compParamDefinition(compFieldKey(field));
+							if (!found) return null;
+							const param = settings.style === "punchy" ? punchyParam(field, found) : found;
 							const makeup = field === "makeup";
 							return (
-								<div key={field} className={cn(!PAIRED_FIELDS.has(field) && "col-span-2")}>
+								<div key={field} className={cn(!PAIRED_FIELDS[settings.style].has(field) && "col-span-2")}>
 									<PropertyParamField
 										param={param}
 										// With auto make-up the field shows the gain it chose; changing it takes over by hand.
@@ -201,9 +294,11 @@ export function CompressorSection({ element, trackId, controls, open }: {
 	);
 }
 
-function CompressorGraph({ elementId, settings, onPreview, onCommit, onApply }: {
+function CompressorGraph({ elementId, settings, onlyThreshold, onPreview, onCommit, onApply }: {
 	elementId: string;
 	settings: CompressorSettings;
+	/** Punchy and Smooth set their own ratio and bend: only the threshold dot moves. */
+	onlyThreshold: boolean;
 	onPreview: (change: Partial<CompressorSettings>) => void;
 	onCommit: () => void;
 	onApply: (change: Partial<CompressorSettings>) => void;
@@ -234,7 +329,7 @@ function CompressorGraph({ elementId, settings, onPreview, onCommit, onApply }: 
 
 	// The wheel on the threshold dot softens or hardens the bend; on the ratio dot it steps the ratio.
 	const wheel = useCommittedRef((dot: Dot, event: WheelEvent): boolean => {
-		if (event.deltaY === 0) return false;
+		if (event.deltaY === 0 || onlyThreshold) return false;
 		// Mid-drag the drag owns the change (and its one Undo step); the panel still does not scroll.
 		if (drag.current) return true;
 		if (wheelTurn.current?.dot !== dot) wheelTurn.current = { dot, from: dot === "threshold" ? settings.knee : settings.ratio, notches: 0 };
@@ -320,7 +415,7 @@ function CompressorGraph({ elementId, settings, onPreview, onCommit, onApply }: 
 
 	const dots: { dot: Dot; x: number; y: number; label: string; min: number; max: number; now: number; text: string }[] = [
 		{ dot: "threshold", x: levelToX(shown.threshold), y: levelToY(thresholdOut), label: t("params.compThreshold"), min: GRAPH_MIN_DB, max: 0, now: shown.threshold, text: formatDb(shown.threshold) },
-		{ dot: "ratio", x: 1, y: levelToY(ratioDotDb(shown)), label: t("params.compRatio"), min: 1, max: COMP_RATIO_MAX, now: shown.ratio, text: formatRatio(shown.ratio) },
+		...(onlyThreshold ? [] : [{ dot: "ratio" as const, x: 1, y: levelToY(ratioDotDb(shown)), label: t("params.compRatio"), min: 1, max: COMP_RATIO_MAX, now: shown.ratio, text: formatRatio(shown.ratio) }]),
 	];
 
 	return (

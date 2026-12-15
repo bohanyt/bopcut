@@ -25,15 +25,25 @@ After the equalizer comes a compressor, which turns loud parts down so a voice s
 | Setting | Parameter (default) |
 | --- | --- |
 | On | `compOn` true/false (false) |
+| Style | `compStyle` `"clean"`, `"punchy"` or `"smooth"` (`"clean"`): see below |
+| All ratios | `compAll` true/false (false): Punchy only, every ratio at once |
 | Threshold | `compThreshold` dBFS where it starts, -60 to 0 (-18) |
 | Ratio | `compRatio` 1 to 100 (4): 4 dB over the threshold comes out as 1 dB over; 100 is ∞, nothing over it gets through |
-| Attack | `compAttack` ms, 0 to 300 (10) |
+| Attack | `compAttack` ms, 0 to 300 in 0.01 steps (10) |
 | Release | `compRelease` ms, 5 to 3000 (150) |
 | Knee | `compKnee` dB, 0 (hard) to 24 (6) |
 | Make-up gain | `compMakeup` dB, -12 to +24 (0) |
 | Auto make-up | `compAutoMakeup` true/false (false): the gain that brings a 0 dBFS sound back to 0 dBFS (at most +24), used instead of `compMakeup` |
 
 It reads the louder of the two channels and turns both down together. At 1:1 with no make-up gain it changes nothing. For speech, a common start is threshold -20, ratio 3, attack 5, release 100 and make-up +5; to catch only peaks, threshold -3, ratio 100, attack 0.5 and knee 0. A threshold, ratio, knee or make-up change while the clip plays glides there over about 10 ms, so it does not click; attack and release apply at once. The compressor sounds the same in preview and export, and a change is heard at once while the clip plays. Preview needs the editor opened over https or on localhost (the browser runs it as an AudioWorklet); elsewhere preview plays without it, says so in the section, and the export still has it. It is not keyframed, and compound clips do not take it.
+
+`compStyle` gives the compressor the feel of a kind of hardware compressor, each written from how those are described to behave:
+
+- `"clean"` does exactly what each setting says.
+- `"punchy"` is fast, like a FET compressor: its ratio is the nearest of 4, 8, 12 or 20, attack runs 0.02 to 0.8 ms and release 50 to 1100 ms (settings outside are held to them), and the knee is a fixed 2 dB. It lets go faster after a short peak than after a long stretch of reduction, and adds a little soft grit only while it turns the sound down. `compAll: true` is every ratio at once: 20:1 with a hard knee and more grit. For shouts, a common start is threshold -14, ratio 8, attack 0.1 and release 120.
+- `"smooth"` levels like an optical compressor: ratio 3, knee 10 dB and attack 10 ms are fixed, and only the threshold and make-up gain count. Its release is quick for the first half of the reduction, then slow, and slower the longer it has been working: after 5 seconds of steady reduction it takes much longer to let go than after 1 second. For a voice-over, a common start is threshold -26 and make-up +6.
+
+A style change while the clip plays glides there too. The section offers presets for each style ("Catch sudden shouts" is Punchy, "Smooth voice-over" is Smooth).
 
 Three more processors turn parts of the sound down by level, stored the same way. A noise gate quiets the room between words:
 

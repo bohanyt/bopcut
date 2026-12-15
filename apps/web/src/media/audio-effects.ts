@@ -158,10 +158,10 @@ export function createAudioEffectProcessor({ design, sampleRate }: { design: Aud
 		stereo[1] = runFilters(eq, eqStates, 1, stereo[1]);
 	};
 	const runCompressor = (stereo: Float64Array) => {
-		// One gain for both channels, from the louder one.
+		// One gain for both channels, from the louder one, then its style's colour.
 		const gain = compressor!.gain(stereo[0], stereo[1]);
-		stereo[0] *= gain;
-		stereo[1] *= gain;
+		stereo[0] = compressor!.color(stereo[0] * gain);
+		stereo[1] = compressor!.color(stereo[1] * gain);
 	};
 	const runEffect = (stereo: Float64Array) => {
 		for (let channel = 0; channel < 2; channel++) {
