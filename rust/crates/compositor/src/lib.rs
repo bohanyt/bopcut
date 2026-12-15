@@ -4,10 +4,12 @@ mod feathered_masks;
 mod frame;
 mod texture_pool;
 mod texture_store;
+mod transitions;
 
 pub use blend_mode::BlendMode;
 pub use compositor::{Compositor, CompositorError, RenderFrameOptions};
 pub use frame::{
     CanvasClearDescriptor, CanvasTextureDescriptor, EffectPassDescriptor, FrameDescriptor,
     FrameItemDescriptor, LayerDescriptor, LayerMaskDescriptor, QuadTransformDescriptor,
+    TransitionDescriptor,
 };
