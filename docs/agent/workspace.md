@@ -10,6 +10,7 @@ AGENT_FILES_ROOT=/path/to/asset-root    # Default: AGENT_WORKSPACE
 BOPENCUT_TTS="/path/to/tts-command"     # Optional, for `agent voice`
 BOPENCUT_SEPARATE="/path/to/separate"   # Optional, for `agent separate` (voice isolation)
 BOPENCUT_CUTOUT="/path/to/cutout"       # Optional, for `agent cutout` (subject cutout)
+BOPENCUT_UPSCALE="/path/to/upscale"     # Optional, for `agent upscale` (upscaling)
 GROQ_API_KEY=...                        # Optional, word timings for recorded takes (or BOPENCUT_GROQ_KEY_FILE)
 BOPENCUT_LIVE_SYNC=1                    # Experimental: tabs of one project show each other's changes live
 BOPENCUT_ALLOWED_HOSTS=studio.lan       # Optional: names besides localhost the server answers to

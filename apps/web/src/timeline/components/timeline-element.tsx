@@ -130,6 +130,7 @@ import { useShotSplitPreview, useShotSplitRequest, type ShotCutMark } from "./sh
 import { useTightenPausesPreview, useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
 import { isSeparableClip, separateClipVoice } from "@/editing/separate-voice";
 import { DenoiseMenu } from "@/editing/components/denoise-section";
+import { UpscaleMenu } from "@/editing/components/upscale-menu";
 import { NormalizeLoudnessMenu } from "@/editing/components/normalize-loudness-section";
 import { CleanVoiceMenuItem, DuckMusicMenuItem } from "@/editing/components/voice-tools-section";
 import { canCleanVoice } from "@/editing/clean-voice";
@@ -1000,6 +1001,9 @@ function TimelineElementMenu({
 							disabled={locked}
 							onSelect={() => void cutOutClipSubject({ editor, clip: thisClip })}
 						/>
+					),
+					selectedElements.length <= 1 && (element.type === "video" || element.type === "image") && (
+						<UpscaleMenu key="upscale" clip={thisClip} disabled={locked} />
 					),
 					canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles" element={element} track={track} />,
 					canReplaceSubtitles(element, track) && <RechunkCaptionsMenu key="words-per-caption" element={element} track={track} selected={selectedElements} />,

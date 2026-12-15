@@ -1,5 +1,5 @@
-// The tools the server can run on a clip's source range: the optional voice separation and subject cutout
-// (whether the server has each one, asked once per page) and FFmpeg's noise reduction, which it always has;
+// The tools the server can run on a clip's source range (or a picture): the optional voice separation,
+// subject cutout and upscaling (whether the server has each one, asked once per page) and FFmpeg's noise reduction, which it always has;
 // and a run that brings the tool's files into Media and changes the timeline in one Undo step if the clip is
 // still the same. The person keeps editing meanwhile; the notice can cancel the run. One tool runs on a clip
 // at a time, so its sound is never laid under the clip twice.
@@ -12,15 +12,15 @@ import { clipSourceRange, type SeparableClip } from "@/commands/timeline/element
 import type { EditorCore } from "@/core";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import type { createTranslator } from "@/i18n/translate";
-import type { ElementRef, TimelineElement } from "@/timeline/types";
+import type { ElementRef, ImageElement, TimelineElement } from "@/timeline/types";
 import { type MediaTime, mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
 
-export type ClipTool = "separate" | "cutout";
+export type ClipTool = "separate" | "cutout" | "upscale";
 /** The server routes a clip tool runs on: the optional tools, and noise reduction. */
 export type ClipToolRoute = ClipTool | "denoise";
 
 /** Whether the server has each tool's command: null until asked (once per page). */
-export const useClipTools = create<Record<ClipTool, boolean | null>>(() => ({ separate: null, cutout: null }));
+export const useClipTools = create<Record<ClipTool, boolean | null>>(() => ({ separate: null, cutout: null, upscale: null }));
 const asked = new Map<ClipTool, Promise<void>>();
 
 /** Asks the server once whether it has the tool; the menu shows the tool's item only then. */
@@ -45,7 +45,7 @@ const markRunning = (elementId: string, on: boolean) => useClipToolRuns.setState
 /** For tests: ask again. */
 export function resetClipTools() {
 	asked.clear();
-	useClipTools.setState({ separate: null, cutout: null });
+	useClipTools.setState({ separate: null, cutout: null, upscale: null });
 	useClipToolRuns.setState({ running: [] });
 }
 
@@ -60,17 +60,23 @@ export type ClipToolTexts = { running: string; done: string; changed: string; ca
 /** File names in Media: no characters a file system refuses. */
 export const safeFileName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "clip";
 
+/** The source seconds sent to the tool: the clip's range, with any handles; none for a picture. */
+export type SentRange = { start: number; end: number } | null;
+
 /**
- * Runs `tool` on the range of its file that a clip plays, imports the `files` of its answer into Media,
- * and executes `command` with them if the clip still plays the same range of the same media.
+ * Runs `tool` on the range of its file that a clip plays (a picture's whole file), imports the `files` of
+ * its answer into Media, and executes `command` with them if the clip still plays the same range of the
+ * same media.
  */
-export async function runClipTool<Answer extends { duration: number }>({ editor, clip, tool, t, accepts, files, command, fetchImpl = fetch, texts, options }: {
+export async function runClipTool<Answer extends { duration?: number }>({ editor, clip, tool, t, accepts, files, command, fetchImpl = fetch, texts, options, handles = 0 }: {
 	editor: EditorCore; clip: ElementRef; tool: ClipToolRoute; t: Translate; fetchImpl?: typeof fetch;
-	/** More for the server, beside the clip's range (Reduce noise's strength). */
+	/** More for the server, beside the clip's range (Reduce noise's strength, Upscale's scale). */
 	options?: Record<string, string | number>;
-	accepts: (element: TimelineElement) => element is SeparableClip;
+	/** Seconds of the source to send on each side of the clip's range, so the clip can still be trimmed a little longer. */
+	handles?: number;
+	accepts: (element: TimelineElement) => element is SeparableClip | ImageElement;
 	files: (answer: Answer, clipName: string) => ClipToolFile[];
-	command: (parts: ImportedPart[]) => Command;
+	command: (parts: ImportedPart[], answer: Answer, sent: SentRange) => Command;
 	texts: (name: string) => ClipToolTexts;
 }) {
 	const find = () => {
@@ -86,8 +92,13 @@ export async function runClipTool<Answer extends { duration: number }>({ editor,
 	}
 	const say = texts(element.name);
 	const mediaId = element.mediaId;
-	const { start, span } = clipSourceRange(element);
-	const from = mediaTimeToSeconds({ time: start });
+	// A picture has no range: the server reads its whole file.
+	const rangeOf = (each: SeparableClip | ImageElement) => (each.type === "image" ? null : clipSourceRange(each));
+	const range = rangeOf(element);
+	const from = range && mediaTimeToSeconds({ time: range.start });
+	const sent: SentRange = range && from !== null
+		? { start: Math.max(0, from - handles), end: from + mediaTimeToSeconds({ time: range.span }) + handles }
+		: null;
 	const sessionSignal = editor.project.getSessionSignal();
 	const cancel = new AbortController();
 	const signal = AbortSignal.any([cancel.signal, sessionSignal]);
@@ -99,7 +110,7 @@ export async function runClipTool<Answer extends { duration: number }>({ editor,
 	try {
 		const response = await fetchImpl(`/api/agent/${tool}`, {
 			method: "POST", headers: { "Content-Type": "application/json" }, signal,
-			body: JSON.stringify({ ...options, projectId, mediaId, start: from, end: from + mediaTimeToSeconds({ time: span }) }),
+			body: JSON.stringify({ ...options, projectId, mediaId, ...sent }),
 		});
 		const answer = (await response.json().catch(() => ({ error: say.failedServer }))) as Answer & { error?: string };
 		if (!response.ok || answer.error !== undefined) throw new Error(answer.error ?? say.failedServer);
@@ -113,19 +124,19 @@ export async function runClipTool<Answer extends { duration: number }>({ editor,
 			const asset = await editor.media.importFile({ session, file: new File([blob], file.fileName, { type: file.type }), name: file.name });
 			signal.throwIfAborted();
 			if (!asset) throw new Error(say.failedImport);
-			parts.push({ mediaId: asset.id, name: file.name, duration: mediaTimeFromSeconds({ seconds: asset.duration ?? answer.duration }) });
+			parts.push({ mediaId: asset.id, name: file.name, duration: mediaTimeFromSeconds({ seconds: asset.duration ?? answer.duration ?? 0 }) });
 		}
 		// The clip may have been trimmed, moved to another file or deleted meanwhile: the files stay in Media.
 		const now = find();
-		const range = now && clipSourceRange(now);
+		const rangeNow = now && rangeOf(now);
 		// Locked meanwhile: the clip stays as it is too.
 		const tracksNow = editor.scenes.getActiveSceneOrNull()?.tracks;
 		const lockedNow = !!tracksNow && lockedRefs(tracksNow, [clip]).length > 0;
-		if (!now || lockedNow || now.mediaId !== mediaId || range?.start !== start || range.span !== span) {
+		if (!now || lockedNow || now.mediaId !== mediaId || rangeNow?.start !== range?.start || rangeNow?.span !== range?.span) {
 			toast.warning(say.changed, { id, duration: 8000, action: undefined });
 			return;
 		}
-		editor.command.execute({ command: command(parts) });
+		editor.command.execute({ command: command(parts, answer, sent) });
 		toast.success(say.done, { id, duration: 6000, action: undefined });
 	} catch (error) {
 		if (signal.aborted) {

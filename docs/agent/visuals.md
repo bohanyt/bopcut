@@ -1,6 +1,6 @@
 # Agent guide: Visual tools
 
-Part of the [bopcut agent guide](../../AGENT.md): subject cutout, camera shake, split layout, face following, transitions, freeze frames, quote cards and Lottie animations.
+Part of the [bopcut agent guide](../../AGENT.md): subject cutout, upscaling, camera shake, split layout, face following, transitions, freeze frames, quote cards and Lottie animations.
 
 ## Subject cutout
 
@@ -22,6 +22,37 @@ Part of the [bopcut agent guide](../../AGENT.md): subject cutout, camera shake, 
 - **In the editor:** when the server has `BOPENCUT_CUTOUT`, right-clicking a video clip offers **Cut out subject**. The server cuts out the range of stored media the clip plays into `cutouts/clip-<hash>.webm` (the same range again replaces it). The cutout comes into Media and goes on a new track right above the clip, as a copy of it: the same timing, speed, transform, keyframes, effects and mask. The clip stays as it is. One Undo takes the track back; the cutout stays in Media. Editing goes on meanwhile, and the notice can cancel the run. A clip trimmed, moved to other media or deleted meanwhile gets nothing on the timeline.
 - **Lining up:** second 0 is `start` of the source. A clip that plays the source from `trimStart` T at timeline second S for D seconds: cut out `--start T --end T+D` and add the cutout at `start: S` on a new track right above the clip, with the clip's transform, speed and keyframes. Then put the text on a track between the two. Matting runs on every frame, so cut out only the range a clip plays.
 - **Safety:** an existing name is kept unless you pass `--replace`. A failed, cancelled or timed-out run (default 1800 s, `--timeout SECONDS`) leaves the earlier file unchanged. A matte of another length than the input fails the run, because it would not line up.
+
+## Upscaling
+
+`upscale` makes a low-resolution video, a range of it, or a picture 2 or 4 times as large with a model you install, so an old recording, a meme or a screenshot looks sharper in a 1080p or 4K export.
+
+- **The command:** bopcut ships no upscaling model. Set `BOPENCUT_UPSCALE` to a command you install, for example in `apps/web/.env.local`. Without it, `upscale` says what to set. The command is called as `<BOPENCUT_UPSCALE> --in IN --out OUT --scale 2|4`, where IN and OUT are `.mp4` files for a video and `.png` files for a picture. It must write the same picture larger, with the same shape (within 1%), and for a video as long as the input (within 0.1 s). The setting is one executable path or a command line with quoted parts, as for `BOPENCUT_TTS`.
+- **A wrapper:** around the portable Real-ESRGAN (`realesrgan-ncnn-vulkan`; adjust it to your install and pick a model that takes the scale), saved as `upscale.py` and set as `BOPENCUT_UPSCALE="python /path/to/upscale.py"`. Real-ESRGAN's code and weights are BSD-3-Clause, but part of its training data is licensed for research only: check that it fits your use before you install it. bopcut does not bundle or download it.
+  ```python
+  import argparse, os, subprocess, tempfile
+  parser = argparse.ArgumentParser()
+  for name in ("--in", "--out", "--scale"): parser.add_argument(name, required=True)
+  args = vars(parser.parse_args())
+  tool = ["/path/to/realesrgan-ncnn-vulkan", "-n", "realesr-animevideov3", "-s", args["scale"]]
+  if args["in"].endswith(".png"):
+      subprocess.run(tool + ["-i", args["in"], "-o", args["out"]], check=True)
+  else:
+      rate = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "csv=p=0", args["in"]],
+                            capture_output=True, text=True, check=True).stdout.strip()
+      with tempfile.TemporaryDirectory() as folder:
+          small, large = os.path.join(folder, "in"), os.path.join(folder, "out")
+          os.makedirs(small), os.makedirs(large)
+          subprocess.run(["ffmpeg", "-v", "error", "-i", args["in"], os.path.join(small, "%08d.png")], check=True)
+          subprocess.run(tool + ["-i", small, "-o", large], check=True)
+          subprocess.run(["ffmpeg", "-v", "error", "-framerate", rate, "-i", os.path.join(large, "%08d.png"),
+                          "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-y", args["out"]], check=True)
+  ```
+- **What it reads:** `bun run agent upscale --name NAME --file PATH --scale 2|4` reads a video or a picture under `AGENT_FILES_ROOT` (the default scale is 2). `--project-id ID --media NAME` reads a project's stored media (by name or ID). For a video, `--start` and `--end` (source seconds) pick a range; the default is the whole file, at most 10 minutes per run. A picture takes neither. The server can be closed. ffmpeg cuts the range to an MP4 with its sound for the command (an odd width or height is rounded down to an even one), or turns the picture into a PNG. A video that is already 4K is refused, because the result would be scaled back to the same size.
+- **What it writes:** `AGENT_FILES_ROOT/upscaled/NAME.mp4` (H.264 with the range's sound) or `NAME.png`. A video larger than 3840x2160 (2160x3840 upright) or a picture larger than 8192 on a side is scaled down to fit, so 4x of a 1080p video gives 4K. The JSON has `upscaled`, `source`, `scale`, `width`, `height`, for a video `start`, `end` and `duration`, and `asset`, which goes into a draft `add` element as it is.
+- **In the editor:** when the server has `BOPENCUT_UPSCALE`, right-clicking a video or image clip offers **Upscale** with 2x and 4x. For a video, the server upscales the range of stored media the clip plays, with up to a second on each side so the clip can still be trimmed a little longer, into `upscaled/clip-<hash>-x2.mp4` (the same range and scale again replaces it); a picture goes whole into a `.png`. The file comes into Media and the clip plays it in place of its source, with the same timing, speed, transform, keyframes, effects and masks. Its picture keeps its size on screen, because the file keeps its shape. Other clips of the old file keep it. One Undo brings the original back; the file stays in Media. Editing goes on meanwhile, and the notice can cancel the run. A clip trimmed, moved to other media, locked or deleted meanwhile stays as it is.
+- **Lining up:** second 0 is `start` of the source. A clip that plays the source from `trimStart` T plays the upscaled file from T minus `start`. The model runs on every frame, so upscale only the range a clip plays.
+- **Safety:** an existing name is kept unless you pass `--replace`. A failed, cancelled or timed-out run (default 3600 s, `--timeout SECONDS`) leaves the earlier file unchanged. A result of another length or shape fails the run, because it would not line up or would change the picture's size on screen.
 
 ## Camera shake
 
