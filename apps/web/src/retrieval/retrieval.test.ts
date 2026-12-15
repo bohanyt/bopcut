@@ -300,6 +300,10 @@ describe("fetching", () => {
 		const r2 = await handleRetrieve({ kind: "section", url: "https://example.com/v", start: 0, end: 5 }, { filesRoot: root, tools, env: LAN, runner: failing });
 		expect(r2.status).toBe(502);
 		expect(r2.body).toEqual({ error: "yt-dlp failed: ERROR: Server returned 403 Forbidden" });
+		// Nothing but progress: the run's own message says why.
+		const stopped: Runner = async () => { throw Object.assign(new Error("tool exited with code 1"), { stderr: "out_time_us=1000000\nprogress=continue\n" }); };
+		const r3 = await handleRetrieve({ kind: "section", url: "https://example.com/v2", start: 0, end: 5 }, { filesRoot: root, tools, env: LAN, runner: stopped });
+		expect(r3.body).toEqual({ error: "yt-dlp failed: tool exited with code 1" });
 		expect(path.relative(path.join(root, "retrieved", ".retrieval-jobs"), partial)).not.toMatch(/^\.\./);
 		await expect(fs.access(partial)).rejects.toMatchObject({ code: "ENOENT" });
 		expect((await fs.readdir(path.join(root, "retrieved", ".retrieval-jobs"))).length).toBe(0);
@@ -329,6 +333,28 @@ describe("fetching", () => {
 		const cached = listen("fetch-progress-2");
 		expect((await handleRetrieve(request, { filesRoot: root, tools, env: LAN, runner: reporting, progressId: "fetch-progress-2" })).status).toBe(200);
 		expect(await cached).toEqual([["done", {}]]);
+	});
+
+	test("a request that joins a fetch already running hears its progress, also once the first one is cancelled", async () => {
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => { release = resolve; });
+		const slow: Runner = async (command, args, signal, filesRoot, output) => {
+			await gate;
+			output?.onStderr?.("out_time_us=10000000\nprogress=continue\n");
+			return runner(command, args, signal, filesRoot);
+		};
+		const request = { url: "https://www.youtube.com/watch?v=abc", start: 754, end: 774 };
+		const first: FetchProgress[] = [], second: FetchProgress[] = [];
+		const cancel = new AbortController();
+		const started = fetchSection(request, { filesRoot: root, tools, env: LAN, runner: slow, signal: cancel.signal, onFetchProgress: (p) => first.push(p) });
+		const joined = fetchSection(request, { filesRoot: root, tools, env: LAN, runner: slow, onFetchProgress: (p) => second.push(p) });
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		cancel.abort();
+		await expect(started).rejects.toThrow();
+		release();
+		expect((await joined).cached).toBe(false);
+		expect(first).toEqual([]);
+		expect(second).toEqual([{ stage: "fetching", fraction: 0.5, secondsLeft: null, bytes: null }]);
 	});
 
 	test("FFmpeg's reports become the share of the section written, the time left at the pace since the first one, and the bytes", () => {

@@ -190,7 +190,7 @@ export async function runToolOutput(runner: Runner, tool: string[], args: string
 		if (encoder) throw new ToolCannotRun(missingEncoderMessage(encoder));
 		// FFmpeg's stats and `-progress` lines say how far it got, not why it stopped.
 		const lines = (e.stderr || e.message || "").trim().split(/\r?\n/).filter((l) => l.trim() && !/^\s*size=/.test(l) && !isProgressLine(l));
-		throw new RetrievalError(`${label} failed: ${lines.slice(-3).join(" ")}`);
+		throw new RetrievalError(`${label} failed: ${lines.length ? lines.slice(-3).join(" ") : e.message}`);
 	}
 }
 
@@ -235,7 +235,10 @@ export const formatSelector = (height: number, audioOnly?: boolean) =>
 		? "ba[ext=m4a]/ba/b"
 		: `bv*[height<=${height}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=${height}]+ba/b[height<=${height}]/bv*+ba/b`;
 
-/** FFmpeg's progress on stderr, and not its stats line (yt-dlp has FFmpeg print nothing else). */
+/**
+ * FFmpeg's progress on stderr, and not its stats line. `-O` makes yt-dlp quiet, and it runs FFmpeg with
+ * `-loglevel quiet` then: the progress is all FFmpeg prints (`-progress` writes at any log level).
+ */
 const FFMPEG_PROGRESS = "-progress pipe:2 -nostats";
 
 /** `--ffmpeg-location` for yt-dlp when ffmpeg is configured as a path rather than a command on PATH. */
@@ -321,7 +324,7 @@ const once = sharedJob<RetrievedFile>();
 export type RetrievalDeps = {
 	filesRoot: string; tools?: RetrievalTools; runner?: Runner; env?: Record<string, string | undefined>;
 	fetchImpl?: typeof fetch; signal?: AbortSignal;
-	/** How a section's fetch is getting on (a fetch shared with an earlier request reports to that one). */
+	/** How a section's fetch is getting on; a request that joins a fetch already running hears it too. */
 	onFetchProgress?: (progress: FetchProgress) => void;
 	/** Names the fetch for `GET /api/agent/retrieve?progress=<id>` (FETCH_ID_HEADER). */
 	progressId?: string | null;
@@ -399,15 +402,34 @@ export async function fetchSection(request: SectionRequest, deps: RetrievalDeps)
 	const height = request.height ?? tools.defaultHeight;
 	const key = cacheKey(["section", url, start, end, height, Boolean(audioOnly)]);
 	const ext = audioOnly ? ".m4a" : ".mp4";
-	return cachedDownload(deps, key, "retrieved", ext, async (scratch, signal) => {
-		const { file, info } = await download({ ...validated.value, height }, scratch, signal, { ...deps, tools });
-		return { file, result: {
-			type: audioOnly ? "audio" : "video",
-			name: (info.title ?? "clip") + " " + formatTime(start) + "-" + formatTime(end),
-			source: sourceInfo(info, url, start, end),
-		} };
-	});
+	// Every request for the same section shares one fetch (cachedDownload): each one waiting hears its
+	// progress, also after the one that started it was cancelled.
+	const job = path.resolve(deps.filesRoot) + "|" + key;
+	const listener = deps.onFetchProgress;
+	if (listener) fetchListeners.set(job, new Set([...(fetchListeners.get(job) ?? []), listener]));
+	try {
+		return await cachedDownload(deps, key, "retrieved", ext, async (scratch, signal) => {
+			const onFetchProgress = (progress: FetchProgress) => {
+				for (const heard of fetchListeners.get(job) ?? []) heard(progress);
+			};
+			const { file, info } = await download({ ...validated.value, height }, scratch, signal, { ...deps, tools, onFetchProgress });
+			return { file, result: {
+				type: audioOnly ? "audio" : "video",
+				name: (info.title ?? "clip") + " " + formatTime(start) + "-" + formatTime(end),
+				source: sourceInfo(info, url, start, end),
+			} };
+		});
+	} finally {
+		const left = fetchListeners.get(job);
+		if (listener && left) {
+			left.delete(listener);
+			if (!left.size) fetchListeners.delete(job);
+		}
+	}
 }
+
+/** The requests listening to each section fetch, by its cachedDownload job. */
+const fetchListeners = new Map<string, Set<(progress: FetchProgress) => void>>();
 
 /** Grab the first frame of a one-second window and keep only its JPEG. */
 export async function fetchFrame(request: FrameRequest, deps: RetrievalDeps): Promise<RetrievedFile> {
