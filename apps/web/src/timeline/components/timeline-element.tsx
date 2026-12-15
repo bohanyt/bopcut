@@ -68,7 +68,7 @@ import type {
 	TScene,
 } from "@/timeline";
 import type { ElementRef } from "@/timeline/types";
-import { mediaSupportsAudio } from "@/media/media-utils";
+import { isDrawnFile, mediaSupportsAudio } from "@/media/media-utils";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { relinkKind } from "@/timeline/replace-media";
 import type { MediaAsset } from "@/media/types";
@@ -131,6 +131,7 @@ import { useShotSplitPreview, useShotSplitRequest, type ShotCutMark } from "./sh
 import { useTightenPausesPreview, useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
 import { isSeparableClip, separateClipVoice } from "@/editing/separate-voice";
 import { DenoiseMenu } from "@/editing/components/denoise-section";
+import { UpscaleMenu } from "@/editing/components/upscale-menu";
 import { NormalizeLoudnessMenu } from "@/editing/components/normalize-loudness-section";
 import { CleanVoiceMenuItem, DuckMusicMenuItem } from "@/editing/components/voice-tools-section";
 import { canCleanVoice } from "@/editing/clean-voice";
@@ -780,6 +781,8 @@ function TimelineElementMenu({
 		(s) => s.toggleElementExpanded,
 	);
 	const hasAudio = mediaSupportsAudio({ media: mediaAsset });
+	// An image clip of a picture, not of a 3D model or a Lottie the editor draws itself.
+	const isPicture = element.type === "image" && !!mediaAsset?.file && !isDrawnFile(mediaAsset.file);
 	// Read aloud is placed only when the server can read aloud, so a text's menu has no empty part without it.
 	const canReadAloud = useReadAloud((state) => state.available) === true;
 	useEffect(() => {
@@ -1010,6 +1013,9 @@ function TimelineElementMenu({
 							disabled={locked}
 							onSelect={() => void cutOutClipSubject({ editor, clip: thisClip })}
 						/>
+					),
+					selectedElements.length <= 1 && (element.type === "video" || isPicture) && (
+						<UpscaleMenu key="upscale" clip={thisClip} disabled={locked} />
 					),
 					canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles" element={element} track={track} />,
 					canReplaceSubtitles(element, track) && <RechunkCaptionsMenu key="words-per-caption" element={element} track={track} selected={selectedElements} />,

@@ -117,8 +117,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
 	// The project's glossary (names and spellings for speech-to-text): glossary/<projectId>.txt.
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryGet(req, WORKSPACE);
-	// Whether Separate voice and Cut out subject can run (BOPENCUT_SEPARATE, BOPENCUT_CUTOUT are set).
-	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "denoise") && slug.length === 1) return handleToolGet(slug[0]);
+	// Whether Separate voice, Cut out subject and Upscale can run (BOPENCUT_SEPARATE, BOPENCUT_CUTOUT, BOPENCUT_UPSCALE are set).
+	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "denoise") && slug.length === 1) return handleToolGet(slug[0]);
 	// Whether Read aloud can run (BOPENCUT_TTS is set).
 	if (slug[0] === "voice" && slug.length === 1) return handleVoiceGet();
 	// A bundle an agent sent, for the hidden browser that imports it (key: its import).
@@ -191,8 +191,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	// The timeline's sound (WAV) from the Captions panel, for captions made with the service.
 	if (slug[0] === "words" && slug[1] === "timeline" && slug.length === 2) return handleTimelineWords(req, { workspace: WORKSPACE });
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryPost(req, WORKSPACE);
-	// Separate voice or cut out the subject of a clip: its source range through the tool (agent/tool-route.ts).
-	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "denoise") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: FILES_ROOT });
+	// Separate voice, cut out the subject or upscale a clip: its source range through the tool (agent/tool-route.ts).
+	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "denoise") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: FILES_ROOT });
 	// Read aloud: a text clip's words through BOPENCUT_TTS into voice/speech-<hash>.wav.
 	if (slug[0] === "voice" && slug.length === 1) return handleVoicePost(req, { filesRoot: FILES_ROOT });
 	// Frames for frames-request.json: each picture, then the answer (agent/frames-server.ts).

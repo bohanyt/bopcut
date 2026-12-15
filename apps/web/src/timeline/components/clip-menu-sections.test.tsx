@@ -61,7 +61,7 @@ test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and of
 		"split", "split-shots", "cut", "copy", "duplicate",
 		"group", "ungroup", "compound", "open-compound", "break-apart",
 		"mute", "source-audio", "read-aloud", "pauses", "normalize", "denoise", "clean-voice", "duck-music", "separate",
-		"transition", "visibility", "split-layout", "follow-face", "cutout", "subtitles", "words-per-caption", "keyframes",
+		"transition", "visibility", "split-layout", "follow-face", "cutout", "upscale", "subtitles", "words-per-caption", "keyframes",
 		"reveal", "relink", "replace", "lock", "human-fields", "agent-check",
 		"delete",
 	]);
@@ -70,6 +70,9 @@ test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and of
 	// Placed only when the server can read aloud: it is a text's only sound item, so its part would be empty.
 	expect(menu).toContain('element.type === "text" && canReadAloud && (');
 	expect(menu).toContain('<ReadAloudMenuItem key="read-aloud" clips={isCurrentElementSelected ? selectedElements : [thisClip]} disabled={locked} />');
+	// Upscale on a video or a picture, not on a 3D model or a Lottie kept as an image (#1714).
+	expect(source).toContain('const isPicture = element.type === "image" && !!mediaAsset?.file && !isDrawnFile(mediaAsset.file);');
+	expect(menu).toContain('selectedElements.length <= 1 && (element.type === "video" || isPicture) && (');
 	expect(menu).toContain('canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles"');
 	// Words per caption, next to Re-place subtitles, on the same captions (#1453).
 	expect(menu).toContain('canReplaceSubtitles(element, track) && <RechunkCaptionsMenu key="words-per-caption" element={element} track={track} selected={selectedElements} />');
