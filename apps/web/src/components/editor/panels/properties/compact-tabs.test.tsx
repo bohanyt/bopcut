@@ -18,6 +18,7 @@ const { MODEL3D_GROUPS, TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = a
 const { rowKeys } = await import("./components/element-params-tab");
 const { frameAlignShift } = await import("./components/frame-align");
 const { getBuiltInElementParams, model3dParams } = await import("@/params/registry");
+const { MODEL3D_ANIMATION_KEYS } = await import("./components/model-animation-section");
 const { PropertiesPanel } = await import("./index");
 
 const keysOf = (groups: typeof TEXT_GROUPS) => groups.flatMap((group) => group.rows.flatMap(rowKeys));
@@ -29,8 +30,9 @@ describe("grouped settings", () => {
 			"transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "transform.rotate",
 			"opacity", "blendMode", "shake.intensity", "shake.frequency", "shake.rotation", "shake.seed",
 		]));
-		// The 3D tab shows every 3D setting once: the model, then the Camera and Light sections.
-		expect(keysOf(MODEL3D_GROUPS).sort()).toEqual(model3dParams.map((param) => param.key).sort());
+		// The 3D tab shows every 3D setting once: the model, the Camera, Light and Shadow sections, and the
+		// file's Animation section.
+		expect([...keysOf(MODEL3D_GROUPS), ...MODEL3D_ANIMATION_KEYS].sort()).toEqual(model3dParams.map((param) => param.key).sort());
 	});
 
 	test("a setting with a slider has a row of its own, so the slider is wide enough to drag", () => {

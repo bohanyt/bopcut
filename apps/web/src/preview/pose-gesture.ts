@@ -7,6 +7,7 @@ import { getElementLocalTime, hasKeyframesForPath, upsertPathKeyframe } from "@/
 import type { MediaAsset } from "@/media/types";
 import { isModelFile } from "@/media/media-utils";
 import { NUMBER_CHANNEL_LAYOUT, type ParamValues } from "@/params";
+import { modelSourceSeconds } from "@/model3d/animation-time";
 import { modelParamsAt } from "@/model3d/params-at-time";
 import { partParamKey } from "@/model3d/parts";
 import type { Ndc } from "@/model3d/pose";
@@ -14,7 +15,7 @@ import type { PreparedModel } from "@/model3d/render";
 import { loadedModelTools } from "@/model3d/graphics";
 import { model3dState, type Model3dState } from "@/model3d/state";
 import type { ImageElement, TimelineElement } from "@/timeline";
-import { TICKS_PER_SECOND, mediaTime, type MediaTime } from "@/wasm";
+import { mediaTime, type MediaTime } from "@/wasm";
 import type { ElementBounds } from "./element-bounds";
 
 type Point = { readonly x: number; readonly y: number };
@@ -73,7 +74,7 @@ export function startPoseSession({ trackId, element, bounds, point, timelineTime
 	const localTime = mediaTime({ ticks: getElementLocalTime({ timelineTime, elementStartTime: element.startTime, elementDuration: element.duration }) });
 	const params = modelParamsAt({ params: element.params, animations: element.animations, localTime });
 	const state = model3dState(params);
-	const seconds = localTime / TICKS_PER_SECOND;
+	const seconds = modelSourceSeconds(localTime, element.trimStart);
 	const aspect = state.placement === "file" ? canvasSize.width / canvasSize.height : 1;
 	const part = pickPart({ model, state, time: seconds, ndc: canvasToNdc(point, bounds), aspect }) ?? fallbackPart;
 	if (!part) return null;

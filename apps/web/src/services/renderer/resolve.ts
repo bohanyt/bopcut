@@ -47,6 +47,7 @@ import { LOTTIE_MAX_RENDER_SIZE, lottieRenderSize } from "@/lottie/lottie-file";
 import { CompoundNode } from "./nodes/compound-node";
 import { fileRenderSize, loadModelTools } from "@/model3d/graphics";
 import { modelParamsAt } from "@/model3d/params-at-time";
+import { modelSourceSeconds } from "@/model3d/animation-time";
 import { resolveAnimationPathValueAtTime, resolveGraphicParamsAtTime } from "@/animation";
 import { ImageNode, loadImageSource } from "./nodes/image-node";
 import { getRendererLimits } from "./renderer-device";
@@ -481,7 +482,9 @@ async function resolveModel3dNode({ node, context }: { node: Model3dNode; contex
 	const { renderModel3d } = await waitWithAbort(loadModelTools(), context.signal);
 	const source = await waitWithAbort(
 		renderModel3d({
-			id: node.params.mediaId, file: node.params.file, params, width, height, time: visualState.localTime / TICKS_PER_SECOND, signal: context.signal,
+			id: node.params.mediaId, file: node.params.file, params, width, height, signal: context.signal,
+			// The file's animation goes on through a split, as a video's frames do.
+			time: modelSourceSeconds(visualState.localTime, node.params.trimStart),
 			// Rendered pixels per canvas pixel: a file placement covers the canvas, a fitted square its shorter side.
 			pixelScale: node.params.params.modelPlacement === "file"
 				? width / Math.max(1, context.renderer.width)

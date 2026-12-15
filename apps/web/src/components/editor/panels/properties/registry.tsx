@@ -38,6 +38,7 @@ import { MasksTab } from "@/masks/components/masks-tab";
 import { SpeedTab } from "@/speed/components/speed-tab";
 import { GraphicTab } from "@/graphics/components/graphic-tab";
 import { isModelFile } from "@/media/media-utils";
+import { ModelAnimationSection } from "./components/model-animation-section";
 import { ModelPartsSection } from "./components/model-parts-section";
 import { OcShapesIcon } from "@/components/icons";
 import { CaptionProperties } from "@/text/components/caption-properties";
@@ -67,7 +68,7 @@ export const TRANSFORM_GROUPS: ParamGroup[] = [
 export const MODEL3D_GROUPS: ParamGroup[] = [
 	{
 		rows: [
-			"modelPlacement", "modelAnimation", "modelTexture", "modelShading",
+			"modelPlacement", "modelTexture", "modelShading",
 			"flatAmbient", "flatDiffuse", "flatGain", "flatTint", "flatTintAmount",
 			"toonSteps", "toonSoftness", "toonShade", "toonHighlight", "toonOutline", "toonOutlineColor", "modelSoftEdge",
 			"rotationX", "rotationY", "rotationZ", "modelScale",
@@ -406,6 +407,7 @@ function getImageConfig({
 				content: ({ trackId }: TabContentProps) => (
 					<>
 						<ElementParamsTab element={element} trackId={trackId} groups={MODEL3D_GROUPS} sectionKey="model3d" />
+						<ModelAnimationSection element={element} trackId={trackId} mediaAsset={mediaAsset} />
 						<ModelPartsSection element={element} trackId={trackId} mediaAsset={mediaAsset} />
 					</>
 				),

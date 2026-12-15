@@ -239,6 +239,24 @@ export const model3dParams: ElementParamDefinition[] = [
 			{ value: "still", labelKey: "params.modelAnimationStill" },
 		],
 	},
+	// Which of the file's animations, and how it plays (see model3d/animation-time). The name is picked
+	// from the file's own in the 3D tab's Animation section.
+	{ key: "modelAnimationName", labelKey: "params.modelAnimationName", type: "text", default: "", keyframable: false },
+	{
+		key: "modelAnimationLoop",
+		labelKey: "params.modelAnimationLoop",
+		type: "select",
+		default: "once",
+		keyframable: false,
+		options: [
+			{ value: "once", labelKey: "params.modelAnimationLoopOnce" },
+			{ value: "loop", labelKey: "params.modelAnimationLoopLoop" },
+			{ value: "pingpong", labelKey: "params.modelAnimationLoopPingpong" },
+		],
+		dependencies: [{ param: "modelAnimation", equals: "play" }],
+	},
+	{ key: "modelAnimationSpeed", labelKey: "params.modelAnimationSpeed", type: "number", default: 1, min: 0, max: 10, step: 0.05, keyframable: false, slider: { max: 3, detent: 1 }, dependencies: [{ param: "modelAnimation", equals: "play" }] },
+	{ key: "modelAnimationStart", labelKey: "params.modelAnimationStart", type: "number", default: 0, min: 0, max: 3600, step: 0.01, keyframable: false, slider: { max: 10 } },
 	{
 		key: "modelTexture",
 		labelKey: "params.modelTexture",
