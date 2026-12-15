@@ -35,6 +35,7 @@ import { WORDS_LANGUAGES, wordsLanguageName } from "@/accounts/types";
 import { GlossaryField, loadGlossary } from "./glossary-field";
 import { highlightCueKeywords } from "../glossary-captions";
 import { storedTimelineWords, storedWordsCover } from "../stored-words";
+import type { SourceWord } from "@/media/words";
 import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack, loadSubtitleFonts } from "@/subtitles/insert";
 import { linkCuesToSpeakers, speakerAt } from "@/subtitles/voice-link";
 import type { SubtitleCue } from "@/subtitles/types";
@@ -242,7 +243,13 @@ export function Captions() {
 			return cancelled() ? null : samples;
 		};
 		// The words the clips heard already have, when each has them: nothing to listen to.
-		const stored = storedTimelineWords(editor.scenes.getActiveScene(), heard.scenes, heard.mediaAssets);
+		let stored: SourceWord[] | null = null;
+		try {
+			stored = storedTimelineWords(editor.scenes.getActiveScene(), heard.scenes, heard.mediaAssets);
+		} catch (error) {
+			// Words that cannot be read are not a reason to stop: the sound is listened to instead.
+			console.warn("Stored words could not be used for captions", error);
+		}
 		dispatch({ type: "start", step: stored ? "captions.generating" : "captions.extractingAudio" });
 		// The glossary, read while the audio is prepared: a misheard name is written as it says, and its keywords are highlighted.
 		const glossaryRead = loadGlossary(projectId);

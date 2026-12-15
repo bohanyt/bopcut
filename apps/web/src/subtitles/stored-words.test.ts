@@ -50,6 +50,32 @@ describe("captions from stored words (#1723)", () => {
 		expect(storedTimelineWords(getHost(scenes), scenes, media({ take: [] }))).toBeNull();
 	});
 
+	test("a word split by a cut is written once, by the clip that plays its middle", () => {
+		const scenes = timeline();
+		// The take cut at source 1.7, in the middle of "semua" (1.6 to 2), both halves back to back.
+		getHost(scenes).tracks.main.elements = [
+			{ ...video("a", 2, 0.7), mediaId: "media-take", trimStart: t(1) },
+			{ ...video("b", 2.7, 1.3), mediaId: "media-take", trimStart: t(1.7) },
+		];
+		expect(storedTimelineWords(getHost(scenes), scenes, media({ take: speech, music: [] }))).toEqual([
+			{ text: "Halo", start: 2.2, end: 2.5 },
+			{ text: "semua", start: 2.7, end: 3 },
+		]);
+	});
+
+	test("the same take heard on two tracks at once is written once", () => {
+		const scenes = timeline();
+		getHost(scenes).tracks.audio[0].elements = [{ ...audio("copy", 2, 3), mediaId: "media-take", trimStart: t(1) } as AudioElement];
+		expect(storedTimelineWords(getHost(scenes), scenes, media({ take: speech }))?.map(({ text }) => text)).toEqual(["Halo", "semua"]);
+	});
+
+	test("words stored but none played: the note says what the button does, listening", () => {
+		const scenes = timeline();
+		getHost(scenes).tracks.main.elements = [{ ...video("take", 2, 1), trimStart: t(5) }];
+		expect(storedWordsCover(getHost(scenes), scenes, media({ take: speech, music: [] }))).toBe(false);
+		expect(storedTimelineWords(getHost(scenes), scenes, media({ take: speech, music: [] }))).toBeNull();
+	});
+
 	test("a clip whose media is missing means listening to the sound", () => {
 		const scenes = timeline();
 		expect(storedWordsCover(getHost(scenes), scenes, media({ take: speech, music: [] }).slice(0, 1))).toBe(false);

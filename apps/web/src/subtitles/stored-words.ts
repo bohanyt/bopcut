@@ -20,22 +20,55 @@ function storedWordLists<M extends TranscriptMedia>(clips: readonly AudibleClip<
 	return lists;
 }
 
-/** Whether captions of `root` can be made from stored words alone: every clip heard has them, and some are spoken. */
-export function storedWordsCover(root: TScene, scenes: TScene[], media: readonly TranscriptMedia[]): boolean {
-	const lists = storedWordLists(audibleClips(root, scenes, media));
-	return !!lists?.some(({ words }) => words.length > 0);
+/** Each list of stored words parsed once: the panel asks again on every change to the timeline. */
+const parsed = new WeakMap<unknown[], SourceWord[] | null>();
+function parsedWords(words: unknown[]): SourceWord[] | null {
+	if (!parsed.has(words)) parsed.set(words, parseSourceWords(words));
+	return parsed.get(words) ?? null;
 }
 
-/** The words heard on `root`, in timeline seconds and in order, from the clips' stored words; null when some clip has none (see storedWordsCover). */
+/**
+ * The words a clip plays from `from` to `to` (source seconds): each word belongs to the clip that plays
+ * its middle, so a word split by a cut, or carried on by a transition, is written once.
+ */
+function ownedWords(words: SourceWord[], from: number, to: number): SourceWord[] {
+	const owned: SourceWord[] = [];
+	for (const word of words) {
+		if (word.start >= to) break;
+		const middle = (word.start + word.end) / 2;
+		if (middle >= from && middle < to) owned.push(word);
+	}
+	return owned;
+}
+
+/** Within this (seconds), the same word at the same time is one word heard twice (the take on two tracks). */
+const SAME_WORD = 0.05;
+
+/** The words heard on `root`, in timeline seconds and in order, from the clips' stored words; null when some clip has none, or none is spoken. */
 export function storedTimelineWords(root: TScene, scenes: TScene[], media: readonly TranscriptMedia[]): SourceWord[] | null {
 	const lists = storedWordLists(audibleClips(root, scenes, media));
 	if (!lists) return null;
 	const words: SourceWord[] = [];
-	for (const { clip } of lists) {
-		const stored = parseSourceWords(clip.asset?.words);
+	for (const { clip, words: list } of lists) {
+		const stored = parsedWords(list);
 		if (!stored) return null;
-		for (const word of mapPhrases(stored, clip.start, clip.end, clip.sourceStart, clip.rate, false))
+		const sourceEnd = clip.sourceStart + (clip.end - clip.start) * clip.rate;
+		for (const word of mapPhrases(ownedWords(stored, clip.sourceStart, sourceEnd), clip.start, clip.end, clip.sourceStart, clip.rate, false))
 			words.push({ text: word.text, start: word.start, end: word.end });
 	}
-	return words.length ? words.sort((a, b) => a.start - b.start || a.end - b.end) : null;
+	words.sort((a, b) => a.start - b.start || a.end - b.end);
+	const heard: SourceWord[] = [];
+	for (const word of words) {
+		let twice = false;
+		for (let i = heard.length - 1; i >= 0 && word.start - heard[i].start < SAME_WORD; i--) {
+			if (heard[i].text === word.text && Math.abs(heard[i].end - word.end) < SAME_WORD) twice = true;
+		}
+		if (!twice) heard.push(word);
+	}
+	return heard.length ? heard : null;
+}
+
+/** Whether captions of `root` are made from stored words alone (what Make captions does: see storedTimelineWords). */
+export function storedWordsCover(root: TScene, scenes: TScene[], media: readonly TranscriptMedia[]): boolean {
+	return storedTimelineWords(root, scenes, media) !== null;
 }
