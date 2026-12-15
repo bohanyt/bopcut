@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { ffmpegGrayFrames } from "../read-frames-server";
@@ -69,6 +70,52 @@ describe.skipIf(!ffmpeg)("frames read with ffmpeg on the server", () => {
 		expect(Math.abs(centre.x - (patchLeft(1) + 12.5 - 80))).toBeLessThan(4);
 		expect(Math.abs(centre.y - (70 + 12.5 - 45))).toBeLessThan(1);
 		expect(frames[3].data.every((value) => value === 0)).toBe(true);
+	});
+
+	test("an MPEG-TS file that starts after 0, with key frames 2 s apart: times are its own timestamps, as the editor's (#1767)", async () => {
+		const file = path.join(dir, "late-start.ts");
+		// H.264, as recordings and downloaded streams are: its decoder gives no frame before a key frame.
+		makePatchVideo(ffmpeg!, file, 4, "20+60*t", ["-c:v", "libx264", "-g", "60", "-f", "mpegts"]);
+		const probe = spawnSync(ffmpeg!.replace(/ffmpeg(\.exe)?$/i, (_, ext) => `ffprobe${ext ?? ""}`), ["-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", file], { windowsHide: true, encoding: "utf8" });
+		const fileStart = Number(probe.stdout.trim());
+		expect(fileStart).toBeGreaterThan(1);
+		const media = { width: 320, height: 180 }, whole = { x: 0, y: 0, width: 1, height: 1 };
+		// A follow from 1.5 s and from 2.5 s into the picture: the second seek lands on the key frame at 2 s
+		// without an index, and the patch is where it was at each time.
+		for (const into of [1.5, 2.5]) {
+			const times = Array.from({ length: 11 }, (_, i) => fileStart + into + i / 10);
+			const frames = await ffmpegGrayFrames({ file, media, crop: whole, times, width: 160, signal: AbortSignal.timeout(30_000) });
+			for (const frame of frames) {
+				const shownAt = (darkCentre(frame)!.x * 2 - 12.5 - 20) / 60;
+				expect(Math.abs(shownAt - (frame.time - fileStart))).toBeLessThan(0.05);
+			}
+		}
+		// Before the picture starts there is nothing to follow: flat frames, then the first one.
+		const before = await ffmpegGrayFrames({ file, media, crop: whole, times: [fileStart - 0.5, fileStart - 0.4, fileStart], signal: AbortSignal.timeout(30_000) });
+		expect(before.slice(0, 2).every((frame) => frame.data.every((value) => value === 0))).toBe(true);
+		expect(darkCentre(before[2])).not.toBeNull();
+	});
+
+	test("a follow that starts between two frames of a slow video is read in one run", async () => {
+		const file = path.join(dir, "ten-fps.mp4");
+		makePatchVideo(ffmpeg!, file, 3, "20+80*t", [], 10);
+		// ffmpeg through a script that counts its runs: a seek taken for late is tried again from earlier.
+		const runs = path.join(dir, "runs.txt");
+		const counter = path.join(dir, "count-runs.cjs");
+		await writeFile(counter, `require("node:fs").appendFileSync(${JSON.stringify(runs)}, "run\\n");
+const done = require("node:child_process").spawnSync(process.argv[2], process.argv.slice(3), { stdio: "inherit", windowsHide: true });
+process.exit(done.status ?? 1);`);
+		// 1.02 s is nearer the frame at 1.0 than the one at 1.1, the first frame after it.
+		const times = Array.from({ length: 11 }, (_, i) => 1.02 + i / 10);
+		const frames = await ffmpegGrayFrames({
+			file, media: { width: 320, height: 180 }, crop: { x: 0, y: 0, width: 1, height: 1 }, times, width: 160,
+			signal: AbortSignal.timeout(30_000), ffmpeg: [process.execPath, counter, ffmpeg!],
+		});
+		expect((await readFile(runs, "utf8")).trim().split("\n")).toHaveLength(1);
+		for (const frame of frames) {
+			const shownAt = (darkCentre(frame)!.x * 2 - 12.5 - 20) / 80;
+			expect(Math.abs(shownAt - frame.time)).toBeLessThan(0.05);
+		}
 	});
 
 	test("a missing file or ffmpeg says why", async () => {
