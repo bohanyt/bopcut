@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { runProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
-import { denoiseCommand, type DenoiseInput, denoiseFilter, frameLevels, quietestWindow, stretchLevel, wavLayout } from "./denoise";
+import { DENOISE_AI_MISSING, denoiseCommand, type DenoiseInput, denoiseFilter, frameLevels, quietestWindow, stretchLevel, wavLayout } from "./denoise";
 import { parseArgs } from "../../scripts/agent";
 import { handleToolGet, handleToolPost } from "./tool-route";
 import { wavDuration } from "./voice";
@@ -91,8 +91,8 @@ afterEach(async () => {
 	await fs.rm(path.join(root, "denoised"), { recursive: true, force: true });
 });
 
-const denoise = (input: Partial<DenoiseInput>, options: { runner?: Runner; ffmpeg?: string[] } = {}) =>
-	denoiseCommand({ name: "talk", replace: false, ...input }, root, AbortSignal.timeout(30_000), { ffmpeg: [process.execPath, fakeFfmpeg], ...options });
+const denoise = (input: Partial<DenoiseInput>, options: { runner?: Runner; ffmpeg?: string[]; setting?: string } = {}) =>
+	denoiseCommand({ name: "talk", replace: false, ...input }, root, AbortSignal.timeout(30_000), { ffmpeg: [process.execPath, fakeFfmpeg], setting: "", ...options });
 
 /** The filter graph of the noise reduction run. */
 const filterOf = (calls: string[][]) => {
@@ -197,7 +197,7 @@ describe("Reduce noise", () => {
 		expect(filterOf(calls)).toContain(`atrim=start_sample=${1.3 * RATE}:end_sample=${1.6 * RATE},`);
 		expect(filterOf(calls)).toContain("afftdn=nr=20:");
 		await expect(denoise({ file: "talk.wav" })).rejects.toThrow("denoised/talk.wav already exists");
-		await expect(denoise({ file: "talk.wav", replace: true, strength: "max" as never })).rejects.toThrow("light, medium or strong");
+		await expect(denoise({ file: "talk.wav", replace: true, strength: "max" as never })).rejects.toThrow("light, medium, strong or ai");
 		await expect(denoise({ file: "talk.wav", replace: true, noiseStart: 1 })).rejects.toThrow("--noise-start and --noise-end together");
 		await expect(denoise({ file: "talk.wav", replace: true, noiseStart: 9, noiseEnd: 10 })).rejects.toThrow("outside the range");
 		await fs.writeFile(path.join(root, "gap.wav"), wav(3, { hiss: 0 }));
@@ -207,13 +207,20 @@ describe("Reduce noise", () => {
 	});
 
 	test("from the editor: always there, one file per strength, and the strength is checked", async () => {
-		expect(await handleToolGet("denoise").json()).toEqual({ available: true });
+		expect(await handleToolGet("denoise", undefined, "").json()).toEqual({ available: true, ai: false });
+		expect(await handleToolGet("denoise", undefined, "deep-filter").json()).toEqual({ available: true, ai: true });
+		expect(await handleToolGet("separate", "x", "deep-filter").json()).toEqual({ available: true });
 		const projectDir = path.join(data, "projects", "p1", "media");
 		await fs.mkdir(path.join(projectDir, "_metadata"), { recursive: true });
 		const post = (body: Record<string, unknown>) => handleToolPost(new Request("http://x/api/agent/denoise", { method: "POST", body: JSON.stringify(body) }), "denoise",
 			{ filesRoot: root, ffmpeg: [process.execPath, fakeFfmpeg] });
 		const bad = await post({ projectId: "p1", mediaId: "m1", start: 0, end: 1, strength: "max" });
 		expect(bad.status).toBe(400);
+		// "ai" only when the server has a voice model.
+		const noModel = await handleToolPost(new Request("http://x/api/agent/denoise", { method: "POST", body: JSON.stringify({ projectId: "p1", mediaId: "m1", start: 0, end: 1, strength: "ai" }) }), "denoise",
+			{ filesRoot: root, setting: "", ffmpeg: [process.execPath, fakeFfmpeg] });
+		expect(noModel.status).toBe(400);
+		expect((await noModel.json()).error).toBe(DENOISE_AI_MISSING);
 		expect((await post({ projectId: "p1", mediaId: "m1", start: 0, end: 1 })).status).toBe(400);
 		// A strength on another tool is refused too.
 		const separate = await handleToolPost(new Request("http://x", { method: "POST", body: JSON.stringify({ projectId: "p1", mediaId: "m1", start: 0, end: 1, strength: "light" }) }), "separate",
@@ -230,7 +237,8 @@ test("the CLI takes a strength and a noise sample besides the range", () => {
 	expect(parseArgs(["denoise", "--name", "talk", "--project-id", "demo", "--media", "Voice 1", "--replace"])).toMatchObject({
 		input: { projectId: "demo", media: "Voice 1", replace: true, strength: undefined },
 	});
-	expect(() => parseArgs(["denoise", "--name", "talk"])).toThrow("Use denoise --name NAME (--file PATH | --project-id ID --media NAME) [--start SECONDS] [--end SECONDS] [--strength light|medium|strong]");
+	expect(parseArgs(["denoise", "--name", "talk", "--file", "a.wav", "--strength", "ai"])).toMatchObject({ input: { strength: "ai" } });
+	expect(() => parseArgs(["denoise", "--name", "talk"])).toThrow("Use denoise --name NAME (--file PATH | --project-id ID --media NAME) [--start SECONDS] [--end SECONDS] [--strength light|medium|strong|ai]");
 });
 
 test.skipIf(!Bun.which("ffmpeg"))("ffmpeg takes the noise down by about the strength, leaves the tone and lines up to the sample", async () => {
@@ -263,4 +271,114 @@ test.skipIf(!Bun.which("ffmpeg"))("ffmpeg takes the noise down by about the stre
 	const gapless = await denoise({ name: "gapless", file: "gapless.wav" }, { ffmpeg: ["ffmpeg"] });
 	expect(gapless).toMatchObject({ noise: null, duration: 4 });
 	expect(Math.abs(await onset(path.join(root, gapless.denoised), 2.55) - await onset(path.join(root, "gapless.wav"), 2.55))).toBeLessThanOrEqual(2);
+});
+
+/** A 16-bit PCM WAV of `samples` (interleaved when stereo). */
+function wavOf(samples: Int16Array, rate = RATE, channels = 1) {
+	const out = Buffer.alloc(44 + samples.length * 2);
+	out.write("RIFF", 0); out.writeUInt32LE(36 + samples.length * 2, 4); out.write("WAVE", 8); out.write("fmt ", 12); out.writeUInt32LE(16, 16);
+	out.writeUInt16LE(1, 20); out.writeUInt16LE(channels, 22); out.writeUInt32LE(rate, 24); out.writeUInt32LE(rate * channels * 2, 28); out.writeUInt16LE(channels * 2, 32);
+	out.writeUInt16LE(16, 34); out.write("data", 36); out.writeUInt32LE(samples.length * 2, 40);
+	for (let i = 0; i < samples.length; i++) out.writeInt16LE(samples[i], 44 + i * 2);
+	return out;
+}
+
+/** Speech-like sound: bursts of noise of changing loudness and length, with pauses, over a soft hiss. */
+function speech(seconds: number) {
+	const samples = new Int16Array(Math.round(seconds * RATE));
+	let seed = 7;
+	const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+	let on = false;
+	let left = 0;
+	let gain = 0;
+	for (let i = 0; i < samples.length; i++) {
+		if (left-- <= 0) {
+			on = !on;
+			left = Math.round((on ? 0.12 + random() * 0.25 : 0.05 + random() * 0.2) * RATE);
+			gain = on ? 3000 + random() * 9000 : 0;
+		}
+		samples[i] = Math.round((random() * 2 - 1) * gain + (random() * 2 - 1) * 150);
+	}
+	return samples;
+}
+
+describe("Reduce noise with a voice model", () => {
+	let model: string;
+	beforeAll(async () => {
+		// A stand-in for a voice model: halves the sound and puts it out `late` samples late (early when negative),
+		// as long as its input; or writes half of it, or silence, or nothing, or fails.
+		model = path.join(os.tmpdir(), `${path.basename(root)}-model.js`);
+		await fs.writeFile(model, `
+			const fs = require("node:fs");
+			const argv = process.argv.slice(2);
+			const value = (flag) => argv[argv.indexOf(flag) + 1];
+			const mode = argv[0];
+			if (mode === "fail") { process.stderr.write("model weights missing"); process.exit(3); }
+			if (mode === "nothing") process.exit(0);
+			// Mono 16-bit input; its samples start after the "data" chunk's header (FFmpeg adds other chunks).
+			const source = fs.readFileSync(value("--in"));
+			const data = source.indexOf("data", 12);
+			const count = source.readUInt32LE(data + 4) / 2;
+			const keep = mode === "short" ? Math.floor(count / 2) : count;
+			const late = Number.isInteger(Number(argv[1])) ? Number(argv[1]) : 0;
+			const channels = mode === "stereo" ? 2 : 1;
+			const stereo = channels === 2;
+			const out = Buffer.alloc(44 + keep * 2 * channels);
+			out.write("RIFF", 0); out.writeUInt32LE(out.length - 8, 4); out.write("WAVE", 8); out.write("fmt ", 12); out.writeUInt32LE(16, 16);
+			out.writeUInt16LE(1, 20); out.writeUInt16LE(channels, 22); out.writeUInt32LE(${RATE}, 24); out.writeUInt32LE(${RATE} * 2 * channels, 28);
+			out.writeUInt16LE(2 * channels, 32); out.writeUInt16LE(16, 34); out.write("data", 36); out.writeUInt32LE(out.length - 44, 40);
+			for (let i = 0; i < keep; i++) {
+				const from = i - late;
+				const sample = mode === "silent" || from < 0 || from >= count ? 0 : Math.round(source.readInt16LE(data + 8 + from * 2) / 2);
+				if (stereo) { out.writeInt16LE(sample, 44 + i * 4); out.writeInt16LE(sample, 46 + i * 4); }
+				else out.writeInt16LE(sample, 44 + i * 2);
+			}
+			fs.writeFileSync(value("--out"), out);
+		`);
+		await fs.writeFile(path.join(root, "speech.wav"), wavOf(speech(4)));
+	});
+	afterAll(async () => {
+		await fs.rm(model, { force: true });
+	});
+	const setting = (...mode: string[]) => `"${process.execPath}" "${model}" ${mode.join(" ")}`;
+	const samplesOf = async (file: string) => {
+		const bytes = await fs.readFile(file);
+		const layout = wavLayout(new Uint8Array(bytes), bytes.length)!;
+		return Array.from({ length: layout.dataBytes / 2 }, (_, i) => bytes.readInt16LE(layout.dataOffset + i * 2));
+	};
+
+	test("the model's sound is lined up with the range to the sample, whether it comes late or early", async () => {
+		const input = await samplesOf(path.join(root, "speech.wav"));
+		for (const late of [40, 333, -25]) {
+			const result = await denoise({ name: `speech-${late}`, file: "speech.wav", strength: "ai" }, { setting: setting("ok", String(late)) });
+			expect(result).toMatchObject({ strength: "ai", noise: null, delay: Math.round((late / RATE) * 1000) / 1000, duration: 4, denoised: `denoised/speech-${late}.wav` });
+			const output = await samplesOf(path.join(root, result.denoised));
+			expect(output).toHaveLength(input.length);
+			// Sample for sample the model's (halved) sound, where it had one.
+			const from = Math.max(0, -late);
+			const to = input.length - Math.max(0, late);
+			for (let i = from; i < to; i += 97) expect(output[i]).toBe(Math.round(input[i] / 2));
+		}
+	});
+
+	test("a result that does not match the range is kept as it is; a short result, a failing command and a missing setting are refused", async () => {
+		const silent = await denoise({ name: "silent", file: "speech.wav", strength: "ai" }, { setting: setting("silent") });
+		expect(silent).toMatchObject({ delay: null, duration: 4 });
+		await expect(denoise({ name: "short", file: "speech.wav", strength: "ai" }, { setting: setting("short") })).rejects.toThrow("wrote 2 s for 4 s of sound");
+		await expect(denoise({ name: "none", file: "speech.wav", strength: "ai" }, { setting: setting("nothing") })).rejects.toThrow("without writing a WAV file to --out");
+		await expect(denoise({ name: "fail", file: "speech.wav", strength: "ai" }, { setting: setting("fail") })).rejects.toThrow("model weights missing");
+		await expect(denoise({ name: "unset", file: "speech.wav", strength: "ai" }, { setting: " " })).rejects.toThrow(DENOISE_AI_MISSING);
+		await expect(denoise({ name: "sample", file: "speech.wav", strength: "ai", noiseStart: 0, noiseEnd: 1 }, { setting: setting("ok") })).rejects.toThrow("leave out --noise-start");
+		// Nothing was kept from the refused runs.
+		expect((await fs.readdir(path.join(root, "denoised"))).filter((name) => !name.startsWith("silent"))).toEqual([]);
+	});
+
+	test.skipIf(!Bun.which("ffmpeg"))("a result in another layout is turned into the range's before it is lined up", async () => {
+		const result = await denoise({ name: "stereo", file: "speech.wav", strength: "ai" }, { setting: setting("stereo", "120"), ffmpeg: ["ffmpeg"] });
+		expect(result).toMatchObject({ delay: 0.015, duration: 4 });
+		const input = await samplesOf(path.join(root, "speech.wav"));
+		const output = await samplesOf(path.join(root, result.denoised));
+		expect(output).toHaveLength(input.length);
+		for (let i = 0; i < input.length - 120; i += 97) expect(Math.abs(output[i] - Math.round(input[i] / 2))).toBeLessThanOrEqual(1);
+	});
 });

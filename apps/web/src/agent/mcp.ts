@@ -407,7 +407,9 @@ export const MCP_TOOLS = [
 			"and saves denoised/<name>.wav under the agent files folder, as long as the range. Second 0 is `start` of the source, " +
 			"so a clip that plays the source from trimStart T lines up when start is T. The noise is learned from the range's quietest half second " +
 			"(a pause between words), or from noiseStart-noiseEnd; the answer's `noise` says which stretch, or null when the range had no pause. " +
-			"It does not take out music, voices or sudden sounds. The result's asset goes into a submit_draft add op as it is, " +
+			"It does not take out music, voices or sudden sounds. strength \"ai\" runs the voice noise reduction command set in " +
+			"BOPENCUT_DENOISE_AI instead (a speech model such as DeepFilterNet): it also takes out changing noise, but only keeps voices; " +
+			"its answer has noise null and `delay`, the seconds its sound came late (cut off again). The result's asset goes into a submit_draft add op as it is, " +
 			"in place of the clip's own sound (turn the clip's volume down or off). Runs as a job like export_video.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["name"],
@@ -418,7 +420,7 @@ export const MCP_TOOLS = [
 				media: { type: "string", description: "A media name or ID of the project." },
 				start: { type: "number", minimum: 0, description: "Source seconds where the range starts (default 0)." },
 				end: { type: "number", minimum: 0, description: "Source seconds where it ends (default: the end of the file, at most 3 hours)." },
-				strength: { type: "string", enum: ["light", "medium", "strong"], description: "How far the noise goes down: light 6 dB, medium 12 dB (default), strong 20 dB. Strong can make a voice sound thin." },
+				strength: { type: "string", enum: ["light", "medium", "strong", "ai"], description: "How far the noise goes down: light 6 dB, medium 12 dB (default), strong 20 dB. Strong can make a voice sound thin. ai: the voice model in BOPENCUT_DENOISE_AI, when it is set." },
 				noiseStart: { type: "number", minimum: 0, description: "Seconds from the range's start where a stretch of only noise starts, at least 0.1 s long, with noiseEnd." },
 				noiseEnd: { type: "number", minimum: 0, description: "Seconds from the range's start where that stretch ends." },
 				replace: { type: "boolean", description: "Make a name that exists again. The old file stays until the new one is done." },

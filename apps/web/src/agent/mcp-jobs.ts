@@ -11,7 +11,7 @@ import { waitingForRender } from "./render-timeout";
 import { MAX_VOICE_TEXT, voiceCommand, voiceName } from "./voice";
 import { importRequested, requestedBundle } from "./bundle-import-server";
 import { separateCommand, separateName } from "./separate";
-import { denoiseCommand, isDenoiseStrength } from "./denoise";
+import { denoiseCommand, isDenoiseChoice } from "./denoise";
 import { cutoutCommand } from "./cutout";
 import { convertVideoCommand } from "./convert-video";
 import { type JoinedRecording, joinRecordingCommand, PLANNED } from "./join-recording";
@@ -160,8 +160,11 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 	if (job.kind === "denoise") {
 		value.path = absolute(filesRoot, result.denoised);
 		const noise = result.noise as { start: number; end: number } | null;
+		const delay = result.delay as number | null | undefined;
 		value.message = `Saved ${String(result.start)}-${String(result.end)} s of ${String(result.source)} with less noise (${String(result.strength)}; second 0 is ${String(result.start)} s of the source), ` +
-			(noise ? `learning the noise from ${noise.start}-${noise.end} s of the range. ` : "with no pause to learn the noise from, so it followed the noise as it went (pass noiseStart and noiseEnd for a stretch with only noise). ") +
+			(result.strength === "ai"
+				? (typeof delay === "number" ? `with the voice model; its sound came ${delay} s late and was lined up. ` : "with the voice model; its sound did not match the range clearly enough to line up, so it is kept as it came: listen for an echo. ")
+				: noise ? `learning the noise from ${noise.start}-${noise.end} s of the range. ` : "with no pause to learn the noise from, so it followed the noise as it went (pass noiseStart and noiseEnd for a stretch with only noise). ") +
 			"Its asset goes into a submit_draft add op as it is, in place of the clip's own sound.";
 		return { value };
 	}
@@ -295,11 +298,11 @@ export const cutOutSubject = (args: Args, context: JobContext) => {
 	return rangeJob("cutout", input, tool.stage, tool.doing, (signal) => tool.run(input, context.filesRoot, signal, { setting }), context);
 };
 
-/** reduce_noise: FFmpeg's own noise reduction, so it needs no setting. */
+/** reduce_noise: FFmpeg's own noise reduction, so it needs no setting; the "ai" strength runs BOPENCUT_DENOISE_AI. */
 export const reduceNoise = (args: Args, context: JobContext) => {
 	const input = rangeInput(args);
 	const { strength, noiseStart, noiseEnd } = args;
-	if (strength !== undefined && !isDenoiseStrength(strength)) throw new Error("Pass strength as light, medium or strong.");
+	if (strength !== undefined && !isDenoiseChoice(strength)) throw new Error("Pass strength as light, medium, strong or ai.");
 	for (const [key, value] of [["noiseStart", noiseStart], ["noiseEnd", noiseEnd]] as const) {
 		if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) throw new Error(`Pass ${key} in seconds from the range's start.`);
 	}
