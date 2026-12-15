@@ -31,7 +31,13 @@ import type { SavedSoundsData, SavedSound, SoundEffect } from "@/sounds/types";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { migrateProject } from "./project-migration";
 import { BROWSER_COPY_KEY, BROWSER_COPY_DONE_FOR_VERSION, deserializeMetadata, deserializeSummary } from "./project-summaries";
+import { readMediaCredit } from "@/sounds/sound-credit";
 
+/** A stored media item's credit, as a field to spread: none when it has none or it is not one. */
+const credited = (value: unknown) => {
+	const credit = readMediaCredit(value);
+	return credit ? { credit } : {};
+};
 
 /** A count of audio tracks worth keeping: more than one. */
 const trackCount = (count: unknown): count is number => typeof count === "number" && Number.isSafeInteger(count) && count > 1;
@@ -376,6 +382,7 @@ class StorageService {
 			...(mediaAsset.words ? { words: mediaAsset.words } : {}),
 			...(audioTrackOf(mediaAsset) > 0 && { audioTrack: audioTrackOf(mediaAsset) }),
 			...(trackCount(mediaAsset.audioTracks) && { audioTracks: mediaAsset.audioTracks }),
+			...(mediaAsset.credit && { credit: mediaAsset.credit }),
 			...(staged ? { staged: true } : {}),
 		};
 
@@ -587,6 +594,7 @@ class StorageService {
 			...(metadata.words ? { words: parseSourceWords(metadata.words) ?? undefined } : {}),
 			...(audioTrackOf(metadata) > 0 && { audioTrack: audioTrackOf(metadata) }),
 			...(trackCount(metadata.audioTracks) && { audioTracks: metadata.audioTracks }),
+			...credited(metadata.credit),
 		};
 	}
 

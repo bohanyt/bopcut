@@ -127,9 +127,9 @@ test("without a switch it lands where the playhead was when + was pressed", asyn
 
 test("an Openverse sound shows its licence and creator, a ShareAlike mark, and a credit ready to copy once added", async () => {
 	const credit = { license: "CC BY-SA 4.0", creator: "Ann", attributionRequired: true, shareAlike: true, credit: '"Bruh" by Ann is licensed under CC BY-SA 4.0.' };
-	const { add, release } = await setup({
+	const { editor, add, release } = await setup({
 		result: { source: "openverse", ref: "eab8a6e2-0ac8-4615-9e0d-ebde30523783", name: "Bruh", tags: [], duration: 3, credit },
-		saved: { path: "sfx/openverse/bruh.m4a", name: "Bruh", source: "openverse", credit },
+		saved: { path: "sfx/openverse/bruh.m4a", name: "Bruh", source: "openverse", pageUrl: "https://freesound.org/s/1", credit },
 	});
 	const row = add.parentElement?.textContent ?? "";
 	expect(row).toContain("Openverse · 0:03 · CC BY-SA 4.0 · Ann");
@@ -148,4 +148,7 @@ test("an Openverse sound shows its licence and creator, a ShareAlike mark, and a
 	action?.onClick();
 	await settle();
 	expect(copied).toBe(credit.credit);
+	// The media item keeps the licence and credit, with the title and page, for the Export panel's credit list.
+	expect((editor.media.importFile as unknown as { mock: { calls: [{ credit?: unknown }][] } }).mock.calls[0][0].credit)
+		.toEqual({ ...credit, title: "Bruh", pageUrl: "https://freesound.org/s/1" });
 });

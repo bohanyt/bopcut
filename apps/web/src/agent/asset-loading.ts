@@ -9,6 +9,7 @@ import type { UndecodableVideoDetails } from "@/media/video-probe";
 import { generateUUID } from "@/utils/id";
 import type { SfxFile } from "@/sounds/sfx-types";
 import type { MusicFile } from "@/sounds/music-types";
+import type { MediaCredit } from "@/sounds/sound-credit";
 import { parseSourceWords, type SourceWord } from "@/media/words";
 import { isImportedFile } from "@/media/imported-file";
 import { checkMediaFileReadable } from "@/media/media-file";
@@ -143,6 +144,12 @@ const loadedMedia = (asset: AgentAsset, media: MediaAsset, read: Awaited<ReturnT
 	...(read.music ? { music: read.music } : {}),
 });
 
+/** The licence and credit of an `sfx` or `music` asset found on Openverse, kept with its media item. */
+function readCredit(read: { sfx?: SfxFile; music?: MusicFile }): MediaCredit | undefined {
+	const found = read.sfx ?? read.music;
+	return found?.credit && { ...found.credit, title: found.name, ...(found.pageUrl && { pageUrl: found.pageUrl }) };
+}
+
 /** Prepare a bundle asset before the new project is opened. The caller owns its URLs. */
 export async function prepareBundleAsset({ asset, signal }: { asset: AgentAsset; signal: AbortSignal }) {
 	const read = await readAgentAsset(asset, signal);
@@ -151,7 +158,8 @@ export async function prepareBundleAsset({ asset, signal }: { asset: AgentAsset;
 	let video: UndecodableVideoDetails | undefined;
 	const processed = await processMediaFile({ file: read.file, signal, onFailure: (why, details) => { reason = why; video = details; } });
 	if (!processed) throw new AssetLoadError(read.filePath, reason, video);
-	const mediaAsset = { ...processed, id: generateUUID(), name: read.name, words: read.words, ...(read.importedFrom && { importedFrom: read.importedFrom }) };
+	const credit = readCredit(read);
+	const mediaAsset = { ...processed, id: generateUUID(), name: read.name, words: read.words, ...(read.importedFrom && { importedFrom: read.importedFrom }), ...(credit && { credit }) };
 	return { mediaAsset, loaded: loadedMedia(asset, mediaAsset, read) };
 }
 
@@ -168,8 +176,9 @@ export async function loadAgentAsset({ session, asset, stagedIds }: {
 	try {
 		let reason = "media could not be imported";
 		// The project or bundle decides the frame rate for these imports.
+		const credit = readCredit(read);
 		const imported = await EditorCore.getInstance().media.importFile({
-			session, file: read.file, name: read.name, words: read.words, ratchetFps: false, stagedIds, importedFrom: read.importedFrom,
+			session, file: read.file, name: read.name, words: read.words, ratchetFps: false, stagedIds, importedFrom: read.importedFrom, ...(credit && { credit }),
 			onFailure: (why, details) => { reason = why; video = details; },
 		});
 		if (!imported) throw new Error(reason);

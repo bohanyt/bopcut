@@ -23,7 +23,7 @@ import { MUSIC_SOURCES } from "../music-types";
 import type { SoundCredit } from "../sound-credit";
 
 type Result = { source: string; ref: string; name: string; tags: string[]; duration?: number; previewUrl?: string; pageUrl?: string; credit?: SoundCredit };
-type Saved = { path: string; name: string; credit?: SoundCredit; error?: string };
+type Saved = { path: string; name: string; pageUrl?: string; credit?: SoundCredit; error?: string };
 
 type LibraryConfig = {
 	/** POST endpoint with `search` and `get` kinds. */
@@ -133,7 +133,10 @@ function LibrarySearchView({ config }: { config: LibraryConfig }) {
 			const blob = await file.blob();
 			const ext = saved.path.split(".").pop() ?? "m4a";
 			if (session.signal.aborted) return;
-			const asset = await editor.media.importFile({ session, file: new File([blob], `${saved.name}.${ext}`, { type: blob.type }) });
+			// The media item keeps the sound's licence and credit, for the Export panel's credit list.
+			const pageUrl = saved.pageUrl ?? result.pageUrl;
+			const credit = saved.credit && { ...saved.credit, title: saved.name, ...(pageUrl && { pageUrl }) };
+			const asset = await editor.media.importFile({ session, file: new File([blob], `${saved.name}.${ext}`, { type: blob.type }), ...(credit && { credit }) });
 			if (session.signal.aborted || !asset) return;
 			if (!editor.media.getAssets().some(({ id }) => id === asset.id)) return;
 			if (editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
@@ -152,13 +155,13 @@ function LibrarySearchView({ config }: { config: LibraryConfig }) {
 			const insert = new InsertElementCommand({ element, placement: { mode: "auto", trackType: "audio" } });
 			const addMedia = new AddMediaAssetCommand({ projectId: session.projectId, assetId: asset.id });
 			editor.command.execute({ command: new BatchCommand([addMedia, insert]) });
-			const credit = saved.credit?.attributionRequired ? saved.credit.credit : null;
-			if (!credit) toast(t("sounds.added", { name: saved.name }));
+			const line = saved.credit?.attributionRequired ? saved.credit.credit : null;
+			if (!line) toast(t("sounds.added", { name: saved.name }));
 			// CC BY and CC BY-SA ask for a credit where the video is published: shown, ready to copy.
 			else toast(t("sounds.added", { name: saved.name }), {
-				description: t("sounds.creditNeeded", { credit }),
+				description: t("sounds.creditNeeded", { credit: line }),
 				duration: 12000,
-				action: { label: t("sounds.copyCredit"), onClick: () => void navigator.clipboard?.writeText(credit).catch(() => undefined) },
+				action: { label: t("sounds.copyCredit"), onClick: () => void navigator.clipboard?.writeText(line).catch(() => undefined) },
 			});
 		} catch (error) {
 			if (!session.signal.aborted) toast.error(localizeErrorDetail(error instanceof Error ? error.message : String(error), t));

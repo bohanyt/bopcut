@@ -21,8 +21,10 @@ import {
 	ContextMenu,
 	ContextMenuContent,
 	ContextMenuItem,
+	ContextMenuLabel,
 	ContextMenuRadioGroup,
 	ContextMenuRadioItem,
+	ContextMenuSeparator,
 	ContextMenuSub,
 	ContextMenuSubContent,
 	ContextMenuSubTrigger,
@@ -469,6 +471,7 @@ function MediaItemMenu({ item, onRemove }: { item: MediaAsset; onRemove: RemoveM
 			<GetWordsItem ids={idsToDelete} />
 			{idsToDelete.length === 1 && <ReplaceFileItem item={item} />}
 			{idsToDelete.length === 1 && <AudioTrackItem item={item} />}
+			{idsToDelete.length === 1 && <CreditItems item={item} />}
 			<ContextMenuItem
 				variant="destructive"
 				disabled={lockedBy > 0}
@@ -547,6 +550,38 @@ function AudioTrackItem({ item }: { item: MediaAsset }) {
 				</ContextMenuRadioGroup>
 			</ContextMenuSubContent>
 		</ContextMenuSub>
+	);
+}
+
+/**
+ * A sound found online keeps its licence and credit (#1712): the licence and creator, Copy credit, and its
+ * page. Rendered while the menu is open.
+ */
+function CreditItems({ item }: { item: MediaAsset }) {
+	const { t } = useI18n();
+	const credit = item.credit;
+	if (!credit) return null;
+	const pageUrl = credit.pageUrl;
+	return (
+		<>
+			<ContextMenuSeparator />
+			<ContextMenuLabel data-media-credit className="text-muted-foreground text-xs font-normal">
+				{[credit.license, credit.creator].filter(Boolean).join(" · ")}
+				{credit.shareAlike && ` · ${t("sounds.shareAlike")}`}
+			</ContextMenuLabel>
+			<ContextMenuItem
+				data-copy-credit
+				onClick={() => void navigator.clipboard?.writeText(credit.credit).then(() => toast(t("assets.creditCopied")), () => undefined)}
+			>
+				{t("sounds.copyCredit")}
+			</ContextMenuItem>
+			{pageUrl && (
+				<ContextMenuItem data-open-source-page onClick={() => window.open(pageUrl, "_blank", "noopener,noreferrer")}>
+					{t("assets.openSourcePage")}
+				</ContextMenuItem>
+			)}
+			<ContextMenuSeparator />
+		</>
 	);
 }
 

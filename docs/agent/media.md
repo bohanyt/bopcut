@@ -94,6 +94,8 @@ A fetched song is loudness-normalized (`BOPENCUT_MUSIC_LOUDNESS`, default -16 LU
 - **HTTP:** `POST /api/agent/music` with `search`, `get` or `find`, shaped like the sfx kinds. `GET /api/agent/music-file?ref=` streams a library song.
 - **In the UI:** the Music tab of the Sounds panel. Openverse results show their licence and creator, and a ShareAlike mark for CC BY-SA. Adding one whose licence asks for a credit shows the credit line with a Copy credit button.
 
+**Credits stay with the media.** A sound or song from Openverse, added in the Sounds panel or by a draft's `sfx` or `music` asset, keeps its `credit` in its media item, with its `title` and `pageUrl`: the media's `credit` in the project. In the Media panel, its menu shows the licence and creator, **Copy credit** and **Open its page**. When an export finishes, the Export panel lists the credit lines that the exported timeline's sounds ask for (CC BY and CC BY-SA, each line once, in the order they first play, inside compound clips too), with **Copy credits**, and says when one is CC BY-SA. A panel closed during the export says so in a message with **Copy credits**. Sounds that are not heard in the export (on a muted or hidden track, muted, or in an export without sound) are not listed. Credits are not drawn into the video.
+
 Users are responsible for having the rights to the music they use. Openverse results come with their licence, but only `credit` tells what each asks for.
 
 ## Finding moments in long footage

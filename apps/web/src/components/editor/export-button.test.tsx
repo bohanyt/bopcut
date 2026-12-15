@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
-import { fixture, scene, video } from "@/timeline/__tests__/compound-fixtures";
+import { audio, fixture, scene, video } from "@/timeline/__tests__/compound-fixtures";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -543,6 +543,37 @@ describe("the check before export and the Done view (#1732)", () => {
 			});
 		} finally {
 			success.mockRestore();
+		}
+	});
+
+	test("the Done view lists the credits the video's sounds ask for, ready to copy (#1712)", async () => {
+		setup({ isExporting: false });
+		const editor = EditorCore.getInstance();
+		const main = fixture()[0].tracks.main;
+		const root = scene("main", { overlay: [], main: { ...main, elements: [video("a", 0, 4)] }, audio: [
+			{ id: "t-sfx", name: "Sounds", type: "audio", muted: false, elements: [audio("whoosh", 1, 1)] },
+		] });
+		editor.scenes.setScenes({ scenes: [root], activeSceneId: "main" });
+		const line = '"Whoosh" by Kinoton, CC BY-SA 4.0';
+		const assets = spyOn(editor.media, "getAssets").mockReturnValue([
+			{ id: "media-whoosh", name: "Whoosh", type: "audio", credit: { license: "CC BY-SA 4.0", attributionRequired: true, shareAlike: true, credit: line } },
+		] as never);
+		editor.project.export = (async () => ({ success: true, file: new Blob(["video"]) })) as never;
+		let copied = "";
+		Object.defineProperty(dom.navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { copied = text; } } });
+		try {
+			await withPanel(async () => {
+				await act(async () => { buttonNamed("Export")!.click(); });
+				await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+				const credits = dom.document.querySelector("[data-export-credits]");
+				expect((credits?.querySelector("textarea") as unknown as HTMLTextAreaElement | null)?.value).toBe(line);
+				expect(credits?.textContent).toContain("share the video under the same licence");
+				await act(async () => { buttonNamed("Copy credits")!.click(); });
+				expect(copied).toBe(line);
+				expect(buttonNamed("Copied")).toBeDefined();
+			});
+		} finally {
+			assets.mockRestore();
 		}
 	});
 
