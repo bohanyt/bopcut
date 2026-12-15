@@ -140,7 +140,7 @@ test("the editor's route: whether a matting command is set, and a clip's range o
 	expect((await post(clip)).status).toBe(200);
 	const tooLong = await post({ ...clip, end: 31 * 60 });
 	expect(tooLong.status).toBe(400);
-	expect(await tooLong.json()).toEqual({ error: "Pass projectId, mediaId, and start and end in seconds of the source." });
+	expect(await tooLong.json()).toEqual({ error: "This runs on at most 30 minutes at a time: split the clip first." });
 	const failed = await post(clip, tools.matting("fail"));
 	expect(await failed.json()).toEqual({ error: "The subject cutout command failed: matting model missing" });
 });

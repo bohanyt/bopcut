@@ -97,7 +97,7 @@ test("a video's range comes back larger, lined up with the range and with its so
 	expect(await saved("upscaled/clip.mp4")).toEqual({ seconds: 3, width: 1280, height: 720, audio: "speech" });
 	const [range, final] = await ffmpegRuns();
 	// The range keeps the sound the clip plays; the result is H.264 that browsers play.
-	expect(range.join(" ")).toContain("-map 0:v:0 -map 0:a:0?");
+	expect(range.join(" ")).toContain("-map 0:v:0 -map 0:a:0? -sn -dn -vf scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1");
 	expect(final.join(" ")).toContain("-map 0:v:0 -map 1:a? -vf scale=1280:720:flags=lanczos -c:v libx264");
 	expect(final).toContain("+faststart");
 });
@@ -172,6 +172,9 @@ test("the editor's route: whether the command is set, a clip's range or a pictur
 	expect(await noRange.json()).toEqual({ error: "Pass projectId, mediaId, and start and end in seconds of the source." });
 	const halfRange = await post({ projectId: "editor", mediaId: "media-cam", start: 1, scale: 2 });
 	expect(halfRange.status).toBe(400);
+	// A clip near the limit, with its handles past it, is told to split rather than how to call the route.
+	const tooLong = await post({ projectId: "editor", mediaId: "media-cam", start: 0, end: 601, scale: 2 });
+	expect(await tooLong.json()).toEqual({ error: "This runs on at most 10 minutes at a time: split the clip first." });
 });
 
 test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("ffmpeg itself: the range keeps its sound, and a picture stays a PNG", async () => {
@@ -192,6 +195,10 @@ test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("ffmpeg itself: the r
 	const { stdout } = await runProcess("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height", "-of", "csv=p=0", path.join(root, "upscaled", "real.mp4")]);
 	expect(stdout.trim().split(/\r?\n/)).toEqual(["h264,video,192,108", "aac,audio"]);
 	expect(await upscale({ file: "real.jpg", name: "real", scale: 4 }, real)).toMatchObject({ width: 240, height: 160, asset: { type: "image" } });
+	// Wide pixels (an anamorphic capture): 48x54 shown as 96x54 stays 16:9 when upscaled.
+	await runProcess("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=48x54:rate=25:duration=1", "-vf", "setsar=2",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", path.join(root, "wide.mp4")]);
+	expect(await upscale({ file: "wide.mp4", name: "wide" }, real)).toMatchObject({ width: 192, height: 108 });
 	const png = await runProcess("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", path.join(root, "upscaled", "real.png")]);
 	expect(png.stdout.trim()).toBe("png,240,160");
 });

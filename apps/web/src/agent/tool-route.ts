@@ -62,8 +62,11 @@ export async function handleToolPost(req: Request, tool: EditorTool, { filesRoot
 	// A picture has no range to upscale.
 	const picture = tool === "upscale" && start === undefined && end === undefined;
 	if (typeof projectId !== "string" || !ID.test(projectId) || typeof mediaId !== "string" || !ID.test(mediaId) || (!picture &&
-		(typeof start !== "number" || !(start >= 0) || typeof end !== "number" || !(end > start) || end - start > maxSeconds))) {
+		(typeof start !== "number" || !(start >= 0) || typeof end !== "number" || !(end > start)))) {
 		return Response.json({ error: "Pass projectId, mediaId, and start and end in seconds of the source." }, { status: 400 });
+	}
+	if (!picture && (end as number) - (start as number) > maxSeconds) {
+		return Response.json({ error: `This runs on at most ${maxSeconds / 60} minutes at a time: split the clip first.` }, { status: 400 });
 	}
 	if (tool === "denoise" ? !isDenoiseChoice(strength) : strength !== undefined) {
 		return Response.json({ error: "Pass a strength of light, medium, strong or ai for Reduce noise only." }, { status: 400 });

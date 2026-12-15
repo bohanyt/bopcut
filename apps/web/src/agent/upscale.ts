@@ -40,6 +40,14 @@ export type UpscaleInput = ToolSource & {
 	replace: boolean;
 };
 
+/**
+ * Pixels as wide as they are tall, at the size they show: a source with wide pixels (an anamorphic DVD
+ * capture) goes to the command at its shown shape, so the result keeps it. A video also gets even sides
+ * for H.264.
+ */
+const SQUARE_PICTURE = "scale=round(iw*sar):ih,setsar=1";
+const SQUARE_VIDEO = "scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1";
+
 type Probed = { width: number; height: number; seconds: number | null; still: boolean };
 
 /** A file's picture size, its length, and whether it is a still picture; null when it has no picture. */
@@ -128,12 +136,12 @@ export async function upscaleCommand(input: UpscaleInput, filesRoot: string, sig
 		const from = path.join(scratch, `in.${ext}`), made = path.join(scratch, `up.${ext}`), out = path.join(scratch, `upscaled.${ext}`);
 		let length: number | null = null;
 		if (original.still) {
-			await run(ffmpeg, [...quiet, "-i", source.file, "-map", "0:v:0", "-frames:v", "1", "-y", from], "ffmpeg run that reads the picture", "BOPENCUT_FFMPEG");
+			await run(ffmpeg, [...quiet, "-i", source.file, "-map", "0:v:0", "-frames:v", "1", "-vf", SQUARE_PICTURE, "-y", from], "ffmpeg run that reads the picture", "BOPENCUT_FFMPEG");
 		} else {
 			const span = input.end === undefined ? MAX_UPSCALE_SECONDS : input.end - start;
-			// Even sizes for H.264; the range keeps the sound the clip plays, for the result.
+			// The range keeps the sound the clip plays, for the result.
 			await run(ffmpeg, [...quiet, "-ss", String(start), "-i", source.file, "-t", String(span),
-				"-map", "0:v:0", "-map", `0:a:${source.audioTrack}?`, "-sn", "-dn", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+				"-map", "0:v:0", "-map", `0:a:${source.audioTrack}?`, "-sn", "-dn", "-vf", SQUARE_VIDEO,
 				"-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-y", from],
 			"ffmpeg run that reads the range", "BOPENCUT_FFMPEG");
 		}
