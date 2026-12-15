@@ -9,7 +9,7 @@ import { EDITOR_UNDO_FIELD, followFocusOrigin, isKeyForFocusedControl, isTypable
  * switch back and forth (each flip of a bookmark, mute or hide is also an Undo step).
  */
 const ONE_SHOT_ACTIONS: ReadonlySet<string> = new Set([
-	"record-voice-over", "split", "split-selected", "split-left", "split-left-close", "split-right", "freeze-frame", "delete-selected",
+	"record-voice-over", "split", "split-selected", "split-left", "split-left-close", "split-right", "freeze-frame", "close-gap", "delete-selected",
 	"ripple-trim-left", "ripple-trim-right", "ripple-delete-selected",
 	"duplicate-selected", "paste-copied", "paste-attributes", "cut-selected", "shuttle-forward", "shuttle-backward", "create-compound", "break-apart-compound",
 	"group-selected", "ungroup-selected",

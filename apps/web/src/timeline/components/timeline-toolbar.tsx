@@ -43,6 +43,7 @@ import {
 	Undo02Icon,
 	Redo02Icon,
 	ArrowLeftDoubleIcon,
+	ArrowShrinkIcon,
 	ArrowDown01Icon,
 	Note01Icon,
 	ArrowLeft01Icon,
@@ -371,15 +372,16 @@ const SPLIT_MENU_ITEMS = {
 	"split-left": { icon: AlignLeftIcon, labelKey: "timeline.splitLeft", needsSelection: true },
 	"split-right": { icon: AlignRightIcon, labelKey: "timeline.splitRight", needsSelection: true },
 	"split-left-close": { icon: ArrowLeftDoubleIcon, labelKey: "timeline.splitLeftClose", needsSelection: true },
+	"close-gap": { icon: ArrowShrinkIcon, labelKey: "timeline.closeGapAtPlayhead", needsSelection: false },
 	"freeze-frame": { icon: SnowIcon, labelKey: "timeline.freezeFrame", needsSelection: false },
 } as const satisfies Record<string, { icon: IconSvgElement; labelKey: StaticMessageKey; needsSelection: boolean }>;
 
 /**
- * What the arrow beside Split offers: the other cuts at the playhead, then Freeze frame. CapCut shows
- * Delete left and Delete right as buttons of their own, so its menu leaves them out.
+ * What the arrow beside Split offers: the other cuts at the playhead, Close gap, then Freeze frame. CapCut
+ * shows Delete left and Delete right as buttons of their own, so its menu leaves them out.
  */
 export function splitMenuActions(style: EditorStyle): Array<keyof typeof SPLIT_MENU_ITEMS> {
-	return [...(style === "capcut" ? [] : (["split-left", "split-right"] as const)), "split-left-close", "freeze-frame"];
+	return [...(style === "capcut" ? [] : (["split-left", "split-right"] as const)), "split-left-close", "close-gap", "freeze-frame"];
 }
 
 /** A cut in the Split menu, with the key set for it. */

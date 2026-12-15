@@ -9,6 +9,7 @@ import { useTimelineStore } from "@/timeline/timeline-store";
 import { useActionHandler } from "@/actions/use-action-handler";
 import { lockedRefs } from "@/timeline/lock";
 import { toastLockedClips } from "@/timeline/locked-toast";
+import { closeGapAtPlayhead } from "@/timeline/close-gaps";
 import { changeGroup } from "@/preview/group-actions";
 import { invokeAction } from "@/actions/registry";
 import { useEditor } from "@/editor/use-editor";
@@ -348,6 +349,13 @@ export function useEditorActions() {
 				: undefined;
 			if (first) editor.playback.seek({ time: first.element.startTime });
 		},
+		undefined,
+	);
+
+	// The gap at the playhead, on a selected clip's track or else Main (#1722).
+	useActionHandler(
+		"close-gap",
+		() => { closeGapAtPlayhead(editor); },
 		undefined,
 	);
 
