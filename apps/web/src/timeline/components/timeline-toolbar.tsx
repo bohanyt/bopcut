@@ -1,4 +1,4 @@
-import { Fragment, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { useHiddenEdges } from "@/hooks/use-hidden-edges";
 import { useI18n } from "@/i18n/provider";
 import { useEditor } from "@/editor/use-editor";
@@ -60,6 +60,8 @@ import { noteBookmarks } from "@/timeline/bookmarks/open-notes";
 import { reviewCounts } from "@/timeline/bookmarks/review";
 import { useGraphEditorController } from "./graph-editor/use-controller";
 import { ScriptToggle, VoiceOverControl } from "@/recording/voice-over-control";
+import { ClipToolStrip } from "@/editing/components/quick-tools";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 export function TimelineToolbar({
 	zoomLevel,
@@ -82,6 +84,14 @@ export function TimelineToolbar({
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const hidden = useHiddenEdges({ scrollRef, contentRef });
+	// On a phone, selected clips get their own strip of tools in the toolbar's place (#1728).
+	const phone = useIsMobile();
+	const selecting = useEditor((e) => e.selection.getSelectedElements().length > 0);
+	const strip = phone && selecting;
+	// The other row starts at its own start: Split and Delete are not left scrolled out of view.
+	useEffect(() => {
+		if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+	}, [strip]);
 	const scrollTools = (direction: 1 | -1) => {
 		const scroller = scrollRef.current;
 		scroller?.scrollBy({ left: direction * scroller.clientWidth * 0.8, behavior: "smooth" });
@@ -91,16 +101,20 @@ export function TimelineToolbar({
 	return (
 		<div className="relative border-b">
 			<ScrollArea ref={scrollRef} className="scrollbar-hidden">
-				<div ref={contentRef} className="flex h-10 pointer-coarse:h-12 w-max min-w-full items-center justify-between gap-2 px-2 py-1">
-					<ToolbarLeftSection />
-
-
-					<ToolbarRightSection
-						zoomLevel={zoomLevel}
-						minZoom={minZoom}
-						onZoomChange={(zoom) => setZoomLevel({ zoom })}
-						onZoom={handleZoom}
-					/>
+				<div ref={contentRef} className={cn("flex h-10 pointer-coarse:h-12 w-max min-w-full", strip ? "items-stretch px-1" : "items-center justify-between gap-2 px-2 py-1")}>
+					{strip ? (
+						<ClipToolStrip />
+					) : (
+						<>
+							<ToolbarLeftSection />
+							<ToolbarRightSection
+								zoomLevel={zoomLevel}
+								minZoom={minZoom}
+								onZoomChange={(zoom) => setZoomLevel({ zoom })}
+								onZoom={handleZoom}
+							/>
+						</>
+					)}
 				</div>
 			</ScrollArea>
 			{hidden.start && (

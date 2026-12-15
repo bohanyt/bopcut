@@ -74,6 +74,8 @@ const MOVING_ROLES: ReadonlySet<string> = new Set(["tab", "tablist", "radio", "r
  */
 const VALUE_ROLES: ReadonlySet<string> = new Set(["slider", "spinbutton"]);
 const PRESSED_ROLES: ReadonlySet<string> = new Set(["button", "link", "checkbox", "switch"]);
+/** The keys that move between the buttons of a toolbar (a row: Up and Down stay the editor's). */
+const TOOLBAR_KEYS: ReadonlySet<string> = new Set(["left", "right", "home", "end"]);
 /** Inputs with no text of their own: Ctrl+A there would select the page instead. */
 const TEXTLESS_INPUT_TYPES: ReadonlySet<string> = new Set([
 	"button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit",
@@ -155,6 +157,8 @@ export function isKeyForFocusedControl({ element, key }: { element: Element; key
 	if (CHOOSING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key) || /^[a-z0-9]$/.test(key);
 	if (MOVING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key);
 	if (VALUE_ROLES.has(role)) return key === "enter" || (element.getAttribute("data-control-keys") === "arrows" ? ARROW_KEYS : MOVE_KEYS).has(key);
+	// A button in a toolbar (the quick tools): Left, Right, Home and End move along it.
+	if (PRESSED_ROLES.has(role) && element.closest("[role='toolbar']")) return ACTIVATE_KEYS.has(key) || TOOLBAR_KEYS.has(key);
 	return PRESSED_ROLES.has(role) && ACTIVATE_KEYS.has(key);
 }
 

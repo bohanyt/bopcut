@@ -68,6 +68,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 **Editor**
 - Projects and media are saved in folders on your computer, not in the browser. Any browser on the same laptop can open them.
 - **Several cuts in one project.** A 16:9 video and a 9:16 Short from the same media. Open the frame menu next to the project name (for example **16:9 ▾**), pick **Duplicate as a new scene**, then pick its aspect ratio in the same menu. That menu also holds the scene list (switch, rename, delete), the frame rate, the background and the project mode. To keep a speaker centred in the frame, pick **Follow the face…** in a clip's menu and click the nose. The other scenes keep theirs. Agents can also make, edit and export each cut.
+- **Quick tools.** The top of Properties shows the one-click tools that fit the selected clip: **Tighten pauses**, **Follow the face…**, **Clean voice** and **Make captions…** for speech, **Lower music under speech** and **Fade** for music, **Style** and **Animation** for text. The arrow keys move between them.
 - When the same project is open in two places, only one edits, so the two do not overwrite each other.
 - Lower the preview quality (Full / ½ / ¼) to keep it light. Exports always use full resolution.
 - Dropped GIFs become video automatically.
@@ -139,7 +140,7 @@ Share links, articles, documents, or a footage folder. The agent summarizes what
 
 ## Still experimental
 
-- **Phone layout.** The editor opens in a phone browser, but it is still rough.
+- **Phone layout.** The editor opens in a phone browser, but it is still rough. While a clip is selected, the timeline's toolbar becomes a strip of its tools: Split, Delete, Speed, the quick tools, then Undo.
 - **Live sync between tabs.** With `BOPENCUT_LIVE_SYNC=1`, each tab shows the other tabs' changes. [Details](docs/agent/notes.md#live-sync-between-tabs-experimental)
 
 ## Technical details
