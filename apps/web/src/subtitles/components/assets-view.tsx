@@ -11,7 +11,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { loadDefaultTextPreset } from "@/text/default-preset";
+import { refreshDefaultTextPreset } from "@/text/default-preset";
 import type { TextStylePreset } from "@/text/presets";
 import { extractTimelineAudio } from "@/media/mediabunny";
 import { useEditor } from "@/editor/use-editor";
@@ -177,9 +177,10 @@ export function Captions() {
 	const usesStoredWords = useMemo(() => !!activeScene && storedWordsCover(activeScene, scenes, mediaAssets), [activeScene, scenes, mediaAssets]);
 
 	const isProcessing = processing.status === "processing";
-	// Read early: subtitles without a style of their own take it (#6).
+	// Read as the panel opens: subtitles without a style of their own take it (#6), and the Caption style
+	// tiles show it first, so one changed or deleted elsewhere shows as it is (#1167).
 	useEffect(() => {
-		void loadDefaultTextPreset();
+		void refreshDefaultTextPreset();
 	}, []);
 
 	const activeDiagnostics = useEditor((e) =>

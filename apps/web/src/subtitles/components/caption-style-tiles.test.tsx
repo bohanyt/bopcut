@@ -74,7 +74,7 @@ const press = (element: HTMLElement, key: string) =>
 		element.dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true }) as unknown as Event);
 	});
 
-test("the default preset comes first and is chosen; the other saved presets follow (#1723)", () => {
+test("the default preset comes first; the other saved presets follow (#1723)", () => {
 	const plain = { plainLabel: "Default text", defaultMark: "(default)" };
 	expect(captionStyleTiles({ presets: [loud, calm], defaultPreset: calm, ...plain }).map(({ key, label }) => [key, label]))
 		.toEqual([[null, "Calm (default)"], ["Loud", "Loud"]]);
@@ -102,18 +102,35 @@ test("Caption style tiles: a click or an arrow key chooses, kept for every proje
 	await press(radios()[1], "ArrowRight");
 	expect(checked()).toEqual(["Neat"]);
 	expect(dom.document.activeElement?.getAttribute("aria-label")).toBe("Neat");
+	expect(radios().map((radio) => radio.tabIndex)).toEqual([-1, -1, 0]);
 	// Past the last, back to the first: the default again.
 	await press(radios()[2], "ArrowDown");
 	expect(useCaptionChoicesStore.getState().captionStyle).toBeNull();
+	// Before the first, the last.
+	await press(radios()[0], "ArrowLeft");
+	expect(checked()).toEqual(["Neat"]);
+	await press(radios()[2], "Home");
+	expect(checked()).toEqual(["Calm (default)"]);
 	await press(radios()[0], "End");
 	expect(checked()).toEqual(["Neat"]);
 
 	// The chosen one deleted: the default is chosen again.
 	await act(async () => root.render(<CaptionStyleTiles presets={[loud, calm]} />));
 	expect(checked()).toEqual(["Calm (default)"]);
+	// The default's preset deleted elsewhere: the first tile is plain text, as the captions would be.
+	await act(async () => root.render(<CaptionStyleTiles presets={[loud, neat]} />));
+	expect(radios().map((radio) => radio.getAttribute("aria-label"))).toEqual(["Default text", "Loud", "Neat"]);
 	// Only the default: nothing to choose.
 	await act(async () => root.render(<CaptionStyleTiles presets={[calm]} />));
 	expect(radios()).toEqual([]);
+});
+
+test("the Captions panel reads the default as it opens, and makes and imports captions in the chosen style (#1723)", async () => {
+	const source = (await Bun.file(new URL("./assets-view.tsx", import.meta.url)).text()).replace(/\r\n/g, "\n");
+	expect(source).toContain("void refreshDefaultTextPreset();");
+	expect(source).toContain("const preset = await loadSubtitleFonts(captionChunks, await chosenCaptionPreset(textPresets));");
+	expect(source).toContain("const preset = await loadSubtitleFonts(captions, await chosenCaptionPreset(textPresets));");
+	expect(source).toContain("<CaptionStyleTiles presets={textPresets} />");
 });
 
 test("on a phone the tiles sit two per row (#1723)", async () => {
@@ -159,6 +176,9 @@ test("made or imported captions take the chosen style, read again by name; the d
 		// Deleted since: the default.
 		useCaptionChoicesStore.getState().setCaptionStyle("Gone");
 		expect(await chosenCaptionPreset([loud])).toBeUndefined();
+		// A name is kept as presets keep theirs, trimmed.
+		useCaptionChoicesStore.getState().setCaptionStyle(" Loud ");
+		expect((await chosenCaptionPreset([]))?.name).toBe("Loud");
 	} finally {
 		fetchSpy.mockRestore();
 	}

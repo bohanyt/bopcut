@@ -16,7 +16,8 @@ export function readWordsPerCaption(saved: unknown): number {
 /** The saved caption style: a text preset's name, or null for the default text preset (#1723). */
 export function readCaptionStyle(saved: unknown): string | null {
 	const value = saved && typeof saved === "object" && "captionStyle" in saved ? saved.captionStyle : undefined;
-	return typeof value === "string" && value.trim() ? value : null;
+	// Preset names are kept trimmed.
+	return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 interface CaptionChoicesState {

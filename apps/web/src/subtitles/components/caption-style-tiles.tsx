@@ -3,8 +3,10 @@ import { useI18n } from "@/i18n/provider";
 import { Label } from "@/components/ui/label";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { presetCardStyle } from "@/text/preset-card-style";
-import { getDefaultTextPreset, useDefaultTextPresetName } from "@/text/default-preset";
+import { useDefaultTextPresetName } from "@/text/default-preset";
 import { loadTextPresets, type TextStylePreset } from "@/text/presets";
+import { FONT_WAIT_MS } from "@/fonts/google-fonts";
+import { waitAtMost } from "@/utils/abort";
 import { useCaptionChoicesStore } from "@/subtitles/caption-choices-store";
 import { cn } from "@/utils/ui";
 
@@ -36,17 +38,18 @@ export function captionStyleTiles({
 /**
  * The text preset the captions made or imported in the Captions panel take (#1723): the chosen one, read
  * again so a style edited since applies, or undefined for the default text preset (the chosen one was
- * deleted, or none was chosen). When the read fails, the one the panel shows.
+ * deleted, or none was chosen). When the read fails or takes longer than FONT_WAIT_MS, the one the panel shows.
  */
 export async function chosenCaptionPreset(shown: TextStylePreset[]): Promise<TextStylePreset | undefined> {
 	const name = useCaptionChoicesStore.getState().captionStyle;
 	if (!name) return undefined;
-	try {
-		return (await loadTextPresets()).find((preset) => preset.name === name);
-	} catch (error) {
-		console.error("Failed to load text presets:", error);
-		return shown.find((preset) => preset.name === name);
-	}
+	let fresh = null as TextStylePreset[] | null;
+	const read = loadTextPresets().then(
+		(list) => { fresh = list; },
+		(error) => console.error("Failed to load text presets:", error),
+	);
+	await waitAtMost(read, FONT_WAIT_MS);
+	return (fresh ?? shown).find((preset) => preset.name === name);
 }
 
 const NEXT_KEYS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
@@ -64,8 +67,9 @@ export function CaptionStyleTiles({ presets }: { presets: TextStylePreset[] }) {
 	const chosen = useCaptionChoicesStore((state) => state.captionStyle);
 	const setChosen = useCaptionChoicesStore((state) => state.setCaptionStyle);
 	const tileRefs = useRef<(HTMLButtonElement | null)[]>([]);
-	// The default's look as the list has it (current after a save here), else as last read.
-	const defaultPreset = defaultName ? (presets.find(({ name }) => name === defaultName) ?? getDefaultTextPreset()) : null;
+	// The default's look as the list has it (current after a save here). A default whose preset is gone is
+	// plain text, as captions made with it are.
+	const defaultPreset = defaultName ? (presets.find(({ name }) => name === defaultName) ?? null) : null;
 	const tiles = captionStyleTiles({ presets, defaultPreset, plainLabel: t("text.default"), defaultMark: t("text.defaultMark") });
 	if (tiles.length < 2) return null;
 	const selected = Math.max(0, tiles.findIndex(({ key }) => key !== null && key === chosen));
