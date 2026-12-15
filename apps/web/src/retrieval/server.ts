@@ -444,6 +444,53 @@ export async function fetchFrame(request: FrameRequest, deps: RetrievalDeps): Pr
 	});
 }
 
+/** What a link is, read without downloading anything: for the Add from link dialog (#1733). */
+export type LinkInfo = {
+	title?: string;
+	channel?: string;
+	/** Seconds. */
+	duration?: number;
+	/** An https picture of the video, from its site. */
+	thumbnail?: string;
+	/** A live stream that is still running (its sections are refused until the replay exists). */
+	live?: true;
+};
+
+/** yt-dlp arguments that print only the fields LinkInfo needs, for the first video of the link. */
+export function linkInfoArgs(url: string, tools: Pick<RetrievalTools, "cookiesFromBrowser">): string[] {
+	const args = ["--no-playlist", "--playlist-items", "1", "--no-warnings", "-O", "%(.{title,channel,uploader,duration,thumbnail,live_status})j"];
+	if (tools.cookiesFromBrowser) args.push("--cookies-from-browser", tools.cookiesFromBrowser);
+	return [...args, "--", url];
+}
+
+/** LinkInfo from yt-dlp's printed fields; whatever is missing or odd is left out. */
+export function linkInfoOf(stdout: string): LinkInfo {
+	const raw = parseInfo(stdout) as Record<string, unknown> | undefined;
+	if (!raw) throw new RetrievalError("yt-dlp could not read this link");
+	const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 300) : undefined);
+	const title = text(raw.title);
+	const channel = text(raw.channel) ?? text(raw.uploader);
+	const duration = typeof raw.duration === "number" && Number.isFinite(raw.duration) && raw.duration >= 0 ? raw.duration : undefined;
+	const thumbnail = typeof raw.thumbnail === "string" && /^https:\/\/[^\s]+$/.test(raw.thumbnail) && raw.thumbnail.length <= 2000 ? raw.thumbnail : undefined;
+	return {
+		...(title && { title }),
+		...(channel && { channel }),
+		...(duration !== undefined && { duration }),
+		...(thumbnail && { thumbnail }),
+		...(raw.live_status === "is_live" && { live: true as const }),
+	};
+}
+
+/** Reads what `url` is (title, channel, length, thumbnail) with yt-dlp; nothing is downloaded or written. */
+export async function readLinkInfo(url: string, deps: RetrievalDeps): Promise<LinkInfo> {
+	const tools = deps.tools ?? toolsFromEnv(deps.env);
+	const stdout = await runTool(deps.runner ?? defaultRunner, tools.ytdlp, [...ytDlpJobArgs(), ...linkInfoArgs(url, tools)], "yt-dlp", deps.signal, deps.filesRoot);
+	const { thumbnail, ...info } = linkInfoOf(stdout);
+	// The editor loads the picture itself: one on this machine or the local network is left out, as a link there would be.
+	const shown = thumbnail && (await assertPublicUrl(thumbnail, deps.env, undefined, deps.signal).then(() => true, () => false));
+	return shown ? { ...info, thumbnail } : info;
+}
+
 /** A link to a playlist page rather than one video (a video link with `list=` is fine: one entry is taken). */
 export function isPlaylistOnly(url: string): boolean {
 	try {
@@ -572,7 +619,7 @@ async function downloadWebFile(url: string, key: string, { filesRoot, fetchImpl,
 
 /**
  * Body of POST /api/agent/retrieve: `{kind:"section", url, start, end|duration, height?, audioOnly?}`,
- * `{kind:"frame", url, time, width?}`, `{kind:"file", url}` or `{kind:"search", query, limit?}`.
+ * `{kind:"frame", url, time, width?}`, `{kind:"file", url}`, `{kind:"info", url}` or `{kind:"search", query, limit?}`.
  */
 export async function handleRetrieve(body: unknown, deps: RetrievalDeps): Promise<{ status: number; body: unknown }> {
 	const tools = deps.tools ?? toolsFromEnv(deps.env);
@@ -602,6 +649,13 @@ export async function handleRetrieve(body: unknown, deps: RetrievalDeps): Promis
 			if (!isHttpUrl(input.url)) return { status: 400, body: { error: "url must be an http(s) link" } };
 			return { status: 200, body: await fetchWebFile(input.url, deps) };
 		}
+		if (input.kind === "info") {
+			const url = typeof input.url === "string" ? input.url.trim() : "";
+			if (!isHttpUrl(url) || url.length > 2000) return { status: 400, body: { error: "url must be an http(s) link" } };
+			if (isPlaylistOnly(url)) return { status: 400, body: { error: "this is a playlist link; use the link of one video" } };
+			await assertPublicUrl(url, deps.env, undefined, deps.signal);
+			return { status: 200, body: await readLinkInfo(url, { ...deps, tools }) };
+		}
 		if (input.kind === "search") {
 			const query = typeof input.query === "string" ? input.query.trim() : "";
 			if (!query || query.length > 200) return { status: 400, body: { error: "query must be 1 to 200 characters" } };
@@ -611,7 +665,7 @@ export async function handleRetrieve(body: unknown, deps: RetrievalDeps): Promis
 			}
 			return { status: 200, body: await searchVideos(query, { ...deps, tools, limit }) };
 		}
-		return { status: 400, body: { error: 'kind must be "section", "frame", "file" or "search"' } };
+		return { status: 400, body: { error: 'kind must be "section", "frame", "file", "info" or "search"' } };
 	} catch (error) {
 		if (error instanceof RetrievalError) return { status: error instanceof Cancelled ? 499 : 502, body: { error: error.message } };
 		throw error;
