@@ -81,6 +81,7 @@ import {
 import { getWheelScroll } from "./interaction";
 import { useExpandedIdsByTrack } from "@/timeline/hooks/use-expanded-ids";
 import { TimelineToolbar } from "./timeline-toolbar";
+import { AppliedDraftCard } from "@/agent/components/applied-draft-card";
 import { CompoundBreadcrumb } from "./compound-breadcrumb";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
 import { useTimelineSeek } from "@/timeline/hooks/use-timeline-seek";
@@ -539,6 +540,8 @@ export function Timeline() {
 				minZoom={minZoomLevel}
 				setZoomLevel={({ zoom }) => setZoomLevel(zoom)}
 			/>
+			{/* The last agent draft applied, until it is dismissed (#1724). */}
+			<AppliedDraftCard />
 			<CompoundBreadcrumb />
 
 			{/* One finger scrolls; two fingers zoom the timeline (see listenForPinchZoom), not the page. */}

@@ -1,0 +1,267 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Cancel01Icon, PlayIcon, StopIcon, Undo02Icon } from "@hugeicons/core-free-icons";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { useEditor } from "@/editor/use-editor";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useI18n } from "@/i18n/provider";
+import type { StaticMessageKey } from "@/i18n/translate";
+import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
+import { changedClips, dismissAppliedDraft, placesOn, useAppliedDraft, type AppliedDraft, type ChangedClip, type ChangeRow } from "../applied-draft";
+import { playChanges, playStretches } from "../play-changes";
+
+type Translate = ReturnType<typeof useI18n>["t"];
+
+/** Rows that say nothing a person reads: the track's id beside its name, the scene a grouped clip moved to. */
+const HIDDEN_FIELDS = new Set(["trackId", "sceneId"]);
+const TIME_FIELDS = new Set(["startTime", "duration", "trimStart", "trimEnd"]);
+const FIELD_NAMES: Record<string, StaticMessageKey> = {
+	startTime: "draftCard.field.start",
+	duration: "draftCard.field.length",
+	trimStart: "draftCard.field.trimStart",
+	trimEnd: "draftCard.field.trimEnd",
+	track: "draftCard.field.track",
+	name: "draftCard.field.name",
+	caption: "draftCard.field.caption",
+};
+/** Rows shown per clip; the rest is counted. */
+const ROWS_SHOWN = 6;
+
+const round = (value: number) => Math.round(value * 100) / 100;
+
+/** A value as the list shows it: seconds for timing, a short text, or a dash for none. */
+export function shownValue(field: string, value: unknown): string {
+	if (value === null || value === undefined) return "—";
+	if (typeof value === "number") return TIME_FIELDS.has(field) ? `${round(value)} s` : String(round(value));
+	if (typeof value === "string") return value.length > 32 ? `“${value.slice(0, 31)}…”` : `“${value}”`;
+	if (typeof value === "boolean") return String(value);
+	return "…";
+}
+
+function fieldName(field: string, t: Translate): string {
+	const key = FIELD_NAMES[field];
+	if (key) return t(key);
+	if (field.startsWith("keyframes.")) return t("draftCard.field.keyframes", { name: field.slice("keyframes.".length) });
+	return field;
+}
+
+const KIND_NAMES: Record<ChangedClip["kind"], StaticMessageKey> = { add: "draftCard.added", delete: "draftCard.deleted", set: "draftCard.changed" };
+
+/**
+ * The last agent draft applied, docked above the timeline until it is dismissed or the next draft
+ * comes: how many changes, Play changes, What changed and Undo. It is announced without taking focus,
+ * and never moves the playhead unless asked. On a phone it is one line that opens a sheet.
+ */
+export function AppliedDraftCard() {
+	const { t } = useI18n();
+	const draft = useAppliedDraft((state) => state.draft);
+	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
+	const step = useEditor(useCallback((e) => (draft ? e.command.stepState(draft.command) : "gone"), [draft]));
+	// Undone for good (a new edit cleared Redo), or another project open: the card has nothing left to say.
+	const stale = !!draft && (step === "gone" || draft.projectId !== projectId);
+	useEffect(() => {
+		if (stale && draft) dismissAppliedDraft(draft.id);
+	}, [stale, draft]);
+	const shown = !!draft && !stale && step !== "undone";
+	return (
+		<>
+			{/* Always mounted: a live region that comes with its text is often not read out. */}
+			<span role="status" aria-live="polite" className="sr-only" data-draft-card-status="">
+				{shown ? t("draftCard.title", { count: draft.applied }) : ""}
+			</span>
+			{shown && <DraftCard key={draft.id} draft={draft} undoable={step === "last"} />}
+		</>
+	);
+}
+
+function DraftCard({ draft, undoable }: { draft: AppliedDraft; undoable: boolean }) {
+	const { t } = useI18n();
+	const phone = useIsMobile();
+	const [open, setOpen] = useState(false);
+	const title = t("draftCard.title", { count: draft.applied });
+	const notes = [
+		draft.failed > 0 && t("draftCard.failed", { count: draft.failed }),
+		draft.elsewhere !== null && t("draftCard.elsewhere", { scene: draft.elsewhere }),
+	].filter(Boolean) as string[];
+
+	if (phone) {
+		return (
+			<div className="flex shrink-0 items-center gap-1 border-b px-2 py-1 text-sm" data-draft-card="">
+				<button type="button" className="min-w-0 flex-1 truncate py-1 text-left" onClick={() => setOpen(true)} data-draft-card-open="">
+					{title}
+				</button>
+				<DismissButton draft={draft} />
+				<Sheet modal={false} open={open} onOpenChange={setOpen}>
+					<SheetContent side="bottom" className="flex max-h-[70dvh] flex-col gap-3 p-4" onOpenAutoFocus={(event) => event.preventDefault()}>
+						<SheetTitle>{title}</SheetTitle>
+						{draft.label && <p className="text-muted-foreground truncate text-xs">{draft.label}</p>}
+						{notes.length > 0 && <p className="text-muted-foreground text-xs">{notes.join(" · ")}</p>}
+						<div className="flex flex-wrap gap-2">
+							<PlayButton draft={draft} />
+							<UndoButton draft={draft} undoable={undoable} onUndone={() => setOpen(false)} />
+						</div>
+						<div className="min-h-0 flex-1 overflow-y-auto">
+							<ChangeList draft={draft} />
+						</div>
+					</SheetContent>
+				</Sheet>
+			</div>
+		);
+	}
+
+	return (
+		<div className="bg-muted/40 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 text-sm" data-draft-card="">
+			<span className="font-medium">{title}</span>
+			{draft.label && <span className="text-muted-foreground min-w-0 max-w-64 truncate text-xs" title={draft.label} data-draft-card-label="">{draft.label}</span>}
+			{notes.length > 0 && <span className="text-muted-foreground text-xs">{notes.join(" · ")}</span>}
+			<div className="ml-auto flex items-center gap-1.5">
+				<PlayButton draft={draft} />
+				<Popover>
+					<PopoverTrigger asChild>
+						<Button variant="ghost" size="sm" className="h-7" data-draft-card-changes="">{t("draftCard.whatChanged")}</Button>
+					</PopoverTrigger>
+					<PopoverContent align="end" className="max-h-96 w-96 overflow-y-auto p-0">
+						<ChangeList draft={draft} />
+					</PopoverContent>
+				</Popover>
+				<UndoButton draft={draft} undoable={undoable} />
+				<DismissButton draft={draft} />
+			</div>
+			{!undoable && <span className="text-muted-foreground basis-full text-xs" data-draft-card-why="">{t("draftCard.undoLater")}</span>}
+		</div>
+	);
+}
+
+function DismissButton({ draft }: { draft: AppliedDraft }) {
+	const { t } = useI18n();
+	return (
+		<Button variant="ghost" size="icon" className="size-7" aria-label={t("draftCard.dismiss")} title={t("draftCard.dismiss")} onClick={() => dismissAppliedDraft(draft.id)} data-draft-card-dismiss="">
+			<HugeiconsIcon icon={Cancel01Icon} />
+		</Button>
+	);
+}
+
+function UndoButton({ draft, undoable, onUndone }: { draft: AppliedDraft; undoable: boolean; onUndone?: () => void }) {
+	const editor = useEditor();
+	const { t } = useI18n();
+	return (
+		<Button
+			variant="outline"
+			size="sm"
+			className="h-7"
+			disabled={!undoable}
+			title={undoable ? undefined : t("draftCard.undoLater")}
+			onClick={() => {
+				if (editor.command.undoIfLast(draft.command)) {
+					dismissAppliedDraft(draft.id);
+					onUndone?.();
+				}
+			}}
+			data-draft-card-undo=""
+		>
+			<HugeiconsIcon icon={Undo02Icon} />
+			{t("draftCard.undo")}
+		</Button>
+	);
+}
+
+function PlayButton({ draft }: { draft: AppliedDraft }) {
+	const editor = useEditor();
+	const { t } = useI18n();
+	const stopRef = useRef<(() => void) | null>(null);
+	const [playing, setPlaying] = useState(false);
+	const [nothing, setNothing] = useState(false);
+	// Leaving the card (dismissed, undone, or the next draft) ends a run that is still playing, playback too.
+	useEffect(() => () => {
+		const stop = stopRef.current;
+		if (!stop) return;
+		stop();
+		editor.playback.pause();
+	}, [editor]);
+	const start = () => {
+		const sceneId = editor.scenes.getActiveSceneOrNull()?.id;
+		const clips = changedClips(draft);
+		const places = sceneId ? placesOn({ sceneId, scenes: editor.scenes.getScenes(), before: draft.before, mediaName: draft.mediaName, clips }) : new Map();
+		const stretches = playStretches(places.values(), mediaTimeToSeconds({ time: editor.timeline.getTotalDuration() }));
+		if (!stretches.length) {
+			setNothing(true);
+			return;
+		}
+		setPlaying(true);
+		stopRef.current = playChanges(editor, stretches, () => {
+			stopRef.current = null;
+			setPlaying(false);
+		});
+	};
+	return (
+		<Button
+			variant="outline"
+			size="sm"
+			className="h-7"
+			title={nothing ? t("draftCard.nothingToPlay") : undefined}
+			onClick={() => {
+				if (playing) {
+					stopRef.current?.();
+					editor.playback.pause();
+				} else start();
+			}}
+			data-draft-card-play=""
+		>
+			<HugeiconsIcon icon={playing ? StopIcon : PlayIcon} />
+			{t(playing ? "draftCard.stop" : "draftCard.play")}
+			{nothing && <span className="sr-only" role="status">{t("draftCard.nothingToPlay")}</span>}
+		</Button>
+	);
+}
+
+/** What the draft changed, clip by clip; choosing one selects it and moves the playhead to it. */
+export function ChangeList({ draft }: { draft: AppliedDraft }) {
+	const editor = useEditor();
+	const { t } = useI18n();
+	const clips = useMemo(() => changedClips(draft), [draft]);
+	if (!clips.length) return <p className="text-muted-foreground p-3 text-sm">{t("draftCard.noChanges")}</p>;
+	const choose = (clip: ChangedClip) => {
+		const scene = editor.scenes.getActiveSceneOrNull();
+		if (!scene) return;
+		const place = placesOn({ sceneId: scene.id, scenes: editor.scenes.getScenes(), before: draft.before, mediaName: draft.mediaName, clips: [clip] }).get(clip.key);
+		const track = [...scene.tracks.overlay, scene.tracks.main, ...scene.tracks.audio].find((candidate) => candidate.elements.some(({ id }) => id === clip.elementId));
+		if (track && clip.kind !== "delete") editor.selection.setSelectedElements({ elements: [{ trackId: track.id, elementId: clip.elementId }] });
+		if (place) {
+			editor.playback.seek({ time: mediaTimeFromSeconds({ seconds: place.start }) });
+			editor.playback.revealPlayhead();
+		}
+	};
+	return (
+		<ul className="flex flex-col divide-y" aria-label={t("draftCard.whatChanged")} data-draft-card-list="">
+			{clips.map((clip) => (
+				<li key={clip.key}>
+					<button type="button" className="hover:bg-accent focus-visible:bg-accent flex w-full flex-col gap-0.5 px-3 py-2 text-left text-sm outline-none" onClick={() => choose(clip)}>
+						<span className="flex items-baseline gap-2">
+							<span className="min-w-0 flex-1 truncate font-medium">{clip.name}</span>
+							<span className="text-muted-foreground shrink-0 text-xs">{clip.track} · {t(KIND_NAMES[clip.kind])}</span>
+						</span>
+						{clip.kind === "set" && <Rows rows={clip.rows} t={t} />}
+					</button>
+				</li>
+			))}
+		</ul>
+	);
+}
+
+function Rows({ rows, t }: { rows: readonly ChangeRow[]; t: Translate }): ReactNode {
+	const shown = rows.filter(({ field }) => !HIDDEN_FIELDS.has(field));
+	return (
+		<span className="text-muted-foreground flex flex-col text-xs">
+			{shown.slice(0, ROWS_SHOWN).map((row) => (
+				<span key={row.field} className="truncate">
+					{fieldName(row.field, t)}: {shownValue(row.field, row.from)} → {shownValue(row.field, row.to)}
+				</span>
+			))}
+			{shown.length > ROWS_SHOWN && <span>{t("draftCard.more", { count: shown.length - ROWS_SHOWN })}</span>}
+		</span>
+	);
+}

@@ -100,6 +100,8 @@ export function createEditorSubscription(editor: EditorCore) {
 			editor.selection.subscribe(check),
 			editor.clipboard.subscribe(check),
 			editor.diagnostics.subscribe(check),
+			// Undo and Redo: a step is kept after the change it makes is announced.
+			editor.command.subscribe(check),
 		];
 		refresh = refreshPlaybackSubscriptions;
 		refresh();
