@@ -11,7 +11,7 @@ import type { GraphicDefinition, GraphicRenderContext } from "../types";
 export const HIT_STEPS_PER_SECOND = 12;
 
 /** Numbers from 0 to 1 that always follow from the same seed (mulberry32). */
-function randomFrom(seed: number): () => number {
+export function randomFrom(seed: number): () => number {
 	let state = seed >>> 0;
 	return () => {
 		state = (state + 0x6d2b79f5) >>> 0;
@@ -32,7 +32,7 @@ export function hitPlay(time: GraphicRenderContext["time"]): { progress: number;
 	return { progress: clamp01(time.seconds / time.duration), step: Math.floor(Math.max(0, time.seconds) * HIT_STEPS_PER_SECOND) };
 }
 
-function numberParam(params: ParamValues, key: string, fallback: number, min: number, max: number): number {
+export function numberParam(params: ParamValues, key: string, fallback: number, min: number, max: number): number {
 	const value = Number(params[key] ?? fallback);
 	return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
@@ -45,7 +45,7 @@ const randomFor = (params: ParamValues, step: number, salt: number) =>
 const COLOR: ParamDefinition = { key: "color", labelKey: "common.color", type: "color", default: "#ffffff" };
 const ACCENT: ParamDefinition = { key: "accent", labelKey: "params.accentColor", type: "color", default: "#ffcc00" };
 const ACCENT_WHITE: ParamDefinition = { ...ACCENT, default: "#ffffff" };
-const SEED: ParamDefinition = {
+export const SEED: ParamDefinition = {
 	key: "seed",
 	labelKey: "params.variation",
 	type: "number",
