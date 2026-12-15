@@ -2,7 +2,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { toast } from "sonner";
 import type { AudioElement, SceneTracks, TextElement, TimelineElement, TimelineTrack, VideoElement } from "@/timeline";
 import type { TProject } from "@/project/types";
-import { audio, scene, t, text, video } from "./compound-fixtures";
+import { audio, rect, scene, t, text, video } from "./compound-fixtures";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
@@ -87,6 +87,37 @@ describe("gaps on a track", () => {
 		expect(now["t-sound"]).toEqual([["music", 0], ["b-sound", 2]]);
 		// b and its sound moved; the sticker, from the gap on, did not.
 		expect([closed.moved, closed.stayed]).toEqual([2, 1]);
+	});
+
+	test("on another track, what a clip elsewhere places stays with that clip: captions, taken-out audio", () => {
+		const a = video("a", 0, 2), b = video("b", 5, 2);
+		const caption = (id: string, of: string, start: number): TextElement =>
+			({ ...text(id, start, 2), captionOf: of, caption: { words: [{ text: id, start: 0.2, end: 0.6 }], approximate: false } });
+		const tracks = tracksWith({
+			main: [a, b],
+			overlay: [caption("c1", "a", 0), caption("c2", "b", 5), text("note", 8, 1)],
+			sound: [audio("music", 0, 4), separated(b, "b-sound"), audio("sfx", 9, 1)],
+		});
+		// Captions of clips on Main stay with them; a plain text after them still moves back.
+		const overlay = closeTrackGaps({ tracks, gaps: trackGaps(tracks.overlay[0]) });
+		expect(starts(overlay.tracks)["t-over"]).toEqual([["c1", 0], ["c2", 5], ["note", 7]]);
+		// So does a transition part of a clip on Main (a dip into b).
+		const dip = tracksWith({ main: [a, b], overlay: [text("title", 0, 1), { ...rect("dip", 4.5, 1), transitionOf: "b" } as never, text("end", 8, 1)] });
+		expect(starts(closeTrackGaps({ tracks: dip, gaps: trackGaps(dip.overlay[0]) }).tracks)["t-over"]).toEqual([["title", 0], ["dip", 4.5], ["end", 5.5]]);
+		// With only captions, nothing moves, and it says why.
+		const captionsOnly = tracksWith({ main: [a, b], overlay: [caption("c1", "a", 0), caption("c2", "b", 5)] });
+		expect(closeTrackGaps({ tracks: captionsOnly, gaps: trackGaps(captionsOnly.overlay[0]) })).toMatchObject({ moved: 0, held: "linked" });
+		// The audio taken out of b stays under b; the sound after it moves back.
+		const sound = closeTrackGaps({ tracks, gaps: trackGaps(tracks.audio[0]) });
+		expect(starts(sound.tracks)["t-sound"]).toEqual([["music", 0], ["b-sound", 5], ["sfx", 7]]);
+		expect(starts(sound.tracks)["t-main"]).toEqual([["a", 0], ["b", 5]]);
+	});
+
+	test("what stayed is what lay under a clip that moved: a long clip over the gap counts, one beside a locked clip does not", () => {
+		const spanning = tracksWith({ main: [video("a", 0, 2), video("b", 3, 1)], overlay: [text("long", 0, 10)] });
+		expect(closeTrackGaps({ tracks: spanning, gaps: trackGaps(spanning.main) }).stayed).toBe(1);
+		const besideLocked = tracksWith({ main: [video("a", 0, 2), video("b", 3, 2), { ...video("l", 8, 1), locked: true }], overlay: [text("x", 8, 1)] });
+		expect(closeTrackGaps({ tracks: besideLocked, gaps: trackGaps(besideLocked.main) }).stayed).toBe(0);
 	});
 
 	test("taken-out audio that would land on another clip on its track stays where it is", () => {

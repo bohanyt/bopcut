@@ -46,7 +46,7 @@ import { useBoxSelect } from "@/selection/hooks/use-box-select";
 import { SnapIndicator } from "./snap-indicator";
 import { sameSnapPoint, type SnapPoint } from "@/timeline/snapping";
 import { lockedClipCount } from "@/timeline/lock";
-import { closeGaps } from "@/timeline/close-gaps";
+import { closeAllGaps, closeGapAt } from "@/timeline/close-gaps";
 import { trackGaps } from "@/timeline/track-gaps";
 import type { TimelineTrack } from "@/timeline";
 import { OffscreenJumps } from "./offscreen-jumps";
@@ -1135,7 +1135,8 @@ export function GapMenuItems({ track, menuTime }: { track: TimelineTrack; menuTi
 					icon={<HugeiconsIcon icon={ArrowShrinkIcon} />}
 					onClick={(event: React.MouseEvent) => {
 						event.stopPropagation();
-						closeGaps(editor, [here]);
+						// Read again as it is clicked: the track may have changed since the menu opened.
+						closeGapAt(editor, { trackId: track.id, time });
 					}}
 				>
 					{t("timeline.closeGap")}
@@ -1147,7 +1148,7 @@ export function GapMenuItems({ track, menuTime }: { track: TimelineTrack; menuTi
 				icon={<HugeiconsIcon icon={ArrowShrinkIcon} />}
 				onClick={(event: React.MouseEvent) => {
 					event.stopPropagation();
-					closeGaps(editor, gaps);
+					closeAllGaps(editor, { trackId: track.id });
 				}}
 			>
 				{t("timeline.closeAllGaps")}

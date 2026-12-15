@@ -1549,6 +1549,7 @@ export const en = {
 	"timeline.closeAllGaps": "Close all gaps",
 	"timeline.closeGapAtPlayhead": "Close the gap at the playhead",
 	"timeline.gapLocked": "The gap stays: the clip after it is locked.",
+	"timeline.gapLinked": "The gap stays: the clip after it follows a clip on another track.",
 	"timeline.gapClosedStayed": "Gap closed. {count} clip(s) on other tracks stayed where they were.",
 	"timeline.noGapAtPlayhead": "No gap at the playhead on the selected clip's track or the main track.",
 	"timeline.splitLeft": "Split and remove left",

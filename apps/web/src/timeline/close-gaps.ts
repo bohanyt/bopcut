@@ -7,7 +7,10 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import type { TimelineTrack } from "@/timeline";
 import { closeTrackGaps, gapAt, trackGaps, type TrackGap } from "./track-gaps";
 
-/** Closes gaps on one track of the open scene. False when nothing moved (a locked clip holds them open). */
+/**
+ * Closes gaps on one track of the open scene. False when nothing moved: a locked clip, or one a clip on
+ * another track places, holds them open.
+ */
 export function closeGaps(editor: EditorCore, gaps: TrackGap[]): boolean {
 	const scene = editor.scenes.getActiveSceneOrNull();
 	if (!scene || gaps.length === 0) return false;
@@ -15,7 +18,7 @@ export function closeGaps(editor: EditorCore, gaps: TrackGap[]): boolean {
 	const before = scene.tracks;
 	const result = closeTrackGaps({ tracks: before, gaps });
 	if (result.moved === 0) {
-		toast.info(t("timeline.gapLocked"), { id: "close-gap" });
+		toast.info(t(result.held === "linked" ? "timeline.gapLinked" : "timeline.gapLocked"), { id: "close-gap" });
 		return false;
 	}
 	editor.command.named(gaps.length > 1 ? "history.closeGaps" : "history.closeGap", () => editor.command.execute({
@@ -43,12 +46,11 @@ export function closeAllGaps(editor: EditorCore, { trackId }: { trackId: string 
 	return track ? closeGaps(editor, trackGaps(track)) : false;
 }
 
-/** The gap a trim of the first clip on Main left after it (see showMainStartHint). */
+/** The gap a trim of the first clip on Main left after it (see showMainStartHint): the first gap on Main. */
 export function closeMainStartGap(editor: EditorCore): boolean {
 	const main = editor.scenes.getActiveSceneOrNull()?.tracks.main;
-	const first = main ? [...main.elements].sort((a, b) => a.startTime - b.startTime)[0] : undefined;
-	const gap = main && first ? trackGaps(main)[0] : undefined;
-	return gap && gap.from === first!.startTime + first!.duration ? closeGaps(editor, [gap]) : false;
+	const gap = main ? trackGaps(main)[0] : undefined;
+	return gap ? closeGaps(editor, [gap]) : false;
 }
 
 /**

@@ -1552,6 +1552,7 @@ export const id = {
 	"timeline.closeAllGaps": "Rapatkan semua celah",
 	"timeline.closeGapAtPlayhead": "Rapatkan celah di playhead",
 	"timeline.gapLocked": "Celahnya tetap ada: klip setelahnya terkunci.",
+	"timeline.gapLinked": "Celahnya tetap ada: klip setelahnya mengikuti klip di trek lain.",
 	"timeline.gapClosedStayed": "Celah dirapatkan. {count} klip di trek lain tetap di tempatnya.",
 	"timeline.noGapAtPlayhead": "Tidak ada celah di playhead, di trek klip yang dipilih maupun trek Utama.",
 	"timeline.splitLeft": "Bagi dan hapus bagian kiri",
