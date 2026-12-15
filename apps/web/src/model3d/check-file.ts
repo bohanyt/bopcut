@@ -24,6 +24,7 @@ const CHUNK_HEADER_BYTES = 8;
 
 type GltfJson = {
 	asset?: { version?: unknown };
+	extensionsUsed?: unknown;
 	buffers?: { uri?: unknown; byteLength?: unknown }[];
 	images?: { uri?: unknown; bufferView?: unknown; mimeType?: unknown }[];
 	bufferViews?: { buffer?: unknown; byteOffset?: unknown; byteLength?: unknown }[];
@@ -65,25 +66,46 @@ function checkGltfJson(json: GltfJson): void {
 	if (declaredAccessorBytes(json) > MAX_MODEL_ACCESSOR_BYTES) throw new Error(MODEL_TOO_LARGE);
 }
 
+/** The glTF extensions a model says it uses (compressed geometry or textures need their decoders). */
+function extensionsUsed(json: GltfJson): string[] {
+	return Array.isArray(json.extensionsUsed) ? json.extensionsUsed.filter((name): name is string => typeof name === "string") : [];
+}
+
 /**
  * The same checks on a model's bytes right before they are drawn, for models that did not come through
  * an import (an agent's bundle, a project from elsewhere). A GLB whose header cannot be read is left
- * to the loader, which reports it.
+ * to the loader, which reports it. Answers the glTF extensions the model uses (none for other formats).
  */
-export function checkModelData(data: ArrayBuffer, name: string): void {
+export function checkModelData(data: ArrayBuffer, name: string): string[] {
 	const format = modelFormat(name);
 	// The other formats have nothing to point outside the file that is read (see formats.ts).
-	if (format && format !== "glb" && format !== "gltf") return;
-	if (format === "gltf") return checkGltfJson(parseJson(new TextDecoder().decode(data)));
-	if (data.byteLength < HEADER_BYTES + CHUNK_HEADER_BYTES) return;
-	const header = new DataView(data, 0, HEADER_BYTES + CHUNK_HEADER_BYTES);
-	const jsonEnd = HEADER_BYTES + CHUNK_HEADER_BYTES + header.getUint32(12, true);
-	if (header.getUint32(0, true) !== GLB_MAGIC || header.getUint32(16, true) !== JSON_CHUNK || jsonEnd > data.byteLength) return;
-	checkGltfJson(parseJson(new TextDecoder().decode(new Uint8Array(data, HEADER_BYTES + CHUNK_HEADER_BYTES, jsonEnd - HEADER_BYTES - CHUNK_HEADER_BYTES))));
+	if (format && format !== "glb" && format !== "gltf") return [];
+	let json: GltfJson;
+	if (format === "gltf") json = parseJson(new TextDecoder().decode(data));
+	else {
+		if (data.byteLength < HEADER_BYTES + CHUNK_HEADER_BYTES) return [];
+		const header = new DataView(data, 0, HEADER_BYTES + CHUNK_HEADER_BYTES);
+		const jsonEnd = HEADER_BYTES + CHUNK_HEADER_BYTES + header.getUint32(12, true);
+		if (header.getUint32(0, true) !== GLB_MAGIC || header.getUint32(16, true) !== JSON_CHUNK || jsonEnd > data.byteLength) return [];
+		json = parseJson(new TextDecoder().decode(new Uint8Array(data, HEADER_BYTES + CHUNK_HEADER_BYTES, jsonEnd - HEADER_BYTES - CHUNK_HEADER_BYTES)));
+	}
+	checkGltfJson(json);
+	return extensionsUsed(json);
 }
 
-/** Decodes one picture; false when the browser cannot. Without a decoder (tests, a worker) it is not checked. */
+/** The twelve bytes every KTX2 texture starts with ("«KTX 20»\r\n\x1A\n"). */
+const KTX2_MAGIC = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/**
+ * Decodes one picture; false when the browser cannot. A KTX2 texture is decoded by the model's own
+ * transcoder when it is drawn, so only its header is checked. Without a decoder (tests, a worker) a
+ * picture is not checked.
+ */
 async function decodes(blob: Blob): Promise<boolean> {
+	if (blob.type === "image/ktx2") {
+		const head = new Uint8Array(await blob.slice(0, KTX2_MAGIC.length).arrayBuffer());
+		return KTX2_MAGIC.every((byte, index) => head[index] === byte);
+	}
 	if (typeof createImageBitmap !== "function") return true;
 	try {
 		const bitmap = await createImageBitmap(blob);
