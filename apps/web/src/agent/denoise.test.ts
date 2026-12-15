@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { runProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
-import { DENOISE_AI_MISSING, denoiseCommand, type DenoiseInput, denoiseFilter, frameLevels, quietestWindow, stretchLevel, wavLayout } from "./denoise";
+import { DENOISE_AI_MISSING, denoiseCommand, type DenoiseInput, denoiseFilter, frameLevels, quietestWindow, stretchLevel } from "./denoise";
+import { wavLayout } from "./wav-layout";
 import { parseArgs } from "../../scripts/agent";
 import { handleToolGet, handleToolPost } from "./tool-route";
 import { wavDuration } from "./voice";
@@ -329,7 +330,8 @@ describe("Reduce noise with a voice model", () => {
 			out.writeUInt16LE(2 * channels, 32); out.writeUInt16LE(16, 34); out.write("data", 36); out.writeUInt32LE(out.length - 44, 40);
 			for (let i = 0; i < keep; i++) {
 				const from = i - late;
-				const sample = mode === "silent" || from < 0 || from >= count ? 0 : Math.round(source.readInt16LE(data + 8 + from * 2) / 2);
+				// "voice": the first half (loud music in the test) is taken out, as a voice model takes out music.
+				const sample = mode === "silent" || from < 0 || from >= count || (mode === "voice" && from < count / 2) ? 0 : Math.round(source.readInt16LE(data + 8 + from * 2) / 2);
 				if (stereo) { out.writeInt16LE(sample, 44 + i * 4); out.writeInt16LE(sample, 46 + i * 4); }
 				else out.writeInt16LE(sample, 44 + i * 2);
 			}
@@ -359,6 +361,17 @@ describe("Reduce noise with a voice model", () => {
 			const to = input.length - Math.max(0, late);
 			for (let i = from; i < to; i += 97) expect(output[i]).toBe(Math.round(input[i] / 2));
 		}
+	});
+
+	test("the delay is measured where the model's sound is, not where music makes the range loudest", async () => {
+		const voice = speech(4);
+		const samples = Int16Array.from({ length: 8 * RATE }, (_, i) => {
+			const tone = Math.sin((2 * Math.PI * 220 * i) / RATE);
+			return i < 4 * RATE ? Math.round(tone * 12000) : Math.round(voice[i - 4 * RATE] / 2 + tone * 1000);
+		});
+		await fs.writeFile(path.join(root, "music.wav"), wavOf(samples));
+		const result = await denoise({ name: "music", file: "music.wav", strength: "ai" }, { setting: setting("voice", "60") });
+		expect(result).toMatchObject({ delay: Math.round((60 / RATE) * 1000) / 1000, duration: 8 });
 	});
 
 	test("a result that does not match the range is kept as it is; a short result, a failing command and a missing setting are refused", async () => {

@@ -163,7 +163,9 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 		const delay = result.delay as number | null | undefined;
 		value.message = `Saved ${String(result.start)}-${String(result.end)} s of ${String(result.source)} with less noise (${String(result.strength)}; second 0 is ${String(result.start)} s of the source), ` +
 			(result.strength === "ai"
-				? (typeof delay === "number" ? `with the voice model; its sound came ${delay} s late and was lined up. ` : "with the voice model; its sound did not match the range clearly enough to line up, so it is kept as it came: listen for an echo. ")
+				? (typeof delay === "number"
+					? `with the voice model; its sound came ${Math.abs(delay)} s ${delay < 0 ? "early" : "late"} and was lined up. `
+					: "with the voice model; its sound did not match the range clearly enough to line up, so it is kept as it came: listen for an echo. ")
 				: noise ? `learning the noise from ${noise.start}-${noise.end} s of the range. ` : "with no pause to learn the noise from, so it followed the noise as it went (pass noiseStart and noiseEnd for a stretch with only noise). ") +
 			"Its asset goes into a submit_draft add op as it is, in place of the clip's own sound.";
 		return { value };

@@ -13,6 +13,7 @@ import { runProcess, withToolScratch } from "@/retrieval/process";
 import { commandFromSetting, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry } from "@/services/storage/server/files";
 import { AI_LENGTH_SLACK, readLayout, soundLag, writeAligned } from "./denoise-ai";
+import { wavLayout } from "./wav-layout";
 import { exists, hasOneSource, toolFailure, toolSourceFile } from "./tool-source";
 import { agentFilesFolder, relativeOut, wavDuration } from "./voice";
 
@@ -60,30 +61,6 @@ export type DenoiseInput = {
 	noiseEnd?: number;
 	replace: boolean;
 };
-
-/** Where the samples of a 16-bit PCM WAV are, from its header; null for anything else. */
-export function wavLayout(header: Uint8Array, fileSize: number): { channels: number; sampleRate: number; dataOffset: number; dataBytes: number } | null {
-	const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
-	const tag = (at: number) => String.fromCharCode(...header.subarray(at, at + 4));
-	if (header.length < 12 || tag(0) !== "RIFF" || tag(8) !== "WAVE") return null;
-	let format: { channels: number; sampleRate: number; bits: number; code: number } | null = null;
-	for (let offset = 12; offset + 8 <= header.length;) {
-		const id = tag(offset);
-		const size = view.getUint32(offset + 4, true);
-		if (id === "fmt " && size >= 16 && offset + 24 <= header.length) {
-			format = { code: view.getUint16(offset + 8, true), channels: view.getUint16(offset + 10, true), sampleRate: view.getUint32(offset + 12, true), bits: view.getUint16(offset + 22, true) };
-		}
-		if (id === "data") {
-			// PCM, or WAVE_FORMAT_EXTENSIBLE (its subformat is PCM as ffmpeg writes it).
-			if (!format || (format.code !== 1 && format.code !== 0xfffe) || format.bits !== 16 || !format.channels || !format.sampleRate) return null;
-			const available = fileSize - offset - 8;
-			const dataBytes = size === 0 || size === 0xffffffff || size > available ? available : size;
-			return { channels: format.channels, sampleRate: format.sampleRate, dataOffset: offset + 8, dataBytes };
-		}
-		offset += 8 + size + (size % 2);
-	}
-	return null;
-}
 
 /** Mean square level of each 50 ms frame of a 16-bit WAV (all channels averaged), read in chunks, with its sample rate and length in samples. */
 export async function frameLevels(file: string): Promise<{ levels: Float64Array; frameSeconds: number; sampleRate: number; samples: number } | null> {
@@ -286,7 +263,7 @@ export async function denoiseCommand(input: DenoiseInput, filesRoot: string, sig
 					if (error instanceof Cancelled || active.aborted) throw error;
 					throw toolFailure(command[0], error, "voice noise reduction command", "BOPENCUT_DENOISE_AI");
 				}
-			}, ffmpegRun: run });
+			}, ffmpegRun: run, signal: active });
 			const result = await keep(out);
 			return { ...result, noise: null, delay: late === null ? null : round3(late) };
 		}
@@ -347,9 +324,9 @@ export async function denoiseCommand(input: DenoiseInput, filesRoot: string, sig
  * exactly as long. Answers how many seconds late the command's sound was (cut off again), or null when its
  * sound did not match the range clearly enough to tell (it is then kept as it is).
  */
-async function cleanWithModel({ tool, range, out, scratch, exact, read, run, ffmpegRun }: {
+async function cleanWithModel({ tool, range, out, scratch, exact, read, run, ffmpegRun, signal }: {
 	tool: string[]; range: string; out: string; scratch: string; exact: number;
-	read: { levels: Float64Array; frameSeconds: number; sampleRate: number; samples: number };
+	read: { sampleRate: number; samples: number }; signal: AbortSignal;
 	run: (command: string[], args: string[]) => Promise<void>;
 	ffmpegRun: (args: string[], what: string) => Promise<void>;
 }): Promise<number | null> {
@@ -371,8 +348,10 @@ async function cleanWithModel({ tool, range, out, scratch, exact, read, run, ffm
 		layout = await readLayout(same);
 		if (!layout) throw new Error("The voice noise reduction command's WAV file could not be read.");
 	}
-	const found = await soundLag({ file: range, layout: rangeLayout }, { file: same, layout }, read);
-	await writeAligned(same, out, layout, found?.lag ?? 0, read.samples);
+	// Where the model's sound is loudest: there the range is mostly voice too.
+	const heard = await frameLevels(same);
+	const found = heard ? await soundLag({ file: range, layout: rangeLayout }, { file: same, layout }, heard) : null;
+	await writeAligned(same, out, layout, found?.lag ?? 0, read.samples, signal);
 	return found ? found.lag / read.sampleRate : null;
 }
 

@@ -3,20 +3,22 @@
 // FFmpeg's filter cannot. bopcut ships no model. The command is called as `<BOPENCUT_DENOISE_AI> --in IN.wav
 // --out OUT.wav` and writes a WAV of the same length. A model can put its sound out a little late (its
 // look-ahead), so the result is lined up with the range to the sample: the delay is found by comparing the
-// result with the range where the voice is loudest, and cut off again. Node only: used by agent/denoise.
+// result with the range where the result (the voice) is loudest, and cut off again. Node only: used by
+// agent/denoise.
 import { promises as fs } from "node:fs";
-import { wavLayout } from "./denoise";
+import { checkCancelled } from "@/retrieval/jobs";
+import { type WavLayout, wavLayout } from "./wav-layout";
+
+export type { WavLayout };
 
 /** The most a model's output may be late or early (s): more is not looked for. */
 export const MAX_AI_LAG_SECONDS = 0.4;
 /** How far the command's result may be from the range's length (s) before it would not line up. */
 export const AI_LENGTH_SLACK = 0.5;
-/** The stretch compared to find the delay (s): where the range is loudest. */
-const WINDOW_SECONDS = 8;
+/** The stretch compared to find the delay (s): where the model's sound is loudest. */
+const WINDOW_SECONDS = 3;
 /** A match weaker than this (correlation) is not trusted: the result is then kept as it is. */
 const MIN_MATCH = 0.3;
-
-export type WavLayout = { channels: number; sampleRate: number; dataOffset: number; dataBytes: number };
 
 /** A 16-bit PCM WAV's layout, or null for anything else. */
 export async function readLayout(file: string): Promise<WavLayout | null> {
@@ -118,7 +120,8 @@ function loudestStart(samples: Float32Array, size: number): number {
 
 /**
  * How many samples late (negative: early) `result` is against `range`, two 16-bit WAVs of one sample rate,
- * found where the range is loudest (from its frame levels): first by loudness in 1 ms steps, then sample by
+ * found where `result` is loudest (from its frame levels): the model keeps only the voice, so there the range
+ * is mostly voice too, even when music is louder elsewhere. First by loudness in 1 ms steps, then sample by
  * sample around it. Null when they do not match clearly enough to tell (the result is then kept as it is).
  */
 export async function soundLag(
@@ -130,7 +133,7 @@ export async function soundLag(
 	const rate = layout.sampleRate;
 	const total = Math.floor(layout.dataBytes / (layout.channels * 2));
 	const reach = Math.round(MAX_AI_LAG_SECONDS * rate);
-	// The loudest stretch, from the frame levels the range already has.
+	// The result's loudest stretch.
 	const frames = Math.max(1, Math.min(levels.length, Math.round(WINDOW_SECONDS / frameSeconds)));
 	let sum = 0;
 	let bestFrame = 0;
@@ -153,9 +156,9 @@ export async function soundLag(
 	const steps = Math.floor(reach / step);
 	const rough = bestLag(envelope(reference, step), envelope(candidate.subarray(reach - steps * step), step), steps);
 	if (!(rough.match >= MIN_MATCH)) return null;
-	// Then sample by sample, within two steps of it, over the loudest second.
+	// Then sample by sample, within two steps of it, over the result's loudest second.
 	const second = Math.min(length, rate);
-	const at = loudestStart(reference, second);
+	const at = loudestStart(candidate.subarray(reach, reach + length), second);
 	const fine = bestLag(reference.subarray(at, at + second), candidate.subarray(at, at + second + 2 * reach), reach, rough.lag * step - 2 * step, rough.lag * step + 2 * step);
 	return fine.match >= MIN_MATCH ? fine : null;
 }
@@ -164,7 +167,7 @@ export async function soundLag(
  * Writes `source` (a 16-bit WAV) to `target` moved `lag` samples earlier (later when negative) and exactly
  * `samples` long, padded with silence: sample i of the target is sample i + lag of the source.
  */
-export async function writeAligned(source: string, target: string, layout: WavLayout, lag: number, samples: number): Promise<void> {
+export async function writeAligned(source: string, target: string, layout: WavLayout, lag: number, samples: number, signal?: AbortSignal): Promise<void> {
 	const frameBytes = layout.channels * 2;
 	const total = Math.floor(layout.dataBytes / frameBytes);
 	const bytes = samples * frameBytes;
@@ -183,13 +186,17 @@ export async function writeAligned(source: string, target: string, layout: WavLa
 	header.write("data", 36);
 	header.writeUInt32LE(bytes, 40);
 	const input = await fs.open(source, "r");
-	const output = await fs.open(target, "w");
+	const output = await fs.open(target, "w").catch(async (error: unknown) => {
+		await input.close();
+		throw error;
+	});
 	try {
 		await output.write(header, 0, header.length, 0);
 		let written = 0;
 		const chunkFrames = Math.max(1, Math.floor((1024 * 1024) / frameBytes));
 		const buffer = Buffer.alloc(chunkFrames * frameBytes);
 		while (written < samples) {
+			checkCancelled(signal, "lining up the cleaned sound");
 			const frames = Math.min(chunkFrames, samples - written);
 			buffer.fill(0, 0, frames * frameBytes);
 			// The source frames that land in this chunk.
