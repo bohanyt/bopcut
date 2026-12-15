@@ -15,11 +15,12 @@ import { denoiseCommand, isDenoiseChoice } from "./denoise";
 import { cutoutCommand } from "./cutout";
 import { isUpscaleFactor, upscaleCommand } from "./upscale";
 import { imageTo3dCommand } from "./image-to-3d";
+import { isRemoveFill, removeAreaCommand } from "./remove-area";
 import { convertVideoCommand } from "./convert-video";
 import { type JoinedRecording, joinRecordingCommand, PLANNED } from "./join-recording";
 
 /**
- * Exports, frames, voices, voice separations, subject cutouts, upscales, 3D models, video conversions and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
+ * Exports, frames, voices, voice separations, subject cutouts, upscales, removed areas, 3D models, video conversions and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
  * after a short wait, with the result or the job's ID, and get_job reads it later, so no call blocks for
  * minutes. Renders use the render route as the CLI does: an open editor tab renders, or a hidden browser
  * this server starts.
@@ -46,7 +47,7 @@ export type JobContext = {
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
 };
-type Kind = "export" | "frames" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "model" | "convert" | "join" | "import";
+type Kind = "export" | "frames" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "model" | "convert" | "join" | "import";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -191,6 +192,16 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 			: `Saved ${String(result.source)} ${String(result.scale)}x as large, at ${size}. Its asset goes into a submit_draft add op as it is.`);
 		return { value };
 	}
+	if (job.kind === "remove") {
+		value.path = absolute(filesRoot, result.cleaned);
+		const area = result.area as { x: number; y: number; width: number; height: number };
+		const where = `${area.width}x${area.height} at ${area.x},${area.y} (${String(result.fill)})`;
+		value.message = (typeof result.start === "number"
+			? `Saved ${String(result.start)}-${String(result.end)} s of ${String(result.source)} with the area ${where} removed (second 0 is ${String(result.start)} s of the source). ` +
+				`Its asset goes into a submit_draft add op as it is: a clip that played the source from trimStart T plays it from T minus ${String(result.start)}.`
+			: `Saved ${String(result.source)} with the area ${where} removed. Its asset goes into a submit_draft add op as it is.`);
+		return { value };
+	}
 	if (job.kind === "model") {
 		value.path = absolute(filesRoot, result.model);
 		value.message = `Saved a 3D model of ${String(result.source)}${typeof result.at === "number" ? ` (its frame at ${result.at} s)` : ""}. ` +
@@ -303,6 +314,8 @@ export async function makeVoice(args: Args, context: JobContext): Promise<JobAns
 const RANGE_TOOL_TIMEOUT_MS = 1_800_000;
 /** An upscale runs a model on every frame, so the CLI gives it an hour. */
 const UPSCALE_TIMEOUT_MS = 3_600_000;
+/** Removing an area encodes every frame again, so the CLI gives it an hour too. */
+const REMOVE_TIMEOUT_MS = 3_600_000;
 const RANGE_TOOLS = {
 	separate: { stage: "separating", doing: "separating the voice", missing: "Set BOPENCUT_SEPARATE to a voice separation command first (see AGENT.md, voice isolation).", run: separateCommand },
 	cutout: { stage: "cutting out", doing: "cutting out the subject", missing: "Set BOPENCUT_CUTOUT to a subject cutout command first (see AGENT.md, subject cutout).", run: cutoutCommand },
@@ -331,6 +344,20 @@ export const upscaleClip = (args: Args, context: JobContext) => {
 	if (!setting?.trim()) throw new Error("Set BOPENCUT_UPSCALE to an upscaling command first (see AGENT.md, upscaling).");
 	return rangeJob("upscale", input, "upscaling", "upscaling",
 		(signal) => upscaleCommand({ ...input, ...(scale !== undefined && { scale }) }, context.filesRoot, signal, { setting }), context, UPSCALE_TIMEOUT_MS);
+};
+
+/** remove_area: FFmpeg's own filters, so it needs no setting. */
+export const removeArea = (args: Args, context: JobContext) => {
+	const input = rangeInput(args);
+	const { x, y, width, height, fill } = args;
+	const area = { x, y, width, height };
+	for (const [key, value] of Object.entries(area)) {
+		if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`Pass ${key} in pixels of the picture as it shows.`);
+	}
+	if (fill !== undefined && !isRemoveFill(fill)) throw new Error("Pass fill as delogo, blur or pixelate.");
+	return rangeJob("remove", input, "removing the area", "removing the area",
+		(signal) => removeAreaCommand({ ...input, area: area as { x: number; y: number; width: number; height: number }, ...(fill !== undefined && { fill }) }, context.filesRoot, signal),
+		context, REMOVE_TIMEOUT_MS);
 };
 
 /** image_to_3d: a picture, or a video's frame (`at`), to a GLB. */
@@ -382,7 +409,7 @@ function rangeInput(args: Args): RangeInput {
 }
 
 /** Runs a tool on a source as a job; one that takes longer than the CLI's default --timeout is stopped, and earlier files stay. */
-async function rangeJob(kind: "separate" | "denoise" | "cutout" | "upscale" | "model", input: SourceInput, stage: string, doing: string,
+async function rangeJob(kind: "separate" | "denoise" | "cutout" | "upscale" | "remove" | "model", input: SourceInput, stage: string, doing: string,
 	run: (signal: AbortSignal) => Promise<Record<string, unknown>>, context: JobContext, timeoutMs = RANGE_TOOL_TIMEOUT_MS): Promise<JobAnswer> {
 	const controller = new AbortController();
 	const deadline = AbortSignal.timeout(timeoutMs);

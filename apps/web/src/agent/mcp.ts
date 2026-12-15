@@ -9,7 +9,7 @@ import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, upscaleClip, imageTo3d, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
+import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, upscaleClip, removeArea, imageTo3d, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { applyPendingDraftOnServer } from "./server-draft";
 import { isForeignOrigin } from "./origin";
@@ -46,6 +46,7 @@ const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work wi
 	"reduce_noise takes steady noise (hiss, hum, fans, room tone) out of a recording, " +
 	"cut_out_subject, when it has a subject cutout command, cuts a person out of a video so text can go behind them, " +
 	"upscale_clip, when it has an upscaling command, makes a low-resolution video or picture larger, " +
+	"remove_area takes a still logo or timestamp out of a video or picture, " +
 	"and image_to_3d, when it has an image to 3D command, makes a 3D model of a picture to go on the timeline as a 3D clip. " +
 	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files. " +
 	"With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
@@ -63,7 +64,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const changesProject = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 /** Renders write new files into the workspace and leave the project as it is. */
 const writesFiles = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice, separate_voice, reduce_noise, cut_out_subject, upscale_clip, image_to_3d, convert_video or join_recording returned." };
+const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice, separate_voice, reduce_noise, cut_out_subject, upscale_clip, remove_area, image_to_3d, convert_video or join_recording returned." };
 /** Pictures for a client to look at: smaller than a full frame unless asked for. */
 const MCP_FRAME_WIDTH = 960;
 
@@ -472,6 +473,32 @@ export const MCP_TOOLS = [
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
 	},
 	{
+		name: "remove_area", title: "Remove a logo or timestamp",
+		description: "Takes a still rectangle (a logo, a timestamp, a channel bug) out of a video, a range of it, or a picture with FFmpeg's own filters: " +
+			"fill \"delogo\" (default) fills it from the pixels around it, \"blur\" blurs it and \"pixelate\" turns it into large squares. " +
+			"The area is in pixels of the picture as it shows (square pixels; a part outside it is left out). It saves cleaned/<name>.mp4 (with the range's sound) " +
+			"or cleaned/<name>.png under the agent files folder. Second 0 is `start` of the source, so a clip that played the source from trimStart T plays the result from T minus start. " +
+			"The result's asset goes into a submit_draft add op as it is. Meant for the person's own footage. Runs as a job like export_video.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["name", "x", "y", "width", "height"],
+			properties: {
+				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Names the file: 1 to 64 letters, digits, - or _." },
+				path: { type: "string", description: "A video or picture under the agent files folder (or pass projectId and media)." },
+				projectId: { type: "string", description: "The project whose stored media to clean, with media." },
+				media: { type: "string", description: "A media name or ID of the project." },
+				x: { type: "number", description: "Pixels from the picture's left edge to the area." },
+				y: { type: "number", description: "Pixels from the picture's top edge to the area." },
+				width: { type: "number", exclusiveMinimum: 0, description: "The area's width in pixels." },
+				height: { type: "number", exclusiveMinimum: 0, description: "The area's height in pixels." },
+				fill: { type: "string", enum: ["delogo", "blur", "pixelate"], description: "How the area is filled (default delogo)." },
+				start: { type: "number", minimum: 0, description: "Source seconds where a video's range starts (default 0). A picture takes no range." },
+				end: { type: "number", minimum: 0, description: "Source seconds where it ends (default: the end of the file, at most 60 minutes)." },
+				replace: { type: "boolean", description: "Make a name that exists again. The old file stays until the new one is done." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+	},
+	{
 		name: "image_to_3d", title: "Make a 3D model of a picture",
 		description: "Makes a 3D model of a picture (a character, a prop, a logo), or of a video's frame, with the editor's image to 3D command (BOPENCUT_IMAGE_TO_3D), " +
 			"and saves models/<name>.glb under the agent files folder, checked as an imported model is. The result's asset (type model) goes into a submit_draft add op as it is, " +
@@ -792,6 +819,7 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "reduce_noise": return structured(await reduceNoise(args, context));
 		case "cut_out_subject": return structured(await cutOutSubject(args, context));
 		case "upscale_clip": return structured(await upscaleClip(args, context));
+		case "remove_area": return structured(await removeArea(args, context));
 		case "image_to_3d": return structured(await imageTo3d(args, context));
 		case "convert_video": return structured(await convertVideoJob(args, context));
 		case "join_recording": return structured(await joinRecordingJob(args, context));
