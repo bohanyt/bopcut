@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use bytemuck::{Pod, Zeroable};
 use effects::{ApplyEffectsOptions, EffectPass, EffectPipeline, UniformValue};
 use gpu::{FULLSCREEN_SHADER_SOURCE, GpuContext, wgpu};
@@ -9,10 +11,14 @@ use crate::{
     feathered_masks::{FeatheredMask, FeatheredMasks},
     frame::{
         EffectPassDescriptor, EffectUniformValueDescriptor, FrameDescriptor, FrameItemDescriptor,
-        LayerDescriptor, QuadTransformDescriptor,
+        LayerDescriptor, QuadTransformDescriptor, TransitionDescriptor,
     },
     texture_pool::TexturePool,
     texture_store::{StoredTexture, TextureStore},
+    transitions::{
+        TransitionKind, clamp_progress, pack_transition_params, transition_kind,
+        transition_shader_source,
+    },
 };
 
 const LAYER_SHADER_SOURCE: &str = include_str!("shaders/layer.wgsl");
@@ -40,6 +46,12 @@ pub struct Compositor {
     mask_uniform_bind_group_layout: wgpu::BindGroupLayout,
     mask_pipeline: wgpu::RenderPipeline,
     matte_pipeline: wgpu::RenderPipeline,
+    /// The vertex shader of every full-frame pass, kept for transition pipelines made on first use.
+    fullscreen_shader: wgpu::ShaderModule,
+    transition_uniform_bind_group_layout: wgpu::BindGroupLayout,
+    transition_pipeline_layout: wgpu::PipelineLayout,
+    /// One per transition kind, made the first time a frame uses that kind.
+    transition_pipelines: HashMap<&'static str, wgpu::RenderPipeline>,
 }
 
 #[derive(Debug, Error)]
@@ -78,6 +90,16 @@ struct BlendUniformBuffer {
 struct MaskUniformBuffer {
     inverted: f32,
     _padding: [f32; 3],
+}
+
+/// `TransitionUniforms` in `shaders/transitions/common.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct TransitionUniformBuffer {
+    resolution: [f32; 2],
+    progress: f32,
+    _padding: f32,
+    params: [[f32; 4]; 2],
 }
 
 impl Compositor {
@@ -172,6 +194,30 @@ impl Compositor {
                 bind_group_layouts: &[
                     Some(context.texture_sampler_bind_group_layout()),
                     Some(context.texture_sampler_bind_group_layout()),
+                ],
+                immediate_size: 0,
+            });
+        let transition_uniform_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("compositor-transition-uniform-layout"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            });
+        let transition_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("compositor-transition-pipeline-layout"),
+                bind_group_layouts: &[
+                    Some(context.texture_sampler_bind_group_layout()),
+                    Some(context.texture_sampler_bind_group_layout()),
+                    Some(&transition_uniform_bind_group_layout),
                 ],
                 immediate_size: 0,
             });
@@ -353,6 +399,10 @@ impl Compositor {
             mask_uniform_bind_group_layout,
             mask_pipeline,
             matte_pipeline,
+            fullscreen_shader,
+            transition_uniform_bind_group_layout,
+            transition_pipeline_layout,
+            transition_pipelines: HashMap::new(),
         }
     }
 
@@ -410,6 +460,21 @@ impl Compositor {
                     )?;
                     self.texture_pool.release(&scene);
                     self.texture_pool.release(&layer_texture);
+                    scene = blended;
+                }
+                FrameItemDescriptor::Transition(transition) => {
+                    let mixed = self.render_transition(context, encoder, frame, transition)?;
+                    let blended = self.blend_texture(
+                        context,
+                        encoder,
+                        &scene,
+                        &mixed,
+                        transition.to.blend_mode,
+                        frame.width,
+                        frame.height,
+                    )?;
+                    self.texture_pool.release(&scene);
+                    self.texture_pool.release(&mixed);
                     scene = blended;
                 }
                 FrameItemDescriptor::SceneEffect { effect_pass_groups } => {
@@ -1192,6 +1257,169 @@ impl Compositor {
             render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
             render_pass.set_bind_group(0, &layer_bind_group, &[]);
             render_pass.set_bind_group(1, &mask_bind_group, &[]);
+            render_pass.set_bind_group(2, &uniform_bind_group, &[]);
+            render_pass.draw(0..6, 0..1);
+        }
+        Ok(target)
+    }
+
+    /// The two clips of `transition`, each drawn alone as a layer would be (effects and mask included),
+    /// mixed by its kind's shader into a frame-sized texture in straight color.
+    fn render_transition(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &FrameDescriptor,
+        transition: &TransitionDescriptor,
+    ) -> Result<wgpu::Texture, CompositorError> {
+        let from = self.render_layer(context, encoder, frame, &transition.from)?;
+        let to = match self.render_layer(context, encoder, frame, &transition.to) {
+            Ok(to) => to,
+            Err(error) => {
+                self.texture_pool.release(&from);
+                return Err(error);
+            }
+        };
+        let kind = transition_kind(&transition.kind);
+        let mixed = self.mix_transition(
+            context,
+            encoder,
+            &from,
+            &to,
+            kind,
+            &TransitionUniformBuffer {
+                resolution: [frame.width as f32, frame.height as f32],
+                progress: clamp_progress(transition.progress),
+                _padding: 0.0,
+                params: pack_transition_params(kind, &transition.params),
+            },
+            frame.width,
+            frame.height,
+        );
+        self.texture_pool.release(&from);
+        self.texture_pool.release(&to);
+        Ok(mixed?)
+    }
+
+    fn transition_pipeline(&self, context: &GpuContext, kind: &TransitionKind) -> wgpu::RenderPipeline {
+        let device = context.device();
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("compositor-transition-shader"),
+            source: wgpu::ShaderSource::Wgsl(transition_shader_source(kind).into()),
+        });
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("compositor-transition-pipeline"),
+            layout: Some(&self.transition_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &self.fullscreen_shader,
+                entry_point: Some("vertex_main"),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &[wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x2,
+                        offset: 0,
+                        shader_location: 0,
+                    }],
+                }],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fragment_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: context.texture_format(),
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn mix_transition(
+        &mut self,
+        context: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        from: &wgpu::Texture,
+        to: &wgpu::Texture,
+        kind: &'static TransitionKind,
+        uniforms: &TransitionUniformBuffer,
+        width: u32,
+        height: u32,
+    ) -> Result<wgpu::Texture, gpu::GpuError> {
+        if !self.transition_pipelines.contains_key(kind.id) {
+            let pipeline = self.transition_pipeline(context, kind);
+            self.transition_pipelines.insert(kind.id, pipeline);
+        }
+        let target = self
+            .texture_pool
+            .acquire(context, width, height, "compositor-transition-texture")?;
+        let from_view = from.create_view(&wgpu::TextureViewDescriptor::default());
+        let to_view = to.create_view(&wgpu::TextureViewDescriptor::default());
+        let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let texture_bind_group = |label: &'static str, view: &wgpu::TextureView| {
+            context
+                .device()
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(label),
+                    layout: context.texture_sampler_bind_group_layout(),
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(context.linear_sampler()),
+                        },
+                    ],
+                })
+        };
+        let from_bind_group = texture_bind_group("compositor-transition-from-bind-group", &from_view);
+        let to_bind_group = texture_bind_group("compositor-transition-to-bind-group", &to_view);
+        let uniform_buffer = context.uniform_buffer(
+            "compositor-transition-uniform-buffer",
+            bytemuck::bytes_of(uniforms),
+        );
+        let uniform_bind_group = context
+            .device()
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("compositor-transition-uniform-bind-group"),
+                layout: &self.transition_uniform_bind_group_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform_buffer.as_entire_binding(),
+                }],
+            });
+        let pipeline = &self.transition_pipelines[kind.id];
+        {
+            let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("compositor-transition-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &target_view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+                multiview_mask: None,
+            });
+            render_pass.set_pipeline(pipeline);
+            render_pass.set_vertex_buffer(0, context.fullscreen_quad().slice(..));
+            render_pass.set_bind_group(0, &from_bind_group, &[]);
+            render_pass.set_bind_group(1, &to_bind_group, &[]);
             render_pass.set_bind_group(2, &uniform_bind_group, &[]);
             render_pass.draw(0..6, 0..1);
         }
