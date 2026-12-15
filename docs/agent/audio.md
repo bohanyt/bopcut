@@ -45,6 +45,25 @@ It reads the louder of the two channels and turns both down together. At 1:1 wit
 
 A style change while the clip plays glides there too. The section offers presets for each style ("Catch sudden shouts" is Punchy, "Smooth voice-over" is Smooth).
 
+Saturation pushes the sound into a curve that rounds off its peaks: a little warmth and density for a voice (a common step after the equalizer and compressor), more grit for music and sound design. It is stored the same way:
+
+| Setting | Parameter (default) |
+| --- | --- |
+| On | `satOn` true/false (false) |
+| Style | `satStyle` `"tape"`, `"tube"` or `"hard"` (`"tape"`) |
+| Drive | `satDrive` dB, 0 to 24 (6): how hard the sound is pushed into the curve |
+| Tone | `satTone` -100 (darker) to 100 (brighter) (0) |
+| Mix | `satMix` %, 0 to 100 (100): the rest is the dry sound |
+| Output | `satOutput` dB, -24 to +12 (0): the level after |
+
+- `"tape"` is soft and even: it rounds off peaks.
+- `"tube"` bends its two sides differently and adds mostly even harmonics: warm. The offset this leaves is taken out. Its curve is gentler, so at the same drive it comes out about 3 dB quieter than Tape.
+- `"hard"` stays straight up to near full level, then goes flat within a short, smooth knee: gritty.
+
+Drive raises the level going in, so a quiet sound gets louder by about the drive and loud parts are held near full level; set Output to bring the level back, so switching it off compares at the same loudness. At drive 0 a quiet sound passes nearly unchanged (Tape changes a -20 dBFS sine by under 0.1 dB). Tone changes only what the curve adds, above about 2 kHz, by up to 9 dB either way; a quiet sound and the low end are left as they are. Presets in the section: "Warm voice (subtle)" (tape, drive 4, tone -20, output -2), "Tape glue" (tape, drive 9, output -5), "Crunchy" (tube, drive 15, tone 30, mix 70, output -8) and "Lo-fi" (hard, drive 18, tone -70, output -12).
+
+The curve runs at 8 times the sample rate, in its antiderivative form, so harmonics above half the sample rate do not fold back into what is heard (a 10 kHz sine at 48 kHz keeps them at least 60 dB down at any drive). That oversampling delays the clip's sound by 37 samples (under 1 ms at 48 kHz) while saturation is on, in preview and export alike, and the dry sound for Mix is delayed to match. It sounds the same in preview and export, a change glides and a style change crossfades while the clip plays (one made during a crossfade starts when it ends), and it needs the same https or localhost as the compressor for preview. It is not keyframed, and compound clips do not take it.
+
 Three more processors turn parts of the sound down by level, stored the same way. A noise gate quiets the room between words:
 
 | Setting | Parameter (default) |
@@ -83,11 +102,11 @@ All three sound the same in preview and export, and a change is heard at once wh
 
 ### Effect order
 
-The noise gate, the equalizer, the compressor, the de-esser, the audio effect and the limiter form the clip's chain, shown in the Audio effects tab top to bottom in the order they run. `params.audioChain` stores that order as names joined by commas: `gate`, `eq`, `comp`, `deess`, `fx` (the audio effect) and `limit`, for example `"gate,eq,comp,fx"`. Without it, the effects run in the order just listed, which for an older clip is equalizer, compressor, audio effect, as before the chain existed. An effect that is at work but missing from `audioChain` runs in its usual place, so setting an effect's own parameters is enough; set `audioChain` only to run them in another order. A person adding an effect in the tab gets it in its usual place; dragging it elsewhere is allowed, and the tab shows a note when the gate or the equalizer comes after the compressor, an echo comes before it, or the equalizer, the compressor or the audio effect comes after the limiter. To take an effect off, set it back to doing nothing (`compOn: false`, `gateOn: false`, `deessOn: false`, `limitOn: false`, `audioEffect: "none"`, every band flat) and leave it out of `audioChain`. "Hear without effects" in the tab is a preview comparison only: nothing is saved and the export keeps every effect.
+The noise gate, the equalizer, the compressor, saturation, the de-esser, the audio effect and the limiter form the clip's chain, shown in the Audio effects tab top to bottom in the order they run. `params.audioChain` stores that order as names joined by commas: `gate`, `eq`, `comp`, `sat`, `deess`, `fx` (the audio effect) and `limit`, for example `"gate,eq,comp,fx"`. Without it, the effects run in the order just listed, which for an older clip is equalizer, compressor, audio effect, as before the chain existed. An effect that is at work but missing from `audioChain` runs in its usual place, so setting an effect's own parameters is enough; set `audioChain` only to run them in another order. A person adding an effect in the tab gets it in its usual place; dragging it elsewhere is allowed, and the tab shows a note when the gate or the equalizer comes after the compressor, an echo comes before it, or the equalizer, the compressor, saturation or the audio effect comes after the limiter. To take an effect off, set it back to doing nothing (`compOn: false`, `satOn: false`, `gateOn: false`, `deessOn: false`, `limitOn: false`, `audioEffect: "none"`, every band flat) and leave it out of `audioChain`. "Hear without effects" in the tab is a preview comparison only: nothing is saved and the export keeps every effect.
 
 ### Normalize loudness
 
-People can set clips to a loudness target with Normalize loudness, in the clip menu, in the Audio tab, and in the panel for several selected clips: Voice brings each clip to -16 LUFS, Music to -14 LUFS. It mixes each clip alone, as the export would play it (its volume, fades and audio effects, a muted clip or track counted as heard, a compound clip with everything inside it), measures it with the export's loudness meter (ITU BS.1770), and moves `params.volume`, and every `volume` keyframe by the same dB, so the clip measures the target. A clip with a gate, compressor, de-esser, limiter or the radio voice, or a compound clip, is measured again at its new volume and corrected up to twice by what a dB was seen to add, since its effects change that. All the chosen clips change in one Undo step. A silent or locked clip, one whose file cannot be read, and one changed while it was measured are left as they are, and the notice names them. It also names a clip that stays short of the target (its volume at +20 dB, or a limiter holding it) and one whose peaks go over 0 dB, which then wants a limiter. It is a button for people; agents set `params.volume` directly.
+People can set clips to a loudness target with Normalize loudness, in the clip menu, in the Audio tab, and in the panel for several selected clips: Voice brings each clip to -16 LUFS, Music to -14 LUFS. It mixes each clip alone, as the export would play it (its volume, fades and audio effects, a muted clip or track counted as heard, a compound clip with everything inside it), measures it with the export's loudness meter (ITU BS.1770), and moves `params.volume`, and every `volume` keyframe by the same dB, so the clip measures the target. A clip with a gate, compressor, saturation, de-esser, limiter or the radio voice, or a compound clip, is measured again at its new volume and corrected up to twice by what a dB was seen to add, since its effects change that. All the chosen clips change in one Undo step. A silent or locked clip, one whose file cannot be read, and one changed while it was measured are left as they are, and the notice names them. It also names a clip that stays short of the target (its volume at +20 dB, or a limiter holding it) and one whose peaks go over 0 dB, which then wants a limiter. It is a button for people; agents set `params.volume` directly.
 
 ## Ducking (music under voices)
 

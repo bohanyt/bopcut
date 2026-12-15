@@ -7,10 +7,11 @@ import type { AudioClipSource, LibraryAudioRequest } from "@/media/audio";
 import { createAudioContext, fetchLibraryAudioClip, gatherAudioClips, resolvePitchSourceEnd } from "@/media/audio";
 import { buildAudioGainAutomation, hasAnimatedVolume } from "@/timeline/audio-state";
 import { createAudioMasteringChain } from "@/media/audio-mastering";
-import { connectClipAudio, type ClipAudioChain, type CompressorReading, type DynamicsReading } from "@/media/clip-audio-chain";
+import { connectClipAudio, type ClipAudioChain, type CompressorReading, type DynamicsReading, type SaturationReading } from "@/media/clip-audio-chain";
 import { readEq } from "@/media/audio-eq";
 import { compressorWorkletSource, readCompressor } from "@/media/audio-compressor";
 import { DYNAMICS_FX, dynamicsWorkletSource, readDynamics, type DynamicsFx } from "@/media/audio-dynamics";
+import { readSaturation, saturationWorkletSource } from "@/media/audio-saturation";
 import { collectElementsById, scenesDifferOnlyLive, tracksDifferOnlyLive } from "@/media/live-audio";
 import type { SceneTracks, TimelineElement, TScene } from "@/timeline/types";
 import { createPitchReader } from "@/retime";
@@ -58,18 +59,18 @@ export function placeBuffer({ anchor, speed, now, clipStart, clipDuration, buffe
 }
 
 /**
- * Registers the compressor's processor (media/audio-compressor) and the gate's, de-esser's and
- * limiter's (media/audio-dynamics) on the context, from the same code the export runs. False where the
+ * Registers the compressor's processor (media/audio-compressor), the saturation's
+ * (media/audio-saturation) and the gate's, de-esser's and limiter's (media/audio-dynamics) on the context, from the same code the export runs. False where the
  * browser has no AudioWorklet: the clip then plays without them.
  */
 async function loadWorkletModule(context: AudioContext): Promise<boolean> {
 	if (!context.audioWorklet || typeof AudioWorkletNode === "undefined") return false;
-	const url = URL.createObjectURL(new Blob([compressorWorkletSource(), dynamicsWorkletSource()], { type: "text/javascript" }));
+	const url = URL.createObjectURL(new Blob([compressorWorkletSource(), saturationWorkletSource(), dynamicsWorkletSource()], { type: "text/javascript" }));
 	try {
 		await context.audioWorklet.addModule(url);
 		return true;
 	} catch (error) {
-		console.warn("Compressor, gate, de-esser and limiter preview unavailable", error);
+		console.warn("Compressor, saturation, gate, de-esser and limiter preview unavailable", error);
 		return false;
 	} finally {
 		URL.revokeObjectURL(url);
@@ -219,7 +220,7 @@ export class AudioManager {
 	}
 
 	/**
-	 * Gives the playing clips' equalizers, compressors, gates, de-essers and limiters their live settings. The clips playback holds keep theirs: a
+	 * Gives the playing clips' equalizers, compressors, saturation, gates, de-essers and limiters their live settings. The clips playback holds keep theirs: a
 	 * compound's clip there carries the compound's volume, and nothing else of it changed.
 	 */
 	private followLiveSettings(): void {
@@ -233,12 +234,18 @@ export class AudioManager {
 		entry.heard = element.params;
 		entry.chain.setEq(readEq(element.params));
 		entry.chain.setCompressor(readCompressor(element.params));
+		entry.chain.setSaturation(readSaturation(element.params));
 		for (const fx of DYNAMICS_FX) entry.chain.setDynamics(fx, readDynamics(fx, element.params));
 	}
 
 	/** What the clip's compressor did just now, for its meter; null when it is not playing or not on. */
 	clipCompressorReading(elementId: string): CompressorReading | null {
 		return this.chainOf(elementId)?.compressorReading() ?? null;
+	}
+
+	/** The loudest in and out of the clip's saturation just now, for its meter; null when it is not playing or not on. */
+	clipSaturationReading(elementId: string): SaturationReading | null {
+		return this.chainOf(elementId)?.saturationReading() ?? null;
 	}
 
 	/** What the clip's gate, de-esser or limiter did just now, for its meter; null when it is not playing or not on. */

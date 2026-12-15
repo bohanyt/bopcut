@@ -42,6 +42,7 @@ import { cn } from "@/utils/ui";
 import { CompressorSection } from "./compressor-section";
 import { DynamicsSection, dynamicsNameKey } from "./dynamics-section";
 import { EqualizerSection } from "./equalizer-section";
+import { SaturationSection } from "./saturation-section";
 import { PropertyParamField } from "./property-param-field";
 
 /** What a drag of an effect in the chain carries, so other drags (files, clips) pass by. */
@@ -63,6 +64,7 @@ export function audioFxNameKey(fx: AudioFx, params: Record<string, unknown>): St
 	if (isDynamicsFx(fx)) return dynamicsNameKey(fx);
 	if (fx === "eq") return "properties.equalizer";
 	if (fx === "comp") return "properties.compressor";
+	if (fx === "sat") return "properties.saturation";
 	return CHARACTER_NAMES[characterOf(params)];
 }
 
@@ -215,6 +217,7 @@ export function AudioEffectsTab({ element, trackId }: { element: TimelineElement
 								>
 									{fx === "eq" && <EqualizerSection element={element} trackId={trackId} controls={controls} open={added === "eq" || undefined} />}
 									{fx === "comp" && <CompressorSection element={element} trackId={trackId} controls={controls} open={added === "comp" || undefined} />}
+									{fx === "sat" && <SaturationSection element={element} trackId={trackId} controls={controls} open={added === "sat" || undefined} />}
 									{isDynamicsFx(fx) && <DynamicsSection fx={fx} element={element} trackId={trackId} controls={controls} open={added === fx || undefined} />}
 									{fx === "fx" && (
 										<CharacterEffectSection element={element} params={params} name={name} controls={controls} open={added === "fx" || undefined} apply={apply} trackId={trackId} />
@@ -291,7 +294,7 @@ export const ADD_EFFECT_GROUPS: readonly { labelKey: StaticMessageKey; items: re
 		labelKey: "properties.audioEffectsCleanup",
 		items: [{ fx: "gate", nameKey: "properties.noiseGate" }, { fx: "deess", nameKey: "properties.deEsser" }],
 	},
-	{ labelKey: "properties.audioEffectsTone", items: [{ fx: "eq", nameKey: "properties.equalizer" }] },
+	{ labelKey: "properties.audioEffectsTone", items: [{ fx: "eq", nameKey: "properties.equalizer" }, { fx: "sat", nameKey: "properties.saturation" }] },
 	{
 		labelKey: "properties.audioEffectsDynamics",
 		items: [{ fx: "comp", nameKey: "properties.compressor" }, { fx: "limit", nameKey: "properties.limiter" }],

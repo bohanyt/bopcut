@@ -17,6 +17,7 @@ import { parsePartKey, partParamDefinition } from "@/model3d/parts";
 import { eqParamDefinition } from "@/media/audio-eq";
 import { compParamDefinition } from "@/media/audio-compressor";
 import { dynamicsParamDefinition } from "@/media/audio-dynamics";
+import { satParamDefinition } from "@/media/audio-saturation";
 import { audioChainParamDefinition } from "@/media/audio-chain";
 import {
 	CORNER_RADIUS_MAX,
@@ -712,7 +713,7 @@ export function getElementParam({
 	// The equalizer, compressor and effect chain of a clip with sound (media/audio-eq,
 	// media/audio-compressor, media/audio-chain): stored only once set, shown by the Audio effects tab.
 	if (element.type === "audio" || element.type === "video") {
-		const sound = eqParamDefinition(key) ?? compParamDefinition(key) ?? dynamicsParamDefinition(key) ?? audioChainParamDefinition(key);
+		const sound = eqParamDefinition(key) ?? compParamDefinition(key) ?? satParamDefinition(key) ?? dynamicsParamDefinition(key) ?? audioChainParamDefinition(key);
 		if (sound) return sound;
 	}
 	// A part of a 3D model (shown by an image clip): `part.<node>.<channel>`.
