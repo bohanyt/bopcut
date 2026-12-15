@@ -17,6 +17,8 @@ import { atomicWrite, statFile, storedMediaFile } from "@/services/storage/serve
 import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
 import { ffmpegGrayFrames } from "@/reframe/read-frames-server";
 import { followForDraft } from "./face-follow-prep";
+import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
+import { ffmpegSceneSignal } from "@/timeline/scene-cut-frames-server";
 import { type BannedMedia, bannedMediaOf } from "./asset-facts-server";
 import { compoundContentElements, walkAgentElements } from "./compound-content";
 import { computeAgentDraft, type DraftOp } from "./draft";
@@ -32,7 +34,7 @@ import { mixCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
 
 /** The ops the server applies by itself; any other op in a draft sends it to the hidden editor. */
-const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix", "split-layout", "compound", "face-follow"]);
+const SERVER_OPS = new Set(["set", "delete", "cut", "add", "replace", "group", "ungroup", "transition", "animate", "note", "resolve-note", "reply-note", "delete-note", "mix", "split-layout", "compound", "face-follow", "split-shots"]);
 
 /** The elements an add, replace or compound builds (compound contents included). */
 function elementsOf(op: DraftOp): AgentElement[] {
@@ -200,6 +202,21 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			readFrames: file && picture ? (request) => ffmpegGrayFrames({ ...request, file: file.file, media: picture, signal: request.signal ?? signal }) : null,
 		}));
 	}
+	// Shot splits: the clip's frames are read with ffmpeg and its shot changes found, as the editor does.
+	const shots = new Map<DraftOp, ShotPlan | string>();
+	for (const op of ops) {
+		if (op.op !== "split-shots") continue;
+		const found = resolveMatch(before, scene.id, op.match);
+		const clip = "hit" in found && found.hit.sceneId === scene.id && found.hit.element.type === "video" ? found.hit.element : null;
+		if (!clip) continue;
+		const size = assets.get(clip.mediaId);
+		const file = await storedMediaFile(projectId, clip.mediaId);
+		const picture = size?.width && size.height ? { width: size.width, height: size.height } : undefined;
+		shots.set(op, await shotsForDraft({
+			op, clip, fps: project.settings.fps,
+			read: file && picture ? (times) => ffmpegSceneSignal({ file: file.file, media: picture, times, signal }) : null,
+		}));
+	}
 	const outcome = computeAgentDraft({
 		scenes: before, rootSceneId: scene.id, ops, mediaFor: (element) => loaded.get(element),
 		atomic: draft.atomic === true, onConflict: draft.onConflict, base,
@@ -208,7 +225,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
 		},
 		// A freshly opened editor has ripple off: so does the server.
-		canvas, fps: project.settings.fps, ripple: false, followOf: (op) => follows.get(op),
+		canvas, fps: project.settings.fps, ripple: false, followOf: (op) => follows.get(op), shotsOf: (op) => shots.get(op),
 		wordsOf: (id) => parseSourceWords(assets.get(id)?.words) ?? undefined,
 		bannedOf: (id) => banned[id],
 	});

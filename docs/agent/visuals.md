@@ -94,6 +94,15 @@ A preset is a setting of the clip (the params `animation.in`, `animation.inDurat
 - A locked clip is refused (`locked:`); with `basedOn`, a clip the user changed since the snapshot is left alone.
 - The result has `at`, `duration`, `sourceTime` (the moment of the file frozen), `element` (the still) and `after`.
 
+## Splitting into shots
+
+`{op:"split-shots", match:<a video clip>, sensitivity?, shortest?, skip?}` splits a root-timeline video clip where its picture changes to another shot, one clip per shot, like **Split into shots…** in a video clip's menu. Before the draft runs, the editor reads the clip's frames (small and grey, after its trims and speed), or the server does with ffmpeg when it applies the draft itself; the op then splits at what was found.
+- A frame is a cut when it changes enough and by several times as much as the frames around it, so pans and fast motion are not cuts; a flash that goes back to the same picture within a quarter second is not one either. Fades and dissolves are not found.
+- `sensitivity` is 0 to 100 (default 50): higher finds fainter cuts. `shortest` is the shortest shot in seconds, 0.1 to 10 (default 0.5): of two cuts closer than that the bigger change stays, and no cut is made that close to either end of the clip. `skip` is a list of root-timeline seconds: a cut within a frame of one is not made. To check the cuts first, look at frames around them with `get_frames`, then send the op with `skip` for the wrong ones.
+- The parts keep the clip's name, end to end; the first keeps the clip's id and agentId, the later ones get `<agentId>~shot2`, `~shot3`, … (numbered further when taken). The first part keeps the fade in and the last the fade out. Captions and transitions linked to the clip follow the parts. Nothing else moves.
+- It works on a video clip that is on the timeline before the draft, not one an earlier op of the same draft moved, trimmed or sped up (the op fails: split it in a draft of its own). A locked clip is refused; with `basedOn`, a clip the user changed since the snapshot is left alone. Settings out of range, or frames that cannot be read, fail the op alone and say why.
+- The result has `found` (cuts found before `skip`), `cuts` (the root-timeline seconds it split at) and `parts` (each part's address, in order). With no cut found, the clip stays whole and `parts` is the clip.
+
 ## Quote cards (native, editable)
 
 A quote card is a rounded box with a frame, a small source label, and two or three bold lines in different colors. Build it from native text so the person can edit it. Never draw it as a PNG.

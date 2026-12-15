@@ -13,6 +13,8 @@ import { stillFileName } from "@/timeline/freeze-frame";
 import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
 import { readGrayFrames } from "@/reframe/read-frames";
 import { followForDraft } from "./face-follow-prep";
+import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
+import { readSceneSignal } from "@/timeline/scene-cut-frames";
 import { EditorCore } from "@/core";
 import { storageService } from "@/services/storage/service";
 import { type SourceWord, parseSourceWords } from "@/media/words";
@@ -364,6 +366,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	const undecodable: Map<string, UndecodableVideo>[] = [];
 	// What following the face of each face-follow op found, or why not (the op then fails alone).
 	const follows = new Map<DraftOp, FollowPlan | string>();
+	// Where each split-shots op's clip changes shot, or why not (the op then fails alone).
+	const shots = new Map<DraftOp, ShotPlan | string>();
 	// Element trees are walked once, before anything is imported: a malformed tree (e.g. a null element
 	// inside a compound) fails its op instead of throwing after assets were staged.
 	const opElements = ops.map((op): AgentElement[] | Error => {
@@ -482,6 +486,16 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 				op, clip, media: asset, readFrames: file ? (request) => readGrayFrames({ ...request, file }) : null,
 				canvas: sceneCanvas({ scenes: editor.scenes.getScenes(), sceneId: rootBefore, projectCanvas: project.settings.canvasSize }),
 			}));
+			continue;
+		}
+		if (op.op === "split-shots") {
+			// The clip's frames are read and its shot changes found now; a match that is not a root video
+			// clip is left to the op itself, which then fails alone.
+			const found = resolveMatch(editor.scenes.getScenes(), rootBefore, op.match);
+			const clip = "hit" in found && found.hit.sceneId === rootBefore && found.hit.element.type === "video" ? found.hit.element : null;
+			if (!clip) continue;
+			const file = editor.media.getAssets().find(({ id }) => id === clip.mediaId)?.file;
+			shots.set(op, await shotsForDraft({ op, clip, fps: project.settings.fps, read: file ? (times) => readSceneSignal({ file, times }) : null }));
 			continue;
 		}
 		if (op.op === "freeze") {
@@ -638,6 +652,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		wordsOf: ((project) => (id: string) => loadedWords.get(id) ?? project(id))(mediaWords()),
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
 		followOf: (op) => follows.get(op),
+		shotsOf: (op) => shots.get(op),
 	});
 	// The open scene stays open unless the draft removed the compound being edited: then the root opens.
 	// A draft for another Mix than the open one leaves the editor where it is.
