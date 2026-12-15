@@ -1363,6 +1363,9 @@ export const id = {
 	"properties.fit": "Pas",
 	"properties.fitHint": "Tampilkan seluruh klip di dalam layar (100%)",
 	"properties.typewriter": "Mesin tik",
+	"properties.letterByLetter": "Per huruf",
+	"properties.wordByWord": "Per kata",
+	"properties.scramble": "Huruf acak",
 
 	"shapes.arrow": "Panah",
 	"shapes.cinematicBars": "Bilah sinematik",

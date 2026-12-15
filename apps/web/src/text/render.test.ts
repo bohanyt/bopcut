@@ -3,6 +3,7 @@ import { Canvas, createCanvas, GlobalFonts } from "@napi-rs/canvas";
 import { measureTextElement } from "./measure-element";
 import { drawStyledText } from "./draw-styled";
 import { makeCaption } from "./caption";
+import { applyAnimationPresets } from "@/animation/presets";
 import { buildSubtitleTextElement } from "@/subtitles/build-subtitle-text-element";
 import type { TextElement } from "@/timeline";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
@@ -475,6 +476,88 @@ test("typewriter: right-to-left text grows from its right edge; underlines come 
 	const underlined = (typed: number) => inked({ ...hebrew(typed, { textDecoration: "underline" }), params: { ...hebrew(typed).params, content: "Hello world", textDecoration: "underline" } });
 	expect(underlined(0).count).toBe(0);
 	expect(underlined(1).count).toBeGreaterThan(inked({ ...hebrew(1), params: { ...hebrew(1).params, content: "Hello world" } }).count);
+});
+
+/** An in preset of the letters kind on plain centred text, 1 s long on a 2 s clip. */
+function lettersText(type: "letters" | "words" | "scramble", params: Record<string, unknown> = {}): TextElement {
+	const plain: TextElement = {
+		...element,
+		caption: undefined,
+		params: { content: "Hello world", fontFamily: FONT, fontSize: 15, textAlign: "center", "shadow.opacity": 0, ...params },
+	};
+	return applyAnimationPresets(plain, { in: { type, duration: 1 } });
+}
+/** The drawn pixels at `at` seconds, with how many are inked and where the ink starts and ends. */
+function inkAt(target: TextElement, at: number) {
+	const { canvas, pixels, layout } = render(1, at, target);
+	let left = canvas.width;
+	let right = 0;
+	let count = 0;
+	for (let y = 0; y < canvas.height; y++)
+		for (let x = 0; x < canvas.width; x++)
+			if (pixels[(y * canvas.width + x) * 4 + 3] > 20) {
+				count++;
+				left = Math.min(left, x);
+				right = Math.max(right, x);
+			}
+	return { count, left, right, pixels, layout };
+}
+
+test("letters and words come in one after another in reading order, in their places; then the text is whole (#1703)", () => {
+	const whole = inkAt({ ...lettersText("letters"), params: { ...lettersText("letters").params, "animation.in": "none" } }, 0.3);
+	expect(inkAt(lettersText("letters"), 0).count).toBe(0);
+	for (const type of ["letters", "words"] as const) {
+		const early = inkAt(lettersText(type), 0.3);
+		expect(early.layout.letters).toMatchObject({ kind: type });
+		expect(early.count).toBeGreaterThan(0);
+		expect(early.count).toBeLessThan(whole.count * 0.75);
+		// Centred text comes in from its first letters, where they will stay.
+		expect(Math.abs(early.left - whole.left)).toBeLessThanOrEqual(1);
+		expect(early.right).toBeLessThan(whole.right - 20);
+		const done = inkAt(lettersText(type), 1.5);
+		expect(done.layout.letters).toBeUndefined();
+		expect(Buffer.from(done.pixels).equals(Buffer.from(whole.pixels))).toBe(true);
+	}
+});
+
+test("scramble: random letters in the real letters' places settle in reading order, and a frame always looks the same", () => {
+	const whole = inkAt(lettersText("scramble"), 1.5);
+	const at = (seconds: number) => inkAt(lettersText("scramble"), seconds);
+	const half = at(0.5);
+	expect(half.count).toBeGreaterThan(0);
+	// Each random letter is centred in its real letter's place, narrowed when it is wider.
+	expect(half.left).toBeGreaterThanOrEqual(whole.left - 2);
+	expect(half.right).toBeLessThanOrEqual(whole.right + 2);
+	expect(Buffer.from(half.pixels).equals(Buffer.from(whole.pixels))).toBe(false);
+	expect(Buffer.from(at(0.5).pixels).equals(Buffer.from(half.pixels))).toBe(true);
+	// The next step (a twentieth of a second later) draws other random letters.
+	expect(Buffer.from(at(0.56).pixels).equals(Buffer.from(half.pixels))).toBe(false);
+	expect(whole.layout.letters).toBeUndefined();
+});
+
+test("letters: right-to-left text comes in as one piece (its letters join), and a line box grows with the letters", () => {
+	const hebrew = (type: "letters" | "scramble") => lettersText(type, { content: "שלום עולם" });
+	const whole = inkAt(hebrew("letters"), 1.5);
+	for (const type of ["letters", "scramble"] as const) {
+		const early = inkAt(hebrew(type), 0.3);
+		expect(early.count).toBeGreaterThan(0);
+		expect(Math.abs(early.left - whole.left)).toBeLessThanOrEqual(1);
+		expect(Math.abs(early.right - whole.right)).toBeLessThanOrEqual(1);
+	}
+	const boxed = lettersText("letters", { "background.enabled": true, "background.shape": "line" });
+	const boxPixels = (seconds: number) => {
+		const canvas = createCanvas(640, 360);
+		const ctx = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;
+		const layout = measureTextElement({ element: boxed, canvasHeight: 360, localTime: time(seconds), ctx });
+		ctx.translate(320, 180);
+		drawStyledText({ ctx, layout, textColor: "#ffffff", backgroundColor: "#0000ff" });
+		const pixels = ctx.getImageData(0, 0, 640, 360).data;
+		let count = 0;
+		for (let i = 0; i < 640 * 360; i++) if (pixels[i * 4 + 2] > 200 && pixels[i * 4] < 50) count++;
+		return count;
+	};
+	expect(boxPixels(0.3)).toBeGreaterThan(0);
+	expect(boxPixels(0.3)).toBeLessThan(boxPixels(1.5) * 0.75);
 });
 
 test("typewriter: a line mixing both directions appears whole once it is typed (it would reorder as it grows)", () => {

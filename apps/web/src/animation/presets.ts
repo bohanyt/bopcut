@@ -6,13 +6,18 @@ import type { ParamValues } from "@/params";
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 
-export const ANIMATION_IN_TYPES = ["fade", "pop", "impact", "push", "blur", "typewriter"] as const;
+export const ANIMATION_IN_TYPES = ["fade", "pop", "impact", "push", "blur", "typewriter", "letters", "words", "scramble"] as const;
 export const ANIMATION_OUT_TYPES = ["fade", "fall", "dissolve"] as const;
 export type AnimationInType = (typeof ANIMATION_IN_TYPES)[number];
 export type AnimationOutType = (typeof ANIMATION_OUT_TYPES)[number];
 
+/** In presets drawn letter by letter or word by word: for text only. */
+export const TEXT_ONLY_PRESETS: ReadonlySet<string> = new Set<AnimationInType>(["typewriter", "letters", "words", "scramble"]);
+
 /** Seconds each preset takes when no duration is given. */
-export const DEFAULT_IN_SECONDS: Record<AnimationInType, number> = { fade: 0.3, pop: 0.35, impact: 0.25, push: 1, blur: 0.4, typewriter: 1 };
+export const DEFAULT_IN_SECONDS: Record<AnimationInType, number> = {
+	fade: 0.3, pop: 0.35, impact: 0.25, push: 1, blur: 0.4, typewriter: 1, letters: 1, words: 0.8, scramble: 1,
+};
 export const DEFAULT_OUT_SECONDS: Record<AnimationOutType, number> = { fade: 0.3, fall: 0.5, dissolve: 0.5 };
 export const MIN_PRESET_SECONDS = 0.05;
 export const MAX_PRESET_SECONDS = 10;
@@ -62,7 +67,8 @@ export function readAnimationPresets(element: TimelineElement): { in: { type: st
 
 /**
  * The clip with these presets (pure; the sides not asked about stay). Throws a message for a request the
- * clip cannot take: an unknown preset, a length out of range, typewriter on something other than text.
+ * clip cannot take: an unknown preset, a length out of range, a text preset (typewriter, letters, words,
+ * scramble) on something other than text.
  */
 export function applyAnimationPresets<T extends TimelineElement>(element: T, request: AnimationPresetRequest): T {
 	const params: ParamValues = { ...element.params };
@@ -72,7 +78,7 @@ export function applyAnimationPresets<T extends TimelineElement>(element: T, req
 		const types: readonly string[] = side === "in" ? ANIMATION_IN_TYPES : ANIMATION_OUT_TYPES;
 		if (spec.type !== "none" && !types.includes(spec.type)) throw new Error(`${side} animation must be one of ${types.join(", ")} or none`);
 		if (spec.type !== "none" && (element.type === "audio" || element.type === "effect")) throw new Error(`animations are for visual clips, not ${element.type}`);
-		if (spec.type === "typewriter" && element.type !== "text") throw new Error("typewriter is for text");
+		if (TEXT_ONLY_PRESETS.has(spec.type) && element.type !== "text") throw new Error(`${spec.type} is for text`);
 		if (spec.duration !== undefined && (typeof spec.duration !== "number" || !Number.isFinite(spec.duration) || spec.duration < MIN_PRESET_SECONDS || spec.duration > MAX_PRESET_SECONDS)) {
 			throw new Error(`${side} animation duration must be ${MIN_PRESET_SECONDS} to ${MAX_PRESET_SECONDS} seconds`);
 		}
@@ -119,9 +125,22 @@ export function withoutPresetSide(params: ParamValues, side: "in" | "out"): Para
 	return typeof params[key] === "string" && params[key] !== "none" ? { ...params, [key]: "none" } : params;
 }
 
-/** What the presets add at a moment: factors for opacity and scale, offsets for position and rotation, a blur and the share of letters typed. */
-export type PresetLayer = { opacity: number; scale: number; offsetY: number; rotate: number; blur: number; typed: number };
-export const NO_PRESET_LAYER: PresetLayer = { opacity: 1, scale: 1, offsetY: 0, rotate: 0, blur: 0, typed: 1 };
+/**
+ * Text coming in a letter or a word at a time while `progress` runs from 0 to 1: `letters` and `words` rise
+ * and fade in one after another; `scramble` shows random letters that settle into the text in reading order,
+ * changing at each `step`.
+ */
+export type LetterReveal = { kind: "letters" | "words" | "scramble"; progress: number; step: number };
+
+/** How often scrambled letters change, per second. */
+export const SCRAMBLE_STEPS_PER_SECOND = 20;
+
+/**
+ * What the presets add at a moment: factors for opacity and scale, offsets for position and rotation, a blur,
+ * the share of letters typed and the letters' reveal (null when none runs).
+ */
+export type PresetLayer = { opacity: number; scale: number; offsetY: number; rotate: number; blur: number; typed: number; letters: LetterReveal | null };
+export const NO_PRESET_LAYER: PresetLayer = { opacity: 1, scale: 1, offsetY: 0, rotate: 0, blur: 0, typed: 1, letters: null };
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
@@ -179,6 +198,16 @@ export function presetLayerAt(settings: PresetSettings, localTime: number, durat
 				break;
 			case "typewriter":
 				layer.typed = p;
+				break;
+			case "letters":
+			case "words":
+			case "scramble":
+				layer.letters = {
+					kind: settings.in.type,
+					progress: p,
+					// Counted from the clip's start, so a frame looks the same in the preview and in an export.
+					step: Math.floor((localTime * SCRAMBLE_STEPS_PER_SECOND) / TICKS_PER_SECOND),
+				};
 				break;
 		}
 	}

@@ -1,4 +1,4 @@
-import { presetLayerAt, readPresetSettings } from "@/animation/presets";
+import { presetLayerAt, readPresetSettings, type LetterReveal, type PresetLayer } from "@/animation/presets";
 import {
 	CORNER_RADIUS_MIN,
 	TEXT_BACKGROUND_SHAPES,
@@ -42,6 +42,8 @@ export interface MeasuredTextElement extends MeasuredTextLayout {
 	wordCut?: boolean[];
 	/** Share of the characters shown, in reading order (1 = all; the typewriter animation). */
 	typed: number;
+	/** The letters, words or scramble preset while it runs. */
+	letters?: LetterReveal;
 }
 
 let textMeasurementContext:
@@ -88,6 +90,7 @@ export function measureTextElement({
 	localTime,
 	ctx,
 	presetTyped,
+	presetLetters,
 }: {
 	element: TextElement;
 	canvasHeight: number;
@@ -95,6 +98,8 @@ export function measureTextElement({
 	ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 	/** The typewriter preset's share at this moment, when the caller has it (else read from the element). */
 	presetTyped?: number;
+	/** The letters, words or scramble preset at this moment (null: none), when the caller has it. */
+	presetLetters?: LetterReveal | null;
 }): MeasuredTextElement {
 	const text = buildTextLayoutParamsFromElement({ element });
 	text.fontSize = Math.max(
@@ -270,6 +275,11 @@ export function measureTextElement({
 			(shadow.opacity > 0 ? Math.max(0, shadow.offsetY) : 0),
 	};
 
+	// The presets at this moment, worked out once when the caller did not give them.
+	let layer: PresetLayer | undefined;
+	const presetLayer = () => (layer ??= presetLayerAt(readPresetSettings(element.params), localTime, element.duration, canvasHeight));
+	const letters = presetLetters === undefined ? presetLayer().letters : presetLetters;
+
 	return {
 		...measuredLayout,
 		resolvedBackground,
@@ -304,8 +314,9 @@ export function measureTextElement({
 		typed: Math.min(
 			1,
 			Math.max(0, textNumber(element, "typewriter", 1, localTime)),
-			presetTyped ?? presetLayerAt(readPresetSettings(element.params), localTime, element.duration, canvasHeight).typed,
+			presetTyped ?? presetLayer().typed,
 		),
+		...(letters && letters.progress < 1 && { letters }),
 	};
 }
 
