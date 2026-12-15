@@ -18,6 +18,7 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import { useElementPlayhead } from "../hooks/use-element-playhead";
 import { PropertyParamField } from "./property-param-field";
 import { ElementParamField } from "./element-params-tab";
+import { fillScale } from "@/media/fill-scale";
 
 /** Scale's slider reaches from a tenth to four times the size; typing goes further. 100% sits near its middle. */
 const SCALE_SLIDER = { min: 10, max: 400, detent: 100, curve: "quadratic" as const };
@@ -44,20 +45,6 @@ export function resizeUniformly({ x, y, size }: { x: number; y: number; size: nu
 	if (current === 0) return { x: Math.sign(x || 1) * size, y: Math.sign(y || 1) * size };
 	const factor = size / current;
 	return { x: x * factor, y: y * factor };
-}
-
-/**
- * The scale (1 = the whole clip fits the frame) at which a picture of this size covers the whole frame,
- * cropping what sticks out; null without the picture's size.
- */
-export function fillScale({ media, canvas }: {
-	media?: { width?: number; height?: number } | null;
-	canvas?: { width: number; height: number } | null;
-}): number | null {
-	if (!media?.width || !media.height || !canvas?.width || !canvas.height) return null;
-	const across = canvas.width / media.width;
-	const down = canvas.height / media.height;
-	return Math.max(across, down) / Math.min(across, down);
 }
 
 /**
