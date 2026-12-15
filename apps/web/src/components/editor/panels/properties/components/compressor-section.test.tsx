@@ -254,3 +254,50 @@ test("the ratio dot at the top of its range reads ∞", async () => {
 	await render({ compOn: true, compRatio: 100 });
 	expect(dot("ratio").getAttribute("aria-valuetext")).toBe("∞:1");
 });
+
+const styleButton = (style: string) => dom.document.querySelector(`[data-comp-style="${style}"]`) as unknown as HTMLElement;
+const typeInto = async (label: string, text: string) => {
+	await act(async () => {
+		const input = dom.document.querySelector(`input[aria-label='${label}']`) as unknown as HTMLInputElement;
+		input.focus();
+		Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")?.set?.call(input, text);
+		input.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
+		input.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as never);
+	});
+};
+
+test("Punchy stores the ratio and times it runs, offers its ratios as buttons, and is one Undo step", async () => {
+	const editor = await render({ compOn: true, compRatio: 6, compAttack: 10, compRelease: 2000 });
+	await act(async () => { styleButton("punchy").click(); });
+	expect(stored()).toMatchObject({ compStyle: "punchy", compRatio: 8, compAttack: 0.8, compRelease: 1100 });
+	// Its ratio and bend are its own: only the threshold dot is left, and no knee field.
+	expect(dot("ratio")).toBeNull();
+	expect(dom.document.querySelector("input[aria-label='Knee']")).toBeNull();
+	const all = [...dom.document.querySelectorAll("button")].find((button) => button.textContent === "All") as unknown as HTMLElement;
+	await act(async () => { all.click(); });
+	expect(stored().compAll).toBe(true);
+	const twelve = [...dom.document.querySelectorAll("button")].find((button) => button.textContent === "12") as unknown as HTMLElement;
+	await act(async () => { twelve.click(); });
+	expect(stored()).toMatchObject({ compAll: false, compRatio: 12 });
+	await act(async () => { editor.command.undo(); });
+	await act(async () => { editor.command.undo(); });
+	await act(async () => { editor.command.undo(); });
+	expect(stored()).toMatchObject({ compRatio: 6, compAttack: 10, compRelease: 2000 });
+	expect(stored().compStyle).toBeUndefined();
+});
+
+test("Smooth sets how far down by peak reduction, and the wheel leaves its fixed bend alone", async () => {
+	await render({ compOn: true, compStyle: "smooth", compKnee: 6 });
+	const field = () => dom.document.querySelector("input[aria-label='Peak reduction']") as unknown as HTMLInputElement;
+	expect(field().value).toContain("18");
+	await typeInto("Peak reduction", "26");
+	expect(stored().compThreshold).toBe(-26);
+	expect(dot("ratio")).toBeNull();
+	expect(dom.document.querySelector("input[aria-label='Attack']")).toBeNull();
+	const event = new dom.WheelEvent("wheel", { deltaY: -100, bubbles: true, cancelable: true });
+	await act(async () => { dot("threshold").dispatchEvent(event as never); });
+	expect(event.defaultPrevented).toBe(false);
+	await act(async () => { styleButton("clean").click(); });
+	expect(stored().compStyle).toBe("clean");
+	expect(dot("ratio")).not.toBeNull();
+});
