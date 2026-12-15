@@ -6,7 +6,7 @@ export { UpdateElementsCommand } from "./update-elements";
 export { ToggleSourceAudioSeparationCommand } from "./toggle-source-audio-separation";
 export { SeparateVoiceCommand } from "./separate-voice";
 export { CutOutSubjectCommand } from "./cut-out-subject";
-export { UpscaleClipCommand } from "./upscale-clip";
+export { ReplaceClipSourceCommand } from "./replace-clip-source";
 export { SwapCandidateCommand, type CandidateClip } from "./swap-candidate";
 export { MoveElementCommand } from "./move-elements";
 export {

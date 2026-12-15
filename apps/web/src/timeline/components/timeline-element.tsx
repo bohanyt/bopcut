@@ -119,6 +119,7 @@ import {
 	ArrowShrinkIcon,
 	VoiceIcon,
 	UserSquareIcon,
+	CubeIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Fragment, useMemo, type ComponentProps, type ReactNode } from "react";
@@ -138,6 +139,7 @@ import { canCleanVoice } from "@/editing/clean-voice";
 import { canDuckMusic } from "@/editing/duck-music";
 import { hasNormalizableSound } from "@/media/clip-loudness";
 import { cutOutClipSubject } from "@/editing/cut-out-subject";
+import { makeModelFromPicture } from "@/editing/make-model";
 import { type ClipTool, loadClipTool, useClipTools } from "@/editing/clip-tool";
 import { loadReadAloud, readAloud, useReadAloud } from "@/editing/read-aloud";
 import { type TakeWordsStatus, useTakeWordsStatus } from "@/recording/take-words";
@@ -1016,6 +1018,16 @@ function TimelineElementMenu({
 					),
 					selectedElements.length <= 1 && (element.type === "video" || isPicture) && (
 						<UpscaleMenu key="upscale" clip={thisClip} disabled={locked} />
+					),
+					selectedElements.length <= 1 && isPicture && (
+						<ClipToolMenuItem
+							key="make-model"
+							tool="model3d"
+							icon={CubeIcon}
+							label={t("model3dTool.menu")}
+							disabled={locked}
+							onSelect={() => void makeModelFromPicture({ editor, clip: thisClip })}
+						/>
 					),
 					canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles" element={element} track={track} />,
 					canReplaceSubtitles(element, track) && <RechunkCaptionsMenu key="words-per-caption" element={element} track={track} selected={selectedElements} />,
