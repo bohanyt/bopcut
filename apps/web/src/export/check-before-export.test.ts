@@ -36,7 +36,8 @@ test("offline media first, then gaps on Main, cut words and badly placed text by
 
 test("on a tall frame, text where an app's buttons sit is named; an empty timeline has nothing", () => {
 	const root = scene("main", {
-		overlay: [{ id: "t-text", name: "Text", type: "text", hidden: false, elements: [placed("low", 0, 2, { "transform.positionY": 800 })] }],
+		// Small and well inside the frame, so a font that measures larger elsewhere still keeps it in.
+		overlay: [{ id: "t-text", name: "Text", type: "text", hidden: false, elements: [placed("low", 0, 2, { fontSize: 3, "transform.positionY": 650 })] }],
 		main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [video("a", 0, 2)] },
 		audio: [],
 	});
