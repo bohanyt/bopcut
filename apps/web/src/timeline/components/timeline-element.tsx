@@ -88,6 +88,7 @@ import { buildGraphicPreviewUrl } from "@/graphics";
 import Image from "next/image";
 import {
 	ScissorIcon,
+	ScissorRectangleIcon,
 	ClipboardIcon,
 	Delete02Icon,
 	Copy01Icon,
@@ -125,6 +126,7 @@ import type { SourceWord } from "@/media/words";
 import { requestAgentCheck } from "@/timeline/bookmarks/agent-check";
 import { reviewHeldIds } from "@/timeline/bookmarks/review";
 import { useSplitLayoutRequest } from "@/reframe/components/split-layout-dialog";
+import { useShotSplitPreview, useShotSplitRequest, type ShotCutMark } from "./shot-split-dialog";
 import { useTightenPausesPreview, useTightenPausesRequest } from "@/editing/components/tighten-pauses-dialog";
 import { isSeparableClip, separateClipVoice } from "@/editing/separate-voice";
 import { DenoiseMenu } from "@/editing/components/denoise-section";
@@ -810,6 +812,20 @@ function TimelineElementMenu({
 					<ActionMenuItem key="split" action="split-selected" icon={<HugeiconsIcon icon={ScissorIcon} />}>
 						{t("timeline.split")}
 					</ActionMenuItem>,
+					element.type === "video" && (
+						<ContextMenuItem
+							key="split-shots"
+							icon={<HugeiconsIcon icon={ScissorRectangleIcon} />}
+							disabled={locked}
+							data-split-shots
+							onClick={(event: React.MouseEvent) => {
+								stop(event);
+								useShotSplitRequest.setState({ clip: thisClip });
+							}}
+						>
+							{t("shots.menu")}
+						</ContextMenuItem>
+					),
 					// Cut and Copy: with a mouse only, or on a phone, Ctrl+X is not there.
 					<ActionMenuItem key="cut" action="cut-selected" icon={<HugeiconsIcon icon={ClipboardIcon} />}>
 						{t("common.cut")}
@@ -2041,6 +2057,7 @@ function TiledMediaContent({
 		return (
 			<div ref={ref} className="flex size-full min-w-0 items-center">
 				<span className="text-foreground/80 truncate text-xs">{part ? name : element.name}</span>
+				<ShotCutMarks element={element} />
 			</div>
 		);
 	}
@@ -2078,8 +2095,29 @@ function TiledMediaContent({
 				hasFade={true}
 			/>
 			<CutWarningEdges warnings={warnings} />
+			<ShotCutMarks element={element} />
 		</div>
 	);
+}
+
+const NO_SHOT_CUTS: ShotCutMark[] = [];
+
+/** Where the open Split into shots dialog would cut this clip: a line per cut, faint where it is unticked. */
+export function ShotCutMarks({ element }: { element: VideoElement | ImageElement }) {
+	const cuts = useShotSplitPreview((state) => (state.elementId === element.id ? state.cuts : NO_SHOT_CUTS));
+	if (!cuts.length || element.duration <= 0) return null;
+	return cuts.map(({ at, skipped }) => (
+		<span
+			key={at}
+			data-shot-cut={skipped ? "skipped" : "split"}
+			aria-hidden="true"
+			className={cn(
+				"pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2",
+				skipped ? "bg-white/35" : "bg-cyan-300 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]",
+			)}
+			style={{ left: `${((at - element.startTime) / element.duration) * 100}%` }}
+		/>
+	));
 }
 
 /** The sound of a video clip, as in the audio rows: dimmed while the clip is muted. */
