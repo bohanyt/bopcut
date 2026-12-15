@@ -9,7 +9,7 @@ import { readArchivedProjectIds } from "@/services/storage/server/archive";
 import { handleCli } from "./cli-api";
 import { launchBrowser } from "./hidden-browser";
 import { type DraftContext, draftResult, MAX_DRAFT_OPS, MAX_DRAFT_WAIT_SECONDS, submitDraft } from "./mcp-drafts";
-import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
+import { cancelJob, exportVideo, importBundleJob, type JobAnswer, type JobContext, jobStatus, makeVoice, MAX_JOB_WAIT_SECONDS, renderFrames, separateVoice, reduceNoise, cutOutSubject, upscaleClip, imageTo3d, convertVideoJob, joinRecordingJob } from "./mcp-jobs";
 import { openHiddenEditor } from "./hidden-editor";
 import { applyPendingDraftOnServer } from "./server-draft";
 import { isForeignOrigin } from "./origin";
@@ -44,7 +44,9 @@ const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's work wi
 	"Look at the result with get_frames and export it with export_video; both run as jobs that get_job follows. " +
 	"make_voice, when the editor has a text-to-speech command, speaks narration for a draft, separate_voice, when it has a voice separation command, splits a recording's voice from its background, " +
 	"reduce_noise takes steady noise (hiss, hum, fans, room tone) out of a recording, " +
-	"and cut_out_subject, when it has a subject cutout command, cuts a person out of a video so text can go behind them. " +
+	"cut_out_subject, when it has a subject cutout command, cuts a person out of a video so text can go behind them, " +
+	"upscale_clip, when it has an upscaling command, makes a low-resolution video or picture larger, " +
+	"and image_to_3d, when it has an image to 3D command, makes a 3D model of a picture to go on the timeline as a 3D clip. " +
 	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files. " +
 	"With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +
 	"they reach every open tab at once, and read_changes says what changed since a seq.";
@@ -61,7 +63,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const changesProject = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 /** Renders write new files into the workspace and leave the project as it is. */
 const writesFiles = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice, separate_voice, reduce_noise, cut_out_subject, convert_video or join_recording returned." };
+const jobId = { type: "string", description: "The jobId that export_video, get_frames, make_voice, separate_voice, reduce_noise, cut_out_subject, upscale_clip, image_to_3d, convert_video or join_recording returned." };
 /** Pictures for a client to look at: smaller than a full frame unless asked for. */
 const MCP_FRAME_WIDTH = 960;
 
@@ -449,6 +451,45 @@ export const MCP_TOOLS = [
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
 	},
 	{
+		name: "upscale_clip", title: "Upscale a video or a picture",
+		description: "Makes a low-resolution video, a range of it, or a picture 2 or 4 times as large with the editor's upscaling command (BOPENCUT_UPSCALE), " +
+			"and saves upscaled/<name>.mp4 (with the range's sound) or upscaled/<name>.png under the agent files folder. Results past 3840x2160 (a picture: 8192 a side) are scaled down to fit, " +
+			"and a video that is already 4K is refused. Second 0 is `start` of the source, so a clip that played the source from trimStart T plays the result from T minus start. " +
+			"The result's asset goes into a submit_draft add op as it is. Runs as a job like export_video.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["name"],
+			properties: {
+				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Names the file: 1 to 64 letters, digits, - or _." },
+				path: { type: "string", description: "A video or picture under the agent files folder (or pass projectId and media)." },
+				projectId: { type: "string", description: "The project whose stored media to upscale, with media." },
+				media: { type: "string", description: "A media name or ID of the project." },
+				start: { type: "number", minimum: 0, description: "Source seconds where a video's range starts (default 0). A picture takes no range." },
+				end: { type: "number", minimum: 0, description: "Source seconds where it ends (default: the end of the file, at most 10 minutes)." },
+				scale: { type: "number", enum: [2, 4], description: "How many times as large (default 2)." },
+				replace: { type: "boolean", description: "Make a name that exists again. The old file stays until the new one is done." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+	},
+	{
+		name: "image_to_3d", title: "Make a 3D model of a picture",
+		description: "Makes a 3D model of a picture (a character, a prop, a logo), or of a video's frame, with the editor's image to 3D command (BOPENCUT_IMAGE_TO_3D), " +
+			"and saves models/<name>.glb under the agent files folder, checked as an imported model is. The result's asset (type model) goes into a submit_draft add op as it is, " +
+			"with model3d params to turn, light and place it as a 3D clip. Runs as a job like export_video.",
+		inputSchema: {
+			type: "object", additionalProperties: false, required: ["name"],
+			properties: {
+				name: { type: "string", pattern: "^[\\w-]{1,64}$", description: "Names the file: 1 to 64 letters, digits, - or _." },
+				path: { type: "string", description: "A picture or video under the agent files folder (or pass projectId and media)." },
+				projectId: { type: "string", description: "The project whose stored media to use, with media." },
+				media: { type: "string", description: "A media name or ID of the project." },
+				at: { type: "number", minimum: 0, description: "For a video: the second of the frame to use (default 0). A picture has only second 0." },
+				replace: { type: "boolean", description: "Make a name that exists again. The old file stays until the new one is done." },
+			},
+		},
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+	},
+	{
 		name: "convert_video", title: "Convert a video the browser cannot play",
 		description: "Converts a video under the agent files folder that the browser cannot decode (SpeedHQ from NDI recordings, ProRes, DNxHD, " +
 			"QuickTime Animation, HEVC) to one it can, saved next to it, as the editor's import does: PATH.webm (VP9 with transparency) when a frame " +
@@ -535,7 +576,7 @@ const DRAFT_WAIT_MS = 15_000;
 /** How long a render tool waits before it answers with its job: a short one is done by then. */
 const JOB_WAIT_MS = 20_000;
 type ToolContext = DraftContext & JobContext;
-export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout">>;
+export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout" | "upscale" | "imageTo3d">>;
 
 /**
  * The open tabs are known to the agent routes, so they are asked over HTTP, as the CLI asks them,
@@ -750,6 +791,8 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "separate_voice": return structured(await separateVoice(args, context));
 		case "reduce_noise": return structured(await reduceNoise(args, context));
 		case "cut_out_subject": return structured(await cutOutSubject(args, context));
+		case "upscale_clip": return structured(await upscaleClip(args, context));
+		case "image_to_3d": return structured(await imageTo3d(args, context));
 		case "convert_video": return structured(await convertVideoJob(args, context));
 		case "join_recording": return structured(await joinRecordingJob(args, context));
 		case "import_bundle": return structured(await importBundleJob(args, context));
@@ -765,6 +808,11 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 }
 
 class UnknownTool extends Error {}
+
+/** The tools offered only when the server has their command, and the setting each one needs. */
+const OPTIONAL_TOOLS: Partial<Record<string, "tts" | "separate" | "cutout" | "upscale" | "imageTo3d">> = {
+	make_voice: "tts", separate_voice: "separate", cut_out_subject: "cutout", upscale_clip: "upscale", image_to_3d: "imageTo3d",
+};
 
 function rpcError(id: JsonRpcId, code: number, message: string) {
 	return { jsonrpc: "2.0", id, error: { code, message } };
@@ -785,10 +833,11 @@ async function answer(message: JsonRpcMessage, context: ToolContext) {
 			} };
 		}
 		case "ping": return { jsonrpc: "2.0", id, result: {} };
-		// Narration needs a text-to-speech command and voice isolation a separation command; without one the tool is not offered.
-		case "tools/list": return { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS.filter((tool) =>
-			(tool.name !== "make_voice" || context.tts?.trim()) && (tool.name !== "separate_voice" || context.separate?.trim()) &&
-			(tool.name !== "cut_out_subject" || context.cutout?.trim())) } };
+		// Narration, voice isolation, cutout, upscaling and 3D models each need their command; without it the tool is not offered.
+		case "tools/list": return { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS.filter((tool) => {
+			const setting = OPTIONAL_TOOLS[tool.name];
+			return !setting || !!context[setting]?.trim();
+		}) } };
 		case "tools/call": {
 			const name = params.name;
 			const args = (params.arguments && typeof params.arguments === "object" ? params.arguments : {}) as Args;
@@ -841,6 +890,8 @@ export async function handleMcp(req: Request, workspace: string, options: McpOpt
 		tts: "tts" in options ? options.tts : process.env.BOPENCUT_TTS,
 		separate: "separate" in options ? options.separate : process.env.BOPENCUT_SEPARATE,
 		cutout: "cutout" in options ? options.cutout : process.env.BOPENCUT_CUTOUT,
+		upscale: "upscale" in options ? options.upscale : process.env.BOPENCUT_UPSCALE,
+		imageTo3d: "imageTo3d" in options ? options.imageTo3d : process.env.BOPENCUT_IMAGE_TO_3D,
 	};
 	const answers = [];
 	for (const message of requests) answers.push(await answer(message, context));

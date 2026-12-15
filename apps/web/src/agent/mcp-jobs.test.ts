@@ -373,3 +373,78 @@ test("cut_out_subject cuts the subject out of a range of a video as a job", asyn
 		}
 	}
 });
+
+/** Points BOPENCUT_FFMPEG and BOPENCUT_FFPROBE at the stand-ins while `run` runs. */
+async function withFakeTools(run: (tools: Awaited<ReturnType<typeof writeFakeVideoTools>>) => Promise<void>) {
+	const tools = await writeFakeVideoTools(workspace);
+	const configured = { ffmpeg: process.env.BOPENCUT_FFMPEG, ffprobe: process.env.BOPENCUT_FFPROBE };
+	process.env.BOPENCUT_FFMPEG = tools.ffmpeg.map((part) => `"${part}"`).join(" ");
+	process.env.BOPENCUT_FFPROBE = tools.ffprobe.map((part) => `"${part}"`).join(" ");
+	try {
+		await run(tools);
+	} finally {
+		for (const [key, value] of [["BOPENCUT_FFMPEG", configured.ffmpeg], ["BOPENCUT_FFPROBE", configured.ffprobe]] as const) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	}
+}
+
+test("upscale_clip makes a video's range or a picture larger as a job", async () => {
+	const filesRoot = path.join(workspace, "upscale-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	await fs.writeFile(path.join(filesRoot, "old.mp4"), fakeVideo(3, { width: 640, height: 360 }));
+	await fs.writeFile(path.join(filesRoot, "meme.png"), JSON.stringify({ still: true, width: 300, height: 200 }));
+	await withFakeTools(async (tools) => {
+		const options = { filesRoot, upscale: tools.upscaler(), jobWaitMs: 20_000 };
+		const video = await call("upscale_clip", { name: "old", path: "old.mp4", start: 0.5, end: 1.5, scale: 4 }, options);
+		expect(video.isError).toBeUndefined();
+		expect(video.structuredContent).toMatchObject({ kind: "upscale", projectId: null, status: "done", path: path.join(filesRoot, "upscaled", "old.mp4"),
+			message: "Saved 0.5-1.5 s of old.mp4 4x as large, at 2560x1440 (second 0 is 0.5 s of the source). " +
+				"Its asset goes into a submit_draft add op as it is: a clip that played the source from trimStart T plays it from T minus 0.5.",
+			result: { scale: 4, width: 2560, height: 1440, start: 0.5, end: 1.5, duration: 1, asset: { path: "upscaled/old.mp4", type: "video" } } });
+		const picture = await call("upscale_clip", { name: "meme", path: "meme.png" }, options);
+		expect(picture.structuredContent).toMatchObject({ status: "done", path: path.join(filesRoot, "upscaled", "meme.png"),
+			message: "Saved meme.png 2x as large, at 600x400. Its asset goes into a submit_draft add op as it is.",
+			result: { scale: 2, width: 600, height: 400, asset: { path: "upscaled/meme.png", type: "image" } } });
+		expect(picture.structuredContent.result.start).toBeUndefined();
+		expect(await call("upscale_clip", { name: "meme", path: "meme.png" }, options))
+			.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("upscaled/meme.png already exists") } });
+		expect(await call("upscale_clip", { name: "meme", path: "meme.png", scale: 3 }, options)).toMatchObject({ isError: true, content: [{ text: "Pass scale as 2 or 4." }] });
+		expect(await call("upscale_clip", { name: "meme", path: "meme.png" }, { ...options, upscale: undefined }))
+			.toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Set BOPENCUT_UPSCALE") }] });
+	});
+});
+
+test("image_to_3d makes a checked 3D model of a picture, or of a video's frame, as a job", async () => {
+	const filesRoot = path.join(workspace, "model-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	await fs.writeFile(path.join(filesRoot, "hero.png"), JSON.stringify({ still: true, width: 300, height: 200 }));
+	await fs.writeFile(path.join(filesRoot, "walk.mp4"), fakeVideo(3, { width: 64, height: 36 }));
+	// Writes the smallest glTF 2.0 GLB: a header and a JSON chunk.
+	const maker = path.join(workspace, "fake-maker.js");
+	await fs.writeFile(maker, `
+		const fs = require("node:fs");
+		let json = Buffer.from(JSON.stringify({ asset: { version: "2.0" } }));
+		json = Buffer.concat([json, Buffer.alloc((4 - json.length % 4) % 4, 0x20)]);
+		const glb = Buffer.alloc(20 + json.length);
+		glb.writeUInt32LE(0x46546c67, 0); glb.writeUInt32LE(2, 4); glb.writeUInt32LE(glb.length, 8);
+		glb.writeUInt32LE(json.length, 12); glb.writeUInt32LE(0x4e4f534a, 16); json.copy(glb, 20);
+		fs.writeFileSync(process.argv[process.argv.indexOf("--out") + 1], glb);
+	`);
+	await withFakeTools(async () => {
+		const options = { filesRoot, imageTo3d: `"${process.execPath}" "${maker}"`, jobWaitMs: 20_000 };
+		const made = await call("image_to_3d", { name: "hero", path: "hero.png" }, options);
+		expect(made.isError).toBeUndefined();
+		expect(made.structuredContent).toMatchObject({ kind: "model", projectId: null, status: "done", path: path.join(filesRoot, "models", "hero.glb"),
+			message: "Saved a 3D model of hero.png. Its asset (type model) goes into a submit_draft add op as it is, with model3d params to turn, light and place it.",
+			result: { model: "models/hero.glb", source: "hero.png", asset: { path: "models/hero.glb", type: "model", name: "hero" } } });
+		const frame = await call("image_to_3d", { name: "walk", path: "walk.mp4", at: 1 }, options);
+		expect(frame.structuredContent).toMatchObject({ status: "done", message: expect.stringContaining("Saved a 3D model of walk.mp4 (its frame at 1 s)."), result: { at: 1 } });
+		expect(await call("image_to_3d", { name: "hero", path: "hero.png" }, options))
+			.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("models/hero.glb already exists") } });
+		expect(await call("image_to_3d", { name: "hero", path: "hero.png", at: -1 }, options)).toMatchObject({ isError: true, content: [{ text: "Pass at in seconds of the video, from 0." }] });
+		expect(await call("image_to_3d", { name: "hero", path: "hero.png" }, { ...options, imageTo3d: undefined }))
+			.toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Set BOPENCUT_IMAGE_TO_3D") }] });
+	});
+});

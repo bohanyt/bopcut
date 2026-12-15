@@ -13,11 +13,13 @@ import { importRequested, requestedBundle } from "./bundle-import-server";
 import { separateCommand, separateName } from "./separate";
 import { denoiseCommand, isDenoiseChoice } from "./denoise";
 import { cutoutCommand } from "./cutout";
+import { isUpscaleFactor, upscaleCommand } from "./upscale";
+import { imageTo3dCommand } from "./image-to-3d";
 import { convertVideoCommand } from "./convert-video";
 import { type JoinedRecording, joinRecordingCommand, PLANNED } from "./join-recording";
 
 /**
- * Exports, frames, voices, voice separations, subject cutouts, video conversions and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
+ * Exports, frames, voices, voice separations, subject cutouts, upscales, 3D models, video conversions and bundle imports of the MCP server run as jobs of this server. A tool starts one and answers
  * after a short wait, with the result or the job's ID, and get_job reads it later, so no call blocks for
  * minutes. Renders use the render route as the CLI does: an open editor tab renders, or a hidden browser
  * this server starts.
@@ -35,12 +37,16 @@ export type JobContext = {
 	separate: string | undefined;
 	/** The subject cutout command (BOPENCUT_CUTOUT). */
 	cutout: string | undefined;
+	/** The upscaling command (BOPENCUT_UPSCALE). */
+	upscale: string | undefined;
+	/** The image to 3D command (BOPENCUT_IMAGE_TO_3D). */
+	imageTo3d: string | undefined;
 	signal: AbortSignal;
 	launch: typeof launchBrowser;
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
 };
-type Kind = "export" | "frames" | "voice" | "separate" | "denoise" | "cutout" | "convert" | "join" | "import";
+type Kind = "export" | "frames" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "model" | "convert" | "join" | "import";
 type Job = {
 	id: string; kind: Kind; projectId: string | null; startedAt: number; finishedAt?: number; stage: string;
 	status: "running" | "done" | "failed" | "cancelled"; result?: Record<string, unknown>; error?: string;
@@ -176,6 +182,21 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 			"Its asset goes into a submit_draft add op as it is, on a track above the clip it was cut from.";
 		return { value };
 	}
+	if (job.kind === "upscale") {
+		value.path = absolute(filesRoot, result.upscaled);
+		const size = `${String(result.width)}x${String(result.height)}`;
+		value.message = (typeof result.start === "number"
+			? `Saved ${String(result.start)}-${String(result.end)} s of ${String(result.source)} ${String(result.scale)}x as large, at ${size} (second 0 is ${String(result.start)} s of the source). ` +
+				`Its asset goes into a submit_draft add op as it is: a clip that played the source from trimStart T plays it from T minus ${String(result.start)}.`
+			: `Saved ${String(result.source)} ${String(result.scale)}x as large, at ${size}. Its asset goes into a submit_draft add op as it is.`);
+		return { value };
+	}
+	if (job.kind === "model") {
+		value.path = absolute(filesRoot, result.model);
+		value.message = `Saved a 3D model of ${String(result.source)}${typeof result.at === "number" ? ` (its frame at ${result.at} s)` : ""}. ` +
+			"Its asset (type model) goes into a submit_draft add op as it is, with model3d params to turn, light and place it.";
+		return { value };
+	}
 	if (job.kind === "convert") {
 		value.path = absolute(filesRoot, result.path);
 		const codec = result.codec ? ` (${String(result.codec)})` : "";
@@ -278,8 +299,10 @@ export async function makeVoice(args: Args, context: JobContext): Promise<JobAns
 	return describe(job, context);
 }
 
-/** A separation, a noise reduction or a cutout that takes longer than the CLI's default --timeout is stopped; earlier files stay. */
+/** A separation, a noise reduction, a cutout or a 3D model that takes longer than the CLI's default --timeout is stopped; earlier files stay. */
 const RANGE_TOOL_TIMEOUT_MS = 1_800_000;
+/** An upscale runs a model on every frame, so the CLI gives it an hour. */
+const UPSCALE_TIMEOUT_MS = 3_600_000;
 const RANGE_TOOLS = {
 	separate: { stage: "separating", doing: "separating the voice", missing: "Set BOPENCUT_SEPARATE to a voice separation command first (see AGENT.md, voice isolation).", run: separateCommand },
 	cutout: { stage: "cutting out", doing: "cutting out the subject", missing: "Set BOPENCUT_CUTOUT to a subject cutout command first (see AGENT.md, subject cutout).", run: cutoutCommand },
@@ -300,6 +323,27 @@ export const cutOutSubject = (args: Args, context: JobContext) => {
 	return rangeJob("cutout", input, tool.stage, tool.doing, (signal) => tool.run(input, context.filesRoot, signal, { setting }), context);
 };
 
+export const upscaleClip = (args: Args, context: JobContext) => {
+	const input = rangeInput(args);
+	const { scale } = args;
+	if (scale !== undefined && !isUpscaleFactor(scale)) throw new Error("Pass scale as 2 or 4.");
+	const setting = context.upscale;
+	if (!setting?.trim()) throw new Error("Set BOPENCUT_UPSCALE to an upscaling command first (see AGENT.md, upscaling).");
+	return rangeJob("upscale", input, "upscaling", "upscaling",
+		(signal) => upscaleCommand({ ...input, ...(scale !== undefined && { scale }) }, context.filesRoot, signal, { setting }), context, UPSCALE_TIMEOUT_MS);
+};
+
+/** image_to_3d: a picture, or a video's frame (`at`), to a GLB. */
+export const imageTo3d = (args: Args, context: JobContext) => {
+	const input = sourceInput(args);
+	const { at } = args;
+	if (at !== undefined && (typeof at !== "number" || !Number.isFinite(at) || at < 0)) throw new Error("Pass at in seconds of the video, from 0.");
+	const setting = context.imageTo3d;
+	if (!setting?.trim()) throw new Error("Set BOPENCUT_IMAGE_TO_3D to an image to 3D command first (see AGENT.md, 3D models from a picture).");
+	return rangeJob("model", input, "making the model", "making the model",
+		(signal) => imageTo3dCommand({ ...input, ...(typeof at === "number" && { at }) }, context.filesRoot, signal, { setting }), context);
+};
+
 /** reduce_noise: FFmpeg's own noise reduction, so it needs no setting; the "ai" strength runs BOPENCUT_DENOISE_AI. */
 export const reduceNoise = (args: Args, context: JobContext) => {
 	const input = rangeInput(args);
@@ -312,34 +356,41 @@ export const reduceNoise = (args: Args, context: JobContext) => {
 	return rangeJob("denoise", input, "reducing noise", "reducing the noise", (signal) => denoiseCommand(full, context.filesRoot, signal), context);
 };
 
-type RangeInput = { name: string; file?: string; projectId?: string; media?: string; start?: number; end?: number; replace: boolean };
+type SourceInput = { name: string; file?: string; projectId?: string; media?: string; replace: boolean };
+type RangeInput = SourceInput & { start?: number; end?: number };
 
-/** The arguments of a tool that reads a range of a file or a project's media (separate_voice, reduce_noise, cut_out_subject). */
-function rangeInput(args: Args): RangeInput {
-	const { name, path: file, projectId, media, start, end, replace } = args;
+/** The name, the file or project media, and replace of a tool that makes a file from a source (all but the range). */
+function sourceInput(args: Args): SourceInput {
+	const { name, path: file, projectId, media, replace } = args;
 	if (typeof name !== "string" || !separateName.test(name)) throw new Error("Pass a name of 1 to 64 letters, digits, - or _.");
 	if ((file === undefined) === (media === undefined) || (file !== undefined && typeof file !== "string") ||
 		(media !== undefined && (typeof media !== "string" || typeof projectId !== "string"))) {
 		throw new Error("Pass a path under the agent files folder, or a projectId with media (a media name or ID).");
 	}
+	if (replace !== undefined && typeof replace !== "boolean") throw new Error("Pass replace as true or false.");
+	return { name, ...(typeof file === "string" && { file }), ...(typeof media === "string" && { projectId: projectId as string, media }), replace: replace === true };
+}
+
+/** The arguments of a tool that reads a range of a file or a project's media (separate_voice, reduce_noise, cut_out_subject, upscale_clip). */
+function rangeInput(args: Args): RangeInput {
+	const input = sourceInput(args);
+	const { start, end } = args;
 	for (const [key, value] of [["start", start], ["end", end]] as const) {
 		if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) throw new Error(`Pass ${key} in seconds of the source.`);
 	}
-	if (replace !== undefined && typeof replace !== "boolean") throw new Error("Pass replace as true or false.");
-	return { name, ...(typeof file === "string" && { file }), ...(typeof media === "string" && { projectId: projectId as string, media }),
-		...(typeof start === "number" && { start }), ...(typeof end === "number" && { end }), replace: replace === true };
+	return { ...input, ...(typeof start === "number" && { start }), ...(typeof end === "number" && { end }) };
 }
 
-/** Runs a range tool as a job; one that takes longer than the CLI's default --timeout is stopped, and earlier files stay. */
-async function rangeJob(kind: "separate" | "denoise" | "cutout", input: RangeInput, stage: string, doing: string,
-	run: (signal: AbortSignal) => Promise<Record<string, unknown>>, context: JobContext): Promise<JobAnswer> {
+/** Runs a tool on a source as a job; one that takes longer than the CLI's default --timeout is stopped, and earlier files stay. */
+async function rangeJob(kind: "separate" | "denoise" | "cutout" | "upscale" | "model", input: SourceInput, stage: string, doing: string,
+	run: (signal: AbortSignal) => Promise<Record<string, unknown>>, context: JobContext, timeoutMs = RANGE_TOOL_TIMEOUT_MS): Promise<JobAnswer> {
 	const controller = new AbortController();
-	const deadline = AbortSignal.timeout(RANGE_TOOL_TIMEOUT_MS);
+	const deadline = AbortSignal.timeout(timeoutMs);
 	const job = track(kind, input.media !== undefined ? input.projectId ?? null : null, controller, stage, async () => {
 		try {
 			return await run(AbortSignal.any([controller.signal, deadline]));
 		} catch (error) {
-			if (deadline.aborted) throw new Error(`Timed out after ${RANGE_TOOL_TIMEOUT_MS / 1000} s while ${doing}; earlier files are unchanged.`);
+			if (deadline.aborted) throw new Error(`Timed out after ${timeoutMs / 1000} s while ${doing}; earlier files are unchanged.`);
 			throw error;
 		}
 	});

@@ -147,7 +147,7 @@ Add text with `text:"Text"` on a `text` track; text attributes can be set throug
 
 `image-to-3d` turns one picture (a character, a prop, a logo), or a video's frame, into a GLB model with a model you install. The model then goes on the timeline as a 3D clip like any other, to turn, light and keyframe.
 
-- **The command:** bopcut ships no image to 3D model. Set `BOPENCUT_IMAGE_TO_3D` to a command you install, for example in `apps/web/.env.local`. Without it, `image-to-3d` says what to set. The command is called as `<BOPENCUT_IMAGE_TO_3D> --in IN.png --out OUT.glb`. It must write a GLB with its resources embedded, at most 256 MB. The setting is one executable path or a command line with quoted parts, as for `BOPENCUT_TTS`.
+- **The command:** bopcut ships no image to 3D model. Set `BOPENCUT_IMAGE_TO_3D` to a command you install, for example in `apps/web/.env.local`. Without it, `image-to-3d` says what to set and MCP does not offer `image_to_3d`. The command is called as `<BOPENCUT_IMAGE_TO_3D> --in IN.png --out OUT.glb`. It must write a GLB with its resources embedded, at most 256 MB. The setting is one executable path or a command line with quoted parts, as for `BOPENCUT_TTS`.
 - **A wrapper:** around TRELLIS (adjust it to your install), saved as `image_to_3d.py` and set as `BOPENCUT_IMAGE_TO_3D="python /path/to/image_to_3d.py"`. TRELLIS's code and weights are MIT, but not everything it installs is: nvdiffrast, which it uses to bake textures, is for non-commercial use. Check that what you install fits your use. bopcut does not bundle or download any of it.
   ```python
   import argparse
