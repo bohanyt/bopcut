@@ -60,12 +60,16 @@ test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and of
 	expect(items).toEqual([
 		"split", "split-shots", "cut", "copy", "duplicate",
 		"group", "ungroup", "compound", "open-compound", "break-apart",
-		"mute", "source-audio", "pauses", "normalize", "denoise", "clean-voice", "duck-music", "separate",
+		"mute", "source-audio", "read-aloud", "pauses", "normalize", "denoise", "clean-voice", "duck-music", "separate",
 		"transition", "visibility", "split-layout", "follow-face", "cutout", "subtitles", "words-per-caption", "keyframes",
 		"reveal", "relink", "replace", "lock", "human-fields", "agent-check",
 		"delete",
 	]);
 	expect(menu).toContain('transitionable && <TransitionMenu key="transition"');
+	// Read aloud only on text, for the selected texts when this one is among them (#1716).
+	// Placed only when the server can read aloud: it is a text's only sound item, so its part would be empty.
+	expect(menu).toContain('element.type === "text" && canReadAloud && (');
+	expect(menu).toContain('<ReadAloudMenuItem key="read-aloud" clips={isCurrentElementSelected ? selectedElements : [thisClip]} disabled={locked} />');
 	expect(menu).toContain('canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles"');
 	// Words per caption, next to Re-place subtitles, on the same captions (#1453).
 	expect(menu).toContain('canReplaceSubtitles(element, track) && <RechunkCaptionsMenu key="words-per-caption" element={element} track={track} selected={selectedElements} />');

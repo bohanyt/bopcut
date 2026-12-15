@@ -67,6 +67,7 @@ import type {
 	CompoundElement,
 	TScene,
 } from "@/timeline";
+import type { ElementRef } from "@/timeline/types";
 import { mediaSupportsAudio } from "@/media/media-utils";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { relinkKind } from "@/timeline/replace-media";
@@ -137,6 +138,7 @@ import { canDuckMusic } from "@/editing/duck-music";
 import { hasNormalizableSound } from "@/media/clip-loudness";
 import { cutOutClipSubject } from "@/editing/cut-out-subject";
 import { type ClipTool, loadClipTool, useClipTools } from "@/editing/clip-tool";
+import { loadReadAloud, readAloud, useReadAloud } from "@/editing/read-aloud";
 import { type TakeWordsStatus, useTakeWordsStatus } from "@/recording/take-words";
 import { useFacePick } from "@/reframe/components/face-pick";
 import { canFollowFace } from "@/reframe/apply-face-follow";
@@ -778,6 +780,11 @@ function TimelineElementMenu({
 		(s) => s.toggleElementExpanded,
 	);
 	const hasAudio = mediaSupportsAudio({ media: mediaAsset });
+	// Read aloud is placed only when the server can read aloud, so a text's menu has no empty part without it.
+	const canReadAloud = useReadAloud((state) => state.available) === true;
+	useEffect(() => {
+		if (element.type === "text") void loadReadAloud();
+	}, [element.type]);
 	const isCurrentElementSelected = isElementSelected({
 		trackId: track.id,
 		elementId: element.id,
@@ -914,6 +921,9 @@ function TimelineElementMenu({
 						>
 							{t(isElementSourceAudioSeparated ? "timeline.recoverAudio" : "timeline.extractAudio")}
 						</ContextMenuItem>
+					),
+					element.type === "text" && canReadAloud && (
+						<ReadAloudMenuItem key="read-aloud" clips={isCurrentElementSelected ? selectedElements : [thisClip]} disabled={locked} />
 					),
 					element.type === "audio" && (
 						<ContextMenuItem
@@ -2525,6 +2535,32 @@ function ActionMenuItem({
 			{...props}
 		>
 			{children}
+		</ContextMenuItem>
+	);
+}
+
+/**
+ * Read aloud, on a text clip: the selected text clips (or this one) spoken by the server's text-to-speech
+ * command, shown only when it has one (asked once per page).
+ */
+/** Read aloud on the selected text clips (placed only when the server has a text-to-speech command). */
+function ReadAloudMenuItem({ clips, disabled }: { clips: ElementRef[]; disabled: boolean }) {
+	const { t } = useI18n();
+	const editor = useEditor();
+	// The texts that have words to read.
+	const texts = editor.timeline.getElementsWithTracks({ elements: clips })
+		.filter(({ element }) => element.type === "text" && String(element.params.content ?? "").trim()).length;
+	return (
+		<ContextMenuItem
+			icon={<HugeiconsIcon icon={VolumeHighIcon} />}
+			disabled={disabled}
+			data-read-aloud
+			onClick={(event: React.MouseEvent) => {
+				event.stopPropagation();
+				void readAloud({ editor, clips });
+			}}
+		>
+			{texts > 1 ? t("readAloud.menuCount", { count: texts }) : t("readAloud.menu")}
 		</ContextMenuItem>
 	);
 }
