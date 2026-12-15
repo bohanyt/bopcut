@@ -379,7 +379,9 @@ function drawGlyphs(
 	// popping or blurred ones grow or come into focus there.
 	const motion = layout.letters?.motion;
 	const rise = layout.letters?.kind === "scramble" || motion ? 0 : UNIT_RISE * layout.scaledFontSize;
-	// A blur is measured on the canvas, not in the text's own size.
+	// A blur is measured on the canvas, not in the text's own size: canvas filters are applied in the output
+	// bitmap's pixels, not through the current transform (HTML canvas spec, Filters; @napi-rs/canvas in
+	// the tests scales them, which only matters off scale 1).
 	const blurScale = motion === "blur" ? Math.max(0.01, Math.hypot(ctx.getTransform().a, ctx.getTransform().b)) : 1;
 	const writing = layout.letters?.kind === "write-on";
 	const pen = Math.max(1, layout.scaledFontSize * 0.035);

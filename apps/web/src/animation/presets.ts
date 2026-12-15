@@ -77,8 +77,8 @@ export function readAnimationPresets(element: TimelineElement): { in: { type: st
 
 /**
  * The clip with these presets (pure; the sides not asked about stay). Throws a message for a request the
- * clip cannot take: an unknown preset, a length out of range, a text preset (typewriter, letters, words,
- * scramble, write-on) on something other than text.
+ * clip cannot take: an unknown preset, a length out of range, a text preset (`TEXT_ONLY_PRESETS`: typewriter,
+ * letters and words with their pop and blur kinds, scramble, write-on) on something other than text.
  */
 export function applyAnimationPresets<T extends TimelineElement>(element: T, request: AnimationPresetRequest): T {
 	const params: ParamValues = { ...element.params };
@@ -137,7 +137,7 @@ export function withoutPresetSide(params: ParamValues, side: "in" | "out"): Para
 
 /**
  * Text coming in a letter or a word at a time while `progress` runs from 0 to 1: `letters` and `words` rise
- * and fade in one after another; `scramble` shows random letters that settle into the text in reading order,
+ * (or, with a `motion`, pop or come into focus) and fade in one after another; `scramble` shows random letters that settle into the text in reading order,
  * changing at each `step`; `write-on` draws each letter's outline, then fills it, one letter after another.
  * `leaving` (an out preset): the text goes while `progress` runs from 1 to 0, again first letter first: each
  * letter or word sinks and fades, a scrambled one turns into random letters and fades, a written one loses
@@ -249,7 +249,7 @@ export function presetLayerAt(settings: PresetSettings, localTime: number, durat
 				layer.typed = p;
 				break;
 			default:
-				if (settings.in.type in LETTER_PRESETS) layer.letters = letterReveal(settings.in.type, p, localTime, false);
+				if (Object.hasOwn(LETTER_PRESETS, settings.in.type)) layer.letters = letterReveal(settings.in.type, p, localTime, false);
 				break;
 		}
 	}
@@ -276,7 +276,7 @@ export function presetLayerAt(settings: PresetSettings, localTime: number, durat
 				layer.typed = Math.min(layer.typed, 1 - q);
 				break;
 			default:
-				if (settings.out.type in LETTER_PRESETS) layer.letters = letterReveal(settings.out.type, 1 - q, localTime, true);
+				if (Object.hasOwn(LETTER_PRESETS, settings.out.type)) layer.letters = letterReveal(settings.out.type, 1 - q, localTime, true);
 				break;
 		}
 	}
