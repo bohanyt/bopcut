@@ -6,6 +6,7 @@
 // needed), facing the camera; l points at the light (the model's light X/Y/Z). Turning the model relights it.
 import * as THREE from "three";
 import type { Model3dState } from "./state";
+import { setToonUniforms, toonCopy, toonUniforms, type ToonUniforms } from "./toon-light";
 
 type FlatUniforms = {
 	flatLightDir: { value: THREE.Vector3 };
@@ -69,8 +70,13 @@ uniform float flatTintAmount;`)
 	}`);
 }
 
-type FlatMaterials = { uniforms: FlatUniforms; byMaterial: Map<THREE.Material, THREE.MeshBasicMaterial>; original: Map<THREE.Mesh, THREE.Material | THREE.Material[]> };
-const prepared = new WeakMap<THREE.Object3D, FlatMaterials>();
+/** A model's shading copies: its meshes' own materials, and the copies made for flat and toon light. */
+type Prepared = {
+	original: Map<THREE.Mesh, THREE.Material | THREE.Material[]>;
+	flat?: { uniforms: FlatUniforms; byMaterial: Map<THREE.Material, THREE.MeshBasicMaterial> };
+	toon?: { uniforms: ToonUniforms; byMaterial: Map<THREE.Material, THREE.MeshBasicMaterial> };
+};
+const prepared = new WeakMap<THREE.Object3D, Prepared>();
 
 /** An unlit copy of a material, keeping its color, texture, vertex colors, transparency and sides. */
 function flatCopy(source: THREE.Material, uniforms: FlatUniforms): THREE.MeshBasicMaterial {
@@ -92,53 +98,63 @@ function flatCopy(source: THREE.Material, uniforms: FlatUniforms): THREE.MeshBas
 	return material;
 }
 
-/** Puts the model's meshes on flat light, or back on their own materials, for `state`. */
+/** Puts the model's meshes on flat or toon light, or back on their own materials, for `state`. */
 export function applyShading(root: THREE.Object3D, state: Model3dState): void {
-	let flat = prepared.get(root);
-	if (state.shading !== "flat") {
-		if (!flat) return;
-		for (const [mesh, material] of flat.original) mesh.material = material;
+	let made = prepared.get(root);
+	if (state.shading === "file") {
+		if (!made) return;
+		for (const [mesh, material] of made.original) mesh.material = material;
 		return;
 	}
-	if (!flat) {
-		flat = {
+	if (!made) prepared.set(root, made = { original: new Map() });
+	let copies: Map<THREE.Material, THREE.MeshBasicMaterial>;
+	let copyOf: (material: THREE.Material) => THREE.MeshBasicMaterial;
+	if (state.shading === "toon") {
+		const toon = made.toon ??= { uniforms: toonUniforms(), byMaterial: new Map() };
+		setToonUniforms(toon.uniforms, state);
+		copies = toon.byMaterial;
+		copyOf = (material) => toonCopy(material, toon.uniforms);
+	} else {
+		const flat = made.flat ??= {
 			uniforms: {
 				flatLightDir: { value: new THREE.Vector3() }, flatAmbient: { value: 0 }, flatDiffuse: { value: 0 }, flatGain: { value: 0 },
 				flatTint: { value: new THREE.Vector3() }, flatTintAmount: { value: 0 },
 			},
 			byMaterial: new Map(),
-			original: new Map(),
 		};
-		prepared.set(root, flat);
+		const { uniforms } = flat;
+		uniforms.flatLightDir.value.set(...state.light).normalize();
+		uniforms.flatAmbient.value = state.flat.ambient;
+		uniforms.flatDiffuse.value = state.flat.diffuse;
+		uniforms.flatGain.value = state.flat.gain;
+		// The tint is an sRGB value used as it is (the shader works in sRGB).
+		uniforms.flatTint.value.set(...srgbOf(state.flat.tint));
+		uniforms.flatTintAmount.value = state.flat.tintAmount;
+		copies = flat.byMaterial;
+		copyOf = (material) => flatCopy(material, uniforms);
 	}
-	const { uniforms } = flat;
-	uniforms.flatLightDir.value.set(...state.light).normalize();
-	uniforms.flatAmbient.value = state.flat.ambient;
-	uniforms.flatDiffuse.value = state.flat.diffuse;
-	uniforms.flatGain.value = state.flat.gain;
-	// The tint is an sRGB value used as it is (the shader works in sRGB).
-	uniforms.flatTint.value.set(...srgbOf(state.flat.tint));
-	uniforms.flatTintAmount.value = state.flat.tintAmount;
 	const copy = (material: THREE.Material): THREE.Material => {
 		// A material whose glTF extras say `"flatLight": false` keeps its own (already shaded) colors.
 		if (material.userData?.flatLight === false) return material;
-		let made = flat!.byMaterial.get(material);
-		if (!made) flat!.byMaterial.set(material, made = flatCopy(material, uniforms));
+		let made = copies.get(material);
+		if (!made) copies.set(material, made = copyOf(material));
 		return made;
 	};
 	root.traverse((object) => {
 		if (!(object instanceof THREE.Mesh)) return;
-		const own = flat!.original.get(object) ?? object.material;
-		if (!flat!.original.has(object)) flat!.original.set(object, own);
+		const own = made!.original.get(object) ?? object.material;
+		if (!made!.original.has(object)) made!.original.set(object, own);
+		// Toon light follows the surface: a mesh stored without normals gets them.
+		if (state.shading === "toon" && !object.geometry.getAttribute("normal")) object.geometry.computeVertexNormals();
 		object.material = Array.isArray(own) ? own.map(copy) : copy(own);
 	});
 }
 
-/** Puts a model's own materials back and answers the flat-light copies made for it, to dispose with it. */
+/** Puts a model's own materials back and answers the flat- and toon-light copies made for it, to dispose with it. */
 export function releaseShading(root: THREE.Object3D): THREE.Material[] {
-	const flat = prepared.get(root);
-	if (!flat) return [];
-	for (const [mesh, material] of flat.original) mesh.material = material;
+	const made = prepared.get(root);
+	if (!made) return [];
+	for (const [mesh, material] of made.original) mesh.material = material;
 	prepared.delete(root);
-	return [...flat.byMaterial.values()];
+	return [...(made.flat?.byMaterial.values() ?? []), ...(made.toon?.byMaterial.values() ?? [])];
 }

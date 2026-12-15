@@ -33,7 +33,7 @@ test("retrying model graphics releases the renderer only after the context was l
 
 test("outside the model code, nothing loads three.js up front", () => {
 	// Files that need three.js; the rest reach them through loadModelTools (or import types only).
-	const heavy = new Set(["render.ts", "pose.ts", "flat-light.ts", "pixel-textures.ts", "three-tools.ts"].map((name) => path.join("model3d", name)));
+	const heavy = new Set(["render.ts", "pose.ts", "flat-light.ts", "toon-light.ts", "outline.ts", "pixel-textures.ts", "three-tools.ts"].map((name) => path.join("model3d", name)));
 	const src = path.join(import.meta.dir, "..");
 	const offenders: string[] = [];
 	const walk = (dir: string) => {
@@ -45,8 +45,8 @@ test("outside the model code, nothing loads three.js up front", () => {
 				const imports = text.match(/^import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']/gm) ?? [];
 				for (const statement of imports) {
 					const from = /from\s+["']([^"']+)["']/.exec(statement)?.[1] ?? "";
-					if (from === "three" || from.startsWith("three/") || /model3d\/(render|pose|flat-light|pixel-textures|three-tools)$/.test(from) ||
-						(full.includes(`${path.sep}model3d${path.sep}`) && /^\.\/(render|pose|flat-light|pixel-textures|three-tools)$/.test(from))) {
+					if (from === "three" || from.startsWith("three/") || /model3d\/(render|pose|flat-light|toon-light|outline|pixel-textures|three-tools)$/.test(from) ||
+						(full.includes(`${path.sep}model3d${path.sep}`) && /^\.\/(render|pose|flat-light|toon-light|outline|pixel-textures|three-tools)$/.test(from))) {
 						offenders.push(`${path.relative(src, full)}: ${from}`);
 					}
 				}

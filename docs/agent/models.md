@@ -53,6 +53,14 @@ What goes into it:
 
 The defaults are a common flat look: `flatAmbient` 0.5, `flatDiffuse` 0.62, `flatGain` 1.06, `flatTint` `#1a0f42` (purple in the shade), `flatTintAmount` 0.55. Turning the model relights it, so put plain, unshaded base colors in the GLB (unlit materials are fine). Colors already shaded per face would be shaded twice. `"file"` (default) keeps the file's own materials and lights.
 
+**Toon light (cel shading).** `modelShading:"toon"` cuts the light into a few bands, for a clean cartoon look that suits simple, low-poly models:
+- `toonSteps` (2–5, default 3): the bands. The brightest shows the base color as it is, the darkest the base color times `toonShade` (default `#7d82c4`, a cool blue-violet), the ones between in even steps.
+- `toonSoftness` (0–1, default 0.1): how soft the edge between two bands is; 0 is a hard edge.
+- `toonHighlight` (0–1, default 0): a hard-edged bright spot where the light reflects toward the camera.
+- `toonOutline` (canvas pixels, default 3; 0 = none) and `toonOutlineColor` (default `#1f1a2e`): a line around the model's silhouette and folds, the same width at any distance, in the preview and the export.
+
+It follows the surface (smooth normals; a mesh stored without normals gets them worked out) and uses the light `lightX/Y/Z` in sRGB, like flat light; the file's own lights do not apply. Transparent (`BLEND`) and cut-out (`MASK`) materials get no outline, nor does a material whose glTF `extras` has `"outline": false` (a thin cable whose line would be too heavy). `"flatLight": false` keeps a material's baked colors under toon light too. `toonSoftness`, `toonHighlight` and `toonOutline` take keyframes.
+
 **Pixel textures.** `modelTexture:"pixel"` samples every texture of the model at its nearest texel, with no blending and no mipmaps, so small pixel-art textures (a 16 × 16 block face, a 64 × 64 character skin) keep hard pixel edges at any size. `"smooth"` (default) keeps the file's own filtering. Blockbench exports blocky models with their pixel textures and pivots as GLB.
 
 **Blocky characters from a skin.** `bun apps/web/scripts/blocky-character.ts --skin skin.png --out character.glb [--slim]` builds a character GLB from a skin picture in the common 64 × 64 box layout (or the older 64 × 32 one, whose left limbs reuse the right ones). A skin PNG that is cut off or has no picture data is refused.

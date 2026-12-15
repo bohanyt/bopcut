@@ -12,9 +12,11 @@ export type Model3dAnimation = "play" | "still";
 /**
  * How faces are lit. `file`: the file's own materials and the scene's lights. `flat`: each face one color
  * from a single light, worked out in sRGB (see flat-light): the base color times `ambient + diffuse ×
- * max(0, n·l)` times `gain`, plus `tint` in what the light does not reach. Turning the model relights it.
+ * max(0, n·l)` times `gain`, plus `tint` in what the light does not reach. `toon`: cel shading (see
+ * toon-light), the light cut into a few bands with a shade color in the darkest, and an outline.
+ * Turning the model relights it.
  */
-export type Model3dShading = "file" | "flat";
+export type Model3dShading = "file" | "flat" | "toon";
 export type Model3dState = ReturnType<typeof model3dState>;
 
 export function model3dState(params: ParamValues) {
@@ -23,18 +25,35 @@ export function model3dState(params: ParamValues) {
 		return typeof n === "number" && Number.isFinite(n) ? n : fallback;
 	};
 	const radians = (degrees: number) => degrees * Math.PI / 180;
+	const color = (key: string, fallback: string) => {
+		const hex = params[key];
+		return typeof hex === "string" && /^#[0-9a-f]{6}$/i.test(hex) ? hex : fallback;
+	};
 	return {
 		placement: (params.modelPlacement === "file" ? "file" : "fit") as Model3dPlacement,
 		animation: (params.modelAnimation === "still" ? "still" : "play") as Model3dAnimation,
-		shading: (params.modelShading === "flat" ? "flat" : "file") as Model3dShading,
+		shading: (params.modelShading === "flat" || params.modelShading === "toon" ? params.modelShading : "file") as Model3dShading,
 		/** Textures sampled at their nearest texel (crisp pixel art), or as the file filters them. */
 		pixelTextures: params.modelTexture === "pixel",
 		flat: {
 			ambient: Math.max(0, value("flatAmbient", 0.5)),
 			diffuse: Math.max(0, value("flatDiffuse", 0.62)),
 			gain: Math.max(0, value("flatGain", 1.06)),
-			tint: typeof params.flatTint === "string" && /^#[0-9a-f]{6}$/i.test(params.flatTint) ? params.flatTint : "#1a0f42",
+			tint: color("flatTint", "#1a0f42"),
 			tintAmount: Math.max(0, value("flatTintAmount", 0.55)),
+		},
+		toon: {
+			/** Bands of light, 2 to 5: the darkest takes `shade`, the brightest the base color. */
+			steps: Math.round(Math.max(2, Math.min(5, value("toonSteps", 3)))),
+			/** How soft the edge between two bands is, as a part of a band (0: a hard edge). */
+			softness: Math.max(0, Math.min(1, value("toonSoftness", 0.1))),
+			/** Multiplies the base color in the darkest band (sRGB). */
+			shade: color("toonShade", "#7d82c4"),
+			/** A small bright spot where the light reflects toward the camera (0: none). */
+			highlight: Math.max(0, Math.min(1, value("toonHighlight", 0))),
+			/** The outline's width in canvas pixels (0: none), and its color. */
+			outline: Math.max(0, value("toonOutline", 3)),
+			outlineColor: color("toonOutlineColor", "#1f1a2e"),
 		},
 		/** A same-color edge around the model, its full width in canvas pixels (0: none). */
 		softEdge: Math.max(0, value("modelSoftEdge", 0)),
