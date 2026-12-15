@@ -374,12 +374,14 @@ export async function getLibrary(ref: string, deps: SfxDeps, kind: LibraryKind =
 	if (file.startsWith(filesRoot + path.sep)) return { path: toPosix(path.relative(filesRoot, file)), name, source: "library", ...(credit && { credit }), cached: true };
 	const hash = createHash("sha1").update(`${file}|${stat.size}|${stat.mtimeMs}`).digest("hex").slice(0, 8);
 	const copy = path.join(filesRoot, kind.folder, "library", `${hash}-${safeFileName(path.basename(file))}`);
-	if (await exists(copy)) return { path: toPosix(path.relative(filesRoot, copy)), name, source: "library", cached: true };
+	if (await exists(copy)) return { path: toPosix(path.relative(filesRoot, copy)), name, source: "library", ...(credit && { credit }), cached: true };
 	return withScratch(path.dirname(copy), deps.signal, async (scratch, signal) => {
 		const part = path.join(scratch, "library");
 		await fs.copyFile(file, part);
+		// The copy keeps its title and credit too; the sidecar is written first, so the copy is never listed without it.
+		if (credit) await fs.writeFile(copy.replace(AUDIO_EXT, ".json"), JSON.stringify({ name, credit }), { signal });
 		await publishMedia(part, copy, signal);
-		return { path: toPosix(path.relative(filesRoot, copy)), name, source: "library", cached: false };
+		return { path: toPosix(path.relative(filesRoot, copy)), name, source: "library", ...(credit && { credit }), cached: false };
 	});
 }
 

@@ -68,7 +68,7 @@ Sounds come from three sources:
 - **`openverse`:** openverse.org, with no account or key (100 searches a minute and 1000 a day from one computer). Only sounds whose licence allows a monetised, edited video are listed: CC0, the public domain mark, CC BY and CC BY-SA, never NC or ND, and no mature results. Each result has a `credit`: `{license, licenseUrl?, creator?, attributionRequired, shareAlike, credit}`. `credit.credit` is the line to put in the video's description when `attributionRequired` is true (CC BY, CC BY-SA). `shareAlike` (CC BY-SA) asks that the video be shared under the same licence: tell the person before using one. A downloaded sound is peak-normalized like a myinstants one into `AGENT_FILES_ROOT/sfx/openverse/`, and keeps its credit in the library: library results and `get` return it too.
 
 How to use them:
-- **In a draft or bundle:** an asset `{sfx:"vine boom", type:"audio", name, sfxSources?:["library"|"myinstants"|"openverse"]}` uses the best match. The sources are asked in that order, and the first one with a match wins. Leave out the element `duration` to play the whole sound. `draft-result.json` reports `sfx: [{path, name, source, pageUrl?}]`, so later drafts can reuse the `path`.
+- **In a draft or bundle:** an asset `{sfx:"vine boom", type:"audio", name, sfxSources?:["library"|"myinstants"|"openverse"]}` uses the best match. The sources are asked in that order, and the first one with a match wins. Leave out the element `duration` to play the whole sound. `draft-result.json` reports `sfx: [{path, name, source, pageUrl?, credit?, cached}]`, so later drafts can reuse the `path`, and an Openverse sound's credit is there to copy.
 - **Without the editor:**
   - `bun apps/web/scripts/sfx.ts search <query> [--source library|myinstants|openverse] [--limit N]` lists matches.
   - `find <query>` saves the best match.
@@ -85,7 +85,7 @@ How to use them:
 A query must include at least one letter or digit. Songs come from three sources:
 - **`library`:** the user's music folders. These are `AGENT_FILES_ROOT/music/` plus `BOPENCUT_MUSIC_DIRS`, and matching works the same way as for sound effects.
 - **`online`:** a yt-dlp search, or any song link as the `ref`. Only the sound is fetched. Live streams and anything longer than `BOPENCUT_MUSIC_MAX_SECONDS` (default 900) are left out.
-- **`openverse`:** songs (Openverse's music category) from openverse.org, with the same licences, limits and `credit` as for sound effects. Songs longer than `BOPENCUT_MUSIC_MAX_SECONDS` are left out. A fetched song is saved under `music/openverse/` with its credit, and `uploader` is its creator.
+- **`openverse`:** songs (Openverse's music category) from openverse.org, with the same licences, limits and `credit` as for sound effects. Songs longer than `BOPENCUT_MUSIC_MAX_SECONDS` are left out of the search, and `get` refuses them. A fetched song is saved under `music/openverse/` with its credit, and `uploader` is its creator.
 
 A fetched song is loudness-normalized (`BOPENCUT_MUSIC_LOUDNESS`, default -16 LUFS; `off` keeps it as fetched). It is saved with its title, uploader and page under `music/online/`, and from then on it is part of the library.
 

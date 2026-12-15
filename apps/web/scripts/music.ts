@@ -3,7 +3,7 @@
 //
 //   bun apps/web/scripts/music.ts search <query> [--source library|online|openverse] [--limit N]
 //   bun apps/web/scripts/music.ts find <query> [--source library|online|openverse]      (search + get the best match)
-//   bun apps/web/scripts/music.ts get <library|online> <ref or song link>
+//   bun apps/web/scripts/music.ts get <library|online|openverse> <ref or song link>
 //
 // Prints JSON. Settings come from the environment or apps/web/.env.local (AGENT_FILES_ROOT,
 // BOPENCUT_MUSIC_DIRS, BOPENCUT_MUSIC_LOUDNESS, BOPENCUT_MUSIC_MAX_SECONDS, BOPENCUT_YTDLP, ...; see AGENT.md).
@@ -17,7 +17,7 @@ function usage(message?: string): never {
 	if (message) console.error(message);
 	console.error("usage: music.ts search <query> [--source library|online|openverse] [--limit N]");
 	console.error("       music.ts find <query> [--source library|online|openverse]");
-	console.error("       music.ts get <library|online> <ref or song link>");
+	console.error("       music.ts get <library|online|openverse> <ref or song link>");
 	process.exit(2);
 }
 

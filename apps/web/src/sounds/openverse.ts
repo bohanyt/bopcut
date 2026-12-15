@@ -123,12 +123,16 @@ async function readAnswer(url: string, deps: OpenverseDeps, what: string): Promi
 	}
 }
 
-export async function searchOpenverse(query: string, kind: OpenverseKind, deps: OpenverseDeps, limit = MAX_PAGE): Promise<OpenverseSound[]> {
+/**
+ * Up to `limit` sounds that pass the checks and `keep`. A whole page is always asked for, so a first hit that is
+ * left out (music when looking for effects, a song that is too long) does not leave `find` with nothing.
+ */
+export async function searchOpenverse(query: string, kind: OpenverseKind, deps: OpenverseDeps, limit = MAX_PAGE, keep: (sound: OpenverseSound) => boolean = () => true): Promise<OpenverseSound[]> {
 	if (!query.trim()) return [];
-	const answer = (await readAnswer(openverseSearchUrl(query, kind, limit), deps, "search")) as { results?: unknown };
+	const answer = (await readAnswer(openverseSearchUrl(query, kind, MAX_PAGE), deps, "search")) as { results?: unknown };
 	return (Array.isArray(answer?.results) ? answer.results : [])
 		.map((result) => parseOpenverseSound(result, kind))
-		.filter((sound): sound is OpenverseSound => sound !== null)
+		.filter((sound): sound is OpenverseSound => sound !== null && keep(sound))
 		.slice(0, limit);
 }
 
@@ -142,6 +146,8 @@ export type OpenverseSave = OpenverseDeps & {
 	maxBytes: number;
 	/** Turns the download into the file that is kept (normalized, for example); returns its path. */
 	finish: (download: string, scratch: string, signal: AbortSignal) => Promise<string>;
+	/** Longer sounds are refused (songs keep to BOPENCUT_MUSIC_MAX_SECONDS, as in the search). */
+	maxSeconds?: number;
 };
 
 async function exists(file: string) {
@@ -183,6 +189,9 @@ export async function getOpenverse(ref: string, save: OpenverseSave): Promise<Op
 	const record = await readAnswer(`${OPENVERSE_AUDIO}${id}/`, save, "lookup");
 	const sound = parseOpenverseSound(record);
 	if (!sound) throw new RetrievalError("this Openverse sound's licence does not allow commercial use and changes, or it has no file");
+	if (save.maxSeconds !== undefined && sound.duration && sound.duration > save.maxSeconds) {
+		throw new RetrievalError(`this Openverse sound is longer than ${save.maxSeconds} s`);
+	}
 	const filetype = typeof (record as { filetype?: unknown }).filetype === "string" ? ((record as { filetype: string }).filetype).toLowerCase() : "";
 	return withScratch(save.dir, save.signal, async (scratch, signal) => {
 		const res = await fetchPublic(sound.previewUrl, { headers: { "User-Agent": USER_AGENT }, fetchImpl: save.fetchImpl, env: save.env, timeoutMs: 60_000, signal });
@@ -191,7 +200,7 @@ export async function getOpenverse(ref: string, save: OpenverseSave): Promise<Op
 			throw new RetrievalError(`Openverse download failed (${res.status})`);
 		}
 		const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-		const ext = EXTENSIONS[filetype] ?? CONTENT_TYPES[type];
+		const ext = (Object.hasOwn(EXTENSIONS, filetype) ? EXTENSIONS[filetype] : undefined) ?? (Object.hasOwn(CONTENT_TYPES, type) ? CONTENT_TYPES[type] : undefined);
 		if (!ext) throw new RetrievalError("Openverse gave a file that is not a known audio type");
 		const bytes = await readCapped(res, save.maxBytes);
 		if (bytes.length === 0) throw new RetrievalError("Openverse gave an empty file");

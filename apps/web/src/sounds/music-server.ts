@@ -59,8 +59,8 @@ export async function searchMusic(query: string, sources: readonly MusicSource[]
 			else {
 				// Songs longer than BOPENCUT_MUSIC_MAX_SECONDS are left out, as online.
 				const limitSeconds = maxSeconds(deps.env ?? process.env);
-				const songs = await searchOpenverse(query, "music", deps, limit);
-				results.push(...songs.filter((song) => !song.duration || song.duration <= limitSeconds).map((song) => ({ ...song, source: "openverse" as const })));
+				const songs = await searchOpenverse(query, "music", deps, limit, (song) => !song.duration || song.duration <= limitSeconds);
+				results.push(...songs.map((song) => ({ ...song, source: "openverse" as const })));
 			}
 		} catch (error) {
 			checkCancelled(deps.signal, "music search");
@@ -114,6 +114,7 @@ async function getOpenverseSong(ref: string, deps: MusicDeps): Promise<MusicFile
 		env: deps.env,
 		signal: deps.signal,
 		finish: (download, scratch, signal) => normalizeSong(download, scratch, deps, signal),
+		maxSeconds: maxSeconds(deps.env ?? process.env),
 	});
 	if (!file.cached) clearLibraryIndex();
 	return { ...file, source: "openverse", ...(file.credit.creator && { uploader: file.credit.creator }) };
@@ -197,11 +198,16 @@ export async function handleMusic(body: unknown, deps: MusicDeps): Promise<{ sta
 		checkCancelled(deps.signal, "preparation");
 		if (input.kind === "search" || input.kind === "find") {
 			if (typeof input.query !== "string" || !words(input.query).length || input.query.length > 200) return { status: 400, body: { error: "query is required (up to 200 characters)" } };
-			const found = await searchMusic(input.query, sources, deps, input.kind === "find" ? 1 : limit);
-			if (input.kind === "search") return { status: 200, body: found };
-			const best = found.results[0];
-			if (!best) return { status: 404, body: { error: `no song found for "${input.query}"`, errors: found.errors } };
-			return { status: 200, body: await getMusic(best.source, best.ref, deps) };
+			if (input.kind === "search") return { status: 200, body: await searchMusic(input.query, sources, deps, limit) };
+			// find asks the sources in order and stops at the first match, so a library hit never waits for the web.
+			const errors: { source: MusicSource; error: string }[] = [];
+			for (const source of sources) {
+				const found = await searchMusic(input.query, [source], deps, 1);
+				errors.push(...found.errors);
+				const best = found.results[0];
+				if (best) return { status: 200, body: await getMusic(best.source, best.ref, deps) };
+			}
+			return { status: 404, body: { error: `no song found for "${input.query}"`, errors } };
 		}
 		if (input.kind === "get") {
 			if (!isSource(input.source) || typeof input.ref !== "string") return { status: 400, body: { error: "source and ref are required" } };

@@ -9,6 +9,7 @@ import { clearLibraryIndex, handleSfx } from "./sfx-server";
 
 const ID = "eab8a6e2-0ac8-4615-9e0d-ebde30523783";
 const SONG_ID = "1b2c3d4e-0000-4000-8000-00000000abcd";
+const LONG_ID = "1b2c3d4e-0000-4000-8000-00000000ffff";
 
 /** An Openverse audio result, shaped like the API's. */
 const result = (overrides: Record<string, unknown> = {}) => ({
@@ -98,18 +99,18 @@ describe("Openverse in the sound and music libraries", () => {
 		fetched.push(u);
 		if (u.startsWith(`${OPENVERSE_AUDIO}?`)) {
 			if (searchStatus !== 200) return json({ detail: "throttled" }, searchStatus);
-			const music = new URL(u).searchParams.get("category") === "music";
-			return json({
-				result_count: 3,
-				results: music
-					? [
-						result({ id: SONG_ID, title: "Le piano", category: "music", license: "by-sa", duration: 122000, url: "https://prod-1.storage.jamendo.com/?trackid=1&format=mp32", filetype: "mp32" }),
-						result({ id: "1b2c3d4e-0000-4000-8000-00000000ffff", title: "Long piano", category: "music", duration: 3_600_000 }),
-					]
-					: [result(), result({ id: "1b2c3d4e-0000-4000-8000-000000000001", title: "Not for sale", license: "by-nc" })],
-			});
+			const params = new URL(u).searchParams;
+			// The first hit is always one that is left out (a song among effects, a song that is too long).
+			const results = params.get("category") === "music"
+				? [
+					result({ id: LONG_ID, title: "Long piano", category: "music", duration: 3_600_000 }),
+					result({ id: SONG_ID, title: "Le piano", category: "music", license: "by-sa", duration: 122000, url: "https://prod-1.storage.jamendo.com/?trackid=1&format=mp32", filetype: "mp32" }),
+				]
+				: [result({ id: "1b2c3d4e-0000-4000-8000-000000000002", title: "Whoosh song", category: "music" }), result(), result({ id: "1b2c3d4e-0000-4000-8000-000000000001", title: "Not for sale", license: "by-nc" })];
+			return json({ result_count: results.length, results: results.slice(0, Number(params.get("page_size"))) });
 		}
 		if (u === `${OPENVERSE_AUDIO}${ID}/`) return json(detail);
+		if (u === `${OPENVERSE_AUDIO}${LONG_ID}/`) return json(result({ id: LONG_ID, title: "Long piano", category: "music", duration: 3_600_000 }));
 		if (u === `${OPENVERSE_AUDIO}${SONG_ID}/`) return json(result({ id: SONG_ID, title: "Le piano", category: "music", license: "by-sa", url: "https://prod-1.storage.jamendo.com/?trackid=1&format=mp32", filetype: "mp32" }));
 		if (u.startsWith("https://cdn.freesound.org/") || u.startsWith("https://prod-1.storage.jamendo.com/")) {
 			return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "audio/mpeg" } });
@@ -186,5 +187,48 @@ describe("Openverse in the sound and music libraries", () => {
 		expect(new URL(fetched[0]).searchParams.get("category")).toBe("music");
 		const song = (await handleMusic({ kind: "get", source: "openverse", ref: SONG_ID }, deps)).body;
 		expect(song).toMatchObject({ path: `music/openverse/${SONG_ID}.asset/${SONG_ID}.m4a`, name: "Le piano", source: "openverse", uploader: "Kinoton", credit: { license: "CC BY-SA 4.0", shareAlike: true }, cached: false });
+		// A song longer than the limit is refused on get too, before it is downloaded.
+		fetched = [];
+		const long = await handleMusic({ kind: "get", source: "openverse", ref: LONG_ID }, deps);
+		expect(long.status).toBe(502);
+		expect((long.body as { error: string }).error).toContain("longer than 900 s");
+		expect(fetched).toEqual([`${OPENVERSE_AUDIO}${LONG_ID}/`]);
+	});
+
+	test("find: a first hit that is left out does not hide the ones below it", async () => {
+		const sfx = await handleSfx({ kind: "find", query: "whoosh", sources: ["openverse"] }, { filesRoot: root, env, fetchImpl, runner });
+		expect(sfx.status).toBe(200);
+		expect(sfx.body).toMatchObject({ name: "Deep Whoosh #1", source: "openverse" });
+		const music = await handleMusic({ kind: "find", query: "piano", sources: ["openverse"] }, { filesRoot: root, env: { ...env, BOPENCUT_MUSIC_MAX_SECONDS: "900" }, fetchImpl, runner });
+		expect(music.status).toBe(200);
+		expect(music.body).toMatchObject({ name: "Le piano", source: "openverse" });
+	});
+
+	test("a saved sound in a library folder outside the files root keeps its credit when it is copied in", async () => {
+		const folder = await fs.mkdtemp(path.join(os.tmpdir(), "openverse-folder-"));
+		try {
+			const credit = parseOpenverseSound(result())?.credit;
+			await fs.writeFile(path.join(folder, "whoosh.m4a"), "sound");
+			await fs.writeFile(path.join(folder, "whoosh.json"), JSON.stringify({ name: "Deep Whoosh #1", credit }));
+			const deps = { filesRoot: root, env: { ...env, BOPENCUT_SFX_DIRS: folder }, fetchImpl, runner };
+			const found = (await handleSfx({ kind: "search", query: "deep whoosh", sources: ["library"] }, deps)).body as { results: { ref: string; credit?: unknown }[] };
+			expect(found.results[0].credit).toEqual(credit);
+			const first = (await handleSfx({ kind: "get", source: "library", ref: found.results[0].ref }, deps)).body as { path: string; credit?: unknown; cached: boolean };
+			expect(first).toMatchObject({ source: "library", credit, cached: false });
+			expect(first.path).toStartWith("sfx/library/");
+			// The copy carries its sidecar, so it is listed with its credit as well.
+			const sidecar = JSON.parse(await fs.readFile(path.join(root, first.path.replace(/\.m4a$/, ".json")), "utf8"));
+			expect(sidecar).toEqual({ name: "Deep Whoosh #1", credit });
+			const again = (await handleSfx({ kind: "get", source: "library", ref: found.results[0].ref }, deps)).body;
+			expect(again).toMatchObject({ path: first.path, credit, cached: true });
+		} finally {
+			await fs.rm(folder, { recursive: true, force: true });
+		}
+	});
+
+	test("an odd file type falls back to the file's content type", async () => {
+		detail = result({ filetype: "constructor" });
+		const got = (await handleSfx({ kind: "get", source: "openverse", ref: ID }, { filesRoot: root, env: { ...env, BOPENCUT_SFX_NORMALIZE: "off" }, fetchImpl, runner })).body as { path: string };
+		expect(got.path).toBe(`sfx/openverse/${ID}.asset/${ID}.mp3`);
 	});
 });
