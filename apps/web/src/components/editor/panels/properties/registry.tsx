@@ -46,6 +46,7 @@ import { AnimationTab } from "@/animation/components/animation-tab";
 import { VideoLayoutRow } from "./components/video-layout-row";
 import { NormalizeLoudnessSection } from "@/editing/components/normalize-loudness-section";
 import { DenoiseSection } from "@/editing/components/denoise-section";
+import { VoiceToolsSection } from "@/editing/components/voice-tools-section";
 
 // Position in a pair with buttons that line the clip up with the frame, scale as one percent slider (or one per side), rotate and opacity in view without scrolling; camera shake folds while off.
 export const TRANSFORM_GROUPS: ParamGroup[] = [
@@ -237,6 +238,7 @@ function buildAudioTab({
 						sectionKey="audio"
 					/>
 				)}
+				{hasOwnSound(element) && <VoiceToolsSection clip={{ trackId, elementId: element.id }} element={element} />}
 				{(hasOwnSound(element) || element.type === "compound") && <NormalizeLoudnessSection clips={[{ trackId, elementId: element.id }]} />}
 				{(element.type === "video" || (element.type === "audio" && element.sourceType === "upload")) && hasOwnSound(element) && (
 					<DenoiseSection clip={{ trackId, elementId: element.id }} disabled={!!element.locked} />

@@ -131,6 +131,9 @@ import { useTightenPausesPreview, useTightenPausesRequest } from "@/editing/comp
 import { isSeparableClip, separateClipVoice } from "@/editing/separate-voice";
 import { DenoiseMenu } from "@/editing/components/denoise-section";
 import { NormalizeLoudnessMenu } from "@/editing/components/normalize-loudness-section";
+import { CleanVoiceMenuItem, DuckMusicMenuItem } from "@/editing/components/voice-tools-section";
+import { canCleanVoice } from "@/editing/clean-voice";
+import { canDuckMusic } from "@/editing/duck-music";
 import { hasNormalizableSound } from "@/media/clip-loudness";
 import { cutOutClipSubject } from "@/editing/cut-out-subject";
 import { type ClipTool, loadClipTool, useClipTools } from "@/editing/clip-tool";
@@ -933,6 +936,12 @@ function TimelineElementMenu({
 					),
 					selectedElements.length <= 1 && isSeparableClip(element, hasAudio && mediaAsset?.hasAudio !== false) && (
 						<DenoiseMenu key="denoise" clip={thisClip} disabled={locked} />
+					),
+					selectedElements.length <= 1 && canCleanVoice(element) && hasNormalizableSound(element, hasAudio && mediaAsset?.hasAudio !== false) && (
+						<CleanVoiceMenuItem key="clean-voice" clip={thisClip} disabled={locked} />
+					),
+					selectedElements.length <= 1 && canDuckMusic(element) && (
+						<DuckMusicMenuItem key="duck-music" clip={thisClip} disabled={locked} />
 					),
 					selectedElements.length <= 1 && isSeparableClip(element, hasAudio) && (
 						<ClipToolMenuItem
