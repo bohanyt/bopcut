@@ -5,7 +5,20 @@ Part of the [bopcut agent guide](../../AGENT.md): GLB/glTF models, their parts a
 ## 3D models
 Assets with `type:"model"` accept GLB or glTF with embedded resources. A file that is cut off or damaged, is not glTF 2.0, or points to separate files is refused at import with that reason (`The 3D model file is incomplete or damaged`, `This is not a glTF 2.0 model`, or the embedded-resources message), so it never reaches the timeline. An embedded picture (texture) the browser cannot decode does not stop the import: the editor warns, and the model is drawn without it. On an element, use `model3d:{params:{rotationY:0,modelScale:1,cameraDistance:3.5,cameraFov:45,lightIntensity:2,lightX:3,lightY:4,lightZ:5}}`; `rotationX/Y/Z` are in degrees. Numeric parameters can be animated through `keyframes` (e.g. `path:"rotationY"`). Transform and opacity work as for image elements. `modelPlacement` says where the model sits:
 - `"fit"` (default): centred on its bounding box and scaled to fill a square in the middle, turning around its middle.
-- `"file"`: as stored in the file, with its own units, position and origin, drawn over the whole canvas. Models placed this way with the same `cameraDistance` and `cameraFov` line up as in the scene they came from. `rotationX/Y/Z` and `modelScale` turn and scale the file's single top node around that node's own origin (with several top nodes, around the scene's origin). Export each object of a scene as its own GLB, its top node at the object's place and its origin at the object's pivot, so every object is its own clip that can be moved, turned and keyframed.
+- `"file"`: as stored in the file, with its own units, position and origin, drawn over the whole canvas. Models placed this way with the same camera settings line up as in the scene they came from. `rotationX/Y/Z` and `modelScale` turn and scale the file's single top node around that node's own origin (with several top nodes, around the scene's origin). Export each object of a scene as its own GLB, its top node at the object's place and its origin at the object's pivot, so every object is its own clip that can be moved, turned and keyframed.
+
+**Camera.** The camera looks at a point, `cameraTargetX/Y/Z` (default 0: the origin), from `cameraDistance` away. The point is in the model's units: the file's own under `"file"`; under `"fit"` the model is 2 units across, centred on the origin.
+- `cameraOrbit` (degrees) takes the camera around that point: positive to the right (toward +x), so 90 looks from the right side and 180 from behind.
+- `cameraElevation` (−89 to 89 degrees) raises it above the point to look down; negative looks up from below.
+- `cameraRoll` (degrees) turns it about the line it looks along; positive turns the picture clockwise.
+- All 0 is the camera on +z looking at the origin, where it was before these settings existed.
+
+They and `cameraFov` take keyframes, so a camera can circle (`cameraOrbit` from 0 to 360), rise, push in (`cameraDistance`) or pan by moving its look-at point. The light (`lightX/Y/Z`) stays where it is in the scene when the camera moves, so every angle of a scene is lit alike; turning the model (`rotationX/Y/Z`) still relights it. Several clips of the same model, each with its own camera, are several angles of one scene: cut between them on one track. In the editor these settings are in the 3D tab's Camera section.
+
+```json
+{"op":"set","match":{"agentId":"scene"},"keyframes":[{"path":"cameraOrbit","time":0,"value":-30},{"path":"cameraOrbit","time":3,"value":30,"easing":"ease-in-out"},
+  {"path":"cameraElevation","time":0,"value":10},{"path":"cameraElevation","time":3,"value":25,"easing":"ease-in-out"}]}
+```
 
 A model's own glTF animations play with the clip: second 0 of the animation at the clip's start, each animation once, holding its last frame. `modelAnimation: "still"` holds the first frame instead. The params apply on top of the animation, so an animated object can still be turned and scaled. Bake moving parts (a character's arms, a shaking lock) into the GLB's animation, or move them on the clip as parts (below).
 
@@ -19,7 +32,7 @@ A model's own glTF animations play with the clip: second 0 of the animation at t
 - **In the editor:** the 3D tab has a Parts section. Pick a part (parts that move are marked •), then use Move, Rotation and Scale.
 - **Posing in the preview:** the Parts section's **Pose in the preview** turns on pose mode for that clip.
   - Clicking the model picks the part under the pointer. On a rigged mesh it picks the bone that moves that spot most.
-  - Dragging turns the part about its pivot: like a clock hand in the screen's plane, or with Shift like a trackball (a drag across the clip's height is half a turn).
+  - Dragging turns the part about its pivot, as the camera sees it: like a clock hand in the screen's plane, or with Shift like a trackball (a drag across the clip's height is half a turn).
   - The drag writes the part's `rotationX/Y/Z`: as values, or as keyframes at the playhead when that channel already has keyframes. Each drag is one Undo step.
 
 ```json

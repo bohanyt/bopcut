@@ -178,11 +178,18 @@ export function cachedModel(id: string, file: MediaFile): PreparedModel | undefi
 	return entry?.file === file ? entry.model : undefined;
 }
 
-/** The camera a model is drawn with, for a picture of this shape (width / height). */
+/**
+ * The camera a model is drawn with, for a picture of this shape (width / height): `distance` from the
+ * point it looks at, turned around it and raised above it, then rolled (a positive roll turns the picture
+ * clockwise). The lights stay where they are in the scene, so every angle of it is lit alike.
+ */
 export function modelCamera(state: Model3dState, aspect: number): THREE.PerspectiveCamera {
 	const camera = new THREE.PerspectiveCamera(state.fov, aspect, 0.01, 1000);
-	camera.position.set(0, 0, state.distance);
-	camera.lookAt(0, 0, 0);
+	const { orbit, elevation, roll, target } = state.camera;
+	const across = Math.cos(elevation) * state.distance;
+	camera.position.set(target[0] + Math.sin(orbit) * across, target[1] + Math.sin(elevation) * state.distance, target[2] + Math.cos(orbit) * across);
+	camera.lookAt(...target);
+	if (roll) camera.rotateZ(roll);
 	camera.updateMatrixWorld();
 	return camera;
 }

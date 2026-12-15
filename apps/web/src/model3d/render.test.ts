@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { AnimationClip, Box3, BoxGeometry, Euler, Group, Mesh, MeshBasicMaterial, Quaternion, QuaternionKeyframeTrack, Texture, Vector3, VectorKeyframeTrack } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { cachedModel, fileRenderSize, frameKey, ModelGraphicsError, modelGraphics, modelPartNames, poseModel, prepareModel, releaseModels, renderModel3d, retryModelGraphics } from "./render";
+import { cachedModel, fileRenderSize, frameKey, ModelGraphicsError, modelCamera, modelGraphics, modelPartNames, poseModel, prepareModel, releaseModels, renderModel3d, retryModelGraphics } from "./render";
 import { model3dState } from "./state";
 
 test("a render outside preview exposes Retry and retires cached model resources", async () => {
@@ -208,6 +208,38 @@ describe("where a model sits", () => {
 		expect(fileRenderSize(1080, 1920, 2048)).toEqual({ width: 1080, height: 1920 });
 		expect(fileRenderSize(3840, 2160, 2048)).toEqual({ width: 2048, height: 1152 });
 		expect(() => prepareModel(new Group())).toThrow("no visible geometry");
+	});
+});
+
+describe("the camera", () => {
+	const camera = (params: Record<string, unknown>) => modelCamera(model3dState({ cameraDistance: 4, ...params }), 1);
+	const seen = (params: Record<string, unknown>, point: [number, number, number]) => new Vector3(...point).project(camera(params));
+	const near = (a: number[], b: number[]) => a.forEach((value, i) => expect(value).toBeCloseTo(b[i], 6));
+
+	test("all 0: on +z, looking at the origin, as before the camera could move", () => {
+		near(camera({}).position.toArray(), [0, 0, 4]);
+		expect(camera({}).quaternion.angleTo(new Quaternion())).toBeLessThan(1e-9);
+	});
+
+	test("orbit goes around the point it looks at, elevation above it, and the look-at point moves both", () => {
+		near(camera({ cameraOrbit: 90 }).position.toArray(), [4, 0, 0]);
+		near(camera({ cameraOrbit: 180 }).position.toArray(), [0, 0, -4]);
+		// From the right side (+x), the scene's back (-z) is on the right of the picture; the origin stays in the middle.
+		expect(seen({ cameraOrbit: 90 }, [0, 0, -1]).x).toBeGreaterThan(0.1);
+		near(seen({ cameraOrbit: 90 }, [0, 0, 0]).toArray().slice(0, 2), [0, 0]);
+		near(camera({ cameraElevation: 30 }).position.toArray(), [0, 2, 4 * Math.cos(Math.PI / 6)]);
+		// Looking down from above: what lies on the ground in front of the target shows below the middle.
+		expect(seen({ cameraElevation: 30 }, [0, 0, 1]).y).toBeLessThan(-0.1);
+		near(camera({ cameraTargetX: 1, cameraTargetY: 2 }).position.toArray(), [1, 2, 4]);
+		near(seen({ cameraTargetX: 1, cameraTargetY: 2, cameraOrbit: 40, cameraElevation: 25 }, [1, 2, 0]).toArray().slice(0, 2), [0, 0]);
+		// Elevation stops short of straight up or down, where the view would have no up.
+		near(camera({ cameraElevation: 120 }).position.toArray(), [0, 4 * Math.sin(Math.PI * 89 / 180), 4 * Math.cos(Math.PI * 89 / 180)]);
+	});
+
+	test("a positive roll turns the picture clockwise", () => {
+		const right = seen({ cameraRoll: 90 }, [1, 0, 0]);
+		expect(right.y).toBeLessThan(-0.1);
+		expect(Math.abs(right.x)).toBeLessThan(1e-6);
 	});
 });
 
