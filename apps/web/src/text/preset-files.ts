@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { readPackPresets } from "@/packs/packs";
 import { type TextStylePreset, validateTextPreset } from "./presets";
+import { STARTER_PRESETS } from "./starter-presets";
 
 /** The preset that new text and subtitles take, by name (#6). Not a `.json` file: it is not a preset. */
 const DEFAULT_PRESET_FILE = "default-text-preset.txt";
@@ -54,6 +55,23 @@ export async function readPresets(): Promise<{ file: string; preset: TextStylePr
 		}),
 	);
 	return [...entries.flat(), ...(await readPackPresets())];
+}
+
+/**
+ * A new workspace starts with a few caption and title styles (#1738), as ordinary preset files. They are
+ * written once, as the presets folder is made: a folder that is there already is left alone, so a starter
+ * that was deleted never comes back, and a workspace that had presets before gets none.
+ */
+export async function addStarterPresets(): Promise<void> {
+	const dir = presetsDirectory();
+	const exists = await fs.stat(dir).then(() => true, () => false);
+	if (exists) return;
+	// Made by this call (another request that got here first finds it made, and writes nothing).
+	if ((await fs.mkdir(dir, { recursive: true })) === undefined) return;
+	await Promise.all(STARTER_PRESETS.map((preset) => {
+		const checked = validateTextPreset(preset);
+		return writeWhole(path.join(dir, presetFileName(checked.name)), JSON.stringify(checked, null, 2));
+	}));
 }
 
 /** The preset listed under `name`: the first file that declares it, as the list shows it. */

@@ -3,7 +3,7 @@ import path from "node:path";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { readTextLimited } from "@/agent/request-body";
 import { type ListedTextPreset, validateTextPreset } from "@/text/presets";
-import { presetFileName, presetsDirectory, readPresets, writeWhole } from "@/text/preset-files";
+import { addStarterPresets, presetFileName, presetsDirectory, readPresets, writeWhole } from "@/text/preset-files";
 import { nameOrder } from "@/utils/string";
 
 const MAX_PRESET_BYTES = 256 * 1024;
@@ -12,6 +12,8 @@ const MAX_PRESET_BYTES = 256 * 1024;
 export async function GET(request: Request) {
 	const refused = refusedResponse(request);
 	if (refused) return refused;
+	// The editor lists the presets first in a new workspace: that is when the starters are written.
+	await addStarterPresets().catch((error) => console.error("Could not add the starter presets:", error));
 	const presets: ListedTextPreset[] = [];
 	const seen = new Set<string>();
 	for (const { preset, pack } of await readPresets()) {
