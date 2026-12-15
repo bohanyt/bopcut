@@ -1,0 +1,256 @@
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { Window } from "happy-dom";
+import { act } from "react";
+import type { Root } from "react-dom/client";
+import type { MediaTime } from "@/wasm";
+import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
+import type { TScene, TimelineElement } from "@/timeline";
+import { fixture, t, text } from "@/timeline/__tests__/compound-fixtures";
+
+mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
+mock.module("@/services/renderer/gpu-renderer", () => ({
+	gpuRenderer: {},
+	initializeGpuRenderer: async () => {},
+	isGpuAvailable: () => false,
+}));
+const { EditorCore } = await import("@/core");
+const { LocaleProvider } = await import("@/i18n/provider");
+const { AgentDraftCommand } = await import("./draft-command");
+const { changedClips, placesOn, showAppliedDraft, useAppliedDraft } = await import("./applied-draft");
+const { playChanges, playStretches } = await import("./play-changes");
+const { AppliedDraftCard, ChangeList, shownValue } = await import("./components/applied-draft-card");
+
+/** The fixture after a draft: the title moved from 2 s to 4 s, the box deleted, a caption added at 8 s. */
+function drafted(before: TScene[]): TScene[] {
+	return before.map((scene) => {
+		if (scene.id !== "main") return scene;
+		const [titles, shapes] = scene.tracks.overlay;
+		return {
+			...scene,
+			tracks: {
+				...scene.tracks,
+				overlay: [
+					{ ...titles, elements: [{ ...titles.elements[0], startTime: t(4) } as TimelineElement, text("said", 8, 1)] },
+					{ ...shapes, elements: [] },
+				],
+			},
+		} as TScene;
+	});
+}
+
+const draftOf = (before: TScene[], after: TScene[], command = new AgentDraftCommand({ before, after, selection: [] })) => ({
+	projectId: "p1", label: "Tighter intro", applied: 3, failed: 0, rootSceneId: "main", elsewhere: null,
+	before, after, mediaName: new Map<string, string>(), command,
+});
+
+describe("what a draft changed", () => {
+	test("clip by clip: added, deleted, and each field changed from → to", () => {
+		const before = fixture();
+		const clips = changedClips({ before, after: drafted(before), mediaName: new Map() });
+		const byName = new Map(clips.map((clip) => [clip.name, clip]));
+		expect(byName.get("box")?.kind).toBe("delete");
+		expect(byName.get("said")?.kind).toBe("add");
+		expect(byName.get("title")).toMatchObject({ kind: "set", track: "Text", rows: [{ field: "startTime", from: 2, to: 4 }] });
+		expect(clips).toHaveLength(3);
+	});
+
+	test("where each one is on the open timeline: now, or where a deleted one was", () => {
+		const before = fixture();
+		const after = drafted(before);
+		const clips = changedClips({ before, after, mediaName: new Map() });
+		const places = placesOn({ sceneId: "main", scenes: after, before, mediaName: new Map(), clips });
+		const at = (name: string) => places.get(clips.find((clip) => clip.name === name)!.key);
+		expect(at("title")).toEqual({ start: 4, end: 7 });
+		expect(at("box")).toEqual({ start: 1, end: 5 });
+		expect(at("said")).toEqual({ start: 8, end: 9 });
+		// On a timeline that does not hold them, they have no place.
+		expect(placesOn({ sceneId: "elsewhere", scenes: after, before, mediaName: new Map(), clips }).size).toBe(0);
+	});
+
+	test("values read as the list shows them", () => {
+		expect(shownValue("startTime", 2.345)).toBe("2.35 s");
+		expect(shownValue("volume", -6)).toBe("-6");
+		expect(shownValue("content", "Halo semua")).toBe("“Halo semua”");
+		expect(shownValue("content", "x".repeat(40))).toBe(`“${"x".repeat(31)}…”`);
+		expect(shownValue("caption", { words: [] })).toBe("…");
+		expect(shownValue("name", null)).toBe("—");
+	});
+});
+
+describe("play changes", () => {
+	test("each place from a second before, a long one cut short, close ones joined", () => {
+		expect(playStretches([{ start: 0.5, end: 1 }, { start: 10, end: 30 }, { start: 2, end: 2.5 }], 40)).toEqual([
+			{ start: 0, end: 3 },
+			{ start: 9, end: 15.5 },
+		]);
+		expect(playStretches([{ start: 39, end: 45 }], 40)).toEqual([{ start: 38, end: 40 }]);
+	});
+
+	/** A playback that plays when told, and reports its seeks and its state, as the editor's does. */
+	function fakePlayback() {
+		const updates = new Set<(time: MediaTime) => void>();
+		const seeks = new Set<(time: MediaTime) => void>();
+		const states = new Set<() => void>();
+		const state = { time: 0, playing: false, seeks: [] as number[] };
+		const playback = {
+			onUpdate: (listener: (time: MediaTime) => void) => { updates.add(listener); return () => updates.delete(listener); },
+			onSeek: (listener: (time: MediaTime) => void) => { seeks.add(listener); return () => seeks.delete(listener); },
+			subscribeState: (listener: () => void) => { states.add(listener); return () => states.delete(listener); },
+			seek: ({ time }: { time: MediaTime }) => {
+				state.time = mediaTimeToSeconds({ time });
+				state.seeks.push(state.time);
+				for (const listener of seeks) listener(time);
+			},
+			play: () => { state.playing = true; for (const listener of states) listener(); },
+			pause: () => { state.playing = false; for (const listener of states) listener(); },
+			getIsPlaying: () => state.playing,
+		};
+		const tick = (seconds: number) => {
+			state.time = seconds;
+			for (const listener of [...updates]) listener(mediaTimeFromSeconds({ seconds }));
+		};
+		return { editor: { playback } as never, state, tick, listening: () => updates.size + seeks.size + states.size };
+	}
+
+	test("jumps from one place to the next and pauses after the last", () => {
+		const { editor, state, tick, listening } = fakePlayback();
+		let ended = 0;
+		playChanges(editor, [{ start: 1, end: 3 }, { start: 9, end: 12 }], () => ended++);
+		expect(state).toMatchObject({ playing: true, seeks: [1] });
+		tick(2);
+		expect(state.seeks).toEqual([1]);
+		tick(3);
+		expect(state.seeks).toEqual([1, 9]);
+		tick(12);
+		expect(state.playing).toBe(false);
+		expect(ended).toBe(1);
+		expect(listening()).toBe(0);
+	});
+
+	test("stops when the person moves the playhead or pauses", () => {
+		const moved = fakePlayback();
+		let ended = 0;
+		playChanges(moved.editor, [{ start: 1, end: 3 }, { start: 9, end: 12 }], () => ended++);
+		(moved.editor as { playback: { seek: (at: { time: MediaTime }) => void } }).playback.seek({ time: mediaTimeFromSeconds({ seconds: 20 }) });
+		moved.tick(21);
+		expect(moved.state.seeks).toEqual([1, 20]);
+		expect(ended).toBe(1);
+		expect(moved.listening()).toBe(0);
+
+		const paused = fakePlayback();
+		playChanges(paused.editor, [{ start: 1, end: 3 }], () => ended++);
+		(paused.editor as { playback: { pause: () => void } }).playback.pause();
+		expect(ended).toBe(2);
+		expect(paused.listening()).toBe(0);
+	});
+});
+
+const dom = new Window({ url: "http://localhost:3000/" });
+const globals = {
+	window: dom,
+	document: dom.document,
+	navigator: dom.navigator,
+	Node: dom.Node,
+	HTMLElement: dom.HTMLElement,
+	HTMLInputElement: dom.HTMLInputElement,
+	IS_REACT_ACT_ENVIRONMENT: true,
+};
+const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+let root: Root | null = null;
+
+beforeAll(() => {
+	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+});
+afterAll(async () => {
+	await dom.close();
+	for (const [key, descriptor] of originals) {
+		if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+		else delete (globalThis as Record<string, unknown>)[key];
+	}
+});
+afterEach(async () => {
+	if (root) await act(async () => { root?.unmount(); });
+	root = null;
+	dom.document.body.innerHTML = "";
+	useAppliedDraft.setState({ draft: null });
+	EditorCore.reset();
+});
+
+/** An editor with the fixture open, and a draft applied as the bridge applies one. */
+function applyDraft() {
+	EditorCore.reset();
+	const editor = EditorCore.getInstance();
+	editor.save.stop();
+	const before = fixture();
+	editor.project.setActiveProject({
+		project: {
+			metadata: { id: "p1", name: "Part 3", createdAt: new Date(0), updatedAt: new Date(0) },
+			scenes: before,
+			currentSceneId: "main",
+			settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } },
+		} as never,
+	});
+	editor.scenes.setScenes({ scenes: before, activeSceneId: "main" });
+	const after = drafted(before);
+	const command = new AgentDraftCommand({ before, after, selection: [], openBefore: "main" });
+	editor.command.asAgent(() => editor.command.execute({ command }));
+	const draft = draftOf(before, after, command);
+	showAppliedDraft(draft);
+	return { editor, draft, command };
+}
+
+async function render(node: React.ReactNode) {
+	const { createRoot } = await import("react-dom/client");
+	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
+	await act(async () => { root?.render(<LocaleProvider initialLocale="en">{node}</LocaleProvider>); });
+}
+const button = (marker: string) => dom.document.querySelector(`[${marker}]`) as unknown as HTMLButtonElement | null;
+const titleOf = (scenes: TScene[]) => scenes.find(({ id }) => id === "main")!.tracks.overlay[0].elements[0].startTime;
+
+describe("the draft card", () => {
+	test("says how many changes, politely, and Undo takes the whole draft back", async () => {
+		const { editor, command } = applyDraft();
+		expect(editor.command.stepState(command)).toBe("last");
+		await render(<AppliedDraftCard />);
+		const status = dom.document.querySelector("[data-draft-card] [role=status]");
+		expect(status?.textContent).toBe("Draft applied: 3 changes");
+		expect(status?.getAttribute("aria-live")).toBe("polite");
+		expect(dom.document.querySelector("[data-draft-card-label]")?.textContent).toBe("Tighter intro");
+		expect(button("data-draft-card-undo")?.disabled).toBe(false);
+		await act(async () => { button("data-draft-card-undo")!.click(); });
+		expect(titleOf(editor.scenes.getScenes())).toBe(t(2));
+		expect(dom.document.querySelector("[data-draft-card]")).toBeNull();
+		expect(useAppliedDraft.getState().draft).toBeNull();
+	});
+
+	test("after a later edit, Undo is off and says why; undoing that edit turns it back on", async () => {
+		const { editor, command } = applyDraft();
+		await render(<AppliedDraftCard />);
+		await act(async () => {
+			editor.timeline.updateElements({ updates: [{ trackId: "t-main", elementId: "bg", patch: { name: "renamed" } }] });
+		});
+		expect(editor.command.stepState(command)).toBe("earlier");
+		expect(button("data-draft-card-undo")?.disabled).toBe(true);
+		expect(dom.document.querySelector("[data-draft-card-why]")?.textContent).toBe("You edited after this draft, so it can't be undone in one step.");
+		await act(async () => { editor.command.undo(); });
+		expect(button("data-draft-card-undo")?.disabled).toBe(false);
+		// Undone with Ctrl+Z, the card goes; Redo brings it back.
+		await act(async () => { editor.command.undo(); });
+		expect(editor.command.stepState(command)).toBe("undone");
+		expect(dom.document.querySelector("[data-draft-card]")).toBeNull();
+		await act(async () => { editor.command.redo(); });
+		expect(dom.document.querySelector("[data-draft-card]")).not.toBeNull();
+	});
+
+	test("the card never moves the playhead; What changed lists the clips and a row goes there", async () => {
+		const { editor, draft } = applyDraft();
+		editor.playback.seek({ time: t(0.5) });
+		await render(<><AppliedDraftCard /><ChangeList draft={useAppliedDraft.getState().draft ?? { ...draft, id: 0 }} /></>);
+		expect(mediaTimeToSeconds({ time: editor.playback.getCurrentTime() })).toBeCloseTo(0.5, 3);
+		const rows = [...dom.document.querySelectorAll("[data-draft-card-list] li")].map((row) => row.textContent);
+		expect(rows).toEqual(["boxGraphic · Deleted", "titleText · ChangedStart: 2 s → 4 s", "saidText · Added"]);
+		await act(async () => { (dom.document.querySelectorAll("[data-draft-card-list] button")[1] as unknown as HTMLButtonElement).click(); });
+		expect(mediaTimeToSeconds({ time: editor.playback.getCurrentTime() })).toBeCloseTo(4, 3);
+		expect(editor.selection.getSelectedElements()).toEqual([{ trackId: "t-text", elementId: "title" }]);
+	});
+});

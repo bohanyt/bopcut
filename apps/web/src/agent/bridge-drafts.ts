@@ -2,6 +2,7 @@
 import { getDraftRejectionDescription, localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { appliedSummary, changedOutOfView } from "./applied-summary";
+import { showAppliedDraft } from "./applied-draft";
 import { draftHistory, snapshotHistory } from "./history";
 import { markAnswered, wasAnswered } from "./answered";
 import { evidenceImage } from "./evidence";
@@ -39,7 +40,7 @@ import { waitAtMost, waitWithAbort } from "@/utils/abort";
 import { resolveCaptionPreset } from "./captions";
 import { mixCanvas, sceneCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
-import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, mediaWords, stateMeta, timelineBusy, whenPreviewEnds, withoutEditLog } from "./bridge-core";
+import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, errorText, mediaNames, mediaWords, stateMeta, timelineBusy, whenPreviewEnds, withoutEditLog } from "./bridge-core";
 
 // An agent draft is a list of per-item operations, protecting human edits (see AGENT.md and draft.ts).
 // Times are in seconds; inside a compound clip they are relative to its content. The whole draft is one Undo step.
@@ -680,6 +681,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	let revision = 0;
 	let written: Promise<TProject | null> = Promise.resolve(null);
 	let changedSceneIds: string[] = [];
+	// The draft's step in Undo, once it is on the timeline: the card above the timeline undoes it.
+	let draftStep: AgentDraftCommand | null = null;
 	if (!error) {
 		try {
 			const command = new AgentDraftCommand({ before, after: outcome.scenes, selection, openBefore: openScene.id, openAfter, wrap: withoutEditLog });
@@ -688,7 +691,10 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 			editor.media.publishStagedMediaAssets({ ids: publish });
 			try {
 				changedSceneIds = command.getChangedSceneIds();
-				if (changedSceneIds.length) editor.command.asAgent(() => editor.command.execute({ command }));
+				if (changedSceneIds.length) {
+					editor.command.asAgent(() => editor.command.execute({ command }));
+					draftStep = command;
+				}
 				// What the draft changed, for changes and before/after frames (`{draft: rev}`).
 				draftHistory.record(draft.rev, { ...stateMeta(root.id), scenes: before }, { ...stateMeta(root.id), scenes: editor.scenes.getScenes() });
 			} catch (e) {
@@ -762,8 +768,17 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	}, getBrowserTranslator());
 	const saveError = saved ? null : (ownSession.lastError ?? (!editor.save.isRunning() ? "saving is off" : ownSession.isLoading() ? "the project is still loading" : editor.save.getCurrent() === ownSession ? "save did not finish" : "save did not finish; it is retried in the background"));
 	if (!saved) toast.error(getBrowserTranslator()("agentToast.notSaved", { name: draft.label ?? draft.rev }), { description: saveError ? localizeErrorDetail(saveError, getBrowserTranslator()) : undefined });
-	else if (failed) toast.warning(getBrowserTranslator()("agentToast.partlyApplied", { name: draft.label ?? draft.rev }), { description });
-	else toast(getBrowserTranslator()("agentToast.applied", { name: draft.label ?? draft.rev }), { description });
+	if (draftStep) {
+		// A card above the timeline that stays (#1724): what changed, Play changes and Undo, instead of a toast that passes.
+		showAppliedDraft({
+			projectId, label: draft.label?.trim() || null, applied: outcome.results.length - failed, failed,
+			rootSceneId: root.id, elsewhere: elsewhere ? root.name : null,
+			before, after: outcome.scenes, mediaName: mediaNames(), command: draftStep,
+		});
+	} else if (saved) {
+		if (failed) toast.warning(getBrowserTranslator()("agentToast.partlyApplied", { name: draft.label ?? draft.rev }), { description });
+		else toast(getBrowserTranslator()("agentToast.applied", { name: draft.label ?? draft.rev }), { description });
+	}
 	await report({ sceneId: root.id, applied: true, saved, savedAt: ownSession.savedAt?.toISOString() ?? null, ...(saved ? {} : { saveError }), ...(cleanup ? { cleanup } : {}), results: outcome.results });
 }
 
