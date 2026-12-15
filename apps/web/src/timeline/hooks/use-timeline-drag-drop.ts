@@ -55,6 +55,7 @@ export function useTimelineDragDrop({
 
 	return {
 		isDragOver: controller.isDragOver,
+		isDropping: controller.isDropping,
 		dropTarget: controller.dropTarget,
 		dragElementType: controller.dragElementType,
 		dragProps: {

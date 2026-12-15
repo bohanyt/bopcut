@@ -397,7 +397,7 @@ export function Timeline() {
 			playheadRef,
 		});
 
-	const { isDragOver, dropTarget, dragProps } = useTimelineDragDrop({
+	const { isDragOver, isDropping, dropTarget, dragProps } = useTimelineDragDrop({
 		containerRef: tracksContainerRef,
 		tracksScrollRef,
 		zoomLevel,
@@ -568,7 +568,7 @@ export function Timeline() {
 						headerHeight={timelineHeaderHeight}
 						getTrackExtraHeight={getTrackExpansionHeight}
 					/>
-					<EmptyTimelineHint tracks={tracks} hidden={isDragOver} top={timelineHeaderHeight + 24} />
+					<EmptyTimelineHint tracks={tracks} hidden={isDragOver || isDropping} top={timelineHeaderHeight + 24} />
 
 					<div ref={rulerScrollRef} className="shrink-0 overflow-hidden">
 						<div
@@ -1089,10 +1089,9 @@ function TimelineTrackRows({
 	);
 }
 
-/** Where a dragged clip would land: it follows the drag without re-rendering the timeline. */
 /**
- * Nothing on the timeline yet: what to do next (#1737). Hidden while something is dragged over it, and
- * drops and clicks go through to the tracks below.
+ * Nothing on the timeline yet: what to do next (#1737). Hidden while something is dragged over it or a
+ * dropped file is still importing, and drops and clicks go through to the tracks below.
  */
 export function EmptyTimelineHint({ tracks, hidden, top }: { tracks: TimelineTrack[]; hidden: boolean; top: number }) {
 	const { t } = useI18n();
@@ -1108,6 +1107,7 @@ export function EmptyTimelineHint({ tracks, hidden, top }: { tracks: TimelineTra
 	);
 }
 
+/** Where a dragged clip would land: it follows the drag without re-rendering the timeline. */
 function ElementDropLine({
 	elementDrag,
 	...props

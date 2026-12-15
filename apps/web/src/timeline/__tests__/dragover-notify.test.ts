@@ -1,4 +1,6 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import { toast } from "sonner";
+import type { ProcessedMediaAsset } from "@/media/processing";
 import { DragDropController, type DragDropConfig } from "@/timeline/controllers/drag-drop-controller";
 import { TimelineDragSource } from "@/timeline/drag-source";
 import { fixture, getHost, t, video } from "./compound-fixtures";
@@ -52,4 +54,55 @@ test("a pointer resting over the timeline during a drag re-renders it once, a mo
 	expect(notifies()).toBe(2);
 	controller.onDragOver(at(600));
 	expect(notifies()).toBe(2);
+});
+
+test("a dropped file counts as dropping until it is in, so the empty timeline's hint stays hidden (#1737)", async () => {
+	const tracks = getHost(fixture()).tracks;
+	const rect = { left: 0, top: 0, width: 1200, height: 400, right: 1200, bottom: 400 };
+	let land: (() => void) | undefined;
+	const landed = new Promise<void>((resolve) => { land = resolve; });
+	const imported: string[] = [];
+	const config: DragDropConfig = {
+		dragSource: new TimelineDragSource(), zoomLevel: 1,
+		getContainerEl: () => ({ getBoundingClientRect: () => rect }) as HTMLDivElement, getHeaderEl: () => null,
+		getTracksScrollEl: () => ({ scrollLeft: 0, scrollTop: 0, getBoundingClientRect: () => rect }) as HTMLDivElement,
+		getActiveProjectFps: () => ({ numerator: 30, denominator: 1 }),
+		startMediaImport: () => ({ projectId: "p", signal: new AbortController().signal }),
+		getSceneId: () => "main", getSceneTracks: () => tracks, getCurrentPlayheadTime: () => t(0), getMediaAssets: () => [],
+		readMediaFile: async ({ file }) => ({ name: file.name, type: "image", file, url: "blob:a", width: 1, height: 1 }) as ProcessedMediaAsset,
+		importMediaFile: async ({ file }) => { imported.push(file.name); await landed; return null; },
+		executeCommand: () => undefined, insertElement: () => undefined, addClipEffect: () => {},
+	};
+	const loading = spyOn(toast, "loading").mockImplementation(() => "drop");
+	const dismiss = spyOn(toast, "dismiss").mockImplementation(() => "");
+	const raf = Object.getOwnPropertyDescriptor(globalThis, "requestAnimationFrame");
+	Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, writable: true, value: (callback: () => void) => setTimeout(callback, 0) });
+	try {
+		const controller = new DragDropController({ configRef: { current: config } });
+		const file = new File(["a"], "a.png", { type: "image/png" });
+		const dataTransfer = { types: ["Files"], files: [file] } as unknown as DataTransfer;
+		controller.onDragEnter({ clientX: 100, clientY: 20, preventDefault() {}, dataTransfer } as unknown as React.DragEvent);
+		expect(controller.isDragOver).toBe(true);
+		controller.onDrop({ clientX: 100, clientY: 20, preventDefault() {}, dataTransfer } as unknown as React.DragEvent);
+		expect(controller.isDragOver).toBe(false);
+		expect(controller.isDropping).toBe(true);
+		for (let tries = 0; imported.length === 0; tries++) {
+			if (tries > 300) throw new Error("never imported");
+			await new Promise((resolve) => setTimeout(resolve, 1));
+		}
+		// Still dropping while the file is saved.
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(controller.isDropping).toBe(true);
+		land?.();
+		for (let tries = 0; controller.isDropping; tries++) {
+			if (tries > 300) throw new Error("still dropping");
+			await new Promise((resolve) => setTimeout(resolve, 1));
+		}
+		expect(imported).toEqual(["a.png"]);
+	} finally {
+		loading.mockRestore();
+		dismiss.mockRestore();
+		if (raf) Object.defineProperty(globalThis, "requestAnimationFrame", raf);
+		else Reflect.deleteProperty(globalThis, "requestAnimationFrame");
+	}
 });

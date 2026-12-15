@@ -11,7 +11,7 @@ const { LocaleProvider } = await import("@/i18n/provider");
 const { buildNewProject } = await import("@/project/create");
 const { scene, video } = await import("@/timeline/__tests__/compound-fixtures");
 const { EmptyView, ProjectFrameSummary } = await import("./empty-view");
-const { useMixMenu } = await import("@/components/editor/mix-switcher");
+const { returnMixMenuFocus, useMixMenu } = await import("@/components/editor/mix-switcher");
 const { EmptyTimelineHint } = await import("@/timeline/components");
 
 const dom = new Window();
@@ -24,7 +24,7 @@ beforeAll(() => {
 afterEach(async () => {
 	if (root) await act(async () => { root?.unmount(); });
 	root = null;
-	useMixMenu.setState({ open: false });
+	useMixMenu.setState({ open: false, returnTo: null });
 	EditorCore.reset();
 });
 afterAll(async () => {
@@ -62,7 +62,8 @@ test("with nothing selected, Properties shows the project's frame and length (#1
 	EditorCore.reset();
 	// A frame with no short ratio is said once.
 	editorWith({ width: 1279, height: 720 }, []);
-	expect(text(render(<ProjectFrameSummary />))).toContain("Frame 1279 × 720 · 30 fps Length 0:00");
+	// An empty timeline is 0:00 long, not the 0:00.1 a very short media take shows.
+	expect(text(render(<ProjectFrameSummary />))).toContain("Frame 1279 × 720 · 30 fps Length 0:00 Change frame");
 });
 
 test("Change frame opens the frame menu beside the project name", async () => {
@@ -73,6 +74,17 @@ test("Change frame opens the frame menu beside the project name", async () => {
 	const button = [...dom.document.querySelectorAll("button")].find((node) => node.textContent === "Change frame") as unknown as HTMLButtonElement;
 	await act(async () => { button.click(); });
 	expect(useMixMenu.getState().open).toBe(true);
+	// When the menu closes, focus comes back to Change frame (on a phone, the header would close the sheet).
+	useMixMenu.setState({ open: false });
+	const close = new dom.Event("focusout", { cancelable: true }) as unknown as Event;
+	returnMixMenuFocus(close);
+	expect(close.defaultPrevented).toBe(true);
+	expect(dom.document.activeElement).toBe(button as never);
+	expect(useMixMenu.getState().returnTo).toBeNull();
+	// Opened from its own button, the menu leaves focus to Radix.
+	const own = new dom.Event("focusout", { cancelable: true }) as unknown as Event;
+	returnMixMenuFocus(own);
+	expect(own.defaultPrevented).toBe(false);
 });
 
 test("an empty timeline says what to do next, not while something is dragged over it or once it has a clip", () => {

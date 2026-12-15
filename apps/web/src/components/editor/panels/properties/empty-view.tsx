@@ -28,8 +28,8 @@ export function ProjectFrameSummary() {
 	return (
 		<div data-project-frame className="flex flex-col items-center gap-1.5 text-center text-sm">
 			<p className="tabular-nums">{t("properties.projectFrame", { frame: ratio === size ? size : `${ratio} · ${size}`, fps })}</p>
-			<p className="text-muted-foreground tabular-nums">{t("properties.projectLength", { time: formatDuration({ duration: length / TICKS_PER_SECOND }) })}</p>
-			<Button variant="outline" size="sm" className="mt-1" onClick={() => useMixMenu.setState({ open: true })}>{t("properties.changeFrame")}</Button>
+			<p className="text-muted-foreground tabular-nums">{t("properties.projectLength", { time: length > 0 ? formatDuration({ duration: length / TICKS_PER_SECOND }) : "0:00" })}</p>
+			<Button variant="outline" size="sm" className="mt-1" onClick={(event) => useMixMenu.setState({ open: true, returnTo: event.currentTarget })}>{t("properties.changeFrame")}</Button>
 		</div>
 	);
 }
