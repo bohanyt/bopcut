@@ -69,6 +69,7 @@ Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak d
 - Proyek dan media disimpan di folder di komputermu, bukan di browser. Jadi bisa dibuka dari browser mana pun di laptop yang sama.
 - **Compound clip:** banyak layer menjadi satu klip. Klik dua kali untuk mengedit isinya.
 - **Beberapa versi dalam satu proyek:** video 16:9 dan Short 9:16 dari media yang sama. Buka menu frame di sebelah nama proyek (misalnya **16:9 ▾**), pilih **Duplikat jadi scene baru**, lalu pilih rasio aspeknya di menu yang sama. Menu itu juga memuat daftar scene (ganti, ubah nama, hapus), frame rate, background, dan mode proyek. Agar pembicara tetap di tengah frame, pilih **Ikuti wajah…** di menu klip lalu klik hidungnya. Scene lain tetap seperti semula. Agen juga bisa membuat, mengedit, dan mengexport tiap versi.
+- **Alat cepat:** bagian atas Properti menampilkan alat sekali klik yang cocok dengan klip yang dipilih: **Rapatkan jeda**, **Ikuti wajah…**, **Jernihkan suara** dan **Buat caption…** untuk suara orang bicara, **Kecilkan musik saat ada yang bicara** dan **Fade** untuk musik, **Gaya** dan **Animasi** untuk teks. Tombol panah berpindah di antaranya.
 - Kalau proyek yang sama dibuka di dua tempat, hanya satu yang mengedit, supaya tidak saling menimpa.
 - Kualitas preview bisa diturunkan (Penuh / ½ / ¼) supaya ringan. Export selalu resolusi penuh.
 - GIF yang di-drop otomatis menjadi video.
@@ -140,7 +141,7 @@ Berikan link, artikel, dokumen, atau folder footage. Agen merangkum isinya, bert
 
 ## Masih percobaan
 
-- **Layout untuk HP:** editor bisa dibuka di browser HP, tetapi masih kasar.
+- **Layout untuk HP:** editor bisa dibuka di browser HP, tetapi masih kasar. Selama ada klip yang dipilih, toolbar timeline berganti jadi deretan alat klip: Bagi, Hapus, Kecepatan, alat cepat, lalu Undo.
 - **Sinkron langsung antar tab:** dengan `BOPENCUT_LIVE_SYNC=1`, tiap tab melihat perubahan tab lain. [Detail](docs/agent/notes.md#live-sync-between-tabs-experimental)
 
 ## Detail teknis

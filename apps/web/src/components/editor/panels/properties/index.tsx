@@ -27,6 +27,7 @@ import { TightenPausesSection } from "@/editing/components/tighten-pauses-dialog
 import { propertiesAsList } from "@/editor/editor-style";
 import { PropertiesList } from "./components/properties-list";
 import type { ReactNode } from "react";
+import { QuickToolsBar } from "@/editing/components/quick-tools";
 
 export function PropertiesPanel() {
 	const editor = useEditor();
@@ -106,9 +107,14 @@ export function PropertiesPanel() {
 		</>
 	) : content;
 
+	// One-click tools that fit the clip, above its properties (#1728); none for a locked clip.
+	const quickTools = !locked && <QuickToolsBar clip={{ trackId: track.id, elementId: element.id }} />;
+
 	if (propertiesAsList(style) && visibleTabs.length > 1) {
 		return (
-			<div className="panel bg-background flex h-full overflow-hidden rounded-sm border">
+			<div className="panel bg-background flex h-full flex-col overflow-hidden rounded-sm border">
+				{quickTools}
+				<div className="flex min-h-0 flex-1">
 				<PropertiesList
 					parts={visibleTabs}
 					elementId={element.id}
@@ -119,12 +125,15 @@ export function PropertiesPanel() {
 					onInView={(tabId) => setActiveTab({ elementType: element.type, tabId })}
 					wrap={shown}
 				/>
+				</div>
 			</div>
 		);
 	}
 
 	return (
-		<div className="panel bg-background flex h-full overflow-hidden rounded-sm border">
+		<div className="panel bg-background flex h-full flex-col overflow-hidden rounded-sm border">
+			{quickTools}
+			<div className="flex min-h-0 flex-1">
 			{/* One tab needs no strip: its sections carry their own titles. */}
 			{visibleTabs.length > 1 && (<TooltipProvider delayDuration={0}>
 				<div data-properties-tabs className="flex shrink-0 flex-col gap-0.5 border-r p-1 scrollbar-hidden overflow-y-auto">
@@ -158,6 +167,7 @@ export function PropertiesPanel() {
 			<ScrollArea className="flex-1 scrollbar-hidden">
 				{shown(activeTab.content({ trackId: track.id }))}
 			</ScrollArea>
+			</div>
 		</div>
 	);
 }
