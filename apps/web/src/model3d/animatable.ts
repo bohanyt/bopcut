@@ -8,6 +8,7 @@ export const MODEL_KEYFRAME_KEYS: ReadonlySet<string> = new Set([
 	"lightIntensity", "lightX", "lightY", "lightZ",
 	"flatAmbient", "flatDiffuse", "flatGain", "flatTintAmount", "modelSoftEdge",
 	"toonSoftness", "toonHighlight", "toonOutline",
+	"modelShadowOpacity", "modelShadowSoftness", "modelGround", "skyClouds", "skyHaze",
 ]);
 
 /** A keyframed path of a model clip: a 3D setting or a part's channel (`part.<node>.<channel>`). */

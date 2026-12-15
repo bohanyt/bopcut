@@ -17,6 +17,13 @@ export type Model3dAnimation = "play" | "still";
  * Turning the model relights it.
  */
 export type Model3dShading = "file" | "flat" | "toon";
+/**
+ * Shadows the light casts. `ground`: on a ground under the model, which shows only its shadow (so it
+ * falls on whatever is behind the clip). `all`: on the model itself too, with the file's own shading.
+ */
+export type Model3dShadow = "off" | "ground" | "all";
+/** What is drawn behind the model: nothing (it sits on the clips below), a color, a gradient or a sky. */
+export type Model3dBackground = "none" | "color" | "gradient" | "sky";
 export type Model3dState = ReturnType<typeof model3dState>;
 
 export function model3dState(params: ParamValues) {
@@ -54,6 +61,28 @@ export function model3dState(params: ParamValues) {
 			/** The outline's width in canvas pixels (0: none), and its color. */
 			outline: Math.max(0, value("toonOutline", 3)),
 			outlineColor: color("toonOutlineColor", "#1f1a2e"),
+		},
+		shadow: {
+			mode: (params.modelShadow === "ground" || params.modelShadow === "all" ? params.modelShadow : "off") as Model3dShadow,
+			/** How dark a full shadow is (0 to 1). */
+			opacity: Math.max(0, Math.min(1, value("modelShadowOpacity", 0.45))),
+			/** How soft its edge is, in shadow-map texels (0: hard). */
+			softness: Math.max(0, Math.min(20, value("modelShadowSoftness", 2))),
+			/** The shadow's color on the ground. */
+			color: color("modelShadowColor", "#000000"),
+			/** The ground's height above the model's lowest point, in the model's units. */
+			ground: value("modelGround", 0),
+		},
+		background: {
+			mode: (["color", "gradient", "sky"].includes(params.modelBackground as string) ? params.modelBackground : "none") as Model3dBackground,
+			/** The color, or the gradient's top. */
+			color: color("modelBackgroundColor", "#8ec5ff"),
+			/** The gradient's bottom. */
+			bottom: color("modelBackgroundBottom", "#f2f6fb"),
+			/** How much of the sky clouds cover (0 to 1). */
+			clouds: Math.max(0, Math.min(1, value("skyClouds", 0.3))),
+			/** How hazy the sky is (0: clear and deep blue, 1: pale). */
+			haze: Math.max(0, Math.min(1, value("skyHaze", 0))),
 		},
 		/** A same-color edge around the model, its full width in canvas pixels (0: none). */
 		softEdge: Math.max(0, value("modelSoftEdge", 0)),
