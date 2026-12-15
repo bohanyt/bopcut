@@ -39,6 +39,7 @@ import { servedFile } from "@/retrieval/tool-scratch";
 import { claimDraftRev } from "@/agent/draft-claims";
 import { writeSyncSnapshot } from "@/agent/sync-write";
 import { handleToolGet, handleToolPost } from "@/agent/tool-route";
+import { handleVoiceGet, handleVoicePost } from "@/agent/voice-route";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
 const FILES_ROOT = path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
@@ -118,6 +119,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryGet(req, WORKSPACE);
 	// Whether Separate voice, Cut out subject and Upscale can run (BOPENCUT_SEPARATE, BOPENCUT_CUTOUT, BOPENCUT_UPSCALE are set).
 	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "denoise") && slug.length === 1) return handleToolGet(slug[0]);
+	// Whether Read aloud can run (BOPENCUT_TTS is set).
+	if (slug[0] === "voice" && slug.length === 1) return handleVoiceGet();
 	// A bundle an agent sent, for the hidden browser that imports it (key: its import).
 	if (slug[0] === "import" && slug.length === 2) return importedBundleResponse(slug[1]);
 	try {
@@ -190,6 +193,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryPost(req, WORKSPACE);
 	// Separate voice, cut out the subject or upscale a clip: its source range through the tool (agent/tool-route.ts).
 	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "denoise") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: FILES_ROOT });
+	// Read aloud: a text clip's words through BOPENCUT_TTS into voice/speech-<hash>.wav.
+	if (slug[0] === "voice" && slug.length === 1) return handleVoicePost(req, { filesRoot: FILES_ROOT });
 	// Frames for frames-request.json: each picture, then the answer (agent/frames-server.ts).
 	if (slug[0] === "frame") return handleFrameUpload(req, WORKSPACE);
 	if (slug[0] === "frames-result") return handleFramesResult(req, WORKSPACE);
