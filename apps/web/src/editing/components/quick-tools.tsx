@@ -1,6 +1,7 @@
 "use client";
 
-import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
+import { type HTMLAttributes, type KeyboardEvent, useLayoutEffect, useRef } from "react";
+import { toast } from "sonner";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
 	ArrowShrinkIcon,
@@ -12,6 +13,7 @@ import {
 	KeyframeAddIcon,
 	Mic01Icon,
 	PaintBrush01Icon,
+	Redo02Icon,
 	ScissorIcon,
 	Undo02Icon,
 	VolumeLowIcon,
@@ -90,7 +92,10 @@ export function useQuickTools(clip: ElementRef | null, { phone }: { phone: boole
 	const asset = "mediaId" in element ? (assets.find(({ id }) => id === element.mediaId) ?? null) : null;
 	const runs: Record<QuickToolId, () => void> = {
 		tightenPauses: () => useTightenPausesRequest.setState({ takes: [clip] }),
-		followFace: () => void startFacePick(editor, clip),
+		// A hidden clip shows no face to click: it says so, as the Properties' Follow the face does.
+		followFace: () => {
+			if (!startFacePick(editor, clip)) toast.info(t("reframe.followHidden"));
+		},
 		cleanVoice: () => void cleanVoice({ editor, clip }),
 		makeCaptions: () => {
 			useAssetsPanelStore.getState().setActiveTab("captions");
@@ -116,15 +121,15 @@ const STEPS: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1 };
 
 /**
  * A labelled toolbar with one tab stop: the arrow keys, Home and End move between its buttons. The tab
- * stop is kept on the button last moved to, and on the first one that can be used after it goes.
+ * stop is kept on the button last moved to. A tool that cannot run now is `aria-disabled`, not
+ * `disabled`: it keeps its focus and its place in the row (a click on Clean voice turns it off at once).
  */
-export function ToolRow({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+export function ToolRow({ label, className, children, ...rest }: HTMLAttributes<HTMLDivElement> & { label: string }) {
 	const ref = useRef<HTMLDivElement>(null);
-	const buttons = () => [...(ref.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? [])];
+	const buttons = () => [...(ref.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
 	useLayoutEffect(() => {
-		const all = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
-		const usable = buttons();
-		const stop = usable.find((button) => button.tabIndex === 0) ?? usable[0];
+		const all = buttons();
+		const stop = all.find((button) => button.tabIndex === 0) ?? all[0];
 		for (const button of all) button.tabIndex = button === stop ? 0 : -1;
 	});
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -138,7 +143,7 @@ export function ToolRow({ label, className, children }: { label: string; classNa
 		usable[next].focus();
 	};
 	return (
-		<div ref={ref} role="toolbar" aria-label={label} aria-orientation="horizontal" className={className} onKeyDown={onKeyDown}>
+		<div {...rest} ref={ref} role="toolbar" aria-label={label} aria-orientation="horizontal" className={className} onKeyDown={onKeyDown}>
 			{children}
 		</div>
 	);
@@ -152,7 +157,17 @@ export function QuickToolsBar({ clip }: { clip: ElementRef }) {
 	return (
 		<ToolRow label={t("quickTools.label")} className="flex shrink-0 flex-wrap gap-1.5 border-b p-2" data-quick-tools="">
 			{tools.map((tool) => (
-				<Button key={tool.id} type="button" variant="outline" size="sm" className="h-7 gap-1.5 px-2 text-xs" disabled={tool.disabled} title={tool.hint} onClick={tool.run} data-quick-tool={tool.id}>
+				<Button
+					key={tool.id}
+					type="button"
+					variant="outline"
+					size="sm"
+					className={cn("h-7 gap-1.5 px-2 text-xs", tool.disabled && "cursor-not-allowed opacity-50")}
+					aria-disabled={tool.disabled || undefined}
+					title={tool.hint}
+					onClick={() => { if (!tool.disabled) tool.run(); }}
+					data-quick-tool={tool.id}
+				>
 					<HugeiconsIcon icon={tool.icon} />
 					{tool.label}
 				</Button>
@@ -168,11 +183,11 @@ function StripButton({ tool }: { tool: Tool }) {
 			type="button"
 			className={cn(
 				"hover:bg-accent focus-visible:ring-ring flex h-full min-w-12 shrink-0 flex-col items-center justify-center gap-0.5 rounded-sm px-2 text-[11px] leading-none outline-none focus-visible:ring-2",
-				tool.disabled && "opacity-50",
+				tool.disabled && "cursor-not-allowed opacity-50",
 			)}
-			disabled={tool.disabled}
+			aria-disabled={tool.disabled || undefined}
 			title={tool.hint}
-			onClick={tool.run}
+			onClick={() => { if (!tool.disabled) tool.run(); }}
 			data-quick-tool={tool.id}
 		>
 			<HugeiconsIcon icon={tool.icon} size={18} />
@@ -183,7 +198,7 @@ function StripButton({ tool }: { tool: Tool }) {
 
 /**
  * The phone's timeline toolbar while clips are selected (#1728): Split, Delete and Speed first, then the
- * quick tools for one clip, then Undo. Tapping off the clips brings the usual toolbar back.
+ * quick tools for one clip, then Undo and Redo. Tapping off the clips brings the usual toolbar back.
  */
 export function ClipToolStrip() {
 	const { t } = useI18n();
@@ -192,6 +207,7 @@ export function ClipToolStrip() {
 	const clip = selectedElements.length === 1 ? selectedElements[0] : null;
 	const tools = useQuickTools(clip, { phone: true });
 	const canUndo = useEditor((e) => e.command.canUndo() || e.command.hasDroppedSteps());
+	const canRedo = useEditor((e) => e.command.canRedo());
 	const found = clip ? editor.timeline.getElementsWithTracks({ elements: [clip] })[0] : undefined;
 	const type = found?.element.type;
 	// Video has a Speed tab; an audio clip's speed is in its Audio tab.
@@ -202,6 +218,7 @@ export function ClipToolStrip() {
 		...(type && speedTab ? [{ id: "speed", label: t("properties.speed"), icon: DashboardSpeed02Icon, run: () => openProperties(type, speedTab, true) }] : []),
 		...tools,
 		{ id: "undo", label: t("shortcuts.action.undo"), icon: Undo02Icon, run: () => invokeAction("undo"), disabled: !canUndo },
+		{ id: "redo", label: t("shortcuts.action.redo"), icon: Redo02Icon, run: () => invokeAction("redo"), disabled: !canRedo },
 	];
 	return (
 		<ToolRow label={t("quickTools.clipTools")} className="flex h-full items-stretch gap-0.5" data-clip-tool-strip="">

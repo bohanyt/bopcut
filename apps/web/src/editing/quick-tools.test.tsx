@@ -1,4 +1,5 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { toast } from "sonner";
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -18,12 +19,13 @@ const { useAssetsPanelStore } = await import("@/components/editor/panels/assets/
 const { usePropertiesStore } = await import("@/components/editor/panels/properties/stores/properties-store");
 const { usePhoneSheet } = await import("@/components/editor/phone-sheet");
 const { useTightenPausesRequest } = await import("./components/tighten-pauses-dialog");
+const { useNormalizing } = await import("./normalize-loudness");
 // The panels' stores as the editor starts, put back after each test: the tools change their tabs.
 const startingAssets = useAssetsPanelStore.getState();
 const startingProperties = usePropertiesStore.getState();
 
-const recording = (words?: MediaAsset["words"]): MediaAsset => ({ id: "rec", name: "Take", type: "audio", words });
-const footage = (extra: Partial<MediaAsset> = {}): MediaAsset => ({ id: "cam", name: "Cam", type: "video", ...extra });
+const recording = (words?: MediaAsset["words"]) => ({ id: "rec", name: "Take", type: "audio", words }) as MediaAsset;
+const footage = (extra: Partial<MediaAsset> = {}) => ({ id: "cam", name: "Cam", type: "video", ...extra }) as MediaAsset;
 const said = [{ text: "halo", start: 0, end: 0.4 }];
 const library = { ...audio("lib", 0, 2), sourceType: "library", sourceUrl: "/x.mp3" } as unknown as TimelineElement;
 
@@ -89,6 +91,7 @@ afterEach(async () => {
 	phone = false;
 	usePhoneSheet.setState({ sheet: null });
 	useTightenPausesRequest.setState({ takes: null });
+	useNormalizing.setState({ running: false });
 	useAssetsPanelStore.setState(startingAssets, true);
 	usePropertiesStore.setState(startingProperties, true);
 	EditorCore.reset();
@@ -125,7 +128,7 @@ const tools = () => [...dom.document.querySelectorAll("[data-quick-tool]")] as u
 const names = () => tools().map((tool) => tool.getAttribute("data-quick-tool"));
 const press = (key: string) =>
 	act(async () => {
-		dom.document.activeElement?.dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true }) as unknown as Event);
+		(dom.document.activeElement as unknown as HTMLElement | null)?.dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true }) as unknown as Event);
 	});
 
 describe("quick tools in Properties and on the phone's strip (#1728)", () => {
@@ -158,10 +161,43 @@ describe("quick tools in Properties and on the phone's strip (#1728)", () => {
 		const editor = openEditor();
 		await render(<QuickToolsBar clip={{ trackId: "t-text", elementId: "title" }} />);
 		expect(names()).toEqual(["style", "animation"]);
+		await act(async () => tools()[0].click());
+		expect(usePropertiesStore.getState().request).toMatchObject({ elementType: "text", tabId: "text" });
 		await act(async () => tools()[1].click());
 		expect(usePropertiesStore.getState().request).toMatchObject({ elementType: "text", tabId: "animation" });
+		expect(dom.document.querySelector("[data-quick-tools]")).not.toBeNull();
 		await act(async () => { editor.timeline.setElementsLocked({ elements: [{ trackId: "t-text", elementId: "title" }], locked: true }); });
 		expect(dom.document.querySelector("[data-quick-tools]")).toBeNull();
+	});
+
+	test("while a sound job runs, Clean voice stays in the row and keeps its focus but does nothing", async () => {
+		openEditor();
+		await render(<QuickToolsBar clip={{ trackId: "t-music", elementId: "music" }} />);
+		const clean = () => tools().find((tool) => tool.getAttribute("data-quick-tool") === "cleanVoice")!;
+		clean().focus();
+		await act(async () => { useNormalizing.setState({ running: true }); });
+		expect(clean().getAttribute("aria-disabled")).toBe("true");
+		expect(clean().disabled).toBe(false);
+		expect(dom.document.activeElement).toBe(clean() as never);
+		const running = useNormalizing.getState();
+		await act(async () => clean().click());
+		expect(useNormalizing.getState()).toBe(running);
+		// Still on the row's keys.
+		await press("ArrowRight");
+		expect(dom.document.activeElement?.getAttribute("data-quick-tool")).toBe("makeCaptions");
+	});
+
+	test("Follow the face on a hidden clip says to show it", async () => {
+		const editor = openEditor();
+		const info = spyOn(toast, "info").mockImplementation(() => 0);
+		try {
+			editor.timeline.updateElements({ updates: [{ trackId: "t-main", elementId: "bg", patch: { hidden: true } as never }] });
+			await render(<QuickToolsBar clip={{ trackId: "t-main", elementId: "bg" }} />);
+			await act(async () => tools().find((tool) => tool.getAttribute("data-quick-tool") === "followFace")!.click());
+			expect(info).toHaveBeenCalledWith("Show the clip to follow its face.");
+		} finally {
+			info.mockRestore();
+		}
 	});
 
 	test("on a phone a selected clip gets Split, Delete and Speed, its tools, then Undo; a panel opens in the sheet", async () => {
@@ -170,7 +206,7 @@ describe("quick tools in Properties and on the phone's strip (#1728)", () => {
 		editor.selection.setSelectedElements({ elements: [{ trackId: "t-main", elementId: "bg" }] });
 		await render(<ClipToolStrip />);
 		expect(dom.document.querySelector("[role='toolbar']")?.getAttribute("aria-label")).toBe("Clip tools");
-		expect(names()).toEqual(["split", "delete", "speed", "followFace", "cleanVoice", "makeCaptions", "undo"]);
+		expect(names()).toEqual(["split", "delete", "speed", "followFace", "cleanVoice", "makeCaptions", "undo", "redo"]);
 		// Each fills the strip's height: 48 px on a touch screen.
 		expect(tools()[0].className).toContain("h-full");
 		await act(async () => tools()[2].click());
@@ -183,6 +219,6 @@ describe("quick tools in Properties and on the phone's strip (#1728)", () => {
 		await act(async () => {
 			editor.selection.setSelectedElements({ elements: [{ trackId: "t-main", elementId: "bg" }, { trackId: "t-text", elementId: "title" }] });
 		});
-		expect(names()).toEqual(["split", "delete", "undo"]);
+		expect(names()).toEqual(["split", "delete", "undo", "redo"]);
 	});
 });

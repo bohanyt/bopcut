@@ -1,4 +1,4 @@
-import { Fragment, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { useHiddenEdges } from "@/hooks/use-hidden-edges";
 import { useI18n } from "@/i18n/provider";
 import { useEditor } from "@/editor/use-editor";
@@ -87,6 +87,11 @@ export function TimelineToolbar({
 	// On a phone, selected clips get their own strip of tools in the toolbar's place (#1728).
 	const phone = useIsMobile();
 	const selecting = useEditor((e) => e.selection.getSelectedElements().length > 0);
+	const strip = phone && selecting;
+	// The other row starts at its own start: Split and Delete are not left scrolled out of view.
+	useEffect(() => {
+		if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+	}, [strip]);
 	const scrollTools = (direction: 1 | -1) => {
 		const scroller = scrollRef.current;
 		scroller?.scrollBy({ left: direction * scroller.clientWidth * 0.8, behavior: "smooth" });
@@ -96,8 +101,8 @@ export function TimelineToolbar({
 	return (
 		<div className="relative border-b">
 			<ScrollArea ref={scrollRef} className="scrollbar-hidden">
-				<div ref={contentRef} className={cn("flex h-10 pointer-coarse:h-12 w-max min-w-full", phone && selecting ? "items-stretch px-1" : "items-center justify-between gap-2 px-2 py-1")}>
-					{phone && selecting ? (
+				<div ref={contentRef} className={cn("flex h-10 pointer-coarse:h-12 w-max min-w-full", strip ? "items-stretch px-1" : "items-center justify-between gap-2 px-2 py-1")}>
+					{strip ? (
 						<ClipToolStrip />
 					) : (
 						<>
