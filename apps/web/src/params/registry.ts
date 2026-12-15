@@ -273,6 +273,13 @@ export const model3dParams: ElementParamDefinition[] = [
 	{ key: "modelScale", labelKey: "params.modelScale", type: "number", default: 1, min: 0.01, max: 10, step: 0.01, slider: { min: 0.1, max: 5, detent: 1, curve: "quadratic" } },
 	{ key: "cameraDistance", labelKey: "params.cameraDistance", type: "number", default: 3.5, min: 0.1, max: 50, step: 0.1, slider: { max: 20, curve: "quadratic" } },
 	{ key: "cameraFov", labelKey: "params.cameraFov", type: "number", default: 45, min: 5, max: 150, step: 1, slider: { min: 15, max: 120, detent: 45 } },
+	// The camera goes around the point it looks at (orbit), above it (elevation) and turns about its view (roll).
+	{ key: "cameraOrbit", labelKey: "params.cameraOrbit", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },
+	{ key: "cameraElevation", labelKey: "params.cameraElevation", type: "number", default: 0, min: -89, max: 89, step: 1, slider: { detent: 0 } },
+	{ key: "cameraRoll", labelKey: "params.cameraRoll", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },
+	{ key: "cameraTargetX", labelKey: "params.cameraTargetX", type: "number", default: 0, min: -1000, max: 1000, step: 0.01, slider: { min: -10, max: 10, detent: 0 } },
+	{ key: "cameraTargetY", labelKey: "params.cameraTargetY", type: "number", default: 0, min: -1000, max: 1000, step: 0.01, slider: { min: -10, max: 10, detent: 0 } },
+	{ key: "cameraTargetZ", labelKey: "params.cameraTargetZ", type: "number", default: 0, min: -1000, max: 1000, step: 0.01, slider: { min: -10, max: 10, detent: 0 } },
 	{ key: "lightIntensity", labelKey: "params.lightIntensity", type: "number", default: 2, min: 0, max: 10, step: 0.1, slider: { detent: 2 } },
 	{ key: "lightX", labelKey: "params.lightX", type: "number", default: 3, min: -20, max: 20, step: 0.1, slider: { min: -10, max: 10, detent: 0 } },
 	{ key: "lightY", labelKey: "params.lightY", type: "number", default: 4, min: -20, max: 20, step: 0.1, slider: { min: -10, max: 10, detent: 0 } },

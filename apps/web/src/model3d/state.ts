@@ -44,6 +44,17 @@ export function model3dState(params: ParamValues) {
 		scale: Math.max(0.01, value("modelScale", 1)),
 		distance: Math.max(0.1, value("cameraDistance", 3.5)),
 		fov: Math.max(5, Math.min(150, value("cameraFov", 45))),
+		/**
+		 * Where the camera is, `distance` from the point it looks at (`target`, in the model's units):
+		 * turned `orbit` around it (to the right, toward +x) and raised `elevation` above it, in radians,
+		 * then rolled about the line it looks along. All 0: on +z, looking at the origin.
+		 */
+		camera: {
+			orbit: radians(value("cameraOrbit", 0)),
+			elevation: radians(Math.max(-89, Math.min(89, value("cameraElevation", 0)))),
+			roll: radians(value("cameraRoll", 0)),
+			target: [value("cameraTargetX", 0), value("cameraTargetY", 0), value("cameraTargetZ", 0)] as const,
+		},
 		intensity: Math.max(0, value("lightIntensity", 2)),
 		light: [value("lightX", 3), value("lightY", 4), value("lightZ", 5)] as const,
 	};

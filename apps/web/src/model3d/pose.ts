@@ -72,7 +72,10 @@ export function turnedPartRotation({ model, state, time, part, turn }: { model: 
 	// The node's world turn is W = P × animation × offset; turning it by R in the world keeps P × animation,
 	// so the new offset is offset × W⁻¹ × R × W.
 	const world = entry.node.getWorldQuaternion(new THREE.Quaternion());
-	const next = offset.clone().multiply(world.clone().invert().multiply(turn).multiply(world));
+	// The turn is in the camera's space; in the scene it is C × turn × C⁻¹ (the camera's own turn C).
+	const camera = modelCamera(state, 1).quaternion;
+	const sceneTurn = camera.clone().multiply(turn).multiply(camera.clone().invert());
+	const next = offset.clone().multiply(world.clone().invert().multiply(sceneTurn).multiply(world));
 	const euler = new THREE.Euler().setFromQuaternion(next.normalize(), "XYZ");
 	return [euler.x, euler.y, euler.z].map((radians) => Math.round(((radians * 180) / Math.PI) * 100) / 100) as [number, number, number];
 }

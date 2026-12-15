@@ -38,7 +38,6 @@ import { MasksTab } from "@/masks/components/masks-tab";
 import { SpeedTab } from "@/speed/components/speed-tab";
 import { GraphicTab } from "@/graphics/components/graphic-tab";
 import { isModelFile } from "@/media/media-utils";
-import { model3dParams } from "@/params/registry";
 import { ModelPartsSection } from "./components/model-parts-section";
 import { OcShapesIcon } from "@/components/icons";
 import { CaptionProperties } from "@/text/components/caption-properties";
@@ -63,6 +62,21 @@ export const TRANSFORM_GROUPS: ParamGroup[] = [
 		rows: ["shake.intensity", "shake.frequency", "shake.rotation", "shake.seed"],
 		closedWhen: (values) => !values["shake.intensity"],
 	},
+];
+// The 3D tab: the model's look and turn, then the camera and the light, each a section that folds.
+export const MODEL3D_GROUPS: ParamGroup[] = [
+	{
+		rows: [
+			"modelPlacement", "modelAnimation", "modelTexture", "modelShading",
+			"flatAmbient", "flatDiffuse", "flatGain", "flatTint", "flatTintAmount", "modelSoftEdge",
+			"rotationX", "rotationY", "rotationZ", "modelScale",
+		],
+	},
+	{
+		titleKey: "properties.modelCamera",
+		rows: ["cameraOrbit", "cameraElevation", "cameraDistance", "cameraFov", "cameraTargetX", "cameraTargetY", "cameraTargetZ", "cameraRoll"],
+	},
+	{ titleKey: "properties.modelLight", rows: ["lightIntensity", "lightX", "lightY", "lightZ"] },
 ];
 // Muffled, echo and radio are in the Audio effects tab, with the equalizer and compressor.
 const AUDIO_PARAM_KEYS = ["volume", "fadeIn", "fadeOut", "muted"] as const;
@@ -383,7 +397,7 @@ function getImageConfig({
 				id: "model3d", labelKey: "properties.model" as const, icon: <OcShapesIcon size={16} />,
 				content: ({ trackId }: TabContentProps) => (
 					<>
-						<ElementParamsTab element={element} trackId={trackId} paramKeys={model3dParams.map((p) => p.key)} sectionKey="model3d" />
+						<ElementParamsTab element={element} trackId={trackId} groups={MODEL3D_GROUPS} sectionKey="model3d" />
 						<ModelPartsSection element={element} trackId={trackId} mediaAsset={mediaAsset} />
 					</>
 				),
