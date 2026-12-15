@@ -48,45 +48,84 @@ export function lightDirection(state: Model3dState): THREE.Vector3 {
 }
 
 /**
- * The box a posed model stands in, in the scene: `restBox` (its parts at rest, in the node's own space)
- * moved with the node. An animation moving limbs does not move it, so the ground stays put under a walk.
+ * A model's shape as stored (no animation applied), in the space of the node the params turn: its
+ * points (every vertex, or an even share of them past `REST_POINTS`) and their bounds.
  */
-export function standingBox(restBox: THREE.Box3, node: THREE.Object3D): THREE.Box3 {
-	node.updateWorldMatrix(true, false);
-	return restBox.clone().applyMatrix4(node.matrixWorld);
+export type RestShape = { box: THREE.Box3; points: Float32Array };
+const REST_POINTS = 100_000;
+
+/**
+ * The shape of everything a model shows, in `node`'s space, as stored. Skinned meshes give their bound
+ * pose; instanced and batched meshes, whose copies are not points of their geometry, their box's corners.
+ */
+export function restShape(root: THREE.Object3D, node: THREE.Object3D): RestShape {
+	root.updateMatrixWorld(true);
+	const toNode = node.matrixWorld.clone().invert();
+	const sources: { object: THREE.Mesh | THREE.Line | THREE.Points; matrix: THREE.Matrix4; count: number }[] = [];
+	const values: number[] = [];
+	const point = new THREE.Vector3();
+	let total = 0;
+	root.traverseVisible((object) => {
+		if (!(object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points)) return;
+		const position = (object.geometry as THREE.BufferGeometry).getAttribute("position");
+		if (!position) return;
+		const matrix = new THREE.Matrix4().multiplyMatrices(toNode, object.matrixWorld);
+		if (object instanceof THREE.InstancedMesh || object instanceof THREE.BatchedMesh) {
+			if (!object.boundingBox) object.computeBoundingBox();
+			const own = object.boundingBox;
+			if (!own || own.isEmpty()) return;
+			for (const x of [own.min.x, own.max.x]) for (const y of [own.min.y, own.max.y]) for (const z of [own.min.z, own.max.z]) {
+				point.set(x, y, z).applyMatrix4(matrix);
+				values.push(point.x, point.y, point.z);
+			}
+			return;
+		}
+		sources.push({ object, matrix, count: position.count });
+		total += position.count;
+	});
+	const stride = Math.max(1, Math.ceil(total / REST_POINTS));
+	for (const { object, matrix, count } of sources) {
+		const position = (object.geometry as THREE.BufferGeometry).getAttribute("position");
+		for (let i = 0; i < count; i += stride) {
+			if (object instanceof THREE.Mesh) object.getVertexPosition(i, point);
+			else point.fromBufferAttribute(position, i);
+			point.applyMatrix4(matrix);
+			values.push(point.x, point.y, point.z);
+		}
+	}
+	const points = Float32Array.from(values);
+	return { box: new THREE.Box3().setFromArray(points), points };
 }
 
 /**
- * The bounds of everything a model draws, in `node`'s space, as stored (no animation applied). Skinned
- * and instanced meshes use their own box, which takes their bones and instances into account.
+ * The box a posed model stands in, in the scene: its rest shape moved with the node, the bottom at its
+ * lowest point (not a corner of a turned box). An animation moving limbs does not move it, so the
+ * ground stays put under a walk or a jump.
  */
-export function restBox(root: THREE.Object3D, node: THREE.Object3D): THREE.Box3 {
-	root.updateMatrixWorld(true);
-	const toNode = node.matrixWorld.clone().invert();
-	const box = new THREE.Box3();
-	const matrix = new THREE.Matrix4();
-	root.traverse((object) => {
-		if (!(object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points)) return;
-		const geometry = object.geometry as THREE.BufferGeometry;
-		if (!geometry.getAttribute("position")) return;
-		let own: THREE.Box3 | null;
-		if (object instanceof THREE.SkinnedMesh || object instanceof THREE.InstancedMesh || object instanceof THREE.BatchedMesh) {
-			if (!object.boundingBox) object.computeBoundingBox();
-			own = object.boundingBox;
-		} else {
-			if (!geometry.boundingBox) geometry.computeBoundingBox();
-			own = geometry.boundingBox;
-		}
-		if (!own || own.isEmpty()) return;
-		box.union(own.clone().applyMatrix4(matrix.multiplyMatrices(toNode, object.matrixWorld)));
-	});
+export function standingBox(rest: RestShape, node: THREE.Object3D): THREE.Box3 {
+	node.updateWorldMatrix(true, false);
+	const box = rest.box.clone().applyMatrix4(node.matrixWorld);
+	const m = node.matrixWorld.elements;
+	const { points } = rest;
+	let lowest = Infinity;
+	for (let i = 0; i < points.length; i += 3) {
+		const y = m[1] * points[i] + m[5] * points[i + 1] + m[9] * points[i + 2] + m[13];
+		if (y < lowest) lowest = y;
+	}
+	if (lowest < Infinity) box.min.y = lowest;
 	return box;
+}
+
+/** See-through (blended) materials cast no shadow, as glass or a painted shadow under a model should not. */
+function castsShadow(material: THREE.Material | THREE.Material[]): boolean {
+	return (Array.isArray(material) ? material : [material]).some((m) => m.visible && (!m.transparent || m.alphaTest > 0));
 }
 
 /**
  * Adds the clip's light to `scene` and, with shadows on, the ground its shadow falls on: level with the
  * lowest point of `box` (raised by the ground param), the shadow camera fitted around the model. Every
- * mesh under `root` casts the shadow; with `all` it falls on the model too. Answers the ground, if added.
+ * mesh under `root` that is not see-through casts the shadow; with `all` it falls on the model too.
+ * Answers the ground, if added.
  */
 export function addStageLight({ scene, root, state, box }: {
 	scene: THREE.Scene; root: THREE.Object3D; state: Model3dState; box: THREE.Box3;
@@ -97,7 +136,7 @@ export function addStageLight({ scene, root, state, box }: {
 	light.castShadow = shadows;
 	root.traverse((object) => {
 		if (!(object instanceof THREE.Mesh)) return;
-		object.castShadow = shadows;
+		object.castShadow = shadows && castsShadow(object.material);
 		object.receiveShadow = shadows && state.shadow.mode === "all";
 	});
 	scene.add(light, light.target);

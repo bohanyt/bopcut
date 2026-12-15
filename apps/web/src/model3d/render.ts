@@ -11,7 +11,7 @@ import { applyShading, releaseShading } from "./flat-light";
 import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
-import { addStageLight, drawSky, fillBackground, releaseStage, removeStage, restBox, standingBox } from "./stage";
+import { addStageLight, drawSky, fillBackground, releaseStage, removeStage, restShape, standingBox, type RestShape } from "./stage";
 
 /**
  * A loaded model, ready for either placement. The file's scene (`root`) moves between the two: under
@@ -24,8 +24,8 @@ export type PreparedModel = {
 	asFile: THREE.Group;
 	/** As stored, the params turn and scale this node around its own origin: the scene's single top node, else the scene. */
 	fileNode: { node: THREE.Object3D; quaternion: THREE.Quaternion; scale: THREE.Vector3 };
-	/** The bounds of what the model draws as stored, in that node's space: the ground goes under it. */
-	restBox: THREE.Box3;
+	/** What the model shows as stored, in that node's space: the ground goes under its lowest point. */
+	rest: RestShape;
 	/** The file's own animations, each played once and held on its last frame; null when it has none. */
 	mixer: THREE.AnimationMixer | null;
 	/** Seconds until the last of those animations holds its last frame (0 without any). */
@@ -156,7 +156,7 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 	fit.add(normalized);
 	fitInner.add(root);
 	const node = root.children.length === 1 ? root.children[0] : root;
-	const rest = restBox(root, node);
+	const rest = restShape(root, node);
 	const mixer = animations.length ? new THREE.AnimationMixer(root) : null;
 	for (const clip of animations) {
 		const action = mixer!.clipAction(clip);
@@ -171,7 +171,7 @@ export function prepareModel(root: THREE.Object3D, animations: THREE.AnimationCl
 		}
 	});
 	const animationEnd = Math.max(0, ...animations.map((clip) => clip.duration));
-	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, restBox: rest, mixer, animationEnd, parts, moved: new Set() };
+	return { root, fit, fitInner, asFile: new THREE.Group(), fileNode: { node, quaternion: node.quaternion.clone(), scale: node.scale.clone() }, rest, mixer, animationEnd, parts, moved: new Set() };
 }
 
 /** The names of a model's parts (its named nodes), in the file's order. */
@@ -322,7 +322,7 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	scene.add(posed);
 	const camera = modelCamera(state, width / height);
 	scene.add(new THREE.AmbientLight(0xffffff, 0.5));
-	const ground = addStageLight({ scene, root: posed, state, box: standingBox(model.restBox, model.fileNode.node) });
+	const ground = addStageLight({ scene, root: posed, state, box: standingBox(model.rest, model.fileNode.node) });
 	const background = state.background.mode;
 	try {
 		if (background === "sky") drawSky(renderer, camera, state);

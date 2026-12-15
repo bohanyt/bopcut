@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { AnimationClip, BoxGeometry, DirectionalLight, Group, Mesh, MeshBasicMaterial, Scene, Sphere, Vector3, VectorKeyframeTrack } from "three";
 import { poseModel, prepareModel } from "./render";
-import { addStageLight, fillBackground, lightDirection, releaseStage, removeStage, restBox, skyUniforms, standingBox } from "./stage";
+import { addStageLight, fillBackground, lightDirection, releaseStage, removeStage, restShape, skyUniforms, standingBox } from "./stage";
 import { model3dState } from "./state";
 
 /** A box 1 wide and 2 tall standing on y = 0, under a node turned and moved as a file stores it. */
@@ -40,9 +40,10 @@ describe("shadow and background settings", () => {
 describe("the ground", () => {
 	test("is under the model's lowest point as stored, whatever its animation does", () => {
 		const { root, node, box } = standingModel();
-		const rest = restBox(root, node);
-		expect(rest.min.toArray()).toEqual([-0.5, 0, -0.5]);
-		expect(rest.max.toArray()).toEqual([0.5, 2, 0.5]);
+		const rest = restShape(root, node);
+		expect(rest.box.min.toArray()).toEqual([-0.5, 0, -0.5]);
+		expect(rest.box.max.toArray()).toEqual([0.5, 2, 0.5]);
+		expect(rest.points.length).toBe(24 * 3);
 		// The box jumps in the file's animation: the ground stays where it stood.
 		const jump = new AnimationClip("jump", 1, [new VectorKeyframeTrack("Box.position", [0, 1], [0, 1, 0, 0, 3, 0])]);
 		const model = prepareModel(root, [jump]);
@@ -50,7 +51,7 @@ describe("the ground", () => {
 		const posed = poseModel(model, model3dState({ modelPlacement: "file" }), 1);
 		scene.add(posed);
 		expect(box.position.y).toBe(3);
-		const standing = standingBox(model.restBox, model.fileNode.node);
+		const standing = standingBox(model.rest, model.fileNode.node);
 		expect(standing.min.y).toBeCloseTo(0);
 		expect(standing.min.x).toBeCloseTo(4.5);
 	});
@@ -61,10 +62,37 @@ describe("the ground", () => {
 		const scene = new Scene();
 		// Doubled and laid on its side (turned 90° about z), the 2-unit box is 4 long and 2 tall.
 		scene.add(poseModel(model, model3dState({ modelPlacement: "file", modelScale: 2, rotationZ: 90 })));
-		const standing = standingBox(model.restBox, model.fileNode.node);
+		const standing = standingBox(model.rest, model.fileNode.node);
 		expect(standing.max.y - standing.min.y).toBeCloseTo(2);
 		expect(standing.max.x - standing.min.x).toBeCloseTo(4);
 		expect(model.fileNode.node).toBe(node);
+	});
+
+	test("is under the lowest point of a tilted model, not a corner of its box", () => {
+		// A T: a wide bar on a narrow leg. Tilted 30°, the leg's foot is lowest, well above the box's corner.
+		const root = new Group();
+		const node = new Group();
+		const bar = new Mesh(new BoxGeometry(2, 0.2, 0.2), new MeshBasicMaterial());
+		bar.position.y = 1.9;
+		const leg = new Mesh(new BoxGeometry(0.2, 1.8, 0.2), new MeshBasicMaterial());
+		leg.position.y = 0.9;
+		node.add(bar, leg);
+		root.add(node);
+		const model = prepareModel(root);
+		new Scene().add(poseModel(model, model3dState({ modelPlacement: "file", rotationZ: 30 })));
+		const standing = standingBox(model.rest, model.fileNode.node);
+		const foot = new Vector3(-0.1, 0, 0).applyAxisAngle(new Vector3(0, 0, 1), Math.PI / 6);
+		expect(standing.min.y).toBeCloseTo(foot.y, 5);
+		expect(model.rest.box.clone().applyMatrix4(node.matrixWorld).min.y).toBeLessThan(-0.4);
+	});
+
+	test("leaves out what is hidden", () => {
+		const { root, node } = standingModel();
+		const hidden = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial());
+		hidden.position.y = -5;
+		hidden.visible = false;
+		node.add(hidden);
+		expect(restShape(root, node).box.min.y).toBe(0);
 	});
 });
 
@@ -73,7 +101,7 @@ describe("the stage light", () => {
 		const { root, box } = standingModel();
 		box.castShadow = true;
 		const scene = new Scene();
-		const ground = addStageLight({ scene, root, state: model3dState({ lightIntensity: 1.5 }), box: restBox(root, root) });
+		const ground = addStageLight({ scene, root, state: model3dState({ lightIntensity: 1.5 }), box: restShape(root, root).box });
 		const light = scene.children.find((child) => child.type === "DirectionalLight") as DirectionalLight;
 		expect(ground).toBeNull();
 		expect(light.castShadow).toBe(false);
@@ -91,7 +119,7 @@ describe("the stage light", () => {
 		const scene = new Scene();
 		const state = model3dState({ modelShadow: "ground", modelGround: 0.25, modelShadowOpacity: 0.7, modelShadowSoftness: 4, modelShadowColor: "#336699" });
 		root.updateMatrixWorld(true);
-		const stood = restBox(root, root);
+		const stood = restShape(root, root).box;
 		const ground = addStageLight({ scene, root, state, box: stood })!;
 		const light = scene.children.find((child) => child.type === "DirectionalLight") as DirectionalLight;
 		expect(ground.position.y).toBeCloseTo(0.25);
@@ -111,6 +139,12 @@ describe("the stage light", () => {
 		expect(box.receiveShadow).toBe(false);
 		addStageLight({ scene, root, state: model3dState({ modelShadow: "all" }), box: stood });
 		expect(box.receiveShadow).toBe(true);
+		// See-through materials cast none; cut-outs do.
+		const glass = new Mesh(new BoxGeometry(), new MeshBasicMaterial({ transparent: true, opacity: 0.4 }));
+		const leaves = new Mesh(new BoxGeometry(), new MeshBasicMaterial({ transparent: true, alphaTest: 0.5 }));
+		root.add(glass, leaves);
+		addStageLight({ scene, root, state, box: stood });
+		expect([glass.castShadow, leaves.castShadow]).toEqual([false, true]);
 		releaseStage();
 	});
 
