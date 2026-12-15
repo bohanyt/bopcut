@@ -178,6 +178,10 @@ const TRANSITION_PART_LABELS = {
 	"zoom-in": "transitionMenu.zoomIn",
 	"zoom-out": "transitionMenu.zoomOut",
 	spin: "transitionMenu.spin",
+	wipe: "transitionMenu.wipe",
+	circle: "transitionMenu.circle",
+	"cross-zoom": "transitionMenu.crossZoom",
+	glitch: "transitionMenu.glitch",
 } as const;
 
 /** A transition part's name on the timeline: "Transition · Crossfade", or just "Transition" when its kind is unknown. */
