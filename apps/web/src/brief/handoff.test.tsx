@@ -170,7 +170,10 @@ describe("the notes list", () => {
 
 	test("hands its notes to the AI app with the Brief's prompt, and says where to paste it (#1730)", async () => {
 		const rejected = { id: "r1", time: at(20), note: "Tight cut", author: "agent", review: "rejected" } as Bookmark;
-		openProject([...BOOKMARKS, rejected]);
+		const editor = openProject([...BOOKMARKS, rejected]);
+		// Inside a compound clip: the root timeline's notes and rejected reviews count, as in the Brief.
+		const { compound } = editor.timeline.createCompound({ elements: [{ trackId: "t-text", elementId: "title" }] });
+		await editor.scenes.enterCompound(compound);
 		await render(<NotesList />);
 		await act(async () => { button("Send notes to your AI")?.click(); });
 		expect(copied).toEqual([notesPrompt({ id: "p1", name: "Part 3" }, 2, 1)]);
