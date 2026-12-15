@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -11,6 +11,7 @@ import { Check } from "lucide-react";
 import { cn } from "@/utils/ui";
 import { type AiActivity, presenceState, useAiPresence } from "../use-ai-presence";
 import { ConnectAi } from "./connect-ai";
+import { SessionDrafts } from "./session-drafts";
 
 /** What an AI's last tool call means to the person; other tools show their own name. */
 const TOOL_LABELS: Record<string, MessageKey> = {
@@ -63,14 +64,38 @@ export function aiDot(state: "working" | "connected" | "none", activity: Pick<Ai
 }
 
 /**
+ * What the indicator's dialog shows first (#1731): how to connect an AI while none is, else this
+ * session's drafts (with Connection settings a click away).
+ */
+export function aiDialogView(state: "working" | "connected" | "none"): "connect" | "drafts" {
+	return state === "none" ? "connect" : "drafts";
+}
+
+/**
  * The editor's view of the person's AI app: not connected (a button that shows how to connect it),
- * connected, or working on this video right now, with what it did last.
+ * connected, or working on this video right now, with what it did last. Clicked when one is connected,
+ * it lists this session's drafts.
  */
 export function AiIndicator() {
 	const { t, locale } = useI18n();
 	const project = useEditor((e) => e.project.getActiveOrNull());
 	const presence = useAiPresence(project?.metadata.id ?? null);
 	const [open, setOpen] = useState(false);
+	// Connection settings, asked for from the drafts' view.
+	const [settings, setSettings] = useState(false);
+	// Switching views takes away the button that was pressed: focus goes to the one that switches back.
+	const switched = useRef(false);
+	const toSettings = useRef<HTMLButtonElement>(null);
+	const toDrafts = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (!switched.current) return;
+		switched.current = false;
+		(settings ? toDrafts : toSettings).current?.focus();
+	}, [settings]);
+	const switchView = (next: boolean) => {
+		switched.current = true;
+		setSettings(next);
+	};
 	// Only the "seconds ago" text moves; nothing is asked of the server.
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
@@ -99,12 +124,17 @@ export function AiIndicator() {
 		: state === "connected" && presence?.ai
 			? t("aiIndicator.connectedDetail", { client: name, ago: ago(presence.ai.lastAt) })
 			: t("aiIndicator.noneDetail");
+	const view = aiDialogView(state) === "drafts" && !settings ? "drafts" : "connect";
+	// The drafts' view has no prompt to paste: it says only who is connected.
+	const description = view === "drafts" && state === "connected" && presence?.ai
+		? t("aiIndicator.connectedNow", { client: name, ago: ago(presence.ai.lastAt) })
+		: detail;
 
 	return (
 		<>
 			<Tooltip delayDuration={300}>
 				<TooltipTrigger asChild>
-					<Button variant="ghost" size="sm" className="h-8 max-w-64 gap-1.5 px-2" onClick={() => setOpen(true)} aria-label={`${label}. ${detail}`} data-ai-state={state}>
+					<Button variant="ghost" size="sm" className="h-8 max-w-64 gap-1.5 px-2" onClick={() => { setSettings(false); setOpen(true); }} aria-label={`${label}. ${detail}`} data-ai-state={state}>
 						{/* One fixed box for the dot and the check, so the label does not move between them. */}
 						<span aria-hidden="true" className="flex size-3 shrink-0 items-center justify-center">
 							{dot === "applied" ? (
@@ -132,13 +162,30 @@ export function AiIndicator() {
 				<DialogContent className="max-w-xl">
 					<DialogHeader>
 						<DialogTitle>{t("aiIndicator.title")}</DialogTitle>
-						<DialogDescription>{detail}</DialogDescription>
+						<DialogDescription>{description}</DialogDescription>
 					</DialogHeader>
-					<DialogBody className="min-w-0">
-						<ConnectAi
-							address={typeof window === "undefined" ? "/api/mcp" : `${window.location.origin}/api/mcp`}
-							project={project ? { id: project.metadata.id, name: project.metadata.name } : null}
-						/>
+					<DialogBody className="max-h-[70dvh] min-w-0 overflow-y-auto">
+						{view === "drafts" ? (
+							<div className="flex min-w-0 flex-col gap-3">
+								{/* A change chosen in the list is shown on the timeline: the dialog gives way to it. */}
+								<SessionDrafts projectId={project?.metadata.id ?? null} onChoose={() => setOpen(false)} />
+								<Button type="button" variant="link" className="h-auto self-start p-0" ref={toSettings} onClick={() => switchView(true)} data-ai-connection-settings="">
+									{t("aiIndicator.connectionSettings")}
+								</Button>
+							</div>
+						) : (
+							<div className="flex min-w-0 flex-col gap-3">
+								{aiDialogView(state) === "drafts" && (
+									<Button type="button" variant="link" className="h-auto self-start p-0" ref={toDrafts} onClick={() => switchView(false)} data-ai-back-to-drafts="">
+										{t("aiIndicator.backToDrafts")}
+									</Button>
+								)}
+								<ConnectAi
+									address={typeof window === "undefined" ? "/api/mcp" : `${window.location.origin}/api/mcp`}
+									project={project ? { id: project.metadata.id, name: project.metadata.name } : null}
+								/>
+							</div>
+						)}
 					</DialogBody>
 				</DialogContent>
 			</Dialog>

@@ -16,7 +16,9 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { AgentDraftCommand } = await import("./draft-command");
-const { changedClips, placesOn, showAppliedDraft, useAppliedDraft } = await import("./applied-draft");
+const { changedClips, dismissAppliedDraft, keepSessionOf, placesOn, SESSION_DRAFTS, showAppliedDraft, useAppliedDraft } = await import("./applied-draft");
+const { SessionDrafts } = await import("./components/session-drafts");
+const { aiDialogView } = await import("./components/ai-indicator");
 const { playChanges, playStretches } = await import("./play-changes");
 const { AppliedDraftCard, ChangeList, shownValue } = await import("./components/applied-draft-card");
 
@@ -206,7 +208,7 @@ afterEach(async () => {
 	if (root) await act(async () => { root?.unmount(); });
 	root = null;
 	dom.document.body.innerHTML = "";
-	useAppliedDraft.setState({ draft: null });
+	useAppliedDraft.setState({ draft: null, session: [] });
 	EditorCore.reset();
 });
 
@@ -300,12 +302,88 @@ describe("the draft card", () => {
 	test("the card never moves the playhead; What changed lists the clips and a row goes there", async () => {
 		const { editor, draft } = applyDraft();
 		editor.playback.seek({ time: t(0.5) });
-		await render(<><AppliedDraftCard /><ChangeList draft={useAppliedDraft.getState().draft ?? { ...draft, id: 0 }} /></>);
+		await render(<><AppliedDraftCard /><ChangeList draft={useAppliedDraft.getState().draft ?? { ...draft, id: 0, at: 0 }} /></>);
 		expect(mediaTimeToSeconds({ time: editor.playback.getCurrentTime() })).toBeCloseTo(0.5, 3);
 		const rows = [...dom.document.querySelectorAll("[data-draft-card-list] li")].map((row) => row.textContent);
 		expect(rows).toEqual(["boxGraphic · Deleted", "titleText · ChangedStart: 2 s → 4 s", "saidText · Added"]);
 		await act(async () => { (dom.document.querySelectorAll("[data-draft-card-list] button")[1] as unknown as HTMLButtonElement).click(); });
 		expect(mediaTimeToSeconds({ time: editor.playback.getCurrentTime() })).toBeCloseTo(4, 3);
 		expect(editor.selection.getSelectedElements()).toEqual([{ trackId: "t-text", elementId: "title" }]);
+	});
+});
+
+describe("this session's drafts, from the AI indicator (#1731)", () => {
+	test("kept newest first for the open project, at most SESSION_DRAFTS; dismissing the card keeps them", () => {
+		const before = fixture();
+		const after = drafted(before);
+		for (let i = 0; i < SESSION_DRAFTS + 2; i++) showAppliedDraft({ ...draftOf(before, after), label: `Draft ${i}` });
+		const { session } = useAppliedDraft.getState();
+		expect(session).toHaveLength(SESSION_DRAFTS);
+		expect(session[0].label).toBe(`Draft ${SESSION_DRAFTS + 1}`);
+		expect(session.every(({ at }) => at > 0)).toBe(true);
+		dismissAppliedDraft();
+		expect(useAppliedDraft.getState().session).toHaveLength(SESSION_DRAFTS);
+		// Another project open: its drafts start over, and the first project's go.
+		keepSessionOf("p1");
+		expect(useAppliedDraft.getState().session).toHaveLength(SESSION_DRAFTS);
+		showAppliedDraft({ ...draftOf(before, after), projectId: "p2" });
+		expect(useAppliedDraft.getState().session.map(({ projectId }) => projectId)).toEqual(["p2"]);
+		keepSessionOf("p3");
+		expect(useAppliedDraft.getState().session).toEqual([]);
+	});
+
+	test("the dialog lists the drafts once an AI is connected; without one it shows how to connect", () => {
+		expect(aiDialogView("none")).toBe("connect");
+		expect(aiDialogView("connected")).toBe("drafts");
+		expect(aiDialogView("working")).toBe("drafts");
+	});
+
+	test("each draft with its time, label and number of changes; What changed goes to a change and closes the list", async () => {
+		const { editor } = applyDraft();
+		showAppliedDraft({ ...draftOf(editor.scenes.getScenes(), editor.scenes.getScenes()), label: null, applied: 1, failed: 2 });
+		let chosen = 0;
+		await render(<SessionDrafts projectId="p1" onChoose={() => chosen++} />);
+		const rows = [...dom.document.querySelectorAll("[data-session-draft]")];
+		expect(rows.map((row) => row.querySelector("span")?.textContent)).toEqual(["Draft", "Tighter intro"]);
+		expect(rows.map((row) => row.querySelectorAll("span")[1]?.textContent)).toEqual(["1 change · 2 could not be applied", "3 changes"]);
+		expect(rows[1].querySelector("time")?.textContent).toMatch(/^\d{2}[.:]\d{2}( [AP]M)?$/);
+		const toggle = rows[1].querySelector("button[aria-expanded]") as unknown as HTMLButtonElement;
+		expect(toggle.getAttribute("aria-expanded")).toBe("false");
+		expect((dom.document.getElementById(toggle.getAttribute("aria-controls")!) as unknown as HTMLElement | null)?.hidden).toBe(true);
+		await act(async () => toggle.click());
+		expect(toggle.getAttribute("aria-expanded")).toBe("true");
+		const list = dom.document.getElementById(toggle.getAttribute("aria-controls")!);
+		expect([...list!.querySelectorAll("li")].map((row) => row.querySelector("span span")?.textContent)).toEqual(["box", "title", "said"]);
+		await act(async () => { (list!.querySelectorAll("button")[1] as unknown as HTMLButtonElement).click(); });
+		expect(mediaTimeToSeconds({ time: editor.playback.getCurrentTime() })).toBeCloseTo(4, 3);
+		expect(chosen).toBe(1);
+		// Undone (Redo would bring it back): the row says so.
+		await act(async () => { editor.command.undo(); });
+		expect(rows[1].querySelectorAll("span")[1]?.textContent).toBe("3 changes · Undone");
+		// Another project: none of these.
+		await act(async () => { root?.render(<LocaleProvider initialLocale="en"><SessionDrafts projectId="p2" /></LocaleProvider>); });
+		expect(dom.document.querySelector("[data-session-drafts] p")?.textContent).toBe("No draft has been applied to this video since it was opened.");
+	});
+
+	test("a change with nothing to show on the open timeline (another Mix) leaves the list open", async () => {
+		const { editor, draft } = applyDraft();
+		const [main] = editor.scenes.getScenes();
+		const other = { ...main, id: "other", tracks: { overlay: [], main: { ...main.tracks.main, elements: [] }, audio: [] } } as TScene;
+		editor.scenes.setScenes({ scenes: [...editor.scenes.getScenes(), other], activeSceneId: "other" });
+		let chosen = 0;
+		await render(<ChangeList draft={{ ...draft, id: 0, at: 0 }} onChoose={() => chosen++} />);
+		const buttons = [...dom.document.querySelectorAll("[data-draft-card-list] button")] as unknown as HTMLButtonElement[];
+		expect(buttons).toHaveLength(3);
+		for (const row of buttons) await act(async () => { row.click(); });
+		expect(chosen).toBe(0);
+		expect(editor.selection.getSelectedElements()).toEqual([]);
+	});
+
+	test("the card keeps only the open project's drafts for the list", async () => {
+		applyDraft();
+		const [kept] = useAppliedDraft.getState().session;
+		useAppliedDraft.setState({ session: [kept, { ...kept, id: 99, projectId: "p2" }] });
+		await render(<AppliedDraftCard />);
+		expect(useAppliedDraft.getState().session.map(({ id }) => id)).toEqual([kept.id]);
 	});
 });

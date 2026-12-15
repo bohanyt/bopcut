@@ -11,7 +11,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
-import { changedClips, dismissAppliedDraft, placesOn, useAppliedDraft, type AppliedDraft, type ChangedClip, type ChangeRow } from "../applied-draft";
+import { changedClips, dismissAppliedDraft, keepSessionOf, placesOn, useAppliedDraft, type AppliedDraft, type ChangedClip, type ChangeRow } from "../applied-draft";
 import { playChanges, playStretches } from "../play-changes";
 
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -66,6 +66,10 @@ export function AppliedDraftCard() {
 	useEffect(() => {
 		if (stale && draft) dismissAppliedDraft(draft.id);
 	}, [stale, draft]);
+	// The AI indicator's list is of the open project's drafts.
+	useEffect(() => {
+		if (projectId) keepSessionOf(projectId);
+	}, [projectId]);
 	const shown = !!draft && !stale && step !== "undone";
 	return (
 		<>
@@ -218,8 +222,8 @@ function PlayButton({ draft }: { draft: AppliedDraft }) {
 	);
 }
 
-/** What the draft changed, clip by clip; choosing one selects it and moves the playhead to it. */
-export function ChangeList({ draft }: { draft: AppliedDraft }) {
+/** What the draft changed, clip by clip; choosing one selects it and moves the playhead to it (then `onChoose`). */
+export function ChangeList({ draft, onChoose }: { draft: AppliedDraft; onChoose?: () => void }) {
 	const editor = useEditor();
 	const { t } = useI18n();
 	const clips = useMemo(() => changedClips(draft), [draft]);
@@ -229,11 +233,14 @@ export function ChangeList({ draft }: { draft: AppliedDraft }) {
 		if (!scene) return;
 		const place = placesOn({ sceneId: scene.id, scenes: editor.scenes.getScenes(), before: draft.before, mediaName: draft.mediaName, clips: [clip] }).get(clip.key);
 		const track = [...scene.tracks.overlay, scene.tracks.main, ...scene.tracks.audio].find((candidate) => candidate.elements.some(({ id }) => id === clip.elementId));
-		if (track && clip.kind !== "delete") editor.selection.setSelectedElements({ elements: [{ trackId: track.id, elementId: clip.elementId }] });
+		const selected = !!track && clip.kind !== "delete";
+		if (selected) editor.selection.setSelectedElements({ elements: [{ trackId: track.id, elementId: clip.elementId }] });
 		if (place) {
 			editor.playback.seek({ time: mediaTimeFromSeconds({ seconds: place.start }) });
 			editor.playback.revealPlayhead();
 		}
+		// Nothing to show on this timeline (a change in another Mix): whoever listed it stays open.
+		if (selected || place) onChoose?.();
 	};
 	return (
 		<ul className="flex flex-col divide-y" aria-label={t("draftCard.whatChanged")} data-draft-card-list="">

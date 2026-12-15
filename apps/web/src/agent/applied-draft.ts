@@ -10,6 +10,8 @@ import { buildAllEditItems, buildEditItems } from "./snapshot";
 export type AppliedDraft = {
 	/** Tells one draft's card from the next one's. */
 	id: number;
+	/** When it was applied (ms since the epoch). */
+	at: number;
 	projectId: string;
 	/** The draft's label, when the agent gave one. */
 	label: string | null;
@@ -28,11 +30,28 @@ export type AppliedDraft = {
 
 let nextId = 1;
 
-/** The card's draft: the latest one applied in this tab, until it is dismissed. */
-export const useAppliedDraft = create<{ draft: AppliedDraft | null }>(() => ({ draft: null }));
+/** Drafts kept for the AI indicator's list: each holds the timeline before and after it. */
+export const SESSION_DRAFTS = 10;
 
-export function showAppliedDraft(draft: Omit<AppliedDraft, "id">): void {
-	useAppliedDraft.setState({ draft: { ...draft, id: nextId++ } });
+/**
+ * The card's draft: the latest one applied in this tab, until it is dismissed. `session` keeps the drafts
+ * applied in this tab to the open project, newest first (at most SESSION_DRAFTS), for the AI indicator
+ * (#1731); a draft to another project starts it again.
+ */
+export const useAppliedDraft = create<{ draft: AppliedDraft | null; session: AppliedDraft[] }>(() => ({ draft: null, session: [] }));
+
+export function showAppliedDraft(draft: Omit<AppliedDraft, "id" | "at">): void {
+	const shown = { ...draft, id: nextId++, at: Date.now() };
+	const earlier = useAppliedDraft.getState().session.filter(({ projectId }) => projectId === draft.projectId);
+	useAppliedDraft.setState({ draft: shown, session: [shown, ...earlier].slice(0, SESSION_DRAFTS) });
+}
+
+/** Another project is open: the drafts kept for one before it go (each holds two timelines). */
+export function keepSessionOf(projectId: string | null): void {
+	const { session } = useAppliedDraft.getState();
+	if (session.some((draft) => draft.projectId !== projectId)) {
+		useAppliedDraft.setState({ session: session.filter((draft) => draft.projectId === projectId) });
+	}
 }
 
 export function dismissAppliedDraft(id?: number): void {
