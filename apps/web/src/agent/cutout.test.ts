@@ -83,6 +83,20 @@ test("refuses without a command, a bad name or range, a file outside the agent f
 	await expect(cutout({ file: "talk.mp4", start: 5 })).rejects.toThrow("No picture in talk.mp4 in that range.");
 });
 
+test("a whole video longer than one run is refused before anything is encoded; one just under it is cut out", async () => {
+	await fs.writeFile(path.join(root, "long.mp4"), fakeVideo(40 * 60, { width: 64, height: 36 }));
+	await fs.writeFile(path.join(root, "under.mp4"), fakeVideo(30 * 60 - 0.5, { width: 64, height: 36 }));
+	const encodes: string[][] = [];
+	const runner: Runner = (command, args, signal, filesRoot) => {
+		if (args.includes("-i")) encodes.push(args);
+		return runProcess(command, args, signal, filesRoot);
+	};
+	await expect(cutout({ file: "long.mp4" }, { runner })).rejects.toThrow("Cut out at most 30 minutes at a time: pass --start and --end.");
+	expect(encodes).toEqual([]);
+	expect(await cutout({ file: "under.mp4" })).toMatchObject({ start: 0, end: 1799.5, duration: 1799.5 });
+	expect(await cutout({ file: "long.mp4", start: 15 * 60, replace: true })).toMatchObject({ start: 900, end: 2400, duration: 1500 });
+});
+
 test("a project's stored media, by name", async () => {
 	const media = path.join(data, "projects", "demo", "media");
 	await fs.mkdir(path.join(media, "_metadata"), { recursive: true });

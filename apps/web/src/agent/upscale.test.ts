@@ -139,6 +139,16 @@ test("what to pass: a command, a scale of 2 or 4, and --replace for an existing 
 	await expect(upscale({ file: "meme.png", name: "once", replace: false })).rejects.toThrow("upscaled/once.png already exists. Pass --replace");
 });
 
+test("a whole video longer than one run is refused before anything is encoded; one just under it is upscaled", async () => {
+	await fs.writeFile(path.join(root, "long.mp4"), JSON.stringify({ seconds: 15 * 60, width: 640, height: 360 }));
+	await fs.writeFile(path.join(root, "under.mp4"), JSON.stringify({ seconds: 599.5, width: 640, height: 360 }));
+	await fs.rm(log, { force: true });
+	await expect(upscale({ file: "long.mp4" })).rejects.toThrow("Upscale at most 10 minutes at a time: pass --start and --end.");
+	expect(await fs.readFile(log, "utf8").catch(() => "")).toBe("");
+	expect(await upscale({ file: "under.mp4" })).toMatchObject({ start: 0, end: 599.5, duration: 599.5 });
+	expect(await upscale({ file: "long.mp4", start: 6 * 60 })).toMatchObject({ start: 360, end: 900, duration: 540 });
+});
+
 test("the CLI takes a scale and a longer timeout", () => {
 	expect(parseArgs(["upscale", "--name", "old", "--file", "clips/a.mp4", "--start", "1", "--end", "4", "--scale", "4"])).toEqual({
 		command: "upscale", input: { name: "old", file: "clips/a.mp4", projectId: undefined, media: undefined, start: 1, end: 4, replace: false, scale: 4 }, timeoutMs: 3_600_000,
