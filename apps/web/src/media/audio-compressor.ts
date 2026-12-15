@@ -24,7 +24,7 @@ export const COMP_MAKEUP_MAX = 24;
 /** Clean: every setting as set. Punchy: fast, FET-like. Smooth: slow and even, like an optical leveller. */
 export const COMP_STYLES = ["clean", "punchy", "smooth"] as const;
 export type CompressorStyle = (typeof COMP_STYLES)[number];
-/** The ratios Punchy offers; with `all` it is harder than the highest of them. */
+/** The ratios Punchy offers; `all` runs the highest of them with a hard knee and more grit. */
 export const PUNCHY_RATIOS = [4, 8, 12, 20] as const;
 /** Punchy's attack and release ranges (ms), those of the classic FET compressors. */
 export const PUNCHY_ATTACK = { min: 0.02, max: 0.8 } as const;
@@ -322,7 +322,14 @@ export function compressorKernel(sampleRate: number): CompressorKernel {
 			toMakeupDb = nextMakeupDb;
 			attackCoef = coefficient(attack);
 			releaseCoef = coefficient(release);
-			style = nextStyle === 1 || nextStyle === 2 ? nextStyle : 0;
+			var nextCode = nextStyle === 1 || nextStyle === 2 ? nextStyle : 0;
+			// What one style remembers of how long it has worked means nothing to another.
+			if (nextCode !== style) {
+				dwell = 0;
+				memory = 0;
+				hold = 0;
+			}
+			style = nextCode;
 			// A touch of odd harmonics when it works hard; much more with All.
 			toColorMax = style === 1 ? (nextAll === 1 ? 0.6 : 0.25) : 0;
 			if (style === 1) fastCoef = coefficient(release * 0.3);
@@ -360,9 +367,10 @@ export function compressorKernel(sampleRate: number): CompressorKernel {
 			else if (style === 1) coef = fastCoef + (releaseCoef - fastCoef) * dwell;
 			else if (style === 2) coef = smoothed < 0.5 * hold ? fastCoef : slowCoef + (slowestCoef - slowCoef) * memory;
 			smoothed = coef * smoothed + (1 - coef) * target;
-			if (style === 1) dwell = target < -1 ? dwellRiseCoef * dwell + (1 - dwellRiseCoef) : dwellFallCoef * dwell;
+			// Both fall towards 0 for ever: they stop there, so long quiet stretches do not crawl into tiny numbers.
+			if (style === 1) dwell = target < -1 ? dwellRiseCoef * dwell + (1 - dwellRiseCoef) : dwell < 1e-6 ? 0 : dwellFallCoef * dwell;
 			if (style === 2) {
-				memory = target < -1 ? chargeCoef * memory + (1 - chargeCoef) : dischargeCoef * memory;
+				memory = target < -1 ? chargeCoef * memory + (1 - chargeCoef) : memory < 1e-6 ? 0 : dischargeCoef * memory;
 				// While it turns down, the release to come starts from here.
 				if (target < smoothed || smoothed < hold) hold = smoothed;
 			}
