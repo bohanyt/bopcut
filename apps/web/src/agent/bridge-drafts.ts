@@ -768,7 +768,8 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	}, getBrowserTranslator());
 	const saveError = saved ? null : (ownSession.lastError ?? (!editor.save.isRunning() ? "saving is off" : ownSession.isLoading() ? "the project is still loading" : editor.save.getCurrent() === ownSession ? "save did not finish" : "save did not finish; it is retried in the background"));
 	if (!saved) toast.error(getBrowserTranslator()("agentToast.notSaved", { name: draft.label ?? draft.rev }), { description: saveError ? localizeErrorDetail(saveError, getBrowserTranslator()) : undefined });
-	if (draftStep) {
+	// Another project opened while the save settled: the card is about the open one, so the toast says it.
+	if (draftStep && editor.project.getActiveOrNull()?.metadata.id === projectId) {
 		// A card above the timeline that stays (#1724): what changed, Play changes and Undo, instead of a toast that passes.
 		showAppliedDraft({
 			projectId, label: draft.label?.trim() || null, applied: outcome.results.length - failed, failed,

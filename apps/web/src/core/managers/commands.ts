@@ -323,13 +323,20 @@ export class CommandManager {
 		const previousSelection = this.getSelectionSnapshot();
 		const redo = () => this.run(entry.command, () => entry.command.redo({ rippleEnabled: entry.rippleEnabled }));
 		const result = this.withOrigin(entry.agent, redo);
-		if (result?.changed === false) return;
+		// Off the Redo list and not kept: the step is gone, which a draft's card hears.
+		if (result?.changed === false) {
+			this.notifyHistory();
+			return;
+		}
 		this.applyRipple({ beforeTracks });
 		this.followTransitions({ beforeTracks: sceneTracks });
 		this.editor.scenes.applyDerivedChanges({ changes: entry.derived, side: "after" });
 		const selectionOverride = this.applySelectionOverride(result);
 		this.runReactors();
-		if (entry.projectSession !== this.editor.project.getSession()) return;
+		if (entry.projectSession !== this.editor.project.getSession()) {
+			this.notifyHistory();
+			return;
+		}
 
 		this.keep({
 			...entry,

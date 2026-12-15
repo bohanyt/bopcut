@@ -91,7 +91,7 @@ describe("play changes", () => {
 		const updates = new Set<(time: MediaTime) => void>();
 		const seeks = new Set<(time: MediaTime) => void>();
 		const states = new Set<() => void>();
-		const state = { time: 0, playing: false, seeks: [] as number[] };
+		const state = { time: 0, playing: false, rate: 1, seeks: [] as number[] };
 		const playback = {
 			onUpdate: (listener: (time: MediaTime) => void) => { updates.add(listener); return () => updates.delete(listener); },
 			onSeek: (listener: (time: MediaTime) => void) => { seeks.add(listener); return () => seeks.delete(listener); },
@@ -104,6 +104,10 @@ describe("play changes", () => {
 			play: () => { state.playing = true; for (const listener of states) listener(); },
 			pause: () => { state.playing = false; for (const listener of states) listener(); },
 			getIsPlaying: () => state.playing,
+			getRate: () => state.rate,
+			setRate: (rate: number) => { state.rate = rate; for (const listener of states) listener(); },
+			// Where the sound is, which goes on in a hidden tab while the playhead's updates wait for a frame.
+			getPlaybackTime: () => state.time,
 		};
 		const tick = (seconds: number) => {
 			state.time = seconds;
@@ -142,6 +146,36 @@ describe("play changes", () => {
 		(paused.editor as { playback: { pause: () => void } }).playback.pause();
 		expect(ended).toBe(2);
 		expect(paused.listening()).toBe(0);
+	});
+
+	test("plays forwards after a backwards shuttle, and a backwards shuttle by the person ends it", () => {
+		const { editor, state, listening } = fakePlayback();
+		// J pressed at the start while paused leaves the rate backwards.
+		state.rate = -1;
+		let ended = 0;
+		playChanges(editor, [{ start: 1, end: 3 }], () => ended++);
+		expect(state).toMatchObject({ playing: true, rate: 1 });
+		expect(ended).toBe(0);
+		(editor as { playback: { setRate: (rate: number) => void } }).playback.setRate(-2);
+		expect(ended).toBe(1);
+		expect(listening()).toBe(0);
+	});
+
+	test("moves on in a hidden tab, where the playhead gets no updates while the sound plays", async () => {
+		const { editor, state, listening } = fakePlayback();
+		let ended = 0;
+		const stop = playChanges(editor, [{ start: 1, end: 1.05 }, { start: 9, end: 9.05 }], () => ended++);
+		// The sound went past the first stretch, with no update.
+		state.time = 1.2;
+		await new Promise((resolve) => setTimeout(resolve, 250));
+		expect(state.seeks).toEqual([1, 9]);
+		state.time = 9.2;
+		await new Promise((resolve) => setTimeout(resolve, 250));
+		expect(state.playing).toBe(false);
+		expect(ended).toBe(1);
+		expect(listening()).toBe(0);
+		stop();
+		expect(ended).toBe(1);
 	});
 });
 
@@ -212,7 +246,7 @@ describe("the draft card", () => {
 		const { editor, command } = applyDraft();
 		expect(editor.command.stepState(command)).toBe("last");
 		await render(<AppliedDraftCard />);
-		const status = dom.document.querySelector("[data-draft-card] [role=status]");
+		const status = dom.document.querySelector("[data-draft-card-status]");
 		expect(status?.textContent).toBe("Draft applied: 3 changes");
 		expect(status?.getAttribute("aria-live")).toBe("polite");
 		expect(dom.document.querySelector("[data-draft-card-label]")?.textContent).toBe("Tighter intro");
@@ -231,7 +265,7 @@ describe("the draft card", () => {
 		});
 		expect(editor.command.stepState(command)).toBe("earlier");
 		expect(button("data-draft-card-undo")?.disabled).toBe(true);
-		expect(dom.document.querySelector("[data-draft-card-why]")?.textContent).toBe("You edited after this draft, so it can't be undone in one step.");
+		expect(dom.document.querySelector("[data-draft-card-why]")?.textContent).toBe("The timeline changed after this draft, so it can't be undone in one step.");
 		await act(async () => { editor.command.undo(); });
 		expect(button("data-draft-card-undo")?.disabled).toBe(false);
 		// Undone with Ctrl+Z, the card goes; Redo brings it back.
@@ -240,6 +274,27 @@ describe("the draft card", () => {
 		expect(dom.document.querySelector("[data-draft-card]")).toBeNull();
 		await act(async () => { editor.command.redo(); });
 		expect(dom.document.querySelector("[data-draft-card]")).not.toBeNull();
+	});
+
+	test("Play changes plays from before the first change; dismissing the card ends it, playback too", async () => {
+		// No screen frames here, as in a hidden tab: the playhead stays put while playing.
+		const frames = { requestAnimationFrame: () => 0, cancelAnimationFrame: () => {} };
+		Object.assign(globalThis, frames);
+		try {
+			const { editor } = applyDraft();
+			editor.playback.seek({ time: t(6) });
+			await render(<AppliedDraftCard />);
+			await act(async () => { button("data-draft-card-play")!.click(); });
+			expect(editor.playback.getIsPlaying()).toBe(true);
+			// The deleted box was at 1 s: a second before it.
+			expect(mediaTimeToSeconds({ time: editor.playback.getCurrentTime() })).toBeCloseTo(0, 3);
+			expect(button("data-draft-card-play")?.textContent).toBe("Stop");
+			await act(async () => { button("data-draft-card-dismiss")!.click(); });
+			expect(dom.document.querySelector("[data-draft-card]")).toBeNull();
+			expect(editor.playback.getIsPlaying()).toBe(false);
+		} finally {
+			for (const key of Object.keys(frames)) Reflect.deleteProperty(globalThis, key);
+		}
 	});
 
 	test("the card never moves the playhead; What changed lists the clips and a row goes there", async () => {

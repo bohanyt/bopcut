@@ -57,6 +57,7 @@ const KIND_NAMES: Record<ChangedClip["kind"], StaticMessageKey> = { add: "draftC
  * and never moves the playhead unless asked. On a phone it is one line that opens a sheet.
  */
 export function AppliedDraftCard() {
+	const { t } = useI18n();
 	const draft = useAppliedDraft((state) => state.draft);
 	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
 	const step = useEditor(useCallback((e) => (draft ? e.command.stepState(draft.command) : "gone"), [draft]));
@@ -65,8 +66,16 @@ export function AppliedDraftCard() {
 	useEffect(() => {
 		if (stale && draft) dismissAppliedDraft(draft.id);
 	}, [stale, draft]);
-	if (!draft || stale || step === "undone") return null;
-	return <DraftCard key={draft.id} draft={draft} undoable={step === "last"} />;
+	const shown = !!draft && !stale && step !== "undone";
+	return (
+		<>
+			{/* Always mounted: a live region that comes with its text is often not read out. */}
+			<span role="status" aria-live="polite" className="sr-only" data-draft-card-status="">
+				{shown ? t("draftCard.title", { count: draft.applied }) : ""}
+			</span>
+			{shown && <DraftCard key={draft.id} draft={draft} undoable={step === "last"} />}
+		</>
+	);
 }
 
 function DraftCard({ draft, undoable }: { draft: AppliedDraft; undoable: boolean }) {
@@ -83,7 +92,7 @@ function DraftCard({ draft, undoable }: { draft: AppliedDraft; undoable: boolean
 		return (
 			<div className="flex shrink-0 items-center gap-1 border-b px-2 py-1 text-sm" data-draft-card="">
 				<button type="button" className="min-w-0 flex-1 truncate py-1 text-left" onClick={() => setOpen(true)} data-draft-card-open="">
-					<span role="status" aria-live="polite">{title}</span>
+					{title}
 				</button>
 				<DismissButton draft={draft} />
 				<Sheet modal={false} open={open} onOpenChange={setOpen}>
@@ -106,7 +115,7 @@ function DraftCard({ draft, undoable }: { draft: AppliedDraft; undoable: boolean
 
 	return (
 		<div className="bg-muted/40 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 text-sm" data-draft-card="">
-			<span role="status" aria-live="polite" className="font-medium">{title}</span>
+			<span className="font-medium">{title}</span>
 			{draft.label && <span className="text-muted-foreground min-w-0 max-w-64 truncate text-xs" title={draft.label} data-draft-card-label="">{draft.label}</span>}
 			{notes.length > 0 && <span className="text-muted-foreground text-xs">{notes.join(" · ")}</span>}
 			<div className="ml-auto flex items-center gap-1.5">
@@ -166,8 +175,13 @@ function PlayButton({ draft }: { draft: AppliedDraft }) {
 	const stopRef = useRef<(() => void) | null>(null);
 	const [playing, setPlaying] = useState(false);
 	const [nothing, setNothing] = useState(false);
-	// Leaving the card (dismissed, or the next draft) stops the run; the playback goes on as it is.
-	useEffect(() => () => stopRef.current?.(), []);
+	// Leaving the card (dismissed, undone, or the next draft) ends a run that is still playing, playback too.
+	useEffect(() => () => {
+		const stop = stopRef.current;
+		if (!stop) return;
+		stop();
+		editor.playback.pause();
+	}, [editor]);
 	const start = () => {
 		const sceneId = editor.scenes.getActiveSceneOrNull()?.id;
 		const clips = changedClips(draft);

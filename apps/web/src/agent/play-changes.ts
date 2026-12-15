@@ -1,6 +1,6 @@
 // Play changes: the places a draft changed, one after another, each from about a second before it. It
 // follows the playback's own events: it jumps to the next place when the playhead passes the end of one,
-// and stops as soon as the person pauses or moves the playhead.
+// and stops as soon as the person pauses, moves the playhead or shuttles backwards.
 import type { EditorCore } from "@/core";
 import { mediaTimeFromSeconds, mediaTimeToSeconds } from "@/wasm";
 import type { Place } from "./applied-draft";
@@ -30,15 +30,21 @@ export function playStretches(places: Iterable<Place>, timelineEnd: number): Pla
 /** Plays the stretches; the returned function stops it (the playback is left where it is). */
 export function playChanges(editor: EditorCore, stretches: readonly Place[], onEnd?: () => void): () => void {
 	if (!stretches.length) return () => {};
+	// A backwards shuttle left from before (J at the start) would play the changes backwards. Set before
+	// listening: the rate's change is announced as a state change.
+	if (editor.playback.getRate() !== 1) editor.playback.setRate(1);
 	let index = 0;
 	let jumping = false;
 	let done = false;
+	let timer: ReturnType<typeof setTimeout> | null = null;
 	const stop = () => {
 		if (done) return;
 		done = true;
 		offUpdate();
 		offSeek();
 		offState();
+		if (timer !== null) clearTimeout(timer);
+		timer = null;
 		onEnd?.();
 	};
 	const jump = (seconds: number) => {
@@ -49,23 +55,42 @@ export function playChanges(editor: EditorCore, stretches: readonly Place[], onE
 			jumping = false;
 		}
 	};
-	const offUpdate = editor.playback.onUpdate((time) => {
-		if (mediaTimeToSeconds({ time }) < stretches[index].end) return;
+	/** At `seconds`: on to the next stretch once the current one is played, or the end. */
+	const reach = (seconds: number) => {
+		if (done || seconds < stretches[index].end) return;
 		index++;
 		if (index < stretches.length) {
 			jump(stretches[index].start);
+			arm();
 			return;
 		}
 		stop();
 		editor.playback.pause();
-	});
-	// Moving the playhead by hand, or pausing, ends it.
+	};
+	// The playhead moves on screen frames, which a hidden tab does not get while its sound plays on: a
+	// timer for when the stretch should be over moves on there too.
+	const arm = () => {
+		if (timer !== null) clearTimeout(timer);
+		const seconds = (stretches[index].end - editor.playback.getPlaybackTime()) / Math.max(editor.playback.getRate(), 0.25);
+		timer = setTimeout(() => {
+			timer = null;
+			if (done) return;
+			const at = editor.playback.getPlaybackTime();
+			if (at >= stretches[index].end) reach(at);
+			else arm();
+		}, Math.max(50, seconds * 1000 + 100));
+	};
+	const offUpdate = editor.playback.onUpdate((time) => reach(mediaTimeToSeconds({ time })));
+	// Moving the playhead by hand, pausing, or shuttling backwards ends it.
 	const offSeek = editor.playback.onSeek(() => { if (!jumping) stop(); });
-	const offState = editor.playback.subscribeState(() => { if (!editor.playback.getIsPlaying()) stop(); });
+	const offState = editor.playback.subscribeState(() => {
+		if (!editor.playback.getIsPlaying() || editor.playback.getRate() <= 0) stop();
+	});
 	jump(stretches[0].start);
 	// Already playing, it carries on from the first place.
 	if (!editor.playback.getIsPlaying()) editor.playback.play({ restartAtEnd: false });
 	// Nothing to play (an empty timeline): nothing is left listening.
 	if (!editor.playback.getIsPlaying()) stop();
+	else arm();
 	return stop;
 }

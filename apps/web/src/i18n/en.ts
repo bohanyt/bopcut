@@ -1970,7 +1970,7 @@ export const en = {
 	"draftCard.whatChanged": "What changed",
 	"draftCard.noChanges": "Nothing on the timeline changed.",
 	"draftCard.undo": "Undo",
-	"draftCard.undoLater": "You edited after this draft, so it can't be undone in one step.",
+	"draftCard.undoLater": "The timeline changed after this draft, so it can't be undone in one step.",
 	"draftCard.dismiss": "Dismiss",
 	"draftCard.added": "Added",
 	"draftCard.deleted": "Deleted",
