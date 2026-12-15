@@ -63,7 +63,7 @@ Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak d
 - **Transisi antar klip:** flash, dip ke hitam, crossfade, blur, geser (kiri, kanan, atas, bawah), whip, zoom masuk dan keluar, dan putar. Pilih di potongannya: klik strip di atas blok transisi, atau tombol ⇄ yang muncul di potongan tanpa transisi saat kursor ada di trek. Tiap jenis tampil sebagai kotak kecil yang memutar perpindahannya saat disorot; panjangnya diatur dengan slider, dan satu tombol memasang transisi yang sama di semua potongan trek itu (satu langkah Undo). Transisi yang dipilih langsung diputar sekali (dengan suara) dari setengah detik sebelum sampai setengah detik sesudahnya, lalu playhead kembali ke tempatnya; jeda atau pindahkan playhead untuk menghentikannya di situ. Gaya Premiere Pro dan After Effects tidak memutarnya.
 - **Animasi masuk dan keluar** per klip, misalnya fade, pop, dan typewriter.
 - **Camera shake**, dari goyang tangan halus sampai hentakan.
-- **Bahan motion graphic:** ikon, garis dan panah yang "digambar", grup objek, model 3D (GLB/glTF), dan animasi Lottie (JSON atau `.lottie`) yang digambar ulang tiap frame sesuai ukuran tampilnya, jadi tetap tajam saat diperbesar.
+- **Bahan motion graphic:** ikon, garis dan panah yang "digambar", grup objek, model 3D (GLB/glTF, VRM, FBX, OBJ, COLLADA, STL, PLY), dan animasi Lottie (JSON atau `.lottie`) yang digambar ulang tiap frame sesuai ukuran tampilnya, jadi tetap tajam saat diperbesar.
 
 **Editor**
 - Proyek dan media disimpan di folder di komputermu, bukan di browser. Jadi bisa dibuka dari browser mana pun di laptop yang sama.

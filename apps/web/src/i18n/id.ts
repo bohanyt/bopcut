@@ -1786,6 +1786,7 @@ export const id = {
 	"media.processFileFailed": "{name} gagal diproses",
 	"media.modelDamaged": "File model 3D tidak lengkap atau rusak. Ekspor atau unduh ulang.",
 	"media.modelNotGltf2": "Ini bukan model glTF 2.0. Ekspor sebagai GLB (glTF 2.0).",
+	"media.modelOldFbx": "FBX ini lebih lama dari FBX 7 (2011). Ekspor ulang sebagai FBX yang lebih baru, atau sebagai GLB.",
 	"media.modelExternal": "glTF ini memakai file terpisah. Pakai GLB atau glTF yang semua isinya tertanam.",
 	"media.modelTooLarge": "Model 3D ini memuat geometri terlalu besar untuk digambar. Sederhanakan (kurangi poligon atau keyframe animasi) lalu ekspor ulang.",
 	"media.lottieNotLottie": "File ini bukan animasi Lottie. Impor Lottie JSON (ekspor dari After Effects dengan Bodymovin) atau file .lottie.",

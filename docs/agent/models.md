@@ -1,9 +1,9 @@
 # Agent guide: 3D models
 
-Part of the [bopcut agent guide](../../AGENT.md): GLB/glTF models, their parts and their animation.
+Part of the [bopcut agent guide](../../AGENT.md): 3D models (GLB/glTF, VRM, FBX, OBJ, COLLADA, STL, PLY), their parts and their animation.
 
 ## 3D models
-Assets with `type:"model"` accept GLB or glTF with embedded resources. A file that is cut off or damaged, is not glTF 2.0, or points to separate files is refused at import with that reason (`The 3D model file is incomplete or damaged`, `This is not a glTF 2.0 model`, or the embedded-resources message), so it never reaches the timeline. An embedded picture (texture) the browser cannot decode does not stop the import: the editor warns, and the model is drawn without it. On an element, use `model3d:{params:{rotationY:0,modelScale:1,cameraDistance:3.5,cameraFov:45,lightIntensity:2,lightX:3,lightY:4,lightZ:5}}`; `rotationX/Y/Z` are in degrees. Numeric parameters can be animated through `keyframes` (e.g. `path:"rotationY"`). Transform and opacity work as for image elements. `modelPlacement` says where the model sits:
+Assets with `type:"model"` accept GLB or glTF with embedded resources, and the formats under **Model files from other programs** below. A file that is cut off or damaged, is not glTF 2.0, or points to separate files is refused at import with that reason (`The 3D model file is incomplete or damaged`, `This is not a glTF 2.0 model`, or the embedded-resources message), so it never reaches the timeline. An embedded picture (texture) the browser cannot decode does not stop the import: the editor warns, and the model is drawn without it. On an element, use `model3d:{params:{rotationY:0,modelScale:1,cameraDistance:3.5,cameraFov:45,lightIntensity:2,lightX:3,lightY:4,lightZ:5}}`; `rotationX/Y/Z` are in degrees. Numeric parameters can be animated through `keyframes` (e.g. `path:"rotationY"`). Transform and opacity work as for image elements. `modelPlacement` says where the model sits:
 - `"fit"` (default): centred on its bounding box and scaled to fill a square in the middle, turning around its middle.
 - `"file"`: as stored in the file, with its own units, position and origin, drawn over the whole canvas. Models placed this way with the same camera settings line up as in the scene they came from. `rotationX/Y/Z` and `modelScale` turn and scale the file's single top node around that node's own origin (with several top nodes, around the scene's origin). Export each object of a scene as its own GLB, its top node at the object's place and its origin at the object's pivot, so every object is its own clip that can be moved, turned and keyframed.
 
@@ -85,6 +85,14 @@ It follows the surface (smooth normals; a mesh stored without normals gets them 
 ```
 
 **Pixel textures.** `modelTexture:"pixel"` samples every texture of the model at its nearest texel, with no blending and no mipmaps, so small pixel-art textures (a 16 × 16 block face, a 64 × 64 character skin) keep hard pixel edges at any size. `"smooth"` (default) keeps the file's own filtering. Blockbench exports blocky models with their pixel textures and pivots as GLB.
+
+**Model files from other programs.** Besides GLB and glTF, a model can be a VRM avatar (read as the GLB it is), FBX 7 or newer, OBJ, COLLADA (`.dae`), STL or PLY. Each is read directly as one file, without converting it. A file whose start does not match its extension is refused at import as damaged, and an FBX older than FBX 7 (2011) is refused with that reason.
+- **Pictures:** only pictures inside the file are used, such as an FBX exported with its media embedded. A picture the file only names (an OBJ's `.mtl` and its textures, a texture path in an FBX or COLLADA file) is never fetched: those faces are drawn in their material's color. For a textured model, export a GLB, or an FBX with embedded media.
+- **Parts:** named objects become parts as in a GLB: OBJ objects and groups, FBX models and bones, COLLADA nodes. An STL or PLY holds one mesh, the part `Model`.
+- **Animation:** FBX and COLLADA animations play like a GLB's (see **The file's own animations** above). OBJ, STL and PLY have none.
+- **Colors:** an STL is drawn light grey; a PLY in its vertex colors when it has them. A PLY without faces (a scanned point cloud) is drawn as points.
+- **Units and up axis:** the file's own. Many programs write FBX in centimetres, and CAD programs often write STL with Z up. `"fit"` placement sizes any of them; turn a Z-up model upright with `rotationX:-90`.
+- **Compressed glTF:** geometry compressed with Meshopt (`EXT_meshopt_compression`, as gltfpack writes) is read.
 
 **Blocky characters from a skin.** `bun apps/web/scripts/blocky-character.ts --skin skin.png --out character.glb [--slim]` builds a character GLB from a skin picture in the common 64 × 64 box layout (or the older 64 × 32 one, whose left limbs reuse the right ones). A skin PNG that is cut off or has no picture data is refused.
 - **Size:** in skin pixels, the head is 8 × 8 × 8, the body 8 × 12 × 4, the arms 4 × 12 × 4 (3 wide with `--slim`) and the legs 4 × 12 × 4. One pixel is 1/16 unit, the feet stand at 0, and the character faces the camera.

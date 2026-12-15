@@ -17,7 +17,25 @@ export function mediaSupportsAudio({
 	return SUPPORTS_AUDIO.includes(media.type);
 }
 
-export const isModelFile = (file: { name: string }): boolean => /\.(glb|gltf)$/i.test(file.name);
+/**
+ * 3D model files the editor draws: glTF (GLB, a self-contained glTF, and VRM avatars, which are GLB),
+ * FBX, OBJ, COLLADA (DAE), STL and PLY, each read as one file.
+ */
+export const MODEL_EXTENSIONS = ["glb", "gltf", "vrm", "fbx", "obj", "dae", "stl", "ply"] as const;
+/** How a model file is read: a VRM is a GLB. */
+export type ModelFormat = "glb" | "gltf" | "fbx" | "obj" | "dae" | "stl" | "ply";
+/** The model extensions for a file picker. */
+export const MODEL_ACCEPT = MODEL_EXTENSIONS.map((extension) => `.${extension}`).join(",");
+const MODEL_FILE = new RegExp(`\\.(${MODEL_EXTENSIONS.join("|")})$`, "i");
+
+export const isModelFile = (file: { name: string }): boolean => MODEL_FILE.test(file.name);
+
+/** How a model file is read, by its name; null for a file that is not a model. */
+export function modelFormat(name: string): ModelFormat | null {
+	const extension = MODEL_FILE.exec(name)?.[1]?.toLowerCase();
+	if (!extension) return null;
+	return extension === "vrm" ? "glb" : (extension as ModelFormat);
+}
 
 /** A Lottie animation: Lottie JSON (from After Effects through Bodymovin) or a dotLottie (`.lottie`). */
 export const isLottieFile = (file: { name: string }): boolean => /\.(json|lottie)$/i.test(file.name);
