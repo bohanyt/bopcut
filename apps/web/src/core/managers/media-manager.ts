@@ -513,6 +513,7 @@ export class MediaManager {
 		// Stored now: a file removed from the project folder later is missing, as for media read at open.
 		this.readFromDisk.add(published.id);
 		if (ratchetFps) this.editor.project.ratchetFpsForImportedMedia({ importedAssets: [published] });
+		if (!published.ephemeral) this.editor.project.nameAfterMedia({ projectId, name: published.name });
 		if (!loaded) this.notify();
 		return published;
 	}
@@ -919,16 +920,19 @@ export class MediaManager {
 
 	/** Publishes staged imports (the draft that imported them committed). */
 	publishStagedMediaAssets({ ids }: { ids: string[] }): void {
-		const assets = ids.flatMap((id) => {
+		const entries = ids.flatMap((id) => {
 			const entry = this.staged.get(id);
 			this.staged.delete(id);
 			if (!entry?.asset) return [];
-			return [entry.asset];
+			return [{ projectId: entry.projectId, asset: entry.asset }];
 		});
-		if (assets.length === 0) return;
+		if (entries.length === 0) return;
+		const assets = entries.map((entry) => entry.asset);
 		const incoming = new Set(assets.map((asset) => asset.id));
 		this.assets = [...this.assets.filter((asset) => !incoming.has(asset.id)), ...assets];
 		for (const id of incoming) this.readFromDisk.add(id);
+		const first = entries.find((entry) => !entry.asset.ephemeral);
+		if (first) this.editor.project.nameAfterMedia({ projectId: first.projectId, name: first.asset.name });
 		this.notify();
 	}
 

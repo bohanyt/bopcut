@@ -329,7 +329,8 @@ function useCreateProject() {
 			const editor = await loadEditor("projects.createFailed");
 			if (!editor) return;
 			const name = t("projects.newProject");
-			const projectId = await editor.project.createNewProject({ name, mode: mode ?? undefined });
+			// Named after its first media until the person names it (#1736).
+			const projectId = await editor.project.createNewProject({ name, mode: mode ?? undefined, autoNamed: true });
 			revealNewProject({ name, mode: mode ?? undefined });
 			router.push(`/editor/${projectId}`);
 		} catch (error) {
@@ -694,7 +695,7 @@ function ProjectItem({
 		<div className="flex items-center gap-3 flex-1 min-w-0">
 			<div className="bg-muted relative size-10 rounded overflow-hidden shrink-0">
 				{project.thumbnail ? (
-					<ProjectThumbnail src={project.thumbnail} />
+					<ProjectThumbnail src={project.thumbnail} fit="cover" />
 				) : (
 					<div className="flex size-full items-center justify-center">
 						<OcVideoIcon className="text-muted-foreground size-5 shrink-0" />

@@ -189,6 +189,20 @@ describe("project adapter", () => {
 		}
 	});
 
+	test("a rename that clears the placeholder mark of a new project is still only a rename", async () => {
+		const id = "auto-named";
+		const heard: unknown[] = [];
+		const removeTab = addWakeTab(path.join(root, "no-workspace"), { projectId: id, wake: () => {}, send: (_event, data) => heard.push(data) });
+		try {
+			const stored = { metadata: { id, name: "New project", autoNamed: true }, currentSceneId: "main", scenes: [{ id: "main" }] };
+			const first = (await PUT(request(id, "PUT", { "if-match": "new" }, stored), ctx(id))).headers.get("etag")!;
+			const second = (await PUT(request(id, "PUT", { "if-match": first }, { ...stored, metadata: { id, name: "Trip" } }), ctx(id))).headers.get("etag")!;
+			expect(heard).toEqual([{ name: "Trip", was: "New project", revision: second, previous: first, nameOnly: true }]);
+		} finally {
+			removeTab();
+		}
+	});
+
 	test("rejects foreign origins and traversal IDs", async () => {
 		expect(
 			(

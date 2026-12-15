@@ -216,7 +216,8 @@ export function onlyNameChanged(value: SerializedProject, current: SerializedPro
 	const comparable = (project: SerializedProject) => ({
 		...project,
 		timelineViewState: project.timelineViewState ?? current.timelineViewState,
-		metadata: { ...project.metadata, name: null, updatedAt: null, thumbnail: storedThumbnail(project.metadata?.thumbnail) },
+		// A rename also clears autoNamed (the name is the user's now), and is still only a rename.
+		metadata: { ...project.metadata, name: null, updatedAt: null, autoNamed: undefined, thumbnail: storedThumbnail(project.metadata?.thumbnail) },
 	});
 	return sameJson(comparable(next), comparable(current));
 }
