@@ -20,9 +20,10 @@ import { Link01Icon, PauseIcon, PlayIcon, PlusSignIcon } from "@hugeicons/core-f
 import { HugeiconsIcon } from "@hugeicons/react";
 import { SFX_SOURCES } from "../sfx-types";
 import { MUSIC_SOURCES } from "../music-types";
+import type { SoundCredit } from "../sound-credit";
 
-type Result = { source: string; ref: string; name: string; tags: string[]; duration?: number; previewUrl?: string; pageUrl?: string };
-type Saved = { path: string; name: string; error?: string };
+type Result = { source: string; ref: string; name: string; tags: string[]; duration?: number; previewUrl?: string; pageUrl?: string; credit?: SoundCredit };
+type Saved = { path: string; name: string; credit?: SoundCredit; error?: string };
 
 type LibraryConfig = {
 	/** POST endpoint with `search` and `get` kinds. */
@@ -36,7 +37,7 @@ type LibraryConfig = {
 const SFX: LibraryConfig = {
 	endpoint: "/api/agent/sfx",
 	sources: SFX_SOURCES,
-	labels: { library: "sounds.myFolders", myinstants: "sounds.myinstants" },
+	labels: { library: "sounds.myFolders", myinstants: "sounds.myinstants", openverse: "sounds.openverse" },
 	placeholder: "sounds.searchSuggestions",
 	empty: "sounds.libraryHint",
 };
@@ -44,7 +45,7 @@ const SFX: LibraryConfig = {
 const MUSIC: LibraryConfig = {
 	endpoint: "/api/agent/music",
 	sources: MUSIC_SOURCES,
-	labels: { library: "sounds.myFolders", online: "sounds.online" },
+	labels: { library: "sounds.myFolders", online: "sounds.online", openverse: "sounds.openverse" },
 	placeholder: "sounds.musicSuggestions",
 	empty: "sounds.musicHint",
 };
@@ -151,7 +152,14 @@ function LibrarySearchView({ config }: { config: LibraryConfig }) {
 			const insert = new InsertElementCommand({ element, placement: { mode: "auto", trackType: "audio" } });
 			const addMedia = new AddMediaAssetCommand({ projectId: session.projectId, assetId: asset.id });
 			editor.command.execute({ command: new BatchCommand([addMedia, insert]) });
-			toast(t("sounds.added", { name: saved.name }));
+			const credit = saved.credit?.attributionRequired ? saved.credit.credit : null;
+			if (!credit) toast(t("sounds.added", { name: saved.name }));
+			// CC BY and CC BY-SA ask for a credit where the video is published: shown, ready to copy.
+			else toast(t("sounds.added", { name: saved.name }), {
+				description: t("sounds.creditNeeded", { credit }),
+				duration: 12000,
+				action: { label: t("sounds.copyCredit"), onClick: () => void navigator.clipboard?.writeText(credit).catch(() => undefined) },
+			});
 		} catch (error) {
 			if (!session.signal.aborted) toast.error(localizeErrorDetail(error instanceof Error ? error.message : String(error), t));
 		} finally {
@@ -203,7 +211,10 @@ function LibrarySearchView({ config }: { config: LibraryConfig }) {
 								<div className="min-w-0 flex-1">
 									<p className="truncate text-sm font-medium">{result.name}</p>
 									<span className="text-muted-foreground block truncate text-xs">
-										{[sourceLabel(result.source), formatDuration(result.duration), result.tags.join(" / ")].filter(Boolean).join(" · ")}
+										{result.credit?.shareAlike && (
+											<span className="mr-1 rounded border px-1 text-[10px]" title={t("sounds.shareAlikeHint")}>{t("sounds.shareAlike")}</span>
+										)}
+										{[sourceLabel(result.source), formatDuration(result.duration), result.credit?.license, result.credit?.creator, result.tags.join(" / ")].filter(Boolean).join(" · ")}
 									</span>
 								</div>
 							</button>
@@ -227,12 +238,12 @@ function LibrarySearchView({ config }: { config: LibraryConfig }) {
 	);
 }
 
-/** Sound effects from the user's own sound folders and myinstants.com, without an account or key. */
+/** Sound effects from the user's own sound folders, myinstants.com and Openverse, without an account or key. */
 export function SfxLibraryView() {
 	return <LibrarySearchView config={SFX} />;
 }
 
-/** Songs from the user's own music folders, or found online (sound only). */
+/** Songs from the user's own music folders, found online (sound only), or from Openverse. */
 export function MusicLibraryView() {
 	return <LibrarySearchView config={MUSIC} />;
 }

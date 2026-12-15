@@ -25,6 +25,7 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["yt-dlp did not read any cookies from this browser.", "accounts.noCookiesRead"],
 	["the fetched file could not be read", "retrieval.unreadable"],
 	["the saved file could not be read", "sounds.unreadable"],
+	["Openverse is busy (too many searches from this computer); try again in a minute", "sounds.openverseBusy"],
 	["Failed to load sounds", "sounds.loadFailed"],
 	["Failed to load saved sounds", "sounds.savedLoadFailed"],
 	["Failed to submit", "feedback.submitFailed"],

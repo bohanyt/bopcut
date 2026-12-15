@@ -1,8 +1,8 @@
 // Music without the editor: search the music folders and online, and save a song (sound only) under
 // AGENT_FILES_ROOT so it can be used as a draft or bundle asset `path`.
 //
-//   bun apps/web/scripts/music.ts search <query> [--source library|online] [--limit N]
-//   bun apps/web/scripts/music.ts find <query> [--source library|online]      (search + get the best match)
+//   bun apps/web/scripts/music.ts search <query> [--source library|online|openverse] [--limit N]
+//   bun apps/web/scripts/music.ts find <query> [--source library|online|openverse]      (search + get the best match)
 //   bun apps/web/scripts/music.ts get <library|online> <ref or song link>
 //
 // Prints JSON. Settings come from the environment or apps/web/.env.local (AGENT_FILES_ROOT,
@@ -15,8 +15,8 @@ const webDir = path.resolve(import.meta.dir, "..");
 
 function usage(message?: string): never {
 	if (message) console.error(message);
-	console.error("usage: music.ts search <query> [--source library|online] [--limit N]");
-	console.error("       music.ts find <query> [--source library|online]");
+	console.error("usage: music.ts search <query> [--source library|online|openverse] [--limit N]");
+	console.error("       music.ts find <query> [--source library|online|openverse]");
 	console.error("       music.ts get <library|online> <ref or song link>");
 	process.exit(2);
 }

@@ -1,4 +1,4 @@
-// Sound effect library for the user and agents: the user's own sound folders plus myinstants.com.
+// Sound effect library for the user and agents: the user's own sound folders plus myinstants.com and Openverse.
 // Node only: used by the agent API route and the sfx CLI.
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -8,6 +8,8 @@ import { Cancelled, cacheTargets, checkCancelled, publishMedia, reusePublished, 
 import { fetchPublic, readCapped } from "@/retrieval/net";
 import { packSoundFolders } from "@/packs/folders";
 import { SFX_SOURCES, type SfxFile, type SfxResult, type SfxSource } from "./sfx-types";
+import { getOpenverse, searchOpenverse } from "./openverse";
+import { readSoundCredit, type SoundCredit } from "./sound-credit";
 
 const AUDIO_EXT = /\.(mp3|wav|m4a|ogg|oga|flac|aac|opus)$/i;
 const MYINSTANTS = "https://www.myinstants.com";
@@ -49,7 +51,7 @@ export function words(text: string): string[] {
 		.filter(Boolean);
 }
 
-type Entry = { root: number; rel: string; name: string; nameWords: string[]; tags: string[] };
+type Entry = { root: number; rel: string; name: string; nameWords: string[]; tags: string[]; credit?: SoundCredit };
 
 /** "vine-boom_48k.wav" -> "vine boom 48k", "Dexter - Blood Theme.mp3" -> "Dexter Blood Theme". */
 export function titleFromFile(fileName: string): string {
@@ -78,15 +80,17 @@ async function scan(rootIndex: number, root: string, signal?: AbortSignal): Prom
 				// A saved sound's sidecar (`<name>.json`) keeps its real title; otherwise the file name is the title.
 				const sidecar = item.name.replace(AUDIO_EXT, ".json");
 				let name = titleFromFile(item.name);
+				let credit: SoundCredit | undefined;
 				if (present.has(sidecar)) {
 					try {
-						const saved = JSON.parse(await fs.readFile(path.join(dir, sidecar), "utf8")) as { name?: unknown };
+						const saved = JSON.parse(await fs.readFile(path.join(dir, sidecar), "utf8")) as { name?: unknown; credit?: unknown };
 						if (typeof saved.name === "string" && saved.name.trim()) name = saved.name.trim();
+						credit = readSoundCredit(saved.credit);
 					} catch {
 						// unreadable sidecar: keep the file name
 					}
 				}
-				entries.push({ root: rootIndex, rel, name, nameWords: words(name), tags: rel.split("/").slice(0, -1).flatMap(words) });
+				entries.push({ root: rootIndex, rel, name, nameWords: words(name), tags: rel.split("/").slice(0, -1).flatMap(words), ...(credit && { credit }) });
 			}
 		}
 	};
@@ -159,15 +163,21 @@ export async function resolveLibraryFile(ref: string, roots: string[]): Promise<
 	return realFile;
 }
 
-/** Title of a library file: its sidecar's `name` when it has one, otherwise from the file name. */
-export async function libraryTitle(file: string): Promise<string> {
+/** Title and credit of a library file: from its sidecar when it has one, otherwise the title from the file name. */
+async function libraryLabel(file: string): Promise<{ name: string; credit?: SoundCredit }> {
 	try {
-		const saved = JSON.parse(await fs.readFile(file.replace(AUDIO_EXT, ".json"), "utf8")) as { name?: unknown };
-		if (typeof saved.name === "string" && saved.name.trim()) return saved.name.trim();
+		const saved = JSON.parse(await fs.readFile(file.replace(AUDIO_EXT, ".json"), "utf8")) as { name?: unknown; credit?: unknown };
+		const credit = readSoundCredit(saved.credit);
+		if (typeof saved.name === "string" && saved.name.trim()) return { name: saved.name.trim(), ...(credit && { credit }) };
 	} catch {
 		// no sidecar
 	}
-	return path.basename(file).replace(AUDIO_EXT, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+	return { name: path.basename(file).replace(AUDIO_EXT, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim() };
+}
+
+/** Title of a library file: its sidecar's `name` when it has one, otherwise from the file name. */
+export async function libraryTitle(file: string): Promise<string> {
+	return (await libraryLabel(file)).name;
 }
 
 export async function searchLibrary(query: string, { filesRoot, env = process.env, signal }: SfxDeps, limit = 20, kind: LibraryKind = SFX_LIBRARY): Promise<SfxResult[]> {
@@ -184,6 +194,7 @@ export async function searchLibrary(query: string, { filesRoot, env = process.en
 		name: entry.name,
 		tags: entry.tags,
 		previewUrl: `${kind.previewRoute}?ref=${encodeURIComponent(libraryRef(entry))}`,
+		...(entry.credit && { credit: entry.credit }),
 	}));
 }
 
@@ -243,7 +254,9 @@ export async function searchSfx(query: string, sources: readonly SfxSource[], de
 	const errors: { source: SfxSource; error: string }[] = [];
 	for (const source of sources) {
 		try {
-			results.push(...(source === "library" ? await searchLibrary(query, deps, limit) : await searchMyinstants(query, deps, limit)));
+			if (source === "library") results.push(...(await searchLibrary(query, deps, limit)));
+			else if (source === "myinstants") results.push(...(await searchMyinstants(query, deps, limit)));
+			else results.push(...(await searchOpenverse(query, "sfx", deps, limit)).map((sound) => ({ ...sound, source: "openverse" as const })));
 		} catch (error) {
 			checkCancelled(deps.signal, "sound search");
 			errors.push({ source, error: error instanceof Error ? error.message : String(error) });
@@ -354,10 +367,11 @@ export async function getLibrary(ref: string, deps: SfxDeps, kind: LibraryKind =
 	const file = await resolveLibraryFile(ref, roots);
 	const stat = await fs.stat(file).catch(() => null);
 	if (!stat?.isFile()) throw new RetrievalError("library sound not found");
-	const name = await libraryTitle(file);
+	const { name, credit } = await libraryLabel(file);
 	const filesRoot = await fs.realpath(deps.filesRoot).catch(() => path.resolve(deps.filesRoot));
 	checkCancelled(deps.signal, "library lookup");
-	if (file.startsWith(filesRoot + path.sep)) return { path: toPosix(path.relative(filesRoot, file)), name, source: "library", cached: true };
+	// A sound saved from Openverse keeps its licence and credit.
+	if (file.startsWith(filesRoot + path.sep)) return { path: toPosix(path.relative(filesRoot, file)), name, source: "library", ...(credit && { credit }), cached: true };
 	const hash = createHash("sha1").update(`${file}|${stat.size}|${stat.mtimeMs}`).digest("hex").slice(0, 8);
 	const copy = path.join(filesRoot, kind.folder, "library", `${hash}-${safeFileName(path.basename(file))}`);
 	if (await exists(copy)) return { path: toPosix(path.relative(filesRoot, copy)), name, source: "library", cached: true };
@@ -369,8 +383,27 @@ export async function getLibrary(ref: string, deps: SfxDeps, kind: LibraryKind =
 	});
 }
 
+/** A sound from Openverse, peak-normalized like a myinstants one, into `sfx/openverse/`. */
+async function getOpenverseSfx(ref: string, deps: SfxDeps): Promise<SfxFile> {
+	const file = await getOpenverse(ref, {
+		filesRoot: deps.filesRoot,
+		dir: path.join(deps.filesRoot, SFX_LIBRARY.folder, "openverse"),
+		maxBytes: MAX_DOWNLOAD_BYTES,
+		fetchImpl: deps.fetchImpl,
+		env: deps.env,
+		signal: deps.signal,
+		finish: async (download, scratch, signal) => {
+			const normalized = path.join(scratch, "normalized.m4a");
+			return (await normalizeInto(download, normalized, { ...deps, signal })) ? normalized : download;
+		},
+	});
+	if (!file.cached) clearLibraryIndex();
+	return { ...file, source: "openverse" };
+}
+
 export function getSfx(source: SfxSource, ref: string, deps: SfxDeps, label?: SfxLabel): Promise<SfxFile> {
-	return source === "library" ? getLibrary(ref, deps) : getMyinstants(ref, deps, label);
+	if (source === "library") return getLibrary(ref, deps);
+	return source === "myinstants" ? getMyinstants(ref, deps, label) : getOpenverseSfx(ref, deps);
 }
 
 /** A library file to stream for a preview, or null when the reference is not valid. */

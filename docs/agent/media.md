@@ -59,40 +59,42 @@ Freely licensed pictures (photos, scans, paintings, maps; no SVG) come from Wiki
 
 ## Sound effects
 
-Sounds come from two sources:
+Sounds come from three sources:
 - **`library`:** the user's own sound folders, in this order:
   - `AGENT_FILES_ROOT/sfx/`, where fetched sounds are saved
   - every folder in `BOPENCUT_SFX_DIRS`, separated by `;` on Windows and `:` elsewhere
   Matching uses the file name and its folder names. Every word of the query must match.
 - **`myinstants`:** myinstants.com, with no account or key. A downloaded sound is peak-normalized to -1 dBFS into `AGENT_FILES_ROOT/sfx/myinstants/` (`BOPENCUT_SFX_NORMALIZE=off` keeps it as downloaded). From then on it is part of the library.
+- **`openverse`:** openverse.org, with no account or key (100 searches a minute and 1000 a day from one computer). Only sounds whose licence allows a monetised, edited video are listed: CC0, the public domain mark, CC BY and CC BY-SA, never NC or ND, and no mature results. Each result has a `credit`: `{license, licenseUrl?, creator?, attributionRequired, shareAlike, credit}`. `credit.credit` is the line to put in the video's description when `attributionRequired` is true (CC BY, CC BY-SA). `shareAlike` (CC BY-SA) asks that the video be shared under the same licence: tell the person before using one. A downloaded sound is peak-normalized like a myinstants one into `AGENT_FILES_ROOT/sfx/openverse/`, and keeps its credit in the library: library results and `get` return it too.
 
 How to use them:
-- **In a draft or bundle:** an asset `{sfx:"vine boom", type:"audio", name, sfxSources?:["library"|"myinstants"]}` uses the best match. The library is searched before myinstants. Leave out the element `duration` to play the whole sound. `draft-result.json` reports `sfx: [{path, name, source, pageUrl?}]`, so later drafts can reuse the `path`.
+- **In a draft or bundle:** an asset `{sfx:"vine boom", type:"audio", name, sfxSources?:["library"|"myinstants"|"openverse"]}` uses the best match. The sources are asked in that order, and the first one with a match wins. Leave out the element `duration` to play the whole sound. `draft-result.json` reports `sfx: [{path, name, source, pageUrl?}]`, so later drafts can reuse the `path`.
 - **Without the editor:**
-  - `bun apps/web/scripts/sfx.ts search <query> [--source library|myinstants] [--limit N]` lists matches.
+  - `bun apps/web/scripts/sfx.ts search <query> [--source library|myinstants|openverse] [--limit N]` lists matches.
   - `find <query>` saves the best match.
   - `get <source> <ref>` saves one result.
   All print JSON with the asset `path`.
 - **HTTP:** `POST /api/agent/sfx` with:
-  - `{kind:"search", query, sources?, limit?}`, which returns `{results:[{source, ref, name, tags, previewUrl, pageUrl?}], errors}`. A failing source is listed in `errors`, and the others still answer.
-  - `{kind:"get", source, ref}` or `{kind:"find", query, sources?}`, which return `{path, name, source, pageUrl?, cached}`.
+  - `{kind:"search", query, sources?, limit?}`, which returns `{results:[{source, ref, name, tags, previewUrl, pageUrl?, duration?, credit?}], errors}`. A failing source is listed in `errors`, and the others still answer.
+  - `{kind:"get", source, ref}` or `{kind:"find", query, sources?}`, which return `{path, name, source, pageUrl?, credit?, cached}`.
   `GET /api/agent/sfx-file?ref=` streams a library sound for previews.
 - **In the UI:** the Library tab of the Sounds panel. The plus button adds the sound at the playhead.
 
 ## Music
 
-A query must include at least one letter or digit. Songs come from two sources:
+A query must include at least one letter or digit. Songs come from three sources:
 - **`library`:** the user's music folders. These are `AGENT_FILES_ROOT/music/` plus `BOPENCUT_MUSIC_DIRS`, and matching works the same way as for sound effects.
 - **`online`:** a yt-dlp search, or any song link as the `ref`. Only the sound is fetched. Live streams and anything longer than `BOPENCUT_MUSIC_MAX_SECONDS` (default 900) are left out.
+- **`openverse`:** songs (Openverse's music category) from openverse.org, with the same licences, limits and `credit` as for sound effects. Songs longer than `BOPENCUT_MUSIC_MAX_SECONDS` are left out. A fetched song is saved under `music/openverse/` with its credit, and `uploader` is its creator.
 
 A fetched song is loudness-normalized (`BOPENCUT_MUSIC_LOUDNESS`, default -16 LUFS; `off` keeps it as fetched). It is saved with its title, uploader and page under `music/online/`, and from then on it is part of the library.
 
-- **In a draft or bundle:** use an asset `{music:"nocturne op 9", type:"audio", name, musicSources?:["library"|"online"]}`. The library is searched before online. `draft-result.json` reports `music: [{path, name, source, pageUrl, uploader}]`.
-- **Without the editor:** `bun apps/web/scripts/music.ts search|find <query> [--source library|online]`, or `music.ts get <source> <ref or link>`.
+- **In a draft or bundle:** use an asset `{music:"nocturne op 9", type:"audio", name, musicSources?:["library"|"online"|"openverse"]}`. The library is searched first, then online, then Openverse. `draft-result.json` reports `music: [{path, name, source, pageUrl, uploader}]`.
+- **Without the editor:** `bun apps/web/scripts/music.ts search|find <query> [--source library|online|openverse]`, or `music.ts get <source> <ref or link>`.
 - **HTTP:** `POST /api/agent/music` with `search`, `get` or `find`, shaped like the sfx kinds. `GET /api/agent/music-file?ref=` streams a library song.
-- **In the UI:** the Music tab of the Sounds panel.
+- **In the UI:** the Music tab of the Sounds panel. Openverse results show their licence and creator, and a ShareAlike mark for CC BY-SA. Adding one whose licence asks for a credit shows the credit line with a Copy credit button.
 
-Users are responsible for having the rights to the music they use.
+Users are responsible for having the rights to the music they use. Openverse results come with their licence, but only `credit` tells what each asks for.
 
 ## Finding moments in long footage
 
