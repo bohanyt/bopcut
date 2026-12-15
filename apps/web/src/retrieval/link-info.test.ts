@@ -39,4 +39,14 @@ describe("what a link is, for Add from link (#1733)", () => {
 		expect(await handleRetrieve({ kind: "info", url: "http://127.0.0.1:3000/v" }, { ...deps, env: {} })).toEqual({ status: 502, body: { error: expect.stringContaining("local network") } });
 		expect(calls).toHaveLength(1);
 	});
+
+	test("a thumbnail on this machine or the local network is left out: the editor would load it", async () => {
+		const answer = (thumbnail: string): Runner => async () => ({ stdout: JSON.stringify({ title: "A talk", thumbnail }), stderr: "" });
+		const deps = { filesRoot: "unused-files-root", tools: toolsFromEnv({}), env: {} };
+		// Addresses, not names, so nothing is looked up here.
+		const read = async (thumbnail: string) => (await handleRetrieve({ kind: "info", url: "https://93.184.216.34/v" }, { ...deps, runner: answer(thumbnail) })).body;
+		expect(await read("https://192.168.1.1/t.jpg")).toEqual({ title: "A talk" });
+		expect(await read("https://127.0.0.1/t.jpg")).toEqual({ title: "A talk" });
+		expect(await read("https://93.184.216.35/t.jpg")).toEqual({ title: "A talk", thumbnail: "https://93.184.216.35/t.jpg" });
+	});
 });

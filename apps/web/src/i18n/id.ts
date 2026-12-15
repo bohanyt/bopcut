@@ -664,6 +664,7 @@ export const id = {
 	"assets.rangeStart": "Mulai rentang {n}",
 	"assets.rangeEnd": "Akhir rentang {n}",
 	"assets.putOnTimeline": "Taruh di timeline",
+	"assets.putMainLocked": "Trek Utama terkunci, jadi bagiannya hanya ditambahkan ke Media.",
 	"assets.fetching": "Mengunduh…",
 	"assets.fetchingSection": "Mengunduh bagian ini…",
 	"assets.fetchingPercent": "Mengunduh: {percent}%",

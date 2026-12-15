@@ -19,11 +19,14 @@ describe("Put on the timeline (#1733)", () => {
 		expect(places.map(({ asset: { id }, startTime, duration, onMain }) => [id, seconds(startTime), seconds(duration), onMain])).toEqual([
 			["a", 20, 10, true], ["s", 3, 4, false], ["b", 30, 5, true], ["t", 7, 2, false],
 		]);
-		// No length known yet: the length a new clip gets.
-		expect(seconds(placesInOrder({ assets: [asset("c", "video")], mainEnd: 0, playhead: 0 })[0].duration)).toBeGreaterThan(0);
+		// No length known yet, or none: the length a new clip gets, and the next one starts after it.
+		const unknown = placesInOrder({ assets: [asset("c", "video"), asset("z", "video", 0), asset("d", "video", 2)], mainEnd: 0, playhead: 0 });
+		expect(seconds(unknown[0].duration)).toBeGreaterThan(0);
+		expect(unknown[1].duration).toBe(unknown[0].duration);
+		expect(seconds(unknown[2].startTime)).toBe(seconds(unknown[0].duration) * 2);
 	});
 
-	test("puts them on the open timeline in one Undo step", () => {
+	test("puts them on the open timeline in one Undo step; on a locked Main, nothing goes on it", () => {
 		EditorCore.reset();
 		const editor = EditorCore.getInstance();
 		editor.save.stop();
@@ -39,11 +42,20 @@ describe("Put on the timeline (#1733)", () => {
 		editor.scenes.setScenes({ scenes, activeSceneId: "main" });
 		const added = [asset("part-1", "video", 4), asset("part-2", "video", 6)];
 		editor.media.setAssets({ assets: added });
-		expect(putOnTimeline(editor, added)).toBe(true);
+		expect(putOnTimeline(editor, added)).toBe("placed");
 		const main = () => editor.scenes.getScenes()[0].tracks.main.elements.map((element) => [element.type === "video" ? element.mediaId : element.id, seconds(element.startTime)]);
 		expect(main()).toEqual([["media-bg", 0], ["part-1", 8], ["part-2", 12]]);
 		editor.command.undo();
 		expect(main()).toEqual([["media-bg", 0]]);
-		expect(putOnTimeline(editor, [])).toBe(false);
+		expect(putOnTimeline(editor, [])).toBe("none");
+		const [open] = editor.scenes.getScenes();
+		editor.scenes.setScenes({ scenes: [{ ...open, tracks: { ...open.tracks, main: { ...open.tracks.main, locked: true } } }], activeSceneId: "main" });
+		expect(putOnTimeline(editor, added)).toBe("mainLocked");
+		expect(main()).toEqual([["media-bg", 0]]);
+		// A sound needs no Main.
+		const sound = asset("voice", "audio", 3);
+		editor.media.setAssets({ assets: [...added, sound] });
+		expect(putOnTimeline(editor, [sound])).toBe("placed");
+		expect(editor.scenes.getScenes()[0].tracks.audio.flatMap((track) => track.elements.map((element) => element.type === "audio" && "mediaId" in element ? element.mediaId : element.id))).toEqual(["voice"]);
 	});
 });

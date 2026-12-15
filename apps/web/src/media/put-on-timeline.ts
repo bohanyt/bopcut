@@ -3,9 +3,9 @@ import { BatchCommand } from "@/commands";
 import { InsertElementCommand } from "@/commands/timeline";
 import type { EditorCore } from "@/core";
 import type { MediaAsset } from "@/media/types";
-import { DEFAULT_NEW_ELEMENT_DURATION } from "@/timeline/creation";
+import { toElementDurationTicks } from "@/timeline/creation";
 import { buildElementFromMedia } from "@/timeline/element-utils";
-import { type MediaTime, mediaTimeFromSeconds } from "@/wasm";
+import type { MediaTime } from "@/wasm";
 
 type Placed = { asset: MediaAsset; startTime: MediaTime; duration: MediaTime; onMain: boolean };
 
@@ -17,7 +17,8 @@ export function placesInOrder({ assets, mainEnd, playhead }: { assets: readonly 
 	let main = mainEnd;
 	let sound = playhead;
 	return assets.map((asset) => {
-		const duration = asset.duration != null ? mediaTimeFromSeconds({ seconds: asset.duration }) : DEFAULT_NEW_ELEMENT_DURATION;
+		// No length known yet (or none): the length a new clip gets, as the insert itself gives it.
+		const duration = toElementDurationTicks({ seconds: asset.duration });
 		const onMain = asset.type !== "audio";
 		const startTime = (onMain ? main : sound) as MediaTime;
 		if (onMain) main += duration;
@@ -26,11 +27,15 @@ export function placesInOrder({ assets, mainEnd, playhead }: { assets: readonly 
 	});
 }
 
-/** Puts `assets` on the open timeline in order (see placesInOrder), in one Undo step. False when nothing is open. */
-export function putOnTimeline(editor: EditorCore, assets: readonly MediaAsset[]): boolean {
+/**
+ * Puts `assets` on the open timeline in order (see placesInOrder), in one Undo step. Nothing is placed when
+ * Main is locked and a picture would go there ("mainLocked"), or when no timeline is open ("none").
+ */
+export function putOnTimeline(editor: EditorCore, assets: readonly MediaAsset[]): "placed" | "mainLocked" | "none" {
 	const scene = editor.scenes.getActiveSceneOrNull();
-	if (!scene || !assets.length) return false;
+	if (!scene || !assets.length) return "none";
 	const main = scene.tracks.main;
+	if (main.locked && assets.some(({ type }) => type !== "audio")) return "mainLocked";
 	const mainEnd = main.elements.reduce((end, element) => Math.max(end, element.startTime + element.duration), 0);
 	const commands = placesInOrder({ assets, mainEnd, playhead: editor.playback.getCurrentTime() }).map(({ asset, startTime, duration, onMain }) =>
 		new InsertElementCommand({
@@ -38,5 +43,5 @@ export function putOnTimeline(editor: EditorCore, assets: readonly MediaAsset[])
 			placement: onMain ? { mode: "explicit", trackId: main.id } : { mode: "auto" },
 		}));
 	editor.command.execute({ command: commands.length === 1 ? commands[0] : new BatchCommand(commands) });
-	return true;
+	return "placed";
 }

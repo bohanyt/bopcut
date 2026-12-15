@@ -485,7 +485,10 @@ export function linkInfoOf(stdout: string): LinkInfo {
 export async function readLinkInfo(url: string, deps: RetrievalDeps): Promise<LinkInfo> {
 	const tools = deps.tools ?? toolsFromEnv(deps.env);
 	const stdout = await runTool(deps.runner ?? defaultRunner, tools.ytdlp, [...ytDlpJobArgs(), ...linkInfoArgs(url, tools)], "yt-dlp", deps.signal, deps.filesRoot);
-	return linkInfoOf(stdout);
+	const { thumbnail, ...info } = linkInfoOf(stdout);
+	// The editor loads the picture itself: one on this machine or the local network is left out, as a link there would be.
+	const shown = thumbnail && (await assertPublicUrl(thumbnail, deps.env, undefined, deps.signal).then(() => true, () => false));
+	return shown ? { ...info, thumbnail } : info;
 }
 
 /** A link to a playlist page rather than one video (a video link with `list=` is fine: one entry is taken). */

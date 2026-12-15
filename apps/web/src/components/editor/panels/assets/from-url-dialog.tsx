@@ -4,6 +4,7 @@ import { localizeErrorDetail } from "@/i18n/error-details";
 
 import { useI18n } from "@/i18n/provider";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Add01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEditor } from "@/editor/use-editor";
@@ -87,6 +88,8 @@ export function FromUrlDialog({
 	// A range just added takes focus; a range removed gives it to Add another range.
 	const focusAfter = useRef<"added" | "removed" | null>(null);
 	const addRangeButton = useRef<HTMLButtonElement>(null);
+	// While fetching, the fields and Add are off: focus waits on Cancel, which stops it.
+	const cancelButton = useRef<HTMLButtonElement>(null);
 	// The fetch running now: Cancel, Escape or the close button stop it (the server stops yt-dlp when the
 	// request goes away) and the person keeps editing.
 	const running = useRef<AbortController | null>(null);
@@ -187,7 +190,7 @@ export function FromUrlDialog({
 	const importFiles = async (files: File[], session: MediaImportSession, place: boolean) => {
 		try {
 			const assets = await onFiles(files, session);
-			if (place && assets?.length && !session.signal.aborted) putOnTimeline(editor, assets);
+			if (place && assets?.length && !session.signal.aborted && putOnTimeline(editor, assets) === "mainLocked") toast.info(t("assets.putMainLocked"));
 		} catch (importError) {
 			console.error("Adding the fetched sections failed:", importError);
 		}
@@ -211,6 +214,7 @@ export function FromUrlDialog({
 		running.current = controller;
 		const signal = AbortSignal.any([session.signal, controller.signal]);
 		const place = putOn;
+		cancelButton.current?.focus();
 		setBusy(true);
 		setError(null);
 		const files: File[] = [];
@@ -297,7 +301,7 @@ export function FromUrlDialog({
 									<Input
 										id={fieldId("start", index)}
 										aria-label={several || index > 0 ? t("assets.rangeStart", { n: index + 1 }) : undefined}
-										placeholder={index === 0 ? "1:02:03" : undefined}
+										placeholder="1:02:03"
 										value={range.start}
 										onChange={(e) => setRange(range.id, { start: e.target.value })}
 										disabled={busy}
@@ -308,7 +312,7 @@ export function FromUrlDialog({
 									<Input
 										id={fieldId("end", index)}
 										aria-label={several || index > 0 ? t("assets.rangeEnd", { n: index + 1 }) : undefined}
-										placeholder={index === 0 ? "1:02:25" : undefined}
+										placeholder="1:02:25"
 										value={range.end}
 										onChange={(e) => setRange(range.id, { end: e.target.value })}
 										disabled={busy}
@@ -361,7 +365,7 @@ export function FromUrlDialog({
 					<p role="status" className="text-muted-foreground text-sm tabular-nums empty:hidden">{status}</p>
 				</DialogBody>
 				<DialogFooter>
-					<Button type="button" variant="outline" onClick={close}>
+					<Button ref={cancelButton} type="button" variant="outline" onClick={close}>
 						{t("common.cancel")}
 					</Button>
 					<Button type="submit" disabled={busy || !link}>

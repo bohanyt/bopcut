@@ -106,6 +106,8 @@ test("Cancel stops a fetch that is running, closes the dialog and leaves the for
 	expect(signals).toHaveLength(1);
 	expect(button("Fetching…")).toBeDefined();
 	expect(button("Cancel")!.disabled).toBe(false);
+	// The fields and Add are off while it runs: focus waits on Cancel.
+	expect(dom.document.activeElement?.textContent).toBe("Cancel");
 	// A click beside the dialog does not throw the fetch away.
 	const preventDefault = mock(() => {});
 	interactOutside?.({ preventDefault });

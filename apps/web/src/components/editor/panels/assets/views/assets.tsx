@@ -175,7 +175,8 @@ export function MediaView() {
 				setImporting(null);
 			}
 		}
-		return added.filter((asset): asset is MediaAsset => !!asset);
+		// A cancelled import goes on no timeline: what it added stays in Media.
+		return controller.signal.aborted ? [] : added.filter((asset): asset is MediaAsset => !!asset);
 	};
 
 	const { isDragOver, dragProps, openFilePicker, fileInputProps } =

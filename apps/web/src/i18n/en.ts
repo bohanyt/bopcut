@@ -661,6 +661,7 @@ export const en = {
 	"assets.rangeStart": "Range {n} start",
 	"assets.rangeEnd": "Range {n} end",
 	"assets.putOnTimeline": "Put on the timeline",
+	"assets.putMainLocked": "Main is locked, so the parts were only added to Media.",
 	"assets.fetching": "Fetching…",
 	"assets.fetchingSection": "Fetching the section…",
 	"assets.fetchingPercent": "Fetching: {percent}%",
