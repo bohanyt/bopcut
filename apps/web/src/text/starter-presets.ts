@@ -1,6 +1,6 @@
 // The caption and title styles a new workspace starts with (#1738). They are ordinary presets once written:
 // renamed, changed or deleted like any other. None sets a font size, so text keeps fitting its frame; the
-// fonts are Google Fonts, loaded when a style is used (no font file is bundled).
+// fonts are Google Fonts, loaded when the styles are listed (no font file is bundled).
 import type { TextStylePreset } from "./presets";
 
 export const STARTER_PRESETS: readonly TextStylePreset[] = [
@@ -73,7 +73,7 @@ export const STARTER_PRESETS: readonly TextStylePreset[] = [
 		},
 	},
 	{
-		// A title: tall letters with a soft shadow, in with a punch and out with a fade.
+		// A title: tall letters with a soft shadow. No animation: picked for captions, every line would play it.
 		name: "Title",
 		style: {
 			fontFamily: "Bebas Neue",
@@ -83,6 +83,5 @@ export const STARTER_PRESETS: readonly TextStylePreset[] = [
 			"shadow.blur": 12,
 			"shadow.offsetY": 6,
 		},
-		animation: { in: { type: "impact", duration: 0.25 }, out: { type: "fade", duration: 0.3 } },
 	},
 ];

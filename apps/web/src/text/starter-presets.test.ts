@@ -1,8 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { GET, DELETE } from "@/app/api/agent/presets/route";
+import { GET, DELETE, POST } from "@/app/api/agent/presets/route";
 import { validateTextPreset } from "./presets";
 import { STARTER_PRESETS } from "./starter-presets";
 
@@ -51,5 +51,35 @@ test("a new workspace starts with them; one deleted stays deleted, and a workspa
 	await withWorkspace(async (workspace) => {
 		await fs.mkdir(path.join(workspace, "presets"));
 		expect(await names()).toEqual([]);
+	});
+});
+
+test("a save that comes first also gets them; a failed write is tried again; only the editor's own listing writes them", async () => {
+	const starters = ["Bold", "Box", "Keyword", "Outline", "Pop", "Title"];
+	await withWorkspace(async () => {
+		const saved = await POST(new Request("http://localhost:3000/api/agent/presets", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", host: "localhost:3000" },
+			body: JSON.stringify({ name: "Mine", style: { fontSize: 9 } }),
+		}));
+		expect(saved.status).toBe(200);
+		expect(await names()).toEqual(["Bold", "Box", "Keyword", "Mine", "Outline", "Pop", "Title"]);
+	});
+	await withWorkspace(async (workspace) => {
+		const write = spyOn(fs, "writeFile").mockImplementationOnce(() => Promise.reject(new Error("locked")));
+		try {
+			expect(await names()).toEqual([]);
+		} finally {
+			write.mockRestore();
+		}
+		// Nothing was left half made: the next listing writes them all.
+		expect(await fs.readdir(workspace)).toEqual([]);
+		const [first, second] = await Promise.all([names(), names()]);
+		expect([first, second]).toEqual([starters, starters]);
+	});
+	await withWorkspace(async (workspace) => {
+		const elsewhere = new Request("http://localhost:3000/api/agent/presets", { headers: { host: "localhost:3000", origin: "http://localhost:4000" } });
+		expect(await (await GET(elsewhere)).json()).toEqual([]);
+		expect(await fs.readdir(workspace)).toEqual([]);
 	});
 });

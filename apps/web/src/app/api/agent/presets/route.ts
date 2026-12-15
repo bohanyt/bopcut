@@ -3,7 +3,7 @@ import path from "node:path";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { readTextLimited } from "@/agent/request-body";
 import { type ListedTextPreset, validateTextPreset } from "@/text/presets";
-import { addStarterPresets, presetFileName, presetsDirectory, readPresets, writeWhole } from "@/text/preset-files";
+import { presetFileName, presetsDirectory, readPresets, writeWhole } from "@/text/preset-files";
 import { nameOrder } from "@/utils/string";
 
 const MAX_PRESET_BYTES = 256 * 1024;
@@ -12,11 +12,10 @@ const MAX_PRESET_BYTES = 256 * 1024;
 export async function GET(request: Request) {
 	const refused = refusedResponse(request);
 	if (refused) return refused;
-	// The editor lists the presets first in a new workspace: that is when the starters are written.
-	await addStarterPresets().catch((error) => console.error("Could not add the starter presets:", error));
 	const presets: ListedTextPreset[] = [];
 	const seen = new Set<string>();
-	for (const { preset, pack } of await readPresets()) {
+	// Only the editor's own requests make the folder with the starters (another site's page only reads).
+	for (const { preset, pack } of await readPresets({ seed: !isForeignOrigin(request) })) {
 		if (seen.has(preset.name)) continue;
 		seen.add(preset.name);
 		// A pack's preset says which pack it is from: the editor offers no Delete for it.
@@ -42,6 +41,8 @@ export async function POST(request: Request) {
 		// A file that already declares this exact name is replaced, whatever its file name is. A pack's preset is
 		// never written: saving its name makes the workspace's own copy, which is listed in its place.
 		const existing = (await readPresets()).find((entry) => !entry.pack && entry.preset.name === preset.name);
+		// Made already with the starters, unless they could not be written.
+		await fs.mkdir(presetsDirectory(), { recursive: true });
 		await writeWhole(path.join(presetsDirectory(), existing?.file ?? presetFileName(preset.name)), JSON.stringify(preset, null, 2));
 		return Response.json(preset);
 	} catch (error) {
