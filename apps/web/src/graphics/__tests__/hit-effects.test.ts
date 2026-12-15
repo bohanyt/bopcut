@@ -118,4 +118,40 @@ describe("hit effects (#1707)", () => {
 			}
 		}
 	});
+
+	test("smoke, the dust ring and the splash grow out of the middle and are gone at the end", () => {
+		const [, , , , puff, ring, splash] = hitEffectGraphicDefinitions;
+		const spread = (alpha: Uint8ClampedArray) => {
+			let left = 128;
+			let right = 0;
+			let top = 128;
+			let bottom = 0;
+			for (let y = 0; y < 128; y++)
+				for (let x = 0; x < 128; x++)
+					if (alpha[y * 128 + x] > 20) {
+						left = Math.min(left, x);
+						right = Math.max(right, x);
+						top = Math.min(top, y);
+						bottom = Math.max(bottom, y);
+					}
+			return { width: right - left, top, bottom };
+		};
+		for (const definition of [puff, ring, splash]) {
+			expect(inked(draw(definition, 0))).toBe(0);
+			expect(inked(draw(definition, 0.999))).toBeLessThan(inked(draw(definition, 0.3)) * 0.05);
+			// Early on it is small; then it spreads out.
+			expect(spread(draw(definition, 0.5)).width).toBeGreaterThan(spread(draw(definition, 0.05)).width);
+		}
+		// The ring is wide and flat.
+		const flat = spread(draw(ring, 0.5));
+		expect(flat.width).toBeGreaterThan((flat.bottom - flat.top) * 2);
+		// The puff drifts up as it goes.
+		expect(spread(draw(puff, 0.7)).top).toBeLessThan(spread(draw(puff, 0.1)).top);
+		// The splash goes up from below the middle; turned upside down, it goes down from above it.
+		const up = spread(draw(splash, 0.4));
+		const down = spread(draw(splash, 0.4, { angle: 180 }));
+		expect(up.bottom).toBeGreaterThan(64);
+		expect(down.top).toBeLessThan(64);
+		expect(Math.abs(up.bottom - (127 - down.top))).toBeLessThanOrEqual(2);
+	});
 });
