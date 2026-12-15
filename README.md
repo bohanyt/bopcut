@@ -25,7 +25,7 @@ Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak d
 
 <p align="center"><img src="docs/readme/web-image-drop.gif" alt="Gambar yang dicari di Google masuk ke Assets dan timeline" width="760"></p>
 
-**Sound effect tinggal sebut.** Ketik namanya di panel Sounds. Hasilnya datang dari folder-mu sendiri dan dari Myinstants, dan satu klik menaruhnya di timeline.
+**Sound effect tinggal sebut.** Ketik namanya di panel Sounds. Hasilnya datang dari folder-mu sendiri, Myinstants, dan Openverse, dan satu klik menaruhnya di timeline.
 
 <p align="center"><img src="docs/readme/sound-search.gif" alt="Mencari sound effect dengan namanya lalu menaruhnya di timeline" width="760"></p>
 
@@ -53,8 +53,8 @@ Dua hal selalu berlaku: setiap perubahan agen bisa di-Undo, dan editanmu tidak d
 **Bahan tinggal sebut**
 - **Potongan video dari link:** cukup link dan waktu mulai/selesai, misalnya 20 detik dari live 3 jam. Yang diunduh hanya bagian itu. Pakai tombol link di panel Assets (bisa beberapa rentang sekaligus, dengan judul dan thumbnail videonya, lalu langsung ditaruh berurutan di timeline), atau minta agen. Agen juga bisa mencari video YouTube lewat kata kunci untuk menemukan link-nya.
 - **Pilih bagian dari rekaman panjang:** klik dua kali video atau audio di Media (atau **Pilih bagian** di menu klik kanannya) untuk memutarnya di area preview. Tandai **In** dan **Out** (tombol I dan O, seperti di timeline), lalu **Tambah bagian**: hanya bagian itu yang masuk ke timeline. Tombol + pada rekaman 5 menit ke atas membuka langkah ini dulu; **Tambah semua** tetap menambah seluruh file.
-- **Sound effect:** sebut namanya. Dicari di folder SFX-mu dan di Myinstants, tanpa akun. Pakai tab Library di panel Sounds, atau minta agen.
-- **Lagu:** sebut judulnya. Diambil dari folder musikmu atau dicari online, dan kerasnya langsung disamakan. Musik bisa otomatis mengecil saat ada suara bicara.
+- **Sound effect:** sebut namanya. Dicari di folder SFX-mu, di Myinstants, dan di Openverse, tanpa akun. Dari Openverse hanya muncul suara yang lisensinya boleh untuk video monetisasi, lengkap dengan lisensi dan baris kredit yang tinggal disalin. Pakai tab Library di panel Sounds, atau minta agen.
+- **Lagu:** sebut judulnya. Diambil dari folder musikmu, dicari online, atau dari Openverse (dengan lisensi dan kreditnya), dan kerasnya langsung disamakan. Musik bisa otomatis mengecil saat ada suara bicara.
 - **Gambar:** seret langsung dari Google Images atau halaman web mana pun ke timeline, atau tempel link-nya. Agen juga bisa mencari gambar berlisensi bebas di Wikimedia Commons atau gambar utama artikel Wikipedia, tanpa akun, lengkap dengan lisensi dan nama pembuatnya untuk kredit.
 - **Suara:** rekam langsung di timeline (Shift+R) dan pilih take terbaik.
 - **Pilih footage:** minta agen mencarikan footage untuk satu baris naskah atau satu momen. Agen mencari di folder kamu sendiri (lewat nama file dan folder) atau mengambil potongan dan gambar, lalu menampilkan beberapa kandidat di tab **Kandidat**, masing-masing dengan alasan kenapa cocok. **Pilih** menaruh satu di timeline pada momen itu; pilihan berikutnya menukarnya di tempat yang sama dan tampilan yang sudah kamu atur tetap. **Tolak** yang tidak cocok, dan agen membacanya sebelum mengusulkan lagi. [Detail](docs/agent/media.md#footage-candidates)

@@ -25,7 +25,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 
 <p align="center"><img src="docs/readme/web-image-drop.gif" alt="A picture searched on Google lands in Assets and on the timeline" width="760"></p>
 
-**Sound effects by name.** Type a name in the Sounds panel. Results come from your own folders and from Myinstants, and one click puts the sound on the timeline.
+**Sound effects by name.** Type a name in the Sounds panel. Results come from your own folders, Myinstants and Openverse, and one click puts the sound on the timeline.
 
 <p align="center"><img src="docs/readme/sound-search.gif" alt="Searching a sound effect by name and adding it to the timeline" width="760"></p>
 
@@ -53,8 +53,8 @@ Two things always hold: you can undo every agent change, and the agent does not 
 **Material by name**
 - **A video segment from a link.** Give a link and start and end times, such as 20 seconds from a three-hour stream. Only that segment is downloaded. Use the link button in the Assets panel (several ranges at once, with the video's title and thumbnail, put in order on the timeline if you like), or ask the agent. The agent can also search YouTube by keyword to find the link.
 - **A part of a long recording.** Double-click a video or audio file in Media (or pick **Choose a part** in its right-click menu) to play it in the preview area. Mark **In** and **Out** (the I and O keys, as on the timeline), then **Add part**: only that part goes on the timeline. The + on a recording of five minutes or more opens this step first; **Add all** still adds the whole file.
-- **Sound effects.** Name one. It is searched in your own sound folders and on Myinstants, without an account. Use the Library tab in the Sounds panel, or ask the agent.
-- **Music.** Name the title. It comes from your music folders or an online search, with loudness evened out. Music can duck under speech automatically.
+- **Sound effects.** Name one. It is searched in your own sound folders, on Myinstants and on Openverse, without an account. From Openverse come only sounds whose licence allows a monetised video, each with its licence and the credit line to copy. Use the Library tab in the Sounds panel, or ask the agent.
+- **Music.** Name the title. It comes from your music folders, an online search or Openverse (with its licence and credit), with loudness evened out. Music can duck under speech automatically.
 - **Images.** Drag them straight from Google Images or any web page onto the timeline, or paste a link. The agent can also search freely licensed images on Wikimedia Commons or the lead images of Wikipedia articles, without an account, with each one's license and author for the credit.
 - **Voice.** Record on the timeline (Shift+R) and choose the best take.
 - **Footage picks.** Ask the agent for footage for a script line or a moment. It looks in your own folders (by file and folder names) or fetches sections and images, then shows a few candidates in the **Candidates** tab, each with why it fits. **Pick** puts one on the timeline at that moment; a later pick swaps it in the same place and keeps how you made it look. **Reject** the ones that do not fit, and the agent reads that before it proposes again. [Details](docs/agent/media.md#footage-candidates)
