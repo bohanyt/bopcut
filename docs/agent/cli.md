@@ -31,6 +31,7 @@ bun run agent separate --name talk --project-id ID --media "Recording 1" --start
 bun run agent denoise --name talk --project-id ID --media "Recording 1" --strength medium
 bun run agent cutout --name host --project-id ID --media "Recording 1" --start 12 --end 42
 bun run agent upscale --name old --project-id ID --media "Recording 1" --start 12 --end 42 --scale 2
+bun run agent image-to-3d --name hero --file art/hero.png
 bun run agent convert-video --file recordings/take.mov
 bun run agent join-recording --folder recordings/ndi --plan
 bun run agent candidates --project-id ID --propose candidates.json

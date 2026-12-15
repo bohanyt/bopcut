@@ -1,6 +1,6 @@
 # Agent guide: 3D models
 
-Part of the [bopcut agent guide](../../AGENT.md): 3D models (GLB/glTF, VRM, FBX, OBJ, COLLADA, STL, PLY), their parts and their animation.
+Part of the [bopcut agent guide](../../AGENT.md): 3D models (GLB/glTF, VRM, FBX, OBJ, COLLADA, STL, PLY), their parts and their animation, and models made from a picture.
 
 ## 3D models
 Assets with `type:"model"` accept GLB or glTF with embedded resources, and the formats under **Model files from other programs** below. A file that is cut off or damaged, is not glTF 2.0, or points to separate files is refused at import with that reason (`The 3D model file is incomplete or damaged`, `This is not a glTF 2.0 model`, or the embedded-resources message), so it never reaches the timeline. An embedded picture (texture) the browser cannot decode does not stop the import: the editor warns, and the model is drawn without it. On an element, use `model3d:{params:{rotationY:0,modelScale:1,cameraDistance:3.5,cameraFov:45,lightIntensity:2,lightX:3,lightY:4,lightZ:5}}`; `rotationX/Y/Z` are in degrees. Numeric parameters can be animated through `keyframes` (e.g. `path:"rotationY"`). Transform and opacity work as for image elements. `modelPlacement` says where the model sits:
@@ -142,3 +142,27 @@ Graphic elements can use `graphic:{definitionId:"line"|"arrow"|"path"|"rectangle
 
 Add icons with `icon:{name:"lucide:server",color:"#ffffff"}` on a `graphic` track; icon data is fetched during import and its color can be changed in the editor.
 Add text with `text:"Text"` on a `text` track; text attributes can be set through `params`.
+
+## 3D models from a picture
+
+`image-to-3d` turns one picture (a character, a prop, a logo), or a video's frame, into a GLB model with a model you install. The model then goes on the timeline as a 3D clip like any other, to turn, light and keyframe.
+
+- **The command:** bopcut ships no image to 3D model. Set `BOPENCUT_IMAGE_TO_3D` to a command you install, for example in `apps/web/.env.local`. Without it, `image-to-3d` says what to set. The command is called as `<BOPENCUT_IMAGE_TO_3D> --in IN.png --out OUT.glb`. It must write a GLB with its resources embedded, at most 256 MB. The setting is one executable path or a command line with quoted parts, as for `BOPENCUT_TTS`.
+- **A wrapper:** around TRELLIS (adjust it to your install), saved as `image_to_3d.py` and set as `BOPENCUT_IMAGE_TO_3D="python /path/to/image_to_3d.py"`. TRELLIS's code and weights are MIT, but not everything it installs is: nvdiffrast, which it uses to bake textures, is for non-commercial use. Check that what you install fits your use. bopcut does not bundle or download any of it.
+  ```python
+  import argparse
+  from PIL import Image
+  from trellis.pipelines import TrellisImageTo3DPipeline
+  from trellis.utils import postprocessing_utils
+  parser = argparse.ArgumentParser()
+  for name in ("--in", "--out"): parser.add_argument(name, required=True)
+  args = vars(parser.parse_args())
+  pipeline = TrellisImageTo3DPipeline.from_pretrained("microsoft/TRELLIS-image-large")
+  pipeline.cuda()
+  outputs = pipeline.run(Image.open(args["in"]), seed=1)
+  postprocessing_utils.to_glb(outputs["gaussian"][0], outputs["mesh"][0], simplify=0.95, texture_size=1024).export(args["out"])
+  ```
+- **What it reads:** `bun run agent image-to-3d --name NAME --file PATH` reads a picture or a video under `AGENT_FILES_ROOT`. `--project-id ID --media NAME` reads a project's stored media (by name or ID). For a video, `--at SECONDS` picks the frame (default 0); a picture has only second 0. The server can be closed. ffmpeg gives the command a PNG with square pixels at the shape the picture shows.
+- **What it writes:** `AGENT_FILES_ROOT/models/NAME.glb`, after the checks an imported model gets: a model that is cut off or damaged, is not glTF 2.0, points to separate files, or declares more geometry than can be drawn fails the run with that reason. The JSON has `model`, `source`, `at` (for a frame), `bytes` and `asset` (`type:"model"`), which goes into a draft `add` element as it is.
+- **In the editor:** when the server has `BOPENCUT_IMAGE_TO_3D`, right-clicking a picture clip offers **Make 3D model**. The model comes into Media, and the clip shows it in place of the picture, in the same place and time, with the 3D tab to turn and keyframe it. A model is drawn in a square in the middle of the clip's frame (`modelPlacement:"fit"`), so a wide picture's clip covers less of the frame as a model: scale it up if needed. One Undo brings the picture back; the model stays in Media. Editing goes on meanwhile, and the notice can cancel the run. A clip moved to other media, locked or deleted meanwhile stays as it is.
+- **Safety:** an existing name is kept unless you pass `--replace`. A failed, cancelled or timed-out run (default 1800 s, `--timeout SECONDS`), or a model that would not load, leaves the earlier file unchanged.

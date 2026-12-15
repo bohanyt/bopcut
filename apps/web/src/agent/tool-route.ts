@@ -1,7 +1,7 @@
-// Separate voice, Cut out subject, Upscale and Reduce noise from the editor: a clip's source range (or a
-// picture), run through the optional command the server has (BOPENCUT_SEPARATE, BOPENCUT_CUTOUT,
-// BOPENCUT_UPSCALE) into separated/clip-<hash>.voice.wav and .background.wav, cutouts/clip-<hash>.webm or
-// upscaled/clip-<hash>-x<scale>.mp4 (.png), or through FFmpeg (or the voice noise reduction command,
+// Separate voice, Cut out subject, Upscale, Make 3D model and Reduce noise from the editor: a clip's source
+// range (or a picture), run through the optional command the server has (BOPENCUT_SEPARATE, BOPENCUT_CUTOUT,
+// BOPENCUT_UPSCALE, BOPENCUT_IMAGE_TO_3D) into separated/clip-<hash>.voice.wav and .background.wav,
+// cutouts/clip-<hash>.webm, upscaled/clip-<hash>-x<scale>.mp4 (.png) or models/clip-<hash>.glb, or through FFmpeg (or the voice noise reduction command,
 // BOPENCUT_DENOISE_AI, for the strength "ai") into denoised/clip-<hash>-<strength>.wav, under AGENT_FILES_ROOT. The editor then imports the files and lays them beside the clip. A run takes a background job slot, like the server's other FFmpeg work,
 // and stops when the editor cancels the request.
 import { createHash } from "node:crypto";
@@ -9,6 +9,7 @@ import { runBackgroundProcess } from "@/retrieval/process";
 import type { Runner } from "@/retrieval/server";
 import { cutoutCommand, MAX_CUTOUT_SECONDS } from "./cutout";
 import { DENOISE_AI, denoiseCommand, isDenoiseChoice, MAX_DENOISE_SECONDS } from "./denoise";
+import { imageTo3dCommand } from "./image-to-3d";
 import { MAX_SEPARATE_SECONDS, separateCommand } from "./separate";
 import { isUpscaleFactor, MAX_UPSCALE_SECONDS, upscaleCommand } from "./upscale";
 import { readJsonLimited, TOO_LARGE } from "./request-body";
@@ -18,6 +19,8 @@ const TOOLS = {
 	separate: { env: "BOPENCUT_SEPARATE", maxSeconds: MAX_SEPARATE_SECONDS, run: separateCommand, failed: "The voice could not be separated." },
 	cutout: { env: "BOPENCUT_CUTOUT", maxSeconds: MAX_CUTOUT_SECONDS, run: cutoutCommand, failed: "The subject could not be cut out." },
 	upscale: { env: "BOPENCUT_UPSCALE", maxSeconds: MAX_UPSCALE_SECONDS, run: upscaleCommand, failed: "The clip could not be upscaled." },
+	// A picture only: no range.
+	model3d: { env: "BOPENCUT_IMAGE_TO_3D", maxSeconds: 0, run: imageTo3dCommand, failed: "The 3D model could not be made." },
 	// FFmpeg's own filter: always there. Its "ai" strength runs BOPENCUT_DENOISE_AI.
 	denoise: { env: null, maxSeconds: MAX_DENOISE_SECONDS, run: denoiseCommand, failed: "The noise could not be reduced." },
 };
@@ -48,7 +51,8 @@ export function clipOutputName(projectId: string, mediaId: string, start: number
 
 /**
  * `{projectId, mediaId, start, end}` (source seconds) to the CLI's answer for the tool, or `{error}`. Reduce
- * noise also takes a `strength`; Upscale takes a `scale` (2 or 4), and no range for a picture.
+ * noise also takes a `strength`; Upscale takes a `scale` (2 or 4), and no range for a picture; Make 3D model
+ * takes a picture, never a range.
  */
 export async function handleToolPost(req: Request, tool: EditorTool, { filesRoot, setting = tool === "denoise" ? process.env[DENOISE_AI_ENV] : envOf(tool), runner, ffmpeg, ffprobe }: {
 	/** The tool's command; for Reduce noise, the "ai" strength's (BOPENCUT_DENOISE_AI). */
@@ -59,8 +63,9 @@ export async function handleToolPost(req: Request, tool: EditorTool, { filesRoot
 	const read = await readJsonLimited(req, 64 * 1024);
 	const body: unknown = read === TOO_LARGE ? null : read;
 	const { projectId, mediaId, start, end, strength, scale } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
-	// A picture has no range to upscale.
-	const picture = tool === "upscale" && start === undefined && end === undefined;
+	// A picture has no range to upscale or to make a model of.
+	const picture = (tool === "upscale" || tool === "model3d") && start === undefined && end === undefined;
+	if (tool === "model3d" && !picture) return Response.json({ error: "Pass projectId and mediaId of a picture, with no range." }, { status: 400 });
 	if (typeof projectId !== "string" || !ID.test(projectId) || typeof mediaId !== "string" || !ID.test(mediaId) || (!picture &&
 		(typeof start !== "number" || !(start >= 0) || typeof end !== "number" || !(end > start)))) {
 		return Response.json({ error: "Pass projectId, mediaId, and start and end in seconds of the source." }, { status: 400 });

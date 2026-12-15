@@ -2,7 +2,7 @@
 // spare on each side), or the picture, through the upscaling command it has (BOPENCUT_UPSCALE), the result
 // comes into Media, and one Undo step makes the clip play it in place of its source. Without the command
 // the menu item is not shown.
-import { UpscaleClipCommand } from "@/commands/timeline";
+import { ReplaceClipSourceCommand } from "@/commands/timeline";
 import type { EditorCore } from "@/core";
 import { getBrowserTranslator } from "@/i18n/browser";
 import type { ElementRef, ImageElement, TimelineElement, VideoElement } from "@/timeline/types";
@@ -33,7 +33,7 @@ export function upscaleClip({ editor, clip, scale, fetchImpl }: { editor: Editor
 			}];
 		},
 		// The file starts where the range sent starts, a handle before the clip's.
-		command: ([part], _answer, sent) => new UpscaleClipCommand({
+		command: ([part], _answer, sent) => new ReplaceClipSourceCommand({
 			...clip,
 			source: sent ? { mediaId: part.mediaId, duration: part.duration, from: mediaTimeFromSeconds({ seconds: sent.start }) } : { mediaId: part.mediaId },
 		}),

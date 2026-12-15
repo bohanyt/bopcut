@@ -5,19 +5,20 @@ import type { SceneTracks, TimelineElement } from "@/timeline/types";
 import { maxMediaTime, type MediaTime, subMediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import { clipSourceRange } from "./separate-voice";
 
-/** An upscaled file in Media: its media id and, for a video, its length and where it starts in the old file (ticks). */
-export type UpscaledSource = { mediaId: string; duration?: MediaTime; from?: MediaTime };
+/** A file in Media made from a clip's source: its media id and, for a video, its length and where it starts in the old file (ticks). */
+export type ReplacementSource = { mediaId: string; duration?: MediaTime; from?: MediaTime };
 
 /**
- * Plays an upscaled file in place of a clip's source. A video clip plays the same range of it (the file
- * holds the clip's range with a little to spare on each side), so its timing, speed, transform, keyframes,
- * effects and masks stay as they were; the picture keeps its size on screen because the file keeps its
- * shape. Other clips of the old file keep it. One Undo step.
+ * Plays a file made from a clip's source in place of it: an upscaled video or picture, or a picture's 3D
+ * model. A video clip plays the same range of the new file (which holds the clip's range with a little to
+ * spare on each side), so its timing, speed, transform, keyframes, effects and masks stay as they were; an
+ * upscaled picture keeps its size on screen because the file keeps its shape. Other clips of the old file
+ * keep it. One Undo step.
  */
-export class UpscaleClipCommand extends Command {
+export class ReplaceClipSourceCommand extends Command {
 	private savedState: SceneTracks | null = null;
 
-	constructor(private readonly params: { trackId: string; elementId: string; source: UpscaledSource }) {
+	constructor(private readonly params: { trackId: string; elementId: string; source: ReplacementSource }) {
 		super();
 	}
 
