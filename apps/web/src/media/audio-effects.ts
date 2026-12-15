@@ -2,7 +2,8 @@
 // sample (createAudioEffectProcessor) and by preview as Web Audio nodes (connectAudioEffect). Both
 // use the same filter coefficients and structure, so a clip sounds the same in preview and export.
 // An effect works on the clip's sound after its volume, with its equalizer (media/audio-eq),
-// compressor (media/audio-compressor), gate, de-esser and limiter (media/audio-dynamics) in the clip's
+// compressor (media/audio-compressor), saturation (media/audio-saturation), gate, de-esser and limiter
+// (media/audio-dynamics) in the clip's
 // chain order (media/audio-chain), and ends with the clip (no tail past its end).
 
 import { designEqFilters, readEq } from "./audio-eq";
@@ -18,6 +19,7 @@ import {
 	type DynamicsKernel,
 	type DynamicsSettings,
 } from "./audio-dynamics";
+import { createSaturationKernel, readSaturation, saturationIsActive, type SaturationSettings } from "./audio-saturation";
 
 export const AUDIO_EFFECTS = ["none", "muffled", "echo", "radio"] as const;
 /** Echo repeats stop once they are this quiet (-60 dB). */
@@ -38,6 +40,8 @@ export interface AudioEffectDesign {
 	eq?: Biquad[];
 	/** The clip's compressor (on). */
 	compressor?: CompressorSettings;
+	/** The clip's saturation (on). */
+	saturation?: SaturationSettings;
 	/** The clip's gate, de-esser and limiter, each only when it works. */
 	dynamics?: Partial<Record<DynamicsFx, DynamicsSettings>>;
 	/** The effect's filters in series. */
@@ -95,8 +99,8 @@ export function designAudioEffect({ type, amount, sampleRate }: { type: Exclude<
 }
 
 /**
- * Everything on a clip's sound after its volume, for the export: its equalizer, compressor, gate,
- * de-esser, limiter and effect, in its chain's order. Null when it has none of them.
+ * Everything on a clip's sound after its volume, for the export: its equalizer, compressor, saturation,
+ * gate, de-esser, limiter and effect, in its chain's order. Null when it has none of them.
  */
 export function designClipAudio({ params, sampleRate }: { params: Record<string, unknown>; sampleRate: number }): AudioEffectDesign | null {
 	const eq = designEqFilters(readEq(params), sampleRate);
@@ -108,12 +112,14 @@ export function designClipAudio({ params, sampleRate }: { params: Record<string,
 		if (dynamicsIsActive(fx, settings)) dynamics[fx] = settings;
 	}
 	const hasDynamics = Object.keys(dynamics).length > 0;
-	if (!effect && eq.length === 0 && !compressorIsActive(compressor) && !hasDynamics) return null;
+	const saturation = readSaturation(params);
+	if (!effect && eq.length === 0 && !compressorIsActive(compressor) && !saturationIsActive(saturation) && !hasDynamics) return null;
 	return {
 		order: readAudioChain(params),
 		...(effect ? designAudioEffect({ ...effect, sampleRate }) : { filters: [] }),
 		...(eq.length > 0 && { eq }),
 		...(compressorIsActive(compressor) && { compressor }),
+		...(saturationIsActive(saturation) && { saturation }),
 		...(hasDynamics && { dynamics }),
 	};
 }
@@ -187,6 +193,7 @@ export function createAudioEffectProcessor({ design, sampleRate }: { design: Aud
 		const settings = design.dynamics?.[fx];
 		if (settings && dynamicsIsActive(fx, settings)) kernels[fx] = createDynamicsKernel(fx, settings, sampleRate);
 	}
+	const saturation = design.saturation && saturationIsActive(design.saturation) ? createSaturationKernel(design.saturation, sampleRate) : null;
 	// The parts this clip has, in its chain's order (a design without one: the recommended order).
 	const order = [...(design.order ?? []), ...AUDIO_FX.filter((fx) => !design.order?.includes(fx))];
 	const stages = order.flatMap((fx): ((stereo: Float64Array) => void)[] => {
@@ -196,6 +203,7 @@ export function createAudioEffectProcessor({ design, sampleRate }: { design: Aud
 		}
 		if (fx === "eq") return eq.length > 0 ? [runEq] : [];
 		if (fx === "comp") return compressor ? [runCompressor] : [];
+		if (fx === "sat") return saturation ? [(stereo) => saturation.run(stereo)] : [];
 		return hasEffect ? [runEffect] : [];
 	});
 	return (stereo) => {

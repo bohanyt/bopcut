@@ -1,5 +1,5 @@
 // A clip's sound effects as a chain: which ones it has and the order they run in, after its volume.
-// Stored as `audioChain` ("gate,eq,comp,deess,fx,limit"). A clip saved before the chain existed has the effects it
+// Stored as `audioChain` ("gate,eq,comp,sat,deess,fx,limit"). A clip saved before the chain existed has the effects it
 // uses, in the recommended order. An effect that changes the sound but is missing from the stored
 // chain (an agent set its settings directly) takes its recommended place, so setting an effect's
 // settings is always enough. Preview (media/clip-audio-chain) and export (media/audio-effects) both
@@ -9,12 +9,13 @@ import type { ParamDefinition, ParamValue } from "@/params";
 import { EQ_PARAM_KEYS, eqIsActive, readEq, writeEq } from "./audio-eq";
 import { COMP_PARAM_KEYS, DEFAULT_COMPRESSOR, compressorIsActive, readCompressor, writeCompressor } from "./audio-compressor";
 import { defaultDynamics, dynamicsIsActive, dynamicsParamKeys, isDynamicsFx, readDynamics, writeDynamics } from "./audio-dynamics";
+import { DEFAULT_SATURATION, SAT_PARAM_KEYS, readSaturation, saturationIsActive, writeSaturation } from "./audio-saturation";
 
 /**
- * Noise gate, equalizer, compressor, de-esser, the muffled/echo/radio effect (one per clip) and
- * limiter, in the order a new one takes its place.
+ * Noise gate, equalizer, compressor, saturation, de-esser, the muffled/echo/radio effect (one per clip)
+ * and limiter, in the order a new one takes its place.
  */
-export const AUDIO_FX = ["gate", "eq", "comp", "deess", "fx", "limit"] as const;
+export const AUDIO_FX = ["gate", "eq", "comp", "sat", "deess", "fx", "limit"] as const;
 export type AudioFx = (typeof AUDIO_FX)[number];
 export type CharacterEffect = "muffled" | "echo" | "radio";
 export const CHARACTER_EFFECTS: readonly CharacterEffect[] = ["muffled", "echo", "radio"];
@@ -22,8 +23,8 @@ export const CHARACTER_EFFECTS: readonly CharacterEffect[] = ["muffled", "echo",
 /**
  * The order a new effect takes its place in: clean-up, tone, dynamics, character and space, and the
  * limiter last. The gate hears the room before anything lifts it; the compressor reacts to what the
- * equalizer leaves (a low cut first keeps rumble from pumping it); the de-esser catches the S sounds
- * the compressor brought up; an echo after the compressor keeps its repeats quieter than the voice;
+ * equalizer leaves (a low cut first keeps rumble from pumping it); saturation warms what it evened
+ * out; the de-esser catches the S sounds the compressor and saturation brought up; an echo after the compressor keeps its repeats quieter than the voice;
  * and only a limiter at the end keeps everything under its ceiling.
  */
 export const RECOMMENDED_ORDER: readonly AudioFx[] = AUDIO_FX;
@@ -40,6 +41,7 @@ const ORDER_RULES: readonly { first: AudioFx; then: AudioFx; when?: (params: Rec
 	{ first: "eq", then: "limit" },
 	{ first: "comp", then: "limit" },
 	{ first: "fx", then: "limit" },
+	{ first: "sat", then: "limit" },
 ];
 
 export const AUDIO_CHAIN_PARAMS: readonly ParamDefinition[] = [
@@ -72,6 +74,7 @@ export function audioFxActive(fx: AudioFx, params: Record<string, unknown>): boo
 	if (isDynamicsFx(fx)) return dynamicsIsActive(fx, readDynamics(fx, params));
 	if (fx === "eq") return eqIsActive(readEq(params));
 	if (fx === "comp") return compressorIsActive(readCompressor(params));
+	if (fx === "sat") return saturationIsActive(readSaturation(params));
 	return characterOf(params) !== null && params.audioEffectOff !== true;
 }
 
@@ -80,6 +83,7 @@ function usedBefore(fx: AudioFx, params: Record<string, unknown>): boolean {
 	if (isDynamicsFx(fx)) return anyStored(params, dynamicsParamKeys(fx));
 	if (fx === "eq") return anyStored(params, EQ_PARAM_KEYS);
 	if (fx === "comp") return anyStored(params, COMP_PARAM_KEYS);
+	if (fx === "sat") return anyStored(params, SAT_PARAM_KEYS);
 	return characterOf(params) !== null;
 }
 
@@ -143,6 +147,7 @@ export function audioFxOn(fx: AudioFx, params: Record<string, unknown>): boolean
 	if (isDynamicsFx(fx)) return readDynamics(fx, params).on;
 	if (fx === "eq") return params.eqBypass !== true;
 	if (fx === "comp") return params.compOn === true;
+	if (fx === "sat") return params.satOn === true;
 	return params.audioEffectOff !== true;
 }
 
@@ -150,17 +155,19 @@ export function audioFxOnPatch(fx: AudioFx, on: boolean): Record<string, ParamVa
 	if (isDynamicsFx(fx)) return writeDynamics(fx, { on });
 	if (fx === "eq") return { eqBypass: !on };
 	if (fx === "comp") return writeCompressor({ on });
+	if (fx === "sat") return writeSaturation({ on });
 	return { audioEffectOff: !on };
 }
 
 /**
- * The settings an effect starts with when it is added: the equalizer flat, the compressor, gate,
- * de-esser and limiter on with their defaults, the chosen muffled/echo/radio at half strength.
+ * The settings an effect starts with when it is added: the equalizer flat, the compressor, saturation,
+ * gate, de-esser and limiter on with their defaults, the chosen muffled/echo/radio at half strength.
  */
 export function audioFxAddPatch(fx: AudioFx, character: CharacterEffect = "echo"): Record<string, ParamValue> {
 	if (isDynamicsFx(fx)) return writeDynamics(fx, { ...defaultDynamics(fx), on: true });
 	if (fx === "eq") return writeEq({ bands: {} });
 	if (fx === "comp") return writeCompressor({ ...DEFAULT_COMPRESSOR, on: true });
+	if (fx === "sat") return writeSaturation({ ...DEFAULT_SATURATION, on: true });
 	return { audioEffect: character, audioEffectAmount: 50, audioEffectOff: false };
 }
 
@@ -174,6 +181,7 @@ export function audioFxRemovePatch(fx: AudioFx): Record<string, ParamValue> {
 	if (isDynamicsFx(fx)) return writeDynamics(fx, defaultDynamics(fx));
 	if (fx === "eq") return writeEq({ bands: {} });
 	if (fx === "comp") return writeCompressor({ ...DEFAULT_COMPRESSOR, on: false });
+	if (fx === "sat") return writeSaturation({ ...DEFAULT_SATURATION, on: false });
 	return { audioEffect: "none", audioEffectAmount: 50, audioEffectOff: false };
 }
 

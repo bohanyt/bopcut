@@ -1,6 +1,6 @@
 // A clip's sound in preview after its volume, in its chain's order (media/audio-chain): its equalizer,
-// as BiquadFilterNodes that follow a change while the sound plays, its compressor, gate, de-esser and
-// limiter (AudioWorklets running the export's own code) and its audio effect, into the mix. The export
+// as BiquadFilterNodes that follow a change while the sound plays, its compressor, saturation, gate,
+// de-esser and limiter (AudioWorklets running the export's own code) and its audio effect, into the mix. The export
 // runs the same filters, processors and effect sample by sample (designClipAudio in media/audio-effects).
 
 import { connectAudioEffect, designAudioEffect, readAudioEffect } from "./audio-effects";
@@ -8,6 +8,7 @@ import { eqIsActive, eqNodeSettings, readEq, type EqFilter, type EqSettings } fr
 import { COMPRESSOR_PROCESSOR, compressorIsActive, readCompressor, resolveCompressor, type CompressorSettings } from "./audio-compressor";
 import { insertRecommended, readAudioChain, type AudioFx } from "./audio-chain";
 import { DYNAMICS_FX, DYNAMICS_SPECS, dynamicsWorkletSettings, readDynamics, type DynamicsFx, type DynamicsSettings } from "./audio-dynamics";
+import { SATURATION_PROCESSOR, readSaturation, saturationWorkletSettings, type SaturationSettings } from "./audio-saturation";
 
 /** How fast a changed band moves to its new setting while the sound plays (a time constant, in seconds). */
 const GLIDE_SECONDS = 0.012;
@@ -26,6 +27,11 @@ export interface CompressorReading {
  * the de-esser hears the sound above its frequency.
  */
 export type DynamicsReading = CompressorReading;
+/** What the saturation heard and gave out in the last ~1/30 s: the loudest in and out (both dB). */
+export interface SaturationReading {
+	input: number;
+	output: number;
+}
 
 export interface ClipAudioChain {
 	/** Where the clip's sound goes in, after its volume. */
@@ -40,6 +46,10 @@ export interface ClipAudioChain {
 	setDynamics: (fx: DynamicsFx, settings: DynamicsSettings) => void;
 	/** Its latest reading while it plays; null before its first one or while it is not on. */
 	dynamicsReading: (fx: DynamicsFx) => DynamicsReading | null;
+	/** Changes the saturation while the sound plays. */
+	setSaturation: (settings: SaturationSettings) => void;
+	/** Its latest reading while it plays; null before its first one or without saturation. */
+	saturationReading: () => SaturationReading | null;
 	/** Hears the clip after its equalizer and effect, for a spectrum; made the first time it is asked for. */
 	analyser: () => AnalyserNode;
 	/** Lets the sound past its effects (true) or back through them: to compare, in preview only. */
@@ -72,7 +82,8 @@ interface WorkletPart {
 	node: AudioWorkletNode;
 	/** The settings it has, as sent. */
 	sent: string;
-	reading: CompressorReading | null;
+	/** Its latest meter message: a CompressorReading, or a SaturationReading from the saturation. */
+	reading: unknown;
 	askedAt: number;
 	metering: boolean;
 }
@@ -89,7 +100,7 @@ function createWorkletPart(context: BaseAudioContext, processor: string, setting
 		processorOptions: { settings },
 	});
 	const part: WorkletPart = { node, sent: JSON.stringify(settings), reading: null, askedAt: 0, metering: false };
-	node.port.onmessage = ({ data }: MessageEvent<CompressorReading>) => {
+	node.port.onmessage = ({ data }: MessageEvent<unknown>) => {
 		part.reading = data;
 		if (part.metering && performance.now() - part.askedAt > METER_IDLE_MS) {
 			part.metering = false;
@@ -100,14 +111,14 @@ function createWorkletPart(context: BaseAudioContext, processor: string, setting
 }
 
 /** Its latest reading, asking for the meter if it is not running. */
-function readingOf(part: WorkletPart | null | undefined): CompressorReading | null {
+function readingOf<T>(part: WorkletPart | null | undefined): T | null {
 	if (!part) return null;
 	part.askedAt = performance.now();
 	if (!part.metering) {
 		part.metering = true;
 		part.node.port.postMessage({ meter: true });
 	}
-	return part.reading;
+	return (part.reading ?? null) as T | null;
 }
 
 function sendSettings(part: WorkletPart, settings: unknown, key: string): void {
@@ -125,7 +136,7 @@ export function connectClipAudio({ context, params, destination, worklets = fals
 	context: BaseAudioContext;
 	params: Record<string, unknown>;
 	destination: AudioNode;
-	/** Whether the context has the worklet module (compressor, gate, de-esser, limiter; AudioManager loads it). */
+	/** Whether the context has the worklet module (compressor, saturation, gate, de-esser, limiter; AudioManager loads it). */
 	worklets?: boolean;
 }): ClipAudioChain {
 	const input = context.createGain();
@@ -148,8 +159,9 @@ export function connectClipAudio({ context, params, destination, worklets = fals
 	let filters: BiquadFilterNode[] | null = null;
 	let applied: EqFilter[] = [];
 	let analyser: AnalyserNode | null = null;
-	// Made when the compressor (gate, de-esser, limiter) is first on, like the filters.
+	// Made when the compressor (saturation, gate, de-esser, limiter) is first on, like the filters.
 	let compressor: WorkletPart | null = null;
+	let saturation: WorkletPart | null = null;
 	const dynamics: Partial<Record<DynamicsFx, WorkletPart>> = {};
 
 	/**
@@ -161,6 +173,7 @@ export function connectClipAudio({ context, params, destination, worklets = fals
 		const parts: { fx: AudioFx; nodes: AudioNode[]; out: AudioNode }[] = [];
 		if (filters) parts.push({ fx: "eq", nodes: filters, out: filters[filters.length - 1] });
 		if (compressor) parts.push({ fx: "comp", nodes: [compressor.node], out: compressor.node });
+		if (saturation) parts.push({ fx: "sat", nodes: [saturation.node], out: saturation.node });
 		for (const fx of DYNAMICS_FX) {
 			const part = dynamics[fx];
 			if (part) parts.push({ fx, nodes: [part.node], out: part.node });
@@ -246,6 +259,19 @@ export function connectClipAudio({ context, params, destination, worklets = fals
 	};
 	for (const fx of DYNAMICS_FX) setDynamics(fx, readDynamics(fx, params));
 
+	const setSaturation = (chosen: SaturationSettings) => {
+		const settings = saturationWorkletSettings(chosen);
+		const key = JSON.stringify(settings);
+		if (saturation) {
+			sendSettings(saturation, settings, key);
+			return;
+		}
+		if (!worklets || !settings.active) return;
+		saturation = createWorkletPart(context, SATURATION_PROCESSOR, settings);
+		patch();
+	};
+	setSaturation(readSaturation(params));
+
 	return {
 		input,
 		setEq: (settings) => update(settings, true),
@@ -269,9 +295,11 @@ export function connectClipAudio({ context, params, destination, worklets = fals
 			dry.gain.setTargetAtTime(bypass ? 1 : 0, now, BYPASS_FADE_SECONDS);
 			wet.gain.setTargetAtTime(bypass ? 0 : 1, now, BYPASS_FADE_SECONDS);
 		},
-		compressorReading: () => readingOf(compressor),
+		compressorReading: () => readingOf<CompressorReading>(compressor),
 		setDynamics,
-		dynamicsReading: (fx) => readingOf(dynamics[fx]),
+		dynamicsReading: (fx) => readingOf<DynamicsReading>(dynamics[fx]),
+		setSaturation,
+		saturationReading: () => readingOf<SaturationReading>(saturation),
 		analyser: () => {
 			if (!analyser) {
 				analyser = context.createAnalyser();
@@ -285,7 +313,7 @@ export function connectClipAudio({ context, params, destination, worklets = fals
 		end: (time) => output.gain.setValueAtTime(0, Math.max(time, context.currentTime)),
 		dispose: () => {
 			effectChain?.dispose();
-			const workletParts = [...(compressor ? [compressor] : []), ...DYNAMICS_FX.flatMap((fx) => dynamics[fx] ?? [])];
+			const workletParts = [...(compressor ? [compressor] : []), ...(saturation ? [saturation] : []), ...DYNAMICS_FX.flatMap((fx) => dynamics[fx] ?? [])];
 			for (const part of workletParts) stopWorklet(part);
 			for (const node of [input, output, ...(effectOut ? [effectOut] : []), ...(dry ? [dry] : []), ...(wet ? [wet] : []), ...(filters ?? []), ...workletParts.map((part) => part.node), ...(analyser ? [analyser] : [])]) node.disconnect();
 		},
