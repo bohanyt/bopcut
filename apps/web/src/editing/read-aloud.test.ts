@@ -95,6 +95,16 @@ describe("Read aloud", () => {
 		expect(spokenCaption(trimmed, undefined)).toBeNull();
 	});
 
+	test("emphasised words stay emphasised, and a word with no length or overlapping the one before still times the text", () => {
+		const emphasised = line("hook", 0, 3, "ini *gokil banget", {
+			caption: { approximate: true, words: [{ text: "ini", start: 0, end: 1 }, { text: "*gokil", start: 1, end: 2, highlight: true }, { text: "banget", start: 2, end: 3 }] },
+		});
+		expect(spokenCaption(emphasised, [{ text: "ini", start: 0, end: 0.5 }, { text: "gokil", start: 0.4, end: 0.4 }, { text: "banget", start: 0.6, end: 1 }]))
+			.toEqual({ approximate: false, words: [
+				{ text: "ini", start: 0, end: 0.5 }, { text: "*gokil", start: 0.5, end: 0.51, highlight: true }, { text: "banget", start: 0.6, end: 1 },
+			] });
+	});
+
 	test("each selected text is spoken, comes into Media, and one Undo step lays the voices under the texts", async () => {
 		const editor = setup([line("second", 6, 3, "dua tiga"), line("first", 1, 3, "Halo semua!"), line("empty", 10, 2, "   ")]);
 		const imported = importing(editor);
@@ -126,15 +136,17 @@ describe("Read aloud", () => {
 		expect(texts()[0].caption).toBeUndefined();
 	});
 
-	test("a text edited while it is read gets no voice on the timeline; locked texts are not read", async () => {
-		const editor = setup([line("hook", 1, 3, "Halo semua")]);
-		importing(editor);
-		const { fetchImpl } = server({
-			onPost: () => { editor.timeline.updateElements({ updates: [{ trackId: "t-text", elementId: "hook", patch: { params: { content: "Halo kalian" } } }] }); },
-		});
-		await readAloud({ editor, clips: [ref("hook")], fetchImpl });
-		expect(voices()).toEqual([]);
-		expect(texts()[0].caption).toBeUndefined();
+	test("a text edited or trimmed while it is read gets no voice on the timeline; locked texts are not read", async () => {
+		for (const patch of [{ params: { content: "Halo kalian" } }, { duration: t(1) }, { trimStart: t(0.5) }]) {
+			const editor = setup([line("hook", 1, 3, "Halo semua")]);
+			importing(editor);
+			const { fetchImpl } = server({
+				onPost: () => { editor.timeline.updateElements({ updates: [{ trackId: "t-text", elementId: "hook", patch }] }); },
+			});
+			await readAloud({ editor, clips: [ref("hook")], fetchImpl });
+			expect(voices()).toEqual([]);
+			expect(texts()[0].caption).toBeUndefined();
+		}
 
 		const lockedEditor = setup([line("hook", 1, 3, "Halo semua")], { locked: true });
 		importing(lockedEditor);

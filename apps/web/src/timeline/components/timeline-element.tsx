@@ -780,6 +780,11 @@ function TimelineElementMenu({
 		(s) => s.toggleElementExpanded,
 	);
 	const hasAudio = mediaSupportsAudio({ media: mediaAsset });
+	// Read aloud is placed only when the server can read aloud, so a text's menu has no empty part without it.
+	const canReadAloud = useReadAloud((state) => state.available) === true;
+	useEffect(() => {
+		if (element.type === "text") void loadReadAloud();
+	}, [element.type]);
 	const isCurrentElementSelected = isElementSelected({
 		trackId: track.id,
 		elementId: element.id,
@@ -917,7 +922,7 @@ function TimelineElementMenu({
 							{t(isElementSourceAudioSeparated ? "timeline.recoverAudio" : "timeline.extractAudio")}
 						</ContextMenuItem>
 					),
-					element.type === "text" && (
+					element.type === "text" && canReadAloud && (
 						<ReadAloudMenuItem key="read-aloud" clips={isCurrentElementSelected ? selectedElements : [thisClip]} disabled={locked} />
 					),
 					element.type === "audio" && (
@@ -2538,15 +2543,13 @@ function ActionMenuItem({
  * Read aloud, on a text clip: the selected text clips (or this one) spoken by the server's text-to-speech
  * command, shown only when it has one (asked once per page).
  */
+/** Read aloud on the selected text clips (placed only when the server has a text-to-speech command). */
 function ReadAloudMenuItem({ clips, disabled }: { clips: ElementRef[]; disabled: boolean }) {
 	const { t } = useI18n();
 	const editor = useEditor();
-	const available = useReadAloud((state) => state.available);
-	useEffect(() => {
-		void loadReadAloud();
-	}, []);
-	if (!available) return null;
-	const texts = editor.timeline.getElementsWithTracks({ elements: clips }).filter(({ element }) => element.type === "text").length;
+	// The texts that have words to read.
+	const texts = editor.timeline.getElementsWithTracks({ elements: clips })
+		.filter(({ element }) => element.type === "text" && String(element.params.content ?? "").trim()).length;
 	return (
 		<ContextMenuItem
 			icon={<HugeiconsIcon icon={VolumeHighIcon} />}

@@ -67,6 +67,8 @@ test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and of
 	]);
 	expect(menu).toContain('transitionable && <TransitionMenu key="transition"');
 	// Read aloud only on text, for the selected texts when this one is among them (#1716).
+	// Placed only when the server can read aloud: it is a text's only sound item, so its part would be empty.
+	expect(menu).toContain('element.type === "text" && canReadAloud && (');
 	expect(menu).toContain('<ReadAloudMenuItem key="read-aloud" clips={isCurrentElementSelected ? selectedElements : [thisClip]} disabled={locked} />');
 	expect(menu).toContain('canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles"');
 	// Words per caption, next to Re-place subtitles, on the same captions (#1453).

@@ -43,9 +43,14 @@ type SpeechAnswer = { path: string; duration: number; words?: SpokenWord[]; erro
 /** A text clip's words, for comparing them with the spoken ones. */
 const wordKey = (text: string) => text.normalize("NFKC").toLocaleLowerCase().replace(/[\p{P}\p{S}]/gu, "");
 
+/** The shortest a spoken word lasts in a caption (a command may report a mark with no length). */
+const SHORTEST_WORD = 0.01;
+
 /**
  * The text's words timed by the voice: when the command's words are the text's (punctuation and case aside)
- * and all of them are spoken while the clip shows. Null otherwise (the text keeps its timing).
+ * and all of them are spoken while the clip shows. Words the command reports with no length, or a little
+ * over the one before, are moved just after it. Emphasised words stay emphasised. Null otherwise (the text
+ * keeps its timing).
  */
 export function spokenCaption(text: TextElement, words: SpokenWord[] | undefined): CaptionData | null {
 	const content = String(text.params.content ?? "");
@@ -53,8 +58,16 @@ export function spokenCaption(text: TextElement, words: SpokenWord[] | undefined
 	if (!words?.length || words.length !== tokens.length || words.some((word, i) => wordKey(word.text) !== wordKey(tokens[i]))) return null;
 	const from = mediaTimeToSeconds({ time: text.trimStart });
 	const shown = from + mediaTimeToSeconds({ time: text.duration });
+	const before = text.caption?.words.length === tokens.length ? text.caption.words : undefined;
+	let previous = from;
+	const timed = words.map((word, i) => {
+		const start = Math.max(from + word.start, previous);
+		const end = Math.max(from + word.end, start + SHORTEST_WORD);
+		previous = end;
+		return { text: tokens[i], start, end, ...(before?.[i]?.highlight && { highlight: true }) };
+	});
 	try {
-		return makeCaption(content, shown, words.map((word, i) => ({ text: tokens[i], start: from + word.start, end: from + word.end })));
+		return makeCaption(content, shown, timed);
 	} catch {
 		return null;
 	}
@@ -118,13 +131,14 @@ export async function readAloud({ editor, clips, fetchImpl = fetch }: { editor: 
 			if (!asset) throw new Error(t("readAloud.failedImport"));
 			spoken.push({ text, mediaId: asset.id, duration: asset.duration ?? answer.duration, words: answer.words });
 		}
-		// The texts may have been deleted, moved, edited or locked meanwhile, or another scene opened: those stay.
+		// The texts may have been deleted, moved, trimmed, edited or locked meanwhile, or another scene opened: those stay.
 		const scene = editor.scenes.getActiveSceneOrNull();
 		const lockedNow = scene ? new Set(lockedRefs(scene.tracks, texts.map(({ ref }) => ref)).map(({ elementId }) => elementId)) : new Set<string>();
 		const now = new Map(textsToRead(editor, texts.map(({ ref }) => ref)).map(({ element }) => [element.id, element]));
 		const placed = scene?.id !== sceneId ? [] : spoken.filter(({ text }) => {
 			const current = now.get(text.ref.elementId);
-			return current && !lockedNow.has(current.id) && current.startTime === text.element.startTime && current.params.content === text.element.params.content;
+			return current && !lockedNow.has(current.id) && current.startTime === text.element.startTime && current.trimStart === text.element.trimStart &&
+				current.duration === text.element.duration && current.params.content === text.element.params.content;
 		});
 		if (!placed.length) {
 			toast.warning(t("readAloud.changed"), { id, duration: 8000, action: undefined });
