@@ -739,6 +739,7 @@ export const en = {
 	"captions.language": "Language",
 	"captions.recognizer": "Recognizer",
 	"captions.wordsPerCaption": "Words per caption",
+	"captions.style": "Caption style",
 	"captions.recognizerService": "Speech-to-text service (Accounts)",
 	"captions.recognizerBrowser": "Model in this browser",
 	"captions.languageAccounts": "As chosen in Accounts",

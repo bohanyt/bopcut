@@ -13,9 +13,19 @@ export function readWordsPerCaption(saved: unknown): number {
 	return isChoice(value) ? value : DEFAULT_WORDS_PER_CAPTION;
 }
 
+/** The saved caption style: a text preset's name, or null for the default text preset (#1723). */
+export function readCaptionStyle(saved: unknown): string | null {
+	const value = saved && typeof saved === "object" && "captionStyle" in saved ? saved.captionStyle : undefined;
+	// Preset names are kept trimmed.
+	return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
 interface CaptionChoicesState {
 	wordsPerCaption: number;
 	setWordsPerCaption: (count: number) => void;
+	/** The text preset the made or imported captions take, by name; null for the default one (#1723). */
+	captionStyle: string | null;
+	setCaptionStyle: (name: string | null) => void;
 }
 
 /** What the person last chose in the Captions panel, for every project. Written only when it changes. */
@@ -30,13 +40,22 @@ export const createCaptionChoicesStore = (
 				// The same count writes nothing.
 				if (wordsPerCaption !== get().wordsPerCaption) set({ wordsPerCaption });
 			},
+			captionStyle: null,
+			setCaptionStyle: (name) => {
+				const captionStyle = readCaptionStyle({ captionStyle: name });
+				if (captionStyle !== get().captionStyle) set({ captionStyle });
+			},
 		}),
 		{
 			name: "caption-choices",
 			version: 1,
 			storage: createJSONStorage(getStorage),
-			partialize: ({ wordsPerCaption }) => ({ wordsPerCaption }),
-			merge: (persisted, current) => ({ ...current, wordsPerCaption: readWordsPerCaption(persisted) }),
+			partialize: ({ wordsPerCaption, captionStyle }) => ({ wordsPerCaption, captionStyle }),
+			merge: (persisted, current) => ({
+				...current,
+				wordsPerCaption: readWordsPerCaption(persisted),
+				captionStyle: readCaptionStyle(persisted),
+			}),
 		},
 	),
 );

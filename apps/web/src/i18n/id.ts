@@ -741,6 +741,7 @@ export const id = {
 	"captions.language": "Bahasa",
 	"captions.recognizer": "Pengenal suara",
 	"captions.wordsPerCaption": "Kata per caption",
+	"captions.style": "Gaya caption",
 	"captions.recognizerService": "Layanan speech-to-text (Accounts)",
 	"captions.recognizerBrowser": "Model di browser ini",
 	"captions.languageAccounts": "Sesuai pilihan di Accounts",

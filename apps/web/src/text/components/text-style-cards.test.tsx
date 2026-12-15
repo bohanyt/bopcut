@@ -12,7 +12,8 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 }));
 const { EditorCore } = await import("@/core");
 const { CaptionProperties } = await import("@/text/components/caption-properties");
-const { TextView, presetCardStyle } = await import("@/text/components/assets-view");
+const { TextView } = await import("@/text/components/assets-view");
+const { presetCardStyle } = await import("@/text/preset-card-style");
 const { loadDefaultTextPreset, resetDefaultTextPreset } = await import("@/text/default-preset");
 const { saveTextPreset } = await import("@/text/presets");
 const { DragDropController } = await import("@/timeline/controllers/drag-drop-controller");
