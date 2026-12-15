@@ -469,6 +469,7 @@ export const en = {
 	"sync.undoSettingsPartial": "Undone, except project settings another tab changed since",
 	"sync.redoSettingsPartial": "Redone, except project settings another tab changed since",
 	"sync.reloaded": "The timeline was replaced in another tab and was loaded again",
+	"sync.reloadedKept": "The timeline was replaced in another tab and was loaded again. Your unsaved edits were put back where they still fit",
 	"sync.noteOverridden": "Notes you changed were also changed at the same time in another tab or by the agent. Where you both changed the same part, the saved version is shown; check it in Notes.",
 	"recording.wordsFailedFor": "Could not get the words of {name}",
 	"shortcuts.action.split-left-close": "Split selected elements, remove left and close the gap",

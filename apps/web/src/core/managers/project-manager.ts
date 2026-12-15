@@ -15,7 +15,7 @@ import type { ExportOptions, ExportResult, ExportState } from "@/export";
 import { getExportFailure } from "@/export/failure";
 import { releaseExportFile } from "@/export/output-file";
 import { storageService } from "@/services/storage/service";
-import { ProjectSaveConflict, type ProjectSaveRevision } from "@/services/storage/disk-adapter";
+import { ProjectSaveConflict, SYNC_RELOAD, type ProjectSaveRevision } from "@/services/storage/disk-adapter";
 import { toast } from "sonner";
 import { generateUUID } from "@/utils/id";
 import { UpdateProjectSettingsCommand } from "@/commands/project";
@@ -385,7 +385,8 @@ export class ProjectManager {
 			if (this.active?.metadata.id !== project.metadata.id) this.notify();
 			return null;
 		} catch (error) {
-			console.error("Failed to save project:", error);
+			// Live sync reads the project again first: not a failure (see SaveSession).
+			if (!(error instanceof Error && error.message === SYNC_RELOAD)) console.error("Failed to save project:", error);
 			if (error instanceof ProjectSaveConflict) return error;
 			return error instanceof Error ? error.message : String(error);
 		}

@@ -472,6 +472,7 @@ export const id = {
 	"sync.undoSettingsPartial": "Dibatalkan, kecuali pengaturan proyek yang diubah tab lain sejak itu",
 	"sync.redoSettingsPartial": "Diulang, kecuali pengaturan proyek yang diubah tab lain sejak itu",
 	"sync.reloaded": "Timeline diganti di tab lain dan dimuat ulang",
+	"sync.reloadedKept": "Timeline diganti di tab lain dan dimuat ulang. Edit yang belum disimpan dipasang lagi di tempat yang masih cocok",
 	"sync.noteOverridden": "Catatan yang kamu ubah juga diubah pada saat yang sama di tab lain atau oleh agen. Bagian yang sama-sama diubah menampilkan versi yang tersimpan; cek di Catatan.",
 	"recording.wordsFailedFor": "Kata-kata {name} tidak bisa diambil",
 	"shortcuts.action.split-left-close": "Bagi elemen terpilih, hapus bagian kiri dan rapatkan celahnya",
