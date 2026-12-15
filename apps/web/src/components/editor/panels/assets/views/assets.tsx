@@ -51,6 +51,7 @@ import { invokeAction } from "@/actions";
 import { MODEL_ACCEPT, isDrawnFile } from "@/media/media-utils";
 import { clipsUsingMedia, lockedClipsUsingMedia, mediaIdsInScenes, type MediaImportSession } from "@/core/managers/media-manager";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
+import { opensSourceFirst, useSourceView } from "@/media/source-view";
 import { type ImportFailure, showMediaUploadToast } from "@/media/upload-toast";
 import {
 	SelectableItem,
@@ -370,6 +371,11 @@ function MediaAssetDraggable({
 		asset: MediaAsset;
 		startTime: MediaTime;
 	}) => {
+		// A long recording opens first, to choose the part that is needed; Add there can still add all of it.
+		if (opensSourceFirst(asset)) {
+			useSourceView.getState().open(asset.id);
+			return false;
+		}
 		const duration =
 			asset.duration != null
 				? mediaTimeFromSeconds({ seconds: asset.duration })
@@ -455,6 +461,11 @@ function MediaItemMenu({ item, onRemove }: { item: MediaAsset; onRemove: RemoveM
 
 	return (
 		<>
+			{idsToDelete.length === 1 && (item.type === "video" || item.type === "audio") && (
+				<ContextMenuItem data-choose-part onClick={() => useSourceView.getState().open(item.id)}>
+					{t("assets.choosePart")}
+				</ContextMenuItem>
+			)}
 			<GetWordsItem ids={idsToDelete} />
 			{idsToDelete.length === 1 && <ReplaceFileItem item={item} />}
 			{idsToDelete.length === 1 && <AudioTrackItem item={item} />}
@@ -621,7 +632,14 @@ const MediaListItem = memo(function MediaListItem({ item, isGrid, onRemove, posi
 }) {
 	return (
 		<MediaItemWithContextMenu item={item} onRemove={onRemove}>
-			<SelectableItem className={cn(!isGrid && "w-full")} id={item.id} aria-posinset={position} aria-setsize={setSize}>
+			<SelectableItem
+				className={cn(!isGrid && "w-full")}
+				id={item.id}
+				aria-posinset={position}
+				aria-setsize={setSize}
+				// A double click opens a recording in the preview, to choose a part (#1726).
+				onDoubleClick={item.type === "video" || item.type === "audio" ? () => useSourceView.getState().open(item.id) : undefined}
+			>
 				<MediaAssetDraggable
 					item={item}
 					preview={

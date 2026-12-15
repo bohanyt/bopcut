@@ -47,6 +47,7 @@ import { planPasteAttributes } from "@/clipboard/paste-attributes";
 import { planPasteEasing } from "@/clipboard/paste-easing";
 import { freezeFrameAtPlayhead } from "@/timeline/freeze-frame-action";
 import { splitNeedsSelection, splitWithFeedback } from "@/timeline/split-at-playhead";
+import { sourceViewTakes } from "@/media/source-view";
 
 export function useEditorActions() {
 	const editor = useEditor();
@@ -101,8 +102,9 @@ export function useEditorActions() {
 	useActionHandler(
 		"toggle-play",
 		() => {
+			// A voice-over take ends first, even with a recording open in the source view.
 			if (editor.voiceOver.isCapturing()) void editor.voiceOver.stop();
-			else editor.playback.toggle();
+			else if (!sourceViewTakes("toggle-play")) editor.playback.toggle();
 		},
 		undefined,
 	);
@@ -114,13 +116,13 @@ export function useEditorActions() {
 		if (!playback.getIsPlaying()) playback.play();
 		if (playback.getIsPlaying()) toast(shuttleLabel(playback.getRate()), { id: "shuttle-rate", duration: 900 });
 	};
-	useActionHandler("shuttle-forward", () => shuttle(1), undefined);
-	useActionHandler("shuttle-backward", () => shuttle(-1), undefined);
+	useActionHandler("shuttle-forward", () => sourceViewTakes("shuttle-forward") || shuttle(1), undefined);
+	useActionHandler("shuttle-backward", () => sourceViewTakes("shuttle-backward") || shuttle(-1), undefined);
 	useActionHandler(
 		"shuttle-stop",
 		() => {
 			if (editor.voiceOver.isCapturing()) void editor.voiceOver.stop();
-			else editor.playback.pause();
+			else if (!sourceViewTakes("shuttle-stop")) editor.playback.pause();
 		},
 		undefined,
 	);
@@ -133,6 +135,7 @@ export function useEditorActions() {
 				void editor.voiceOver.stop();
 				return;
 			}
+			if (sourceViewTakes("stop-playback")) return;
 			if (editor.playback.getIsPlaying()) {
 				editor.playback.toggle();
 			}
@@ -145,6 +148,7 @@ export function useEditorActions() {
 		"seek-forward",
 		(args) => {
 			const seconds = args?.seconds ?? 1;
+			if (sourceViewTakes("seek-forward", seconds)) return;
 			const delta = mediaTimeFromSeconds({ seconds });
 			navigate({
 				time: minMediaTime({
@@ -163,6 +167,7 @@ export function useEditorActions() {
 		"seek-backward",
 		(args) => {
 			const seconds = args?.seconds ?? 1;
+			if (sourceViewTakes("seek-backward", seconds)) return;
 			const delta = mediaTimeFromSeconds({ seconds });
 			navigate({
 				time: maxMediaTime({
@@ -180,6 +185,7 @@ export function useEditorActions() {
 	useActionHandler(
 		"frame-step-forward",
 		() => {
+			if (sourceViewTakes("frame-step-forward")) return;
 			const fps = editor.project.getActive().settings.fps;
 			const ticksPerFrame = mediaTime({
 				ticks: Math.round(
@@ -202,6 +208,7 @@ export function useEditorActions() {
 	useActionHandler(
 		"frame-step-backward",
 		() => {
+			if (sourceViewTakes("frame-step-backward")) return;
 			const fps = editor.project.getActive().settings.fps;
 			const ticksPerFrame = mediaTime({
 				ticks: Math.round(
@@ -225,6 +232,7 @@ export function useEditorActions() {
 		"jump-forward",
 		(args) => {
 			const seconds = args?.seconds ?? 5;
+			if (sourceViewTakes("jump-forward", seconds)) return;
 			const delta = mediaTimeFromSeconds({ seconds });
 			navigate({
 				time: minMediaTime({
@@ -243,6 +251,7 @@ export function useEditorActions() {
 		"jump-backward",
 		(args) => {
 			const seconds = args?.seconds ?? 5;
+			if (sourceViewTakes("jump-backward", seconds)) return;
 			const delta = mediaTimeFromSeconds({ seconds });
 			navigate({
 				time: maxMediaTime({
@@ -326,8 +335,9 @@ export function useEditorActions() {
 		undefined,
 	);
 
-	useActionHandler("mark-in", () => markRangeIn(editor), undefined);
-	useActionHandler("mark-out", () => markRangeOut(editor), undefined);
+	// While a recording is open in the preview (#1726), I and O mark its part instead.
+	useActionHandler("mark-in", () => sourceViewTakes("mark-in") || markRangeIn(editor), undefined);
+	useActionHandler("mark-out", () => sourceViewTakes("mark-out") || markRangeOut(editor), undefined);
 	useActionHandler("clear-range-marks", () => useRangeMarksStore.getState().clear(), undefined);
 	useActionHandler("cut-marked-range", () => void cutMarkedRangeInEditor(editor), undefined);
 
@@ -537,6 +547,8 @@ export function useEditorActions() {
 		"cancel-interaction",
 		() => {
 			if (cancelInteraction()) return;
+			// A recording open in the source view closes before the timeline's selection clears.
+			if (sourceViewTakes("close")) return;
 			// Esc clears the selection first; with nothing left to clear it leaves a compound clip.
 			if (clearActiveScope() || editor.selection.clearMostSpecificSelection()) return;
 			editor.scenes.exitCompound();
