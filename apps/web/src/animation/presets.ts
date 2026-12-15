@@ -6,20 +6,28 @@ import type { ParamValues } from "@/params";
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 
-export const ANIMATION_IN_TYPES = ["fade", "pop", "impact", "push", "blur", "typewriter", "letters", "words", "scramble", "write-on"] as const;
-export const ANIMATION_OUT_TYPES = ["fade", "fall", "dissolve", "typewriter", "letters", "words", "scramble", "write-on"] as const;
+export const ANIMATION_IN_TYPES = [
+	"fade", "pop", "impact", "push", "blur", "typewriter", "letters", "letters-pop", "letters-blur", "words", "words-pop", "words-blur", "scramble", "write-on",
+] as const;
+export const ANIMATION_OUT_TYPES = [
+	"fade", "fall", "dissolve", "typewriter", "letters", "letters-pop", "letters-blur", "words", "words-pop", "words-blur", "scramble", "write-on",
+] as const;
 export type AnimationInType = (typeof ANIMATION_IN_TYPES)[number];
 export type AnimationOutType = (typeof ANIMATION_OUT_TYPES)[number];
 
 /** Presets drawn letter by letter or word by word (in and out): for text only. */
-export const TEXT_ONLY_PRESETS: ReadonlySet<string> = new Set<AnimationInType & AnimationOutType>(["typewriter", "letters", "words", "scramble", "write-on"]);
+export const TEXT_ONLY_PRESETS: ReadonlySet<string> = new Set<AnimationInType & AnimationOutType>([
+	"typewriter", "letters", "letters-pop", "letters-blur", "words", "words-pop", "words-blur", "scramble", "write-on",
+]);
 
 /** Seconds each preset takes when no duration is given. */
 export const DEFAULT_IN_SECONDS: Record<AnimationInType, number> = {
-	fade: 0.3, pop: 0.35, impact: 0.25, push: 1, blur: 0.4, typewriter: 1, letters: 1, words: 0.8, scramble: 1, "write-on": 2,
+	fade: 0.3, pop: 0.35, impact: 0.25, push: 1, blur: 0.4, typewriter: 1, letters: 1, "letters-pop": 1, "letters-blur": 1,
+	words: 0.8, "words-pop": 0.8, "words-blur": 0.8, scramble: 1, "write-on": 2,
 };
 export const DEFAULT_OUT_SECONDS: Record<AnimationOutType, number> = {
-	fade: 0.3, fall: 0.5, dissolve: 0.5, typewriter: 0.6, letters: 0.8, words: 0.6, scramble: 0.8, "write-on": 1.5,
+	fade: 0.3, fall: 0.5, dissolve: 0.5, typewriter: 0.6, letters: 0.8, "letters-pop": 0.8, "letters-blur": 0.8,
+	words: 0.6, "words-pop": 0.6, "words-blur": 0.6, scramble: 0.8, "write-on": 1.5,
 };
 export const MIN_PRESET_SECONDS = 0.05;
 export const MAX_PRESET_SECONDS = 10;
@@ -69,8 +77,8 @@ export function readAnimationPresets(element: TimelineElement): { in: { type: st
 
 /**
  * The clip with these presets (pure; the sides not asked about stay). Throws a message for a request the
- * clip cannot take: an unknown preset, a length out of range, a text preset (typewriter, letters, words,
- * scramble, write-on) on something other than text.
+ * clip cannot take: an unknown preset, a length out of range, a text preset (`TEXT_ONLY_PRESETS`: typewriter,
+ * letters and words with their pop and blur kinds, scramble, write-on) on something other than text.
  */
 export function applyAnimationPresets<T extends TimelineElement>(element: T, request: AnimationPresetRequest): T {
 	const params: ParamValues = { ...element.params };
@@ -129,13 +137,49 @@ export function withoutPresetSide(params: ParamValues, side: "in" | "out"): Para
 
 /**
  * Text coming in a letter or a word at a time while `progress` runs from 0 to 1: `letters` and `words` rise
- * and fade in one after another; `scramble` shows random letters that settle into the text in reading order,
+ * (or, with a `motion`, pop or come into focus) and fade in one after another; `scramble` shows random letters that settle into the text in reading order,
  * changing at each `step`; `write-on` draws each letter's outline, then fills it, one letter after another.
  * `leaving` (an out preset): the text goes while `progress` runs from 1 to 0, again first letter first: each
  * letter or word sinks and fades, a scrambled one turns into random letters and fades, a written one loses
  * its fill and then its outline.
  */
-export type LetterReveal = { kind: "letters" | "words" | "scramble" | "write-on"; progress: number; step: number; leaving?: true };
+export type LetterReveal = {
+	kind: "letters" | "words" | "scramble" | "write-on";
+	progress: number;
+	step: number;
+	leaving?: true;
+	/**
+	 * How a letter or word of `letters` and `words` moves instead of rising: `pop` grows from small past its
+	 * size and settles, `blur` comes into focus. Either fades in too (and the other way as it leaves).
+	 */
+	motion?: LetterMotion;
+};
+export type LetterMotion = "pop" | "blur";
+
+/** The presets that split the text: how each cuts it, and how its pieces move. */
+const LETTER_PRESETS: Record<string, { kind: LetterReveal["kind"]; motion?: LetterMotion }> = {
+	letters: { kind: "letters" },
+	"letters-pop": { kind: "letters", motion: "pop" },
+	"letters-blur": { kind: "letters", motion: "blur" },
+	words: { kind: "words" },
+	"words-pop": { kind: "words", motion: "pop" },
+	"words-blur": { kind: "words", motion: "blur" },
+	scramble: { kind: "scramble" },
+	"write-on": { kind: "write-on" },
+};
+
+/** A split preset's reveal at `progress` (how far the text is in), at `localTime` ticks into the clip. */
+function letterReveal(type: string, progress: number, localTime: number, leaving: boolean): LetterReveal {
+	const { kind, motion } = LETTER_PRESETS[type];
+	return {
+		kind,
+		progress,
+		// Counted from the clip's start, so a frame looks the same in the preview and in an export.
+		step: Math.floor((localTime * SCRAMBLE_STEPS_PER_SECOND) / TICKS_PER_SECOND),
+		...(leaving && { leaving: true as const }),
+		...(motion && { motion }),
+	};
+}
 
 /** How often scrambled letters change, per second. */
 export const SCRAMBLE_STEPS_PER_SECOND = 20;
@@ -204,16 +248,8 @@ export function presetLayerAt(settings: PresetSettings, localTime: number, durat
 			case "typewriter":
 				layer.typed = p;
 				break;
-			case "letters":
-			case "words":
-			case "scramble":
-			case "write-on":
-				layer.letters = {
-					kind: settings.in.type,
-					progress: p,
-					// Counted from the clip's start, so a frame looks the same in the preview and in an export.
-					step: Math.floor((localTime * SCRAMBLE_STEPS_PER_SECOND) / TICKS_PER_SECOND),
-				};
+			default:
+				if (Object.hasOwn(LETTER_PRESETS, settings.in.type)) layer.letters = letterReveal(settings.in.type, p, localTime, false);
 				break;
 		}
 	}
@@ -239,16 +275,8 @@ export function presetLayerAt(settings: PresetSettings, localTime: number, durat
 				// Deleted from the end, like a backspace held down.
 				layer.typed = Math.min(layer.typed, 1 - q);
 				break;
-			case "letters":
-			case "words":
-			case "scramble":
-			case "write-on":
-				layer.letters = {
-					kind: settings.out.type,
-					progress: 1 - q,
-					step: Math.floor((localTime * SCRAMBLE_STEPS_PER_SECOND) / TICKS_PER_SECOND),
-					leaving: true,
-				};
+			default:
+				if (Object.hasOwn(LETTER_PRESETS, settings.out.type)) layer.letters = letterReveal(settings.out.type, 1 - q, localTime, true);
 				break;
 		}
 	}
