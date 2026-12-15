@@ -281,7 +281,7 @@ export const en = {
 	"shots.sensitivity": "Sensitivity",
 	"shots.shortest": "Shortest shot (s)",
 	"shots.show": "Show",
-	"shots.summary": "Cuts found: {found}. Splitting at {count}.",
+	"shots.summary": "Cuts found: {found}; {count} ticked.",
 	"shots.title": "Split into shots",
 
 	"preview.compound": "Editing inside a compound clip",
@@ -552,6 +552,7 @@ export const en = {
 	"history.olderStepsGone": "Undo goes back {count} steps; older changes can't be undone.",
 	"history.redoNamed": "Redo {step}",
 	"history.split": "Split",
+	"history.splitShots": "Split into shots",
 	"history.trim": "Trim",
 	"history.rippleTrim": "Ripple trim",
 	"history.rippleDelete": "Ripple delete",

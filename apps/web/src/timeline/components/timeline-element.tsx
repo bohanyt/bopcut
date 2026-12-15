@@ -812,7 +812,8 @@ function TimelineElementMenu({
 					<ActionMenuItem key="split" action="split-selected" icon={<HugeiconsIcon icon={ScissorIcon} />}>
 						{t("timeline.split")}
 					</ActionMenuItem>,
-					element.type === "video" && (
+					// A transition part is the end of the clip before a crossfade: it is not split on its own.
+					element.type === "video" && !isTransitionPart(element) && (
 						<ContextMenuItem
 							key="split-shots"
 							icon={<HugeiconsIcon icon={ScissorRectangleIcon} />}

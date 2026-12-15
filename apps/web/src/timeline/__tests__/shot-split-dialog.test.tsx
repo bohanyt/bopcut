@@ -2,8 +2,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bu
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
-import { fixture, getHost, video } from "@/timeline/__tests__/compound-fixtures";
-import type { VideoElement } from "@/timeline";
+import { fixture, getHost, text, video } from "@/timeline/__tests__/compound-fixtures";
+import type { TextElement, VideoElement } from "@/timeline";
 
 // The Radix dialog does not render in happy-dom: a plain stand-in shows its content while open.
 const realDialog = { ...(await import("@/components/ui/dialog")) };
@@ -103,7 +103,7 @@ describe("Split into shots", () => {
 		}} />);
 		expect(asked).toEqual([120]);
 		expect(useShotSplitPreview.getState()).toEqual({ elementId: "stream", cuts: [{ at: at(1), skipped: false }, { at: at(2.5), skipped: false }] });
-		expect(dom.document.body.textContent).toContain("Cuts found: 2. Splitting at 2.");
+		expect(dom.document.body.textContent).toContain("Cuts found: 2; 2 ticked.");
 		const boxes = [...dom.document.querySelectorAll("[data-shot-cuts] [role='checkbox']")] as unknown as HTMLButtonElement[];
 		expect(boxes.length).toBe(2);
 		await act(async () => { boxes[0].click(); });
@@ -113,6 +113,7 @@ describe("Split into shots", () => {
 		// happy-dom does not submit a form from its submit button: the form is sent as the click would.
 		await act(async () => { apply.closest("form")!.dispatchEvent(new dom.Event("submit", { bubbles: true, cancelable: true }) as never); });
 		expect(parts(editor)).toEqual([[0, 2.5], [2.5, 1.5]]);
+		expect(editor.command.getUndoLabel()).toBe("history.splitShots");
 		expect(useShotSplitRequest.getState().clip).toBeNull();
 		expect(useShotSplitPreview.getState().cuts).toEqual([]);
 		expect(editor.selection.getSelectedElements().length).toBe(2);
@@ -140,6 +141,23 @@ describe("Split into shots", () => {
 		expect(dom.document.body.textContent).toContain("The frames of this clip could not be read.");
 		expect(useShotSplitPreview.getState().cuts).toEqual([]);
 		expect(editor.command.canUndo()).toBe(false);
+	});
+
+	test("the clip's captions are split with it, each piece's words going with the shot that plays them", () => {
+		const { editor, clip } = setup();
+		const words = [{ text: "one", start: 0.2, end: 0.8 }, { text: "two", start: 1.2, end: 1.8 }, { text: "three", start: 2.6, end: 3.4 }];
+		const caption = {
+			...text("cap", 0, 4), params: { content: "one two three" }, caption: { words, approximate: false }, captionOf: "stream",
+		} as TextElement;
+		const tracks = editor.scenes.getActiveScene().tracks;
+		editor.timeline.updateTracks({ ...tracks, overlay: [{ id: "t-text", name: "Text", type: "text", hidden: false, elements: [caption] }, ...tracks.overlay.slice(1)] });
+		const read = editor.scenes.getActiveScene().tracks.main.elements[0] as VideoElement;
+		expect(applyShotSplit(editor, { clip, read, times: [at(1), at(2.5)] })).toBe(true);
+		const pieces = editor.scenes.getActiveScene().tracks.main.elements.map(({ id }) => id);
+		const captions = editor.scenes.getActiveScene().tracks.overlay[0].elements as TextElement[];
+		expect(captions.map(({ params, captionOf }) => [params.content, captionOf])).toEqual([["one", pieces[0]], ["two", pieces[1]], ["three", pieces[2]]]);
+		editor.command.undo();
+		expect(editor.scenes.getActiveScene().tracks.overlay[0].elements).toEqual([caption]);
 	});
 
 	test("a clip trimmed after its frames were read is not split", () => {

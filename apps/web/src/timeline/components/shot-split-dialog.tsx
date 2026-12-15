@@ -14,6 +14,7 @@ import type { EditorCore } from "@/core";
 import { useEditor } from "@/editor/use-editor";
 import type { FrameRate } from "opencut-wasm";
 import { useI18n } from "@/i18n/provider";
+import { followClipLinks } from "@/timeline/caption-link";
 import { changedHumanFields, withHumanFields } from "@/timeline/human-fields";
 import type { ElementRef, TimelineElement, VideoElement } from "@/timeline/types";
 import { generateUUID } from "@/utils/id";
@@ -38,21 +39,23 @@ export function applyShotSplit(editor: EditorCore, { clip, read, times }: { clip
 	const human = !editor.command.isAgent;
 	const result = splitClipAtTimes({
 		tracks: before, trackId: clip.trackId, elementId: clip.elementId, times, newId: generateUUID,
-		// As the editor's Split: an agent's clip a person splits keeps their new timing, and each new part is its own agent clip.
+		// As the editor's Split: each new part of an agent's clip is its own agent clip, and one a person splits keeps their new timing.
 		partOf: (part: TimelineElement, index: number, original: VideoElement) => {
-			if (!human || !original.agentId) return part;
+			if (!original.agentId) return part;
 			const timing = changedHumanFields(original, part).filter((field) => field === "start" || field === "duration" || field === "trimStart");
-			const marked = withHumanFields(part, [...(original.humanFields ?? []), ...timing]);
+			const marked = human ? withHumanFields(part, [...(original.humanFields ?? []), ...timing]) : part;
 			return index === 0 ? marked : { ...marked, agentId: part.id };
 		},
 	});
 	if (!result) return false;
-	editor.command.execute({
+	// Captions and transitions follow the pieces, as they do after Split.
+	const after = followClipLinks({ before, after: result.tracks });
+	editor.command.named("history.splitShots", () => editor.command.execute({
 		command: new TracksSnapshotCommand({
-			before, after: result.tracks, ripples: false,
+			before, after, ripples: false,
 			selectedElements: result.parts.map((elementId) => ({ trackId: clip.trackId, elementId })),
 		}),
-	});
+	}));
 	return true;
 }
 

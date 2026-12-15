@@ -284,7 +284,7 @@ export const id = {
 	"shots.sensitivity": "Kepekaan",
 	"shots.shortest": "Shot terpendek (dtk)",
 	"shots.show": "Lihat",
-	"shots.summary": "Potongan ditemukan: {found}. Dibagi di {count}.",
+	"shots.summary": "Potongan ditemukan: {found}; dicentang: {count}.",
 	"shots.title": "Bagi per shot",
 
 	"preview.compound": "Sedang mengedit di dalam klip gabungan",
@@ -555,6 +555,7 @@ export const id = {
 	"history.olderStepsGone": "Undo bisa mundur {count} langkah; perubahan yang lebih lama tidak bisa dibatalkan.",
 	"history.redoNamed": "Redo {step}",
 	"history.split": "Bagi",
+	"history.splitShots": "Bagi per shot",
 	"history.trim": "Pangkas",
 	"history.rippleTrim": "Pangkas ripple",
 	"history.rippleDelete": "Hapus ripple",

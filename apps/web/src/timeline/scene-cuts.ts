@@ -126,7 +126,9 @@ export function findSceneCuts(signal: SceneSignal, { sensitivity, shortestFrames
 		if (change < needed.change) continue;
 		let sum = 0, around = 0;
 		for (let other = index - AROUND; other <= index + AROUND; other++) {
-			if (other === index || other < 1 || other >= count) continue;
+			// A change of exactly 0 is the same frame read again (a source slower than the project), not a still
+			// picture: counted, it would halve the motion around a pan and make each of its frames look like a cut.
+			if (other === index || other < 1 || other >= count || changes[other] === 0) continue;
 			sum += changes[other];
 			around++;
 		}
@@ -136,13 +138,26 @@ export function findSceneCuts(signal: SceneSignal, { sensitivity, shortestFrames
 		candidates.push({ index, change });
 	}
 	candidates.sort((a, b) => b.change - a.change || a.index - b.index);
+	// In order, so each candidate is checked against its two kept neighbours only.
 	const kept: number[] = [];
 	for (const { index } of candidates) {
 		if (index < shortest || count - index < shortest) continue;
-		if (kept.some((other) => Math.abs(other - index) < shortest)) continue;
-		kept.push(index);
+		const at = sortedPosition(kept, index);
+		if ((at > 0 && index - kept[at - 1] < shortest) || (at < kept.length && kept[at] - index < shortest)) continue;
+		kept.splice(at, 0, index);
 	}
-	return kept.sort((a, b) => a - b);
+	return kept;
+}
+
+/** Where `value` goes in the ascending `sorted`. */
+function sortedPosition(sorted: number[], value: number): number {
+	let low = 0, high = sorted.length;
+	while (low < high) {
+		const middle = (low + high) >> 1;
+		if (sorted[middle] < value) low = middle + 1;
+		else high = middle;
+	}
+	return low;
 }
 
 /** The project frames a clip shows: the first one's number, and the source second to read for each. */

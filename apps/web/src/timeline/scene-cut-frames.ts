@@ -30,7 +30,9 @@ export async function readSceneSignal({ file, times, signal, onProgress }: {
 				for (let pixel = 0; pixel < grey.length; pixel++) {
 					grey[pixel] = (rgba[pixel * 4] * 299 + rgba[pixel * 4 + 1] * 587 + rgba[pixel * 4 + 2] * 114) / 1000;
 				}
-			} else grey.fill(0);
+			}
+			// No frame at this time: the picture before it stays (black before the first), so a gap adds no change;
+			// black in the middle would make a cut at each end of it.
 			builder.add(grey, width, height);
 			done++;
 			if (done % 30 === 0 || done === times.length) onProgress?.(done, times.length);

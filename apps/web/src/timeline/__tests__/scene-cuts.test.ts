@@ -49,6 +49,14 @@ describe("finding shot changes", () => {
 		expect(cutsOf([...shot(0, 60, 1), ...shot(3, 60, 1)])).toEqual([60]);
 	});
 
+	test("a source at half the project's frame rate: its repeated frames do not make a pan's frames look like cuts", () => {
+		// Each source frame shows on two project frames, so every other change is exactly 0.
+		const twice = (frames: Uint8Array[]) => frames.flatMap((frame) => [frame, frame]);
+		const pan = twice(shot(0, 45, 3));
+		expect(cutsOf(pan, { sensitivity: 100, shortest: 0.1 })).toEqual([]);
+		expect(cutsOf(twice([...shot(0, 30, 1), ...shot(3, 30, 1)]), { sensitivity: 100 })).toEqual([60]);
+	});
+
 	test("a flash that goes back to the same picture is not a cut", () => {
 		const frames = shot(0, 90);
 		const white = new Uint8Array(W * H).fill(250);
