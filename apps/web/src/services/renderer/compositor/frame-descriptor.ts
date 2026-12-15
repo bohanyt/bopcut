@@ -13,6 +13,7 @@ import {
 	type ResolvedGraphicNodeState,
 } from "../nodes/graphic-node";
 import { Model3dNode } from "../nodes/model3d-node";
+import { LottieNode } from "../nodes/lottie-node";
 import { CompoundNode } from "../nodes/compound-node";
 import { wasmCompositor } from "./wasm-compositor";
 import { compoundPicture, compoundPictureKey, identityKey } from "./compound-pictures";
@@ -209,6 +210,7 @@ async function collectNode({
 		node instanceof VideoNode ||
 		node instanceof ImageNode ||
 		node instanceof Model3dNode ||
+		node instanceof LottieNode ||
 		node instanceof StickerNode ||
 		node instanceof GraphicNode
 	) {
@@ -252,7 +254,7 @@ async function collectVisualSourceNode({
 	items,
 	textures,
 }: {
-	node: VideoNode | ImageNode | Model3dNode | StickerNode | GraphicNode;
+	node: VideoNode | ImageNode | Model3dNode | LottieNode | StickerNode | GraphicNode;
 	renderer: CanvasRenderer;
 	path: string;
 	items: FrameItemDescriptor[];
@@ -551,7 +553,7 @@ function buildMaskArtifacts({
 	transform,
 	textures,
 }: {
-	node: VideoNode | ImageNode | Model3dNode | StickerNode | GraphicNode;
+	node: VideoNode | ImageNode | Model3dNode | LottieNode | StickerNode | GraphicNode;
 	renderer: CanvasRenderer;
 	path: string;
 	transform: QuadTransformDescriptor;

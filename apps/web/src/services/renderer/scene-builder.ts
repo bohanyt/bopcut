@@ -11,7 +11,8 @@ import type { MediaAsset } from "@/media/types";
 import { RootNode } from "./nodes/root-node";
 import { VideoNode } from "./nodes/video-node";
 import { Model3dNode } from "./nodes/model3d-node";
-import { isModelFile } from "@/media/media-utils";
+import { LottieNode } from "./nodes/lottie-node";
+import { isDrawnFile, isLottieFile, isModelFile } from "@/media/media-utils";
 import { ImageNode } from "./nodes/image-node";
 import { TextNode } from "./nodes/text-node";
 import { StickerNode } from "./nodes/sticker-node";
@@ -234,6 +235,18 @@ function buildTrackNodes({
 						blendMode: readBlendModeFromParams({ params: element.params }),
 						effects: element.effects ?? [], masks: element.masks ?? [],
 					}));
+				} else if (element.type === "image" && mediaAsset.type === "image" && isLottieFile(mediaAsset.file)) {
+					nodes.push(new LottieNode({
+						mediaId: mediaAsset.id, file: mediaAsset.file, width: mediaAsset.width ?? 512, height: mediaAsset.height ?? 512,
+						duration: element.duration, timeOffset: element.startTime,
+						trimStart: element.trimStart, trimEnd: element.trimEnd,
+						transform: buildTransformFromParams({ params: element.params }),
+						shake: readShakeSettings(element.params),
+						presets: readPresetSettings(element.params),
+						animations: element.animations, opacity: readOpacityFromParams({ params: element.params }),
+						blendMode: readBlendModeFromParams({ params: element.params }),
+						effects: element.effects ?? [], masks: element.masks ?? [],
+					}));
 				} else if (element.type === "image" && mediaAsset.type === "image") {
 					nodes.push(
 						new ImageNode({
@@ -349,10 +362,12 @@ function buildBlurBackgroundNodes({
 		}
 
 		const mediaAsset = mediaMap.get(element.mediaId);
+		// A 3D model or a Lottie has no picture in its file to blur: it gets no backdrop.
 		if (
 			!mediaAsset?.file ||
 			!mediaAsset?.url ||
-			(mediaAsset.type !== "video" && mediaAsset.type !== "image")
+			(mediaAsset.type !== "video" && mediaAsset.type !== "image") ||
+			isDrawnFile(mediaAsset.file)
 		) {
 			continue;
 		}

@@ -26,6 +26,7 @@ import { buildScene } from "@/services/renderer/scene-builder";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { holdMediaUrls } from "@/media/url-release";
 import { loadedModelTools } from "@/model3d/graphics";
+import { loadedLottieTools } from "@/lottie/lottie-tools";
 import { FONT_WAIT_MS, loadFonts, loadFontsChecked } from "@/fonts/google-fonts";
 import { DEFAULTS } from "@/timeline/defaults";
 import { getElementFonts, getFontsForElements } from "@/timeline/element-utils";
@@ -1196,7 +1197,10 @@ export class ProjectManager {
 			releaseUrls?.();
 			// A 3D model loaded again for the closed project's card is let go once more, unless a project
 			// opened meanwhile (its own close releases what is left).
-			if (afterClose && !this.active) loadedModelTools()?.releaseModels();
+			if (afterClose && !this.active) {
+				loadedModelTools()?.releaseModels();
+				loadedLottieTools()?.releaseLotties();
+			}
 		}
 		const thumbnail = await new Promise<Blob | null>((resolve) =>
 			renderer.getOutputCanvas().toBlob(resolve, "image/webp", 0.78),

@@ -39,6 +39,13 @@ const nextConfig: NextConfig = {
 		output: "standalone",
 		outputFileTracingRoot: repositoryRoot,
 		turbopack: { root: repositoryRoot },
+		// The Lottie player route reads its WebAssembly from node_modules by path, which tracing cannot see.
+		outputFileTracingIncludes: {
+			"/api/lottie/player.wasm": [
+				"./node_modules/@lottiefiles/dotlottie-web/dist/dotlottie-player.wasm",
+				"../../node_modules/@lottiefiles/dotlottie-web/dist/dotlottie-player.wasm",
+			],
+		},
 		// CI type-checks every change before it reaches main: a launcher build skips Next's second check (about 43 s).
 		typescript: { ignoreBuildErrors: true },
 	}),

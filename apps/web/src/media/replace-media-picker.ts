@@ -13,7 +13,7 @@ import { type ReplacementMedia, replaceMediaInScenes } from "@/timeline/replace-
 export function replacementAccept(kind: "video" | "audio" | "image"): string {
 	if (kind === "video") return "video/*,.m4v,.mkv,.ts,.m2ts,.mov";
 	if (kind === "audio") return "audio/*,video/*,.flac,.m4v,.mkv,.mov";
-	return "image/*,.glb,.gltf";
+	return "image/*,.glb,.gltf,.json,.lottie";
 }
 
 /**

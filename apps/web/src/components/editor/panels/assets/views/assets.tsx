@@ -48,7 +48,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useVisibleThumbnail } from "@/media/use-visible-thumbnail";
 import { useFileUpload } from "@/media/use-file-upload";
 import { invokeAction } from "@/actions";
-import { isModelFile } from "@/media/media-utils";
+import { isDrawnFile } from "@/media/media-utils";
 import { clipsUsingMedia, lockedClipsUsingMedia, mediaIdsInScenes, type MediaImportSession } from "@/core/managers/media-manager";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { type ImportFailure, showMediaUploadToast } from "@/media/upload-toast";
@@ -176,7 +176,7 @@ export function MediaView() {
 
 	const { isDragOver, dragProps, openFilePicker, fileInputProps } =
 		useFileUpload({
-			accept: "image/*,video/*,audio/*,.m4v,.mkv,.ts,.m2ts,.mov,.flac,.glb,.gltf",
+			accept: "image/*,video/*,audio/*,.m4v,.mkv,.ts,.m2ts,.mov,.flac,.glb,.gltf,.json,.lottie",
 			multiple: true,
 			onFilesSelected: processFiles,
 		});
@@ -749,7 +749,7 @@ function MediaPreviewContent({ item, thumbnailUrl, variant }: {
 	const shouldShowDurationBadge = variant === "grid";
 
 	if (item.type === "image") {
-		const src = isModelFile(item.file) ? thumbnailUrl :
+		const src = isDrawnFile(item.file) ? thumbnailUrl :
 			item.file.type === "image/gif" ? item.url : thumbnailUrl ?? item.url;
 		return (
 			<div className="relative flex size-full items-center justify-center bg-muted">

@@ -1,7 +1,7 @@
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { toast } from "sonner";
-import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER, VIDEO_TARGET_HEADER, getMediaTypeFromFile, hasGenericMediaMimeType, isModelFile } from "@/media/media-utils";
+import { GIF_SOURCE_FPS_HEADER, GIF_VARIABLE_DELAY_HEADER, VIDEO_TARGET_HEADER, getMediaTypeFromFile, hasGenericMediaMimeType, isLottieFile, isModelFile } from "@/media/media-utils";
 import { CONVERT_ID_HEADER, type ConvertProgress } from "@/media/convert-progress";
 import { formatStorageBytes } from "@/services/storage/quota";
 import { storageService } from "@/services/storage/service";
@@ -18,6 +18,7 @@ import { unreadableFormatReason } from "./file-format";
 import { importedFileOf } from "./imported-file";
 import type { ImportedFile } from "@/services/storage/types";
 import { checkModelFile, type ModelFileReport } from "@/model3d/check-file";
+import { loadLottieTools } from "@/lottie/lottie-tools";
 
 export interface ProcessedMediaAsset extends Omit<MediaAsset, "id"> {}
 
@@ -275,7 +276,16 @@ async function readMediaFile({
 	let audioTracks: number | undefined;
 
 	try {
-		if (isModelFile(file)) {
+		if (isLottieFile(file)) {
+			// The player comes with the first Lottie. It checks the file, reads its size and length (a new clip
+			// of it is as long as the animation) and draws the thumbnail, which keeps its transparency.
+			const { probeLottie } = await waitWithAbort(loadLottieTools(), signal);
+			const probe = await probeLottie(file, signal);
+			width = probe.width;
+			height = probe.height;
+			duration = probe.duration;
+			thumbnailUrl = probe.thumbnailUrl;
+		} else if (isModelFile(file)) {
 			let report: ModelFileReport;
 			try {
 				report = await checkModelFile(file);
