@@ -52,6 +52,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 
 **Material by name**
 - **A video segment from a link.** Give a link and start and end times, such as 20 seconds from a three-hour stream. Only that segment is downloaded. Use the link button in the Assets panel (several ranges at once, with the video's title and thumbnail, put in order on the timeline if you like), or ask the agent. The agent can also search YouTube by keyword to find the link.
+- **A part of a long recording.** Double-click a video or audio file in Media (or pick **Choose a part** in its right-click menu) to play it in the preview area. Mark **In** and **Out** (the I and O keys, as on the timeline), then **Add part**: only that part goes on the timeline. The + on a recording of five minutes or more opens this step first; **Add all** still adds the whole file.
 - **Sound effects.** Name one. It is searched in your own sound folders and on Myinstants, without an account. Use the Library tab in the Sounds panel, or ask the agent.
 - **Music.** Name the title. It comes from your music folders or an online search, with loudness evened out. Music can duck under speech automatically.
 - **Images.** Drag them straight from Google Images or any web page onto the timeline, or paste a link. The agent can also search freely licensed images on Wikimedia Commons or the lead images of Wikipedia articles, without an account, with each one's license and author for the credit.

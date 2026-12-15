@@ -47,6 +47,7 @@ import { planPasteAttributes } from "@/clipboard/paste-attributes";
 import { planPasteEasing } from "@/clipboard/paste-easing";
 import { freezeFrameAtPlayhead } from "@/timeline/freeze-frame-action";
 import { splitNeedsSelection, splitWithFeedback } from "@/timeline/split-at-playhead";
+import { sourceViewTakes } from "@/media/source-view";
 
 export function useEditorActions() {
 	const editor = useEditor();
@@ -101,6 +102,7 @@ export function useEditorActions() {
 	useActionHandler(
 		"toggle-play",
 		() => {
+			if (sourceViewTakes("toggle-play")) return;
 			if (editor.voiceOver.isCapturing()) void editor.voiceOver.stop();
 			else editor.playback.toggle();
 		},
@@ -145,6 +147,7 @@ export function useEditorActions() {
 		"seek-forward",
 		(args) => {
 			const seconds = args?.seconds ?? 1;
+			if (sourceViewTakes("seek-forward", seconds)) return;
 			const delta = mediaTimeFromSeconds({ seconds });
 			navigate({
 				time: minMediaTime({
@@ -163,6 +166,7 @@ export function useEditorActions() {
 		"seek-backward",
 		(args) => {
 			const seconds = args?.seconds ?? 1;
+			if (sourceViewTakes("seek-backward", seconds)) return;
 			const delta = mediaTimeFromSeconds({ seconds });
 			navigate({
 				time: maxMediaTime({
@@ -180,6 +184,7 @@ export function useEditorActions() {
 	useActionHandler(
 		"frame-step-forward",
 		() => {
+			if (sourceViewTakes("frame-step-forward")) return;
 			const fps = editor.project.getActive().settings.fps;
 			const ticksPerFrame = mediaTime({
 				ticks: Math.round(
@@ -202,6 +207,7 @@ export function useEditorActions() {
 	useActionHandler(
 		"frame-step-backward",
 		() => {
+			if (sourceViewTakes("frame-step-backward")) return;
 			const fps = editor.project.getActive().settings.fps;
 			const ticksPerFrame = mediaTime({
 				ticks: Math.round(
@@ -326,8 +332,9 @@ export function useEditorActions() {
 		undefined,
 	);
 
-	useActionHandler("mark-in", () => markRangeIn(editor), undefined);
-	useActionHandler("mark-out", () => markRangeOut(editor), undefined);
+	// While a recording is open in the preview (#1726), I and O mark its part instead.
+	useActionHandler("mark-in", () => sourceViewTakes("mark-in") || markRangeIn(editor), undefined);
+	useActionHandler("mark-out", () => sourceViewTakes("mark-out") || markRangeOut(editor), undefined);
 	useActionHandler("clear-range-marks", () => useRangeMarksStore.getState().clear(), undefined);
 	useActionHandler("cut-marked-range", () => void cutMarkedRangeInEditor(editor), undefined);
 
