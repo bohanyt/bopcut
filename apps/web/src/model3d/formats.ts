@@ -1,9 +1,12 @@
 // Reading a model file into a three.js scene, by its format: glTF (GLB, glTF, VRM) and FBX, OBJ, COLLADA,
-// STL and PLY. Each loader is fetched with the first file of its format. A model is read as one file:
+// STL and PLY. Each loader is fetched with the first file of its format; compressed glTF (Draco geometry,
+// KTX2 textures) also fetches three's decoders, from the editor itself. A model is read as one file:
 // nothing it names outside itself is fetched (a texture beside an OBJ or FBX), so a file cannot make the
 // editor request other addresses; such a texture is left white, and the model keeps its colors.
 import * as THREE from "three";
+import type { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import type { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import type { ModelFormat } from "@/media/media-utils";
 import { MODEL_DAMAGED } from "./check-file";
 
@@ -67,6 +70,63 @@ export function geometryModel(geometry: THREE.BufferGeometry, name: string, poin
 	return group;
 }
 
+/** Where the editor serves three's decoders for compressed glTF (app/api/model3d/decoders), so no model needs the internet. */
+export const DECODERS_PATH = "/api/model3d/decoders/";
+/** The decoder files, and nothing else, the decoders' loaders may fetch. */
+const DECODER_URLS = new Set(["draco_wasm_wrapper.js", "draco_decoder.wasm", "basis_transcoder.js", "basis_transcoder.wasm"].map((file) => DECODERS_PATH + file));
+
+/** The decoders' own manager: their libraries from the editor, the file's own pictures, nothing else. */
+function decoderManager(): THREE.LoadingManager {
+	const manager = new THREE.LoadingManager();
+	manager.setURLModifier((url) => (DECODER_URLS.has(url) ? url : sealedUrl(url)));
+	return manager;
+}
+
+// Started with the first model that needs them, and kept for the next one: each runs in workers.
+let draco: DRACOLoader | undefined;
+let ktx2: KTX2Loader | undefined;
+
+async function dracoLoader(): Promise<DRACOLoader> {
+	if (draco) return draco;
+	const { DRACOLoader } = await import("three/examples/jsm/loaders/DRACOLoader.js");
+	draco ??= new DRACOLoader(decoderManager())
+		.setDecoderPath({ js: `${DECODERS_PATH}draco_wasm_wrapper.js`, wasm: `${DECODERS_PATH}draco_decoder.wasm` })
+		.setWorkerLimit(2);
+	return draco;
+}
+
+async function ktx2Loader(renderer: THREE.WebGLRenderer): Promise<KTX2Loader> {
+	if (ktx2) return ktx2;
+	const { KTX2Loader } = await import("three/examples/jsm/loaders/KTX2Loader.js");
+	// Textures are transcoded to a compressed format the renderer's graphics card reads.
+	ktx2 ??= new KTX2Loader(decoderManager()).setTranscoderPath(DECODERS_PATH).setWorkerLimit(2).detectSupport(renderer);
+	return ktx2;
+}
+
+// Models being read with the decoders, and the decoders let go while they were: stopping a decoder's
+// workers mid-read would leave that read waiting forever.
+let decoding = 0;
+const retired: { dispose(): unknown }[] = [];
+
+/** Stops the decoders' workers (a project that closes), once no model is being read with them; the next compressed model starts them again. */
+export function releaseDecoders(): void {
+	for (const loader of [draco, ktx2]) if (loader) retired.push(loader);
+	draco = undefined;
+	ktx2 = undefined;
+	if (decoding === 0) disposeRetired();
+}
+
+function disposeRetired(): void {
+	for (const loader of new Set(retired.splice(0))) loader.dispose();
+}
+
+export type ParseOptions = {
+	/** The glTF extensions the file uses (from checkModelData): compressed geometry and textures need decoders. */
+	extensions?: readonly string[];
+	/** The renderer that will draw the model, for KTX2 textures. */
+	renderer?: () => THREE.WebGLRenderer;
+};
+
 /**
  * How large a cloud's points are drawn, in its own units: about the spacing of points spread over its surface,
  * so a scan reads as a closed surface.
@@ -82,14 +142,38 @@ export function pointSize(geometry: THREE.BufferGeometry): number {
  * Reads a model file's bytes into a scene with its animations. A file in another format that its loader
  * cannot read fails as damaged: those loaders' own messages are meant for developers.
  */
-export async function parseModel(data: ArrayBuffer, format: ModelFormat): Promise<ParsedModel> {
+export async function parseModel(data: ArrayBuffer, format: ModelFormat, { extensions = [], renderer }: ParseOptions = {}): Promise<ParsedModel> {
 	const { manager, settled } = sealedManager();
 	if (format === "glb" || format === "gltf") {
 		const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
 			import("three/examples/jsm/loaders/GLTFLoader.js"),
 			import("three/examples/jsm/libs/meshopt_decoder.module.js"),
 		]);
-		const gltf: GLTF = await new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder).parseAsync(data, "");
+		const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
+		let gltf: GLTF;
+		const used: { dispose(): unknown }[] = [];
+		decoding++;
+		try {
+			if (extensions.includes("KHR_draco_mesh_compression")) {
+				const decoder = await dracoLoader();
+				used.push(decoder);
+				loader.setDRACOLoader(decoder);
+			}
+			if (extensions.includes("KHR_texture_basisu") && renderer) {
+				const transcoder = await ktx2Loader(renderer());
+				used.push(transcoder);
+				loader.setKTX2Loader(transcoder);
+			}
+			gltf = await loader.parseAsync(data, "");
+		} catch (error) {
+			// A decoder keeps a failed start (its files not fetched) for good: the next model starts a new one.
+			if (draco && used.includes(draco)) draco = undefined;
+			if (ktx2 && used.includes(ktx2)) ktx2 = undefined;
+			retired.push(...used);
+			throw error;
+		} finally {
+			if (--decoding === 0) disposeRetired();
+		}
 		const associations = gltf.parser?.associations;
 		return { scene: gltf.scene, animations: gltf.animations, isNode: associations && ((object) => associations.get(object)?.nodes !== undefined) };
 	}

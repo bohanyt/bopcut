@@ -92,7 +92,7 @@ It follows the surface (smooth normals; a mesh stored without normals gets them 
 - **Animation:** FBX and COLLADA animations play like a GLB's (see **The file's own animations** above). OBJ, STL and PLY have none.
 - **Colors:** an STL is drawn light grey; a PLY in its vertex colors when it has them. A PLY without faces (a scanned point cloud) is drawn as points.
 - **Units and up axis:** the file's own. Many programs write FBX in centimetres, and CAD programs often write STL with Z up. `"fit"` placement sizes any of them; turn a Z-up model upright with `rotationX:-90`.
-- **Compressed glTF:** geometry compressed with Meshopt (`EXT_meshopt_compression`, as gltfpack writes) is read.
+- **Compressed glTF:** geometry compressed with Meshopt (`EXT_meshopt_compression`, as gltfpack writes) or Draco (`KHR_draco_mesh_compression`, as Blender's glTF export can), and KTX2 textures (`KHR_texture_basisu`), are read. The editor serves the Draco and KTX2 decoders itself, from the installed three.js, so no model needs the internet. They start with the first model that uses them and stop when the project closes.
 
 **Blocky characters from a skin.** `bun apps/web/scripts/blocky-character.ts --skin skin.png --out character.glb [--slim]` builds a character GLB from a skin picture in the common 64 × 64 box layout (or the older 64 × 32 one, whose left limbs reuse the right ones). A skin PNG that is cut off or has no picture data is refused.
 - **Size:** in skin pixels, the head is 8 × 8 × 8, the body 8 × 12 × 4, the arms 4 × 12 × 4 (3 wide with `--slim`) and the legs 4 × 12 × 4. One pixel is 1/16 unit, the feet stand at 0, and the character faces the camera.

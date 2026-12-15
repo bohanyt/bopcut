@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { ParamValues } from "@/params";
 import { model3dState, type Model3dState } from "./state";
 import { checkModelData } from "./check-file";
-import { parseModel } from "./formats";
+import { parseModel, releaseDecoders } from "./formats";
 import { modelFormat } from "@/media/media-utils";
 import { wholeMediaFile, type MediaFile } from "@/media/media-file";
 import {
@@ -162,6 +162,7 @@ function retireModel(entry: CachedModel): void {
 export function releaseModels(): void {
 	retireModels();
 	releaseStage();
+	releaseDecoders();
 	const released = renderer;
 	renderer = undefined;
 	released?.dispose();
@@ -298,9 +299,14 @@ async function loadModel(id: string, file: MediaFile): Promise<PreparedModel> {
 		// A model is parsed whole.
 		const data = await (await wholeMediaFile(file)).arrayBuffer();
 		// External resources cannot be read from a single file, and declared geometry is bounded first.
-		checkModelData(data, file.name);
+		const extensions = checkModelData(data, file.name);
 		// A file without a model's extension (from elsewhere) is read as a GLB, as before other formats.
-		const { scene, animations, isNode } = await parseModel(data, modelFormat(file.name) ?? "glb");
+		// KTX2 textures need the renderer: not started again for a model let go while it loaded (a project that closed).
+		const current = () => {
+			if (models.get(id) !== entry) throw new ModelGraphicsError("The 3D model changed during rendering. Try again.");
+			return modelRenderer();
+		};
+		const { scene, animations, isNode } = await parseModel(data, modelFormat(file.name) ?? "glb", { extensions, renderer: current });
 		return prepareModel(scene, animations, isNode);
 	})();
 	const entry: CachedModel = { file, promise };
@@ -310,6 +316,35 @@ async function loadModel(id: string, file: MediaFile): Promise<PreparedModel> {
 		() => { if (models.get(id) === entry) models.delete(id); },
 	);
 	return promise;
+}
+
+/** The one renderer that draws every model, started with the first model drawn (or read with KTX2 textures). */
+function modelRenderer(): THREE.WebGLRenderer {
+	if (renderer) return renderer;
+	let started: THREE.WebGLRenderer;
+	try {
+		started = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+	} catch (error) {
+		setContextLost(true);
+		throw new ModelGraphicsError("The 3D model graphics context could not start. Retry 3D graphics.", { cause: error });
+	}
+	started.setPixelRatio(1);
+	started.setClearColor(0x000000, 0);
+	// Only a light that casts a shadow (shadows on) makes materials draw one.
+	started.shadowMap.enabled = true;
+	started.shadowMap.type = THREE.PCFShadowMap;
+	// Three.js registers its own loss and restoration handlers during construction.
+	// Its restoration handler rebuilds GL resources before this listener runs.
+	started.domElement.addEventListener("webglcontextlost", () => {
+		if (renderer === started) setContextLost(true);
+	});
+	started.domElement.addEventListener("webglcontextrestored", () => {
+		if (renderer !== started) return;
+		retireModels();
+		setContextLost(false);
+	});
+	renderer = started;
+	return started;
 }
 
 export async function renderModel3d({ id, file, params, width, height, time = 0, pixelScale = 1, signal }: {
@@ -336,32 +371,9 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 		frames.set(key, drawn);
 		return drawn.canvas;
 	}
-	if (!renderer) {
-		try {
-			renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
-		} catch (error) {
-			setContextLost(true);
-			throw new ModelGraphicsError("The 3D model graphics context could not start. Retry 3D graphics.", { cause: error });
-		}
-		renderer.setPixelRatio(1);
-		renderer.setClearColor(0x000000, 0);
-		// Only a light that casts a shadow (shadows on) makes materials draw one.
-		renderer.shadowMap.enabled = true;
-		renderer.shadowMap.type = THREE.PCFShadowMap;
-		// Three.js registers its own loss and restoration handlers during construction.
-		// Its restoration handler rebuilds GL resources before this listener runs.
-		const current = renderer;
-		renderer.domElement.addEventListener("webglcontextlost", () => {
-			if (renderer === current) setContextLost(true);
-		});
-		renderer.domElement.addEventListener("webglcontextrestored", () => {
-			if (renderer !== current) return;
-			retireModels();
-			setContextLost(false);
-		});
-	}
-	checkModelContext(renderer);
-	renderer.setSize(width, height, false);
+	const gl = modelRenderer();
+	checkModelContext(gl);
+	gl.setSize(width, height, false);
 	const scene = new THREE.Scene();
 	const posed = poseModel(model, state, time);
 	applyShading(model.root, state);
@@ -372,30 +384,30 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	const ground = addStageLight({ scene, root: posed, state, box: standingBox(model.rest, model.fileNode.node) });
 	const background = state.background.mode;
 	try {
-		if (background === "sky") drawSky(renderer, camera, state);
+		if (background === "sky") drawSky(gl, camera, state);
 		// Over the sky, without clearing it.
-		renderer.autoClear = background !== "sky";
-		renderer.render(scene, camera);
-		renderer.autoClear = true;
+		gl.autoClear = background !== "sky";
+		gl.render(scene, camera);
+		gl.autoClear = true;
 		if (state.shading === "toon") {
 			// The outline goes round the model alone: the ground is not drawn again, nor its shadow worked out.
-			const shadowUpdate = renderer.shadowMap.autoUpdate;
+			const shadowUpdate = gl.shadowMap.autoUpdate;
 			if (ground) ground.visible = false;
-			renderer.shadowMap.autoUpdate = false;
+			gl.shadowMap.autoUpdate = false;
 			try {
-				drawOutlines({ renderer, scene, camera, root: posed, width: state.toon.outline * pixelScale, color: state.toon.outlineColor, size: [width, height] });
+				drawOutlines({ renderer: gl, scene, camera, root: posed, width: state.toon.outline * pixelScale, color: state.toon.outlineColor, size: [width, height] });
 			} finally {
-				renderer.shadowMap.autoUpdate = shadowUpdate;
+				gl.shadowMap.autoUpdate = shadowUpdate;
 				if (ground) ground.visible = true;
 			}
 		}
-		checkModelContext(renderer);
+		checkModelContext(gl);
 		const canvas = new OffscreenCanvas(width, height);
 		const ctx = canvas.getContext("2d");
 		if (!ctx) throw new Error("Could not create model canvas");
 		fillBackground(ctx, state, width, height);
-		ctx.drawImage(renderer.domElement, 0, 0);
-		checkModelContext(renderer);
+		ctx.drawImage(gl.domElement, 0, 0);
+		checkModelContext(gl);
 		// Behind a background the picture has no edge to soften.
 		const picture = background === "none" ? softenEdges(canvas, (state.softEdge / 2) * pixelScale) : canvas;
 		// A model released while this render loaded it is not kept: its picture would outlive it.
@@ -406,7 +418,7 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 		}
 		return picture;
 	} finally {
-		renderer.autoClear = true;
+		gl.autoClear = true;
 		removeStage(scene);
 		scene.remove(posed);
 	}
