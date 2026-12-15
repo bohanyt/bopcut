@@ -26,7 +26,7 @@
     "better-auth": "^1.7.25",
     "next": "16.4.6",
     "opencut": ".",
-    "opencut-wasm": "file:rust/wasm/opencut-wasm-0.2.10-bopencut.25.tgz"
+    "opencut-wasm": "file:rust/wasm/opencut-wasm-0.2.10-bopencut.26.tgz"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",

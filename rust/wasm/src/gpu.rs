@@ -86,6 +86,7 @@ pub fn reset_gpu() {
     DEVICE_ID.with(|id| id.set(id.get().wrapping_add(1)));
     ON_DEVICE_LOST.with(|callback| callback.replace(None));
     crate::compositor::reset_compositor();
+    crate::preview::reset_preview_compositor();
     if let Some(runtime) = GPU_RUNTIME.with(|runtime| runtime.replace(None))
         && runtime.context.gl_canvas().is_none()
     {

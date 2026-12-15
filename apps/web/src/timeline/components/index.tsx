@@ -109,7 +109,7 @@ import { shownTrackName } from "@/timeline/placement/main-track";
 import { isCompoundScene } from "@/timeline/compound";
 import { transitionSpansByTrack } from "@/timeline/transition-link";
 import { TransitionSpans } from "./transition-spans";
-import { CutTransitionButtons } from "./transition-picker";
+import { CutTransitionButtons, RequestedTransitionPicker } from "./transition-picker";
 import { canHaveTransition } from "./transition-menu";
 
 const EMPTY_IDS: ReadonlySet<string> = new Set();
@@ -1004,6 +1004,7 @@ function TimelineTrackRows({
 									windowEnd={windowEnd}
 								/>
 							)}
+							{transitionSpans && <RequestedTransitionPicker track={track} zoomLevel={zoomLevel} />}
 						</div>
 					</TrackRowMenuTrigger>
 					<ContextMenuContent
