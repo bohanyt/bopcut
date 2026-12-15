@@ -51,6 +51,8 @@ describe("hit effects (#1707)", () => {
 		expect(inked(draw(burst, 1))).toBe(0);
 		expect(inked(draw(slash, 0.999))).toBe(0);
 		expect(inked(draw(sparkles, 0))).toBe(0);
+		// A single sparkle shows in its picture (the middle of the clip).
+		expect(inked(draw(sparkles, null, { count: 1 }))).toBeGreaterThan(0);
 		// Straight speed lines go along their angle: turned a quarter, the picture turns too.
 		const across = draw(speedLines, 0.45, { kind: "straight", angle: 0 });
 		const down = draw(speedLines, 0.45, { kind: "straight", angle: 90 });

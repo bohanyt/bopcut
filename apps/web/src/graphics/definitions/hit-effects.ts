@@ -240,7 +240,8 @@ export const sparklesGraphicDefinition: GraphicDefinition = {
 			const size = side * (0.06 + 0.1 * random());
 			const x = size + random() * Math.max(0, width - size * 2);
 			const y = size + random() * Math.max(0, height - size * 2);
-			const start = sparkles === 1 ? 0 : random() * 0.6;
+			// One sparkle shines in the middle of its clip (where its picture is taken).
+			const start = sparkles === 1 ? 0.3 : random() * 0.6;
 			const local = (progress - start) / 0.4;
 			if (local <= 0 || local >= 1) continue;
 			const scale = Math.sin(Math.PI * local);
