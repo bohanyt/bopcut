@@ -66,10 +66,22 @@ test("the part's clip is trimmed to it, at the playhead, placed as the + places 
 	expect(inserted).toEqual([{ element: expect.objectContaining({ trimStart: ticks(60), duration: ticks(30), startTime: ticks(2) }), placement: { mode: "auto" } }]);
 });
 
+function fakeControls(start: number) {
+	const state = { at: start, toggled: 0, playing: false };
+	registerSourceControls({
+		toggle: () => { state.toggled++; },
+		play: () => { state.playing = true; },
+		pause: () => { state.playing = false; },
+		time: () => state.at,
+		seek: (seconds) => { state.at = seconds; },
+		step: (seconds) => { state.at += seconds; },
+		frame: () => 0.5,
+	});
+	return state;
+}
+
 test("the timeline's keys work on an open source view, and are the timeline's again once it closes", () => {
-	let at = 42;
-	let toggled = 0;
-	registerSourceControls({ toggle: () => { toggled++; }, time: () => at, step: (seconds) => { at += seconds; }, frame: () => 0.5 });
+	const state = fakeControls(42);
 	expect(sourceViewTakes("toggle-play")).toBe(false);
 	useSourceView.getState().open("talk");
 	expect(sourceViewTakes("toggle-play")).toBe(true);
@@ -77,7 +89,28 @@ test("the timeline's keys work on an open source view, and are the timeline's ag
 	sourceViewTakes("seek-forward", 5);
 	sourceViewTakes("frame-step-backward");
 	expect(sourceViewTakes("mark-out")).toBe(true);
-	expect([toggled, useSourceView.getState().marks]).toEqual([1, { in: 42, out: 46.5 }]);
+	expect([state.toggled, useSourceView.getState().marks]).toEqual([1, { in: 42, out: 46.5 }]);
 	useSourceView.getState().close();
 	expect(sourceViewTakes("mark-in")).toBe(false);
+});
+
+test("J, K, L, the jumps, Stop and Esc work on the source view too: L plays forward only", () => {
+	const state = fakeControls(100);
+	useSourceView.getState().open("talk");
+	sourceViewTakes("shuttle-forward");
+	expect(state.playing).toBe(true);
+	sourceViewTakes("shuttle-backward");
+	expect(state.playing).toBe(false);
+	sourceViewTakes("shuttle-forward");
+	sourceViewTakes("shuttle-stop");
+	expect(state.playing).toBe(false);
+	sourceViewTakes("jump-forward", 5);
+	sourceViewTakes("jump-backward", 2);
+	expect(state.at).toBe(103);
+	sourceViewTakes("shuttle-forward");
+	sourceViewTakes("stop-playback");
+	expect([state.playing, state.at]).toEqual([false, 0]);
+	expect(sourceViewTakes("close")).toBe(true);
+	expect(useSourceView.getState().mediaId).toBeNull();
+	expect(sourceViewTakes("close")).toBe(false);
 });

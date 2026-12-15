@@ -111,9 +111,7 @@ test("a recording opens over the preview; In, Out and Add put only that part on 
 	// Ready for the next part.
 	expect(useSourceView.getState().marks).toEqual({ in: null, out: null });
 
-	await act(async () => {
-		view()!.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-	});
+	await act(async () => { (view()!.querySelector("button[aria-label='Back to the timeline']") as unknown as HTMLButtonElement).click(); });
 	expect(view()).toBeNull();
 	expect(useSourceView.getState().mediaId).toBeNull();
 });

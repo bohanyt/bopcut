@@ -1,6 +1,7 @@
 // Choosing a part of a recording before it goes on the timeline (#1726): the recording plays in the
 // preview area, In and Out mark the part, and Add puts only that part on the timeline. While the source
-// view is open the timeline's keys work on it: I and O mark, Space plays, the arrows step.
+// view is open the timeline's keys work on it: I and O mark, Space, J, K and L play, the arrows step,
+// Esc closes it.
 import { create } from "zustand";
 import type { EditorCore } from "@/core";
 import type { MediaAsset } from "@/media/types";
@@ -82,8 +83,12 @@ export function addSourcePart(editor: EditorCore, asset: MediaAsset, duration: n
 /** What the open source view does for the editor's keys. */
 export type SourceControls = {
 	toggle: () => void;
+	play: () => void;
+	pause: () => void;
 	/** Where the recording is (seconds). */
 	time: () => number;
+	/** Goes to `seconds` of the recording. */
+	seek: (seconds: number) => void;
 	/** Moves by `seconds` (negative: back). */
 	step: (seconds: number) => void;
 	/** Seconds of one frame. */
@@ -104,23 +109,38 @@ export type SourceViewAction =
 	| "seek-forward"
 	| "seek-backward"
 	| "frame-step-forward"
-	| "frame-step-backward";
+	| "frame-step-backward"
+	| "jump-forward"
+	| "jump-backward"
+	| "shuttle-forward"
+	| "shuttle-backward"
+	| "shuttle-stop"
+	| "stop-playback"
+	| "close";
 
 /**
  * Runs an editor action on the source view while it is open, so the timeline's keys work there.
  * False when it is closed: the action is the timeline's.
  */
 export function sourceViewTakes(action: SourceViewAction, seconds = 1): boolean {
-	const { mediaId, mark } = useSourceView.getState();
+	const { mediaId, mark, close } = useSourceView.getState();
 	if (!mediaId || !controls) return false;
 	switch (action) {
 		case "toggle-play": controls.toggle(); break;
 		case "mark-in": mark("in", controls.time()); break;
 		case "mark-out": mark("out", controls.time()); break;
-		case "seek-forward": controls.step(seconds); break;
-		case "seek-backward": controls.step(-seconds); break;
+		case "seek-forward":
+		case "jump-forward": controls.step(seconds); break;
+		case "seek-backward":
+		case "jump-backward": controls.step(-seconds); break;
 		case "frame-step-forward": controls.step(controls.frame()); break;
 		case "frame-step-backward": controls.step(-controls.frame()); break;
+		// A recording here plays forward only: L plays, J and K stop it.
+		case "shuttle-forward": controls.play(); break;
+		case "shuttle-backward":
+		case "shuttle-stop": controls.pause(); break;
+		case "stop-playback": controls.pause(); controls.seek(0); break;
+		case "close": close(); break;
 	}
 	return true;
 }
