@@ -2,15 +2,18 @@
 // file to a WAV; its quietest half second (a pause between words) is the noise sample, as Audacity's "Get
 // noise profile" step: the filter learns the noise there, then takes it out of the whole range at the
 // chosen strength. The filter puts its sound out a little late (25 ms in FFmpeg 9), so that delay is measured
-// once per FFmpeg and sample rate and cut off again. The result is saved as denoised/<name>.wav under
-// AGENT_FILES_ROOT, lined up with the range to the sample: second 0 is the range's start.
+// once per FFmpeg and sample rate and cut off again. The strength "ai" runs the voice noise reduction command
+// the person installs instead (BOPENCUT_DENOISE_AI, see denoise-ai). The result is saved as denoised/<name>.wav
+// under AGENT_FILES_ROOT, lined up with the range to the sample: second 0 is the range's start.
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Cancelled } from "@/retrieval/jobs";
 import { runProcess, withToolScratch } from "@/retrieval/process";
-import { type Runner, toolsFromEnv } from "@/retrieval/server";
+import { commandFromSetting, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry } from "@/services/storage/server/files";
+import { AI_LENGTH_SLACK, readLayout, soundLag, writeAligned } from "./denoise-ai";
+import { wavLayout } from "./wav-layout";
 import { exists, hasOneSource, toolFailure, toolSourceFile } from "./tool-source";
 import { agentFilesFolder, relativeOut, wavDuration } from "./voice";
 
@@ -21,6 +24,12 @@ export const MAX_DENOISE_SECONDS = 3 * 60 * 60;
 export const DENOISE_STRENGTHS = { light: 6, medium: 12, strong: 20 } as const;
 export type DenoiseStrength = keyof typeof DENOISE_STRENGTHS;
 export const isDenoiseStrength = (value: unknown): value is DenoiseStrength => typeof value === "string" && Object.hasOwn(DENOISE_STRENGTHS, value);
+/** The voice noise reduction command the person installs (BOPENCUT_DENOISE_AI), in place of FFmpeg's filter. */
+export const DENOISE_AI = "ai";
+/** FFmpeg's strengths, or the installed model. */
+export type DenoiseChoice = DenoiseStrength | typeof DENOISE_AI;
+export const isDenoiseChoice = (value: unknown): value is DenoiseChoice => value === DENOISE_AI || isDenoiseStrength(value);
+export const DENOISE_AI_MISSING = "Set BOPENCUT_DENOISE_AI to a voice noise reduction command first (see AGENT.md, noise reduction).";
 
 /** Frames the level is read in (s). */
 const FRAME_SECONDS = 0.05;
@@ -45,36 +54,13 @@ export type DenoiseInput = {
 	/** Source seconds of the range (default: the whole file). */
 	start?: number;
 	end?: number;
-	strength?: DenoiseStrength;
-	/** Seconds of the range (from its start) to learn the noise from, instead of its quietest half second. */
+	/** light, medium or strong (FFmpeg), or ai (the BOPENCUT_DENOISE_AI command). */
+	strength?: DenoiseChoice;
+	/** Seconds of the range (from its start) to learn the noise from, instead of its quietest half second (FFmpeg only). */
 	noiseStart?: number;
 	noiseEnd?: number;
 	replace: boolean;
 };
-
-/** Where the samples of a 16-bit PCM WAV are, from its header; null for anything else. */
-export function wavLayout(header: Uint8Array, fileSize: number): { channels: number; sampleRate: number; dataOffset: number; dataBytes: number } | null {
-	const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
-	const tag = (at: number) => String.fromCharCode(...header.subarray(at, at + 4));
-	if (header.length < 12 || tag(0) !== "RIFF" || tag(8) !== "WAVE") return null;
-	let format: { channels: number; sampleRate: number; bits: number; code: number } | null = null;
-	for (let offset = 12; offset + 8 <= header.length;) {
-		const id = tag(offset);
-		const size = view.getUint32(offset + 4, true);
-		if (id === "fmt " && size >= 16 && offset + 24 <= header.length) {
-			format = { code: view.getUint16(offset + 8, true), channels: view.getUint16(offset + 10, true), sampleRate: view.getUint32(offset + 12, true), bits: view.getUint16(offset + 22, true) };
-		}
-		if (id === "data") {
-			// PCM, or WAVE_FORMAT_EXTENSIBLE (its subformat is PCM as ffmpeg writes it).
-			if (!format || (format.code !== 1 && format.code !== 0xfffe) || format.bits !== 16 || !format.channels || !format.sampleRate) return null;
-			const available = fileSize - offset - 8;
-			const dataBytes = size === 0 || size === 0xffffffff || size > available ? available : size;
-			return { channels: format.channels, sampleRate: format.sampleRate, dataOffset: offset + 8, dataBytes };
-		}
-		offset += 8 + size + (size % 2);
-	}
-	return null;
-}
 
 /** Mean square level of each 50 ms frame of a 16-bit WAV (all channels averaged), read in chunks, with its sample rate and length in samples. */
 export async function frameLevels(file: string): Promise<{ levels: Float64Array; frameSeconds: number; sampleRate: number; samples: number } | null> {
@@ -218,20 +204,27 @@ async function filterDelay(run: (args: string[], what: string) => Promise<void>,
 /** How far the result's length may be from the range's before it would not line up. */
 export const DENOISE_LENGTH_SLACK = 0.05;
 
-/** Takes the noise out of a range of a file with FFmpeg and saves denoised/<name>.wav; earlier files of the name stay until the new one is done. */
+/**
+ * Takes the noise out of a range of a file with FFmpeg, or with the voice noise reduction command for the
+ * strength "ai" (`setting`, BOPENCUT_DENOISE_AI, called as `<command> --in IN.wav --out OUT.wav`), and saves
+ * denoised/<name>.wav; earlier files of the name stay until the new one is done.
+ */
 export async function denoiseCommand(input: DenoiseInput, filesRoot: string, signal: AbortSignal, {
-	runner = runProcess, ffmpeg = toolsFromEnv().ffmpeg,
-}: { runner?: Runner; ffmpeg?: string[] } = {}) {
+	runner = runProcess, ffmpeg = toolsFromEnv().ffmpeg, setting = process.env.BOPENCUT_DENOISE_AI,
+}: { runner?: Runner; ffmpeg?: string[]; setting?: string } = {}) {
 	if (!denoiseName.test(input.name)) throw new Error("Pass --name with 1-64 letters, digits, - or _.");
 	if (!hasOneSource(input)) throw new Error("Pass a file under AGENT_FILES_ROOT (--file), or a project's media (--project-id with --media).");
 	const strength = input.strength ?? "medium";
-	if (!isDenoiseStrength(strength)) throw new Error("Pass a strength of light, medium or strong.");
+	if (!isDenoiseChoice(strength)) throw new Error("Pass a strength of light, medium, strong or ai.");
+	const tool = strength === DENOISE_AI && setting?.trim() ? commandFromSetting(setting, "") : [];
+	if (strength === DENOISE_AI && !tool[0]) throw new Error(DENOISE_AI_MISSING);
 	const start = input.start ?? 0;
 	if (!(Number.isFinite(start) && start >= 0) || (input.end !== undefined && !(Number.isFinite(input.end) && input.end > start))) {
 		throw new Error("Pass --start from 0 and an --end after it, in seconds of the source.");
 	}
 	if (input.end !== undefined && input.end - start > MAX_DENOISE_SECONDS) throw new Error(`Clean at most ${MAX_DENOISE_SECONDS / 3600} hours at a time: pass --start and --end.`);
 	const chosen = input.noiseStart !== undefined || input.noiseEnd !== undefined;
+	if (chosen && strength === DENOISE_AI) throw new Error("The ai strength learns the noise itself: leave out --noise-start and --noise-end.");
 	if (chosen && !(typeof input.noiseStart === "number" && typeof input.noiseEnd === "number" && input.noiseStart >= 0 && input.noiseEnd - input.noiseStart >= 0.1)) {
 		throw new Error("Pass --noise-start and --noise-end together, at least 0.1 s apart, in seconds from the range's start.");
 	}
@@ -262,6 +255,19 @@ export async function denoiseCommand(input: DenoiseInput, filesRoot: string, sig
 		if (!read || !exact) throw new Error(`No sound in ${source.label}${input.start !== undefined || input.end !== undefined ? " in that range" : ""}.`);
 		if (input.end === undefined && exact > MAX_DENOISE_SECONDS) throw new Error(`Clean at most ${MAX_DENOISE_SECONDS / 3600} hours at a time: pass --start and --end.`);
 
+		if (strength === DENOISE_AI) {
+			const late = await cleanWithModel({ tool, range, out, scratch, exact, read, run: async (command, args) => {
+				try {
+					await runner(command[0], [...command.slice(1), ...args], active, filesRoot);
+				} catch (error) {
+					if (error instanceof Cancelled || active.aborted) throw error;
+					throw toolFailure(command[0], error, "voice noise reduction command", "BOPENCUT_DENOISE_AI");
+				}
+			}, ffmpegRun: run, signal: active });
+			const result = await keep(out);
+			return { ...result, noise: null, delay: late === null ? null : round3(late) };
+		}
+
 		let sample: { start: number; end: number; levelDb: number } | null;
 		if (chosen) {
 			const noiseEnd = Math.min(input.noiseEnd!, exact);
@@ -281,27 +287,72 @@ export async function denoiseCommand(input: DenoiseInput, filesRoot: string, sig
 			floorDb: Number.isFinite(floorDb) ? floorDb : FLOOR_MIN, sampleRate, samples, delay,
 		});
 		await run(["-i", range, "-filter_complex", filter, "-map", "[out]", "-c:a", "pcm_s16le", "-y", out], "ffmpeg noise reduction");
-		const made = await wavSeconds(out);
-		if (made === null) throw new Error("The noise reduction finished without writing a WAV file.");
-		if (Math.abs(made - exact) > DENOISE_LENGTH_SLACK) {
-			throw new Error(`The noise reduction wrote ${Math.round(made * 100) / 100} s for ${Math.round(exact * 100) / 100} s of sound: it would not line up with the source.`);
-		}
-		// Into the files root only now, so a failed or cancelled run leaves the earlier file in place.
-		const staged = `${target}.${randomUUID()}.tmp`;
-		try {
-			await fs.copyFile(out, staged);
-			await renameWithRetry(staged, target, active);
-		} finally {
-			await fs.rm(staged, { force: true }).catch(() => {});
-		}
-		const denoised = relativeOut(base, target);
+		const result = await keep(out);
 		return {
-			denoised, source: source.label, strength,
-			start: round3(start), end: round3(start + exact), duration: round3(exact),
+			...result,
 			noise: sample && Number.isFinite(sample.levelDb) ? { start: round3(sample.start), end: round3(sample.end), level: Math.round(sample.levelDb * 10) / 10 } : null,
-			assets: { denoised: { path: denoised, type: "audio" as const, name: `${input.name} denoised` } },
 		};
+
+		/** Checks the cleaned sound's length and moves it into the files root. */
+		async function keep(cleaned: string) {
+			const made = await wavSeconds(cleaned);
+			if (made === null) throw new Error("The noise reduction finished without writing a WAV file.");
+			if (Math.abs(made - exact!) > DENOISE_LENGTH_SLACK) {
+				throw new Error(`The noise reduction wrote ${Math.round(made * 100) / 100} s for ${Math.round(exact! * 100) / 100} s of sound: it would not line up with the source.`);
+			}
+			// Into the files root only now, so a failed or cancelled run leaves the earlier file in place.
+			const staged = `${target}.${randomUUID()}.tmp`;
+			try {
+				await fs.copyFile(cleaned, staged);
+				await renameWithRetry(staged, target, active);
+			} finally {
+				await fs.rm(staged, { force: true }).catch(() => {});
+			}
+			const denoised = relativeOut(base, target);
+			return {
+				denoised, source: source.label, strength,
+				start: round3(start), end: round3(start + exact!), duration: round3(exact!),
+				assets: { denoised: { path: denoised, type: "audio" as const, name: `${input.name} denoised` } },
+			};
+		}
 	});
+}
+
+/**
+ * Runs the voice noise reduction command on the range and writes `out`: the command's result in the range's
+ * own layout (FFmpeg converts it when its rate or channels differ), lined up with the range to the sample and
+ * exactly as long. Answers how many seconds late the command's sound was (cut off again), or null when its
+ * sound did not match the range clearly enough to tell (it is then kept as it is).
+ */
+async function cleanWithModel({ tool, range, out, scratch, exact, read, run, ffmpegRun, signal }: {
+	tool: string[]; range: string; out: string; scratch: string; exact: number;
+	read: { sampleRate: number; samples: number }; signal: AbortSignal;
+	run: (command: string[], args: string[]) => Promise<void>;
+	ffmpegRun: (args: string[], what: string) => Promise<void>;
+}): Promise<number | null> {
+	const cleaned = path.join(scratch, "model.wav");
+	await run(tool, ["--in", range, "--out", cleaned]);
+	const written = await wavSeconds(cleaned);
+	if (written === null) throw new Error("The voice noise reduction command finished without writing a WAV file to --out.");
+	if (Math.abs(written - exact) > AI_LENGTH_SLACK) {
+		throw new Error(`The voice noise reduction command wrote ${Math.round(written * 100) / 100} s for ${Math.round(exact * 100) / 100} s of sound: it would not line up with the source.`);
+	}
+	const rangeLayout = await readLayout(range);
+	if (!rangeLayout) throw new Error("The range could not be read.");
+	// In the range's own layout (16-bit, its rate and channels), so the two can be compared sample by sample.
+	let same = cleaned;
+	let layout = await readLayout(cleaned);
+	if (!layout || layout.sampleRate !== rangeLayout.sampleRate || layout.channels !== rangeLayout.channels) {
+		same = path.join(scratch, "model-same.wav");
+		await ffmpegRun(["-i", cleaned, "-ar", String(rangeLayout.sampleRate), "-ac", String(rangeLayout.channels), "-c:a", "pcm_s16le", "-y", same], "ffmpeg run that reads the cleaned sound");
+		layout = await readLayout(same);
+		if (!layout) throw new Error("The voice noise reduction command's WAV file could not be read.");
+	}
+	// Where the model's sound is loudest: there the range is mostly voice too.
+	const heard = await frameLevels(same);
+	const found = heard ? await soundLag({ file: range, layout: rangeLayout }, { file: same, layout }, heard) : null;
+	await writeAligned(same, out, layout, found?.lag ?? 0, read.samples, signal);
+	return found ? found.lag / read.sampleRate : null;
 }
 
 /** The level (dBFS) under which the quietest tenth of the non-silent frames sit. */

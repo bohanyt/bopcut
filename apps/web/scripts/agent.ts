@@ -1,7 +1,7 @@
 import { parseArgs as parse } from "node:util";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { DenoiseStrength } from "../src/agent/denoise";
+import type { DenoiseChoice } from "../src/agent/denoise";
 import type { DraftThresholds } from "../src/agent/draft-check";
 import type { PictureOptions } from "../src/agent/draft-check-pictures";
 import { parseExportRequest } from "../src/agent/export";
@@ -129,12 +129,12 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		if (typeof values.name !== "string" || (file === undefined) === (media === undefined) || (media !== undefined && projectId === undefined) ||
 			(start !== undefined && !(start >= 0)) || (end !== undefined && !(end > (start ?? 0)))) {
 			throw new Error(`Use ${command} --name NAME (--file PATH | --project-id ID --media NAME) [--start SECONDS] [--end SECONDS]` +
-				`${command === "denoise" ? " [--strength light|medium|strong] [--noise-start SECONDS --noise-end SECONDS]" : ""} [--replace] [--timeout SECONDS].`);
+				`${command === "denoise" ? " [--strength light|medium|strong|ai] [--noise-start SECONDS --noise-end SECONDS]" : ""} [--replace] [--timeout SECONDS].`);
 		}
 		const input = { name: values.name, file, projectId, media, start, end, replace: values.replace === true };
 		if (command === "denoise") {
 			// The strength and the noise sample are checked by the command itself, with the rest of the input.
-			const strength = typeof values.strength === "string" ? values.strength as DenoiseStrength : undefined;
+			const strength = typeof values.strength === "string" ? values.strength as DenoiseChoice : undefined;
 			const noiseStart = time("noise-start"), noiseEnd = time("noise-end");
 			return { command: "denoise" as const, input: { ...input, strength, noiseStart, noiseEnd }, timeoutMs };
 		}

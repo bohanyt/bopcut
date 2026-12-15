@@ -283,6 +283,7 @@ test("reduce_noise cleans a range of a recording as a job, with no setting to ma
 		fs.writeFileSync(argv.at(-1), out);
 	`);
 	const configured = process.env.BOPENCUT_FFMPEG;
+	const configuredAi = process.env.BOPENCUT_DENOISE_AI;
 	process.env.BOPENCUT_FFMPEG = `"${process.execPath}" "${ffmpeg}"`;
 	try {
 		const options = { filesRoot, jobWaitMs: 20_000 };
@@ -294,12 +295,23 @@ test("reduce_noise cleans a range of a recording as a job, with no setting to ma
 			result: { duration: 1, strength: "light", noise: { start: 0.5, end: 0.75 }, assets: { denoised: { path: "denoised/talk.wav", type: "audio" } } } });
 		expect(await call("reduce_noise", { name: "talk", path: "clip.wav" }, options))
 			.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("denoised/talk.wav already exists") } });
-		expect(await call("reduce_noise", { name: "talk", path: "clip.wav", strength: "max" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass strength as light, medium or strong." }] });
+		expect(await call("reduce_noise", { name: "talk", path: "clip.wav", strength: "max" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass strength as light, medium, strong or ai." }] });
 		expect(await call("reduce_noise", { name: "talk", path: "clip.wav", noiseStart: "1" }, options)).toMatchObject({ isError: true, content: [{ text: "Pass noiseStart in seconds from the range's start." }] });
 		expect(await call("reduce_noise", { name: "talk" }, options)).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Pass a path") }] });
+		// "ai" runs the voice model in BOPENCUT_DENOISE_AI (here one that copies its input), and says what to set without it.
+		delete process.env.BOPENCUT_DENOISE_AI;
+		expect(JSON.stringify(await call("reduce_noise", { name: "ai", path: "clip.wav", strength: "ai" }, options))).toContain("Set BOPENCUT_DENOISE_AI");
+		const model = path.join(workspace, "denoise-model.js");
+		await fs.writeFile(model, `const fs = require("node:fs"); const a = process.argv; fs.copyFileSync(a[a.indexOf("--in") + 1], a[a.indexOf("--out") + 1]);`);
+		process.env.BOPENCUT_DENOISE_AI = `"${process.execPath}" "${model}"`;
+		const ai = await call("reduce_noise", { name: "ai", path: "clip.wav", strength: "ai" }, options);
+		expect(ai.structuredContent).toMatchObject({ status: "done", message: expect.stringContaining("with the voice model; its sound came 0 s late and was lined up."),
+			result: { duration: 2, strength: "ai", noise: null, delay: 0 } });
 	} finally {
 		if (configured === undefined) delete process.env.BOPENCUT_FFMPEG;
 		else process.env.BOPENCUT_FFMPEG = configured;
+		if (configuredAi === undefined) delete process.env.BOPENCUT_DENOISE_AI;
+		else process.env.BOPENCUT_DENOISE_AI = configuredAi;
 	}
 });
 
