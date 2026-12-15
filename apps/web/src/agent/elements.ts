@@ -20,12 +20,12 @@ import { MAX_RETIME_RATE, MIN_RETIME_RATE } from "@/retime/rate";
 /**
  * A file under AGENT_FILES_ROOT (`path`), a section of an online video (`url` + `start`/`end` or `duration`,
  * fetched with POST /api/agent/retrieve into `retrieved/`; `audioOnly` keeps only the sound), or a sound
- * effect found by name (`sfx`, best match in the library folders and myinstants, or only `sfxSources`).
+ * effect found by name (`sfx`, best match in the library folders, then myinstants, then Openverse, or only `sfxSources`).
  */
 export type AgentAsset = {
 	path?: string; url?: string; start?: number | string; end?: number | string; duration?: number | string;
 	height?: number; audioOnly?: boolean; sfx?: string; sfxSources?: SfxSource[];
-	/** A song by name (best match in the music folders, then online), or only `musicSources`. */
+	/** A song by name (best match in the music folders, then online, then Openverse), or only `musicSources`. */
 	music?: string; musicSources?: MusicSource[];
 	type: "image" | "video" | "audio" | "model"; name: string;
 	/** Spoken words of the file (source seconds), kept with the media for cuts that never chop a word. */

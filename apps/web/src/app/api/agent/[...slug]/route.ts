@@ -267,7 +267,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "sfx") {
-		// Sound effects from the library folders and myinstants.com; see AGENT.md.
+		// Sound effects from the library folders, myinstants.com and openverse.org; see AGENT.md.
 		const result = await handleSfx(await smallBody(req), { filesRoot: FILES_ROOT, signal: req.signal });
 		return Response.json(result.body, { status: result.status });
 	}

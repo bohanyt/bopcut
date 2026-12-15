@@ -188,7 +188,8 @@ describe("library and downloads", () => {
 		const r = await handleSfx({ kind: "search", query: "vine" }, { filesRoot: root, env, fetchImpl: down });
 		const body = r.body as { results: { source: string }[]; errors: { source: string }[] };
 		expect(body.results.every((x) => x.source === "library")).toBe(true);
-		expect(body.errors.map((e) => e.source)).toEqual(["myinstants"]);
+		// Both online sources are down; the library still answers.
+		expect(body.errors.map((e) => e.source)).toEqual(["myinstants", "openverse"]);
 	});
 
 	test("bad requests", async () => {

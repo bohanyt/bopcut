@@ -130,7 +130,7 @@ describe("music", () => {
 
 	test("library first, then online songs without long videos or live streams", async () => {
 		const env = { BOPENCUT_MUSIC_DIRS: extra, BOPENCUT_ALLOW_PRIVATE_URLS: "1" };
-		const r = await handleMusic({ kind: "search", query: "dexter" }, { filesRoot: root, env, runner });
+		const r = await handleMusic({ kind: "search", query: "dexter", sources: ["library", "online"] }, { filesRoot: root, env, runner });
 		const body = r.body as { results: { source: string; name: string; previewUrl?: string }[] };
 		expect(body.results[0]).toMatchObject({ source: "library", name: "Dexter Blood Theme" });
 		expect(body.results[0].previewUrl).toStartWith("/api/agent/music-file?ref=");

@@ -1,9 +1,9 @@
-// Sound effects without the editor: search the library folders and myinstants.com, and save a sound
+// Sound effects without the editor: search the library folders, myinstants.com and Openverse, and save a sound
 // under AGENT_FILES_ROOT so it can be used as a draft or bundle asset `path`.
 //
-//   bun apps/web/scripts/sfx.ts search <query> [--source library|myinstants] [--limit N]
-//   bun apps/web/scripts/sfx.ts find <query> [--source library|myinstants]      (search + get the best match)
-//   bun apps/web/scripts/sfx.ts get <library|myinstants> <ref> [--name TITLE]
+//   bun apps/web/scripts/sfx.ts search <query> [--source library|myinstants|openverse] [--limit N]
+//   bun apps/web/scripts/sfx.ts find <query> [--source library|myinstants|openverse]      (search + get the best match)
+//   bun apps/web/scripts/sfx.ts get <library|myinstants|openverse> <ref> [--name TITLE]
 //
 // Prints JSON. Settings come from the environment or apps/web/.env.local (AGENT_FILES_ROOT,
 // BOPENCUT_SFX_DIRS, BOPENCUT_SFX_NORMALIZE, BOPENCUT_FFMPEG; see AGENT.md).
@@ -15,9 +15,9 @@ const webDir = path.resolve(import.meta.dir, "..");
 
 function usage(message?: string): never {
 	if (message) console.error(message);
-	console.error("usage: sfx.ts search <query> [--source library|myinstants] [--limit N]");
-	console.error("       sfx.ts find <query> [--source library|myinstants]");
-	console.error("       sfx.ts get <library|myinstants> <ref>");
+	console.error("usage: sfx.ts search <query> [--source library|myinstants|openverse] [--limit N]");
+	console.error("       sfx.ts find <query> [--source library|myinstants|openverse]");
+	console.error("       sfx.ts get <library|myinstants|openverse> <ref>");
 	process.exit(2);
 }
 
