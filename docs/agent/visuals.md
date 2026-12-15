@@ -1,6 +1,6 @@
 # Agent guide: Visual tools
 
-Part of the [bopcut agent guide](../../AGENT.md): subject cutout, upscaling, camera shake, split layout, face following, transitions, freeze frames, quote cards and Lottie animations.
+Part of the [bopcut agent guide](../../AGENT.md): subject cutout, upscaling, removing a logo or timestamp, camera shake, split layout, face following, transitions, freeze frames, quote cards and Lottie animations.
 
 ## Subject cutout
 
@@ -53,6 +53,16 @@ Part of the [bopcut agent guide](../../AGENT.md): subject cutout, upscaling, cam
 - **In the editor:** when the server has `BOPENCUT_UPSCALE`, right-clicking a video or image clip offers **Upscale** with 2x and 4x. For a video, the server upscales the range of stored media the clip plays, with up to a second on each side so the clip can still be trimmed a little longer, into `upscaled/clip-<hash>-x2.mp4` (the same range and scale again replaces it); a picture goes whole into a `.png`. The file comes into Media and the clip plays it in place of its source, with the same timing, speed, transform, keyframes, effects and masks. Its picture keeps its size on screen, because the file keeps its shape. Other clips of the old file keep it. One Undo brings the original back; the file stays in Media. Editing goes on meanwhile, and the notice can cancel the run. A clip trimmed, moved to other media, locked or deleted meanwhile stays as it is.
 - **Lining up:** second 0 is `start` of the source. A clip that plays the source from `trimStart` T plays the upscaled file from T minus `start`. The model runs on every frame, so upscale only the range a clip plays.
 - **Safety:** an existing name is kept unless you pass `--replace`. A failed, cancelled or timed-out run (default 3600 s, `--timeout SECONDS`) leaves the earlier file unchanged. A result of another length or shape fails the run, because it would not line up or would change the picture's size on screen.
+
+## Removing a logo or timestamp
+
+`remove-area` takes a still rectangle out of a video, a range of it, or a picture: a logo, a timestamp or a channel bug burned into your own recording. It uses FFmpeg's own filters, so there is nothing to install. It is meant for footage you own, not for taking other creators' marks off their work.
+
+- **The fills:** `--fill delogo` (the default) fills the area from the pixels around it, which suits a small logo or timestamp on a calm background. `blur` blurs the area, and `pixelate` turns it into squares about an eighth of its smaller side. All three work on a fixed area: an object that moves needs a mask that follows it, which this command does not do.
+- **What it reads:** `bun run agent remove-area --name NAME --file PATH --area X,Y,WIDTH,HEIGHT` reads a video or a picture under `AGENT_FILES_ROOT`. `--project-id ID --media NAME` reads a project's stored media (by name or ID). The area is in pixels of the picture as it shows, with square pixels (an anamorphic capture is widened first, as the editor draws it). It is widened to even pixels and cut to the picture; `delogo` keeps 2 pixels off the edges, because it fills from the pixels around the area. An area with less than 4 pixels a side inside the picture is refused. For a video, `--start` and `--end` (source seconds) pick a range; the default is the whole file, at most 60 minutes per run (a longer file is refused before anything is encoded). A picture takes neither. The server can be closed.
+- **What it writes:** `AGENT_FILES_ROOT/cleaned/NAME.mp4` (H.264 with the range's sound) or `NAME.png`. The JSON has `cleaned`, `source`, `fill`, `area` (the area used, after it was fitted), `width`, `height`, for a video `start`, `end` and `duration`, and `asset`, which goes into a draft `add` element as it is. MCP offers it as `remove_area`.
+- **Lining up:** second 0 is `start` of the source. A clip that plays the source from `trimStart` T plays the cleaned file from T minus `start`. Every frame is encoded again, so clean only the range a clip plays.
+- **Safety:** an existing name is kept unless you pass `--replace`. A failed, cancelled or timed-out run (default 3600 s, `--timeout SECONDS`) leaves the earlier file unchanged.
 
 ## Camera shake
 

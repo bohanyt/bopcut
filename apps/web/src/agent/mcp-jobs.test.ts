@@ -448,3 +448,29 @@ test("image_to_3d makes a checked 3D model of a picture, or of a video's frame, 
 			.toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Set BOPENCUT_IMAGE_TO_3D") }] });
 	});
 });
+
+test("remove_area takes a still area out of a video's range or a picture as a job, with no setting", async () => {
+	const filesRoot = path.join(workspace, "remove-files");
+	await fs.mkdir(filesRoot, { recursive: true });
+	await fs.writeFile(path.join(filesRoot, "stream.mp4"), fakeVideo(3, { width: 640, height: 360 }));
+	await fs.writeFile(path.join(filesRoot, "meme.png"), JSON.stringify({ still: true, width: 300, height: 200 }));
+	await withFakeTools(async () => {
+		const options = { filesRoot, jobWaitMs: 20_000 };
+		const video = await call("remove_area", { name: "stream", path: "stream.mp4", x: 11, y: 10, width: 60, height: 30, start: 0.5, end: 1.5 }, options);
+		expect(video.isError).toBeUndefined();
+		expect(video.structuredContent).toMatchObject({ kind: "remove", projectId: null, status: "done", path: path.join(filesRoot, "cleaned", "stream.mp4"),
+			message: "Saved 0.5-1.5 s of stream.mp4 with the area 62x30 at 10,10 (delogo) removed (second 0 is 0.5 s of the source). " +
+				"Its asset goes into a submit_draft add op as it is: a clip that played the source from trimStart T plays it from T minus 0.5.",
+			result: { fill: "delogo", start: 0.5, end: 1.5, duration: 1, asset: { path: "cleaned/stream.mp4", type: "video" } } });
+		const picture = await call("remove_area", { name: "meme", path: "meme.png", x: 0, y: 0, width: 40, height: 20, fill: "pixelate" }, options);
+		expect(picture.structuredContent).toMatchObject({ status: "done", path: path.join(filesRoot, "cleaned", "meme.png"),
+			message: "Saved meme.png with the area 40x20 at 0,0 (pixelate) removed. Its asset goes into a submit_draft add op as it is.",
+			result: { asset: { path: "cleaned/meme.png", type: "image" } } });
+		expect(await call("remove_area", { name: "meme", path: "meme.png", x: 0, y: 0, width: 40 }, options))
+			.toMatchObject({ isError: true, content: [{ text: "Pass height in pixels of the picture as it shows." }] });
+		expect(await call("remove_area", { name: "meme", path: "meme.png", x: 0, y: 0, width: 40, height: 20, fill: "smudge" }, options))
+			.toMatchObject({ isError: true, content: [{ text: "Pass fill as delogo, blur or pixelate." }] });
+		expect(await call("remove_area", { name: "meme", path: "meme.png", x: 900, y: 0, width: 40, height: 20 }, options))
+			.toMatchObject({ isError: true, structuredContent: { status: "failed", message: expect.stringContaining("is not inside the 300x200 picture") } });
+	});
+});
