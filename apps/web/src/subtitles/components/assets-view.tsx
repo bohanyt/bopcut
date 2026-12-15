@@ -33,6 +33,8 @@ import { fixText, fixWords } from "@/transcription/glossary";
 import { encodeWav16, requestTimelineWords, serviceAvailable, wordsToCues } from "@/transcription/service-captions";
 import { WORDS_LANGUAGES, wordsLanguageName } from "@/accounts/types";
 import { GlossaryField, loadGlossary } from "./glossary-field";
+import { CaptionStyleTiles, chosenCaptionPreset } from "./caption-style-tiles";
+import { useTextPresets } from "@/text/use-text-presets";
 import { highlightCueKeywords } from "../glossary-captions";
 import { storedTimelineWords, storedWordsCover } from "../stored-words";
 import type { SourceWord } from "@/media/words";
@@ -155,6 +157,8 @@ export function Captions() {
 	const useService = service && (recognizer ?? "service") === "service";
 	const wordsPerCaption = useCaptionChoicesStore((state) => state.wordsPerCaption);
 	const setWordsPerCaption = useCaptionChoicesStore((state) => state.setWordsPerCaption);
+	// The saved text presets, as the Caption style tiles (#1723).
+	const textPresets = useTextPresets();
 	const processing = useSyncExternalStore(processingStore.subscribe, processingStore.get, processingStore.get);
 	const dispatch = processingStore.dispatch;
 	// Shown again, the panel starts clean (a message may be about another project), unless a run goes on.
@@ -301,8 +305,8 @@ export function Captions() {
 			if (editor.scenes.getActiveScene().tracks === heard.tracks) captionChunks = linkCuesToSpeakers(captionChunks, speakerAt(heard));
 			// Then the emphasis words: the even word times they give a caption must not split it between speakers.
 			captionChunks = highlightCueKeywords({ cues: captionChunks, keywords: (await glossaryRead).keywords });
-			// The default text preset's font, when one is set: the captions are placed by measuring their lines in it.
-			const preset = await loadSubtitleFonts(captionChunks);
+			// The chosen caption style's font (else the default text preset's): the captions are placed by measuring their lines in it.
+			const preset = await loadSubtitleFonts(captionChunks, await chosenCaptionPreset(textPresets));
 			if (cancelled()) return;
 			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
 				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
@@ -371,7 +375,7 @@ export function Captions() {
 
 			dispatch({ type: "update_step", step: "captions.importing" });
 			const captions = highlightCueKeywords({ cues: result.captions, keywords: (await glossaryRead).keywords });
-			const preset = await loadSubtitleFonts(captions);
+			const preset = await loadSubtitleFonts(captions, await chosenCaptionPreset(textPresets));
 			if (session.aborted || editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
 				dispatch({ type: "fail", error: (t) => t("captions.importTargetChanged") });
 				return;
@@ -557,6 +561,7 @@ export function Captions() {
 								</SelectContent>
 							</Select>
 						</SectionField>
+						<CaptionStyleTiles presets={textPresets} />
 					</SectionFields>
 					{projectId && <GlossaryField key={projectId} projectId={projectId} />}
 

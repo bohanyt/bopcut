@@ -7,29 +7,17 @@ import { DEFAULTS } from "@/timeline/defaults";
 import { buildTextElement } from "@/timeline/element-utils";
 import { fitNewTextToCanvas } from "@/text/fit-new-text";
 import { prepareDefaultTextPreset, withDefaultTextStyle } from "@/text/default-preset";
-import { loadTextPresets, onTextPresetsChanged, presetFonts, type TextStylePreset } from "@/text/presets";
+import { presetFonts, type TextStylePreset } from "@/text/presets";
+import { useTextPresets } from "@/text/use-text-presets";
+import { presetCardStyle } from "@/text/preset-card-style";
 import { waitAtMost } from "@/utils/abort";
 import type { MediaTime } from "@/wasm";
-import { type CSSProperties, useEffect, useState } from "react";
+import { useEffect } from "react";
 
 /** The font faces a preset's text uses, loaded (at most FONT_WAIT_MS), so its text is measured in them. */
 async function loadPresetFont(preset: TextStylePreset): Promise<void> {
 	const fonts = presetFonts(preset.style);
 	if (fonts.length) await waitAtMost(loadFonts({ fonts }), FONT_WAIT_MS);
-}
-
-/** A card's look from a preset: its font, colours and weight, on its background when it has one. */
-export function presetCardStyle(preset: TextStylePreset): CSSProperties {
-	const { style } = preset;
-	const text = (key: string) => (typeof style[key] === "string" ? (style[key] as string) : undefined);
-	return {
-		fontFamily: text("fontFamily"),
-		// New text is white unless a style says otherwise.
-		color: text("color") ?? "#ffffff",
-		fontWeight: text("fontWeight") ?? (typeof style.fontWeight === "number" ? style.fontWeight : undefined),
-		fontStyle: text("fontStyle"),
-		backgroundColor: style["background.enabled"] === true ? text("background.color") : undefined,
-	};
 }
 
 /**
@@ -41,29 +29,12 @@ export function TextView() {
 	const { t } = useI18n();
 	const editor = useEditor();
 	const defaultTextLabel = t("text.default");
-	const [presets, setPresets] = useState<TextStylePreset[]>([]);
+	// The cards show each style in its own font; a style saved or deleted in Properties updates them.
+	const presets = useTextPresets();
 	// Read here, with its font, so a text dragged out of this panel already has it (and again as a drag
 	// starts: the drop cannot wait for a read).
 	useEffect(() => {
 		void prepareDefaultTextPreset();
-		let current = true;
-		const read = () =>
-			loadTextPresets()
-				.then((list) => {
-					if (!current) return;
-					setPresets(list);
-					// The cards show each style in its own font, in the faces they draw.
-					const fonts = list.flatMap(({ style }) => presetFonts(style));
-					if (fonts.length) loadFonts({ fonts }).catch(() => {});
-				})
-				.catch((error) => console.error("Failed to load text presets:", error));
-		void read();
-		// A style saved in Properties gets its card (or its new look) while this tab is open; a deleted one loses it.
-		const off = onTextPresetsChanged(() => void read());
-		return () => {
-			current = false;
-			off();
-		};
 	}, []);
 
 	const addText = async ({ currentTime, preset }: { currentTime: MediaTime; preset?: TextStylePreset }) => {

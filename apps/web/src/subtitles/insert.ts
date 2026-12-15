@@ -12,16 +12,17 @@ import type { SubtitleCue } from "./types";
 
 /**
  * Loads the fonts the cues are set in, waiting at most FONT_WAIT_MS each, and returns the text preset
- * the cues without a style of their own take (the default one, #6; null for none), its font loaded too.
+ * the cues without a style of their own take, its font loaded too: `chosen`, the Captions panel's caption
+ * style (#1723), else the default one (#6; null for none).
  * Each cue is placed by measuring its lines in its font: measured in a fallback font that wraps
  * differently, it sits a line off once its font loads. Pass the preset on to the insert, so the cues
  * are set in the one whose font was loaded.
  */
-export async function loadSubtitleFonts(captions: SubtitleCue[]): Promise<TextStylePreset | null> {
+export async function loadSubtitleFonts(captions: SubtitleCue[], chosen?: TextStylePreset | null): Promise<TextStylePreset | null> {
 	const unstyled = captions.some((caption) => !caption.style);
 	// Read again: a default changed elsewhere since the panel opened applies (#1167).
-	if (unstyled) await waitAtMost(refreshDefaultTextPreset(), FONT_WAIT_MS);
-	const preset = unstyled ? getDefaultTextPreset() : null;
+	if (unstyled && !chosen) await waitAtMost(refreshDefaultTextPreset(), FONT_WAIT_MS);
+	const preset = unstyled ? (chosen ?? getDefaultTextPreset()) : null;
 	const families = new Set(captions.flatMap((caption) => caption.style?.fontFamily ?? []));
 	if (typeof preset?.style.fontFamily === "string" && preset.style.fontFamily) families.add(preset.style.fontFamily);
 	await waitAtMost(loadFonts({ families: [...families] }), FONT_WAIT_MS);
