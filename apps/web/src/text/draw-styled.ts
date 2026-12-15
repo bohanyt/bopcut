@@ -103,7 +103,7 @@ function drawnRuns(ctx: TextCanvasContext, layout: MeasuredTextElement): { runs:
 			width: layout.lineMetrics[index].width,
 		}));
 	const runs = layout.wordRuns ?? lineRuns();
-	if (typing) return { runs: typedRuns(runs, layout.typed), typing, split };
+	if (typing) return { runs: typedRuns(runs, layout.typed, layout.wordCut), typing, split };
 	if (split && layout.letters) return { runs: splitRuns(ctx, runs, layout.letters, layout.wordCut), typing, split };
 	return { runs, typing, split };
 }
@@ -142,8 +142,8 @@ function scrambleHash(step: number, order: number): number {
 
 /**
  * The runs cut into letters (graphemes) or words, each at its place in the run (`ctx` holds the layout's
- * font), coming in one after another in reading order. Right-to-left text stays one piece: its letters join
- * and its words run the other way.
+ * font), coming in (or leaving) one after another in reading order. Right-to-left text stays one piece: its
+ * letters join and its words run the other way.
  */
 function splitRuns(
 	ctx: TextCanvasContext,
@@ -168,13 +168,16 @@ function splitRuns(
 				continue;
 			}
 			let before = "";
-			for (const character of revealCharacters(match[0])) {
+			const characters = revealCharacters(match[0]);
+			characters.forEach((character, place) => {
 				// Where the whole word puts it: kerned against the letter before it.
 				const width = ctx.measureText(character).width;
 				const x = before ? left + ctx.measureText(before + character).width - width : left;
-				pieces.push({ run, text: character, x, width, word: before ? null : word, whole: false });
+				// A word's box comes with its first letter and goes with its last.
+				const boxed = letters.leaving ? place === characters.length - 1 : place === 0;
+				pieces.push({ run, text: character, x, width, word: boxed ? word : null, whole: false });
 				before += character;
-			}
+			});
 		}
 	}
 	const count = pieces.length;
@@ -194,9 +197,16 @@ function splitRuns(
 		}
 	}
 	const settled = Math.floor(letters.progress * count + 1e-9);
+	// How far each piece has come in: leaving, the first ones go first.
+	const unitShown = (order: number) =>
+		letters.leaving
+			? 1 - Math.min(1, Math.max(0, (1 - letters.progress - order * gap) / share))
+			: Math.min(1, Math.max(0, (letters.progress - order * gap) / share));
 	return pieces.map((piece, order) => {
-		// A letter with no width of its own (a lone combining mark) has no place for a random one.
-		const scrambled = scramble && !piece.whole && piece.width > 0 && order >= settled;
+		const shown = unitShown(order);
+		// A letter with no width of its own (a lone combining mark) has no place for a random one. Leaving,
+		// a letter turns random as it starts to go, and fades.
+		const scrambled = scramble && !piece.whole && piece.width > 0 && (letters.leaving ? shown < 1 : order >= settled);
 		return {
 			text: scrambled ? pool[scrambleHash(letters.step, order) % pool.length] : piece.text,
 			index: piece.run.index,
@@ -205,7 +215,7 @@ function splitRuns(
 			width: piece.width,
 			...(piece.whole && piece.run.rtl && { rtl: true }),
 			unit: {
-				shown: scramble ? 1 : Math.min(1, Math.max(0, (letters.progress - order * gap) / share)),
+				shown: scramble && !letters.leaving ? 1 : shown,
 				pivot: piece.run.x + piece.run.width / 2,
 				word: piece.word,
 				...(scrambled && { scrambled }),
@@ -337,7 +347,8 @@ function drawGlyphs(
 	setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing, kerning: layout.kerning });
 	const { runs, typing, split } = drawnRuns(ctx, layout);
 	ctx.textAlign = layout.wordRuns || typing || split ? "left" : layout.textAlign;
-	const rise = UNIT_RISE * layout.scaledFontSize;
+	// Letters and words rise into place (and sink as they leave); scrambled letters fade where they are.
+	const rise = layout.letters?.kind === "scramble" ? 0 : UNIT_RISE * layout.scaledFontSize;
 	const writing = layout.letters?.kind === "write-on";
 	const pen = Math.max(1, layout.scaledFontSize * 0.035);
 	const draw = (stroke?: { color: string; width: number }) => {
@@ -349,7 +360,7 @@ function drawGlyphs(
 			// Words not yet spoken stay hidden; appearing words fade (and pop) in, ease-out.
 			const shown = run.index >= 0 ? (layout.wordReveal?.[run.index] ?? 1) : 1;
 			if (shown <= 0) continue;
-			// A letter or word of the letters and words presets rises and fades in on its own.
+			// A letter or word of the letters and words presets rises and fades in (or sinks and fades out) on its own.
 			const unitShown = run.unit?.shown ?? 1;
 			if (unitShown <= 0) continue;
 			ctx.save();
@@ -357,7 +368,7 @@ function drawGlyphs(
 			if (run.index >= 0 && "rtl" in run && run.rtl) ctx.direction = "rtl";
 			// A right-to-left run being typed grows from its right edge (where its first letters are).
 			const fromRight = typing && "rtl" in run && run.rtl;
-			// A written letter stays in its place; the others rise and fade in.
+			// A written letter stays in its place; the others rise and fade in (or sink and fade out).
 			const ink = writing && run.unit && unitShown < 1 ? writtenInk(unitShown) : null;
 			const unitEased = ink ? 1 : easeOutCubic(unitShown);
 			ctx.translate(fromRight ? run.x + run.width : run.x, run.y + (1 - unitEased) * rise);
@@ -486,8 +497,15 @@ function revealCharacters(text: string): string[] {
  * The runs cut to the first `typed` share of their characters (in reading order); a right-to-left run is
  * marked so it is drawn from its right edge.
  */
-function typedRuns<T extends { text: string }>(runs: T[], typed: number): (T & { rtl: boolean })[] {
-	const segmented = runs.map((run) => ({ run, characters: revealCharacters(run.text) }));
+function typedRuns<T extends { text: string; index: number }>(
+	runs: T[],
+	typed: number,
+	/** Caption words a trim cut off: they never appear, so they take no time. */
+	cut?: boolean[],
+): (T & { rtl: boolean })[] {
+	const segmented = runs
+		.filter((run) => !(run.index >= 0 && cut?.[run.index]))
+		.map((run) => ({ run, characters: revealCharacters(run.text) }));
 	const total = segmented.reduce((sum, { characters }) => sum + characters.length, 0);
 	let left = Math.floor(typed * total + 1e-9);
 	const shown: (T & { rtl: boolean })[] = [];

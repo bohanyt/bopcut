@@ -127,8 +127,11 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 		const sound = previous.type === "video" && (previous as { isSourceAudioEnabled?: boolean }).isSourceAudioEnabled !== false
 			&& previous.params?.muted !== true && (lane as { muted?: boolean }).muted !== true
 			&& !(typeof previous.params?.fadeOut === "number" && previous.params.fadeOut > 0);
+		// Text going out a letter or word at a time has (all but) gone at the cut: its continuation stays
+		// hidden. A typewriter going out carries its typed share over, in the text's own param.
 		const ended: Record<string, number> = {
-			opacity: at("opacity", param("opacity", 1)) * shown.opacity,
+			opacity: shown.letters?.leaving ? 0 : at("opacity", param("opacity", 1)) * shown.opacity,
+			...(shown.typed < 1 ? { typewriter: Math.min(at("typewriter", param("typewriter", 1)), shown.typed) } : {}),
 			"transform.positionX": at("transform.positionX", param("transform.positionX", 0)),
 			"transform.positionY": at("transform.positionY", param("transform.positionY", 0)) + shown.offsetY,
 			"transform.scaleX": at("transform.scaleX", param("transform.scaleX", 1)) * shown.scale,
