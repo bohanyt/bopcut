@@ -28,7 +28,8 @@ const tracksOf = (tracks: SceneTracks): TimelineTrack[] => [...tracks.overlay, t
 const starts = (tracks: SceneTracks) => Object.fromEntries(tracksOf(tracks).map((track) => [track.id, track.elements.map((element) => [element.id, s(element.startTime)])]));
 
 /** A voice clip's video with its sound taken out (Extract audio): the audio plays the same seconds of the same file. */
-const separated = (of: VideoElement, id: string): AudioElement => ({ ...audio(id, 0, 0), mediaId: of.mediaId, startTime: of.startTime, duration: of.duration, trimStart: of.trimStart });
+const separated = (of: VideoElement, id: string) =>
+	({ ...audio(id, 0, 0), mediaId: of.mediaId, startTime: of.startTime, duration: of.duration, trimStart: of.trimStart }) as AudioElement;
 
 function tracksWith({ main, overlay = [], sound = [], lockedMain = false }: {
 	main: TimelineElement[]; overlay?: TimelineElement[]; sound?: TimelineElement[]; lockedMain?: boolean;
