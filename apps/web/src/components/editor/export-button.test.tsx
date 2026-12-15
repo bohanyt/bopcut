@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
-import { fixture } from "@/timeline/__tests__/compound-fixtures";
+import { fixture, scene, video } from "@/timeline/__tests__/compound-fixtures";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
@@ -14,10 +14,11 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { exportStageText, loudnessStages } = await import("@/export");
-const { ExportButton, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportStageMessage, exportTimeLeftMessage, gifSettingsSummary, keepsExportPanelOpen, nextExportPace } = await import("./export-button");
+const { ExportButton, exportCheckMessage, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportStageMessage, exportTimeLeftMessage, gifSettingsSummary, keepsExportPanelOpen, nextExportPace } = await import("./export-button");
 const { PopoverContent } = await import("@/components/ui/popover");
 const { createTranslator } = await import("@/i18n/translate");
 const { useExportChoicesStore } = await import("@/export/choices-store");
+const { toast } = await import("sonner");
 
 const dom = new Window();
 const globals = {
@@ -148,10 +149,11 @@ describe("a finished export", () => {
 		expect(exportSavedMessage({ t: createTranslator("id"), filename: "Trip 270p.gif", skipped: 2, gif: true })).toBe("GIF terunduh tanpa 2 media yang hilang: Trip 270p.gif");
 	});
 
-	test("shows it when the download starts, before the panel closes", async () => {
+	test("says it as the download starts: in the open panel, or in a message once the panel was closed", async () => {
 		const source = await Bun.file(new URL("./export-button.tsx", import.meta.url)).text();
-		const success = source.slice(source.indexOf("if (result.success && result.file)"), source.indexOf("onOpenChange(false);"));
-		expect(success).toContain("toast.success(exportSavedMessage({ t, filename, skipped, gif: format === \"gif\" }))");
+		const success = source.slice(source.indexOf("if (result.success && result.file)"), source.indexOf("// Go there:"));
+		expect(success).toContain("const saved = exportSavedMessage({ t, filename, skipped, gif: format === \"gif\" });");
+		expect(success).toContain("if (!shown) {\n\t\t\t\ttoast.success(saved);");
 		expect(success).toContain("downloadBlob(");
 		expect(success).toContain("exportFileName({");
 		expect(success).toContain("const skipped = allowMissing ? retryResult?.missingMedia?.length ?? 0 : 0;");
@@ -467,6 +469,85 @@ describe("the Export panel's summary", () => {
 		for (const title of ["export.format", "export.quality", "export.resolution", "export.audio"]) {
 			expect(source).toContain(`<TitleWithValue title={t("${title}")}`);
 		}
-		expect(source.indexOf("data-export-summary")).toBeLessThan(source.lastIndexOf('{t("export.action")}'));
+		expect(source.indexOf("data-export-summary")).toBeLessThan(source.lastIndexOf('"export.anyway" : "export.action"'));
+	});
+});
+
+describe("the check before export and the Done view (#1732)", () => {
+	/** Renders the open panel without its portal (happy-dom never mounts one), then runs `body`. */
+	async function withPanel(body: () => Promise<void>) {
+		const portal = spyOn(
+			PopoverContent as unknown as { render: (props: { children?: ReactNode }) => ReactNode },
+			"render",
+		).mockImplementation(({ children }) => <div>{children}</div>);
+		const computedStyle = Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle");
+		Object.defineProperty(globalThis, "getComputedStyle", { configurable: true, writable: true, value: dom.getComputedStyle.bind(dom) });
+		try {
+			await render();
+			await act(async () => { trigger().click(); });
+			// The check is worked out once the panel shows.
+			await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+			await body();
+		} finally {
+			portal.mockRestore();
+			if (computedStyle) Object.defineProperty(globalThis, "getComputedStyle", computedStyle);
+			else Reflect.deleteProperty(globalThis, "getComputedStyle");
+		}
+	}
+	const buttonNamed = (name: string) =>
+		[...dom.document.querySelectorAll("button")].find((button) => button.textContent === name && button !== trigger()) as unknown as HTMLButtonElement | undefined;
+	/** Main with a gap from 4 s to 5 s, and nothing else. */
+	function withGap() {
+		const main = fixture()[0].tracks.main;
+		const root = scene("main", { overlay: [], main: { ...main, elements: [video("a", 0, 4), video("b", 5, 3)] }, audio: [] });
+		EditorCore.getInstance().scenes.setScenes({ scenes: [root], activeSceneId: "main" });
+	}
+
+	test("lists a gap on Main; Export says Export anyway, and Go there closes the panel on the gap", async () => {
+		setup({ isExporting: false });
+		withGap();
+		await withPanel(async () => {
+			const found = dom.document.querySelector('[data-export-check="gap"]');
+			expect(found?.textContent).toContain("Gap at 0:04");
+			expect(buttonNamed("Export anyway")).toBeDefined();
+			await act(async () => { buttonNamed("Go there")!.click(); });
+			expect(panelOpen()).toBe(false);
+			expect(EditorCore.getInstance().playback.getCurrentTime()).toBe(480_000 as never);
+		});
+	});
+
+	test("a clean timeline says so and keeps Export; a finished export shows the Done view, not a message", async () => {
+		setup({ isExporting: false });
+		const editor = EditorCore.getInstance();
+		const main = fixture()[0].tracks.main;
+		const root = scene("main", { overlay: [], main: { ...main, elements: [video("a", 0, 4)] }, audio: [] });
+		editor.scenes.setScenes({ scenes: [root], activeSceneId: "main" });
+		editor.project.export = (async () => ({ success: true, file: new Blob(["video"]) })) as never;
+		const success = spyOn(toast, "success");
+		try {
+			await withPanel(async () => {
+				expect(dom.document.querySelector("[data-export-checks]")?.textContent).toContain("No offline media");
+				await act(async () => { buttonNamed("Export")!.click(); });
+				await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+				const done = dom.document.querySelector("[data-export-done]");
+				expect(done?.querySelector("h3")?.textContent).toBe("Your video is ready");
+				expect(done?.textContent).toContain("Video downloaded: ");
+				expect(success).not.toHaveBeenCalled();
+				expect(dom.document.activeElement?.textContent).toBe("Play");
+				// Export again goes back to the settings, checked again.
+				await act(async () => { buttonNamed("Export again")!.click(); });
+				await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+				expect(dom.document.querySelector("[data-export-done]")).toBeNull();
+				expect(buttonNamed("Export")).toBeDefined();
+			});
+		} finally {
+			success.mockRestore();
+		}
+	});
+
+	test("the findings read in both languages", () => {
+		const check = { kind: "text-outside", at: 65.5, elementId: "x" } as const;
+		expect(exportCheckMessage(createTranslator("en"), check)).toBe("Text is outside the frame at 1:05.5");
+		expect(exportCheckMessage(createTranslator("id"), { kind: "cut-word", at: 3, elementId: "x", word: "kata" })).toBe("Ada kata terpotong di 0:03");
 	});
 });

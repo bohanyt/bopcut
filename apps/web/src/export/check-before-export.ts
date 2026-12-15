@@ -1,0 +1,93 @@
+// A quick look at the timeline before it is exported (#1732), on its data only: no frame is drawn and no
+// sound is decoded, so it runs as the Export panel opens. Each finding is advice with a place on the
+// timeline; none stops the export. Offline media is listed first: the export itself then offers to leave it
+// out. The same rules as the agent's review (agent/review-checks.ts), so both say the same about a timeline.
+import { visibleRangeElements } from "@/agent/range-view-project";
+import {
+	audibleSounds,
+	cutWordFindings,
+	instanceKey,
+	placeInstances,
+	textFindings,
+	type Instance,
+	type ReviewMedia,
+} from "@/agent/review-checks";
+import type { MediaAsset } from "@/media/types";
+import { calculateTotalDuration, type TScene } from "@/timeline";
+import { trackGaps } from "@/timeline/track-gaps";
+import { TICKS_PER_SECOND } from "@/wasm";
+
+/** One thing to look at before exporting. `at` is in seconds on the exported timeline. */
+export type ExportCheck =
+	| { kind: "offline"; at: number; elementId: string; name: string }
+	| { kind: "gap"; at: number; to: number }
+	| { kind: "cut-word"; at: number; elementId: string; word: string }
+	| { kind: "text-outside" | "text-at-edge" | "text-under-buttons"; at: number; elementId: string };
+
+export type ExportCheckKind = ExportCheck["kind"];
+
+/** Moments sampled across each text clip: enough to see it sit outside the frame, few enough to stay quick. */
+const TEXT_SAMPLES = [0.1, 0.5, 0.9];
+
+/**
+ * What to look at in `root` (the scene the export renders) before exporting it: clips whose media is offline,
+ * gaps on Main, words cut at an edit, and text outside the frame, at its edge, or (on a tall frame) where an
+ * app's buttons sit. Offline media first, then by time.
+ */
+export function checkBeforeExport({
+	root,
+	scenes,
+	assets,
+	missing,
+	canvas,
+	measure,
+}: {
+	root: TScene;
+	scenes: TScene[];
+	assets: MediaAsset[];
+	/** Ids of the media that could not be read. */
+	missing: ReadonlySet<string>;
+	canvas: { width: number; height: number };
+	/** Measures text; the browser's own measuring canvas when left out (tests give one). */
+	measure?: CanvasRenderingContext2D;
+}): ExportCheck[] {
+	const duration = calculateTotalDuration({ tracks: root.tracks }) / TICKS_PER_SECOND;
+	if (!(duration > 0)) return [];
+	const media: ReviewMedia[] = assets.map((asset) => ({ ...asset, present: !missing.has(asset.id) }));
+	const byId = new Map(media.map((asset) => [asset.id, asset]));
+	const instances: Instance[] = Array.from(visibleRangeElements(root, scenes, { from: 0, to: duration, rows: 1 }));
+
+	const offline: ExportCheck[] = [];
+	const named = new Set<string>();
+	for (const { element, start } of instances) {
+		if (!("mediaId" in element) || !missing.has(element.mediaId) || named.has(element.mediaId)) continue;
+		named.add(element.mediaId);
+		offline.push({ kind: "offline", at: start, elementId: element.id, name: byId.get(element.mediaId)?.name ?? element.name });
+	}
+
+	const found: ExportCheck[] = trackGaps(root.tracks.main).map(({ from, to }) =>
+		({ kind: "gap", at: from / TICKS_PER_SECOND, to: to / TICKS_PER_SECOND }));
+
+	const sounds = audibleSounds(root, scenes, media, 0, duration);
+	const byKey = new Map(instances.map((item) => [instanceKey(item), item]));
+	for (const cut of cutWordFindings(sounds, byId, byKey, 0, duration)) {
+		if (cut.severity !== "warning") continue;
+		found.push({ kind: "cut-word", at: cut.from, elementId: cut.elementIds[0] ?? "", word: String(cut.values.word ?? "") });
+	}
+
+	const place = placeInstances(canvas, byId, measure);
+	for (const item of instances) {
+		if (item.element.type !== "text" || !String(item.element.params.content ?? "").trim()) continue;
+		const samples = TEXT_SAMPLES.flatMap((share) => place(item, item.start + (item.end - item.start) * share) ?? []);
+		// Only where it sits: its size and reading time are for the agent's fuller review.
+		for (const text of textFindings(samples, canvas, item.start, item.end, item.element.id, "", true)) {
+			const base = { at: item.start, elementId: item.element.id };
+			if (text.kind === "text-at-edge") {
+				found.push({ ...base, kind: Number(text.values.margin) < 0 ? "text-outside" : "text-at-edge" });
+			} else if (text.kind === "text-in-app-overlay") {
+				found.push({ ...base, kind: "text-under-buttons" });
+			}
+		}
+	}
+	return [...offline, ...found.sort((a, b) => a.at - b.at)];
+}
