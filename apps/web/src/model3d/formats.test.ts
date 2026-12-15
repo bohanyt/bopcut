@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
-import { BufferGeometry, Float32BufferAttribute, Mesh, Points, SkinnedMesh } from "three";
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, Points, SkinnedMesh } from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { isModelFile, MODEL_ACCEPT, modelFormat } from "@/media/media-utils";
 import { checkModelData, checkOtherModel, MODEL_DAMAGED, MODEL_OLD_FBX } from "./check-file";
-import { parseModel, pointSize, sealedUrl } from "./formats";
+import { parseModel, pointSize, releaseDecoders, sealedUrl } from "./formats";
 import { prepareModel } from "./render";
 
 const bytes = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer;
@@ -200,4 +201,44 @@ Connections:  {
 		const geometry = new BufferGeometry().setAttribute("position", new Float32BufferAttribute(positions, 3));
 		expect(pointSize(geometry)).toBeCloseTo(0.02, 6);
 	});
+});
+
+test("a project that closes while a compressed model is read stops the decoder once the read ends", async () => {
+	const decoders: { disposed: number }[] = [];
+	mock.module("three/examples/jsm/loaders/DRACOLoader.js", () => ({
+		DRACOLoader: class {
+			disposed = 0;
+			constructor() { decoders.push(this); }
+			setDecoderPath() { return this; }
+			setWorkerLimit() { return this; }
+			dispose() { this.disposed++; }
+		},
+	}));
+	let finish: (gltf: unknown) => void = () => {};
+	const parse = spyOn(GLTFLoader.prototype, "parseAsync").mockImplementation(() => new Promise((resolve) => { finish = resolve; }) as never);
+	try {
+		const reading = parseModel(new ArrayBuffer(4), "glb", { extensions: ["KHR_draco_mesh_compression"] });
+		while (parse.mock.calls.length === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+		releaseDecoders();
+		expect(decoders.map((decoder) => decoder.disposed)).toEqual([0]);
+		finish({ scene: new Group(), animations: [] });
+		await reading;
+		expect(decoders.map((decoder) => decoder.disposed)).toEqual([1]);
+		// The next compressed model starts a new decoder.
+		const next = parseModel(new ArrayBuffer(4), "glb", { extensions: ["KHR_draco_mesh_compression"] });
+		while (parse.mock.calls.length === 1) await new Promise((resolve) => setTimeout(resolve, 1));
+		finish({ scene: new Group(), animations: [] });
+		await next;
+		expect(decoders.length).toBe(2);
+		// A read that fails (the decoder's files could not be fetched) lets that decoder go; the next read starts another.
+		parse.mockImplementation(() => Promise.reject(new Error("THREE.DRACOLoader: failed to fetch")) as never);
+		await expect(parseModel(new ArrayBuffer(4), "glb", { extensions: ["KHR_draco_mesh_compression"] })).rejects.toThrow("failed to fetch");
+		expect(decoders.map((decoder) => decoder.disposed)).toEqual([1, 1]);
+		await expect(parseModel(new ArrayBuffer(4), "glb", { extensions: ["KHR_draco_mesh_compression"] })).rejects.toThrow("failed to fetch");
+		expect(decoders.length).toBe(3);
+		releaseDecoders();
+		expect(decoders.map((decoder) => decoder.disposed)).toEqual([1, 1, 1]);
+	} finally {
+		parse.mockRestore();
+	}
 });

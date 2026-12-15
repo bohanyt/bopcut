@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { GET } from "@/app/api/model3d/decoders/[file]/route";
-import { DECODER_FILES, findDecoder } from "./decoders-server";
+import { DECODER_FILES, findDecoder, modelDecoder } from "./decoders-server";
 import { DECODERS_PATH } from "./formats";
 
 const LIBS = path.join("node_modules", "three", "examples", "jsm", "libs");
@@ -18,6 +19,18 @@ describe("findDecoder", () => {
 		expect(findDecoder("draco_wasm_wrapper.js", app, (file) => installed.has(file))).toBe(wrapper(workspace));
 		installed.add(wrapper(app));
 		expect(findDecoder("draco_wasm_wrapper.js", app, (file) => installed.has(file))).toBe(wrapper(app));
+	});
+
+	test("a decoder that is there but cannot be read fails, unlike one that is not installed", async () => {
+		const workspace = mkdtempSync(path.join(os.tmpdir(), "model-decoders-"));
+		try {
+			// A folder where the file should be: found, but not readable as a file.
+			mkdirSync(path.join(workspace, LIBS, "draco", "gltf", "draco_decoder.wasm"), { recursive: true });
+			await expect(modelDecoder("draco_decoder.wasm", workspace)).rejects.toThrow();
+			expect(await modelDecoder("basis_transcoder.wasm", workspace)).toBeNull();
+		} finally {
+			rmSync(workspace, { recursive: true, force: true });
+		}
 	});
 
 	test("serves only the decoders: no other file under three, and nothing outside it", () => {

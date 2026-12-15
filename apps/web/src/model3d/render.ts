@@ -301,7 +301,12 @@ async function loadModel(id: string, file: MediaFile): Promise<PreparedModel> {
 		// External resources cannot be read from a single file, and declared geometry is bounded first.
 		const extensions = checkModelData(data, file.name);
 		// A file without a model's extension (from elsewhere) is read as a GLB, as before other formats.
-		const { scene, animations, isNode } = await parseModel(data, modelFormat(file.name) ?? "glb", { extensions, renderer: modelRenderer });
+		// KTX2 textures need the renderer: not started again for a model let go while it loaded (a project that closed).
+		const current = () => {
+			if (models.get(id) !== entry) throw new ModelGraphicsError("The 3D model changed during rendering. Try again.");
+			return modelRenderer();
+		};
+		const { scene, animations, isNode } = await parseModel(data, modelFormat(file.name) ?? "glb", { extensions, renderer: current });
 		return prepareModel(scene, animations, isNode);
 	})();
 	const entry: CachedModel = { file, promise };

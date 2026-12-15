@@ -103,12 +103,21 @@ async function ktx2Loader(renderer: THREE.WebGLRenderer): Promise<KTX2Loader> {
 	return ktx2;
 }
 
-/** Stops the decoders' workers (a project that closes); the next compressed model starts them again. */
+// Models being read with the decoders, and the decoders let go while they were: stopping a decoder's
+// workers mid-read would leave that read waiting forever.
+let decoding = 0;
+const retired: { dispose(): unknown }[] = [];
+
+/** Stops the decoders' workers (a project that closes), once no model is being read with them; the next compressed model starts them again. */
 export function releaseDecoders(): void {
-	draco?.dispose();
-	ktx2?.dispose();
+	for (const loader of [draco, ktx2]) if (loader) retired.push(loader);
 	draco = undefined;
 	ktx2 = undefined;
+	if (decoding === 0) disposeRetired();
+}
+
+function disposeRetired(): void {
+	for (const loader of new Set(retired.splice(0))) loader.dispose();
 }
 
 export type ParseOptions = {
@@ -141,9 +150,30 @@ export async function parseModel(data: ArrayBuffer, format: ModelFormat, { exten
 			import("three/examples/jsm/libs/meshopt_decoder.module.js"),
 		]);
 		const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
-		if (extensions.includes("KHR_draco_mesh_compression")) loader.setDRACOLoader(await dracoLoader());
-		if (extensions.includes("KHR_texture_basisu") && renderer) loader.setKTX2Loader(await ktx2Loader(renderer()));
-		const gltf: GLTF = await loader.parseAsync(data, "");
+		let gltf: GLTF;
+		const used: { dispose(): unknown }[] = [];
+		decoding++;
+		try {
+			if (extensions.includes("KHR_draco_mesh_compression")) {
+				const decoder = await dracoLoader();
+				used.push(decoder);
+				loader.setDRACOLoader(decoder);
+			}
+			if (extensions.includes("KHR_texture_basisu") && renderer) {
+				const transcoder = await ktx2Loader(renderer());
+				used.push(transcoder);
+				loader.setKTX2Loader(transcoder);
+			}
+			gltf = await loader.parseAsync(data, "");
+		} catch (error) {
+			// A decoder keeps a failed start (its files not fetched) for good: the next model starts a new one.
+			if (draco && used.includes(draco)) draco = undefined;
+			if (ktx2 && used.includes(ktx2)) ktx2 = undefined;
+			retired.push(...used);
+			throw error;
+		} finally {
+			if (--decoding === 0) disposeRetired();
+		}
 		const associations = gltf.parser?.associations;
 		return { scene: gltf.scene, animations: gltf.animations, isNode: associations && ((object) => associations.get(object)?.nodes !== undefined) };
 	}
