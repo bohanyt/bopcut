@@ -1705,6 +1705,8 @@ export const en = {
 	"notes.reviewOnly": "Notes: {review} need review",
 	"notes.showResolved": "Resolved ({count})",
 	"notes.none": "No open notes. Add one with the bookmark button or on the picture.",
+	"notes.sendToAi": "Send notes to your AI",
+	"notes.sentToAi": "Copied. Paste it in your AI.",
 	"notes.jump": "Go to the note at {time}",
 	"notes.inScene": "Notes in {name}",
 	"notes.byYou": "You",

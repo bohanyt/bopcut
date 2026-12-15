@@ -3,11 +3,13 @@
 // The notes on this scene in one list, for coming back from the AI app: each with its time and the
 // latest reply, a jump to it, and resolve; a note the AI staged for review has Play, Keep and Reject, and one the
 // person rejected waits for the AI to undo it (Keep it after all, no Resolve). Inside a compound clip the notes of the root timeline follow
-// under its name, so they stay in reach. Read from the editor's own state (nothing is polled).
+// under its name, so they stay in reach. Its notes go to the AI app from here too (the Brief's notes prompt).
+// Read from the editor's own state (nothing is polled).
 import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { CopyButton, notesPrompt } from "@/agent/components/connect-ai";
 import { DEFAULT_FPS } from "@/fps/defaults";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
@@ -15,7 +17,7 @@ import { formatTime } from "@/retrieval/time";
 import type { Bookmark } from "@/timeline/types";
 import { cn } from "@/utils/ui";
 import { mediaTimeToSeconds, snapSeekMediaTime } from "@/wasm";
-import { noteBookmarks } from "../open-notes";
+import { noteBookmarks, notesToHandOff } from "../open-notes";
 import { awaitingReview, awaitingUndo, resolvedToggle } from "../review";
 import { auditionNote, KeepAfterAll, ReviewAnswer, reviewLabel } from "./review-answer";
 
@@ -52,6 +54,10 @@ export function NotesList() {
 	const notes = useMemo(() => noteBookmarks(bookmarks, { resolved: showResolved }), [bookmarks, showResolved]);
 	const rootNotes = useMemo(() => noteBookmarks(root.bookmarks, { resolved: showResolved }), [root.bookmarks, showResolved]);
 	const resolvedCount = useMemo(() => resolvedNotes(bookmarks) + resolvedNotes(root.bookmarks), [bookmarks, root.bookmarks]);
+	// The same notes the Brief's prompt hands over: open ones, and reviews rejected for the AI to undo.
+	const handOff = useMemo(() => notesToHandOff([...bookmarks, ...root.bookmarks]), [bookmarks, root.bookmarks]);
+	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
+	const projectName = useEditor((e) => e.project.getActiveOrNull()?.metadata.name ?? "");
 
 	const jump = (bookmark: Bookmark) => {
 		const fps = editor.project.getActiveOrNull()?.settings.fps ?? DEFAULT_FPS;
@@ -149,6 +155,14 @@ export function NotesList() {
 					<p className="text-muted-foreground text-xs font-medium">{rootLabel}</p>
 					{list({ items: rootNotes, label: rootLabel, onJump: (bookmark) => void jumpToRoot(bookmark), sceneId: root.sceneId })}
 				</div>
+			)}
+			{projectId && handOff.open + handOff.rejected > 0 && (
+				<CopyButton
+					className="w-full"
+					text={notesPrompt({ id: projectId, name: projectName }, handOff.open, handOff.rejected)}
+					label={t("notes.sendToAi")}
+					copiedLabel={t("notes.sentToAi")}
+				/>
 			)}
 		</div>
 	);
