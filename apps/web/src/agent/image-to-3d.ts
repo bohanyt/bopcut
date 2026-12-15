@@ -61,7 +61,9 @@ export async function imageTo3dCommand(input: ImageTo3dInput, filesRoot: string,
 		await run(ffmpeg, ["-nostdin", "-hide_banner", "-loglevel", "error", ...(input.at ? ["-ss", String(input.at)] : []), "-i", source.file,
 			"-map", "0:v:0", "-frames:v", "1", "-vf", "scale=round(iw*sar):ih,setsar=1", "-y", picture], "ffmpeg run that reads the picture", "BOPENCUT_FFMPEG");
 		const read = await fs.stat(picture).catch(() => null);
-		if (!read?.isFile() || read.size === 0) throw new Error(`No picture in ${source.label}${input.at ? ` at ${input.at} s` : ""}.`);
+		if (!read?.isFile() || read.size === 0) {
+			throw new Error(`No picture in ${source.label}${input.at ? ` at ${input.at} s (a picture has only second 0: leave out --at)` : ""}.`);
+		}
 		await run(tool, ["--in", picture, "--out", made], "image to 3D command", "BOPENCUT_IMAGE_TO_3D");
 		const wrote = await fs.stat(made).catch(() => null);
 		if (!wrote?.isFile() || wrote.size === 0) throw new Error("The image to 3D command finished without writing a model to --out.");
@@ -70,12 +72,9 @@ export async function imageTo3dCommand(input: ImageTo3dInput, filesRoot: string,
 		}
 		const bytes = await fs.readFile(made);
 		if (bytes.byteLength < 12 || bytes.readUInt32LE(0) !== GLB_MAGIC) throw new Error("The image to 3D command wrote a file that is not a GLB.");
-		// The checks an imported model gets, so it never fails in the preview.
-		try {
-			await checkModelFile(new File([bytes], "model.glb", { type: "model/gltf-binary" }));
-		} catch (error) {
-			throw new Error(`The image to 3D command wrote a model that cannot be used: ${error instanceof Error ? error.message : String(error)}.`);
-		}
+		// The checks an imported model gets, so it never fails in the preview. Their reasons are kept as they
+		// are, so the editor shows them in the person's language.
+		await checkModelFile(new File([bytes], "model.glb", { type: "model/gltf-binary" }));
 		// Into the files root only now, so a failed or cancelled run leaves the earlier file in place.
 		const staged = `${target}.${randomUUID()}.tmp`;
 		try {

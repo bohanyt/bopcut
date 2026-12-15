@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { runProcess } from "@/retrieval/process";
 import { parseArgs } from "../../scripts/agent";
+import { MODEL_DAMAGED, MODEL_EXTERNAL, MODEL_NOT_GLTF2 } from "@/model3d/check-file";
 import { imageTo3dCommand, type ImageTo3dInput } from "./image-to-3d";
 import { clipOutputName, handleToolGet, handleToolPost } from "./tool-route";
 
@@ -92,6 +93,7 @@ test("a video's frame, picked with at", async () => {
 	const [run] = await ffmpegRuns();
 	expect(run.slice(run.indexOf("-ss"), run.indexOf("-ss") + 4)).toEqual(["-ss", "2.5", "-i", path.join(root, "walk.mp4")]);
 	await expect(make({ file: "blank.png" })).rejects.toThrow("No picture in blank.png.");
+	await expect(make({ file: "blank.png", at: 2 })).rejects.toThrow("No picture in blank.png at 2 s (a picture has only second 0: leave out --at).");
 	await expect(make({ file: "walk.mp4", at: -1 })).rejects.toThrow("Pass --at from 0");
 });
 
@@ -99,9 +101,11 @@ test("a model that would not load, or no model, leaves the earlier file as it wa
 	await make({ file: "hero.png", name: "keep" });
 	const before = await fs.readFile(path.join(root, "models", "keep.glb"));
 	const keep = { file: "hero.png", name: "keep" };
-	await expect(make(keep, { setting: maker("old") })).rejects.toThrow("The image to 3D command wrote a model that cannot be used: This is not a glTF 2.0 model.");
-	await expect(make(keep, { setting: maker("external") })).rejects.toThrow("cannot be used: glTF resources must be embedded");
-	await expect(make(keep, { setting: maker("cut") })).rejects.toThrow("cannot be used: The 3D model file is incomplete or damaged.");
+	// The reasons an import gives, word for word, so the editor shows them translated.
+	const reason = async (mode: string) => make(keep, { setting: maker(mode) }).then(() => "", (error: Error) => error.message);
+	expect(await reason("old")).toBe(MODEL_NOT_GLTF2);
+	expect(await reason("external")).toBe(MODEL_EXTERNAL);
+	expect(await reason("cut")).toBe(MODEL_DAMAGED);
 	await expect(make(keep, { setting: maker("obj") })).rejects.toThrow("The image to 3D command wrote a file that is not a GLB.");
 	await expect(make(keep, { setting: maker("none") })).rejects.toThrow("The image to 3D command finished without writing a model to --out.");
 	await expect(make(keep, { setting: maker("fail") })).rejects.toThrow("The image to 3D command failed: no GPU found");
