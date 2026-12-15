@@ -20,10 +20,14 @@ const WHITE_PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAA
 /** The same white pixel as a TGA, for a TGA picture the file names: TGA loaders read only TGA. */
 const WHITE_TGA = "data:image/x-tga;base64,AAACAAAAAAAAAAAAAQABABgA////";
 
+let whiteTgas = 0;
+
 /** Only what the file holds is read: its own embedded pictures (blob: and data: addresses). */
 export function sealedUrl(url: string): string {
 	if (/^(blob|data):/i.test(url)) return url;
-	return /\.tga([?#].*)?$/i.test(url) ? WHITE_TGA : WHITE_PIXEL;
+	// Only a name ending in .tga reaches a TGA loader. Each gets its own address: three's file loader serves
+	// equal addresses with one request, which only the first model's manager would wait for.
+	return /\.tga$/i.test(url) ? `${WHITE_TGA}#${++whiteTgas}` : WHITE_PIXEL;
 }
 
 /** A loading manager that reads only what the file holds, and says when the pictures it started have loaded. */

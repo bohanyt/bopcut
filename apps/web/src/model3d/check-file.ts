@@ -184,7 +184,9 @@ const HEAD_BYTES = 4096;
 export async function checkOtherModel(file: Blob, format: Exclude<ModelFormat, "glb" | "gltf">): Promise<void> {
 	if (file.size === 0) throw new Error(MODEL_DAMAGED);
 	const head = new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer());
-	const text = new TextDecoder("latin1").decode(head);
+	const raw = new TextDecoder("latin1").decode(head);
+	// A text file may start with a UTF-8 byte order mark, which the loaders skip.
+	const text = raw.replace(/^\u00ef\u00bb\u00bf/, "");
 	const binary = head.includes(0);
 	let fits: boolean;
 	if (format === "fbx") {
@@ -195,9 +197,13 @@ export async function checkOtherModel(file: Blob, format: Exclude<ModelFormat, "
 	else if (format === "dae") fits = !binary && /<COLLADA[\s>]/.test(text);
 	else if (format === "ply") fits = /^ply\r?\n/.test(text);
 	else {
-		// An STL is text ("solid", then facets) or binary: an 80-byte header, a triangle count and 50 bytes a triangle.
+		// An STL is text ("solid", then facets) or binary: an 80-byte header, a triangle count and 50 bytes a
+		// triangle. As its loader does: binary when the size fits the count exactly, else text when "solid" is
+		// among the first bytes, else binary when it holds all its triangles (some programs add bytes after them).
 		const triangles = head.byteLength >= 84 ? new DataView(head.buffer, head.byteOffset, head.byteLength).getUint32(80, true) : -1;
-		fits = (!binary && /^\s*solid/.test(text) && /facet/.test(text)) || (triangles >= 0 && file.size === 84 + triangles * 50);
+		if (triangles >= 0 && file.size === 84 + triangles * 50) fits = true;
+		else if (/^[\s\S]{0,4}solid/.test(raw)) fits = !binary && /facet/.test(text);
+		else fits = triangles > 0 && file.size >= 84 + triangles * 50;
 	}
 	if (!fits) throw new Error(MODEL_DAMAGED);
 }

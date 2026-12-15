@@ -9,9 +9,9 @@ import { prepareModel } from "./render";
 const bytes = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer;
 
 /** A binary STL with `triangles` triangles, its header starting with "solid" as some exporters write it. */
-function binaryStl(triangles: number): ArrayBuffer {
-	const data = new ArrayBuffer(84 + triangles * 50);
-	new Uint8Array(data).set(new TextEncoder().encode("solid exported"));
+function binaryStl(triangles: number, header = "solid exported", extra = 0): ArrayBuffer {
+	const data = new ArrayBuffer(84 + triangles * 50 + extra);
+	new Uint8Array(data).set(new TextEncoder().encode(header));
 	const view = new DataView(data);
 	view.setUint32(80, triangles, true);
 	for (let i = 0; i < triangles; i++) {
@@ -43,6 +43,10 @@ describe("model files", () => {
 		expect(await ok("ply\nformat ascii 1.0\n", "ply")).toBe(true);
 		expect(await ok("solid part\n facet normal 0 0 1\n", "stl")).toBe(true);
 		expect(await ok(binaryStl(2), "stl")).toBe(true);
+		// Text files may start with a byte order mark; some programs add bytes after a binary STL's triangles.
+		expect(await ok("\ufeffsolid part\n facet normal 0 0 1\n", "stl")).toBe(true);
+		expect(await ok("\ufeffply\nformat ascii 1.0\n", "ply")).toBe(true);
+		expect(await ok(binaryStl(2, "exported by a CAD program", 3), "stl")).toBe(true);
 		for (const [content, format] of [
 			["", "obj"], ["\0\0\0binary", "obj"], ["<html></html>", "dae"], ["PK\x03\x04", "fbx"], ["plyx", "ply"],
 		] as const) {
@@ -61,6 +65,7 @@ describe("model files", () => {
 		await expect(checkOtherModel(new Blob(["FBXHeaderExtension:  {\n\tFBXVersion: 6100\n"]), "fbx")).rejects.toThrow(MODEL_OLD_FBX);
 		// A binary STL cut off before its last triangle.
 		await expect(checkOtherModel(new Blob([binaryStl(3).slice(0, 84 + 2 * 50)]), "stl")).rejects.toThrow(MODEL_DAMAGED);
+		await expect(checkOtherModel(new Blob([binaryStl(3, "exported by a CAD program").slice(0, 84 + 2 * 50)]), "stl")).rejects.toThrow(MODEL_DAMAGED);
 	});
 
 	test("in another format skip the glTF checks before they are drawn", () => {
@@ -78,7 +83,12 @@ describe("model files", () => {
 		const { TGALoader } = await import("three/examples/jsm/loaders/TGALoader.js");
 		const url = sealedUrl("materials\\models\\skin.TGA");
 		expect(url).toMatch(/^data:image\/x-tga;base64,/);
-		const picture = new TGALoader().parse(Uint8Array.from(atob(url.split(",")[1]), (c) => c.charCodeAt(0)).buffer);
+		// Each its own address, so no two models share one request.
+		expect(sealedUrl("materials\\models\\skin.TGA")).not.toBe(url);
+		// A name with a query goes to the picture loader, which reads the PNG.
+		expect(sealedUrl("skin.tga?v=2")).toMatch(/^data:image\/png;base64,/);
+		const base64 = url.split(",")[1].split("#")[0];
+		const picture = new TGALoader().parse(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)).buffer);
 		expect([picture.width, picture.height, ...(picture.data ?? [])]).toEqual([1, 1, 255, 255, 255, 255]);
 	});
 });
