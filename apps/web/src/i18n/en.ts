@@ -2082,6 +2082,11 @@ export const en = {
 	"transitionMenu.value.down": "Down",
 	"transitionMenu.value.open": "Opens",
 	"transitionMenu.value.close": "Closes",
+	"transitionMenu.shortened": "Shortened to {seconds} s",
+	"transitionMenu.shortenedFootage": "The clip before has no more footage past its end.",
+	"transitionMenu.shortenedClip": "A transition can't be longer than the clip after the cut.",
+	"transitionMenu.footageLimit": "Up to {seconds} s: the clip before has no more footage",
+	"transitionMenu.more": "More transitions…",
 	"agentToast.retryDraft": "Re-read the snapshot and resend the draft.",
 	"agentToast.draftDetails": "See draft-result.json for operation details.",
 } as const;

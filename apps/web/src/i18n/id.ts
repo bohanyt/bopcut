@@ -2085,6 +2085,11 @@ export const id = {
 	"transitionMenu.value.down": "Bawah",
 	"transitionMenu.value.open": "Membuka",
 	"transitionMenu.value.close": "Menutup",
+	"transitionMenu.shortened": "Dipendekkan jadi {seconds} dtk",
+	"transitionMenu.shortenedFootage": "Footage klip sebelumnya habis setelah ujungnya.",
+	"transitionMenu.shortenedClip": "Transisi tidak bisa lebih panjang dari klip setelah potongan.",
+	"transitionMenu.footageLimit": "Maksimal {seconds} dtk: footage klip sebelumnya habis",
+	"transitionMenu.more": "Transisi lainnya…",
 	"agentToast.retryDraft": "Baca ulang snapshot lalu kirim ulang draf.",
 	"agentToast.draftDetails": "Lihat draft-result.json untuk detail setiap operasi.",
 } satisfies Record<keyof typeof en, string>;

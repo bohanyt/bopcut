@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Exchange01Icon } from "@hugeicons/core-free-icons";
 import {
+	ContextMenuItem,
 	ContextMenuLabel,
 	ContextMenuRadioGroup,
 	ContextMenuRadioItem,
@@ -24,7 +25,7 @@ import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import type { TimelineElement } from "@/timeline";
 import { isCompoundScene } from "@/timeline/compound";
-import { clipTransitionOf, isTransitionPart, nextTransition, type TransitionCurve, type TransitionExtras } from "@/timeline/transition-link";
+import { clipTransitionOf, isTransitionPart, nextTransition, transitionRoom, type TransitionCurve, type TransitionExtras } from "@/timeline/transition-link";
 import { isPreviewPlaying, playSpanOnce, transitionPreviewSpan } from "@/timeline/play-span";
 import { playsTransitionOnPick } from "@/editor/editor-style";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -69,6 +70,9 @@ const EASINGS: Array<{ easing: TransitionEasing; labelKey: StaticMessageKey }> =
 	{ easing: "linear", labelKey: "transitionMenu.even" },
 	{ easing: "ease-in-out", labelKey: "transitionMenu.smooth" },
 ];
+
+/** "More transitions…" in a clip's menu: the clip whose picker opens at its cut (transition-picker.tsx). */
+export const useTransitionPickerRequest = create<{ clip: { trackId: string; elementId: string } | null }>(() => ({ clip: null }));
 
 /** The length and easing last chosen, for the next transition. */
 const useTransitionChoice = create<{ duration: number; easing: TransitionEasing }>(() => ({ duration: 0.5, easing: "linear" }));
@@ -147,6 +151,14 @@ export async function applyClipTransition({
 			return;
 		}
 		after = result.tracks;
+		if (result.shortened) {
+			// Why: the footage the clip before has left, when that is shorter than the clip itself.
+			const room = transitionRoom({ tracks: before, elementId, fps: project.settings.fps });
+			const byFootage = isContinuationType(type) && room?.continuation != null && room.continuation < room.any;
+			toast.info(t("transitionMenu.shortened", { seconds: Math.round(result.duration * 100) / 100 }), {
+				description: t(byFootage ? "transitionMenu.shortenedFootage" : "transitionMenu.shortenedClip"),
+			});
+		}
 	}
 	if (after === before) return;
 	editor.command.execute({
@@ -200,6 +212,13 @@ export function useTransitionChoices({ element, track }: { element: TimelineElem
 	const hasClipBefore = before.length > 0;
 	// Blur and Whip blur the clip before with an effect, which a compound clip has not.
 	const canBlur = before.some((other) => isVisualElement(other));
+	// How long each kind can be here (seconds): the clip's length, and the footage the clip before has left.
+	const room = fps ? transitionRoom({ tracks: scene.tracks, elementId: element.id, fps }) : null;
+	const noFootage = hasClipBefore && room?.continuation === 0;
+	// Under two frames long: no transition fits into it.
+	const tooShort = room?.any === 0;
+	/** The longest the kind `type` can be here, in seconds (null: not known). */
+	const limitOf = (type: TransitionType) => (room ? (isContinuationType(type) ? room.continuation ?? 0 : room.any) : null);
 	// Of the offered lengths, the one the transition has (within a frame), else the last chosen.
 	const offered = currentSeconds === null ? choice.duration : DURATIONS.find((duration) => Math.abs(duration - currentSeconds) < 0.034);
 
@@ -211,12 +230,16 @@ export function useTransitionChoices({ element, track }: { element: TimelineElem
 		offered,
 		shownEasing,
 		hasClipBefore,
+		/** The clip before has under two frames of footage past its end: only a flash or dip fits. */
+		noFootage,
+		tooShort,
+		limitOf,
 		/** The length (seconds) and easing a pick applies now. */
 		next: settings(),
 		/** The settings of the transition the clip has, or of the kind just picked (a mixed kind's, a flash's colour). */
 		extras,
-		/** A kind that continues the clip before, with no clip before (or one that cannot blur). */
-		isOff: (type: TransitionType) => isContinuationType(type) && (!hasClipBefore || (!canBlur && LEAVING[type].blur !== undefined)),
+		/** A kind that continues the clip before, with no clip before, no footage of it left, or one that cannot blur. */
+		isOff: (type: TransitionType) => tooShort || (isContinuationType(type) && (!hasClipBefore || noFootage || (!canBlur && LEAVING[type].blur !== undefined))),
 		// The same kind again keeps its settings; another kind starts from its defaults.
 		pickType: (type: TransitionType | "none") => apply({ type, ...settings(), ...(type === current ? extras : {}) }),
 		pickDuration: (duration: number) => {
@@ -239,11 +262,18 @@ export function useTransitionChoices({ element, track }: { element: TimelineElem
 /** The lengths offered (seconds), and the easings. */
 export { EASINGS as TRANSITION_EASINGS };
 
-export function TransitionMenu({ element, track }: { element: TimelineElement; track: ClipLane }) {
+export function TransitionMenu({ element, track, onMore }: {
+	element: TimelineElement;
+	track: ClipLane;
+	/** "More transitions…" was chosen: the picker takes focus, so the menu gives none back. */
+	onMore?: () => void;
+}) {
 	const { t } = useI18n();
 	const choices = useTransitionChoices({ element, track });
 	if (!choices) return null;
-	const { current, currentSeconds, offered, shownEasing, hasClipBefore, isOff, pickType, pickDuration, pickEasing } = choices;
+	const { current, currentSeconds, offered, shownEasing, hasClipBefore, noFootage, tooShort, isOff, pickType, pickDuration, pickEasing } = choices;
+	// Why some kinds are off: a disabled item shows no tooltip.
+	const offReason = tooShort ? "transitionMenu.tooShort" : !hasClipBefore ? "transitionMenu.needsClipBefore" : noFootage ? "transitionMenu.noFootage" : null;
 
 	return (
 		<ContextMenuSub>
@@ -265,10 +295,9 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 						</Fragment>
 					))}
 				</ContextMenuRadioGroup>
-				{hasClipBefore ? null : (
-					// Why the kinds that continue the clip before are off: a disabled item shows no tooltip.
+				{offReason && (
 					<ContextMenuLabel className="max-w-56 text-xs font-normal text-muted-foreground">
-						{t("transitionMenu.needsClipBefore")}
+						{t(offReason)}
 					</ContextMenuLabel>
 				)}
 				<ContextMenuSeparator />
@@ -296,6 +325,17 @@ export function TransitionMenu({ element, track }: { element: TimelineElement; t
 						<ContextMenuRadioItem key={easing} value={easing}>{t(labelKey)}</ContextMenuRadioItem>
 					))}
 				</ContextMenuRadioGroup>
+				<ContextMenuSeparator />
+				<ContextMenuItem
+					data-transition-more
+					onSelect={() => {
+						onMore?.();
+						// Once the menu has closed (giving no focus back), so the picker keeps the focus it takes.
+						requestAnimationFrame(() => useTransitionPickerRequest.setState({ clip: { trackId: track.id, elementId: element.id } }));
+					}}
+				>
+					{t("transitionMenu.more")}
+				</ContextMenuItem>
 			</ContextMenuSubContent>
 		</ContextMenuSub>
 	);

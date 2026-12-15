@@ -609,7 +609,7 @@ export const TimelineElement = memo(function TimelineElement({
 								hasKeyframes={elementKeyframes.length > 0}
 								isExpanded={isExpanded}
 								offline={offline}
-								onAskAgent={() => { keepFocusOnClose.current = true; }}
+								onFocusElsewhere={() => { keepFocusOnClose.current = true; }}
 							/>
 						)}
 					</ContextMenuContent>
@@ -752,7 +752,7 @@ function TimelineElementMenu({
 	hasKeyframes,
 	isExpanded,
 	offline,
-	onAskAgent,
+	onFocusElsewhere,
 }: {
 	element: TimelineElementType;
 	track: ClipTrack;
@@ -760,7 +760,8 @@ function TimelineElementMenu({
 	isExpanded: boolean;
 	/** Its media file could not be loaded (the clip shows Media offline). */
 	offline: boolean;
-	onAskAgent: () => void;
+	/** An item moves focus elsewhere (the agent panel, the transition picker): the menu gives none back to the clip. */
+	onFocusElsewhere: () => void;
 }) {
 	const { t } = useI18n();
 	const editor = useEditor();
@@ -929,7 +930,7 @@ function TimelineElementMenu({
 				],
 				// How the clip looks on screen.
 				[
-					transitionable && <TransitionMenu key="transition" element={element} track={track} />,
+					transitionable && <TransitionMenu key="transition" element={element} track={track} onMore={onFocusElsewhere} />,
 					canElementBeHidden(element) && (
 						<VisibilityMenuItem
 							key="visibility"
@@ -1060,7 +1061,7 @@ function TimelineElementMenu({
 						icon={<HugeiconsIcon icon={AiSearchIcon} />}
 						onClick={(event: React.MouseEvent) => {
 							stop(event);
-							onAskAgent();
+							onFocusElsewhere();
 							requestAgentCheck({
 								editor,
 								time: element.startTime,

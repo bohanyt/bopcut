@@ -10,7 +10,7 @@ import { resolveAnimationPathValueAtTime } from "@/animation";
 import { PRESET_PARAM, presetLayerAt, readPresetSettings } from "@/animation/presets";
 import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import { buildGraphicElement, isVisualElement } from "@/timeline/element-utils";
-import { transitionPartType } from "@/timeline/transition-link";
+import { clipBeforeCut, footageAfterEnd, transitionPartType } from "@/timeline/transition-link";
 import { buildEffectParamPath } from "@/animation/effect-param-channel";
 import {
 	isContinuationType, isMixType, LEAVING, MIX_CURVE_PARAM, MIX_SETTINGS, MIX_TYPES, mixSettingError, mixSettingParam,
@@ -60,8 +60,11 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 	const laneIndex = lane.id === tracksNow.main.id ? tracksNow.overlay.length : tracksNow.overlay.findIndex((t) => t.id === lane.id);
 	if (laneIndex < 0) throw new Error("transitions are for clips on video and overlay tracks");
 	// Never longer than the clip it leads into (it would cover the next edit).
-	let duration = Math.round(Math.min(Math.max(2 * frameTicks, Math.round(secs(wanted) / frameTicks) * frameTicks), wholeFrames(incoming.duration)));
+	const asked = Math.round(Math.max(2 * frameTicks, Math.round(secs(wanted) / frameTicks) * frameTicks));
+	let duration = Math.round(Math.min(asked, wholeFrames(incoming.duration)));
 	if (duration < 2 * frameTicks) throw new Error(`transition: ${incoming.name} is shorter than two frames`);
+	// Shorter than asked: the clip it leads into, or the footage the clip before has left, was shorter.
+	let shortened = duration < asked;
 	const seconds = (ticks: number) => ticks / TICKS_PER_SECOND;
 	/**
 	 * Puts a generated part on a track of `type` named `name` just above the clip's track: the track
@@ -104,20 +107,13 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 	} else {
 		// The clip that shows at the cut and ends there (of overlapping ones, the one drawn on top), and
 		// its footage after its end.
-		const previous = lane.elements
-			.filter((e) =>
-				e.id !== incoming.id &&
-				!("hidden" in e && e.hidden) &&
-				Math.abs(e.startTime + e.duration - cut) <= frameTicks / 2
-			)
-			.sort((a, b) => a.startTime - b.startTime || a.id.localeCompare(b.id))
-			.at(-1);
+		const previous = clipBeforeCut({ track: lane, element: incoming, frameTicks });
 		if (!previous) throw new Error("transition: no clip ends where this one starts on its track");
 		const rate = (previous as { retime?: { rate?: number } }).retime?.rate ?? 1;
 		const playedSource = previous.duration * rate;
-		const after = previous.sourceDuration !== undefined ? previous.sourceDuration - previous.trimStart - playedSource : previous.type === "video" || previous.type === "audio" ? previous.trimEnd : Number.POSITIVE_INFINITY;
-		duration = Math.min(duration, wholeFrames(Math.max(0, after) / rate));
+		duration = Math.min(duration, wholeFrames(footageAfterEnd(previous)));
 		if (duration < 2 * frameTicks) throw new Error(`transition: ${previous.name} has no footage after its end to continue (use flash or dip)`);
+		shortened = duration < asked;
 		// The continuation starts as the clip ended: its animated values at its last frame become the
 		// copy's own (no jump at the cut); its keyframes stay with the clip.
 		// The clip's last drawn frame.
@@ -212,6 +208,7 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 	}
 	result.type = type;
 	result.duration = duration / TICKS_PER_SECOND;
+	if (shortened) result.shortened = true;
 	if (mixSettings) result.params = mixSettings;
 }
 
