@@ -233,12 +233,14 @@ export function ChangeList({ draft, onChoose }: { draft: AppliedDraft; onChoose?
 		if (!scene) return;
 		const place = placesOn({ sceneId: scene.id, scenes: editor.scenes.getScenes(), before: draft.before, mediaName: draft.mediaName, clips: [clip] }).get(clip.key);
 		const track = [...scene.tracks.overlay, scene.tracks.main, ...scene.tracks.audio].find((candidate) => candidate.elements.some(({ id }) => id === clip.elementId));
-		if (track && clip.kind !== "delete") editor.selection.setSelectedElements({ elements: [{ trackId: track.id, elementId: clip.elementId }] });
+		const selected = !!track && clip.kind !== "delete";
+		if (selected) editor.selection.setSelectedElements({ elements: [{ trackId: track.id, elementId: clip.elementId }] });
 		if (place) {
 			editor.playback.seek({ time: mediaTimeFromSeconds({ seconds: place.start }) });
 			editor.playback.revealPlayhead();
 		}
-		onChoose?.();
+		// Nothing to show on this timeline (a change in another Mix): whoever listed it stays open.
+		if (selected || place) onChoose?.();
 	};
 	return (
 		<ul className="flex flex-col divide-y" aria-label={t("draftCard.whatChanged")} data-draft-card-list="">

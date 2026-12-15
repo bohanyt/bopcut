@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -83,6 +83,19 @@ export function AiIndicator() {
 	const [open, setOpen] = useState(false);
 	// Connection settings, asked for from the drafts' view.
 	const [settings, setSettings] = useState(false);
+	// Switching views takes away the button that was pressed: focus goes to the one that switches back.
+	const switched = useRef(false);
+	const toSettings = useRef<HTMLButtonElement>(null);
+	const toDrafts = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (!switched.current) return;
+		switched.current = false;
+		(settings ? toDrafts : toSettings).current?.focus();
+	}, [settings]);
+	const switchView = (next: boolean) => {
+		switched.current = true;
+		setSettings(next);
+	};
 	// Only the "seconds ago" text moves; nothing is asked of the server.
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
@@ -111,6 +124,11 @@ export function AiIndicator() {
 		: state === "connected" && presence?.ai
 			? t("aiIndicator.connectedDetail", { client: name, ago: ago(presence.ai.lastAt) })
 			: t("aiIndicator.noneDetail");
+	const view = aiDialogView(state) === "drafts" && !settings ? "drafts" : "connect";
+	// The drafts' view has no prompt to paste: it says only who is connected.
+	const description = view === "drafts" && state === "connected" && presence?.ai
+		? t("aiIndicator.connectedNow", { client: name, ago: ago(presence.ai.lastAt) })
+		: detail;
 
 	return (
 		<>
@@ -144,21 +162,21 @@ export function AiIndicator() {
 				<DialogContent className="max-w-xl">
 					<DialogHeader>
 						<DialogTitle>{t("aiIndicator.title")}</DialogTitle>
-						<DialogDescription>{detail}</DialogDescription>
+						<DialogDescription>{description}</DialogDescription>
 					</DialogHeader>
-					<DialogBody className="min-w-0">
-						{aiDialogView(state) === "drafts" && !settings ? (
+					<DialogBody className="max-h-[70dvh] min-w-0 overflow-y-auto">
+						{view === "drafts" ? (
 							<div className="flex min-w-0 flex-col gap-3">
 								{/* A change chosen in the list is shown on the timeline: the dialog gives way to it. */}
 								<SessionDrafts projectId={project?.metadata.id ?? null} onChoose={() => setOpen(false)} />
-								<Button type="button" variant="link" className="h-auto self-start p-0" onClick={() => setSettings(true)} data-ai-connection-settings="">
+								<Button type="button" variant="link" className="h-auto self-start p-0" ref={toSettings} onClick={() => switchView(true)} data-ai-connection-settings="">
 									{t("aiIndicator.connectionSettings")}
 								</Button>
 							</div>
 						) : (
 							<div className="flex min-w-0 flex-col gap-3">
 								{aiDialogView(state) === "drafts" && (
-									<Button type="button" variant="link" className="h-auto self-start p-0" onClick={() => setSettings(false)}>
+									<Button type="button" variant="link" className="h-auto self-start p-0" ref={toDrafts} onClick={() => switchView(false)} data-ai-back-to-drafts="">
 										{t("aiIndicator.backToDrafts")}
 									</Button>
 								)}

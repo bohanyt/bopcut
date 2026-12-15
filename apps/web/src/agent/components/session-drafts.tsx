@@ -1,15 +1,16 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { useAppliedDraft, type AppliedDraft } from "../applied-draft";
 import { ChangeList } from "./applied-draft-card";
 
 /**
  * The drafts applied in this tab to the open project, newest first (#1731): when each came, how many
- * changes it made, and What changed, which goes to a change on the timeline (then `onChoose`). Nothing
- * is read or written: they are the ones the draft card showed.
+ * changes it made, whether it was undone, and What changed, which goes to a change on the timeline (then
+ * `onChoose`). Nothing is read or written: they are the ones the draft card showed.
  */
 export function SessionDrafts({ projectId, onChoose }: { projectId: string | null; onChoose?: () => void }) {
 	const { t } = useI18n();
@@ -34,8 +35,13 @@ function DraftRow({ draft, onChoose }: { draft: AppliedDraft; onChoose?: () => v
 	const { t, locale } = useI18n();
 	const [open, setOpen] = useState(false);
 	const listId = useId();
+	const undone = useEditor(useCallback((e) => e.command.stepState(draft.command) === "undone", [draft]));
 	const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(draft.at);
-	const counts = [(draft.applied === 1 ? t("aiIndicator.changes.one") : t("aiIndicator.changes", { count: draft.applied })), draft.failed > 0 && t("draftCard.failed", { count: draft.failed })].filter(Boolean).join(" · ");
+	const counts = [
+		draft.applied === 1 ? t("aiIndicator.changes.one") : t("aiIndicator.changes.many", { count: draft.applied }),
+		draft.failed > 0 && t("draftCard.failed", { count: draft.failed }),
+		undone && t("aiIndicator.undone"),
+	].filter(Boolean).join(" · ");
 	return (
 		<li className="flex flex-col" data-session-draft={draft.id}>
 			<div className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
@@ -46,11 +52,10 @@ function DraftRow({ draft, onChoose }: { draft: AppliedDraft; onChoose?: () => v
 					{t("draftCard.whatChanged")}
 				</Button>
 			</div>
-			{open && (
-				<div id={listId} className="border-t">
-					<ChangeList draft={draft} onChoose={onChoose} />
-				</div>
-			)}
+			{/* Always there, so aria-controls names an element; a long list scrolls in its own box. */}
+			<div id={listId} hidden={!open} className="max-h-72 overflow-y-auto border-t">
+				{open && <ChangeList draft={draft} onChoose={onChoose} />}
+			</div>
 		</li>
 	);
 }
