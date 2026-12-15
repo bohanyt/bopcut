@@ -20,8 +20,24 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { normalizeSectionRequest } from "@/retrieval/time";
+import { FETCH_ID_HEADER, type FetchProgress } from "@/media/convert-progress";
+import { generateUUID } from "@/utils/id";
+import { timeLeftMessage } from "@/utils/time-left";
 
 type Retrieved = { path: string; name: string; error?: string };
+
+/** What the dialog says while a section is fetched: the percent and time left once FFmpeg reports them, else the bytes so far. */
+export function fetchStatus(t: Parameters<typeof timeLeftMessage>[0], progress: FetchProgress | null): string {
+	if (progress?.fraction != null) {
+		const percent = t("assets.fetchingPercent", { percent: Math.floor(progress.fraction * 100) });
+		return progress.secondsLeft === null ? percent : `${percent} · ${timeLeftMessage(t, progress.secondsLeft)}`;
+	}
+	if (progress?.bytes) {
+		const mb = progress.bytes / (1024 * 1024);
+		return t("assets.fetchingBytes", { size: mb < 10 ? Math.max(0.1, Math.round(mb * 10) / 10) : Math.round(mb) });
+	}
+	return t("assets.fetchingSection");
+}
 
 /** Errors the Setup checklist helps with: yt-dlp or ffmpeg missing, or a site asking to sign in. */
 export const needsSetup = (error: string) => /yt-dlp|ffmpeg|cookie|sign in|log ?in|confirm you.re not a bot/i.test(error);
@@ -46,6 +62,7 @@ export function FromUrlDialog({
 	const [end, setEnd] = useState("");
 	const [audioOnly, setAudioOnly] = useState(false);
 	const [busy, setBusy] = useState(false);
+	const [progress, setProgress] = useState<FetchProgress | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	// The fetch running now: Cancel, Escape or the close button stop it (the server stops yt-dlp when the
 	// request goes away) and the person keeps editing.
@@ -56,6 +73,7 @@ export function FromUrlDialog({
 		if (!controller || running.current !== controller) return;
 		running.current = null;
 		setBusy(false);
+		setProgress(null);
 	};
 	const close = () => {
 		const controller = running.current;
@@ -79,13 +97,27 @@ export function FromUrlDialog({
 		const signal = AbortSignal.any([session.signal, controller.signal]);
 		setBusy(true);
 		setError(null);
+		// The server says how the fetch is getting on as FFmpeg reports it (an event stream; nothing polls).
+		const id = generateUUID();
+		const events = typeof EventSource === "function" ? new EventSource(`/api/agent/retrieve?progress=${id}`) : null;
+		events?.addEventListener("progress", (event) => {
+			if (running.current !== controller) return;
+			try {
+				const sent: unknown = JSON.parse((event as MessageEvent<string>).data);
+				if (sent && typeof sent === "object" && "stage" in sent && sent.stage === "fetching") setProgress(sent as FetchProgress);
+			} catch {
+				// A malformed event leaves the status as it was.
+			}
+		});
+		events?.addEventListener("done", () => events.close());
 		try {
 			const res = await fetch("/api/agent/retrieve", {
 				method: "POST",
 				signal,
-				headers: { "Content-Type": "application/json" },
+				headers: { "Content-Type": "application/json", [FETCH_ID_HEADER]: id },
 				body: JSON.stringify({ kind: "section", ...request.value }),
 			});
+			events?.close();
 			const body = (await res.json().catch(() => ({}))) as Retrieved;
 			if (!res.ok) throw new Error(body.error ?? `request failed (${res.status})`);
 			const file = await fetch(`/api/agent/file?p=${encodeURIComponent(body.path)}`, { signal });
@@ -106,6 +138,7 @@ export function FromUrlDialog({
 		} catch (e) {
 			if (!signal.aborted) setError(e instanceof Error ? e.message : String(e));
 		} finally {
+			events?.close();
 			release(controller);
 		}
 	};
@@ -156,7 +189,7 @@ export function FromUrlDialog({
 							)}
 						</div>
 					)}
-					<p role="status" className="text-muted-foreground text-sm empty:hidden">{busy ? t("assets.fetchingSection") : null}</p>
+					<p role="status" className="text-muted-foreground text-sm tabular-nums empty:hidden">{busy ? fetchStatus(t, progress) : null}</p>
 				</DialogBody>
 				<DialogFooter>
 					<Button type="button" variant="outline" onClick={close}>

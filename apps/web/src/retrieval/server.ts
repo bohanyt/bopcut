@@ -1,6 +1,8 @@
 // Server-side media retrieval: fetch only a section of an online video (yt-dlp downloads just that range
 // Node only: used by the agent API route and the retrieve CLI.
-import { runProcess, runYtDlpProcess } from "./process";
+import { runProcess, runYtDlpProcess, type ToolOutput } from "./process";
+import { type FetchProgress, ffmpegProgressReader, isProgressLine, progressReporter } from "@/media/convert-progress";
+import { secondsLeftAtPace } from "@/utils/time-left";
 import { Cancelled, cacheTargets, checkCancelled, publishMedia, reusePublished, sharedJob, withScratch } from "./jobs";
 import { existsSync } from "node:fs";
 import { RetrievalError, ToolCannotRun, ToolNotFound } from "./server-errors";
@@ -114,8 +116,11 @@ export function vp9Args(purpose: Vp9Purpose, { alpha = true, env = process.env }
 	];
 }
 
-/** `filesRoot` is the caller's files root: private tool files must never be written inside it. */
-export type Runner = (command: string, args: string[], signal?: AbortSignal, filesRoot?: string) => Promise<{ stdout: string; stderr: string }>;
+/**
+ * `filesRoot` is the caller's files root: private tool files must never be written inside it. `output` gets
+ * the tool's output as it prints it, for a run that shows its progress.
+ */
+export type Runner = (command: string, args: string[], signal?: AbortSignal, filesRoot?: string, output?: ToolOutput) => Promise<{ stdout: string; stderr: string }>;
 export const defaultRunner: Runner = runProcess;
 
 /** Keep the user's extractor settings while overriding side effects and job paths. */
@@ -128,8 +133,8 @@ export function ytDlpJobArgs(scratch?: string) {
 	];
 }
 
-export async function runTool(runner: Runner, tool: string[], args: string[], label: string, signal?: AbortSignal, filesRoot?: string, workspace?: string): Promise<string> {
-	return (await runToolOutput(runner, tool, args, label, signal, filesRoot, workspace)).stdout;
+export async function runTool(runner: Runner, tool: string[], args: string[], label: string, signal?: AbortSignal, filesRoot?: string, workspace?: string, output?: ToolOutput): Promise<string> {
+	return (await runToolOutput(runner, tool, args, label, signal, filesRoot, workspace, output)).stdout;
 }
 
 /** FFmpeg was built without `encoder`, which a conversion needs. */
@@ -157,13 +162,15 @@ export function cannotStartMessage(label: "ffmpeg" | "ffprobe", exitCode: number
  * Runs a configured tool; missing tools and failures become a RetrievalError with a short message. An FFmpeg
  * that cannot start, or lacks an encoder it is asked for, is a ToolCannotRun: the setup's fault, not the input's.
  */
-export async function runToolOutput(runner: Runner, tool: string[], args: string[], label: string, signal?: AbortSignal, filesRoot?: string, workspace?: string): Promise<{ stdout: string; stderr: string }> {
+export async function runToolOutput(runner: Runner, tool: string[], args: string[], label: string, signal?: AbortSignal, filesRoot?: string, workspace?: string, output?: ToolOutput): Promise<{ stdout: string; stderr: string }> {
 	try {
 		checkCancelled(signal, label);
-		const run = label === "yt-dlp" && runner === defaultRunner ? runYtDlpProcess : runner;
-		const output = await run(tool[0], [...tool.slice(1), ...args], signal, filesRoot, workspace);
+		const argv = [...tool.slice(1), ...args];
+		const result = label === "yt-dlp" && runner === defaultRunner
+			? await runYtDlpProcess(tool[0], argv, signal, filesRoot, workspace, output)
+			: await runner(tool[0], argv, signal, filesRoot, output);
 		checkCancelled(signal, label);
-		return output;
+		return result;
 	} catch (error) {
 		if (error instanceof Cancelled) throw new Cancelled(label);
 		checkCancelled(signal, label);
@@ -181,8 +188,9 @@ export async function runToolOutput(runner: Runner, tool: string[], args: string
 		}
 		const encoder = label === "ffmpeg" ? /Unknown encoder '([^']+)'/.exec(stderr)?.[1] : undefined;
 		if (encoder) throw new ToolCannotRun(missingEncoderMessage(encoder));
-		const lines = (e.stderr || e.message || "").trim().split(/\r?\n/).filter((l) => l.trim() && !/^\s*size=/.test(l));
-		throw new RetrievalError(`${label} failed: ${lines.slice(-3).join(" ")}`);
+		// FFmpeg's stats and `-progress` lines say how far it got, not why it stopped.
+		const lines = (e.stderr || e.message || "").trim().split(/\r?\n/).filter((l) => l.trim() && !/^\s*size=/.test(l) && !isProgressLine(l));
+		throw new RetrievalError(`${label} failed: ${lines.length ? lines.slice(-3).join(" ") : e.message}`);
 	}
 }
 
@@ -227,6 +235,12 @@ export const formatSelector = (height: number, audioOnly?: boolean) =>
 		? "ba[ext=m4a]/ba/b"
 		: `bv*[height<=${height}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=${height}]+ba/b[height<=${height}]/bv*+ba/b`;
 
+/**
+ * FFmpeg's progress on stderr, and not its stats line. `-O` makes yt-dlp quiet, and it runs FFmpeg with
+ * `-loglevel quiet` then: the progress is all FFmpeg prints (`-progress` writes at any log level).
+ */
+const FFMPEG_PROGRESS = "-progress pipe:2 -nostats";
+
 /** `--ffmpeg-location` for yt-dlp when ffmpeg is configured as a path rather than a command on PATH. */
 function ffmpegLocation(tools: RetrievalTools): string[] {
 	const [command, ...rest] = tools.ffmpeg;
@@ -235,17 +249,18 @@ function ffmpegLocation(tools: RetrievalTools): string[] {
 
 /**
  * yt-dlp arguments that download only [start, end) and print the info JSON. Video is re-encoded with key
- * frames at the cuts, so the section starts exactly at `start`. Running live streams are skipped.
+ * frames at the cuts, so the section starts exactly at `start`. Running live streams are skipped. yt-dlp has
+ * FFmpeg fetch a section, so FFmpeg reports the progress (`-progress` on stderr, which yt-dlp passes through).
  */
 export function downloadArgs({ url, start, end, height, audioOnly, tools, output }: { url: string; start: number; end: number; height: number; audioOnly?: boolean; tools: RetrievalTools; output: string }): string[] {
 	const args = ["--no-playlist", "--playlist-items", "1", "--no-warnings", "--no-progress", "--no-simulate", "-O", "%()j", "--force-overwrites", "--match-filter", "!is_live"];
 	if (tools.cookiesFromBrowser) args.push("--cookies-from-browser", tools.cookiesFromBrowser);
 	args.push(...ffmpegLocation(tools), "-f", formatSelector(height, audioOnly), "--download-sections", `*${start.toFixed(3)}-${end.toFixed(3)}`);
 	if (audioOnly) {
-		args.push("-x", "--audio-format", "m4a");
+		args.push("-x", "--audio-format", "m4a", "--downloader-args", `ffmpeg_o:${FFMPEG_PROGRESS}`);
 	} else {
 		// -f mp4: H.264 + AAC always land in an MP4 container, also when the source was a single WebM stream.
-		const encode = [...encoderArgs(tools.videoEncoder), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-f", "mp4"].join(" ");
+		const encode = [...encoderArgs(tools.videoEncoder), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-f", "mp4", FFMPEG_PROGRESS].join(" ");
 		args.push("--force-keyframes-at-cuts", "--downloader-args", `ffmpeg_o:${encode}`, "--merge-output-format", "mp4");
 	}
 	args.push("-o", output, "--", url);
@@ -309,6 +324,10 @@ const once = sharedJob<RetrievedFile>();
 export type RetrievalDeps = {
 	filesRoot: string; tools?: RetrievalTools; runner?: Runner; env?: Record<string, string | undefined>;
 	fetchImpl?: typeof fetch; signal?: AbortSignal;
+	/** How a section's fetch is getting on; a request that joins a fetch already running hears it too. */
+	onFetchProgress?: (progress: FetchProgress) => void;
+	/** Names the fetch for `GET /api/agent/retrieve?progress=<id>` (FETCH_ID_HEADER). */
+	progressId?: string | null;
 };
 
 async function download(
@@ -319,7 +338,8 @@ async function download(
 	const stem = "section";
 	const output = path.join(dir, stem + ".%(ext)s");
 	const args = downloadArgs({ url, start, end, height: request.height ?? tools.defaultHeight, audioOnly, tools, output });
-	const info = parseInfo(await runTool(runner, tools.ytdlp, [...ytDlpJobArgs(dir), ...args], "yt-dlp", signal, deps.filesRoot));
+	const progress = deps.onFetchProgress && { onStderr: fetchProgressReader(end - start, deps.onFetchProgress) };
+	const info = parseInfo(await runTool(runner, tools.ytdlp, [...ytDlpJobArgs(dir), ...args], "yt-dlp", signal, deps.filesRoot, undefined, progress));
 	if (info?.is_live) throw new RetrievalError("this link is a live stream that is still running; use it once the replay is available");
 	const files = await fs.readdir(dir);
 	const expected = stem + (audioOnly ? ".m4a" : ".mp4");
@@ -327,6 +347,23 @@ async function download(
 		file.startsWith(stem + ".") && !/\.f\d+\.|\.(part|ytdl)$|\.temp/.test(file.slice(stem.length)));
 	if (!info || !produced) throw new RetrievalError("nothing was downloaded (a live stream that is still running, or an unsupported link)");
 	return { file: path.join(dir, produced), info };
+}
+
+/**
+ * Reads FFmpeg's progress while it writes a section `seconds` long. The time left is judged from the first
+ * report on: before it, yt-dlp was still finding the video's formats.
+ */
+export function fetchProgressReader(seconds: number, report: (progress: FetchProgress) => void, now: () => number = Date.now): (text: string) => void {
+	let written: number | null = null;
+	let first: { at: number; fraction: number } | null = null;
+	return ffmpegProgressReader((time) => { written = time; }, ({ bytes }) => {
+		const fraction = written === null || !(seconds > 0) ? null : Math.min(1, Math.max(0, written / seconds));
+		written = null;
+		if (fraction !== null) first ??= { at: now(), fraction };
+		const secondsLeft = fraction === null || !first ? null
+			: secondsLeftAtPace({ elapsedMs: now() - first.at, done: fraction - first.fraction, fraction });
+		report({ stage: "fetching", fraction, secondsLeft, bytes });
+	});
 }
 
 function cachedDownload(
@@ -365,15 +402,34 @@ export async function fetchSection(request: SectionRequest, deps: RetrievalDeps)
 	const height = request.height ?? tools.defaultHeight;
 	const key = cacheKey(["section", url, start, end, height, Boolean(audioOnly)]);
 	const ext = audioOnly ? ".m4a" : ".mp4";
-	return cachedDownload(deps, key, "retrieved", ext, async (scratch, signal) => {
-		const { file, info } = await download({ ...validated.value, height }, scratch, signal, { ...deps, tools });
-		return { file, result: {
-			type: audioOnly ? "audio" : "video",
-			name: (info.title ?? "clip") + " " + formatTime(start) + "-" + formatTime(end),
-			source: sourceInfo(info, url, start, end),
-		} };
-	});
+	// Every request for the same section shares one fetch (cachedDownload): each one waiting hears its
+	// progress, also after the one that started it was cancelled.
+	const job = path.resolve(deps.filesRoot) + "|" + key;
+	const listener = deps.onFetchProgress;
+	if (listener) fetchListeners.set(job, new Set([...(fetchListeners.get(job) ?? []), listener]));
+	try {
+		return await cachedDownload(deps, key, "retrieved", ext, async (scratch, signal) => {
+			const onFetchProgress = (progress: FetchProgress) => {
+				for (const heard of fetchListeners.get(job) ?? []) heard(progress);
+			};
+			const { file, info } = await download({ ...validated.value, height }, scratch, signal, { ...deps, tools, onFetchProgress });
+			return { file, result: {
+				type: audioOnly ? "audio" : "video",
+				name: (info.title ?? "clip") + " " + formatTime(start) + "-" + formatTime(end),
+				source: sourceInfo(info, url, start, end),
+			} };
+		});
+	} finally {
+		const left = fetchListeners.get(job);
+		if (listener && left) {
+			left.delete(listener);
+			if (!left.size) fetchListeners.delete(job);
+		}
+	}
 }
+
+/** The requests listening to each section fetch, by its cachedDownload job. */
+const fetchListeners = new Map<string, Set<(progress: FetchProgress) => void>>();
 
 /** Grab the first frame of a one-second window and keep only its JPEG. */
 export async function fetchFrame(request: FrameRequest, deps: RetrievalDeps): Promise<RetrievedFile> {
@@ -528,7 +584,12 @@ export async function handleRetrieve(body: unknown, deps: RetrievalDeps): Promis
 			if (!request.ok) return { status: 400, body: { error: request.error } };
 			if (isPlaylistOnly(request.value.url)) return { status: 400, body: { error: "this is a playlist link; use the link of one video" } };
 			await assertPublicUrl(request.value.url, deps.env, undefined, deps.signal);
-			return { status: 200, body: await fetchSection(request.value, { ...deps, tools }) };
+			const progress = progressReporter(deps.progressId ?? null);
+			try {
+				return { status: 200, body: await fetchSection(request.value, { ...deps, tools, onFetchProgress: deps.onFetchProgress ?? progress.report }) };
+			} finally {
+				progress.finish();
+			}
 		}
 		if (input.kind === "frame") {
 			const request = normalizeFrameRequest(input);

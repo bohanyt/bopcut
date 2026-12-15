@@ -161,3 +161,51 @@ test("the fetched file goes to the Assets panel's import as the dialog closes; o
 	expect(done.onFiles.mock.calls[0][0][0].name).toBe("clip.mp4");
 	expect(button("Add")!.disabled).toBe(true); // the form is cleared
 });
+
+/** An event stream the test sends events on, standing in for the browser's. */
+class FakeEvents {
+	static made: FakeEvents[] = [];
+	readonly listeners = new Map<string, ((event: { data: string }) => void)[]>();
+	closed = false;
+	constructor(readonly url: string) { FakeEvents.made.push(this); }
+	addEventListener(type: string, listener: (event: { data: string }) => void) {
+		this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+	}
+	close() { this.closed = true; }
+	send(type: string, data: unknown) {
+		for (const listener of this.listeners.get(type) ?? []) listener({ data: typeof data === "string" ? data : JSON.stringify(data) });
+	}
+}
+
+test("while a section is fetched, the dialog says how far it got and the time left, or the bytes when there is no time yet", async () => {
+	FakeEvents.made = [];
+	const original = Object.getOwnPropertyDescriptor(globalThis, "EventSource");
+	Object.defineProperty(globalThis, "EventSource", { configurable: true, writable: true, value: FakeEvents });
+	cleanups.push(() => {
+		if (original) Object.defineProperty(globalThis, "EventSource", original);
+		else delete (globalThis as Record<string, unknown>).EventSource;
+	});
+	const headers: Record<string, string>[] = [];
+	const spy = spyOn(globalThis, "fetch").mockImplementation(((_url: string, init?: RequestInit) => {
+		headers.push(init?.headers as Record<string, string>);
+		return new Promise((_resolve, reject) => (init?.signal as AbortSignal).addEventListener("abort", () => reject(aborted())));
+	}) as never);
+	cleanups.push(() => spy.mockRestore());
+	await openDialog();
+	const status = () => dom.document.querySelector('[role="status"]')?.textContent;
+	expect(status()).toBe("Fetching the section…");
+	const [events] = FakeEvents.made;
+	// The stream is named as the request is.
+	const id = new URL(events.url, "http://127.0.0.1").searchParams.get("progress");
+	expect(id).toBeTruthy();
+	expect(headers[0]["X-Bopencut-Fetch-Id"]).toBe(id!);
+	await act(async () => { events.send("progress", { stage: "fetching", fraction: null, secondsLeft: null, bytes: 1_572_864 }); });
+	expect(status()).toBe("Fetching: 1.5 MB so far");
+	await act(async () => { events.send("progress", { stage: "fetching", fraction: 0.425, secondsLeft: 170, bytes: 3_000_000 }); });
+	expect(status()).toBe("Fetching: 42% · About 3 min left");
+	await act(async () => { events.send("progress", "{not json"); });
+	await act(async () => { events.send("progress", { stage: "converting", fraction: 0.9, secondsLeft: 1 }); });
+	expect(status()).toBe("Fetching: 42% · About 3 min left");
+	await act(async () => { button("Cancel")!.click(); });
+	expect(events.closed).toBe(true);
+});
