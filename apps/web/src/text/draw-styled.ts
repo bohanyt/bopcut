@@ -107,6 +107,18 @@ function drawnRuns(ctx: TextCanvasContext, layout: MeasuredTextElement): { runs:
 }
 
 /**
+ * A written letter (the write-on preset) at `shown` of its time: how far its outline is drawn and how far
+ * it is filled (0 to 1 each). The fill starts before the outline is complete, and the pen line fades as
+ * the fill comes in.
+ */
+function writtenInk(shown: number): { outline: number; fill: number } {
+	return { outline: Math.min(1, shown / 0.65), fill: easeOutCubic(Math.min(1, Math.max(0, (shown - 0.55) / 0.45))) };
+}
+
+/** The length of pen line that draws a letter's outline whole, in font sizes (longer than most outlines). */
+const WRITE_ON_OUTLINE = 6;
+
+/**
  * How far a letter or word rises into place, in font sizes (inside the margin of one font size that the
  * compositor leaves around a text's layer).
  */
@@ -159,8 +171,9 @@ function splitRuns(
 		}
 	}
 	const count = pieces.length;
-	// Each piece takes a share of the time and starts a little after the one before.
-	const share = count <= 1 ? 1 : Math.min(0.6, Math.max(0.2, 2 / count));
+	// Each piece takes a share of the time and starts a little after the one before (a written letter
+	// takes longer: its outline is drawn, then it is filled).
+	const share = count <= 1 ? 1 : letters.kind === "write-on" ? Math.min(0.7, Math.max(0.3, 3 / count)) : Math.min(0.6, Math.max(0.2, 2 / count));
 	const gap = count <= 1 ? 0 : (1 - share) / (count - 1);
 	const scramble = letters.kind === "scramble";
 	// Random letters from the text's own (its font has them), with a few more when it has few.
@@ -312,6 +325,9 @@ function drawGlyphs(
 	const { runs, typing, split } = drawnRuns(ctx, layout);
 	ctx.textAlign = layout.wordRuns || typing || split ? "left" : layout.textAlign;
 	const rise = UNIT_RISE * layout.scaledFontSize;
+	const writing = layout.letters?.kind === "write-on";
+	const pen = Math.max(1, layout.scaledFontSize * 0.035);
+	const outlineLength = WRITE_ON_OUTLINE * layout.scaledFontSize;
 	const draw = (stroke?: { color: string; width: number }) => {
 		for (const run of runs) {
 			const active =
@@ -329,9 +345,11 @@ function drawGlyphs(
 			if (run.index >= 0 && "rtl" in run && run.rtl) ctx.direction = "rtl";
 			// A right-to-left run being typed grows from its right edge (where its first letters are).
 			const fromRight = typing && "rtl" in run && run.rtl;
-			const unitEased = easeOutCubic(unitShown);
+			// A written letter stays in its place; the others rise and fade in.
+			const ink = writing && run.unit && unitShown < 1 ? writtenInk(unitShown) : null;
+			const unitEased = ink ? 1 : easeOutCubic(unitShown);
 			ctx.translate(fromRight ? run.x + run.width : run.x, run.y + (1 - unitEased) * rise);
-			if (unitShown < 1) ctx.globalAlpha *= unitEased;
+			if (unitShown < 1 && !ink) ctx.globalAlpha *= unitEased;
 			if (fromRight) ctx.textAlign = "right";
 			let scale = active ? layout.style.activeScale : 1;
 			if (shown < 1) {
@@ -352,17 +370,34 @@ function drawGlyphs(
 				ctx.translate((run.width - width * fit) / 2, 0);
 				if (fit !== 1) ctx.scale(fit, 1);
 			}
+			const fill = active
+				? layout.style.activeColor
+				: layout.emphasisWords.includes(run.index)
+					? layout.style.highlightColor
+					: color;
+			if (ink && !stroke && ink.fill < 1) {
+				// The pen draws along each outline of the letter, then fades as the fill comes in.
+				ctx.save();
+				ctx.globalAlpha *= 1 - ink.fill;
+				ctx.strokeStyle = fill;
+				ctx.lineWidth = pen;
+				ctx.setLineDash([ink.outline * outlineLength, outlineLength]);
+				ctx.strokeText(run.text, 0, 0);
+				ctx.restore();
+			}
+			// The text's own outlines and its fill come in together.
+			if (ink) ctx.globalAlpha *= ink.fill;
+			if (ink && ink.fill <= 0) {
+				ctx.restore();
+				continue;
+			}
 			if (stroke) {
 				ctx.strokeStyle = stroke.color;
 				// Canvas strokes straddle the glyph edge; public widths describe the outward radius.
 				ctx.lineWidth = stroke.width * 2;
 				ctx.strokeText(run.text, 0, 0);
 			} else {
-				ctx.fillStyle = active
-					? layout.style.activeColor
-					: layout.emphasisWords.includes(run.index)
-						? layout.style.highlightColor
-						: color;
+				ctx.fillStyle = fill;
 				ctx.fillText(run.text, 0, 0);
 			}
 			ctx.restore();

@@ -479,7 +479,7 @@ test("typewriter: right-to-left text grows from its right edge; underlines come 
 });
 
 /** An in preset of the letters kind on plain centred text, 1 s long on a 2 s clip. */
-function lettersText(type: "letters" | "words" | "scramble", params: Record<string, unknown> = {}): TextElement {
+function lettersText(type: "letters" | "words" | "scramble" | "write-on", params: Record<string, unknown> = {}): TextElement {
 	const plain: TextElement = {
 		...element,
 		caption: undefined,
@@ -560,6 +560,29 @@ test("letters: caption words a trim cut off take none of the preset's time", () 
 	const animated = applyAnimationPresets(trimmed, { in: { type: "letters", duration: 1 } });
 	// 0.1 s in, "cc" is spoken: its first letter is already coming in, not waiting behind "aa" and "bb".
 	expect(inkAt(animated, 0.1).count).toBeGreaterThan(0);
+});
+
+test("write-on: each letter's outline is drawn, then it is filled, one letter after another", () => {
+	const written = lettersText("write-on", { content: "Hello", fontSize: 40 });
+	const whole = inkAt({ ...written, params: { ...written.params, "animation.in": "none" } }, 0.5);
+	expect(inkAt(written, 0).count).toBe(0);
+	// Early on only the first letter's outline is drawn, in its place: a thin line, much less than its fill.
+	const outline = inkAt(written, 0.05);
+	expect(outline.count).toBeGreaterThan(0);
+	expect(outline.count).toBeLessThan(whole.count * 0.2);
+	// Inside the first letter's place (where the pen starts on its outlines depends on the font).
+	// The pen line lies on the outline: half of it reaches past the letter.
+	expect(outline.left).toBeGreaterThanOrEqual(whole.left - 4);
+	expect(outline.right).toBeLessThan(whole.left + (whole.right - whole.left) * 0.4);
+	// The outline grows along the letter.
+	expect(inkAt(written, 0.12).count).toBeGreaterThan(outline.count);
+	// A quarter of the way, the last letters have not started.
+	const half = inkAt(written, 0.25);
+	expect(half.count).toBeGreaterThan(outline.count);
+	expect(half.right).toBeLessThan(whole.right - 20);
+	const done = inkAt(written, 1.5);
+	expect(done.layout.letters).toBeUndefined();
+	expect(Buffer.from(done.pixels).equals(Buffer.from(whole.pixels))).toBe(true);
 });
 
 test("scramble: random letters in the real letters' places settle in reading order, and a frame always looks the same", () => {

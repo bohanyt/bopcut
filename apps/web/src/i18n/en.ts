@@ -1370,6 +1370,7 @@ export const en = {
 	"properties.letterByLetter": "Letter by letter",
 	"properties.wordByWord": "Word by word",
 	"properties.scramble": "Scramble",
+	"properties.writeOn": "Write-on",
 
 	"shapes.arrow": "Arrow",
 	"shapes.cinematicBars": "Cinematic Bars",
