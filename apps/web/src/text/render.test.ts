@@ -776,6 +776,29 @@ test("typewriter: a typing cursor stands after the last letter typed, before the
 	expect(hebrewCaret.right).toBe(hebrew.right);
 });
 
+test("typewriter: the typing cursor follows a caption's active word as it grows", () => {
+	const caption = (caret: boolean): TextElement => ({
+		...element,
+		params: {
+			...element.params,
+			"stroke.outer.width": 0,
+			"stroke.inner.width": 0,
+			"shadow.opacity": 0,
+			"caption.activeScale": 1.5,
+			typewriter: 0.3,
+			typewriterCaret: caret,
+		},
+	});
+	// "Hel" of the active word "Hello", drawn 1.5 times its size about the word's middle.
+	const plain = inkAt(caption(false), 0.5);
+	const withCaret = inkAt(caption(true), 0.5);
+	// Past the grown letters by its own grown gap and width (0.1 of a font size, 1.5 times), give or take
+	// the last letter's side bearing.
+	const size = withCaret.layout.scaledFontSize;
+	expect(withCaret.right).toBeGreaterThan(plain.right + size * 0.1);
+	expect(withCaret.right).toBeLessThan(plain.right + size * 1.5 * 0.25);
+});
+
 test("typewriter: a line mixing both directions appears whole once it is typed (it would reorder as it grows)", () => {
 	const mixed = (typed: number): TextElement => ({
 		...element,

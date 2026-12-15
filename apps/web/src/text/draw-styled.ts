@@ -108,30 +108,22 @@ function drawnRuns(
 	const runs = layout.wordRuns ?? lineRuns();
 	if (typing) {
 		const typed = typedRuns(runs, layout.typed, layout.wordCut);
-		return { runs: typed, typing, split, ...(layout.caret && { caret: caretPlace(ctx, runs, typed, layout.wordCut) }) };
+		return { runs: typed, typing, split, ...(layout.caret && { caret: caretPlace(runs, typed, layout.wordCut) }) };
 	}
 	if (split && layout.letters) return { runs: splitRuns(ctx, runs, layout.letters, layout.wordCut), typing, split };
 	return { runs, typing, split };
 }
 
-/** Where the typing cursor stands: its line's `y`, and `x` at the edge of the typed letters it follows. */
-type Caret = { x: number; y: number; rtl: boolean };
-
 /**
- * The typing cursor's place (`ctx` holds the layout's font): after the last letter typed (left of it in
- * right-to-left text), or at the start of the text before the first.
+ * Where the typing cursor stands: `"last"` after the last letter typed (drawn with that run, so it is placed,
+ * grown and faded as the run is), or at a place before the first letter (its line's `y`, and `x` where the
+ * text starts).
  */
-function caretPlace(
-	ctx: TextCanvasContext,
-	runs: DrawnRun[],
-	typed: (DrawnRun & { rtl: boolean })[],
-	cut?: boolean[],
-): Caret | null {
-	const last = typed.at(-1);
-	if (last) {
-		const width = ctx.measureText(last.text).width;
-		return { x: last.rtl ? last.x + last.width - width : last.x + width, y: last.y, rtl: last.rtl };
-	}
+type Caret = "last" | { x: number; y: number; rtl: boolean };
+
+/** The typing cursor's place: after the last letter typed, or at the start of the text before the first. */
+function caretPlace(runs: DrawnRun[], typed: (DrawnRun & { rtl: boolean })[], cut?: boolean[]): Caret | null {
+	if (typed.length > 0) return "last";
 	const first = runs.find((run) => run.text.trim() && !(run.index >= 0 && cut?.[run.index]));
 	if (!first) return null;
 	const rtl = RTL.test(STRONG.exec(first.text)?.[0] ?? "");
@@ -384,14 +376,26 @@ function drawGlyphs(
 	const rise = layout.letters?.kind === "scramble" ? 0 : UNIT_RISE * layout.scaledFontSize;
 	const writing = layout.letters?.kind === "write-on";
 	const pen = Math.max(1, layout.scaledFontSize * 0.035);
-	// The typing cursor: a bar as tall as the letters with their descenders, a little way after the last one.
-	let bar: { left: number; top: number; width: number; height: number } | null = null;
-	if (caret) {
-		const { actualBoundingBoxAscent: above, actualBoundingBoxDescent: below } = ctx.measureText("Hg");
-		const width = Math.max(1, layout.scaledFontSize * CARET_WIDTH);
-		const gap = layout.scaledFontSize * CARET_GAP;
-		bar = { left: caret.rtl ? caret.x - gap - width : caret.x + gap, top: caret.y - above, width, height: above + below };
-	}
+	// The typing cursor: a bar as tall as the letters with their descenders, a little way past the last one
+	// (left of it in right-to-left text), outlined and filled like the letters.
+	const bar = caret ? ctx.measureText("Hg") : null;
+	const barWidth = Math.max(1, layout.scaledFontSize * CARET_WIDTH);
+	const barGap = layout.scaledFontSize * CARET_GAP;
+	const drawBar = (stroke: { color: string; width: number } | undefined, fill: string, edge: number, y: number, rtl: boolean) => {
+		if (!bar) return;
+		const left = rtl ? edge - barGap - barWidth : edge + barGap;
+		const top = y - bar.actualBoundingBoxAscent;
+		const height = bar.actualBoundingBoxAscent + bar.actualBoundingBoxDescent;
+		if (stroke) {
+			ctx.strokeStyle = stroke.color;
+			ctx.lineWidth = stroke.width * 2;
+			ctx.strokeRect(left, top, barWidth, height);
+		} else {
+			ctx.fillStyle = fill;
+			ctx.fillRect(left, top, barWidth, height);
+		}
+	};
+	const last = runs.at(-1);
 	const draw = (stroke?: { color: string; width: number }) => {
 		for (const run of runs) {
 			const active =
@@ -468,19 +472,14 @@ function drawGlyphs(
 				ctx.fillStyle = fill;
 				ctx.fillText(run.text, 0, 0);
 			}
+			// The cursor after the last letter typed, in that run's place, size and colour.
+			if (caret === "last" && run === last) {
+				const typedWidth = ctx.measureText(run.text).width;
+				drawBar(stroke, fill, fromRight ? -typedWidth : typedWidth, 0, !!fromRight);
+			}
 			ctx.restore();
 		}
-		if (bar) {
-			// The typing cursor, outlined and filled like the letters.
-			if (stroke) {
-				ctx.strokeStyle = stroke.color;
-				ctx.lineWidth = stroke.width * 2;
-				ctx.strokeRect(bar.left, bar.top, bar.width, bar.height);
-			} else {
-				ctx.fillStyle = color;
-				ctx.fillRect(bar.left, bar.top, bar.width, bar.height);
-			}
-		}
+		if (caret && caret !== "last") drawBar(stroke, color, caret.x, caret.y, caret.rtl);
 	};
 	for (const stroke of layout.style.strokes) if (stroke.width > 0) draw(stroke);
 	draw();
@@ -615,15 +614,15 @@ export function drawStyledText({
 	// Letters rising into place start below the text, and scrambled ones can reach past its letters. A
 	// typing cursor (and its outline) stands past the last letter of a line.
 	const reach = layout.letters ? UNIT_RISE * layout.scaledFontSize : 0;
-	const side = layout.caret
-		? (CARET_GAP + CARET_WIDTH) * layout.scaledFontSize + Math.max(0, ...layout.style.strokes.map((stroke) => stroke.width)) + 1
-		: 0;
-	const rect = reach || side
+	const outline = layout.caret ? Math.max(0, ...layout.style.strokes.map((stroke) => stroke.width)) + 1 : 0;
+	const side = layout.caret ? (CARET_GAP + CARET_WIDTH) * layout.scaledFontSize + outline : 0;
+	const above = Math.max(reach, outline);
+	const rect = above || side
 		? {
 				left: layout.visualRect.left - side,
 				width: layout.visualRect.width + side * 2,
-				top: layout.visualRect.top - reach,
-				height: layout.visualRect.height + reach * 2,
+				top: layout.visualRect.top - above,
+				height: layout.visualRect.height + above * 2,
 			}
 		: layout.visualRect;
 	const transform = ctx.getTransform();

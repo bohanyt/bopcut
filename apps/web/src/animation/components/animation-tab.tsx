@@ -268,9 +268,11 @@ export function AnimationTab({
 	const editor = useEditor();
 	const { renderElement } = useElementPreview({ trackId, elementId: element.id, fallback: element });
 	const presets = readAnimationPresets(renderElement);
-	// A typing cursor for text typed by the typewriter preset (either side) or its keyframed param.
+	// A typing cursor for text typed by the typewriter preset (either side) or its param (keyframed or below 1).
+	const typed = renderElement.params?.typewriter;
 	const typing = renderElement.type === "text" && (
 		presets.in?.type === "typewriter" || presets.out?.type === "typewriter" || !!renderElement.animations?.typewriter
+		|| (typeof typed === "number" && typed < 1)
 	);
 	const onApply = (request: AnimationPresetRequest) => {
 		let next: TimelineElement;

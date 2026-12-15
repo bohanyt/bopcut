@@ -92,6 +92,7 @@ describe("animate for agents", () => {
 			const titles = run(scenesWith([]), [
 				{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "A", name: "A", text: "Hello world", start: 0, duration: 2, animate: { out } } },
 				{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "B", name: "B", text: "Next", start: 2, duration: 2 } },
+				{ op: "set", match: { agentId: "A" }, params: { typewriterCaret: true } },
 			]);
 			expect(titles.results.every((result) => result.ok)).toBe(true);
 			const done = run(titles.scenes, [{ op: "transition", match: { agentId: "B" }, type: "crossfade", duration: 0.5 }]);
@@ -106,6 +107,8 @@ describe("animate for agents", () => {
 				expect(opacity).toBe(0);
 				expect(tail.params?.typewriter ?? 1).toBe(1);
 			}
+			// Nothing is typed in the continuation: no typing cursor.
+			expect(tail.params?.typewriterCaret).toBe(false);
 		}
 	});
 
