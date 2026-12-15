@@ -46,3 +46,13 @@ test("on a tall frame, text where an app's buttons sit is named; an empty timeli
 	const empty = scene("main", { overlay: [], main: { ...root.tracks.main, elements: [] }, audio: [] });
 	expect(checkBeforeExport({ root: empty, scenes: [empty], assets: [], missing: new Set(), canvas, measure })).toEqual([]);
 });
+
+test("a finding inside a compound clip names the compound clip, which Go there selects", () => {
+	const [root] = fixture();
+	root.tracks.overlay = [];
+	root.tracks.audio = [];
+	root.tracks.main.elements = [{ ...root.tracks.main.elements[0], type: "compound", id: "parent", sceneId: "nested", name: "Parent" } as never];
+	const nested = scene("nested", { overlay: [], main: { ...root.tracks.main, elements: [video("inner", 0, 10)] }, audio: [] }, { kind: "compound" } as never);
+	const checks = checkBeforeExport({ root, scenes: [root, nested], measure, assets: [asset("media-inner")], missing: new Set(["media-inner"]), canvas: { width: 640, height: 360 } });
+	expect(checks).toEqual([{ kind: "offline", at: 0, elementId: "parent", name: "media-inner" }]);
+});

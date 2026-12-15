@@ -168,8 +168,11 @@ export function cutWordFindings(sounds: AudibleSound[], assets: Map<string, Revi
 	windowStart: number, windowEnd: number): ReviewFinding[] {
 	const findings: ReviewFinding[] = [];
 	const wordCuts = new Set<string>();
+	// Each source's words are read once, however many of its clips are heard.
+	const wordsOf = new Map<string, ReturnType<typeof parseSourceWords>>();
 	for (const sound of sounds) {
-		const words = parseSourceWords(assets.get(sound.mediaId)?.words) ?? [];
+		if (!wordsOf.has(sound.mediaId)) wordsOf.set(sound.mediaId, parseSourceWords(assets.get(sound.mediaId)?.words));
+		const words = wordsOf.get(sound.mediaId) ?? [];
 		for (const entering of [true, false]) {
 			const at = entering ? sound.from : sound.to;
 			if (at < windowStart || at > windowEnd) continue;

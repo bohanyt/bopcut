@@ -3,7 +3,7 @@
 import { useI18n } from "@/i18n/provider";
 import { getExportErrorMessage } from "@/i18n/export-messages";
 import { exportRetryHelps, restartGraphicsFor } from "@/export/retry";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { TransitionTopIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -327,9 +327,15 @@ function useExportChecks(enabled: boolean): ExportCheck[] | null {
 		// After the panel shows: a long timeline takes a moment.
 		const timer = setTimeout(() => {
 			const root = scenes.find(({ id }) => id === sceneId);
-			setChecks(root && canvas
-				? checkBeforeExport({ root, scenes, assets, missing: new Set(missing.map(({ id }) => id)), canvas })
-				: []);
+			try {
+				setChecks(root && canvas
+					? checkBeforeExport({ root, scenes, assets, missing: new Set(missing.map(({ id }) => id)), canvas })
+					: []);
+			} catch (error) {
+				// No list rather than a wrong "all clear": the export itself is not affected.
+				console.warn("The check before export failed:", error);
+				setChecks(null);
+			}
 		}, 0);
 		return () => clearTimeout(timer);
 	}, [scenes, sceneId, assets, missing, canvas]);
@@ -337,7 +343,14 @@ function useExportChecks(enabled: boolean): ExportCheck[] | null {
 }
 
 /** A finished export shown in the panel: what was saved, the loudness pass, and the file to play. */
-type FinishedExport = { saved: string; loudness?: string; file: Blob; gif: boolean };
+type FinishedExport = {
+	saved: string;
+	loudness?: string;
+	file: Blob;
+	gif: boolean;
+	/** Lets the file on disk go once the Done view ends: Play reads it until then. */
+	release: () => void;
+};
 
 function ExportPopover({
 	open,
@@ -381,6 +394,14 @@ function ExportPopover({
 		if (!open) setFinished(null);
 	}, [open]);
 	const failed = !!exportResult && !exportResult.success;
+	// Export again: the settings come back with focus on Export, where it was before the export.
+	const exportButton = useRef<HTMLButtonElement>(null);
+	const focusExport = useRef(false);
+	useEffect(() => {
+		if (finished || !focusExport.current) return;
+		focusExport.current = false;
+		exportButton.current?.focus();
+	}, [finished]);
 	const allChecks = useExportChecks(open && !isExporting && !failed && !finished);
 	// A video without sound (a GIF, or audio turned off) has no word to cut off.
 	const heard = format !== "gif" && shouldIncludeAudio;
@@ -460,9 +481,12 @@ function ExportPopover({
 				if (loudnessLine) toast.success(loudnessLine);
 			}
 			const blob = result.file.slice(0, result.file.size, getExportMimeType({ format }));
-			// The download reads the file from disk: it is removed a while later, not now.
+			// The download reads the file from disk: it is removed a while later, not now (and not while the Done
+			// view can still play it).
 			downloadBlob({ blob, filename });
-			releaseExportFile({ file: result.file, afterMs: DOWNLOAD_HOLD_MS });
+			const exported = result.file;
+			const release = () => releaseExportFile({ file: exported, afterMs: DOWNLOAD_HOLD_MS });
+			if (!shown) release();
 			if (rendered.sceneId) {
 				saveRenderPresets({ scenes: rendered.scenes, sceneId: rendered.sceneId, base: rendered.base })
 					.then((count) => count > 0 && toast.success(t("export.renderPresetsSaved", { count })))
@@ -470,7 +494,7 @@ function ExportPopover({
 			}
 
 			editor.project.clearExportState();
-			if (shown) setFinished({ saved, loudness: loudnessLine, file: blob, gif: format === "gif" });
+			if (shown) setFinished({ saved, loudness: loudnessLine, file: blob, gif: format === "gif", release });
 		}
 	};
 
@@ -478,9 +502,13 @@ function ExportPopover({
 	const goThere = async (check: ExportCheck) => {
 		const sceneId = exportSceneId(editor);
 		onOpenChange(false);
-		if (sceneId && editor.scenes.getActiveSceneOrNull()?.id !== sceneId) await editor.scenes.switchToScene({ sceneId });
+		if (sceneId && editor.scenes.getActiveSceneOrNull()?.id !== sceneId) {
+			await editor.scenes.switchToScene({ sceneId }).catch(() => {});
+		}
 		const scene = editor.scenes.getActiveSceneOrNull();
-		if (scene && "elementId" in check) {
+		// The switch did not happen (the project closed meanwhile): the time would be another scene's.
+		if (!scene || (sceneId && scene.id !== sceneId)) return;
+		if ("elementId" in check) {
 			const track = [...scene.tracks.overlay, scene.tracks.main, ...scene.tracks.audio]
 				.find((candidate) => candidate.elements.some(({ id }) => id === check.elementId));
 			if (track) editor.selection.setSelectedElements({ elements: [{ trackId: track.id, elementId: check.elementId }] });
@@ -523,7 +551,7 @@ function ExportPopover({
 					onAllowMissing={() => handleExport({ allowMissing: true, retryResult: exportResult })}
 				/>
 			) : finished ? (
-				<ExportDone finished={finished} onAgain={() => setFinished(null)} />
+				<ExportDone finished={finished} onAgain={() => { focusExport.current = true; setFinished(null); }} />
 			) : (
 				<>
 					<div className="flex shrink-0 items-center justify-between p-3 border-b">
@@ -758,6 +786,7 @@ function ExportPopover({
 										</p>
 									)}
 									<Button
+										ref={exportButton}
 										onClick={() => handleExport()}
 										className="w-full gap-2"
 										disabled={otherExportRunning}
@@ -819,6 +848,7 @@ export function exportCheckMessage(t: ReturnType<typeof useI18n>["t"], check: Ex
 /** The check before export: each finding with its time and Go there. Advice only; Export stays open. */
 export function ExportChecks({ checks, onGoThere }: { checks: ExportCheck[]; onGoThere: (check: ExportCheck) => void }) {
 	const { t } = useI18n();
+	const listId = useId();
 	return (
 		<Section collapsible defaultOpen={checks.length > 0} showTopBorder={false}>
 			<SectionHeader>
@@ -830,8 +860,8 @@ export function ExportChecks({ checks, onGoThere }: { checks: ExportCheck[]; onG
 				) : (
 					<ul data-export-checks="" className="-mx-1 flex max-h-48 flex-col overflow-y-auto">
 						{checks.map((check, index) => (
-							<li key={`${check.kind}-${index}`} data-export-check={check.kind} className="flex items-center gap-2 px-1 py-1">
-								<span className="flex min-w-0 flex-1 flex-col text-xs">
+							<li key={`${check.kind}-${check.at}-${"elementId" in check ? check.elementId : ""}`} data-export-check={check.kind} className="flex items-center gap-2 px-1 py-1">
+								<span id={`${listId}-${index}`} className="flex min-w-0 flex-1 flex-col text-xs">
 									<span>{exportCheckMessage(t, check)}</span>
 									{(check.kind === "offline" || check.kind === "cut-word") && (
 										<span className="text-muted-foreground truncate">
@@ -839,7 +869,7 @@ export function ExportChecks({ checks, onGoThere }: { checks: ExportCheck[]; onG
 										</span>
 									)}
 								</span>
-								<Button variant="outline" size="sm" className="h-7 shrink-0 px-2 text-xs" onClick={() => onGoThere(check)}>
+								<Button variant="outline" size="sm" className="h-7 shrink-0 px-2 text-xs" aria-describedby={`${listId}-${index}`} onClick={() => onGoThere(check)}>
 									{t("export.check.goThere")}
 								</Button>
 							</li>
@@ -856,6 +886,9 @@ export function ExportDone({ finished, onAgain }: { finished: FinishedExport; on
 	const { t } = useI18n();
 	const [url, setUrl] = useState<string | null>(null);
 	const play = useRef<HTMLButtonElement>(null);
+	const player = useRef<HTMLVideoElement>(null);
+	// The file stays on disk while this view can play it.
+	useEffect(() => () => finished.release(), [finished]);
 	// The Export button that had focus is gone: the first action takes it.
 	useEffect(() => {
 		play.current?.focus();
@@ -870,9 +903,21 @@ export function ExportDone({ finished, onAgain }: { finished: FinishedExport; on
 			{finished.loudness && <p className="text-muted-foreground text-xs">{finished.loudness}</p>}
 			{url && (finished.gif
 				? <img src={url} alt={finished.saved} className="max-h-[50dvh] w-full rounded-md bg-black object-contain" />
-				: <video src={url} controls autoPlay playsInline className="max-h-[50dvh] w-full rounded-md bg-black object-contain" />)}
+				: <video ref={player} src={url} controls autoPlay playsInline className="max-h-[50dvh] w-full rounded-md bg-black object-contain" />)}
 			<div className="flex gap-2">
-				<Button ref={play} variant="outline" className="flex-1 gap-2" disabled={!!url} onClick={() => setUrl(URL.createObjectURL(finished.file))}>
+				<Button
+					ref={play}
+					variant="outline"
+					className="flex-1 gap-2"
+					onClick={() => {
+						// Once shown, Play plays it again from the start (focus stays here).
+						if (!url) setUrl(URL.createObjectURL(finished.file));
+						else if (player.current) {
+							player.current.currentTime = 0;
+							void player.current.play().catch(() => {});
+						}
+					}}
+				>
 					<Play className="size-4" />
 					{t("export.play")}
 				</Button>

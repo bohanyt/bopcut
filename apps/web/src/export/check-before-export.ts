@@ -17,7 +17,10 @@ import { calculateTotalDuration, type TScene } from "@/timeline";
 import { trackGaps } from "@/timeline/track-gaps";
 import { TICKS_PER_SECOND } from "@/wasm";
 
-/** One thing to look at before exporting. `at` is in seconds on the exported timeline. */
+/**
+ * One thing to look at before exporting. `at` is in seconds on the exported timeline; `elementId` is the clip on
+ * that timeline (for a clip inside a compound clip, the compound clip).
+ */
 export type ExportCheck =
 	| { kind: "offline"; at: number; elementId: string; name: string }
 	| { kind: "gap"; at: number; to: number }
@@ -59,10 +62,10 @@ export function checkBeforeExport({
 
 	const offline: ExportCheck[] = [];
 	const named = new Set<string>();
-	for (const { element, start } of instances) {
+	for (const { element, start, chain } of instances) {
 		if (!("mediaId" in element) || !missing.has(element.mediaId) || named.has(element.mediaId)) continue;
 		named.add(element.mediaId);
-		offline.push({ kind: "offline", at: start, elementId: element.id, name: byId.get(element.mediaId)?.name ?? element.name });
+		offline.push({ kind: "offline", at: start, elementId: chain[0]?.id ?? element.id, name: byId.get(element.mediaId)?.name ?? element.name });
 	}
 
 	const found: ExportCheck[] = trackGaps(root.tracks.main).map(({ from, to }) =>
@@ -72,7 +75,9 @@ export function checkBeforeExport({
 	const byKey = new Map(instances.map((item) => [instanceKey(item), item]));
 	for (const cut of cutWordFindings(sounds, byId, byKey, 0, duration)) {
 		if (cut.severity !== "warning") continue;
-		found.push({ kind: "cut-word", at: cut.from, elementId: cut.elementIds[0] ?? "", word: String(cut.values.word ?? "") });
+		// The heard clip's key names its compound clips first (instanceKey).
+		const top = String(cut.values.instance ?? cut.elementIds[0] ?? "").split("/")[0];
+		found.push({ kind: "cut-word", at: cut.from, elementId: top, word: String(cut.values.word ?? "") });
 	}
 
 	const place = placeInstances(canvas, byId, measure);
@@ -81,7 +86,7 @@ export function checkBeforeExport({
 		const samples = TEXT_SAMPLES.flatMap((share) => place(item, item.start + (item.end - item.start) * share) ?? []);
 		// Only where it sits: its size and reading time are for the agent's fuller review.
 		for (const text of textFindings(samples, canvas, item.start, item.end, item.element.id, "", true)) {
-			const base = { at: item.start, elementId: item.element.id };
+			const base = { at: item.start, elementId: item.chain[0]?.id ?? item.element.id };
 			if (text.kind === "text-at-edge") {
 				found.push({ ...base, kind: Number(text.values.margin) < 0 ? "text-outside" : "text-at-edge" });
 			} else if (text.kind === "text-in-app-overlay") {

@@ -539,6 +539,7 @@ describe("the check before export and the Done view (#1732)", () => {
 				await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
 				expect(dom.document.querySelector("[data-export-done]")).toBeNull();
 				expect(buttonNamed("Export")).toBeDefined();
+				expect(dom.document.activeElement).toBe(buttonNamed("Export") as never);
 			});
 		} finally {
 			success.mockRestore();
