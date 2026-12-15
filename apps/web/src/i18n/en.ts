@@ -698,7 +698,8 @@ export const en = {
 
 	"captions.autoDetect": "Auto detect",
 	"captions.extractingAudio": "Extracting audio...",
-	"captions.generateTranscript": "Generate transcript",
+	"captions.make": "Make captions",
+	"captions.usesStoredWords": "Uses the words this recording already has.",
 	"captions.generating": "Generating captions...",
 	"captions.importing": "Importing subtitles...",
 	"captions.alreadyOnTimeline": "These subtitles are already on the timeline. Import them again as another text track?",

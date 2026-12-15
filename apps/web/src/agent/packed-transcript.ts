@@ -4,7 +4,7 @@ import { isSourceAudioEnabled } from "@/timeline/audio-separation";
 import { isElementMuted } from "@/timeline/audio-state";
 import { expandCompoundAudioTracks } from "@/timeline/compound";
 import { isTrackSilent } from "@/timeline/track-capabilities";
-import type { TScene } from "@/timeline";
+import type { AudioElement, TScene, VideoElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { orderedTracks } from "./scene-graph";
 
@@ -53,14 +53,17 @@ export function mapPhrases(words: SourceWord[], start: number, end: number, sour
 
 const seconds = (ticks: number) => ticks / TICKS_PER_SECOND;
 
-export function timelineTranscript(root: TScene, scenes: TScene[], media: readonly TranscriptMedia[], {
-	from = 0, to = Infinity, groupWords = true,
-}: { from?: number; to?: number; groupWords?: boolean } = {}): TranscriptClip[] {
+/** A clip heard on the timeline, from `start` to `end` (timeline seconds), reading its source from `sourceStart` at `rate`. */
+export type AudibleClip<M extends TranscriptMedia = TranscriptMedia> = {
+	element: VideoElement | AudioElement; asset: M | undefined; start: number; end: number; sourceStart: number; rate: number;
+};
+
+/** The video and audio clips heard on the timeline (compound clips opened up) between `from` and `to` seconds. */
+export function audibleClips<M extends TranscriptMedia>(root: TScene, scenes: TScene[], media: readonly M[], {
+	from = 0, to = Infinity,
+}: { from?: number; to?: number } = {}): AudibleClip<M>[] {
 	const assets = new Map(media.map((asset) => [asset.id, asset]));
-	const names = new Map<string, number>();
-	for (const { name } of media) names.set(name, (names.get(name) ?? 0) + 1);
-	const words = new Map<string, SourceWord[]>();
-	const result: TranscriptClip[] = [];
+	const clips: AudibleClip<M>[] = [];
 	for (const track of orderedTracks(expandCompoundAudioTracks({ tracks: root.tracks, scenes }))) {
 		if (isTrackSilent(track)) continue;
 		for (const element of track.elements) {
@@ -71,14 +74,26 @@ export function timelineTranscript(root: TScene, scenes: TScene[], media: readon
 			const end = Math.min(to, seconds(element.startTime + element.duration));
 			if (end <= start) continue;
 			const rate = getEffectiveRateAt({ retime: element.retime });
-			const sourceStart = seconds(element.trimStart) + (start - seconds(element.startTime)) * rate;
-			if (asset && !words.has(asset.id)) words.set(asset.id, parseSourceWords(asset.words) ?? []);
-			const knownWords = asset ? words.get(asset.id) ?? [] : [];
-			result.push({ id: element.id, name: element.name, media: asset?.name ?? element.name, mediaId: asset?.id,
-				mediaNameAmbiguous: !!asset && (names.get(asset.name) ?? 0) > 1,
-				start, end, sourceStart, sourceEnd: sourceStart + (end - start) * rate,
-				known: knownWords.length > 0, phrases: mapPhrases(knownWords, start, end, sourceStart, rate, groupWords) });
+			clips.push({ element, asset, start, end, rate, sourceStart: seconds(element.trimStart) + (start - seconds(element.startTime)) * rate });
 		}
+	}
+	return clips;
+}
+
+export function timelineTranscript(root: TScene, scenes: TScene[], media: readonly TranscriptMedia[], {
+	from = 0, to = Infinity, groupWords = true,
+}: { from?: number; to?: number; groupWords?: boolean } = {}): TranscriptClip[] {
+	const names = new Map<string, number>();
+	for (const { name } of media) names.set(name, (names.get(name) ?? 0) + 1);
+	const words = new Map<string, SourceWord[]>();
+	const result: TranscriptClip[] = [];
+	for (const { element, asset, start, end, rate, sourceStart } of audibleClips(root, scenes, media, { from, to })) {
+		if (asset && !words.has(asset.id)) words.set(asset.id, parseSourceWords(asset.words) ?? []);
+		const knownWords = asset ? words.get(asset.id) ?? [] : [];
+		result.push({ id: element.id, name: element.name, media: asset?.name ?? element.name, mediaId: asset?.id,
+			mediaNameAmbiguous: !!asset && (names.get(asset.name) ?? 0) > 1,
+			start, end, sourceStart, sourceEnd: sourceStart + (end - start) * rate,
+			known: knownWords.length > 0, phrases: mapPhrases(knownWords, start, end, sourceStart, rate, groupWords) });
 	}
 	return result.sort((a, b) => a.start - b.start || a.end - b.end || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }

@@ -10,7 +10,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { loadDefaultTextPreset } from "@/text/default-preset";
 import type { TextStylePreset } from "@/text/presets";
 import { extractTimelineAudio } from "@/media/mediabunny";
@@ -29,11 +29,12 @@ import {
 import { decodeAudioToFloat32 } from "@/media/audio";
 import { buildCaptionChunks } from "@/transcription/caption";
 import { useCaptionChoicesStore, WORDS_PER_CAPTION_CHOICES } from "@/subtitles/caption-choices-store";
-import { fixText } from "@/transcription/glossary";
+import { fixText, fixWords } from "@/transcription/glossary";
 import { encodeWav16, requestTimelineWords, serviceAvailable, wordsToCues } from "@/transcription/service-captions";
 import { WORDS_LANGUAGES, wordsLanguageName } from "@/accounts/types";
 import { GlossaryField, loadGlossary } from "./glossary-field";
 import { highlightCueKeywords } from "../glossary-captions";
+import { storedTimelineWords, storedWordsCover } from "../stored-words";
 import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack, loadSubtitleFonts } from "@/subtitles/insert";
 import { linkCuesToSpeakers, speakerAt } from "@/subtitles/voice-link";
 import type { SubtitleCue } from "@/subtitles/types";
@@ -164,6 +165,11 @@ export function Captions() {
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const editor = useEditor();
 	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
+	// Every clip heard has its words stored: the captions come from them, with no listening.
+	const activeScene = useEditor((e) => e.scenes.getActiveSceneOrNull());
+	const scenes = useEditor((e) => e.scenes.getScenes());
+	const mediaAssets = useEditor((e) => e.media.getAssets());
+	const usesStoredWords = useMemo(() => !!activeScene && storedWordsCover(activeScene, scenes, mediaAssets), [activeScene, scenes, mediaAssets]);
 
 	const isProcessing = processing.status === "processing";
 	// Read early: subtitles without a style of their own take it (#6).
@@ -226,23 +232,29 @@ export function Captions() {
 		const signal = AbortSignal.any([session, cancel.signal]);
 		// Cancel already brought the panel back to the start (see cancelGenerate): what still finishes is dropped.
 		const cancelled = () => cancel.signal.aborted && !session.aborted;
-		dispatch({ type: "start", step: "captions.extractingAudio" });
+		const heard = { tracks: editor.scenes.getActiveScene().tracks, mediaAssets: editor.media.getAssets(), scenes: editor.scenes.getScenes() };
+		// The timeline's sound as samples for listening; null once cancelled.
+		const heardSamples = async (): Promise<Float32Array | null> => {
+			const audioBlob = await extractTimelineAudio({ ...heard, totalDuration: editor.timeline.getTotalDuration() });
+			if (cancelled()) return null;
+			dispatch({ type: "update_step", step: "captions.preparingAudio" });
+			const { samples } = await decodeAudioToFloat32({ audioBlob, sampleRate: DEFAULT_TRANSCRIPTION_SAMPLE_RATE });
+			return cancelled() ? null : samples;
+		};
+		// The words the clips heard already have, when each has them: nothing to listen to.
+		const stored = storedTimelineWords(editor.scenes.getActiveScene(), heard.scenes, heard.mediaAssets);
+		dispatch({ type: "start", step: stored ? "captions.generating" : "captions.extractingAudio" });
 		// The glossary, read while the audio is prepared: a misheard name is written as it says, and its keywords are highlighted.
 		const glossaryRead = loadGlossary(projectId);
 		try {
-			const heard = { tracks: editor.scenes.getActiveScene().tracks, mediaAssets: editor.media.getAssets(), scenes: editor.scenes.getScenes() };
-			const audioBlob = await extractTimelineAudio({ ...heard, totalDuration: editor.timeline.getTotalDuration() });
-			if (cancelled()) return;
-
-			dispatch({ type: "update_step", step: "captions.preparingAudio" });
-			const { samples } = await decodeAudioToFloat32({
-				audioBlob,
-				sampleRate: DEFAULT_TRANSCRIPTION_SAMPLE_RATE,
-			});
-			if (cancelled()) return;
-
 			let captionChunks: SubtitleCue[];
-			if (useService && projectId) {
+			if (stored) {
+				const { fixes } = await glossaryRead;
+				if (cancelled()) return;
+				captionChunks = wordsToCues(fixes.length ? fixWords(stored, fixes).words : stored, { wordsPerCue: useCaptionChoicesStore.getState().wordsPerCaption });
+			} else if (useService && projectId) {
+				const samples = await heardSamples();
+				if (!samples) return;
 				// The server applies the glossary and leaves out words made up on silence.
 				dispatch({ type: "update_step", step: "captions.serviceListening" });
 				const words = await requestTimelineWords({
@@ -259,6 +271,8 @@ export function Captions() {
 				dispatch({ type: "update_step", step: "captions.generating" });
 				captionChunks = wordsToCues(words, { wordsPerCue: useCaptionChoicesStore.getState().wordsPerCaption });
 			} else {
+				const samples = await heardSamples();
+				if (!samples) return;
 				const result = await transcriptionService.transcribe({
 					audioData: samples,
 					language: selectedLanguage === "auto" ? undefined : selectedLanguage,
@@ -547,8 +561,9 @@ export function Captions() {
 						aria-describedby={!isProcessing && activeDiagnostics.length > 0 ? diagnosticsId : undefined}
 					>
 						{isProcessing && <Spinner className="mr-1" />}
-						{!isProcessing ? t("captions.generateTranscript") : processingLabel}
+						{!isProcessing ? t("captions.make") : processingLabel}
 					</Button>
+					{!isProcessing && usesStoredWords && <p className="text-muted-foreground text-xs">{t("captions.usesStoredWords")}</p>}
 					{isProcessing && generateCancel && (
 						<Button type="button" variant="outline" className="w-full" onClick={cancelGenerate}>
 							{t("common.cancel")}

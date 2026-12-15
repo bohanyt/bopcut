@@ -701,7 +701,8 @@ export const id = {
 
 	"captions.autoDetect": "Deteksi otomatis",
 	"captions.extractingAudio": "Mengekstrak audio...",
-	"captions.generateTranscript": "Buat transkrip",
+	"captions.make": "Buat caption",
+	"captions.usesStoredWords": "Memakai kata-kata yang sudah ada di rekaman ini.",
 	"captions.generating": "Membuat caption...",
 	"captions.importing": "Mengimpor subtitle...",
 	"captions.alreadyOnTimeline": "Subtitle ini sudah ada di timeline. Impor lagi sebagai trek teks baru?",

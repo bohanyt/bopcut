@@ -72,7 +72,7 @@ async function click(button: Element) {
 	await act(async () => button.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as unknown as Event));
 }
 
-test("Generate transcript refuses a result after switching scenes", async () => {
+test("Make captions refuses a result after switching scenes", async () => {
 	const [media, audio, transcription, { Captions }] = await Promise.all([
 		import("@/media/mediabunny"), import("@/media/audio"),
 		import("@/services/transcription/service"), import("@/subtitles/components/assets-view"),
@@ -83,7 +83,7 @@ test("Generate transcript refuses a result after switching scenes", async () => 
 	const transcribe = spyOn(transcription.transcriptionService, "transcribe").mockReturnValue(pending.promise);
 	try {
 		await act(async () => root.render(<Captions />));
-		const generate = [...document.querySelectorAll("button")].find((button) => button.textContent === "Generate transcript")!;
+		const generate = [...document.querySelectorAll("button")].find((button) => button.textContent === "Make captions")!;
 		await click(generate);
 		expect(transcribe).toHaveBeenCalledTimes(1);
 		await act(async () => editor.scenes.switchToScene({ sceneId: "next" }));
@@ -119,7 +119,7 @@ test("Generate shows the share heard, also after a tab switch, and Cancel stops 
 	const buttons = () => [...document.querySelectorAll("button")].map((button) => button.textContent);
 	try {
 		await act(async () => root.render(<Captions />));
-		const generate = [...document.querySelectorAll("button")].find((button) => button.textContent === "Generate transcript")!;
+		const generate = [...document.querySelectorAll("button")].find((button) => button.textContent === "Make captions")!;
 		await act(async () => {
 			generate.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as unknown as Event);
 			for (let i = 0; i < 40 && !signals.length; i++) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -129,13 +129,13 @@ test("Generate shows the share heard, also after a tab switch, and Cancel stops 
 		await act(async () => root.render(<div />));
 		await act(async () => root.render(<Captions />));
 		expect(buttons()).toContain("Transcribing... 40%");
-		expect(buttons()).not.toContain("Generate transcript");
+		expect(buttons()).not.toContain("Make captions");
 		const cancel = [...document.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!;
 		expect(cancel).toBeDefined();
 		await click(cancel);
-		await act(async () => { for (let i = 0; i < 20 && !buttons().includes("Generate transcript"); i++) await new Promise((resolve) => setTimeout(resolve, 5)); });
+		await act(async () => { for (let i = 0; i < 20 && !buttons().includes("Make captions"); i++) await new Promise((resolve) => setTimeout(resolve, 5)); });
 		expect(signals[0].aborted).toBe(true);
-		expect(buttons()).toContain("Generate transcript");
+		expect(buttons()).toContain("Make captions");
 		expect(buttons()).not.toContain("Cancel");
 		expect(document.querySelector('[role="alert"]')).toBeNull();
 		expect(tracks().overlay.map(({ id }) => id)).toEqual(["captions"]);
@@ -158,17 +158,17 @@ test("Cancel while the timeline's sound is read brings Generate back at once, an
 	const buttons = () => [...document.querySelectorAll("button")].map((button) => button.textContent);
 	try {
 		await act(async () => root.render(<Captions />));
-		await click([...document.querySelectorAll("button")].find((button) => button.textContent === "Generate transcript")!);
+		await click([...document.querySelectorAll("button")].find((button) => button.textContent === "Make captions")!);
 		expect(extract).toHaveBeenCalledTimes(1);
 		await click([...document.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!);
-		expect(buttons()).toContain("Generate transcript");
+		expect(buttons()).toContain("Make captions");
 		await act(async () => {
 			reading.resolve(new Blob());
 			await new Promise((resolve) => setTimeout(resolve, 10));
 		});
 		expect(decode).not.toHaveBeenCalled();
 		expect(transcribe).not.toHaveBeenCalled();
-		expect(buttons()).toContain("Generate transcript");
+		expect(buttons()).toContain("Make captions");
 		expect(document.querySelector('[role="alert"]')).toBeNull();
 	} finally {
 		extract.mockRestore();
@@ -177,7 +177,7 @@ test("Cancel while the timeline's sound is read brings Generate back at once, an
 	}
 });
 
-test("Generate transcript writes misheard words as the project's glossary says, and highlights its keywords", async () => {
+test("Make captions writes misheard words as the project's glossary says, and highlights its keywords", async () => {
 	const [media, audio, transcription, { Captions }] = await Promise.all([
 		import("@/media/mediabunny"), import("@/media/audio"),
 		import("@/services/transcription/service"), import("@/subtitles/components/assets-view"),
@@ -196,7 +196,7 @@ test("Generate transcript writes misheard words as the project's glossary says, 
 	});
 	try {
 		await act(async () => root.render(<Captions />));
-		const generate = [...document.querySelectorAll("button")].find((button) => button.textContent === "Generate transcript")!;
+		const generate = [...document.querySelectorAll("button")].find((button) => button.textContent === "Make captions")!;
 		await act(async () => {
 			generate.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as unknown as Event);
 			for (let i = 0; i < 40 && tracks().overlay.filter((track) => track.type === "text").length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -239,7 +239,7 @@ test("with a speech-to-text service, Generate sends the timeline's sound to it a
 		await act(async () => root.render(<Captions />));
 		await act(async () => { for (let i = 0; i < 20 && !document.body.textContent?.includes("Recognizer"); i++) await new Promise((resolve) => setTimeout(resolve, 5)); });
 		expect(document.querySelector('[aria-label="Recognizer"]')).not.toBeNull();
-		const generate = [...document.querySelectorAll("button")].find((button) => button.textContent === "Generate transcript")!;
+		const generate = [...document.querySelectorAll("button")].find((button) => button.textContent === "Make captions")!;
 		await act(async () => {
 			generate.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as unknown as Event);
 			for (let i = 0; i < 40 && tracks().overlay.filter((track) => track.type === "text").length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -545,5 +545,38 @@ test("subtitles without a style of their own take the default text preset; a sty
 	} finally {
 		read.mockRestore();
 		resetDefaultTextPreset();
+	}
+});
+
+test("Make captions builds the captions from words the recording already has, without reading its sound (#1723)", async () => {
+	const [media, transcription, { Captions }] = await Promise.all([
+		import("@/media/mediabunny"), import("@/services/transcription/service"), import("@/subtitles/components/assets-view"),
+	]);
+	editor.media.setAssets({ assets: [{ id: "media-video", name: "video.mp4", type: "video", hasAudio: true, words: [
+		{ text: "Halo", start: 0.2, end: 0.5 }, { text: "semua.", start: 0.5, end: 0.9 }, { text: "Lanjut", start: 2, end: 2.4 },
+	] } as never, { id: "media-music", name: "music.mp3", type: "audio", words: [] } as never] });
+	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input: string | URL | Request) => {
+		if (String(input).startsWith("/api/agent/glossary?projectId=p")) return Response.json({ text: "lanjut -> Lanjutkan" });
+		throw new Error("offline");
+	}) as typeof fetch);
+	const extract = spyOn(media, "extractTimelineAudio");
+	const transcribe = spyOn(transcription.transcriptionService, "transcribe");
+	try {
+		await act(async () => root.render(<Captions />));
+		expect(document.body.textContent).toContain("Uses the words this recording already has.");
+		const make = [...document.querySelectorAll("button")].find((button) => button.textContent === "Make captions")!;
+		await act(async () => {
+			make.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }) as unknown as Event);
+			for (let i = 0; i < 40 && tracks().overlay.filter((track) => track.type === "text").length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+		});
+		expect(extract).not.toHaveBeenCalled();
+		expect(transcribe).not.toHaveBeenCalled();
+		const placed = tracks().overlay.find((track) => track.id !== "captions")!;
+		expect(placed.elements.map((element) => (element as { params: { content?: unknown } }).params.content)).toEqual(["Halo semua.", "Lanjutkan"]);
+		expect(placed.elements.map((element) => element.startTime)).toEqual([t(0.2), t(2)]);
+	} finally {
+		fetchSpy.mockRestore();
+		extract.mockRestore();
+		transcribe.mockRestore();
 	}
 });
