@@ -14,7 +14,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { exportStageText, loudnessStages } = await import("@/export");
-const { ExportButton, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportStageMessage, exportTimeLeftMessage, keepsExportPanelOpen, nextExportPace } = await import("./export-button");
+const { ExportButton, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportStageMessage, exportTimeLeftMessage, gifSettingsSummary, keepsExportPanelOpen, nextExportPace } = await import("./export-button");
 const { PopoverContent } = await import("@/components/ui/popover");
 const { createTranslator } = await import("@/i18n/translate");
 const { useExportChoicesStore } = await import("@/export/choices-store");
@@ -143,10 +143,15 @@ describe("a finished export", () => {
 		expect(exportSavedMessage({ t: createTranslator("id"), filename: "Trip.webm", skipped: 1 })).toBe("Video terunduh tanpa 1 media yang hilang: Trip.webm");
 	});
 
+	test("a GIF says it is a GIF", () => {
+		expect(exportSavedMessage({ t: createTranslator("en"), filename: "Trip 270p.gif", skipped: 0, gif: true })).toBe("GIF downloaded: Trip 270p.gif");
+		expect(exportSavedMessage({ t: createTranslator("id"), filename: "Trip 270p.gif", skipped: 2, gif: true })).toBe("GIF terunduh tanpa 2 media yang hilang: Trip 270p.gif");
+	});
+
 	test("shows it when the download starts, before the panel closes", async () => {
 		const source = await Bun.file(new URL("./export-button.tsx", import.meta.url)).text();
 		const success = source.slice(source.indexOf("if (result.success && result.file)"), source.indexOf("onOpenChange(false);"));
-		expect(success).toContain("toast.success(exportSavedMessage({ t, filename, skipped }))");
+		expect(success).toContain("toast.success(exportSavedMessage({ t, filename, skipped, gif: format === \"gif\" }))");
 		expect(success).toContain("downloadBlob(");
 		expect(success).toContain("exportFileName({");
 		expect(success).toContain("const skipped = allowMissing ? retryResult?.missingMedia?.length ?? 0 : 0;");
@@ -204,6 +209,10 @@ describe("a running export's time left", () => {
 		expect(exportStageMessage({ t: id, stage: { kind: "checking-videos", checked: 3, total: 10 }, encoding: false })).toBe("Memeriksa video (3 dari 10)…");
 		expect(exportStageMessage({ t: en, stage: { kind: "measuring-loudness" }, encoding: false })).toBe("Measuring loudness…");
 		expect(exportStageMessage({ t: id, stage: { kind: "measuring-loudness" }, encoding: false })).toBe("Mengukur kenyaringan…");
+		// After its frames, a GIF is made on the editor's server.
+		expect(exportStageMessage({ t: en, stage: { kind: "making-gif" }, encoding: true })).toBe("Making the GIF…");
+		expect(exportStageMessage({ t: id, stage: { kind: "making-gif" }, encoding: true })).toBe("Membuat GIF…");
+		expect(exportStageText({ kind: "making-gif" })).toBe("making the GIF");
 		// Each pass over the mix shows its percent; the passes after the first check it after the limiter.
 		expect(exportStageMessage({ t: en, stage: { kind: "measuring-loudness", pass: 1, percent: 40 }, encoding: false })).toBe("Measuring loudness… 40%");
 		expect(exportStageMessage({ t: id, stage: { kind: "measuring-loudness", pass: 1, percent: 40 }, encoding: false })).toBe("Mengukur kenyaringan… 40%");
@@ -380,6 +389,59 @@ describe("the person's export choices", () => {
 			if (computedStyle) Object.defineProperty(globalThis, "getComputedStyle", computedStyle);
 			else Reflect.deleteProperty(globalThis, "getComputedStyle");
 		}
+	});
+});
+
+describe("a GIF export", () => {
+	test("shows its own settings instead of quality, resolution and audio, and Export writes them", async () => {
+		setup({ isExporting: false });
+		const editor = EditorCore.getInstance();
+		const exported: unknown[] = [];
+		editor.project.export = (async ({ options }: { options: unknown }) => {
+			exported.push(options);
+			return { success: false, cancelled: true };
+		}) as never;
+		const portal = spyOn(
+			PopoverContent as unknown as { render: (props: { children?: ReactNode }) => ReactNode },
+			"render",
+		).mockImplementation(({ children }) => <div>{children}</div>);
+		const computedStyle = Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle");
+		Object.defineProperty(globalThis, "getComputedStyle", { configurable: true, writable: true, value: dom.getComputedStyle.bind(dom) });
+		try {
+			useExportChoicesStore.getState().choose({ format: "gif", gif: { width: 480, fps: 15, loop: true, colors: "smaller" } });
+			await render();
+			await act(async () => { trigger().click(); });
+			const text = dom.document.body.textContent ?? "";
+			expect(text).toContain("A GIF has no sound.");
+			expect(text).not.toContain("Quality");
+			expect(text).not.toContain("Include audio in export");
+			// The 1920 × 1080 canvas at 480 wide.
+			expect(dom.document.querySelector("[data-export-summary]")?.textContent).toMatch(/^480×270 · 15 fps · GIF · about [\d.]+ MB$/);
+			const radio = (value: string) => dom.document.querySelector(`button[role="radio"][value="${value}"]`) as unknown as HTMLButtonElement;
+			await act(async () => { radio("320").click(); });
+			await act(async () => { radio("10").click(); });
+			await act(async () => { radio("better").click(); });
+			expect(useExportChoicesStore.getState().gif).toEqual({ width: 320, fps: 10, loop: true, colors: "better" });
+			expect(dom.document.querySelector("[data-export-summary]")?.textContent).toMatch(/^320×180 · 10 fps · GIF · about [\d.]+ MB$/);
+			const exportButton = [...dom.document.querySelectorAll("button")].find((button) => button.textContent === "Export" && button !== trigger());
+			await act(async () => { (exportButton as unknown as HTMLButtonElement).click(); });
+			expect(exported).toEqual([{ format: "gif", quality: "very_high", includeAudio: false, allowMissing: false, gif: { width: 320, fps: 10, loop: true, colors: "better" } }]);
+		} finally {
+			await act(async () => {
+				useExportChoicesStore.getState().choose({ format: "mp4", gif: { width: 480, fps: 15, loop: true, colors: "smaller" } });
+			});
+			portal.mockRestore();
+			if (computedStyle) Object.defineProperty(globalThis, "getComputedStyle", computedStyle);
+			else Reflect.deleteProperty(globalThis, "getComputedStyle");
+		}
+	});
+
+	test("its summary says about how large it gets, in both languages", () => {
+		const gif = { width: 480, fps: 15, loop: true, colors: "smaller" } as const;
+		const summary = gifSettingsSummary(createTranslator("en"), { canvas: { width: 1920, height: 1080 }, gif, seconds: 10 });
+		// 480 × 270 × 150 frames × 0.3 bytes ≈ 5.6 MB.
+		expect(summary.line).toBe("480×270 · 15 fps · GIF · about 5.6 MB");
+		expect(gifSettingsSummary(createTranslator("id"), { canvas: { width: 1920, height: 1080 }, gif, seconds: 60 }).line).toBe("480×270 · 15 fps · GIF · sekitar 33 MB");
 	});
 });
 

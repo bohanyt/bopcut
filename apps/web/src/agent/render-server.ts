@@ -69,7 +69,7 @@ function release() {
 	// The next render announces the new places when it reports its first stage.
 	next.grant();
 }
-const exportStages = new Set(["mixing audio", "starting encoding", "finalizing video"]);
+const exportStages = new Set(["mixing audio", "starting encoding", "finalizing video", "making the GIF"]);
 /** Whether a stage the render worker reports is one a render of this kind goes through (see `exportStageText`). */
 export function isWorkerStage(kind: Kind, stage: unknown): stage is string {
 	if (typeof stage !== "string") return false;

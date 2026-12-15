@@ -124,7 +124,7 @@ test("a busy render route, a failed render and invalid input come back as tool e
 	respond = () => Response.json({ error: "A CLI render is already running." }, { status: 409 });
 	expect(await call("export_video", { projectId: "demo" })).toMatchObject({ isError: true, content: [{ text: "A CLI render is already running." }] });
 	const count = posted.length;
-	expect(await call("export_video", { projectId: "demo", format: "avi" })).toMatchObject({ isError: true, content: [{ text: "format must be one of mp4, webm" }] });
+	expect(await call("export_video", { projectId: "demo", format: "avi" })).toMatchObject({ isError: true, content: [{ text: "format must be one of mp4, webm, gif" }] });
 	expect(await call("get_frames", { projectId: "demo" })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Use one of") }] });
 	expect(await call("get_frames", { projectId: "demo", times: [-1] })).toMatchObject({ isError: true });
 	expect(await call("export_video", { projectId: "../demo" })).toMatchObject({ isError: true });

@@ -1,7 +1,8 @@
 import type { EditorCore } from "@/core";
 import { editorActivity } from "@/agent/review-activity-client";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
-import { type ExportOptions, type ExportResult, type ExportStep, exportOutputSize, exportSizeIssue, loudnessStages } from "@/export";
+import { type ExportOptions, type ExportResult, type ExportStep, type VideoExportFormat, exportOutputSize, exportSizeIssue, loudnessStages } from "@/export";
+import { DEFAULT_GIF_OPTIONS, checkGifServer, gifSourceSize, gifVideoFormat, makeGif } from "@/export/gif";
 import { getExportFailure } from "@/export/failure";
 import { STALLED_RELEASE_MS, guardBlockStalls } from "@/export/stall";
 import { releaseExportFile } from "@/export/output-file";
@@ -309,7 +310,14 @@ export class RendererManager {
 		onStage?: (stage: ExportStep) => void;
 		signal: AbortSignal;
 	}): Promise<ExportResult> {
-		const { format, quality, fps, includeAudio, sceneId, allowMissing, size, bitrate, loudness } = options;
+		const { sceneId, allowMissing } = options;
+		// A GIF is first drawn into a sharp video without sound at its size and frame rate (see export/gif.ts).
+		const gif = options.format === "gif" ? options.gif ?? DEFAULT_GIF_OPTIONS : undefined;
+		const quality = gif ? "very_high" : options.quality;
+		const fps = gif ? { numerator: gif.fps, denominator: 1 } : options.fps;
+		const includeAudio = gif ? false : options.includeAudio;
+		const bitrate = gif ? undefined : options.bitrate;
+		const loudness = gif ? undefined : options.loudness;
 		const mediaFailure = new AbortController();
 		// Aborted as the export ends, however it ends: a mix still waiting on a read lets go of it.
 		const finished = new AbortController();
@@ -343,6 +351,8 @@ export class RendererManager {
 			const exportFps = fps ?? activeProject.settings.fps;
 			const { background } = activeProject.settings;
 			const canvasSize = sceneCanvas({ scenes, sceneId: exported.id, projectCanvas: activeProject.settings.canvasSize });
+			const size = gif ? gifSourceSize(canvasSize, gif.width) : options.size;
+			const format: VideoExportFormat = options.format === "gif" ? gifVideoFormat(exportOutputSize({ canvas: canvasSize, size })) : options.format;
 
 			const { media } = this.editor;
 			if (media.isLoadingMedia()) {
@@ -365,6 +375,7 @@ export class RendererManager {
 
 			const preflight = this.checkExport({ format, allowMissing, includeAudio, scene: exported, scenes, canvasSize, size, duration });
 			if (preflight) return preflight;
+			if (gif) await checkGifServer(signal);
 			if (rendererDevice.status.state !== "idle") rendererDevice.requireReady();
 			const mediaAssets = media.getAssets();
 			const assetsById = new Map(mediaAssets.map((asset) => [asset.id, asset]));
@@ -471,9 +482,12 @@ export class RendererManager {
 			});
 
 			exporter.on("progress", (progress, frame) => {
-				const adjustedProgress = includeAudio
-					? 0.05 + progress * 0.95
-					: progress;
+				// A GIF's last tenth is the server making it.
+				const adjustedProgress = gif
+					? progress * 0.9
+					: includeAudio
+						? 0.05 + progress * 0.95
+						: progress;
 				onProgress?.({ progress: adjustedProgress, frame });
 			});
 
@@ -483,6 +497,17 @@ export class RendererManager {
 
 			if (!file) {
 				return { success: false, error: "Export failed to produce buffer", issue: { kind: "noBuffer" } };
+			}
+
+			if (gif) {
+				try {
+					onStage?.({ kind: "making-gif" });
+					const made = await makeGif(file, gif, signal);
+					onProgress?.({ progress: 1 });
+					return { success: true, file: made };
+				} finally {
+					releaseExportFile({ file });
+				}
 			}
 
 			const video = exporter.videoReport();

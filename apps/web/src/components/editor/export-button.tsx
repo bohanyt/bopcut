@@ -43,6 +43,18 @@ import {
 } from "@/components/section";
 import { useEditor } from "@/editor/use-editor";
 import { EXPORT_LOUDNESS_TARGETS, useExportChoicesStore } from "@/export/choices-store";
+import {
+	GIF_COLOR_MODES,
+	GIF_FRAME_RATES,
+	estimateGifBytes,
+	gifFrameSize,
+	gifSourceSize,
+	gifWidthChoices,
+	offeredGifWidth,
+	type GifColors,
+	type GifOptions,
+} from "@/export/gif";
+import { TICKS_PER_SECOND } from "@/wasm";
 
 const LOUDNESS_NAMES: Record<(typeof EXPORT_LOUDNESS_TARGETS)[number], StaticMessageKey> = {
 	[-14]: "export.loudness14",
@@ -55,7 +67,10 @@ import { secondsLeftAtPace, timeLeftMessage } from "@/utils/time-left";
 import { toast } from "sonner";
 import { saveRenderPresets } from "@/text/render-presets";
 
-const FORMAT_NAMES: Record<ExportFormat, string> = { mp4: "MP4", webm: "WebM" };
+const FORMAT_NAMES: Record<ExportFormat, string> = { mp4: "MP4", webm: "WebM", gif: "GIF" };
+const GIF_COLOR_NAMES: Record<GifColors, StaticMessageKey> = { smaller: "export.gifColorsSmaller", better: "export.gifColorsBetter" };
+/** Above this estimate the GIF section says a video would be far smaller. */
+const LARGE_GIF_BYTES = 40 * 1024 * 1024;
 const QUALITY_NAMES: Record<ExportQuality, StaticMessageKey> = {
 	low: "export.qualityLow", medium: "export.qualityMedium", high: "export.qualityHigh", very_high: "export.qualityVeryHigh",
 };
@@ -65,11 +80,17 @@ const QUALITY_NAMES: Record<ExportQuality, StaticMessageKey> = {
  * out. Without it a finished export only closes the panel, which looks like nothing happened when
  * the browser does not show its download (a phone's download bar is easy to miss).
  */
-export function exportSavedMessage({ t, filename, skipped }: {
+export function exportSavedMessage({ t, filename, skipped, gif = false }: {
 	t: ReturnType<typeof useI18n>["t"];
 	filename: string;
 	skipped: number;
+	gif?: boolean;
 }): string {
+	if (gif) {
+		return skipped > 0
+			? t("export.savedGifWithout", { file: filename, count: skipped })
+			: t("export.savedGif", { file: filename });
+	}
 	return skipped > 0
 		? t("export.savedWithout", { file: filename, count: skipped })
 		: t("export.saved", { file: filename });
@@ -135,6 +156,7 @@ export function exportStageMessage({ t, stage, encoding }: {
 		case "mixing-audio": return t("export.stage.mixingAudio");
 		case "starting-encoding": return t("export.stage.startingEncoding");
 		case "finalizing": return t("export.stage.finalizing");
+		case "making-gif": return t("export.stage.makingGif");
 	}
 }
 
@@ -162,6 +184,23 @@ export function exportSettingsSummary(
 		...parts,
 		line: t("export.summary", { ...parts, audio: t(includeAudio ? "export.summaryAudio" : "export.summaryNoAudio") }),
 	};
+}
+
+/** A size in megabytes as the GIF estimate shows it: one decimal under 10 MB. */
+function megabytes(bytes: number): string {
+	const mb = bytes / (1024 * 1024);
+	return mb < 10 ? String(Math.max(0.1, Math.round(mb * 10) / 10)) : String(Math.round(mb));
+}
+
+/** What a GIF export will write, with about how large it gets (see estimateGifBytes). */
+export function gifSettingsSummary(
+	t: ReturnType<typeof useI18n>["t"],
+	{ canvas, gif, seconds }: { canvas: { width: number; height: number }; gif: GifOptions; seconds: number },
+) {
+	const frame = gifFrameSize(canvas, gif.width);
+	const bytes = estimateGifBytes({ ...frame, fps: gif.fps, seconds, colors: gif.colors });
+	const parts = { size: `${frame.width}×${frame.height}`, fps: String(gif.fps), megabytes: megabytes(bytes) };
+	return { ...parts, bytes, line: t("export.summaryGif", parts) };
 }
 
 /** A section title with the setting's current value at its end, so it reads without opening it. */
@@ -280,12 +319,13 @@ function ExportPopover({
 		(e) => e.renderer.isExportRunning() && !e.project.getExportState().isExporting,
 	);
 	// The person's last choices, kept across reloads and projects (see ExportChoices).
-	const { format, quality, includeAudio: shouldIncludeAudio, size: chosenSize, loudness, choose } = useExportChoicesStore();
+	const { format, quality, includeAudio: shouldIncludeAudio, size: chosenSize, loudness, gif: chosenGif, choose } = useExportChoicesStore();
 	const setFormat = (format: ExportFormat) => choose({ format });
 	const setQuality = (quality: ExportQuality) => choose({ quality });
 	const setShouldIncludeAudio = (includeAudio: boolean) => choose({ includeAudio });
 	const setSize = (size: number | undefined) => choose({ size });
 	const setLoudness = (loudness: number | undefined) => choose({ loudness });
+	const setGif = (change: Partial<GifOptions>) => choose({ gif: { ...chosenGif, ...change } });
 	// The frame of the Mix being exported (the open one).
 	const canvas = useEditor((e) => e.project.getCanvasSizeOrNull()) ?? undefined;
 	const resolutions = canvas ? exportResolutionChoices(canvas) : [];
@@ -303,6 +343,11 @@ function ExportPopover({
 	const summary = canvas && activeProject
 		? exportSettingsSummary(t, { canvas, size, fps: activeProject.settings.fps, format, quality, includeAudio: shouldIncludeAudio })
 		: null;
+	// A GIF's width is at most the canvas's: a width chosen for a wider canvas is the widest offered here.
+	const gifWidths = canvas ? gifWidthChoices(canvas.width) : [];
+	const gif: GifOptions = canvas ? { ...chosenGif, width: offeredGifWidth(canvas.width, chosenGif.width) } : chosenGif;
+	const seconds = useEditor((e) => e.timeline.getTotalDuration()) / TICKS_PER_SECOND;
+	const gifSummary = canvas && format === "gif" ? gifSettingsSummary(t, { canvas, gif, seconds }) : null;
 
 	const handleExport = async ({
 		allowMissing = false,
@@ -324,15 +369,17 @@ function ExportPopover({
 		const result = await editor.project.export({
 			retryResult,
 			restoreMissingMedia,
-			options: {
-				format,
-				quality,
-				fps: activeProject.settings.fps,
-				includeAudio: shouldIncludeAudio,
-				allowMissing,
-				...(size ? { size } : {}),
-				...(shouldIncludeAudio && loudness !== undefined ? { loudness } : {}),
-			},
+			options: format === "gif"
+				? { format, quality, includeAudio: false, allowMissing, gif }
+				: {
+					format,
+					quality,
+					fps: activeProject.settings.fps,
+					includeAudio: shouldIncludeAudio,
+					allowMissing,
+					...(size ? { size } : {}),
+					...(shouldIncludeAudio && loudness !== undefined ? { loudness } : {}),
+				},
 		});
 
 		if (result.cancelled) {
@@ -343,12 +390,13 @@ function ExportPopover({
 		if (result.success && result.file) {
 			const extension = getExportFileExtension({ format });
 			const exportedMix = editor.project.getActiveMix();
+			const fileSize = format === "gif" && canvas ? gifSourceSize(canvas, gif.width) : size;
 			const filename = canvas
-				? exportFileName({ project: activeProject.metadata.name, mix: exportedMix && !exportedMix.isMain ? exportedMix.name : undefined, canvas, size, extension })
+				? exportFileName({ project: activeProject.metadata.name, mix: exportedMix && !exportedMix.isMain ? exportedMix.name : undefined, canvas, size: fileSize, extension })
 				: `${activeProject.metadata.name}${extension}`;
 			// Only "Export without missing media" allows missing media, after a failure that listed them.
 			const skipped = allowMissing ? retryResult?.missingMedia?.length ?? 0 : 0;
-			toast.success(exportSavedMessage({ t, filename, skipped }));
+			toast.success(exportSavedMessage({ t, filename, skipped, gif: format === "gif" }));
 			if (result.loudness) {
 				const { before, after, target } = result.loudness;
 				toast.success(t("export.loudnessDone", { target, before: before ?? "-", after: after ?? "-" }));
@@ -444,115 +492,190 @@ function ExportPopover({
 														{t("export.webm")}
 													</Label>
 												</div>
-											</RadioGroup>
-										</SectionContent>
-									</Section>
-
-									<Section collapsible defaultOpen={false}>
-										<SectionHeader>
-											<TitleWithValue title={t("export.quality")} value={t(QUALITY_NAMES[quality])} />
-										</SectionHeader>
-										<SectionContent>
-											<RadioGroup
-												aria-label={t("export.quality")}
-												value={quality}
-												onValueChange={(value) => {
-													if (isExportQuality(value)) {
-														setQuality(value);
-													}
-												}}
-											>
 												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="low" id="low" />
-													<Label htmlFor="low">{t("export.low")}</Label>
-												</div>
-												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="medium" id="medium" />
-													<Label htmlFor="medium">{t("export.medium")}</Label>
-												</div>
-												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="high" id="high" />
-													<Label htmlFor="high">{t("export.high")}</Label>
-												</div>
-												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="very_high" id="very_high" />
-													<Label htmlFor="very_high">
-														{t("export.veryHigh")}
+													<RadioGroupItem value="gif" id="gif" />
+													<Label htmlFor="gif">
+														{t("export.gif")}
 													</Label>
 												</div>
 											</RadioGroup>
 										</SectionContent>
 									</Section>
 
-									{canvas && resolutions.length > 0 && (
+									{format === "gif" ? (
+										<Section collapsible defaultOpen>
+											<SectionHeader>
+												<TitleWithValue title={t("export.gifSettings")} value={gifSummary ? `${gifSummary.size} · ${gifSummary.fps} fps` : ""} />
+											</SectionHeader>
+											<SectionContent>
+												<div className="flex flex-col gap-3">
+													<RadioGroup
+														aria-label={t("export.gifWidth")}
+														value={String(gif.width)}
+														onValueChange={(value) => setGif({ width: Number(value) })}
+													>
+														<p className="text-muted-foreground text-xs">{t("export.gifWidth")}</p>
+														{canvas && gifWidths.map((width) => {
+															const frame = gifFrameSize(canvas, width);
+															return (
+																<div key={width} className="flex items-center space-x-2">
+																	<RadioGroupItem value={String(width)} id={`gif-width-${width}`} />
+																	<Label htmlFor={`gif-width-${width}`}>{`${frame.width} × ${frame.height}`}</Label>
+																</div>
+															);
+														})}
+													</RadioGroup>
+													<RadioGroup
+														aria-label={t("export.gifFrameRate")}
+														value={String(gif.fps)}
+														onValueChange={(value) => setGif({ fps: Number(value) })}
+													>
+														<p className="text-muted-foreground text-xs">{t("export.gifFrameRate")}</p>
+														{GIF_FRAME_RATES.map((fps) => (
+															<div key={fps} className="flex items-center space-x-2">
+																<RadioGroupItem value={String(fps)} id={`gif-fps-${fps}`} />
+																<Label htmlFor={`gif-fps-${fps}`}>{`${fps} fps`}</Label>
+															</div>
+														))}
+													</RadioGroup>
+													<RadioGroup
+														aria-label={t("export.gifColors")}
+														value={gif.colors}
+														onValueChange={(value) => {
+															const colors = GIF_COLOR_MODES.find((mode) => mode === value);
+															if (colors) setGif({ colors });
+														}}
+													>
+														<p className="text-muted-foreground text-xs">{t("export.gifColors")}</p>
+														{GIF_COLOR_MODES.map((colors) => (
+															<div key={colors} className="flex items-center space-x-2">
+																<RadioGroupItem value={colors} id={`gif-colors-${colors}`} />
+																<Label htmlFor={`gif-colors-${colors}`}>{t(GIF_COLOR_NAMES[colors])}</Label>
+															</div>
+														))}
+													</RadioGroup>
+													<div className="flex items-center space-x-2">
+														<Checkbox id="gif-loop" checked={gif.loop} onCheckedChange={(checked) => setGif({ loop: !!checked })} />
+														<Label htmlFor="gif-loop">{t("export.gifLoop")}</Label>
+													</div>
+													<p className="text-muted-foreground text-xs">{t("export.gifNoSound")}</p>
+													{gifSummary && gifSummary.bytes > LARGE_GIF_BYTES && (
+														<p data-export-gif-large className="text-xs text-amber-600 dark:text-amber-400">{t("export.gifLarge", { megabytes: gifSummary.megabytes })}</p>
+													)}
+												</div>
+											</SectionContent>
+										</Section>
+									) : (
+										<>
 										<Section collapsible defaultOpen={false}>
 											<SectionHeader>
-												<TitleWithValue title={t("export.resolution")} value={summary?.size ?? ""} />
+												<TitleWithValue title={t("export.quality")} value={t(QUALITY_NAMES[quality])} />
 											</SectionHeader>
 											<SectionContent>
 												<RadioGroup
-													aria-label={t("export.resolution")}
-													value={size ? String(size) : "project"}
-													onValueChange={(value) => setSize(value === "project" ? undefined : Number(value))}
+													aria-label={t("export.quality")}
+													value={quality}
+													onValueChange={(value) => {
+														if (isExportQuality(value)) {
+															setQuality(value);
+														}
+													}}
 												>
 													<div className="flex items-center space-x-2">
-														<RadioGroupItem value="project" id="resolution-project" />
-														<Label htmlFor="resolution-project">
-															{t("export.resolutionProject", { width: canvas.width, height: canvas.height })}
+														<RadioGroupItem value="low" id="low" />
+														<Label htmlFor="low">{t("export.low")}</Label>
+													</div>
+													<div className="flex items-center space-x-2">
+														<RadioGroupItem value="medium" id="medium" />
+														<Label htmlFor="medium">{t("export.medium")}</Label>
+													</div>
+													<div className="flex items-center space-x-2">
+														<RadioGroupItem value="high" id="high" />
+														<Label htmlFor="high">{t("export.high")}</Label>
+													</div>
+													<div className="flex items-center space-x-2">
+														<RadioGroupItem value="very_high" id="very_high" />
+														<Label htmlFor="very_high">
+															{t("export.veryHigh")}
 														</Label>
 													</div>
-													{resolutions.map(({ size: choice, label, width, height }) => (
-														<div key={choice} className="flex items-center space-x-2">
-															<RadioGroupItem value={String(choice)} id={`resolution-${choice}`} />
-															<Label htmlFor={`resolution-${choice}`}>
-																{t("export.resolutionLarger", { label, width, height })}
+												</RadioGroup>
+											</SectionContent>
+										</Section>
+
+										{canvas && resolutions.length > 0 && (
+											<Section collapsible defaultOpen={false}>
+												<SectionHeader>
+													<TitleWithValue title={t("export.resolution")} value={summary?.size ?? ""} />
+												</SectionHeader>
+												<SectionContent>
+													<RadioGroup
+														aria-label={t("export.resolution")}
+														value={size ? String(size) : "project"}
+														onValueChange={(value) => setSize(value === "project" ? undefined : Number(value))}
+													>
+														<div className="flex items-center space-x-2">
+															<RadioGroupItem value="project" id="resolution-project" />
+															<Label htmlFor="resolution-project">
+																{t("export.resolutionProject", { width: canvas.width, height: canvas.height })}
 															</Label>
+														</div>
+														{resolutions.map(({ size: choice, label, width, height }) => (
+															<div key={choice} className="flex items-center space-x-2">
+																<RadioGroupItem value={String(choice)} id={`resolution-${choice}`} />
+																<Label htmlFor={`resolution-${choice}`}>
+																	{t("export.resolutionLarger", { label, width, height })}
+																</Label>
+															</div>
+														))}
+													</RadioGroup>
+												</SectionContent>
+											</Section>
+										)}
+
+										<Section collapsible defaultOpen={false}>
+											<SectionHeader>
+												<TitleWithValue title={t("export.audio")} value={shouldIncludeAudio && loudness !== undefined ? t("export.audioLoudness", { target: loudness }) : t(shouldIncludeAudio ? "export.audioOn" : "export.audioOff")} />
+											</SectionHeader>
+											<SectionContent>
+												<div className="flex items-center space-x-2">
+													<Checkbox
+														id="include-audio"
+														checked={shouldIncludeAudio}
+														onCheckedChange={(checked) =>
+															setShouldIncludeAudio(!!checked)
+														}
+													/>
+													<Label htmlFor="include-audio">
+														{t("export.includeAudio")}
+													</Label>
+												</div>
+												<RadioGroup
+													aria-label={t("export.loudness")}
+													className="mt-3"
+													disabled={!shouldIncludeAudio}
+													value={loudness === undefined ? "mix" : String(loudness)}
+													onValueChange={(value) => setLoudness(value === "mix" ? undefined : Number(value))}
+												>
+													<p className="text-muted-foreground text-xs">{t("export.loudness")}</p>
+													{[["mix", t("export.loudnessMix")] as const, ...EXPORT_LOUDNESS_TARGETS.map((target) => [String(target), t(LOUDNESS_NAMES[target])] as const)].map(([value, label]) => (
+														<div key={value} className="flex items-center space-x-2">
+															<RadioGroupItem value={value} id={`loudness-${value}`} />
+															<Label htmlFor={`loudness-${value}`}>{label}</Label>
 														</div>
 													))}
 												</RadioGroup>
 											</SectionContent>
 										</Section>
+										</>
 									)}
-
-									<Section collapsible defaultOpen={false}>
-										<SectionHeader>
-											<TitleWithValue title={t("export.audio")} value={shouldIncludeAudio && loudness !== undefined ? t("export.audioLoudness", { target: loudness }) : t(shouldIncludeAudio ? "export.audioOn" : "export.audioOff")} />
-										</SectionHeader>
-										<SectionContent>
-											<div className="flex items-center space-x-2">
-												<Checkbox
-													id="include-audio"
-													checked={shouldIncludeAudio}
-													onCheckedChange={(checked) =>
-														setShouldIncludeAudio(!!checked)
-													}
-												/>
-												<Label htmlFor="include-audio">
-													{t("export.includeAudio")}
-												</Label>
-											</div>
-											<RadioGroup
-												aria-label={t("export.loudness")}
-												className="mt-3"
-												disabled={!shouldIncludeAudio}
-												value={loudness === undefined ? "mix" : String(loudness)}
-												onValueChange={(value) => setLoudness(value === "mix" ? undefined : Number(value))}
-											>
-												<p className="text-muted-foreground text-xs">{t("export.loudness")}</p>
-												{[["mix", t("export.loudnessMix")] as const, ...EXPORT_LOUDNESS_TARGETS.map((target) => [String(target), t(LOUDNESS_NAMES[target])] as const)].map(([value, label]) => (
-													<div key={value} className="flex items-center space-x-2">
-														<RadioGroupItem value={value} id={`loudness-${value}`} />
-														<Label htmlFor={`loudness-${value}`}>{label}</Label>
-													</div>
-												))}
-											</RadioGroup>
-										</SectionContent>
-									</Section>
 								</div>
 
 								<div className="flex shrink-0 flex-col gap-2 p-3 pt-0">
 									{/* Exactly what will be written, also when there is no other size to choose. */}
-									{summary && <p data-export-summary className="text-muted-foreground text-center font-mono text-xs">{summary.line}</p>}
+									{format === "gif"
+										? gifSummary && <p data-export-summary className="text-muted-foreground text-center font-mono text-xs">{gifSummary.line}</p>
+										: summary && <p data-export-summary className="text-muted-foreground text-center font-mono text-xs">{summary.line}</p>}
 									{otherExportRunning && (
 										<p className="text-muted-foreground text-xs">
 											{t("export.otherRunning")}
@@ -577,7 +700,7 @@ function ExportPopover({
 										<p className="text-muted-foreground text-sm">
 											{measured ? `${Math.round(progress * 100)}%` : null}
 										</p>
-										{secondsLeft !== null && (
+										{secondsLeft !== null && stage?.kind !== "making-gif" && (
 											<p className="text-muted-foreground text-sm">{exportTimeLeftMessage({ t, seconds: secondsLeft })}</p>
 										)}
 									</div>

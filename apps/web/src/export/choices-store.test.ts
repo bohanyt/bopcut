@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { createExportChoicesStore, readExportChoices, type ExportChoices } from "./choices-store";
+import { DEFAULT_GIF_OPTIONS } from "./gif";
 
 function memoryStorage() {
 	const entries = new Map<string, string>();
@@ -11,7 +12,7 @@ function memoryStorage() {
 	};
 }
 
-const defaults: ExportChoices = { format: "mp4", quality: "very_high", includeAudio: true };
+const defaults: ExportChoices = { format: "mp4", quality: "very_high", includeAudio: true, gif: DEFAULT_GIF_OPTIONS };
 
 test("starts with bopcut's export defaults and writes nothing until a choice changes", () => {
 	const storage = memoryStorage();
@@ -30,11 +31,13 @@ test("the choices are back after a reload", () => {
 	store.getState().choose({ includeAudio: false });
 	store.getState().choose({ size: 2160 });
 	store.getState().choose({ loudness: -14 });
+	const gif = { width: 320, fps: 24, loop: false, colors: "better" } as const;
+	store.getState().choose({ gif });
 	expect(JSON.parse(storage.entries.get("export-choices") ?? "{}").state)
-		.toEqual({ format: "webm", quality: "medium", includeAudio: false, size: 2160, loudness: -14 });
+		.toEqual({ format: "webm", quality: "medium", includeAudio: false, size: 2160, loudness: -14, gif });
 
 	const reloaded = createExportChoicesStore(() => storage).getState();
-	expect(reloaded).toMatchObject({ format: "webm", quality: "medium", includeAudio: false, size: 2160, loudness: -14 });
+	expect(reloaded).toMatchObject({ format: "webm", quality: "medium", includeAudio: false, size: 2160, loudness: -14, gif });
 
 	// Back to the canvas size and the mix as it is.
 	reloaded.choose({ size: undefined, loudness: undefined });
@@ -45,9 +48,13 @@ test("the choices are back after a reload", () => {
 });
 
 test("a saved choice bopcut no longer offers falls back to the default, and the others stay", () => {
-	expect(readExportChoices({ format: "gif", quality: "ultra", includeAudio: "yes", size: 720, loudness: -23 })).toEqual(defaults);
+	expect(readExportChoices({ format: "mov", quality: "ultra", includeAudio: "yes", size: 720, loudness: -23, gif: "small" })).toEqual(defaults);
 	expect(readExportChoices({ format: "webm", quality: "low", includeAudio: false, size: 1440, loudness: -16 }))
-		.toEqual({ format: "webm", quality: "low", includeAudio: false, size: 1440, loudness: -16 });
+		.toEqual({ format: "webm", quality: "low", includeAudio: false, size: 1440, loudness: -16, gif: DEFAULT_GIF_OPTIONS });
+	// A canvas's own width (540) stays; a frame rate the popover does not offer, or a width out of range, is the default.
+	expect(readExportChoices({ format: "gif", gif: { width: 540, fps: 12, loop: false, colors: "better" } }))
+		.toEqual({ ...defaults, format: "gif", gif: { ...DEFAULT_GIF_OPTIONS, width: 540, loop: false, colors: "better" } });
+	expect(readExportChoices({ format: "gif", gif: { width: 5000 } })).toEqual({ ...defaults, format: "gif" });
 	expect(readExportChoices({ format: "webm", size: "1080" })).toEqual({ ...defaults, format: "webm" });
 	for (const saved of [undefined, null, "mp4", 7, []]) expect(readExportChoices(saved)).toEqual(defaults);
 

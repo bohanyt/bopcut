@@ -21,6 +21,17 @@ const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--t
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END] [--timeout S] [--project-id ID]";
 
 /** No command, `--help` or `-h` anywhere, or `help` as the command: the usage is the answer, not an error. */
+/** The GIF options of `export --format gif`: only the flags given (the others are the defaults). */
+function gifFlags(values: Record<string, unknown>): Record<string, unknown> | undefined {
+	const gif = {
+		...(typeof values["gif-width"] === "string" && { width: Number(values["gif-width"]) }),
+		...(typeof values["gif-fps"] === "string" && { fps: Number(values["gif-fps"]) }),
+		...(typeof values["gif-colors"] === "string" && { colors: values["gif-colors"] }),
+		...(values["gif-once"] === true && { loop: false }),
+	};
+	return Object.keys(gif).length ? gif : undefined;
+}
+
 export function helpText(args: string[]): string | null {
 	if (args.length > 0 && args[0] !== "help" && !args.some((arg) => arg === "--help" || arg === "-h")) return null;
 	return `${args[0] === "transcript" ? transcriptUsage : usage}\n`;
@@ -78,7 +89,8 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "narration-plan" && { clip: { type: "string" }, "new-media": { type: "string" },
 				json: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, all: { type: "boolean" } }),
 			...(command === "export" && { name: { type: "string" }, format: { type: "string" }, quality: { type: "string" }, fps: { type: "string" },
-				size: { type: "string" }, bitrate: { type: "string" }, loudness: { type: "string" }, preview: { type: "boolean" }, "no-audio": { type: "boolean" }, "scene-id": { type: "string" } }),
+				size: { type: "string" }, bitrate: { type: "string" }, loudness: { type: "string" }, preview: { type: "boolean" }, "no-audio": { type: "boolean" }, "scene-id": { type: "string" },
+				"gif-width": { type: "string" }, "gif-fps": { type: "string" }, "gif-colors": { type: "string" }, "gif-once": { type: "boolean" } }),
 			...(command === "frames" && { times: { type: "string" }, width: { type: "string" }, element: { type: "string", multiple: true }, elements: { type: "string" }, note: { type: "string" }, "scene-id": { type: "string" } }),
 		},
 	});
@@ -346,7 +358,9 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			// --no-audio: a video-only file, like the export panel's audio switch and includeAudio:false.
 			includeAudio: values["no-audio"] === true ? false : undefined,
 			// --scene-id: another Mix than the one open in the editor (list it with mixes).
-			sceneId: values["scene-id"] });
+			sceneId: values["scene-id"],
+			// --format gif: --gif-width, --gif-fps, --gif-colors smaller|better and --gif-once (plays once).
+			gif: gifFlags(values) });
 		if (!parsed || typeof parsed === "string") throw new Error(parsed ?? "Invalid export.");
 		const { rev: _rev, ...options } = parsed;
 		request = options;
