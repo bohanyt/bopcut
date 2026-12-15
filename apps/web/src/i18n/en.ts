@@ -1394,6 +1394,9 @@ export const en = {
 	"shapes.speedLines": "Speed lines",
 	"shapes.sparkles": "Sparkles",
 	"shapes.slash": "Slash",
+	"shapes.smokePuff": "Smoke puff",
+	"shapes.smokeRing": "Dust ring",
+	"shapes.splash": "Splash",
 	"shapes.split": "Split",
 
 	"regions.africa": "Africa",

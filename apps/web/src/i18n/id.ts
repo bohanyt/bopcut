@@ -1397,6 +1397,9 @@ export const id = {
 	"shapes.speedLines": "Garis kecepatan",
 	"shapes.sparkles": "Kilauan",
 	"shapes.slash": "Sabetan",
+	"shapes.smokePuff": "Kepulan asap",
+	"shapes.smokeRing": "Cincin debu",
+	"shapes.splash": "Cipratan",
 	"shapes.split": "Bagi",
 
 	"regions.africa": "Afrika",
