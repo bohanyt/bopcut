@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { EXPORT_BITRATE_MAX, EXPORT_BITRATE_MIN, EXPORT_FORMAT_VALUES, EXPORT_QUALITY_VALUES, EXPORT_SIZE_MAX, EXPORT_SIZE_MIN } from "@/export";
 import { EXPORT_LOUDNESS_MAX, EXPORT_LOUDNESS_MIN } from "@/media/loudness-meter";
+import { DEFAULT_GIF_OPTIONS, GIF_COLOR_MODES, GIF_FPS_MAX, GIF_FPS_MIN, GIF_WIDTH_MAX, GIF_WIDTH_MIN } from "@/export/gif";
 import { dataRoot } from "@/services/storage/server/files";
 import { readProjectSummary } from "@/services/storage/server/projects";
 import { readArchivedProjectIds } from "@/services/storage/server/archive";
@@ -290,7 +291,7 @@ export const MCP_TOOLS = [
 			properties: {
 				projectId,
 				name: { type: "string", maxLength: 80, description: "File name without extension (default: the project name). A name in use gets a number." },
-				format: { type: "string", enum: [...EXPORT_FORMAT_VALUES], description: "Default mp4." },
+				format: { type: "string", enum: [...EXPORT_FORMAT_VALUES], description: "Default mp4. gif: a looping GIF without sound, made with the editor's FFmpeg; set it with gif, not size, fps, bitrate or loudness." },
 				quality: { type: "string", enum: [...EXPORT_QUALITY_VALUES], description: "Default very_high." },
 				fps: { type: "number", minimum: 1, maximum: 240, description: "Frame rate (default: the project's)." },
 				allowMissing: { type: "boolean", description: "Export even when media files are missing." },
@@ -299,6 +300,16 @@ export const MCP_TOOLS = [
 				loudness: { type: "number", minimum: EXPORT_LOUDNESS_MIN, maximum: EXPORT_LOUDNESS_MAX, description: "Bring the audio to this integrated loudness in LUFS, for example -14 for YouTube and TikTok: measured first (ITU BS.1770), then one gain before the peak limiter. The result's loudness has before, gainDb and after (default: as mixed)." },
 				preview: { type: "boolean", description: "A quick review copy: size 540 and quality low, unless they are given." },
 				sceneId: { type: "string", description: "The Mix (scene from list_mixes) to export, at its own frame (default: the root timeline of the editor)." },
+				gif: {
+					type: "object", additionalProperties: false,
+					description: "With format gif. GIFs grow fast with length: keep them short (a few seconds) and small.",
+					properties: {
+						width: { type: "integer", minimum: GIF_WIDTH_MIN, maximum: GIF_WIDTH_MAX, description: `Width in pixels, at most the canvas's; the height follows the canvas (default ${DEFAULT_GIF_OPTIONS.width}).` },
+						fps: { type: "integer", minimum: GIF_FPS_MIN, maximum: GIF_FPS_MAX, description: `Frames per second (default ${DEFAULT_GIF_OPTIONS.fps}).` },
+						loop: { type: "boolean", description: "Plays again and again (default true), or once." },
+						colors: { type: "string", enum: [...GIF_COLOR_MODES], description: "smaller: one palette for the whole GIF, only changed pixels stored (default). better: a palette per frame, for clips whose shots look very different; larger file." },
+					},
+				},
 			},
 		},
 		annotations: writesFiles,

@@ -3,6 +3,8 @@ import { normalizeSectionRequest } from "@/retrieval/time";
 import { frameTookTooLong } from "@/services/renderer/render-queue";
 import { getDraftRejectionDescription, localizeErrorDetail } from "./error-details";
 import { createTranslator } from "./translate";
+import { GIF_SERVER_UNREACHABLE } from "@/export/gif";
+import { GIF_DISK_FILLED, GIF_NO_SPACE } from "@/export/gif-export-server";
 
 const t = createTranslator("id");
 
@@ -93,6 +95,18 @@ test("localizes why a GIF stayed a still picture, and a request the editor's ser
 	expect(localizeErrorDetail("This server only answers to requests addressed to this machine (localhost).", t))
 		.toBe("Server ini hanya menjawab permintaan ke komputer ini (localhost). Buka editor di komputer yang menjalankan bopcut.");
 	expect(localizeErrorDetail("Requests from other sites are refused.", t)).toBe("Permintaan dari situs lain ditolak.");
+});
+
+test("a GIF export the editor's server could not make is said in Indonesian, with what to change (#1710)", () => {
+	expect(localizeErrorDetail(GIF_SERVER_UNREACHABLE, t)).toBe("Server editor tidak bisa dihubungi untuk membuat GIF. Pastikan server berjalan, lalu ekspor lagi.");
+	expect(localizeErrorDetail(GIF_NO_SPACE, t)).toBe("Ruang disk tidak cukup untuk membuat GIF. Kosongkan ruang disk, lalu ekspor lagi.");
+	expect(localizeErrorDetail(GIF_DISK_FILLED, t)).toBe("Disk penuh saat GIF dibuat. Kosongkan ruang disk, lalu ekspor lagi.");
+	expect(localizeErrorDetail("Videos larger than 1024 MB are not made into a GIF", t))
+		.toBe("Video lebih besar dari 1024 MB tidak dibuat menjadi GIF. Pilih ukuran lebih kecil atau timeline lebih pendek.");
+	expect(localizeErrorDetail("The GIF would be larger than 256 MB. Choose a smaller width, a lower frame rate or a shorter timeline.", t))
+		.toBe("GIF akan lebih besar dari 256 MB. Pilih ukuran lebih kecil, frame rate lebih rendah, atau timeline lebih pendek.");
+	expect(localizeErrorDetail("The GIF was not made within 10 minutes", t)).toBe("GIF tidak selesai dibuat dalam 10 menit.");
+	expect(localizeErrorDetail("The GIF could not be made: ffmpeg failed: Invalid data", t)).toBe("GIF gagal dibuat: ffmpeg failed: Invalid data");
 });
 
 test("localizes why a video was not converted on the editor's server (#1605)", () => {

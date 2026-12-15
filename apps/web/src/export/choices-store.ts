@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { DEFAULT_EXPORT_OPTIONS } from "./defaults";
 import { EXPORT_FORMAT_VALUES, EXPORT_QUALITY_VALUES, LARGER_EXPORT_SIZES, type ExportFormat, type ExportQuality } from "./index";
+import { DEFAULT_GIF_OPTIONS, GIF_FRAME_RATES, GIF_WIDTHS, readGifOptions, type GifOptions } from "./gif";
 
 /** Loudness targets (LUFS) the export popover offers. */
 export const EXPORT_LOUDNESS_TARGETS = [-14, -16] as const;
@@ -15,6 +16,8 @@ export interface ExportChoices {
 	size?: number;
 	/** Integrated loudness (LUFS) to bring the audio to; unset keeps the mix as it is. */
 	loudness?: number;
+	/** The GIF's width, frame rate, loop and colours, for format `gif`. */
+	gif: GifOptions;
 }
 
 interface ExportChoicesState extends ExportChoices {
@@ -25,6 +28,7 @@ const DEFAULT_CHOICES: ExportChoices = {
 	format: DEFAULT_EXPORT_OPTIONS.format,
 	quality: DEFAULT_EXPORT_OPTIONS.quality,
 	includeAudio: DEFAULT_EXPORT_OPTIONS.includeAudio,
+	gif: DEFAULT_GIF_OPTIONS,
 };
 
 const isOneOf = <T>(values: readonly T[], value: unknown): value is T => values.includes(value as T);
@@ -39,6 +43,17 @@ export function readExportChoices(saved: unknown): ExportChoices {
 		// Kept while a smaller canvas doesn't offer it (offeredExportSize), so it is back when the canvas is.
 		...(isOneOf(LARGER_EXPORT_SIZES, value.size) ? { size: value.size } : {}),
 		...(isOneOf(EXPORT_LOUDNESS_TARGETS, value.loudness) ? { loudness: value.loudness } : {}),
+		gif: readGifChoice(value.gif),
+	};
+}
+
+/** Saved GIF choices: a width or frame rate the popover no longer offers is the default. */
+function readGifChoice(saved: unknown): GifOptions {
+	const gif = readGifOptions(saved);
+	return {
+		...gif,
+		width: isOneOf(GIF_WIDTHS, gif.width) ? gif.width : DEFAULT_GIF_OPTIONS.width,
+		fps: isOneOf(GIF_FRAME_RATES, gif.fps) ? gif.fps : DEFAULT_GIF_OPTIONS.fps,
 	};
 }
 
@@ -55,8 +70,8 @@ export const createExportChoicesStore = (
 			name: "export-choices",
 			version: 1,
 			storage: createJSONStorage(getStorage),
-			partialize: ({ format, quality, includeAudio, size, loudness }): ExportChoices =>
-				({ format, quality, includeAudio, size, loudness }),
+			partialize: ({ format, quality, includeAudio, size, loudness, gif }): ExportChoices =>
+				({ format, quality, includeAudio, size, loudness, gif }),
 			merge: (persisted, current) => ({ ...current, size: undefined, loudness: undefined, ...readExportChoices(persisted) }),
 		},
 	),

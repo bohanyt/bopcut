@@ -20,7 +20,7 @@ const REV = /^[a-zA-Z0-9_-]{1,100}$/;
 /** "waiting": a tab without graphics says why the request waits (no claim, not an answer). */
 const STATUSES = new Set(["exporting", "done", "error", "release", "waiting"]);
 /** The fields of a final answer the editor sends along with the video. */
-const DONE_FIELDS = ["format", "quality", "width", "height", "fps", "duration", "seconds", "sceneId", "includeAudio", "range", "video", "loudness"] as const;
+const DONE_FIELDS = ["format", "quality", "width", "height", "fps", "duration", "seconds", "sceneId", "includeAudio", "range", "video", "loudness", "gif"] as const;
 
 /** Errors of `fs.link` on file systems without hard links (FAT, exFAT, some network drives). */
 const NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "ENOSYS", "EINVAL", "EMLINK"]);
@@ -259,7 +259,7 @@ export async function saveExport({ dir, name, format, body, expectedBytes, maxBy
 	onUpload?: (bytes: number) => void;
 }): Promise<SavedExport> {
 	const safe = safeName(name);
-	if ((format !== "mp4" && format !== "webm") || !safe) return { error: "Invalid export", status: 400 };
+	if ((format !== "mp4" && format !== "webm" && format !== "gif") || !safe) return { error: "Invalid export", status: 400 };
 	await fs.mkdir(dir, { recursive: true });
 	const folder = await fs.lstat(dir);
 	if (folder.isSymbolicLink() || !folder.isDirectory()) return { error: "The exports folder must be a folder, not a link", status: 403 };

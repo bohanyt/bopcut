@@ -221,6 +221,14 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^The disk filled up while the file was converted(?: \((\d+) MB free\))?\. Free some space, then import again\.$/.exec(detail))) {
 		return match[1] === undefined ? t("media.convertDiskFilledNoCount") : t("media.convertDiskFilled", { free: match[1] });
 	}
+	// A GIF export (export/gif-export-server).
+	if (detail === "The editor's server could not be reached to make the GIF") return t("export.gifServerUnreachable");
+	if (detail === "Not enough free disk space to make the GIF. Free some space, then export again.") return t("export.gifNoSpace");
+	if (detail === "The disk filled up while the GIF was made. Free some space, then export again.") return t("export.gifDiskFilled");
+	if ((match = /^Videos larger than (\d+) MB are not made into a GIF$/.exec(detail))) return t("export.gifSourceTooLarge", { size: match[1] });
+	if ((match = /^The GIF would be larger than (\d+) MB\. Choose a smaller width, a lower frame rate or a shorter timeline\.$/.exec(detail))) return t("export.gifTooLarge", { size: match[1] });
+	if ((match = /^The GIF was not made within (\d+(?:\.\d+)?) minutes$/.exec(detail))) return t("export.gifTimedOut", { minutes: match[1] });
+	if ((match = /^The GIF could not be made: ([\s\S]+)$/.exec(detail))) return t("export.gifFailed", { detail: match[1] });
 	// The GIF route (gif-server), whose failures leave the GIF a still picture.
 	if ((match = /^GIFs larger than (\d+(?:\.\d+)?) MB are not converted$/.exec(detail))) return t("media.gifTooLarge", { size: match[1] });
 	if ((match = /^The GIF has too many pixels to convert \((\d+x\d+), (\d+) frames\)$/.exec(detail))) return t("media.gifTooManyPixels", { size: match[1], frames: match[2] });

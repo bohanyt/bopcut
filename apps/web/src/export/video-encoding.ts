@@ -1,5 +1,5 @@
 import { canEncodeVideo } from "mediabunny";
-import type { ExportFormat } from "./index";
+import type { VideoExportFormat } from "./index";
 
 /** Encoder settings an export's video needs in this browser, beyond its codec, size and bitrate. */
 export type VideoEncoding = { hardwareAcceleration?: "prefer-software" };
@@ -20,10 +20,10 @@ export async function findVideoEncoding({ codec, width, height, bitrate }: {
 
 /** This browser cannot encode the export's video (see findVideoEncoding). */
 export class VideoEncoderUnsupported extends Error {
-	readonly format: ExportFormat;
+	readonly format: VideoExportFormat;
 	readonly width: number;
 	readonly height: number;
-	constructor({ format, width, height }: { format: ExportFormat; width: number; height: number }) {
+	constructor({ format, width, height }: { format: VideoExportFormat; width: number; height: number }) {
 		super(`This browser cannot encode ${format.toUpperCase()} video at ${width} × ${height}. Choose another format or a smaller size, or export in Chrome or Edge.`);
 		this.name = "VideoEncoderUnsupported";
 		this.format = format;

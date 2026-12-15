@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test, type Mock }
 import { ALL_FORMATS, AudioBufferSource, BlobSource, CanvasSource, EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource, Input, Output } from "mediabunny";
 import type { CompoundElement, LibraryAudioElement, TScene, UploadAudioElement, VideoElement } from "@/timeline";
 import type { TProject } from "@/project/types";
-import type { ExportFormat, ExportResult } from "@/export";
+import type { ExportResult, VideoExportFormat } from "@/export";
 import type { MediaAsset } from "@/media/types";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { waitWithAbort } from "@/utils/abort";
@@ -71,7 +71,7 @@ describe("export frame timing", () => {
 	};
 
 	test.each<{
-		format: ExportFormat; seconds: number; count: number; expectedDuration: number;
+		format: VideoExportFormat; seconds: number; count: number; expectedDuration: number;
 	}>([
 		{ format: "mp4", seconds: 1 / 30, count: 1, expectedDuration: 1 / 30 },
 		{ format: "mp4", seconds: 0.099, count: 3, expectedDuration: 0.099 },
@@ -116,7 +116,7 @@ describe("export frame timing", () => {
 		}));
 
 	/** Runs `run` with each frame encoded as the sample packet of `format`. */
-	const withSampleEncoder = async ({ format, run }: { format: ExportFormat; run: () => Promise<void> }) => {
+	const withSampleEncoder = async ({ format, run }: { format: VideoExportFormat; run: () => Promise<void> }) => {
 		const render = spyOn(CanvasRenderer.prototype, "render").mockResolvedValue(undefined);
 		const track = new EncodedVideoPacketSource(format === "mp4" ? "avc" : "vp9");
 		const addVideoTrack = Output.prototype.addVideoTrack;
@@ -153,7 +153,7 @@ describe("export frame timing", () => {
 		return types;
 	};
 
-	test.each<ExportFormat>(["mp4", "webm"])("a %s export is written to a file on disk as it encodes", (format) => {
+	test.each<VideoExportFormat>(["mp4", "webm"])("a %s export is written to a file on disk as it encodes", (format) => {
 		const { storage, files } = fakeDisk();
 		const { locks, held } = fakeLocks();
 		return withCanvas(() => withSampleEncoder({ format, run: async () => {
@@ -566,6 +566,24 @@ describe("export requests", () => {
 		expect(parseExportRequest({ rev: "l4", loudness: -14, includeAudio: false })).toContain("loudness needs the audio");
 	});
 
+	test("a GIF takes its size and frame rate from gif, and has no sound", () => {
+		expect(parseExportRequest({ rev: "g1", format: "gif" })).toEqual({
+			rev: "g1", format: "gif", quality: "very_high", includeAudio: false, allowMissing: false,
+			gif: { width: 480, fps: 15, loop: true, colors: "smaller" },
+		});
+		expect(parseExportRequest({ rev: "g2", format: "gif", gif: { width: 320, loop: false, colors: "better" } }))
+			.toMatchObject({ gif: { width: 320, fps: 15, loop: false, colors: "better" } });
+		// The video's own size, frame rate and sound settings are refused, naming what to use instead.
+		expect(parseExportRequest({ rev: "g3", format: "gif", size: 540, fps: 30 })).toBe("with format gif, set gif.width and gif.fps instead of size, fps");
+		expect(parseExportRequest({ rev: "g4", format: "gif", preview: true })).toContain("instead of preview");
+		expect(parseExportRequest({ rev: "g5", format: "gif", includeAudio: true })).toContain("no sound");
+		expect(parseExportRequest({ rev: "g6", gif: { width: 320 } })).toBe("gif needs format gif");
+		expect(parseExportRequest({ rev: "g7", format: "gif", gif: { width: 32 } })).toContain("gif.width");
+		expect(parseExportRequest({ rev: "g8", format: "gif", gif: { fps: 12.5 } })).toContain("gif.fps");
+		expect(parseExportRequest({ rev: "g9", format: "gif", gif: { colors: "best" } })).toContain("gif.colors");
+		expect(parseExportRequest({ rev: "g10", format: "gif", gif: [] })).toContain("gif must be an object");
+	});
+
 	test("a smaller video for reviews: size, or preview for 540 at low quality", () => {
 		expect(parseExportRequest({ rev: "p1", preview: true })).toMatchObject({ size: 540, quality: "low" });
 		expect(parseExportRequest({ rev: "p2", preview: true, size: 720, quality: "medium" })).toMatchObject({ size: 720, quality: "medium" });
@@ -689,7 +707,8 @@ describe("saving an export", () => {
 			expect(await saveExport({ dir, name: "final", format: "mp4", body: body("two") })).toEqual({ file: "final (2).mp4", bytes: 3 });
 			expect(await fs.readFile(path.join(dir, "final.mp4"), "utf8")).toBe("one");
 			expect(await saveExport({ dir, name: "x", format: "mov", body: body("no") })).toMatchObject({ status: 400 });
-			expect((await fs.readdir(dir)).sort()).toEqual(["final (2).mp4", "final.mp4"]);
+			expect(await saveExport({ dir, name: "loop", format: "gif", body: body("gif") })).toEqual({ file: "loop.gif", bytes: 3 });
+			expect((await fs.readdir(dir)).sort()).toEqual(["final (2).mp4", "final.mp4", "loop.gif"]);
 		}));
 
 	test("an export that arrives shorter or longer than its declared length is not saved", () =>
@@ -1912,6 +1931,55 @@ describe("the export poller", () => {
 			expect((await editor.project.export({ options: { ...options, allowMissing: true } })).success).toBe(true);
 			expect(finalize).toHaveBeenCalledTimes(1);
 		}, { Image: UnreadableImage }));
+
+	test("a GIF is drawn into a silent video at its size and rate, made on the editor's server, and that video let go (#1710)", () =>
+		withCanvas(async () => {
+			const editor = open("p", 2);
+			editor.save.stop();
+			const outputFile = await import("@/export/output-file");
+			const released = spyOn(outputFile, "releaseExportFile");
+			const video = new Blob([new Uint8Array(10)], { type: "video/mp4" });
+			const drawn: Record<string, unknown>[] = [];
+			const encode = spyOn(SceneExporter.prototype, "export").mockImplementation(async function (this: any) {
+				drawn.push({ format: this.format, quality: this.quality, bitrate: this.bitrate, audio: this.audio, fps: this.renderer.fps, width: this.renderer.outputWidth, height: this.renderer.outputHeight });
+				return video;
+			});
+			const asked: { url: string; body?: unknown }[] = [];
+			let ffmpeg = true;
+			const fetching = spyOn(globalThis, "fetch").mockImplementation((async (url: string, init?: RequestInit) => {
+				asked.push({ url: String(url), body: init?.body });
+				if (String(url) === "/api/agent/video-convert") {
+					return ffmpeg ? Response.json({ ok: true }) : Response.json({ error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." }, { status: 503 });
+				}
+				return new Response("GIF89a", { headers: { "Content-Type": "image/gif" } });
+			}) as typeof fetch);
+			const stages: string[] = [];
+			try {
+				const result = await editor.renderer.exportProject({
+					options: { format: "gif", quality: "low", includeAudio: true, loudness: -14, size: 2160, gif: { width: 320, fps: 12, loop: false, colors: "better" } },
+					onStage: (stage) => stages.push(stage.kind),
+				});
+				expect(result.success).toBe(true);
+				expect(result.file?.type).toBe("image/gif");
+				expect(await result.file?.text()).toBe("GIF89a");
+				// The 1080 × 1920 canvas at 320 wide, at the GIF's rate, without sound, sharp: the video's own settings do not count.
+				expect(drawn).toEqual([{ format: "mp4", quality: "very_high", bitrate: undefined, audio: undefined, fps: { numerator: 12, denominator: 1 }, width: 320, height: 568 }]);
+				expect(asked.map(({ url }) => url)).toEqual(["/api/agent/video-convert", "/api/agent/gif-export?fps=12&loop=0&colors=better"]);
+				expect(asked[1].body).toBe(video);
+				expect(stages.at(-1)).toBe("making-gif");
+				expect(released).toHaveBeenCalledWith({ file: video });
+
+				// Without FFmpeg it says so before a frame is drawn.
+				ffmpeg = false;
+				const refused = await editor.renderer.exportProject({ options: { format: "gif", quality: "high" } });
+				expect(refused).toMatchObject({ success: false, error: "ffmpeg was not found. Install it or set BOPENCUT_FFMPEG." });
+				expect(encode).toHaveBeenCalledTimes(1);
+			} finally {
+				encode.mockRestore();
+				fetching.mockRestore();
+				released.mockRestore();
+			}
+		}));
 
 	test("preflight checks only media used by the selected export", () =>
 		withCanvas(async () => {

@@ -16,7 +16,7 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import { frameRateToFloat } from "@/fps/utils";
 import { RootNode } from "./nodes/root-node";
 import { ColorNode } from "./nodes/color-node";
-import { exportVideoBitrate, videoBitrateReport, type ExportFormat, type ExportQuality, type VideoBitrateReport } from "@/export";
+import { exportVideoBitrate, videoBitrateReport, type ExportQuality, type VideoBitrateReport, type VideoExportFormat } from "@/export";
 import { CanvasRenderer } from "./canvas-renderer";
 import { SAMPLE_HEIGHT, SAMPLE_WIDTH, UnexpectedBlackFrames, isBlackFrame, sampleEvery, watchBlackRuns } from "@/export/black-frames";
 import { EXPORT_STALL_MS, type ExportStage, ExportStalled, guardStall } from "@/export/stall";
@@ -30,7 +30,7 @@ type ExportParams = {
 	/** Draws the canvas smaller: the video is the canvas times this (default 1). */
 	renderScale?: number;
 	fps: FrameRate;
-	format: ExportFormat;
+	format: VideoExportFormat;
 	quality: ExportQuality;
 	/** The video bitrate in Mbps (unset: from the quality). */
 	bitrate?: number;
@@ -91,7 +91,7 @@ export type SceneExporterEvents = {
 
 export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 	private renderer: CanvasRenderer;
-	private format: ExportFormat;
+	private format: VideoExportFormat;
 	private quality: ExportQuality;
 	private bitrate: number | undefined;
 	private lastVideo: VideoBitrateReport | null = null;
