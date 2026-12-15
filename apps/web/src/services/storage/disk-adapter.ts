@@ -1,7 +1,5 @@
 import { recordMediaFileVersion } from "./media-file-version";
 import { syncSaveHook } from "@/sync/save-hook";
-import { diffScenes, encodeSyncJson, isSyncedOp } from "@/sync/ops";
-import { scenesFromStored } from "@/sync/stored-scenes";
 import { claimKeepalive } from "@/utils/keepalive";
 import type { SerializedProject, MediaAssetData, ProjectNavigation, ProjectSummary } from "./types";
 
@@ -51,6 +49,9 @@ export class DiskAdapter {
 	 * change it.
 	 */
 	private copies = new Map<string, { revision: string; text: string }>();
+	/** Lists a save's changes (project-changes.ts): loaded with the first save, so a page that only lists projects never loads it. */
+	private changes: ((baseText: string, value: SerializedProject) => string) | null = null;
+	private changesLoad: Promise<void> | null = null;
 	private loadedRevisions = new WeakMap<SerializedProject, string>();
 	private writes = new Map<string, Promise<void>>();
 	/**
@@ -128,6 +129,10 @@ export class DiskAdapter {
 		// The live-sync base goes with the project as it was taken now, not as it is when an earlier write
 		// of it is done: a change applied meanwhile is not in `value`, and the server would take it back.
 		const sync = syncSaveHook()?.headers(key) ?? null;
+		this.changesLoad ??= import("./project-changes").then((module) => { this.changes = module.projectChanges; }, (error) => {
+			this.changesLoad = null;
+			console.warn("Could not load the save's change list:", error);
+		});
 		await this.queued(key, () => this.writeProject({ key, value, saveRevision, keepalive, sync }));
 	}
 	/**
@@ -206,7 +211,10 @@ export class DiskAdapter {
 		const write = async (version: string) => {
 			let release = keepalive ? claimKeepalive(body) : null;
 			// Too big to outlive the page: only its changes, when they fit (a live-synced save merges instead).
-			const changes = keepalive && !release && !sync ? this.changesSince(key, version, value) : null;
+			// Their lister is loaded with the first save (in the editor, at once: its modules are there).
+			const listChanges = keepalive && !release && !sync;
+			if (listChanges) await this.changesLoad;
+			const changes = listChanges ? this.changesSince(key, version, value) : null;
 			const patch = changes === null ? null : claimKeepalive(changes);
 			try {
 				if (changes === null || !patch) return await put(version, release);
@@ -252,16 +260,13 @@ export class DiskAdapter {
 	}
 	/**
 	 * The changes from the stored copy `revision` of the project to `value`, as a PATCH body: its timeline
-	 * as ops, the rest whole. Null when this adapter does not hold that copy.
+	 * as ops, the rest whole. Null when this adapter does not hold that copy, or cannot list changes yet.
 	 */
 	private changesSince(key: string, revision: string, value: SerializedProject): string | null {
 		const copy = this.copies.get(key);
-		if (copy?.revision !== revision) return null;
+		if (copy?.revision !== revision || !this.changes) return null;
 		try {
-			const before = scenesFromStored((JSON.parse(copy.text) as SerializedProject).scenes);
-			const ops = diffScenes(before, scenesFromStored(value.scenes)).filter(isSyncedOp);
-			const { scenes: _scenes, navigation: _navigation, ...project } = value;
-			return encodeSyncJson({ ops, project });
+			return this.changes(copy.text, value);
 		} catch (error) {
 			console.warn("Could not list the changes of a save:", error);
 			return null;
