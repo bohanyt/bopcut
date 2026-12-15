@@ -63,7 +63,7 @@ Two things always hold: you can undo every agent change, and the agent does not 
 - **Transitions between clips.** Flash, dip to black, crossfade, blur, slides (left, right, up, down), whip, zoom in and out, and spin. Pick it at the cut: click the strip along the top of a transition's block, or the ⇄ button that shows at a cut without one while the pointer is over the track. Each kind is a small tile that plays its handover while hovered; a slider sets the length, and one button puts the same transition at every cut on that track (one Undo step). A picked transition plays once (with sound) from half a second before it to half a second after, then the playhead goes back where it was; pause or move the playhead to stop it there. The Premiere Pro and After Effects styles do not play it.
 - **In and out animations** per clip, such as fade, pop, and typewriter.
 - **Camera shake**, from a subtle handheld feel to a jolt.
-- **Motion graphics material.** Icons, lines and arrows with a draw effect, object groups, and 3D models (GLB/glTF).
+- **Motion graphics material.** Icons, lines and arrows with a draw effect, object groups, 3D models (GLB/glTF), and Lottie animations (JSON or `.lottie`), drawn again every frame at the size they are shown, so they stay sharp when scaled up.
 
 **Editor**
 - Projects and media are saved in folders on your computer, not in the browser. Any browser on the same laptop can open them.

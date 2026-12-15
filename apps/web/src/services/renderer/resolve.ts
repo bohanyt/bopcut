@@ -41,6 +41,9 @@ import {
 	type ResolvedGraphicNodeState,
 } from "./nodes/graphic-node";
 import { Model3dNode } from "./nodes/model3d-node";
+import { LottieNode } from "./nodes/lottie-node";
+import { loadLottieTools } from "@/lottie/lottie-tools";
+import { LOTTIE_MAX_RENDER_SIZE, lottieRenderSize } from "@/lottie/lottie-file";
 import { CompoundNode } from "./nodes/compound-node";
 import { fileRenderSize, loadModelTools } from "@/model3d/graphics";
 import { modelParamsAt } from "@/model3d/params-at-time";
@@ -151,6 +154,8 @@ async function resolveNode({
 		node.resolved = await resolveVideoNode({ node, context });
 	} else if (node instanceof Model3dNode) {
 		node.resolved = await resolveModel3dNode({ node, context });
+	} else if (node instanceof LottieNode) {
+		node.resolved = await resolveLottieNode({ node, context });
 	} else if (node instanceof ImageNode) {
 		node.resolved = await resolveImageNode({ node, context });
 	} else if (node instanceof StickerNode) {
@@ -482,6 +487,34 @@ async function resolveModel3dNode({ node, context }: { node: Model3dNode; contex
 		}),
 		context.signal,
 	);
+	return { ...visualState, source, sourceWidth: width, sourceHeight: height };
+}
+
+/**
+ * A Lottie clip's frame for this time. The animation starts with the clip (a split's later part goes
+ * on where the first stopped) and plays again from its start when the clip is longer. It is drawn at the
+ * size it is shown, larger where the clip is scaled up, so its shapes stay sharp.
+ */
+async function resolveLottieNode({ node, context }: { node: LottieNode; context: ResolveContext }): Promise<ResolvedVisualSourceNodeState | null> {
+	const placement = resolveVisualPlacement(node.params, context);
+	if (!placement) return null;
+	const deviceLimit = getRendererLimits().maxTextureDimension;
+	const { width, height } = lottieRenderSize({
+		width: node.params.width, height: node.params.height,
+		canvasWidth: context.renderer.width, canvasHeight: context.renderer.height,
+		renderScale: context.renderer.renderScale,
+		scale: Math.max(Math.abs(placement.transform.scaleX), Math.abs(placement.transform.scaleY)),
+		maxSize: Math.min(LOTTIE_MAX_RENDER_SIZE, deviceLimit ?? LOTTIE_MAX_RENDER_SIZE),
+	});
+	const visualState = resolveVisualState({ params: node.params, context, sourceWidth: width, sourceHeight: height, placement });
+	if (!visualState) return null;
+	const { mediaId, file, trimStart } = node.params;
+	const seconds = (visualState.localTime + trimStart) / TICKS_PER_SECOND;
+	// The player code is loaded first, as for 3D models: a chunk that fails to load is not the file's fault.
+	const { renderLottieFrame } = await waitWithAbort(loadLottieTools(), context.signal);
+	const source = await readMediaSource(mediaId, context, () =>
+		renderLottieFrame({ id: mediaId, file, width, height, seconds, signal: context.signal }));
+	if (!source) return null;
 	return { ...visualState, source, sourceWidth: width, sourceHeight: height };
 }
 

@@ -5,7 +5,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { releaseMediaAssetUrls } from "@/media/url-release";
 import { generateImageThumbnail, processMediaFile, type ProcessedMediaAsset } from "@/media/processing";
 import { readVideoThumbnail } from "@/media/mediabunny";
-import { isModelFile } from "@/media/media-utils";
+import { isDrawnFile } from "@/media/media-utils";
 import { forgetSharedReads, mediaFileUrl, wholeMediaFile, type MediaFile } from "@/media/media-file";
 import { thumbnailActivity } from "@/media/thumbnail-activity";
 import { ThumbnailQueue } from "@/media/thumbnail-queue";
@@ -19,6 +19,7 @@ import { parseMediaThumbnailReference } from "@/services/storage/media-thumbnail
 import { generateUUID } from "@/utils/id";
 import { waveformCache } from "@/services/waveform-cache/service";
 import { loadedModelTools } from "@/model3d/graphics";
+import { loadedLottieTools } from "@/lottie/lottie-tools";
 import { BatchCommand, RemoveMediaAssetCommand } from "@/commands";
 import { isSameImportedFile } from "@/media/imported-file";
 import { isLockedElement } from "@/timeline/lock";
@@ -152,7 +153,7 @@ export class MediaManager {
 	requestThumbnail(asset: MediaAsset): () => void {
 		const session = this.startImport();
 		if (this.editor.renderOnly || !session || asset.thumbnailUrl || this.failedThumbnails.has(asset.file) ||
-			(asset.type !== "video" && (asset.type !== "image" || isModelFile(asset.file)))) return () => {};
+			(asset.type !== "video" && (asset.type !== "image" || isDrawnFile(asset.file)))) return () => {};
 		this.thumbnails ??= new ThumbnailQueue(thumbnailActivity(this.editor));
 		return this.thumbnails.request(asset, async (jobSignal) => {
 			const signal = AbortSignal.any([jobSignal, session.signal]);
@@ -1023,8 +1024,10 @@ export class MediaManager {
 		this.isLoading = false;
 		waveformCache.clearAll();
 		forgetSharedReads();
-		// Parsed 3D models keep their geometry and textures until released; none loads before the tools do.
+		// Parsed 3D models keep their geometry and textures until released, and Lottie players their animation;
+		// none loads before its tools do.
 		loadedModelTools()?.releaseModels();
+		loadedLottieTools()?.releaseLotties();
 
 		this.assets.forEach(releaseMediaAssetUrls);
 		for (const entry of this.staged.values()) this.releaseStagedUrls(entry);

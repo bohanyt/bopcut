@@ -318,6 +318,9 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 		el.trimStart = secs(trimStart);
 		// At another speed the clip shows `duration * speed` of its source.
 		el.trimEnd = secs(Math.max(0, media.duration - trimStart - duration * rate));
+	} else if (media.type === "image" && media.duration) {
+		// A Lottie (a picture with a length) starts trimStart into its animation and loops past its end.
+		el.trimStart = secs(trimStart);
 	}
 	if (e.speed !== undefined) el.retime = buildConstantRetime({ rate, maintainPitch: e.maintainPitch === true });
 	// A video's own sound is off unless asked for: clips usually bring their sound as separate audio elements.

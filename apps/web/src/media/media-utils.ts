@@ -19,6 +19,15 @@ export function mediaSupportsAudio({
 
 export const isModelFile = (file: { name: string }): boolean => /\.(glb|gltf)$/i.test(file.name);
 
+/** A Lottie animation: Lottie JSON (from After Effects through Bodymovin) or a dotLottie (`.lottie`). */
+export const isLottieFile = (file: { name: string }): boolean => /\.(json|lottie)$/i.test(file.name);
+
+/**
+ * Media kept as an "image" that the editor draws itself, frame by frame: a 3D model or a Lottie. The
+ * browser cannot decode it as a picture, so its thumbnail is made when it is imported.
+ */
+export const isDrawnFile = (file: { name: string }): boolean => isModelFile(file) || isLottieFile(file);
+
 const MEDIA_EXTENSIONS: Record<MediaType, RegExp> = {
 	video: /\.(mp4|m4v|mov|webm|mkv|ts|m2ts)$/i,
 	audio: /\.(mp3|m4a|wav|ogg|oga|opus|flac|aac)$/i,
@@ -36,7 +45,7 @@ export const getMediaTypeFromFile = ({
 }): MediaType | null => {
 	const { type } = file;
 
-	if (isModelFile(file)) return "image";
+	if (isDrawnFile(file)) return "image";
 
 	if (type.startsWith("image/")) {
 		return "image";

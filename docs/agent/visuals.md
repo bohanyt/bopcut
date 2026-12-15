@@ -1,6 +1,6 @@
 # Agent guide: Visual tools
 
-Part of the [bopcut agent guide](../../AGENT.md): subject cutout, camera shake, split layout, face following, transitions, freeze frames and quote cards.
+Part of the [bopcut agent guide](../../AGENT.md): subject cutout, camera shake, split layout, face following, transitions, freeze frames, quote cards and Lottie animations.
 
 ## Subject cutout
 
@@ -109,4 +109,17 @@ A quote card is a rounded box with a frame, a small source label, and two or thr
   "params":{"fontSize":7,"fontWeight":"bold","color":"#ffffff","caption.highlightColor":"#ffd400","caption.maxWidth":800,
     "background.enabled":true,"background.color":"#101828","background.cornerRadius":12,"background.paddingX":48,"background.paddingY":40,
     "background.borderColor":"#ffd400","background.borderWidth":6}}}
+```
+
+## Lottie animations
+
+Lottie JSON (exported from After Effects with Bodymovin, or from LottieFiles) and dotLottie (`.lottie`) files import like pictures, from the Media panel, a drop or a draft asset with `type:"image"`. A clip of one is a picture clip: position, scale, rotation, opacity, keyframes, effects, masks and trims work as on any image.
+
+- **Length:** a new clip is as long as the animation. Make it longer and the animation plays again from its start; a split clip's later part goes on where the first part stopped.
+- **Drawing:** every frame is drawn from the file for the time shown, at the size it is shown (larger where the clip is scaled up, up to 4096 pixels on the longest side), so the shapes stay sharp and preview and export show the same frame. A 30 fps animation is drawn between its frames on a 60 fps timeline. Transparency is kept.
+- **The player:** dotLottie's player (MIT, ThorVG in WebAssembly) loads with the first Lottie a project draws. The editor serves its WebAssembly itself (`/api/lottie/player.wasm`), so nothing is fetched from the internet. Expressions in a file run inside that module, not as page scripts. A dotLottie with several animations plays its first one. Sound inside a dotLottie is not played.
+- **Refused at import, with the reason:** a `.json` file that is not a Lottie animation (`This file is not a Lottie animation`), a file the player cannot read (`The Lottie animation could not be read`), and a file over 64 MB (`The Lottie animation is larger than 64 MB`).
+
+```json
+{"op":"add","track":{"name":"Overlays","type":"video"},"element":{"agent_id":"confetti","name":"Confetti","asset":{"path":"lottie/confetti.lottie","type":"image","name":"Confetti"},"start":3,"duration":2}}
 ```

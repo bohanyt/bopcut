@@ -26,3 +26,20 @@ test("standalone output only when BOPENCUT_STANDALONE=1", async () => {
 		else process.env.BOPENCUT_STANDALONE = prev;
 	}
 });
+
+test("a standalone build keeps the Lottie player's WebAssembly, which its route reads by path", async () => {
+	const prev = process.env.BOPENCUT_STANDALONE;
+	try {
+		process.env.BOPENCUT_STANDALONE = "1";
+		const config = await loadNextConfig();
+		const { LOTTIE_WASM_PATH } = await import("../src/lottie/lottie-player");
+		const files = config.outputFileTracingIncludes?.[LOTTIE_WASM_PATH] ?? [];
+		const appDir = path.resolve(import.meta.dir, "..");
+		expect(await Bun.file(path.join(appDir, "src/app", LOTTIE_WASM_PATH, "route.ts")).exists()).toBe(true);
+		const installed = await Promise.all(files.map((file) => Bun.file(path.join(appDir, file)).exists()));
+		expect(installed).toContain(true);
+	} finally {
+		if (prev === undefined) delete process.env.BOPENCUT_STANDALONE;
+		else process.env.BOPENCUT_STANDALONE = prev;
+	}
+});
