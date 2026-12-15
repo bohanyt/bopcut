@@ -197,6 +197,7 @@ class StorageService {
 				id: project.metadata.id,
 				name: project.metadata.name,
 				...(project.metadata.mode && { mode: project.metadata.mode }),
+				...(project.metadata.autoNamed && { autoNamed: true as const }),
 				thumbnail: project.metadata.thumbnail,
 				duration,
 				createdAt: project.metadata.createdAt.toISOString(),
@@ -243,7 +244,9 @@ class StorageService {
 	async renameProject({ id, name }: { id: string; name: string }): Promise<TProjectMetadata | null> {
 		const updated = await this.projectsAdapter.update(id, (stored) => {
 			readProjectVersion(stored.version);
-			return { ...stored, metadata: { ...stored.metadata, name, updatedAt: new Date().toISOString() } };
+			// Named by the person now: its first media no longer names it.
+			const { autoNamed: _named, ...metadata } = stored.metadata;
+			return { ...stored, metadata: { ...metadata, name, updatedAt: new Date().toISOString() } };
 		});
 		if (!updated) return null;
 		return deserializeSummary(updated);

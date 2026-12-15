@@ -28,6 +28,8 @@ export interface TProjectMetadata {
 	name: string;
 	/** Unset on projects made before modes, and when the person leaves it open. */
 	mode?: ProjectMode;
+	/** Still has the name it was given when made: its first media names it (#1736). A rename clears it. */
+	autoNamed?: true;
 	thumbnail?: string;
 	duration: MediaTime;
 	createdAt: Date;

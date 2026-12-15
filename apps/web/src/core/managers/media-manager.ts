@@ -513,6 +513,7 @@ export class MediaManager {
 		// Stored now: a file removed from the project folder later is missing, as for media read at open.
 		this.readFromDisk.add(published.id);
 		if (ratchetFps) this.editor.project.ratchetFpsForImportedMedia({ importedAssets: [published] });
+		if (!published.ephemeral) this.editor.project.nameAfterMedia({ projectId, name: published.name });
 		if (!loaded) this.notify();
 		return published;
 	}

@@ -18,11 +18,12 @@ export const BROWSER_COPY_KEY = "bopencut:browser-storage-copied";
 export const BROWSER_COPY_DONE_FOR_VERSION = `v${CURRENT_PROJECT_VERSION}`;
 
 export function deserializeMetadata(metadata: ProjectSummary["metadata"], duration = metadata.duration): TProjectMetadata {
-	const { mode, ...rest } = metadata;
+	const { mode, autoNamed, ...rest } = metadata;
 	return {
 		...rest,
 		// A value this editor does not know is left out rather than guessed.
 		...(isProjectMode(mode) && { mode }),
+		...(autoNamed === true && { autoNamed }),
 		duration: roundMediaTime({ time: duration ?? 0 }),
 		createdAt: new Date(metadata.createdAt),
 		updatedAt: new Date(metadata.updatedAt),
