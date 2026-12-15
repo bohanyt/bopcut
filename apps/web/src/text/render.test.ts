@@ -520,6 +520,48 @@ test("letters and words come in one after another in reading order, in their pla
 	}
 });
 
+test("letters: kerned letters come in where the whole text puts them, so nothing moves as the preset ends", () => {
+	const kerned = lettersText("letters", { content: "AVATAR", fontSize: 40 });
+	const whole = inkAt({ ...kerned, params: { ...kerned.params, "animation.in": "none" } }, 0.99);
+	// Late in the preset every letter but the last is in place.
+	const late = inkAt(kerned, 0.99);
+	const width = 640;
+	// Columns up to the middle of the text: the first three letters, all in place.
+	const middle = Math.floor((whole.left + whole.right) / 2);
+	let differing = 0;
+	for (let y = 0; y < 360; y++)
+		for (let x = whole.left; x < middle; x++)
+			if (Math.abs(late.pixels[(y * width + x) * 4 + 3] - whole.pixels[(y * width + x) * 4 + 3]) > 60) differing++;
+	expect(late.count).toBeGreaterThan(0);
+	expect(differing).toBeLessThan(10);
+});
+
+test("letters: a rising letter of a text with a shadow is drawn whole, as without the shadow", () => {
+	const bottom = (target: TextElement) => {
+		const { pixels } = inkAt(target, 0.05);
+		for (let y = 359; y >= 0; y--) for (let x = 0; x < 640; x++) if (pixels[(y * 640 + x) * 4 + 3] > 20) return y;
+		return -1;
+	};
+	const plain = bottom(lettersText("letters", { content: "gypsy", fontSize: 40 }));
+	const shadowed = bottom(lettersText("letters", { content: "gypsy", fontSize: 40, "shadow.opacity": 1, "shadow.color": "#000000", "shadow.blur": 0, "shadow.offsetX": 0, "shadow.offsetY": 0 }));
+	expect(plain).toBeGreaterThan(0);
+	expect(Math.abs(shadowed - plain)).toBeLessThanOrEqual(1);
+});
+
+test("letters: caption words a trim cut off take none of the preset's time", () => {
+	const words = ["aa", "bb", "cc", "dd"].map((text, index) => ({ text, start: index, end: index + 1 }));
+	const trimmed: TextElement = {
+		...element,
+		trimStart: time(2),
+		duration: time(2),
+		caption: makeCaption("aa bb cc dd", 4, words),
+		params: { content: "aa bb cc dd", fontFamily: FONT, fontSize: 15, "shadow.opacity": 0, "caption.reveal": true, "caption.revealFade": 0 },
+	};
+	const animated = applyAnimationPresets(trimmed, { in: { type: "letters", duration: 1 } });
+	// 0.1 s in, "cc" is spoken: its first letter is already coming in, not waiting behind "aa" and "bb".
+	expect(inkAt(animated, 0.1).count).toBeGreaterThan(0);
+});
+
 test("scramble: random letters in the real letters' places settle in reading order, and a frame always looks the same", () => {
 	const whole = inkAt(lettersText("scramble"), 1.5);
 	const at = (seconds: number) => inkAt(lettersText("scramble"), seconds);

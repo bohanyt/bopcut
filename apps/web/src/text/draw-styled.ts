@@ -102,12 +102,15 @@ function drawnRuns(ctx: TextCanvasContext, layout: MeasuredTextElement): { runs:
 		}));
 	const runs = layout.wordRuns ?? lineRuns();
 	if (typing) return { runs: typedRuns(runs, layout.typed), typing, split };
-	if (split && layout.letters) return { runs: splitRuns(ctx, runs, layout.letters), typing, split };
+	if (split && layout.letters) return { runs: splitRuns(ctx, runs, layout.letters, layout.wordCut), typing, split };
 	return { runs, typing, split };
 }
 
-/** How far a letter or word rises into place, in line heights. */
-const UNIT_RISE = 0.3;
+/**
+ * How far a letter or word rises into place, in font sizes (inside the margin of one font size that the
+ * compositor leaves around a text's layer).
+ */
+const UNIT_RISE = 0.35;
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 const SCRAMBLE_FILL = { upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", lower: "abcdefghijklmnopqrstuvwxyz" };
 
@@ -123,11 +126,17 @@ function scrambleHash(step: number, order: number): number {
  * font), coming in one after another in reading order. Right-to-left text stays one piece: its letters join
  * and its words run the other way.
  */
-function splitRuns(ctx: TextCanvasContext, runs: DrawnRun[], letters: NonNullable<MeasuredTextElement["letters"]>): DrawnRun[] {
+function splitRuns(
+	ctx: TextCanvasContext,
+	runs: DrawnRun[],
+	letters: NonNullable<MeasuredTextElement["letters"]>,
+	/** Caption words a trim cut off: they never appear, so they take no time. */
+	cut?: boolean[],
+): DrawnRun[] {
 	type Piece = { run: DrawnRun; text: string; x: number; width: number; word: Span | null; whole: boolean };
 	const pieces: Piece[] = [];
 	for (const run of runs) {
-		if (!run.text.trim()) continue;
+		if (!run.text.trim() || (run.index >= 0 && cut?.[run.index])) continue;
 		if (RTL.test(run.text)) {
 			pieces.push({ run, text: run.text, x: run.x, width: run.width, word: { left: run.x, right: run.x + run.width }, whole: true });
 			continue;
@@ -141,8 +150,10 @@ function splitRuns(ctx: TextCanvasContext, runs: DrawnRun[], letters: NonNullabl
 			}
 			let before = "";
 			for (const character of revealCharacters(match[0])) {
-				const x = before ? left + ctx.measureText(before).width : left;
-				pieces.push({ run, text: character, x, width: ctx.measureText(character).width, word: before ? null : word, whole: false });
+				// Where the whole word puts it: kerned against the letter before it.
+				const width = ctx.measureText(character).width;
+				const x = before ? left + ctx.measureText(before + character).width - width : left;
+				pieces.push({ run, text: character, x, width, word: before ? null : word, whole: false });
 				before += character;
 			}
 		}
@@ -163,7 +174,8 @@ function splitRuns(ctx: TextCanvasContext, runs: DrawnRun[], letters: NonNullabl
 	}
 	const settled = Math.floor(letters.progress * count + 1e-9);
 	return pieces.map((piece, order) => {
-		const scrambled = scramble && !piece.whole && order >= settled;
+		// A letter with no width of its own (a lone combining mark) has no place for a random one.
+		const scrambled = scramble && !piece.whole && piece.width > 0 && order >= settled;
 		return {
 			text: scrambled ? pool[scrambleHash(letters.step, order) % pool.length] : piece.text,
 			index: piece.run.index,
@@ -299,7 +311,7 @@ function drawGlyphs(
 	setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing, kerning: layout.kerning });
 	const { runs, typing, split } = drawnRuns(ctx, layout);
 	ctx.textAlign = layout.wordRuns || typing || split ? "left" : layout.textAlign;
-	const rise = UNIT_RISE * layout.lineHeightPx;
+	const rise = UNIT_RISE * layout.scaledFontSize;
 	const draw = (stroke?: { color: string; width: number }) => {
 		for (const run of runs) {
 			const active =
@@ -479,7 +491,11 @@ export function drawStyledText({
 		drawGlyphs(ctx, layout, textColor, textBaseline);
 		return;
 	}
-	const rect = layout.visualRect;
+	// Letters rising into place start below the text, and scrambled ones can reach past its letters.
+	const reach = layout.letters ? UNIT_RISE * layout.scaledFontSize : 0;
+	const rect = reach
+		? { ...layout.visualRect, top: layout.visualRect.top - reach, height: layout.visualRect.height + reach * 2 }
+		: layout.visualRect;
 	const transform = ctx.getTransform();
 	const scale = Math.max(
 		0.01,
