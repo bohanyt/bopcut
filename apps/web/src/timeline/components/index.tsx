@@ -397,7 +397,7 @@ export function Timeline() {
 			playheadRef,
 		});
 
-	const { isDragOver, dropTarget, dragProps } = useTimelineDragDrop({
+	const { isDragOver, isDropping, dropTarget, dragProps } = useTimelineDragDrop({
 		containerRef: tracksContainerRef,
 		tracksScrollRef,
 		zoomLevel,
@@ -568,6 +568,7 @@ export function Timeline() {
 						headerHeight={timelineHeaderHeight}
 						getTrackExtraHeight={getTrackExpansionHeight}
 					/>
+					<EmptyTimelineHint tracks={tracks} hidden={isDragOver || isDropping} top={timelineHeaderHeight + 24} />
 
 					<div ref={rulerScrollRef} className="shrink-0 overflow-hidden">
 						<div
@@ -1085,6 +1086,24 @@ function TimelineTrackRows({
 				</ContextMenu>
 			))}
 		</div>
+	);
+}
+
+/**
+ * Nothing on the timeline yet: what to do next (#1737). Hidden while something is dragged over it or a
+ * dropped file is still importing, and drops and clicks go through to the tracks below.
+ */
+export function EmptyTimelineHint({ tracks, hidden, top }: { tracks: TimelineTrack[]; hidden: boolean; top: number }) {
+	const { t } = useI18n();
+	if (hidden || tracks.some((track) => track.elements.length > 0)) return null;
+	return (
+		<p
+			data-timeline-empty
+			className="text-muted-foreground pointer-events-none absolute inset-x-0 z-10 px-4 text-center text-sm text-balance"
+			style={{ top }}
+		>
+			{t("timeline.emptyHint")}
+		</p>
 	);
 }
 

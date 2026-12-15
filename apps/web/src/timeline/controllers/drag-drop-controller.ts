@@ -166,6 +166,8 @@ function orderedTracks({
 export class DragDropController {
 	private state: DragDropState = { kind: "idle" };
 	private enterCount = 0;
+	/** Dropped files (or web media) still being read before their clips land. */
+	private dropping = 0;
 	private readonly subscribers = new Set<() => void>();
 	private readonly configRef: DragDropConfigRef;
 
@@ -183,6 +185,11 @@ export class DragDropController {
 
 	get isDragOver(): boolean {
 		return this.state.kind !== "idle";
+	}
+
+	/** Whether dropped files are still being imported: the timeline's empty hint stays hidden until they land. */
+	get isDropping(): boolean {
+		return this.dropping > 0;
 	}
 
 	get dropTarget(): DropTarget | null {
@@ -295,19 +302,19 @@ export class DragDropController {
 			const sceneId = this.config.getSceneId();
 			if (!session || !sceneId) return;
 			if (!hasFiles) {
-				void (async () => {
+				void this.whileDropping((async () => {
 					const files = await fetchDroppedMedia({ groups: webGroups, signal: session.signal, kind: "drop" });
 					if (!session.signal.aborted && files.length) await this.executeFileDrop({ session, sceneId, files, mouseX: coords.mouseX, mouseY: coords.mouseY });
-				})().catch((error) => console.error("Failed to process web drop:", error));
+				})()).catch((error) => console.error("Failed to process web drop:", error));
 				return;
 			}
-			this.executeFileDrop({
+			this.whileDropping(this.executeFileDrop({
 				session,
 				sceneId,
 				files: Array.from(event.dataTransfer.files),
 				mouseX: coords.mouseX,
 				mouseY: coords.mouseY,
-			}).catch((error) => {
+			})).catch((error) => {
 				console.error("Failed to process file drop:", error);
 			});
 		} catch (error) {
@@ -327,6 +334,15 @@ export class DragDropController {
 			sameDropTarget(current.dropTarget, state.dropTarget)) return;
 		this.state = { kind: "over", ...state };
 		this.notify();
+	}
+
+	private whileDropping<T>(work: Promise<T>): Promise<T> {
+		this.dropping += 1;
+		this.notify();
+		return work.finally(() => {
+			this.dropping -= 1;
+			this.notify();
+		});
 	}
 
 	private setIdle(): void {
