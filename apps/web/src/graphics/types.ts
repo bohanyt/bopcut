@@ -8,6 +8,8 @@ export interface GraphicRenderContext {
 	params: ParamValues;
 	width: number;
 	height: number;
+	/** For an animated graphic: seconds from its clip's start, and the clip's length in seconds. */
+	time?: { seconds: number; duration: number };
 }
 
 export interface GraphicDefinition {
@@ -16,6 +18,11 @@ export interface GraphicDefinition {
 	nameKey: StaticMessageKey;
 	keywords: string[];
 	params: ParamDefinition[];
+	/**
+	 * Drawn again for every moment of its clip (an effect that plays over the clip's length), from `time`.
+	 * Its picture in the shapes list is the moment `previewAt` (0 to 1) of a one-second clip.
+	 */
+	animated?: { previewAt: number };
 	render(context: GraphicRenderContext): void;
 }
 

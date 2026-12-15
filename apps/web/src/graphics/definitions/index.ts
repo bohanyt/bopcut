@@ -5,6 +5,7 @@ import { rectangleGraphicDefinition } from "./rectangle";
 import { starGraphicDefinition } from "./star";
 import { iconGraphicDefinition } from "./icon";
 import { lineGraphicDefinition, arrowGraphicDefinition, pathGraphicDefinition } from "./strokes";
+import { hitEffectGraphicDefinitions } from "./hit-effects";
 
 const defaultGraphicDefinitions = [
 	rectangleGraphicDefinition,
@@ -15,6 +16,7 @@ const defaultGraphicDefinitions = [
 	arrowGraphicDefinition,
 	pathGraphicDefinition,
 	iconGraphicDefinition,
+	...hitEffectGraphicDefinitions,
 ];
 
 export function registerDefaultGraphics(): void {
