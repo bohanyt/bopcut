@@ -403,6 +403,49 @@ test("a saved draft import stays in both bins when its last clip is removed befo
 	}
 });
 
+test("a sound's licence and credit stay with its media item, and a credit that is not one is left out (#1712)", async () => {
+	const id = "sound-credit";
+	const credit = {
+		license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", creator: "Kinoton", attributionRequired: true, shareAlike: false,
+		credit: '"Deep Whoosh" by Kinoton is licensed under CC BY 4.0.', title: "Deep Whoosh", pageUrl: "https://freesound.org/people/Kinoton/sounds/351256",
+	};
+	const mediaAsset = { id: "whoosh", name: "Deep Whoosh", type: "audio" as const, file: new File(["test"], "whoosh.wav"), credit };
+	const fetchStub = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (url: RequestInfo | URL, init?: RequestInit) => {
+		const relative = String(url);
+		const request = new Request(`http://localhost${relative}`, init);
+		const methods: Record<string, typeof GET> = { GET, HEAD, POST, PUT, DELETE };
+		return methods[request.method](request, { params: Promise.resolve({ slug: relative.split("/").slice(3) }) });
+	}, { preconnect: fetch.preconnect }));
+	try {
+		const storage = new StorageService();
+		const tracks = { main: { id: "main", name: "Main", type: "video" as const, muted: false, hidden: false, elements: [] }, overlay: [], audio: [] };
+		await storage.saveProject({ project: {
+			metadata: { id, name: "Credit", duration: t(0), createdAt: new Date(0), updatedAt: new Date(0) },
+			scenes: [scene("main", tracks)], currentSceneId: "main", version: CURRENT_PROJECT_VERSION,
+			settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 }, background: { type: "color", color: "#000000" } },
+		} });
+		await storage.saveMediaAsset({ projectId: id, mediaAsset });
+		const [loaded] = await new StorageService().loadAllMediaAssets({ projectId: id });
+		if (loaded.url) URL.revokeObjectURL(loaded.url);
+		expect(loaded.credit).toEqual(credit);
+		// A later metadata write keeps it; one that is not a credit (or a page that is no web link) is not read.
+		const stored = (await fetch(`${base}/${id}/media`).then((response) => response.json()))[0];
+		expect((await fetch(`${base}/${id}/media/${mediaAsset.id}`, { method: "POST", body: JSON.stringify({ ...stored, credit: { ...credit, pageUrl: "javascript:alert(1)" } }) })).ok).toBe(true);
+		const [again] = await new StorageService().loadAllMediaAssets({ projectId: id });
+		if (again.url) URL.revokeObjectURL(again.url);
+		const { pageUrl: _page, ...withoutPage } = credit;
+		expect(again.credit).toStrictEqual(withoutPage);
+		await fetch(`${base}/${id}/media/${mediaAsset.id}`, { method: "POST", body: JSON.stringify({ ...stored, credit: { license: 4 } }) });
+		const [bad] = await new StorageService().loadAllMediaAssets({ projectId: id });
+		if (bad.url) URL.revokeObjectURL(bad.url);
+		expect(bad).not.toHaveProperty("credit");
+	} finally {
+		EditorCore.reset();
+		fetchStub.mockRestore();
+		await route("DELETE", id);
+	}
+});
+
 test("browser copying marks completion only after all legacy stores have been checked", async () => {
 	const storage = new Map<string, string>();
 	const overrides = {

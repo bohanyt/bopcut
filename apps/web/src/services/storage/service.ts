@@ -31,6 +31,7 @@ import type { SavedSoundsData, SavedSound, SoundEffect } from "@/sounds/types";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
 import { migrateProject } from "./project-migration";
 import { BROWSER_COPY_KEY, BROWSER_COPY_DONE_FOR_VERSION, deserializeMetadata, deserializeSummary } from "./project-summaries";
+import { readMediaCredit } from "@/sounds/sound-credit";
 
 
 /** A count of audio tracks worth keeping: more than one. */
@@ -376,6 +377,7 @@ class StorageService {
 			...(mediaAsset.words ? { words: mediaAsset.words } : {}),
 			...(audioTrackOf(mediaAsset) > 0 && { audioTrack: audioTrackOf(mediaAsset) }),
 			...(trackCount(mediaAsset.audioTracks) && { audioTracks: mediaAsset.audioTracks }),
+			...(mediaAsset.credit && { credit: mediaAsset.credit }),
 			...(staged ? { staged: true } : {}),
 		};
 
@@ -587,6 +589,7 @@ class StorageService {
 			...(metadata.words ? { words: parseSourceWords(metadata.words) ?? undefined } : {}),
 			...(audioTrackOf(metadata) > 0 && { audioTrack: audioTrackOf(metadata) }),
 			...(trackCount(metadata.audioTracks) && { audioTracks: metadata.audioTracks }),
+			...(readMediaCredit(metadata.credit) && { credit: readMediaCredit(metadata.credit) }),
 		};
 	}
 

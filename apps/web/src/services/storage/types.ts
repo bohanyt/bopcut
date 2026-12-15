@@ -56,6 +56,8 @@ export interface MediaAssetData {
 	audioTrack?: number;
 	/** How many audio tracks the file has, when it has more than one. */
 	audioTracks?: number;
+	/** The licence and credit of a sound found online (Openverse), for the video's description. */
+	credit?: import("@/sounds/sound-credit").MediaCredit;
 }
 
 export type SerializedScene = Omit<TScene, "createdAt" | "updatedAt"> & {

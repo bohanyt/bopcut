@@ -372,13 +372,15 @@ export class MediaManager {
 		}
 	}
 
-	private async readAndSave({ session, file, processed: reading, name, words, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, onFailure, quiet }: {
+	private async readAndSave({ session, file, processed: reading, name, words, credit, ratchetFps = true, stagedIds, importedFrom, reuseConversion = false, onFailure, quiet }: {
 		session: MediaImportSession;
 		file: File;
 		/** `file` already being read (see importFiles). */
 		processed?: Promise<ProcessedMediaAsset | null>;
 		name?: string;
 		words?: MediaAsset["words"];
+		/** The licence and credit of a sound found online, kept with the media item. */
+		credit?: MediaAsset["credit"];
 		ratchetFps?: boolean;
 		stagedIds?: string[];
 		/** The file the asset comes from, when the caller knows it better than `file` (an agent's path). */
@@ -412,7 +414,7 @@ export class MediaManager {
 				return earlier ?? null;
 			}
 		}
-		const asset = { ...processed, name: name ?? processed.name, words, ...(importedFrom && { importedFrom }) };
+		const asset = { ...processed, name: name ?? processed.name, words, ...(importedFrom && { importedFrom }), ...(credit && { credit }) };
 		if (!stagedIds) return this.addMediaAsset({ projectId, asset, ratchetFps, session });
 		const saved = await this.stageMediaAsset({ projectId, asset, onId: (id) => stagedIds.push(id) });
 		return this.isCurrentImport(session) ? saved : null;

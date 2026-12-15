@@ -56,6 +56,9 @@ import {
 } from "@/export/gif";
 import { mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
 import { checkBeforeExport, type ExportCheck } from "@/export/check-before-export";
+import { exportCredits, type ExportCredits } from "@/export/export-credits";
+import type { MediaAsset } from "@/media/types";
+import type { TScene } from "@/timeline";
 import type { EditorCore } from "@/core";
 import { formatTime } from "@/retrieval/time";
 
@@ -303,6 +306,17 @@ export function ExportButton() {
 	);
 }
 
+/** The credits the exported scene needs; none when it cannot be read (the video is made either way). */
+function creditsOf(scenes: TScene[], sceneId: string | undefined, assets: MediaAsset[]): ExportCredits {
+	const root = scenes.find(({ id }) => id === sceneId);
+	try {
+		return root ? exportCredits({ root, scenes, assets }) : { lines: [], shareAlike: false };
+	} catch (error) {
+		console.warn("The credits of the export could not be listed:", error);
+		return { lines: [], shareAlike: false };
+	}
+}
+
 /** The scene an export renders: the top of the open compound clip's path, else the open scene. */
 function exportSceneId(editor: EditorCore): string | undefined {
 	return editor.scenes.getCompoundPath()[0]?.sceneId ?? editor.scenes.getActiveSceneOrNull()?.id;
@@ -342,10 +356,12 @@ function useExportChecks(enabled: boolean): ExportCheck[] | null {
 	return checks;
 }
 
-/** A finished export shown in the panel: what was saved, the loudness pass, and the file to play. */
+/** A finished export shown in the panel: what was saved, the loudness pass, the credits it needs, and the file to play. */
 type FinishedExport = {
 	saved: string;
 	loudness?: string;
+	/** Credit lines the sounds it uses ask for, to paste into the video's description (#1712). */
+	credits?: ExportCredits;
 	file: Blob;
 	gif: boolean;
 	/** Lets the file on disk go once the Done view ends: Play reads it until then. */
@@ -474,11 +490,18 @@ function ExportPopover({
 			const loudnessLine = result.loudness
 				? t("export.loudnessDone", { target: result.loudness.target, before: result.loudness.before ?? "-", after: result.loudness.after ?? "-" })
 				: undefined;
+			const credits = creditsOf(rendered.scenes, rendered.sceneId, editor.media.getAssets());
 			// The open panel shows it (the Done view); a panel closed meanwhile says it in a message.
 			const shown = isOpen.current;
 			if (!shown) {
 				toast.success(saved);
 				if (loudnessLine) toast.success(loudnessLine);
+				if (credits.lines.length) {
+					toast(t("export.creditsNeeded", { count: credits.lines.length }), {
+						duration: 15000,
+						action: { label: t("export.copyCredits"), onClick: () => void navigator.clipboard?.writeText(credits.lines.join("\n")).catch(() => undefined) },
+					});
+				}
 			}
 			const blob = result.file.slice(0, result.file.size, getExportMimeType({ format }));
 			// The download reads the file from disk: it is removed a while later, not now (and not while the Done
@@ -494,7 +517,7 @@ function ExportPopover({
 			}
 
 			editor.project.clearExportState();
-			if (shown) setFinished({ saved, loudness: loudnessLine, file: blob, gif: format === "gif", release });
+			if (shown) setFinished({ saved, loudness: loudnessLine, ...(credits.lines.length && { credits }), file: blob, gif: format === "gif", release });
 		}
 	};
 
@@ -901,6 +924,7 @@ export function ExportDone({ finished, onAgain }: { finished: FinishedExport; on
 			<h3 className="font-medium text-sm">{t(finished.gif ? "export.doneGif" : "export.done")}</h3>
 			<p className="text-muted-foreground text-xs break-all">{finished.saved}</p>
 			{finished.loudness && <p className="text-muted-foreground text-xs">{finished.loudness}</p>}
+			{finished.credits && <ExportCreditList credits={finished.credits} />}
 			{url && (finished.gif
 				? <img src={url} alt={finished.saved} className="max-h-[50dvh] w-full rounded-md bg-black object-contain" />
 				: <video ref={player} src={url} controls autoPlay playsInline className="max-h-[50dvh] w-full rounded-md bg-black object-contain" />)}
@@ -926,6 +950,38 @@ export function ExportDone({ finished, onAgain }: { finished: FinishedExport; on
 					{t("export.again")}
 				</Button>
 			</div>
+		</div>
+	);
+}
+
+/** The credit lines the video's sounds ask for, ready to copy into its description. */
+function ExportCreditList({ credits }: { credits: ExportCredits }) {
+	const { t } = useI18n();
+	const [copied, setCopied] = useState(false);
+	const text = credits.lines.join("\n");
+	return (
+		<div className="flex flex-col gap-2 rounded-md border p-2" data-export-credits="">
+			<p className="text-xs font-medium">{t("export.credits")}</p>
+			<p className="text-muted-foreground text-xs">{t("export.creditsHint")}</p>
+			<textarea
+				readOnly
+				aria-label={t("export.credits")}
+				value={text}
+				rows={Math.min(4, credits.lines.length + 1)}
+				className="bg-muted/40 w-full resize-none rounded-sm p-1.5 text-xs"
+				onFocus={(event) => event.currentTarget.select()}
+			/>
+			{credits.shareAlike && <p className="text-xs text-amber-600 dark:text-amber-400">{t("export.creditsShareAlike")}</p>}
+			<Button
+				variant="outline"
+				size="sm"
+				className="gap-2"
+				data-copy-credits=""
+				onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => undefined)}
+			>
+				{copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+				{t(copied ? "export.creditsCopied" : "export.copyCredits")}
+			</Button>
 		</div>
 	);
 }
