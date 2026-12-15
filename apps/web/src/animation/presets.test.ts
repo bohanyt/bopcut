@@ -143,6 +143,27 @@ describe("animation presets", () => {
 		expect(layer(applyAnimationPresets(text(3), { in: { type: "words" } }), 0.4).letters).toMatchObject({ kind: "words", progress: 0.5 });
 	});
 
+	test("the text presets also go out: typewriter deletes from the end, the others leave first letter first, for text only", () => {
+		const video = { ...text(), type: "video" } as unknown as TextElement;
+		const lengths = { typewriter: 0.6, letters: 0.8, words: 0.6, scramble: 0.8, "write-on": 1.5 };
+		for (const type of ["typewriter", "letters", "words", "scramble", "write-on"] as const) {
+			expect(() => applyAnimationPresets(video, { out: { type } })).toThrow(`${type} is for text`);
+			expect(readAnimationPresets(applyAnimationPresets(text(3), { out: { type } })).out).toEqual({ type, duration: lengths[type] });
+		}
+		const typing = applyAnimationPresets(text(3), { out: { type: "typewriter", duration: 2 } });
+		expect(layer(typing, 0.5).typed).toBe(1);
+		expect(layer(typing, 2).typed).toBeCloseTo(0.5, 6);
+		const el = applyAnimationPresets(text(3), { out: { type: "scramble", duration: 2 } });
+		expect(layer(el, 0.5).letters).toBeNull();
+		expect(layer(el, 2).letters).toEqual({ kind: "scramble", progress: expect.closeTo(0.5, 6), step: 40, leaving: true });
+		// In and out on one clip: each runs on its own side.
+		const both = applyAnimationPresets(text(3), { in: { type: "letters" }, out: { type: "write-on" } });
+		expect(layer(both, 0.5).letters).toMatchObject({ kind: "letters", progress: 0.5 });
+		expect(layer(both, 0.5).letters?.leaving).toBeUndefined();
+		expect(layer(both, 1.5).letters).toBeNull();
+		expect(layer(both, 2.25).letters).toMatchObject({ kind: "write-on", progress: 0.5, leaving: true });
+	});
+
 	test("on a short clip both sides are shortened alike; a longer clip keeps the out preset at its end", () => {
 		const short = applyAnimationPresets(text(0.4), { in: { type: "fade", duration: 0.3 }, out: { type: "fade", duration: 0.3 } });
 		expect(layer(short, 0.1).opacity).toBeLessThan(1); // the in side runs to 0.2 s

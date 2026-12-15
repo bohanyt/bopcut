@@ -39,7 +39,7 @@ describe("animate for agents", () => {
 	});
 
 	test("animate on an added element and in bundles", () => {
-		const bad = run(scenesWith([]), [{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "T", name: "Title", text: "Hi", start: 0, duration: 2, animate: { out: "typewriter" } } }]);
+		const bad = run(scenesWith([]), [{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "T", name: "Title", text: "Hi", start: 0, duration: 2, animate: { out: "pop" } } }]);
 		expect(bad.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("animate.out must be one of") });
 		const ok = run(scenesWith([]), [{ op: "add", track: { name: "Titles", type: "text" }, element: { agent_id: "T", name: "Title", text: "Hi", start: 0, duration: 2, keyframes: [{ path: "opacity", time: 1, value: 0.5 }], animate: { in: { type: "typewriter", duration: 1 }, out: "fade" } } }]);
 		expect(ok.results[0]).toMatchObject({ ok: true });

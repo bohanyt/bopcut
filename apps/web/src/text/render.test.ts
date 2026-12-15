@@ -657,6 +657,91 @@ test("letters: right-to-left text comes in as one piece (its letters join), and 
 	expect(boxPixels(0.3)).toBeLessThan(boxPixels(1.5) * 0.75);
 });
 
+/** Plain text going out with a text preset over its last second (the clip is 2 s long). */
+function leavingText(type: "typewriter" | "letters" | "words" | "scramble" | "write-on", params: Record<string, unknown> = {}): TextElement {
+	const plain: TextElement = {
+		...element,
+		caption: undefined,
+		params: { content: "Hello world", fontFamily: FONT, fontSize: 15, textAlign: "center", "shadow.opacity": 0, ...params },
+	};
+	return applyAnimationPresets(plain, { out: { type, duration: 1 } });
+}
+
+test("out: letters, words and scramble leave first letter first, in their places; typewriter deletes from the end (#1703)", () => {
+	const whole = inkAt(leavingText("letters"), 0.5);
+	expect(whole.layout.letters).toBeUndefined();
+	for (const type of ["letters", "words", "scramble"] as const) {
+		expect(Buffer.from(inkAt(leavingText(type), 0.99).pixels).equals(Buffer.from(whole.pixels))).toBe(true);
+		// Halfway for letters (a word takes longer: three quarters of the way, the first word has gone).
+		const half = inkAt(leavingText(type), type === "words" ? 1.75 : 1.5);
+		expect(half.layout.letters).toMatchObject({ kind: type, leaving: true });
+		expect(half.count).toBeGreaterThan(0);
+		expect(half.count).toBeLessThan(whole.count);
+		// The first letters have gone; the last are still in their places.
+		expect(half.left).toBeGreaterThan(whole.left + (whole.right - whole.left) * 0.25);
+		expect(Math.abs(half.right - whole.right)).toBeLessThanOrEqual(2);
+		expect(inkAt(leavingText(type), 1.999).count).toBeLessThan(whole.count * 0.05);
+	}
+	// Scrambled letters turn random as they go, and a frame always looks the same.
+	const scrambled = inkAt(leavingText("scramble"), 1.5);
+	expect(Buffer.from(inkAt(leavingText("scramble"), 1.5).pixels).equals(Buffer.from(scrambled.pixels))).toBe(true);
+	const typing = inkAt(leavingText("typewriter"), 1.5);
+	expect(Math.abs(typing.left - whole.left)).toBeLessThanOrEqual(1);
+	expect(typing.right).toBeLessThan(whole.right - (whole.right - whole.left) * 0.25);
+});
+
+test("out: a written letter loses its fill, then its outline, first letter first", () => {
+	const written = leavingText("write-on", { content: "Hello", fontSize: 40 });
+	const whole = inkAt(written, 0.5);
+	const measure = createCanvas(1, 1).getContext("2d");
+	measure.font = whole.layout.fontString;
+	const letter = measure.measureText("H").width;
+	// In the first letter's place (the pen line reaches a little past it): the inked pixels, and the pixels
+	// of the whole letter that are not inked (the middle of its strokes, once only its outline is left).
+	const first = (seconds: number) => {
+		const { pixels } = inkAt(written, seconds);
+		let inked = 0;
+		let empty = 0;
+		for (let y = 0; y < 360; y++)
+			for (let x = whole.left - 4; x < whole.left + letter * 0.8; x++) {
+				const at = (y * 640 + x) * 4 + 3;
+				if (pixels[at] > 20) inked++;
+				else if (whole.pixels[at] > 250) empty++;
+			}
+		return { inked, empty };
+	};
+	const full = first(0.5);
+	// Early on, the fill is fading: every pixel of the letter still has ink.
+	expect(first(1.1).empty).toBeLessThan(full.inked * 0.02);
+	// 0.3 s in, the first letter is only an outline (its fill has gone), and the last letters are whole.
+	const outlined = first(1.3);
+	expect(outlined.inked).toBeGreaterThan(0);
+	expect(outlined.empty).toBeGreaterThan(full.inked * 0.3);
+	const now = inkAt(written, 1.3);
+	expect(Math.abs(now.right - whole.right)).toBeLessThanOrEqual(2);
+	// The outline goes too.
+	expect(first(1.55).inked).toBeLessThan(outlined.inked);
+	expect(inkAt(written, 1.999).count).toBeLessThan(whole.count * 0.05);
+});
+
+test("out: a word's box stays until its last letter goes", () => {
+	const boxed = leavingText("letters", { "background.enabled": true, "background.shape": "word" });
+	const boxPixels = (seconds: number) => {
+		const canvas = createCanvas(640, 360);
+		const ctx = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;
+		const layout = measureTextElement({ element: boxed, canvasHeight: 360, localTime: time(seconds), ctx });
+		ctx.translate(320, 180);
+		drawStyledText({ ctx, layout, textColor: "#ffffff", backgroundColor: "#0000ff" });
+		const pixels = ctx.getImageData(0, 0, 640, 360).data;
+		let count = 0;
+		for (let i = 0; i < 640 * 360; i++) if (pixels[i * 4 + 2] > 200 && pixels[i * 4] < 50 && pixels[i * 4 + 3] > 128) count++;
+		return count;
+	};
+	// The first word's first letters have gone, its last has not: both boxes are whole (more of them shows).
+	expect(boxPixels(1.3)).toBeGreaterThanOrEqual(boxPixels(0.5));
+	expect(boxPixels(1.999)).toBeLessThan(boxPixels(0.5) * 0.1);
+});
+
 test("typewriter: a line mixing both directions appears whole once it is typed (it would reorder as it grows)", () => {
 	const mixed = (typed: number): TextElement => ({
 		...element,
