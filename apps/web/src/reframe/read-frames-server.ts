@@ -8,6 +8,11 @@ import type { GrayFrame } from "./point-track";
 
 const fraction = (value: number) => Math.min(1, Math.max(0, value));
 /**
+ * How much earlier than the first time decoding starts (seconds), so the frame shown at that time is read
+ * too, and the first frame kept says whether the seek landed in time.
+ */
+const LEAD = 0.25;
+/**
  * How much earlier each new try starts when a seek landed after the first time (seconds); then the start of
  * the file. A seek into a file without an index (MPEG-TS) can land on a key frame after the time asked for.
  */
@@ -37,7 +42,10 @@ export async function ffmpegGrayFrames({ file, media, crop, times, width = 240, 
 	const first = Math.max(0, times[0]);
 	const step = times.length > 1 && times[1] > times[0] ? times[1] - times[0] : 0.1;
 	const frame = { first, last: Math.max(...times), step, outWidth, outHeight };
-	for (const from of [first, ...EARLIER.map((earlier) => Math.max(0, first - earlier)).filter((from) => from < first), 0]) {
+	// Each try starts earlier than the one before, down to the start of the file.
+	const starts = [LEAD, ...EARLIER].map((earlier) => Math.max(0, first - earlier)).concat(0)
+		.filter((from, index, all) => index === 0 || from < all[index - 1]);
+	for (const from of starts) {
 		const read = await readFrom({ ...frame, file, from, crop: { x, y, width: cropWidth, height: cropHeight }, signal, onProgress, ffmpeg });
 		if (!read) continue;
 		const frameBytes = outWidth * outHeight;
@@ -54,9 +62,10 @@ export async function ffmpegGrayFrames({ file, media, crop, times, width = 240, 
 }
 
 /**
- * The frames from one ffmpeg run that starts decoding at `from`, one per step, and the time of the first
- * (seconds of the file); or null when its seek landed after the first time, and an earlier start must be
- * tried. From the start of the file, a later first frame is where the picture starts.
+ * The frames from one ffmpeg run that starts decoding at `from`, one per step from the first time on (or
+ * from where the picture starts, when that is later), and the time of the first (seconds of the file); or
+ * null when its seek landed after the first time, and an earlier start must be tried. Frames decoded before
+ * the first time are not kept, so a run from far earlier holds no more than the times asked for.
  */
 async function readFrom({ file, from, first, last, step, crop, outWidth, outHeight, signal, onProgress, ffmpeg }: {
 	file: string; from: number; first: number; last: number; step: number;
@@ -66,15 +75,17 @@ async function readFrom({ file, from, first, last, step, crop, outWidth, outHeig
 	const count = Math.round((last - from) / step) + 1;
 	const wanted = Math.round((last - first) / step) + 1;
 	const filters = [
-		// Frame times from the first time on, so the steps fall on the times asked for (a try from earlier
-		// starts before it), and the step nearest to each frame gets it.
+		// Frame times from the first time on, so the steps fall on the times asked for (decoding starts
+		// before it), and the step nearest to each frame gets it.
 		`setpts=PTS-${(first - from).toFixed(6)}/TB`,
 		`fps=fps=${(1 / step).toFixed(6)}:round=near`,
 		`crop=w=iw*${crop.width}:h=ih*${crop.height}:x=iw*${crop.x}:y=ih*${crop.y}`,
 		`scale=${outWidth}:${outHeight}:flags=area`,
 		"format=gray",
-		// The time of each frame kept, on stderr: only the first one's is used.
+		// The time of each step, on stderr: only the first one's is used (where decoding started).
 		"showinfo",
+		// Only the steps from the first time on are written out.
+		`select=gte(t\\,${(-step / 2).toFixed(6)})`,
 	];
 	const [exe, ...args] = ffmpeg;
 	const frameBytes = outWidth * outHeight;
@@ -84,14 +95,14 @@ async function readFrom({ file, from, first, last, step, crop, outWidth, outHeig
 	const raw = await withJobSlot(signal, () => new Promise<Buffer>((resolve, reject) => {
 		const child = spawn(exe, [
 			...args, "-hide_banner", "-nostats", "-loglevel", "info", "-seek_timestamp", "1", "-ss", String(from), "-i", file,
-			"-t", String(count * step), "-an", "-sn", "-dn", "-vf", filters.join(","), "-fps_mode", "passthrough", "-frames:v", String(count),
+			"-t", String(count * step), "-an", "-sn", "-dn", "-vf", filters.join(","), "-fps_mode", "passthrough", "-frames:v", String(wanted),
 			"-f", "rawvideo", "-pix_fmt", "gray", "pipe:1",
 		], { windowsHide: true, signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, stdio: ["ignore", "pipe", "pipe"] });
 		const chunks: Buffer[] = [];
 		let received = 0, lines = "", errors = "";
-		// Progress counts the frames of the times asked for, not those read before them.
-		const report = () => {
-			if (start !== null && !late) onProgress?.(Math.max(0, Math.min(wanted, Math.floor(received / frameBytes) - Math.round((first - start) / step))), wanted);
+		// Progress counts the times asked for; those before the picture starts count as read.
+		const report = (done = Math.floor(received / frameBytes) + Math.max(0, Math.round((start! - first) / step))) => {
+			if (start !== null && !late) onProgress?.(Math.min(wanted, done), wanted);
 		};
 		child.stdout.on("data", (chunk: Buffer) => {
 			chunks.push(chunk);
@@ -124,12 +135,14 @@ async function readFrom({ file, from, first, last, step, crop, outWidth, outHeig
 		child.on("close", (code) => {
 			if (late) return resolve(Buffer.alloc(0));
 			if (code !== 0) return reject(new Error(`ffmpeg failed: ${errors.trim().split(/\r?\n/).at(-1) ?? `exit code ${code}`}`));
-			report();
+			// The times past the end of the picture are read too (flat frames).
+			report(wanted);
 			resolve(Buffer.concat(chunks));
 		});
 	}));
 	// No frame at all: a seek without an index can land past the last key frame, so an earlier start is
 	// tried; from the start of the file, there is no picture at these times (flat frames).
 	if (late || (start === null && from > 0)) return null;
-	return { raw, start: start ?? first };
+	// The first frame written out: the first time, or where the picture starts when that is later.
+	return { raw, start: start !== null && start > first + step / 2 ? start : first };
 }
