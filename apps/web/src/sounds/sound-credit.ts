@@ -38,7 +38,7 @@ const MAX_TEXT = 2000;
 /** A stored media item's credit, or undefined when it has none or it is not one. */
 export function readMediaCredit(value: unknown): MediaCredit | undefined {
 	const base = readSoundCredit(value);
-	if (!base || base.license.length > MAX_TEXT || base.credit.length > MAX_TEXT) return undefined;
+	if (!base || [base.license, base.credit, base.creator ?? "", base.licenseUrl ?? ""].some((text) => text.length > MAX_TEXT)) return undefined;
 	const { title, pageUrl } = value as Record<string, unknown>;
 	return {
 		...base,

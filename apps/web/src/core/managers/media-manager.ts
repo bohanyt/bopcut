@@ -25,6 +25,7 @@ import { isSameImportedFile } from "@/media/imported-file";
 import { isLockedElement } from "@/timeline/lock";
 import { LOCKED_CLIPS_TOAST_ID } from "@/timeline/locked-toast";
 import type { ImportedFile } from "@/services/storage/types";
+import { readMediaCredit } from "@/sounds/sound-credit";
 
 /** Media ids used by elements anywhere in these scenes. */
 /** A missing media forgetMissing dropped, for restoreMissing on Undo. */
@@ -414,7 +415,9 @@ export class MediaManager {
 				return earlier ?? null;
 			}
 		}
-		const asset = { ...processed, name: name ?? processed.name, words, ...(importedFrom && { importedFrom }), ...(credit && { credit }) };
+		// Read like a stored one, so its page is a web link and its texts are not too long.
+		const kept = readMediaCredit(credit);
+		const asset = { ...processed, name: name ?? processed.name, words, ...(importedFrom && { importedFrom }), ...(kept && { credit: kept }) };
 		if (!stagedIds) return this.addMediaAsset({ projectId, asset, ratchetFps, session });
 		const saved = await this.stageMediaAsset({ projectId, asset, onId: (id) => stagedIds.push(id) });
 		return this.isCurrentImport(session) ? saved : null;

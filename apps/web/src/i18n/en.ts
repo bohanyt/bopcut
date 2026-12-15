@@ -95,6 +95,7 @@ export const en = {
 	"export.creditsShareAlike": "A sound is CC BY-SA: share the video under the same licence (CC BY-SA).",
 	"export.copyCredits": "Copy credits",
 	"export.creditsCopied": "Copied",
+	"export.creditsNeededOne": "A sound in the video asks to be credited: copy the line for its description.",
 	"export.creditsNeeded": "Sounds in the video ask to be credited ({count} lines): copy them for its description.",
 	"export.alreadyRunning": "Another export is running; try again when it finishes",
 	"export.reviewRunning": "Wait for the export review to finish and make sure the local server is running.",

@@ -33,6 +33,15 @@ test("the lines a video needs: CC BY and CC BY-SA, each once, in the order they 
 		lines: ['"Whoosh" by Kinoton, CC BY 4.0', '"Le piano" by Cy, CC BY-SA 4.0', '"Boom" by Ann, CC BY 4.0'],
 		shareAlike: true,
 	});
+	// Not heard, so not credited: a muted track, a muted clip, a clip inside a muted compound clip, no sound at all.
+	const muted = structuredClone(root);
+	muted.tracks.audio[0].muted = true;
+	expect(exportCredits({ root: muted, scenes: [muted, inner], assets }).lines).toEqual(['"Le piano" by Cy, CC BY-SA 4.0']);
+	const quiet = structuredClone(root);
+	quiet.tracks.audio[0].elements = quiet.tracks.audio[0].elements.map((element) => element.id === "whoosh" ? { ...element, params: { ...element.params, muted: true } } : element) as never;
+	(quiet.tracks.overlay[0].elements[0] as { params: Record<string, unknown> }).params.muted = true;
+	expect(exportCredits({ root: quiet, scenes: [quiet, inner], assets })).toEqual({ lines: ['"Boom" by Ann, CC BY 4.0'], shareAlike: false });
+	expect(exportCredits({ root, scenes: [root, inner], assets, audio: false })).toEqual({ lines: [], shareAlike: false });
 	// Without a sound that asks for credit, nothing.
 	expect(exportCredits({ root, scenes: [root, inner], assets: [{ id: "media-free", credit: assets[4].credit }] })).toEqual({ lines: [], shareAlike: false });
 });

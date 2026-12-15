@@ -307,10 +307,10 @@ export function ExportButton() {
 }
 
 /** The credits the exported scene needs; none when it cannot be read (the video is made either way). */
-function creditsOf(scenes: TScene[], sceneId: string | undefined, assets: MediaAsset[]): ExportCredits {
+function creditsOf(scenes: TScene[], sceneId: string | undefined, assets: MediaAsset[], audio: boolean): ExportCredits {
 	const root = scenes.find(({ id }) => id === sceneId);
 	try {
-		return root ? exportCredits({ root, scenes, assets }) : { lines: [], shareAlike: false };
+		return root ? exportCredits({ root, scenes, assets, audio }) : { lines: [], shareAlike: false };
 	} catch (error) {
 		console.warn("The credits of the export could not be listed:", error);
 		return { lines: [], shareAlike: false };
@@ -490,14 +490,14 @@ function ExportPopover({
 			const loudnessLine = result.loudness
 				? t("export.loudnessDone", { target: result.loudness.target, before: result.loudness.before ?? "-", after: result.loudness.after ?? "-" })
 				: undefined;
-			const credits = creditsOf(rendered.scenes, rendered.sceneId, editor.media.getAssets());
+			const credits = creditsOf(rendered.scenes, rendered.sceneId, editor.media.getAssets(), format !== "gif" && shouldIncludeAudio);
 			// The open panel shows it (the Done view); a panel closed meanwhile says it in a message.
 			const shown = isOpen.current;
 			if (!shown) {
 				toast.success(saved);
 				if (loudnessLine) toast.success(loudnessLine);
 				if (credits.lines.length) {
-					toast(t("export.creditsNeeded", { count: credits.lines.length }), {
+					toast(credits.lines.length === 1 ? t("export.creditsNeededOne") : t("export.creditsNeeded", { count: credits.lines.length }), {
 						duration: 15000,
 						action: { label: t("export.copyCredits"), onClick: () => void navigator.clipboard?.writeText(credits.lines.join("\n")).catch(() => undefined) },
 					});

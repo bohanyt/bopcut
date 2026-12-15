@@ -98,6 +98,7 @@ export const id = {
 	"export.creditsShareAlike": "Ada suara berlisensi CC BY-SA: bagikan videonya dengan lisensi yang sama (CC BY-SA).",
 	"export.copyCredits": "Salin kredit",
 	"export.creditsCopied": "Tersalin",
+	"export.creditsNeededOne": "Ada suara di video ini yang minta dicantumkan kreditnya: salin barisnya untuk deskripsi videonya.",
 	"export.creditsNeeded": "Ada suara di video ini yang minta dicantumkan kreditnya ({count} baris): salin untuk deskripsi videonya.",
 	"export.alreadyRunning": "Ekspor lain sedang berjalan. Coba lagi setelah selesai.",
 	"export.reviewRunning": "Tunggu tinjauan ekspor selesai dan pastikan server lokal berjalan.",
