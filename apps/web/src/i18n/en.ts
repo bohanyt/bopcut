@@ -1360,6 +1360,9 @@ export const en = {
 	"properties.fit": "Fit",
 	"properties.fitHint": "Show the whole clip inside the frame (100%)",
 	"properties.typewriter": "Typewriter",
+	"properties.letterByLetter": "Letter by letter",
+	"properties.wordByWord": "Word by word",
+	"properties.scramble": "Scramble",
 
 	"shapes.arrow": "Arrow",
 	"shapes.cinematicBars": "Cinematic Bars",

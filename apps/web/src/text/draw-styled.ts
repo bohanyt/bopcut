@@ -69,28 +69,136 @@ interface DrawnRun {
 	y: number;
 	width: number;
 	rtl?: boolean;
+	/** A letter or word drawn on its own (the letters, words and scramble presets), from its left edge `x`. */
+	unit?: RunUnit;
 }
 
-/** The words (a caption's) or lines (plain text's) as they are drawn now, cut by the typewriter. */
-function drawnRuns(layout: MeasuredTextElement): { runs: DrawnRun[]; typing: boolean } {
+type RunUnit = {
+	/** How far it has come in (1: in place). */
+	shown: number;
+	/** The middle of the word or line it is part of: a caption word grows about it. */
+	pivot: number;
+	/** The word it starts, for a box per word; null for the other letters of a word. */
+	word: Span | null;
+	/** A random letter of the scramble preset in place of the real one (`width` is the real one's). */
+	scrambled?: boolean;
+};
+
+/**
+ * The words (a caption's) or lines (plain text's) as they are drawn now, cut by the typewriter, or split
+ * into letters or words by the letters, words and scramble presets.
+ */
+function drawnRuns(ctx: TextCanvasContext, layout: MeasuredTextElement): { runs: DrawnRun[]; typing: boolean; split: boolean } {
 	const typing = (layout.typed ?? 1) < 1;
+	const split = !typing && !!layout.letters;
 	const lineRuns = () =>
 		layout.lines.map((text, index) => ({
 			text,
 			index: -1,
-			// While typing, each line is drawn from its own edge, so its letters stay where they are.
-			x: typing && layout.textAlign !== "left" ? -layout.lineMetrics[index].width / (layout.textAlign === "center" ? 2 : 1) : 0,
+			// While typing or split, each line is drawn from its own edge, so its letters stay where they are.
+			x: (typing || split) && layout.textAlign !== "left" ? -layout.lineMetrics[index].width / (layout.textAlign === "center" ? 2 : 1) : 0,
 			y: index * layout.lineHeightPx - layout.block.visualCenterOffset,
 			width: layout.lineMetrics[index].width,
 		}));
-	const runs = typing ? typedRuns(layout.wordRuns ?? lineRuns(), layout.typed) : (layout.wordRuns ?? lineRuns());
-	return { runs, typing };
+	const runs = layout.wordRuns ?? lineRuns();
+	if (typing) return { runs: typedRuns(runs, layout.typed), typing, split };
+	if (split && layout.letters) return { runs: splitRuns(ctx, runs, layout.letters, layout.wordCut), typing, split };
+	return { runs, typing, split };
+}
+
+/**
+ * How far a letter or word rises into place, in font sizes (inside the margin of one font size that the
+ * compositor leaves around a text's layer).
+ */
+const UNIT_RISE = 0.35;
+const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
+const SCRAMBLE_FILL = { upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", lower: "abcdefghijklmnopqrstuvwxyz" };
+
+/** A stable pseudo-random number for a scramble step and a letter, so a frame always looks the same. */
+function scrambleHash(step: number, order: number): number {
+	let h = Math.imul(step + 1, 374761393) ^ Math.imul(order + 1, 668265263);
+	h = Math.imul(h ^ (h >>> 13), 1274126177);
+	return (h ^ (h >>> 16)) >>> 0;
+}
+
+/**
+ * The runs cut into letters (graphemes) or words, each at its place in the run (`ctx` holds the layout's
+ * font), coming in one after another in reading order. Right-to-left text stays one piece: its letters join
+ * and its words run the other way.
+ */
+function splitRuns(
+	ctx: TextCanvasContext,
+	runs: DrawnRun[],
+	letters: NonNullable<MeasuredTextElement["letters"]>,
+	/** Caption words a trim cut off: they never appear, so they take no time. */
+	cut?: boolean[],
+): DrawnRun[] {
+	type Piece = { run: DrawnRun; text: string; x: number; width: number; word: Span | null; whole: boolean };
+	const pieces: Piece[] = [];
+	for (const run of runs) {
+		if (!run.text.trim() || (run.index >= 0 && cut?.[run.index])) continue;
+		if (RTL.test(run.text)) {
+			pieces.push({ run, text: run.text, x: run.x, width: run.width, word: { left: run.x, right: run.x + run.width }, whole: true });
+			continue;
+		}
+		for (const match of run.text.matchAll(/\S+/g)) {
+			const left = run.x + (match.index ? ctx.measureText(run.text.slice(0, match.index)).width : 0);
+			const word = { left, right: left + ctx.measureText(match[0]).width };
+			if (letters.kind === "words") {
+				pieces.push({ run, text: match[0], x: left, width: word.right - left, word, whole: false });
+				continue;
+			}
+			let before = "";
+			for (const character of revealCharacters(match[0])) {
+				// Where the whole word puts it: kerned against the letter before it.
+				const width = ctx.measureText(character).width;
+				const x = before ? left + ctx.measureText(before + character).width - width : left;
+				pieces.push({ run, text: character, x, width, word: before ? null : word, whole: false });
+				before += character;
+			}
+		}
+	}
+	const count = pieces.length;
+	// Each piece takes a share of the time and starts a little after the one before.
+	const share = count <= 1 ? 1 : Math.min(0.6, Math.max(0.2, 2 / count));
+	const gap = count <= 1 ? 0 : (1 - share) / (count - 1);
+	const scramble = letters.kind === "scramble";
+	// Random letters from the text's own (its font has them), with a few more when it has few.
+	let pool: string[] = [];
+	if (scramble) {
+		pool = [...new Set(pieces.flatMap((piece) => (piece.whole ? [] : [piece.text])))];
+		if (pool.length < 8) {
+			const caps = pieces.every((piece) => piece.text === piece.text.toUpperCase());
+			pool.push(...(caps ? SCRAMBLE_FILL.upper : SCRAMBLE_FILL.lower));
+		}
+	}
+	const settled = Math.floor(letters.progress * count + 1e-9);
+	return pieces.map((piece, order) => {
+		// A letter with no width of its own (a lone combining mark) has no place for a random one.
+		const scrambled = scramble && !piece.whole && piece.width > 0 && order >= settled;
+		return {
+			text: scrambled ? pool[scrambleHash(letters.step, order) % pool.length] : piece.text,
+			index: piece.run.index,
+			x: piece.x,
+			y: piece.run.y,
+			width: piece.width,
+			...(piece.whole && piece.run.rtl && { rtl: true }),
+			unit: {
+				shown: scramble ? 1 : Math.min(1, Math.max(0, (letters.progress - order * gap) / share)),
+				pivot: piece.run.x + piece.run.width / 2,
+				word: piece.word,
+				...(scrambled && { scrambled }),
+			},
+		};
+	});
 }
 
 type Span = { left: number; right: number };
 
 /** Where a drawn run's letters are. A run cut by the typewriter is measured (ctx holds the layout's font). */
 function runSpan(ctx: TextCanvasContext, layout: MeasuredTextElement, run: DrawnRun, typing: boolean): Span {
+	// A letter or word on its own: where its own letters are (a scrambled one's real letters, not the random ones).
+	if (run.unit) return { left: run.x, right: run.x + run.width };
 	const width = typing ? ctx.measureText(run.text).width : run.width;
 	// A right-to-left run being typed grows from its right edge.
 	if (typing && run.rtl) return { left: run.x + run.width - width, right: run.x + run.width };
@@ -115,7 +223,7 @@ function wordSpans(ctx: TextCanvasContext, text: string, left: number): Span[] {
  */
 function textBoxes(ctx: TextCanvasContext, layout: MeasuredTextElement): TextBox[] {
 	const background = layout.resolvedBackground;
-	const { runs, typing } = drawnRuns(layout);
+	const { runs, typing } = drawnRuns(ctx, layout);
 	const padX = background.paddingX * layout.fontSizeRatio;
 	const padY = background.paddingY * layout.fontSizeRatio;
 	const half = layout.lineHeightPx / 2;
@@ -130,12 +238,22 @@ function textBoxes(ctx: TextCanvasContext, layout: MeasuredTextElement): TextBox
 	const rows = new Map<number, { y: number; full: Span | null; coming: { span: Span; eased: number; pop: number }[] }>();
 	for (const run of runs) {
 		if (!run.text.trim()) continue;
-		const shown = run.index >= 0 ? (layout.wordReveal?.[run.index] ?? 1) : 1;
+		const wordShown = run.index >= 0 ? (layout.wordReveal?.[run.index] ?? 1) : 1;
+		// A letter or word of the letters and words presets comes in on its own too.
+		const shown = Math.min(wordShown, run.unit?.shown ?? 1);
 		if (shown <= 0) continue;
 		const eased = shown < 1 ? 1 - (1 - shown) ** 3 : 1;
-		const pop = shown < 1 ? layout.style.revealPop + (1 - layout.style.revealPop) * eased : 1;
+		const pop = wordShown < 1 ? layout.style.revealPop + (1 - layout.style.revealPop) * (1 - (1 - wordShown) ** 3) : 1;
 		const span = runSpan(ctx, layout, run, typing);
 		if (background.shape === "word") {
+			if (run.unit) {
+				// One box per word, coming in with its first letter.
+				if (!run.unit.word) continue;
+				const active = layout.style.activeEnabled && run.index >= 0 && run.index === layout.activeWord;
+				const scale = (active ? layout.style.activeScale : 1) * pop;
+				boxes.push(box(run.unit.word, run.y, eased, scale));
+				continue;
+			}
 			if (run.index < 0) {
 				for (const word of wordSpans(ctx, run.text, span.left)) boxes.push(box(word, run.y));
 				continue;
@@ -191,8 +309,9 @@ function drawGlyphs(
 	ctx.lineJoin = "round";
 	ctx.lineCap = "round";
 	setCanvasLetterSpacing({ ctx, letterSpacingPx: layout.letterSpacing, kerning: layout.kerning });
-	const { runs, typing } = drawnRuns(layout);
-	ctx.textAlign = layout.wordRuns || typing ? "left" : layout.textAlign;
+	const { runs, typing, split } = drawnRuns(ctx, layout);
+	ctx.textAlign = layout.wordRuns || typing || split ? "left" : layout.textAlign;
+	const rise = UNIT_RISE * layout.scaledFontSize;
 	const draw = (stroke?: { color: string; width: number }) => {
 		for (const run of runs) {
 			const active =
@@ -202,12 +321,17 @@ function drawGlyphs(
 			// Words not yet spoken stay hidden; appearing words fade (and pop) in, ease-out.
 			const shown = run.index >= 0 ? (layout.wordReveal?.[run.index] ?? 1) : 1;
 			if (shown <= 0) continue;
+			// A letter or word of the letters and words presets rises and fades in on its own.
+			const unitShown = run.unit?.shown ?? 1;
+			if (unitShown <= 0) continue;
 			ctx.save();
 			// A right-to-left caption word is drawn right to left: punctuation at its end lands on its left.
 			if (run.index >= 0 && "rtl" in run && run.rtl) ctx.direction = "rtl";
 			// A right-to-left run being typed grows from its right edge (where its first letters are).
 			const fromRight = typing && "rtl" in run && run.rtl;
-			ctx.translate(fromRight ? run.x + run.width : run.x, run.y);
+			const unitEased = easeOutCubic(unitShown);
+			ctx.translate(fromRight ? run.x + run.width : run.x, run.y + (1 - unitEased) * rise);
+			if (unitShown < 1) ctx.globalAlpha *= unitEased;
 			if (fromRight) ctx.textAlign = "right";
 			let scale = active ? layout.style.activeScale : 1;
 			if (shown < 1) {
@@ -216,10 +340,17 @@ function drawGlyphs(
 				scale *= layout.style.revealPop + (1 - layout.style.revealPop) * eased;
 			}
 			if (scale !== 1) {
-				const middle = fromRight ? -run.width / 2 : run.width / 2;
+				const middle = run.unit ? run.unit.pivot - run.x : fromRight ? -run.width / 2 : run.width / 2;
 				ctx.translate(middle, 0);
 				ctx.scale(scale, scale);
 				ctx.translate(-middle, 0);
+			}
+			if (run.unit?.scrambled) {
+				// A random letter stays in the real letter's place: centred there, and narrowed when it is wider.
+				const width = ctx.measureText(run.text).width;
+				const fit = width > run.width && width > 0 ? run.width / width : 1;
+				ctx.translate((run.width - width * fit) / 2, 0);
+				if (fit !== 1) ctx.scale(fit, 1);
 			}
 			if (stroke) {
 				ctx.strokeStyle = stroke.color;
@@ -244,8 +375,8 @@ function drawGlyphs(
 	// trim cut off never appear: they do not hold the lines back, and the lines leave them out.
 	const cut = layout.wordCut;
 	const revealing = layout.wordReveal?.some((shown, index) => shown < 1 && !cut?.[index]) ?? false;
-	if (!typing && !revealing && layout.wordRuns && cut?.some(Boolean)) decorateShownWords(ctx, layout);
-	else if (!typing && !revealing) for (let i = 0; i < layout.lines.length; i++)
+	if (!typing && !split && !revealing && layout.wordRuns && cut?.some(Boolean)) decorateShownWords(ctx, layout);
+	else if (!typing && !split && !revealing) for (let i = 0; i < layout.lines.length; i++)
 		drawTextDecoration({
 			ctx,
 			textDecoration: layout.textDecoration,
@@ -360,7 +491,11 @@ export function drawStyledText({
 		drawGlyphs(ctx, layout, textColor, textBaseline);
 		return;
 	}
-	const rect = layout.visualRect;
+	// Letters rising into place start below the text, and scrambled ones can reach past its letters.
+	const reach = layout.letters ? UNIT_RISE * layout.scaledFontSize : 0;
+	const rect = reach
+		? { ...layout.visualRect, top: layout.visualRect.top - reach, height: layout.visualRect.height + reach * 2 }
+		: layout.visualRect;
 	const transform = ctx.getTransform();
 	const scale = Math.max(
 		0.01,

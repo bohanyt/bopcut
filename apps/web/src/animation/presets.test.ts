@@ -125,6 +125,22 @@ describe("animation presets", () => {
 		expect(layer(el, 2).typed).toBe(1);
 	});
 
+	test("letters, words and scramble run over their length, for text only (#1703)", () => {
+		const video = { ...text(), type: "video" } as unknown as TextElement;
+		for (const type of ["letters", "words", "scramble"] as const) {
+			expect(() => applyAnimationPresets(video, { in: { type } })).toThrow(`${type} is for text`);
+			expect(readAnimationPresets(applyAnimationPresets(text(3), { in: { type } })).in).toEqual({ type, duration: type === "words" ? 0.8 : 1 });
+		}
+		const el = applyAnimationPresets(text(3), { in: { type: "scramble", duration: 2 } });
+		expect(layer(el, 0).letters).toEqual({ kind: "scramble", progress: 0, step: 0 });
+		// The random letters change 20 times a second, counted from the clip's start.
+		expect(layer(el, 1.01).letters).toEqual({ kind: "scramble", progress: expect.closeTo(0.505, 6), step: 20 });
+		expect(layer(el, 2).letters).toBeNull();
+		// Nothing else of the clip moves: the letters do it themselves.
+		expect({ ...layer(el, 1), letters: null }).toEqual({ opacity: 1, scale: 1, offsetY: 0, rotate: 0, blur: 0, typed: 1, letters: null });
+		expect(layer(applyAnimationPresets(text(3), { in: { type: "words" } }), 0.4).letters).toMatchObject({ kind: "words", progress: 0.5 });
+	});
+
 	test("on a short clip both sides are shortened alike; a longer clip keeps the out preset at its end", () => {
 		const short = applyAnimationPresets(text(0.4), { in: { type: "fade", duration: 0.3 }, out: { type: "fade", duration: 0.3 } });
 		expect(layer(short, 0.1).opacity).toBeLessThan(1); // the in side runs to 0.2 s

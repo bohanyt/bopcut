@@ -4,7 +4,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { SectionField } from "@/components/section";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ANIMATION_IN_TYPES, ANIMATION_OUT_TYPES, applyAnimationPresets, readAnimationPresets, type AnimationPresetRequest } from "@/animation/presets";
+import { ANIMATION_IN_TYPES, ANIMATION_OUT_TYPES, applyAnimationPresets, readAnimationPresets, TEXT_ONLY_PRESETS, type AnimationPresetRequest } from "@/animation/presets";
 import { PRESET_LABELS } from "@/animation/components/animation-tab";
 import type { ElementRef, TimelineElement } from "@/timeline/types";
 import type { ElementUpdate } from "@/timeline/update-pipeline";
@@ -30,10 +30,10 @@ export function sharedPresets(elements: readonly TimelineElement[]): Record<Side
 	return { in: shared("in"), out: shared("out") };
 }
 
-/** The presets one side offers for these clips: typewriter only when every clip is text. */
+/** The presets one side offers for these clips: the text ones (typewriter, letters…) only when every clip is text. */
 export function offeredPresets({ side, elements }: { side: Side; elements: readonly TimelineElement[] }): string[] {
 	const allText = elements.every((element) => element.type === "text");
-	return ["none", ...(side === "in" ? ANIMATION_IN_TYPES : ANIMATION_OUT_TYPES).filter((type) => type !== "typewriter" || allText)];
+	return ["none", ...(side === "in" ? ANIMATION_IN_TYPES : ANIMATION_OUT_TYPES).filter((type) => !TEXT_ONLY_PRESETS.has(type) || allText)];
 }
 
 /**
@@ -53,7 +53,7 @@ export function presetUpdates({ clips, side, type }: {
 		try {
 			return [{ trackId, elementId: element.id, patch: { params: applyAnimationPresets(element, request).params } }];
 		} catch {
-			// applyAnimationPresets throws only for a request this clip cannot take (typewriter on a
+			// applyAnimationPresets throws only for a request this clip cannot take (a text preset on a
 			// non-text clip, or a stored length out of range): that clip keeps what it has.
 			return [];
 		}

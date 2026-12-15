@@ -33,6 +33,7 @@ import {
 	applyAnimationPresets,
 	readAnimationPresets,
 	readPresetSettings,
+	TEXT_ONLY_PRESETS,
 } from "@/animation/presets";
 import { getPresetDurationRange } from "@/animation/duration-control";
 import type { TimelineElement } from "@/timeline";
@@ -46,6 +47,9 @@ export const PRESET_LABELS: Partial<Record<string, StaticMessageKey>> = {
 	push: "properties.pushIn",
 	blur: "settings.blur",
 	typewriter: "properties.typewriter",
+	letters: "properties.letterByLetter",
+	words: "properties.wordByWord",
+	scramble: "properties.scramble",
 	fall: "properties.fall",
 	dissolve: "properties.dissolve",
 };
@@ -69,7 +73,7 @@ function PresetSide({
 }) {
 	const { t } = useI18n();
 	const types = (side === "in" ? ANIMATION_IN_TYPES : ANIMATION_OUT_TYPES).filter(
-		(type) => type !== "typewriter" || element.type === "text",
+		(type) => !TEXT_ONLY_PRESETS.has(type) || element.type === "text",
 	);
 	const type = current?.type ?? "none";
 	const apply = (nextType: string, seconds?: number) =>

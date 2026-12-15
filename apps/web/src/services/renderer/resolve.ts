@@ -687,6 +687,7 @@ function resolveTextNode({
 			localTime,
 			ctx: getTextMeasurementContext(),
 			presetTyped: preset.typed,
+			presetLetters: preset.letters,
 		}),
 	};
 }
