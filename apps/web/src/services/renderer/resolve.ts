@@ -54,6 +54,7 @@ import { StickerNode, loadStickerSource } from "./nodes/sticker-node";
 import { TextNode, type ResolvedTextNodeState } from "./nodes/text-node";
 import { VideoNode } from "./nodes/video-node";
 import { isOffTime } from "./nodes/timed";
+import { resolveMixProgress } from "./transition-mix";
 import type {
 	ResolvedVisualNodeState,
 	ResolvedVisualSourceNodeState,
@@ -169,6 +170,7 @@ async function resolveNode({
 	} else if (node instanceof EffectLayerNode) {
 		node.resolved = resolveEffectLayerNode({ node, context });
 	}
+	resolveMixProgress(node, context.time, context.renderer.fps);
 
 	const pending: Promise<void>[] = [];
 	for (const child of node.children) {

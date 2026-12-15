@@ -5,7 +5,7 @@ import { isScalarChannel } from "@/animation/interpolation";
 import type { FrameRate } from "opencut-wasm";
 import type { SceneTracks, TScene, TimelineElement, TimelineTrack } from "@/timeline";
 import { isLockedElement } from "@/timeline/lock";
-import { transitionPartType, transitionPartsOf } from "@/timeline/transition-link";
+import { type TransitionExtras, transitionPartType, transitionPartsOf } from "@/timeline/transition-link";
 import { SLIDE_IN } from "@/timeline/transition-types";
 import { computeAgentDraft } from "./draft";
 import type { TransitionType } from "./draft-ops/transition";
@@ -99,7 +99,8 @@ export function withoutClipTransition({ tracks, elementId, canvas }: { tracks: S
 
 /**
  * The root scene's tracks with the transition into the clip `elementId` set to `type` (replacing one it
- * had), or the op's error. `duration` is in seconds.
+ * had), or the op's error. `duration` is in seconds. A mixed kind's `params` and a flash's or dip's
+ * `color` go to the op as given (the transition the clip had keeps its own when the caller passes them).
  */
 export function setClipTransition({
 	scenes,
@@ -108,9 +109,11 @@ export function setClipTransition({
 	type,
 	duration,
 	easing,
+	params,
+	color,
 	canvas,
 	fps,
-}: {
+}: TransitionExtras & {
 	scenes: TScene[];
 	sceneId: string;
 	elementId: string;
@@ -129,7 +132,7 @@ export function setClipTransition({
 	const outcome = computeAgentDraft({
 		scenes: start,
 		rootSceneId: sceneId,
-		ops: [{ op: "transition", match: { id: elementId }, type, duration, easing }],
+		ops: [{ op: "transition", match: { id: elementId }, type, duration, easing, ...(params && { params }), ...(color && { color }) }],
 		mediaFor: () => undefined,
 		canvas,
 		fps,

@@ -21,6 +21,7 @@ import { ColorNode } from "./nodes/color-node";
 import { BlurBackgroundNode } from "./nodes/blur-background-node";
 import { EffectLayerNode } from "./nodes/effect-layer-node";
 import type { AnyBaseNode } from "./nodes/base-node";
+import { markElementNodes } from "./transition-mix";
 import type { TBackground, TCanvasSize } from "@/project/types";
 import { DEFAULT_BACKGROUND_BLUR_INTENSITY } from "@/background/blur";
 import {
@@ -176,127 +177,52 @@ function buildTrackNodes({
 		const elements = getVisibleSortedElements({ track });
 
 		for (const element of elements) {
-			if (element.type === "compound") {
-				const node = buildCompoundNode({ element, context });
-				if (node) nodes.push(node);
-				continue;
+			const first = nodes.length;
+			buildElementNodes(element);
+			// Every node of the clip knows its id, and a mixed transition part what it mixes into.
+			markElementNodes(nodes.slice(first), element);
+		}
+	}
+
+	return nodes;
+
+	function buildElementNodes(element: TimelineTrack["elements"][number]): void {
+		if (element.type === "compound") {
+			const node = buildCompoundNode({ element, context });
+			if (node) nodes.push(node);
+			return;
+		}
+
+		if (element.type === "effect") {
+			nodes.push(
+				new EffectLayerNode({
+					effectType: element.effectType,
+					effectParams: element.params,
+					animations: element.animations,
+					timeOffset: element.startTime,
+					duration: element.duration,
+				}),
+			);
+			return;
+		}
+
+		if (element.type === "video" || element.type === "image") {
+			const mediaAsset = mediaMap.get(element.mediaId);
+			if (!drawsMedia(element, mediaAsset)) {
+				return;
 			}
 
-			if (element.type === "effect") {
+			if (element.type === "video" && mediaAsset.type === "video") {
 				nodes.push(
-					new EffectLayerNode({
-						effectType: element.effectType,
-						effectParams: element.params,
-						animations: element.animations,
-						timeOffset: element.startTime,
-						duration: element.duration,
-					}),
-				);
-				continue;
-			}
-
-			if (element.type === "video" || element.type === "image") {
-				const mediaAsset = mediaMap.get(element.mediaId);
-				if (!drawsMedia(element, mediaAsset)) {
-					continue;
-				}
-
-				if (element.type === "video" && mediaAsset.type === "video") {
-					nodes.push(
-						new VideoNode({
-							mediaId: mediaAsset.id,
-							url: mediaAsset.url,
-							file: mediaAsset.file,
-							duration: element.duration,
-							timeOffset: element.startTime,
-							trimStart: element.trimStart,
-							trimEnd: element.trimEnd,
-							retime: element.retime,
-							transform: buildTransformFromParams({ params: element.params }),
-							shake: readShakeSettings(element.params),
-							presets: readPresetSettings(element.params),
-							animations: element.animations,
-							opacity: readOpacityFromParams({ params: element.params }),
-							blendMode: readBlendModeFromParams({ params: element.params }),
-							effects: element.effects ?? [],
-							masks: element.masks ?? [],
-						}),
-					);
-				}
-				if (element.type === "image" && mediaAsset.type === "image" && isModelFile(mediaAsset.file)) {
-					nodes.push(new Model3dNode({
-						mediaId: mediaAsset.id, file: mediaAsset.file, params: element.params,
-						duration: element.duration, timeOffset: element.startTime,
-						trimStart: element.trimStart, trimEnd: element.trimEnd,
-						transform: buildTransformFromParams({ params: element.params }),
-						shake: readShakeSettings(element.params),
-						presets: readPresetSettings(element.params),
-						animations: element.animations, opacity: readOpacityFromParams({ params: element.params }),
-						blendMode: readBlendModeFromParams({ params: element.params }),
-						effects: element.effects ?? [], masks: element.masks ?? [],
-					}));
-				} else if (element.type === "image" && mediaAsset.type === "image" && isLottieFile(mediaAsset.file)) {
-					nodes.push(new LottieNode({
-						mediaId: mediaAsset.id, file: mediaAsset.file, width: mediaAsset.width ?? 512, height: mediaAsset.height ?? 512,
-						duration: element.duration, timeOffset: element.startTime,
-						trimStart: element.trimStart, trimEnd: element.trimEnd,
-						transform: buildTransformFromParams({ params: element.params }),
-						shake: readShakeSettings(element.params),
-						presets: readPresetSettings(element.params),
-						animations: element.animations, opacity: readOpacityFromParams({ params: element.params }),
-						blendMode: readBlendModeFromParams({ params: element.params }),
-						effects: element.effects ?? [], masks: element.masks ?? [],
-					}));
-				} else if (element.type === "image" && mediaAsset.type === "image") {
-					nodes.push(
-						new ImageNode({
-							mediaId: mediaAsset.id,
-							url: mediaAsset.url,
-							duration: element.duration,
-							timeOffset: element.startTime,
-							trimStart: element.trimStart,
-							trimEnd: element.trimEnd,
-							transform: buildTransformFromParams({ params: element.params }),
-							shake: readShakeSettings(element.params),
-							presets: readPresetSettings(element.params),
-							animations: element.animations,
-							opacity: readOpacityFromParams({ params: element.params }),
-							blendMode: readBlendModeFromParams({ params: element.params }),
-							effects: element.effects ?? [],
-							masks: element.masks ?? [],
-							...(isPreview && {
-								maxSourceSize: PREVIEW_MAX_IMAGE_SIZE,
-							}),
-						}),
-					);
-				}
-			}
-
-			if (element.type === "text") {
-				nodes.push(
-					new TextNode({
-						...element,
-						transform: buildTransformFromParams({ params: element.params }),
-						opacity: readOpacityFromParams({ params: element.params }),
-						blendMode: readBlendModeFromParams({ params: element.params }),
-						canvasCenter: { x: canvasSize.width / 2, y: canvasSize.height / 2 },
-						canvasHeight: canvasSize.height,
-						textBaseline: "middle",
-						effects: element.effects ?? [],
-					}),
-				);
-			}
-
-			if (element.type === "sticker") {
-				nodes.push(
-					new StickerNode({
-						stickerId: element.stickerId,
-						intrinsicWidth: element.intrinsicWidth,
-						intrinsicHeight: element.intrinsicHeight,
+					new VideoNode({
+						mediaId: mediaAsset.id,
+						url: mediaAsset.url,
+						file: mediaAsset.file,
 						duration: element.duration,
 						timeOffset: element.startTime,
 						trimStart: element.trimStart,
 						trimEnd: element.trimEnd,
+						retime: element.retime,
 						transform: buildTransformFromParams({ params: element.params }),
 						shake: readShakeSettings(element.params),
 						presets: readPresetSettings(element.params),
@@ -304,15 +230,39 @@ function buildTrackNodes({
 						opacity: readOpacityFromParams({ params: element.params }),
 						blendMode: readBlendModeFromParams({ params: element.params }),
 						effects: element.effects ?? [],
+						masks: element.masks ?? [],
 					}),
 				);
 			}
-
-			if (element.type === "graphic") {
+			if (element.type === "image" && mediaAsset.type === "image" && isModelFile(mediaAsset.file)) {
+				nodes.push(new Model3dNode({
+					mediaId: mediaAsset.id, file: mediaAsset.file, params: element.params,
+					duration: element.duration, timeOffset: element.startTime,
+					trimStart: element.trimStart, trimEnd: element.trimEnd,
+					transform: buildTransformFromParams({ params: element.params }),
+					shake: readShakeSettings(element.params),
+					presets: readPresetSettings(element.params),
+					animations: element.animations, opacity: readOpacityFromParams({ params: element.params }),
+					blendMode: readBlendModeFromParams({ params: element.params }),
+					effects: element.effects ?? [], masks: element.masks ?? [],
+				}));
+			} else if (element.type === "image" && mediaAsset.type === "image" && isLottieFile(mediaAsset.file)) {
+				nodes.push(new LottieNode({
+					mediaId: mediaAsset.id, file: mediaAsset.file, width: mediaAsset.width ?? 512, height: mediaAsset.height ?? 512,
+					duration: element.duration, timeOffset: element.startTime,
+					trimStart: element.trimStart, trimEnd: element.trimEnd,
+					transform: buildTransformFromParams({ params: element.params }),
+					shake: readShakeSettings(element.params),
+					presets: readPresetSettings(element.params),
+					animations: element.animations, opacity: readOpacityFromParams({ params: element.params }),
+					blendMode: readBlendModeFromParams({ params: element.params }),
+					effects: element.effects ?? [], masks: element.masks ?? [],
+				}));
+			} else if (element.type === "image" && mediaAsset.type === "image") {
 				nodes.push(
-					new GraphicNode({
-						definitionId: element.definitionId,
-						params: element.params,
+					new ImageNode({
+						mediaId: mediaAsset.id,
+						url: mediaAsset.url,
 						duration: element.duration,
 						timeOffset: element.startTime,
 						trimStart: element.trimStart,
@@ -325,13 +275,71 @@ function buildTrackNodes({
 						blendMode: readBlendModeFromParams({ params: element.params }),
 						effects: element.effects ?? [],
 						masks: element.masks ?? [],
+						...(isPreview && {
+							maxSourceSize: PREVIEW_MAX_IMAGE_SIZE,
+						}),
 					}),
 				);
 			}
 		}
-	}
 
-	return nodes;
+		if (element.type === "text") {
+			nodes.push(
+				new TextNode({
+					...element,
+					transform: buildTransformFromParams({ params: element.params }),
+					opacity: readOpacityFromParams({ params: element.params }),
+					blendMode: readBlendModeFromParams({ params: element.params }),
+					canvasCenter: { x: canvasSize.width / 2, y: canvasSize.height / 2 },
+					canvasHeight: canvasSize.height,
+					textBaseline: "middle",
+					effects: element.effects ?? [],
+				}),
+			);
+		}
+
+		if (element.type === "sticker") {
+			nodes.push(
+				new StickerNode({
+					stickerId: element.stickerId,
+					intrinsicWidth: element.intrinsicWidth,
+					intrinsicHeight: element.intrinsicHeight,
+					duration: element.duration,
+					timeOffset: element.startTime,
+					trimStart: element.trimStart,
+					trimEnd: element.trimEnd,
+					transform: buildTransformFromParams({ params: element.params }),
+					shake: readShakeSettings(element.params),
+					presets: readPresetSettings(element.params),
+					animations: element.animations,
+					opacity: readOpacityFromParams({ params: element.params }),
+					blendMode: readBlendModeFromParams({ params: element.params }),
+					effects: element.effects ?? [],
+				}),
+			);
+		}
+
+		if (element.type === "graphic") {
+			nodes.push(
+				new GraphicNode({
+					definitionId: element.definitionId,
+					params: element.params,
+					duration: element.duration,
+					timeOffset: element.startTime,
+					trimStart: element.trimStart,
+					trimEnd: element.trimEnd,
+					transform: buildTransformFromParams({ params: element.params }),
+					shake: readShakeSettings(element.params),
+					presets: readPresetSettings(element.params),
+					animations: element.animations,
+					opacity: readOpacityFromParams({ params: element.params }),
+					blendMode: readBlendModeFromParams({ params: element.params }),
+					effects: element.effects ?? [],
+					masks: element.masks ?? [],
+				}),
+			);
+		}
+	}
 }
 
 function buildBlurBackgroundNodes({

@@ -24,16 +24,16 @@ import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import type { TimelineElement } from "@/timeline";
 import { isCompoundScene } from "@/timeline/compound";
-import { clipTransitionOf, isTransitionPart, nextTransition, type TransitionCurve } from "@/timeline/transition-link";
+import { clipTransitionOf, isTransitionPart, nextTransition, type TransitionCurve, type TransitionExtras } from "@/timeline/transition-link";
 import { isPreviewPlaying, playSpanOnce, transitionPreviewSpan } from "@/timeline/play-span";
 import { playsTransitionOnPick } from "@/editor/editor-style";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { TransitionEasing, TransitionType } from "@/agent/clip-transition";
-import { isContinuationType, LEAVING } from "@/timeline/transition-types";
+import { isContinuationType, isMixType, LEAVING } from "@/timeline/transition-types";
 import { isVisualElement } from "@/timeline/element-utils";
 
-/** The kinds, in groups: over the cut; fading; sliding; moving away. */
-export const TRANSITION_MENU_GROUPS: Array<Array<{ type: TransitionType; labelKey: StaticMessageKey }>> = [
+/** The simple kinds, in groups: over the cut; fading; sliding; moving away. */
+export const SIMPLE_TRANSITION_GROUPS: Array<Array<{ type: TransitionType; labelKey: StaticMessageKey }>> = [
 	[
 		{ type: "flash", labelKey: "transitionMenu.flash" },
 		{ type: "dip", labelKey: "transitionMenu.dip" },
@@ -55,6 +55,15 @@ export const TRANSITION_MENU_GROUPS: Array<Array<{ type: TransitionType; labelKe
 		{ type: "spin", labelKey: "transitionMenu.spin" },
 	],
 ];
+/** The stylised kinds: the compositor mixes the two clips (timeline/transition-types.ts, MIX_TYPES). */
+export const STYLISED_TRANSITIONS: Array<{ type: TransitionType; labelKey: StaticMessageKey }> = [
+	{ type: "wipe", labelKey: "transitionMenu.wipe" },
+	{ type: "circle", labelKey: "transitionMenu.circle" },
+	{ type: "cross-zoom", labelKey: "transitionMenu.crossZoom" },
+	{ type: "glitch", labelKey: "transitionMenu.glitch" },
+];
+/** Every kind, in groups: the simple ones, then the stylised. */
+export const TRANSITION_MENU_GROUPS = [...SIMPLE_TRANSITION_GROUPS, STYLISED_TRANSITIONS];
 const DURATIONS = [0.2, 0.3, 0.5, 1];
 const EASINGS: Array<{ easing: TransitionEasing; labelKey: StaticMessageKey }> = [
 	{ easing: "linear", labelKey: "transitionMenu.even" },
@@ -96,8 +105,10 @@ export async function applyClipTransition({
 	type,
 	duration,
 	easing,
+	params,
+	color,
 	preview = false,
-}: {
+}: TransitionExtras & {
 	editor: EditorCore;
 	t: ReturnType<typeof useI18n>["t"];
 	elementId: string;
@@ -130,7 +141,7 @@ export async function applyClipTransition({
 	if (type === "none") {
 		after = withoutClipTransition({ tracks: before, elementId, canvas });
 	} else {
-		const result = setClipTransition({ scenes, sceneId: open.id, elementId, type, duration, easing, canvas, fps: project.settings.fps });
+		const result = setClipTransition({ scenes, sceneId: open.id, elementId, type, duration, easing, params, color, canvas, fps: project.settings.fps });
 		if ("error" in result) {
 			toast.error(t("transitionMenu.failed"), { description: transitionErrorMessage({ t, error: result.error }) });
 			return;
@@ -174,6 +185,8 @@ export function useTransitionChoices({ element, track }: { element: TimelineElem
 	// The transition the clip has: its kind, length (seconds) and easing.
 	const own = clipTransitionOf({ tracks: scene.tracks, elementId: element.id });
 	const current: TransitionType | "none" = own?.type ?? "none";
+	// A mixed kind's settings and a flash's or dip's colour stay when the length or easing changes.
+	const extras: TransitionExtras = { ...(own?.params && { params: own.params }), ...(own?.color && { color: own.color }) };
 	const currentSeconds = own?.duration ?? null;
 	// What a pick applies: a transition the clip has keeps its own length and easing, apart from the one picked.
 	const settings = (pick?: { duration?: number; easing?: TransitionCurve }) => nextTransition({ own, last: choice, pick });
@@ -190,7 +203,7 @@ export function useTransitionChoices({ element, track }: { element: TimelineElem
 	// Of the offered lengths, the one the transition has (within a frame), else the last chosen.
 	const offered = currentSeconds === null ? choice.duration : DURATIONS.find((duration) => Math.abs(duration - currentSeconds) < 0.034);
 
-	const apply = (next: { type: TransitionType | "none"; duration: number; easing: TransitionCurve }) =>
+	const apply = (next: { type: TransitionType | "none"; duration: number; easing: TransitionCurve } & TransitionExtras) =>
 		applyClipTransition({ editor, t, elementId: element.id, trackId: track.id, ...next, preview: playsTransitionOnPick(style) });
 	return {
 		current,
@@ -200,17 +213,25 @@ export function useTransitionChoices({ element, track }: { element: TimelineElem
 		hasClipBefore,
 		/** The length (seconds) and easing a pick applies now. */
 		next: settings(),
+		/** The settings of the transition the clip has, or of the kind just picked (a mixed kind's, a flash's colour). */
+		extras,
 		/** A kind that continues the clip before, with no clip before (or one that cannot blur). */
 		isOff: (type: TransitionType) => isContinuationType(type) && (!hasClipBefore || (!canBlur && LEAVING[type].blur !== undefined)),
-		pickType: (type: TransitionType | "none") => apply({ type, ...settings() }),
+		// The same kind again keeps its settings; another kind starts from its defaults.
+		pickType: (type: TransitionType | "none") => apply({ type, ...settings(), ...(type === current ? extras : {}) }),
 		pickDuration: (duration: number) => {
 			useTransitionChoice.setState({ duration });
 			// A transition the clip already has takes the new length.
-			if (current !== "none") void apply({ type: current, ...settings({ duration }) });
+			if (current !== "none") void apply({ type: current, ...settings({ duration }), ...extras });
 		},
 		pickEasing: (easing: TransitionEasing) => {
 			useTransitionChoice.setState({ easing });
-			if (current !== "none") void apply({ type: current, ...settings({ easing }) });
+			if (current !== "none") void apply({ type: current, ...settings({ easing }), ...extras });
+		},
+		/** A setting of the mixed kind the clip has (a wipe's direction, ...). */
+		pickSetting: (key: string, value: string | number) => {
+			if (!isMixType(current)) return;
+			void apply({ type: current, ...settings(), ...extras, params: { ...own?.params, [key]: value } });
 		},
 	};
 }

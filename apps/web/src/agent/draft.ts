@@ -101,9 +101,11 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 * clip before, continued on a track just above and fading out; `slide-left` (`-right`, `-up`, `-down`)
 	 * that continuation sliding out while the matched clip slides in from the other side; `whip` a slide
 	 * left that blurs; `blur`, `zoom-in`, `zoom-out` and `spin` the continuation blurring, growing,
-	 * shrinking or turning as it fades (timeline/transition-types.ts). `easing` shapes every move of it.
+	 * shrinking or turning as it fades; `wipe`, `circle`, `cross-zoom` and `glitch` that continuation
+	 * mixed with the matched clip by the compositor, with the kind's `params` (timeline/transition-types.ts).
+	 * `easing` shapes every move of it.
 	 */
-	| { op: "transition"; match: AgentMatch; type: TransitionType; duration?: number; color?: string; easing?: AgentEasing }
+	| { op: "transition"; match: AgentMatch; type: TransitionType; duration?: number; color?: string; easing?: AgentEasing; params?: Record<string, string | number> }
 	/** The game on top and the facecam below, from one video clip (a vertical canvas): see AGENT.md, *Split layout*. */
 	| { op: "split-layout"; match: AgentMatch; facecam: { x: number; y: number; width: number; height: number }; split?: number; gameX?: number }
 	/**

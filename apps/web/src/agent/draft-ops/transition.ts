@@ -1,5 +1,6 @@
 // The transition op: a transition into a clip made of editable parts (a flash or dip shape, or the
-// clip before continued on a track above, leaving as its kind says: timeline/transition-types.ts).
+// clip before continued on a track above, leaving as its kind says or mixed with the clip by the
+// compositor: timeline/transition-types.ts).
 import type { DraftContext, OpOf } from "./context";
 import { easeAgentKeyframe, upsertAgentKeyframe } from "../compound-content";
 import { agentEasingCurve, createAgentTrack, secs } from "../elements";
@@ -11,7 +12,10 @@ import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import { buildGraphicElement, isVisualElement } from "@/timeline/element-utils";
 import { transitionPartType } from "@/timeline/transition-link";
 import { buildEffectParamPath } from "@/animation/effect-param-channel";
-import { isContinuationType, LEAVING, SLIDE_IN, TRANSITION_TYPES, type TransitionType } from "@/timeline/transition-types";
+import {
+	isContinuationType, isMixType, LEAVING, MIX_CURVE_PARAM, MIX_SETTINGS, MIX_TYPES, mixSettingError, mixSettingParam,
+	type MixSettings, type MixType, SLIDE_IN, TRANSITION_TYPES, type TransitionType, writeMixCurve,
+} from "@/timeline/transition-types";
 import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 
@@ -26,7 +30,9 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 	const wanted = op.duration ?? 0.5;
 	if (typeof wanted !== "number" || !Number.isFinite(wanted) || wanted <= 0 || wanted > 5) throw new Error("transition duration must be above 0 and at most 5 seconds");
 	// Checked before anything changes (an unknown easing fails the op).
-	agentEasingCurve(op.easing);
+	const curve = agentEasingCurve(op.easing);
+	const mixSettings = isMixType(type) ? checkMixSettings(type, op.params) : undefined;
+	if (!isMixType(type) && op.params !== undefined) throw new Error(`transition params are for ${MIX_TYPES.join(", ")} (use color for flash and dip)`);
 	/** The fade, slide or other move that starts at `time` (seconds from the element's start) takes the op's easing. */
 	const ease = <T extends TimelineElement>(element: T, propertyPath: string, time: number): T =>
 		op.easing === undefined ? element : easeAgentKeyframe(element, { propertyPath, time, easing: op.easing });
@@ -146,7 +152,9 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 			trimStart: Math.round(previous.trimStart + playedSource) as MediaTime,
 			trimEnd: Math.max(0, Math.round(previous.trimEnd - duration * rate)) as MediaTime,
 			params: {
-				...previous.params, ...ended,
+				// A setting of a mixed kind the clip before carried (copied from a part) is not this part's.
+				...withoutMixParams(previous.params), ...ended,
+				...(mixSettings ? mixParams(mixSettings, curve) : {}),
 				// Its volume as it ended (keyframes stay with the clip), fading out over the whole part.
 				...(sound ? { volume: at("volume", param("volume", 0)) } : {}),
 				fadeIn: 0, fadeOut: sound ? duration / TICKS_PER_SECOND : 0,
@@ -204,4 +212,37 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 	}
 	result.type = type;
 	result.duration = duration / TICKS_PER_SECOND;
+	if (mixSettings) result.params = mixSettings;
 }
+
+/** The op's `params` for a mixed kind with the defaults filled in, or the error naming what is wrong. */
+function checkMixSettings(type: MixType, given: unknown): MixSettings {
+	const settings = MIX_SETTINGS[type];
+	if (given !== undefined && (typeof given !== "object" || given === null || Array.isArray(given))) throw new Error("transition params must be an object");
+	const values = (given ?? {}) as Record<string, unknown>;
+	for (const key of Object.keys(values)) {
+		if (!settings.some((setting) => setting.key === key)) {
+			throw new Error(settings.length === 0 ? `${type} has no settings` : `${type} has no setting ${key} (its settings: ${settings.map((setting) => setting.key).join(", ")})`);
+		}
+	}
+	const checked: MixSettings = {};
+	for (const setting of settings) {
+		const value = values[setting.key] ?? setting.default;
+		const error = mixSettingError(type, setting, value);
+		if (error) throw new Error(`transition: ${error}`);
+		checked[setting.key] = value as string | number;
+	}
+	return checked;
+}
+
+/** A mixed part's params for its settings and curve. */
+const mixParams = (settings: MixSettings, curve: [number, number, number, number] | null) => ({
+	...Object.fromEntries(Object.entries(settings).map(([key, value]) => [mixSettingParam(key), value])),
+	[MIX_CURVE_PARAM]: writeMixCurve(curve),
+});
+
+/** The params without those of a mixed part (`transition.<key>`). */
+const withoutMixParams = (params: TimelineElement["params"] | undefined) =>
+	params && Object.keys(params).some((key) => key.startsWith("transition."))
+		? Object.fromEntries(Object.entries(params).filter(([key]) => !key.startsWith("transition.")))
+		: params;
