@@ -841,6 +841,31 @@ test("animation preset length accepts a decimal comma and restores the value aft
 	}
 });
 
+test("a typewriter text offers a typing cursor in the Animation tab; other animations do not", () => {
+	const editor = setupEditingProject();
+	editor.save.stop();
+	const title = (id: string, inType: "typewriter" | "fade") =>
+		applyAnimationPresets({ ...video(id, 0, 4), type: "text", params: { content: "Hi" } } as unknown as Parameters<typeof applyAnimationPresets>[0], { in: { type: inType } });
+	const scene = editor.scenes.getActiveScene();
+	const typed = title("title", "typewriter");
+	editor.timeline.updateTracks({ ...scene.tracks, main: { ...scene.tracks.main, elements: [typed as unknown as (typeof scene.tracks.main.elements)[number]] } });
+	try {
+		render(<AnimationTab element={title("faded", "fade")} trackId={scene.tracks.main.id} />);
+		expect(document.querySelector('[role="switch"][aria-label="Typing cursor"]')).toBeNull();
+		render(<AnimationTab element={typed} trackId={scene.tracks.main.id} />);
+		const cursor = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Typing cursor"]')!;
+		expect(cursor.getAttribute("aria-checked")).toBe("false");
+		act(() => cursor.click());
+		const [updated] = editor.scenes.getActiveScene().tracks.main.elements;
+		expect(updated.params.typewriterCaret).toBe(true);
+		// The animation stays as it was.
+		expect(readPresetSettings(updated.params).in?.type).toBe("typewriter");
+	} finally {
+		render(null);
+		EditorCore.reset();
+	}
+});
+
 test("the Speed tab reports an overlap once on commit and restores the speed", () => {
 	const editor = setupEditingProject();
 	editor.save.stop();

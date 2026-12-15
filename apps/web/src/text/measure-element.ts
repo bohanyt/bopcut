@@ -42,6 +42,8 @@ export interface MeasuredTextElement extends MeasuredTextLayout {
 	wordCut?: boolean[];
 	/** Share of the characters shown, in reading order (1 = all; the typewriter animation). */
 	typed: number;
+	/** A cursor after the last letter typed (the `typewriterCaret` param), while the text is typed. */
+	caret?: true;
 	/** The letters, words, scramble or write-on preset while it runs. */
 	letters?: LetterReveal;
 }
@@ -279,6 +281,8 @@ export function measureTextElement({
 	let layer: PresetLayer | undefined;
 	const presetLayer = () => (layer ??= presetLayerAt(readPresetSettings(element.params), localTime, element.duration, canvasHeight));
 	const letters = presetLetters === undefined ? presetLayer().letters : presetLetters;
+	// The typewriter param (keyframable) and the typewriter animation preset, whichever shows less.
+	const typed = Math.min(1, Math.max(0, textNumber(element, "typewriter", 1, localTime)), presetTyped ?? presetLayer().typed);
 
 	return {
 		...measuredLayout,
@@ -310,12 +314,8 @@ export function measureTextElement({
 				(element.trimStart + element.duration) / TICKS_PER_SECOND,
 			),
 		}),
-		// The typewriter param (keyframable) and the typewriter animation preset, whichever shows less.
-		typed: Math.min(
-			1,
-			Math.max(0, textNumber(element, "typewriter", 1, localTime)),
-			presetTyped ?? presetLayer().typed,
-		),
+		typed,
+		...(typed < 1 && element.params.typewriterCaret === true && { caret: true as const }),
 		...(letters && letters.progress < 1 && { letters }),
 	};
 }

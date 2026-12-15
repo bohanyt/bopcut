@@ -552,6 +552,15 @@ const textElementParams: ElementParamDefinition[] = [
 		slider: {},
 	},
 	{
+		// A cursor after the last letter typed, while the text is typed or deleted (the param above or the
+		// typewriter animation preset).
+		key: "typewriterCaret",
+		labelKey: "params.typewriterCaret",
+		type: "boolean",
+		default: false,
+		keyframable: false,
+	},
+	{
 		key: "background.enabled",
 		labelKey: "params.backgroundEnabled",
 		type: "boolean",

@@ -8,6 +8,7 @@ import type { PreviewGesture } from "@/core/managers/timeline-manager";
 import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
 import { NumberField } from "@/components/ui/number-field";
+import { Switch } from "@/components/ui/switch";
 import {
 	Select,
 	SelectContent,
@@ -267,6 +268,10 @@ export function AnimationTab({
 	const editor = useEditor();
 	const { renderElement } = useElementPreview({ trackId, elementId: element.id, fallback: element });
 	const presets = readAnimationPresets(renderElement);
+	// A typing cursor for text typed by the typewriter preset (either side) or its keyframed param.
+	const typing = renderElement.type === "text" && (
+		presets.in?.type === "typewriter" || presets.out?.type === "typewriter" || !!renderElement.animations?.typewriter
+	);
 	const onApply = (request: AnimationPresetRequest) => {
 		let next: TimelineElement;
 		try {
@@ -289,6 +294,18 @@ export function AnimationTab({
 				<SectionFields>
 					<PresetSide side="in" element={renderElement} trackId={trackId} current={presets.in} onApply={onApply} />
 					<PresetSide side="out" element={renderElement} trackId={trackId} current={presets.out} onApply={onApply} />
+					{typing && (
+						<SectionField label={t("params.typewriterCaret")}>
+							<Switch
+								checked={renderElement.params?.typewriterCaret === true}
+								aria-label={t("params.typewriterCaret")}
+								onCheckedChange={(checked) =>
+									editor.timeline.updateElements({
+										updates: [{ trackId, elementId: element.id, patch: { params: { ...element.params, typewriterCaret: checked } } }],
+									})}
+							/>
+						</SectionField>
+					)}
 					<p className="text-muted-foreground text-xs">
 						{t("properties.animationHint")}
 					</p>
