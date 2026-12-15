@@ -58,7 +58,7 @@ test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and of
 	// Every item the menu had stays, and the two render-null ones are gated where they are placed.
 	const items = [...menu.matchAll(/key="([a-z-]+)"/g)].map(([, key]) => key);
 	expect(items).toEqual([
-		"split", "cut", "copy", "duplicate",
+		"split", "split-shots", "cut", "copy", "duplicate",
 		"group", "ungroup", "compound", "open-compound", "break-apart",
 		"mute", "source-audio", "pauses", "normalize", "denoise", "separate",
 		"transition", "visibility", "split-layout", "follow-face", "cutout", "subtitles", "words-per-caption", "keyframes",
