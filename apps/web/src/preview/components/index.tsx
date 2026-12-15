@@ -103,8 +103,8 @@ export function PreviewPanel({
 				overlayInstances={overlayInstances}
 				onOverlayVisibilityChange={onOverlayVisibilityChange}
 			/>
-			{/* A landscape clip just put in a vertical frame: how to fill it (#1727). */}
-			{!isFullscreen && <LandscapeClipBar />}
+			{/* A landscape clip just put in a vertical frame: how to fill it (#1727). Mounted also in fullscreen, so an offer waits. */}
+			<LandscapeClipBar hidden={isFullscreen} />
 			<RenderTreeController />
 		</div>
 	);

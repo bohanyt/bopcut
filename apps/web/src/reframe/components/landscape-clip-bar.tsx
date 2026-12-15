@@ -5,18 +5,18 @@ import { Button } from "@/components/ui/button";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import type { ElementRef } from "@/timeline/types";
-import { askedRecordings, clipIds, fillUpdates, landscapeOffer, offerStands } from "../landscape-offer";
+import { askedRecordings, fillUpdates, landscapeOffer, offerStands, timelineMemory } from "../landscape-offer";
 import { useSplitLayoutRequest } from "./split-layout-dialog";
 
 type Offer = { timeline: string; clip: ElementRef; mediaId: string };
 
 /**
- * A quiet bar below the preview when a landscape clip lands in a vertical frame (#1727): Fill the frame,
- * Game + facecam (the split-layout dialog) or Keep bars. Once per recording in each project, kept in
- * this browser; it goes when the clip is moved, sized, locked or deleted. Clips already on a timeline
- * when it is first opened are not new.
+ * A quiet bar below the preview when a landscape clip lands in a vertical frame, or the frame turns
+ * vertical under one (#1727): Fill the frame, Game + facecam (the split-layout dialog) or Keep bars.
+ * Once per recording in each project, kept in this browser; it goes when the clip is moved, sized,
+ * masked, locked or deleted. Recordings already on a timeline when it is first opened are not new.
  */
-export function LandscapeClipBar() {
+export function LandscapeClipBar({ hidden = false }: { hidden?: boolean }) {
 	const { t } = useI18n();
 	const editor = useEditor();
 	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
@@ -27,17 +27,16 @@ export function LandscapeClipBar() {
 		return canvas ? [canvas.width, canvas.height] : null;
 	});
 	const canvas = useMemo(() => (size ? { width: size[0], height: size[1] } : null), [size]);
-	// The clips each timeline had when last looked at, to tell the ones that came in since.
-	const seen = useRef(new Map<string, Set<string>>());
 	const [offer, setOffer] = useState<Offer | null>(null);
+	// Where focus goes from a button of the bar as the bar goes: it stays here, by the preview.
+	const home = useRef<HTMLDivElement>(null);
 	const timeline = projectId && scene ? `${projectId}/${scene.id}` : null;
 
 	useEffect(() => {
 		if (!projectId || !scene || !timeline) return;
-		const before = seen.current.get(timeline);
-		seen.current.set(timeline, clipIds(scene.tracks));
-		if (!before) return;
-		const found = landscapeOffer({ before, tracks: scene.tracks, assets, canvas, asked: (mediaId) => askedRecordings.has(projectId, mediaId) });
+		const looked = timelineMemory.look(timeline, scene.tracks, canvas);
+		if (!looked) return;
+		const found = landscapeOffer({ known: looked.known, tracks: scene.tracks, assets, canvas, asked: (mediaId) => askedRecordings.has(projectId, mediaId) });
 		if (!found) return;
 		askedRecordings.add(projectId, found.mediaId);
 		setOffer({ timeline, ...found });
@@ -48,25 +47,37 @@ export function LandscapeClipBar() {
 		if (offer && !stands) setOffer(null);
 	}, [offer, stands]);
 
-	const fill = () => {
-		if (!offer || !scene) return;
-		const updates = fillUpdates({ tracks: scene.tracks, mediaId: offer.mediaId, asset: assets.find(({ id }) => id === offer.mediaId) ?? null, canvas });
-		if (updates.length) editor.timeline.updateElements({ updates });
+	const settle = () => {
+		if (home.current?.contains(document.activeElement)) home.current.focus({ preventScroll: true });
 		setOffer(null);
+	};
+	const fill = () => {
+		// The timeline as it is now, not as this bar last drew it.
+		const now = editor.scenes.getActiveSceneOrNull();
+		if (offer && now) {
+			const updates = fillUpdates({
+				tracks: now.tracks,
+				mediaId: offer.mediaId,
+				asset: editor.media.getAssets().find(({ id }) => id === offer.mediaId) ?? null,
+				canvas: editor.project.getCanvasSizeOrNull(),
+			});
+			if (updates.length) editor.timeline.updateElements({ updates });
+		}
+		settle();
 	};
 	const split = () => {
-		if (!offer) return;
-		useSplitLayoutRequest.setState({ clip: offer.clip });
-		setOffer(null);
+		if (offer) useSplitLayoutRequest.setState({ clip: offer.clip });
+		settle();
 	};
+	const shown = stands && !hidden;
 
 	return (
-		<>
+		<div ref={home} tabIndex={-1} className="outline-none">
 			{/* Always mounted: a live region that comes with its text is often not read out. */}
 			<span role="status" aria-live="polite" className="sr-only" data-landscape-status="">
-				{stands ? t("landscapeBar.wider") : ""}
+				{shown ? t("landscapeBar.wider") : ""}
 			</span>
-			{stands && (
+			{shown && (
 				<div
 					role="group"
 					aria-label={t("landscapeBar.wider")}
@@ -80,11 +91,11 @@ export function LandscapeClipBar() {
 					<Button type="button" variant="outline" size="sm" onClick={split} data-landscape-action="split">
 						{t("landscapeBar.split")}
 					</Button>
-					<Button type="button" variant="ghost" size="sm" onClick={() => setOffer(null)} data-landscape-action="keep">
+					<Button type="button" variant="ghost" size="sm" onClick={settle} data-landscape-action="keep">
 						{t("landscapeBar.keep")}
 					</Button>
 				</div>
 			)}
-		</>
+		</div>
 	);
 }
