@@ -67,13 +67,13 @@ const unixSupervisor = String.raw `
 	process.stdin.on("error", stop);
 `;
 
-/**
- * A low-priority run is background work: it waits for a job slot (services/jobs/job-gate). `onStdout`
- * gets the tool's output as it prints it (FFmpeg's progress), besides the whole output at the end.
- */
-export function runProcess(command: string, args: string[], signal?: AbortSignal, filesRoot?: string, options?: { lowPriority?: boolean; onStdout?: (text: string) => void }) {
+/** Callbacks that get a tool's output as it prints it (such as FFmpeg's progress), besides the whole output at the end. */
+export type ToolOutput = { onStdout?: (text: string) => void; onStderr?: (text: string) => void };
+
+/** A low-priority run is background work: it waits for a job slot (services/jobs/job-gate). */
+export function runProcess(command: string, args: string[], signal?: AbortSignal, filesRoot?: string, options?: { lowPriority?: boolean } & ToolOutput) {
 	const run = () => withToolScratch(signal, filesRoot, (temp, activeSignal) => supervise(command, args, activeSignal, temp,
-		options?.lowPriority ? { BOPENCUT_TOOL_LOW_PRIORITY: "1" } : undefined, options?.onStdout));
+		options?.lowPriority ? { BOPENCUT_TOOL_LOW_PRIORITY: "1" } : undefined, options));
 	return options?.lowPriority ? withJobSlot(signal, run) : run();
 }
 
@@ -104,7 +104,7 @@ export function ytDlpLimits(env: Record<string, string | undefined> = process.en
  * addresses, unless private links are allowed. The proxy also counts what the sites send, so a run stops
  * past its data limit; every run stops at its time limit.
  */
-export function runYtDlpProcess(command: string, args: string[], signal?: AbortSignal, filesRoot?: string, workspace?: string) {
+export function runYtDlpProcess(command: string, args: string[], signal?: AbortSignal, filesRoot?: string, workspace?: string, output?: ToolOutput) {
 	return withToolScratch(signal, filesRoot, async (temp, activeSignal) => {
 		const { maxMb, maxMinutes } = ytDlpLimits();
 		const deadline = AbortSignal.timeout(Math.round(maxMinutes * 60_000));
@@ -126,7 +126,7 @@ export function runYtDlpProcess(command: string, args: string[], signal?: AbortS
 			const toolArgs = proxy ? beforeLinks({ args, options: ["--proxy", proxy.url] }) : args;
 			const toolEnv = proxy ? { ...env, ...proxyEnv({ url: proxy.url }) } : env;
 			return await runWithPrivateCookies(toolArgs, temp, limited,
-				(privateArgs) => supervise(command, privateArgs, limited, temp, toolEnv));
+				(privateArgs) => supervise(command, privateArgs, limited, temp, toolEnv, output));
 		} catch (error) {
 			// A limit, not the caller, stopped the run: say which one.
 			if (!activeSignal.aborted && budget.signal.aborted) {
@@ -174,7 +174,7 @@ export async function withToolScratch<T>(
 	throw new RetrievalError("no private tool temp folder is available outside the files root");
 }
 
-async function supervise(command: string, args: string[], signal: AbortSignal, scratch: string, extraEnv?: Record<string, string>, onStdout?: (text: string) => void) {
+async function supervise(command: string, args: string[], signal: AbortSignal, scratch: string, extraEnv?: Record<string, string>, output?: ToolOutput) {
 	checkCancelled(signal, "tool startup");
 	// A variable set here replaces the server's under any spelling (Windows names ignore case).
 	const replaced = new Set(Object.keys(extraEnv ?? {}).map((name) => name.toLowerCase()));
@@ -196,8 +196,10 @@ async function supervise(command: string, args: string[], signal: AbortSignal, s
 		};
 		child.stdout.on("data", append(stdout));
 		// Progress output is ASCII: a piece split mid-character cannot happen in it.
+		const { onStdout, onStderr } = output ?? {};
 		if (onStdout) child.stdout.on("data", (chunk: Buffer) => onStdout(chunk.toString("utf8")));
 		child.stderr.on("data", append(stderr));
+		if (onStderr) child.stderr.on("data", (chunk: Buffer) => onStderr(chunk.toString("utf8")));
 		child.stdin.on("error", () => {}); // The supervisor may exit while the command is being sent.
 		const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
 		const exited = new Promise<number | null>((resolve, reject) => {

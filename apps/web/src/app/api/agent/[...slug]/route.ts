@@ -9,7 +9,7 @@ import { handleRetrieve } from "@/retrieval/server";
 import { handleGif } from "@/media/gif-server";
 import { handleGifExport } from "@/export/gif-export-server";
 import { handleConvertCheck, handleVideoConvert } from "@/media/video-convert-server";
-import { handleConvertProgress } from "@/media/convert-progress";
+import { FETCH_ID_HEADER, handleConvertProgress } from "@/media/convert-progress";
 import { handleSfx, libraryPreviewFile } from "@/sounds/sfx-server";
 import { handleImages } from "@/retrieval/commons";
 import { MUSIC_LIBRARY, handleMusic } from "@/sounds/music-server";
@@ -97,6 +97,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "video-convert" && slug.length === 1) {
 		return new URL(req.url).searchParams.has("progress") ? handleConvertProgress(req) : handleConvertCheck(req);
 	}
+	// How a section the Add from link dialog asked for is getting on (an event stream, as for a conversion).
+	if (slug[0] === "retrieve" && slug.length === 1 && new URL(req.url).searchParams.has("progress")) return handleConvertProgress(req);
 	// A project's Brief (what to make, and its sources), for the editor's Brief tab.
 	if (slug[0] === "brief" && slug.length === 1) return handleBriefGet(req, WORKSPACE);
 	// The agent's footage candidates per goal and the person's choices, for the editor's Candidates tab.
@@ -276,7 +278,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	}
 	if (slug[0] === "retrieve") {
 		// A section of an online video (or one frame of it) into AGENT_FILES_ROOT/retrieved/; see AGENT.md.
-		const result = await handleRetrieve(await smallBody(req), { filesRoot: FILES_ROOT, signal: req.signal });
+		const result = await handleRetrieve(await smallBody(req), { filesRoot: FILES_ROOT, signal: req.signal, progressId: req.headers.get(FETCH_ID_HEADER) });
 		return Response.json(result.body, { status: result.status });
 	}
 	if (slug[0] === "gif") return handleGif(req);
