@@ -9,13 +9,18 @@ import { fitArea, MAX_REMOVE_SECONDS, removeAreaCommand, type RemoveAreaInput, r
 
 // A stand-in for ffmpeg and ffprobe (CI has no ffmpeg): ffprobe answers from `files` (by name, or the
 // output ffmpeg wrote), and ffmpeg logs its arguments and writes its output as the range it was asked for.
-type Info = { width: number; height: number; sar?: string; seconds?: number; still?: boolean };
+// `rotation` is a phone's turn; a file with `length` but no `seconds` has a length ffprobe does not give.
+type Info = { width: number; height: number; sar?: string; seconds?: number; length?: number; still?: boolean; rotation?: number };
 let root: string;
 const files: Record<string, Info> = {
 	"talk.mp4": { width: 641, height: 360, seconds: 10 },
 	"dvd.mp4": { width: 720, height: 480, sar: "32:27", seconds: 10 },
 	"meme.png": { width: 300, height: 200, still: true },
 	"long.mp4": { width: 640, height: 360, seconds: MAX_REMOVE_SECONDS + 60 },
+	"phone.mp4": { width: 320, height: 180, seconds: 10, rotation: -90 },
+	"odd.png": { width: 641, height: 361, still: true },
+	"piped.webm": { width: 640, height: 360, length: MAX_REMOVE_SECONDS + 60 },
+	"short-piped.webm": { width: 640, height: 360, length: 30 },
 };
 const written = new Map<string, Info>();
 let runs: string[][] = [];
@@ -24,7 +29,7 @@ const runner: Runner = async (command, args) => {
 	const file = args.at(-1)!;
 	if (command === "ffprobe") {
 		const info = written.get(file) ?? files[path.basename(file)];
-		const stream = { width: info.width, height: info.height, sample_aspect_ratio: info.sar ?? "1:1" };
+		const stream = { width: info.width, height: info.height, sample_aspect_ratio: info.sar ?? "1:1", ...(info.rotation && { side_data_list: [{ rotation: info.rotation }] }) };
 		return { stdout: JSON.stringify({ streams: [stream], format: info.still ? { format_name: "png_pipe" } : { duration: String(info.seconds), format_name: "mov,mp4" } }), stderr: "" };
 	}
 	runs.push(args);
@@ -35,7 +40,10 @@ const runner: Runner = async (command, args) => {
 	const source = files[path.basename(args[args.indexOf("-i") + 1])];
 	const from = args.includes("-ss") ? Number(args[args.indexOf("-ss") + 1]) : 0;
 	const span = args.includes("-t") ? Number(args[args.indexOf("-t") + 1]) : Infinity;
-	written.set(file, source.still ? source : { ...source, seconds: Math.min(span, source.seconds! - from) });
+	// The result is turned upright, has square pixels and has a length ffprobe gives.
+	const [num, den] = (source.sar ?? "1:1").split(":").map(Number);
+	const [width, height] = Math.abs(source.rotation ?? 0) === 90 ? [source.height, source.width] : [Math.round(source.width * num / den), source.height];
+	written.set(file, source.still ? source : { width, height, seconds: Math.min(span, (source.seconds ?? source.length!) - from) });
 	await fs.writeFile(file, "picture");
 	return { stdout: "", stderr: "" };
 };
@@ -59,8 +67,9 @@ test("the area is fitted to the picture: outwards to even pixels, inside it, and
 	expect(fitArea({ x: 11, y: 3, width: 20.5, height: 9 }, 640, 360, "blur")).toEqual({ x: 10, y: 2, width: 22, height: 10 });
 	expect(fitArea({ x: -20, y: 300, width: 100, height: 100 }, 640, 360, "pixelate")).toEqual({ x: 0, y: 300, width: 80, height: 60 });
 	expect(fitArea({ x: 0, y: 0, width: 640, height: 360 }, 640, 360, "delogo")).toEqual({ x: 2, y: 2, width: 636, height: 356 });
-	// An odd picture: the edge stays inside it.
-	expect(fitArea({ x: 600, y: 0, width: 100, height: 10 }, 641, 361, "blur")).toEqual({ x: 600, y: 0, width: 40, height: 10 });
+	// A picture with an odd side: the area goes up to its last pixel.
+	expect(fitArea({ x: 600, y: 0, width: 100, height: 10 }, 641, 361, "blur")).toEqual({ x: 600, y: 0, width: 41, height: 10 });
+	expect(fitArea({ x: 600, y: 0, width: 100, height: 10 }, 641, 361, "delogo")).toEqual({ x: 600, y: 2, width: 39, height: 8 });
 	expect(fitArea({ x: 700, y: 0, width: 50, height: 50 }, 640, 360, "blur")).toBeNull();
 	expect(fitArea({ x: 0, y: 0, width: 2, height: 50 }, 640, 360, "blur")).toBeNull();
 });
@@ -91,6 +100,11 @@ test("the area is in pixels of the picture as it shows: a video with wide pixels
 		.toMatchObject({ width: 852, height: 480, area: { x: 800, y: 400, width: 52, height: 80 } });
 });
 
+test("a phone video recorded upright is read upright, as the editor shows it", async () => {
+	expect(await remove({ file: "phone.mp4", area: { x: 20, y: 260, width: 60, height: 40 }, fill: "blur" }))
+		.toMatchObject({ width: 180, height: 320, area: { x: 20, y: 260, width: 60, height: 40 } });
+});
+
 test("a picture comes back as a PNG, with no range", async () => {
 	const result = await remove({ file: "meme.png", fill: "pixelate" });
 	expect(result).toEqual({
@@ -99,6 +113,7 @@ test("a picture comes back as a PNG, with no range", async () => {
 	});
 	expect(runs[0].join(" ")).toContain("-frames:v 1 -vf scale=round(iw*sar):ih,setsar=1,split[whole][part]");
 	await expect(remove({ file: "meme.png", start: 1 })).rejects.toThrow("meme.png is a picture: leave out --start and --end.");
+	expect(await remove({ file: "odd.png", area: { x: 600, y: 0, width: 100, height: 10 }, fill: "blur" })).toMatchObject({ width: 641, area: { x: 600, width: 41 } });
 });
 
 test("what to pass: a name, a source, a fill, an area inside the picture, and a range that fits one run", async () => {
@@ -114,6 +129,9 @@ test("what to pass: a name, a source, a fill, an area inside the picture, and a 
 	await expect(remove({ file: "long.mp4" })).rejects.toThrow("Remove an area from at most 60 minutes at a time: pass --start and --end.");
 	expect(runs).toEqual([]);
 	expect(await remove({ file: "long.mp4", start: 120 })).toMatchObject({ start: 120, end: MAX_REMOVE_SECONDS + 60 });
+	// Without a length from ffprobe, a cut that reaches the limit means there was more.
+	await expect(remove({ file: "piped.webm" })).rejects.toThrow("Remove an area from at most 60 minutes at a time: pass --start and --end.");
+	expect(await remove({ file: "short-piped.webm" })).toMatchObject({ start: 0, end: 30, duration: 30 });
 });
 
 test("an existing name needs replace, and a failed run leaves the earlier file as it was", async () => {
@@ -133,6 +151,9 @@ test("the CLI takes an area, a fill and an hour", () => {
 		input: { name: "clean", file: "talk.mp4", projectId: undefined, media: undefined, start: 2, end: undefined, replace: false,
 			area: { x: 10, y: 20, width: 64, height: 32 }, fill: "blur" },
 	});
+	// An area that starts left of the picture is a value, not a flag.
+	expect(parseArgs(["remove-area", "--name", "clean", "--file", "talk.mp4", "--area", "-4,10,30,20"]))
+		.toMatchObject({ input: { area: { x: -4, y: 10, width: 30, height: 20 } } });
 	for (const area of [undefined, "10,20,64", "10,,64,32", "a,b,c,d"]) {
 		expect(() => parseArgs(["remove-area", "--name", "clean", "--file", "talk.mp4", ...(area === undefined ? [] : ["--area", area])]))
 			.toThrow("Use remove-area --name NAME (--file PATH | --project-id ID --media NAME) --area X,Y,WIDTH,HEIGHT [--start SECONDS] [--end SECONDS] [--fill delogo|blur|pixelate]");

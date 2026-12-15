@@ -39,8 +39,8 @@ export type RemoveAreaInput = ToolSource & {
 };
 
 /**
- * The part of `area` inside a picture of `width`×`height`, on even pixels (so a picture with half-size
- * colour planes lines up), or null when too little of it is inside. delogo needs a pixel of picture on
+ * The part of `area` inside a picture of `width`×`height`, widened to even pixels (so a picture with
+ * half-size colour planes lines up), or null when too little of it is inside. delogo needs a pixel of picture on
  * each side to fill from, so its area stays one pixel (here two) off the edges.
  */
 export function fitArea(area: RemoveArea, width: number, height: number, fill: RemoveFill): RemoveArea | null {
@@ -48,8 +48,9 @@ export function fitArea(area: RemoveArea, width: number, height: number, fill: R
 	// Outwards to even pixels, so all of the area is covered.
 	const left = Math.max(margin, 2 * Math.floor(area.x / 2));
 	const top = Math.max(margin, 2 * Math.floor(area.y / 2));
-	const right = Math.min(2 * Math.floor((width - margin) / 2), 2 * Math.ceil((area.x + area.width) / 2));
-	const bottom = Math.min(2 * Math.floor((height - margin) / 2), 2 * Math.ceil((area.y + area.height) / 2));
+	// Up to the last pixel: a video's sides are even, and a picture with an odd side keeps none of the area.
+	const right = Math.min(width - margin, 2 * Math.ceil((area.x + area.width) / 2));
+	const bottom = Math.min(height - margin, 2 * Math.ceil((area.y + area.height) / 2));
 	if (right - left < MIN_AREA_SIDE || bottom - top < MIN_AREA_SIDE) return null;
 	return { x: left, y: top, width: right - left, height: bottom - top };
 }
@@ -76,20 +77,25 @@ const SQUARE_VIDEO = "scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1";
 
 type Probed = { width: number; height: number; seconds: number | null; still: boolean };
 
-/** A file's shown picture size (square pixels), its length, and whether it is a still picture; null without a picture. */
+/**
+ * A file's shown picture size (square pixels, turned as a phone recorded it), its length, and whether it
+ * is a still picture; null without a picture. FFmpeg turns a picture with a rotation before the filters.
+ */
 async function probe(ffprobe: string[], file: string, runner: Runner, signal: AbortSignal, filesRoot: string): Promise<Probed | null> {
 	const stat = await fs.stat(file).catch(() => null);
 	if (!stat?.isFile() || stat.size === 0) return null;
 	let stdout: string;
 	try {
 		({ stdout } = await runner(ffprobe[0], [...ffprobe.slice(1), "-v", "error", "-select_streams", "v:0",
-			"-show_entries", "stream=width,height,sample_aspect_ratio,duration:format=duration,format_name", "-of", "json", file], signal, filesRoot));
+			"-show_entries", "stream=width,height,sample_aspect_ratio,duration:stream_side_data=rotation:stream_tags=rotate:format=duration,format_name",
+			"-of", "json", file], signal, filesRoot));
 	} catch (error) {
 		if (error instanceof Cancelled || signal.aborted) throw error;
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") throw toolFailure(ffprobe[0], error, "ffprobe", "BOPENCUT_FFPROBE");
 		return null;
 	}
-	let info: { streams?: { width?: number; height?: number; sample_aspect_ratio?: string; duration?: string }[]; format?: { duration?: string; format_name?: string } };
+	type Stream = { width?: number; height?: number; sample_aspect_ratio?: string; duration?: string; side_data_list?: { rotation?: number }[]; tags?: { rotate?: string } };
+	let info: { streams?: Stream[]; format?: { duration?: string; format_name?: string } };
 	try {
 		info = JSON.parse(stdout);
 	} catch {
@@ -100,12 +106,16 @@ async function probe(ffprobe: string[], file: string, runner: Runner, signal: Ab
 	// ffmpeg reads a still picture through an image demuxer: png_pipe, jpeg_pipe, webp_pipe, image2…
 	const still = /(^|,)(image2|\w+_pipe)(,|$)/.test(info.format?.format_name ?? "");
 	const [num, den] = (stream.sample_aspect_ratio ?? "").split(":").map(Number);
-	const sar = num > 0 && den > 0 ? num / den : 1;
+	const stored = num > 0 && den > 0 ? num / den : 1;
+	// A quarter turn (a phone held upright) swaps the sides, and the pixel shape with them.
+	const rotation = Number(stream.side_data_list?.find((data) => data.rotation !== undefined)?.rotation ?? stream.tags?.rotate ?? 0);
+	const turned = Math.abs(Math.round(rotation / 90)) % 2 === 1;
+	const [wide, high, sar] = turned ? [stream.height, stream.width, 1 / stored] : [stream.width, stream.height, stored];
 	const seconds = Number(stream.duration ?? info.format?.duration);
 	return {
 		// As SQUARE_PICTURE and SQUARE_VIDEO size it.
-		width: still ? Math.round(stream.width * sar) : 2 * Math.trunc(stream.width * sar / 2),
-		height: still ? stream.height : 2 * Math.trunc(stream.height / 2),
+		width: still ? Math.round(wide * sar) : 2 * Math.trunc(wide * sar / 2),
+		height: still ? high : 2 * Math.trunc(high / 2),
 		seconds: !still && seconds > 0 ? seconds : null, still,
 	};
 }
@@ -178,6 +188,8 @@ export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: strin
 		if (!saved || (!original.still && saved.seconds === null)) {
 			throw new Error(`No picture in ${source.label}${ranged ? " in that range" : ""}.`);
 		}
+		// A file whose length ffprobe did not give is cut at the limit: reaching it means there was more.
+		if (input.end === undefined && !original.still && original.seconds === null && saved.seconds! >= MAX_REMOVE_SECONDS - 1) throw new Error(tooLong);
 		// Into the files root only now, so a failed or cancelled run leaves the earlier file in place.
 		const staged = `${target}.${randomUUID()}.tmp`;
 		try {
