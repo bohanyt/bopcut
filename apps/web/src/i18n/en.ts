@@ -1119,6 +1119,7 @@ export const en = {
 	"params.textCaseLower": "lowercase",
 	"params.triangle": "Triangle",
 	"params.typed": "Typed",
+	"params.typewriterCaret": "Typing cursor",
 	"params.underline": "Underline",
 	"params.viewBox": "View box",
 	"params.volume": "Volume",

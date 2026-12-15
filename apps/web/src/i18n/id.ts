@@ -1122,6 +1122,7 @@ export const id = {
 	"params.textCaseLower": "huruf kecil",
 	"params.triangle": "Segitiga",
 	"params.typed": "Diketik",
+	"params.typewriterCaret": "Kursor ketik",
 	"params.underline": "Garis bawah",
 	"params.viewBox": "View box",
 	"params.volume": "Volume",

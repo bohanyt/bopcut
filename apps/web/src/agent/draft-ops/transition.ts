@@ -158,6 +158,8 @@ export function transitionOp(ctx: DraftContext, op: OpOf<"transition">, result: 
 				...(sound ? { volume: at("volume", param("volume", 0)) } : {}),
 				fadeIn: 0, fadeOut: sound ? duration / TICKS_PER_SECOND : 0,
 				[PRESET_PARAM.in]: "none", [PRESET_PARAM.out]: "none",
+				// Nothing is typed in it: no typing cursor.
+				...(previous.params?.typewriterCaret === true ? { typewriterCaret: false } : {}),
 			},
 			animations: undefined,
 			...(previous.type === "video" ? { isSourceAudioEnabled: sound } : {}),

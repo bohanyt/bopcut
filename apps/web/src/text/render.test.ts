@@ -745,6 +745,60 @@ test("out: a word's box stays until its last letter goes", () => {
 	expect(boxPixels(1.999)).toBeLessThan(boxPixels(0.5) * 0.1);
 });
 
+test("typewriter: a typing cursor stands after the last letter typed, before the first, and goes once the text is whole", () => {
+	const typing = (content: string, typed: number, caret: boolean): TextElement => ({
+		...element,
+		caption: undefined,
+		params: { content, fontFamily: FONT, fontSize: 30, textAlign: "center", "shadow.opacity": 0, typewriter: typed, typewriterCaret: caret },
+	});
+	const half = inkAt(typing("Hello world", 0.5, false), 0.5);
+	const withCaret = inkAt(typing("Hello world", 0.5, true), 0.5);
+	expect(withCaret.layout.caret).toBe(true);
+	// A thin bar just after "Hello": past its last letter, starting where it does.
+	expect(withCaret.count).toBeGreaterThan(half.count);
+	expect(withCaret.right).toBeGreaterThan(half.right);
+	expect(withCaret.right).toBeLessThan(half.right + withCaret.layout.scaledFontSize * 0.2);
+	expect(withCaret.left).toBe(half.left);
+	// Before the first letter, only the cursor, at the start of the line.
+	const start = inkAt(typing("Hello world", 0, true), 0.5);
+	const whole = inkAt(typing("Hello world", 1, false), 0.5);
+	expect(start.count).toBeGreaterThan(0);
+	expect(start.count).toBeLessThan(whole.count * 0.1);
+	expect(Math.abs(start.left - whole.left)).toBeLessThanOrEqual(start.layout.scaledFontSize * 0.15);
+	// Once the text is whole, the cursor goes.
+	const done = inkAt(typing("Hello world", 1, true), 0.5);
+	expect(done.layout.caret).toBeUndefined();
+	expect(Buffer.from(done.pixels).equals(Buffer.from(whole.pixels))).toBe(true);
+	// Right-to-left text: the cursor stands left of the letters typed.
+	const hebrew = inkAt(typing("שלום עולם", 0.5, false), 0.5);
+	const hebrewCaret = inkAt(typing("שלום עולם", 0.5, true), 0.5);
+	expect(hebrewCaret.left).toBeLessThan(hebrew.left);
+	expect(hebrewCaret.right).toBe(hebrew.right);
+});
+
+test("typewriter: the typing cursor follows a caption's active word as it grows", () => {
+	const caption = (caret: boolean): TextElement => ({
+		...element,
+		params: {
+			...element.params,
+			"stroke.outer.width": 0,
+			"stroke.inner.width": 0,
+			"shadow.opacity": 0,
+			"caption.activeScale": 1.5,
+			typewriter: 0.3,
+			typewriterCaret: caret,
+		},
+	});
+	// "Hel" of the active word "Hello", drawn 1.5 times its size about the word's middle.
+	const plain = inkAt(caption(false), 0.5);
+	const withCaret = inkAt(caption(true), 0.5);
+	// Past the grown letters by its own grown gap and width (0.1 of a font size, 1.5 times), give or take
+	// the last letter's side bearing.
+	const size = withCaret.layout.scaledFontSize;
+	expect(withCaret.right).toBeGreaterThan(plain.right + size * 0.1);
+	expect(withCaret.right).toBeLessThan(plain.right + size * 1.5 * 0.25);
+});
+
 test("typewriter: a line mixing both directions appears whole once it is typed (it would reorder as it grows)", () => {
 	const mixed = (typed: number): TextElement => ({
 		...element,
