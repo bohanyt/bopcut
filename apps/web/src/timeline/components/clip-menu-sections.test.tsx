@@ -66,6 +66,9 @@ test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and of
 		"delete",
 	]);
 	expect(menu).toContain('transitionable && <TransitionMenu key="transition"');
+	// Upscale on a video or a picture, not on a 3D model or a Lottie kept as an image (#1714).
+	expect(source).toContain('const isPicture = element.type === "image" && !!mediaAsset?.file && !isDrawnFile(mediaAsset.file);');
+	expect(menu).toContain('selectedElements.length <= 1 && (element.type === "video" || isPicture) && (');
 	expect(menu).toContain('canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles"');
 	// Words per caption, next to Re-place subtitles, on the same captions (#1453).
 	expect(menu).toContain('canReplaceSubtitles(element, track) && <RechunkCaptionsMenu key="words-per-caption" element={element} track={track} selected={selectedElements} />');

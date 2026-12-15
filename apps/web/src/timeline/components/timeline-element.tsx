@@ -67,7 +67,7 @@ import type {
 	CompoundElement,
 	TScene,
 } from "@/timeline";
-import { mediaSupportsAudio } from "@/media/media-utils";
+import { isDrawnFile, mediaSupportsAudio } from "@/media/media-utils";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { relinkKind } from "@/timeline/replace-media";
 import type { MediaAsset } from "@/media/types";
@@ -779,6 +779,8 @@ function TimelineElementMenu({
 		(s) => s.toggleElementExpanded,
 	);
 	const hasAudio = mediaSupportsAudio({ media: mediaAsset });
+	// An image clip of a picture, not of a 3D model or a Lottie the editor draws itself.
+	const isPicture = element.type === "image" && !!mediaAsset?.file && !isDrawnFile(mediaAsset.file);
 	const isCurrentElementSelected = isElementSelected({
 		trackId: track.id,
 		elementId: element.id,
@@ -1002,7 +1004,7 @@ function TimelineElementMenu({
 							onSelect={() => void cutOutClipSubject({ editor, clip: thisClip })}
 						/>
 					),
-					selectedElements.length <= 1 && (element.type === "video" || element.type === "image") && (
+					selectedElements.length <= 1 && (element.type === "video" || isPicture) && (
 						<UpscaleMenu key="upscale" clip={thisClip} disabled={locked} />
 					),
 					canReplaceSubtitles(element, track) && <ReplaceSubtitlesMenuItem key="subtitles" element={element} track={track} />,
