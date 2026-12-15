@@ -68,7 +68,8 @@ export const MODEL3D_GROUPS: ParamGroup[] = [
 	{
 		rows: [
 			"modelPlacement", "modelAnimation", "modelTexture", "modelShading",
-			"flatAmbient", "flatDiffuse", "flatGain", "flatTint", "flatTintAmount", "modelSoftEdge",
+			"flatAmbient", "flatDiffuse", "flatGain", "flatTint", "flatTintAmount",
+			"toonSteps", "toonSoftness", "toonShade", "toonHighlight", "toonOutline", "toonOutlineColor", "modelSoftEdge",
 			"rotationX", "rotationY", "rotationZ", "modelScale",
 		],
 	},

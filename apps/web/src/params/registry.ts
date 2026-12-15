@@ -259,6 +259,7 @@ export const model3dParams: ElementParamDefinition[] = [
 		options: [
 			{ value: "file", labelKey: "params.modelShadingFile" },
 			{ value: "flat", labelKey: "params.modelShadingFlat" },
+			{ value: "toon", labelKey: "params.modelShadingToon" },
 		],
 	},
 	{ key: "flatAmbient", labelKey: "params.flatAmbient", type: "number", default: 0.5, min: 0, max: 2, step: 0.01, slider: {}, dependencies: [{ param: "modelShading", equals: "flat" }] },
@@ -266,6 +267,13 @@ export const model3dParams: ElementParamDefinition[] = [
 	{ key: "flatGain", labelKey: "params.flatGain", type: "number", default: 1.06, min: 0, max: 3, step: 0.01, slider: {}, dependencies: [{ param: "modelShading", equals: "flat" }] },
 	{ key: "flatTint", labelKey: "params.flatTint", type: "color", default: "#1a0f42", dependencies: [{ param: "modelShading", equals: "flat" }] },
 	{ key: "flatTintAmount", labelKey: "params.flatTintAmount", type: "number", default: 0.55, min: 0, max: 2, step: 0.01, slider: {}, dependencies: [{ param: "modelShading", equals: "flat" }] },
+	// Toon light (cel shading): bands of light, a shade color in the darkest, a highlight and an outline.
+	{ key: "toonSteps", labelKey: "params.toonSteps", type: "number", default: 3, min: 2, max: 5, step: 1, keyframable: false, slider: {}, dependencies: [{ param: "modelShading", equals: "toon" }] },
+	{ key: "toonSoftness", labelKey: "params.toonSoftness", type: "number", default: 0.1, min: 0, max: 1, step: 0.01, slider: {}, dependencies: [{ param: "modelShading", equals: "toon" }] },
+	{ key: "toonShade", labelKey: "params.toonShade", type: "color", default: "#7d82c4", dependencies: [{ param: "modelShading", equals: "toon" }] },
+	{ key: "toonHighlight", labelKey: "params.toonHighlight", type: "number", default: 0, min: 0, max: 1, step: 0.01, slider: {}, dependencies: [{ param: "modelShading", equals: "toon" }] },
+	{ key: "toonOutline", labelKey: "params.toonOutline", type: "number", default: 3, min: 0, max: 40, step: 0.1, slider: { max: 12 }, dependencies: [{ param: "modelShading", equals: "toon" }] },
+	{ key: "toonOutlineColor", labelKey: "params.toonOutlineColor", type: "color", default: "#1f1a2e", dependencies: [{ param: "modelShading", equals: "toon" }] },
 	{ key: "modelSoftEdge", labelKey: "params.modelSoftEdge", type: "number", default: 0, min: 0, max: 60, step: 0.1, slider: { max: 20 } },
 	{ key: "rotationX", labelKey: "params.rotationX", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },
 	{ key: "rotationY", labelKey: "params.rotationY", type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } },

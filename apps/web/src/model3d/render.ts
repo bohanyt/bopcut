@@ -8,6 +8,7 @@ import {
 	ModelGraphicsError, isModelContextLost, modelGraphicsGeneration, onModelGraphicsRetry, setModelContextLost,
 } from "./graphics";
 import { applyShading, releaseShading } from "./flat-light";
+import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
 
@@ -317,6 +318,9 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	scene.add(light);
 	try {
 		renderer.render(scene, camera);
+		if (state.shading === "toon") {
+			drawOutlines({ renderer, scene, camera, root: posed, width: state.toon.outline * pixelScale, color: state.toon.outlineColor, size: [width, height] });
+		}
 		checkModelContext(renderer);
 		const canvas = new OffscreenCanvas(width, height);
 		const ctx = canvas.getContext("2d");
