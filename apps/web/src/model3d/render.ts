@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ParamValues } from "@/params";
 import { model3dState, type Model3dState } from "./state";
 import { checkModelData } from "./check-file";
+import { parseModel } from "./formats";
+import { modelFormat } from "@/media/media-utils";
 import { wholeMediaFile, type MediaFile } from "@/media/media-file";
 import {
 	ModelGraphicsError, isModelContextLost, modelGraphicsGeneration, onModelGraphicsRetry, setModelContextLost,
@@ -298,9 +299,9 @@ async function loadModel(id: string, file: MediaFile): Promise<PreparedModel> {
 		const data = await (await wholeMediaFile(file)).arrayBuffer();
 		// External resources cannot be read from a single file, and declared geometry is bounded first.
 		checkModelData(data, file.name);
-		const gltf = await new GLTFLoader().parseAsync(data, "");
-		const associations = gltf.parser?.associations;
-		return prepareModel(gltf.scene, gltf.animations, associations && ((object) => associations.get(object)?.nodes !== undefined));
+		// A file without a model's extension (from elsewhere) is read as a GLB, as before other formats.
+		const { scene, animations, isNode } = await parseModel(data, modelFormat(file.name) ?? "glb");
+		return prepareModel(scene, animations, isNode);
 	})();
 	const entry: CachedModel = { file, promise };
 	models.set(id, entry);

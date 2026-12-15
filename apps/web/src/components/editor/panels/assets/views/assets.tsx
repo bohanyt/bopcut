@@ -48,7 +48,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useVisibleThumbnail } from "@/media/use-visible-thumbnail";
 import { useFileUpload } from "@/media/use-file-upload";
 import { invokeAction } from "@/actions";
-import { isDrawnFile } from "@/media/media-utils";
+import { MODEL_ACCEPT, isDrawnFile } from "@/media/media-utils";
 import { clipsUsingMedia, lockedClipsUsingMedia, mediaIdsInScenes, type MediaImportSession } from "@/core/managers/media-manager";
 import { pickReplacementMedia } from "@/media/replace-media-picker";
 import { type ImportFailure, showMediaUploadToast } from "@/media/upload-toast";
@@ -176,7 +176,7 @@ export function MediaView() {
 
 	const { isDragOver, dragProps, openFilePicker, fileInputProps } =
 		useFileUpload({
-			accept: "image/*,video/*,audio/*,.m4v,.mkv,.ts,.m2ts,.mov,.flac,.glb,.gltf,.json,.lottie",
+			accept: `image/*,video/*,audio/*,.m4v,.mkv,.ts,.m2ts,.mov,.flac,${MODEL_ACCEPT},.json,.lottie`,
 			multiple: true,
 			onFilesSelected: processFiles,
 		});

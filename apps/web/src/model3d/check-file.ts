@@ -1,6 +1,9 @@
+import { modelFormat, type ModelFormat } from "@/media/media-utils";
+
 // Stable messages: error-details.ts translates them where people see them.
 export const MODEL_DAMAGED = "The 3D model file is incomplete or damaged";
 export const MODEL_NOT_GLTF2 = "This is not a glTF 2.0 model";
+export const MODEL_OLD_FBX = "This FBX is older than FBX 7 (2011)";
 export const MODEL_EXTERNAL = "glTF resources must be embedded; use GLB or a self-contained glTF";
 export const MODEL_TOO_LARGE = "The 3D model declares more geometry than can be drawn";
 
@@ -68,7 +71,10 @@ function checkGltfJson(json: GltfJson): void {
  * to the loader, which reports it.
  */
 export function checkModelData(data: ArrayBuffer, name: string): void {
-	if (/\.gltf$/i.test(name)) return checkGltfJson(parseJson(new TextDecoder().decode(data)));
+	const format = modelFormat(name);
+	// The other formats have nothing to point outside the file that is read (see formats.ts).
+	if (format && format !== "glb" && format !== "gltf") return;
+	if (format === "gltf") return checkGltfJson(parseJson(new TextDecoder().decode(data)));
 	if (data.byteLength < HEADER_BYTES + CHUNK_HEADER_BYTES) return;
 	const header = new DataView(data, 0, HEADER_BYTES + CHUNK_HEADER_BYTES);
 	const jsonEnd = HEADER_BYTES + CHUNK_HEADER_BYTES + header.getUint32(12, true);
@@ -111,7 +117,12 @@ async function unreadableImages({ json, read }: { json: GltfJson; read: (view: n
  * its embedded pictures; the geometry is read when the model is drawn.
  */
 export async function checkModelFile(file: File): Promise<ModelFileReport> {
-	if (/\.gltf$/i.test(file.name)) {
+	const format = modelFormat(file.name);
+	if (format && format !== "glb" && format !== "gltf") {
+		await checkOtherModel(file, format);
+		return { unreadableImages: 0 };
+	}
+	if (format === "gltf") {
 		const json = parseJson(await file.text());
 		checkGltfJson(json);
 		// A self-contained glTF keeps its pictures in data URIs; buffer views need the buffers decoded too.
@@ -151,4 +162,42 @@ export async function checkModelFile(file: File): Promise<ModelFileReport> {
 		return file.slice(binStart + offset, binStart + offset + size);
 	};
 	return { unreadableImages: await unreadableImages({ json, read }) };
+}
+
+/** An FBX file's version (7400 for FBX 7.4), from its start; Infinity when it does not say. */
+function fbxVersion(head: Uint8Array, text: string): number {
+	if (text.startsWith("Kaydara FBX Binary")) {
+		return head.byteLength >= 27 ? new DataView(head.buffer, head.byteOffset, head.byteLength).getUint32(23, true) : Number.POSITIVE_INFINITY;
+	}
+	const declared = /FBXVersion:\s*(\d+)/.exec(text) ?? /^;\s*FBX\s+(\d+)\.(\d)/m.exec(text);
+	if (!declared) return Number.POSITIVE_INFINITY;
+	return declared[2] === undefined ? Number(declared[1]) : Number(declared[1]) * 1000 + Number(declared[2]) * 100;
+}
+
+/** Bytes read from the start of a model file to recognise its format. */
+const HEAD_BYTES = 4096;
+
+/**
+ * Whether a model in another format starts as that format does, so a file with the wrong extension or
+ * cut off before its header fails at import. Its geometry is read when the model is drawn.
+ */
+export async function checkOtherModel(file: Blob, format: Exclude<ModelFormat, "glb" | "gltf">): Promise<void> {
+	if (file.size === 0) throw new Error(MODEL_DAMAGED);
+	const head = new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer());
+	const text = new TextDecoder("latin1").decode(head);
+	const binary = head.includes(0);
+	let fits: boolean;
+	if (format === "fbx") {
+		fits = text.startsWith("Kaydara FBX Binary") || (!binary && /FBX/.test(text));
+		if (fits && fbxVersion(head, text) < 7000) throw new Error(MODEL_OLD_FBX);
+	}
+	else if (format === "obj") fits = !binary && /^\s*(v|vn|vt|f|o|g|s|l|mtllib|usemtl)\s/m.test(text);
+	else if (format === "dae") fits = !binary && /<COLLADA[\s>]/.test(text);
+	else if (format === "ply") fits = /^ply\r?\n/.test(text);
+	else {
+		// An STL is text ("solid", then facets) or binary: an 80-byte header, a triangle count and 50 bytes a triangle.
+		const triangles = head.byteLength >= 84 ? new DataView(head.buffer, head.byteOffset, head.byteLength).getUint32(80, true) : -1;
+		fits = (!binary && /^\s*solid/.test(text) && /facet/.test(text)) || (triangles >= 0 && file.size === 84 + triangles * 50);
+	}
+	if (!fits) throw new Error(MODEL_DAMAGED);
 }

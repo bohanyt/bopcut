@@ -46,6 +46,7 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["The file type is not supported", "media.reasonUnsupportedType"],
 	["The 3D model file is incomplete or damaged", "media.modelDamaged"],
 	["This is not a glTF 2.0 model", "media.modelNotGltf2"],
+	["This FBX is older than FBX 7 (2011)", "media.modelOldFbx"],
 	["glTF resources must be embedded; use GLB or a self-contained glTF", "media.modelExternal"],
 	["The 3D model declares more geometry than can be drawn", "media.modelTooLarge"],
 	["This file is not a Lottie animation", "media.lottieNotLottie"],
