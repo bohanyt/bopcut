@@ -171,6 +171,22 @@ export const ACTIONS = {
 		description: en["shortcuts.action.toggle-keyframe-lanes"],
 		category: "editing",
 	},
+	"roll-tool": {
+		description: en["shortcuts.action.roll-tool"],
+		category: "editing",
+	},
+	"slip-tool": {
+		description: en["shortcuts.action.slip-tool"],
+		category: "editing",
+	},
+	"slide-tool": {
+		description: en["shortcuts.action.slide-tool"],
+		category: "editing",
+	},
+	"pointer-tool": {
+		description: en["shortcuts.action.pointer-tool"],
+		category: "editing",
+	},
 	"toggle-ripple-editing": {
 		description: en["shortcuts.action.toggle-ripple-editing"],
 		category: "editing",
@@ -313,6 +329,11 @@ const ACTION_DEFAULT_SHORTCUTS = [
 	["toggle-snapping", ["n"]],
 	// As in other editors that reveal a clip's keyframed properties with U.
 	["toggle-keyframe-lanes", ["u"]],
+	// Tools stay on until Escape, V or their own key again. N and U are taken here: their Shift keys stand in.
+	["roll-tool", ["shift+n"]],
+	["slip-tool", ["y"]],
+	["slide-tool", ["shift+u"]],
+	["pointer-tool", ["v"]],
 	["select-all", ["ctrl+a"]],
 	["select-right-of-playhead", ["]"]],
 	["select-left-of-playhead", ["["]],

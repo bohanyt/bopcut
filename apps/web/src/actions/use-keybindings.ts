@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { invokeAction } from "@/actions";
 import { useEditor } from "@/editor/use-editor";
 import { useKeybindingsStore } from "@/actions/keybindings-store";
+import { nudgeFineTrimWithKey } from "@/timeline/fine-trim-nudge";
 import { EDITOR_UNDO_FIELD, followFocusOrigin, isKeyForFocusedControl, isTypableDOMElement } from "@/utils/browser";
 
 /**
@@ -13,8 +14,8 @@ const ONE_SHOT_ACTIONS: ReadonlySet<string> = new Set([
 	"ripple-trim-left", "ripple-trim-right", "ripple-delete-selected",
 	"duplicate-selected", "paste-copied", "paste-attributes", "cut-selected", "shuttle-forward", "shuttle-backward", "create-compound", "break-apart-compound",
 	"group-selected", "ungroup-selected",
-	// Space held would start and stop playback on every repeat; N and U would flash their setting.
-	"toggle-play", "toggle-snapping", "toggle-keyframe-lanes",
+	// Space held would start and stop playback on every repeat; N, U and a tool's key would flip back and forth.
+	"toggle-play", "toggle-snapping", "toggle-keyframe-lanes", "roll-tool", "slip-tool", "slide-tool", "pointer-tool",
 	// After the cut the marks are cleared: a repeat would say to mark In and Out first.
 	"cut-marked-range",
 	// During playback a held I or O would keep moving its mark, and a later In drops the Out before it.
@@ -91,6 +92,11 @@ export function useKeybindingsListener() {
 			}
 
 			if (!binding) return;
+			// With Roll, Slip or Slide on, or a cut picked, the arrows move that instead of the playhead.
+			if (!isTextInput && !(activeElement && isKeyForFocusedControl({ element: activeElement, key: binding })) && nudgeFineTrimWithKey({ editor, key: binding, repeat: ev.repeat })) {
+				ev.preventDefault();
+				return;
+			}
 			if (!boundAction) return;
 
 			// A field whose every change is already an Undo step: Undo and Redo are the editor's.

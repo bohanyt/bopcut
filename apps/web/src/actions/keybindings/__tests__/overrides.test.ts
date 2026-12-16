@@ -12,7 +12,8 @@ type Bindings = Map<ShortcutKey, TActionWithOptionalArgs>;
 const bindings = (entries: Record<string, string>) => new Map(Object.entries(entries)) as Bindings;
 
 /** Default keys added since version 18: a saved set gets them where the key is free, with no migration. */
-const ADDED_AFTER_18: [ShortcutKey, TActionWithOptionalArgs][] = [["ctrl+g", "group-selected"], ["ctrl+shift+g", "ungroup-selected"]];
+const ADDED_AFTER_18: [ShortcutKey, TActionWithOptionalArgs][] = [["ctrl+g", "group-selected"], ["ctrl+shift+g", "ungroup-selected"],
+	["shift+n", "roll-tool"], ["y", "slip-tool"], ["shift+u", "slide-tool"], ["v", "pointer-tool"]];
 const withAddedAfter18 = (keybindings: ReadonlyMap<ShortcutKey, TActionWithOptionalArgs> | undefined) =>
 	keybindings && new Map([...keybindings, ...ADDED_AFTER_18.filter(([key]) => !keybindings.has(key))]);
 
