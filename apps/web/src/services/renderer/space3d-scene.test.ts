@@ -317,7 +317,7 @@ describe("motion blur in a 3D scene", () => {
 		expect(average(orbits)).toBeCloseTo(Math.PI / 2, 2);
 		expect(only(drawn.map(({ objects }) => objects))).toHaveLength(1);
 		drawn = [];
-		await draw(build([moving(sticker("a"), { "transform.positionX": linear(0, 3000) }), moving(camera("c"), { "params.cameraOrbit": linear(0, 90) }, false)]), half);
+		await draw(build([moving(sticker("a"), { "transform.positionX": linear(-1500, 1500) }), moving(camera("c"), { "params.cameraOrbit": linear(0, 90) }, false)]), half);
 		expect(only(drawn.map(({ objects }) => objects[0].place.x)).length).toBeGreaterThan(4);
 		expect(only(drawn.map(({ camera }) => camera.orbit))).toHaveLength(1);
 	});
