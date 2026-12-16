@@ -11,6 +11,7 @@ import type {
 	TimelineElement,
 } from "@/timeline";
 import { DEFAULTS, DEFAULT_TEXT_CONTENT } from "@/timeline/defaults";
+import { textFitParams } from "@/text/fit";
 import { textStyleParams } from "@/text/style";
 import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "@/timeline/audio-constants";
 import { parsePartKey, partParamDefinition } from "@/model3d/parts";
@@ -693,7 +694,7 @@ elementParamRegistry.register({
 elementParamRegistry.register({ key: "image", definition: [...visualElementParams, ...model3dParams] });
 elementParamRegistry.register({
 	key: "text",
-	definition: [...textElementParams, ...textStyleParams, ...visualElementParams],
+	definition: [...textElementParams, ...textFitParams, ...textStyleParams, ...visualElementParams],
 });
 elementParamRegistry.register({
 	key: "sticker",

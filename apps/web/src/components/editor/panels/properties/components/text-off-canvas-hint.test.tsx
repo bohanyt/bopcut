@@ -124,7 +124,7 @@ async function hintFor(element: TextElement) {
 
 describe("the Text tab", () => {
 	test("says so under the content when part of the text is outside the canvas, and nothing otherwise", async () => {
-		expect(await hintFor(title({ content: LONG }))).toBe("Part of this text is outside the canvas. Make it smaller, move it, or add line breaks.");
+		expect(await hintFor(title({ content: LONG }))).toBe("Part of this text is outside the canvas. Make it smaller, move it, or set a max width.");
 		expect(await hintFor(title({ content: "Hello" }))).toBeNull();
 		// Only a caption wraps at a maximum line width, so only a caption is told to set one.
 		expect(await hintFor(caption(title({ content: LONG })))).toContain("set a maximum line width");

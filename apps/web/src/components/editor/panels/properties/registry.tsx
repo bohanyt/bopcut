@@ -56,6 +56,7 @@ import { isSceneClip } from "@/space3d/scene-roles";
 import { SCENE_CLIP_ICONS, Scene3dSection } from "@/timeline/components/scene3d-tools";
 import { isShadedByOneLight, placeParams, SCENE_CLIP_PARAMS, sceneClipGroups, type Stands, withPlace } from "./scene3d-settings";
 import { Scene3dNote } from "./components/scene3d-note";
+import { TEXT_FIT_KEYS } from "@/text/fit";
 import { TextPartsSection } from "@/text3d/components/text-parts-section";
 import { TEXT_3D_TAB, Text3dSection } from "@/text3d/components/text-3d-section";
 import { Text3dNotDrawnNote } from "@/text3d/components/not-drawn-note";
@@ -127,6 +128,7 @@ export const TEXT_GROUPS: ParamGroup[] = [
 			["textDecoration", "textCase"],
 			"letterSpacing",
 			"lineHeight",
+			...TEXT_FIT_KEYS,
 		],
 	},
 	{
@@ -161,6 +163,9 @@ export const TEXT_GROUPS: ParamGroup[] = [
 		closedWhen: (values) => !values["caption.activeEnabled"] && !values["caption.reveal"],
 	},
 ];
+
+/** Those of a caption: it has a line width of its own. */
+const CAPTION_GROUPS: ParamGroup[] = TEXT_GROUPS.map((group) => ({ ...group, rows: group.rows.filter((row) => typeof row !== "string" || !TEXT_FIT_KEYS.includes(row)) }));
 
 /** Of those, what text in 3D is drawn with. */
 export const TEXT_GROUPS_IN_3D: ParamGroup[] = [{
@@ -389,7 +394,7 @@ function buildTextTab({ element, in3dScene }: { element: TextElement; in3dScene:
 				<CaptionProperties element={element} trackId={trackId} part="presets" />
 				{/* A caption is never in 3D: timing the words would make it flat. */}
 				{!solid && <CaptionProperties element={element} trackId={trackId} part="words" />}
-				<ElementParamsTab element={element} trackId={trackId} groups={solid ? TEXT_GROUPS_IN_3D : TEXT_GROUPS} sectionKey="text" />
+				<ElementParamsTab element={element} trackId={trackId} groups={solid ? TEXT_GROUPS_IN_3D : element.caption ? CAPTION_GROUPS : TEXT_GROUPS} sectionKey="text" />
 				{solid && <Text3dNotDrawnNote in3dScene={in3dScene} />}
 			</>
 		),

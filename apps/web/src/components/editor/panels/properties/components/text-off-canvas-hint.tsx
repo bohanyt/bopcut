@@ -7,8 +7,8 @@ import { boundsLeaveCanvas, getElementBounds } from "@/preview/element-bounds";
 import type { TextElement } from "@/timeline";
 
 /**
- * One line under a text's content when part of it is outside the canvas. A title is point text and does not
- * wrap, so a long one runs off the edge; only a caption (a text with word timings) wraps at its maximum line
+ * One line under a text's content when part of it is outside the canvas. A title does not wrap until it gets a
+ * max width, so a long one runs off the edge; a caption (a text with word timings) wraps at its maximum line
  * width. The layout itself is left as it is.
  */
 export function TextOffCanvasHint({ element }: { element: TextElement }) {

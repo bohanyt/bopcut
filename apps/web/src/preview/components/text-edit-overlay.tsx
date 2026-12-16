@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/provider";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePreviewViewport } from "@/preview/components/preview-viewport";
 import { useEditor } from "@/editor/use-editor";
 import type { TextElement } from "@/timeline";
@@ -10,11 +10,13 @@ import {
 	getElementLocalTime,
 } from "@/animation";
 import { shownTransform } from "@/preview/element-bounds";
-import { resolveTextLayout } from "@/text/primitives";
+import { readTextFit } from "@/text/fit";
 import { is3dText } from "@/text3d/params";
 import {
 	buildTextBackgroundFromElement,
 	buildTextLayoutParamsFromElement,
+	getTextMeasurementContext,
+	measureTextElement,
 } from "@/text/measure-element";
 
 /**
@@ -64,6 +66,8 @@ export function TextEditOverlay({
 	const tracks = useEditor((editor) => (element.attachedTo ? editor.scenes.getActiveScene().tracks : undefined));
 	const viewport = usePreviewViewport();
 	const divRef = useRef<HTMLDivElement>(null);
+	// `element` is the text as it was before typing.
+	const [content, setContent] = useState(element.params.content);
 
 	useEffect(() => {
 		const div = divRef.current;
@@ -79,7 +83,9 @@ export function TextEditOverlay({
 	const handleInput = useCallback(() => {
 		const div = divRef.current;
 		if (!div) return;
-		onPreview(typedFieldText(div));
+		const typed = typedFieldText(div);
+		setContent(typed);
+		onPreview(typed);
 	}, [onPreview]);
 
 	const handleKeyDown = useCallback(
@@ -103,30 +109,31 @@ export function TextEditOverlay({
 	});
 	const transform = shownTransform({ element, localTime, tracks });
 
-	const { x: posX, y: posY } = viewport.positionToOverlay({
-		positionX: transform.position.x,
-		positionY: transform.position.y,
-	});
-
 	const { x: displayScaleX } = viewport.getDisplayScale();
 	// The field edits the typed text; CSS shows it in the clip's case, as the canvas draws it.
 	const textParams = buildTextLayoutParamsFromElement({ element, asTyped: true });
 	const textCase = element.params.textCase === "upper" ? "uppercase" : element.params.textCase === "lower" ? "lowercase" : undefined;
-	const resolvedTextLayout = resolveTextLayout({
-		text: textParams,
-		canvasHeight: canvasSize.height,
+	const shown: TextElement = { ...element, params: { ...element.params, content } };
+	const measured = measureTextElement({ element: shown, canvasHeight: canvasSize.height, localTime, ctx: getTextMeasurementContext() });
+	const wraps = !element.caption && !!readTextFit(element.params);
+	// The field is over the drawn text, which its alignment puts to one side of its place.
+	const { maxWidth, offsetY = 0 } = measured.block;
+	const toSide = { left: maxWidth / 2, center: 0, right: -maxWidth / 2 }[measured.textAlign];
+	// Turned and then scaled, as the canvas draws a text.
+	const angle = (transform.rotate * Math.PI) / 180;
+	const { x: posX, y: posY } = viewport.positionToOverlay({
+		positionX: transform.position.x + (toSide * Math.cos(angle) - offsetY * Math.sin(angle)) * transform.scaleX,
+		positionY: transform.position.y + (toSide * Math.sin(angle) + offsetY * Math.cos(angle)) * transform.scaleY,
 	});
 
 	const lineHeight = textParams.lineHeight ?? DEFAULTS.text.lineHeight;
-	const canvasLetterSpacing = textParams.letterSpacing ?? 0;
-	const lineHeightPx = resolvedTextLayout.lineHeightPx;
+	const { lineHeightPx, fontSizeRatio } = measured;
 
 	const bg = buildTextBackgroundFromElement({ element });
 	// Text in 3D has no background box and no underline.
 	const solid = is3dText(element);
 	const hasBackground =
 		!solid && bg.enabled && bg.color && bg.color !== "transparent";
-	const fontSizeRatio = resolvedTextLayout.fontSizeRatio;
 	const canvasPaddingX = hasBackground
 		? (bg.paddingX ?? DEFAULTS.text.background.paddingX) * fontSizeRatio
 		: 0;
@@ -153,14 +160,19 @@ export function TextEditOverlay({
 				tabIndex={0}
 				role="textbox"
 				aria-label={t("text.edit")}
-				className="cursor-text select-text outline-none whitespace-pre"
+				className="cursor-text select-text outline-none"
 				style={{
-					fontSize: resolvedTextLayout.scaledFontSize,
+					// One kept inside a width wraps where the drawn one does.
+					whiteSpace: wraps ? "pre-wrap" : "pre",
+					wordBreak: "keep-all",
+					width: "max-content",
+					maxWidth: wraps ? maxWidth + 2 * canvasPaddingX + 1 : undefined,
+					fontSize: measured.scaledFontSize,
 					fontFamily: textParams.fontFamily,
 					fontWeight: textParams.fontWeight === "bold" ? "bold" : "normal",
 					fontStyle: textParams.fontStyle === "italic" ? "italic" : "normal",
 					textAlign: textParams.textAlign,
-					letterSpacing: `${canvasLetterSpacing}px`,
+					letterSpacing: `${measured.letterSpacing}px`,
 					textTransform: textCase,
 					lineHeight,
 					// The canvas draws the text and its background as they are typed: the field over it shows neither.

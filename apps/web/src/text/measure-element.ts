@@ -11,9 +11,11 @@ import { resolveNumberAtTime } from "@/animation/values";
 import { resolveTextStyle, textNumber, wordRevealProgress, wordsCutByTrim, type ResolvedTextStyle } from "./style";
 import { activeWordIndex } from "./caption";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { getTextVisualRect, setCanvasLetterSpacing } from "./layout";
+import { getTextVisualRect, setCanvasLetterSpacing, type TextCanvasContext } from "./layout";
+import { fittedText, readTextFit, type TextFit } from "./fit";
 import {
 	measureTextLayout,
+	resolveTextLayout,
 	type MeasuredTextLayout,
 	type TextAlign,
 	type TextDecoration,
@@ -124,12 +126,6 @@ export function measureTextElement({
 			noOrphan: element.params["caption.noOrphan"] !== false,
 			wordSpacing: textNumber(element, "caption.wordSpacing", 0, localTime),
 		};
-	const measuredLayout = measureTextLayout({
-		text,
-		canvasHeight,
-		ctx,
-	});
-
 	const bg = buildTextBackgroundFromElement({ element });
 	const resolvedBackground: ResolvedTextBackground = {
 		...bg,
@@ -170,6 +166,11 @@ export function measureTextElement({
 			localTime,
 		}),
 	};
+
+	const fit = element.caption ? undefined : readTextFit(element.params);
+	const measuredLayout = fit
+		? measureFittedText({ element, text, fit, background: resolvedBackground, canvasHeight, ctx })
+		: measureTextLayout({ text, canvasHeight, ctx });
 
 	const baseRect = getTextVisualRect({
 		textAlign: text.textAlign,
@@ -318,6 +319,25 @@ export function measureTextElement({
 		...(typed < 1 && element.params.typewriterCaret === true && { caret: true as const }),
 		...(letters && letters.progress < 1 && { letters }),
 	};
+}
+
+/** The layout of a text that is kept inside a width (`fit`): in its lines, at its size, and grown to its side. */
+function measureFittedText({ element, text, fit, background, canvasHeight, ctx }: {
+	element: TextElement; text: TextLayoutParams; fit: TextFit; background: ResolvedTextBackground; canvasHeight: number; ctx: TextCanvasContext;
+}): MeasuredTextLayout {
+	const full = resolveTextLayout({ text, canvasHeight });
+	const padding = (side: number) => (background.enabled ? side * full.fontSizeRatio : 0);
+	const { lines, share } = fittedText({ params: element.params, text, fit, paddingX: padding(background.paddingX), canvasHeight, ctx });
+	const layout = measureTextLayout({
+		text: { ...text, content: lines.join("\n"), fontSize: text.fontSize * share, letterSpacing: (text.letterSpacing ?? 0) * share },
+		canvasHeight, ctx,
+	});
+	if (fit.grow === "both") return layout;
+	// The other edge stays where one line at full size has it.
+	const paddingY = padding(background.paddingY);
+	const taller = layout.block.height / 2 + paddingY * share - (full.lineHeightPx / 2 + paddingY);
+	const offsetY = fit.grow === "up" ? -taller : taller;
+	return { ...layout, block: { ...layout.block, offsetY, visualCenterOffset: layout.block.visualCenterOffset - offsetY } };
 }
 
 /** The text as shown: the typed text in the case the element asks for (`textCase`). */
