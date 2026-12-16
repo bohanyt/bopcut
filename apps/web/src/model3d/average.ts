@@ -47,6 +47,8 @@ export function drawAverage({ gl, width, height, count, draw }: { gl: THREE.WebG
 	const autoClear = gl.autoClear;
 	try {
 		for (let index = 0; index < count; index++) {
+			// Drawn into the canvas, not into the sum of those before.
+			gl.setRenderTarget(null);
 			gl.autoClear = autoClear;
 			draw(index);
 			gl.setRenderTarget(null);
