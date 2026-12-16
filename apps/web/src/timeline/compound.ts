@@ -29,6 +29,7 @@ import {
 	buildDefaultParamValues,
 	getBuiltInElementParams,
 } from "@/params/registry";
+import { isSceneClip } from "@/space3d/scene-roles";
 import { generateUUID } from "@/utils/id";
 import { linksBetweenCopies } from "@/timeline/transition-link";
 import { type MediaTime, roundFrameTime, roundMediaTime, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
@@ -647,11 +648,14 @@ export function ungroupCompoundElement({
 	hostSceneId,
 	ref,
 	fps = DEFAULT_FPS,
+	flat,
 }: {
 	scenes: TScene[];
 	hostSceneId: string;
 	ref: ElementRef;
 	fps?: FrameRate;
+	/** Lays the clips of a 3D scene flat where they were seen (see outOf3dScene). */
+	flat?: (scene: TScene) => TScene;
 }): { scenes: TScene[]; elements: ElementRef[] } {
 	const host = findScene(scenes, hostSceneId);
 	if (!host) throw new Error(`Scene not found: ${hostSceneId}`);
@@ -661,8 +665,9 @@ export function ungroupCompoundElement({
 	if (!sourceTrack || !compound || !isCompoundElement(compound)) {
 		throw new Error("Compound clip not found");
 	}
-	const nested = findScene(scenes, compound.sceneId);
-	if (!nested) throw new Error(`Compound scene not found: ${compound.sceneId}`);
+	const content = findScene(scenes, compound.sceneId);
+	if (!content) throw new Error(`Compound scene not found: ${compound.sceneId}`);
+	const nested = content.space === "3d" && flat ? flat(content) : content;
 
 	const rangeStart = compound.trimStart;
 	const rangeEnd = (compound.trimStart + compound.duration) as MediaTime;
@@ -712,6 +717,8 @@ export function ungroupCompoundElement({
 
 	const prepareElements = (track: TimelineTrack): TimelineElement[] =>
 		track.elements.flatMap((element) => {
+			// A 3D scene's camera, lights and ground do nothing outside it.
+			if (isSceneClip(element)) return [];
 			const clipped = clipElementToRange({ element, rangeStart, rangeEnd });
 			if (!clipped) return [];
 			// Shared content (or an id clash) gets fresh ids so no scene ends up with duplicates.

@@ -46,10 +46,20 @@ import { AnimationTab } from "@/animation/components/animation-tab";
 import { VideoLayoutRow } from "./components/video-layout-row";
 import { NormalizeLoudnessSection } from "@/editing/components/normalize-loudness-section";
 import { OpenInBlenderButton } from "@/editing/components/open-in-blender-button";
+import { CAMERA_3D_ID } from "@/space3d/camera";
+import { isSceneClip } from "@/space3d/scene-roles";
+import { SCENE_CLIP_ICONS, Scene3dSection } from "@/timeline/components/scene3d-tools";
+import { isShadedByOneLight, placeParams, SCENE_CLIP_PARAMS, sceneClipGroups, type Stands, withPlace } from "./scene3d-settings";
+import { Scene3dNote } from "./components/scene3d-note";
 import { DenoiseSection } from "@/editing/components/denoise-section";
 import { VoiceToolsSection } from "@/editing/components/voice-tools-section";
 
 // Position in a pair with buttons that line the clip up with the frame, scale as one percent slider (or one per side), rotate and opacity in view without scrolling; camera shake folds while off.
+const SHAKE_GROUP: ParamGroup = {
+	titleKey: "properties.cameraShake",
+	rows: ["shake.intensity", "shake.frequency", "shake.rotation", "shake.seed"],
+	closedWhen: (values) => !values["shake.intensity"],
+};
 export const TRANSFORM_GROUPS: ParamGroup[] = [
 	{
 		rows: [
@@ -60,12 +70,10 @@ export const TRANSFORM_GROUPS: ParamGroup[] = [
 			"blendMode",
 		],
 	},
-	{
-		titleKey: "properties.cameraShake",
-		rows: ["shake.intensity", "shake.frequency", "shake.rotation", "shake.seed"],
-		closedWhen: (values) => !values["shake.intensity"],
-	},
+	SHAKE_GROUP,
 ];
+/** The same for a clip in a 3D scene: its place there too. */
+export const TRANSFORM_3D_GROUPS: ParamGroup[] = withPlace(TRANSFORM_GROUPS);
 // The 3D tab: the model's look and turn, then the camera and the light, each a section that folds.
 export const MODEL3D_GROUPS: ParamGroup[] = [
 	{
@@ -89,6 +97,8 @@ export const MODEL3D_GROUPS: ParamGroup[] = [
 		],
 	},
 ];
+/** In a 3D scene the camera, the light, the shadow and what is behind the model are the scene's. */
+export const MODEL3D_IN_SCENE_GROUPS: ParamGroup[] = MODEL3D_GROUPS.filter(({ titleKey }) => !titleKey);
 // Muffled, echo and radio are in the Audio effects tab, with the equalizer and compressor.
 const AUDIO_PARAM_KEYS = ["volume", "fadeIn", "fadeOut", "muted"] as const;
 const strokeWidths = (values: Record<string, unknown>) =>
@@ -164,8 +174,10 @@ export type ElementPropertiesConfig = {
 
 function buildTransformTab({
 	element,
+	stands,
 }: {
 	element: VisualElement | CompoundElement;
+	stands?: Stands;
 }): PropertiesTabDef {
 	return {
 		id: "transform",
@@ -175,7 +187,8 @@ function buildTransformTab({
 			<ElementParamsTab
 				element={element}
 				trackId={trackId}
-				groups={TRANSFORM_GROUPS}
+				groups={stands ? TRANSFORM_3D_GROUPS : TRANSFORM_GROUPS}
+				extraParams={stands && placeParams(stands, element.params)}
 				sectionKey="transform"
 			/>
 		),
@@ -184,8 +197,8 @@ function buildTransformTab({
 
 /** A video clip's Transform, with its layout (game and facecam, follow the face) at the top. */
 /** Transform, with the Layout section on top; a transition part goes with its clip, so it has none. */
-function buildVideoTransformTab({ element }: { element: VideoElement }): PropertiesTabDef {
-	const transform = buildTransformTab({ element });
+function buildVideoTransformTab({ element, stands }: { element: VideoElement; stands?: Stands }): PropertiesTabDef {
+	const transform = buildTransformTab({ element, stands });
 	if (element.transitionOf) return transform;
 	return {
 		...transform,
@@ -362,14 +375,16 @@ function buildStandaloneEffectTab({
 
 function getTextConfig({
 	element,
+	stands,
 }: {
 	element: TextElement;
+	stands?: Stands;
 }): ElementPropertiesConfig {
 	return {
 		defaultTab: "text",
 		tabs: [
 			buildTextTab({ element }),
-			buildTransformTab({ element }),
+			buildTransformTab({ element, stands }),
 			buildAnimationTab({ element }),
 			buildClipEffectsTab({ element }),
 		],
@@ -379,15 +394,17 @@ function getTextConfig({
 function getVideoConfig({
 	element,
 	mediaAsset,
+	stands,
 }: {
 	element: VideoElement;
 	mediaAsset: MediaAsset | undefined;
+	stands?: Stands;
 }): ElementPropertiesConfig {
 	const showAudioTab = mediaAsset?.hasAudio !== false;
 	return {
 		defaultTab: "transform",
 		tabs: [
-			buildVideoTransformTab({ element }),
+			buildVideoTransformTab({ element, stands }),
 			buildAnimationTab({ element }),
 			...(showAudioTab ? [buildAudioTab({ element })] : []),
 			...(showAudioTab && hasOwnSound(element) ? [buildAudioEffectsTab({ element })] : []),
@@ -399,25 +416,27 @@ function getVideoConfig({
 }
 
 function getImageConfig({
-	element, mediaAsset,
+	element, mediaAsset, in3dScene,
 }: {
-	element: ImageElement; mediaAsset?: MediaAsset;
+	element: ImageElement; mediaAsset?: MediaAsset; in3dScene?: boolean;
 }): ElementPropertiesConfig {
+	const isModel = !!mediaAsset && isModelFile(mediaAsset.file);
 	return {
 		defaultTab: "transform",
 		tabs: [
-			...(mediaAsset && isModelFile(mediaAsset.file) ? [{
+			...(isModel ? [{
 				id: "model3d", labelKey: "properties.model" as const, icon: <OcShapesIcon size={16} />,
 				content: ({ trackId }: TabContentProps) => (
 					<>
 						<OpenInBlenderButton mediaId={element.mediaId} />
-						<ElementParamsTab element={element} trackId={trackId} groups={MODEL3D_GROUPS} sectionKey="model3d" />
+						{in3dScene && <Scene3dNote id="modelNote" oneLight={isShadedByOneLight(element.params)} />}
+						<ElementParamsTab element={element} trackId={trackId} groups={in3dScene ? MODEL3D_IN_SCENE_GROUPS : MODEL3D_GROUPS} sectionKey="model3d" />
 						<ModelAnimationSection element={element} trackId={trackId} mediaAsset={mediaAsset} />
 						<ModelPartsSection element={element} trackId={trackId} mediaAsset={mediaAsset} />
 					</>
 				),
 			}] : []),
-			buildTransformTab({ element }),
+			buildTransformTab({ element, stands: in3dScene ? (isModel ? "model" : "flat") : undefined }),
 			buildAnimationTab({ element }),
 			buildMasksTab({ element }),
 			buildClipEffectsTab({ element }),
@@ -427,29 +446,65 @@ function getImageConfig({
 
 function getStickerConfig({
 	element,
+	stands,
 }: {
 	element: StickerElement;
+	stands?: Stands;
 }): ElementPropertiesConfig {
 	return {
 		defaultTab: "transform",
 		tabs: [
-			buildTransformTab({ element }),
+			buildTransformTab({ element, stands }),
 			buildAnimationTab({ element }),
 			buildClipEffectsTab({ element }),
 		],
 	};
 }
 
+/**
+ * A 3D scene's camera, light or ground: its own settings and place in one tab. A light and the ground can
+ * also fade in and out; nothing else a shape has does anything for them.
+ */
+function getSceneClipConfig({ element, in3dScene }: { element: GraphicElement; in3dScene?: boolean }): ElementPropertiesConfig {
+	const settings = buildGraphicTab({ element });
+	return {
+		defaultTab: "graphic",
+		tabs: [
+			{
+				...settings,
+				icon: <HugeiconsIcon icon={SCENE_CLIP_ICONS[element.definitionId]} size={16} />,
+				content: (props) => (
+					<>
+						{!in3dScene && <Scene3dNote id="onlyInside" />}
+						{settings.content(props)}
+						<ElementParamsTab
+							element={element}
+							trackId={props.trackId}
+							groups={sceneClipGroups(element, SHAKE_GROUP)}
+							extraParams={SCENE_CLIP_PARAMS}
+							sectionKey="scene-clip"
+						/>
+					</>
+				),
+			},
+			...(element.definitionId === CAMERA_3D_ID ? [] : [buildAnimationTab({ element })]),
+		],
+	};
+}
+
 function getGraphicConfig({
 	element,
+	in3dScene,
 }: {
 	element: GraphicElement;
+	in3dScene?: boolean;
 }): ElementPropertiesConfig {
+	if (isSceneClip(element)) return getSceneClipConfig({ element, in3dScene });
 	return {
 		defaultTab: "graphic",
 		tabs: [
 			buildGraphicTab({ element }),
-			buildTransformTab({ element }),
+			buildTransformTab({ element, stands: in3dScene ? "flat" : undefined }),
 			buildAnimationTab({ element }),
 			buildMasksTab({ element }),
 			buildClipEffectsTab({ element }),
@@ -482,8 +537,10 @@ function getEffectConfig({
 // Compound clip: name and actions, transform + blending like video, nested audio volume/mute.
 function getCompoundConfig({
 	element,
+	stands,
 }: {
 	element: CompoundElement;
+	stands?: Stands;
 }): ElementPropertiesConfig {
 	return {
 		defaultTab: "compound",
@@ -493,9 +550,14 @@ function getCompoundConfig({
 				labelKey: "properties.compound",
 				icon: <HugeiconsIcon icon={Layers01Icon} size={16} />,
 				titled: true,
-				content: ({ trackId }) => <CompoundTab key={element.id} element={element} trackId={trackId} />,
+				content: ({ trackId }) => (
+					<>
+						<CompoundTab key={element.id} element={element} trackId={trackId} />
+						<Scene3dSection sceneId={element.sceneId} host={{ trackId, element }} />
+					</>
+				),
 			},
-			buildTransformTab({ element }),
+			buildTransformTab({ element, stands }),
 			buildAnimationTab({ element }),
 			buildAudioTab({ element }),
 		],
@@ -505,28 +567,33 @@ function getCompoundConfig({
 export function getPropertiesConfig({
 	element,
 	mediaAssets,
+	in3dScene,
 }: {
 	element: TimelineElement;
 	mediaAssets: MediaAsset[];
+	/** The open scene is a 3D one. */
+	in3dScene?: boolean;
 }): ElementPropertiesConfig {
+	// What is not a 3D model stands in the scene as a flat clip.
+	const stands = in3dScene ? "flat" : undefined;
 	switch (element.type) {
 		case "text":
-			return getTextConfig({ element });
+			return getTextConfig({ element, stands });
 		case "video": {
 			const mediaAsset = mediaAssets.find((a) => a.id === element.mediaId);
-			return getVideoConfig({ element, mediaAsset });
+			return getVideoConfig({ element, mediaAsset, stands });
 		}
 		case "image":
-			return getImageConfig({ element, mediaAsset: mediaAssets.find((a) => a.id === element.mediaId) });
+			return getImageConfig({ element, mediaAsset: mediaAssets.find((a) => a.id === element.mediaId), in3dScene });
 		case "sticker":
-			return getStickerConfig({ element });
+			return getStickerConfig({ element, stands });
 		case "graphic":
-			return getGraphicConfig({ element });
+			return getGraphicConfig({ element, in3dScene });
 		case "audio":
 			return getAudioConfig({ element });
 		case "effect":
 			return getEffectConfig({ element });
 		case "compound":
-			return getCompoundConfig({ element });
+			return getCompoundConfig({ element, stands });
 	}
 }

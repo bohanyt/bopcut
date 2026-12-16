@@ -1,14 +1,16 @@
 import { Command, createElementSelectionResult, type CommandResult } from "@/commands/base-command";
 import { EditorCore } from "@/core";
+import { outOf3dScene } from "@/space3d/into-scene";
 import type { ElementRef, TScene } from "@/timeline";
 import {
 	buildCompoundFromElements,
 	renameCompoundScene,
 	ungroupCompoundElement,
 } from "@/timeline/compound";
+import { scene3dOptions } from "./scene3d-options";
 
 // Both commands swap the whole scene list (host tracks + nested scene) in one undo step.
-abstract class ScenesChangeCommand extends Command {
+export abstract class ScenesChangeCommand extends Command {
 	override readonly ripples = false;
 	private before: TScene[] | null = null;
 	private after: TScene[] | null = null;
@@ -104,6 +106,7 @@ export class UngroupCompoundCommand extends ScenesChangeCommand {
 			hostSceneId,
 			ref: this.ref,
 			fps: EditorCore.getInstance().project.getActiveOrNull()?.settings.fps,
+			flat: (scene) => outOf3dScene(scene, scene3dOptions(EditorCore.getInstance())),
 		});
 		this.selection = result.elements;
 		return result.scenes;

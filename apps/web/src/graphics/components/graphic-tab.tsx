@@ -8,7 +8,9 @@ import {
 	useKeyframedParamProperty,
 	type KeyframedParamPropertyResult,
 } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
+import { isVisible } from "@/components/editor/panels/properties/components/element-params-tab";
 import type { ParamDefinition } from "@/params";
+import { buildDefaultParamValues } from "@/params/registry";
 import type { GraphicElement } from "@/timeline";
 import { graphicsRegistry, registerDefaultGraphics } from "@/graphics";
 import { useElementPreview } from "@/timeline/hooks/use-element-preview";
@@ -48,7 +50,8 @@ export function GraphicTab({
 
 	const liveElement = renderElement as GraphicElement;
 
-	const shapeParams = definition.params.filter((p) => p.group !== "stroke" && !(definition.id === "icon" && (p.key === "svg" || p.key === "iconName")));
+	const values = { ...buildDefaultParamValues(definition.params), ...liveElement.params };
+	const shapeParams = definition.params.filter((p) => p.group !== "stroke" && isVisible({ param: p, values }) && !(definition.id === "icon" && (p.key === "svg" || p.key === "iconName")));
 	const hasStrokeParams = definition.params.some((p) => p.group === "stroke");
 
 	return (

@@ -239,6 +239,10 @@ export const ACTIONS = {
 		description: en["shortcuts.action.create-compound"],
 		category: "editing",
 	},
+	"put-in-3d-scene": {
+		description: en["shortcuts.action.put-in-3d-scene"],
+		category: "editing",
+	},
 	"break-apart-compound": {
 		description: en["shortcuts.action.break-apart-compound"],
 		category: "editing",

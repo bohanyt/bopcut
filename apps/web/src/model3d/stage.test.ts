@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ParamValues } from "@/params";
 import { AnimationClip, BoxGeometry, DirectionalLight, Group, Mesh, MeshBasicMaterial, Scene, Sphere, Vector3, VectorKeyframeTrack } from "three";
-import { poseModel, prepareModel } from "./render";
+import { groundHeight, poseModel, prepareModel } from "./render";
 import { addStageLight, ambientLight, fillBackground, lightDirection, releaseStage, removeStage, restShape, skyUniforms, standingBox } from "./stage";
 import { model3dState } from "./state";
 
@@ -55,6 +55,15 @@ describe("the ground", () => {
 		const standing = standingBox(model.rest, model.fileNode.node);
 		expect(standing.min.y).toBeCloseTo(0);
 		expect(standing.min.x).toBeCloseTo(4.5);
+	});
+
+	test("has a height a 3D scene can take over: that of the clip's own ground", () => {
+		const { root } = standingModel();
+		const model = prepareModel(root);
+		expect(groundHeight(model, { modelPlacement: "file" })).toBeCloseTo(0);
+		expect(groundHeight(model, { modelPlacement: "file", modelScale: 2, rotationZ: 90, modelGround: 0.25 })).toBeCloseTo(-0.75);
+		// Fitted to the frame it is 2 units tall, around its middle.
+		expect(groundHeight(model, { modelScale: 1.5 })).toBeCloseTo(-1.5);
 	});
 
 	test("follows the model's own turn and scale", () => {

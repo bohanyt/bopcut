@@ -8,6 +8,7 @@ import {
 } from "@/animation";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import { buildTransformFromParams } from "@/rendering";
+import { isSceneClip } from "@/space3d/scene-roles";
 import { partsHiddenWithTheirClip } from "@/timeline/transition-link";
 
 function sharedTextContext() {
@@ -132,6 +133,8 @@ export function getElementBounds({
 }): ElementBounds | null {
 	if (element.type === "audio" || element.type === "effect") return null;
 	if ("hidden" in element && element.hidden) return null;
+	// The camera, the lights and the ground of a 3D scene draw nothing where they are: a click goes to what is under them.
+	if (isSceneClip(element)) return null;
 
 	const { width: canvasWidth, height: canvasHeight } = canvasSize;
 

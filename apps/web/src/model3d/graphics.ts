@@ -1,6 +1,8 @@
 // What the editor needs about 3D models without loading three.js (about 600 KB minified): whether
 // model graphics work, retrying them, and the model code that needs three.js, loaded only when a
 // timeline draws a model, a model's parts are listed, or a model is posed.
+import type { MediaFile } from "@/media/media-file";
+import type { ParamValues } from "@/params";
 import { GraphicsDeviceError } from "@/services/renderer/device-lifecycle";
 
 let contextLost = false;
@@ -73,3 +75,10 @@ export function loadModelTools(): Promise<ModelTools> {
 
 /** The model code if it is loaded already: no model can be loaded, drawn or posed before it is. */
 export const loadedModelTools = (): ModelTools | undefined => tools;
+
+/** How high the ground under a model is (see groundHeight), if the model is loaded: a clip of it was drawn. */
+export function loadedGroundHeight(id: string, file: MediaFile | undefined, params: ParamValues): number | undefined {
+	const model = file && tools?.cachedModel(id, file);
+	const height = model ? tools!.groundHeight(model, params) : undefined;
+	return Number.isFinite(height) ? height : undefined;
+}

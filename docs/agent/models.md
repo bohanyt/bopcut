@@ -168,6 +168,8 @@ On its own, every 3D clip is a picture from its own camera, so two of them can n
 
 **Making one.** Give `space:"3d"` to the `compound` or `group` op, or to a `set` on a compound clip there is (`space:"flat"` makes it flat layers again; the places below stay stored for later). The snapshot shows `space:"3d"` in the scene's `compounds` entry. `space` is for compound clips only: to turn a whole timeline into a scene, group its clips.
 
+`group` with `space:"3d"` keeps the look. The scene gets the camera of its first 3D clip as a clip of its own, with its keyframes, and its light (also its ambient light, and a ground, where that clip had its own). Flat clips on tracks under the models go behind them and those on tracks over them in front, larger or smaller so that they look as large as before, and lie flat to the camera as it is at the start. From then on one camera sees them all: where the 3D clip's camera moved, it now moves past the flat clips too. The background color or sky of a 3D clip does not come along. The other ways to make a scene leave every clip where it is, at `transform.positionZ` 0.
+
 **Where a clip is.** Places are canvas pixels, as everywhere: the canvas is a flat sheet in the scene, and a clip at `transform.positionZ` 0 is where, and as large as, it would be on it. So with nothing else set a 3D scene looks like the flat one. On a video, image, text, sticker, shape or compound clip in the scene:
 - `transform.positionX` and `transform.positionY`, as always, and `transform.positionZ`: pixels toward the viewer. A clip nearer to the camera looks larger and hides what is behind it. The starting camera is about 1.2 canvas heights away (1300 pixels on a canvas 1080 high), so a clip nearer than that is behind it.
 - `transform.rotateX` (degrees; positive tips the top back) and `transform.rotateY` (positive turns the right side back), next to `transform.rotate`. These turn flat clips; a 3D model turns with its own `rotationX/Y/Z`.
@@ -209,7 +211,7 @@ Set any of them with `params` and `keyframes`, as usual. Outside a 3D scene they
 - An adjustment layer, and the flash or dip of a transition, work on the whole picture of the scene. The other transitions between flat clips play where the clip after the cut stands; a 3D model fades.
 - Flat clips keep their own colors: lights do not change them, only shadows fall on them.
 
-In the editor a 3D scene is opened, trimmed, moved and exported like any compound clip. Its clips are not dragged in the preview yet: change their places with drafts, or by the position, scale and rotation fields.
+In the editor a 3D scene is opened, trimmed, moved and exported like any compound clip. The person makes one with **Put in a 3D scene** on the clip menu, or with the **3D scene** switch in a compound clip's properties; both keep the look. Switched off, its clips lie flat where they were seen and the camera, lights and ground are gone. They add a camera, a light or the ground and pick a light preset in those properties, or inside the scene with **Add to scene** over the timeline. Each clip's place (with keyframes) and shadows are in its Transform tab. The clips are not dragged by their place in the scene in the preview yet: change it there or with drafts.
 
 ## 3D models from a picture
 
