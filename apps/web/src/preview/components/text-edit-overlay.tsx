@@ -40,13 +40,18 @@ export function typedFieldText(field: HTMLElement): string {
 	}
 }
 
+/** Where the field is in a 3D scene: its middle, and where a pixel to its right and one down go in the preview. */
+export type TextPlace = { x: number; y: number; right: { x: number; y: number }; down: { x: number; y: number } };
+
 export function TextEditOverlay({
 	element,
+	place,
 	onPreview,
 	onCommit,
 	onCancel,
 }: {
 	element: TextElement;
+	place?: TextPlace | null;
 	onPreview: (text: string) => void;
 	onCommit: () => void;
 	onCancel: () => void;
@@ -134,9 +139,11 @@ export function TextEditOverlay({
 		<div
 			className="absolute"
 			style={{
-				left: posX,
-				top: posY,
-				transform: `translate(-50%, -50%) scale(${transform.scaleX * displayScaleX}, ${transform.scaleY * displayScaleX}) rotate(${transform.rotate}deg)`,
+				left: place?.x ?? posX,
+				top: place?.y ?? posY,
+				transform: place
+					? `translate(-50%, -50%) matrix(${place.right.x}, ${place.right.y}, ${place.down.x}, ${place.down.y}, 0, 0)`
+					: `translate(-50%, -50%) scale(${transform.scaleX * displayScaleX}, ${transform.scaleY * displayScaleX}) rotate(${transform.rotate}deg)`,
 				transformOrigin: "center center",
 			}}
 		>

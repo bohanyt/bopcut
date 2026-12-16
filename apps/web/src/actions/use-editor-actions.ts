@@ -40,6 +40,7 @@ import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { toggleSelectedKeyframeLanes } from "@/timeline/keyframe-lanes";
 import { isCompoundElement } from "@/timeline/compound";
 import { putClipsIn3dScene } from "@/timeline/scene3d-actions";
+import { endFreeView } from "@/preview/free-view-store";
 import { elementsBesidePlayhead } from "@/timeline/beside-playhead";
 import { toast } from "sonner";
 import { cutMarkedRangeInEditor, markRangeIn, markRangeOut } from "@/editing/cut-marked-range";
@@ -558,6 +559,8 @@ export function useEditorActions() {
 			if (sourceViewTakes("close")) return;
 			// Esc clears the selection first; with nothing left to clear it leaves a compound clip.
 			if (clearActiveScope() || editor.selection.clearMostSpecificSelection()) return;
+			// Then out of the free view of a 3D scene, which is not the scene's own view.
+			if (endFreeView()) return;
 			editor.scenes.exitCompound();
 		},
 		undefined,

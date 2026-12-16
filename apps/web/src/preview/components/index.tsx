@@ -30,6 +30,8 @@ import { usePreviewStore } from "@/preview/preview-store";
 import { previewQualityScale } from "@/preview/quality";
 import { createPresentedFrame, createPreviewFrameScheduler } from "@/preview/frame-scheduler";
 import { createScrubSettle } from "@/preview/scrub-settle";
+import { useFreeView } from "@/preview/free-view-store";
+import { Scene3dBar } from "./scene3d-bar";
 import { PreviewToolbar } from "./toolbar";
 import { isNarrowPreview } from "@/preview/toolbar-layout";
 import { BookmarkAreaLayer } from "./bookmark-area";
@@ -388,6 +390,8 @@ function PreviewCanvas({
 		let panRafId: ReturnType<typeof requestAnimationFrame> | null = null;
 
 		const onWheel = (event: WheelEvent) => {
+			// Looking around in a 3D scene, the wheel goes nearer in the scene (see Scene3dLayer).
+			if (useFreeView.getState().view) return;
 			const normalizedDeltaX = normalizeWheelDelta({
 				delta: event.deltaX,
 				deltaMode: event.deltaMode,
@@ -527,6 +531,7 @@ function PreviewCanvas({
 					</ContextMenu>
 				</div>
 				<div ref={setAreaFormHost} className={areaEditing ? "min-h-14 shrink-0 px-2 pt-1" : undefined} />
+				<Scene3dBar />
 				<PreviewToolbar
 					compact={fitRenderToViewport || isNarrowPreview(viewportSize.width)}
 					isFullscreen={isFullscreen}

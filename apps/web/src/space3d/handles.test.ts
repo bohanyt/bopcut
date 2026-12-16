@@ -6,9 +6,10 @@ import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
 import { rect, t } from "@/timeline/__tests__/compound-fixtures";
 import { CANVAS_UNITS } from "./units";
 import { CAMERA_3D_ID, type SceneCamera, sceneCamera, START_CAMERA } from "./camera";
-import { AXES, endOn, moveDrag, ringOf, scaleDrag, sizeFor, turnDrag, turnsOf } from "./drags";
-import { cameraShape, framed, orbited, panned, viewValues, zoomed } from "./free-view";
-import { objectsAt, outlineOf, sceneCameraAt, sceneObjects, turned } from "./scene-objects";
+import { arrowOf, asideDrag, AXES, endOn, moveDrag, ringOf, scaleDrag, sizeFor, turnDrag, turnsOf } from "./drags";
+import { aimedAt, cameraShape, framed, nearestTurn, orbited, panned, viewValues, zoomed, zoomedAt } from "./free-view";
+import { snapPlace } from "./snap";
+import { cameraOf, lightOf, objectsAt, outlineOf, sceneCameraAt, sceneObjects, turned } from "./scene-objects";
 import { axesOf, eyeOf, lengthOf, minus, project, rayAt, type Sight, type Vec } from "./sight";
 import { GROUND_3D_ID, LIGHT_3D_ID } from "./lights";
 
@@ -275,5 +276,68 @@ describe("looking around", () => {
 			const { corners } = cameraShape(sight);
 			expect(corners.map((corner) => project(sight, corner)!).map(({ x, y }) => [Math.round(x) + 0, Math.round(y) + 0])).toEqual([[0, 0], [1920, 0], [1920, 1080], [0, 1080]]);
 		}
+	});
+});
+
+describe("arrows and catching", () => {
+	test("an arrow ends where its direction goes, and one at the camera is drawn and dragged aside", () => {
+		const sight = look(35, 25);
+		const at = [40, 20, 0];
+		const right = arrowOf(sight, at, AXES.x, 80)!;
+		expect(right.aside).toBeUndefined();
+		expect(right.tip).toEqual(project(sight, [40 + 80 / project(sight, at)!.near, 20, 0])!);
+		const front = look();
+		const middle = project(front, [0, 0, 0])!;
+		const { tip, aside } = arrowOf(front, [0, 0, 0], AXES.z, 80)!;
+		expect([tip.x < middle.x, tip.y > middle.y]).toEqual([true, true]);
+		expect(Math.hypot(tip.x - middle.x, tip.y - middle.y)).toBeCloseTo(80, 6);
+		const drag = asideDrag(front, [0, 0, 0], middle, AXES.z, aside!);
+		expect(drag(tip)[2]).toBeCloseTo(80 / middle.near, 6);
+		expect(drag({ x: middle.x + 30, y: middle.y + 30 })[2]).toBeCloseTo(0, 6);
+		expect(arrowOf(front, [0, 0, eyeOf(front)[2] + 10], AXES.x, 80)).toBeNull();
+	});
+
+	test("a moved clip catches on the middle of the scene and stands on the ground, only where it moved", () => {
+		const base = { sight: look(), from: [300, 200, 5], pixels: 8 };
+		expect(snapPlace({ ...base, to: [4, 200, 5] })).toMatchObject({ place: [0, 200, 5], lines: [[[0, -340, 5], [0, 740, 5]]] });
+		expect(snapPlace({ ...base, to: [60, 200, 5] })).toEqual({ place: [60, 200, 5], lines: [] });
+		const onGround = snapPlace({ ...base, to: [300, 254, 5], ground: 300, below: 50 });
+		expect(onGround.place).toEqual([300, 250, 5]);
+		expect(onGround.lines[0][0][1]).toBe(300);
+	});
+});
+
+describe("the free view's own moves", () => {
+	test("what is under the pointer stays there while it zooms, and goes with two fingers", () => {
+		for (const [, sight] of sights) {
+			const from = { x: 500, y: 300 };
+			const ray = rayAt(sight, from);
+			const { toward } = axesOf(sight.camera);
+			const target = [sight.camera.target.x, sight.camera.target.y, sight.camera.target.z];
+			const depth = (minus(target, ray.from).reduce((sum, value, i) => sum + value * toward[i], 0)) / ray.toward.reduce((sum, value, i) => sum + value * toward[i], 0);
+			const spot = ray.from.map((value, i) => value + ray.toward[i] * depth);
+			const to = { x: 700, y: 420 };
+			const seen = project({ canvas, camera: zoomedAt(sight, 0.5, from, to) }, spot)!;
+			expect(seen.x).toBeCloseTo(to.x, 3);
+			expect(seen.y).toBeCloseTo(to.y, 3);
+		}
+	});
+
+	test("a camera looks at another point from the same place", () => {
+		const sight = look(35, 25, 10);
+		const camera = aimedAt(sight, [200, -100, 60]);
+		near(eyeOf({ canvas, camera }), eyeOf(sight), 0.1);
+		const middle = project({ canvas, camera }, [200, -100, 60])!;
+		expect([middle.x, middle.y].map(Math.round)).toEqual([960, 540]);
+		expect(camera.roll).toBe(sight.camera.roll);
+		expect([nearestTurn(-170, 175), nearestTurn(10, 0), nearestTurn(0, 720)]).toEqual([190, 10, 720]);
+	});
+
+	test("a camera and a light are read by themselves", () => {
+		const cam = clip("cam", { cameraOrbit: 30 }, { definitionId: CAMERA_3D_ID });
+		expect(cameraOf(cam, t(1)).orbit).toBeCloseTo(radians(30), 6);
+		const [light] = objects(look(), clip("lamp", { lightKind: "spot", lightTargetX: 40 }, { definitionId: LIGHT_3D_ID }));
+		expect(lightOf(light, t(1))).toMatchObject({ kind: "spot", target: { x: 40 } });
+		expect(lightOf({ ...light, kind: "card" }, t(1))).toBeNull();
 	});
 });

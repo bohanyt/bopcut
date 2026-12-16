@@ -10,6 +10,33 @@ export type Axis = keyof typeof AXES;
 /** How much a direction points along the camera's line of sight at a place: 1 is right at it, where a drag along it cannot be seen. */
 export const endOn = (sight: Sight, at: Vec, way: Vec): number => Math.abs(dot(unit(minus(at, eyeOf(sight))), unit(way)));
 
+/** More than this along the line of sight, an arrow is too short to take and a drag along it jumps. */
+const SEEN = 0.92;
+const DIAGONAL = { x: Math.SQRT1_2, y: -Math.SQRT1_2 };
+
+/**
+ * Where an arrow along a direction ends in the picture, this many pixels long; null behind the camera. One
+ * that points at the camera or away from it is drawn aside, as on paper: toward the viewer is down and to
+ * the left. `aside` is then the line of the picture it is dragged along (see asideDrag).
+ */
+export function arrowOf(sight: Sight, at: Vec, way: Vec, pixels: number): { tip: Point; aside?: Point } | null {
+	const middle = project(sight, at);
+	if (!middle) return null;
+	if (endOn(sight, at, way) <= SEEN) {
+		const tip = project(sight, along(at, way, pixels / middle.near));
+		return tip && { tip };
+	}
+	const away = dot(minus(at, eyeOf(sight)), way) > 0 ? 1 : -1;
+	const aside = { x: DIAGONAL.x * away, y: DIAGONAL.y * away };
+	return { tip: { x: middle.x + aside.x * pixels, y: middle.y + aside.y * pixels }, aside };
+}
+
+/** Moves a place along a direction that points at the camera, by as much as the pointer goes along a line of the picture. */
+export function asideDrag(sight: Sight, at: Vec, start: Point, way: Vec, aside: Point): (to: Point) => Vec {
+	const near = project(sight, at)?.near;
+	return ({ x, y }) => (near ? along(at, way, ((x - start.x) * aside.x + (y - start.y) * aside.y) / near) : at);
+}
+
 /** Moves a place with the pointer: as far from the camera as it is, or along one direction only. */
 export function moveDrag(sight: Sight, at: Vec, start: Point, way?: Vec): (to: Point) => Vec {
 	const { toward: front } = axesOf(sight.camera);

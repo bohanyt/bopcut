@@ -187,6 +187,26 @@ export const ACTIONS = {
 		description: en["shortcuts.action.pointer-tool"],
 		category: "editing",
 	},
+	"scene3d-move": {
+		description: en["shortcuts.action.scene3d-move"],
+		category: "editing",
+	},
+	"scene3d-turn": {
+		description: en["shortcuts.action.scene3d-turn"],
+		category: "editing",
+	},
+	"scene3d-scale": {
+		description: en["shortcuts.action.scene3d-scale"],
+		category: "editing",
+	},
+	"scene3d-frame": {
+		description: en["shortcuts.action.scene3d-frame"],
+		category: "navigation",
+	},
+	"scene3d-free-view": {
+		description: en["shortcuts.action.scene3d-free-view"],
+		category: "navigation",
+	},
 	"toggle-ripple-editing": {
 		description: en["shortcuts.action.toggle-ripple-editing"],
 		category: "editing",
@@ -338,6 +358,12 @@ const ACTION_DEFAULT_SHORTCUTS = [
 	["slip-tool", ["y"]],
 	["slide-tool", ["shift+u"]],
 	["pointer-tool", ["v"]],
+	// In an open 3D scene only: what the handles in the preview do, and looking around.
+	["scene3d-move", ["1"]],
+	["scene3d-turn", ["2"]],
+	["scene3d-scale", ["3"]],
+	["scene3d-frame", ["f"]],
+	["scene3d-free-view", ["shift+f"]],
 	["select-all", ["ctrl+a"]],
 	["select-right-of-playhead", ["]"]],
 	["select-left-of-playhead", ["["]],

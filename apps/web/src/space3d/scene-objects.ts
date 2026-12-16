@@ -1,6 +1,7 @@
 // What stands in the open 3D scene at a moment, for the preview: where each clip is, its outline in the
 // picture, and which one is under the pointer.
 import { modelSourceSeconds } from "@/model3d/animation-time";
+import { resolveGraphicParamsAtTime } from "@/animation";
 import { modelParamsAt } from "@/model3d/params-at-time";
 import type { ModelFrame } from "@/model3d/space-pick";
 import type { ParamValues } from "@/params";
@@ -11,7 +12,7 @@ import { resolveTransformAtTime } from "@/rendering/animation-values";
 import type { ElementRef, SceneTracks, TimelineElement } from "@/timeline";
 import { viewAt } from "@/timeline/scene3d";
 import { CAMERA_3D_ID, type SceneCamera, sceneCamera } from "./camera";
-import { GROUND_3D_ID, LIGHT_3D_ID } from "./lights";
+import { GROUND_3D_ID, LIGHT_3D_ID, LIGHT_3D_PARAMS, sceneLight } from "./lights";
 import { type Place3d, readPlace3d } from "./place";
 import { place3dAt } from "./place-at-time";
 import { along, type Axes, axesOf, depthOf, dot, lengthOf, meets, minus, type Point, project, rayAt, type Sight, type Vec } from "./sight";
@@ -63,6 +64,17 @@ export function sceneCameraAt(tracks: SceneTracks, time: number): SceneCamera {
 	const view = viewAt({ tracks }, time);
 	const at = (key: string) => Number(view[key] ?? 0);
 	return sceneCamera(view, { position: { x: at("transform.positionX"), y: at("transform.positionY") }, rotate: 0 }, at("transform.positionZ"));
+}
+
+/** One camera clip's view at a moment, whether or not the scene is seen with it then. */
+export const cameraOf = (element: TimelineElement, time: number): SceneCamera =>
+	sceneCameraAt({ overlay: [{ id: "", name: "", type: "graphic", hidden: false, elements: [element] }] } as unknown as SceneTracks, time);
+
+/** A light clip's settings at a moment; null for anything else. */
+export function lightOf({ element, kind, at: [x, y, z] }: SceneObject, time: number): ReturnType<typeof sceneLight> | null {
+	if (kind !== "light" || element.type !== "graphic") return null;
+	const { params, animations, startTime } = element;
+	return sceneLight(resolveGraphicParamsAtTime({ params, definitions: LIGHT_3D_PARAMS, animations, localTime: time - startTime }), { x, y, z }, 1);
 }
 
 const KINDS: Readonly<Record<string, SceneObject["kind"]>> = { [CAMERA_3D_ID]: "camera", [LIGHT_3D_ID]: "light", [GROUND_3D_ID]: "ground" };

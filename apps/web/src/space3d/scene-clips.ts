@@ -24,13 +24,13 @@ const on = (scene: TScene, tracks: GraphicTrack[], overlay = scene.tracks.overla
 	({ ...scene, tracks: { ...scene.tracks, overlay: [...tracks, ...overlay] }, updatedAt: new Date() });
 
 /**
- * The scene with a camera, a light or a ground more, from `startTime` to its end, and that clip. Where its
+ * The scene with a camera, a light or a ground more, from `startTime` to its end (or `endTime`), and that clip. Where its
  * settings say nothing, a light shines as the starting one and the ground is under a model fitted to the frame.
  */
-export function addSceneClip(scene: TScene, clip: SceneClip, canvas: Size, startTime: MediaTime = ZERO_MEDIA_TIME): { scene: TScene; added: { trackId: string; elementId: string } } {
+export function addSceneClip(scene: TScene, clip: SceneClip, canvas: Size, startTime: MediaTime = ZERO_MEDIA_TIME, endTime?: MediaTime): { scene: TScene; added: { trackId: string; elementId: string } } {
 	const length = calculateTotalDuration({ tracks: scene.tracks });
 	const start = startTime < length ? startTime : ZERO_MEDIA_TIME;
-	const track = scene3dTrack({ ...clip, params: { ...startPlace(clip.definitionId, canvas), ...clip.params } }, (length - start) as MediaTime, start);
+	const track = scene3dTrack({ ...clip, params: { ...startPlace(clip.definitionId, canvas), ...clip.params } }, (Math.min(endTime ?? length, length) - start) as MediaTime, start);
 	return { scene: on(scene, [track]), added: { trackId: track.id, elementId: track.elements[0].id } };
 }
 

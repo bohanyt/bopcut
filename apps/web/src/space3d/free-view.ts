@@ -32,6 +32,31 @@ export function panned({ camera, canvas }: Sight, from: Point, to: Point): Scene
 /** Nearer (below 1) or further away, as a share of how far it is. */
 export const zoomed = (camera: SceneCamera, times: number): SceneCamera => ({ ...camera, distance: clamp(camera.distance * times, 0.1, 200) });
 
+/** Nearer or further away with a spot of the picture staying under the pointer, also when the pointer moves with it (two fingers). */
+export function zoomedAt({ camera, canvas }: Sight, times: number, from: Point, to: Point = from): SceneCamera {
+	const nearer = zoomed(camera, times);
+	const by = camera.distance / nearer.distance;
+	const after = (middle: number, value: number) => middle + (value - middle) * by;
+	return panned({ camera: nearer, canvas }, { x: after(canvas.width / 2, from.x), y: after(canvas.height / 2, from.y) }, to);
+}
+
+/** The camera from the same place, looking at another point. */
+export function aimedAt({ camera, canvas }: Sight, target: Vec): SceneCamera {
+	const from = minus(eyeOf({ camera, canvas }), target);
+	const far = lengthOf(from);
+	if (far < 1) return camera;
+	const orbit = Math.hypot(from[0], from[2]) < 1e-6 ? camera.orbit : Math.atan2(from[0], from[2]);
+	return {
+		...withTarget(camera, target),
+		orbit: nearestTurn(orbit * DEGREES, camera.orbit * DEGREES) / DEGREES,
+		elevation: clamp(Math.asin(clamp(-from[1] / far, -1, 1)), -STEEPEST, STEEPEST),
+		distance: clamp(far * unitsPerPixel(canvas.height), 0.1, 200),
+	};
+}
+
+/** The same direction as an angle (degrees), in the turn another one is in: so keyframes between them do not spin. */
+export const nearestTurn = (degrees: number, to: number): number => degrees + Math.round((to - degrees) / 360) * 360;
+
 /** The same angle, as near as it can be with all of these points in the picture. */
 export function framed({ camera, canvas }: Sight, points: readonly Vec[]): SceneCamera {
 	if (points.length === 0) return camera;
