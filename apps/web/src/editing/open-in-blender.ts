@@ -13,6 +13,7 @@ import type { MediaAsset } from "@/media/types";
 import { replaceMediaWithFile } from "@/media/replace-media-picker";
 import { loadModelTools } from "@/model3d/graphics";
 import { movedParts } from "@/model3d/parts";
+import { readScene, takeBlenderScene } from "./blender-scene";
 import { safeFileName } from "./clip-tool";
 
 const ROUTE = "/api/agent/blender";
@@ -107,18 +108,23 @@ export async function takeBlenderSave({ editor, save, fetchImpl = fetch, partNam
 	}
 }
 
-/** Takes the saves from Blender that come for the open project, one after another (of those that wait, a model's last); returns the stop. */
+/** Takes what comes from Blender for the open project, one after another: saves (of those that wait, a model's last) and scenes. Returns the stop. */
 export function startBlenderSaves({ editor, projectId }: { editor: EditorCore; projectId: string }): () => void {
 	let last = Promise.resolve();
+	let stopped = false;
 	const newest = new Map<string, BlenderSave>();
 	const stop = onTabStreamMessage((id, event, data) => {
-		const save = event === "blender" && id === projectId ? readSave(data) : null;
-		if (!save) return;
-		newest.set(save.session, save);
-		last = last.then(() => (newest.get(save.session) === save ? takeBlenderSave({ editor, save }) : undefined));
+		if (event !== "blender" || id !== projectId) return;
+		const save = readSave(data), scene = readScene(data);
+		if (save) newest.set(save.session, save);
+		last = last.then(async () => {
+			if (stopped) return;
+			if (scene) await takeBlenderScene({ editor, scene });
+			if (save && newest.get(save.session) === save) await takeBlenderSave({ editor, save });
+		});
 	});
 	return () => {
 		stop();
-		newest.clear();
+		stopped = true;
 	};
 }

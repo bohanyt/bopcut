@@ -1,32 +1,25 @@
 // Open in Blender: the editor's server starts Blender on this computer with a copy of a 3D clip's model and a
 // small script (blender-script.ts). Save to bopcut there exports a GLB into the session's folder and tells the
 // server, which checks it and tells the project's tab on the stream it holds; the tab imports it and its clips
-// show it (editing/open-in-blender.ts). A session is a folder with its session.json, so a save also works
-// after the server was started again. Only for a browser on the server's own computer.
+// show it (editing/open-in-blender.ts). Only for a browser on the server's own computer.
 import { spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, promises as fs, readdirSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { modelFormat } from "@/media/media-utils";
 import { commandFromSetting } from "@/retrieval/server";
-import { atomicWrite, renameWithRetry, storedMediaFile, streamMediaFile } from "@/services/storage/server/files";
+import { renameWithRetry, storedMediaFile, streamMediaFile } from "@/services/storage/server/files";
+import { openScene, sceneTaken, takeScene } from "./blender-scene-server";
 import { BLENDER_SCRIPT } from "./blender-script";
+import { answer, type ModelSession, readSession, saveFile, sessionsRoot, startSession, writeSession } from "./blender-sessions";
 import { readMadeModel } from "./model-tool";
 import { isForeignOrigin, isOnThisMachine } from "./origin";
 import { readJsonLimited, TOO_LARGE } from "./request-body";
 import { tellOneTab } from "./wake-server";
 
-/** `mediaIds`: the clip's media as it was opened, then each save that replaced it, oldest first. */
-type Session = { id: string; token: string; projectId: string; mediaIds: string[]; saves: number; url: string; model: string; export: string };
 /** The event a save sends the project's tab. */
 export type BlenderSave = { session: string; save: number; mediaIds: string[] };
 
 const ID = /^[\w-]{1,128}$/;
-const SESSION_ID = /^[0-9a-f-]{36}$/;
-/** Folders of sessions not saved for this long are removed when another model is opened. */
-const KEEP_MS = 30 * 24 * 3600 * 1000;
-const sessionsRoot = () => path.join(os.tmpdir(), "bopcut-blender");
 
 type Look = { setting?: string; platform?: NodeJS.Platform; env?: Record<string, string | undefined>; exists?: (file: string) => boolean; list?: (folder: string) => string[] };
 
@@ -67,30 +60,13 @@ function startProgram(command: string[], args: string[]): Promise<void> {
 	});
 }
 
-async function removeOldSessions(root: string) {
-	for (const name of await fs.readdir(root).catch(() => [])) {
-		const folder = path.join(root, name);
-		const used = await fs.stat(path.join(folder, "session.json")).catch(() => fs.stat(folder).catch(() => null));
-		if (used && Date.now() - used.mtimeMs > KEEP_MS) await fs.rm(folder, { recursive: true, force: true }).catch(() => {});
-	}
-}
-
-async function readSession(root: string, id: unknown): Promise<{ folder: string; session: Session } | null> {
-	if (typeof id !== "string" || !SESSION_ID.test(id)) return null;
-	const folder = path.join(root, id);
-	const session = await fs.readFile(path.join(folder, "session.json"), "utf8").then((text) => JSON.parse(text) as Session, () => null);
-	return session && { folder, session };
-}
-const writeSession = (folder: string, session: Session) => atomicWrite(path.join(folder, "session.json"), JSON.stringify(session));
-const saveFile = (folder: string, save: number) => path.join(folder, `save-${save}.glb`);
-
 type Options = { root?: string; blender?: string[] | null; start?: typeof startProgram };
-const answer = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 
 /**
  * `GET /api/agent/blender` says whether a 3D clip can be opened in Blender here, and `GET …/file` reads a save.
  * `POST` opens a project's media (`{projectId, mediaId}`); Blender's script posts `…/save`, and the tab
- * `…/replaced` once its clips show the save (so the next one replaces that).
+ * `…/replaced` once its clips show the save (so the next one replaces that). Blender's add-on posts `…/scene`
+ * and `…/send`, and the tab `…/taken` (agent/blender-scene-server.ts).
  */
 export async function handleBlender(req: Request, action: string | undefined, { root = sessionsRoot(), blender = findBlender(), start = startProgram }: Options = {}): Promise<Response> {
 	if (isForeignOrigin(req)) return answer({ error: "Requests must come from the editor itself" }, 403);
@@ -108,11 +84,14 @@ export async function handleBlender(req: Request, action: string | undefined, { 
 	const read = await readJsonLimited(req, 64 * 1024);
 	const body = (read !== TOO_LARGE && read && typeof read === "object" ? read : {}) as Record<string, unknown>;
 	if (!action) return open(req, body, { root, blender, start });
+	if (action === "scene") return openScene(root);
+	if (action === "send") return takeScene(root, body);
+	if (action === "taken") return sceneTaken(root, body);
 	const found = await readSession(root, body.session);
-	if (!found) return answer({ error: "bopcut no longer knows this model. Open the clip in Blender again." }, 404);
-	if (action === "save") return takeSave({ root, ...found }, body.token);
+	if (!found || "scene" in found.session) return answer({ error: "bopcut no longer knows this model. Open the clip in Blender again." }, 404);
+	const { folder, session } = found;
+	if (action === "save") return takeSave({ root, folder, session }, body.token);
 	if (action === "replaced" && typeof body.mediaId === "string" && ID.test(body.mediaId)) {
-		const { folder, session } = found;
 		await writeSession(folder, { ...session, mediaIds: [...session.mediaIds.filter((id) => id !== body.mediaId), body.mediaId] });
 		return answer({ ok: true });
 	}
@@ -125,9 +104,7 @@ async function open(req: Request, { projectId, mediaId }: Record<string, unknown
 	const stored = await storedMediaFile(projectId, mediaId);
 	if (!stored) return answer({ error: "The project has no such media." }, 404);
 	if (!modelFormat(stored.file)) return answer({ error: "This is not a 3D model." }, 400);
-	await removeOldSessions(root);
-	const id = randomUUID(), folder = path.join(root, id);
-	await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+	const { id, token, folder } = await startSession(root);
 	const extension = path.extname(stored.file).toLowerCase();
 	// Blender names an STL's or PLY's mesh after its file; here its part is called Model (model3d/formats.ts).
 	const model = path.join(folder, `Model${extension === ".vrm" ? ".glb" : extension}`), script = path.join(folder, "bopcut_blender.py");
@@ -135,7 +112,7 @@ async function open(req: Request, { projectId, mediaId }: Record<string, unknown
 	await fs.copyFile(stored.file, model);
 	await fs.writeFile(script, BLENDER_SCRIPT);
 	await writeSession(folder, {
-		id, token: randomBytes(24).toString("hex"), projectId, mediaIds: [mediaId], saves: 0,
+		id, token, projectId, mediaIds: [mediaId], saves: 0,
 		url: `${url.protocol}//${req.headers.get("host") ?? url.host}/api/agent/blender/save`, model, export: path.join(folder, "export.glb"),
 	});
 	try {
@@ -148,7 +125,7 @@ async function open(req: Request, { projectId, mediaId }: Record<string, unknown
 }
 
 /** A save from Blender's script: checked as an import checks it, then one tab of the project is told. Its errors are read in Blender. */
-async function takeSave({ root, folder, session: { id, token: expected } }: { root: string; folder: string; session: Session }, token: unknown) {
+async function takeSave({ root, folder, session: { id, token: expected } }: { root: string; folder: string; session: ModelSession }, token: unknown) {
 	if (token !== expected) return answer({ error: "This save is not from a model bopcut opened." }, 403);
 	const made = path.join(folder, "export.glb");
 	try {
@@ -157,7 +134,7 @@ async function takeSave({ root, folder, session: { id, token: expected } }: { ro
 		return answer({ error: error instanceof Error ? error.message : String(error) }, 400);
 	}
 	// Read again: a tab may have answered an earlier save meanwhile.
-	const session = (await readSession(root, id))!.session;
+	const session = (await readSession(root, id))!.session as ModelSession;
 	// Under its own name, so the next save does not change the one a tab is reading.
 	const save = session.saves + 1;
 	await renameWithRetry(made, saveFile(folder, save));

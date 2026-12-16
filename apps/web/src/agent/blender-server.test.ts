@@ -148,3 +148,59 @@ test("sessions not saved for a month are removed when another model is opened", 
 	expect(await fs.stat(old.folder).catch(() => null)).toBeNull();
 	expect((await fs.stat(recent.folder)).isDirectory()).toBe(true);
 });
+
+/** A tab that edits the project, and what it hears. */
+function editing(projectId: string, mode: "editor" | "viewer" = "editor") {
+	const heard: unknown[] = [];
+	const close = addWakeTab(missing, { projectId, id: `tab-${projectId}`, mode, wake: () => {}, send: (event, data) => heard.push([event, data]) });
+	return { heard, close };
+}
+
+test("a scene from Blender goes to the project that was opened last, once every model is checked", async () => {
+	await fs.writeFile(path.join(base, "data", "projects", "p1", "project.json"), JSON.stringify({ metadata: { id: "p1", name: "My film" } }));
+	const other = editing("p0"), { heard, close } = editing("p1");
+	editing("p2", "viewer");
+	const given = await (await post({}, "scene")).json();
+	expect(given).toMatchObject({ project: "My film", most: 100, folder: path.join(root, given.session) });
+	const send = (more: object = {}) => post({ session: given.session, token: given.token, objects: ["Floor", "Hero"], camera: { cameraFov: 23, cameraRoll: null, title: "x" }, seconds: 2.5, ...more }, "send");
+	await fs.writeFile(path.join(given.folder, "save-1.glb"), glb({ nodes: [{ name: "Floor" }] }));
+	await fs.writeFile(path.join(given.folder, "save-2.glb"), glb().subarray(0, 24));
+	expect(await (await send()).json()).toEqual({ error: "Hero: The 3D model file is incomplete or damaged" });
+	await fs.writeFile(path.join(given.folder, "save-2.glb"), glb());
+	expect((await send({ token: "guess" })).status).toBe(403);
+	expect((await send({ objects: [] })).status).toBe(400);
+	expect(await (await send({ objects: Array(101).fill("Hero") })).json()).toEqual({ error: "Send 1 to 100 objects." });
+	expect(heard).toEqual([]);
+	expect(await (await send()).json()).toEqual({ ok: true });
+	await send({ camera: null, seconds: -1 });
+	expect(heard).toEqual([
+		["blender", { scene: given.session, objects: ["Floor", "Hero"], camera: { cameraFov: 23 }, seconds: 2.5 }],
+		["blender", { scene: given.session, objects: ["Floor", "Hero"], camera: {}, seconds: null }],
+	]);
+	expect(other.heard).toEqual([]);
+	// Closed while Blender was exporting.
+	close();
+	expect(await (await send()).json()).toEqual({ error: "Open a project in bopcut to edit it, then send again." });
+	expect(Buffer.from(await (await get(`?session=${given.session}&save=2`, undefined, "file")).arrayBuffer())).toEqual(glb());
+	// A scene is not a clip's model: its session takes no saves.
+	expect((await post({ session: given.session, token: given.token }, "save")).status).toBe(404);
+	expect((await post({ session: given.session, mediaId: "hero" }, "replaced")).status).toBe(404);
+	// Its files go once the tab has them; a clip's model session stays.
+	expect((await post({ session: given.session }, "taken")).status).toBe(200);
+	expect(await fs.stat(given.folder).catch(() => null)).toBeNull();
+	const model = await opened();
+	expect((await post({ session: model.id }, "taken")).status).toBe(404);
+	expect((await fs.stat(model.folder)).isDirectory()).toBe(true);
+});
+
+test("a scene needs a project that is open for editing, and a session of its own", async () => {
+	editing("p2", "viewer");
+	const before = await fs.readdir(root);
+	const refused = await post({}, "scene");
+	expect([refused.status, await refused.json()]).toEqual([409, { error: "Open a project in bopcut to edit it, then send again." }]);
+	expect(await fs.readdir(root)).toEqual(before);
+	const { id, given } = await opened();
+	expect((await post({ session: id, token: given.token, objects: ["Hero"] }, "send")).status).toBe(403);
+	expect((await post({}, "scene", { host: "studio.lan:3000" })).status).toBe(403);
+	expect((await post({}, "scene", { headers: { origin: "http://localhost:5173" } })).status).toBe(403);
+});
