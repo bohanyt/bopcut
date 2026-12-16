@@ -1,7 +1,7 @@
 // Dragging a clip of a 3D scene by its handles in the preview: what its numbers are with the pointer
 // somewhere else in the picture. Each starts where the pointer is pressed and answers for every point after.
-import { type SceneObject, turned } from "./scene-objects";
-import { along, axesOf, cross, dot, eyeOf, meets, minus, type Point, project, rayAt, type Sight, unit, type Vec } from "./sight";
+import type { SceneObject } from "./scene-objects";
+import { along, axesOf, cross, dot, eyeOf, meets, minus, type Point, project, rayAt, type Sight, unit, turned, type Vec } from "./sight";
 
 /** The scene's own directions: to the right, down, and toward the viewer. */
 export const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] } as const satisfies Record<string, Vec>;

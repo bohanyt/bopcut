@@ -159,6 +159,8 @@ export function applyShading(root: THREE.Object3D, state: Model3dState, scene?: 
 		if (material.userData?.flatLight === false) return material;
 		let made = copies.get(material);
 		if (!made) copies.set(material, made = copyOf(material));
+		// A color that changes (of text in 3D) reaches the copy.
+		else if ("color" in material) made.color.copy(material.color as THREE.Color);
 		return made;
 	};
 	root.traverse((object) => {

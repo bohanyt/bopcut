@@ -11,7 +11,7 @@ import {
 	type CaptionData,
 	type CaptionWord,
 } from "@/text/caption";
-import { validateTextPreset, type TextStylePreset } from "@/text/presets";
+import { flatStyle, validateTextPreset, type TextStylePreset } from "@/text/presets";
 import type { AgentElement, PendingKeyframe } from "./elements";
 
 export interface AgentCaption {
@@ -56,7 +56,7 @@ function captionStyle(caption: Partial<AgentCaption>): ParamValues {
 	// scale is kept to the range the properties panel allows.
 	const highlight = caption.highlight;
 	const emphasisColor = highlight?.emphasisColor ?? highlight?.color;
-	return validateTextPreset({
+	return flatStyle(validateTextPreset({
 		name: "Style",
 		style: {
 			...(caption.style ?? {}),
@@ -67,7 +67,7 @@ function captionStyle(caption: Partial<AgentCaption>): ParamValues {
 				"caption.activeScale": highlight.scale ?? 1,
 			}),
 		},
-	}).style;
+	}).style);
 }
 
 export function updateAgentCaption(

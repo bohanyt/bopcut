@@ -18,6 +18,8 @@ export interface TextDragData extends BaseDragData {
 	content: string;
 	/** A saved text style the dropped text takes (else the default preset's, when one is set). */
 	preset?: TextStylePreset;
+	/** The dropped text is in 3D (text3d/looks). */
+	solid?: boolean;
 }
 
 export interface StickerDragData extends BaseDragData {

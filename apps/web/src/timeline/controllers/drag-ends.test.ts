@@ -18,6 +18,7 @@ beforeEach(() => {
 	dom = new Window();
 	previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 	Object.defineProperty(globalThis, "document", { configurable: true, value: dom.document });
+	EditorCore.reset();
 	editor = EditorCore.createRenderOnly();
 	editor.audio.dispose();
 	const scenes = fixture();

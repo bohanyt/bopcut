@@ -13,7 +13,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { CaptionProperties } = await import("@/text/components/caption-properties");
 const { TextView } = await import("@/text/components/assets-view");
-const { presetCardStyle } = await import("@/text/preset-card-style");
+const { presetCardStyle, textCardStyle } = await import("@/text/preset-card-style");
 const { loadDefaultTextPreset, resetDefaultTextPreset } = await import("@/text/default-preset");
 const { saveTextPreset } = await import("@/text/presets");
 const { DragDropController } = await import("@/timeline/controllers/drag-drop-controller");
@@ -169,7 +169,22 @@ test("a card's look is its style: font, colour, weight, and its background only 
 	});
 });
 
-test("the Text tab shows a card per saved style after Default text; its + adds text in that style", async () => {
+test("a style in 3D has a thickness and a 3D mark on its card and its chip; a flat one neither", async () => {
+	const deep: TextStylePreset = { name: "Deep", style: { color: "#ffcc00", "background.enabled": true, "background.color": "#000000", "text3d.enabled": true, "text3d.sideColor": "#884400" } };
+	expect(textCardStyle(loud)).toEqual(presetCardStyle(loud));
+	expect(textCardStyle(deep).textShadow).toContain("#884400");
+	expect(textCardStyle(deep).backgroundColor).toBeUndefined();
+	const marked = (attribute: string) => [...dom.document.querySelectorAll(`[${attribute}]`)].filter((node) => node.querySelector("[data-3d-badge]")).map((node) => node.getAttribute(attribute));
+	answer([loud, deep], null);
+	await act(async () => root.render(<TextView />));
+	expect(marked("data-text-preset-card")).toEqual(["Deep"]);
+	const element = text("title", 0, 4) as TextElement;
+	textScene(element);
+	await act(async () => root.render(<CaptionProperties element={element} trackId="overlay" presetsOnly />));
+	expect(marked("data-preset-chip")).toEqual(["Deep"]);
+});
+
+test("the Text tab shows a card per saved style after Default text and 3D text; its + adds text in that style", async () => {
 	answer([loud], calm);
 	const editor = EditorCore.getInstance();
 	spyOn(editor.playback, "getCurrentTime").mockReturnValue(0 as never);
@@ -183,7 +198,7 @@ test("the Text tab shows a card per saved style after Default text; its + adds t
 	const card = dom.document.querySelector("[data-text-preset-card='Loud']");
 	expect(card?.textContent).toBe("Loud");
 	const cards = [...dom.document.querySelectorAll("[data-text-cards] > *")];
-	expect(cards.length).toBe(2);
+	expect(cards.length).toBe(3);
 	// Each card's + is named after its style.
 	const plus = card?.parentElement?.querySelector("button");
 	expect(plus?.getAttribute("aria-label")).toBe("Add text in “Loud”");
@@ -193,6 +208,11 @@ test("the Text tab shows a card per saved style after Default text; its + adds t
 	// Default text takes the default style.
 	await click(cards[0].querySelector("button"));
 	expect([inserted[1].params.fontSize, inserted[1].params.color]).toEqual([40, "#ddeeff"]);
+	expect(Object.keys(inserted[1].params).filter((key) => /^(text3d|rotation)/.test(key))).toEqual([]);
+	// 3D text too, with a depth, a turn and sides that go with its color.
+	expect(cards[1].querySelector("button")?.getAttribute("aria-label")).toBe("Add 3D text");
+	await click(cards[1].querySelector("button"));
+	expect(inserted[2].params).toMatchObject({ content: "3D text", color: "#ddeeff", "text3d.enabled": true, "text3d.depth": 30, rotationY: 26 });
 });
 
 test("a style saved while the Text tab is open gets its card", async () => {
@@ -248,4 +268,10 @@ test("text dragged from a style's card lands in that style; Default text in the 
 	controller.onDragOver(at);
 	controller.onDrop(at);
 	expect(dropped.slice(1).map(({ params }) => [params.content, params.fontSize, params.color])).toEqual([["Plain", 40, "#ddeeff"]]);
+
+	// 3D text dragged in: the default style, in 3D.
+	dragSource.begin({ dataTransfer, dragData: { id: "temp-text-id", type: "text", name: "Text", content: "Deep", solid: true } });
+	controller.onDragOver(at);
+	controller.onDrop(at);
+	expect(dropped[2].params).toMatchObject({ content: "Deep", color: "#ddeeff", "text3d.enabled": true, rotationY: 26 });
 });

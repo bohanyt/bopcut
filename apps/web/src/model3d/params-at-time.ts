@@ -1,13 +1,15 @@
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import type { ElementAnimations } from "@/animation/types";
 import type { ParamValues } from "@/params";
-import { model3dParams } from "@/params/registry";
+import { model3dParams, type ElementParamDefinition } from "@/params/registry";
 import { parsePartKey, partParamDefinition } from "./parts";
 
-/** A model clip's params at a moment of it: its 3D settings and parts (`part.<node>.<channel>`), keyframes applied. */
-export function modelParamsAt({ params, animations, localTime }: { params: ParamValues; animations?: ElementAnimations; localTime: number }): ParamValues {
+/** A model clip's params at a moment of it: its 3D settings (or those of `definitions`) and parts (`part.<node>.<channel>`), keyframes applied. */
+export function modelParamsAt({ params, animations, localTime, definitions = model3dParams }: {
+	params: ParamValues; animations?: ElementAnimations; localTime: number; definitions?: readonly ElementParamDefinition[];
+}): ParamValues {
 	const out: ParamValues = { ...params };
-	for (const definition of model3dParams) {
+	for (const definition of definitions) {
 		out[definition.key] = resolveAnimationPathValueAtTime({ animations, propertyPath: definition.key, localTime, fallbackValue: out[definition.key] ?? definition.default });
 	}
 	// Parts moved on their own, set on the clip or only keyframed.

@@ -32,6 +32,14 @@ export function axesOf({ orbit, elevation, roll }: SceneCamera): Axes {
 	};
 }
 
+/** A direction in the scene, turned as a card is: as CSS turns an element, its own turn first. */
+export function turned([x, y, z]: Vec, { rotate, rotateX, rotateY }: { rotate: number; rotateX: number; rotateY: number }): Vec {
+	const [sz, cz, sx, cx, sy, cy] = [rotate, rotateX, rotateY].flatMap((degrees) => [Math.sin((degrees * Math.PI) / 180), Math.cos((degrees * Math.PI) / 180)]);
+	const [across, downward] = [x * cz - y * sz, x * sz + y * cz];
+	const [tipped, deep] = [downward * cx - z * sx, z * cx + downward * sx];
+	return [across * cy + deep * sy, tipped, deep * cy - across * sy];
+}
+
 /** Where the camera is. */
 export const eyeOf = ({ camera, canvas }: Sight): Vec => along(targetOf(camera), axesOf(camera).toward, camera.distance / unitsPerPixel(canvas.height));
 

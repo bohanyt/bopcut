@@ -29,7 +29,8 @@ import { BatchCommand } from "@/commands";
 import type { Command } from "@/commands/base-command";
 import { computeDropTarget } from "@/timeline/components/drop-target";
 import { fitNewTextToCanvas } from "@/text/fit-new-text";
-import { withDefaultTextStyle } from "@/text/default-preset";
+import { getDefaultTextPreset, withDefaultTextStyle } from "@/text/default-preset";
+import { new3dText } from "@/text3d/looks";
 import type { TimelineDragSource } from "@/timeline/drag-source";
 import type {
 	TrackType,
@@ -450,13 +451,14 @@ export class DragDropController {
 		dragData: Extract<TimelineDragData, { type: "text" }>;
 	}): void {
 		// In the dragged card's style, else the default preset's when one is set (#6); then sized to the frame.
-		const built = withDefaultTextStyle(buildTextElement({
+		const plain = buildTextElement({
 			raw: {
 				name: dragData.name ?? "",
 				params: { content: dragData.content ?? "" },
 			},
 			startTime: target.xPosition,
-		}), dragData.preset);
+		});
+		const built = dragData.solid ? new3dText(plain, getDefaultTextPreset()) : withDefaultTextStyle(plain, dragData.preset);
 		const canvas = this.config.getCanvasSize?.();
 		const element = canvas ? fitNewTextToCanvas({ element: built, canvas }) : built;
 		this.insertAtTarget({ element, target, trackType: "text" });

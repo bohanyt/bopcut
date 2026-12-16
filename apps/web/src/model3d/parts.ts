@@ -21,9 +21,9 @@ export function parsePartKey(key: string): { name: string; channel: PartChannel 
 	return match ? { name: match[1], channel: match[2] as PartChannel } : null;
 }
 
-/** The parts a clip moves: those with a value set or keyframes. */
+/** The parts a clip moves: those with keyframes, or a value that differs from rest. */
 export function movedParts({ params, animations }: { params: object; animations?: object }): Set<string> {
-	return new Set([...Object.keys(params), ...Object.keys(animations ?? {})].flatMap((key) => parsePartKey(key)?.name ?? []));
+	return new Set([...partOffsets(params as ParamValues).keys(), ...Object.keys(animations ?? {}).flatMap((key) => parsePartKey(key)?.name ?? [])]);
 }
 
 const LABELS = {
@@ -36,7 +36,7 @@ export function partParamDefinition(name: string, channel: PartChannel): Element
 	const key = partParamKey(name, channel);
 	if (channel === "scale") return { key, labelKey: LABELS.scale, type: "number", default: 1, min: 0, max: 20, step: 0.01, slider: { min: 0, max: 3, detent: 1 } };
 	if (channel.startsWith("rotation")) return { key, labelKey: LABELS[channel], type: "number", default: 0, min: -3600, max: 3600, step: 1, slider: { min: -180, max: 180, detent: 0 } };
-	return { key, labelKey: LABELS[channel], type: "number", default: 0, min: -1000, max: 1000, step: 0.01 };
+	return { key, labelKey: LABELS[channel], type: "number", default: 0, min: -100_000, max: 100_000, step: 0.01 };
 }
 
 /** The parts a clip moves, from its (already resolved) params: only those that differ from rest. */

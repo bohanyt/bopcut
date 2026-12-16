@@ -11,7 +11,7 @@ import { unitsPerPixel } from "@/space3d/units";
 import type { BlendMode } from "@/rendering";
 import type { AnyBaseNode } from "../nodes/base-node";
 import { GraphicNode } from "../nodes/graphic-node";
-import { Model3dNode } from "../nodes/model3d-node";
+import { Model3dNode, type Model3dNodeParams } from "../nodes/model3d-node";
 import { type Space3dNode, SpaceModelNode } from "../nodes/space3d-node";
 import { TextNode } from "../nodes/text-node";
 import { VisualNode, type ResolvedPlace3d } from "../nodes/visual-node";
@@ -178,13 +178,15 @@ const NOT_DRAWN = {} as CanvasImageSource;
  * it: a mask there is as large as the canvas. Undefined without any.
  */
 async function modelFinish({ node, id, size, uploads, collect }: {
-	node: SpaceModelNode; id: string; size: FrameSize; uploads: Map<string, TextureUploadDescriptor>; collect: Collect;
+	node: SpaceModelNode | TextNode; id: string; size: FrameSize; uploads: Map<string, TextureUploadDescriptor>; collect: Collect;
 }): Promise<SpaceModelObject["finish"]> {
 	const resolved = node.resolved;
-	if (!resolved || (resolved.effectPasses.length === 0 && !node.params.masks?.length)) return undefined;
-	const flat = new Model3dNode({ ...node.params, blendMode: "normal" });
+	const masks = node instanceof TextNode ? [] : (node.params.masks ?? []);
+	if (!resolved || (resolved.effectPasses.length === 0 && masks.length === 0)) return undefined;
+	// A picture with the clip's effects and masks: which model is in it makes no difference.
+	const flat = new Model3dNode({ ...(node.params as Model3dNodeParams), masks, blendMode: "normal" });
 	flat.resolved = {
-		localTime: resolved.localTime, opacity: 1, effectPasses: resolved.effectPasses,
+		localTime: 0, opacity: 1, effectPasses: resolved.effectPasses,
 		transform: { position: { x: 0, y: 0 }, rotate: 0, scaleX: 1, scaleY: 1 },
 		source: NOT_DRAWN, sourceWidth: size.width, sourceHeight: size.height,
 	};
@@ -246,6 +248,7 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 	};
 	const layers: (Card | SpaceModelObject)[] = [];
 	const after: FrameItemDescriptor[] = [];
+	const tools = loadedModelTools();
 	const mixedInto = new Set(node.children.map((child) => (child.resolved ? nodeTransitionMix(child)?.into : undefined)));
 
 	for (const [index, child] of node.children.entries()) {
@@ -258,10 +261,13 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 		}
 		const mix = nodeTransitionMix(child);
 		const into = mix && layers.find((layer): layer is Card => "items" in layer && layer.elementId === mix.into);
-		if (child instanceof SpaceModelNode) {
-			const { model, state, seconds, opacity, transform } = child.resolved!;
+		const solid = child instanceof TextNode && child.resolved?.solid;
+		if (solid || child instanceof SpaceModelNode) {
+			const { opacity, transform } = child.resolved!;
+			if (!tools) throw new Error("The 3D code is not loaded");
+			const { model, state, seconds } = solid ? { model: tools.textModel(child.params.id), state: solid, seconds: 0 } : (child as SpaceModelNode).resolved!;
 			layers.push({
-				kind: "model", id, model, state, seconds, place: placeOf(place), ...shadowOf(place, true), blend: blendOf(child.params.blendMode),
+				kind: "model", turns: !!solid, id, model, state, seconds, place: placeOf(place), ...shadowOf(place, true), blend: blendOf(child.params.blendMode),
 				scale: { x: transform.scaleX * place.grow, y: transform.scaleY * place.grow },
 				// A model goes into what comes next by fading: a transition's shader mixes flat pictures.
 				opacity: opacity * (mix ? 1 - nodeMixProgress(child) : 1),
@@ -295,7 +301,6 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 		layers.push({ ...card, fade: 1 - nodeMixProgress(child) });
 	}
 
-	const tools = loadedModelTools();
 	const { lights, ground } = litNow(node.children);
 	if (layers.length > 0 || ground?.show === "color") {
 		if (!tools) throw new Error("The 3D code is not loaded");
