@@ -88,7 +88,7 @@ export class PasteCommand extends Command {
 			clipboardItems: this.clipboardItems,
 		});
 		// Pasted compound clips get their own copy of their nested scenes (one copy pass, so
-		// clips that shared a scene still share its copy).
+		// clips that shared a scene still share its copy). Pieces of a multicam clip that is here stay its pieces.
 		const deepCopy = deepCopyCompoundElements({
 			elements: buildPastedElements({
 				items: this.clipboardItems,
@@ -97,6 +97,7 @@ export class PasteCommand extends Command {
 			}),
 			// The copy-time snapshot wins over the current scenes.
 			sourceScenes: [...editor.scenes.getScenes(), ...this.scenes],
+			into: { tracks: this.savedState, scenes: editor.scenes.getScenes() },
 		});
 		const pastedElements = linkPastedTransitions({ items: this.clipboardItems, pasted: deepCopy.elements, there: elementsById(this.savedState) });
 		const pastedByItem = new Map(
