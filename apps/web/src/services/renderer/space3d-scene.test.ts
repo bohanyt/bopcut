@@ -7,6 +7,7 @@ import type { SpaceCardObject, SpaceModelObject, SpaceScene } from "@/model3d/sp
 import { CAMERA_3D_ID, START_CAMERA } from "@/space3d/camera";
 import { GROUND_3D_ID, LIGHT_3D_ID, lightsOf } from "@/space3d/lights";
 import { releaseSpacePictures } from "@/space3d/pictures";
+import type { ParamValues } from "@/params";
 import type { SceneTracks, TScene, TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { CanvasRenderer } from "./canvas-renderer";
@@ -48,15 +49,26 @@ const spaceIn = (root: ReturnType<typeof build>) => root.children.find((node): n
 const renderer = () => new CanvasRenderer({ ...canvasSize, fps: { numerator: 30, denominator: 1 } });
 
 let drawn: SpaceScene[] = [];
+/** How many moments each drawing is the average of. */
+let averaged: number[] = [];
 let loads = 0;
+/** Whether the model's file has an animation of its own. */
+let animated = false;
+/** What models on their own, outside a 3D scene, were drawn with. */
+let alone: { params: ParamValues; time?: number; moments?: { params: ParamValues; time: number }[] }[] = [];
 let restore: () => void = () => {};
 beforeEach(() => {
 	drawn = [];
+	averaged = [];
+	alone = [];
+	animated = false;
 	loads = 0;
 	const tools = {
 		preparedModel: async () => ({ name: "robot" }),
 		spaceKey: (scene: SpaceScene) => JSON.stringify([scene.camera, scene.lights, scene.ground, scene.objects.map((object) => [object.place, object.opacity])]),
-		drawSpace3d: (scene: SpaceScene) => { drawn.push(scene); },
+		animationMoment: (_model: unknown, _state: unknown, seconds: number) => (animated ? seconds : 0),
+		renderModel3d: async (options: (typeof alone)[number]) => { alone.push(options); return new OffscreenCanvas(1, 1); },
+		drawSpace3d: (moments: SpaceScene[]) => { drawn.push(...moments); averaged.push(moments.length); },
 	} as unknown as Awaited<ReturnType<typeof modelCode.loadModelTools>>;
 	const spies = [
 		spyOn(graphics, "getRendererLimits").mockReturnValue({ maxTextureDimension: 4096, maxSurfaceDimension: 4096 }),
@@ -84,9 +96,9 @@ beforeEach(() => {
 });
 afterEach(() => restore());
 
-async function draw(root: ReturnType<typeof build>, time = 0) {
+async function draw(root: ReturnType<typeof build>, time = 0, options: Pick<Parameters<typeof resolveRenderTree>[0], "quick" | "onReduced"> = {}) {
 	const output = renderer();
-	await resolveRenderTree({ node: root, renderer: output, time });
+	await resolveRenderTree({ node: root, renderer: output, time, ...options });
 	return (await buildFrameDescriptor({ node: root, renderer: output })).frame.items;
 }
 
@@ -234,6 +246,105 @@ describe("drawing a 3D scene", () => {
 		const space = items.findIndex((item) => item.type === "layer" && item.textureId.endsWith(":space"));
 		expect(space).toBeGreaterThan(-1);
 		expect(items.length - space - 1).toBe(2);
+	});
+});
+
+describe("motion blur in a 3D scene", () => {
+	const linear = (from: number, to: number) => ({ keys: [from, to].map((value, at) => ({ id: `k${at}`, time: at * second, value, segmentToNext: "linear", tangentMode: "flat" })) });
+	const moving = (element: TimelineElement, animations: object, motionBlur = true) => ({ ...element, params: { ...element.params, motionBlur }, animations }) as TimelineElement;
+	const half = second / 2;
+	/** The same at every moment, as one value. */
+	const only = <T,>(values: T[]) => [...new Map(values.map((value) => [JSON.stringify(value), value])).values()];
+	const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+
+	test("a clip that moves is drawn where it is at each moment its frame is open, and the others where they are", async () => {
+		await draw(build([sticker("still", { motionBlur: true }), moving(sticker("a"), { "transform.positionX": linear(0, 3000) })]), half);
+		// 3000 pixels in a second is 50 in half of a thirtieth.
+		expect(averaged).toEqual([25]);
+		const xs = drawn.map(({ objects }) => objects[1].place.x);
+		expect(average(xs)).toBeCloseTo(1500, 0);
+		expect(xs.at(-1)! - xs[0]).toBeCloseTo(48, 0);
+		expect(only(drawn.map(({ objects }) => objects[0]))).toHaveLength(1);
+		expect(only(drawn.map(({ camera }) => camera))).toEqual([START_CAMERA]);
+	});
+
+	test("one that stands still, or has it off, is drawn once, as without it", async () => {
+		await draw(build([sticker("a", { motionBlur: true })]));
+		await draw(build([sticker("a")]));
+		await draw(build([moving(sticker("a"), { "transform.positionX": linear(0, 3000) }, false)]), half);
+		expect(averaged).toEqual([1, 1, 1]);
+		const [{ rect, place }, other] = drawn.map(({ objects }) => objects[0] as SpaceCardObject);
+		expect({ rect, place }).toEqual({ rect: other.rect, place: other.place });
+	});
+
+	test("one that goes away from the viewer is blurred as far as that is seen", async () => {
+		await draw(build([moving(sticker("a"), { "transform.positionZ": linear(0, -30000) })]), second / 60);
+		expect(averaged[0]).toBeGreaterThan(4);
+		expect(drawn[0].objects[0].place.z).toBeGreaterThan(drawn.at(-1)!.objects[0].place.z);
+	});
+
+	test("a card that grows and fades does so at each moment, also one larger than the canvas", async () => {
+		const grows = { "transform.scaleX": linear(1, 9), "transform.scaleY": linear(1, 9), opacity: linear(1, 0) };
+		await draw(build([moving(sticker("a"), grows)]), half);
+		const cards = drawn.map(({ objects }) => objects[0] as SpaceCardObject);
+		expect(cards.length).toBeGreaterThan(10);
+		// Five times the height of the canvas (500) in the middle of the second, and half gone.
+		expect(average(cards.map(({ rect }) => rect.width))).toBeCloseTo(2500, 0);
+		expect(average(cards.map(({ rect }) => rect.height))).toBeCloseTo(2500, 0);
+		expect(average(cards.map(({ opacity }) => opacity))).toBeCloseTo(0.5, 3);
+		expect(cards[0].rect.width).toBeLessThan(cards.at(-1)!.rect.width - 50);
+		expect(cards[0].opacity).toBeGreaterThan(cards.at(-1)!.opacity);
+	});
+
+	test("a model turns and plays its animation from moment to moment", async () => {
+		const turning = build([moving(model("m"), { rotationY: linear(0, 360) })]);
+		await draw(turning, half);
+		const turns = drawn.map(({ objects }) => (objects[0] as SpaceModelObject).state.rotation[1]);
+		expect(averaged[0]).toBeGreaterThan(4);
+		expect(turns.at(-1)! - turns[0]).toBeCloseTo((6 * Math.PI) / 180 * (1 - 1 / averaged[0]), 3);
+		animated = true;
+		await draw(build([model("m", { motionBlur: true })]), half);
+		expect(averaged[1]).toBe(16);
+		const seconds = drawn.slice(averaged[0]).map(({ objects }) => (objects[0] as SpaceModelObject).seconds);
+		expect(seconds.at(-1)! - seconds[0]).toBeCloseTo((1 / 60) * (15 / 16), 4);
+	});
+
+	test("what the camera shows is blurred when the camera has it, and only then", async () => {
+		const orbit = { "params.cameraOrbit": linear(0, 180) };
+		await draw(build([sticker("a"), moving(camera("c"), orbit)]), half);
+		const orbits = drawn.map((scene) => scene.camera.orbit);
+		expect(orbits.length).toBeGreaterThan(4);
+		expect(average(orbits)).toBeCloseTo(Math.PI / 2, 2);
+		expect(only(drawn.map(({ objects }) => objects))).toHaveLength(1);
+		drawn = [];
+		await draw(build([moving(sticker("a"), { "transform.positionX": linear(0, 3000) }), moving(camera("c"), { "params.cameraOrbit": linear(0, 90) }, false)]), half);
+		expect(only(drawn.map(({ objects }) => objects[0].place.x)).length).toBeGreaterThan(4);
+		expect(only(drawn.map(({ camera }) => camera.orbit))).toHaveLength(1);
+	});
+
+	test("looking around, the camera's own way does not blur what is seen", async () => {
+		const view = { ...START_CAMERA, orbit: 1 };
+		await draw(buildScene({ canvasSize, tracks: tracksOf([sticker("a"), moving(camera("c"), { "params.cameraOrbit": linear(0, 180) })]), mediaAssets, duration: 2 * second, background: { type: "color", color: "#000000" }, space: "3d", view }), half);
+		expect(averaged).toEqual([1]);
+		expect(drawn[0].camera).toEqual(view);
+	});
+
+	test("while playing fewer moments are drawn, and it says so when that is less than else", async () => {
+		const root = () => build([moving(sticker("a"), { "transform.positionX": linear(0, 3000) })]);
+		let reduced = 0;
+		await draw(root(), half, { quick: true, onReduced: () => { reduced++; } });
+		expect([averaged, reduced]).toEqual([[4], 1]);
+		await draw(build([sticker("a", { motionBlur: true })]), half, { quick: true, onReduced: () => { reduced++; } });
+		expect(reduced).toBe(1);
+	});
+
+	test("a model in a flat scene is drawn as it turns, and its place is left to the compositor", async () => {
+		const flat = (animations: object) => build([moving(model("m"), animations)], "flat");
+		await draw(flat({ rotationY: linear(0, 360) }), half);
+		expect(alone[0].moments!.length).toBeGreaterThan(4);
+		expect(average(alone[0].moments!.map(({ params }) => params.rotationY as number))).toBeCloseTo(180, 1);
+		await draw(flat({ "transform.positionX": linear(0, 3000) }), half);
+		expect(alone[1].moments).toBeUndefined();
 	});
 });
 

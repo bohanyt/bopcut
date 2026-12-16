@@ -9,6 +9,8 @@ import type { RetimeConfig, VisualElement } from "@/timeline";
 import type { ShakeSettings } from "@/rendering/shake";
 import type { Place3d } from "@/space3d/place";
 import type { ClipMoment } from "../motion-moments";
+import type { Pose } from "../space-moments";
+import type { ParamValues } from "@/params";
 
 /** An effect as it is drawn: one that uses a LUT comes with the LUT's file. */
 export type DrawnEffect = Effect & { lut?: LutFile };
@@ -40,12 +42,23 @@ export interface VisualNodeParams {
 /**
  * A clip's place in its 3D scene at a moment: in canvas pixels from the middle (y down), turned in degrees.
  * `grow`: how much larger than its resolved (flat) picture the card is, for one larger than the canvas.
+ * `width` and `height`: the card's own, in the scene.
  */
 export interface ResolvedPlace3d extends Place3d {
 	x: number;
 	y: number;
 	rotate: number;
 	grow: number;
+	width: number;
+	height: number;
+}
+
+/** A clip of a 3D scene at one moment of a frame with motion blur. */
+export interface SpaceMoment extends Pick<ResolvedVisualNodeState, "localTime" | "transform" | "opacity" | "place3d"> {
+	/** A 3D model, or the letters of a 3D text; `seconds` as in ResolvedSpaceModelState. */
+	pose?: Pose & { seconds: number };
+	/** The settings of a camera. */
+	params?: ParamValues;
 }
 
 export interface ResolvedVisualNodeState {
@@ -57,6 +70,8 @@ export interface ResolvedVisualNodeState {
 	moments?: ClipMoment[];
 	/** In a 3D scene: where the clip is. Its `transform` is then flat, in the middle of the canvas. */
 	place3d?: ResolvedPlace3d;
+	/** Motion blur in a 3D scene: the clip at a share (0 to 1) of the time the shutter is open. */
+	atShare?: (share: number) => SpaceMoment | null;
 }
 
 export interface ResolvedVisualSourceNodeState extends ResolvedVisualNodeState {

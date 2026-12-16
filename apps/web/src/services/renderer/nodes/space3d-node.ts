@@ -12,6 +12,8 @@ import { VisualNode, type ResolvedVisualNodeState } from "./visual-node";
 export class Space3dNode extends BaseNode {
 	/** The picture drawn last, and what it was drawn from: the same scene again is not drawn again. */
 	drawn: { key: string; canvas: OffscreenCanvas; version: number } | null = null;
+	/** Motion blur: the shares of the open shutter the scene is drawn at in this frame, to average; none: once. */
+	shares: readonly number[] = [];
 
 	/** `view`: seen from there in place of from its camera (looking around in the preview). */
 	constructor(readonly view?: SceneCamera) {

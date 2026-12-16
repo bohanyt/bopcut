@@ -29,6 +29,7 @@ import { waitWithAbort } from "@/utils/abort";
 import type { CanvasRenderer } from "./canvas-renderer";
 import { hasMasksOfTheirOwn, masksChange } from "./compositor/clip-mask";
 import { type ClipMoment, momentShares, placeOnOutput, PROBE_SHARES, shutterTime, travel } from "./motion-moments";
+import { type Pose, poseTravel, sceneShares } from "./space-moments";
 import { proxyTime, type ProxyInfo } from "@/services/proxies/mapping";
 import type { VideoCache } from "@/services/video-cache/service";
 import type { AnyBaseNode } from "./nodes/base-node";
@@ -69,8 +70,10 @@ import type {
 	ResolvedPlace3d,
 	ResolvedVisualNodeState,
 	ResolvedVisualSourceNodeState,
+	SpaceMoment,
 	VisualNodeParams,
 } from "./nodes/visual-node";
+import type { ParamValues } from "@/params";
 import { type ResolvedSpaceModelState, Space3dNode, SpaceModelNode } from "./nodes/space3d-node";
 import type { Place3d } from "@/space3d/place";
 import { place3dAt } from "@/space3d/place-at-time";
@@ -205,6 +208,7 @@ async function resolveNode({
 		}
 		pending.push(resolveNode({ node: child, context }));
 	}
+	if (node instanceof Space3dNode) node.shares = [];
 	if (!pending.length) return;
 	// The 3D code draws a 3D scene, also one with only flat clips in it.
 	if (node instanceof Space3dNode) pending.push(waitWithAbort(loadModelTools(), context.signal).then(() => undefined));
@@ -212,6 +216,11 @@ async function resolveNode({
 	const results = await Promise.allSettled(pending);
 	for (const result of results) {
 		if (result.status === "rejected") throw result.reason;
+	}
+	if (node instanceof Space3dNode) {
+		const { shares, reduced } = sceneShares(node, context.renderer, context.quick);
+		node.shares = shares;
+		if (reduced) context.onReduced?.();
 	}
 }
 
@@ -274,12 +283,18 @@ type VisualStateOptions = {
 function resolveVisualState(options: VisualStateOptions): ResolvedVisualNodeState | null {
 	const state = visualStateAt(options);
 	const { params, context, sourceWidth, sourceHeight } = options;
-	if (!state || !params.shutterAngle || params.place3d) return state;
+	const timeAt = shutterOf({ ...params, start: params.timeOffset }, context);
+	if (!state || !timeAt) return state;
+	if (params.place3d) {
+		// Its effects stay as they are at the frame's own time.
+		const bare = { ...params, effects: undefined };
+		return { ...state, atShare: (share) => visualStateAt({ params: bare, context: { ...context, time: timeAt(share) }, sourceWidth, sourceHeight }) };
+	}
 	const { width: canvasWidth, height: canvasHeight } = context.renderer;
 	const contain = Math.min(canvasWidth / sourceWidth, canvasHeight / sourceHeight);
 	const [width, height] = [sourceWidth * contain, sourceHeight * contain];
 	const moments = resolveMoments({
-		clip: { ...params, start: params.timeOffset, shutterAngle: params.shutterAngle }, context, kind: "picture",
+		clip: { ...params, start: params.timeOffset }, timeAt, context, kind: "picture",
 		box: { left: -width / 2, top: -height / 2, width, height },
 		transformAt: (time) => resolveVisualPlacement(params, { ...context, time })?.transform,
 		momentAt: (time) => visualStateAt({ params, context: { ...context, time }, sourceWidth, sourceHeight, clock: state.localTime }),
@@ -287,30 +302,36 @@ function resolveVisualState(options: VisualStateOptions): ResolvedVisualNodeStat
 	return moments ? { ...state, moments } : state;
 }
 
+/** The time at each share (0 to 1) of the open shutter, for a clip with motion blur; undefined without it. */
+function shutterOf({ shutterAngle: angle, start, duration }: { shutterAngle?: number; start: number; duration: number }, { renderer: { fps }, time }: ResolveContext) {
+	return angle ? shutterTime({ time, ticksPerFrame: (TICKS_PER_SECOND * fps.denominator) / fps.numerator, angle, start, end: start + duration }) : undefined;
+}
+
 /**
  * A clip with motion blur at the moments of this frame it is drawn at; undefined when it stands still in it.
  * Looking whether it moves only takes its transform; the rest is worked out for a moment that is drawn.
  */
-function resolveMoments({ clip, context, kind, box, transformAt, momentAt }: {
-	clip: { shutterAngle: number; start: number; duration: number } & Pick<VisualNodeParams, "masks" | "animations" | "effects">;
+function resolveMoments({ clip, timeAt, context, kind, box, transformAt, momentAt, pose }: {
+	clip: { start: number } & Pick<VisualNodeParams, "masks" | "animations" | "effects">;
+	timeAt: (share: number) => number;
 	context: ResolveContext;
 	kind: Parameters<typeof placeOnOutput>[1];
 	box: Parameters<typeof travel>[0];
 	transformAt: (time: number) => Transform | undefined;
 	momentAt: (time: number) => ClipMoment | null;
+	/** For a 3D text: its letters, which the 3D code draws at each moment; its masks and effects stay as they are. */
+	pose?: { at: (time: number) => Pose; radius: number };
 }): ClipMoment[] | undefined {
-	const { renderer, time, quick = false, onReduced } = context;
-	const { masks, animations, effects, start, duration, shutterAngle: angle } = clip;
-	const ticksPerFrame = (TICKS_PER_SECOND * renderer.fps.denominator) / renderer.fps.numerator;
-	const timeAt = shutterTime({ time, ticksPerFrame, angle, start, end: start + duration });
+	const { renderer, quick = false, onReduced } = context;
+	const { masks, animations, effects, start } = clip;
 	const places = PROBE_SHARES.flatMap((share) => {
 		const transform = transformAt(timeAt(share));
 		return transform ? [placeOnOutput(transform, kind, renderer)] : [];
 	});
 	const { shares, reduced } = momentShares({
-		travelled: travel(box, places), quick,
-		reshaped: masksChange(masks, animations, timeAt(0) - start, timeAt(1) - start),
-		cost: hasMasksOfTheirOwn(masks, animations) ? "masked" : drawnMasks(masks).length > 0 || effects?.some(({ enabled }) => enabled) ? "layered" : "placed",
+		travelled: travel(box, places) + (pose ? poseTravel(PROBE_SHARES.map((share) => pose.at(timeAt(share))), pose.radius) : 0), quick,
+		reshaped: !pose && masksChange(masks, animations, timeAt(0) - start, timeAt(1) - start),
+		cost: pose ? "space" : hasMasksOfTheirOwn(masks, animations) ? "masked" : drawnMasks(masks).length > 0 || effects?.some(({ enabled }) => enabled) ? "layered" : "placed",
 	});
 	if (shares.length === 0) return undefined;
 	if (reduced) onReduced?.();
@@ -383,11 +404,12 @@ function inSpace(
 	size: () => { width: number; height: number; canvas: { width: number; height: number } },
 ): { transform: Transform; place3d?: ResolvedPlace3d } {
 	if (!place) return { transform };
-	const { width, height, canvas } = size();
-	const grow = Math.max(1, (width * Math.abs(transform.scaleX)) / canvas.width, (height * Math.abs(transform.scaleY)) / canvas.height);
+	const { canvas, ...picture } = size();
+	const [width, height] = [picture.width * Math.abs(transform.scaleX), picture.height * Math.abs(transform.scaleY)];
+	const grow = Math.max(1, width / canvas.width, height / canvas.height);
 	return {
 		transform: { position: { x: 0, y: 0 }, rotate: 0, scaleX: transform.scaleX / grow, scaleY: transform.scaleY / grow },
-		place3d: { ...place, x: transform.position.x, y: transform.position.y, rotate: transform.rotate, grow },
+		place3d: { ...place, x: transform.position.x, y: transform.position.y, rotate: transform.rotate, grow, width, height },
 	};
 }
 
@@ -596,14 +618,17 @@ async function resolveModel3dNode({ node, context }: { node: Model3dNode; contex
 		: { width: square, height: square };
 	const visualState = resolveVisualState({ params: node.params, context, sourceWidth: width, sourceHeight: height });
 	if (!visualState) return null;
-	const params = modelParamsAt({ params: node.params.params, animations: node.params.animations, localTime: visualState.localTime });
+	const poseAt = (localTime: number) => ({
+		params: modelParamsAt({ params: node.params.params, animations: node.params.animations, localTime }),
+		// The file's animation goes on through a split, as a video's frames do.
+		time: modelSourceSeconds(localTime, node.params.trimStart),
+	});
 	// three.js is loaded with the first model a timeline draws.
 	const { renderModel3d } = await waitWithAbort(loadModelTools(), context.signal);
+	const moments = await modelMoments({ node, context, scale: visualState.transform, poseAt });
 	const source = await waitWithAbort(
 		renderModel3d({
-			id: node.params.mediaId, file: node.params.file, params, width, height, signal: context.signal,
-			// The file's animation goes on through a split, as a video's frames do.
-			time: modelSourceSeconds(visualState.localTime, node.params.trimStart),
+			id: node.params.mediaId, file: node.params.file, ...poseAt(visualState.localTime), moments, width, height, signal: context.signal,
 			// Rendered pixels per canvas pixel: a file placement covers the canvas, a fitted square its shorter side.
 			pixelScale: node.params.params.modelPlacement === "file"
 				? width / Math.max(1, context.renderer.width)
@@ -614,16 +639,52 @@ async function resolveModel3dNode({ node, context }: { node: Model3dNode; contex
 	return { ...visualState, source, sourceWidth: width, sourceHeight: height };
 }
 
+/**
+ * A model with motion blur that turns or plays its animation, at the moments of this frame it is drawn at. Its
+ * place, size and opacity are the compositor's to blur, as for a photo.
+ */
+async function modelMoments<T extends { params: ParamValues; time: number }>({ node: { params: { mediaId, file, timeOffset: start, duration, shutterAngle, params } }, context, scale, poseAt }: {
+	node: Model3dNode; context: ResolveContext; scale: Pick<Transform, "scaleX" | "scaleY">; poseAt: (localTime: number) => T;
+}): Promise<T[] | undefined> {
+	const timeAt = shutterOf({ shutterAngle, start, duration }, context);
+	if (!timeAt) return undefined;
+	const { animationMoment, preparedModel } = await waitWithAbort(loadModelTools(), context.signal);
+	const model = await waitWithAbort(preparedModel(mediaId, file), context.signal);
+	const at = (share: number) => poseAt(getElementLocalTime({ timelineTime: timeAt(share), elementStartTime: start, elementDuration: duration }));
+	const { width, height, outputWidth } = context.renderer;
+	const side = params.modelPlacement === "file" ? Math.max(width, height) : Math.min(width, height);
+	const radius = (side / 2) * Math.max(Math.abs(scale.scaleX), Math.abs(scale.scaleY)) * (outputWidth / width);
+	const poses = PROBE_SHARES.map((share): Pose => {
+		const { params, time } = at(share);
+		const state = model3dState(params);
+		return { state, clock: animationMoment(model, state, time) };
+	});
+	const { shares, reduced } = momentShares({ travelled: poseTravel(poses, radius), cost: "space", quick: context.quick ?? false, reshaped: false });
+	if (reduced) context.onReduced?.();
+	return shares.length > 0 ? shares.map(at) : undefined;
+}
+
 /** A 3D model in a 3D scene: what it shows now. The scene is drawn whole (compositor/space3d.ts). */
 async function resolveSpaceModelNode({ node, context }: { node: SpaceModelNode; context: ResolveContext }): Promise<ResolvedSpaceModelState | null> {
 	// Its effects and masks work on the whole picture: a source the size of the canvas.
 	const visualState = resolveVisualState({ params: node.params, context, sourceWidth: context.renderer.width, sourceHeight: context.renderer.height });
 	if (!visualState) return null;
 	const { mediaId, file, params, animations, trimStart } = node.params;
-	const state = model3dState(modelParamsAt({ params, animations, localTime: visualState.localTime }));
-	const { preparedModel } = await waitWithAbort(loadModelTools(), context.signal);
+	const poseAt = (localTime: number) => ({ state: model3dState(modelParamsAt({ params, animations, localTime })), seconds: modelSourceSeconds(localTime, trimStart) });
+	const { animationMoment, preparedModel } = await waitWithAbort(loadModelTools(), context.signal);
 	const model = await waitWithAbort(preparedModel(mediaId, file), context.signal);
-	return { ...visualState, model, state, seconds: modelSourceSeconds(visualState.localTime, trimStart) };
+	const { atShare } = visualState;
+	return {
+		...visualState, model, ...poseAt(visualState.localTime),
+		...(atShare && {
+			atShare: (share: number) => {
+				const moment = atShare(share);
+				if (!moment) return null;
+				const { state, seconds } = poseAt(moment.localTime);
+				return { ...moment, pose: { state, seconds, clock: animationMoment(model, state, seconds) } };
+			},
+		}),
+	};
 }
 
 /**
@@ -733,11 +794,16 @@ function resolveGraphicNode({
 		return null;
 	}
 
+	const paramsAt = (localTime: number) => resolveGraphicElementParamsAtTime({ element: node.params, localTime });
+	const { atShare } = visualState;
 	return {
 		...visualState,
-		resolvedParams: resolveGraphicElementParamsAtTime({
-			element: node.params,
-			localTime: visualState.localTime,
+		resolvedParams: paramsAt(visualState.localTime),
+		...(atShare && {
+			atShare: (share: number) => {
+				const moment = atShare(share);
+				return moment && { ...moment, params: paramsAt(moment.localTime) };
+			},
 		}),
 		duration: node.params.duration,
 	};
@@ -780,14 +846,15 @@ function resolveTextNode({
 	});
 	const { transform: placed, place } = placeTextAt(node.params, localTime, context.time, preset);
 	// The text is drawn about its anchor, in the middle of the canvas: both sides of it must fit.
-	const { transform, place3d } = inSpace(placed, place, () => {
+	const size = () => {
 		const { left, top, width, height } = measuredText.visualRect;
 		return {
 			width: 2 * Math.max(Math.abs(left), Math.abs(left + width)),
 			height: 2 * Math.max(Math.abs(top), Math.abs(top + height)),
 			canvas: context.renderer,
 		};
-	});
+	};
+	const { transform, place3d } = inSpace(placed, place, size);
 
 	const textColor = resolveColorAtTime({
 		baseColor:
@@ -805,22 +872,42 @@ function resolveTextNode({
 		return withPresetBlur(resolveEffectPassGroups({ effects: node.params.effects, animations: node.params.animations, localTime: at, clock: localTime, width, height }), preset, width, height);
 	};
 	const presets = readPresetSettings(node.params.params);
-	const solid = is3dText(node.params);
+	const { params: settings, animations, canvasHeight, startTime: start, duration } = node.params;
+	const solidAt = (localTime: number) => text3dState({
+		params: settings, animations, localTime, layout: measuredText, color: textColor, canvasHeight, ctx: getTextMeasurementContext(),
+	});
+	const solid = is3dText(node.params) ? solidAt(localTime) : undefined;
+	const poseAt = (at: number) => (animations && Object.keys(animations).length > 0 ? solidAt(at) : solid);
 	// The letters stay as they are at the frame's own time: only what the clip as a whole does is blurred.
 	const stateAt = (time: number) => {
-		const at = getElementLocalTime({ timelineTime: time, elementStartTime: node.params.startTime, elementDuration: node.params.duration });
-		const then = presetLayerAt(presets, at, node.params.duration, context.renderer.height);
-		return { at, then, transform: placeTextAt(node.params, at, time, then).transform };
+		const at = getElementLocalTime({ timelineTime: time, elementStartTime: start, elementDuration: duration });
+		const then = presetLayerAt(presets, at, duration, context.renderer.height);
+		const { transform, place } = placeTextAt(node.params, at, time, then);
+		return { at, then, ...inSpace(transform, place, size) };
 	};
-	const moments = node.params.shutterAngle && !place && !solid
+	const timeAt = shutterOf({ shutterAngle: node.params.shutterAngle, start, duration }, context);
+	const moments = timeAt && !place
 		? resolveMoments({
-			clip: { ...node.params, start: node.params.startTime, shutterAngle: node.params.shutterAngle }, context, kind: "text", box: measuredText.visualRect,
+			clip: { ...node.params, start }, timeAt, context, kind: "text", box: measuredText.visualRect,
 			transformAt: (time) => stateAt(time).transform,
 			momentAt: (time) => {
 				const { at, then, transform } = stateAt(time);
-				return { localTime: at, transform, opacity: opacityAt(at, then), effectPasses: passesAt(at, then) };
+				return { localTime: at, transform, opacity: opacityAt(at, then), effectPasses: passesAt(at, then), ...(solid && { solid: poseAt(at) }) };
 			},
+			...(solid && {
+				pose: {
+					at: (time) => ({ state: poseAt(stateAt(time).at) ?? solid, clock: 0 }),
+					radius: (Math.max(size().width * Math.abs(transform.scaleX), size().height * Math.abs(transform.scaleY)) / 2) * (context.renderer.outputWidth / context.renderer.width),
+				},
+			}),
 		})
+		: undefined;
+	const atShare = timeAt && place
+		? (share: number): SpaceMoment => {
+			const { at, then, transform, place3d } = stateAt(timeAt(share));
+			const state = solid && poseAt(at);
+			return { localTime: at, transform, opacity: opacityAt(at, then), place3d, ...(state && { pose: { state, seconds: 0, clock: 0 } }) };
+		}
 		: undefined;
 
 	return {
@@ -828,12 +915,8 @@ function resolveTextNode({
 		transform,
 		...(moments && { moments }),
 		...(place3d && { place3d }),
-		...(solid && {
-			solid: text3dState({
-				params: node.params.params, animations: node.params.animations, localTime, layout: measuredText,
-				color: textColor, canvasHeight: node.params.canvasHeight, ctx: getTextMeasurementContext(),
-			}),
-		}),
+		...(atShare && { atShare }),
+		...(solid && { solid }),
 		opacity: opacityAt(localTime, preset),
 		textColor,
 		backgroundColor: resolveColorAtTime({

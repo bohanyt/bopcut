@@ -12,6 +12,7 @@ import {
 import { applyShading, ownMaterials, releaseShading } from "./flat-light";
 import { releaseCards } from "./space-cards";
 import { releaseSpaceLights } from "./space-lights";
+import { drawAverage, releaseAverage } from "./average";
 import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
@@ -183,6 +184,7 @@ export function releaseModels(): void {
 	releaseStage();
 	releaseSpaceLights();
 	releaseCards();
+	releaseAverage();
 	releaseDecoders();
 	const released = renderer;
 	renderer = undefined;
@@ -196,6 +198,7 @@ onModelGraphicsRetry(() => {
 	releaseStage();
 	releaseSpaceLights();
 	releaseCards();
+	releaseAverage();
 	renderer?.dispose();
 	renderer = undefined;
 });
@@ -437,10 +440,12 @@ export function modelRenderer(): THREE.WebGLRenderer {
 	return started;
 }
 
-export async function renderModel3d({ id, file, params, width, height, time = 0, pixelScale = 1, signal }: {
+export async function renderModel3d({ id, file, params, width, height, time = 0, moments, pixelScale = 1, signal }: {
 	id: string; file: MediaFile; params: ParamValues; width: number; height: number;
 	/** Seconds into the clip's source (its trim start plus its local time), for the file's own animation. */
 	time?: number;
+	/** With motion blur: what the clip is at while the frame is open, to average, in place of `params` and `time` (its background stays theirs). */
+	moments?: readonly { params: ParamValues; time: number }[];
 	/** Rendered pixels per canvas pixel, for widths given in canvas pixels (the soft edge). */
 	pixelScale?: number;
 	signal?: AbortSignal;
@@ -453,15 +458,16 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
 	if (modelGraphicsGeneration() !== startedIn) throw new ModelGraphicsError("3D graphics changed during rendering. Try again.");
 	// Another file took this id, or the project closed, while it loaded: the model is let go, not drawn.
 	if (models.get(id)?.model !== model) throw new ModelGraphicsError("The 3D model changed during rendering. Try again.");
-	const state = model3dState(params);
-	const key = frameKey({ id, model, state, width, height, time, pixelScale });
+	const now = { state: model3dState(params), time };
+	const poses = moments?.map(({ params, time }) => ({ state: model3dState(params), time }));
+	const key = [now, ...(poses ?? [])].map((pose) => frameKey({ id, model, ...pose, width, height, pixelScale })).join("");
 	const drawn = frames.get(key);
 	if (drawn?.model === model) {
 		frames.delete(key);
 		frames.set(key, drawn);
 		return drawn.canvas;
 	}
-	const picture = drawAlone(model, state, { width, height, time, pixelScale });
+	const picture = drawAlone(model, now, { width, height, pixelScale, poses });
 	// A model released while this render loaded it is not kept: its picture would outlive it.
 	if (models.get(id)?.model === model) {
 		frames.delete(key);
@@ -475,26 +481,36 @@ export async function renderModel3d({ id, file, params, width, height, time = 0,
  * The picture of text in 3D on its own, the size of the canvas: its letters stand where the flat text is drawn,
  * and the picture of them is moved, turned and scaled as that is, so it keeps its place and is never cut off.
  */
-export function renderText3d({ id, state, transform, canvas, width, height }: {
+export function renderText3d({ id, state, transform, moments, canvas, width, height }: {
 	id: string; state: Model3dState; transform: Transform;
+	/** With motion blur: the text while the frame is open, to average. */
+	moments?: readonly { state: Model3dState; transform: Transform }[];
 	/** The canvas in its own pixels, and the picture to draw in rendered pixels. */
 	canvas: { width: number; height: number }; width: number; height: number;
 }): OffscreenCanvas {
 	checkModelContext(renderer);
-	const { position, scaleX, scaleY, rotate } = transform;
-	const [cos, sin] = [Math.cos((rotate * Math.PI) / 180), Math.sin((rotate * Math.PI) / 180)];
 	const [across, down] = [canvas.width / 2, canvas.height / 2];
 	// A mirrored picture is drawn the right way round and mirrored after: a mirrored view would show the letters inside out.
-	const mirrored = scaleX * scaleY < 0;
+	const isMirrored = ({ scaleX, scaleY }: Transform) => scaleX * scaleY < 0;
+	const mirrored = isMirrored(transform);
 	const side = mirrored ? -1 : 1;
 	// On the picture, from -1 to 1 each way and y up: the text is turned, then scaled, then moved.
-	const moved = new THREE.Matrix4().set(
-		side * scaleX * cos, (side * scaleX * sin * down) / across, 0, (side * position.x) / across,
-		(-scaleY * sin * across) / down, scaleY * cos, 0, -position.y / down,
-		0, 0, 1, 0,
-		0, 0, 0, 1,
-	);
-	const picture = drawAlone(textModel(id), state, { width, height, time: 0, pixelScale: width / Math.max(1, canvas.width), moved });
+	const poseOf = ({ state, transform: { position, scaleX, scaleY, rotate } }: { state: Model3dState; transform: Transform }): Pose => {
+		const [cos, sin] = [Math.cos((rotate * Math.PI) / 180), Math.sin((rotate * Math.PI) / 180)];
+		return {
+			state, time: 0,
+			moved: new THREE.Matrix4().set(
+				side * scaleX * cos, (side * scaleX * sin * down) / across, 0, (side * position.x) / across,
+				(-scaleY * sin * across) / down, scaleY * cos, 0, -position.y / down,
+				0, 0, 1, 0,
+				0, 0, 0, 1,
+			),
+		};
+	};
+	const picture = drawAlone(textModel(id), poseOf({ state, transform }), {
+		width, height, pixelScale: width / Math.max(1, canvas.width),
+		poses: moments?.filter((moment) => isMirrored(moment.transform) === mirrored).map(poseOf),
+	});
 	if (!mirrored) return picture;
 	const turned = new OffscreenCanvas(width, height);
 	const ctx = turned.getContext("2d");
@@ -505,15 +521,36 @@ export function renderText3d({ id, state, transform, canvas, width, height }: {
 	return turned;
 }
 
-/** Draws one model on its own: in its light, with its ground, background, outline and soft edge. */
-function drawAlone(model: PreparedModel, state: Model3dState, { width, height, time, pixelScale, moved }: {
-	width: number; height: number; time: number; pixelScale: number;
+/** A model at a moment. */
+type Pose = {
+	state: Model3dState; time: number;
 	/** Moves the picture of the model (not its background): put after the camera's own projection. */
 	moved?: THREE.Matrix4;
-}): OffscreenCanvas {
+};
+
+/**
+ * Draws one model on its own: in its light, with its ground, background, outline and soft edge. `poses`: the
+ * average of those is drawn in place of `now`, over the background of `now`.
+ */
+function drawAlone(model: PreparedModel, now: Pose, { width, height, pixelScale, poses }: { width: number; height: number; pixelScale: number; poses?: readonly Pose[] }): OffscreenCanvas {
 	const gl = modelRenderer();
 	checkModelContext(gl);
 	gl.setSize(width, height, false);
+	const drawn = poses?.length ? poses : [now];
+	drawAverage({ gl, width, height, count: drawn.length, draw: (index) => drawPose(gl, model, drawn[index], { width, height, pixelScale }) });
+	checkModelContext(gl);
+	const canvas = new OffscreenCanvas(width, height);
+	const ctx = canvas.getContext("2d");
+	if (!ctx) throw new Error("Could not create model canvas");
+	fillBackground(ctx, now.state, width, height);
+	ctx.drawImage(gl.domElement, 0, 0);
+	checkModelContext(gl);
+	// Behind a background the picture has no edge to soften.
+	return now.state.background.mode === "none" ? softenEdges(canvas, (now.state.softEdge / 2) * pixelScale) : canvas;
+}
+
+/** Draws a model into the renderer's own canvas, `width` by `height`. */
+function drawPose(gl: THREE.WebGLRenderer, model: PreparedModel, { state, time, moved }: Pose, { width, height, pixelScale }: { width: number; height: number; pixelScale: number }): void {
 	const scene = new THREE.Scene();
 	const posed = poseModel(model, state, time);
 	applyShading(model.root, state);
@@ -545,15 +582,6 @@ function drawAlone(model: PreparedModel, state: Model3dState, { width, height, t
 				if (ground) ground.visible = true;
 			}
 		}
-		checkModelContext(gl);
-		const canvas = new OffscreenCanvas(width, height);
-		const ctx = canvas.getContext("2d");
-		if (!ctx) throw new Error("Could not create model canvas");
-		fillBackground(ctx, state, width, height);
-		ctx.drawImage(gl.domElement, 0, 0);
-		checkModelContext(gl);
-		// Behind a background the picture has no edge to soften.
-		return background === "none" ? softenEdges(canvas, (state.softEdge / 2) * pixelScale) : canvas;
 	} finally {
 		gl.autoClear = true;
 		removeStage(scene);

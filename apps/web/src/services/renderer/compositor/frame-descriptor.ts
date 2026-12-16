@@ -540,7 +540,7 @@ function collectTextNode({
 
 	const textureId = `${path}:text`;
 	const { outputWidth: width, outputHeight: height } = renderer;
-	const { solid, localTime, opacity, measuredText } = node.resolved;
+	const { solid, moments, localTime, opacity, measuredText } = node.resolved;
 	/** The text's masks, over the part of the output it is drawn on: they are placed on its box, which it can reach out of. */
 	const clipOver = (area: PixelBounds) => ({
 		masks: node.params.masks, animations: node.params.animations, localTime, renderer, path, area, textures,
@@ -550,9 +550,10 @@ function collectTextNode({
 		// Text in 3D: as large as the canvas, as its letters can turn and come near.
 		const tools = loadedModelTools();
 		if (!tools) throw new Error("The 3D code is not loaded");
-		const key = JSON.stringify([width, height, renderer.width, renderer.height, node.resolved.transform, solid], (_key, value: unknown) => (value instanceof Map ? [...value] : value));
+		const blurred = moments?.flatMap(({ transform, solid: state }) => (state ? [{ transform, state }] : []));
+		const key = JSON.stringify([width, height, renderer.width, renderer.height, node.resolved.transform, solid, blurred], (_key, value: unknown) => (value instanceof Map ? [...value] : value));
 		if (node.drawn?.key !== key) {
-			const canvas = tools.renderText3d({ id: node.params.id, state: solid, transform: node.resolved.transform, canvas: { width: renderer.width, height: renderer.height }, width, height });
+			const canvas = tools.renderText3d({ id: node.params.id, state: solid, transform: node.resolved.transform, moments: blurred, canvas: { width: renderer.width, height: renderer.height }, width, height });
 			node.drawn = { key, canvas, version: (node.drawn?.version ?? 0) + 1 };
 		}
 		textures.set(textureId, { kind: "external", id: textureId, source: node.drawn.canvas, width, height, version: node.drawn.version });
@@ -588,7 +589,7 @@ function collectTextNode({
 	// of text setup, so stringifying it here is orders of magnitude cheaper than re-rasterizing when
 	// nothing changed. Opacity, effect passes and masks are left out: the compositor applies them to the
 	// layer, so a fade, an animated effect or a moving mask reuses the drawn text.
-	const { opacity: _opacity, effectPasses: _effectPasses, localTime: _localTime, moments: _moments, ...drawn } = node.resolved;
+	const { opacity: _opacity, effectPasses: _effectPasses, localTime: _localTime, moments: _moments, atShare: _atShare, ...drawn } = node.resolved;
 	const { masks: _masks, ...params } = node.params;
 	const contentHash = `text:${width}x${height}:${bounds.x},${bounds.y},${bounds.width}x${bounds.height}:${JSON.stringify({
 		params,

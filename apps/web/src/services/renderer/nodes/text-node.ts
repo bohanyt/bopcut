@@ -2,7 +2,7 @@ import { BaseNode } from "./base-node";
 import type { Follow } from "@/attach/follow";
 import type { TextElement } from "@/timeline";
 import type { EffectPass } from "@/effects/types";
-import type { DrawnEffect, ResolvedPlace3d } from "./visual-node";
+import type { DrawnEffect, ResolvedPlace3d, SpaceMoment } from "./visual-node";
 import type { ClipMoment } from "../motion-moments";
 import type { Place3d } from "@/space3d/place";
 import type { Model3dState } from "@/model3d/state";
@@ -34,6 +34,7 @@ export interface ResolvedTextNodeState {
 	measuredText: MeasuredTextElement;
 	moments?: ClipMoment[];
 	place3d?: ResolvedPlace3d;
+	atShare?: (share: number) => SpaceMoment | null;
 	/** The letters and the look of text in 3D (text3d/); unset for flat text. */
 	solid?: Model3dState;
 }

@@ -2,6 +2,7 @@
 // them, and how it is placed at each next to where it is at the frame's own time.
 import type { Transform } from "@/rendering";
 import type { EffectPass } from "@/effects/types";
+import type { Model3dState } from "@/model3d/state";
 import type { FrameSize, QuadTransformDescriptor } from "./compositor/types";
 
 /** A clip at one moment of a frame. */
@@ -10,6 +11,8 @@ export interface ClipMoment {
 	transform: Transform;
 	opacity: number;
 	effectPasses: EffectPass[][];
+	/** The letters of a 3D text. */
+	solid?: Model3dState;
 }
 
 /** Point (x, y) goes to (a x + c y + e, b x + d y + f). */
@@ -25,7 +28,7 @@ const MOST_GROWTH = 8;
 const PROBES = 9;
 
 /** The most moments of a clip in a frame, by what it takes to draw one; fewer while playing. */
-export type MomentCost = "placed" | "layered" | "masked";
+export type MomentCost = "placed" | "layered" | "masked" | "space";
 const MOST: Record<MomentCost, { full: number; quick: number }> = {
 	/** The same picture placed elsewhere: all in one pass. */
 	placed: { full: 64, quick: 16 },
@@ -33,6 +36,8 @@ const MOST: Record<MomentCost, { full: number; quick: number }> = {
 	layered: { full: 32, quick: 8 },
 	/** Masks that are another shape at each moment, drawn for each. */
 	masked: { full: 16, quick: 4 },
+	/** Drawn anew by the 3D code at each. */
+	space: { full: 32, quick: 4 },
 };
 
 /** The time at a share (0 to 1) of the open shutter, whose middle is the frame's time. It stays within the clip, which holds still before its start and after its end. */

@@ -8,6 +8,7 @@ import { fittedModelScale, unitsPerPixel } from "@/space3d/units";
 import { animationMoment, checkModelContext, isModelLoaded, modelCopy, modelRenderer, orbitCamera, poseModel, type PreparedModel } from "./render";
 import { model3dState, type Model3dState } from "./state";
 import { applyShading } from "./flat-light";
+import { drawAverage } from "./average";
 import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
 import { applyTextureSampling } from "./pixel-textures";
@@ -128,12 +129,32 @@ const isSeeThrough = ({ material }: { material: THREE.Material | THREE.Material[
 
 type Standing = { root: THREE.Object3D; state: Model3dState; depth: number; order: number; meshes: (THREE.Mesh | THREE.Line | THREE.Points)[] };
 
-/** Draws the scene into `into`, which must be `width` by `height`. */
-export function drawSpace3d({ objects, camera: look, lights, ground, canvas, width, height }: SpaceScene, into: OffscreenCanvas): void {
+/**
+ * Draws the scene into `into`, as large as the scene is. `moments` has it once, or at each moment of a frame
+ * with motion blur: then their average is drawn.
+ */
+export function drawSpace3d(moments: readonly SpaceScene[], into: OffscreenCanvas): void {
 	const context = into.getContext("2d");
 	if (!context) throw new Error("Could not create a 3D scene canvas");
+	const { width, height } = moments[0];
 	const gl = modelRenderer();
 	checkModelContext(gl);
+	gl.setSize(width, height, false);
+	beginCards();
+	try {
+		drawAverage({ gl, width, height, count: moments.length, draw: (index) => renderSpace(gl, moments[index]) });
+		checkModelContext(gl);
+		context.clearRect(0, 0, width, height);
+		context.drawImage(gl.domElement, 0, 0);
+		checkModelContext(gl);
+	} finally {
+		// The cards, the shadow maps and the ground are kept for the next render.
+		endCards();
+	}
+}
+
+/** Draws the scene into the renderer's own canvas, which is as large as it. */
+function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, ground, canvas, width, height }: SpaceScene): void {
 	const unit = unitsPerPixel(canvas.height);
 	const pixelScale = width / Math.max(1, canvas.width);
 	const { target } = look;
@@ -169,8 +190,6 @@ export function drawSpace3d({ objects, camera: look, lights, ground, canvas, wid
 		seeThrough.push({ depth, order, objects: [card.soft] });
 	};
 
-	beginCards();
-	gl.setSize(width, height, false);
 	gl.autoClear = true;
 	gl.shadowMap.autoUpdate = false;
 	try {
@@ -301,17 +320,11 @@ export function drawSpace3d({ objects, camera: look, lights, ground, canvas, wid
 		gl.autoClear = false;
 		for (const model of standing) outline(model);
 		if (seeThrough.length || floor.soft) render(SEE_THROUGH);
-		checkModelContext(gl);
-		context.clearRect(0, 0, width, height);
-		context.drawImage(gl.domElement, 0, 0);
-		checkModelContext(gl);
 	} finally {
 		gl.setRenderTarget(null);
 		gl.autoClear = true;
 		gl.shadowMap.autoUpdate = true;
 		for (const restore of undo) restore();
-		// The cards, the shadow maps and the ground are kept for the next render; this scene is not.
 		scene.clear();
-		endCards();
 	}
 }
