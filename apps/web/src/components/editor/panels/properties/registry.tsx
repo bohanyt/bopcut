@@ -48,6 +48,7 @@ import { OcShapesIcon } from "@/components/icons";
 import { CaptionProperties } from "@/text/components/caption-properties";
 import { AnimationTab } from "@/animation/components/animation-tab";
 import { VideoLayoutRow } from "./components/video-layout-row";
+import { MotionBlurSection } from "./components/motion-blur-section";
 import { NormalizeLoudnessSection } from "@/editing/components/normalize-loudness-section";
 import { OpenInBlenderButton } from "@/editing/components/open-in-blender-button";
 import { CAMERA_3D_ID } from "@/space3d/camera";
@@ -236,6 +237,7 @@ function buildTransformTab({
 					extraParams={stands && placeParams(stands, element.params, element.animations)}
 					sectionKey="transform"
 				/>
+				<MotionBlurSection element={element} trackId={trackId} />
 				<AttachedSection element={element} trackId={trackId} />
 			</>
 		),

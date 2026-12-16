@@ -18,7 +18,7 @@ import { FONT_WAIT_MS, loadFonts } from "@/fonts/google-fonts";
 import { getElementFonts } from "@/timeline/element-utils";
 import { mixCanvas, sceneCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
-import type { TProjectSettings } from "@/project/types";
+import type { FrameSettings } from "@/project/types";
 import { elementMediaIds } from "@/timeline/element-media";
 
 export { MAX_FRAMES } from "./render-input";
@@ -163,8 +163,8 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
 		const mixId = !requestedNote && typeof request.sceneId === "string" ? request.sceneId : undefined;
 		const root = mixId === undefined ? getRootScene(scenes, activeSceneId) : getUserScenes({ scenes }).find(({ id }) => id === mixId);
 		if (!root && mixId !== undefined) return await refuse(`no scene ${mixId} in this project (list_mixes lists them)`);
-		const { background, fps } = project.settings;
-		const settings = { canvasSize: mixCanvas(root, project.settings.canvasSize), background, fps };
+		const { background, fps, shutterAngle } = project.settings;
+		const settings = { canvasSize: mixCanvas(root, project.settings.canvasSize), background, fps, shutterAngle };
 		const times = requestedNote ? [] : (request.times as number[] ?? []);
 		if (elements) {
 			const items = root ? [...root.tracks.overlay, root.tracks.main, ...root.tracks.audio].flatMap<TimelineElement>((track) => track.elements) : [];
@@ -259,12 +259,12 @@ export async function pollFrames(readiness: () => { ready: boolean; missingMedia
  * at: its Mix's own, else the project's. The project's frame is the one the state was recorded with,
  * unless its root was a Mix with a frame of its own; then it is the project's now (`project`).
  */
-export function rootedAt(state: TimelineState, sceneId: string, project: Pick<TProjectSettings, "canvasSize" | "background" | "fps">): TimelineState {
+export function rootedAt(state: TimelineState, sceneId: string, project: FrameSettings): TimelineState {
 	const root = state.scenes.find(({ id }) => id === state.rootSceneId);
 	const ownFrame = !!root && !root.isMain && !!root.canvasSize;
 	const projectCanvas = state.settings && !ownFrame ? state.settings.canvasSize : project.canvasSize;
-	const { background, fps } = state.settings ?? project;
-	return { ...state, rootSceneId: sceneId, settings: { canvasSize: sceneCanvas({ scenes: state.scenes, sceneId, projectCanvas }), background, fps } };
+	const { background, fps, shutterAngle } = state.settings ?? project;
+	return { ...state, rootSceneId: sceneId, settings: { canvasSize: sceneCanvas({ scenes: state.scenes, sceneId, projectCanvas }), background, fps, shutterAngle } };
 }
 
 /**

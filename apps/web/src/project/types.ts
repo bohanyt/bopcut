@@ -52,6 +52,9 @@ export interface TProjectSettings {
 	shutterAngle?: number;
 }
 
+/** What a timeline is drawn with, besides its scenes. */
+export type FrameSettings = Pick<TProjectSettings, "canvasSize" | "background" | "fps" | "shutterAngle">;
+
 export interface TTimelineViewState {
 	zoomLevel: number;
 	scrollLeft: number;

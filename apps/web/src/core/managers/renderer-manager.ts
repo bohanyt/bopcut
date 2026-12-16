@@ -107,7 +107,7 @@ export class RendererManager {
 	/** Renders the open scene at `time` (default: playhead), or another scene's timeline when `sceneId` is given. */
 	/** `scenes`: render that timeline state instead of the editor's (for example a past one). */
 	/** `strictVideoDecoding`: a video that cannot be decoded fails the snapshot (as in an export), instead of a picture without it. */
-	async createSnapshot({ time, sceneId, scenes: given, settings, strictVideoDecoding = false }: { time?: import("@/wasm").MediaTime; sceneId?: string; scenes?: import("@/timeline").TScene[]; settings?: Pick<import("@/project/types").TProjectSettings, "canvasSize" | "background" | "fps" | "shutterAngle">; strictVideoDecoding?: boolean } = {}): Promise<SnapshotResult> {
+	async createSnapshot({ time, sceneId, scenes: given, settings, strictVideoDecoding = false }: { time?: import("@/wasm").MediaTime; sceneId?: string; scenes?: import("@/timeline").TScene[]; settings?: import("@/project/types").FrameSettings; strictVideoDecoding?: boolean } = {}): Promise<SnapshotResult> {
 		try {
 			const activeProject = this.editor.project.getActive();
 

@@ -2,7 +2,7 @@
 // the states just before and after each draft (by its `rev`). Both are kept by reference: elements are
 // replaced, not mutated, on every edit, so a past state shares everything that has not changed since.
 import type { TScene } from "@/timeline";
-import type { TProjectSettings } from "@/project/types";
+import type { FrameSettings } from "@/project/types";
 import { SnapshotHistory } from "./stale";
 
 /**
@@ -11,7 +11,7 @@ import { SnapshotHistory } from "./stale";
  */
 export type TimelineState = {
 	projectId: string; scenes: TScene[]; rootSceneId: string;
-	settings?: Pick<TProjectSettings, "canvasSize" | "background" | "fps">; media?: Map<string, string>;
+	settings?: FrameSettings; media?: Map<string, string>;
 };
 /** A past state: the one a snapshot showed, or the one just before or after a draft applied. */
 export type StateRef = { syncedAt: string } | { draft: string; side: "before" | "after" };

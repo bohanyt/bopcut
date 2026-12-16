@@ -20,6 +20,7 @@ import { MultiVolumeControl } from "./components/multi-volume";
 import { NormalizeLoudnessSection } from "@/editing/components/normalize-loudness-section";
 import { normalizableClips } from "@/editing/normalize-loudness";
 import { MultiTransformControl } from "./components/multi-transform";
+import { MultiMotionBlur } from "./components/motion-blur-section";
 import { MultiSpeedControl } from "@/speed/components/multi-speed";
 import { MultiAnimationSection } from "@/animation/components/multi-animation";
 import { isLockedElement } from "@/timeline/lock";
@@ -76,6 +77,7 @@ export function PropertiesPanel() {
 				{text?.element.type === "text" && <CaptionProperties element={text.element} trackId={text.track.id} presetsOnly />}
 				<MultiAnimationSection refs={selectedElements} />
 				<MultiTransformControl refs={selectedElements} />
+				<MultiMotionBlur refs={selectedElements} />
 				<MultiSpeedControl refs={selectedElements} />
 				<MultiVolumeControl refs={selectedElements} />
 				{loud.length > 0 && <NormalizeLoudnessSection clips={loud} />}

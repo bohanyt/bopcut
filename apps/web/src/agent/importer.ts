@@ -9,6 +9,7 @@ import { relocateVisualCompounds, syncCompoundDurations } from "@/timeline/compo
 import { loadIcon } from "@/stickers/providers/iconify";
 import { generateUUID } from "@/utils/id";
 import { floatToFrameRate } from "@/fps/utils";
+import { SHUTTER_ANGLE } from "@/rendering/motion-blur";
 import { releaseMediaAssetUrls } from "@/media/url-release";
 import { buildNewProject } from "@/project/create";
 import { isProjectMode, type TProjectSettings } from "@/project/types";
@@ -31,6 +32,8 @@ export type Bundle = {
 	name: string; width: number; height: number;
 	/** Project frame rate (frames per second); the editor default when omitted. Imported media never change it. */
 	fps?: number;
+	/** How long the shutter is open for clips with motion blur, in degrees of a frame (1 to 360); 180 when omitted. */
+	shutterAngle?: number;
 	/** What the project is for (AGENT.md, *Work modes*); left unset when omitted or unknown. */
 	mode?: string;
 	assets: (AgentAsset & { key: string })[];
@@ -38,8 +41,8 @@ export type Bundle = {
 	overlay: { name: string; type: "video" | "effect" | "graphic" | "text"; elements: AgentElement[] }[];
 };
 
-/** Project settings a bundle asks for: its canvas size (custom, and chosen) and, when given, its frame rate. */
-export function bundleProjectSettings(bundle: Pick<Bundle, "width" | "height" | "fps">): Partial<TProjectSettings> | null {
+/** Project settings a bundle asks for: its canvas size (custom, and chosen) and, when given, its frame rate and shutter angle. */
+export function bundleProjectSettings(bundle: Pick<Bundle, "width" | "height" | "fps" | "shutterAngle">): Partial<TProjectSettings> | null {
 	const settings: Partial<TProjectSettings> = {};
 	const size = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 16 && n <= 8192;
 	if (size(bundle.width) && size(bundle.height)) {
@@ -52,6 +55,7 @@ export function bundleProjectSettings(bundle: Pick<Bundle, "width" | "height" | 
 		const rate = floatToFrameRate(bundle.fps);
 		if (rate.numerator > 0 && rate.denominator > 0) settings.fps = rate;
 	}
+	if (typeof bundle.shutterAngle === "number" && bundle.shutterAngle >= SHUTTER_ANGLE.min && bundle.shutterAngle <= SHUTTER_ANGLE.max) settings.shutterAngle = bundle.shutterAngle;
 	return Object.keys(settings).length ? settings : null;
 }
 
