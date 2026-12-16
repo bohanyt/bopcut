@@ -375,7 +375,7 @@ export const id = {
 	"multicam.wholePiece": "Seluruh potongan",
 	"multicam.wholePieceHint": "Ganti seluruh potongan tanpa titik potong baru (tahan Alt)",
 	"multicam.moveToClip": "Taruh playhead di klip multicam untuk mengganti angle",
-	"multicam.stills": "Preview kecil belum siap, jadi gambar ini menunggu sampai kamu jeda",
+	"multicam.stills": "Sebagian preview kecil belum siap, jadi gambarnya menunggu sampai kamu jeda",
 	"multicam.soundFrom": "Suara: {name}",
 	"multicam.ended": "{name} tidak merekam sampai titik potong berikutnya. Di bagian yang kosong, yang tampil {back}.",
 	"multicam.keyCut": "Saat angle terbuka: tampilkan angle ini mulai dari sini",

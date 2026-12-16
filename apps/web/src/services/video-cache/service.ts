@@ -12,6 +12,7 @@ import { mediaSource, type MediaFile } from "@/media/media-file";
 import { fitSurfaceSize } from "@/services/renderer/scale";
 import { waitWithAbort } from "@/utils/abort";
 import { incrementCounter, isRenderPerfEnabled } from "@/diagnostics/render-perf";
+import { openKeyFrames } from "./key-frames";
 
 type VideoSize = { width: number; height: number };
 type VideoFrame = {
@@ -273,6 +274,8 @@ export class VideoCache {
 	private softwareFiles = new Set<MediaFile | string>();
 	/** Files `readAhead` got no frame of. After a second one it is the device (a phone may have one decoder): none is opened ahead any more. */
 	private aheadRefused = new Set<MediaFile>();
+	/** What was drawn of proxies that something else has open (see `openKeyFrames`), and how many of a file this frame uses. */
+	private warm = new Map<string, { canvases: OffscreenCanvas[]; used: number }>();
 
 	/**
 	 * Opens these moments before a frame needs them, each with a decoder of its own, so that a cut does not
@@ -366,6 +369,10 @@ export class VideoCache {
 	}
 
 	async getProxyFrameAt(file: string, time: number, maxTextureDimension = Infinity, signal?: AbortSignal) {
+		// The angles beside the preview have it open: a switch to one does not wait for it.
+		const warm = await openKeyFrames(file)?.frameAt(time);
+		if (warm) return this.drawWarm(file, warm);
+		signal?.throwIfAborted();
 		const deadline = AbortSignal.timeout(1000);
 		const scope = signal ? AbortSignal.any([signal, deadline]) : deadline;
 		try {
@@ -378,6 +385,22 @@ export class VideoCache {
 		}
 		this.discardSource(file);
 		return null;
+	}
+
+	/** A canvas stays with its file: the compositor tells pictures apart by canvas and time. */
+	private drawWarm(file: string, frame: globalThis.VideoFrame): VideoFrame {
+		const { displayWidth: width, displayHeight: height } = frame;
+		const drawn = this.warm.get(file) ?? { canvases: [], used: 0 };
+		this.warm.set(file, drawn);
+		const canvas = (drawn.canvases[drawn.used++] ??= new OffscreenCanvas(width, height));
+		try {
+			const context = canvas.getContext("2d");
+			if (!context) throw new Error("Failed to get 2d context for video frame");
+			context.drawImage(frame, 0, 0, width, height);
+			return { canvas, timestamp: frame.timestamp / 1e6, sourceWidth: width, sourceHeight: height };
+		} finally {
+			frame.close();
+		}
 	}
 
 	takePreparedSources(cache: VideoCache): void {
@@ -515,6 +538,11 @@ export class VideoCache {
 	}
 
 	finishFrame(): void {
+		for (const [file, drawn] of this.warm) {
+			if (drawn.used === 0) this.warm.delete(file);
+			drawn.canvases.length = drawn.used;
+			drawn.used = 0;
+		}
 		for (const [file, source] of this.sources) {
 			for (const cursor of source.cursors) {
 				if (source.used.has(cursor)) cursor.finishFrame();
@@ -534,6 +562,7 @@ export class VideoCache {
 	clear({ keepSoftwareFiles = false }: { keepSoftwareFiles?: boolean } = {}): void {
 		for (const source of this.sources.values()) this.closeSource(source);
 		this.sources.clear();
+		this.warm.clear();
 		this.failedSources = new WeakMap();
 		if (keepSoftwareFiles) return;
 		this.softwareFiles.clear();

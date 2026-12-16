@@ -372,7 +372,7 @@ export const en = {
 	"multicam.wholePiece": "Whole piece",
 	"multicam.wholePieceHint": "Change the whole piece, without a new cut (hold Alt)",
 	"multicam.moveToClip": "Move the playhead over a multicam clip to switch angles",
-	"multicam.stills": "Small previews are not ready, so these pictures wait until you pause",
+	"multicam.stills": "Some small previews are not ready, so those pictures wait until you pause",
 	"multicam.soundFrom": "Sound: {name}",
 	"multicam.ended": "{name} was not recorded up to the next cut. Where it is missing, {back} shows.",
 	"multicam.keyCut": "With the angles open: show this angle from here on",

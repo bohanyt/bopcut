@@ -104,12 +104,12 @@ function Angles({ place, room, scene, piece, here, pictures }: { place: Place; r
 
 	const canvases = useRef(new Map<string, HTMLCanvasElement>());
 	useEffect(() => startAngleStills({
-		editor, height: pixelHeight,
+		editor, height: pixelHeight, phone: place === "strip",
 		draw: (angleId, picture) => {
 			const canvas = canvases.current.get(angleId);
 			if (canvas) drawPicture(canvas, picture);
 		},
-	}), [editor, pixelHeight]);
+	}), [editor, pixelHeight, place]);
 
 	const sound = useMemo(() => heardTracks(scene, (mediaId) => assets.find(({ id }) => id === mediaId)?.hasAudio !== false).map(({ name }) => name).join(", "), [scene, assets]);
 	// Read again when a preview gets ready.
