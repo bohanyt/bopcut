@@ -18,7 +18,7 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import { useElementPlayhead } from "../hooks/use-element-playhead";
 import { PropertyParamField } from "./property-param-field";
 import { ElementParamField } from "./element-params-tab";
-import { fillScale } from "@/media/fill-scale";
+import { fillScale, resizeUniformly } from "@/media/fill-scale";
 
 /** Scale's slider reaches from a tenth to four times the size; typing goes further. 100% sits near its middle. */
 const SCALE_SLIDER = { min: 10, max: 400, detent: 100, curve: "quadratic" as const };
@@ -34,17 +34,6 @@ export function scaleInPercent(param: NumberParamDefinition): NumberParamDefinit
 		minMagnitude: param.minMagnitude === undefined ? undefined : param.minMagnitude * 100,
 		slider: SCALE_SLIDER,
 	};
-}
-
-/**
- * One size for both scales after a change to `size`: each is multiplied by the same factor, so a
- * mirrored side stays mirrored and a stretched clip keeps its stretch.
- */
-export function resizeUniformly({ x, y, size }: { x: number; y: number; size: number }): { x: number; y: number } {
-	const current = Math.max(Math.abs(x), Math.abs(y));
-	if (current === 0) return { x: Math.sign(x || 1) * size, y: Math.sign(y || 1) * size };
-	const factor = size / current;
-	return { x: x * factor, y: y * factor };
 }
 
 /**

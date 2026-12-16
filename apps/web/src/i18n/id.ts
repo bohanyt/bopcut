@@ -355,6 +355,8 @@ export const id = {
 	"multicam.angleMenu": "Angle",
 	"multicam.angle": "Angle {number}: {name}",
 	"multicam.angleName": "Nama angle {number}",
+	"multicam.fitHint": "Tampilkan gambar tiap kamera utuh di dalam layar",
+	"multicam.fillHint": "Tiap kamera menutupi seluruh layar; tepi yang keluar terpotong",
 	"multicam.moveUp": "Naikkan {name}",
 	"multicam.moveDown": "Turunkan {name}",
 	"multicam.sounds": "Suara",

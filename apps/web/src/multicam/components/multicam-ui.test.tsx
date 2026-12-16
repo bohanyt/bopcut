@@ -89,6 +89,30 @@ describe("the settings of a multicam clip", () => {
 		expect(editor.command.getUndoLabel()).toBe("history.changeMulticam");
 	});
 
+	test("Fit and Fill size every angle at once, only where a camera has another shape than the frame", async () => {
+		const { editor, pieces, content } = open();
+		const load = (sizes: Record<string, [number, number]>) => act(async () => {
+			editor.media.setAssets({ assets: Object.entries(sizes).map(([id, [width, height]]) => ({ id, name: id, type: "video", width, height, file: new File([], id) })) as never });
+		});
+		const scales = () => content().tracks.overlay.map(({ elements }) => Number(((elements[0].params["transform.scaleX"] as number) ?? 1).toFixed(3)));
+		await load({ "media-cam-1": [1440, 1080], "media-cam-2": [1440, 1080] });
+		await show(<CompoundTab element={pieces()[0]} trackId="t-main" />);
+		await click('[data-size-angles="fill"]');
+		expect(scales()).toEqual([1.333, 1.333]);
+		expect(editor.command.getUndoLabel()).toBe("history.changeMulticam");
+		// Once more changes nothing, so one Undo is enough.
+		await click('[data-size-angles="fill"]');
+		await act(async () => { editor.command.undo(); });
+		expect(scales()).toEqual([1, 1]);
+		expect(editor.command.canUndo()).toBe(false);
+		await act(async () => { editor.command.redo(); });
+		await click('[data-size-angles="fit"]');
+		expect(scales()).toEqual([1, 1]);
+
+		await load({ "media-cam-1": [1920, 1080], "media-cam-2": [1280, 720] });
+		expect($$("[data-size-angles]")).toEqual([]);
+	});
+
 	test("Edit the sound opens the clip with what is heard selected", async () => {
 		const { editor, pieces, content } = open();
 		await show(<CompoundTab element={pieces()[1]} trackId="t-main" />);

@@ -1,5 +1,6 @@
 // The multicam op: recordings of the same moment become one multicam clip, as Create multicam clip in the
 // editor does. Their sound is compared before the draft runs (line-up-prep), unless `lineUp` is false.
+import { fillAngles, type PictureSizes } from "./angles";
 import type { DraftContext, OpOf } from "./context";
 import { type LineUpAnswer, linedUpClips, movedBy, type RecordingsAt, refsOf } from "./line-up";
 import { createAgentTrack, secs } from "../elements";
@@ -11,11 +12,11 @@ import { buildMulticam, chooseSound, multicamParts, nextMulticamName } from "@/m
 import { angleTracks, hasNoPicture } from "@/multicam/angles";
 import { type MediaRecording, multicamFromMedia, recordingTracks } from "@/multicam/from-media";
 import { isRecordingClip, recordingsIn } from "@/multicam/line-up-clips";
-import type { CompoundElement, TimelineElement, TimelineTrack } from "@/timeline";
+import type { CompoundElement, TimelineElement, TimelineTrack, TScene } from "@/timeline";
 import { canPlaceTimeSpansOnTrack } from "@/timeline/placement/overlap";
 import { generateUUID } from "@/utils/id";
 
-const FIELDS = new Set(["op", "agent_id", "name", "match", "media", "start", "track", "sound", "names", "lineUp", "onConflict", "take", "force"]);
+const FIELDS = new Set(["op", "agent_id", "name", "match", "media", "start", "track", "sound", "names", "lineUp", "fill", "onConflict", "take", "force"]);
 type MulticamOp = OpOf<"multicam">;
 
 /** The clips the op names, which become the clip where they are. */
@@ -36,28 +37,31 @@ function clipsOf({ rootSceneId, base, now, list, sceneOf, find }: DraftContext, 
 }
 
 /** The recordings of `media`, on tracks of their own. */
-function mediaOf({ rootSceneId, mediaFor }: DraftContext, op: MulticamOp): RecordingsAt & { media: MediaRecording[] } {
+function mediaOf({ rootSceneId, mediaFor }: DraftContext, op: MulticamOp): RecordingsAt & { media: MediaRecording[]; sizes: PictureSizes } {
 	const { media, match, start, track } = op;
 	if (match !== undefined) throw new Error("multicam takes match (clips on the timeline) or media (recordings that are not), not both");
 	if (!Array.isArray(media) || media.length < 2 || media.some((each) => typeof each !== "string" && (!each || typeof each !== "object"))) throw new Error("multicam: media is a list of two or more recordings, each a media id or {path, type, name} as an add's asset");
 	if (start !== undefined && !(typeof start === "number" && start >= 0 && Number.isFinite(start))) throw new Error("multicam: start must be 0 or more");
 	if (track !== undefined && (typeof track?.name !== "string" || !track.name || "compound" in track)) throw new Error("multicam: track needs {name}");
+	const sizes = new Map<string, { width?: number; height?: number }>();
 	const recordings = recordingElements(op).map((element): MediaRecording => {
 		const loaded = mediaFor(element);
 		if (!loaded) throw new Error(`multicam: ${element.name} did not load`);
 		const { id, type, duration, name = element.name } = loaded;
 		if (type !== "video" && type !== "audio") throw new Error(`multicam: ${name} is no recording; give videos and sounds`);
+		sizes.set(id, loaded);
 		return { id, type, name, duration };
 	});
 	const twice = recordings.find(({ id }, index) => recordings.findIndex((each) => each.id === id) !== index);
 	if (twice) throw new Error(`multicam: ${twice.name} is in media twice`);
-	return { sceneId: rootSceneId, media: recordings, byMedia: true, ...recordingTracks(recordings, generateUUID) };
+	return { sceneId: rootSceneId, media: recordings, sizes, byMedia: true, ...recordingTracks(recordings, generateUUID) };
 }
 
 export function multicamOp(ctx: DraftContext, op: MulticamOp, result: any): void {
 	const { rootSceneId, touched, address, fps } = ctx;
 	for (const key of Object.keys(op)) if (!FIELDS.has(key)) throw new Error(`multicam: unknown field ${key}`);
 	if (op.lineUp !== undefined && typeof op.lineUp !== "boolean") throw new Error("multicam: lineUp must be true or false");
+	if (op.fill !== undefined && typeof op.fill !== "boolean") throw new Error("multicam: fill must be true (every angle covers the frame) or false (whole inside it)");
 	if (op.name !== undefined && (typeof op.name !== "string" || !op.name.trim())) throw new Error("multicam: name must be text that is not empty");
 	if (op.names !== undefined && (!Array.isArray(op.names) || op.names.some((name) => typeof name !== "string" || !name.trim()))) throw new Error("multicam: names is a list of texts, one per angle");
 	if (op.sound !== undefined && !Array.isArray(op.sound)) throw new Error("multicam: sound is a list of the recordings that are heard, by agentId or id (by media id with media)");
@@ -111,7 +115,7 @@ export function multicamOp(ctx: DraftContext, op: MulticamOp, result: any): void
 	let built: { sceneId: string; elementId: string; angles: string[]; sound: string[] };
 	if (fromMedia) {
 		const { scene, piece, angles, sound } = multicamFromMedia({ ...how, scenes: ctx.list, tracks });
-		ctx.list = [...ctx.list, scene];
+		ctx.list = [...ctx.list, op.agent_id ? withAgentIds(scene, op.agent_id) : scene];
 		built = { sceneId: scene.id, elementId: place(ctx, op, { ...piece, id: generateUUID(), startTime: secs(op.start ?? 0) }), angles, sound };
 	} else {
 		const { scenes, compound, ...made } = buildMulticam({ ...how, scenes: ctx.list.map((scene) => (scene.id === sceneId ? { ...scene, tracks } : scene)), hostSceneId: sceneId });
@@ -121,6 +125,7 @@ export function multicamOp(ctx: DraftContext, op: MulticamOp, result: any): void
 			? { ...scene, tracks: { ...scene.tracks, overlay: scene.tracks.overlay.map(tagged), main: tagged(scene.tracks.main) }, updatedAt: new Date() } : scene));
 		built = { ...made, elementId: compound.elementId };
 	}
+	if (op.fill !== undefined) fillAngles(ctx, built.sceneId, op.fill, result, fromMedia?.sizes);
 	result.agentId = op.agent_id;
 	result.sceneId = built.sceneId;
 	if (rows) result.lineUp = rows;
@@ -128,6 +133,16 @@ export function multicamOp(ctx: DraftContext, op: MulticamOp, result: any): void
 	result.sound = built.sound;
 	touched.push({ sceneId, elementId: built.elementId });
 	address(result, "compound", sceneId, built.elementId);
+}
+
+/** The recordings with an address of their own, as clips from the timeline have: `<agent_id>-angle-1` in the order of the angles, `<agent_id>-sound-1`. */
+function withAgentIds(scene: TScene, agentId: string): TScene {
+	const angles = angleTracks(scene).map(({ id }) => id);
+	const named = <TTrack extends TimelineTrack>(track: TTrack, name: string): TTrack => ({ ...track, elements: track.elements.map((element) => ({ ...element, agentId: `${agentId}-${name}` })) }) as TTrack;
+	const { overlay, audio } = scene.tracks;
+	return { ...scene, tracks: {
+		...scene.tracks, overlay: overlay.map((track) => named(track, `angle-${angles.indexOf(track.id) + 1}`)), audio: audio.map((track, index) => named(track, `sound-${index + 1}`)),
+	} };
 }
 
 /** Puts the clip on the track the op names (default Main), as `add` would. */

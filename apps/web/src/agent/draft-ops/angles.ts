@@ -3,7 +3,9 @@
 // preview does.
 import type { DraftContext, OpOf } from "./context";
 import { takeHumanFields } from "../human-conflicts";
+import { hasSizeKeys, SIZE_FIELDS, sizedAngles } from "@/multicam/framing";
 import { assertNotStale } from "../stale";
+import { fillScale } from "@/media/fill-scale";
 import { angleTracks, isMulticamScene } from "@/multicam/angles";
 import { type AngleCut, hasPictureAt, switchAngles } from "@/multicam/switch";
 import type { SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
@@ -15,9 +17,39 @@ import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { orderedTracks, resolveMatch } from "../scene-graph";
 
-const FIELDS = new Set(["op", "match", "cuts", "to", "onConflict", "take", "force"]);
+const FIELDS = new Set(["op", "match", "cuts", "to", "fill", "onConflict", "take", "force"]);
 const seconds = (ticks: number) => Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000;
 const endOf = ({ startTime, duration }: TimelineElement) => startTime + duration;
+
+export type PictureSizes = ReadonlyMap<string, { width?: number; height?: number }>;
+
+/**
+ * Every angle of the clip with this content covers the frame, or is whole inside it. `sizes`: of files this
+ * draft brings in. With `onConflict:"keep"` a size the person chose stays.
+ */
+export function fillAngles(ctx: DraftContext, sceneId: string, fill: boolean, result: any, sizes?: PictureSizes): void {
+	const { base, now, keep, canvas } = ctx;
+	const scene = ctx.sceneOf(sceneId);
+	const sizeOf = (mediaId: string) => ctx.sizeOf?.(mediaId) ?? sizes?.get(mediaId);
+	const cameras = angleTracks(scene).flatMap((track) => track.elements.flatMap((clip) => (clip.type === "video" ? [clip] : [])));
+	const unknown = cameras.find(({ mediaId }) => !fillScale({ media: sizeOf(mediaId), canvas }));
+	if (unknown) throw new Error(`fill: the picture size of ${unknown.name} is not known yet; retry once its media has loaded`);
+	const animated = cameras.find(hasSizeKeys);
+	if (animated) throw new Error(`fill: ${animated.agentId ?? animated.name} has keyframes for its size; remove them, or set each camera by itself`);
+	const kept: string[] = [];
+	const after = sizedAngles(scene, { canvas, sizeOf, fill, keep: (element) => {
+		if (!keep || !element.agentId) {
+			assertNotStale({ base, now, sceneId, element, fields: SIZE_FIELDS, scenes: ctx.list });
+			return false;
+		}
+		const theirs = [...(element.humanFields ?? []), ...ctx.changedByPerson({ sceneId, element })].some((field) => SIZE_FIELDS.includes(field));
+		if (theirs) kept.push(element.agentId);
+		return theirs;
+	} });
+	if (kept.length > 0) result.keptSize = kept;
+	if (after === scene) return;
+	ctx.list = ctx.list.map((each) => (each.id === sceneId ? after : each));
+}
 
 export function anglesOp(ctx: DraftContext, op: OpOf<"angles">, result: any): void {
 	const { rootSceneId, base, now, fps, keep } = ctx;
@@ -33,7 +65,13 @@ export function anglesOp(ctx: DraftContext, op: OpOf<"angles">, result: any): vo
 	const angles = angleTracks(scene);
 	const names = angles.map(({ name }, index) => `${index + 1} ${name}`).join(", ");
 	const isTime = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
-	if (!Array.isArray(op.cuts) || op.cuts.length === 0) throw new Error("angles needs cuts:[[time, angle], …]");
+	if (op.fill !== undefined) {
+		if (typeof op.fill !== "boolean") throw new Error("angles: fill must be true (every angle covers the frame) or false (whole inside it)");
+		fillAngles(ctx, scene.id, op.fill, result);
+		if (op.cuts === undefined && op.to !== undefined) throw new Error("angles: to goes with cuts; fill is for the whole clip");
+		if (op.cuts === undefined) return;
+	}
+	if (!Array.isArray(op.cuts) || op.cuts.length === 0) throw new Error("angles needs cuts:[[time, angle], …], or fill");
 	if (op.to !== undefined && !isTime(op.to)) throw new Error("angles: to must be a time in seconds");
 	const frame = frameTicksOf(fps);
 	const onFrame = (time: number) => Math.round(Math.round((time * TICKS_PER_SECOND) / frame) * frame);

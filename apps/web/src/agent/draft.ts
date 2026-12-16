@@ -156,9 +156,9 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 * `media` instead of `match`: recordings that are not on the timeline, by media id or as an add's `asset`; the
 	 * clip goes at `start` (default 0) on `track` (default Main).
 	 */
-	| { op: "multicam"; agent_id?: string; name?: string; match?: AgentMatch[]; media?: (string | AgentAsset)[]; start?: number; track?: AgentTrackRef; sound?: (string | AgentMatch)[]; names?: string[]; lineUp?: boolean }
-	/** Which angle of a multicam clip shows from each time on, until `to` (default its end): `[time, angle]` in seconds of the timeline (see draft-ops/angles). */
-	| { op: "angles"; match: AgentMatch; cuts: [number, number][]; to?: number }
+	| { op: "multicam"; agent_id?: string; name?: string; match?: AgentMatch[]; media?: (string | AgentAsset)[]; start?: number; track?: AgentTrackRef; sound?: (string | AgentMatch)[]; names?: string[]; lineUp?: boolean; fill?: boolean }
+	/** Which angle of a multicam clip shows from each time on, until `to` (default its end): `[time, angle]` in seconds of the timeline (see draft-ops/angles). `fill`: every angle covers the frame, or (false) is whole inside it. */
+	| { op: "angles"; match: AgentMatch; cuts?: [number, number][]; to?: number; fill?: boolean }
 	/** Moves the cut at a clip, the recording inside it, or the clip between its neighbours; the timeline stays as long (see draft-ops/fine-trim). */
 	| FineTrimOp
 	/** In and out animation presets on the matched clip (see agent/animate). */
