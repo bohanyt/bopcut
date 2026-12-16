@@ -19,8 +19,9 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import { attachClips, attachToNewController, detachClips } from "../actions";
 import { isController } from "../controller";
 import { elementsById } from "../follow";
+import { attachMoment } from "../links";
 import { pointAt, startAttachPick } from "../pick";
-import { attachMoment, attachTargets, clipLabel, withoutUnattachable } from "../targets";
+import { attachTargets, clipLabel, withoutUnattachable } from "../targets";
 
 export const CONTEXT_KIT = { Item: ContextMenuItem, Label: ContextMenuLabel, RadioGroup: ContextMenuRadioGroup, RadioItem: ContextMenuRadioItem, Separator: ContextMenuSeparator };
 export const DROPDOWN_KIT = { Item: DropdownMenuItem, Label: DropdownMenuLabel, RadioGroup: DropdownMenuRadioGroup, RadioItem: DropdownMenuRadioItem, Separator: DropdownMenuSeparator };

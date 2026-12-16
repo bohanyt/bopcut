@@ -26,13 +26,6 @@ const clipsOf = (tracks: SceneTracks): Placed[] => [...tracks.overlay, tracks.ma
 		trackId: track.id, elementId: element.id, element, hidden: !!("hidden" in track && track.hidden) || !!("hidden" in element && element.hidden),
 	})));
 
-/** The moment attaching counts from: the playhead while one of the clips is shown there, else the start of the first one. */
-export function attachMoment({ tracks, ids, playhead }: { tracks: SceneTracks; ids: readonly string[]; playhead: MediaTime }): MediaTime {
-	const clips = ids.flatMap((id) => elementsById(tracks).get(id) ?? []);
-	if (clips.length === 0 || clips.some((clip) => shows(clip, playhead))) return playhead;
-	return clips.reduce((first, clip) => (clip.startTime < first.startTime ? clip : first)).startTime;
-}
-
 /** What a clip is called where it is one of several: a text by its first line. */
 export function clipLabel(element: TimelineElement): string {
 	const line = element.type === "text" ? String(element.params.content ?? "").split("\n").find((each) => each.trim()) : undefined;

@@ -100,7 +100,7 @@ describe("what attaching says", () => {
 		editor.timeline.setElementsLocked({ elements: [A], locked: true });
 		expect(attachClips(editor, { elements: [A, B], to: "ctrl" })).toBe(true);
 		expect([followed(editor, A), followed(editor, B)]).toEqual([undefined, ["ctrl"]]);
-		expect(said.map(({ text }) => text)).toEqual([expect.stringContaining("locked"), "Attached to Mover"]);
+		expect(said.map(({ text }) => text)).toEqual([expect.stringContaining("Locked clips stay"), "Attached to Mover"]);
 	});
 
 	test("a clip shrunk to nothing then is not attached to", () => {

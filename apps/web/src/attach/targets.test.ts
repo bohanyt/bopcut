@@ -7,7 +7,8 @@ import { poseAt } from "./follow";
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { EditorCore } = await import("@/core");
-const { attachMoment, attachTargets, clipLabel, followedClip, followersOf, markedControllers, withNewController } = await import("./targets");
+const { attachMoment } = await import("./links");
+const { attachTargets, clipLabel, followedClip, followersOf, markedControllers, withNewController } = await import("./targets");
 afterEach(() => EditorCore.reset());
 
 const canvas = { width: 1920, height: 1080 };
