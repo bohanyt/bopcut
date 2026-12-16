@@ -23,6 +23,15 @@ export class ImportRuns {
 	}
 }
 
+/**
+ * The percent of an import while the file at `index` (of `files`) is uploaded: the files before it, and
+ * the part of its bytes sent.
+ */
+export function uploadPercent({ index, files, sent, total }: { index: number; files: number; sent: number; total: number }): number {
+	const part = total > 0 ? Math.min(1, Math.max(0, sent / total)) : 1;
+	return Math.round(((index + part) / files) * 100);
+}
+
 /** Whether a cancelled import left files out: one that reported every file was not cut short. */
 export function leftFilesOut({ cancelled, reported, total }: { cancelled: boolean; reported: number; total: number }): boolean {
 	return cancelled && reported < total;
