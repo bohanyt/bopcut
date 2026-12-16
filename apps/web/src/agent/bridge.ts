@@ -16,7 +16,7 @@ import { type EditSnapshot, createEditLogger } from "./edit-log";
 import { claimKeepalive } from "@/utils/keepalive";
 import { buildAllEditItems, buildSceneSnapshot, s } from "./snapshot";
 import { NO_SELECTION, boundSelectionPayload } from "./selection-payload";
-import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, mediaNames, mediaWords, setEditLogger, stateMeta, whenAgentReady } from "./bridge-core";
+import { REQUEST_WAIT_MS, agentReadiness, agentRootScene, mediaNames, mediaWords, setEditLogger, stateMeta, timelineBusy, whenAgentReady } from "./bridge-core";
 import { exportGraphicsChanged, isExportBusy, pollExport, retryMissingMedia } from "./bridge-export";
 import { rendererDevice } from "@/services/renderer/renderer-device";
 import { isChangesBusy, pollChanges } from "./bridge-changes";
@@ -277,6 +277,7 @@ export function installAgentBridge() {
 	// One editor per project: a tab that only shows its project does no agent work (the editing tab does).
 	const editing = startEditingTab({ editor, streamTab });
 	const unlessViewOnly = (read: () => unknown) => () => { if (!isViewOnly()) void read(); };
+	const busy = () => !isViewOnly() && (!agentReadiness().ready || isExportBusy() || isChangesBusy() || isDraftWorkPending() || isFramesWorkPending());
 	startAgentWake({
 		read: {
 			draft: unlessViewOnly(pollDraft),
@@ -290,6 +291,7 @@ export function installAgentBridge() {
 		onProjectChange: (listener) => editor.project.subscribe(listener),
 		syncOpen: isSyncStreamOpen,
 		onTabs: editing.onTabs,
-		busy: () => !isViewOnly() && (!agentReadiness().ready || isExportBusy() || isChangesBusy() || isDraftWorkPending() || isFramesWorkPending()),
+		busy,
+		held: () => busy() || timelineBusy(),
 	});
 }

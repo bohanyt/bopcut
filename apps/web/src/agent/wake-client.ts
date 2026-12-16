@@ -1,7 +1,8 @@
 // When the editor reads the workspace for agent work (drafts, frame and export requests, change
 // requests). With the server's wake stream open, it reads when woken, on focus, and every 15 s as a
 // safety net (its reads also keep a render job it owns alive). Without the stream, or while it has
-// work in flight or is not ready, it reads every 2 s as before.
+// work in flight or is not ready, it reads every 2 s as before. Work that came while the editor could
+// not take it (a save under way, a drag) is read again on the first tick after that.
 import { forwardTabStreamEvents, newStreamTab, tabStreamClosed, tabStreamOpened } from "./tab-stream";
 
 export type WakeKind = "draft" | "frames" | "changes" | "export";
@@ -34,6 +35,11 @@ export type WakeOptions = {
 	 */
 	busy: () => boolean;
 	/**
+	 * True while a read would leave the work where it is: `busy`, or the person is dragging. What the tab
+	 * was woken for then is read again on the first 2 s tick after it, not at the safety read.
+	 */
+	held?: () => boolean;
+	/**
 	 * How many tabs have the open project open, this one included (sent by the server as it changes),
 	 * and the stream id of the tab that edits it: null when none does, undefined when the stream does
 	 * not say (live sync, where every tab edits).
@@ -62,7 +68,7 @@ const OPEN = 1;
 /** Starts reading for agent work; returns the stop. */
 export function startAgentWake(options: WakeOptions): () => void {
 	const {
-		read, projectId, onProjectChange, busy, syncOpen, onTabs, mode, now = Date.now, streamTab = newStreamTab(),
+		read, projectId, onProjectChange, busy, held = busy, syncOpen, onTabs, mode, now = Date.now, streamTab = newStreamTab(),
 		EventSourceImpl = typeof EventSource === "undefined" ? null : EventSource,
 		setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
 		target = typeof window === "undefined" ? undefined : window,
@@ -80,6 +86,8 @@ export function startAgentWake(options: WakeOptions): () => void {
 	let timer: unknown;
 	let stopped = false;
 	let lastRead = -Infinity;
+	/** A wake-up (or a stream that came up) was read while the work was held. */
+	let waiting = false;
 
 	/** Closes the own stream; what rode on it hears that it is gone. */
 	const closeSource = () => {
@@ -93,9 +101,16 @@ export function startAgentWake(options: WakeOptions): () => void {
 		for (const kind of kinds) read[kind]();
 		if (kinds === KINDS) lastRead = now();
 	};
-	/** Every 2 s: reads when no stream is up, work is in flight, or the safety read is due. */
+	/** A read because something may have come, which is read again if it is held now. */
+	const readWoken = (kinds?: WakeKind[]) => {
+		if (held()) waiting = true;
+		readNow(kinds);
+	};
+	/** Every 2 s: reads when no stream is up, work is in flight or was held, or the safety read is due. */
 	const tick = () => {
-		if (!connected() || busy() || now() - lastRead >= SAFETY_MS) readNow();
+		const free = waiting && !held();
+		if (free) waiting = false;
+		if (free || !connected() || busy() || now() - lastRead >= SAFETY_MS) readNow();
 		schedule();
 	};
 	const schedule = () => {
@@ -108,7 +123,7 @@ export function startAgentWake(options: WakeOptions): () => void {
 	};
 	let tabsProject: string | null = null;
 	const wakeFor = (kind: unknown) => {
-		if (typeof kind === "string" && (KINDS as string[]).includes(kind)) readNow([kind as WakeKind]);
+		if (typeof kind === "string" && (KINDS as string[]).includes(kind)) readWoken([kind as WakeKind]);
 	};
 
 	/**
@@ -146,7 +161,7 @@ export function startAgentWake(options: WakeOptions): () => void {
 		const stream = { projectId: want, tab: streamTab };
 		// Anything written while the stream was down is read once it is up.
 		next.onopen = () => {
-			readNow();
+			readWoken();
 			if (source === next) tabStreamOpened(stream);
 		};
 		// It reconnects on its own; until then nothing rides on it.
@@ -189,7 +204,7 @@ export function startAgentWake(options: WakeOptions): () => void {
 			if (detail.synced === false) unsynced.add(detail.projectId);
 		}
 		connect();
-		if (detail.open === true && viaSync()) readNow();
+		if (detail.open === true && viaSync()) readWoken();
 	};
 	/** The tab count that came on the live-sync stream. */
 	const onSyncTabs = (event: Event) => {
