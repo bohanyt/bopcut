@@ -17,6 +17,7 @@ import type {
 } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
 import { isController } from "@/attach/controller";
+import { AttachedNote, AttachedSection } from "@/attach/components/attached-section";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
 	TextFontIcon,
@@ -226,13 +227,17 @@ function buildTransformTab({
 		labelKey: "properties.transform",
 		icon: <HugeiconsIcon icon={ArrowExpandIcon} size={16} />,
 		content: ({ trackId }) => (
-			<ElementParamsTab
-				element={element}
-				trackId={trackId}
-				groups={groups}
-				extraParams={stands && placeParams(stands, element.params, element.animations)}
-				sectionKey="transform"
-			/>
+			<>
+				<AttachedNote element={element} />
+				<ElementParamsTab
+					element={element}
+					trackId={trackId}
+					groups={groups}
+					extraParams={stands && placeParams(stands, element.params, element.animations)}
+					sectionKey="transform"
+				/>
+				<AttachedSection element={element} trackId={trackId} />
+			</>
 		),
 	};
 }

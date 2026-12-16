@@ -6,7 +6,7 @@ mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompo
 mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
-const { GroupMark, cornerSlots } = await import("./timeline-element");
+const { AttachedMark, GroupMark, cornerSlots } = await import("./timeline-element");
 
 test("a grouped clip's mark is a named icon that says what the group does, not its id", () => {
 	for (const language of ["en", "id"] as const) {
@@ -34,4 +34,11 @@ test.each([
 	const taken = [...(locked ? ["right-1"] : []), ...(grouped ? [slots.group] : []), slots.keyframeToggle];
 	expect(new Set(taken).size).toBe(taken.length);
 	if (grouped) expect(renderToStaticMarkup(<GroupMark label="Grouped" locked={locked} />)).toContain(slots.group);
+	// The mark of an attached clip is between them and the toggle.
+	const linked = cornerSlots({ locked, grouped, attached: true });
+	const all = [...(locked ? ["right-1"] : []), ...(grouped ? [linked.group] : []), linked.attached, linked.keyframeToggle];
+	expect(new Set(all).size).toBe(all.length);
+	const html = renderToStaticMarkup(<AttachedMark label="Attached to Mover" locked={locked} grouped={grouped} />);
+	expect(html).toContain(`${linked.attached}"`);
+	expect(html).toContain('aria-label="Attached to Mover"');
 });

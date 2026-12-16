@@ -81,6 +81,42 @@ test("a click goes through a controller to the clip under it, until the controll
 	}
 });
 
+test("the mark of the controller a selected clip is attached to is dragged and clicked itself, and a double-click goes to the clip under it", () => {
+	const { editor, scenes, setTracks } = previewEditor();
+	// Text has no size where nothing measures it: a double-click is seen here by the clip it takes out of its group.
+	const box = { ...graphic("box", {}), groupId: "g" };
+	setTracks({ ...scenes[0].tracks, overlay: [
+		{ id: "t-box", name: "Box", type: "graphic", hidden: false, elements: [box] },
+		{ id: "t-ctrl", name: "Controller", type: "graphic", hidden: false, elements: [{ ...graphic("ctrl", {}), definitionId: CONTROLLER_ID }] },
+	] });
+	const BOX = { trackId: "t-box", elementId: "box" }, CTRL = { trackId: "t-ctrl", elementId: "ctrl" };
+	editor.timeline.attachElements({ elements: [BOX], to: "ctrl" });
+	editor.selection.setSelectedElements({ elements: [BOX] });
+	const controller = new PreviewInteractionController({ depsRef: { current: previewDeps(editor) } });
+	const event = pointer();
+	const x = (ref: typeof BOX) => Number(editor.timeline.getElementsWithTracks({ elements: [ref] })[0].element.params["transform.positionX"] ?? 0);
+	try {
+		controller.onPointerDown(event(965, 540, "pointerdown"));
+		controller.onPointerMove(event(1065, 540, "pointermove"));
+		controller.onPointerUp(event(1065, 540, "pointerup"));
+		expect([x(CTRL), x(BOX)]).toEqual([100, 0]);
+		expect(editor.selection.getSelectedElements()).toEqual([CTRL]);
+		editor.command.undo();
+		// Beside the mark it is the selected clip that moves.
+		editor.selection.setSelectedElements({ elements: [BOX] });
+		controller.onPointerDown(event(1000, 540, "pointerdown"));
+		controller.onPointerMove(event(1100, 540, "pointermove"));
+		controller.onPointerUp(event(1100, 540, "pointerup"));
+		expect([x(CTRL), x(BOX)]).toEqual([0, 100]);
+		editor.command.undo();
+		editor.selection.setSelectedElements({ elements: [CTRL] });
+		controller.onDoubleClick(event(960, 540, "dblclick") as never);
+		expect(editor.selection.getSelectedElements()).toEqual([BOX]);
+	} finally {
+		controller.destroy();
+	}
+});
+
 test("Escape while editing text on the canvas discards the typed text and leaves no Undo step", () => {
 	const { editor, scenes, setTracks } = previewEditor();
 	const title = text("title", 0, 10);

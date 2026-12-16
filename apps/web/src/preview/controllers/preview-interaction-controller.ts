@@ -31,6 +31,8 @@ import {
 } from "@/preview/transform-gesture";
 import { isController } from "@/attach/controller";
 import { withoutCarried } from "@/attach/follow";
+import { markedControllers } from "@/attach/targets";
+import { asMark } from "@/preview/controller-marks";
 import { isVisualElement } from "@/timeline/element-utils";
 import type {
 	ElementRef,
@@ -375,7 +377,8 @@ export class PreviewInteractionController {
 		const hit = hitTest({
 			canvasX: startPos.x,
 			canvasY: startPos.y,
-			elementsWithBounds: this.getVisibleElementsWithBounds(),
+			// A controller has nothing to open: what it lies on has.
+			elementsWithBounds: this.getVisibleElementsWithBounds().filter(({ element }) => !isController(element)),
 		});
 
 		if (!hit) return;
@@ -438,7 +441,8 @@ export class PreviewInteractionController {
 			pointerId,
 			releasePointer,
 			topmostHit: hits[0] ?? null,
-			selectedHit: resolvePreferredHit({
+			// A controller's mark is a handle: a drag from it moves that, not the selected clip under it.
+			selectedHit: hits[0] && isController(hits[0].element) && !selectedElements.some(({ elementId }) => elementId === hits[0].elementId) ? null : resolvePreferredHit({
 				hits,
 				preferredElements: [...selectedElements],
 			}),
@@ -557,13 +561,21 @@ export class PreviewInteractionController {
 
 	private getVisibleElementsWithBounds(): ElementWithBounds[] {
 		if (this.deps.scene.isSpace?.()) return [];
-		return getVisibleElementsWithBounds({
-			tracks: this.deps.scene.getTracks(),
-			currentTime: this.deps.scene.getCurrentTime(),
+		const tracks = this.deps.scene.getTracks();
+		const currentTime = this.deps.scene.getCurrentTime();
+		const shown = getVisibleElementsWithBounds({
+			tracks,
+			currentTime,
 			canvasSize: this.deps.scene.getCanvasSize(),
 			mediaAssets: this.deps.scene.getMediaAssets(),
-			// A controller shows nothing: until it is selected, a click goes to what is under it.
-		}).filter(({ element, elementId }) => !isController(element) || this.deps.selection.getSelected().some((ref) => ref.elementId === elementId));
+		});
+		if (!shown.some(({ element }) => isController(element))) return shown;
+		// A controller shows nothing: a selected one is taken by its box, one with a mark by that, and a click goes through the others.
+		const selected = this.deps.selection.getSelected().map(({ elementId }) => elementId);
+		const marked = new Set(markedControllers({ tracks, selected, time: currentTime }).map(({ elementId }) => elementId));
+		const taken = shown.filter(({ element, elementId }) => !isController(element) || selected.includes(elementId));
+		const marks = shown.filter(({ elementId }) => marked.has(elementId) && !selected.includes(elementId));
+		return [...taken, ...marks.map((entry) => asMark(entry, this.deps.viewport.screenPixelsToLogicalThreshold))];
 	}
 
 	private handlePlaybackChange(): void {
