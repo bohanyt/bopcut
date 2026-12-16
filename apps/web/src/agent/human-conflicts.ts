@@ -118,6 +118,8 @@ export function mergeHumanFields({
 			element = { ...element, retime: before.retime } as TimelineElement;
 		else if (field === "retime" && "retime" in element)
 			element = { ...element, retime: undefined } as TimelineElement;
+		else if (field === "angle" && before.type === "compound" && element.type === "compound")
+			element = { ...element, angle: before.angle };
 		else if (
 			field === "caption" &&
 			before.type === "text" &&

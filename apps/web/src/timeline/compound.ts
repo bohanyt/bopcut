@@ -19,6 +19,8 @@ import { buildDefaultScene } from "@/timeline/scenes";
 import { buildEmptyTrack } from "@/timeline/placement/track-factory";
 import { canPlaceTimeSpansOnTrack } from "@/timeline/placement/overlap";
 import { canElementHaveAudio, isRetimableElement } from "@/timeline/element-utils";
+import { angleOf, tracksHeard } from "@/multicam/angles";
+import { contentOfPiece } from "@/multicam/flatten";
 import { canTrackHaveAudio, isTrackSilent } from "@/timeline/track-capabilities";
 import { keepAudioFadeTiming, withCompoundVolume } from "@/timeline/audio-state";
 import { heardCompounds } from "@/timeline/compound-sound";
@@ -671,7 +673,8 @@ export function ungroupCompoundElement({
 	}
 	const content = findScene(scenes, compound.sceneId);
 	if (!content) throw new Error(`Compound scene not found: ${compound.sceneId}`);
-	const opened = content.space === "3d" && flat ? flat(content) : content;
+	// Of a multicam clip comes out what this piece shows and lets hear.
+	const opened = content.space === "3d" && flat ? flat(content) : contentOfPiece({ scene: content, piece: compound, hostTrackId: sourceTrack.id });
 
 	const rangeStart = compound.trimStart;
 	const rangeEnd = (compound.trimStart + compound.duration) as MediaTime;
@@ -1104,7 +1107,7 @@ export function expandCompoundAudioTracks({
 				continue;
 			}
 			const nestedTracks = expandCompoundAudioTracks({
-				tracks: nested.tracks,
+				tracks: tracksHeard(nested),
 				scenes,
 				stack: [...stack, nested.id],
 			});
@@ -1160,7 +1163,8 @@ export function expandCompoundAudioTracks({
 /**
  * Main-track media in parent time, looking through compound clips into their nested main
  * tracks (cut to each clip's trim window), so the blurred background keeps working after the
- * main-track video is grouped. Hidden elements and hidden nested main tracks are skipped.
+ * main-track video is grouped. Hidden elements and hidden nested main tracks are skipped. A piece of
+ * a multicam clip gives the angle it shows.
  */
 export function expandCompoundMainTrackMedia({
 	elements,
@@ -1175,11 +1179,12 @@ export function expandCompoundMainTrackMedia({
 		if ("hidden" in element && element.hidden) return [];
 		if (!isCompoundElement(element)) return [element];
 		const nested = findScene(scenes, element.sceneId);
-		if (!nested || nested.tracks.main.hidden || stack.includes(nested.id)) return [];
+		const backdrop = nested && (angleOf(nested, element)?.track ?? nested.tracks.main);
+		if (!nested || !backdrop || backdrop.hidden || stack.includes(nested.id)) return [];
 		const offset = element.startTime - element.trimStart;
 		const rangeEnd = (element.trimStart + element.duration) as MediaTime;
 		return expandCompoundMainTrackMedia({
-			elements: nested.tracks.main.elements,
+			elements: backdrop.elements,
 			scenes,
 			stack: [...stack, nested.id],
 		}).flatMap((inner) => {
@@ -1303,6 +1308,10 @@ export function deepCopyCompoundElements<T extends TimelineElement>({
 	// Old -> new track ids of every copied scene; origins are remapped once the graph is copied.
 	const trackIds = new Map<string, string>();
 
+	/** A copied clip showing the copy of its scene, and of a multicam clip the copy of its angle. */
+	const withContent = <E extends CompoundElement>(clip: E, { id }: TScene): E =>
+		({ ...clip, sceneId: id, ...(clip.angle && { angle: trackIds.get(clip.angle) ?? clip.angle }) });
+
 	const copyScene = (sourceId: string): TScene => {
 		const existing = copies.get(sourceId);
 		if (existing) return existing;
@@ -1319,9 +1328,7 @@ export function deepCopyCompoundElements<T extends TimelineElement>({
 				}),
 			});
 			elementIds.set(element.id, copy.id);
-			return isCompoundElement(copy)
-				? { ...copy, sceneId: copyScene(copy.sceneId).id }
-				: copy;
+			return isCompoundElement(copy) ? withContent(copy, copyScene(copy.sceneId)) : copy;
 		};
 		const copyTrack = <K extends TimelineTrack>(track: K): K => {
 			const id = generateUUID();
@@ -1354,6 +1361,7 @@ export function deepCopyCompoundElements<T extends TimelineElement>({
 			id: generateUUID(),
 			isMain: false,
 			tracks,
+			...(source.multicam && { multicam: { angles: source.multicam.angles.map((id) => trackIds.get(id) ?? id) } }),
 			bookmarks: source.bookmarks.map((bookmark) => ({
 				...bookmark,
 				...(bookmark.elementIds
@@ -1376,7 +1384,7 @@ export function deepCopyCompoundElements<T extends TimelineElement>({
 		if (!isCompoundElement(copy)) return copy;
 		const scene = copyScene(copy.sceneId);
 		copies.set(copy.sceneId, { ...scene, name: copy.name });
-		return { ...copy, sceneId: scene.id };
+		return withContent(copy, scene);
 	});
 
 	const remapTrack = (trackId: string) => trackIds.get(trackId) ?? trackId;

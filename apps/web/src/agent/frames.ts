@@ -1,5 +1,5 @@
 import { EditorCore } from "@/core";
-import { calculateTotalDuration, type TimelineElement } from "@/timeline";
+import { calculateTotalDuration, type CompoundElement, type TimelineElement } from "@/timeline";
 import { lastFrameMediaTime, mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
 import type { MediaLoadFailure } from "@/media/types";
 import { getRendererLimits, isGraphicsInitializing, rendererDevice } from "@/services/renderer/renderer-device";
@@ -20,6 +20,7 @@ import { mixCanvas, sceneCanvas } from "@/timeline/mixes";
 import { getUserScenes } from "@/timeline/compound";
 import type { FrameSettings } from "@/project/types";
 import { elementMediaIds } from "@/timeline/element-media";
+import { tracksShownBy } from "@/multicam/angles";
 
 export { MAX_FRAMES } from "./render-input";
 
@@ -276,11 +277,14 @@ export function removedMedia(state: TimelineState, onlyPreviouslyPresent = false
 	const byId = new Map(state.scenes.map((scene) => [scene.id, scene] as const));
 	const names = new Set<string>();
 	const visited = new Set<string>();
-	const walk = (sceneId: string) => {
+	const walk = (sceneId: string, piece: Pick<CompoundElement, "angle"> = {}) => {
 		const scene = byId.get(sceneId);
-		if (!scene || visited.has(sceneId)) return;
-		visited.add(sceneId);
-		for (const track of [...scene.tracks.overlay, scene.tracks.main]) {
+		// A multicam clip shows other media at each angle.
+		const key = `${sceneId} ${piece.angle ?? ""}`;
+		if (!scene || visited.has(key)) return;
+		visited.add(key);
+		const tracks = tracksShownBy(scene, piece);
+		for (const track of [...tracks.overlay, tracks.main]) {
 			if ((track as { hidden?: boolean }).hidden) continue;
 			for (const element of track.elements) {
 				if ((element as { hidden?: boolean }).hidden) continue;
@@ -288,7 +292,7 @@ export function removedMedia(state: TimelineState, onlyPreviouslyPresent = false
 					if (!present.has(mediaId) && (!onlyPreviouslyPresent || state.media?.has(mediaId))) names.add(state.media?.get(mediaId) ?? mediaId);
 				}
 				const nested = (element as { sceneId?: unknown }).sceneId;
-				if (element.type === "compound" && typeof nested === "string") walk(nested);
+				if (element.type === "compound" && typeof nested === "string") walk(nested, element);
 			}
 		}
 	};

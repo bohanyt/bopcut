@@ -144,6 +144,11 @@ import { UpscaleMenu } from "@/editing/components/upscale-menu";
 import { NormalizeLoudnessMenu } from "@/editing/components/normalize-loudness-section";
 import { CleanVoiceMenuItem, DuckMusicMenuItem } from "@/editing/components/voice-tools-section";
 import { LineUpMenuItem } from "@/multicam/components/line-up-menu-item";
+import { AngleMenu, CreateMulticamMenuItem, MakeNormalMenuItem } from "@/multicam/components/multicam-menu-items";
+import { angleOf, isMulticamScene } from "@/multicam/angles";
+import { PieceMarks } from "@/multicam/components/piece-marks";
+import { useMulticamScene } from "@/multicam/components/use-multicam-scene";
+import { canCreateMulticam } from "@/multicam/create-selected";
 import { canLineUp } from "@/multicam/line-up-selected";
 import { canCleanVoice } from "@/editing/clean-voice";
 import { canDuckMusic } from "@/editing/duck-music";
@@ -846,7 +851,13 @@ function TimelineElementMenu({
 		scenes: editor.scenes.getScenes(), open: scene,
 		elements: editor.timeline.getElementsWithTracks({ elements: selectedElements }).map(({ element: selected }) => selected),
 	});
-	const opens3d = isCompoundElement(element) && is3dScene(editor.scenes.getScenes().find(({ id }) => id === element.sceneId));
+	const content = isCompoundElement(element) ? editor.scenes.getScenes().find(({ id }) => id === element.sceneId) : undefined;
+	const opens3d = is3dScene(content);
+	const isPiece = isMulticamScene(content);
+	// The selected pieces of multicam clips when this one is among them, else this one.
+	const pieces = !isPiece ? [] : !isCurrentElementSelected ? [thisClip] : editor.timeline.getElementsWithTracks({ elements: selectedElements })
+		.filter(({ element: selected }) => isCompoundElement(selected) && isMulticamScene(editor.scenes.getScenes().find(({ id }) => id === selected.sceneId)))
+		.map(({ track: owner, element: selected }) => ({ trackId: owner.id, elementId: selected.id }));
 	const groupKey = useActionShortcut("group-selected");
 	const ungroupKey = useActionShortcut("ungroup-selected");
 	const stop = (event: React.MouseEvent) => event.stopPropagation();
@@ -928,10 +939,16 @@ function TimelineElementMenu({
 					isCurrentElementSelected && !!scene && canLineUp(scene.tracks, selectedElements) && (
 						<LineUpMenuItem key="line-up" clips={selectedElements} />
 					),
+					isCurrentElementSelected && !!scene && canCreateMulticam(scene.tracks, selectedElements) && (
+						<CreateMulticamMenuItem key="create-multicam" clips={selectedElements} />
+					),
 					canPut3d && (
 						<ActionMenuItem key="put-in-3d-scene" action="put-in-3d-scene" icon={<HugeiconsIcon icon={ThreeDViewIcon} />}>
 							{t("timeline.putIn3dScene")}
 						</ActionMenuItem>
+					),
+					isCompoundElement(element) && isPiece && !!content && (
+						<AngleMenu key="angle" scene={content} piece={element} clips={pieces} disabled={locked} />
 					),
 					isCompoundElement(element) && (
 						<ContextMenuItem
@@ -942,10 +959,11 @@ function TimelineElementMenu({
 								void editor.scenes.enterCompound(thisClip);
 							}}
 						>
-							{t(opens3d ? "scene3d.open" : "timeline.openCompound")}
+							{t(opens3d ? "scene3d.open" : isPiece ? "multicam.open" : "timeline.openCompound")}
 						</ContextMenuItem>
 					),
-					isCompoundElement(element) && selectedElements.length === 1 && (
+					isPiece && <MakeNormalMenuItem key="make-normal" clips={pieces} disabled={locked} />,
+					isCompoundElement(element) && !isPiece && selectedElements.length === 1 && (
 						<ActionMenuItem key="break-apart" action="break-apart-compound" icon={<HugeiconsIcon icon={Unlink01Icon} />}>
 							{t("timeline.breakApart")}
 						</ActionMenuItem>
@@ -2414,6 +2432,7 @@ function CompoundElementContent({
 	track: ClipTrack;
 }) {
 	const space3d = useIs3dScene(element.sceneId);
+	const multicam = useMulticamScene(element.sceneId);
 	const ref = useRef<HTMLDivElement>(null);
 	const [isVisible, setIsVisible] = useState(false);
 	useEffect(() => {
@@ -2428,6 +2447,14 @@ function CompoundElementContent({
 		return () => observer.disconnect();
 	}, []);
 
+	if (multicam) {
+		return (
+			<div ref={ref} className="relative size-full">
+				{isVisible && <PieceThumbnails scene={multicam} element={element} trackType={track.type} />}
+				<PieceMarks scene={multicam} piece={element} />
+			</div>
+		);
+	}
 	return (
 		<div ref={ref} className="relative size-full">
 			{isVisible &&
@@ -2450,6 +2477,22 @@ function CompoundElementContent({
 				</span>
 			</div>
 		</div>
+	);
+}
+
+/** A piece of a multicam clip shows the picture of the recording it shows, as that clip would on its own. */
+function PieceThumbnails({ scene, element, trackType }: { scene: TScene; element: CompoundElement; trackType: ClipTrack["type"] }) {
+	const end = element.trimStart + element.duration;
+	const clip = angleOf(scene, element)?.track.elements.find((inner) => inner.startTime < end && inner.startTime + inner.duration > element.trimStart);
+	const mediaAsset = useTimelineMediaAsset(clip && hasMediaId(clip) ? clip.mediaId : null);
+	const imageUrl = clip && clip.type !== "compound" ? getClipThumbnailUrl(clip, mediaAsset) : undefined;
+	if (!imageUrl) return null;
+	const height = getTrackHeight({ type: trackType });
+	return (
+		<div
+			className="pointer-events-none absolute inset-0"
+			style={{ backgroundImage: `url(${imageUrl})`, backgroundRepeat: "repeat-x", backgroundSize: `${height * THUMBNAIL_ASPECT_RATIO}px ${height}px`, backgroundPosition: "left center" }}
+		/>
 	);
 }
 

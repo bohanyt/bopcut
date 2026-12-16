@@ -1,6 +1,7 @@
 import type { EditorCore } from "@/core";
 import type { CompoundElement, TScene } from "@/timeline";
 import { calculateTotalDuration } from "@/timeline";
+import { tracksShownBy } from "@/multicam/angles";
 import { collectCompoundScenes } from "@/timeline/compound";
 import type { MediaTime } from "@/wasm";
 import { previewCanvasSize } from "@/canvas/sizes";
@@ -61,9 +62,10 @@ export function getCompoundThumbnailKey({
 }): string {
 	const reached = collectCompoundScenes({ scenes, elements: [element] })
 		.sort((a, b) => tokenOf(a.tracks) - tokenOf(b.tracks))
-		.map((scene) => `${tokenOf(scene.tracks)}${scene.space ?? ""}`);
+		.map((scene) => `${tokenOf(scene.tracks)}${scene.space ?? ""}${scene.multicam?.angles.join("+") ?? ""}`);
 	return [
 		element.sceneId,
+		element.angle ?? "",
 		reached.join("."),
 		element.trimStart,
 		element.duration,
@@ -179,6 +181,8 @@ export interface ThumbnailFrameRenderer {
 export type LoadThumbnailRenderer = (params: {
 	editor: EditorCore;
 	nested: TScene;
+	/** The clip to draw: of a multicam clip, the angle it shows. */
+	element: CompoundElement;
 	scenes: TScene[];
 	/** Covers every sample, so a sample in an empty tail renders what is there: nothing. */
 	duration: MediaTime;
@@ -187,6 +191,7 @@ export type LoadThumbnailRenderer = (params: {
 export const loadCanvasThumbnailRenderer: LoadThumbnailRenderer = async ({
 	editor,
 	nested,
+	element,
 	scenes,
 	duration,
 }) => {
@@ -197,7 +202,7 @@ export const loadCanvasThumbnailRenderer: LoadThumbnailRenderer = async ({
 	const { canvasSize: savedCanvasSize, fps, background, shutterAngle } = editor.project.getActive().settings;
 	const canvasSize = previewCanvasSize(savedCanvasSize);
 	const tree = buildScene({
-		tracks: nested.tracks,
+		tracks: tracksShownBy(nested, element),
 		mediaAssets: editor.media.getAssets(),
 		duration,
 		canvasSize,
@@ -245,7 +250,7 @@ export async function renderCompoundThumbnails({
 	const contentDuration = calculateTotalDuration({ tracks: nested.tracks });
 	const duration = Math.max(contentDuration, ...times.map((time) => time + 1)) as MediaTime;
 	if (shouldStop()) return null;
-	const renderer = await loadRenderer({ editor, nested, scenes, duration });
+	const renderer = await loadRenderer({ editor, nested, element, scenes, duration });
 	try {
 		const frames: string[] = [];
 		for (const time of times) {

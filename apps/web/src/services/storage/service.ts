@@ -31,6 +31,7 @@ import type {
 } from "./types";
 import type { SavedSoundsData, SavedSound, SoundEffect } from "@/sounds/types";
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations";
+import { MULTICAM_PROJECT_VERSION, storedVersion } from "@/services/storage/migrations/version";
 import { migrateProject } from "./project-migration";
 import { BROWSER_COPY_KEY, BROWSER_COPY_DONE_FOR_VERSION, deserializeMetadata, deserializeSummary } from "./project-summaries";
 import { readMediaCredit } from "@/sounds/sound-credit";
@@ -61,10 +62,10 @@ function readProjectVersion(raw: unknown): number {
 	if (typeof version !== "number" || !Number.isInteger(version) || version < 0) {
 		throw new ProjectVersionError("This project does not have a valid version. Open it with a compatible editor and save it again.");
 	}
-	if (version > CURRENT_PROJECT_VERSION) {
+	if (version > MULTICAM_PROJECT_VERSION) {
 		throw new ProjectVersionError("This project was made with a newer version of bopcut. Update bopcut to open it.");
 	}
-	return version;
+	return Math.min(version, CURRENT_PROJECT_VERSION);
 }
 
 class StorageService {
@@ -214,7 +215,7 @@ class StorageService {
 			scenes: serializedScenes,
 			currentSceneId: project.currentSceneId,
 			settings: project.settings,
-			version: project.version,
+			version: storedVersion(project.version, project.scenes),
 			...(includeView && { timelineViewState: project.timelineViewState }),
 		};
 

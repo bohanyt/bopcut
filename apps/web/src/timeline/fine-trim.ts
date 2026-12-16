@@ -10,7 +10,8 @@ import type { FrameRate } from "opencut-wasm";
 import { shiftAnimationTimes } from "@/animation/keyframes";
 import type { ScalarAnimationKey, ScalarChannel } from "@/animation/types";
 import { clipSpeed, clipSourceEnd, speedCurve } from "@/retime/curve";
-import type { ElementRef, SceneTracks, TimelineElement, TimelineTrack } from "@/timeline";
+import type { ElementRef, SceneTracks, TScene, TimelineElement, TimelineTrack } from "@/timeline";
+import { shownSpan } from "@/multicam/angles";
 import { isSeparatedAudioOf, isSourceAudioSeparated } from "@/timeline/audio-separation";
 import { followClipLinks } from "@/timeline/caption-link";
 import { isLockedElement } from "@/timeline/lock";
@@ -110,15 +111,16 @@ function transitionNeeds({ tracks, placed, frameTicks }: { tracks: SceneTracks; 
 }
 
 /** How far a clip's part in the edit can go each way, in ticks of the timeline. */
-function boundsOf({ tracks, part, parts, frameTicks }: { tracks: SceneTracks; part: Part; parts: readonly Part[]; frameTicks: number }): { min: Bound[]; max: Bound[] } {
+function boundsOf({ tracks, scenes, part, parts, frameTicks }: { tracks: SceneTracks; scenes?: readonly TScene[]; part: Part; parts: readonly Part[]; frameTicks: number }): { min: Bound[]; max: Bound[] } {
 	const { element, track, role } = part;
 	const min: Bound[] = [];
 	const max: Bound[] = [];
 	const because = (reason: FineTrimLimit["reason"], elementId = element.id): FineTrimLimit => ({ reason, elementId });
 	const needs = transitionNeeds({ tracks, placed: part, frameTicks });
 	const recording = recordingLength(element);
-	const recordingBefore = recording === undefined ? undefined : clipSpeed(element).clipAt(-element.trimStart);
-	const spare = footageAfterEnd(element);
+	// A piece of a multicam clip has as much recording as the angle it shows.
+	const recordingBefore = recording === undefined ? undefined : Math.min(0, clipSpeed(element).clipAt((shownSpan(element, scenes)?.from ?? 0) - element.trimStart));
+	const spare = footageAfterEnd(element, scenes);
 	// A recording with less left than the transition shows already keeps what it has.
 	const recordingAfter: Bound = { ticks: Math.max(0, spare - needs.after), limit: because(needs.after > 0 ? "transition" : "recording") };
 	// The clip's least length: a frame, or what its transition plays over.
@@ -201,8 +203,10 @@ function withElements(tracks: SceneTracks, next: ReadonlyMap<string, TimelineEle
  * Starts a roll, slip or slide. A roll moves the cut at the clip's start, or with `edge: "end"` the one at
  * its end. `sound: false` leaves the video's separated sound where it is.
  */
-export function startFineTrim({ tracks, kind, ref, edge = "start", sound = true, fps }: {
+export function startFineTrim({ tracks, scenes, kind, ref, edge = "start", sound = true, fps }: {
 	tracks: SceneTracks;
+	/** All scenes of the project, for how much recording a multicam clip's angle has. */
+	scenes?: readonly TScene[];
 	kind: FineTrimKind;
 	ref: ElementRef;
 	edge?: "start" | "end";
@@ -241,7 +245,7 @@ export function startFineTrim({ tracks, kind, ref, edge = "start", sound = true,
 	if (locked) return { refused: "locked", elementId: locked.element.id };
 
 	// The nearest limit each way, in whole frames: the cut stays on the frames it was on.
-	const bounds = parts.map((member) => boundsOf({ tracks, part: member, parts, frameTicks }));
+	const bounds = parts.map((member) => boundsOf({ tracks, scenes, part: member, parts, frameTicks }));
 	const nearest = (list: Bound[], sign: 1 | -1): { frames: number; limit: FineTrimLimit | null } => list.reduce<{ frames: number; limit: FineTrimLimit | null }>((found, bound) => {
 		// Splits and speeds round a recording's end to a tick: that much short of a frame still fits it.
 		const frames = Math.max(0, Math.floor((bound.ticks * sign + 1) / frameTicks));

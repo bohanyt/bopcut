@@ -153,7 +153,7 @@ export async function applyClipTransition({
 		after = result.tracks;
 		if (result.shortened) {
 			// Why: the footage the clip before has left, when that is shorter than the clip itself.
-			const room = transitionRoom({ tracks: before, elementId, fps: project.settings.fps });
+			const room = transitionRoom({ tracks: before, scenes: editor.scenes.getScenes(), elementId, fps: project.settings.fps });
 			const byFootage = isContinuationType(type) && room?.continuation != null && room.continuation < room.any;
 			toast.info(t("transitionMenu.shortened", { seconds: Math.round(result.duration * 100) / 100 }), {
 				description: t(byFootage ? "transitionMenu.shortenedFootage" : "transitionMenu.shortenedClip"),
@@ -213,7 +213,7 @@ export function useTransitionChoices({ element, track }: { element: TimelineElem
 	// Blur and Whip blur the clip before with an effect, which a compound clip has not.
 	const canBlur = before.some((other) => isVisualElement(other));
 	// How long each kind can be here (seconds): the clip's length, and the footage the clip before has left.
-	const room = fps ? transitionRoom({ tracks: scene.tracks, elementId: element.id, fps }) : null;
+	const room = fps ? transitionRoom({ tracks: scene.tracks, scenes: editor.scenes.getScenes(), elementId: element.id, fps }) : null;
 	const noFootage = hasClipBefore && room?.continuation === 0;
 	// Under two frames long: no transition fits into it.
 	const tooShort = room?.any === 0;

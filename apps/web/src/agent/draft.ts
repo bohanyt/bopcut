@@ -49,6 +49,7 @@ import { splitLayoutOp } from "./draft-ops/split-layout";
 import { faceFollowOp } from "./draft-ops/face-follow";
 import { splitShotsOp } from "./draft-ops/split-shots";
 import { lineUpOp } from "./draft-ops/line-up";
+import { askedAngle, multicamOp } from "./draft-ops/multicam";
 import type { LinedRecording } from "@/multicam/line-up-answer";
 import { fineTrimOp, type FineTrimOp } from "./draft-ops/fine-trim";
 import type { ShotPlan } from "./split-shots-prep";
@@ -82,6 +83,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 		name?: string;
 		/** Compound clips: its content becomes a 3D scene ("3d") or flat layers again ("flat"). */
 		space?: AgentSpace;
+		/** A piece of a multicam clip: the angle it shows, by number from 1. */
+		angle?: number;
 		/** The clip of the same timeline it follows from now on; null lets it go. It stays where it is seen at `at` (see agent/attach). */
 		attachTo?: AgentAttachTo;
 	}
@@ -145,6 +148,12 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	 * The server compares the sound before the draft runs.
 	 */
 	| { op: "line-up"; match: AgentMatch[]; move?: boolean }
+	/**
+	 * Recordings of the same moment, lined up by their sound, as one multicam clip: an angle per camera, numbered
+	 * from Main upward. `sound`: the recordings that are heard (default: the separate sounds, else one camera);
+	 * `names`: the angles', in order; `lineUp: false` keeps the places the recordings have.
+	 */
+	| { op: "multicam"; agent_id?: string; name?: string; match: AgentMatch[]; sound?: (string | AgentMatch)[]; names?: string[]; lineUp?: boolean }
 	/** Moves the cut at a clip, the recording inside it, or the clip between its neighbours; the timeline stays as long (see draft-ops/fine-trim). */
 	| FineTrimOp
 	/** In and out animation presets on the matched clip (see agent/animate). */
@@ -179,7 +188,7 @@ type SetOp = Extract<DraftOp, { op: "set" }>;
 const SET_FIELDS: Record<keyof SetOp, true> = {
 	op: true, match: true, onConflict: true, take: true, force: true, start: true, duration: true, trimStart: true, name: true, params: true, caption: true,
 	keyframes: true, keyframesMode: true, speed: true, maintainPitch: true, muteRamp: true, masks: true, effects: true, effectsMode: true, cut: true, startAtWord: true, endAfterWord: true,
-	space: true, attachTo: true,
+	space: true, angle: true, attachTo: true,
 };
 /** What to send instead, for snapshot fields that a `set` does not change. */
 const SET_INSTEAD: Record<string, string> = {
@@ -294,7 +303,7 @@ function keepUntouchedElements(before: SceneTracks, tracks: SceneTracks): void {
 	}
 }
 
-export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, isModel = () => false, groundUnder, bannedOf, followOf, shotsOf, lineUpOf }: {
+export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, onConflict, sizeOf, isModel = () => false, groundUnder, bannedOf, followOf, shotsOf, lineUpOf, hasSound = () => true }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	/** What following the face of each `face-follow` op found (the editor reads the frames first), or why it could not. */
 	followOf?: (op: DraftOp) => FollowPlan | string | undefined;
@@ -302,6 +311,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	shotsOf?: (op: DraftOp) => ShotPlan | string | undefined;
 	/** How the recordings of each `line-up` op line up (the server compares their sound first), or why it could not be found. */
 	lineUpOf?: (op: DraftOp) => LinedRecording[] | string | undefined;
+	hasSound?: (mediaId: string) => boolean;
 	/** The picture size of a project media file, if known. */
 	sizeOf?: (mediaId: string) => { width: number; height: number } | undefined;
 	/** Whether a project media file is a 3D model. */
@@ -558,7 +568,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 	let operation: { keep: boolean; hit?: ElementHit; fixedStartId?: string; releases: { id: string; fields: ReadonlySet<string> }[] };
 	// What the op handlers in draft-ops read and change.
 	const ctx: DraftContext = {
-		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, isModel, groundUnder, followOf, shotsOf, lineUpOf, touched, pieces, finish, draftWords,
+		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, isModel, groundUnder, followOf, shotsOf, lineUpOf, hasSound, touched, pieces, finish, draftWords,
 		get list() { return list; },
 		set list(next) { list = next; },
 		get keep() { return operation.keep; },
@@ -634,6 +644,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				const space = op.space === undefined ? undefined : { is: agentSpace(op.space, hit.element.agentId ?? hit.element.name) };
 				if (op.attachTo !== undefined) parseAttachTo(op.attachTo, hit.element.agentId ?? hit.element.name);
 				if (space && !isCompoundElement(hit.element)) throw new Error(`set: space is for compound clips (${hit.element.agentId ?? hit.element.name})`);
+				const angle = op.angle === undefined ? undefined : askedAngle(ctx, hit.element, op.angle, { duration: op.duration === undefined ? hit.element.duration : secs(op.duration), trimStart: op.trimStart === undefined ? hit.element.trimStart : secs(op.trimStart) });
 				checkDraftStart({ ...target, start: op.start });
 				checkAgentTrim({ ...target, trimStart: op.trimStart });
 				checkAgentDuration({ ...target, duration: op.duration });
@@ -701,6 +712,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 					checkNoEffectParams(op.params, el.agentId ?? el.name);
 					if (op.params) patch.params = { ...el.params, ...(el.type === "effect" ? layerSettings(el.effectType, op.params, el.agentId ?? el.name) : op.params) };
 					if (op.name !== undefined) patch.name = op.name.trim();
+					if (angle !== undefined) patch.angle = angle;
 					if (op.caption && el.type !== "text") throw new Error(`caption can only update a text element (${el.agentId ?? el.name})`);
 					let next = { ...from, ...patch };
 					if (masks?.length) next.masks = masks;
@@ -820,6 +832,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor, canvas, 
 				return splitShotsOp(ctx, op, result);
 			case "line-up":
 				return lineUpOp(ctx, op, result);
+			case "multicam":
+				return multicamOp(ctx, op, result);
 			case "roll":
 			case "slip":
 			case "slide":

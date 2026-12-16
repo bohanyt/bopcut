@@ -1,0 +1,151 @@
+import { describe, expect, mock, test } from "bun:test";
+import type { LinedRecording } from "@/multicam/line-up-answer";
+import { CLIPS, cutInto, FPS, multicam, pieceOf, recordings } from "@/multicam/__tests__/multicam-fixtures";
+import type { CompoundElement, TScene } from "@/timeline";
+import { getHost, t } from "@/timeline/__tests__/compound-fixtures";
+
+mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
+mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
+const { computeAgentDraft } = await import("./draft");
+const { lineUpsForDraft } = await import("./line-up-prep");
+const { buildSceneSnapshot } = await import("./snapshot");
+const { fieldsMapOf } = await import("./stale");
+
+const MATCH = CLIPS.map(({ elementId }) => ({ agentId: elementId }));
+const FOUND: LinedRecording[] = [{ id: "media-cam-1", group: 0, at: 0, range: 10 }, { id: "media-cam-2", group: 0, at: 6, range: 30 }, { id: "media-mic", group: 0, at: -2, range: 40 }];
+const run = (scenes: TScene[], ops: object | object[], more: Partial<Parameters<typeof computeAgentDraft>[0]> = {}) => computeAgentDraft({
+	scenes, rootSceneId: "main", ops: [ops].flat() as never, mediaFor: () => undefined, canvas: { width: 1920, height: 1080 }, fps: FPS, ripple: false, lineUpOf: () => FOUND, ...more,
+});
+const contentOf = (scenes: TScene[]) => scenes.find(({ multicam: made }) => made)!;
+
+describe("the multicam op", () => {
+	test("lines the recordings up and makes one clip of them, with names and who is heard", () => {
+		const out = run(recordings(), { op: "multicam", agent_id: "pod", name: "Episode 12", match: MATCH, names: ["Ana", "Budi"], sound: ["mic"] });
+		expect(out.results[0]).toMatchObject({ ok: true, agentId: "pod", angles: ["Ana", "Budi"], sound: ["Mic"], lineUp: [{ agentId: "cam-2", by: 1.5 }, { agentId: "mic", by: 0 }], compound: { agentId: "pod" } });
+		expect(pieceOf(out.scenes)).toMatchObject({ agentId: "pod", name: "Episode 12", angle: contentOf(out.scenes).multicam!.angles[0] });
+		expect(contentOf(out.scenes).tracks.overlay.map(({ elements }) => elements[0].startTime / t(1))).toEqual([0, 6]);
+	});
+
+	test("without a choice of sound hears the microphone, else the camera nearest to the voice", () => {
+		expect(run(recordings(), { op: "multicam", match: MATCH }).results[0]).toMatchObject({ ok: true, angles: ["Host", "Guest"], sound: ["Mic"] });
+		expect(run(recordings(), { op: "multicam", match: MATCH.slice(0, 2) }).results[0]).toMatchObject({ ok: true, sound: ["Guest"] });
+		expect(run(recordings(), { op: "multicam", match: MATCH, lineUp: false }, { hasSound: (id) => id !== "media-mic", lineUpOf: () => undefined }).results[0]).toMatchObject({ ok: true, sound: ["Host"] });
+	});
+
+	test("makes nothing of recordings it is not sure about, and lineUp:false keeps their places", () => {
+		const unsure = FOUND.map((one) => (one.id === "media-cam-2" ? { ...one, group: 1 } : one));
+		const out = run(recordings(), { op: "multicam", match: MATCH }, { lineUpOf: () => unsure });
+		expect(out.results[0]).toMatchObject({ ok: false, error: "multicam: not lined up by their sound: cam-2 (weak). Put them in place, then send lineUp:false" });
+		expect(contentOf(out.scenes)).toBeUndefined();
+		const kept = run(recordings(), { op: "multicam", match: MATCH, lineUp: false }, { lineUpOf: () => undefined });
+		expect(kept.results[0].lineUp).toBeUndefined();
+		expect(contentOf(kept.scenes).tracks.overlay.map(({ elements }) => elements[0].startTime / t(1))).toEqual([0, 4.5]);
+		expect(run(recordings(), { op: "multicam", match: MATCH }, { lineUpOf: () => [] }).results[0].error).toContain("With lineUp:false they keep their places");
+	});
+
+	test("only the ops that need it have their sound compared", async () => {
+		const asked: string[][] = [];
+		const ops = [{ op: "multicam", match: MATCH }, { op: "multicam", match: MATCH, lineUp: false }] as never[];
+		const answers = await lineUpsForDraft({ ops, scenes: recordings(), rootSceneId: "main", added: new Map(), hasSound: () => true, compare: async (ids) => { asked.push(ids); return FOUND; } });
+		expect(asked).toEqual([["media-cam-1", "media-cam-2", "media-mic"]]);
+		expect([...answers.keys()]).toEqual([ops[0]]);
+	});
+
+	test.each([
+		[{ match: [MATCH[0]] }, "two or more"],
+		[{ match: [MATCH[0], MATCH[0]], lineUp: false }, "one recording; give two or more"],
+		[{ match: MATCH, names: ["a", "b", "c"] }, "3 names for 2 angles (Host, Guest)"],
+		[{ match: MATCH, sound: ["title"] }, "sound title is none of these recordings"],
+		[{ match: MATCH, angle: 1 }, "unknown field angle"],
+		[{ match: MATCH, lineUp: "no" }, "lineUp must be true or false"],
+	])("refuses %j", (op, error) => {
+		const out = run(recordings(), { op: "multicam", ...op });
+		expect(out.results[0].ok).toBe(false);
+		expect(out.results[0].error).toContain(error);
+	});
+
+	test("a locked recording is refused, also when only its split-off sound is locked", () => {
+		const scenes = recordings();
+		getHost(scenes).tracks.audio[0].locked = true;
+		expect(run(scenes, { op: "multicam", match: MATCH }).results[0]).toMatchObject({ ok: false });
+	});
+});
+
+describe("the angle of a piece", () => {
+	const cut = () => cutInto(run(recordings(), { op: "multicam", agent_id: "pod", match: MATCH, lineUp: false }).scenes, [[0, 10, 1], [10, 58, 2]]);
+	const shown = (scenes: TScene[]) => getHost(scenes).tracks.main.elements.map((element) => contentOf(scenes).multicam!.angles.indexOf((element as CompoundElement).angle!) + 1);
+
+	test("is set by number", () => {
+		const out = run(cut(), [{ op: "set", match: { agentId: "pod" }, angle: 2, duration: 8 }, { op: "set", match: { agentId: "pod~2" }, angle: 1 }]);
+		expect(out.results.map(({ ok }) => ok)).toEqual([true, true]);
+		expect(shown(out.scenes)).toEqual([2, 1]);
+	});
+
+	test.each([
+		[{ op: "set", match: { agentId: "pod" }, angle: 3 }, "angle is a number from 1 to 2: 1 Host, 2 Guest (pod)"],
+		[{ op: "set", match: { agentId: "pod" }, angle: "2" }, "angle is a number from 1 to 2"],
+		[{ op: "set", match: { agentId: "pod" }, angle: 2, duration: 4 }, "angle 2 (Guest) was not recorded here"],
+	])("refuses %j", (op, error) => {
+		expect(run(cut(), op).results[0]).toMatchObject({ ok: false, error: expect.stringContaining(error) });
+	});
+
+	test("is for a multicam clip only", () => {
+		expect(run(recordings(), { op: "set", match: MATCH[0], angle: 1 }).results[0]).toMatchObject({ ok: false, error: expect.stringContaining("angle is for pieces of a multicam clip (cam-1)") });
+	});
+
+	test("that the person chose since is not changed back: refused as stale, or kept with onConflict keep", () => {
+		const before = cut();
+		const after = cut();
+		const person = getHost(after).tracks.main.elements[0] as CompoundElement;
+		getHost(after).tracks.main.elements[0] = { ...person, angle: contentOf(after).multicam!.angles[1], humanFields: ["angle"] };
+		// The same ids as before: only the angle is new.
+		const same = after.map((scene) => (scene.id === "main" ? scene : before.find(({ id }) => id === scene.id) ?? scene));
+		const base = fieldsMapOf(same.map((scene) => (scene.id === "main" ? { ...scene, tracks: { ...scene.tracks, main: { ...scene.tracks.main, elements: [person, ...scene.tracks.main.elements.slice(1)] } } } : scene)));
+		const op = { op: "set", match: { agentId: "pod" }, angle: 1 };
+		expect(run(same, op, { base }).results[0]).toMatchObject({ ok: false, error: expect.stringContaining("the user changed angle") });
+		expect(run(same, op, { base, onConflict: "keep" }).results[0]).toMatchObject({ ok: true, kept: ["angle"] });
+		const taken = run(same, { ...op, take: ["angle"] }, { base, onConflict: "keep" });
+		expect(taken.results[0].ok).toBe(true);
+		expect(shown(taken.scenes)).toEqual([1, 2]);
+	});
+
+	test("ungroup gives the recording the piece shows and the sound", () => {
+		const out = run(cut(), { op: "ungroup", match: { agentId: "pod~2" } });
+		expect(out.results[0].ok).toBe(true);
+		expect(getHost(out.scenes).tracks.main.elements.map(({ name }) => name)).toEqual(["Multicam clip 1", "Guest.mp4"]);
+	});
+});
+
+describe("reading it", () => {
+	const read = (scenes: TScene[]) => buildSceneSnapshot({ scenes, rootSceneId: "main", mediaName: new Map() });
+
+	test("one entry says the angles, the sound, what shows from when, and where an angle has no picture", () => {
+		const scenes = cutInto(multicam().scenes, [[0, 10, 1], [10, 20, 2], [20, 30, 2], [30, 60, 1]]);
+		const [content] = read(scenes).compounds;
+		expect(content.multicam).toEqual({ angles: ["Host", "Guest"], sound: ["Mic"], cuts: [[0, 1], [10, 2], [30, 1]], noPicture: { 2: [[0, 4.5], [54.5, 60]] } });
+		expect(read(scenes).tracks.flatMap(({ elements }) => elements.map(({ compound }) => compound?.angle))).toEqual([1, 2, 2, 1]);
+	});
+
+	test("pieces that touch are read as one, and a camera only where it shows", () => {
+		const scenes = cutInto(multicam().scenes, [[0, 10, 1], [10, 20, 2], [20, 60, 1]]);
+		const [content] = read(scenes).compounds;
+		expect(content.instances).toEqual([{ path: [pieceOf(scenes).id], compoundId: pieceOf(scenes).id, agentId: null, offset: 0, visible: [{ start: 0, end: 60 }] }]);
+		const visible = Object.fromEntries(content.tracks.flatMap(({ elements }) => elements.map((element) => [element.agentId, element.visible.map(({ start, end }) => [start, end])])));
+		expect(visible).toEqual({ "cam-1": [[0, 10], [20, 60]], "cam-2": [[10, 20]], mic: [[0, 60]] });
+	});
+
+	test("every piece of a long one is read, not only the first 32", () => {
+		const scenes = cutInto(multicam().scenes, Array.from({ length: 60 }, (_, index) => [index, index + 1, (index % 2) + 1] as const));
+		const [content] = read(scenes).compounds;
+		expect(content.truncated).toBe(false);
+		expect(content.multicam!.cuts).toHaveLength(60);
+		expect(content.instances).toHaveLength(1);
+	});
+
+	test("an ordinary compound clip reads as before", () => {
+		const { scenes } = run(recordings(), { op: "group", agent_id: "box", match: [MATCH[0], MATCH[1]] });
+		const [content] = read(scenes).compounds;
+		expect(content).not.toHaveProperty("multicam");
+		expect(read(scenes).tracks.flatMap(({ elements }) => elements.flatMap(({ compound }) => (compound ? [Object.hasOwn(compound, "angle")] : [])))).toEqual([false]);
+	});
+});

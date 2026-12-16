@@ -10,10 +10,10 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import type { createTranslator } from "@/i18n/translate";
 import type { FrameRate } from "opencut-wasm";
-import type { ElementRef, SceneTracks } from "@/timeline";
+import type { ElementRef, SceneTracks, TScene } from "@/timeline";
 import { generateUUID } from "@/utils/id";
 import { dismissToast } from "@/utils/toast";
-import { MAX_RECORDINGS, placesNextTo } from "./line-up-answer";
+import { type LinedRecording, MAX_RECORDINGS, placesNextTo } from "./line-up-answer";
 import { chooseLineUp, type LinedUp, type LineUpChoice, type LineUpRow, placeLinedUp, recordingsIn } from "./line-up-clips";
 import { requestLineUp } from "./line-up-request";
 
@@ -46,24 +46,35 @@ export function lineUpNotice({ anchor, rows, moved }: Pick<LinedUp, "anchor" | "
 	return { kind: "success", title: matched.length === 1 ? t("lineUp.doneOne", { name: matched[0].name, anchor: anchor.name }) : t("lineUp.done", { count: matched.length, anchor: anchor.name }) };
 }
 
-/** Moves the selected recordings to where their sound matches. */
-export async function lineUpSelected({ editor, clips, fetchImpl }: { editor: EditorCore; clips: readonly ElementRef[]; fetchImpl?: typeof fetch }): Promise<void> {
-	const t = getBrowserTranslator();
+/** The selected clips, and what is needed to line them up; null when nothing is open or recordings are being compared. */
+export function openLineUp(editor: EditorCore, clips: readonly ElementRef[]) {
 	const project = editor.project.getActiveOrNull();
 	const scene = editor.scenes.getActiveSceneOrNull();
-	if (!project || !scene || useLiningUp.getState().running) return;
+	if (!project || !scene || useLiningUp.getState().running) return null;
 	const { fps } = project.settings;
 	const hasSound = (mediaId: string) => {
 		const asset = editor.media.getAssets().find(({ id }) => id === mediaId);
 		return !!asset && asset.hasAudio !== false;
 	};
 	const choose = (tracks: SceneTracks): LineUpChoice => chooseLineUp({ tracks, refs: clips, fps, hasSound });
-	const describe = (notes: string[]) => (notes.length ? notes.join("\n") : undefined);
-	const first = choose(scene.tracks);
-	if (!first.anchor || first.others.length === 0) {
-		toast.info(t("lineUp.tooFew"), { duration: 8000, description: describe(lineUpNotes(first.left.map((each) => ({ ...each, clips: [], by: 0 })), fps, t)) });
-		return;
-	}
+	return { editor, projectId: project.metadata.id, scene, fps, hasSound, choose, first: choose(scene.tracks), t: getBrowserTranslator() };
+}
+export type OpenLineUp = NonNullable<ReturnType<typeof openLineUp>>;
+
+/** What was found: where the recordings go from where the clips are now, and what each sounds like. */
+export type Compared = { scene: TScene; lined: LinedUp; recordings: readonly LinedRecording[] };
+
+export const describeNotes = (notes: readonly string[]) => (notes.length ? notes.join("\n") : undefined);
+
+/** Compares the recordings while the person goes on editing, with a notice that can be cancelled. */
+export async function compareRecordings({ open, fetchImpl, done }: {
+	open: OpenLineUp;
+	fetchImpl?: typeof fetch;
+	/** `toastId`: the notice, which says what came of it. */
+	done: (found: Compared, toastId: string | number) => void;
+}): Promise<void> {
+	const { editor, projectId, scene, fps, choose, first, t } = open;
+	if (!first.anchor) return;
 	const count = first.others.length + 1;
 	if (count > MAX_RECORDINGS) {
 		toast.info(t("lineUp.tooMany", { count, max: MAX_RECORDINGS }), { duration: 8000 });
@@ -77,7 +88,7 @@ export async function lineUpSelected({ editor, clips, fetchImpl }: { editor: Edi
 	});
 	useLiningUp.setState({ running: true });
 	try {
-		const recordings = await requestLineUp({ projectId: project.metadata.id, media: [first.anchor, ...first.others].map(({ mediaId }) => mediaId), signal, fetchImpl });
+		const recordings = await requestLineUp({ projectId, media: [first.anchor, ...first.others].map(({ mediaId }) => mediaId), signal, fetchImpl });
 		// Not under the person's hands: a drag ends first (Cancel does not wait for it).
 		const free = await Promise.race([whenPreviewEnds({ timeoutMs: 60_000 }), new Promise<boolean>((resolve) => signal.addEventListener("abort", () => resolve(false), { once: true }))]);
 		signal.throwIfAborted();
@@ -89,13 +100,7 @@ export async function lineUpSelected({ editor, clips, fetchImpl }: { editor: Edi
 			return;
 		}
 		const lined = placeLinedUp({ tracks: now.tracks, choice: { ...choice, anchor: choice.anchor }, places: placesNextTo(recordings, choice.anchor.mediaId), fps, newId: generateUUID });
-		if (lined.moved > 0) {
-			const selectedElements = [lined.anchor, ...lined.rows].flatMap((row) => row.clips);
-			editor.command.named("history.lineUp", () => editor.command.execute({ command: new TracksSnapshotCommand({ before: now.tracks, after: lined.tracks, selectedElements, ripples: false }) }));
-		}
-		const { kind, title } = lineUpNotice(lined, t);
-		const notes = lineUpNotes(lined.rows, fps, t);
-		toast[kind](title, { id, duration: notes.length ? 12_000 : 6000, action: undefined, description: describe(notes) });
+		done({ scene: now, lined, recordings }, id);
 	} catch (error) {
 		if (session.aborted) dismissToast(id);
 		else if (signal.aborted) toast.info(t("lineUp.cancelled"), { id, duration: 4000, action: undefined });
@@ -103,4 +108,24 @@ export async function lineUpSelected({ editor, clips, fetchImpl }: { editor: Edi
 	} finally {
 		useLiningUp.setState({ running: false });
 	}
+}
+
+/** Moves the selected recordings to where their sound matches. */
+export async function lineUpSelected({ editor, clips, fetchImpl }: { editor: EditorCore; clips: readonly ElementRef[]; fetchImpl?: typeof fetch }): Promise<void> {
+	const open = openLineUp(editor, clips);
+	if (!open) return;
+	const { first, fps, t } = open;
+	if (!first.anchor || first.others.length === 0) {
+		toast.info(t("lineUp.tooFew"), { duration: 8000, description: describeNotes(lineUpNotes(first.left.map((each) => ({ ...each, clips: [], by: 0 })), fps, t)) });
+		return;
+	}
+	await compareRecordings({ open, fetchImpl, done: ({ scene, lined }, id) => {
+		if (lined.moved > 0) {
+			const selectedElements = [lined.anchor, ...lined.rows].flatMap((row) => row.clips);
+			editor.command.named("history.lineUp", () => editor.command.execute({ command: new TracksSnapshotCommand({ before: scene.tracks, after: lined.tracks, selectedElements, ripples: false }) }));
+		}
+		const { kind, title } = lineUpNotice(lined, t);
+		const notes = lineUpNotes(lined.rows, fps, t);
+		toast[kind](title, { id, duration: notes.length ? 12_000 : 6000, action: undefined, description: describeNotes(notes) });
+	} });
 }

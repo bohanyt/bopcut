@@ -148,11 +148,12 @@ export function openFineTrimFrames({ editor, height, onPicture, loadRenderer = l
 			const scenes = editor.scenes.getScenes();
 			const nested = scenes.find(({ id }) => id === element.sceneId);
 			if (!nested) return null;
-			if (!compounds.has(nested.id)) {
+			const key = `${nested.id} ${element.angle ?? ""}`;
+			if (!compounds.has(key)) {
 				const duration = mediaTime({ ticks: Math.round(Math.max(calculateTotalDuration({ tracks: nested.tracks }), element.sourceDuration ?? 0, time + 1)) });
-				compounds.set(nested.id, loadRenderer({ editor, nested, scenes, duration }));
+				compounds.set(key, loadRenderer({ editor, nested, element, scenes, duration }));
 			}
-			const renderer = await compounds.get(nested.id)!;
+			const renderer = await compounds.get(key)!;
 			return renderer ? loadImage(await renderer.renderAt(mediaTime({ ticks: Math.round(time) }))) : null;
 		});
 		compositor = drawn.catch(() => null);

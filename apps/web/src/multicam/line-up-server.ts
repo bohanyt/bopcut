@@ -30,7 +30,7 @@ export async function lineUpMedia(projectId: string, ids: readonly string[], sig
 	});
 	signal.throwIfAborted();
 	return lineUpAll(prints).map(({ group, at, found }, index) => ({
-		id: wanted[index], group, at: round(at, 10000), ...(found && { drift: round(found.drift, 10000), agreement: round(found.agreement, 100) }),
+		id: wanted[index], group, at: round(at, 10000), range: Math.round(prints[index].range), ...(found && { drift: round(found.drift, 10000), agreement: round(found.agreement, 100) }),
 	}));
 }
 

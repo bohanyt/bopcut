@@ -643,9 +643,9 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 	}
 	if (switched()) return stopSwitched();
 	// The recordings of each line-up op, compared once the draft's own imports are stored.
+	const hasSound = (id: string) => editor.media.getAssets().find((asset) => asset.id === id)?.hasAudio !== false;
 	const lineUps = failures.some(Boolean) ? new Map() : await lineUpsForDraft({
-		ops, scenes: editor.scenes.getScenes(), rootSceneId: rootBefore, added: addedMedia(ops, (element) => media.get(element)?.id),
-		hasSound: (id) => editor.media.getAssets().find((asset) => asset.id === id)?.hasAudio !== false,
+		ops, scenes: editor.scenes.getScenes(), rootSceneId: rootBefore, added: addedMedia(ops, (element) => media.get(element)?.id), hasSound,
 		compare: (ids) => requestLineUp({ projectId, media: ids, signal: importSession.signal }),
 	});
 	if (switched()) return stopSwitched();
@@ -728,7 +728,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
 		followOf: (op) => follows.get(op),
 		shotsOf: (op) => shots.get(op),
-		lineUpOf: (op) => lineUps.get(op),
+		lineUpOf: (op) => lineUps.get(op), hasSound,
 	});
 	// The open scene stays open unless the draft removed the compound being edited: then the root opens.
 	// A draft for another Mix than the open one leaves the editor where it is.

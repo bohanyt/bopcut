@@ -15,6 +15,7 @@ import { reviewGuard } from "@/timeline/bookmarks/review";
 import type { TScene } from "@/timeline/types";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
 import { applyOps, decodeSyncJson, diffScenes, encodeSyncJson, isSyncedOp, sameValue, type TimelineOp } from "./ops";
+import { storedVersion } from "@/services/storage/migrations/version";
 import { scenesFromStored, scenesToStored } from "./stored-scenes";
 
 /** One accepted batch, or a reset (the project file was replaced, so earlier ops no longer apply). */
@@ -268,6 +269,7 @@ async function commit(id: string, state: State, value: SerializedProject, curren
 	const written = {
 		...value,
 		scenes: scenesToStored(scenes),
+		version: storedVersion(value.version, scenes),
 		metadata: { ...value.metadata, duration: getProjectDurationFromScenes({ scenes }), updatedAt: now() },
 	};
 	state.revision = await writeProject(id, written, current);
@@ -389,7 +391,7 @@ export async function postOps(id: string, { tab, ops, actor = "person", force = 
 /** The human-edit mark (`humanFields`) an element field belongs to. */
 function humanPathOf(field: string): string | null {
 	if (field === "startTime") return "start";
-	if (field === "duration" || field === "trimStart" || field === "retime" || field === "caption") return field;
+	if (field === "duration" || field === "trimStart" || field === "retime" || field === "caption" || field === "angle") return field;
 	if (field.startsWith("params.")) return field;
 	if (field === "animations") return "keyframes.";
 	return null;

@@ -12,6 +12,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 }));
 const { EditorCore } = await import("@/core");
 const commands = await import("@/commands/timeline");
+const { ChangeMulticamCommand, CreateMulticamCommand } = await import("@/commands/timeline/element/multicam");
 const {
 	AddClipEffectCommand, CreateCompoundCommand, DeleteElementsCommand, DeleteFreeformPathMaskPointsCommand,
 	DuplicateElementsCommand, InsertElementCommand, InsertFreeformPathMaskPointCommand, MoveElementCommand,
@@ -50,7 +51,7 @@ function setup(scenes: TScene[] = withBookmark()) {
 }
 
 function snapshot(editor: ReturnType<typeof setup>) {
-	return editor.scenes.getScenes().map(({ id, name, tracks, bookmarks }) => structuredClone({ id, name, tracks, bookmarks }));
+	return editor.scenes.getScenes().map(({ id, name, tracks, bookmarks, multicam }) => structuredClone({ id, name, tracks, bookmarks, multicam }));
 }
 
 function videoHost(patch?: (clip: VideoElement) => void) {
@@ -113,8 +114,12 @@ export const TIMELINE_UNDO_TABLE: {
 		const compound = findCompound(editor.scenes.getScenes());
 		const track = allTracks(editor.scenes.getActiveScene().tracks).find((row) => row.elements.some((el) => el.id === compound.id));
 		if (!track) throw new Error("compound track missing");
-		return new UngroupCompoundCommand({ trackId: track.id, elementId: compound.id });
+		return new UngroupCompoundCommand([{ trackId: track.id, elementId: compound.id }]);
 	} },
+	{ name: "CreateMulticamCommand", command: (editor) => new CreateMulticamCommand({ tracks: editor.scenes.getActiveScene().tracks, refs: [MAIN, { trackId: "t-music", elementId: "music" }], sound: ["media-music"] }) },
+	{ name: "ChangeMulticamCommand", ready: withCompound, command: (editor) => new ChangeMulticamCommand({
+		sceneId: editor.scenes.getScenes().find((scene) => !scene.isMain)!.id, change: (scene) => ({ ...scene, multicam: { angles: ["a"] } }),
+	}) },
 	{ name: "UpsertKeyframeCommand", command: () => new UpsertKeyframeCommand({ ...MAIN, propertyPath: "opacity", time: t(1), value: 0.5 }) },
 	{ name: "RemoveKeyframeCommand", scenes: () => videoHost((clip) => {
 		clip.animations = { opacity: { keys: [linearKey("k0", 0, 1)] } };

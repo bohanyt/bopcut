@@ -51,13 +51,15 @@ export function splitElementAt({
 		const kept = withoutPresetSide(params, key === "fadeIn" ? "in" : "out");
 		return changed || kept !== params ? { params: kept } : {};
 	};
+	// A multicam clip is cut at every change of camera: its pieces all keep its name.
+	const named = (side: string) => (element.type === "compound" && element.angle ? element.name : `${element.name} (${side})`);
 	return {
 		left: {
 			...element,
 			...withoutFade("fadeOut"),
 			duration: leftVisibleDuration,
 			trimEnd: addMediaTime({ a: element.trimEnd, b: rightSourceSpan }),
-			name: `${element.name} (left)`,
+			name: named("left"),
 			animations: leftAnimations,
 			...(retimeRef !== undefined ? { retime: retimeRef } : {}),
 		} as TimelineElement,
@@ -68,7 +70,7 @@ export function splitElementAt({
 			startTime: splitTime,
 			duration: rightVisibleDuration,
 			trimStart: addMediaTime({ a: element.trimStart, b: leftSourceSpan }),
-			name: `${element.name} (right)`,
+			name: named("right"),
 			animations: rightAnimations,
 			...(retimeRef !== undefined ? { retime: retimeRef } : {}),
 		} as TimelineElement,

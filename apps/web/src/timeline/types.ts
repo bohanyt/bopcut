@@ -41,6 +41,8 @@ export interface TScene {
 	space?: "3d";
 	/** Compound content only: where its tracks came from in the host, so ungroup can put them back. */
 	compoundOrigin?: CompoundOrigin;
+	/** Content of a multicam clip: the ids of its angles' tracks, in number order (see multicam/angles.ts). */
+	multicam?: { angles: string[] };
 	/** A Mix's own frame (a user scene that is not the main one). Unset = the project's canvas. */
 	canvasSize?: { width: number; height: number };
 	tracks: SceneTracks;
@@ -249,6 +251,8 @@ export interface EffectElement extends BaseTimelineElement {
 export interface CompoundElement extends BaseTimelineElement {
 	type: "compound";
 	sceneId: string;
+	/** A piece of a multicam clip: the id of the nested track that shows. Unset or unknown = the first angle. */
+	angle?: string;
 	hidden?: boolean;
 	masks?: Mask[];
 }

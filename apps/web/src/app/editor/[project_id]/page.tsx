@@ -34,6 +34,7 @@ import { ChangelogNotification } from "@/changelog/components/changelog-notifica
 import { TightenPausesHost } from "@/editing/components/tighten-pauses-dialog";
 import { PreviewWithScript } from "@/recording/script-panel";
 import { SplitLayoutHost } from "@/reframe/components/split-layout-dialog";
+import { NotLinedUpHost } from "@/multicam/components/not-lined-up-dialog";
 import { ShotSplitHost } from "@/timeline/components/shot-split-dialog";
 import {
 	createPreviewOverlayControl,
@@ -69,6 +70,7 @@ export default function Editor() {
 					<SplitLayoutHost />
 					<TightenPausesHost />
 					<ShotSplitHost />
+					<NotLinedUpHost />
 				</div>
 			</EditorProvider>
 	);

@@ -9,6 +9,7 @@ const simpleFields = new Set([
 	"track",
 	"caption",
 	"retime",
+	"angle",
 ]);
 const inheritedKeys = new Set(["prototype", ...Object.getOwnPropertyNames(Object.prototype)]);
 export const isHumanFieldPath = (path: unknown): path is string =>
@@ -61,6 +62,9 @@ const caption = (element: TimelineElement) =>
 const retime = (element: TimelineElement) =>
 	"retime" in element ? element.retime : undefined;
 
+const angle = (element: TimelineElement) =>
+	element.type === "compound" ? element.angle : undefined;
+
 function changedKeys(
 	prefix: string,
 	before: Record<string, unknown> | undefined,
@@ -85,6 +89,7 @@ export function changedHumanFields(
 	if (before.duration !== after.duration) fields.push("duration");
 	if (before.trimStart !== after.trimStart) fields.push("trimStart");
 	if (!equalHumanValue(retime(before), retime(after))) fields.push("retime");
+	if (angle(before) !== angle(after)) fields.push("angle");
 	const hasCaption =
 		caption(before) !== undefined || caption(after) !== undefined;
 	if (
@@ -155,7 +160,9 @@ export function normalizeTrackHumanFields(tracks: SceneTracks): SceneTracks {
 					? element.type === "text"
 					: field === "retime"
 						? element.type === "video" || element.type === "audio"
-						: true;
+						: field === "angle"
+							? element.type === "compound"
+							: true;
 			});
 			return withHumanFields(element, known);
 		}),

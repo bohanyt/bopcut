@@ -50,7 +50,7 @@ export function copyMix({ scenes, source, name, canvasSize, empty = false }: {
 		.flatMap((track): TimelineElement[] => track.elements);
 	const compounds = all.filter(isCompoundElement);
 	const copied = deepCopyCompoundElements({ elements: compounds, sourceScenes: scenes });
-	const sceneOf = new Map(compounds.map((element, index) => [element.id, copied.elements[index].sceneId]));
+	const contentOf = new Map(compounds.map((element, index) => [element.id, copied.elements[index]]));
 	const trackIds = new Map<string, string>();
 	const copyIds = new Map(all.map(({ id }) => [id, generateUUID()]));
 	const linksOf = linksBetweenCopies(source.tracks);
@@ -62,7 +62,8 @@ export function copyMix({ scenes, source, name, canvasSize, empty = false }: {
 			id: copyIds.get(element.id)!,
 			animations: cloneAnimations({ animations: element.animations, shouldRegenerateKeyframeIds: true }),
 		};
-		return isCompoundElement(copy) ? { ...copy, sceneId: sceneOf.get(element.id) ?? copy.sceneId } : copy;
+		const content = contentOf.get(element.id);
+		return isCompoundElement(copy) && content ? { ...copy, sceneId: content.sceneId, ...(content.angle && { angle: content.angle }) } : copy;
 	};
 	const copyTrack = <K extends TimelineTrack>(track: K): K => {
 		const id = generateUUID();

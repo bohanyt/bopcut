@@ -90,7 +90,8 @@ export class CreateCompoundCommand extends ScenesChangeCommand {
 
 export class UngroupCompoundCommand extends ScenesChangeCommand {
 	override readonly label = "history.breakApart" as const;
-	constructor(private ref: ElementRef) {
+	/** Several at once are pieces of multicam clips on one timeline. */
+	constructor(private refs: readonly ElementRef[]) {
 		super();
 	}
 
@@ -101,15 +102,20 @@ export class UngroupCompoundCommand extends ScenesChangeCommand {
 		scenes: TScene[];
 		hostSceneId: string;
 	}): TScene[] {
-		const result = ungroupCompoundElement({
-			scenes,
-			hostSceneId,
-			ref: this.ref,
-			fps: EditorCore.getInstance().project.getActiveOrNull()?.settings.fps,
-			flat: (scene) => outOf3dScene(scene, scene3dOptions(EditorCore.getInstance())),
-		});
-		this.selection = result.elements;
-		return result.scenes;
+		let after = scenes;
+		this.selection = [];
+		for (const ref of this.refs) {
+			const result = ungroupCompoundElement({
+				scenes: after,
+				hostSceneId,
+				ref,
+				fps: EditorCore.getInstance().project.getActiveOrNull()?.settings.fps,
+				flat: (scene) => outOf3dScene(scene, scene3dOptions(EditorCore.getInstance())),
+			});
+			this.selection.push(...result.elements);
+			after = result.scenes;
+		}
+		return after;
 	}
 
 	getElements(): ElementRef[] {

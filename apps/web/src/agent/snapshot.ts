@@ -12,7 +12,9 @@ import type { Mask } from "@/masks/types";
 import { cutWarnings } from "@/timeline/word-cuts";
 import type { EditItem } from "./edit-log";
 import { speedForAgent } from "./speed";
-import { getSceneInstances, toRootInterval } from "./scene-graph";
+import { angleOf, isMulticamScene, showsTrack } from "@/multicam/angles";
+import { multicamFacts } from "./multicam-facts";
+import { getSceneInstances, orderedTracks, type SceneInstance, toRootInterval } from "./scene-graph";
 
 /** Ticks → seconds (3 decimals); other values pass through. */
 export const s = (ticks: unknown) => (typeof ticks === "number" ? Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000 : ticks);
@@ -29,6 +31,40 @@ const offsetOf = (chain: CompoundElement[]) => chain.reduce((sum, clip) => sum +
 /** `wordsOf`: spoken words of a media file, so clips whose cuts fall inside a word say so (`cutWarnings`). */
 export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: { scenes: TScene[]; rootSceneId: string; mediaName: Map<string, string>; wordsOf?: (mediaId: string) => SourceWord[] | undefined }) {
 	const byScene = getSceneInstances(scenes, rootSceneId);
+	const sceneOf = new Map(scenes.map((scene) => [scene.id, scene]));
+	/** The track of each clip of a multicam scene. */
+	const trackOf = new Map(scenes.filter(isMulticamScene).map((scene) => [scene.id, new Map(orderedTracks(scene.tracks).flatMap(({ id, elements }) => (elements as TimelineElement[]).map((inside) => [inside.id, id] as const)))]));
+	/** Whether an instance of the element's scene draws it: a piece of a multicam clip draws only the angle it shows. */
+	const draws = ({ chain }: SceneInstance, e: TimelineElement) => chain.every((clip, k) => {
+		const trackId = trackOf.get(clip.sceneId)?.get((chain[k + 1] ?? e).id);
+		return !trackId || showsTrack(sceneOf.get(clip.sceneId)!, clip, trackId);
+	});
+	/** Pieces of a multicam clip that touch are one entry, so a long one with many cuts stays short to read. */
+	const touches = ({ chain }: SceneInstance, before: { end: number } | undefined, start: number): before is { end: number } =>
+		!!before && before.end === start && chain.some(({ angle }) => angle);
+	const shownIn = (own: SceneInstance[], e: TimelineElement) => {
+		const out: { start: number; end: number; path: string[] }[] = [];
+		for (const instance of own) {
+			const interval = toRootInterval(e.startTime, e.startTime + e.duration, instance.chain);
+			if (!interval || !draws(instance, e)) continue;
+			const last = out.at(-1);
+			if (touches(instance, last, interval[0])) last.end = interval[1];
+			else out.push({ start: interval[0], end: interval[1], path: instance.path });
+		}
+		return out.map(({ start, end, path }) => ({ start: sec(start), end: sec(end), path }));
+	};
+	const placesOf = (instances: SceneInstance[]) => {
+		const out: { path: string[]; compoundId: string; agentId: string | null; offset: number; start: number; end: number; shown: boolean }[] = [];
+		for (const instance of instances) {
+			const clip = instance.chain[instance.chain.length - 1];
+			const interval = toRootInterval(clip.startTime, clip.startTime + clip.duration, instance.chain.slice(0, -1));
+			const offset = offsetOf(instance.chain);
+			const last = out.at(-1);
+			if (interval && last?.shown && last.offset === offset && touches(instance, last, interval[0])) last.end = interval[1];
+			else out.push({ path: instance.path, compoundId: clip.id, agentId: clip.agentId ?? null, offset, start: interval?.[0] ?? 0, end: interval?.[1] ?? 0, shown: !!interval });
+		}
+		return out.map(({ path, compoundId, agentId, offset, start, end, shown }) => ({ path, compoundId, agentId, offset: sec(offset), visible: shown ? [{ start: sec(start), end: sec(end) }] : [] }));
+	};
 	const element = (e: TimelineElement, sceneId: string) => {
 		const { instances: own = [], truncated = false } = byScene.get(sceneId) ?? {};
 		const x = e as any;
@@ -60,15 +96,18 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 			...(Array.isArray(x.effects) && x.effects.length ? { effects: x.effects.map(({ id, type, params, enabled }: Effect) => ({ id, type, params, ...(enabled ? {} : { enabled }) })) } : {}),
 			...cutWarningsOf(e),
 			// Where it shows in the root timeline, once per path to its scene; [] = trimmed out by an enclosing clip.
-			visible: own.flatMap((instance) => {
-				const interval = toRootInterval(e.startTime, e.startTime + e.duration, instance.chain);
-				return interval ? [{ start: sec(interval[0]), end: sec(interval[1]), path: instance.path }] : [];
-			}),
+			visible: shownIn(own, e),
 			// Only the first MAX_INSTANCES_PER_SCENE paths of a shared scene are listed.
 			...(truncated ? { truncated: true } : {}),
-			...(isCompoundElement(e) ? { compound: { sceneId: e.sceneId, kind: "compound", volume: typeof e.params.volume === "number" ? e.params.volume : 0, muted: e.params.muted === true, sourceDuration: sec(e.sourceDuration ?? 0) } } : {}),
+			...(isCompoundElement(e) ? { compound: { sceneId: e.sceneId, kind: "compound", ...angleShown(e), volume: typeof e.params.volume === "number" ? e.params.volume : 0, muted: e.params.muted === true, sourceDuration: sec(e.sourceDuration ?? 0) } } : {}),
 		};
 	};
+	/** The angle (by number) a piece of a multicam clip shows. */
+	function angleShown(e: CompoundElement) {
+		const scene = sceneOf.get(e.sceneId);
+		const shown = scene && angleOf(scene, e);
+		return shown ? { angle: shown.number } : {};
+	}
 	function cutWarningsOf(e: TimelineElement) {
 		const mediaId = (e as { mediaId?: unknown }).mediaId;
 		if ((e.type !== "video" && e.type !== "audio") || typeof mediaId !== "string") return {};
@@ -90,14 +129,13 @@ export function buildSceneSnapshot({ scenes, rootSceneId, mediaName, wordsOf }: 
 	const compounds = [...byScene.entries()].filter(([sceneId]) => sceneId !== rootSceneId).flatMap(([sceneId, { instances, truncated }]) => {
 		const scene = scenes.find((s) => s.id === sceneId);
 		if (!scene || !instances[0]) return [];
+		const multicam = multicamFacts(scene, instances);
 		return [{
 			sceneId, name: scene.name, kind: scene.kind ?? null, ...(scene.space && { space: scene.space }), duration: sec(calculateTotalDuration({ tracks: scene.tracks })), path: instances[0].path, truncated,
 			// Each clip that shows this content: root time = nested time + offset, inside `visible`.
-			instances: instances.map((instance) => {
-				const clip = instance.chain[instance.chain.length - 1];
-				const interval = toRootInterval(clip.startTime, clip.startTime + clip.duration, instance.chain.slice(0, -1));
-				return { path: instance.path, compoundId: clip.id, agentId: clip.agentId ?? null, offset: sec(offsetOf(instance.chain)), visible: interval ? [{ start: sec(interval[0]), end: sec(interval[1]) }] : [] };
-			}),
+			instances: placesOf(instances),
+			// A multicam clip: its angles and sounds by name, and which angle shows from when.
+			...(multicam && { multicam }),
 			tracks: lanes(scene),
 		}];
 	});

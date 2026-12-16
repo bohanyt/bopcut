@@ -618,7 +618,7 @@ function getEffectConfig({
 	};
 }
 
-// Compound clip: name and actions, transform + blending like video, nested audio volume/mute.
+// Compound clip: name and actions (a multicam clip's angles and sounds), transform + blending like video, nested audio volume/mute.
 function getCompoundConfig({
 	element,
 	stands,
@@ -631,13 +631,13 @@ function getCompoundConfig({
 		tabs: [
 			{
 				id: "compound",
-				labelKey: "properties.compound",
+				labelKey: element.angle ? "multicam.clip" : "properties.compound",
 				icon: <HugeiconsIcon icon={Layers01Icon} size={16} />,
 				titled: true,
 				content: ({ trackId }) => (
 					<>
 						<CompoundTab key={element.id} element={element} trackId={trackId} />
-						<Scene3dSection sceneId={element.sceneId} host={{ trackId, element }} />
+						{!element.angle && <Scene3dSection sceneId={element.sceneId} host={{ trackId, element }} />}
 					</>
 				),
 			},
