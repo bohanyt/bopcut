@@ -668,7 +668,7 @@ export const CutTransitionButtons = memo(function CutTransitionButtons({ track, 
 								title={t("transitionMenu.addAtCut")}
 								className={cn(
 									"bg-background/95 text-foreground absolute top-0.5 grid size-4 -translate-x-1/2 place-items-center rounded-sm border shadow-sm pointer-coarse:size-6",
-									"data-[state=open]:opacity-100",
+									"data-[state=open]:opacity-100 group-data-[fine-trim-drag]/tracks:invisible",
 									!anchoring && (selected ? "pointer-fine:hidden" : "opacity-0 group-hover/row:opacity-100 pointer-coarse:hidden"),
 								)}
 								style={{ left: at * pixelsPerTick, zIndex: TIMELINE_LAYERS.trackContent + 2 }}

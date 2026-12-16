@@ -139,7 +139,8 @@ export const TransitionSpans = memo(function TransitionSpans({
 						key={span.clipId}
 						data-transition-span={span.clipId}
 						data-transition-type={span.type}
-						className="pointer-events-none absolute inset-y-0 rounded-sm border border-white/75 bg-white/25"
+						// While a cut is rolled or a clip slid, the transitions show again where they end up.
+						className="pointer-events-none absolute inset-y-0 rounded-sm border border-white/75 bg-white/25 group-data-[fine-trim-drag]/tracks:invisible"
 						style={{ left, width, zIndex: TIMELINE_LAYERS.trackContent + 1 }}
 					>
 						{editable && pickable.has(span.clipId) && (

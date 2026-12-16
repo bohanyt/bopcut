@@ -97,8 +97,9 @@ function CutZone({ cut, track, box, rowHeight, owner, picked, nudged, onPress, o
 			title={t("fineTrim.cutHint")}
 			className={cn(
 				"group/cut absolute cursor-col-resize touch-none outline-none",
-				// A finger pans the timeline from an unselected clip's edge, as anywhere else on it.
-				!owner && "pointer-coarse:hidden",
+				// A finger needs the whole edge to trim: it has the cuts with the Roll tool on, beside the selected
+				// clip (from another one it pans the timeline, as anywhere else on it).
+				owner ? "group-not-data-[fine-trim-tool=roll]/tracks:pointer-coarse:hidden" : "pointer-coarse:hidden",
 				"group-data-[fine-trim-tool=slip]/tracks:hidden group-data-[fine-trim-tool=slide]/tracks:hidden",
 			)}
 			style={{ left: box.left, width: box.width, top: box.top, height: box.height, zIndex: TIMELINE_LAYERS.trackContent }}
