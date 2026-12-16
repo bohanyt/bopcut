@@ -568,7 +568,7 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		// A green screen without a color takes the one in the clip's own picture.
 		if (!errors.length) await fillScreenColors({
 			op, elements: walked, mediaIdOf: (e) => media.get(e)?.id, scenes: editor.scenes.getScenes(), rootSceneId: rootBefore,
-			read: ({ mediaId, seconds }) => screenColorOf({ media: editor.media.getAssets().find(({ id }) => id === mediaId), seconds }),
+			read: ({ mediaId, seconds }) => screenColorOf({ media: editor.media.findAsset(mediaId), seconds }),
 		});
 		if (errors.length) failures[i] = errors.join("; ");
 	}

@@ -1104,6 +1104,11 @@ export class MediaManager {
 		return this.assets;
 	}
 
+	/** The asset with this id, also one a draft imported that is not applied yet (it is in no list until then). */
+	findAsset(id: string): MediaAsset | undefined {
+		return this.assets.find((asset) => asset.id === id) ?? this.staged.get(id)?.asset ?? undefined;
+	}
+
 	setAssets({ assets }: { assets: MediaAsset[] }): void {
 		this.assets = assets;
 		this.notify();

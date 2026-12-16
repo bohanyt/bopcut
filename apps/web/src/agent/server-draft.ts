@@ -229,7 +229,7 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 				const asset = assets.get(mediaId);
 				const file = asset && await storedMediaFile(projectId, mediaId);
 				if (!file || !asset.width || !asset.height) return null;
-				return guessKeyColor(await ffmpegPicture({ file: file.file, media: { width: asset.width, height: asset.height }, seconds: asset.type === "image" ? 0 : seconds, signal }));
+				return guessKeyColor(await ffmpegPicture({ file: file.file, media: { width: asset.width, height: asset.height }, video: asset.type === "video", seconds: asset.type === "video" ? seconds : 0, signal }));
 			},
 		});
 	}
