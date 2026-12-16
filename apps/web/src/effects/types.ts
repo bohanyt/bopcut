@@ -1,5 +1,6 @@
 import type { StaticMessageKey } from "@/i18n/translate";
 import type { ParamDefinition, ParamValues } from "@/params";
+import type { VisualElement } from "@/timeline";
 
 export interface Effect {
 	id: string;
@@ -43,5 +44,9 @@ export interface EffectDefinition {
 	nameKey: StaticMessageKey;
 	keywords: string[];
 	params: ParamDefinition[];
+	/** The clips it works on, when not every clip with a picture. Such an effect is no adjustment layer: that has no picture of its own. */
+	clipTypes?: readonly VisualElement["type"][];
+	/** Runs before the clip's other effects, wherever it was added (a key must see the colors as they were shot). */
+	runsFirst?: boolean;
 	renderer: EffectRendererConfig;
 }

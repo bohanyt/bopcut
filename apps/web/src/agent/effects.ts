@@ -1,7 +1,7 @@
 // A clip's own effects in drafts and bundles (`effects` of an element or a `set`), checked against each
 // effect's settings, and the names keyframes and change lists use for them (`effects.blur.params.intensity`).
 import { buildEffectParamPath, parseEffectParamPath } from "@/animation";
-import { buildDefaultEffectInstance, effectsRegistry, registerDefaultEffects } from "@/effects";
+import { buildDefaultEffectInstance, effectClipTypes, effectsRegistry, inRunOrder, registerDefaultEffects } from "@/effects";
 import type { Effect } from "@/effects/types";
 import { coerceParamValue, type ParamDefinition, type ParamValues } from "@/params";
 import type { TimelineElement, VisualElement } from "@/timeline";
@@ -69,6 +69,7 @@ export function applyAgentEffects<T extends TimelineElement>(element: T, given: 
 		if (unknown.length) throw new Error(`${where}: unknown field ${unknown.join(", ")}; an effect takes type, id, params, enabled (its settings go in params)`);
 		if (enabled !== undefined && typeof enabled !== "boolean") throw new Error(`${where}: enabled must be true or false`);
 		if (type !== undefined && !typeNames().includes(type)) throw new Error(`${where}: unknown effect ${JSON.stringify(type)}; use ${typeNames().join(", ")}`);
+		if (type !== undefined && !effectClipTypes(type).includes(element.type)) throw new Error(`${where}: ${type} works on ${effectClipTypes(type).join(" and ")} clips, not ${element.type}`);
 		let effect: Effect | undefined;
 		if (id !== undefined) {
 			if (fresh) throw new Error(`${where}: id names an effect the clip already has; a new clip's effects take only a type`);
@@ -97,7 +98,7 @@ export function applyAgentEffects<T extends TimelineElement>(element: T, given: 
 		const target = parseEffectParamPath({ propertyPath });
 		return !target || kept.has(target.effectId);
 	}));
-	return { ...rest, ...(next.length ? { effects: next } : {}), ...(keys && Object.keys(keys).length ? { animations: keys } : {}) } as unknown as T;
+	return { ...rest, ...(next.length ? { effects: [...inRunOrder(next)] } : {}), ...(keys && Object.keys(keys).length ? { animations: keys } : {}) } as unknown as T;
 }
 
 /**
@@ -120,6 +121,13 @@ export function agentEffectPath(element: TimelineElement, path: string): string 
 		throw new Error(`cannot animate ${path}: ${effect.type} ${param ? `keeps one ${target.paramKey} for the whole clip` : `has no param ${target.paramKey}`}; keyframes work on ${animatable.join(", ")}`);
 	}
 	return buildEffectParamPath({ effectId: effect.id, paramKey: target.paramKey });
+}
+
+/** Throws for an adjustment layer of an effect that needs a clip's own picture. */
+export function checkAdjustmentLayer(type: string, label: string): void {
+	registerDefaultEffects();
+	const clipTypes = effectsRegistry.has(type) ? effectsRegistry.get(type).clipTypes : undefined;
+	if (clipTypes) throw new Error(`${type} is no adjustment layer: give it to the ${clipTypes.join(" or ")} clip itself, in effects: [{"type":"${type}"}] (${label})`);
 }
 
 /** Throws for an effect's setting sent in a clip's `params`, where nothing reads it. */

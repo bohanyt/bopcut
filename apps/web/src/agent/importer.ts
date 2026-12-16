@@ -22,6 +22,8 @@ import { type BuildContext, applyAgentKeyframes, buildAgentCompound, walkAgentEl
 import { loadTextPresets } from "@/text/presets";
 import { checkAgentCaption, resolveCaptionPreset } from "./captions";
 import { BUNDLE_REV_HEADER } from "./inbox-types";
+import { fillNewScreenColors } from "./key-color-prep";
+import { screenColorOf } from "@/effects/green-screen/clip-picture";
 
 export type Bundle = {
 	name: string; width: number; height: number;
@@ -124,7 +126,8 @@ export async function createProjectFromBundle({ bundle, onStatus, projectId: id 
 	const signal = EditorCore.getInstance().project.getSessionSignal();
 	// Captions, trims, durations and asset keys are checked first: a bad bundle fails before a project is created.
 	let presets: ReturnType<typeof loadTextPresets> | undefined;
-	for (const e of walkAgentElements([...(bundle.main ?? []), ...(bundle.audio ?? []), ...(bundle.overlay ?? []).flatMap((t) => t.elements ?? [])])) {
+	const allElements = () => walkAgentElements([...(bundle.main ?? []), ...(bundle.audio ?? []), ...(bundle.overlay ?? []).flatMap((t) => t.elements ?? [])]);
+	for (const e of allElements()) {
 		if (e.caption?.preset) e.caption = resolveCaptionPreset(e.caption, await (presets ??= loadTextPresets()));
 		checkAgentCaption(e);
 		checkAgentTrim(e);
@@ -145,12 +148,16 @@ export async function createProjectFromBundle({ bundle, onStatus, projectId: id 
 				storageTouched = true;
 				await storageService.saveMediaAsset({ projectId, mediaAsset });
 				media.set(asset.key, loaded);
+				await fillNewScreenColors({
+					elements: allElements(), mediaIdOf: (e) => (e.asset === asset.key ? loaded.id : undefined),
+					read: ({ seconds }) => screenColorOf({ media: mediaAsset, seconds }),
+				});
 			} finally {
 				releaseMediaAssetUrls(mediaAsset);
 			}
 		}
 		const textFamilies = new Set<string>();
-		for (const e of walkAgentElements([...(bundle.main ?? []), ...(bundle.audio ?? []), ...(bundle.overlay ?? []).flatMap((t) => t.elements ?? [])])) {
+		for (const e of allElements()) {
 			signal.throwIfAborted();
 			if (e.icon) e.icon.svg = await loadIcon(e.icon.name);
 			const family = fittedTextFamily(e);

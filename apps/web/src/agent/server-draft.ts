@@ -18,6 +18,9 @@ import { deleteVersion, keepVersionQuietly } from "@/services/storage/server/ver
 import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
 import { ffmpegGrayFrames } from "@/reframe/read-frames-server";
 import { followForDraft } from "./face-follow-prep";
+import { fillScreenColors } from "./key-color-prep";
+import { guessKeyColor } from "@/effects/green-screen/key-color";
+import { ffmpegPicture } from "@/effects/green-screen/picture-server";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
 import { ffmpegSceneSignal } from "@/timeline/scene-cut-frames-server";
 import { type BannedMedia, bannedMediaOf } from "./asset-facts-server";
@@ -217,6 +220,18 @@ export async function applyDraftOnServer({ workspace, draft, signal }: { workspa
 			op, clip, fps: project.settings.fps,
 			read: file && picture ? (times) => ffmpegSceneSignal({ file: file.file, media: picture, times, signal }) : null,
 		}));
+	}
+	// A green screen without a color takes the one in the clip's own picture, as in the editor.
+	for (const op of ops) {
+		await fillScreenColors({
+			op, elements: elementsOf(op), mediaIdOf: (element) => loaded.get(element)?.id, scenes: before, rootSceneId: scene.id,
+			read: async ({ mediaId, seconds }) => {
+				const asset = assets.get(mediaId);
+				const file = asset && await storedMediaFile(projectId, mediaId);
+				if (!file || !asset.width || !asset.height) return null;
+				return guessKeyColor(await ffmpegPicture({ file: file.file, media: { width: asset.width, height: asset.height }, video: asset.type === "video", seconds: asset.type === "video" ? seconds : 0, signal }));
+			},
+		});
 	}
 	const outcome = computeAgentDraft({
 		scenes: before, rootSceneId: scene.id, ops, mediaFor: (element) => loaded.get(element),

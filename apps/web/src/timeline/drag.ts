@@ -35,6 +35,8 @@ export interface EffectDragData extends BaseDragData {
 	type: "effect";
 	effectType: string;
 	targetElementTypes: VisualElement["type"][];
+	/** It goes on a clip only, never on a track of its own as an adjustment layer. */
+	clipsOnly?: boolean;
 }
 
 export type TimelineDragData =

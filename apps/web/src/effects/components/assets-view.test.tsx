@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -107,4 +107,20 @@ test("with nothing selected the plus still adds an effect clip on an effect trac
 	await click(blurPlus("Add to timeline"));
 	expect(clipEffects()).toEqual([[], []]);
 	expect(effectTracks().map((track) => track.elements.length)).toEqual([1]);
+});
+
+test("a green screen goes on a video or image clip; without one it says so and adds no layer", async () => {
+	const { toast } = await import("sonner");
+	const info = spyOn(toast, "info").mockImplementation(() => "");
+	try {
+		await show();
+		const plus = () => [...dom.document.querySelectorAll("button[aria-label^='Add to']")][effectsRegistry.getAll().findIndex((effect) => effect.type === "green-screen")] as unknown as HTMLButtonElement;
+		await click(plus());
+		expect(effectTracks()).toEqual([]);
+		expect(clipEffects()).toEqual([[], []]);
+		expect(info.mock.calls).toEqual([["Green screen goes on a video or image clip. Select one first, or drop the effect on it."]]);
+		expect(editor.command.canUndo()).toBe(false);
+	} finally {
+		info.mockRestore();
+	}
 });

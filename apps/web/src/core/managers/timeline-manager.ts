@@ -551,15 +551,15 @@ export class TimelineManager {
 		return command.getEffectId() ?? "";
 	}
 
-	/** Adds the effect to each clip as one undo step. */
+	/** Adds the effect to each clip as one undo step, with that clip's `params` over the defaults. */
 	addClipEffects({
 		elements,
 		effectType,
 	}: {
-		elements: { trackId: string; elementId: string }[];
+		elements: { trackId: string; elementId: string; params?: ParamValues }[];
 		effectType: string;
 	}): void {
-		const commands = this.withoutLocked(elements).map(({ trackId, elementId }) => new AddClipEffectCommand({ trackId, elementId, effectType }));
+		const commands = this.withoutLocked(elements).map(({ trackId, elementId, params }) => new AddClipEffectCommand({ trackId, elementId, effectType, params }));
 		if (commands.length === 0) return;
 		this.editor.command.execute({ command: commands.length === 1 ? commands[0] : new BatchCommand(commands) });
 	}

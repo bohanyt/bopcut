@@ -3,6 +3,7 @@ import { blurEffectDefinition } from "./blur";
 import { colorAdjustEffectDefinition } from "./color-adjust";
 import { glowEffectDefinition } from "./glow";
 import { grainEffectDefinition } from "./grain";
+import { greenScreenEffectDefinition } from "./green-screen";
 import { sharpenEffectDefinition } from "./sharpen";
 
 const defaultEffects = [
@@ -11,6 +12,7 @@ const defaultEffects = [
 	sharpenEffectDefinition,
 	grainEffectDefinition,
 	glowEffectDefinition,
+	greenScreenEffectDefinition,
 ];
 
 export function registerDefaultEffects(): void {

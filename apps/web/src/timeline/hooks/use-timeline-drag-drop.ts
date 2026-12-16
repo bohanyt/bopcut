@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useState, type RefObject } from "react";
 import { useEditor } from "@/editor/use-editor";
+import { addEffectFromEditor } from "@/effects/add-to-clips";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { processMediaFile } from "@/media/processing";
 import {
@@ -44,7 +45,7 @@ export function useTimelineDragDrop({
 		isImportedMedia: (file) => editor.media.findImportedFile(file) !== undefined,
 		executeCommand: (command) => editor.command.execute({ command }),
 		insertElement: (args) => editor.timeline.insertElement(args),
-		addClipEffect: (args) => editor.timeline.addClipEffect(args),
+		addClipEffect: ({ trackId, elementId, effectType }) => void addEffectFromEditor({ editor, elements: [{ trackId, elementId }], effectType }),
 	};
 	const configRef = useCommittedRef(config);
 	const [controller] = useState(() => new DragDropController({ configRef }));

@@ -15,6 +15,8 @@ const SHARPEN_SHADER_ID: &str = "sharpen";
 const SHARPEN_SHADER_SOURCE: &str = include_str!("shaders/sharpen.wgsl");
 const GRAIN_SHADER_ID: &str = "grain";
 const GRAIN_SHADER_SOURCE: &str = include_str!("shaders/grain.wgsl");
+const GREEN_SCREEN_SHADER_ID: &str = "green-screen";
+const GREEN_SCREEN_SHADER_SOURCE: &str = include_str!("shaders/green_screen.wgsl");
 const GLOW_THRESHOLD_SHADER_ID: &str = "glow-threshold";
 const GLOW_THRESHOLD_SHADER_SOURCE: &str = include_str!("shaders/glow_threshold.wgsl");
 /// The last pass of a glow. It reads the chain's source next to its input, so it comes last and
@@ -23,7 +25,7 @@ const GLOW_COMPOSITE_SHADER_ID: &str = "glow-composite";
 const GLOW_COMPOSITE_SHADER_SOURCE: &str = include_str!("shaders/glow_composite.wgsl");
 /// The effects whose uniforms are plain numbers (see `number_uniforms`): id, WGSL, and the labels of
 /// its shader module and pipeline.
-const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 4] = [
+const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 5] = [
     (
         COLOR_ADJUST_SHADER_ID,
         COLOR_ADJUST_SHADER_SOURCE,
@@ -41,6 +43,12 @@ const NUMBER_EFFECT_SHADERS: [(&str, &str, &str, &str); 4] = [
         GRAIN_SHADER_SOURCE,
         "effects-grain-shader",
         "effects-grain-pipeline",
+    ),
+    (
+        GREEN_SCREEN_SHADER_ID,
+        GREEN_SCREEN_SHADER_SOURCE,
+        "effects-green-screen-shader",
+        "effects-green-screen-pipeline",
     ),
     (
         GLOW_THRESHOLD_SHADER_ID,
@@ -846,6 +854,15 @@ fn number_uniforms(shader: &str) -> Option<&'static [&'static str]> {
         ]),
         SHARPEN_SHADER_ID => Some(&["u_amount", "u_sigma"]),
         GRAIN_SHADER_ID => Some(&["u_amount", "u_size", "u_seed", "u_color"]),
+        GREEN_SCREEN_SHADER_ID => Some(&[
+            "u_key_red",
+            "u_key_green",
+            "u_key_blue",
+            "u_similarity",
+            "u_softness",
+            "u_spill",
+            "u_show_mask",
+        ]),
         GLOW_THRESHOLD_SHADER_ID => Some(&["u_threshold"]),
         GLOW_COMPOSITE_SHADER_ID => Some(&["u_amount"]),
         _ => None,
@@ -1009,6 +1026,24 @@ mod tests {
             pack_effect_uniforms(&sharpen, 1920, 1080).unwrap().scalars,
             [1.0, 2.0, 0.0, 0.0]
         );
+        let green_screen = EffectPass {
+            shader: GREEN_SCREEN_SHADER_ID.to_string(),
+            uniforms: HashMap::from(
+                [
+                    ("u_key_red", 0.1),
+                    ("u_key_green", 0.7),
+                    ("u_key_blue", 0.2),
+                    ("u_similarity", 0.4),
+                    ("u_softness", 0.6),
+                    ("u_spill", 1.0),
+                    ("u_show_mask", 0.0),
+                ]
+                .map(|(name, value)| (name.to_string(), UniformValue::Number(value))),
+            ),
+        };
+        let uniforms = pack_effect_uniforms(&green_screen, 1920, 1080).unwrap();
+        assert_eq!(uniforms.scalars, [0.1, 0.7, 0.2, 0.4]);
+        assert_eq!(uniforms.extra, [0.6, 1.0, 0.0, 0.0]);
         // A chain with anything but the blur keeps its full size.
         assert_eq!(blur_downsample(&[blur(40.0, 4.0, [1.0, 0.0]), sharpen]), None);
     }

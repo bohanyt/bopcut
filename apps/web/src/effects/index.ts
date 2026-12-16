@@ -33,15 +33,32 @@ export function resolveEffectPasses({
 
 export const EFFECT_TARGET_ELEMENT_TYPES = VISUAL_ELEMENT_TYPES;
 
+/** The clips an effect of this type goes on. */
+export const effectClipTypes = (effectType: string): readonly (typeof VISUAL_ELEMENT_TYPES)[number][] =>
+	(effectsRegistry.has(effectType) ? effectsRegistry.get(effectType).clipTypes : undefined) ?? EFFECT_TARGET_ELEMENT_TYPES;
+
+export const runsFirst = (effectType: string): boolean =>
+	effectsRegistry.has(effectType) && effectsRegistry.get(effectType).runsFirst === true;
+
+/** A clip's effects in the order they run: as listed, with those that run first (`runsFirst`) before the rest. The same list when it already is. */
+export function inRunOrder<T extends Effect>(effects: readonly T[]): readonly T[] {
+	const at = effects.findIndex((effect) => !runsFirst(effect.type));
+	if (at < 0 || !effects.slice(at).some((effect) => runsFirst(effect.type))) return effects;
+	return [...effects.filter((effect) => runsFirst(effect.type)), ...effects.filter((effect) => !runsFirst(effect.type))];
+}
+
 export function buildDefaultEffectInstance({
 	effectType,
 	id = generateUUID(),
+	params: given,
 }: {
 	effectType: string;
 	id?: string;
+	/** Settings other than the defaults. */
+	params?: ParamValues;
 }): Effect {
 	const definition = effectsRegistry.get(effectType);
-	const params: ParamValues = buildDefaultParamValues(definition.params);
+	const params: ParamValues = { ...buildDefaultParamValues(definition.params), ...given };
 
 	return {
 		id,

@@ -2,7 +2,8 @@ import { Command, type CommandResult } from "@/commands/base-command";
 import { EditorCore } from "@/core";
 import { isVisualElement, updateElementInSceneTracks } from "@/timeline";
 import type { SceneTracks } from "@/timeline";
-import { buildDefaultEffectInstance } from "@/effects";
+import { buildDefaultEffectInstance, inRunOrder } from "@/effects";
+import type { ParamValues } from "@/params";
 
 export class AddClipEffectCommand extends Command {
 	override readonly label = "history.addEffect" as const;
@@ -11,20 +12,25 @@ export class AddClipEffectCommand extends Command {
 	private readonly trackId: string;
 	private readonly elementId: string;
 	private readonly effectType: string;
+	private readonly params: ParamValues | undefined;
 
 	constructor({
 		trackId,
 		elementId,
 		effectType,
+		params,
 	}: {
 		trackId: string;
 		elementId: string;
 		effectType: string;
+		/** Settings other than the defaults. */
+		params?: ParamValues;
 	}) {
 		super();
 		this.trackId = trackId;
 		this.elementId = elementId;
 		this.effectType = effectType;
+		this.params = params;
 	}
 
 	execute(): CommandResult | undefined {
@@ -40,9 +46,10 @@ export class AddClipEffectCommand extends Command {
 				const effect = buildDefaultEffectInstance({
 					effectType: this.effectType,
 					id: this.effectId ?? undefined,
+					params: this.params,
 				});
 				this.effectId = effect.id;
-				return { ...element, effects: [...(element.effects ?? []), effect] };
+				return { ...element, effects: [...inRunOrder([...(element.effects ?? []), effect])] };
 			},
 		});
 

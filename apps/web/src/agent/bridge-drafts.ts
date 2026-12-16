@@ -14,6 +14,8 @@ import { stillFileName } from "@/timeline/freeze-frame";
 import { canFollowFace, type FollowPlan } from "@/reframe/follow-trace";
 import { readGrayFrames } from "@/reframe/read-frames";
 import { followForDraft } from "./face-follow-prep";
+import { fillScreenColors } from "./key-color-prep";
+import { screenColorOf } from "@/effects/green-screen/clip-picture";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
 import { readSceneSignal } from "@/timeline/scene-cut-frames";
 import { EditorCore } from "@/core";
@@ -563,6 +565,11 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 				if (error instanceof AssetLoadError && error.video) (undecodable[i] ??= new Map()).set(error.path, { path: error.path, ...error.video });
 			}
 		}
+		// A green screen without a color takes the one in the clip's own picture.
+		if (!errors.length) await fillScreenColors({
+			op, elements: walked, mediaIdOf: (e) => media.get(e)?.id, scenes: editor.scenes.getScenes(), rootSceneId: rootBefore,
+			read: ({ mediaId, seconds }) => screenColorOf({ media: editor.media.findAsset(mediaId), seconds }),
+		});
 		if (errors.length) failures[i] = errors.join("; ");
 	}
 	/**
