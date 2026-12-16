@@ -337,6 +337,7 @@ export function CanvasPathOutline({
 	cursor,
 	strokeWidth = 1,
 	strokeOpacity = 0.75,
+	hit = "stroke",
 	onPointerDown,
 	onPointerMove,
 	onPointerUp,
@@ -349,6 +350,8 @@ export function CanvasPathOutline({
 	cursor?: string;
 	strokeWidth?: number;
 	strokeOpacity?: number;
+	/** Where a press counts: on the line, or inside the path too. */
+	hit?: "stroke" | "all";
 	onPointerDown?: (event: React.PointerEvent) => void;
 	onPointerMove?: (event: React.PointerEvent) => void;
 	onPointerUp?: (event: React.PointerEvent) => void;
@@ -381,7 +384,7 @@ export function CanvasPathOutline({
 					strokeWidth={strokeWidth}
 					strokeOpacity={strokeOpacity}
 					vectorEffect="non-scaling-stroke"
-					style={{ pointerEvents: onPointerDown ? "stroke" : "none" }}
+					style={{ pointerEvents: onPointerDown ? hit : "none" }}
 				/>
 			</g>
 		</svg>

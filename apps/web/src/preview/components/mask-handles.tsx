@@ -3,7 +3,7 @@
 import { PEN_CURSOR } from "@/preview/components/cursors";
 import { usePreviewViewport } from "@/preview/components/preview-viewport";
 import { useMaskHandles } from "@/masks/use-mask-handles";
-import { maskHandleIdKey, type MaskHandleId } from "@/masks/types";
+import { maskHandleIdKey, type MaskHandleId, type MaskOverlay } from "@/masks/types";
 import type { SnapLine } from "@/preview/preview-snap";
 import {
 	CornerHandle,
@@ -19,6 +19,8 @@ import {
 const CUSTOM_MASK_ANCHOR_SIZE = 7;
 import { Rotate01Icon, FeatherIcon } from "@hugeicons/core-free-icons";
 
+type OverlayPointerHandlers = Partial<Record<"onPointerDown" | "onPointerMove" | "onPointerUp", (event: React.PointerEvent) => void>>;
+
 export function MaskHandles({
 	onSnapLinesChange,
 }: {
@@ -29,8 +31,10 @@ export function MaskHandles({
 		selectedWithMask,
 		handlePositions,
 		overlays,
+		otherMasks,
 		isCreatingFreeformPathMask,
 		handleCanvasPointerDown,
+		handleOtherMaskPointerDown,
 		handlePointerDown,
 		handlePointerMove,
 		handlePointerUp,
@@ -76,11 +80,104 @@ export function MaskHandles({
 		handleCanvasPointerDown({ event });
 	};
 
+	const renderOverlay = (overlay: MaskOverlay, pointerHandlers: OverlayPointerHandlers) => {
+		if (overlay.type === "line") {
+			return (
+				<LineOverlay
+					key={overlay.id}
+					cursor={overlay.cursor}
+					start={toOverlay({
+						canvasX: overlay.start.x,
+						canvasY: overlay.start.y,
+					})}
+					end={toOverlay({
+						canvasX: overlay.end.x,
+						canvasY: overlay.end.y,
+					})}
+					{...pointerHandlers}
+				/>
+			);
+		}
+
+		if (overlay.type === "rect") {
+			return (
+				<BoundingBoxOutline
+					key={overlay.id}
+					center={toOverlay({
+						canvasX: overlay.center.x,
+						canvasY: overlay.center.y,
+					})}
+					outlineWidth={overlay.width * scaleX}
+					outlineHeight={overlay.height * scaleY}
+					rotation={overlay.rotation}
+					cursor={overlay.cursor}
+					dashed={overlay.dashed}
+					{...pointerHandlers}
+				/>
+			);
+		}
+
+		if (overlay.type === "shape") {
+			return (
+				<ShapeOutline
+					key={overlay.id}
+					center={toOverlay({
+						canvasX: overlay.center.x,
+						canvasY: overlay.center.y,
+					})}
+					outlineWidth={overlay.width * scaleX}
+					outlineHeight={overlay.height * scaleY}
+					rotation={overlay.rotation}
+					pathData={overlay.pathData}
+					cursor={overlay.cursor}
+					{...pointerHandlers}
+				/>
+			);
+		}
+
+		if (overlay.type === "canvas-path") {
+			return (
+				<CanvasPathOutline
+					key={overlay.id}
+					pathData={overlay.pathData}
+					translateX={
+						overlay.coordinateSpace === "canvas" ? canvasOrigin.x : 0
+					}
+					translateY={
+						overlay.coordinateSpace === "canvas" ? canvasOrigin.y : 0
+					}
+					scaleX={overlay.coordinateSpace === "canvas" ? scaleX : 1}
+					scaleY={overlay.coordinateSpace === "canvas" ? scaleY : 1}
+					cursor={overlay.cursor}
+					strokeWidth={overlay.strokeWidth}
+					strokeOpacity={overlay.strokeOpacity}
+					hit={overlay.handleId ? "stroke" : "all"}
+					{...pointerHandlers}
+				/>
+			);
+		}
+
+		return null;
+	};
+
 	return (
 		<div
 			className="pointer-events-none absolute inset-0 touch-none overflow-hidden"
 			aria-hidden
 		>
+			{/* Under the rest: the pen draws over them, and the active mask stays draggable where they cross. */}
+			{otherMasks.map((other) => (
+				<div key={other.id} data-other-mask={other.id} className="opacity-40">
+					{other.overlays.map((overlay) =>
+						renderOverlay({ ...overlay, cursor: "pointer" }, {
+							onPointerDown: (event) => {
+								if (viewport.handlePanPointerDown({ event })) return;
+								handleOtherMaskPointerDown({ event, maskId: other.id });
+							},
+						}),
+					)}
+				</div>
+			))}
 			{isCreatingFreeformPathMask ? (
 				<div
 					className="absolute inset-0 pointer-events-auto"
@@ -93,92 +190,14 @@ export function MaskHandles({
 				/>
 			) : null}
 			{overlays.map((overlay) => {
-				const overlayHandleId = overlay.handleId;
-				const pointerHandlers = overlayHandleId
+				const { handleId } = overlay;
+				return renderOverlay(overlay, handleId
 					? {
-							onPointerDown: (event: React.PointerEvent) =>
-								handleMaskPointerDown({ event, handleId: overlayHandleId }),
+							onPointerDown: (event) => handleMaskPointerDown({ event, handleId }),
 							onPointerMove,
 							onPointerUp,
 						}
-					: {};
-
-				if (overlay.type === "line") {
-					return (
-						<LineOverlay
-							key={overlay.id}
-							cursor={overlay.cursor}
-							start={toOverlay({
-								canvasX: overlay.start.x,
-								canvasY: overlay.start.y,
-							})}
-							end={toOverlay({
-								canvasX: overlay.end.x,
-								canvasY: overlay.end.y,
-							})}
-							{...pointerHandlers}
-						/>
-					);
-				}
-
-				if (overlay.type === "rect") {
-					return (
-						<BoundingBoxOutline
-							key={overlay.id}
-							center={toOverlay({
-								canvasX: overlay.center.x,
-								canvasY: overlay.center.y,
-							})}
-							outlineWidth={overlay.width * scaleX}
-							outlineHeight={overlay.height * scaleY}
-							rotation={overlay.rotation}
-							cursor={overlay.cursor}
-							dashed={overlay.dashed}
-							{...pointerHandlers}
-						/>
-					);
-				}
-
-				if (overlay.type === "shape") {
-					return (
-						<ShapeOutline
-							key={overlay.id}
-							center={toOverlay({
-								canvasX: overlay.center.x,
-								canvasY: overlay.center.y,
-							})}
-							outlineWidth={overlay.width * scaleX}
-							outlineHeight={overlay.height * scaleY}
-							rotation={overlay.rotation}
-							pathData={overlay.pathData}
-							cursor={overlay.cursor}
-							{...pointerHandlers}
-						/>
-					);
-				}
-
-				if (overlay.type === "canvas-path") {
-					return (
-						<CanvasPathOutline
-							key={overlay.id}
-							pathData={overlay.pathData}
-							translateX={
-								overlay.coordinateSpace === "canvas" ? canvasOrigin.x : 0
-							}
-							translateY={
-								overlay.coordinateSpace === "canvas" ? canvasOrigin.y : 0
-							}
-							scaleX={overlay.coordinateSpace === "canvas" ? scaleX : 1}
-							scaleY={overlay.coordinateSpace === "canvas" ? scaleY : 1}
-							cursor={overlay.cursor}
-							strokeWidth={overlay.strokeWidth}
-							strokeOpacity={overlay.strokeOpacity}
-							{...pointerHandlers}
-						/>
-					);
-				}
-
-				return null;
+					: {});
 			})}
 			{handlePositions.map((handle) => {
 				const screen = toOverlay({ canvasX: handle.x, canvasY: handle.y });

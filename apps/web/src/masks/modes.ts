@@ -12,6 +12,10 @@ export const MASK_MODE_NAMES: Record<MaskMode, StaticMessageKey> = {
 	add: "properties.maskMode.add", subtract: "properties.maskMode.subtract", intersect: "properties.maskMode.intersect", none: "properties.maskMode.none",
 };
 
+export const MASK_MODE_HINTS: Record<MaskMode, StaticMessageKey> = {
+	add: "properties.maskModeHint.add", subtract: "properties.maskModeHint.subtract", intersect: "properties.maskModeHint.intersect", none: "properties.maskModeHint.none",
+};
+
 /**
  * The mode of a clip's mask at `index`. One stored without a mode is from when only a clip's first mask was
  * drawn: that one still shows its shape, and any further one is still not drawn.

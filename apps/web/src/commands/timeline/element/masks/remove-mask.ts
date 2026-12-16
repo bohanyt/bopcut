@@ -3,6 +3,7 @@ import { Command, type CommandResult } from "@/commands/base-command";
 import { isMaskableElement, updateElementInSceneTracks } from "@/timeline";
 import type { SceneTracks, MaskableElement } from "@/timeline";
 import { keysOfMasks } from "@/masks/at-time";
+import { maskMode } from "@/masks/modes";
 
 function removeMaskFromElement({
 	element,
@@ -12,7 +13,10 @@ function removeMaskFromElement({
 	maskId: string;
 }): MaskableElement {
 	const currentMasks = element.masks ?? [];
-	const filteredMasks = currentMasks.filter((mask) => mask.id !== maskId);
+	// A mask stored without a mode is read by its place: one that was Off stays Off when it becomes the first.
+	const filteredMasks = currentMasks
+		.map((mask, index) => (mask.mode || index === 0 ? mask : { ...mask, mode: maskMode(mask, index) }))
+		.filter((mask) => mask.id !== maskId);
 	// A mask that goes takes its keyframes with it.
 	const animations = keysOfMasks(element.animations, filteredMasks);
 	return { ...element, masks: filteredMasks, ...(animations && { animations }) };

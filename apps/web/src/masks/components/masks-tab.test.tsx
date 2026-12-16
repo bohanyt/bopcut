@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
-import type { Mask, MaskType } from "@/masks/types";
+import type { Mask, MaskMode, MaskType } from "@/masks/types";
 import type { VideoElement } from "@/timeline";
 import { fixture, getHost, t, video } from "@/timeline/__tests__/compound-fixtures";
 
@@ -18,6 +18,7 @@ const { useEditor } = await import("@/editor/use-editor");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { TooltipProvider } = await import("@/components/ui/tooltip");
 const { buildDefaultMaskInstance } = await import("@/masks");
+const { addMask, previewNewMask } = await import("@/masks/add-mask");
 const { MasksTab } = await import("./masks-tab");
 
 const dom = new Window();
@@ -263,4 +264,152 @@ test("a setting gets a keyframe with its button, and a change at another time wr
 	await act(async () => { editor.command.undo(); });
 	expect(keys()).toBeUndefined();
 	expect(editor.command.canUndo()).toBe(false);
+});
+
+/** A clip with these masks, each stored with the mode given (none: as a mask from before modes). */
+const several = (...list: { type: MaskType; mode?: MaskMode }[]) =>
+	show("rectangle", (mask) => mask, { masks: list.map(({ type, mode }, index) => ({ ...buildDefaultMaskInstance({ maskType: type }), id: `m${index + 1}`, ...(mode && { mode }) })) });
+const rows = () => [...dom.document.querySelectorAll("ul[aria-label='Masks'] > li")];
+/** What each row's fold button says: the mask's name, and its mode while it is folded. */
+const headers = () => rows().map((row) => row.querySelector("button[aria-expanded]")?.textContent);
+const openRows = () => rows().map((row) => row.querySelector("button[aria-expanded]")?.getAttribute("aria-expanded") === "true");
+const currentRow = () => rows().findIndex((row) => row.getAttribute("aria-current") === "true");
+const fold = (index: number) => act(async () => { (rows()[index].querySelector("button[aria-expanded]") as unknown as HTMLElement).click(); });
+const modes = () => [...dom.document.querySelectorAll("[role=group][aria-label='Mode'] button, [role=radiogroup][aria-label='Mode'] button")] as unknown as HTMLButtonElement[];
+const chosenMode = () => modes().find((button) => button.getAttribute("data-state") === "on")?.textContent;
+const clipNow = () => editor.scenes.getActiveScene().tracks.main.elements[0] as VideoElement;
+
+test("a second mask is added after the first as one Undo step, and the first stays as it was", async () => {
+	await show("rectangle");
+	const [first] = masks();
+	expect(modes()).toEqual([]);
+	expect((dom.document.querySelector("button[aria-label='Add mask']") as unknown as HTMLButtonElement).disabled).toBe(false);
+
+	const request = { editor, element: clipNow(), trackId: "t-main", maskType: "rectangle" as const };
+	// The menu's hover shows both, without a change.
+	await act(async () => { previewNewMask(request); });
+	const shown = editor.timeline.getPreviewTracks()!.main.elements[0] as VideoElement;
+	expect(shown.masks?.map(({ mode }) => mode)).toEqual([undefined, "add"]);
+	expect(masks()).toEqual([first]);
+	expect(editor.command.canUndo()).toBe(false);
+
+	await act(async () => { addMask(request); });
+	expect(masks()).toHaveLength(2);
+	expect(masks()[0]).toBe(first);
+	expect("mode" in masks()[0]).toBe(false);
+	expect(masks()[1].mode).toBe("add");
+	// The new one is open, the other folded with its mode beside its name.
+	expect(headers()).toEqual(["Rectangle 1 Add", "Rectangle 2 "]);
+	expect(openRows()).toEqual([false, true]);
+	expect(currentRow()).toBe(1);
+	expect(dom.document.querySelector("button[aria-label='Remove Rectangle 2 mask']")).not.toBeNull();
+
+	await act(async () => { editor.command.undo(); });
+	expect(masks()).toEqual([first]);
+	expect(editor.command.canUndo()).toBe(false);
+	await act(async () => { editor.command.redo(); });
+	expect(currentRow()).toBe(1);
+});
+
+test("a locked clip gets no mask, and its open mask stays open", async () => {
+	await several({ type: "rectangle" }, { type: "ellipse", mode: "add" });
+	await fold(1);
+	await act(async () => {
+		const [scene] = editor.scenes.getScenes();
+		editor.timeline.updateTracks({ ...scene.tracks, main: { ...scene.tracks.main, locked: true } });
+	});
+	await act(async () => { addMask({ editor, element: clipNow(), trackId: "t-main", maskType: "star" }); });
+	expect(masks()).toHaveLength(2);
+	expect(currentRow()).toBe(1);
+});
+
+test("a mask's mode is chosen in its settings, as one Undo step", async () => {
+	await several({ type: "rectangle" }, { type: "ellipse", mode: "add" });
+	await fold(1);
+	expect(editor.command.canUndo()).toBe(false);
+	expect(modes().map((button) => button.textContent)).toEqual(["Add", "Subtract", "Intersect", "Off"]);
+	expect(chosenMode()).toBe("Add");
+	const [first] = masks();
+	await act(async () => { modes()[1].click(); });
+	expect(masks().map(({ mode }) => mode)).toEqual([undefined, "subtract"]);
+	expect(masks()[0]).toBe(first);
+	expect(chosenMode()).toBe("Subtract");
+	// The chosen one again changes nothing.
+	await act(async () => { modes()[1].click(); });
+	await act(async () => { editor.command.undo(); });
+	expect(masks().map(({ mode }) => mode)).toEqual([undefined, "add"]);
+	expect(editor.command.canUndo()).toBe(false);
+});
+
+test("a mask turned Off stays open, though another one is drawn", async () => {
+	await several({ type: "rectangle" }, { type: "ellipse", mode: "add" });
+	expect(openRows()).toEqual([true, false]);
+	await act(async () => { modes()[3].click(); });
+	expect(masks()[0].mode).toBe("none");
+	expect(openRows()).toEqual([true, false]);
+	expect(chosenMode()).toBe("Off");
+});
+
+test("a lone mask has a mode control only when it does something else than Add", async () => {
+	await several({ type: "rectangle", mode: "add" });
+	expect(modes()).toEqual([]);
+	await act(async () => { root.unmount(); });
+	await several({ type: "rectangle", mode: "subtract" });
+	expect(chosenMode()).toBe("Subtract");
+	await act(async () => { modes()[0].click(); });
+	expect(modes()).toEqual([]);
+});
+
+test("opening a mask makes it the one worked on, without an edit, and it can be folded again", async () => {
+	await several({ type: "rectangle" }, { type: "ellipse", mode: "subtract" }, { type: "rectangle", mode: "intersect" });
+	expect(headers()).toEqual(["Rectangle 1 ", "Ellipse Subtract", "Rectangle 2 Intersect"]);
+	const before = editor.scenes.getActiveScene();
+	await fold(2);
+	expect(openRows()).toEqual([false, false, true]);
+	expect(currentRow()).toBe(2);
+	// Only the open one has its fields on the page.
+	expect(dom.document.querySelectorAll("input[aria-label='Width']")).toHaveLength(1);
+	await fold(2);
+	expect(openRows()).toEqual([false, false, false]);
+	expect(currentRow()).toBe(2);
+	expect(editor.scenes.getActiveScene()).toBe(before);
+	expect(editor.command.canUndo()).toBe(false);
+});
+
+test("when the mask worked on is removed, the one worked on before it opens; Undo brings it back", async () => {
+	await several({ type: "rectangle" }, { type: "ellipse", mode: "add" }, { type: "star", mode: "add" });
+	await fold(1);
+	await fold(2);
+	await act(async () => { (dom.document.querySelector("button[aria-label='Remove Star mask']") as unknown as HTMLElement).click(); });
+	expect(currentRow()).toBe(1);
+	expect(openRows()).toEqual([false, true]);
+	await act(async () => { editor.command.undo(); });
+	expect(currentRow()).toBe(2);
+});
+
+test("a second mask stored without a mode shows as Off, and stays Off when the first is removed", async () => {
+	await several({ type: "rectangle" }, { type: "ellipse" });
+	expect(headers()).toEqual(["Rectangle ", "Ellipse Off"]);
+	expect(openRows()).toEqual([true, false]);
+	await act(async () => { (dom.document.querySelector("button[aria-label='Remove Rectangle mask']") as unknown as HTMLElement).click(); });
+	expect(masks().map(({ type, mode }) => [type, mode])).toEqual([["ellipse", "none"]]);
+	expect(chosenMode()).toBe("Off");
+});
+
+test("a folded mask does not render while the video plays", async () => {
+	await several({ type: "rectangle" }, { type: "ellipse", mode: "add" });
+	const clip = clipNow();
+	await act(async () => { editor.timeline.upsertKeyframes({ keyframes: [{ trackId: "t-main", elementId: clip.id, propertyPath: "masks.m2.params.width", time: t(0), value: 0.5 }] }); });
+	let reads = 0;
+	const getCurrentTime = editor.playback.getCurrentTime.bind(editor.playback);
+	editor.playback.getCurrentTime = () => { reads++; return getCurrentTime(); };
+	await fold(0);
+	reads = 0;
+	await act(async () => { editor.playback.seek({ time: t(2) }); });
+	expect(openRows()).toEqual([false, false]);
+	expect(reads).toBe(0);
+	await fold(1);
+	reads = 0;
+	await act(async () => { editor.playback.seek({ time: t(3) }); });
+	expect(reads).toBeGreaterThan(0);
 });

@@ -29,6 +29,9 @@ interface SectionProps {
 	defaultOpen?: boolean;
 	/** Opens it when it mounts even if it was folded last time (a part just added). */
 	forceOpen?: boolean;
+	/** Whether it is open, where its owner decides: then the header only asks `onOpenChange`. */
+	open?: boolean;
+	onOpenChange?: (open: boolean) => void;
 	sectionKey?: string;
 	className?: string;
 	showTopBorder?: boolean;
@@ -40,17 +43,20 @@ export function Section({
 	collapsible = false,
 	defaultOpen = true,
 	forceOpen = false,
+	open,
+	onOpenChange,
 	sectionKey,
 	className,
 	showTopBorder = false,
 	showBottomBorder = true,
 }: SectionProps) {
 	const cached = sectionKey ? sectionExpandedCache.get(sectionKey) : undefined;
-	const [isOpen, setIsOpen] = useState(() => {
+	const [ownOpen, setIsOpen] = useState(() => {
 		if (!forceOpen) return cached ?? defaultOpen;
 		if (sectionKey) sectionExpandedCache.set(sectionKey, true);
 		return true;
 	});
+	const isOpen = open ?? ownOpen;
 	const contentId = useId();
 
 	useEffect(() => {
@@ -71,6 +77,8 @@ export function Section({
 
 	const toggle = () => {
 		const next = !isOpen;
+		onOpenChange?.(next);
+		if (open !== undefined) return;
 		setIsOpen(next);
 		if (sectionKey) sectionExpandedCache.set(sectionKey, next);
 	};

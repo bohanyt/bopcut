@@ -4,6 +4,7 @@ import type {
 	EditorSelectionKind,
 	EditorSelectionPatch,
 	EditorSelectionSnapshot,
+	MaskRef,
 	SelectedMaskPointSelection,
 } from "@/selection/editor-selection";
 import type { ElementRef, SceneTracks } from "@/timeline/types";
@@ -25,6 +26,7 @@ export class SelectionManager {
 	private selectedKeyframes: SelectedKeyframeRef[] = [];
 	private keyframeSelectionAnchor: SelectedKeyframeRef | null = null;
 	private selectedMaskPoints: SelectedMaskPointSelection | null = null;
+	private recentMasks: readonly MaskRef[] = [];
 	private listeners = new Set<() => void>();
 
 	constructor(editor: EditorCore) {
@@ -45,6 +47,31 @@ export class SelectionManager {
 
 	getSelectedMaskPointSelection(): SelectedMaskPointSelection | null {
 		return this.selectedMaskPoints;
+	}
+
+	/** The masks worked on, the latest first (see `activeMaskOf`). Not part of the selection that Undo brings back. */
+	getRecentMasks(): readonly MaskRef[] {
+		return this.recentMasks;
+	}
+
+	/** Makes a mask the one being worked on. Points selected on another mask stop being selected. */
+	setActiveMask({ elementId, maskId }: MaskRef): void {
+		const points = this.selectedMaskPoints;
+		const keepsPoints = !points || (points.elementId === elementId && points.maskId === maskId);
+		if (keepsPoints && this.recentMasks[0]?.elementId === elementId && this.recentMasks[0].maskId === maskId) return;
+		if (!keepsPoints) this.selectedMaskPoints = null;
+		this.rememberMask({ elementId, maskId });
+		this.notify();
+	}
+
+	private rememberMask({ elementId, maskId }: MaskRef): void {
+		this.recentMasks = [{ elementId, maskId }, ...this.recentMasks.filter((ref) => ref.elementId !== elementId || ref.maskId !== maskId)];
+	}
+
+	/** Selected points are always of the mask being worked on. */
+	private keepMaskPoints(selection: SelectedMaskPointSelection | null): void {
+		this.selectedMaskPoints = selection && { ...selection, pointIds: [...selection.pointIds] };
+		if (selection) this.rememberMask(selection);
 	}
 
 	getActiveSelectionKind(): EditorSelectionKind | null {
@@ -137,13 +164,7 @@ export class SelectionManager {
 	}: {
 		selection: SelectedMaskPointSelection | null;
 	}): void {
-		this.selectedMaskPoints =
-			selection && selection.pointIds.length > 0
-				? {
-						...selection,
-						pointIds: [...selection.pointIds],
-					}
-				: null;
+		this.keepMaskPoints(selection && selection.pointIds.length > 0 ? selection : null);
 		this.selectedKeyframes = [];
 		this.keyframeSelectionAnchor = null;
 		this.notify();
@@ -203,12 +224,7 @@ export class SelectionManager {
 			this.keyframeSelectionAnchor = patch.keyframeSelectionAnchor;
 		}
 		if (patch.selectedMaskPoints !== undefined) {
-			this.selectedMaskPoints = patch.selectedMaskPoints
-				? {
-						...patch.selectedMaskPoints,
-						pointIds: [...patch.selectedMaskPoints.pointIds],
-					}
-				: null;
+			this.keepMaskPoints(patch.selectedMaskPoints);
 		}
 		this.notify();
 		return this.getSnapshot();
@@ -218,12 +234,7 @@ export class SelectionManager {
 		this.selectedElements = [...snapshot.selectedElements];
 		this.selectedKeyframes = [...snapshot.selectedKeyframes];
 		this.keyframeSelectionAnchor = snapshot.keyframeSelectionAnchor;
-		this.selectedMaskPoints = snapshot.selectedMaskPoints
-			? {
-					...snapshot.selectedMaskPoints,
-					pointIds: [...snapshot.selectedMaskPoints.pointIds],
-				}
-			: null;
+		this.keepMaskPoints(snapshot.selectedMaskPoints);
 		this.notify();
 	}
 
