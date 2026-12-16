@@ -34,8 +34,8 @@ export const BOX_LIKE_MASK_PARAMS: ParamDefinition<
 		labelKey: "params.x",
 		type: "number",
 		default: 0,
-		min: -100,
-		max: 100,
+		min: -200,
+		max: 200,
 		...PERCENTAGE_DISPLAY,
 	},
 	{
@@ -43,8 +43,8 @@ export const BOX_LIKE_MASK_PARAMS: ParamDefinition<
 		labelKey: "params.y",
 		type: "number",
 		default: 0,
-		min: -100,
-		max: 100,
+		min: -200,
+		max: 200,
 		...PERCENTAGE_DISPLAY,
 	},
 	{

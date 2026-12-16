@@ -13,7 +13,7 @@ import type { SfxFile, SfxSource } from "@/sounds/sfx-types";
 import type { MusicFile, MusicSource } from "@/sounds/music-types";
 import { buildAgentCaption, type AgentCaption } from "./captions";
 import { type SourceWord } from "@/media/words";
-import { type AgentMask, agentMaskPath, buildAgentMasks } from "./masks";
+import { type AgentMask, agentMaskPath, buildAgentMasks, maskedSize } from "./masks";
 import { type AgentEffect, agentEffectPath, applyAgentEffects, checkAdjustmentLayer, checkNoEffectParams, layerSettings } from "./effects";
 import { LUT_EFFECT } from "@/effects/definitions/lut";
 import { speedCurve } from "@/retime/curve";
@@ -90,7 +90,7 @@ export type AgentElement = {
 	maintainPitch?: boolean;
 	/** With a speed ramp: silent where it does not play at normal speed. */
 	muteRamp?: boolean;
-	/** Video, image and graphic clips: one mask, a shape and its params over the shape's defaults (a list of one: the editor applies a clip's first mask only). See agent/masks. */
+	/** Clips with a picture, text and compound clips too: one mask, a shape and its params over the shape's defaults (a list of one: the editor applies a clip's first mask only). See agent/masks. */
 	masks?: AgentMask[];
 	/** Video, image, text and graphic clips: the clip's own effects, the first applied first (see agent/effects). `effect` instead makes an adjustment layer. */
 	effects?: AgentEffect[];
@@ -166,8 +166,7 @@ export function buildAgentElement(args: {
 	checkPresetParams(element, args.e.params);
 	checkNoEffectParams(args.e.params, args.e.agent_id ?? args.e.name);
 	if (args.e.masks !== undefined) {
-		const size = args.media?.width && args.media.height ? { width: args.media.width, height: args.media.height } : undefined;
-		element.masks = buildAgentMasks(args.e, element, size);
+		element.masks = buildAgentMasks(args.e, element, maskedSize(element, args.canvas, args.media));
 	}
 	if (args.e.effects !== undefined) element = applyAgentEffects(element, args.e.effects, { mode: "replace", label: args.e.agent_id ?? args.e.name, fresh: true });
 	// Keys on an effect or a mask name it by type: its id exists only now.

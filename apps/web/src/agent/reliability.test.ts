@@ -568,7 +568,7 @@ describe("speed and masks on added clips", () => {
 			[{ speed: [{ at: -1, rate: 2 }, { at: 1, rate: 1 }] }, "speed point 1: at is seconds of the media"],
 			[{ speed: [{ at: 0, rate: 2 }, { at: 1, rate: 9 }] }, "speed point 2: rate must be within 0.01..5"],
 			[{ speed: [{ at: 0, rate: 2, easing: "bounce" }, { at: 1, rate: 1 }] }, "speed point 1: easing must be smooth, linear, hold"],
-			[{ mediaId: "song", masks: [{ type: "rectangle" }] }, "masks are for video, image and graphic clips"],
+			[{ mediaId: "song", masks: [{ type: "rectangle" }] }, "masks are for clips with a picture, not audio clips"],
 			[{ masks: { type: "rectangle" } }, "masks must be a list"],
 			// Only the first would show in the preview and export.
 			[{ masks: [{ type: "rectangle" }, { type: "ellipse" }] }, "masks takes one mask, got 2 (x): a clip shows only its first"],

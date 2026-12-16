@@ -1,7 +1,4 @@
 import { drawCssBackground } from "@/gradients";
-import { getMaskDefinition } from "@/masks";
-import { maskAt } from "@/masks/at-time";
-import { maskInElementSpace } from "@/masks/canvas-lock";
 import { incrementCounter } from "@/diagnostics/render-perf";
 import type { AnyBaseNode } from "../nodes/base-node";
 import { fitSurfaceSize, scaleQuad } from "../scale";
@@ -17,8 +14,9 @@ import { LottieNode } from "../nodes/lottie-node";
 import { CompoundNode } from "../nodes/compound-node";
 import { Space3dNode } from "../nodes/space3d-node";
 import { wasmCompositor } from "./wasm-compositor";
+import { areaQuad, boxQuad, clipMask, type ClipMask } from "./clip-mask";
 import { compoundPicture, compoundPictureKey, identityKey } from "./compound-pictures";
-import { textOutputBounds } from "./text-bounds";
+import { textOutputBounds, type PixelBounds } from "./text-bounds";
 import { mixTransitionItems } from "./transition-items";
 import { collectSpace3d } from "./space3d";
 import { nodeElementId, nodeMixProgress, nodeTransitionMix } from "../transition-mix";
@@ -27,6 +25,7 @@ import { RootNode } from "../nodes/root-node";
 import { StickerNode } from "../nodes/sticker-node";
 import { renderTextToContext, TextNode } from "../nodes/text-node";
 import { loadedModelTools } from "@/model3d/graphics";
+import { textBox } from "@/text/text-box";
 import { VideoNode } from "../nodes/video-node";
 import { isTimedNode } from "../nodes/timed";
 import type { EffectPass } from "@/effects/types";
@@ -39,9 +38,7 @@ import type {
 	FrameItemDescriptor,
 	FramePass,
 	FrameSize,
-	LayerMaskDescriptor,
 	QuadTransformDescriptor,
-	TextureCanvasDrawFn,
 	TextureUploadDescriptor,
 } from "./types";
 import { DEFAULT_GRAPHIC_SOURCE_SIZE } from "@/graphics";
@@ -354,13 +351,8 @@ async function collectVisualSourceNode({
 		height,
 		version: node instanceof GraphicNode ? node.sourceVersion : (node.resolved as ResolvedVisualSourceNodeState).sourceVersion,
 	});
-	const { mask, strokeLayer } = buildMaskArtifacts({
-		node,
-		renderer,
-		path,
-		transform,
-		textures,
-	});
+	const { masks, animations } = node.params;
+	const masked = clipMask({ masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures });
 
 	items.push({
 		type: "layer",
@@ -369,14 +361,14 @@ async function collectVisualSourceNode({
 		opacity: node.resolved.opacity,
 		blendMode: node.params.blendMode ?? "normal",
 		effectPassGroups: framePasses(node.resolved.effectPasses, textures),
-		mask,
+		mask: masked.mask,
 	});
-	if (strokeLayer?.type === "layer") {
-		// The outline fades with its clip (its own opacity keyframes and animation presets).
-		items.push({ ...strokeLayer, opacity: node.resolved.opacity });
-	} else if (strokeLayer) {
-		items.push(strokeLayer);
-	}
+	pushOutline(items, masked, node.resolved.opacity);
+}
+
+/** The outline fades with its clip (its own opacity keyframes and animation presets). */
+function pushOutline(items: FrameItemDescriptor[], { outline }: ClipMask, opacity: number): void {
+	if (outline) items.push({ ...outline, opacity });
 }
 
 /**
@@ -444,20 +436,24 @@ async function collectCompoundNode({
 		width,
 		height,
 	});
+	const transform = computeVisualTransform({
+		renderer,
+		resolved: node.resolved,
+		sourceWidth: renderer.width,
+		sourceHeight: renderer.height,
+	});
+	const { masks, animations } = node.params;
+	const masked = clipMask({ masks, animations, localTime: node.resolved.localTime, renderer, path, frame: transform, textures });
 	items.push({
 		type: "layer",
 		textureId,
-		transform: computeVisualTransform({
-			renderer,
-			resolved: node.resolved,
-			sourceWidth: renderer.width,
-			sourceHeight: renderer.height,
-		}),
+		transform,
 		opacity: node.resolved.opacity,
 		blendMode: node.params.blendMode ?? "normal",
 		effectPassGroups: framePasses(node.resolved.effectPasses, textures),
-		mask: null,
+		mask: masked.mask,
 	});
+	pushOutline(items, masked, node.resolved.opacity);
 }
 
 function collectTextNode({
@@ -479,7 +475,13 @@ function collectTextNode({
 
 	const textureId = `${path}:text`;
 	const { outputWidth: width, outputHeight: height } = renderer;
-	const { solid } = node.resolved;
+	const { solid, localTime, opacity, measuredText } = node.resolved;
+	/** The text's masks, over the part of the output it is drawn on: they are placed on its box, which it can reach out of. */
+	const maskOver = (area: PixelBounds) =>
+		clipMask({
+			masks: node.params.masks, animations: node.params.animations, localTime, renderer, path, area, textures,
+			frame: boxQuad(textBox({ rect: measuredText.visualRect, transform: node.resolved!.transform, canvas: renderer }), renderer),
+		});
 	if (solid) {
 		// Text in 3D: as large as the canvas, as its letters can turn and come near.
 		const tools = loadedModelTools();
@@ -490,11 +492,13 @@ function collectTextNode({
 			node.drawn = { key, canvas, version: (node.drawn?.version ?? 0) + 1 };
 		}
 		textures.set(textureId, { kind: "external", id: textureId, source: node.drawn.canvas, width, height, version: node.drawn.version });
+		const masked = maskOver({ x: 0, y: 0, width, height });
 		items.push({
-			type: "layer", textureId, opacity: node.resolved.opacity, blendMode: node.params.blendMode ?? "normal", mask: null,
-			transform: { centerX: width / 2, centerY: height / 2, width, height, rotationDegrees: 0, flipX: false, flipY: false },
+			type: "layer", textureId, opacity, blendMode: node.params.blendMode ?? "normal", mask: masked.mask,
+			transform: fullCanvasTransform(renderer),
 			effectPassGroups: framePasses(node.resolved.effectPasses, textures),
 		});
+		pushOutline(items, masked, opacity);
 		return;
 	}
 	// The texture covers only the part of the output the text can draw on. An effect pass (a blur, a
@@ -503,8 +507,8 @@ function collectTextNode({
 	const bounds = hasEffects
 		? { x: 0, y: 0, width, height }
 		: textOutputBounds({
-				rect: node.resolved.measuredText.visualRect,
-				fontSize: node.resolved.measuredText.scaledFontSize,
+				rect: measuredText.visualRect,
+				fontSize: measuredText.scaledFontSize,
 				transform: node.resolved.transform,
 				center: node.params.canvasCenter,
 				canvas: renderer,
@@ -514,11 +518,12 @@ function collectTextNode({
 	// The text's pixels are fully determined by node.params and the resolved state the drawing reads.
 	// Both are plain data we can stringify cheaply; the resolved measured layout is the expensive part
 	// of text setup, so stringifying it here is orders of magnitude cheaper than re-rasterizing when
-	// nothing changed. Opacity and effect passes are left out: the compositor applies them to the
-	// layer, so a fade or an animated effect reuses the drawn text.
-	const { opacity: _opacity, effectPasses: _effectPasses, ...drawn } = node.resolved;
+	// nothing changed. Opacity, effect passes and masks are left out: the compositor applies them to the
+	// layer, so a fade, an animated effect or a moving mask reuses the drawn text.
+	const { opacity: _opacity, effectPasses: _effectPasses, localTime: _localTime, ...drawn } = node.resolved;
+	const { masks: _masks, ...params } = node.params;
 	const contentHash = `text:${width}x${height}:${bounds.x},${bounds.y},${bounds.width}x${bounds.height}:${JSON.stringify({
-		params: node.params,
+		params,
 		resolved: drawn,
 	})}`;
 	textures.set(textureId, {
@@ -535,23 +540,17 @@ function collectTextNode({
 			ctx.restore();
 		},
 	});
+	const masked = maskOver(bounds);
 	items.push({
 		type: "layer",
 		textureId,
-		transform: {
-			centerX: bounds.x + bounds.width / 2,
-			centerY: bounds.y + bounds.height / 2,
-			width: bounds.width,
-			height: bounds.height,
-			rotationDegrees: 0,
-			flipX: false,
-			flipY: false,
-		},
-		opacity: node.resolved.opacity,
+		transform: areaQuad(bounds),
+		opacity,
 		blendMode: node.params.blendMode ?? "normal",
 		effectPassGroups: framePasses(node.resolved.effectPasses, textures),
-		mask: null,
+		mask: masked.mask,
 	});
+	pushOutline(items, masked, opacity);
 }
 
 function computeVisualTransform({
@@ -604,206 +603,3 @@ function fullCanvasTransform(
 		flipY: false,
 	};
 }
-
-function buildMaskArtifacts({
-	node,
-	renderer,
-	path,
-	transform,
-	textures,
-}: {
-	node: VideoNode | ImageNode | Model3dNode | LottieNode | StickerNode | GraphicNode;
-	renderer: FrameSize;
-	path: string;
-	transform: QuadTransformDescriptor;
-	textures: Map<string, TextureUploadDescriptor>;
-}): {
-	mask: LayerMaskDescriptor | null;
-	strokeLayer: FrameItemDescriptor | null;
-} {
-	const storedMask = node.params.masks?.[0];
-	if (!storedMask) {
-		return { mask: null, strokeLayer: null };
-	}
-	// A canvas-locked box stays where it is on the canvas, whatever this frame's element transform.
-	const mask = maskInElementSpace({
-		mask: maskAt(storedMask, node.params.animations, node.resolved?.localTime ?? 0),
-		frame: {
-			cx: transform.centerX, cy: transform.centerY, width: transform.width, height: transform.height,
-			rotation: transform.rotationDegrees, flipX: transform.flipX, flipY: transform.flipY,
-		},
-		canvas: { width: renderer.outputWidth, height: renderer.outputHeight },
-	});
-
-	const definition = getMaskDefinition(mask.type);
-
-	if (definition.isActive?.(mask.params) === false) {
-		return { mask: null, strokeLayer: null };
-	}
-
-	const { body } = definition.renderer;
-	const usesOpaqueFastPath =
-		body.kind === "drawWithFeather" &&
-		mask.params.feather === 0 &&
-		Boolean(body.opaqueFastPath);
-	// drawWithFeather renderers encode feathering analytically in their canvas output
-	// (e.g. split mask uses a linear gradient instead of JFA). The descriptor feather is
-	// zeroed so the GPU compositor copies the mask texture as-is and does not run a second
-	// JFA feather pass on top of an already-soft texture.
-	const feather =
-		body.kind === "drawWithFeather"
-			? 0
-			: mask.params.feather * renderer.renderScale;
-
-	const maskTextureId = `${path}:mask`;
-	const { outputWidth: canvasWidth, outputHeight: canvasHeight } = renderer;
-	const maskScale = renderer.renderScale;
-	const logicalWidth = transform.width / maskScale;
-	const logicalHeight = transform.height / maskScale;
-	const elementSize = fitSurfaceSize(
-		Math.round(transform.width),
-		Math.round(transform.height),
-		canvasWidth,
-		canvasHeight,
-	);
-	const elementScaleX = logicalWidth > 0 ? elementSize.width / logicalWidth : maskScale;
-	const elementScaleY = logicalHeight > 0 ? elementSize.height / logicalHeight : maskScale;
-	// The mask in the clip's own frame, a texture of the clip's size that the compositor places with the
-	// clip's transform: moving or turning the clip does not draw it again.
-	const maskContentHash = `mask:${mask.type}:${maskParamsKey(mask.params)}:${elementSize.width}x${elementSize.height}:${elementScaleX}x${elementScaleY}:body=${body.kind}:fastPath=${usesOpaqueFastPath}`;
-	const drawMask: TextureCanvasDrawFn = (elementMaskCtx) => {
-		elementMaskCtx.scale(elementScaleX, elementScaleY);
-		switch (body.kind) {
-			case "fillPath": {
-				const path2d = body.buildPath({
-					resolvedParams: mask.params,
-					width: logicalWidth,
-					height: logicalHeight,
-				});
-				elementMaskCtx.fillStyle = "white";
-				elementMaskCtx.fill(path2d);
-				break;
-			}
-			case "drawOpaque":
-				body.drawOpaque({
-					resolvedParams: mask.params,
-					ctx: elementMaskCtx,
-					width: Math.round(logicalWidth),
-					height: Math.round(logicalHeight),
-				});
-				break;
-			case "drawWithFeather":
-				if (usesOpaqueFastPath && body.opaqueFastPath) {
-					const path2d = body.opaqueFastPath.buildPath({
-						resolvedParams: mask.params,
-						width: logicalWidth,
-						height: logicalHeight,
-					});
-					elementMaskCtx.fillStyle = "white";
-					elementMaskCtx.fill(path2d);
-				} else {
-					body.drawWithFeather({
-						resolvedParams: mask.params,
-						ctx: elementMaskCtx,
-						width: Math.round(logicalWidth),
-						height: Math.round(logicalHeight),
-						feather: mask.params.feather,
-					});
-				}
-				break;
-		}
-	};
-	textures.set(maskTextureId, {
-		kind: "rendered",
-		id: maskTextureId,
-		contentHash: maskContentHash,
-		isMask: true,
-		width: elementSize.width,
-		height: elementSize.height,
-		draw: drawMask,
-	});
-
-	const stroke = definition.renderer.stroke;
-	// A box that keyframes closed has no outline either.
-	const closed = "width" in mask.params && (mask.params.width <= 0 || mask.params.height <= 0);
-	const hasStroke = mask.params.strokeWidth > 0 && !closed && Boolean(stroke);
-	let strokeLayer: FrameItemDescriptor | null = null;
-	if (hasStroke && stroke) {
-		const strokeTextureId = `${path}:mask-stroke`;
-		// The outline in the clip's own frame, placed with the clip's transform: a texture of the clip's size,
-		// not of the canvas, that moving or turning the clip does not draw again.
-		const strokeContentHash = `stroke:${mask.type}:${maskParamsKey(mask.params)}:${elementSize.width}x${elementSize.height}:${elementScaleX}x${elementScaleY}:stroke=${stroke.kind}`;
-		const drawStroke: TextureCanvasDrawFn = (strokeCtx) => {
-			strokeCtx.scale(elementScaleX, elementScaleY);
-			switch (stroke.kind) {
-				case "renderStroke":
-					stroke.renderStroke({
-						resolvedParams: mask.params,
-						ctx: strokeCtx,
-						width: logicalWidth,
-						height: logicalHeight,
-					});
-					break;
-				case "strokeFromPath": {
-					const strokePath = stroke.buildStrokePath({
-						resolvedParams: mask.params,
-						width: logicalWidth,
-						height: logicalHeight,
-					});
-					strokeCtx.strokeStyle = mask.params.strokeColor;
-					strokeCtx.lineWidth = mask.params.strokeWidth;
-					strokeCtx.stroke(strokePath);
-					break;
-				}
-			}
-		};
-		textures.set(strokeTextureId, {
-			kind: "rendered",
-			id: strokeTextureId,
-			contentHash: strokeContentHash,
-			width: elementSize.width,
-			height: elementSize.height,
-			draw: drawStroke,
-		});
-		strokeLayer = {
-			type: "layer",
-			textureId: strokeTextureId,
-			transform,
-			opacity: 1,
-			blendMode: "normal",
-			effectPassGroups: [],
-			mask: null,
-		};
-	}
-
-	return {
-		mask: {
-			textureId: maskTextureId,
-			transform,
-			feather,
-			inverted: mask.params.inverted,
-		},
-		strokeLayer,
-	};
-}
-
-const pathIds = new WeakMap<object, number>();
-let nextPathId = 0;
-
-/**
- * Mask params as part of a texture's content hash, built every frame. A freeform path (often thousands
- * of points) stands in by an id per path array instead of being serialized each time: editing a path
- * makes a new array, so a changed path always gets a new id (and an equal path in a new array only
- * draws its texture once more).
- */
-export function maskParamsKey(params: object): string {
-	const { path, ...rest } = params as { path?: unknown };
-	if (!Array.isArray(path)) return JSON.stringify(params);
-	let id = pathIds.get(path);
-	if (id === undefined) {
-		id = ++nextPathId;
-		pathIds.set(path, id);
-	}
-	return `${JSON.stringify(rest)}|path#${id}:${path.length}`;
-}
-

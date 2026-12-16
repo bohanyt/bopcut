@@ -44,8 +44,8 @@ const TEXT_MASK_PARAMS: ParamDefinition<keyof TextMaskParams & string>[] = [
 		labelKey: "params.x",
 		type: "number",
 		default: 0,
-		min: -100,
-		max: 100,
+		min: -200,
+		max: 200,
 		...PERCENTAGE_DISPLAY,
 	},
 	{
@@ -53,8 +53,8 @@ const TEXT_MASK_PARAMS: ParamDefinition<keyof TextMaskParams & string>[] = [
 		labelKey: "params.y",
 		type: "number",
 		default: 0,
-		min: -100,
-		max: 100,
+		min: -200,
+		max: 200,
 		...PERCENTAGE_DISPLAY,
 	},
 	{

@@ -739,6 +739,7 @@ function resolveTextNode({
 	});
 
 	return {
+		localTime,
 		transform,
 		...(place3d && { place3d }),
 		...(is3dText(node.params) && {

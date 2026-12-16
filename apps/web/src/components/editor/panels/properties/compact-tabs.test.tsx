@@ -16,6 +16,7 @@ const { useEditor } = await import("@/editor/use-editor");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { MODEL3D_GROUPS, TEXT3D_GROUPS, TEXT_GROUPS, TRANSFORM_GROUPS, getPropertiesConfig } = await import("./registry");
 const { EFFECT_TARGET_ELEMENT_TYPES } = await import("@/effects");
+const { MASKABLE_ELEMENT_TYPES } = await import("@/timeline");
 const { rowKeys } = await import("./components/element-params-tab");
 const { frameAlignShift } = await import("./components/frame-align");
 const { getBuiltInElementParams, model3dParams, text3dParams } = await import("@/params/registry");
@@ -42,6 +43,16 @@ describe("grouped settings", () => {
 		const without = EFFECT_TARGET_ELEMENT_TYPES.filter((type) =>
 			!getPropertiesConfig({ element: { id: type, type, name: type, params: {} } as never, mediaAssets: [] }).tabs.some((tab) => tab.id === "effects"));
 		expect(without).toEqual([]);
+	});
+
+	test("every clip that can have a mask shows it in a Masks tab, and each tab of a text has its own icon", () => {
+		const tabsOf = (type: string, params: object = {}) => getPropertiesConfig({ element: { id: type, type, name: type, params } as never, mediaAssets: [] }).tabs;
+		expect(MASKABLE_ELEMENT_TYPES.filter((type) => !tabsOf(type).some((tab) => tab.id === "masks"))).toEqual([]);
+		const icons = tabsOf("text", { "text3d.enabled": true }).map(({ icon }) => {
+			const { type, props } = icon as { type: unknown; props: { icon?: unknown } };
+			return props.icon ?? type;
+		});
+		expect(new Set(icons).size).toBe(icons.length);
 	});
 
 	test("a setting with a slider has a row of its own, so the slider is wide enough to drag", () => {

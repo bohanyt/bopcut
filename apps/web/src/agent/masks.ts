@@ -4,7 +4,9 @@ import { buildMaskParamPath, parseMaskParamPath } from "@/animation/mask-param-c
 import { buildDefaultMaskInstance, getMaskDefinition, registerDefaultMasks } from "@/masks";
 import { maskKeyParams } from "@/masks/at-time";
 import type { Mask, MaskType } from "@/masks/types";
-import type { TimelineElement } from "@/timeline";
+import { getElementBounds } from "@/preview/element-bounds";
+import { MASKABLE_ELEMENT_TYPES, type TimelineElement } from "@/timeline";
+import { ZERO_MEDIA_TIME } from "@/wasm";
 import type { NamedPair } from "./effects";
 import type { AgentElement } from "./elements";
 
@@ -14,18 +16,26 @@ export type AgentMask = { type?: MaskType; id?: string; params?: Record<string, 
 const masksOf = (element: object): Mask[] => ("masks" in element && Array.isArray(element.masks) ? element.masks : []);
 const listed = (masks: readonly Mask[]) => masks.length ? masks.map(({ type, id }) => `${type} ${id}`).join(", ") : "none";
 
-const MASKABLE = new Set(["video", "image", "graphic"]);
 const MASK_TYPES: readonly MaskType[] = ["rectangle", "ellipse", "split", "cinematic-bars", "heart", "diamond", "star", "text", "freeform"];
 
 /**
- * The editor's masks for `e.masks` on `element`: each shape's defaults (sized for the media), or the
+ * How large a clip is, for the shape a mask starts with: its media's size, or for one without media (a
+ * text, a sticker, a compound clip) as it is drawn on the canvas.
+ */
+export function maskedSize(element: TimelineElement, canvas: { width: number; height: number }, media?: { width?: number; height?: number }): { width: number; height: number } | undefined {
+	if (element.type === "video" || element.type === "image") return media?.width && media.height ? { width: media.width, height: media.height } : undefined;
+	return getElementBounds({ element, canvasSize: canvas, localTime: ZERO_MEDIA_TIME, includeCompound: true }) ?? undefined;
+}
+
+/**
+ * The editor's masks for `e.masks` on `element`: each shape's defaults (sized for the clip), or the
  * settings of the clip's own mask with that `id`, with the given params over them. A param the shape does
  * not have, a value of another kind, or one outside the param's range fails, so a typo is not silently ignored.
  */
 export function buildAgentMasks(e: Pick<AgentElement, "agent_id" | "name" | "masks">, element: { type: string }, elementSize?: { width: number; height: number }): Mask[] {
 	const label = e.agent_id ?? e.name;
 	if (!Array.isArray(e.masks)) throw new Error(`masks must be a list (${label})`);
-	if (!MASKABLE.has(element.type)) throw new Error(`masks are for video, image and graphic clips (${label})`);
+	if (!(MASKABLE_ELEMENT_TYPES as readonly string[]).includes(element.type)) throw new Error(`masks are for clips with a picture, not ${element.type === "effect" ? "an adjustment layer" : `${element.type} clips`} (${label})`);
 	// The preview and export apply only a clip's first mask (its Masks tab holds one), so a second would be dropped unseen.
 	if (e.masks.length > 1) {
 		throw new Error(`masks takes one mask, got ${e.masks.length} (${label}): a clip shows only its first; for another shape, add a copy of the clip with its own mask`);

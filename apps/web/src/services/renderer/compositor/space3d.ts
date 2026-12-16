@@ -7,7 +7,9 @@ import type { SpaceBlend, SpaceModelObject, SpaceObject, SpacePicture, SpacePlac
 import { nearness, type SceneCamera, sceneCamera, START_CAMERA, viewDepth } from "@/space3d/camera";
 import { lightsOf, type SceneGround, sceneGround, sceneLight, type SceneLights } from "@/space3d/lights";
 import { keptPicture, nextPictures } from "@/space3d/pictures";
+import { project, turned } from "@/space3d/sight";
 import { unitsPerPixel } from "@/space3d/units";
+import { textBox } from "@/text/text-box";
 import type { BlendMode } from "@/rendering";
 import type { AnyBaseNode } from "../nodes/base-node";
 import { GraphicNode } from "../nodes/graphic-node";
@@ -17,6 +19,7 @@ import { TextNode } from "../nodes/text-node";
 import { VisualNode, type ResolvedPlace3d } from "../nodes/visual-node";
 import { getRendererLimits } from "../renderer-device";
 import { nodeElementId, nodeMixProgress, nodeTransitionMix, type TransitionMix } from "../transition-mix";
+import { boxQuad, clipMask } from "./clip-mask";
 import { compoundPictureKey, identityKey } from "./compound-pictures";
 import { drawRenderedTexture } from "./draw-rendered-texture";
 import { mixTransitionItems } from "./transition-items";
@@ -174,20 +177,41 @@ export function transitionInto({ items, part, times, size, mix, progress }: {
 const NOT_DRAWN = {} as CanvasImageSource;
 
 /**
- * The effects and masks of a model in a 3D scene, put on the picture of the model alone as the camera sees
- * it: a mask there is as large as the canvas. Undefined without any.
+ * The box a text would have flat, where it stands in the scene: its middle as the camera sees it, and as large
+ * and turned as there, but not tipped. Null behind the camera.
  */
-async function modelFinish({ node, id, size, uploads, collect }: {
-	node: SpaceModelNode | TextNode; id: string; size: FrameSize; uploads: Map<string, TextureUploadDescriptor>; collect: Collect;
+export function textInScene({ resolved }: TextNode, camera: SceneCamera, size: FrameSize): QuadTransformDescriptor | null {
+	const { place3d: place, transform, measuredText } = resolved!;
+	if (!place) return null;
+	const sight = { camera, canvas: size };
+	const at = project(sight, [place.x, place.y, place.z]);
+	if (!at) return null;
+	const [x, y, z] = turned([1, 0, 0], place);
+	const beside = place.faceCamera ? null : project(sight, [place.x + x, place.y + y, place.z + z]);
+	const times = place.grow * at.near;
+	return boxQuad(textBox({
+		rect: measuredText.visualRect, canvas: size,
+		transform: {
+			position: { x: at.x - size.width / 2, y: at.y - size.height / 2 },
+			rotate: beside ? (Math.atan2(beside.y - at.y, beside.x - at.x) * 180) / Math.PI : place.rotate,
+			scaleX: transform.scaleX * times, scaleY: transform.scaleY * times,
+		},
+	}), size);
+}
+
+/**
+ * The effects and masks of a model in a 3D scene, put on the picture of the model alone as the camera sees
+ * it: a mask there is placed on the canvas, or on a text's box where it stands. Undefined without any.
+ */
+async function modelFinish({ node, id, size, camera, uploads, collect }: {
+	node: SpaceModelNode | TextNode; id: string; size: FrameSize; camera: SceneCamera; uploads: Map<string, TextureUploadDescriptor>; collect: Collect;
 }): Promise<SpaceModelObject["finish"]> {
-	const resolved = node.resolved;
-	const masks = node instanceof TextNode ? [] : (node.params.masks ?? []);
-	if (!resolved || (resolved.effectPasses.length === 0 && masks.length === 0)) return undefined;
-	// A picture with the clip's effects and masks: which model is in it makes no difference.
-	const flat = new Model3dNode({ ...(node.params as Model3dNodeParams), masks, blendMode: "normal" });
+	const { resolved, params: { masks, animations } } = node;
+	if (!resolved || (resolved.effectPasses.length === 0 && !masks?.length)) return undefined;
+	// A picture with the clip's effects: which model is in it makes no difference.
+	const flat = new Model3dNode({ ...(node.params as Model3dNodeParams), masks: [], blendMode: "normal" });
 	flat.resolved = {
-		// A mask with keyframes is as it is at this time of the clip.
-		localTime: "localTime" in resolved ? resolved.localTime : 0, opacity: 1, effectPasses: resolved.effectPasses,
+		localTime: 0, opacity: 1, effectPasses: resolved.effectPasses,
 		transform: { position: { x: 0, y: 0 }, rotate: 0, scaleX: 1, scaleY: 1 },
 		source: NOT_DRAWN, sourceWidth: size.width, sourceHeight: size.height,
 	};
@@ -196,6 +220,14 @@ async function modelFinish({ node, id, size, uploads, collect }: {
 	await collect({ node: flat, renderer: size, path: id, items, textures });
 	const model = [...textures.values()].find((texture) => texture.kind === "external" && texture.source === NOT_DRAWN);
 	if (!model) return undefined;
+	const text = node instanceof TextNode;
+	const frame = text ? textInScene(node, camera, size) : wholeFrame(size);
+	const masked = frame && clipMask({
+		masks, animations, localTime: resolved.localTime, renderer: size, path: id, frame, textures,
+		...(text && { area: { x: 0, y: 0, width: size.outputWidth, height: size.outputHeight } }),
+	});
+	for (const item of items) if (item.type === "layer") item.mask = masked?.mask ?? null;
+	if (masked?.outline) items.push(masked.outline);
 	for (const texture of textures.values()) if (texture !== model) uploads.set(texture.id, texture);
 	return {
 		key: compoundPictureKey({ width: size.outputWidth, height: size.outputHeight, clear: { color: [0, 0, 0, 1] }, items }, [...textures.values()]),
@@ -272,7 +304,7 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 				scale: { x: transform.scaleX * place.grow, y: transform.scaleY * place.grow },
 				// A model goes into what comes next by fading: a transition's shader mixes flat pictures.
 				opacity: opacity * (mix ? 1 - nodeMixProgress(child) : 1),
-				finish: await modelFinish({ node: child, id, size, uploads: textures, collect }),
+				finish: await modelFinish({ node: child, id, size, camera, uploads: textures, collect }),
 			});
 			continue;
 		}
@@ -280,7 +312,7 @@ export async function collectSpace3d({ node, renderer, path, items, textures, si
 		const elementId = nodeElementId(child);
 		// Effects, masks and transitions are worked out at the frame's own size.
 		const plain = (child instanceof GraphicNode || child instanceof TextNode) && !mix && !mixedInto.has(elementId) &&
-			child.resolved!.effectPasses.length === 0 && !(child instanceof GraphicNode && child.params.masks?.length);
+			child.resolved!.effectPasses.length === 0 && !child.params.masks?.length;
 		const limit = Math.min(8192, getRendererLimits().maxTextureDimension ?? 8192);
 		const own = plain ? largerFrame(size, drawnLarger(nearness(camera, viewDepth(camera, place, unit)) * place.grow), limit) : size;
 		const card: Card = {

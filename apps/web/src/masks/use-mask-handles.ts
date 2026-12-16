@@ -141,6 +141,7 @@ export function useMaskHandles({
 						canvasSize,
 						mediaAssets,
 						onlyElements: [selected],
+						includeCompound: true,
 					});
 					if (!entry) return null;
 					if (!isMaskableElement(entry.element)) return null;

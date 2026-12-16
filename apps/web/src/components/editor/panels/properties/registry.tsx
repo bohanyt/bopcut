@@ -20,6 +20,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
 	TextFontIcon,
 	ArrowExpandIcon,
+	CubeIcon,
 	MusicNote03Icon,
 	MagicWand05Icon,
 	DashboardSpeed02Icon,
@@ -386,7 +387,7 @@ function buildText3dTab({ element, in3dScene }: { element: TextElement; in3dScen
 	return {
 		id: TEXT_3D_TAB,
 		labelKey: "params.text3d",
-		icon: <OcShapesIcon size={16} />,
+		icon: <HugeiconsIcon icon={CubeIcon} size={16} />,
 		content: ({ trackId }) => (
 			<>
 				{in3dScene && <Scene3dNote id="modelNote" oneLight={isShadedByOneLight(element.params)} />}
@@ -448,6 +449,7 @@ function getTextConfig({
 			...(solid ? [buildText3dTab({ element, in3dScene: !!stands })] : []),
 			buildTransformTab({ element, stands: stands && solid ? "solidText" : stands }),
 			buildAnimationTab({ element }),
+			buildMasksTab({ element }),
 			buildClipEffectsTab({ element }),
 		],
 	};
@@ -487,7 +489,7 @@ function getImageConfig({
 		defaultTab: "transform",
 		tabs: [
 			...(isModel ? [{
-				id: "model3d", labelKey: "properties.model" as const, icon: <OcShapesIcon size={16} />,
+				id: "model3d", labelKey: "properties.model" as const, icon: <HugeiconsIcon icon={CubeIcon} size={16} />,
 				content: ({ trackId }: TabContentProps) => (
 					<>
 						<OpenInBlenderButton mediaId={element.mediaId} />
@@ -518,6 +520,7 @@ function getStickerConfig({
 		tabs: [
 			buildTransformTab({ element, stands }),
 			buildAnimationTab({ element }),
+			buildMasksTab({ element }),
 			buildClipEffectsTab({ element }),
 		],
 	};
@@ -622,6 +625,7 @@ function getCompoundConfig({
 			buildTransformTab({ element, stands }),
 			buildAnimationTab({ element }),
 			buildAudioTab({ element }),
+			buildMasksTab({ element }),
 		],
 	};
 }

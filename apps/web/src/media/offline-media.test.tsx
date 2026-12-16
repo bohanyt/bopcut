@@ -100,7 +100,8 @@ describe("offline media in the Media tab (#1432)", () => {
 		const retried: unknown[] = [];
 		spyOn(editor.media, "retryMissingMedia").mockImplementation(async (options) => { retried.push(options); return []; });
 		const picked: string[] = [];
-		spyOn(dom.HTMLInputElement.prototype, "click").mockImplementation(function (this: HTMLInputElement) { picked.push(this.accept); });
+		// Every window has the same input class, so it goes back for the files after this one.
+		const click = spyOn(dom.HTMLInputElement.prototype, "click").mockImplementation(function (this: HTMLInputElement) { picked.push(this.accept); });
 		await render();
 		expect(section()?.textContent).toContain("4 files are offline");
 		expect(section()?.getAttribute("aria-labelledby")).toBe(section()?.querySelector("p")?.getAttribute("id"));
@@ -117,6 +118,7 @@ describe("offline media in the Media tab (#1432)", () => {
 		await act(async () => { button(item("voice"), "Relink")!.click(); });
 		expect(picked).toEqual([replacementAccept("video"), replacementAccept("audio")]);
 		await act(async () => { button(section(), "Retry")!.click(); });
+		click.mockRestore();
 		expect(retried).toEqual([{ projectId: "p-offline" }]);
 	});
 
