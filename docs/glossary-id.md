@@ -42,6 +42,10 @@ Effects "composition").
 | Snapping | Snapping |
 | Ripple editing | Ripple editing |
 | Split | Bagi |
+| Cut (where two clips meet) | Titik potong |
+| Roll the cut | Geser titik potong |
+| Slip the content | Geser isi klip |
+| Slide the clip | Geser klip di antara tetangganya |
 | Relink | Tautkan ulang |
 | Undo / Redo | Undo / Redo |
 
