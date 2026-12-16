@@ -45,6 +45,7 @@ import { CaptionProperties } from "@/text/components/caption-properties";
 import { AnimationTab } from "@/animation/components/animation-tab";
 import { VideoLayoutRow } from "./components/video-layout-row";
 import { NormalizeLoudnessSection } from "@/editing/components/normalize-loudness-section";
+import { OpenInBlenderButton } from "@/editing/components/open-in-blender-button";
 import { DenoiseSection } from "@/editing/components/denoise-section";
 import { VoiceToolsSection } from "@/editing/components/voice-tools-section";
 
@@ -408,6 +409,7 @@ function getImageConfig({
 				id: "model3d", labelKey: "properties.model" as const, icon: <OcShapesIcon size={16} />,
 				content: ({ trackId }: TabContentProps) => (
 					<>
+						<OpenInBlenderButton mediaId={element.mediaId} />
 						<ElementParamsTab element={element} trackId={trackId} groups={MODEL3D_GROUPS} sectionKey="model3d" />
 						<ModelAnimationSection element={element} trackId={trackId} mediaAsset={mediaAsset} />
 						<ModelPartsSection element={element} trackId={trackId} mediaAsset={mediaAsset} />

@@ -11,18 +11,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useI18n } from "@/i18n/provider";
 import type { MediaAsset } from "@/media/types";
 import { loadModelTools } from "@/model3d/graphics";
-import { PART_CHANNELS, parsePartKey, partParamDefinition } from "@/model3d/parts";
+import { movedParts, PART_CHANNELS, partParamDefinition } from "@/model3d/parts";
 import type { ImageElement } from "@/timeline";
 import { ElementParamField } from "./element-params-tab";
-
-/** The parts a clip moves: those with a value set or keyframes. */
-export function movedParts(element: Pick<ImageElement, "params" | "animations">): Set<string> {
-	const keys = [...Object.keys(element.params), ...Object.keys(element.animations ?? {})];
-	return new Set(keys.flatMap((key) => {
-		const part = parsePartKey(key);
-		return part ? [part.name] : [];
-	}));
-}
 
 export function ModelPartsSection({ element, trackId, mediaAsset }: { element: ImageElement; trackId: string; mediaAsset: MediaAsset }) {
 	const { t } = useI18n();

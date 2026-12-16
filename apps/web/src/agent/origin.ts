@@ -12,6 +12,11 @@ export function isForeignOrigin(req: Request): boolean {
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+/** Whether the request is addressed by this machine's own name: its browser runs on the computer the server runs on. */
+export function isOnThisMachine(req: Request): boolean {
+	return LOOPBACK.has(hostName(req.headers.get("host") ?? new URL(req.url).host) ?? "");
+}
+
 /** The host names besides this machine's own the server answers to (comma-separated). */
 export function allowedHosts(value: string | undefined): string[] {
 	return (value ?? "").split(",").flatMap((entry) => hostName(entry) ?? []);

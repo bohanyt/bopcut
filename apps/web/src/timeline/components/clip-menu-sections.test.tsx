@@ -62,7 +62,7 @@ test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and of
 		"group", "ungroup", "compound", "open-compound", "break-apart",
 		"mute", "source-audio", "read-aloud", "pauses", "normalize", "denoise", "clean-voice", "duck-music", "separate",
 		"transition", "visibility", "split-layout", "follow-face", "cutout", "upscale", "make-model", "rig", "subtitles", "words-per-caption", "keyframes",
-		"reveal", "relink", "replace", "lock", "human-fields", "agent-check",
+		"reveal", "relink", "replace", "blender", "lock", "human-fields", "agent-check",
 		"delete",
 	]);
 	expect(menu).toContain('transitionable && <TransitionMenu key="transition"');
@@ -73,6 +73,8 @@ test("the clip menu keeps scissors for Split only (Cut shows a clipboard) and of
 	// Upscale on a video or a picture, not on a 3D model or a Lottie kept as an image (#1714).
 	expect(source).toContain('const isPicture = element.type === "image" && !!mediaAsset?.file && !isDrawnFile(mediaAsset.file);');
 	expect(menu).toContain('selectedElements.length <= 1 && (element.type === "video" || isPicture) && (');
+	// Open in Blender too, and only where Blender can be started.
+	expect(menu.slice(menu.indexOf('key="replace"'), menu.indexOf('key="blender"'))).toContain("selectedElements.length <= 1 && isModel && mediaId !== null && canOpenBlender && (");
 	// A skeleton only for a 3D model, not for a picture or a Lottie.
 	expect(source).toContain('const isModel = element.type === "image" && !!mediaAsset?.file && isModelFile(mediaAsset.file);');
 	expect(menu.slice(menu.indexOf('key="make-model"'), menu.indexOf('key="rig"'))).toContain("selectedElements.length <= 1 && isModel && (");

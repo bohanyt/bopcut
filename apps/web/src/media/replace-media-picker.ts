@@ -3,7 +3,8 @@
 // as one Undo step with the import.
 import { toast } from "sonner";
 import { dismissToast } from "@/utils/toast";
-import { AddMediaAssetCommand, BatchCommand, ReplaceClipMediaCommand } from "@/commands";
+import { AddMediaAssetCommand, BatchCommand, RemoveMediaAssetCommand, ReplaceClipMediaCommand } from "@/commands";
+import { mediaIdsInScenes } from "@/core/managers/media-manager";
 import type { EditorCore } from "@/core";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { MODEL_ACCEPT, isModelFile } from "@/media/media-utils";
@@ -33,13 +34,17 @@ export function pickReplacementMedia({ editor, fromId, kind, clips, skipMismatch
 	input.click();
 }
 
-/** Imports `file` and replaces `fromId` with it; says what changed, or why nothing did (and drops the import). */
-export async function replaceMediaWithFile({ editor, fromId, clips, file, skipMismatched }: {
-	editor: EditorCore; fromId: string; clips?: readonly string[]; file: File; skipMismatched?: boolean;
-}): Promise<void> {
+/**
+ * Imports `file` and replaces `fromId` with it; says what changed, or why nothing did (and drops the import).
+ * With `dropReplaced`, the old media leaves Media in the same Undo step once no clip shows it. Answers the new
+ * media's id, or null when nothing changed.
+ */
+export async function replaceMediaWithFile({ editor, fromId, clips, file, skipMismatched, dropReplaced }: {
+	editor: EditorCore; fromId: string; clips?: readonly string[]; file: File; skipMismatched?: boolean; dropReplaced?: boolean;
+}): Promise<string | null> {
 	const t = getBrowserTranslator();
 	const session = editor.media.startImport();
-	if (!session) return;
+	if (!session) return null;
 	const loading = toast.loading(t("media.replacing"));
 	try {
 		// A file already in Media is used from there: no second copy, and it stays in Media whatever happens.
@@ -47,24 +52,30 @@ export async function replaceMediaWithFile({ editor, fromId, clips, file, skipMi
 		const imported = existing ?? await editor.media.importFile({ session, file, ratchetFps: false });
 		if (!imported || session.signal.aborted || !editor.media.getAssets().some(({ id }) => id === imported.id)) {
 			dismissToast(loading);
-			return;
+			return null;
 		}
 		const media: ReplacementMedia = { id: imported.id, type: isModelFile(file) ? "model" : imported.type, duration: imported.duration, hasAudio: imported.hasAudio };
 		// A dry run first: a file of the wrong kind, or only locked clips, change nothing and leave no import behind.
 		let reason: string | null = null;
+		let drop = false;
 		try {
-			const { outcome } = replaceMediaInScenes({ scenes: editor.scenes.getScenes(), fromId, media, clips, skipMismatched });
+			const { outcome, scenes } = replaceMediaInScenes({ scenes: editor.scenes.getScenes(), fromId, media, clips, skipMismatched });
 			if (!outcome.replaced.length) reason = outcome.mismatch ?? (outcome.locked ? t("media.replaceLocked") : t("media.replaceNoClips"));
+			drop = !!dropReplaced && imported.id !== fromId && !mediaIdsInScenes(scenes).has(fromId);
 		} catch (error) {
 			reason = error instanceof Error ? error.message : String(error);
 		}
 		if (reason) {
 			if (!existing) editor.media.discardUnusedAsset({ projectId: session.projectId, id: imported.id });
 			toast.error(t("media.replaceFailed", { reason }), { id: loading });
-			return;
+			return null;
 		}
 		const replace = new ReplaceClipMediaCommand({ fromId, media, clips, skipMismatched });
-		editor.command.execute({ command: existing ? replace : new BatchCommand([new AddMediaAssetCommand({ projectId: session.projectId, assetId: imported.id, ratchetFps: false }), replace]) });
+		const steps = [
+			...(existing ? [] : [new AddMediaAssetCommand({ projectId: session.projectId, assetId: imported.id, ratchetFps: false })]), replace,
+			...(drop ? [new RemoveMediaAssetCommand({ projectId: session.projectId, assetId: fromId })] : []),
+		];
+		editor.command.execute({ command: steps.length === 1 ? replace : new BatchCommand(steps) });
 		const { replaced, locked, mismatched } = replace.outcome;
 		const shortened = replaced.filter(({ fit }) => fit === "shortened").length;
 		const notes = [
@@ -73,7 +84,9 @@ export async function replaceMediaWithFile({ editor, fromId, clips, file, skipMi
 			mismatched ? t("media.replaceSkippedKind", { count: mismatched }) : "",
 		].filter(Boolean).join(" ");
 		toast.success(t(replaced.length === 1 ? "media.replacedOne" : "media.replacedMany", { count: replaced.length }), { id: loading, ...(notes ? { description: notes } : {}) });
+		return imported.id;
 	} catch (error) {
 		toast.error(t("media.replaceFailed", { reason: error instanceof Error ? error.message : String(error) }), { id: loading });
+		return null;
 	}
 }

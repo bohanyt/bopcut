@@ -21,6 +21,11 @@ export function parsePartKey(key: string): { name: string; channel: PartChannel 
 	return match ? { name: match[1], channel: match[2] as PartChannel } : null;
 }
 
+/** The parts a clip moves: those with a value set or keyframes. */
+export function movedParts({ params, animations }: { params: object; animations?: object }): Set<string> {
+	return new Set([...Object.keys(params), ...Object.keys(animations ?? {})].flatMap((key) => parsePartKey(key)?.name ?? []));
+}
+
 const LABELS = {
 	positionX: "params.partPositionX", positionY: "params.partPositionY", positionZ: "params.partPositionZ",
 	rotationX: "params.rotationX", rotationY: "params.rotationY", rotationZ: "params.rotationZ", scale: "params.partScale",

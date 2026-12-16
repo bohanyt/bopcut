@@ -121,6 +121,7 @@ import {
 	UserSquareIcon,
 	CubeIcon,
 	Bone01Icon,
+	LinkSquare02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Fragment, useMemo, type ComponentProps, type ReactNode } from "react";
@@ -142,6 +143,7 @@ import { hasNormalizableSound } from "@/media/clip-loudness";
 import { cutOutClipSubject } from "@/editing/cut-out-subject";
 import { makeModelFromPicture } from "@/editing/make-model";
 import { addSkeletonToModel } from "@/editing/rig-model";
+import { loadBlender, openInBlender, useBlender } from "@/editing/open-in-blender";
 import { type ClipTool, loadClipTool, useClipTools } from "@/editing/clip-tool";
 import { loadReadAloud, readAloud, useReadAloud } from "@/editing/read-aloud";
 import { type TakeWordsStatus, useTakeWordsStatus } from "@/recording/take-words";
@@ -788,6 +790,11 @@ function TimelineElementMenu({
 	// An image clip of a picture, not of a 3D model or a Lottie the editor draws itself.
 	const isPicture = element.type === "image" && !!mediaAsset?.file && !isDrawnFile(mediaAsset.file);
 	const isModel = element.type === "image" && !!mediaAsset?.file && isModelFile(mediaAsset.file);
+	// Open in Blender is placed only where the server can start it: on its own computer, with Blender installed.
+	const canOpenBlender = useBlender((state) => state.available) === true;
+	useEffect(() => {
+		if (isModel) void loadBlender();
+	}, [isModel]);
 	// Read aloud is placed only when the server can read aloud, so a text's menu has no empty part without it.
 	const canReadAloud = useReadAloud((state) => state.available) === true;
 	useEffect(() => {
@@ -1097,6 +1104,18 @@ function TimelineElementMenu({
 							}}
 						>
 							{t("timeline.replaceMedia")}
+						</ContextMenuItem>
+					),
+					selectedElements.length <= 1 && isModel && mediaId !== null && canOpenBlender && (
+						<ContextMenuItem
+							key="blender"
+							icon={<HugeiconsIcon icon={LinkSquare02Icon} />}
+							onClick={(event: React.MouseEvent) => {
+								stop(event);
+								void openInBlender({ editor, mediaId });
+							}}
+						>
+							{t("blender.open")}
 						</ContextMenuItem>
 					),
 					<ContextMenuItem

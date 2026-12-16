@@ -137,6 +137,22 @@ export function tellProjectTabs(projectId: string, event: string, data: unknown)
 }
 
 /**
+ * Sends a named event to one tab of the project that can change it: the one that edits it, else (with live
+ * sync, where every tab edits) the newest. False when no such tab is open.
+ */
+export function tellOneTab({ projectId, event, data }: { projectId: string; event: string; data: unknown }): boolean {
+	const editor = state.editors?.get(projectId);
+	let chosen: Tab | undefined;
+	for (const tab of state.tabs) {
+		if (tab.projectId !== projectId || !tab.send || tab.mode === "viewer" || tab.mode === "agent") continue;
+		chosen = tab;
+		if (tab.id && tab.id === editor) break;
+	}
+	chosen?.send?.(event, data);
+	return !!chosen;
+}
+
+/**
  * A tab whose stream (re)connects for a project deleted meanwhile hears it then: a delete made while it
  * was loading the project or while the server was away reached no stream.
  */

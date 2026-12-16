@@ -39,6 +39,7 @@ import { servedFile } from "@/retrieval/tool-scratch";
 import { claimDraftRev } from "@/agent/draft-claims";
 import { writeSyncSnapshot } from "@/agent/sync-write";
 import { handleToolGet, handleToolPost } from "@/agent/tool-route";
+import { handleBlender } from "@/agent/blender-server";
 import { handleVoiceGet, handleVoicePost } from "@/agent/voice-route";
 
 const WORKSPACE = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(process.cwd(), "..", "..", "workspace"));
@@ -119,6 +120,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryGet(req, WORKSPACE);
 	// Whether Separate voice, Cut out subject, Upscale, Make 3D model and Add a skeleton can run (their commands are set).
 	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "model3d" || slug[0] === "rig" || slug[0] === "denoise") && slug.length === 1) return handleToolGet(slug[0]);
+	// Open in Blender: whether this computer has it, and a model saved there (agent/blender-server.ts).
+	if (slug[0] === "blender" && slug.length <= 2) return handleBlender(req, slug[1]);
 	// Whether Read aloud can run (BOPENCUT_TTS is set).
 	if (slug[0] === "voice" && slug.length === 1) return handleVoiceGet();
 	// A bundle an agent sent, for the hidden browser that imports it (key: its import).
@@ -193,6 +196,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "glossary" && slug.length === 1) return handleGlossaryPost(req, WORKSPACE);
 	// Separate voice, cut out the subject, upscale a clip, make a 3D model of a picture or give a model a skeleton through the tool (agent/tool-route.ts).
 	if ((slug[0] === "separate" || slug[0] === "cutout" || slug[0] === "upscale" || slug[0] === "model3d" || slug[0] === "rig" || slug[0] === "denoise") && slug.length === 1) return handleToolPost(req, slug[0], { filesRoot: FILES_ROOT });
+	// Open in Blender: a 3D clip's model, its saves from Blender, and the tab's answer.
+	if (slug[0] === "blender" && slug.length <= 2) return handleBlender(req, slug[1]);
 	// Read aloud: a text clip's words through BOPENCUT_TTS into voice/speech-<hash>.wav.
 	if (slug[0] === "voice" && slug.length === 1) return handleVoicePost(req, { filesRoot: FILES_ROOT });
 	// Frames for frames-request.json: each picture, then the answer (agent/frames-server.ts).
