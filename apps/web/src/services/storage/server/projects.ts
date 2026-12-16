@@ -168,6 +168,14 @@ export async function readStoredProject(id: string): Promise<{ project: Serializ
 	return { project, revision: hashed };
 }
 
+/** The revision of the stored project, without reading it when this server wrote or hashed that very file; null when there is none. */
+export async function storedRevision(id: string): Promise<string | null> {
+	const stat = await statFile(projectFile(id));
+	const known = knownRevisions.get(id);
+	if (stat && known?.stamp === stamp(stat)) return known.revision;
+	return stat ? (await readStoredProject(id))?.revision ?? null : null;
+}
+
 export async function readProject(id: string) {
 	const stored = await readStoredProject(id);
 	if (!stored) return null;

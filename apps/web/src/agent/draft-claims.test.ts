@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import { claimDraftRev, resetDraftClaims } from "./draft-claims";
+import { claimDraftRev, hiddenDraftDone, hiddenDraftsOf, resetDraftClaims } from "./draft-claims";
 
 beforeEach(() => resetDraftClaims());
 
@@ -10,6 +10,18 @@ test("one tab takes a draft: the tab that has it may ask again, another tab may 
 	// Another draft is free again.
 	expect(claimDraftRev({ rev: "mcp-2", tab: "hidden" })).toBe(true);
 	expect(claimDraftRev({ rev: "mcp-2", tab: "person" })).toBe(false);
+});
+
+test("the drafts the hidden editor took are known by project until they are done", () => {
+	claimDraftRev({ rev: "a", tab: "hidden", hiddenFor: "p1" });
+	claimDraftRev({ rev: "b", tab: "person" });
+	claimDraftRev({ rev: "c", tab: "hidden", hiddenFor: "p2" });
+	// Taken by a person's tab: not the hidden editor's.
+	claimDraftRev({ rev: "b", tab: "hidden", hiddenFor: "p1" });
+	expect([hiddenDraftsOf("p1"), hiddenDraftsOf("p2")]).toEqual([["a"], ["c"]]);
+	hiddenDraftDone("a");
+	expect(hiddenDraftsOf("p1")).toEqual([]);
+	expect(claimDraftRev({ rev: "a", tab: "person" })).toBe(false);
 });
 
 test("only the recent drafts are remembered", () => {

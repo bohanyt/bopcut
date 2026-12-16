@@ -16,9 +16,11 @@ import { MUSIC_LIBRARY, handleMusic } from "@/sounds/music-server";
 import { handleDuck } from "@/sounds/duck-server";
 import { MAX_SELECTION_BYTES, parseSelectionPayload } from "@/agent/selection-payload";
 import { consumeAppliedDraft, recordDraftResult } from "@/agent/draft-store";
-import { handleEditing, handleWake } from "@/agent/wake-server";
+import { type HandOver, handleEditing, handleWake, isPersonsTabOpen } from "@/agent/wake-server";
+import { HAND_OVER_WAIT_MS, handOverToTab } from "@/agent/hidden-editor";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { atomicWrite, streamMediaFile } from "@/services/storage/server/files";
+import { storedRevision } from "@/services/storage/server/projects";
 import { handleExportFile, handleExportResult, readJsonLimited, readTextLimited, TOO_LARGE, tooLargeResponse } from "@/agent/export-server";
 import { handleCli } from "@/agent/cli-api";
 import { inside as resolveInsideRoot } from "@/agent/inside";
@@ -82,6 +84,12 @@ async function smallBody(req: Request): Promise<unknown> {
 	const body = await readJsonLimited(req, 1024 * 1024);
 	return body === TOO_LARGE ? null : body;
 }
+/** A tab has the project open: the hidden editor leaves it, and the tab hears which copy is saved. */
+const handOver: HandOver = async (projectId, again) => {
+	if (!(await handOverToTab({ projectId, workspace: WORKSPACE, waitMs: again ? HAND_OVER_WAIT_MS.again : HAND_OVER_WAIT_MS.first }))) return { agentWorking: true };
+	const revision = await storedRevision(projectId);
+	return revision ? { revision } : {};
+};
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 
 export async function GET(req: Request, { params }: { params: Promise<{ slug: string[] }> }) {
@@ -113,7 +121,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 	// An editor tab's wake-up stream: work for it (drafts, renders, change requests) and its presence.
 	if (slug[0] === "wake" && slug.length === 1) return handleWake(req, WORKSPACE);
 	// Which tab edits a project (one editor per project).
-	if (slug[0] === "editing" && slug.length === 1) return handleEditing(req);
+	if (slug[0] === "editing" && slug.length === 1) return handleEditing(req, { handOver });
 	// Whether word timings for takes can be fetched (a speech-to-text service is set up).
 	if (slug[0] === "words" && slug.length === 1) return handleWords(req, { workspace: WORKSPACE });
 	// The project's glossary (names and spellings for speech-to-text): glossary/<projectId>.txt.
@@ -174,11 +182,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 	if (slug[0] === "draft-claim" && slug.length === 1) {
 		const body: unknown = await jsonBody(req, 64 * 1024);
 		if (body === TOO_LARGE) return tooLargeResponse();
-		const { rev, tab } = (body && typeof body === "object" ? body : {}) as { rev?: unknown; tab?: unknown };
+		const { rev, tab, hiddenFor } = (body && typeof body === "object" ? body : {}) as { rev?: unknown; tab?: unknown; hiddenFor?: unknown };
 		if (typeof rev !== "string" || !rev || rev.length > 200 || typeof tab !== "string" || !/^[\w-]{1,64}$/.test(tab)) {
 			return Response.json({ error: "Pass rev and tab" }, { status: 400 });
 		}
-		return Response.json({ claimed: claimDraftRev({ rev, tab }) }, { headers: { "Cache-Control": "no-store" } });
+		// The hidden editor leaves a draft to the person's tab that has the project open by now.
+		const hidden = typeof hiddenFor === "string" ? hiddenFor : undefined;
+		const claimed = !(hidden !== undefined && isPersonsTabOpen(hidden)) && claimDraftRev({ rev, tab, hiddenFor: hidden });
+		return Response.json({ claimed }, { headers: { "Cache-Control": "no-store" } });
 	}
 	if (slug[0] === "cli" && slug[1] === "render" && slug.length === 2) {
 		return new URL(req.url).searchParams.has("action") ? renderWorker(req, WORKSPACE) : handleCli(req, "render", WORKSPACE);

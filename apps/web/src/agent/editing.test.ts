@@ -1,13 +1,14 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { toast } from "sonner";
 import os from "node:os";
 import path from "node:path";
 import type { EditorCore } from "@/core";
 import { editHere, isViewOnly, startEditingTab } from "./editing-client";
 import { useOpenTabs } from "./open-tabs";
 import { isProjectOpen } from "./render-server";
-import { tabStreamMessage } from "./tab-stream";
+import { tabStreamClosed, tabStreamMessage, tabStreamOpened } from "./tab-stream";
 import { startAgentWake } from "./wake-client";
-import { editingReleased, editingTab, handleEditing, handleWake, isTabOpening, OPENING_MS, resetWake, takeEditing } from "./wake-server";
+import { editingReleased, editingTab, handleEditing, handleWake, isPersonsTabOpen, isTabOpening, OPENING_MS, resetWake, takeEditing } from "./wake-server";
 
 afterEach(() => {
 	resetWake();
@@ -196,6 +197,36 @@ describe("one editor per project: the server", () => {
 		await agent.close();
 		expect(isTabOpening("p2")).toBe(true);
 	});
+
+	test("drafts are for a person's tab from the moment it opens the project, not for the hidden editor beside it", async () => {
+		const agent = openTab("p1", "g1", "agent");
+		const viewer = openTab("p1", "v1", "viewer");
+		expect(isPersonsTabOpen("p1")).toBe(false);
+		await handleEditing(new Request("http://127.0.0.1:3000/api/agent/editing?projectId=p1"));
+		expect(isPersonsTabOpen("p1")).toBe(true);
+		const person = openTab("p1", "a1", "editor");
+		expect(isPersonsTabOpen("p1")).toBe(true);
+		// It asks again as its stream came back: it is open, not opening, and gone once it is closed.
+		await handleEditing(new Request("http://127.0.0.1:3000/api/agent/editing?projectId=p1"));
+		expect(isTabOpening("p1")).toBe(false);
+		await person.close();
+		expect(isPersonsTabOpen("p1")).toBe(false);
+		await Promise.all([agent.close(), viewer.close()]);
+	});
+
+	test("a tab hears what the hidden editor left, and who edits also when that cannot be said", async () => {
+		const ask = async (handOver: Parameters<typeof handleEditing>[1], query = "") => (await handleEditing(new Request(`http://127.0.0.1:3000/api/agent/editing?projectId=p1${query}`), handOver)).json();
+		expect(await ask({ handOver: async (projectId) => ({ revision: `${projectId}-2` }) })).toEqual({ editor: null, revision: "p1-2" });
+		expect(await ask({ handOver: async () => ({ agentWorking: true }) })).toEqual({ editor: null, agentWorking: true });
+		expect(await ask({ handOver: async (_id, again) => ({ revision: String(again) }) }, "&again=1")).toEqual({ editor: null, revision: "true" });
+		const error = console.error;
+		console.error = () => {};
+		try {
+			expect(await ask({ handOver: async () => { throw new Error("no disk"); } })).toEqual({ editor: null });
+		} finally {
+			console.error = error;
+		}
+	});
 });
 
 /** A stand-in editor: one open project, its save manager's calls recorded. */
@@ -215,6 +246,8 @@ function fakeEditor(projectId: string | null = "p1") {
 			hasUnsavedChangesOf: () => unsaved > 0,
 			settleProject: async (id: string) => { calls.push(`save ${id}`); unsaved--; return null; },
 			discardProject: (id: string) => { calls.push(`discard ${id}`); },
+			storedCopy: (id: string) => ({ id }),
+			readAgain: async ({ had, revision }: { had: { id: string }; revision: string }) => { calls.push(`read ${had.id} ${revision}`); return true; },
 		},
 	};
 	return {
@@ -268,6 +301,44 @@ describe("one editor per project: the tab", () => {
 		expect(isViewOnly()).toBe(false);
 		expect(asked).toHaveLength(2);
 		tab.stop();
+	});
+
+	test("a tab that opens while the hidden editor finishes a draft says so, waits, then reads the saved project", async () => {
+		const fake = fakeEditor(null);
+		const answers: unknown[] = [{ editor: null, agentWorking: true }, { editor: null, agentWorking: true }, { editor: null, revision: "r2" }];
+		const urls: string[] = [];
+		const loading = spyOn(toast, "loading").mockImplementation((() => "") as never);
+		const dismiss = spyOn(toast, "dismiss").mockImplementation((() => "") as never);
+		try {
+			const tab = startEditingTab({ editor: fake.editor, streamTab: "b1", agentPage: false, fetchImpl: async (url) => { urls.push(url); return Response.json(answers[urls.length - 1] ?? { editor: null }); } });
+			fake.open("p1");
+			expect(await until(() => fake.calls.length > 0)).toBe(true);
+			expect(fake.calls).toEqual(["read p1 r2"]);
+			expect(urls.map((url) => url.split("?")[1])).toEqual(["projectId=p1", "projectId=p1&again=1", "projectId=p1&again=1"]);
+			expect(loading.mock.calls[0][0]).toBe("AI is finishing an edit in this project. It shows here in a moment.");
+			expect(dismiss.mock.calls.at(-1)).toEqual(["agent-working:p1"]);
+			tab.stop();
+		} finally {
+			loading.mockRestore();
+			dismiss.mockRestore();
+		}
+	});
+
+	test("a tab whose stream was gone and came back asks again; a stream that opens first does not", async () => {
+		const fake = fakeEditor();
+		let asked = 0;
+		const tab = startEditingTab({ editor: fake.editor, streamTab: "b1", agentPage: false, fetchImpl: async () => { asked++; return Response.json({ editor: "b1", revision: `r${asked}` }); } });
+		tabStreamOpened({ projectId: "p1", tab: "b1" });
+		expect(await until(() => fake.calls.length === 1)).toBe(true);
+		tabStreamClosed({ projectId: "p1", tab: "b1" });
+		tabStreamOpened({ projectId: "p1", tab: "b1" });
+		expect(await until(() => fake.calls.length === 2)).toBe(true);
+		expect(fake.calls).toEqual(["read p1 r1", "read p1 r2"]);
+		tab.stop();
+		tabStreamClosed({ projectId: "p1", tab: "b1" });
+		tabStreamOpened({ projectId: "p1", tab: "b1" });
+		tabStreamClosed({ projectId: "p1", tab: "b1" });
+		expect(asked).toBe(2);
 	});
 
 	test("the editing tab saves what is unsaved, lets go and says so", async () => {

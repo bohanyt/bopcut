@@ -16,6 +16,7 @@ import { readGrayFrames } from "@/reframe/read-frames";
 import { followForDraft } from "./face-follow-prep";
 import { fillScreenColors } from "./key-color-prep";
 import { screenColorOf } from "@/effects/green-screen/clip-picture";
+import { isAgentPage } from "./editing-client";
 import { shotsForDraft, type ShotPlan } from "./split-shots-prep";
 import { readSceneSignal } from "@/timeline/scene-cut-frames";
 import { EditorCore } from "@/core";
@@ -146,10 +147,10 @@ export async function pollDraft() {
 const claimTab = globalThis.crypto.randomUUID();
 
 /** Whether this tab may apply the draft: no other editor took it. A server that does not answer leaves it to the tab. */
-async function claimOnServer(rev: string): Promise<boolean> {
+async function claimOnServer(rev: string, projectId: string): Promise<boolean> {
 	try {
 		const response = await fetch("/api/agent/draft-claim", {
-			method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rev, tab: claimTab }), signal: AbortSignal.timeout(REQUEST_WAIT_MS),
+			method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rev, tab: claimTab, ...(isAgentPage() && { hiddenFor: projectId }) }), signal: AbortSignal.timeout(REQUEST_WAIT_MS),
 		});
 		const answer: unknown = response.ok ? await response.json() : null;
 		return !(answer && typeof answer === "object" && "claimed" in answer && answer.claimed === false);
@@ -182,7 +183,7 @@ async function claimDraft(projectId: string): Promise<{ draft: Draft; session: D
 	if (openRoot === (agentRootScene()?.id ?? null) && !agentReadiness().ready) return null;
 	const rootSceneId = typeof draft.sceneId === "string" ? draft.sceneId : openRoot;
 	// The person's tab and a hidden editor are separate browsers: the server hands the draft to one of them.
-	if (!(await claimOnServer(draft.rev))) return null;
+	if (!(await claimOnServer(draft.rev, projectId))) return null;
 	const key = `agent-draft-${projectId}`;
 	// Another poll that ran meanwhile applied a draft, or this tab applied this one (in any project): this one was read before that.
 	if (applyingIn.has(session.session) || flushing || isClaimed(draft.rev) || wasAnswered(key, draft.rev)) return null;

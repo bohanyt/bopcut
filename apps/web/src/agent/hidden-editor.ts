@@ -1,7 +1,10 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { dataRoot, readJson } from "@/services/storage/server/files";
-import { projectResultFile } from "./draft-store";
+import { PROJECT_SAVE_CONFLICT } from "@/services/storage/save-conflict";
+import { hiddenDraftDone, hiddenDraftsOf } from "./draft-claims";
+import { draftResultFile, projectResultFile } from "./draft-store";
 import { launchBrowser, type RunningBrowser } from "./hidden-browser";
 
 /**
@@ -15,6 +18,13 @@ import { launchBrowser, type RunningBrowser } from "./hidden-browser";
 export const HIDDEN_EDITOR_IDLE_MS = 60_000;
 /** The longest it stays open. */
 export const HIDDEN_EDITOR_MAX_MS = 15 * 60_000;
+/**
+ * How long a tab that opened the project waits for one answer while the hidden editor finishes its draft:
+ * a moment at first, so the tab can say what it waits for, then longer each time it asks again.
+ */
+export const HAND_OVER_WAIT_MS = { first: 300, again: 10_000 };
+/** After its result, a draft's last small writes (its media's marks) get this long before the hidden editor closes. */
+const LAST_WRITES_MS = 400;
 
 export type HiddenEditorState = "opened" | "running" | "busy";
 type Session = { projectId: string; browser: RunningBrowser; idle?: ReturnType<typeof setTimeout>; cap: ReturnType<typeof setTimeout> };
@@ -83,6 +93,39 @@ export async function openHiddenEditor({ projectId, origin, workspace, launch = 
 	});
 	arm(session, workspace, idleMs);
 	return "opened";
+}
+
+/** Whether the hidden editor is still applying or saving a draft it took for the project. */
+async function draftUnderWay(workspace: string, projectId: string): Promise<boolean> {
+	for (const rev of hiddenDraftsOf(projectId)) {
+		const result = await (readJson(path.join(workspace, draftResultFile(rev))).catch(() => null) as Promise<Record<string, unknown> | null>);
+		// Not saved yet is tried again there, except when the saved project changed meanwhile: that never lands.
+		if (!result || (result.applied === true && result.saved !== true && result.saveError !== PROJECT_SAVE_CONFLICT)) return true;
+		hiddenDraftDone(rev);
+	}
+	return false;
+}
+
+/**
+ * A person's tab opened the project, so drafts are for that tab now. Left open beside it, the hidden
+ * editor would take some of them: the tab would go on showing the timeline from before, and its next
+ * save would clash with theirs. So it finishes the draft it has, then closes. False when it still has one
+ * after `waitMs`; true when it is closed, or never had the project.
+ */
+export async function handOverToTab({ projectId, workspace, waitMs }: { projectId: string; workspace: string; waitMs: number }): Promise<boolean> {
+	const session = state.session;
+	if (session?.projectId !== projectId) return true;
+	const deadline = Date.now() + waitMs;
+	let worked = false;
+	while (state.session === session && (await draftUnderWay(workspace, projectId))) {
+		if (Date.now() >= deadline) return false;
+		worked = true;
+		await sleep(100);
+	}
+	if (worked) await sleep(LAST_WRITES_MS);
+	await stop(session);
+	for (const rev of hiddenDraftsOf(projectId)) hiddenDraftDone(rev);
+	return true;
 }
 
 /** The project the hidden editor has open, if any. */

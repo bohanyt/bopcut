@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import type { RunningBrowser } from "./hidden-browser";
 import { recordDraftResult } from "./draft-store";
-import { closeHiddenEditor, hiddenEditorProject, openHiddenEditor } from "./hidden-editor";
+import { closeHiddenEditor, handOverToTab, hiddenEditorProject, openHiddenEditor } from "./hidden-editor";
+import { claimDraftRev, resetDraftClaims } from "./draft-claims";
 
 let workspace: string;
 let launched: { url: string; profile: string; stopped: boolean; exit: () => void }[];
@@ -26,6 +27,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
 	await closeHiddenEditor();
+	resetDraftClaims();
 	await fs.rm(workspace, { recursive: true, force: true });
 });
 
@@ -84,5 +86,41 @@ test("it stays open while its project's result is not saved, also when another p
 	expect(launched[0].stopped).toBe(false);
 	await recordDraftResult(workspace, { rev: "a", projectId: "p1", startedAt: "2026-01-01T00:00:01.000Z", applied: true, saved: true });
 	await wait(100);
+	expect(launched[0].stopped).toBe(true);
+});
+
+test("a tab that opened the project gets it at once when the hidden editor only waits for more", async () => {
+	await open("p1", 5000);
+	// Another project's tab closes nothing.
+	expect(await handOverToTab({ projectId: "p2", workspace, waitMs: 5000 })).toBe(true);
+	expect(hiddenEditorProject()).toBe("p1");
+	// A draft it did not take is the tab's.
+	await write("draft.json", { rev: "a", projectId: "p1" });
+	expect(await handOverToTab({ projectId: "p1", workspace, waitMs: 5000 })).toBe(true);
+	expect(launched[0].stopped).toBe(true);
+	expect(hiddenEditorProject()).toBeUndefined();
+});
+
+test("a tab that opened the project waits for the draft the hidden editor took, until it is saved", async () => {
+	await open("p1", 5000);
+	claimDraftRev({ rev: "a", tab: "hidden", hiddenFor: "p1" });
+	expect(await handOverToTab({ projectId: "p1", workspace, waitMs: 20 })).toBe(false);
+	await recordDraftResult(workspace, { rev: "a", projectId: "p1", applied: true, saved: false, saveError: "save did not finish; it is retried in the background" });
+	expect(await handOverToTab({ projectId: "p1", workspace, waitMs: 20 })).toBe(false);
+	expect(launched[0].stopped).toBe(false);
+	const waiting = handOverToTab({ projectId: "p1", workspace, waitMs: 5000 });
+	await recordDraftResult(workspace, { rev: "a", projectId: "p1", applied: true, saved: true });
+	expect(await waiting).toBe(true);
+	expect(launched[0].stopped).toBe(true);
+});
+
+test.each([
+	["failed", { applied: false }],
+	["can never be saved, as the saved project changed meanwhile", { applied: true, saved: false, saveError: "Another tab changed the saved project" }],
+])("a draft that %s holds no tab up", async (_case, result) => {
+	await open("p1", 5000);
+	claimDraftRev({ rev: "a", tab: "hidden", hiddenFor: "p1" });
+	await recordDraftResult(workspace, { rev: "a", projectId: "p1", ...result });
+	expect(await handOverToTab({ projectId: "p1", workspace, waitMs: 200 })).toBe(true);
 	expect(launched[0].stopped).toBe(true);
 });

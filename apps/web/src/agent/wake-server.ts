@@ -201,18 +201,41 @@ export function editingTab(projectId: string): string | null {
 	return editor && hasEditorStream({ projectId, editor }) ? editor : null;
 }
 
+/**
+ * Whether a person's tab has the project open to edit, or is opening it. Drafts are then for that tab,
+ * not for a hidden editor. With live sync every tab edits and hears the others, so it makes no difference there.
+ */
+export function isPersonsTabOpen(projectId: string): boolean {
+	if (liveSyncEnabled()) return false;
+	for (const tab of state.tabs) if (tab.projectId === projectId && tab.mode === "editor") return true;
+	return isTabOpening(projectId);
+}
+
+/**
+ * What a tab that has the project (again) hears about a hidden editor: `agentWorking` while that one
+ * finishes a draft (the tab asks `again`, and that answer may take longer), else the `revision` of the saved project. The tab reads the
+ * project again when that is not the one it has, as a draft was applied without it.
+ */
+export type HandOver = (projectId: string, again: boolean) => Promise<{ agentWorking?: true; revision?: string }>;
+
 /** The editing requests of a tab: who edits a project (GET), **Edit here** and its answer (POST). */
-export async function handleEditing(req: Request): Promise<Response> {
+export async function handleEditing(req: Request, { handOver }: { handOver?: HandOver } = {}): Promise<Response> {
 	if (isForeignOrigin(req) || req.headers.get("sec-fetch-site") === "cross-site") return Response.json(null, { status: 403 });
 	const headers = { "Cache-Control": "no-store" };
 	if (req.method === "GET") {
-		const projectId = new URL(req.url).searchParams.get("projectId");
+		const params = new URL(req.url).searchParams;
+		const projectId = params.get("projectId");
 		if (!projectId || !PROJECT_ID.test(projectId)) return Response.json({ error: "Pass a valid projectId" }, { status: 400 });
 		const now = Date.now();
 		const opening = (state.opening ??= new Map());
 		for (const [id, at] of opening) if (now - at >= OPENING_MS) opening.delete(id);
-		opening.set(projectId, now);
-		return Response.json({ editor: editingTab(projectId) }, { headers });
+		// A tab that asks again as its stream came back is open, not opening.
+		if (![...state.tabs].some((tab) => tab.projectId === projectId && tab.mode !== "agent" && tab.mode !== "viewer")) opening.set(projectId, now);
+		const left = handOver && !liveSyncEnabled() ? await handOver(projectId, params.get("again") === "1").catch((error) => {
+			console.error("[agent] Could not hand the project over to its tab:", error);
+			return {};
+		}) : {};
+		return Response.json({ editor: editingTab(projectId), ...left }, { headers });
 	}
 	// Three short fields.
 	const read = await readJsonLimited(req, 64 * 1024);
